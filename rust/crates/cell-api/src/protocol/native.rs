@@ -192,8 +192,6 @@ pub fn lower_data_submit(
     request: &proto::SubmitRequest,
     wire_bytes: usize,
 ) -> Result<tx::Submit, DataSubmitError> {
-    use proto::alternative::Condition;
-
     crate::protocol::validate::submit(request, wire_bytes).map_err(|error| match error {
         super::validate::SubmitError::Malformed(status) => DataSubmitError::Malformed(status),
         super::validate::SubmitError::EnvelopeExceeded => DataSubmitError::EnvelopeExceeded,
@@ -202,6 +200,37 @@ pub fn lower_data_submit(
         .database
         .admit(&request.database_id)
         .map_err(|_| invalid_request_status("adapter submission names another database"))?;
+    let (ops, alternative) = lower_submit_branches(request)?;
+    let within = request
+        .within
+        .as_ref()
+        .map(|window| {
+            tx::HistoryWindow::from_bounds(
+                window.not_before_micros.map(Timestamp),
+                window.before_micros.map(Timestamp),
+            )
+            .map_err(|message| DataSubmitError::Malformed(invalid_request_status(message)))
+        })
+        .transpose()?
+        .flatten();
+    Ok(tx::Submit {
+        database_id: writer.db_log.0,
+        retry_key: request.retry_key.to_vec(),
+        guards: request.guards.iter().map(lower_guard).collect::<Result<_, _>>()?,
+        ops,
+        alternative,
+        within,
+    })
+}
+
+/// The operations of a typed submission's two branches, lowered as [`lower_data_submit`] lowers them: its primary
+/// mutations, and its alternative's condition and mutations. Pool ingress classifies a submit it has not yet bound to a
+/// writer by these ([`tx::erases_only`]), as the writer classifies the submit it lowers.
+pub fn lower_submit_branches(
+    request: &proto::SubmitRequest,
+) -> Result<(Vec<tx::Op>, Option<tx::Alternative>), DataSubmitError> {
+    use proto::alternative::Condition;
+
     let invalid = || invalid_request_status("invalid adapter submission");
     let rows = typed_wire::submit_rows(&request.rows)?;
     let alternative = request
@@ -224,26 +253,7 @@ pub fn lower_data_submit(
             })
         })
         .transpose()?;
-    let within = request
-        .within
-        .as_ref()
-        .map(|window| {
-            tx::HistoryWindow::from_bounds(
-                window.not_before_micros.map(Timestamp),
-                window.before_micros.map(Timestamp),
-            )
-            .map_err(|message| DataSubmitError::Malformed(invalid_request_status(message)))
-        })
-        .transpose()?
-        .flatten();
-    Ok(tx::Submit {
-        database_id: writer.db_log.0,
-        retry_key: request.retry_key.to_vec(),
-        guards: request.guards.iter().map(lower_guard).collect::<Result<_, _>>()?,
-        ops: lower_mutations(&request.mutations, &rows)?,
-        alternative,
-        within,
-    })
+    Ok((lower_mutations(&request.mutations, &rows)?, alternative))
 }
 
 fn lower_guard(guard: &proto::Guard) -> Result<tx::Guard, Status> {

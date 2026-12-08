@@ -3036,32 +3036,47 @@ async fn pending_row_dues_reports_restore_discontinuity_and_last_restore_marker(
     assert_eq!(returned.last_restore, Some(marker));
 }
 
-/// Pool ingress wakes a parked suspended database for erasure only on a submit that asks nothing else; every other
-/// frame, a mixed or undecodable one included, asks more.
+/// Pool ingress wakes a parked suspended database for erasure on the branches this lowering gives, classified by the
+/// one function the writer admits by: a submit asks only erasure iff it has a mutation, every mutation of either branch
+/// erases, and its condition adds nothing; a submit that does not lower asks more.
 #[test]
-fn a_submit_frame_erases_only_iff_every_mutation_of_either_branch_erases_and_its_condition_adds_nothing() {
+fn a_submit_erases_only_iff_its_lowered_branches_have_a_mutation_every_one_an_erase_and_its_condition_adds_nothing() {
     let erase = || proto::Mutation {
         op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
             units: vec![Bytes::from_static(b"subject")], permit_digest: Bytes::from_static(&[7; 32]), hold: None,
         })),
     };
-    let delete = || proto::Mutation { op: Some(proto::mutation::Op::Delete(proto::RowId::default())) };
+    let delete = || proto::Mutation {
+        op: Some(proto::mutation::Op::Delete(proto::RowId {
+            table: Some(items()), id: Bytes::from_static(b"a"), place: Bytes::from_static(b"public"),
+        })),
+    };
     let asks = |mutations: Vec<proto::Mutation>, alternative: Option<proto::Alternative>| {
-        submit_frame_erases_only(&frame(proto::SubmitRequest { mutations, alternative, ..submit(1) }, Rows::empty()).unwrap())
+        let request = proto::SubmitRequest { mutations, alternative, ..submit(1) };
+        crate::protocol::lower_submit_branches(&request)
+            .is_ok_and(|(ops, alternative)| rtdb_tx::adapter_request::erases_only(&ops, alternative.as_ref()))
     };
     assert!(asks(vec![erase()], None), "an erase-only submit");
     assert!(asks(vec![erase(), erase()], None), "several erases");
     assert!(!asks(vec![erase(), delete()], None), "an erase beside a delete");
+    assert!(!asks(vec![delete()], None), "a delete");
     assert!(!asks(vec![items_put(0)], None), "a put");
     assert!(!asks(Vec::new(), None), "no mutation");
     let guarded = |on_false| Some(proto::Alternative {
-        condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup::default())), on_false,
+        condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![unchanged(b"public", 0)] })),
+        on_false,
     });
     assert!(asks(vec![erase()], guarded(vec![erase()])), "both branches erase");
+    assert!(asks(Vec::new(), guarded(vec![erase()])), "an erase-only alternative with no primary mutation");
+    assert!(!asks(Vec::new(), guarded(Vec::new())), "no mutation in either branch");
     assert!(!asks(vec![erase()], guarded(vec![delete()])), "the alternative deletes");
+    assert!(!asks(Vec::new(), guarded(vec![delete()])), "an alternative that deletes, with no primary mutation");
+    let add = proto::BoundedAdd {
+        table: Some(items()), place: Bytes::from_static(b"public"), id: Bytes::from_static(b"a"), column: "count".into(),
+        delta: 1, min: 0, max: 10, overflow: proto::Overflow::Refuse.into(),
+    };
     let adds = Some(proto::Alternative {
-        condition: Some(proto::alternative::Condition::Adds(proto::BoundedAddGroup::default())), on_false: vec![erase()],
+        condition: Some(proto::alternative::Condition::Adds(proto::BoundedAddGroup { adds: vec![add] })), on_false: vec![erase()],
     });
     assert!(!asks(vec![erase()], adds), "a condition that adds");
-    assert!(!submit_frame_erases_only(&schema("rtdb.data.v1.submit")), "a frame that is no submit");
 }

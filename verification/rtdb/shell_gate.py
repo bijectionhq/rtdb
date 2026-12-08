@@ -6004,23 +6004,22 @@ class ShellTests(unittest.TestCase):
             (admission.replace("transact_kind(request)", "RequestKind::Write"),
              admission.replace("self.database.require_admitted(transact_kind(request))?;\n        ", "")),
         )
-        classify = ("let erase_only = request.otherwise.is_empty()\n"
-                    "        && submit.all_adds().next().is_none()\n"
-                    "        && submit.all_ops().next().is_some()\n"
-                    "        && submit.all_ops().all(|op| matches!(op, rtdb_tx::adapter_request::Op::Erase(_)));\n"
+        classify = ("let erase_only = request.otherwise.is_empty() && "
+                    "rtdb_tx::adapter_request::erases_only(&submit.ops, submit.alternative.as_ref());\n"
                     "    if erase_only { RequestKind::Erasure } else { RequestKind::Write }")
+        shared = "rtdb_tx::adapter_request::erases_only(&submit.ops, submit.alternative.as_ref())"
         self.check_rejected_replacements(
             "suspension", "transaction admission requires erase only operations", classify,
             # (a) any submit containing an erase classifies as erasure, which lets its writes through;
-            (classify.replace("submit.all_ops().all(|op|", "submit.all_ops().any(|op|"),
+            (classify.replace(shared, "submit.all_ops().any(|op| matches!(op, rtdb_tx::adapter_request::Op::Erase(_)))"),
              # (b) an erase-only submit classifies as a write, which blocks erasure;
              classify.replace("if erase_only { RequestKind::Erasure }", "if erase_only { RequestKind::Write }"),
-             # an alternative's condition adds, an empty submit, or an otherwise branch would pass as erasure.
-             classify.replace("        && submit.all_adds().next().is_none()\n", ""),
-             classify.replace("        && submit.all_ops().next().is_some()\n", ""),
-             classify.replace("request.otherwise.is_empty()\n        && ", ""),
-             # only the primary branch is read.
-             classify.replace("submit.all_ops().all(|op|", "submit.ops.iter().all(|op|")),
+             # an otherwise branch would pass as erasure;
+             classify.replace("request.otherwise.is_empty() && ", ""),
+             # the writer classifies by a predicate of its own, which diverges from the wake's (the conditions, the
+             # empty submit and the alternative branch are bound on the shared function itself).
+             classify.replace(shared, "!submit.ops.is_empty() && submit.all_adds().next().is_none() && "
+                                      "submit.all_ops().all(|op| matches!(op, rtdb_tx::adapter_request::Op::Erase(_)))")),
         )
         default = "let Some((_, submit)) = request.adapter_submit() else { return RequestKind::Write };"
         self.check_rejected_replacements(
@@ -6275,7 +6274,11 @@ class ShellTests(unittest.TestCase):
         law = "an erasure's own puts are classified by their origin and a client put never is"
         for original, replacement in (
             # A client put on a suspended database classified as erasure-derived: a submit with any erase derives;
-            ("submit.all_ops().all(|op| matches!(op, Op::Erase(_)));", "submit.all_ops().any(|op| matches!(op, Op::Erase(_)));"),
+            ("crate::adapter_request::erases_only(&submit.ops, submit.alternative.as_ref());",
+             "submit.all_ops().any(|op| matches!(op, Op::Erase(_)));"),
+            # an otherwise branch derives;
+            ("let erase_only = request.otherwise.is_empty() && crate::adapter_request::erases_only(",
+             "let erase_only = crate::adapter_request::erases_only("),
             # or any submit derives.
             ("if !erase_only { return None; }", "let _ = erase_only;"),
             # Held copies derived without a hold.
@@ -6322,8 +6325,8 @@ class ShellTests(unittest.TestCase):
         law = "a suspended submit exchange wakes for erasure only on an erase-only first submit"
         for original, replacement in (
             # A write submit wakes a suspended database: every first submit retries for erasure;
-            ("first_submit.filter(|frame| rtdb_cell_api::protocol::submit_frame_erases_only(frame)).map(|_| WriterPurpose::Erasure)",
-             "first_submit.map(|_| WriterPurpose::Erasure)"),
+            ("rtdb_tx::adapter_request::erases_only(&ops, alternative.as_ref()).then_some(WriterPurpose::Erasure)",
+             "Some(WriterPurpose::Erasure)"),
             # or every submit exchange wakes for erasure from the start.
             ("WriteRoute::Erase(_) if unbound.writer_epoch.is_none() => WriterPurpose::Erasure,",
              "WriteRoute::Erase(_) | WriteRoute::Submit(_) if unbound.writer_epoch.is_none() => WriterPurpose::Erasure,"),
@@ -6338,19 +6341,39 @@ class ShellTests(unittest.TestCase):
             ("let requests = retain_requests(peeked, requests);", "let requests = retain_requests(None, requests);"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
-        law = "a submit frame erases only when every mutation of either branch erases"
+        law = "a submit erases only when it has an operation and every operation of either branch erases"
         for original, replacement in (
-            # Any submit containing an erase, a write beside it included, would wake for erasure;
-            (".chain(on_false).all(erases)", ".chain(on_false).any(erases)"),
-            # the alternative's mutations unread;
-            (".chain(on_false).all(erases)", ".all(erases)"),
-            # an adding condition, or an empty submit, taken for erasure;
-            ("!adds && !request.mutations.is_empty() && ", "!request.mutations.is_empty() && "),
-            ("!adds && !request.mutations.is_empty() && ", "!adds && "),
-            # an undecodable frame taken for erasure.
-            ("else { return false };\n    let erases", "else { return true };\n    let erases"),
+            # Any submit containing an erase, a write beside it included, would wake and be admitted for erasure;
+            ("every().all(|op| matches!(op, Op::Erase(_)))", "every().any(|op| matches!(op, Op::Erase(_)))"),
+            # the alternative's operations unread;
+            ("let every = || ops.iter().chain(on_false);", "let every = || ops.iter();"),
+            # an adding condition, or a submit with no operation, taken for erasure;
+            ("!adds && every().next().is_some() && ", "every().next().is_some() && "),
+            ("!adds && every().next().is_some() && ", "!adds && "),
+            # or a primary operation required, which refuses an erase-only alternative (the defect of 8638548935).
+            ("!adds && every().next().is_some() && ", "!adds && !ops.is_empty() && "),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
+        law = "the wake and the writer classify erasure by one function"
+        for original, replacement in (
+            # The defect: the wake requires a primary mutation the writer does not, so an erase-only alternative with no
+            # primary mutation is erasure at the writer and never wakes a parked suspended database;
+            ("let (ops, alternative) = lower_submit_branches(&request).ok()?;",
+             "let (ops, alternative) = lower_submit_branches(&request).ok().filter(|_| !request.mutations.is_empty())?;"),
+            # the wake classifies by a predicate of its own;
+            ("rtdb_tx::adapter_request::erases_only(&ops, alternative.as_ref()).then_some(WriterPurpose::Erasure)",
+             "(!ops.is_empty() && ops.iter().all(|op| matches!(op, rtdb_tx::adapter_request::Op::Erase(_)))).then_some(WriterPurpose::Erasure)"),
+            # or reads the frame some other way than the writer's lowering.
+            ("let (ops, alternative) = lower_submit_branches(&request).ok()?;",
+             "let (ops, alternative) = (Vec::new(), None::<rtdb_tx::adapter_request::Alternative>);"),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "suspension", "the writer lowers a submit's branches as the wake lowers them",
+            "let (ops, alternative) = lower_submit_branches(request)?;",
+            # The writer lowers its own branches, which may diverge from the ones the wake classifies.
+            ("let (ops, alternative) = (lower_mutations(&request.mutations, &typed_wire::submit_rows(&request.rows)?)?, None);",),
+        )
 
     def test_scoped_delivery_checks_the_captured_page_with_the_conservative_lease(self):
         for shell, law, original, replacement in (

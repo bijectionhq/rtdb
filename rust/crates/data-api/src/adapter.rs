@@ -12,7 +12,7 @@ use rtdb_cell_api::adapter::{TypedChangeSource, TypedChangesRead, project_typed_
 use rtdb_cell_api::protocol::{
     ChangePoll, ChangesBackend, DataSubmitError, DatabaseId, EraseBackend, EraseStatus, FeedHoldRequest, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, ReadStream, RefusalEffect,
     RowChangeResponse, SubmitBackend, SubmitResult, Verb, WatchRequest, WatchSubscription, WriterBinding, anomaly_refusal, changes_exchange, erase_status_exchange, handoff_exchange, heads_exchange, hold_exchange,
-    lifecycle_exchange, lower_data_submit, watch_bytes_refusal, watch_memory, watch_session_exchange, watch_subscription_refusal,
+    lifecycle_exchange, lower_data_submit, lower_submit_branches, watch_bytes_refusal, watch_memory, watch_session_exchange, watch_subscription_refusal,
     proto::{self, ChangesRequest, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
     read_exchange, receipt_submit, typed_rows, typed_wire,
     status::{
@@ -563,10 +563,14 @@ where
 }
 
 /// The purpose a submit exchange refused `rtdb/suspended` at its Serving wake retries its writer with: erasure iff its
-/// first submit asks only erasure ([`rtdb_cell_api::protocol::submit_frame_erases_only`]), and otherwise none, so the
-/// refusal stands: a suspended database is woken for an erasure and never for a write.
+/// first submit, decoded and lowered as the writer lowers it, asks only erasure by the one classification the writer
+/// admits by ([`rtdb_tx::adapter_request::erases_only`]), and otherwise none, so the refusal stands: a suspended
+/// database is woken for every erasure it would record and never for a write. A frame that does not decode or lower
+/// asks more.
 fn suspended_submit_purpose(first_submit: Option<&FlightData>) -> Option<WriterPurpose> {
-    first_submit.filter(|frame| rtdb_cell_api::protocol::submit_frame_erases_only(frame)).map(|_| WriterPurpose::Erasure)
+    let request = rtdb_adapter_api::codec::decode_control::<SubmitRequest>(first_submit?.clone()).ok()?;
+    let (ops, alternative) = lower_submit_branches(&request).ok()?;
+    rtdb_tx::adapter_request::erases_only(&ops, alternative.as_ref()).then_some(WriterPurpose::Erasure)
 }
 
 /// The grant a granted submit carries to its writer decision. A capability carries erase rights iff it grants
@@ -1856,6 +1860,36 @@ mod tests {
         assert_eq!(suspended_submit_purpose(Some(&encoded(&write))), None, "a write never wakes a suspended database");
         assert_eq!(suspended_submit_purpose(None), None, "an exchange that sends no submit");
         assert_eq!(suspended_submit_purpose(Some(&FlightData::default())), None, "a frame that is no submit");
+    }
+
+    /// The defect 8638548935 left: a submit with no primary mutation whose alternative erases only is the erasure kind
+    /// at the writer (`transact_kind`), so pool ingress must wake a parked suspended database for it, or the suspension
+    /// refuses an erasure it would record.
+    #[test]
+    fn an_erase_only_alternative_with_no_primary_mutation_wakes_a_suspended_database_for_erasure() {
+        let encoded = |request: &SubmitRequest| rtdb_adapter_api::codec::encode_frame(
+            request, &rtdb_adapter_api::codec::Rows::empty(), &Default::default(),
+        ).unwrap();
+        let table = proto::Table { schema: "public".into(), name: "notes".into() };
+        let absent = proto::Guard { guard: Some(proto::guard::Guard::Absent(proto::Predicate {
+            table: Some(table.clone()), places: vec![bytes::Bytes::from_static(b"tenant")], ..Default::default()
+        })) };
+        let alternative = |on_false| SubmitRequest {
+            mutations: Vec::new(),
+            alternative: Some(proto::Alternative {
+                condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![absent.clone()] })),
+                on_false,
+            }),
+            ..erase()
+        };
+        let erases = alternative(erase().mutations);
+        assert_eq!(suspended_submit_purpose(Some(&encoded(&erases))), Some(WriterPurpose::Erasure));
+        let delete = proto::Mutation { op: Some(proto::mutation::Op::Delete(proto::RowId {
+            table: Some(table), id: bytes::Bytes::from_static(b"a"), place: bytes::Bytes::from_static(b"tenant"),
+        })) };
+        let writes = alternative(vec![delete]);
+        assert_eq!(suspended_submit_purpose(Some(&encoded(&writes))), None, "an alternative that writes never wakes it");
+        assert_eq!(suspended_submit_purpose(Some(&encoded(&alternative(Vec::new())))), None, "a submit with no mutation erases nothing");
     }
 
     #[tokio::test]

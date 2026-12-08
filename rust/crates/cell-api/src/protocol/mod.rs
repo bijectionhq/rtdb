@@ -40,14 +40,14 @@ pub fn read_seal_kind(request: &proto::ReadRequest) -> Option<proto::SealKind> {
 
 pub use anomaly::anomaly_refusal;
 pub use database::{DatabaseId, gone};
-pub use flight::{WatchRequest, WatchSubscription, read_refusal_frame, submit_frame_erases_only, verb_from_frame, watch_bytes_refusal, watch_memory, watch_session_exchange, watch_subscription_refusal};
+pub use flight::{WatchRequest, WatchSubscription, read_refusal_frame, verb_from_frame, watch_bytes_refusal, watch_memory, watch_session_exchange, watch_subscription_refusal};
 pub use flight::{
     Backend, ChangePoll, ChangesBackend, EraseBackend, EraseStatus, RowChangeResponse, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, PendingRowDuesResponse, PoolFeedSubscription, SuspensionRead,
     ReadStream, Row, Rows, SubmitBackend, SubmitResult, Subscription, Verb, WriterBinding, erase_status_exchange, exchange,
     changes_exchange, handoff_exchange, heads_exchange, hold_exchange, lifecycle_exchange, read_exchange, submit_exchange,
 };
 pub use native::{
-    DataSubmitError, complete_submit, lower_data_submit, receipt_submit,
+    DataSubmitError, complete_submit, lower_data_submit, lower_submit_branches, receipt_submit,
 };
 pub use retention::{FeedHoldRequest, admit_read_floor};
 pub use status::{

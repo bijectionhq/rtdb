@@ -33,20 +33,6 @@ pub(crate) fn verb_from_frame(frame: &FlightData) -> Result<Verb, Status> {
     Verb::from_frame(frame).map_err(frame_error_status)
 }
 
-/// Whether one Submit exchange request frame asks only erasure: it decodes as a `SubmitRequest` with a mutation, every
-/// mutation of either branch an erase, and an alternative whose condition adds nothing (the writer's `transact_kind`,
-/// read from the wire). A frame that does not decode asks more. Pool ingress wakes a parked suspended database for
-/// erasure on such a submit and on no other: a suspension never blocks the right to erasure, and never wakes for a write.
-pub fn submit_frame_erases_only(frame: &FlightData) -> bool {
-    let Ok(request) = decode_control::<proto::SubmitRequest>(frame.clone()) else { return false };
-    let erases = |mutation: &proto::Mutation| matches!(mutation.op, Some(proto::mutation::Op::Erase(_)));
-    let (adds, on_false) = match &request.alternative {
-        Some(alternative) => (matches!(alternative.condition, Some(proto::alternative::Condition::Adds(_))), alternative.on_false.as_slice()),
-        None => (false, &[][..]),
-    };
-    !adds && !request.mutations.is_empty() && request.mutations.iter().chain(on_false).all(erases)
-}
-
 fn frame_error_status(error: FrameError) -> Status {
     match error {
         FrameError::UnknownCommand => unsupported_status("adapter.command", error.to_string()),

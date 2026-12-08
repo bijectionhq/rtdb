@@ -2543,15 +2543,13 @@ async fn project_scoped_receipt(
 }
 
 /// The request kind a transaction is admitted as, read from its decoded operations and never from a client flag
-/// (pass E §141: a suspension admits exactly [`RequestKind::Erasure`]). A typed submit is the erasure kind iff it has an
-/// operation and every operation of either branch is an erase, and its condition adds nothing; a mixed submit, an erase
-/// beside anything else, and every other transaction are [`RequestKind::Write`].
+/// (pass E §141: a suspension admits exactly [`RequestKind::Erasure`]). A typed submit is the erasure kind iff
+/// [`rtdb_tx::adapter_request::erases_only`] holds of its branches, the one classification pool ingress also wakes a
+/// parked suspended database by; a mixed submit, an erase beside anything else, and every other transaction are
+/// [`RequestKind::Write`].
 pub(super) fn transact_kind(request: &Transact) -> RequestKind {
     let Some((_, submit)) = request.adapter_submit() else { return RequestKind::Write };
-    let erase_only = request.otherwise.is_empty()
-        && submit.all_adds().next().is_none()
-        && submit.all_ops().next().is_some()
-        && submit.all_ops().all(|op| matches!(op, rtdb_tx::adapter_request::Op::Erase(_)));
+    let erase_only = request.otherwise.is_empty() && rtdb_tx::adapter_request::erases_only(&submit.ops, submit.alternative.as_ref());
     if erase_only { RequestKind::Erasure } else { RequestKind::Write }
 }
 
@@ -2616,6 +2614,8 @@ mod transact_kind_tests {
         assert_eq!(transact_kind(&submit(vec![erase()], guarded(vec![erase()]))), RequestKind::Erasure, "both branches erase");
         assert_eq!(transact_kind(&submit(vec![erase()], guarded(vec![delete()]))), RequestKind::Write, "the alternative writes");
         assert_eq!(transact_kind(&submit(vec![delete()], guarded(vec![erase()]))), RequestKind::Write, "the primary writes");
+        assert_eq!(transact_kind(&submit(Vec::new(), guarded(vec![erase()]))), RequestKind::Erasure, "an erase-only alternative with no primary operation");
+        assert_eq!(transact_kind(&submit(Vec::new(), guarded(vec![delete()]))), RequestKind::Write, "an alternative that writes, with no primary operation");
         let adds = Some(Alternative { condition: Condition::Adds(BoundedAddGroup::new(vec![add()]).unwrap()), on_false: vec![erase()] });
         assert_eq!(transact_kind(&submit(vec![erase()], adds)), RequestKind::Write, "a condition that adds writes");
     }

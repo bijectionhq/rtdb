@@ -430,6 +430,19 @@ impl Submit {
     }
 }
 
+/// Whether a submit of these branches asks only erasure: it has an operation, every operation of either branch is an
+/// erase, and its condition adds nothing. This is the one classification of erasure: the writer admits a submit as
+/// [`crate::request::RequestKind::Erasure`] by it, and pool ingress wakes a parked suspended database for a submit by
+/// it, so a submit the writer would record while suspended always wakes the database to record it.
+pub fn erases_only(ops: &[Op], alternative: Option<&Alternative>) -> bool {
+    let (adds, on_false) = match alternative {
+        Some(alternative) => (matches!(alternative.condition, Condition::Adds(_)), alternative.on_false.as_slice()),
+        None => (false, &[][..]),
+    };
+    let every = || ops.iter().chain(on_false);
+    !adds && every().next().is_some() && every().all(|op| matches!(op, Op::Erase(_)))
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Head {
     pub cut: Cut,
@@ -693,4 +706,46 @@ pub enum IndexWrite {
     Erase { table: TableName, index: String, key: Vec<u8>, permit: [u8; 32] },
     /// Drops the index's entries: its table is dropped, or an evolving definition removes or changes the index.
     Drop { table: TableName, index: String },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn erase() -> Op { Op::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None }) }
+
+    fn delete() -> Op {
+        Op::Delete { table: TableName { schema: "public".into(), name: "notes".into() }, place: b"p".to_vec(), id: b"a".to_vec() }
+    }
+
+    fn guarded(on_false: Vec<Op>) -> Alternative {
+        let predicate = Predicate {
+            table: TableName { schema: "public".into(), name: "notes".into() },
+            places: [b"p".to_vec()].into(), families: BTreeSet::new(), valid: crate::typed::filter::ValidSelect::All, filter: None,
+        };
+        Alternative { condition: Condition::Guards(AssertionGroup::new(vec![Guard::Absent { predicate }]).unwrap()), on_false }
+    }
+
+    fn adds(on_false: Vec<Op>) -> Alternative {
+        let add = BoundedAdd {
+            table: TableName { schema: "public".into(), name: "notes".into() },
+            place: b"p".to_vec(), id: b"a".to_vec(), column: "n".into(), delta: 1, min: 0, max: 10, overflow: Overflow::Refuse,
+        };
+        Alternative { condition: Condition::Adds(BoundedAddGroup::new(vec![add]).unwrap()), on_false }
+    }
+
+    #[test]
+    fn a_submit_erases_only_iff_it_has_an_operation_every_operation_of_either_branch_erases_and_its_condition_adds_nothing() {
+        assert!(erases_only(&[erase()], None));
+        assert!(erases_only(&[erase(), erase()], None));
+        assert!(erases_only(&[erase()], Some(&guarded(vec![erase()]))));
+        assert!(erases_only(&[], Some(&guarded(vec![erase()]))), "an erase-only alternative with no primary operation");
+        assert!(!erases_only(&[], None), "no operation");
+        assert!(!erases_only(&[], Some(&guarded(Vec::new()))), "no operation in either branch");
+        assert!(!erases_only(&[erase(), delete()], None), "an erase beside a delete");
+        assert!(!erases_only(&[delete()], None), "a delete");
+        assert!(!erases_only(&[erase()], Some(&guarded(vec![delete()]))), "the alternative deletes");
+        assert!(!erases_only(&[], Some(&guarded(vec![delete()]))), "an alternative that deletes, with no primary operation");
+        assert!(!erases_only(&[erase()], Some(&adds(vec![erase()]))), "a condition that adds");
+    }
 }

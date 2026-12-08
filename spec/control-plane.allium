@@ -229,6 +229,27 @@ rule SuspendDatabase {
                 d.deferred = true
 }
 
+entity SuspendedSubmitWake {
+    -- The first typed submit pool ingress reads on a submit exchange whose Serving wake a suspended database refused.
+    -- The wake and the writer's admission classify it by one function of its lowered branches, so they never diverge.
+    has_operation: Boolean
+    every_operation_of_either_branch_erases: Boolean
+    condition_adds: Boolean
+    writer_admits_as_erasure: Boolean
+    wakes_for_erasure: Boolean
+
+    invariant ErasureIsOneClassification {
+        -- A submit is erasure iff either branch has an operation, every operation of either branch erases, and its condition adds nothing.
+        -- A submit with no primary mutation whose alternative erases only is erasure.
+        writer_admits_as_erasure == (has_operation and every_operation_of_either_branch_erases and not condition_adds)
+    }
+
+    invariant WakeClassifiesAsTheWriterAdmits {
+        -- A suspension never blocks the right to erasure and never wakes for a write: the wake retries for erasure exactly on what the writer admits as erasure.
+        wakes_for_erasure == writer_admits_as_erasure
+    }
+}
+
 rule SuspendedEraseRequiresExpectedHead {
     -- Amendment 8: an ordered erase while suspended requires mandatory expected_head CAS and leaves the database with no idle seat afterward.
     when: SuspendedEraseApplied(db, expected_head, next_head)

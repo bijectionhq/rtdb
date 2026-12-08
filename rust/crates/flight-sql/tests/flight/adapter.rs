@@ -1411,6 +1411,30 @@ mod erase {
         for at in [Some(fence), Some(erased_at), None] {
             assert_eq!(count(&mut client, at).await, 1, "the row written before the suspension reads as erased at {at:?}");
         }
+
+        // A submit with no primary mutation whose alternative erases only is erasure too: the writer classifies it by
+        // the one function pool ingress wakes a parked suspended database by, so it is recorded while suspended.
+        let present = proto::Guard { guard: Some(proto::guard::Guard::Absent(proto::Predicate {
+            table: Some(table()), places: vec![Bytes::from_static(PLACE)], ..Default::default()
+        })) };
+        let alternative = proto::SubmitRequest {
+            mutations: Vec::new(),
+            alternative: Some(proto::Alternative {
+                condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![present] })),
+                on_false: erase(12, &[b"kept"]).mutations,
+            }),
+            ..erase(12, &[b"kept"])
+        };
+        let alternative_at = match send(&mut client, alternative).await {
+            submit_reply::Outcome::Applied(applied) => {
+                assert!(applied.took_alternative, "the kept row is present, so the alternative erases: {applied:?}");
+                assert_eq!(applied.erasures.len(), 1, "one erasure id for the alternative's erase: {applied:?}");
+                applied.cut.unwrap().position
+            }
+            other => panic!("an erase-only alternative with no primary mutation is recorded while suspended: {other:?}"),
+        };
+        assert!(alternative_at > erased_at, "the alternative's erase moves the head");
+        assert_eq!(count(&mut client, None).await, 0, "the kept row reads as erased");
         running.stop().await;
     }
 }
