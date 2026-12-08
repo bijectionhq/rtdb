@@ -1765,6 +1765,20 @@ class ShellTests(unittest.TestCase):
             (control, "self.uncertain = true;", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+        home = "home's reopen settles its own end before reading it, and no granted home version stays outstanding"
+        regressions = "home's reopen regressions: a landed frame is read after the marker, and an unlanded one's versions are released"
+        for law, original, replacement in (
+            (home, "            let marker = home.append_marker().await?;\n",
+             "            let early = self.log.stream_end(shard, after).await?;\n            let marker = home.append_marker().await?;\n"),
+            (home, "            let marker = home.append_marker().await?;\n", ""),
+            (home, "            home.release(ShardId::HOME, &unlanded);\n", ""),
+            (home, "outstanding.range(..=marker.through)", "outstanding.range(marker.through..)"),
+            (regressions, "    home_s_writer_reopens_after_a_lost_append(true).await;\n", ""),
+            (regressions, "    home_s_writer_reopens_after_a_lost_append(false).await;\n", ""),
+            ("home's reopen regressions: the marker settles the end above every granted version and none stays outstanding",
+             "assert!(database.home.complete_through(ShardId::HOME, marker.version),", "assert!(true,"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_each_shard_s_flush_masks_its_files_and_home_logs_the_chain_s_punctures(self):
         # RTDB.Multi.ShardFlushErasure laws and Controls.

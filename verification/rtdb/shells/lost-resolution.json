@@ -19,6 +19,23 @@
         "a reopen holds the fence's epoch and answers the receipts of exactly the frames that landed, then catches up": "async\\s+fn\\s+reopen_lost\\(&mut\\s+self,\\s*before:\\s*Version\\)\\s*->\\s*Result<Vec<Receipt>>\\s*\\{\\s*self\\.pipeline\\.withdraw\\(\\);\\s*let\\s+reopened\\s*=\\s*self\\.port\\.reopen\\(self\\.shard,\\s*self\\.epoch,\\s*self\\.home_epoch,\\s*before,\\s*Vec::new\\(\\)\\)\\.await\\?;\\s*self\\.hold_epoch\\(reopened\\.epoch\\);\\s*self\\.uncertain\\s*=\\s*false;\\s*let\\s+mut\\s+receipts\\s*=\\s*Vec::new\\(\\);\\s*for\\s+frame\\s+in\\s+reopened\\.landed\\s*\\{[\\s\\S]*?receipts\\.extend\\(self\\.pipeline\\.recover_decoded\\(at\\.0,\\s*record\\)\\?\\);\\s*\\}\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*self\\.catch_up\\(\\)\\.await\\?;",
         "a lost control frame counts as landed only where the reopen found the stream at its grant, and a failed reopen leaves the writer uncertain": "Err\\(error\\)\\s*if\\s*is_definite\\(&error\\)\\s*=>\\s*Err\\(error\\),\\s*Err\\(error\\)\\s*=>\\s*match\\s+self\\.reopen_lost\\(before\\)\\.await\\s*\\{\\s*Ok\\(_\\)\\s*if\\s+self\\.last_frame\\.is_some_and\\(\\|\\(last,\\s*_\\)\\|\\s*last\\s*>=\\s*grant\\.version\\)\\s*=>\\s*\\{\\s*self\\.settle_live\\(\\);\\s*Ok\\(\\(\\)\\)\\s*\\}\\s*Ok\\(_\\)\\s*=>\\s*Err\\(error\\),\\s*Err\\(_\\)\\s*=>\\s*\\{\\s*self\\.uncertain\\s*=\\s*true;\\s*Err\\(error\\)\\s*\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "home's reopen settles its own end before reading it, and no granted home version stays outstanding": "let\\s+epoch\\s*=\\s*if\\s+shard\\s*==\\s*ShardId::HOME\\s*\\{(?:\\s*//[^\\n]*)*\\s*let\\s+home\\s*=\\s*self\\.this\\.upgrade\\(\\)[^;]*;\\s*let\\s+marker\\s*=\\s*home\\.append_marker\\(\\)\\.await\\?;\\s*let\\s+unlanded:\\s*Vec<Version>\\s*=\\s*self\\.lock\\(\\)\\.outstanding\\.get\\(&ShardId::HOME\\)\\s*\\.map\\(\\|outstanding\\|\\s*outstanding\\.range\\(\\.\\.=marker\\.through\\)\\.copied\\(\\)\\.collect\\(\\)\\)\\.unwrap_or_default\\(\\);\\s*home\\.release\\(ShardId::HOME,\\s*&unlanded\\);\\s*epoch\\s*\\}\\s*else\\s*\\{[\\s\\S]*?\\};\\s*let\\s+landed\\s*=\\s*self\\.log\\.stream_end\\(shard,\\s*after\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/tests/lost_global.rs"
+      ],
+      "require": {
+        "home's reopen regressions: a landed frame is read after the marker, and an unlanded one's versions are released": "async\\s+fn\\s+home_s_reopen_settles_its_own_end_with_a_marker_and_reads_the_frame_that_landed\\(\\)\\s*\\{\\s*home_s_writer_reopens_after_a_lost_append\\(true\\)\\.await;\\s*\\}[\\s\\S]*?async\\s+fn\\s+home_s_reopen_releases_the_versions_of_a_lost_append_that_never_landed\\(\\)\\s*\\{\\s*home_s_writer_reopens_after_a_lost_append\\(false\\)\\.await;\\s*\\}",
+        "home's reopen regressions: the marker settles the end above every granted version and none stays outstanding": "assert!\\(marker\\.version\\s*>\\s*second,[^;]*;\\s*assert!\\(rtdb_fold_persisted::sections::is_idle_marker\\(&marker\\.record,\\s*&marker\\.sections\\),[^;]*;\\s*assert!\\(database\\.home\\.complete_through\\(ShardId::HOME,\\s*marker\\.version\\),"
+      }
     }
   ]
 }
