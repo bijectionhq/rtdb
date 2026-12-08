@@ -881,7 +881,7 @@ impl FlushRead<'_> {
     /// newest masking position at or below it and the fork depth the fold carries, before the `RootPublish` is appended.
     /// The log checkpoints the root's bytes at `through` first (IDEAL §0.2), and the object carries that checkpoint as
     /// its basis: one checkpoint per root.
-    async fn put_root_object(&self, writer_epoch: AppendAuthority, root_publish: RootPublish, depth: u32) -> Result<()> {
+    pub(super) async fn put_root_object(&self, writer_epoch: AppendAuthority, root_publish: RootPublish, depth: u32) -> Result<()> {
         let (frontier, through) = (root_publish.frontier, Lsn(root_publish.through.0));
         let last_masking = self.last_masking().await?.min(through);
         let root = RootRef { root_publish, through, last_masking, depth };

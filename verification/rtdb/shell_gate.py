@@ -1704,6 +1704,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_home_s_shard_path_flush_publishes_a_covering_root_checkpoint(self):
+        shell = "home-trim"
+        law = "home's shard-path flush publishes a covering root checkpoint"
+        for original, replacement in (
+            ("            Ok(epoch) => match self.publish_home_checkpoint(epoch).await {\n                Ok(()) => self.flush_writer()",
+             "            Ok(epoch) => match Ok::<(), Anomaly>(()) {\n                Ok(()) => self.flush_writer()"),
+            ("self.flush_read().put_root_object(epoch, newest.root_publish.clone(), depth).await",
+             "Ok(())"),
+            ("newest_checkpoint(self.store.as_ref(), self.options.database).await?\n            .is_some_and",
+             "newest_checkpoint(self.store.as_ref(), self.options.database).await?\n            .is_none_and"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_an_unrooted_shard_is_rooted_below_its_batch_s_first_frame(self):
         shell = "trim-root"
         rooted = "an unrooted shard is rooted below its batch's first frame"

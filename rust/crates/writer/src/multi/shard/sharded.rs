@@ -1030,13 +1030,32 @@ impl WriterCore {
         }
         let ceiling = logkeeper_contract::Lsn(point.0 - 1);
         let result = match self.authority() {
-            Ok(epoch) => self.flush_writer().drop_covered_segments_through(epoch, ceiling).await,
+            Ok(epoch) => match self.publish_home_checkpoint(epoch).await {
+                Ok(()) => self.flush_writer().drop_covered_segments_through(epoch, ceiling).await,
+                Err(error) => Err(error),
+            },
             Err(error) => Err(error),
         };
         if let Err(error) = result {
             tracing::warn!(code = %error.code, database = %self.options.database, trim_point = point.0,
                 "Home's shared log was not trimmed below the stage-1 trim point; the next flush round tries again");
         }
+    }
+
+    /// Writes the root object of home's newest `RootPublish` on the log's checkpoint at its `through`, as today's flush
+    /// does before it appends one ([`FlushRead::put_root_object`]), unless a root object's checkpoint already covers it.
+    /// Home's shard-path flush appends its root group whole, so the checkpoint is taken once the group is durable; a
+    /// drop of home's log needs the checkpoint to cover what it drops (`newest_checkpoint`), and without it drops nothing.
+    async fn publish_home_checkpoint(&mut self, epoch: super::super::AppendAuthority) -> Result<()> {
+        self.refresh().await?;
+        let Some((_, newest)) = self.state().root_publishes.clone() else { return Ok(()) };
+        let covered = rtdb_fold_persisted::placed_roots::newest_checkpoint(self.store.as_ref(), self.options.database).await?
+            .is_some_and(|checkpoint| checkpoint.through.0 >= newest.root_publish.through.0);
+        if covered {
+            return Ok(());
+        }
+        let depth = self.state().transactions.head().meta.fork_depth();
+        self.flush_read().put_root_object(epoch, newest.root_publish.clone(), depth).await
     }
 
     /// Re-reads the ledgers once the roots are written, as today's root does after its root object is written: where
