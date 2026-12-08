@@ -1597,6 +1597,38 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_resumed_home_grants_above_the_log_under_a_later_epoch(self):
+        shell = "home-resume"
+        for law, original, replacement in (
+            ("the runtime's home resumes above the newest stream head at its head's time, and not at one shard",
+             "HomeResume::after(last, Some(durable.head().cut().system_time))", "HomeResume::after(last, None)"),
+            ("the runtime's home resumes above the newest stream head at its head's time, and not at one shard",
+             "let last = match streams.values().copied().max() {", "let last = match streams.values().copied().min() {"),
+            ("a home resumed below the home epoch its log names is refused",
+             "if home_epoch.0 < resume.home_epoch {", "if false {"),
+            ("a reseated home runs above the old home's epoch and every epoch the log names",
+             "WriterEpoch(previous.home_epoch().0.max(resume.home_epoch).saturating_add(1))", "previous.home_epoch()"),
+            ("an ask or a batch is answered only under home's current epoch",
+             "home_epoch == home && if shard == ShardId::HOME {", "if shard == ShardId::HOME {"),
+            ("of_frames folds home's Place records in version order",
+             "        home_frames.sort_by_key(|(version, ..)| *version);\n", ""),
+            ("of_frames takes the highest version, time and home epoch its log names",
+             "resume.home_epoch = resume.home_epoch.max(home_epoch);", "resume.home_epoch = home_epoch;"),
+            ("a resumed home's sequencer starts above the log's version and its predecessor at the log's time, both raised to the lease",
+             "let last = lease.map_or(last, |lease| last.max(Version(lease.through_version)));", "let last = last;"),
+            ("raise_time only raises the predecessor",
+             "state.previous = Some(state.previous.map_or(time, |previous| previous.max(time)));", "state.previous = Some(time);"),
+            ("home's sequencer grants from its last version's successor",
+             "Version(self.last.0.checked_add(1).ok_or_else(exhausted)?)", "Version(self.last.0)"),
+            ("every opened shard takes home's stream head as its globals mark and raises home's time before the runtime runs",
+             "        let globals_through = home.stream_head(ShardId::HOME).unwrap_or(Version(0));\n        for shard in opened {",
+             "        let globals_through = Version(0);\n        for shard in opened {"),
+            ("every opened shard takes home's stream head as its globals mark and raises home's time before the runtime runs",
+             "            home.raise_time(writer.head().cut().system_time);\n            home.raise_commit_ts(writer.head().meta.census_fold().moment_time());\n            if let Some(root) = listed",
+             "            home.raise_commit_ts(writer.head().meta.census_fold().moment_time());\n            if let Some(root) = listed"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_shard_reader_reads_under_the_epoch_its_writer_holds_now(self):
         shell = "reader-epoch"
         for law, original, replacement in (
