@@ -22,11 +22,15 @@ until one of these happens:
 - `v`'s append is lost (see the question below).
 Nothing else disarms it: an earlier frame of home's, or any event of another shard.
 (b) The deadline is judged against `max(sample, granted time)`: a write granted at or after its `before` is refused
-with no effects. An expired record gates nothing (`gates_shard_grants`), so `ships_to_shards` is false and it never
-joins `globals`. An admitted record ships exactly when it is of the visible class.
-(c) A shard-scope replay (`Committed::fold_global`, `fold_global_effects`) folds nothing of an expired record. For a
-record that ships, it folds exactly what the live shard's `apply_global` applies: the metadata effects that address no
-table, and the declared placements.
+with no effects. An expired record gates nothing (`gates_shard_grants`) and folds nothing on shards (`folds_on_shards`),
+so `ships_to_shards` is false and it never joins `globals`. An admitted record ships exactly when it gates shard grants
+or a shard's replay folds it (design-partner ruling 2026-12-08): a retention-only record (`SetHistoryWindow`, a pin, an
+unaddressed hold) ships without gating, and arms nothing beyond what `may_gate` armed at its grant
+(`a_retention_only_record_ships_without_gating`).
+(c) A shard-scope replay (`Committed::fold_global`, `fold_global_effects`) folds nothing of an expired record, and for
+every record it folds exactly what the live shard's `apply_global` applies: the metadata effects that address no table,
+and the declared placements (`a_live_shard_and_a_replay_agree_on_every_record`). A record that does not ship carries
+none of them.
 (d) `HomeResume::of_frames` sorts home's frames by version and keeps those that ship. The live list is `append_group`'s
 `globals.push` in landing order. Home's frames land in rising version order (`RTDB.Multi.GroupCommit`), so before any
 trim the two lists are equal.
@@ -34,16 +38,20 @@ trim the two lists are equal.
 
 question (recorded in PROOF-TASKS.md): a lost append of home's group settles `v` (`settle_home([*version])` in the
 `Err` arm of `append_group`) without pushing the record to `globals`. If the frame did land, every other shard is then
-granted above `v` without receiving the record, until a resumed home rebuilds it from the log. Separately, a replay
-folds a retention-only record (`SetHistoryWindow`, a pin, an unaddressed hold), which never ships, so the live shard
-and its replay disagree on it. (c) is therefore proved for records that ship, and for records that carry no retention
-effect.
+granted above `v` without receiving the record, until a resumed home rebuilds it from the log (the lost-append task
+replaces this case). The retention-only case of the same question is closed by `folds_on_shards`.
+
+`folds_on_shards`' declared-placement clause is subsumed by `gates_shard_grants`, whose `Effect::Place` arm already
+gates (and ships) every transaction that declares a placement (`Transaction::declared_placements` lists exactly its
+`Effect::Place` effects): dropping that clause alone changes no record's shipping
+(`the_placement_clause_is_subsumed_by_the_gate`).
 
 Production correspondence (`shells/timed-global.json`):
 - `rust/crates/tx/src/transact/decide.rs`: `decision_time = now.max(cut.system_time)`, the `time >= before` refusal
   `rtdb/window-expired`, a caller error refused with `Vec::new()` effects (`decideAt`).
 - `rust/crates/value/src/error.rs`: `is_caller_error` includes `Conflict`.
-- `rust/crates/tx/src/log_entry.rs`: `gates_shard_grants`, `sections_masking` (`gates`).
+- `rust/crates/tx/src/log_entry.rs`: `gates_shard_grants`, `sections_masking` (`gates`), `folds_on_shards`
+  (`foldsOnShards`).
 - `rust/crates/tx/src/replay.rs`: `fold_global`'s `TxBatch` arm, `fold_global_effects` (`replayFolds`).
 - `rust/crates/writer/src/multi/shard/writer.rs`: `ShardWriter::apply_global`'s `TxBatch` arm (`liveApplies`),
   `may_gate`.
@@ -87,9 +95,6 @@ def gatesEff : Eff → Bool
 folds nothing, so it gates exactly when some effect masks, places or defines. -/
 def gates (effects : List Eff) : Bool := effects.any gatesEff
 
-/-- `ships_to_shards` on a transaction frame: neither `Prepare`, `Stream` nor `VersionLease`, so the gate test alone. -/
-def ships (effects : List Eff) : Bool := gates effects
-
 /-- What `fold_global_effects` and `apply_global` fold of one effect: a metadata effect that addresses no table, or a
 declared placement. -/
 def globalEff : Eff → Bool
@@ -97,6 +102,13 @@ def globalEff : Eff → Bool
   | .retention => true
   | .place => true
   | _ => false
+
+/-- `folds_on_shards`: some metadata effect addresses no table, or the transaction declares a placement. -/
+def foldsOnShards (effects : List Eff) : Bool := effects.any globalEff
+
+/-- `ships_to_shards` on a transaction frame: neither `Prepare`, `Stream` nor `VersionLease`, so it ships iff it gates
+shard grants or a shard's replay folds it. -/
+def ships (effects : List Eff) : Bool := gates effects || foldsOnShards effects
 
 def globalFold (effects : List Eff) : List Eff := effects.filter globalEff
 
@@ -159,12 +171,18 @@ theorem an_expired_record_gates_nothing {w : Timed} {granted : Nat} (late : expi
   rfl
 
 theorem an_expired_record_never_ships {w : Timed} {granted : Nat} (late : expired w granted = true) :
-    ships (decideAt w granted).2 = false :=
-  an_expired_record_gates_nothing late
+    ships (decideAt w granted).2 = false := by
+  rw [an_expired_write_is_refused_with_no_effects late]
+  rfl
 
+/-- Restated (design-partner ruling 2026-12-08): an admitted record ships exactly when it gates shard grants or a
+shard's replay folds it. -/
 theorem an_admitted_record_ships_exactly_when_it_is_of_the_visible_class {w : Timed} {granted : Nat}
-    (inTime : expired w granted = false) : ships (decideAt w granted).2 = gates w.effects := by
-  simp [decideAt, inTime, ships]
+    (inTime : expired w granted = false) :
+    ships (decideAt w granted).2 = (gates w.effects || foldsOnShards w.effects) := by
+  have admitted : (decideAt w granted).2 = w.effects := by simp [decideAt, inTime]
+  rw [admitted]
+  rfl
 
 /-! ## (c) The live shard and a shard-scope replay -/
 
@@ -196,37 +214,52 @@ theorem an_unshipped_record_defines_and_places_nothing {effects : List Eff} (uns
   | false => rfl
   | true =>
     have anyTrue : effects.any gatesEff = true := List.any_eq_true.mpr ⟨e, he, hg⟩
-    have shipped : ships effects = true := anyTrue
+    have shipped : ships effects = true := by
+      simp only [ships, gates, anyTrue, Bool.true_or]
     rw [unshipped] at shipped
     cases shipped
 
-theorem a_live_shard_and_a_replay_agree_without_a_retention_effect {effects : List Eff}
-    (noRetention : ∀ e ∈ effects, e ≠ .retention) : liveApplies effects = replayFolds effects := by
+/-- A record that does not ship carries nothing a shard folds. -/
+theorem an_unshipped_record_folds_nothing_on_shards {effects : List Eff} (unshipped : ships effects = false) :
+    globalFold effects = [] := by
+  unfold globalFold
+  rw [List.filter_eq_nil_iff]
+  intro e he folded
+  have anyTrue : effects.any globalEff = true := List.any_eq_true.mpr ⟨e, he, folded⟩
+  have shipped : ships effects = true := by
+    simp only [ships, foldsOnShards, anyTrue, Bool.or_true]
+  rw [unshipped] at shipped
+  cases shipped
+
+/-- (c) The live shard and a shard-scope replay fold the same of every record of home's stream. -/
+theorem a_live_shard_and_a_replay_agree_on_every_record (effects : List Eff) :
+    liveApplies effects = replayFolds effects := by
   cases hs : ships effects with
   | true => exact a_live_shard_and_a_replay_agree_on_a_record_that_ships hs
   | false =>
-    have quiet := an_unshipped_record_defines_and_places_nothing hs
-    have empty : globalFold effects = [] := by
-      unfold globalFold
-      rw [List.filter_eq_nil_iff]
-      intro e he
-      have hq := quiet e he
-      have hr := noRetention e he
-      revert hq hr
-      cases e <;> simp [gatesEff, globalEff]
+    have empty := an_unshipped_record_folds_nothing_on_shards hs
     simp [liveApplies, replayFolds, hs, empty]
 
-/-- Home's timed write, decided at its grant: the live shard and a replay agree whether it expired or not, provided its
-effects carry no retention change (see the question). -/
-theorem a_live_shard_and_a_replay_agree_on_home_s_timed_record {w : Timed} {granted : Nat}
-    (noRetention : ∀ e ∈ w.effects, e ≠ .retention) :
-    liveApplies (decideAt w granted).2 = replayFolds (decideAt w granted).2 := by
-  cases late : expired w granted with
-  | true => exact a_live_shard_and_a_replay_agree_on_an_expired_record late
-  | false =>
-    have h : (decideAt w granted).2 = w.effects := by simp [decideAt, late]
-    rw [h]
-    exact a_live_shard_and_a_replay_agree_without_a_retention_effect noRetention
+theorem a_live_shard_and_a_replay_agree_without_a_retention_effect {effects : List Eff}
+    (noRetention : ∀ e ∈ effects, e ≠ .retention) : liveApplies effects = replayFolds effects :=
+  a_live_shard_and_a_replay_agree_on_every_record effects
+
+/-- Home's timed write, decided at its grant: the live shard and a replay agree whether it expired or not, a retention
+change included. -/
+theorem a_live_shard_and_a_replay_agree_on_home_s_timed_record {w : Timed} {granted : Nat} :
+    liveApplies (decideAt w granted).2 = replayFolds (decideAt w granted).2 :=
+  a_live_shard_and_a_replay_agree_on_every_record _
+
+/-- A retention-only record gates no grant, ships to every shard, and the live shard and a replay fold it alike. -/
+theorem a_retention_only_record_ships_without_gating :
+    gates [.retention] = false ∧ ships [.retention] = true ∧ liveApplies [.retention] = replayFolds [.retention] := by
+  decide
+
+/-- `folds_on_shards`' declared-placement clause is subsumed by the gate: a record with a `Place` effect gates, so it
+ships whether or not that clause is there. -/
+theorem the_placement_clause_is_subsumed_by_the_gate {effects : List Eff} (placed : Eff.place ∈ effects) :
+    gates effects = true :=
+  List.any_eq_true.mpr ⟨.place, placed, rfl⟩
 
 /-! ## (a), (e) The gate over home's events -/
 
@@ -275,6 +308,14 @@ def step (g : Gate) (e : Event) : Gate :=
 theorem a_granted_global_is_armed (v : Nat) (g : Gate) : v ∈ (arm v g).armed := by
   show v ∈ v :: g.armed
   exact List.mem_cons_self
+
+/-- No event of home's arms a version, whatever its frame ships: only `grant_for` arms one (`may_gate`), so a
+retention-only record that ships arms nothing beyond what its grant armed. -/
+theorem no_event_arms_a_version (g : Gate) (e : Event) : ∀ v ∈ (step g e).armed, v ∈ g.armed := by
+  intro v hv
+  have kept : v ∈ settle g.armed (settled g.outstanding e) := hv
+  unfold settle at kept
+  exact List.mem_of_mem_filter kept
 
 theorem a_granted_global_shuts_the_gate (v : Nat) (g : Gate) {shard : Nat} (notHome : shard ≠ home) :
     mayGrant shard (arm v g).armed = false :=
@@ -427,11 +468,6 @@ theorem a_lost_append_opens_the_gate {g : Gate} {v : Nat} {vs : List Nat} (hv : 
   show v ∉ settle g.armed (settled g.outstanding (.lost vs))
   exact RTDB.Multi.GlobalGate.a_settled_version_leaves_the_gate hv
 
-/-- A retention-only record never ships, yet a replay folds it. -/
-theorem a_retention_only_record_is_folded_by_a_replay_but_never_shipped :
-    liveApplies [.retention] = [] ∧ replayFolds [.retention] = [.retention] := by
-  decide
-
 /-! ## Controls -/
 
 namespace Controls
@@ -476,6 +512,17 @@ def settledWithoutPassing (outstanding : List Nat) : Event → List Nat
 
 theorem not_passing_keeps_a_hole_armed_for_ever :
     settle [3] (settledWithoutPassing [3] (.land 5)) = [3] ∧ (step ⟨[3], [3]⟩ (.land 5)).armed = [] := by
+  decide
+
+/-- Mutation: `folds_on_shards` without its metadata clause (or `ships_to_shards` shipping only what gates): a
+retention-only record is then folded by a replay and never shipped. -/
+def shipsGatingOnly (effects : List Eff) : Bool := gates effects
+
+def liveAppliesGatingOnly (effects : List Eff) : List Eff := if shipsGatingOnly effects then globalFold effects else []
+
+theorem shipping_only_what_gates_disagrees_on_a_retention_only_record :
+    liveAppliesGatingOnly [.retention] = [] ∧ replayFolds [.retention] = [.retention] ∧
+      liveApplies [.retention] = [.retention] := by
   decide
 
 /-- Mutation: a resumed home ships every frame of home's. -/
