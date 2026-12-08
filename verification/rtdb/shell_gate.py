@@ -1679,6 +1679,60 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_every_write_kind_runs_on_its_shard_writer_at_n_above_one(self):
+        # RTDB.Multi.WriteKinds laws and Controls.
+        shell = "write-kinds"
+        window = "a write is decided at its grant, its window judged on the witnessed lower bound where it names a not_before and its floor raised to it otherwise"
+        cross = "a timed write or one doing anything but row work is refused across shards"
+        for law, original, replacement in (
+            (window, "let floor = floor.max(grant.witnessed_lo);\n            // A write with", "let floor = floor;\n            // A write with"),
+            (window, "let window_now = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };",
+             "let window_now = floor;"),
+            (window, "let window_now = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };",
+             "let window_now = if request.window.not_before.is_some() { grant.commit_ts } else { floor };"),
+            ("an appended decision lies at exactly its granted version",
+             "if position != grant.version.0 {\n                        return Err(Anomaly::fault(\"rtdb/transaction-order\", \"A decision appends at the version it was granted\"));\n                    }\n                    frames.push",
+             "frames.push"),
+            ("a write not yet in its window releases its version and writes no frame",
+             "Ok(Decision::NotYet { retry_after }) => {\n                    released.push(grant.version);",
+             "Ok(Decision::NotYet { retry_after }) => {"),
+            ("a shard admits a request only at its anchor's owner, and one doing anything but row work only on home",
+             "if self.shard != ShardId::HOME && home_only(request) {", "if false && home_only(request) {"),
+            ("a cross-shard write runs alone, after the batch before it",
+             "                    if !batch.is_empty() {\n                        replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);\n                    }\n                    replies.push(self.transact_cross(",
+             "                    replies.push(self.transact_cross("),
+            ("a granted serving write's grant must outlive its admission", "if now >= *expiry", "if now > *expiry"),
+            ("a cross-shard decision reads every other shard at the version below its own",
+             "before: Version(version.0.saturating_sub(1))", "before: version"),
+            (cross, "if request.window.before.is_some() {\n            return Err(Anomaly::unsupported(SHARD_CROSS_SHARD,",
+             "if false {\n            return Err(Anomaly::unsupported(SHARD_CROSS_SHARD,"),
+            ("a cross-shard decision judges its window as a shard's does",
+             "let floor = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };",
+             "let floor = floor;"),
+            ("each participant's share holds the decision's effects at the places it owns",
+             "tx.retaining_places(&head, |place| placement.owner(place).shard == shard)?",
+             "tx.retaining_places(&head, |_place| true)?"),
+            ("every write asks the observed time and no terminal", "time: TimeReq::Observed(floor.0), global }",
+             "time: TimeReq::Observed(floor.0), global: true }"),
+            ("home grants an ordinary batch one version per write, no terminal",
+             "time: ask.time, slots: Slots::One,", "time: ask.time, slots: Slots::Framed,"),
+            ("a request doing anything but row work is routed to home, any other to its anchor's owner",
+             "if home_only(transact) { ShardId::HOME } else { self.home.route(transact.anchor).shard }",
+             "self.home.route(transact.anchor).shard"),
+            ("at N > 1 a scoped write is refused and every other write kind goes to its shard writer; at N = 1 none of this runs",
+             "Submission::Write(work) if work.scope.is_some() =>", "Submission::Write(work) if false =>"),
+            ("a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry",
+             "if self.keeper_time().await?.upper() >= expiry {", "if self.keeper_time().await?.lower() >= expiry {"),
+            ("an ungranted adapter submission must name home's writer epoch", "if epoch != home_epoch {", "if false {"),
+            ("a write whose not_before the window instant has not reached is not yet, with no decision",
+             "crate::decide::check_not_before(not_before, now)\n    {", "crate::decide::check_not_before(not_before, Timestamp::MAX)\n    {"),
+            ("the decision's time is the window instant raised to the grant's time",
+             "let decision_time = now.max(cut.system_time);", "let decision_time = now;"),
+            ("a deadline is judged at the decision's time, expired at or past it",
+             "if before.is_some_and(|before| time >= before) {", "if before.is_some_and(|before| sample >= before) {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_the_serving_layer_reads_across_shards_at_one_complete_version_and_its_feed_emits_each_version_once(self):
         # RTDB.Multi.ShardedServing laws and Controls; fresh_across's completeness is fresh-read's.
         shell = "sharded-serving"
