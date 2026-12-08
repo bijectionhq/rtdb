@@ -1873,7 +1873,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 ## Pass C1 — `Standing::step`
 
 - status: written f0ea10658f (Lean laws, ablation controls and `shells/standing.json`; RTDBTakeover not retired, see question)
-- C1-lifecycle-acts: claimed RT-sweep 2026-12-08 (source landed: 2b351218a1 resume, a49d53c14d suspend)
+- C1-lifecycle-acts: written adb43abee0 (source 2b351218a1 resume, a49d53c14d suspend; `RTDB.Cell.StandingActs`: the landed park's seat released before the exact report and hygiene, a resume retiring through the suspension's writer epoch and serving only after its successor's seat lands; three controls; the shell rules and mutants are the source commits' in `shells/standing.json`)
 - split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
 - files: `rust/crates/cell/src/standing.rs` (`Standing::step`), `rust/crates/cell/src/lifecycle/acts.rs` (`suspend`, `resume`) (lane cx-control).
 - obligation: `Standing::step` totality over `Live`, total refusal on `Ended`, quarantine blocking terminal seals, and Amendment 8 suspension invariants (no idle seat while `Suspended`, floor raises and pool moves preserving `SuspensionId`, `expected_head` CAS returning `(current_head, current_version, suspension_identity)` on mismatch).
