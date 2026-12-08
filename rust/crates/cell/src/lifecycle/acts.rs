@@ -207,6 +207,9 @@ pub trait HeadAuthority: Send + Sync {
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome>;
     /// Births `db` (`Heads::birth` → `Cold`); create-only, so a retry answers the birth that stands.
     async fn birth(&self, db: Db, plan: BirthPlan) -> Result<Born>;
+    /// Refuses an id anything ever used, read fresh: a head (an ended one is `PLANNED_ENDED`), a disposal
+    /// tombstone, or a birth root no head followed.
+    async fn require_unclaimed(&self, db: Db) -> Result<()>;
     /// Pass E's pure `derive` over `db`'s committed state, with or without a writer.
     async fn derive(&self, db: Db, disposition: Disposition) -> Result<DueSet>;
     /// Appends pass B's `Record::HistoryWindow` (an admitted window edit) on the writer this node holds of `db`,
@@ -550,7 +553,7 @@ mod tests {
 
     use super::*;
     use crate::due::{DuePurpose, PendingRelease, Release};
-    use crate::lifecycle::desk::{DropScope, LifecycleAct};
+    use crate::lifecycle::desk::{DropScope, IdClaim, LifecycleAct};
     use crate::records::{DatabaseClass, ForkDiscard, ForkDisposition};
     use crate::lifecycle::restore_points::RestorePoints;
     use crate::standing::Quarantine;
@@ -691,6 +694,13 @@ mod tests {
                 self.events.lock().push(format!("birth:{db}"));
             }
             Ok(Born { version: 1, lsn: 0, writer_epoch: 1, birth_bytes: db.0.as_bytes().to_vec() })
+        }
+
+        async fn require_unclaimed(&self, db: Db) -> Result<()> {
+            if self.births.lock().iter().any(|(born, _)| *born == db) {
+                return Err(Anomaly::new(AnomalyCategory::Forbidden, crate::decide::CLAIMED_ID_TAKEN, format!("{db} is used")));
+            }
+            Ok(())
         }
 
         async fn derive(&self, db: Db, disposition: Disposition) -> Result<DueSet> {
@@ -1020,7 +1030,7 @@ mod tests {
         let db = Db(Uuid::from_u128(21));
         let window = Duration::from_secs(3600);
 
-        let created = acts.act(LifecycleAct::Create { name: name("orders"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None }).await.unwrap();
+        let created = acts.act(LifecycleAct::Create { name: name("orders"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None, claim: IdClaim::First }).await.unwrap();
         assert_eq!(
             created,
             LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: Pool::new("p1"), birth_bytes: db.0.as_bytes().to_vec() }
@@ -1033,19 +1043,44 @@ mod tests {
         assert!(residency.get(db).is_none(), "a birth leaves no tenancy behind");
 
         trace.events.lock().clear();
-        let replayed = acts.act(LifecycleAct::Create { name: name("orders"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None }).await.unwrap();
+        let replayed = acts.act(LifecycleAct::Create { name: name("orders"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None, claim: IdClaim::First }).await.unwrap();
         assert_eq!(replayed, created);
         assert_eq!(*trace.events.lock(), vec![format!("birth-replayed:{db}"), "exact:v1".into(), "hygiene".into()]);
 
-        let other = acts.act(LifecycleAct::Create { name: name("billing"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None }).await.unwrap_err();
+        let other = acts.act(LifecycleAct::Create { name: name("billing"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None, claim: IdClaim::First }).await.unwrap_err();
         assert_eq!(other.code, crate::decide::CLAIMED_ID_TAKEN);
 
         let taken = acts
-            .act(LifecycleAct::Create { name: name("orders"), db: Db(Uuid::from_u128(23)), window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None })
+            .act(LifecycleAct::Create { name: name("orders"), db: Db(Uuid::from_u128(23)), window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None, claim: IdClaim::First })
             .await
             .unwrap_err();
         assert_eq!(taken.code, "rtdb/name-taken", "a name another database holds is never rebound by a birth");
         assert_eq!(records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value.serving(), Some(db));
+    }
+
+    #[tokio::test]
+    async fn a_first_claim_is_born_only_where_nothing_used_the_id_and_a_retry_finishes_its_attempt() {
+        let (_, acts, records, _) = harness((0, 0, Standing::default()));
+        let db = Db(Uuid::from_u128(24));
+        let window = Duration::from_secs(60);
+        let create = |claim| LifecycleAct::Create {
+            name: name("orders"),
+            db,
+            window,
+            class: DatabaseClass::Data,
+            census: CensusRegister::ungrouped(),
+            source: None,
+            claim,
+        };
+        acts.heads.birth(db, BirthPlan::Created { window, census: CensusRegister::ungrouped() }).await.unwrap();
+
+        let refused = acts.act(create(IdClaim::First)).await.unwrap_err();
+        assert_eq!(refused.code, crate::decide::CLAIMED_ID_TAKEN);
+        assert!(records.name(&Pool::new("p1"), "orders").await.unwrap().is_none(), "a refused claim binds nothing");
+
+        acts.act(create(IdClaim::Again)).await.unwrap();
+        assert_eq!(records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value.serving(), Some(db));
+        acts.act(create(IdClaim::First)).await.unwrap();
     }
 
     #[tokio::test]
@@ -1068,6 +1103,7 @@ mod tests {
                 class: DatabaseClass::Data,
                 census: CensusRegister::ungrouped(),
                 source: Some(source),
+                claim: IdClaim::First,
             })
             .await
             .unwrap();
@@ -1099,10 +1135,10 @@ mod tests {
         let (trace, acts, records, _) = harness((4, 10, Standing::default()));
         let ledger = Db(Uuid::from_u128(25));
         let window = Duration::from_secs(60);
-        acts.act(LifecycleAct::Create { name: name("journal"), db: ledger, window, class: DatabaseClass::Ledger, census: CensusRegister::ungrouped(), source: None }).await.unwrap();
+        acts.act(LifecycleAct::Create { name: name("journal"), db: ledger, window, class: DatabaseClass::Ledger, census: CensusRegister::ungrouped(), source: None, claim: IdClaim::First }).await.unwrap();
         assert_eq!(records.class(&Cell::new("c1"), ledger).await.unwrap(), DatabaseClass::Ledger);
         let reclassed = acts
-            .act(LifecycleAct::Create { name: name("journal"), db: ledger, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None })
+            .act(LifecycleAct::Create { name: name("journal"), db: ledger, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None, claim: IdClaim::First })
             .await
             .unwrap_err();
         assert_eq!(reclassed.code, crate::decide::CLAIMED_ID_TAKEN);

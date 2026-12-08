@@ -431,6 +431,14 @@ impl LifecycleRequest {
     }
 }
 
+/// Whether a create's planned id is claimed by this dispatch: the first dispatch of a receipt claims it, and is
+/// born only where nothing ever used it; a retry of the receipt finds what its earlier attempt made and finishes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IdClaim {
+    First,
+    Again,
+}
+
 /// Typed `Act` dispatched from [`LifecycleDesk`] to the holding node's `LifecycleActs`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LifecycleAct {
@@ -441,6 +449,7 @@ pub enum LifecycleAct {
         class: DatabaseClass,
         census: CensusRegister,
         source: Option<SourceDeclaration>,
+        claim: IdClaim,
     },
     Fork { child: DatabaseName, db: Db, parent: Db, cut_position: u64, filter: Option<ForkFilter>, window: Duration },
     DiscardFork { child: Db, order: ForkDiscard },
@@ -464,6 +473,18 @@ pub enum LifecycleAct {
     BindSource { name: DatabaseName, db: Db, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<Cursor> },
     /// `retry_key` is the request's fingerprint: the writer's own `UnbindSource` is idempotent under it.
     UnbindSource { name: DatabaseName, db: Db, retry_key: Vec<u8> },
+}
+
+impl LifecycleAct {
+    /// This act as a retry of its receipt dispatches it: a create no longer claims its id.
+    fn retried(self) -> Self {
+        match self {
+            Self::Create { name, db, window, class, census, source, .. } => {
+                Self::Create { name, db, window, class, census, source, claim: IdClaim::Again }
+            }
+            other => other,
+        }
+    }
 }
 
 /// A lifecycle read the holding node answers from the committed head or its writer (Pass C §3.2:
@@ -589,6 +610,7 @@ impl LifecycleDesk {
                     class: *class,
                     census: census.clone(),
                     source: source.clone(),
+                    claim: IdClaim::First,
                 }
             }
             LifecycleRequest::Fork { parent_db, cut_position, filter, child, history_window, planned, .. } => {
@@ -740,6 +762,8 @@ impl LifecycleDesk {
             ReceiptAdmissionStep::Replay(outcome) => return Ok(outcome),
             ReceiptAdmissionStep::Dispatch => {}
         }
+        // A receipt this admission did not create is a retry: its create's id was claimed by an earlier attempt.
+        let act = if created_fresh { act } else { act.retried() };
 
         // Dispatch typed Act to the holding pool node; if a concurrent retry won `finish_receipt`,
         // answer from the recorded receipt rather than the losing caller's outcome.
@@ -881,6 +905,45 @@ mod tests {
                 other => panic!("unexpected act {other:?}"),
             }
         }
+    }
+
+    struct FlakyDispatcher(parking_lot::Mutex<Vec<IdClaim>>);
+    #[async_trait]
+    impl ActDispatcher for FlakyDispatcher {
+        async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+            let LifecycleAct::Create { db, claim, .. } = act else { panic!("unexpected act {act:?}") };
+            let mut claims = self.0.lock();
+            claims.push(claim);
+            if claims.len() == 1 {
+                return Err(Anomaly::unavailable("the first attempt's answer was lost"));
+            }
+            Ok(LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: pool.clone(), birth_bytes: Vec::new() })
+        }
+        async fn read(&self, _pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+            panic!("unexpected read {read:?}")
+        }
+    }
+
+    #[tokio::test]
+    async fn a_create_claims_its_id_on_its_receipts_first_dispatch_only() {
+        let records = ControlRecords::new(Arc::new(MemoryStore::default()));
+        let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
+        let dispatcher = Arc::new(FlakyDispatcher(parking_lot::Mutex::new(Vec::new())));
+        let desk = LifecycleDesk::new(Cell::new("c1"), records, policy, 30_000, Arc::new(AllowAll), dispatcher.clone());
+        let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
+        let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "claim-1".into() };
+        let request = LifecycleRequest::Create {
+            name: DatabaseName::parse("orders").unwrap(),
+            pool: Pool::new("p1"),
+            history_window: None,
+            planned: Db(Uuid::from_u128(12)),
+            class: DatabaseClass::Data,
+            census: CensusRegister::ungrouped(),
+            source: None,
+        };
+        desk.admit(&caller, &key, 1_000, request.clone()).await.unwrap_err();
+        desk.admit(&caller, &key, 1_001, request).await.unwrap();
+        assert_eq!(*dispatcher.0.lock(), vec![IdClaim::First, IdClaim::Again]);
     }
 
     #[tokio::test]

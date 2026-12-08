@@ -132,6 +132,10 @@ impl HeadAuthority for NodeHeads {
         self.seats.birth(db, &plan).await
     }
 
+    async fn require_unclaimed(&self, db: Db) -> Result<()> {
+        self.seats.require_unclaimed(db).await
+    }
+
     async fn derive(&self, db: Db, disposition: Disposition) -> Result<DueSet> {
         self.seats.derive(db, disposition).await
     }

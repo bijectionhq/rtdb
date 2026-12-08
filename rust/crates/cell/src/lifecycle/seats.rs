@@ -749,6 +749,23 @@ impl Seats {
     // ---------------------------------------------------------------------------------------------
     // Births
 
+    /// Refuses an id anything ever used, read fresh: a head (an ended one is [`decide::PLANNED_ENDED`]), a
+    /// disposal tombstone, or a birth root that no head followed.
+    pub async fn require_unclaimed(&self, db: Db) -> Result<()> {
+        let name = db.to_string();
+        if let Some(existing) = self.observe(db).await? {
+            return Err(decide::claim_refused(&name, db, &existing.head.value));
+        }
+        let storage = self.databases.storage();
+        if storage.disposed(db.0).await? {
+            return Err(Anomaly::new(AnomalyCategory::Conflict, decide::PLANNED_ENDED, format!("{name} is disposed")));
+        }
+        if storage.newest_root(db.0).await?.is_some() {
+            return Err(Anomaly::new(AnomalyCategory::Forbidden, decide::CLAIMED_ID_TAKEN, format!("{name} has a birth root")));
+        }
+        Ok(())
+    }
+
     /// Births `db` `Cold` with no writer. Create-only: a head already there is the birth that stands, and a
     /// retry answers it.
     pub async fn birth(&self, db: Db, plan: &super::acts::BirthPlan) -> Result<super::acts::Born> {
