@@ -2184,6 +2184,31 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_the_stage_one_trim_keeps_every_replay_and_bounds_home_s_log(self):
+        shell = "stage-one-trim"
+        for law, original, replacement in (
+            ("a replay starts after its root while its shard has a frame above it, and at the tail otherwise",
+             "{ after } else { self.tail }", "{ after } else { after }"),
+            ("a shard over U must flush, and the laggard past 2U",
+             " || Some(shard) == laggard).collect()", ").collect()"),
+            ("home, every shard below 2U, and the laggard are admitted; any other shard past 2U is refused",
+             " || self.laggard() == Some(shard) {", " {"),
+            ("home, every shard below 2U, and the laggard are admitted; any other shard past 2U is refused",
+             "if shard == ShardId::HOME || self.above()", "if self.above()"),
+            ("a refused batch's versions are released at home before the refusal",
+             "            self.port.submit(release).await?;\n", ""),
+            ("a root never moves back", "*root = (*root).max(through);", "*root = through;"),
+            ("the trim point is the least replay start, at most the tail",
+             ".min().unwrap_or(self.tail).min(self.tail)", ".max().unwrap_or(self.tail).min(self.tail)"),
+            ("the log above the trim point is every frame at or above it",
+             "self.frames.range(self.trim_point()..)", "self.frames.range(..)"),
+            ("the laggard is the first shard at the least replay start below the tail",
+             "            .filter(|&shard| self.replay_start(shard) < self.tail)\n", ""),
+            ("enforce flushes every shard must_flush names and records its root",
+             "            self.rooted(&root);\n            roots.push(root);", "            roots.push(root);"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_shard_writer_judges_not_before_on_the_keeper_witnessed_lower_bound(self):
         shell = "window-pending"
         single = "a shard writer judges a write's not_before on its grant's keeper-witnessed lower bound"

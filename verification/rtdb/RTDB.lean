@@ -55,6 +55,7 @@ import RTDB.Multi.ReceiptHandoff
 import RTDB.Multi.MultiplexedReplay
 import RTDB.Multi.RootChain
 import RTDB.Multi.ReaderEpoch
+import RTDB.Multi.StageOneTrim
 import RTDB.Serve.DropDeadline
 import RTDB.Serve.InheritedRestore
 import RTDB.Serve.ForkBirthRetention
