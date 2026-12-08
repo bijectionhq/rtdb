@@ -15,7 +15,7 @@ pub use domain::{
     TerminalRetentionReader, WorkerDirectory,
 };
 pub use multi::{
-    Drained, EquivocationReport, Narrowing, ScopeRef, SeatGrant, WriterAdmission, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, EraseSite, MultiOptions, Parked, PlannedPublisher, Role, WriterHandle, WriterStatus,
+    Drained, EquivocationReport, FollowerSeed, Narrowing, ScopeRef, SeatGrant, WriterAdmission, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, EraseSite, MultiOptions, Parked, PlannedPublisher, Role, WriterHandle, WriterStatus,
 };
 pub use multi::page_cache;
 pub use multi::fork::{FORK_UNCHECKPOINTED, ForkOrigin, ForkPoint};

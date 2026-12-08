@@ -6,11 +6,13 @@
 //! the `Follower` by value so the lifecycle Active Object can pass it into `Writer::open`.
 //! Read-only nodes use this module without depending on `rtdb-writer`.
 
+use std::sync::Arc;
+
 use logkeeper_contract::Lsn;
-use rtdb_fold_persisted::head::HeadState;
+use rtdb_fold_persisted::{head::HeadState, ledger::erase_ledger::ErasureReader};
 use rtdb_tx::follower::Follower;
 use rtdb_value::{
-    coord::WriterEpoch,
+    coord::{Cut as Basis, WriterEpoch},
     error::{Anomaly, AnomalyCategory, Result},
 };
 use tokio::sync::{mpsc, oneshot, watch};
@@ -28,11 +30,21 @@ pub struct AppliedHead {
 }
 
 impl AppliedHead {
-    fn of(follower: &Follower) -> Self {
+    fn of(follower: &Follower, erasure: Option<&(Arc<ErasureReader>, usize)>) -> Self {
+        let head = follower.head().map(|head| match erasure {
+            Some((reader, ledger_bytes)) => {
+                let head = head.with_lineage_erasures(reader.current());
+                match reader.read_mark() {
+                    Some(ledgers) => head.with_erasure_reader(Arc::clone(reader), ledgers, *ledger_bytes),
+                    None => head,
+                }
+            }
+            None => head.clone(),
+        });
         Self {
             position: follower.position(),
             epoch: follower.epoch(),
-            head: follower.head().cloned(),
+            head,
             fault: follower.regressed().cloned(),
         }
     }
@@ -81,28 +93,52 @@ enum ReplicaCommand {
         end: Lsn,
         reply: oneshot::Sender<Result<HeadState>>,
     },
+    CatchUpProgress(oneshot::Sender<Result<(Basis, u64)>>),
     Promote(oneshot::Sender<Result<Follower>>),
 }
 
 /// Active Object driving a single database's passive [`Follower`].
 pub struct Replica {
     follower: Follower,
+    erasure: Option<(Arc<ErasureReader>, usize)>,
     applied: watch::Sender<AppliedHead>,
     commands: mpsc::Receiver<ReplicaCommand>,
 }
 
 impl Replica {
+    fn snapshot(&self) -> AppliedHead {
+        AppliedHead::of(&self.follower, self.erasure.as_ref())
+    }
+
     async fn run(mut self) {
         while let Some(command) = self.commands.recv().await {
             match command {
                 ReplicaCommand::CatchUpHead(reply) => {
-                    let result = self.follower.catch_up_head().await.map(|c| c.transactions.head().clone());
-                    let _ = self.applied.send_replace(AppliedHead::of(&self.follower));
-                    let _ = reply.send(result);
+                    let result = self.follower.catch_up_head().await.map(|_| ());
+                    let snapshot = self.snapshot();
+                    let head = result.and_then(|()| snapshot.head.clone().ok_or_else(replica_closed));
+                    let _ = self.applied.send_replace(snapshot);
+                    let _ = reply.send(head);
                 }
                 ReplicaCommand::CatchUpTo { end, reply } => {
-                    let result = self.follower.catch_up_to(end).await.map(|c| c.transactions.head().clone());
-                    let _ = self.applied.send_replace(AppliedHead::of(&self.follower));
+                    let result = self.follower.catch_up_to(end).await.map(|_| ());
+                    let snapshot = self.snapshot();
+                    let head = result.and_then(|()| snapshot.head.clone().ok_or_else(replica_closed));
+                    let _ = self.applied.send_replace(snapshot);
+                    let _ = reply.send(head);
+                }
+                ReplicaCommand::CatchUpProgress(reply) => {
+                    let result = async {
+                        match self.follower.catch_up_head().await {
+                            Err(error) if error.code == "rtdb/writer-fenced" && self.follower.committed().is_some() => {}
+                            other => { other?; }
+                        }
+                        let committed = self.follower.committed().ok_or_else(replica_closed)?;
+                        let cut = committed.transactions.head().cut();
+                        let pos = committed.stream.version(committed.head)?.0;
+                        Ok((cut.basis, pos))
+                    }.await;
+                    let _ = self.applied.send_replace(self.snapshot());
                     let _ = reply.send(result);
                 }
                 ReplicaCommand::Promote(reply) => {
@@ -119,17 +155,27 @@ impl Replica {
 pub struct ReplicaHandle {
     commands: mpsc::Sender<ReplicaCommand>,
     applied: watch::Receiver<AppliedHead>,
-    _task: std::sync::Arc<AbortOnDropHandle<()>>,
+    _task: Arc<AbortOnDropHandle<()>>,
 }
 
 impl ReplicaHandle {
     /// Spawns a [`Replica`] Active Object owning `follower`.
     pub fn spawn(follower: Follower) -> Self {
-        let initial = AppliedHead::of(&follower);
+        Self::spawn_inner(follower, None)
+    }
+
+    /// Spawns a [`Replica`] Active Object owning `follower` and applying lineage erasure masking to published heads.
+    pub fn spawn_masked(follower: Follower, erasure_reader: Arc<ErasureReader>, erase_ledger_bytes: usize) -> Self {
+        Self::spawn_inner(follower, Some((erasure_reader, erase_ledger_bytes)))
+    }
+
+    fn spawn_inner(follower: Follower, erasure: Option<(Arc<ErasureReader>, usize)>) -> Self {
+        let initial = AppliedHead::of(&follower, erasure.as_ref());
         let (applied_tx, applied_rx) = watch::channel(initial);
         let (commands_tx, commands_rx) = mpsc::channel(REPLICA_CAPACITY);
         let replica = Replica {
             follower,
+            erasure,
             applied: applied_tx,
             commands: commands_rx,
         };
@@ -137,7 +183,7 @@ impl ReplicaHandle {
         Self {
             commands: commands_tx,
             applied: applied_rx,
-            _task: std::sync::Arc::new(AbortOnDropHandle::new(task)),
+            _task: Arc::new(AbortOnDropHandle::new(task)),
         }
     }
 
@@ -164,6 +210,14 @@ impl ReplicaHandle {
     pub async fn catch_up_to(&self, end: Lsn) -> Result<HeadState> {
         let (tx, rx) = oneshot::channel();
         self.commands.send(ReplicaCommand::CatchUpTo { end, reply: tx }).await.map_err(|_| replica_closed())?;
+        rx.await.map_err(|_| replica_closed())?
+    }
+
+    /// Catches up the replica to the current log head, updates its published [`AppliedHead`],
+    /// and returns the resulting writer head basis and stream version.
+    pub async fn catch_up_progress(&self) -> Result<(Basis, u64)> {
+        let (tx, rx) = oneshot::channel();
+        self.commands.send(ReplicaCommand::CatchUpProgress(tx)).await.map_err(|_| replica_closed())?;
         rx.await.map_err(|_| replica_closed())?
     }
 

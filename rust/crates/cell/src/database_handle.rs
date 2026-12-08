@@ -61,6 +61,7 @@ pub struct DatabaseHandle {
     jobs: std::sync::Mutex<Option<CancellationToken>>,
     source: std::sync::Mutex<Option<RunningSource>>,
     writes: Arc<WriterHandle>,
+    replica: std::sync::Mutex<Option<(std::sync::Weak<()>, crate::replica::ReplicaHandle)>>,
     reader: Option<adapter::ReaderScope>,
 }
 
@@ -91,6 +92,7 @@ impl DatabaseHandle {
         let writes = Arc::new(writes);
         Self {
             writes, database_id, tokens, features, buffers, monotonic, wall, exact_mirror, reader,
+            replica: Default::default(),
             jobs: Default::default(), source: Default::default(),
             heads: FreshViewCoalescer::default(), quorum_head: FreshViewCoalescer::default(),
         }

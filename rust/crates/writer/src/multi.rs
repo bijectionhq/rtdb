@@ -16,7 +16,7 @@ use rtdb_tx::transact::{
     Decision, TransactState, TransactionRecord,
 };
 use crate::speculation::SpeculativeHead;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Version, coord::Cut as Basis}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Version}, rtdb_budget::memory::MemoryBudget};
 use uuid::Uuid;
 
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, segment_log_error, next}};
@@ -506,10 +506,38 @@ impl WriterCore {
         Ok(())
     }
 
-    /// The assigned follower's applied head.
-    pub fn follower_head(&self, owner: &Arc<()>) -> Result<HeadState> {
-        let state = self.follower_state(owner)?;
-        Ok(self.erasure().masked(state.transactions.head()))
+    /// Assigns `owner` on this read-only seat and returns the initial [`FollowerSeed`] for
+    /// `rtdb_cell::replica::Replica` to own follower reads and progress catch-up (Pass E §3.4).
+    pub async fn open_replica_follower(&mut self, owner: &Arc<()>) -> Result<FollowerSeed> {
+        self.assign_follower(owner).await?;
+        let target_head = self.follower_state(owner)?.head;
+        let mut catalogs = self.catalogs.clone();
+        catalogs.store = rtdb_unit_store::with_read_context(
+            &catalogs.store,
+            &rtdb_unit_store::ReadContext::new(rtdb_unit_store::IoClass::Replay),
+        );
+        let mut follower = match &self.seat.opening_root {
+            Some(root) => rtdb_tx::follower::Follower::from_cold(
+                root,
+                self.db_log.clone(),
+                catalogs,
+                self.options.adapter_receipt_retention,
+            )
+            .await?,
+            None => rtdb_tx::follower::Follower::new(
+                self.db_log.clone(),
+                catalogs,
+                self.options.adapter_receipt_retention,
+            ),
+        };
+        if self.db_log.seat().is_some() && target_head > follower.position() {
+            follower.catch_up_to(target_head).await?;
+        }
+        Ok(FollowerSeed {
+            follower,
+            erasure_reader: Arc::clone(&self.erasure_reader),
+            erase_ledger_bytes: self.options.erase_ledger_bytes,
+        })
     }
 
     /// Sets the shards this database runs (SHARD-v1 §0): read when its seat wakes, and by
@@ -519,8 +547,8 @@ impl WriterCore {
         self
     }
 
-    /// The assigned follower's head of every shard (SHARD-v1 §4), home's first: at one shard home's alone, as
-    /// [`Self::follower_head`]; across shards, beside home's, each shard home's placement gives places, folded from its
+    /// The assigned follower's head of every shard (SHARD-v1 §4), home's first: at one shard home's alone;
+    /// across shards, beside home's, each shard home's placement gives places, folded from its
     /// root and its own stream's frames in home's multiplexed log through the follower's prefix. Each shard's replay
     /// is kept and advanced with home's; one a trim restarted as home's opens from its root again.
     ///
@@ -570,14 +598,6 @@ impl WriterCore {
             return Err(follower_unavailable());
         }
         self.seat.health.prefix().ok_or_else(follower_unavailable)
-    }
-
-    pub async fn follower_writer_head(&mut self, owner: &Arc<()>) -> Result<(Basis, u64)> {
-        self.follower_state(owner)?;
-        self.refresh().await?;
-        let state = self.follower_state(owner)?;
-        let cut = state.transactions.head().cut();
-        Ok((cut.basis, state.stream.version(state.head)?.0))
     }
 
     /// Watches the log position this database has applied, and the log past it.
@@ -708,6 +728,13 @@ fn follower_replay_failure(error: rtdb_tx::replay::ReplayError) -> Anomaly {
 
 fn follower_unavailable() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb/follower-unavailable", "An exclusive local Multi follower is required")
+}
+
+/// Passive follower fold and erasure-mask reader handed from a read-only seat to `rtdb_cell::replica::Replica`.
+pub struct FollowerSeed {
+    pub follower: rtdb_tx::follower::Follower,
+    pub erasure_reader: Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader>,
+    pub erase_ledger_bytes: usize,
 }
 
 fn missing_receipt() -> Anomaly {

@@ -52,6 +52,8 @@ pub(super) struct WriterState {
     /// The head register a reader queries once the control plane hands it over.
     pub(super) fresh: Option<rtdb_log::FreshProbe>,
     pub(super) assigned_follower: std::sync::Weak<()>,
+    /// The cold root a read-only seat opened from, used when handing a [`rtdb_tx::follower::Follower`] to a `Replica`.
+    pub(super) opening_root: Option<ColdRoot>,
     /// The assigned follower's replay of each shard other than home (SHARD-v1 §4), folded from home's multiplexed log
     /// beside home's own and advanced with it; empty at one shard.
     pub(super) follower_shards: std::collections::BTreeMap<rtdb_format::log_record::shard::ShardId, rtdb_tx::replay::Committed>,
@@ -78,6 +80,7 @@ impl WriterState {
             handed_off: false,
             fresh: None,
             assigned_follower: std::sync::Weak::new(),
+            opening_root: None,
             follower_shards: std::collections::BTreeMap::new(),
             admission: AdmissionState::default(),
             grant: super::SeatGrant::default(),
@@ -88,6 +91,7 @@ impl WriterState {
 
     pub(super) fn seat(&mut self, version: HeadVersion, opened: Lsn) {
         self.seat_opened = Some((version, opened));
+        self.opening_root = None;
         self.parking = false;
         self.parked = false;
         self.handed_off = false;
@@ -215,6 +219,7 @@ impl SeatLifecycle<'_> {
             Some(opening) => opening,
             None => root.decode()?,
         };
+        database.seat.opening_root = Some(root.clone());
         // A root of roots, or a placement naming a shard's own database, opens home's multiplexed log (`from_cold`).
         let state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
         database.install_committed(state);
@@ -243,6 +248,7 @@ impl SeatLifecycle<'_> {
         let image = ColdImage::of_end_head(&head.value)
             .ok_or_else(|| Anomaly::gone("The database has no retained sealed root"))?;
         let root = image.decode()?;
+        database.seat.opening_root = Some(root.clone());
         let state = Committed::from_cold(
             log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root,
         ).await?;

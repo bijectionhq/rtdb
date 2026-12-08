@@ -42,13 +42,11 @@ pub(super) enum WriterControl {
     TxStatusScoped { key: Vec<u8>, labels: LabelScope, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
     AppliedHead(Reply<HeadState>),
     ReplayedHead(Reply<HeadState>),
-    AssignFollower { owner: Arc<()>, reply: Reply<HeadState> },
-    FollowerHead { owner: Arc<()>, reply: Reply<HeadState> },
+    AssignFollower { owner: Arc<()>, reply: Reply<super::super::FollowerSeed> },
     FollowerShardHeads {
         owner: Arc<()>,
         reply: Reply<(Vec<(rtdb_format::log_record::shard::ShardId, HeadState, Version)>, rtdb_tx::replay::MarkerMap)>,
     },
-    FollowerProgress { owner: Arc<()>, reply: Reply<(Basis, u64)> },
     EraseInflight {
         positions: Vec<u64>,
         reply: Reply<(EraseInflight, BTreeMap<u64, EraseInflight>, Option<rtdb_log::KeeperTime>)>,
@@ -206,23 +204,11 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::AssignFollower { owner, reply } => {
-                let result = async {
-                    db.assign_follower(&owner).await?;
-                    db.follower_head(&owner)
-                }
-                .await;
-                finish(db, status, reply, result);
-            }
-            Self::FollowerHead { owner, reply } => {
-                let result = db.follower_head(&owner);
+                let result = db.open_replica_follower(&owner).await;
                 finish(db, status, reply, result);
             }
             Self::FollowerShardHeads { owner, reply } => {
                 let result = db.follower_shard_heads(&owner).await;
-                finish(db, status, reply, result);
-            }
-            Self::FollowerProgress { owner, reply } => {
-                let result = db.follower_writer_head(&owner).await;
                 finish(db, status, reply, result);
             }
             Self::EraseInflight { positions, reply } => {
@@ -580,25 +566,15 @@ impl WriterHandle {
         self.call_control(WriterControl::ReplayedHead).await
     }
 
-    pub async fn assign_follower(&self, owner: &Arc<()>) -> Result<HeadState> {
+    pub async fn assign_follower(&self, owner: &Arc<()>) -> Result<super::super::FollowerSeed> {
         let owner = Arc::clone(owner);
         self.call_control(|reply| WriterControl::AssignFollower { owner, reply }).await
-    }
-
-    pub async fn follower_head(&self, owner: &Arc<()>) -> Result<HeadState> {
-        let owner = Arc::clone(owner);
-        self.call_control(|reply| WriterControl::FollowerHead { owner, reply }).await
     }
 
     /// [`WriterCore::follower_shard_heads`](crate::multi::WriterCore::follower_shard_heads).
     pub async fn follower_shard_heads(&self, owner: &Arc<()>) -> Result<(Vec<(rtdb_format::log_record::shard::ShardId, HeadState, Version)>, rtdb_tx::replay::MarkerMap)> {
         let owner = Arc::clone(owner);
         self.call_control(|reply| WriterControl::FollowerShardHeads { owner, reply }).await
-    }
-
-    pub async fn follower_progress(&self, owner: &Arc<()>) -> Result<(Basis, u64)> {
-        let owner = Arc::clone(owner);
-        self.call_control(|reply| WriterControl::FollowerProgress { owner, reply }).await
     }
 
     pub async fn erase_inflight(

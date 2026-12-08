@@ -76,6 +76,9 @@ impl Follower {
     /// On log regression or writer equivocation, latches the sticky fault.
     pub async fn catch_up_head(&mut self) -> Result<&Committed> {
         self.require_clear()?;
+        if self.db_log.seat().is_none() && self.committed.is_some() {
+            return Ok(self.committed.as_ref().expect("checked above"));
+        }
         let previous = self.committed.take();
         let result = Committed::read_head(&self.db_log, &self.catalogs, self.receipt_retention, previous).await;
         self.finish_step(result)
