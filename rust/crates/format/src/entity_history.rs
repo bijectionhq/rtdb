@@ -532,7 +532,7 @@ impl<W: Write> HistoryWriter<W> {
                 arrays.push(Arc::clone(values.finish()?.array()));
             }
             let batch = RecordBatch::try_new(Arc::clone(&schema), arrays).map_err(invalid)?;
-            let bound = batch.columns().iter().try_fold(crate::ipc::schema_translation_bound(&schema)?, |bytes, array| {
+            let bound = batch.columns().iter().try_fold(rtdb_columnar::ipc::schema_translation_bound(&schema)?, |bytes, array| {
                 array.to_data().get_slice_memory_size().map_err(invalid)?.checked_mul(4)
                     .and_then(|body| bytes.checked_add(body)).ok_or_else(|| invalid("History range size exceeds memory"))
             })?;

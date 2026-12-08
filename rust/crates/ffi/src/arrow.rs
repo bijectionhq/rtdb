@@ -400,7 +400,7 @@ pub(crate) unsafe fn read_parameter_types(schema: &FFI_ArrowSchema, memory: &Arc
     if schema.release.is_none() { return Err(super::invalid("Arrow parameter schema has already been released")); }
     let _import = memory.reserve(unsafe { foreign_schema_bound(schema, 0) }?)?;
     let schema = unsafe { import_foreign_schema(schema) }?;
-    let reservation = memory.reserve(rtdb_format::ipc::schema_translation_bound(&schema)?)?;
+    let reservation = memory.reserve(rtdb_columnar::ipc::schema_translation_bound(&schema)?)?;
     let types = schema.fields().iter().map(|field| rtdb_columnar::from_field(field)).collect::<Result<_>>()?;
     Ok(ParameterTypes { types, _reservation: reservation })
 }

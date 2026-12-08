@@ -257,7 +257,7 @@ fn compaction_retries_nested_undefined_encoding_without_allocating_inactive_unio
     let file = tempfile::NamedTempFile::new().unwrap();
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 19);
     let mut writer = rtdb_format::ipc::ArrowFileWriter::new_reserved(file.reopen().unwrap(), batch.schema_ref(), &memory).unwrap();
-    let body = rtdb_format::ipc::schema_translation_bound(batch.schema_ref()).unwrap()
+    let body = rtdb_columnar::ipc::schema_translation_bound(batch.schema_ref()).unwrap()
         + 4 * batch.columns().iter().map(|column| column.get_array_memory_size()).sum::<usize>();
     let fill = memory.reserve(memory.limit_bytes() - memory.used_bytes() - body + 1).unwrap();
     let position = writer.bytes_written();

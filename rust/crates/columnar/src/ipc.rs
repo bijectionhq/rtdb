@@ -328,3 +328,87 @@ fn attribute_column(
     }
     Ok(FundedColumn::from_parts(array, owners))
 }
+
+fn invalid_schema(message: &str) -> Anomaly {
+    Anomaly::incorrect("rtdb.format/invalid-arrow", message)
+}
+
+fn bound_add(left: usize, right: usize) -> Result<usize> {
+    left.checked_add(right).ok_or_else(|| invalid_schema("Arrow allocation exceeds addressable memory"))
+}
+
+fn bound_mul(left: usize, right: usize) -> Result<usize> {
+    left.checked_mul(right).ok_or_else(|| invalid_schema("Arrow allocation exceeds addressable memory"))
+}
+
+/// Bounds schema clones, decimal translation tables and encoded schema/footer scratch without allocating.
+/// Reserve before encoding, and retain the guard until the derived schema objects are released.
+pub fn schema_translation_bound(schema: &Schema) -> Result<usize> { Ok(schema_metrics(schema, 64)?.0) }
+
+pub fn schema_metadata_bound(entries: &HashMap<String, String>) -> Result<usize> {
+    entries.iter().try_fold(0, |bytes, (key, value)| bound_add(bytes, bound_add(512, bound_mul(bound_add(key.len(), value.len())?, 16)?)?))
+}
+
+pub fn field_metadata_bound(field: &arrow_schema::Field) -> Result<usize> {
+    bound_add(bound_mul(field.name().len(), 16)?, schema_metadata_bound(field.metadata())?)
+}
+
+/// The schema's translation bound and its dictionary count, refusing a schema nested deeper than `max_depth`.
+pub fn schema_metrics(schema: &Schema, max_depth: usize) -> Result<(usize, usize)> {
+    fn field(value: &arrow_schema::Field, depth: usize, max_depth: usize) -> Result<(usize, usize)> {
+        let (bytes, dictionaries) = data_type(value.data_type(), depth, max_depth)?;
+        Ok((bound_add(bytes, field_metadata_bound(value)?)?, dictionaries))
+    }
+    fn data_type(value: &arrow_schema::DataType, depth: usize, max_depth: usize) -> Result<(usize, usize)> {
+        use arrow_schema::DataType;
+        if depth > max_depth { return Err(invalid_schema("Arrow schema exceeds the encoding depth limit")); }
+        let mut bytes = 4096; let mut dictionaries = 0;
+        let mut add = |(next_bytes, next_dictionaries)| -> Result<()> { bytes = bound_add(bytes, next_bytes)?; dictionaries = bound_add(dictionaries, next_dictionaries)?; Ok(()) };
+        match value {
+            DataType::Struct(fields) => for value in fields { add(field(value, depth + 1, max_depth)?)?; },
+            DataType::Union(fields, _) => for (_, value) in fields.iter() { add(field(value, depth + 1, max_depth)?)?; },
+            DataType::List(value) | DataType::LargeList(value) | DataType::ListView(value) | DataType::LargeListView(value) | DataType::FixedSizeList(value, _) | DataType::Map(value, _) => add(field(value, depth + 1, max_depth)?)?,
+            DataType::RunEndEncoded(ends, values) => { add(field(ends, depth + 1, max_depth)?)?; add(field(values, depth + 1, max_depth)?)?; }
+            DataType::Dictionary(key, value) => { add(data_type(key, depth + 1, max_depth)?)?; add(data_type(value, depth + 1, max_depth)?)?; add((0, 1))?; }
+            DataType::Timestamp(_, Some(zone)) => add((bound_mul(zone.len(), 16)?, 0))?,
+            _ => {}
+        }
+        Ok((bytes, dictionaries))
+    }
+    schema.fields().iter().try_fold((bound_add(65_536, schema_metadata_bound(schema.metadata())?)?, 0), |(bytes, dictionaries), value| {
+        let (next_bytes, next_dictionaries) = field(value, 0, max_depth)?;
+        Ok((bound_add(bytes, next_bytes)?, bound_add(dictionaries, next_dictionaries)?))
+    })
+}
+
+#[cfg(test)]
+mod schema_bound_tests {
+    use super::*;
+    use arrow_schema::{DataType, Field};
+
+    #[test]
+    fn a_schema_bound_counts_dictionaries_and_grows_with_nesting_and_metadata() {
+        let plain = Schema::new(vec![Field::new("a", DataType::Int64, true)]);
+        let dictionary = Schema::new(vec![Field::new("a", DataType::Dictionary(Box::new(DataType::Int32), Box::new(DataType::Utf8)), true)]);
+        let nested = Schema::new(vec![Field::new_list("a", Field::new_list_field(DataType::Int64, true), true)]);
+        let described = Schema::new(vec![Field::new("a", DataType::Int64, true)])
+            .with_metadata(HashMap::from([("key".to_string(), "value".to_string())]));
+        let (plain_bytes, plain_dictionaries) = schema_metrics(&plain, 64).unwrap();
+        assert_eq!(plain_dictionaries, 0);
+        assert_eq!(schema_metrics(&dictionary, 64).unwrap().1, 1);
+        assert!(schema_translation_bound(&nested).unwrap() > plain_bytes);
+        assert!(schema_translation_bound(&described).unwrap() > plain_bytes);
+        assert_eq!(schema_translation_bound(&plain).unwrap(), plain_bytes);
+    }
+
+    #[test]
+    fn a_schema_deeper_than_the_limit_is_refused() {
+        let mut field = Field::new("leaf", DataType::Int64, true);
+        for _ in 0..3 {
+            field = Field::new_list("a", field, true);
+        }
+        let schema = Schema::new(vec![field]);
+        assert!(schema_metrics(&schema, 3).is_ok());
+        assert_eq!(schema_metrics(&schema, 2).unwrap_err().code, "rtdb.format/invalid-arrow");
+    }
+}

@@ -261,7 +261,7 @@ impl PreparedQuery {
         let memory = &operator.memory;
         let computed = if self.compiled.fact(Fact::ProjectionHasComputation, || projection_has_computation(self.relation())) {
             let bytes = self.allocation_bound()?
-                .checked_add(rtdb_format::ipc::schema_translation_bound(batch.schema_ref())?)
+                .checked_add(rtdb_columnar::ipc::schema_translation_bound(batch.schema_ref())?)
                 .ok_or_else(parameter_projection_size)?;
             let scratch = memory.reserve(bytes)?;
             let Some(columns) = project_bound_columns(self.relation(), arguments, &operator)? else { return Ok(None); };

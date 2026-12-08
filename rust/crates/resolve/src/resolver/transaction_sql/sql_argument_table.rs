@@ -105,7 +105,7 @@ impl TransactionSql<'_, '_> {
         let page = owned_page.as_record_batch();
         // The parameter wraps the page's own buffers, which the page's charge already covers: only the list's two
         // offsets and the plan's schema translation are new.
-        let new_bytes = rtdb_format::ipc::schema_translation_bound(page.schema_ref())?
+        let new_bytes = rtdb_columnar::ipc::schema_translation_bound(page.schema_ref())?
             .checked_add(2 * std::mem::size_of::<i32>())
             .ok_or_else(overflow)?;
         let _new = memory.reserve(new_bytes)?;

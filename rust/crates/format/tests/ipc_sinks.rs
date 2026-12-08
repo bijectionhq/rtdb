@@ -332,7 +332,7 @@ fn buffered_file_writer_flushes_reference_bytes_and_releases_its_reservation() {
     let file = tempfile::tempfile().unwrap();
     let observer = file.try_clone().unwrap();
     let mut writer = ArrowFileWriter::new_buffered_reserved(file, schema.as_ref(), &memory).unwrap();
-    let schema_bound = rtdb_format::ipc::schema_translation_bound(schema.as_ref()).unwrap();
+    let schema_bound = rtdb_columnar::ipc::schema_translation_bound(schema.as_ref()).unwrap();
     assert_eq!(memory.used_bytes(), schema_bound + 64 * 1024);
     writer.write(&small).unwrap();
     assert_eq!(observer.metadata().unwrap().len(), 0);
@@ -361,7 +361,7 @@ fn output_limit_rejects_growth_before_touching_the_file() {
 fn reserved_file_writer_precharges_schema_inventory_and_footer_before_writes() {
     let ty = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Decimal { precision: 1, scale: i32::MAX, bit_width: 128 });
     let schema = Schema::new(vec![rtdb_columnar::to_field("value", &ty).unwrap()]);
-    let schema_bound = rtdb_format::ipc::schema_translation_bound(&schema).unwrap();
+    let schema_bound = rtdb_columnar::ipc::schema_translation_bound(&schema).unwrap();
     let memory = rtdb_budget::memory::MemoryBudget::new(schema_bound - 1);
     let file = tempfile::tempfile().unwrap(); let observer = file.try_clone().unwrap();
     assert!(ArrowFileWriter::new_reserved(file, &schema, &memory).is_err());

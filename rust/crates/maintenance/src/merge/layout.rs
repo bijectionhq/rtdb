@@ -105,7 +105,7 @@ impl FinalWriter<'_> {
             let page = read(leaf.page)?;
             if page.as_record_batch().num_rows() != leaf.rows { return Err(crate::invalid("Merge page row count differs from its page tree")); }
             if page.as_record_batch().schema() == self.arrow_schema { return self.page(page.as_record_batch()); }
-            let _descriptors = self.memory.reserve(rtdb_format::ipc::schema_translation_bound(&self.arrow_schema)?)?;
+            let _descriptors = self.memory.reserve(rtdb_columnar::ipc::schema_translation_bound(&self.arrow_schema)?)?;
             if let Some(restored) = rtdb_format::ipc::restore_spill_page_schema(page.as_record_batch(), &self.arrow_schema)? {
                 return self.page(&restored);
             }

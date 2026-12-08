@@ -542,44 +542,7 @@ pub(super) fn inspection_i32(bytes: &[u8], position: &mut usize) -> Result<i32> 
 pub(super) fn allocation_add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(|| invalid("Arrow allocation exceeds addressable memory")) }
 pub(super) fn allocation_mul(left: usize, right: usize) -> Result<usize> { left.checked_mul(right).ok_or_else(|| invalid("Arrow allocation exceeds addressable memory")) }
 
-/// Bounds schema clones, decimal translation tables and encoded schema/footer scratch without allocating.
-/// Reserve before encoding, and retain the guard until the derived schema objects are released.
-pub fn schema_translation_bound(schema: &Schema) -> Result<usize> { Ok(schema_metrics(schema, 64)?.0) }
-pub(super) fn dictionary_count(schema: &Schema) -> Result<usize> { Ok(schema_metrics(schema, 64)?.1) }
-pub(super) fn schema_metadata_bound(entries: &HashMap<String, String>) -> Result<usize> {
-    entries.iter().try_fold(0, |bytes, (key, value)| allocation_add(bytes, allocation_add(512, allocation_mul(allocation_add(key.len(), value.len())?, 16)?)?))
-}
-
-pub(super) fn field_metadata_bound(field: &arrow_schema::Field) -> Result<usize> {
-    allocation_add(allocation_mul(field.name().len(), 16)?, schema_metadata_bound(field.metadata())?)
-}
-
-pub(super) fn schema_metrics(schema: &Schema, max_depth: usize) -> Result<(usize, usize)> {
-    fn field(value: &arrow_schema::Field, depth: usize, max_depth: usize) -> Result<(usize, usize)> {
-        let (bytes, dictionaries) = data_type(value.data_type(), depth, max_depth)?;
-        Ok((allocation_add(bytes, field_metadata_bound(value)?)?, dictionaries))
-    }
-    fn data_type(value: &arrow_schema::DataType, depth: usize, max_depth: usize) -> Result<(usize, usize)> {
-        use arrow_schema::DataType;
-        if depth > max_depth { return Err(invalid("Arrow schema exceeds the encoding depth limit")); }
-        let mut bytes = 4096; let mut dictionaries = 0;
-        let mut add = |(next_bytes, next_dictionaries)| -> Result<()> { bytes = allocation_add(bytes, next_bytes)?; dictionaries = allocation_add(dictionaries, next_dictionaries)?; Ok(()) };
-        match value {
-            DataType::Struct(fields) => for value in fields { add(field(value, depth + 1, max_depth)?)?; },
-            DataType::Union(fields, _) => for (_, value) in fields.iter() { add(field(value, depth + 1, max_depth)?)?; },
-            DataType::List(value) | DataType::LargeList(value) | DataType::ListView(value) | DataType::LargeListView(value) | DataType::FixedSizeList(value, _) | DataType::Map(value, _) => add(field(value, depth + 1, max_depth)?)?,
-            DataType::RunEndEncoded(ends, values) => { add(field(ends, depth + 1, max_depth)?)?; add(field(values, depth + 1, max_depth)?)?; }
-            DataType::Dictionary(key, value) => { add(data_type(key, depth + 1, max_depth)?)?; add(data_type(value, depth + 1, max_depth)?)?; add((0, 1))?; }
-            DataType::Timestamp(_, Some(zone)) => add((allocation_mul(zone.len(), 16)?, 0))?,
-            _ => {}
-        }
-        Ok((bytes, dictionaries))
-    }
-    schema.fields().iter().try_fold((allocation_add(65_536, schema_metadata_bound(schema.metadata())?)?, 0), |(bytes, dictionaries), value| {
-        let (next_bytes, next_dictionaries) = field(value, 0, max_depth)?;
-        Ok((allocation_add(bytes, next_bytes)?, allocation_add(dictionaries, next_dictionaries)?))
-    })
-}
+pub(super) fn dictionary_count(schema: &Schema) -> Result<usize> { Ok(rtdb_columnar::ipc::schema_metrics(schema, 64)?.1) }
 
 /// Validates the schema metadata and bounds decoding an unframed IPC Schema header with no body.
 pub fn schema_header_allocation_bound(header: &[u8]) -> Result<usize> {

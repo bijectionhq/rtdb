@@ -484,7 +484,7 @@ impl PreparedSql {
                 None => {
                     let slots = self.data.options.parameter_types.len().checked_mul(std::mem::size_of::<(usize, CastColumn)>())
                         .and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
-                    let bound = rtdb_format::ipc::schema_translation_bound(batch.schema_ref())?
+                    let bound = rtdb_columnar::ipc::schema_translation_bound(batch.schema_ref())?
                         .checked_add(slots).ok_or_else(size_error)?;
                     let setup = rtdb_budget::allocation::AllocationScope::new(&context.memory)?;
                     setup.reserve(bound)?;

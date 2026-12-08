@@ -40,7 +40,7 @@ impl DecodedDocumentLayout {
 
     pub(crate) fn new(fields: &Fields, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         let schema = Schema::new(fields.clone());
-        let mut reservation = memory.reserve(rtdb_format::ipc::schema_translation_bound(&schema)?)?;
+        let mut reservation = memory.reserve(rtdb_columnar::ipc::schema_translation_bound(&schema)?)?;
         let columns = fields.iter().map(|field| field.name().clone()).collect::<Vec<_>>();
         let types = fields.iter().map(|field| Ok((field.name().clone(), from_field(field)?))).collect::<Result<StructFields<_>>>()?;
         if types.len() != fields.len() {
@@ -235,7 +235,7 @@ impl ArrowDocuments {
         }
 
         let original = page.schema_ref();
-        let _schema = memory.reserve(rtdb_format::ipc::schema_translation_bound(original)?)?;
+        let _schema = memory.reserve(rtdb_columnar::ipc::schema_translation_bound(original)?)?;
         let rows = pages.iter().try_fold(0usize, |rows, page| rows.checked_add(page.num_rows()).ok_or_else(overflow))?;
         let mut fields = Vec::with_capacity(original.fields().len());
         let mut columns = Vec::with_capacity(original.fields().len());
@@ -263,7 +263,7 @@ impl ArrowDocuments {
         let Some(batch) = pages.iter().copied().find(|page| page.num_rows() != 0) else { return Ok(None); };
         let schema = batch.schema();
         if batch.num_columns() == 0 { return Ok(None); }
-        let _schema = memory.reserve(rtdb_format::ipc::schema_translation_bound(&schema)?)?;
+        let _schema = memory.reserve(rtdb_columnar::ipc::schema_translation_bound(&schema)?)?;
         let mut fields = Vec::with_capacity(schema.fields().len());
         let mut columns = Vec::with_capacity(schema.fields().len());
         for (index, field) in schema.fields().iter().enumerate() {
@@ -309,7 +309,7 @@ impl ArrowDocuments {
                 return Ok(None);
             }
         }
-        let _schema = memory.reserve(rtdb_format::ipc::schema_translation_bound(&schema)?)?;
+        let _schema = memory.reserve(rtdb_columnar::ipc::schema_translation_bound(&schema)?)?;
         let names = schema.fields().iter().map(|field| field.name()).collect::<BTreeSet<_>>();
         if names.len() != schema.fields().len() { return Ok(None); }
         Self::prepare_columns(batch, &schema, memory)
@@ -1089,7 +1089,7 @@ impl ArrowArgumentTypes {
         schema: SchemaRef, memory: &Arc<MemoryBudget>,
         mut validate: impl FnMut(usize, &Field, &LogicalType) -> Result<()>,
     ) -> Result<Self> {
-        let reservation = memory.reserve(rtdb_format::ipc::schema_translation_bound(&schema)?)?;
+        let reservation = memory.reserve(rtdb_columnar::ipc::schema_translation_bound(&schema)?)?;
         let mut types = Vec::with_capacity(schema.fields().len());
         for (index, field) in schema.fields().iter().enumerate() {
             let logical = from_field(field)?;

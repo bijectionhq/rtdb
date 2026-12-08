@@ -22,8 +22,7 @@ pub use write::*;
 #[allow(unused_imports)]
 use admission::{
     allocation_add, allocation_mul, arrow_descriptors, codec_workspace,
-    compressed_buffer_length, decoded_buffer_bound, decoded_buffer_span,
-    field_metadata_bound, schema_metadata_bound, validate_lz4_frame,
+    compressed_buffer_length, decoded_buffer_bound, decoded_buffer_span, validate_lz4_frame,
 };
 #[allow(unused_imports)]
 use read::{block_message, ipc_body_aligned, read_block};

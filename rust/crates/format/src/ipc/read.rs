@@ -20,7 +20,7 @@ use super::{
     admission::{
         FileLayout, StreamAdmission, StreamFrame, allocation_add, allocation_mul,
         arrow_descriptors, contains_dense_union, dictionary_count, framed_message_bound,
-        inspect_file, inspect_file_reserved, inspection_i32, schema_metrics, stream_message,
+        inspect_file, inspect_file_reserved, inspection_i32, stream_message,
         validate_lz4_batch, validate_lz4_lengths, visit_stream_frames,
     },
     decoded_schema, event_projection, invalid, nulls,
@@ -449,7 +449,7 @@ impl PageDecoder {
     /// Includes the schema allocations needed when a full page backs a projected query.
     pub fn full_page_decode_bound(&self, page: usize, bytes: &[u8]) -> Result<usize> {
         let body = self.page_bound(page, bytes)?;
-        let (schema, _) = schema_metrics(&self.schema, decoded_schema::MAX_DEPTH)?;
+        let (schema, _) = rtdb_columnar::ipc::schema_metrics(&self.schema, decoded_schema::MAX_DEPTH)?;
         allocation_add(body, schema)
     }
 

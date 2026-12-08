@@ -851,7 +851,7 @@ fn put_batch(
     // A source record can share one large document buffer across thousands of small puts, so they are compacted;
     // keeping the shared buffer when the copy cannot be funded would hold more memory exactly when there is least.
     let (documents, copy) = if selected < retained {
-        let layout = crate::ipc::schema_translation_bound(&Schema::new(vec![field]))?;
+        let layout = rtdb_columnar::ipc::schema_translation_bound(&Schema::new(vec![field]))?;
         let scratch = memory.reserve(selected.checked_add(layout).ok_or_else(event_size)?)?;
         let cells = (0..documents.len()).map(|row| Some((0, row))).collect::<Vec<_>>();
         (rtdb_columnar::copy_event_cells(&[documents.as_ref()], &cells)?, Some(scratch))
@@ -1344,7 +1344,7 @@ pub fn copy_spill_event_ranges(
     let count = sources.iter().try_fold(0usize, |count, (_, rows)| {
         count.checked_add(rows.len()).ok_or_else(event_size)
     })?;
-    let metadata = crate::ipc::schema_translation_bound(schema)?;
+    let metadata = rtdb_columnar::ipc::schema_translation_bound(schema)?;
     let schema_charge = memory.reserve(metadata)?;
     let picks_bytes = count.checked_mul(32).ok_or_else(event_size)?;
     let _picks_charge = memory.reserve(picks_bytes)?;

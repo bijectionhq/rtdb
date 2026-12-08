@@ -77,7 +77,7 @@ impl Output {
     }
 
     pub fn write_stream<'a>(&mut self, schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>) -> Result<()> {
-        let _schema = self.reservation.budget().reserve(super::schema_translation_bound(schema)?)?;
+        let _schema = self.reservation.budget().reserve(rtdb_columnar::ipc::schema_translation_bound(schema)?)?;
         super::write_stream_to(schema, pages, self)?;
         Ok(())
     }
@@ -125,7 +125,7 @@ pub fn hash_batch(batch: &RecordBatch, memory: &Arc<MemoryBudget>, hash: &mut Sh
         capacity: 0,
         reservation: memory.reserve(128)?,
     };
-    let _schema = memory.reserve(super::schema_translation_bound(batch.schema_ref())?)?;
+    let _schema = memory.reserve(rtdb_columnar::ipc::schema_translation_bound(batch.schema_ref())?)?;
     super::write_stream_to(batch.schema_ref(), [batch], &mut output)?;
     match output.framing {
         DigestFraming::Body { stream_len } if stream_len == output.len => Ok(()),
@@ -261,7 +261,7 @@ mod tests {
         let expected = expected.finalize();
 
         let peak = memory.peak_bytes();
-        let schema_bytes = super::super::schema_translation_bound(page.schema_ref()).unwrap();
+        let schema_bytes = rtdb_columnar::ipc::schema_translation_bound(page.schema_ref()).unwrap();
         for limit in [127, 128 + schema_bytes, peak - 1, peak] {
             let memory = MemoryBudget::new(limit);
             let buffered = encode(page.schema_ref(), [&page], &memory).map(drop);

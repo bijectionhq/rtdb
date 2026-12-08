@@ -202,7 +202,7 @@ fn encode_frame(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudg
     let options = IpcWriteOptions::try_new(IPC_ALIGNMENT, false, MetadataVersion::V5).map_err(fragment_arrow_error)?;
     if try_write_spanned_frame(&record, &options, memory, out)? { return Ok(()); }
 
-    let schema_bound = crate::ipc::schema_translation_bound(&schema)?;
+    let schema_bound = rtdb_columnar::ipc::schema_translation_bound(&schema)?;
     let scratch = record.columns().iter().zip(slice_bodies).try_fold(schema_bound, |bound, (array, body)| {
         let bytes = match body {
             Some(bytes) => bytes,

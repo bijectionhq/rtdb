@@ -8,7 +8,9 @@ use arrow_schema::{DataType, Schema, UnionMode};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Result;
 
-use super::{STREAM_ALIGNMENT, allocation_add, allocation_mul, canonical, invalid, schema_translation_bound};
+use rtdb_columnar::ipc::schema_translation_bound;
+
+use super::{STREAM_ALIGNMENT, allocation_add, allocation_mul, canonical, invalid};
 
 /// One uncompressed IPC record whose value buffers still belong to the input pages.
 pub struct RecordSpans {

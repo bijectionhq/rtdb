@@ -9,7 +9,7 @@ use arrow_ipc::writer::IpcWriteOptions;
 use arrow_schema::{DataType, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_columnar::{FundedAllocation, FundedBatch};
+use rtdb_columnar::{FundedAllocation, FundedBatch, ipc::schema_translation_bound};
 
 use super::{
     *,

@@ -15,13 +15,14 @@ use arrow_schema::{ArrowError, DataType, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::FundedColumn;
+use rtdb_columnar::ipc::schema_translation_bound;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{
     STREAM_ALIGNMENT,
     admission::{
         allocation_add, allocation_mul, dictionary_count, inspection_i32,
-        retained_stream_schema_bound, schema_translation_bound,
+        retained_stream_schema_bound,
     },
     canonical, decoded_schema, invalid,
     read::{ArrowFile, PageProjection, block_bound},

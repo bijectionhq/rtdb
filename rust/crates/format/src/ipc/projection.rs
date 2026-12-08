@@ -14,9 +14,10 @@ use rtdb_value::error::{Anomaly, Result};
 
 use super::{
     PageProjection, align_ipc_body, allocation_add, allocation_mul, arrow_descriptors, codec_workspace,
-    compressed_buffer_length, decoded_buffer_bound, decoded_buffer_span, field_metadata_bound, invalid,
-    ipc_body_aligned, nulls, schema_metadata_bound, validate_lz4_frame,
+    compressed_buffer_length, decoded_buffer_bound, decoded_buffer_span, invalid,
+    ipc_body_aligned, nulls, validate_lz4_frame,
 };
+use rtdb_columnar::ipc::{field_metadata_bound, schema_metadata_bound};
 
 #[derive(Clone, Copy)]
 pub(super) enum Selection<'a> {
