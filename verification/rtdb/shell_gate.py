@@ -1473,8 +1473,8 @@ class ShellTests(unittest.TestCase):
     def test_a_head_s_lineage_erasures_and_snapshot_replacement_keep_its_metadata(self):
         self.check_rejected_replacements(
             "funded-clock-range", "the lineage erasures keep a head's metadata",
-            "let rows = IndexRows::new(snapshot, Arc::clone(self.catalog()));\n        Self { index: Arc::new(self.index.with_rows(rows)), meta: self.meta }",
-            ("let rows = IndexRows::new(snapshot, Arc::clone(self.catalog()));\n        Self { index: Arc::new(self.index.with_rows(rows)), meta: Arc::new(FoldMeta::new([0; 16])) }",),
+            "Self { rows: Arc::new(IndexRows::new(snapshot, Arc::clone(self.catalog()))), meta: self.meta }",
+            ("Self { rows: Arc::new(IndexRows::new(snapshot, Arc::clone(self.catalog()))), meta: Arc::new(FoldMeta::new([0; 16])) }",),
         )
 
     def test_the_home_grant_is_todays_reservation(self):
