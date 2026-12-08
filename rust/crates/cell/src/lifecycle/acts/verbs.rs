@@ -30,7 +30,7 @@ use crate::records::{
 };
 use crate::lifecycle::seats::{QUARANTINE_EVIDENCE, SeatKind};
 use crate::residency::{Tenancy, TenancyState};
-use crate::standing::{Standing, StandingEvent, TerminalDecision};
+use crate::standing::{Service, Standing, StandingEvent, TerminalDecision};
 
 fn quarantined_during(verb: &str) -> Anomaly {
     Anomaly::new(
@@ -440,26 +440,66 @@ impl LifecycleActs {
         }
     }
 
-    /// Terminal seal: writes the create-only terminal-seal evidence BEFORE the `End{Terminal}` seal
-    /// that references its digest; refused by the plan while quarantined.
+    /// Terminal seal (single successor or multi-child split): writes the create-only terminal-seal
+    /// evidence BEFORE the `End{Terminal}` / `End{Split}` seal that references its digest; refused
+    /// while quarantined or suspended, and verifies successor/split children before sealing.
     pub async fn seal_terminal(&self, db: Db, evidence: TerminalSealEvidenceRecord) -> Result<LifecycleOutcome> {
         let (version, lsn, current) = self.heads.read_standing(db).await?;
         let evidence_digest = evidence.digest();
         let after = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
-        if let Standing::Ended(TerminalDecision::Sealed { successor, evidence_digest: sealed, end_position, .. }) = &current {
-            if *sealed != evidence_digest {
-                return Err(ended(db));
+        match &current {
+            Standing::Ended(TerminalDecision::Sealed { successor, evidence_digest: sealed, end_position, .. }) => {
+                if evidence.is_split() || *sealed != evidence_digest {
+                    return Err(ended(db));
+                }
+                self.finish_standing_seal(db, version, *end_position, &after, Vec::new()).await?;
+                return Ok(LifecycleOutcome::TerminalSealed { database: db, successor: *successor, end_position: *end_position });
             }
-            self.finish_standing_seal(db, version, *end_position, &after, Vec::new()).await?;
-            return Ok(LifecycleOutcome::TerminalSealed { database: db, successor: *successor, end_position: *end_position });
+            Standing::Ended(TerminalDecision::Split { children, evidence_digest: sealed, end_position }) => {
+                if !evidence.is_split() || *sealed != evidence_digest {
+                    return Err(ended(db));
+                }
+                self.finish_standing_seal(db, version, *end_position, &after, Vec::new()).await?;
+                return Ok(LifecycleOutcome::TerminalSplit {
+                    database: db,
+                    children: children.iter().map(|(id, digest)| (Db(*id), *digest)).collect(),
+                    end_position: *end_position,
+                });
+            }
+            Standing::Ended(_) => return Err(ended(db)),
+            Standing::Live { .. } => {}
         }
-        let decision = TerminalDecision::Sealed {
-            successor: evidence.successor,
-            capture_digest: evidence.capture_digest,
-            end_position: lsn,
-            evidence_digest,
+        evidence.validate_split()?;
+        let decision = if evidence.is_split() {
+            TerminalDecision::Split {
+                children: evidence.split_children.iter().map(|(child, digest)| (child.0, *digest)).collect(),
+                end_position: lsn,
+                evidence_digest,
+            }
+        } else {
+            TerminalDecision::Sealed {
+                successor: evidence.successor,
+                capture_digest: evidence.capture_digest,
+                end_position: lsn,
+                evidence_digest,
+            }
         };
         current.step(StandingEvent::End(decision.clone())).map_err(|refusal| refusal.into_anomaly())?;
+        if matches!(current, Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. }) {
+            return Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                rtdb_value::error::SUSPENDED,
+                format!("{db} is suspended; a terminal seal requires an unsuspended database"),
+            ));
+        }
+        if lsn != evidence.cut_position {
+            return Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                rtdb_value::error::HEAD_MOVED,
+                format!("{db} is at {lsn}, not expected cut {}", evidence.cut_position),
+            ));
+        }
+        self.heads.verify_terminal_children(db, &evidence).await?;
         let key = ControlFamily::TerminalSealEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
         if let PutOutcome::Conflict = self.records.terminal_evidence().create(&key, &evidence).await? {
             let recorded = self.records.terminal_evidence().read(&key).await?.map(|tagged| tagged.value);
@@ -476,11 +516,21 @@ impl LifecycleActs {
             lsn,
         );
         match self.execute_seal_plan(db, plan, Vec::new()).await? {
-            SealOutcome::Sealed { .. } => Ok(LifecycleOutcome::TerminalSealed {
-                database: db,
-                successor: evidence.successor,
-                end_position: lsn,
-            }),
+            SealOutcome::Sealed { .. } => {
+                if evidence.is_split() {
+                    Ok(LifecycleOutcome::TerminalSplit {
+                        database: db,
+                        children: evidence.split_children,
+                        end_position: lsn,
+                    })
+                } else {
+                    Ok(LifecycleOutcome::TerminalSealed {
+                        database: db,
+                        successor: evidence.successor,
+                        end_position: lsn,
+                    })
+                }
+            }
             SealOutcome::Equivocated(_) => Err(quarantined_during("terminal seal")),
         }
     }

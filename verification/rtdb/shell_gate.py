@@ -852,8 +852,8 @@ class ShellTests(unittest.TestCase):
              "let (service, quarantine) = match self {\n            Self::Live { service, quarantine } => (service, quarantine),\n"
              "            Self::Ended(_) => (&Service::Serving { retired_through: 0 }, &None),\n        };"),
             ("a quarantine blocks a terminal seal",
-             "if quarantine.is_some() && matches!(decision, TerminalDecision::Sealed { .. })",
-             "if false && matches!(decision, TerminalDecision::Sealed { .. })"),
+             "if quarantine.is_some() && matches!(decision, TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. })",
+             "if false && matches!(decision, TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. })"),
             ("an erase while suspended is admitted only at the expected head and version, else returns the current head, version and identity",
              erase_cas, "\n                    if expected_head.position != cut.head_position {"),
             ("a floor raise or pool move keeps the suspension identity and the parked position and advances the version",

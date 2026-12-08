@@ -564,6 +564,23 @@ pub enum LifecycleRead {
     ForkTime,
     /// The exact cut `db` restores to as of `as_of_micros`, and the writer epoch of the head it read.
     RestoreTime { db: Db, as_of_micros: i64 },
+    /// Replays whatever terminal decision stands for `db` without mutating state or writing a receipt.
+    ReplayTerminal { db: Db },
+}
+
+/// What [`LifecycleRead::ReplayTerminal`] answers for a database.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TerminalReplay {
+    /// The database is still live (no terminal decision stands).
+    NoDecision,
+    /// A single-successor terminal seal stands with its verified evidence record.
+    Sealed { decision: crate::standing::TerminalDecision, evidence: TerminalSealEvidenceRecord },
+    /// A multi-child split terminal seal stands with its verified evidence record.
+    Split { decision: crate::standing::TerminalDecision, evidence: TerminalSealEvidenceRecord },
+    /// The database ended otherwise (dropped, moved, or declared lost).
+    Ended(crate::standing::TerminalDecision),
+    /// No head exists for the database.
+    Gone,
 }
 
 /// The committed head of a database as a [`LifecycleRead::Head`] answers it.
@@ -585,6 +602,7 @@ pub enum LifecycleReadAnswer {
     ForkBirth(Option<Vec<u8>>),
     ForkTime { lo_micros: i64, hi_micros: i64 },
     RestoreTime { writer_epoch: u64, cut: rtdb_store::directory::registers::terminal::TerminalCut },
+    Terminal(TerminalReplay),
 }
 
 /// A read admitted by [`LifecycleDesk::read`]: `read` of the database `name` names in `pool`.
@@ -761,6 +779,16 @@ impl LifecycleDesk {
                     return Err(Anomaly::incorrect(
                         "rtdb.multi/terminal-evidence",
                         "Terminal-seal evidence names another database",
+                    ));
+                }
+                evidence.validate_split()?;
+                if evidence.retain_for > self.policy.max_window.as_secs() {
+                    return Err(Anomaly::incorrect(
+                        "rtdb.multi/terminal-retention",
+                        format!(
+                            "This history policy allows a terminal retention hold of at most {} seconds",
+                            self.policy.max_window.as_secs()
+                        ),
                     ));
                 }
                 LifecycleAct::SealTerminal { name: name.clone(), db: *db, evidence: evidence.clone() }

@@ -550,7 +550,10 @@ impl ParkedSeal {
     }
 }
 
-/// Create-only terminal-seal evidence written before the `End{Terminal}` seal (`ControlFamily::TerminalSealEvidence`).
+fn is_zero_u64(v: &u64) -> bool { *v == 0 }
+
+/// Create-only terminal-seal evidence written before the `End{Terminal}` or `End{Split}` seal
+/// (`ControlFamily::TerminalSealEvidence`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TerminalSealEvidenceRecord {
@@ -560,10 +563,54 @@ pub struct TerminalSealEvidenceRecord {
     pub cut_time_micros: Option<i64>,
     pub capture_digest: [u8; 32],
     pub sealed_batch: Option<Vec<u8>>,
+    /// Ordered `(child_db, filter_digest)` successors when this decision is a multi-child split;
+    /// empty for a single-successor terminal seal.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub split_children: Vec<(Db, [u8; 32])>,
+    /// Explicit split source when split children were forked from an ancestor rather than `database`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split_source: Option<rtdb_store::directory::registers::terminal::TerminalSource>,
+    /// Optional terminal retention hold duration in seconds.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub retain_for: u64,
+    /// Optional terminal retention deadline in micros.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retain_until_micros: Option<i64>,
 }
 
 impl TerminalSealEvidenceRecord {
-    /// Content digest the `End{Terminal}` seal's `TerminalDecision::Sealed::evidence_digest` references.
+    /// True iff this terminal seal evidence describes a multi-child split.
+    pub fn is_split(&self) -> bool { !self.split_children.is_empty() }
+
+    /// Validates structural bounds of a split terminal seal (no-op for a single-successor seal).
+    pub fn validate_split(&self) -> Result<()> {
+        if !self.is_split() {
+            return Ok(());
+        }
+        let mut ids = BTreeSet::new();
+        let min_children = if self.split_source.is_some() { 1 } else { 2 };
+        if self.cut_position == 0
+            || self.cut_time_micros.is_none()
+            || !(min_children..=logkeeper_contract::MAX_SPLIT_SUCCESSORS).contains(&self.split_children.len())
+            || self.split_children.iter().any(|(child, _)| *child == self.database || child.0.is_nil() || !ids.insert(*child))
+        {
+            return Err(Anomaly::incorrect(
+                "rtdb.multi/seal-terminal",
+                "A split requires a positive timed cut and bounded distinct filtered children",
+            ));
+        }
+        if self.split_source.is_some_and(|source| {
+            source.database.0.is_nil() || source.cut.position == 0 || source.cut.time_micros.is_none()
+        }) {
+            return Err(Anomaly::incorrect(
+                "rtdb.multi/seal-terminal",
+                "A split source requires a database and a positive timed cut",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Content digest the `End{Terminal}` or `End{Split}` seal's `evidence_digest` references.
     pub fn digest(&self) -> [u8; 32] {
         let mut hasher = Sha256::new();
         hasher.update(b"rtdb/terminal-seal-evidence/v1\0");
@@ -585,6 +632,30 @@ impl TerminalSealEvidenceRecord {
                 hasher.update(batch);
             }
             None => hasher.update([0]),
+        }
+        if !self.split_children.is_empty() || self.split_source.is_some() || self.retain_for != 0 {
+            hasher.update(b"\0split\0");
+            hasher.update((self.split_children.len() as u64).to_be_bytes());
+            for (child, filter_digest) in &self.split_children {
+                hasher.update(child.0.as_bytes());
+                hasher.update(filter_digest);
+            }
+            match self.split_source {
+                Some(source) => {
+                    hasher.update([1]);
+                    hasher.update(source.database.0.as_bytes());
+                    hasher.update(source.cut.position.to_be_bytes());
+                    match source.cut.time_micros {
+                        Some(micros) => {
+                            hasher.update([1]);
+                            hasher.update(micros.to_be_bytes());
+                        }
+                        None => hasher.update([0]),
+                    }
+                }
+                None => hasher.update([0]),
+            }
+            hasher.update(self.retain_for.to_be_bytes());
         }
         hasher.finalize().into()
     }
@@ -903,6 +974,11 @@ pub enum LifecycleOutcome {
     TerminalSealed {
         database: Db,
         successor: Uuid,
+        end_position: u64,
+    },
+    TerminalSplit {
+        database: Db,
+        children: Vec<(Db, [u8; 32])>,
         end_position: u64,
     },
     /// A pool move: the source's `End{Moved}` at `end_position`, adopted by `to_pool`.

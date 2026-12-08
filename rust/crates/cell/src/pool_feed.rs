@@ -284,9 +284,15 @@ pub fn classify_head(
             EndCause::Terminal { memo, .. } if memo.is_empty() => {
                 TerminalDecision::Dropped { end_position: end.0 }
             }
-            EndCause::Terminal { .. } | EndCause::Split { .. } => {
-                TerminalDecision::Dropped { end_position: end.0 }
-            }
+            EndCause::Terminal { .. } => TerminalDecision::Dropped { end_position: end.0 },
+            EndCause::Split { successors } => TerminalDecision::Split {
+                children: successors
+                    .iter()
+                    .map(|(db, digest)| (uuid::Uuid::from_u128(db.db.0), *digest))
+                    .collect(),
+                end_position: end.0,
+                evidence_digest: [0; 32],
+            },
         };
         return FeedChangeKind::Ended(decision);
     }

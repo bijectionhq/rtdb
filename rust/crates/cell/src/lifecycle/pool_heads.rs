@@ -19,8 +19,8 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    EndCause, Ending, FeedKey, Head, HeadVersion, Lsn, Next, Refusal, RetireUnborn, RetireUnbornOutcome, Sealed, Versioned,
-    WriteError,
+    DbId, DbRef, EndCause, Ending, FeedKey, Head, HeadVersion, Lsn, Next, PoolId, Refusal, RetireUnborn,
+    RetireUnbornOutcome, Sealed, Versioned, WriteError,
 };
 use rtdb_log::terminal_memo::TerminalMemo;
 use rtdb_log::{DatabaseLog, PoolLog, log_address, log_error};
@@ -89,9 +89,20 @@ pub fn standing_of(head: &Versioned<Head>, sealed_evidence: Option<[u8; 32]>) ->
             })?;
             TerminalDecision::Sealed { successor, capture_digest, end_position, evidence_digest }
         }
-        // SHARD-v1: a split parent ends with no single successor; the control plane treats it as dropped,
-        // as the pool feed classifies it.
-        EndCause::Split { .. } => TerminalDecision::Dropped { end_position },
+        EndCause::Split { successors } => {
+            let evidence_digest = sealed_evidence.ok_or_else(|| {
+                Anomaly::new(
+                    AnomalyCategory::Unavailable,
+                    TERMINAL_EVIDENCE_UNSETTLED,
+                    "The split terminal decision's evidence is not readable yet; retry",
+                )
+            })?;
+            let children = successors
+                .iter()
+                .map(|(db, digest)| (uuid::Uuid::from_u128(db.db.0), *digest))
+                .collect();
+            TerminalDecision::Split { children, end_position, evidence_digest }
+        }
     };
     Ok(Standing::Ended(decision))
 }
@@ -115,6 +126,10 @@ pub fn ending_for(db: Db, decision: &TerminalDecision, through: Lsn) -> Result<N
             return Err(Anomaly::incorrect(LOSS_EVIDENCE_REQUIRED,
                 format!("{db}: a declared loss seals only a Hot head, over operator evidence of a lost quorum")));
         }
+        TerminalDecision::Split { .. } => {
+            return Err(Anomaly::fault("rtdb.multi/seal-terminal",
+                format!("{db}: a split ending requires resolving each child's pool via PoolHeads")));
+        }
     }))
 }
 
@@ -122,6 +137,7 @@ const fn decision_end(decision: &TerminalDecision) -> u64 {
     match decision {
         TerminalDecision::Dropped { end_position }
         | TerminalDecision::Sealed { end_position, .. }
+        | TerminalDecision::Split { end_position, .. }
         | TerminalDecision::Moved { end_position, .. }
         | TerminalDecision::Lost { end_position, .. } => *end_position,
     }
@@ -171,7 +187,11 @@ impl PoolHeads {
     }
 
     async fn sealed_evidence(&self, db: Db, head: &Head) -> Result<Option<[u8; 32]>> {
-        if !matches!(head, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty()) {
+        let needs_evidence = matches!(
+            head,
+            Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty()
+        ) || matches!(head, Head::End { cause: EndCause::Split { .. }, .. });
+        if !needs_evidence {
             return Ok(None);
         }
         let key = ControlFamily::TerminalSealEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
@@ -243,9 +263,34 @@ impl PoolHeads {
         if !matches!(committed.head.value, Head::Cold(..)) {
             return Err(not_parked(db));
         }
-        let next = ending_for(db, decision, committed.head.value.recorded())?;
+        let next = self.ending_for_decision(db, decision, committed.head.value.recorded()).await?;
         let ended = self.seal(db, committed.head.version, next).await?;
         Ok(SealOutcome::Sealed { version: ended.version.0, lsn: ended.value.recorded().0, writer_epoch: committed.writer_epoch })
+    }
+
+    async fn ending_for_decision(&self, db: Db, decision: &TerminalDecision, through: Lsn) -> Result<Next> {
+        let TerminalDecision::Split { children, end_position, .. } = decision else {
+            return ending_for(db, decision, through);
+        };
+        if *end_position != through.0 {
+            return Err(head_moved(db, format!("its head recorded {}, not the decided end", through.0)));
+        }
+        let log = self.log(db);
+        let mut successors = Vec::with_capacity(children.len());
+        for (child, filter_digest) in children {
+            let child_db = Db(*child);
+            let named = self.records.named(&self.cell, child_db).await?.map(|tagged| tagged.value);
+            let pool_name = named
+                .and_then(|record| record.provisioned)
+                .map(|reservation| reservation.pool)
+                .unwrap_or_else(|| self.pool.clone());
+            let pool = PoolId::new(pool_name.as_str()).ok_or_else(|| {
+                Anomaly::fault("rtdb.multi/seal-terminal", format!("Invalid split child pool {pool_name}"))
+            })?;
+            let successor = DbRef { cell: log.db.cell.clone(), pool, db: DbId(child.as_u128()) };
+            successors.push((successor, *filter_digest));
+        }
+        Ok(Next::End(Ending::Split { expected_end: through, successors }))
     }
 
     /// Seals `db` from `expected` to `next`. A seal Logkeeper could not settle is never answered as a

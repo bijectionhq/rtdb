@@ -1139,8 +1139,10 @@ pub(crate) async fn keep_parked_seal(registers: &Registers, cell: &Cell, db: Db,
 
 mod fork;
 mod quarantine;
+mod terminal;
 
 pub use quarantine::{QUARANTINE_EVIDENCE, QUARANTINE_OUTSIDE_BOUND};
+pub use terminal::{SPLIT_CHILD_NOT_RESERVED, SPLIT_CHILD_WRONG_CUT, SPLIT_CHILD_WRONG_FILTER};
 
 #[cfg(test)]
 mod tests {

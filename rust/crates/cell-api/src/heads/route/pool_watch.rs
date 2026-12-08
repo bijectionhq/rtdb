@@ -582,6 +582,7 @@ fn wire_change_kind(kind: &FeedChangeKind, forked: bool) -> proto::pool_watch_li
         FeedChangeKind::Ended(TerminalDecision::Lost { .. }) => Kind::Lost,
         FeedChangeKind::Ended(TerminalDecision::Dropped { .. }) => Kind::Dropped,
         FeedChangeKind::Ended(TerminalDecision::Sealed { .. }) => Kind::Continued,
+        FeedChangeKind::Ended(TerminalDecision::Split { .. }) => Kind::Split,
     }
 }
 

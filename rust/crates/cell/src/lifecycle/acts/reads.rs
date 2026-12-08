@@ -5,8 +5,10 @@ use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use super::LifecycleActs;
-use crate::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer};
-use crate::standing::{Service, Standing};
+use crate::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer, TerminalReplay};
+use crate::lifecycle::pool_heads::TERMINAL_EVIDENCE_UNSETTLED;
+use crate::records::ControlFamily;
+use crate::standing::{Service, Standing, TerminalDecision};
 
 impl LifecycleActs {
     /// Answers one [`LifecycleRead`] dispatched by the control process's `LifecycleDesk`.
@@ -23,7 +25,55 @@ impl LifecycleActs {
                 let (writer_epoch, cut) = self.restore_time(db, as_of_micros).await?;
                 LifecycleReadAnswer::RestoreTime { writer_epoch, cut }
             }
+            LifecycleRead::ReplayTerminal { db } => LifecycleReadAnswer::Terminal(self.replay_terminal(db).await?),
         })
+    }
+
+    /// Replays whatever terminal decision stands for `db` without mutating any state or writing a receipt.
+    async fn replay_terminal(&self, db: Db) -> Result<TerminalReplay> {
+        let Some(view) = self.heads.head_view(db).await? else {
+            return Ok(TerminalReplay::Gone);
+        };
+        match view.standing {
+            Standing::Live { .. } => Ok(TerminalReplay::NoDecision),
+            Standing::Ended(decision @ TerminalDecision::Sealed { evidence_digest, .. }) => {
+                let evidence = self.read_verified_terminal_evidence(db, evidence_digest).await?;
+                Ok(TerminalReplay::Sealed { decision, evidence })
+            }
+            Standing::Ended(decision @ TerminalDecision::Split { evidence_digest, .. }) => {
+                let evidence = self.read_verified_terminal_evidence(db, evidence_digest).await?;
+                Ok(TerminalReplay::Split { decision, evidence })
+            }
+            Standing::Ended(decision) => Ok(TerminalReplay::Ended(decision)),
+        }
+    }
+
+    async fn read_verified_terminal_evidence(
+        &self,
+        db: Db,
+        expected_digest: [u8; 32],
+    ) -> Result<crate::records::TerminalSealEvidenceRecord> {
+        let key = ControlFamily::TerminalSealEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
+        let evidence = self
+            .records
+            .terminal_evidence()
+            .read(&key)
+            .await?
+            .map(|tagged| tagged.value)
+            .ok_or_else(|| {
+                Anomaly::new(
+                    AnomalyCategory::Unavailable,
+                    TERMINAL_EVIDENCE_UNSETTLED,
+                    "The terminal decision's evidence is not readable yet; retry",
+                )
+            })?;
+        if evidence.digest() != expected_digest {
+            return Err(Anomaly::fault(
+                "rtdb/terminal-seal",
+                "The terminal decision's kept evidence does not match the head's digest",
+            ));
+        }
+        Ok(evidence)
     }
 
     /// The cut `db` restores to as of `as_of_micros`, under the turn: a suspended database restores nothing, and

@@ -16,14 +16,14 @@ use rtdb_cell::lifecycle::acts::{
 };
 use rtdb_cell::lifecycle::desk::{
     AccessAuthorizer, ActDispatcher, CallerScope, HeadView, LifecycleAct, LifecycleDesk, LifecycleRead,
-    LifecycleReadAnswer, LifecycleRequest, LifecycleVerb,
+    LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, LifecycleVerb, TerminalReplay,
 };
 use rtdb_cell::lifecycle::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
 use rtdb_cell::lifecycle::seats::Rolled;
 use rtdb_cell::name::DatabaseName;
 use rtdb_cell::records::{
     ControlRecords, DatabaseClass, ForkDiscard, ForkDisposition, HistoryPolicy, LifecycleOutcome, NamedRecord,
-    QuarantineEvidenceRecord, ReceiptKey,
+    QuarantineEvidenceRecord, ReceiptKey, TerminalSealEvidenceRecord,
 };
 use rtdb_cell::residency::Residency;
 use rtdb_cell::standing::{Standing, TerminalDecision};
@@ -188,6 +188,10 @@ impl HeadAuthority for FakeHeads {
     async fn install_quarantine_successor(&self, _db: Db, _evidence: &QuarantineEvidenceRecord, _seal: &[u8], _v: u64) -> Result<()> {
         Ok(())
     }
+    async fn verify_terminal_children(&self, _db: Db, _evidence: &TerminalSealEvidenceRecord) -> Result<()> {
+        Ok(())
+    }
+
     async fn retire_unborn(&self, _child: Db, _order: ForkDiscard) -> Result<Vec<u8>> { Ok(b"fence".to_vec()) }
     async fn await_quiet(&self, _db: Db) -> Result<()> { Ok(()) }
     async fn moved_standing(&self, _db: Db, _from_pool: &Pool) -> Result<Standing> { Ok(Standing::default()) }
@@ -361,4 +365,157 @@ async fn prepare_fork_refuses_ledger_and_discarded_child_and_attach_unbinds_if_c
     let err = acts.attach(child, &DatabaseName::parse("ephemeral").unwrap()).await.unwrap_err();
     assert_eq!(err.code, "rtdb.multi/lifecycle-conflict");
     assert_eq!(records.name(&Pool::new("p1"), "ephemeral").await.unwrap().unwrap().value.serving(), None);
+}
+
+#[tokio::test]
+async fn split_terminal_seals_ordered_children_and_replay_terminal_reads_standing_decisions() {
+    let (_, heads, _, _, desk) = harness();
+    let parent = Db(Uuid::from_u128(300));
+    let child_a = Db(Uuid::from_u128(301));
+    let child_b = Db(Uuid::from_u128(302));
+    let unknown = Db(Uuid::from_u128(399));
+    heads.insert_live(parent, 5, 42, 3);
+
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
+    let read_req = |db| LifecycleReadRequest {
+        name: DatabaseName::parse("orders").unwrap(),
+        pool: Pool::new("p1"),
+        read: LifecycleRead::ReplayTerminal { db },
+    };
+
+    // ReplayTerminal returns Gone before birth and NoDecision while live.
+    assert_eq!(desk.read(&caller, read_req(unknown)).await.unwrap(), LifecycleReadAnswer::Terminal(TerminalReplay::Gone));
+    assert_eq!(desk.read(&caller, read_req(parent)).await.unwrap(), LifecycleReadAnswer::Terminal(TerminalReplay::NoDecision));
+
+    // A split with fewer than 2 children and no explicit source is refused at admission.
+    let bad_split = TerminalSealEvidenceRecord {
+        database: parent,
+        successor: Uuid::nil(),
+        cut_position: 42,
+        cut_time_micros: Some(900),
+        capture_digest: [9; 32],
+        sealed_batch: None,
+        split_children: vec![(child_a, [1; 32])],
+        split_source: None,
+        retain_for: 0,
+        retain_until_micros: None,
+    };
+    let bad_key = ReceiptKey { issued_at_millis: 3_000, principal: "alice".into(), key: "split-bad".into() };
+    let err = desk
+        .admit(
+            &caller,
+            &bad_key,
+            3_000,
+            LifecycleRequest::SealTerminal { name: DatabaseName::parse("orders").unwrap(), pool: Pool::new("p1"), db: parent, evidence: bad_split },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, "rtdb.multi/seal-terminal");
+
+    // Retention exceeding policy max_window is refused at admission.
+    let over_retained = TerminalSealEvidenceRecord {
+        database: parent,
+        successor: Uuid::nil(),
+        cut_position: 42,
+        cut_time_micros: Some(900),
+        capture_digest: [9; 32],
+        sealed_batch: None,
+        split_children: vec![(child_a, [1; 32]), (child_b, [2; 32])],
+        split_source: None,
+        retain_for: 999_999,
+        retain_until_micros: None,
+    };
+    let ret_key = ReceiptKey { issued_at_millis: 3_005, principal: "alice".into(), key: "split-ret".into() };
+    let err = desk
+        .admit(
+            &caller,
+            &ret_key,
+            3_005,
+            LifecycleRequest::SealTerminal { name: DatabaseName::parse("orders").unwrap(), pool: Pool::new("p1"), db: parent, evidence: over_retained },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, "rtdb.multi/terminal-retention");
+
+    // Valid split terminal seals ordered children and ReplayTerminal answers Split with verified evidence.
+    let split = TerminalSealEvidenceRecord {
+        database: parent,
+        successor: Uuid::nil(),
+        cut_position: 42,
+        cut_time_micros: Some(900),
+        capture_digest: [9; 32],
+        sealed_batch: None,
+        split_children: vec![(child_a, [1; 32]), (child_b, [2; 32])],
+        split_source: None,
+        retain_for: 60,
+        retain_until_micros: None,
+    };
+    let split_key = ReceiptKey { issued_at_millis: 3_010, principal: "alice".into(), key: "split-ok".into() };
+    let sealed = desk
+        .admit(
+            &caller,
+            &split_key,
+            3_010,
+            LifecycleRequest::SealTerminal {
+                name: DatabaseName::parse("orders").unwrap(),
+                pool: Pool::new("p1"),
+                db: parent,
+                evidence: split.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        sealed,
+        LifecycleOutcome::TerminalSplit {
+            database: parent,
+            children: vec![(child_a, [1; 32]), (child_b, [2; 32])],
+            end_position: 42,
+        }
+    );
+
+    let replayed = desk.read(&caller, read_req(parent)).await.unwrap();
+    assert_eq!(
+        replayed,
+        LifecycleReadAnswer::Terminal(TerminalReplay::Split {
+            decision: TerminalDecision::Split {
+                children: vec![(child_a.0, [1; 32]), (child_b.0, [2; 32])],
+                end_position: 42,
+                evidence_digest: split.digest(),
+            },
+            evidence: split,
+        })
+    );
+}
+
+#[tokio::test]
+async fn quarantine_blocks_split_terminal_seal() {
+    let (_, heads, acts, _, _) = harness();
+    let db = Db(Uuid::from_u128(350));
+    heads.heads.lock().insert(
+        db,
+        (
+            2,
+            10,
+            1,
+            Standing::Live {
+                service: Default::default(),
+                quarantine: Some(rtdb_cell::standing::Quarantine { evidence_digest: [5; 32], verified_through: None }),
+            },
+        ),
+    );
+    let split = TerminalSealEvidenceRecord {
+        database: db,
+        successor: Uuid::nil(),
+        cut_position: 10,
+        cut_time_micros: Some(123),
+        capture_digest: [8; 32],
+        sealed_batch: None,
+        split_children: vec![(Db(Uuid::from_u128(351)), [1; 32]), (Db(Uuid::from_u128(352)), [2; 32])],
+        split_source: None,
+        retain_for: 0,
+        retain_until_micros: None,
+    };
+    let err = acts.seal_terminal(db, split).await.unwrap_err();
+    assert_eq!(err.code, rtdb_value::error::WRITER_QUARANTINED);
 }

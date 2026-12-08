@@ -262,6 +262,9 @@ pub trait HeadAuthority: Send + Sync {
         seal: &[u8],
         verified_through: u64,
     ) -> Result<()>;
+    /// Verifies that the successor or ordered filtered split children named in `evidence` were
+    /// directly forked from `db` (or `evidence.split_source`) at the exact cut and filter digests.
+    async fn verify_terminal_children(&self, db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<()>;
     /// Retires an unborn reserved child, answering the keepers' fence receipt bytes.
     async fn retire_unborn(&self, child: Db, order: ForkDiscard) -> Result<Vec<u8>>;
     /// Waits out the declared-loss [`QuietWindow`](crate::decide::QuietWindow) built from the keepers'
@@ -808,6 +811,10 @@ mod tests {
         async fn resolve_restore_time(&self, _db: Db, as_of_micros: i64) -> Result<(u64, TerminalCut)> {
             self.events.lock().push(format!("restore-time:{as_of_micros}"));
             Ok((*self.writer_epoch_seen.lock(), TerminalCut { position: 7, time_micros: Some(as_of_micros) }))
+        }
+
+        async fn verify_terminal_children(&self, _db: Db, _evidence: &TerminalSealEvidenceRecord) -> Result<()> {
+            Ok(())
         }
 
         async fn retire_unborn(&self, child: Db, _order: ForkDiscard) -> Result<Vec<u8>> {
@@ -1386,6 +1393,10 @@ mod tests {
             cut_time_micros: None,
             capture_digest: [7; 32],
             sealed_batch: None,
+            split_children: Vec::new(),
+            split_source: None,
+            retain_for: 0,
+            retain_until_micros: None,
         };
         let key = ControlFamily::TerminalSealEvidence.key("c1", &[&db.to_string()]).unwrap();
 

@@ -24,7 +24,7 @@ use super::seats::{Rolled, Seats};
 use crate::PoolLogs;
 use crate::decide::Place;
 use crate::due::{Disposition, DueSet};
-use crate::records::{ForkDiscard, QuarantineEvidenceRecord};
+use crate::records::{ForkDiscard, QuarantineEvidenceRecord, TerminalSealEvidenceRecord};
 use crate::standing::{Standing, TerminalDecision};
 
 /// The node's one injected head port: [`PoolHeads`] and [`Seats`].
@@ -199,6 +199,10 @@ impl HeadAuthority for NodeHeads {
         self.seats.install_quarantine_successor(db, evidence, seal, verified_through).await
     }
 
+    async fn verify_terminal_children(&self, db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<()> {
+        self.seats.verify_terminal_children(db, evidence, self.pools.as_ref()).await
+    }
+
     async fn retire_unborn(&self, child: Db, order: ForkDiscard) -> Result<Vec<u8>> {
         self.heads.retire_unborn(child, order).await
     }
@@ -230,6 +234,9 @@ fn retarget(decision: TerminalDecision, end_position: u64) -> TerminalDecision {
         TerminalDecision::Dropped { .. } => TerminalDecision::Dropped { end_position },
         TerminalDecision::Sealed { successor, capture_digest, evidence_digest, .. } => {
             TerminalDecision::Sealed { successor, capture_digest, end_position, evidence_digest }
+        }
+        TerminalDecision::Split { children, evidence_digest, .. } => {
+            TerminalDecision::Split { children, end_position, evidence_digest }
         }
         TerminalDecision::Moved { to_pool, .. } => TerminalDecision::Moved { to_pool, end_position },
         TerminalDecision::Lost { successor, .. } => TerminalDecision::Lost { successor, end_position },
