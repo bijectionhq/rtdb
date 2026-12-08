@@ -120,3 +120,15 @@ impl std::fmt::Display for StorageRoot {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::ObjectKey;
+
+    #[test]
+    fn keys_are_relative_canonical_paths() {
+        for key in ["", "/absolute", "../outside", "a/../b", "a//b", "a/./b", "a\\b", ".tmp/a", "a\0b"] {
+            assert!(ObjectKey::new(key).is_err(), "{key:?}");
+        }
+    }
+}

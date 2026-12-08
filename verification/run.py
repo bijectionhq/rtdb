@@ -1349,7 +1349,6 @@ def main():
         "Cargo.lock",
         "rust/crates/unit-store/src/object_store.rs",
         "rust/crates/store/src/io.rs",
-        "rust/crates/store-fs/src/local.rs",
         "rust/crates/s3/src/lib.rs",
         "rust/crates/s3/src/blob_store.rs",
         "rust/crates/budget/src/position.rs",

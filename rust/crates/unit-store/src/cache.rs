@@ -775,6 +775,75 @@ mod fairness_tests {
 }
 
 #[cfg(test)]
+mod pool_tests {
+    use rtdb_store::ObjectStore as _;
+    use super::*;
+    use rtdb_store::memory::MemoryStore;
+    use bytes::Bytes;
+    use crate::ReservedReads as _;
+
+    #[tokio::test]
+    async fn retained_slices_keep_their_charge_after_eviction() {
+        let store = Arc::new(MemoryStore::default());
+        let key = ObjectKey::new("one").unwrap();
+        let second = ObjectKey::new("two").unwrap();
+        store.put(&key, Bytes::from_static(b"1234")).await.unwrap();
+        store.put(&second, Bytes::from_static(b"5678")).await.unwrap();
+        let cache = BufferPool::new(store, 4, rtdb_effects::system::monotonic());
+        let lease = cache.get(&key).await.unwrap();
+        let slice = lease.slice(1..2).unwrap();
+        drop(lease);
+        assert!(cache.evict(&key));
+        assert_eq!(cache.retained_bytes(), 4);
+        assert!(matches!(cache.get(&second).await, Err(Error::MemoryLimit { .. })));
+        assert_eq!(slice.as_slice(), b"2");
+        drop(slice);
+        assert_eq!(cache.retained_bytes(), 0);
+        assert_eq!(cache.get(&second).await.unwrap().as_slice(), b"5678");
+    }
+
+    #[tokio::test]
+    async fn cache_failure_does_not_poison_later_fetches() {
+        let store = Arc::new(MemoryStore::default());
+        let key = ObjectKey::new("later").unwrap();
+        let cache = BufferPool::new(store.clone(), 8, rtdb_effects::system::monotonic());
+        assert!(matches!(cache.get(&key).await, Err(Error::MissingObject(_))));
+        store.put(&key, Bytes::from_static(b"present")).await.unwrap();
+        assert_eq!(cache.get(&key).await.unwrap().as_slice(), b"present");
+    }
+
+    #[tokio::test]
+    async fn reserved_reads_reject_a_different_range_length() {
+        use crate::ReadReservation;
+        let store = MemoryStore::default();
+        let key = ObjectKey::new("object").unwrap();
+        store.put(&key, Bytes::from_static(b"abc")).await.unwrap();
+        assert!(store.get_reserved_range(&key, 0..3, ReadReservation::new(2, ())).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn database_pools_share_one_ceiling_while_a_detached_pool_lease_remains_live() {
+        let first_store = Arc::new(MemoryStore::default());
+        let second_store = Arc::new(MemoryStore::default());
+        let key = ObjectKey::new("object").unwrap();
+        first_store.put(&key, Bytes::from_static(b"first")).await.unwrap();
+        second_store.put(&key, Bytes::from_static(b"other")).await.unwrap();
+        let budget = CacheBudget::new(5, rtdb_effects::system::monotonic());
+        let first = BufferPool::with_budget(first_store, budget.clone());
+        let second = BufferPool::with_budget(second_store, budget.clone());
+        let retained = first.get(&key).await.unwrap();
+        drop(first);
+        assert_eq!(budget.retained_bytes(), 5);
+        assert!(matches!(second.get(&key).await, Err(Error::MemoryLimit { limit: 5, .. })));
+        assert_eq!(retained.as_slice(), b"first");
+        drop(retained);
+        assert_eq!(budget.retained_bytes(), 0);
+        assert_eq!(second.get(&key).await.unwrap().as_slice(), b"other");
+    }
+
+}
+
+#[cfg(test)]
 mod view_tests {
     use rtdb_store::ObjectStore as _;
     use super::*;

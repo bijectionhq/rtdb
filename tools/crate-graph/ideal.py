@@ -67,7 +67,7 @@ USES = {
     'azure': 'blob',
     'gcs': 'blob',
     's3': 'blob keys',
-    'store-fs': 'blob store unit-store',
+    'store-fs': 'blob store',
     'source': 'keys outbound tx',
     'source-kafka': 'outbound source',
     'source-postgres': 'outbound source',

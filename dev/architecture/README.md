@@ -101,7 +101,7 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 - `rtdb-log -> rtdb-identity` for the Logkeeper subject codec.
 - `rtdb-outbound -> rtdb-tls` for verified rustls certificate path validation.
 - The host assembles certificate identity with the keeper transport.
-- `rtdb-azure`, `rtdb-gcs`, and `rtdb-s3` may use `rtdb-blob`, `rtdb-keys`, and `rtdb-store` (with no dependency on `rtdb-unit-store`); `rtdb-store-fs` may also use `rtdb-unit-store` while `LocalStore` still bridges legacy test callers.
+- `rtdb-azure`, `rtdb-gcs`, `rtdb-s3` and `rtdb-store-fs` may use `rtdb-blob`, `rtdb-keys`, and `rtdb-store`, with no dependency on `rtdb-unit-store`.
 
 ## 3. Index
 
