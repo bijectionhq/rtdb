@@ -122,8 +122,14 @@ async fn an_own_log_shard_s_root_and_trim_are_its_own_log_s() {
         let mut writer = database.writer_on(shard, 1, Arc::clone(&gate) as Arc<dyn ShardPort>).await;
         let mut last = 0;
         for key in 0..8u8 {
-            last = version(&writer.transact(&[delete(&[key; 16], anchor)]).await[0]);
+            // Past 2U of its own frames above its root the shard's gate is closed to all but its one unchecked batch of the
+            // round, and no round ends here: a refused write lands no frame, so only a landed one is the last.
+            let receipt = writer.transact(&[delete(&[key; 16], anchor)]).await.remove(0);
+            if receipt.is_ok() {
+                last = version(&receipt);
+            }
         }
+        assert!(last > 0, "the shard landed frames");
         let (frame_version, frame_lsn) = writer.last_frame().expect("the shard noted its last frame");
         assert_eq!(frame_version, Version(last));
         let held = memory.frames(port.database()).unwrap();

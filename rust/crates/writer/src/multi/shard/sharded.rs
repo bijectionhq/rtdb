@@ -438,13 +438,16 @@ impl Sharded {
         for (shard, (port, gate)) in &self.own_ports {
             let (Some(root), Some(stream)) = (self.roots.get(shard), placement.stream_of(*shard)) else { continue };
             // The own gate's trim ends its round and reopens it, whether or not the own log has a drop to make.
-            let point = gate.trim();
+            let point = gate.begin_trim();
             if root.frontier <= Version(stream.since) || root.through.0 == 0 || point.0 <= root.through.0 {
+                // The own log has no drop to make below the point: the ledger forgets what it counted below it.
+                gate.commit_trim(point);
                 continue;
             }
-            if let Err(error) = databases.trim(port.database(), root).await {
-                tracing::warn!(code = %error.code, database = %port.database(), shard = shard.0,
-                    "A shard's own log was not trimmed below its root; the next root of roots tries again");
+            match databases.trim(port.database(), root).await {
+                Ok(()) => gate.commit_trim(point),
+                Err(error) => tracing::warn!(code = %error.code, database = %port.database(), shard = shard.0,
+                    "A shard's own log was not trimmed below its root; the next root of roots tries again"),
             }
         }
     }
@@ -1026,13 +1029,14 @@ impl WriterCore {
     }
 
     /// Trims home's shared log below the stage-1 trim point after a flush round (SHARD-v1 §8 "Trim, stage 1"): the
-    /// ledger forgets every frame below the minimum `replay_start` over shards ([`TrimGate::trim`]), and the log drops
-    /// each rolled segment that ends below it and that home's newest root covers, as a root's flush drops them at one
-    /// shard. A trim that fails drops nothing and fails nothing: the trim point is derived from the roots, so the next
-    /// flush round tries again.
+    /// log drops each rolled segment that ends below the minimum `replay_start` over shards ([`TrimGate::begin_trim`]) and
+    /// that home's newest root covers, as a root's flush drops them at one shard, and the ledger forgets every frame below
+    /// it once the drop succeeded ([`TrimGate::commit_trim`]). A trim that fails drops nothing and fails nothing, and
+    /// leaves the ledger's trim point where it was: the trim point is derived from the roots, so the next flush round
+    /// tries again.
     async fn trim_home_log(&mut self) {
         let point = match self.sharded_or_refuse() {
-            Ok(sharded) => sharded.trim().trim(),
+            Ok(sharded) => sharded.trim().begin_trim(),
             Err(_) => return,
         };
         if point.0 <= 1 {
@@ -1046,9 +1050,15 @@ impl WriterCore {
             },
             Err(error) => Err(error),
         };
-        if let Err(error) = result {
-            tracing::warn!(code = %error.code, database = %self.options.database, trim_point = point.0,
-                "Home's shared log was not trimmed below the stage-1 trim point; the next flush round tries again");
+        match result {
+            // The ledger's trim point advances only now that the drop below it succeeded.
+            Ok(()) => {
+                if let Ok(sharded) = self.sharded_or_refuse() {
+                    sharded.trim().commit_trim(point);
+                }
+            }
+            Err(error) => tracing::warn!(code = %error.code, database = %self.options.database, trim_point = point.0,
+                "Home's shared log was not trimmed below the stage-1 trim point, and the ledger's trim point stays; the next flush round tries again"),
         }
     }
 

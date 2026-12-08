@@ -54,15 +54,19 @@ pub struct TrimLedger {
     /// The shards whose one unchecked batch of the round the gate admitted ([`Self::reserve_batch`]).
     spent: BTreeSet<ShardId>,
     /// Whether the log above the trim point reached `2U` and no trim has brought it back under since: every admission
-    /// but the laggard's one unchecked batch is refused while it holds ([`Self::admit`]). Only [`Self::trim`] reopens it,
+    /// but the laggard's one unchecked batch is refused while it holds ([`Self::admit`]). Only [`Self::commit_trim`] reopens it,
     /// so a round that ends past `2U` leaves it closed, and the next round's allowance is not added to an open log.
     closed: bool,
+    /// The log position the log was last trimmed below, and the ledger forgot the frames below ([`Self::commit_trim`]).
+    /// It moves only once the drop below it succeeded, so a failed round leaves it where it was and the ledger hides no
+    /// frame the log still holds, however far the roots have raised [`Self::trim_point`].
+    floor: Lsn,
 }
 
 impl TrimLedger {
     /// The ledger of a log whose next append lands at `tail`, every shard's `U` being `unpublished`.
     pub fn new(unpublished: u64, tail: Lsn) -> Self {
-        Self { unpublished, tail, roots: BTreeMap::new(), frames: BTreeMap::new(), control: 0, reserved: BTreeMap::new(), spent: BTreeSet::new(), closed: false }
+        Self { unpublished, tail, roots: BTreeMap::new(), frames: BTreeMap::new(), control: 0, reserved: BTreeMap::new(), spent: BTreeSet::new(), closed: false, floor: Lsn(0) }
     }
 
     /// Records that `shard`'s newest root covers the log through `through`. A root never moves back.
@@ -112,15 +116,21 @@ impl TrimLedger {
         if self.frames.range(after..).any(|(_, (owner, _))| *owner == shard) { after } else { self.tail }
     }
 
-    /// The log position below which home's log may be trimmed: the minimum `replay_start` over shards.
+    /// The log position below which home's log may be trimmed: the minimum `replay_start` over shards. A round's drop
+    /// is made to it; the ledger's own trim point ([`Self::committed_trim`]) follows once the drop succeeded.
     pub fn trim_point(&self) -> Lsn {
         self.roots.keys().map(|&shard| self.replay_start(shard)).min().unwrap_or(self.tail).min(self.tail)
     }
 
-    /// The bytes of the log at and above the trim point.
+    /// The bytes of the log at and above the position it was last trimmed below ([`Self::committed_trim`]): every frame
+    /// the log still holds. A root that raises [`Self::trim_point`] frees none of them until the drop below it succeeded.
     pub fn above(&self) -> u64 {
-        self.frames.range(self.trim_point()..).map(|(_, (_, bytes))| *bytes).sum()
+        self.frames.range(self.floor..).map(|(_, (_, bytes))| *bytes).sum()
     }
+
+    /// The log position the log was last trimmed below ([`Self::commit_trim`]): the ledger's trim point, which only a
+    /// successful drop advances. [`Self::trim_point`] is the candidate the next round's drop is made to.
+    pub fn committed_trim(&self) -> Lsn { self.floor }
 
     /// The shard whose replay starts lowest among those with frames above their root: the one holding the trim point.
     pub fn laggard(&self) -> Option<ShardId> {
@@ -138,7 +148,7 @@ impl TrimLedger {
 
     /// Whether home admits a frame of `shard`: always until the log above the trim point holds `2U`, and then only the
     /// laggard's, once in a round ([`Self::reserve_batch`]), so the laggard's flush can land, until a trim
-    /// ([`Self::trim`]) brings the log back under `2U`: the gate stays closed while the log is above `2U`, though a root
+    /// ([`Self::commit_trim`]) brings the log back under `2U`: the gate stays closed while the log is above `2U`, though a root
     /// has since moved the trim point. Home's data batches are admitted like any shard's; its control frames do not come
     /// here: they are counted and never refused, so a global record never waits on a shard's flush.
     pub fn admit(&self, shard: ShardId) -> Result<()> {
@@ -260,15 +270,24 @@ impl TrimLedger {
         self.spent.clear();
     }
 
-    /// Forgets every frame below the trim point and returns it: home's log may be trimmed below it. The gate reopens
-    /// here, and only here, once the log above the trim point is back under `2U`.
+    /// Forgets every frame below the trim point and returns it ([`Self::commit_trim`] at [`Self::trim_point`]): the
+    /// log has been trimmed below it.
     pub fn trim(&mut self) -> Lsn {
         let point = self.trim_point();
+        self.commit_trim(point);
+        point
+    }
+
+    /// Records that the log was trimmed below `point`: the ledger forgets every frame below it and its trim point
+    /// advances to it, and the gate reopens, here and only here, once the log above it is back under `2U`. Called only
+    /// once the drop below `point` succeeded, so a failed round leaves the ledger's trim point where it was.
+    pub fn commit_trim(&mut self, point: Lsn) {
+        let point = point.max(self.floor);
         self.frames = self.frames.split_off(&point);
+        self.floor = point;
         if self.above() < self.unpublished.saturating_mul(2) {
             self.closed = false;
         }
-        point
     }
 
     /// Whether the log above the trim point reached `2U` and no trim has brought it back under since: a trim is due.
@@ -315,7 +334,7 @@ impl Drop for Reservation {
 /// ledger and never refused, since a round needs them to make progress, so the log above the trim point stays within `2U`
 /// plus this many frames of the largest size, and one segment's rollover. The bound is checked, not assumed:
 /// [`TrimLedger::control_due`] asks home's flush once a round's control frames reach it ([`Sharded::must_flush`]), and
-/// the flush ends the round ([`TrimGate::trim`]), so a round holds this many plus what lands before the flush runs. Sixteen covers a round's root group over a
+/// the flush ends the round ([`TrimGate::begin_trim`]), so a round holds this many plus what lands before the flush runs. Sixteen covers a round's root group over a
 /// handful of tables with the few records and endings that accompany it.
 pub const CONTROL_FRAMES_PER_ROUND: u64 = 16;
 
@@ -372,12 +391,17 @@ impl TrimGate {
     /// The shards whose own frames above their roots exceed `U`, which flush before more is admitted.
     pub fn must_flush(&self) -> Vec<ShardId> { self.lock().must_flush() }
 
-    /// Forgets every frame below the trim point and returns it ([`TrimLedger::trim`]): the log may be trimmed below it.
-    pub fn trim(&self) -> Lsn {
+    /// Ends the round and returns the trim point the log is to be trimmed below ([`TrimLedger::trim_point`]), the
+    /// candidate of the round's drop. The ledger forgets nothing here: [`Self::commit_trim`] does, once the drop below it
+    /// succeeded, so a round whose flush or publish failed leaves the ledger's trim point unchanged.
+    pub fn begin_trim(&self) -> Lsn {
         let mut ledger = self.lock();
         ledger.end_round();
-        ledger.trim()
+        ledger.trim_point()
     }
+
+    /// Records that the log was trimmed below `point` ([`TrimLedger::commit_trim`]), after the drop below it succeeded.
+    pub fn commit_trim(&self, point: Lsn) { self.lock().commit_trim(point); }
 
     /// Whether the gate is closed ([`TrimLedger::closed`]): a trim round is due even when no shard is due to flush, since
     /// only a trim reopens the gate.
@@ -698,6 +722,54 @@ mod tests {
         ledger.trim();
         assert!(!ledger.closed());
         assert!(ledger.admit(TWO).is_ok(), "once a trim brings the log under 2U the gate reopens");
+    }
+
+    /// A failed round leaves the ledger's trim point unchanged: the roots raise the candidate, which the round's drop is made
+    /// to, but the ledger forgets no frame, advances no trim point and reopens no gate until the drop succeeded.
+    #[test]
+    fn a_round_that_did_not_drop_leaves_the_ledger_s_trim_point_unchanged() {
+        let mut ledger = TrimLedger::new(100, Lsn(1));
+        for shard in [ONE, TWO] {
+            ledger.rooted(shard, Lsn(0));
+        }
+        ledger.appended(ONE, Lsn(1), 120);
+        ledger.appended(TWO, Lsn(2), 100);
+        assert!(ledger.closed());
+        ledger.rooted(ONE, Lsn(1));
+        ledger.rooted(TWO, Lsn(2));
+        assert_eq!(ledger.trim_point(), Lsn(3), "the roots raised the candidate");
+        assert_eq!(ledger.committed_trim(), Lsn(0), "but the ledger's trim point has not moved: no drop succeeded");
+        assert_eq!(ledger.above(), 220, "and the ledger still counts every frame the log holds");
+        assert!(ledger.closed() && ledger.admit(TWO).is_err(), "the gate stays closed");
+
+        ledger.commit_trim(Lsn(3));
+        assert_eq!(ledger.committed_trim(), Lsn(3), "the drop succeeded: the trim point advances");
+        assert_eq!(ledger.above(), 0);
+        assert!(!ledger.closed());
+        ledger.commit_trim(Lsn(2));
+        assert_eq!(ledger.committed_trim(), Lsn(3), "a trim point never moves back");
+    }
+
+    #[tokio::test]
+    async fn the_gate_begins_a_trim_without_advancing_the_ledger_and_commits_it_after_the_drop() {
+        use rtdb_fold_persisted::meta::FoldMeta;
+        use super::super::in_memory_home;
+
+        let (home, _log) = in_memory_home(WriterEpoch(7), FoldMeta::new([1; 16]));
+        let gate = TrimGate::new(Arc::clone(&home) as Arc<dyn ShardPort>, TrimLedger::new(100, Lsn(1)));
+        {
+            let mut ledger = gate.lock();
+            ledger.rooted(ONE, Lsn(0));
+            ledger.appended(ONE, Lsn(1), 120);
+            ledger.appended(ONE, Lsn(2), 100);
+        }
+        gate.rooted_at(ONE, Lsn(2));
+        assert_eq!(gate.begin_trim(), Lsn(3));
+        assert_eq!(gate.ledger().committed_trim(), Lsn(0), "begun, not committed: a failed drop leaves it here");
+        assert_eq!(gate.ledger().above(), 220);
+        gate.commit_trim(Lsn(3));
+        assert_eq!(gate.ledger().committed_trim(), Lsn(3));
+        assert_eq!(gate.ledger().above(), 0);
     }
 
     /// A reservation is released once, whatever the outcome, and counted frames convert it instead of adding to it.

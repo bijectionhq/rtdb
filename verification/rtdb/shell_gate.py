@@ -1942,7 +1942,7 @@ class ShellTests(unittest.TestCase):
         shell = "home-trim"
         trimmed = "home's shared log is trimmed below the stage-1 trim point after each flush round"
         for law, original, replacement in (
-            (trimmed, "            Ok(sharded) => sharded.trim().trim(),\n", "            Ok(sharded) => sharded.trim().ledger().trim_point(),\n"),
+            (trimmed, "            Ok(sharded) => sharded.trim().begin_trim(),\n", "            Ok(sharded) => sharded.trim().ledger().trim_point(),\n"),
             (trimmed, "let ceiling = logkeeper_contract::Lsn(point.0 - 1);", "let ceiling = logkeeper_contract::Lsn(u64::MAX);"),
             (trimmed, ".drop_covered_segments_through(epoch, ceiling)", ".drop_covered_segments(epoch)"),
             ("a trim-gate round trims home's log after it flushed",
@@ -2078,6 +2078,39 @@ class ShellTests(unittest.TestCase):
             (": a lane asks the round after a batch that left the gate closed", " || trim.closed() {", " {"),
         ):
             self.check_rejected_replacements("home-trim", law + suffix, original, (replacement,))
+
+    def test_the_ledger_s_trim_point_advances_only_after_a_successful_drop(self):
+        law = "the ledger's trim point advances only after a successful drop"
+        for suffix, original, replacement in (
+            (": the gate begins a trim by ending the round and naming the candidate, which forgets nothing",
+             "        ledger.end_round();\n        ledger.trim_point()\n", "        ledger.end_round();\n        ledger.trim()\n"),
+            (": the gate commits the point it is given", "self.lock().commit_trim(point); }", "let _ = point; }"),
+        ):
+            self.check_rejected_replacements("stage-one-trim", law + suffix, original, (replacement,))
+        for law_suffix, original, replacement in (
+            (": the commit takes the point it is given and never moves back",
+             "        let point = point.max(self.floor);\n", "        let point = self.trim_point();\n"),
+        ):
+            self.check_rejected_replacements("stage-one-trim", "a trim forgets exactly the frames below the trim point", original, (replacement,))
+        forbidden = law + ": no root, entry, admission or round end raises it"
+        self.check_forbidden_replacements(
+            "stage-one-trim", forbidden, "        *root = (*root).max(through);\n",
+            ("        *root = (*root).max(through);\n        self.floor = through;\n",))
+        self.check_forbidden_replacements(
+            "stage-one-trim", forbidden, "        self.spent.clear();\n",
+            ("        self.spent.clear();\n        self.floor = self.trim_point();\n",))
+        self.check_forbidden_replacements(
+            "stage-one-trim", law + ": beginning a trim forgets nothing",
+            "        ledger.end_round();\n        ledger.trim_point()\n",
+            ("        ledger.end_round();\n        ledger.commit_trim(ledger.trim_point());\n        ledger.trim_point()\n",))
+        self.check_rejected_replacements(
+            "home-trim", law + ": home's commit follows its drop, and only its success",
+            "            Ok(()) => {\n                if let Ok(sharded) = self.sharded_or_refuse() {\n                    sharded.trim().commit_trim(point);",
+            ("            Ok(()) | Err(_) => {\n                if let Ok(sharded) = self.sharded_or_refuse() {\n                    sharded.trim().commit_trim(point);",))
+        self.check_forbidden_replacements(
+            "home-trim", law + ": home's ledger is not advanced before the drop",
+            "        let ceiling = logkeeper_contract::Lsn(point.0 - 1);\n",
+            ("        let ceiling = logkeeper_contract::Lsn(point.0 - 1);\n        if let Ok(sharded) = self.sharded_or_refuse() {\n            sharded.trim().commit_trim(point);\n        }\n",))
 
     def test_the_laggard_lands_at_most_one_unchecked_batch_per_round(self):
         law = "the laggard lands at most one unchecked batch per round"
@@ -2651,6 +2684,8 @@ class ShellTests(unittest.TestCase):
              "        self.trim.rooted_at(ShardId::HOME, root.through);\n"),
             (listed, "root.frontier <= Version(stream.since) || ", ""),
             (listed, " || point.0 <= root.through.0", ""),
+            (listed, "                Ok(()) => gate.commit_trim(point),\n", "                Ok(()) => {}\n"),
+            (listed, "                gate.commit_trim(point);\n                continue;", "                continue;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -3323,8 +3358,10 @@ class ShellTests(unittest.TestCase):
             ("a root never moves back", "*root = (*root).max(through);", "*root = through;"),
             ("the trim point is the least replay start, at most the tail",
              ".min().unwrap_or(self.tail).min(self.tail)", ".max().unwrap_or(self.tail).min(self.tail)"),
-            ("the log above the trim point is every frame at or above it",
-             "self.frames.range(self.trim_point()..)", "self.frames.range(..)"),
+            ("the log above the trim point is every frame the log still holds: those at or above the position it was last trimmed below",
+             "self.frames.range(self.floor..)", "self.frames.range(self.trim_point()..)"),
+            ("the log above the trim point is every frame the log still holds: those at or above the position it was last trimmed below",
+             "self.frames.range(self.floor..)", "self.frames.range(self.tail..)"),
             ("the laggard is the first shard at the least replay start below the tail",
              "            .filter(|&shard| self.replay_start(shard) < self.tail)\n", ""),
             ("enforce flushes every shard must_flush names and records its root",
