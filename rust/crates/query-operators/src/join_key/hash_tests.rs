@@ -64,7 +64,7 @@ fn mixed_join_hash_borrows_list_and_timestamp_under_the_decode_budget() {
 }
 
 #[test]
-fn mixed_join_hash_reports_a_later_read_error_before_an_earlier_hash_error() {
+fn mixed_join_hash_hashes_half_floats_and_reports_a_later_read_error() {
     use {rtdb_columnar::Column, crate::keys::JoinHash, super::hash_join_row};
 
     let work = HashWork(MemoryBudget::new(1 << 27));
@@ -74,7 +74,7 @@ fn mixed_join_hash_reports_a_later_read_error_before_an_earlier_hash_error() {
     let empty_selected = rtdb_columnar::SelectedColumn::new(vec![None], Arc::new(Vec::new()));
     batch.append_column(Column::Selected(empty_selected), context.0.reserve(256).unwrap(), &context.0).unwrap();
     let hash = |positions: &[usize]| hash_join_row(&batch, 0, positions, false, JoinHash::Vector, context);
-    assert_eq!(hash(&[0]).unwrap_err().code, "rtdb/jvm-half-float");
+    hash(&[0]).expect("half-precision floats hash natively");
     assert_eq!(hash(&[0, 1]).unwrap_err().code, "rtdb.query/column-row");
 }
 

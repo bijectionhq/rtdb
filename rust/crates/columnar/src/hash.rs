@@ -82,7 +82,7 @@ fn hash_value_with(value: &Value, seed: u32, hash_bytes: fn(&[u8], u32) -> u32) 
         Value::U16(value) => float_hash(f64::from(*value as i16), seed),
         Value::U32(value) => float_hash(f64::from(*value as i32), seed),
         Value::U64(value) => float_hash((*value as i64) as f64, seed),
-        Value::F16(_) => return Err(Anomaly::unsupported("rtdb/jvm-half-float", "The pinned JVM vector factory rejects half-precision floats")),
+        Value::F16(bits) => float_hash(half::f16::from_bits(*bits).to_f64(), seed),
         Value::F32(value) => float_hash(f64::from(*value), seed),
         Value::F64(value) => float_hash(*value, seed),
         Value::Decimal(value) => float_hash(decimal_double(value)?, seed),
@@ -189,7 +189,7 @@ fn scalar_hash_with(
     }
     Ok(Some(match field.data_type() {
         DataType::Null => 0,
-        DataType::Float16 => return Err(Anomaly::unsupported("rtdb/jvm-half-float", "The pinned JVM vector factory rejects half-precision floats")),
+        DataType::Float16 => double(cell!(Float16Type).to_f64()),
         DataType::Boolean => if downcast::<BooleanArray>(array)?.value(row) { 17 } else { 19 },
         DataType::Int8 => double(f64::from(cell!(Int8Type))),
         DataType::Int16 => double(f64::from(cell!(Int16Type))),
@@ -346,6 +346,17 @@ fn decimal_width() -> Anomaly { Anomaly::incorrect("rtdb/decimal-width", "Decima
 mod tests {
     use super::*;
     use arrow_array::{Float64Array, UInt64Array};
+
+    #[test]
+    fn half_floats_hash_as_the_double_they_denote() {
+        let seed = 31;
+        let half = half::f16::from_f64(1.5);
+        let expected = hash_value(&Value::F64(1.5), seed).unwrap();
+        assert_eq!(hash_value(&Value::F16(half.to_bits()), seed).unwrap(), expected);
+        let column = arrow_array::Float16Array::from(vec![half]);
+        let field = Field::new("half", DataType::Float16, false);
+        assert_eq!(hash_cell(&field, &column, 0, seed).unwrap(), expected);
+    }
 
     #[test]
     fn wave4_list_hash_retains_selected_order_nulls_and_float_bits() {
