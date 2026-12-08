@@ -302,6 +302,19 @@ impl FrameAddress {
 }
 
 const HEADER_VERSION: u8 = 8;
+
+/// The most bytes a continuing frame header encodes to ([`FrameHeader::encode`]): the header version, the variant and the
+/// hiding digest (1 + 1 + 32), the tag byte (1), a time (8), an offset (8), a shard stream's shard, epoch and home
+/// epoch (4 + 8 + 8), an ordinal (4), and a restore commitment (1 + 32), each counted whether or not the others
+/// can occur with it. Genesis headers, which carry a birth, are no batch's frames.
+pub const FRAME_HEADER_MAX_BYTES: usize = (1 + 1 + 32) + 1 + 8 + 8 + (4 + 8 + 8) + 4 + (1 + 32);
+
+/// The most bytes a stored frame holds beyond its ciphertext (`StoredFrame::encode`): the magic (12, or the opened magic of 12
+/// and its stored length of 4), the opening's length (4), and the opening, the record leaf (32) and the header
+/// ([`FRAME_HEADER_MAX_BYTES`]). The header is the additional data the record is sealed under, bound and not stored a
+/// second time, and the keyring wrap of the record's key names a keyring unit by the header's coordinates and stores
+/// nothing in the frame; the AEAD tag and nonce are inside the ciphertext, which a caller measures its payload against.
+pub const FRAME_OVERHEAD_MAX: usize = 12 + 4 + 4 + 32 + FRAME_HEADER_MAX_BYTES;
 const GENESIS: u8 = 0;
 const CONTINUING: u8 = 1;
 const HEADER_RESTORE: u8 = 2;

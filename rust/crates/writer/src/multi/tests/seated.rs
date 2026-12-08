@@ -3020,7 +3020,8 @@ async fn home_s_shared_log_stays_within_2u_with_a_lagging_shard() {
     let control_frames = crate::multi::shard::CONTROL_FRAMES_PER_ROUND + crate::multi::shard::MAX_GROUP_FRAMES;
     let max_batch = writer.sharded().unwrap().trim().ledger().max_batch_bytes();
     // The bound: 2U, a round's control frames and one group, a segment's rollover, and two shard batches of at most
-    // `MAX_BATCH_BYTES` (the one admitted over an empty log or by the laggard, and one counted after it was admitted).
+    // `MAX_BATCH_BYTES` = U + FRAME_OVERHEAD_MAX x MAX_FRAMES_PER_BATCH (the one admitted over an empty log or by the
+    // laggard, and one counted after it was admitted).
     let control = control_frames * one_frame + 2 * max_batch;
 
     for key in 10..70u8 {

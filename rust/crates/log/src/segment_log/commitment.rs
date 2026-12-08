@@ -80,6 +80,8 @@ impl<'a> StoredFrame<'a> {
         bytes.extend(length.to_be_bytes());
         bytes.extend(opening);
         bytes.extend_from_slice(self.ciphertext);
+        debug_assert!(bytes.len() <= self.ciphertext.len() + crate::frame_header::FRAME_OVERHEAD_MAX,
+            "a stored frame holds more than its ciphertext and FRAME_OVERHEAD_MAX");
         Ok(bytes.into())
     }
 }

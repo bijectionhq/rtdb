@@ -1,0 +1,21 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/log/src/frame_header.rs"
+      ],
+      "require": {
+        "the frame overhead is derived from the header's fields": "pub const FRAME_HEADER_MAX_BYTES: usize = \\(1 \\+ 1 \\+ 32\\) \\+ 1 \\+ 8 \\+ 8 \\+ \\(4 \\+ 8 \\+ 8\\) \\+ 4 \\+ \\(1 \\+ 32\\);",
+        "a stored frame's overhead is its magic, its lengths, its record leaf and its header": "pub const FRAME_OVERHEAD_MAX: usize = 12 \\+ 4 \\+ 4 \\+ 32 \\+ FRAME_HEADER_MAX_BYTES;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/segment_log/commitment.rs"
+      ],
+      "require": {
+        "no stored frame exceeds its ciphertext and FRAME_OVERHEAD_MAX": "bytes\\.extend_from_slice\\(self\\.ciphertext\\);\\s*debug_assert!\\(bytes\\.len\\(\\) <= self\\.ciphertext\\.len\\(\\) \\+ crate::frame_header::FRAME_OVERHEAD_MAX,"
+      }
+    }
+  ]
+}

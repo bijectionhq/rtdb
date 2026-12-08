@@ -1787,7 +1787,7 @@ class ShellTests(unittest.TestCase):
              "            let reserved = self.reserved.entry(shard).or_default();\n            *reserved = reserved.saturating_add(bytes);\n",
              "            let _ = bytes;\n"),
             (": the gate takes the reservation",
-             "self.lock().reserve_batch(batch.shard, batch_bytes(&batch))", "self.lock().admit_batch(batch.shard, batch_bytes(&batch))"),
+             "self.lock().reserve_batch(batch.shard, batch_bytes(&batch), batch.frames.len() as u64)", "self.lock().admit_batch(batch.shard, batch_bytes(&batch), batch.frames.len() as u64)"),
             (": a reservation is released once, on every path",
              "self.ledger.lock().unwrap_or_else(|error| error.into_inner()).unreserve(self.shard, self.bytes);", "let _ = self.bytes;"),
             (": counted frames convert the reservation, never add to it",
@@ -1798,13 +1798,29 @@ class ShellTests(unittest.TestCase):
     def test_a_shard_batch_never_exceeds_max_batch_bytes(self):
         for law, original, replacement in (
             ("a shard batch never exceeds MAX_BATCH_BYTES",
-             "if shard != ShardId::HOME && bytes > self.max_batch_bytes() {", "if false {"),
+             "(frames > MAX_FRAMES_PER_BATCH || bytes > self.batch_cap(frames)) {", "false {"),
             ("a shard batch never exceeds MAX_BATCH_BYTES",
-             "if shard != ShardId::HOME && bytes > self.max_batch_bytes() {", "if shard != ShardId::HOME && bytes > u64::MAX {"),
-            ("MAX_BATCH_BYTES is U", "pub fn max_batch_bytes(&self) -> u64 { self.unpublished }",
+             "(frames > MAX_FRAMES_PER_BATCH || bytes > self.batch_cap(frames)) {", "(frames > u64::MAX || bytes > self.batch_cap(frames)) {"),
+            ("a shard batch never exceeds MAX_BATCH_BYTES",
+             "(frames > MAX_FRAMES_PER_BATCH || bytes > self.batch_cap(frames)) {", "(frames > MAX_FRAMES_PER_BATCH || bytes > u64::MAX) {"),
+            ("MAX_BATCH_BYTES is U", "pub fn max_batch_bytes(&self) -> u64 { self.batch_cap(MAX_FRAMES_PER_BATCH) }",
              "pub fn max_batch_bytes(&self) -> u64 { u64::MAX }"),
+            ("a batch's cap allows its frames' encoding overhead", "self.unpublished.saturating_add(FRAME_OVERHEAD_MAX_BYTES.saturating_mul(frames))",
+             "self.unpublished"),
+            ("a batch holds at most MAX_FRAMES_PER_BATCH frames", "pub const MAX_FRAMES_PER_BATCH: u64 = MAX_GROUP_FRAMES;",
+             "pub const MAX_FRAMES_PER_BATCH: u64 = u64::MAX;"),
+            ("the frame overhead is the format's", "rtdb_log::frame_header::FRAME_OVERHEAD_MAX as u64;", "0;"),
         ):
             self.check_rejected_replacements("stage-one-trim", law, original, (replacement,))
+        for law, original, replacement, path in (
+            ("the frame overhead is derived from the header's fields", "+ (4 + 8 + 8) + 4 +", "+ 4 +", None),
+            ("a stored frame's overhead is its magic, its lengths, its record leaf and its header", "12 + 4 + 4 + 32 + FRAME_HEADER_MAX_BYTES;",
+             "FRAME_HEADER_MAX_BYTES;", None),
+            ("no stored frame exceeds its ciphertext and FRAME_OVERHEAD_MAX",
+             "debug_assert!(bytes.len() <= self.ciphertext.len() + crate::frame_header::FRAME_OVERHEAD_MAX,",
+             "debug_assert!(true || bytes.len() <= self.ciphertext.len() + crate::frame_header::FRAME_OVERHEAD_MAX,", None),
+        ):
+            self.check_rejected_replacements("frame-overhead", law, original, (replacement,))
 
     def test_a_batch_is_admitted_only_if_it_fits_in_2u(self):
         law = "a batch is admitted only if it fits: its own bytes count against 2U, unless nothing is above the trim point, or it is home's or the laggard's"

@@ -134,7 +134,13 @@ impl TrimLedger {
     /// passes it; a batch that does is refused definitely at home's gate, where batches reach the ledger. With `2U` this
     /// bounds the log above the trim point by `2U` plus control frames, a segment's rollover and two batches: the one
     /// admitted over an empty log or by the laggard, and one admitted before another's frames were counted.
-    pub fn max_batch_bytes(&self) -> u64 { self.unpublished }
+    pub fn max_batch_bytes(&self) -> u64 { self.batch_cap(MAX_FRAMES_PER_BATCH) }
+
+    /// The most bytes a batch of `frames` frames may hold: its requests were admitted for `U` in all, and each frame's
+    /// encoding adds at most [`FRAME_OVERHEAD_MAX_BYTES`].
+    pub fn batch_cap(&self, frames: u64) -> u64 {
+        self.unpublished.saturating_add(FRAME_OVERHEAD_MAX_BYTES.saturating_mul(frames))
+    }
 
     /// Whether home admits a batch of `shard` of `bytes` bytes: [`Self::admit`], and a batch that does not fit is
     /// refused too, the log above the trim point plus its own bytes passing `2U`, unless nothing is above the trim point
@@ -142,8 +148,8 @@ impl TrimLedger {
     /// anything waits above the trim point, and it is not refused for good: it fits, or finds nothing above the trim point,
     /// once the laggard's flush lands and the log is trimmed, and is retried then, as the refusal says. The overshoot
     /// left is one batch: the one admitted over an empty log, and the laggard's.
-    pub fn admit_batch(&self, shard: ShardId, bytes: u64) -> Result<()> {
-        if shard != ShardId::HOME && bytes > self.max_batch_bytes() {
+    pub fn admit_batch(&self, shard: ShardId, bytes: u64, frames: u64) -> Result<()> {
+        if shard != ShardId::HOME && (frames > MAX_FRAMES_PER_BATCH || bytes > self.batch_cap(frames)) {
             return Err(Anomaly::incorrect(SHARD_BATCH_TOO_LARGE, "A shard's batch holds more bytes than MAX_BATCH_BYTES, which its admission to U never passes")
                 .with_context("shard", shard.0.into()));
         }
@@ -165,8 +171,8 @@ impl TrimLedger {
     /// Admits a batch ([`Self::admit_batch`]) and reserves its bytes in the same step, under the ledger's lock: the
     /// next batch admitted sees them, so admission reserves before it answers. The reservation ends when the batch's
     /// frames are counted ([`Self::appended_batch`] converts it) or its [`Reservation`] is dropped, whatever the outcome.
-    pub fn reserve_batch(&mut self, shard: ShardId, bytes: u64) -> Result<()> {
-        self.admit_batch(shard, bytes)?;
+    pub fn reserve_batch(&mut self, shard: ShardId, bytes: u64, frames: u64) -> Result<()> {
+        self.admit_batch(shard, bytes, frames)?;
         if shard != ShardId::HOME {
             let reserved = self.reserved.entry(shard).or_default();
             *reserved = reserved.saturating_add(bytes);
@@ -262,6 +268,14 @@ pub const CONTROL_FRAMES_PER_ROUND: u64 = 16;
 /// `CONTROL_FRAMES_PER_ROUND + MAX_GROUP_FRAMES` control frames before the flush the round asked ends it.
 pub const MAX_GROUP_FRAMES: u64 = super::home::GROUP_FRAMES as u64;
 
+/// The most bytes a frame's encoding may hold beyond the payload its request was admitted for
+/// ([`rtdb_log::frame_header::FRAME_OVERHEAD_MAX`], derived from the frame format there).
+pub const FRAME_OVERHEAD_MAX_BYTES: u64 = rtdb_log::frame_header::FRAME_OVERHEAD_MAX as u64;
+
+/// The most frames one shard batch holds: a group's cap ([`MAX_GROUP_FRAMES`]), which today's group commit takes
+/// requests by. A batch of more is refused definitely.
+pub const MAX_FRAMES_PER_BATCH: u64 = MAX_GROUP_FRAMES;
+
 /// The bytes a batch counts in the ledger: its frames' ([`frame_bytes`]).
 pub(super) fn batch_bytes(batch: &FrameBatch) -> u64 {
     batch.frames.iter().map(|frame| frame_bytes(&frame.record, &frame.sections)).sum()
@@ -331,7 +345,7 @@ impl ShardPort for TrimGate {
         if batch.frames.is_empty() {
             return self.port.submit(batch).await;
         }
-        if let Err(error) = self.lock().reserve_batch(batch.shard, batch_bytes(&batch)) {
+        if let Err(error) = self.lock().reserve_batch(batch.shard, batch_bytes(&batch), batch.frames.len() as u64) {
             let mut released = batch.released.clone();
             released.extend(batch.frames.iter().map(|frame| frame.version));
             let release = FrameBatch { frames: Vec::new(), released, ..batch };
@@ -490,25 +504,26 @@ mod tests {
         for shard in [ShardId::HOME, ONE, TWO] {
             ledger.rooted(shard, Lsn(0));
         }
-        assert_eq!(ledger.max_batch_bytes(), 100, "a batch is at most U");
-        assert_eq!(ledger.admit_batch(TWO, 101).unwrap_err().code, SHARD_BATCH_TOO_LARGE, "a batch past U is refused for good");
-        assert!(ledger.admit_batch(ShardId::HOME, 500).is_ok(), "home's batch is not a shard's");
-        assert!(ledger.admit_batch(TWO, 100).is_ok(), "over an empty log a batch of U is admitted");
+        assert_eq!(ledger.batch_cap(1), 100 + FRAME_OVERHEAD_MAX_BYTES, "a batch is at most U and its frames' encoding overhead");
+        assert_eq!(ledger.admit_batch(TWO, 1, MAX_FRAMES_PER_BATCH + 1).unwrap_err().code, SHARD_BATCH_TOO_LARGE, "a batch of too many frames is refused");
+        assert_eq!(ledger.admit_batch(TWO, ledger.batch_cap(1) + 1, 1).unwrap_err().code, SHARD_BATCH_TOO_LARGE, "a batch past its cap is refused for good");
+        assert!(ledger.admit_batch(ShardId::HOME, 500, 1).is_ok(), "home's batch is not a shard's");
+        assert!(ledger.admit_batch(TWO, 100, 1).is_ok(), "over an empty log a batch of U is admitted");
         ledger.appended(ONE, Lsn(1), 120);
         ledger.appended(TWO, Lsn(2), 30);
         assert!(ledger.admit(TWO).is_ok(), "150 bytes above the trim point is under 2U");
-        assert!(ledger.admit_batch(TWO, 50).is_ok(), "150 + 50 fits in 2U");
-        let refused = ledger.admit_batch(TWO, 51).unwrap_err();
+        assert!(ledger.admit_batch(TWO, 50, 1).is_ok(), "150 + 50 fits in 2U");
+        let refused = ledger.admit_batch(TWO, 51, 1).unwrap_err();
         assert_eq!(refused.code, OVERLOADED_UNPUBLISHED_BYTES, "150 + 51 does not fit: the batch's own bytes count");
-        assert!(ledger.admit_batch(ONE, 100).is_ok(), "the laggard's batch is admitted so its flush can land");
-        assert!(ledger.admit_batch(ShardId::HOME, 500).is_ok(), "home's batch is never refused");
+        assert!(ledger.admit_batch(ONE, 100, 1).is_ok(), "the laggard's batch is admitted so its flush can land");
+        assert!(ledger.admit_batch(ShardId::HOME, 500, 1).is_ok(), "home's batch is never refused");
         assert!(ledger.above() + ledger.max_batch_bytes() <= 2 * 100 + 2 * ledger.max_batch_bytes(), "the bound is 2U and two batches");
 
         ledger.rooted(ONE, Lsn(1));
         ledger.rooted(TWO, Lsn(2));
         ledger.rooted(ShardId::HOME, Lsn(2));
         ledger.trim();
-        assert!(ledger.admit_batch(TWO, 100).is_ok(), "once the log is trimmed the largest batch is retried and admitted");
+        assert!(ledger.admit_batch(TWO, 100, 1).is_ok(), "once the log is trimmed the largest batch is retried and admitted");
     }
 
     /// Shards admitted before any appends do not each see an empty log: each admission reserves its bytes, so the
@@ -520,11 +535,11 @@ mod tests {
         for shard in shards {
             ledger.rooted(shard, Lsn(0));
         }
-        let admitted = shards.iter().filter(|shard| ledger.reserve_batch(**shard, 100).is_ok()).count() as u64;
+        let admitted = shards.iter().filter(|shard| ledger.reserve_batch(**shard, 100, 1).is_ok()).count() as u64;
         assert_eq!(admitted, 2, "the third batch finds the first two reserved");
         assert_eq!(ledger.reserved_bytes(), 200);
         assert!(ledger.reserved_bytes() <= 2 * 100 + 2 * ledger.max_batch_bytes());
-        assert_eq!(ledger.reserve_batch(ShardId(3), 100).unwrap_err().code, OVERLOADED_UNPUBLISHED_BYTES);
+        assert_eq!(ledger.reserve_batch(ShardId(3), 100, 1).unwrap_err().code, OVERLOADED_UNPUBLISHED_BYTES);
     }
 
     /// A reservation is released once, whatever the outcome, and counted frames convert it instead of adding to it.
@@ -532,13 +547,13 @@ mod tests {
     fn a_reservation_is_released_on_a_lost_outcome_and_converted_by_counted_frames() {
         let ledger = Arc::new(Mutex::new(TrimLedger::new(100, Lsn(1))));
         ledger.lock().unwrap().rooted(ONE, Lsn(0));
-        ledger.lock().unwrap().reserve_batch(ONE, 80).unwrap();
+        ledger.lock().unwrap().reserve_batch(ONE, 80, 1).unwrap();
         let lost = Reservation::of(&ledger, ONE, 80);
         assert_eq!(ledger.lock().unwrap().reserved_bytes(), 80);
         drop(lost);
         assert_eq!(ledger.lock().unwrap().reserved_bytes(), 0, "a lost outcome releases the reservation");
 
-        ledger.lock().unwrap().reserve_batch(ONE, 80).unwrap();
+        ledger.lock().unwrap().reserve_batch(ONE, 80, 1).unwrap();
         let landed = Reservation::of(&ledger, ONE, 80);
         ledger.lock().unwrap().appended_batch(ONE, Lsn(1), Lsn(2), 80);
         assert_eq!(ledger.lock().unwrap().reserved_bytes(), 0, "the counted frames converted the reservation");
