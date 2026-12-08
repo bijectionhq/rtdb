@@ -1621,6 +1621,30 @@ class ShellTests(unittest.TestCase):
             ("        let mut ask = Ask::of(request, floor, false);\n        ask.framed = true;\n",
              "        let ask = Ask { framed: true, ..Ask::of(request, floor, false) };\n"))
 
+    def test_only_the_fence_places_without_waiting_on_home_s_slot(self):
+        shell = "fence-place"
+        only = "only the fence places without waiting on home's slot: a place_record outside fn fence passes false"
+        self.check_forbidden_replacements(
+            shell, only,
+            "self.place_record(places, shard, epoch, true)",
+            ("self.place_record(places, shard, epoch, false)",))
+        self.check_forbidden_replacements(
+            shell, only,
+            "        self.admit_shard_schemas().await?;\n        self.begin_waiting",
+            ("        self.admit_shard_schemas().await?;\n        self.place_record(Vec::new(), shard, epoch, false).await?;\n        self.begin_waiting",))
+        self.check_forbidden_replacements(
+            shell, "place_record's wait flag is the literal true or false",
+            "self.place_record(places, shard, epoch, true)",
+            ("self.place_record(places, shard, epoch, after_slot)",))
+        self.check_rejected_replacements(
+            shell, "the fence places without waiting on home's open slot",
+            "self.place_record(places, shard, next, false)",
+            ("self.place_record(places, shard, next, true)",))
+        self.check_rejected_replacements(
+            shell, "a placement waits on home's open slot",
+            "self.place_record(places, shard, epoch, true)",
+            ("self.place_record(places, shard, epoch, false)",))
+
     def test_a_handoff_moves_each_receipt_with_its_anchor_place(self):
         shell = "receipt-handoff"
         retain = ("retaining_places marks the receipt elsewhere iff the applying shard does not own the anchor, "
