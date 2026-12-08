@@ -4577,7 +4577,6 @@ dependencies = [
  "rtdb-native-api",
  "rtdb-session",
  "rtdb-store",
- "rtdb-testkit",
  "rtdb-trust",
  "rtdb-tx",
  "rtdb-value",
@@ -5332,6 +5331,8 @@ name = "rtdb-observe"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "rtdb-budget",
+ "rtdb-effects",
  "rtdb-value",
  "serde",
  "serde_json",
@@ -5511,7 +5512,6 @@ dependencies = [
  "rtdb-query-scan",
  "rtdb-read-tiers",
  "rtdb-store",
- "rtdb-testkit",
  "rtdb-text",
  "rtdb-unit-store",
  "rtdb-value",

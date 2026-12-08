@@ -16,4 +16,3 @@ pub mod node;
 pub mod placed;
 pub mod shard;
 pub mod suspension;
-pub mod trace;

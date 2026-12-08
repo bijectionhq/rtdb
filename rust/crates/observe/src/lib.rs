@@ -4,6 +4,7 @@ mod catalog;
 mod observer;
 mod ports;
 pub mod reclaim;
+pub mod recording;
 mod trace;
 
 pub use catalog::{CatalogMetric, CatalogMetricUnit, CatalogMetrics, CatalogRows};

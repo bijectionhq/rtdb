@@ -50,7 +50,6 @@ arrow-ipc.workspace = true
 rtdb-unit-store.workspace = true
 tokio.workspace = true
 tempfile.workspace = true
-rtdb-testkit.workspace = true
 bytes.workspace = true
 
 [lints]

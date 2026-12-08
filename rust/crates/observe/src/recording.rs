@@ -1,14 +1,18 @@
-//! An in-memory recorder at the `rtdb_observe::Tracer` port, so a test reads back the spans a statement starts
-//! without depending on the metrics root's OTLP exporter.
+//! An always-compiled in-memory recorder beside the [`Tracer`] port (Pass O §3.2), so tests read back the spans a
+//! statement starts without depending on the metrics root's exporter or a testkit crate.
 
-use std::{collections::VecDeque, sync::Arc};
+use std::{
+    collections::VecDeque,
+    future::poll_fn,
+    sync::{Arc, Mutex},
+    task::{Poll, Waker},
+};
 
-use parking_lot::Mutex;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::{Entropy, Monotonic, Tick, WallClock, WallTime};
-use rtdb_observe::{SpanContext, TraceSpan, TraceValue, Tracer};
 use rtdb_value::error::{Anomaly, Result};
-use tokio::sync::Notify;
+
+use crate::{SpanContext, TraceSpan, TraceValue, Tracer};
 
 /// One completed span, with its attributes rendered as text.
 pub struct RecordedSpan {
@@ -27,11 +31,14 @@ impl RecordedSpan {
     }
 }
 
-struct Queue { closed: bool, spans: VecDeque<RecordedSpan> }
+struct Queue {
+    closed: bool,
+    spans: VecDeque<RecordedSpan>,
+    waker: Option<Waker>,
+}
 
 struct Shared {
     queue: Mutex<Queue>,
-    ready: Notify,
     capacity: usize,
     memory: Arc<MemoryBudget>,
     monotonic: Arc<dyn Monotonic>,
@@ -42,16 +49,42 @@ struct Shared {
 
 /// Records up to `capacity` completed spans, each charged to `memory`; later spans are dropped until the receiver
 /// takes some. Closing it ends the receiver once the recorded spans are drained.
-pub struct SpanRecorder { shared: Arc<Shared>, query: bool, transaction: bool }
+pub struct SpanRecorder {
+    shared: Arc<Shared>,
+    query: bool,
+    transaction: bool,
+}
 
 /// Yields the spans a [`SpanRecorder`] completed, in completion order.
-pub struct SpanReceiver { shared: Arc<Shared> }
+pub struct SpanReceiver {
+    shared: Arc<Shared>,
+}
 
 pub fn trace_recording(
     memory: Arc<MemoryBudget>,
     capacity: usize,
     query: bool,
     transaction: bool,
+) -> Result<(Arc<SpanRecorder>, SpanReceiver)> {
+    trace_recording_with_effects(
+        memory,
+        capacity,
+        query,
+        transaction,
+        rtdb_effects::system::monotonic(),
+        rtdb_effects::system::wall(),
+        rtdb_effects::system::entropy(),
+    )
+}
+
+pub fn trace_recording_with_effects(
+    memory: Arc<MemoryBudget>,
+    capacity: usize,
+    query: bool,
+    transaction: bool,
+    monotonic: Arc<dyn Monotonic>,
+    wall: Arc<dyn WallClock>,
+    entropy: Arc<dyn Entropy>,
 ) -> Result<(Arc<SpanRecorder>, SpanReceiver)> {
     if capacity == 0 {
         return Err(Anomaly::incorrect("rtdb.tracing/capacity", "Trace capacity must be positive"));
@@ -62,23 +95,39 @@ pub fn trace_recording(
         .ok_or_else(|| Anomaly::incorrect("rtdb.tracing/size", "Trace allocation size overflow"))?;
     let reservation = memory.reserve(bytes)?;
     let shared = Arc::new(Shared {
-        queue: Mutex::new(Queue { closed: false, spans: VecDeque::with_capacity(capacity) }),
-        ready: Notify::new(),
+        queue: Mutex::new(Queue {
+            closed: false,
+            spans: VecDeque::with_capacity(capacity),
+            waker: None,
+        }),
         capacity,
         memory,
-        monotonic: rtdb_effects::system::monotonic(),
-        wall: rtdb_effects::system::wall(),
-        entropy: rtdb_effects::system::entropy(),
+        monotonic,
+        wall,
+        entropy,
         _reservation: reservation,
     });
-    Ok((Arc::new(SpanRecorder { shared: Arc::clone(&shared), query, transaction }), SpanReceiver { shared }))
+    Ok((
+        Arc::new(SpanRecorder {
+            shared: Arc::clone(&shared),
+            query,
+            transaction,
+        }),
+        SpanReceiver { shared },
+    ))
 }
 
 impl SpanRecorder {
     /// Closes admission; the receiver drains the spans already recorded.
     pub fn close(&self) {
-        self.shared.queue.lock().closed = true;
-        self.shared.ready.notify_waiters();
+        let waker = {
+            let mut queue = self.shared.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            queue.closed = true;
+            queue.waker.take()
+        };
+        if let Some(waker) = waker {
+            waker.wake();
+        }
     }
 }
 
@@ -87,7 +136,7 @@ impl Tracer for SpanRecorder {
     fn transaction_enabled(&self) -> bool { self.transaction }
 
     fn start(&self, parent: Option<SpanContext>, name: &str, attributes: &[(&str, TraceValue<'_>)]) -> Option<Box<dyn TraceSpan>> {
-        if self.shared.queue.lock().closed {
+        if self.shared.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).closed {
             return None;
         }
         let reservation = self.shared.memory.reserve(name.len().checked_add(4096)?).ok()?;
@@ -122,10 +171,16 @@ impl Tracer for SpanRecorder {
     }
 }
 
-struct OpenSpan { shared: Arc<Shared>, started_tick: Tick, span: Option<RecordedSpan> }
+struct OpenSpan {
+    shared: Arc<Shared>,
+    started_tick: Tick,
+    span: Option<RecordedSpan>,
+}
 
 impl TraceSpan for OpenSpan {
-    fn context(&self) -> SpanContext { self.span.as_ref().expect("an open span owns its record").context }
+    fn context(&self) -> SpanContext {
+        self.span.as_ref().expect("an open span owns its record").context
+    }
 
     fn attribute(&mut self, name: &str, value: TraceValue<'_>) {
         let span = self.span.as_mut().expect("an open span owns its record");
@@ -145,81 +200,111 @@ impl TraceSpan for OpenSpan {
 impl Drop for OpenSpan {
     fn drop(&mut self) {
         let Some(mut span) = self.span.take() else { return };
-        span.ended = span.started.saturating_add(self.shared.monotonic.now().saturating_duration_since(self.started_tick));
-        let mut queue = self.shared.queue.lock();
-        if queue.closed || queue.spans.len() == self.shared.capacity {
-            return;
+        span.ended = span
+            .started
+            .saturating_add(self.shared.monotonic.now().saturating_duration_since(self.started_tick));
+        let waker = {
+            let mut queue = self.shared.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if queue.closed || queue.spans.len() == self.shared.capacity {
+                return;
+            }
+            queue.spans.push_back(span);
+            queue.waker.take()
+        };
+        if let Some(waker) = waker {
+            waker.wake();
         }
-        queue.spans.push_back(span);
-        drop(queue);
-        self.shared.ready.notify_one();
     }
 }
 
 impl SpanReceiver {
     /// The next completed span, or `None` once the recorder is closed and drained.
     pub async fn next(&mut self) -> Option<RecordedSpan> {
-        loop {
-            let ready = self.shared.ready.notified();
-            tokio::pin!(ready);
-            ready.as_mut().enable();
-            {
-                let mut queue = self.shared.queue.lock();
-                if let Some(span) = queue.spans.pop_front() {
-                    return Some(span);
-                }
-                if queue.closed {
-                    return None;
-                }
+        poll_fn(|cx| {
+            let mut queue = self.shared.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(span) = queue.spans.pop_front() {
+                return Poll::Ready(Some(span));
             }
-            ready.await;
-        }
+            if queue.closed {
+                return Poll::Ready(None);
+            }
+            queue.waker = Some(cx.waker().clone());
+            Poll::Pending
+        })
+        .await
     }
 }
 
 impl Drop for SpanReceiver {
     fn drop(&mut self) {
-        let mut queue = self.shared.queue.lock();
-        queue.closed = true;
-        queue.spans.clear();
-        drop(queue);
-        self.shared.ready.notify_waiters();
+        let waker = {
+            let mut queue = self.shared.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            queue.closed = true;
+            queue.spans.clear();
+            queue.waker.take()
+        };
+        if let Some(waker) = waker {
+            waker.wake();
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::pin::pin;
+    use std::task::{Context, RawWaker, RawWakerVTable};
 
-    #[tokio::test]
-    async fn a_recorded_span_carries_its_parent_name_and_last_attribute_values() {
+    fn noop_waker() -> Waker {
+        const VTABLE: RawWakerVTable = RawWakerVTable::new(
+            |p| RawWaker::new(p, &VTABLE),
+            |_| {},
+            |_| {},
+            |_| {},
+        );
+        unsafe { Waker::from_raw(RawWaker::new(std::ptr::null(), &VTABLE)) }
+    }
+
+    fn poll_ready<F: std::future::Future>(future: F) -> F::Output {
+        let waker = noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        match pin!(future).poll(&mut cx) {
+            Poll::Ready(output) => output,
+            Poll::Pending => panic!("expected span receiver to be ready"),
+        }
+    }
+
+    #[test]
+    fn a_recorded_span_carries_its_parent_name_and_last_attribute_values() {
         let (recorder, mut spans) = trace_recording(MemoryBudget::new(1 << 20), 4, true, false).unwrap();
         let root = recorder.start(None, "rtdb.query", &[]).unwrap();
-        let mut child = recorder.start(Some(root.context()), "query.cursor.table", &[("rows", TraceValue::Integer(1))]).unwrap();
+        let mut child = recorder
+            .start(Some(root.context()), "query.cursor.table", &[("rows", TraceValue::Integer(1))])
+            .unwrap();
         child.attribute("rows", TraceValue::Unsigned(2));
         child.attribute("done", TraceValue::Boolean(true));
         let parent = root.context();
         drop(child);
         drop(root);
         recorder.close();
-        let child = spans.next().await.unwrap();
+        let child = poll_ready(spans.next()).unwrap();
         assert_eq!(child.name, "query.cursor.table");
         assert_eq!(child.parent, Some(parent));
         assert_eq!(child.context.trace_id, parent.trace_id);
         assert_eq!(child.attributes().collect::<Vec<_>>(), [("rows", "2"), ("done", "true")]);
         assert!(child.ended >= child.started);
-        assert_eq!(spans.next().await.unwrap().name, "rtdb.query");
-        assert!(spans.next().await.is_none());
+        assert_eq!(poll_ready(spans.next()).unwrap().name, "rtdb.query");
+        assert!(poll_ready(spans.next()).is_none());
     }
 
-    #[tokio::test]
-    async fn a_full_recorder_drops_later_spans_and_a_closed_one_starts_none() {
+    #[test]
+    fn a_full_recorder_drops_later_spans_and_a_closed_one_starts_none() {
         let (recorder, mut spans) = trace_recording(MemoryBudget::new(1 << 20), 1, true, false).unwrap();
         drop(recorder.start(None, "first", &[]));
         drop(recorder.start(None, "second", &[]));
         recorder.close();
         assert!(recorder.start(None, "third", &[]).is_none());
-        assert_eq!(spans.next().await.unwrap().name, "first");
-        assert!(spans.next().await.is_none());
+        assert_eq!(poll_ready(spans.next()).unwrap().name, "first");
+        assert!(poll_ready(spans.next()).is_none());
     }
 }
