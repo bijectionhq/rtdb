@@ -2386,7 +2386,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 V6: a lost append of home's armed frame keeps its version gating until home reads it back (RT-C, design-partner ruling 2026-12-08)
 
-- status: todo
+- status: claimed RT-C 2026-12-08T15:40
 - files: `rust/crates/writer/src/multi/shard/home.rs` (`Home::append_group`'s `Err` arm: `HomeState::{settle_begun, lost_globals}`; `Home::recover_lost`; `HomeState::{recovered_global, fold_home_meta}`).
 - obligation: replaces the question case `a_lost_append_opens_the_gate` of `RTDB.Multi.TimedGlobal` (a lost append no longer opens the gate). (a) a frame of home's stream that is armed (its version may hold a global record of the visible class) and whose append's outcome is lost stays in `armed`, so no grant to a shard other than home takes a version above it, until `recover_lost` has read home's stream back above its head before the lost group, after a later append of home's committed; (b) a frame found there is folded as an appended frame is (placement map, stage-2 records, restore cap), joins `state.globals` in version order when `ships_to_shards`, and its version leaves `armed`; one not found, or a log that reads nothing back, only leaves `armed`; (c) a begun record whose append was lost stops deferring home's own batches at once; (d) a failed read back leaves the version armed, and the next lost append or a reseat retries; (e) home's own grants never wait.
 - maps-to: SHARD-v1 V6, §6.6 (a lost append is read back once a later append committed).
@@ -2420,7 +2420,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## `Home::restore_globals` deleted (RT-C)
 
-- status: written (RT-C, this commit: the home-resume and timed-global entries name `HomeResume::of_frames` alone; no Lean module, TRACE row or shell rule cited `restore_globals` beyond the forbid in `shells/home-resume.json`, which holds; `RTDB.Multi.HomeResume`'s premise never used it) (proof-text re-point only; behaviour-neutral).
+- status: written e67e04c0f4 (RT-C: the home-resume and timed-global entries name `HomeResume::of_frames` alone; no Lean module, TRACE row or shell rule cited `restore_globals` beyond the forbid in `shells/home-resume.json`, which holds; `RTDB.Multi.HomeResume`'s premise never used it) (proof-text re-point only; behaviour-neutral).
 - cause: it had no caller anywhere in the repository; a resumed home's shipped list is `HomeResume::of_frames`'s `globals` (and a shard's `topology::global_records`).
 - files: the `SHARD-v1 V6: home's own timed write ...` entry above names `Home::restore_globals` in its files and in obligation (d): read "`HomeResume::of_frames`" alone; `verification/rtdb/TRACE.md` and the `RTDB.Multi.TimedGlobal` text that cite it, if any, likewise.
 - maps-to: SHARD-v1 V6.
