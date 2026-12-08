@@ -2962,8 +2962,11 @@ async fn a_trim_flush_under_u_reads_no_ledger_and_appends_nothing() {
     assert!(published > before);
 }
 
-/// The bytes home's log still holds, and the largest frame among them: every frame of every stream a fresh read of the
-/// seated log returns, each counted as the trim gate counts it (the larger of its record's and its sections' encodings).
+/// The bytes home's log still holds, and the largest frame among them: every frame of every stream at or above the
+/// log's floor (`log_floor`, the first position the trimmed log holds), each counted as the trim gate counts it (the
+/// larger of its record's and its sections' encodings). The read is of the retained records (`read_retained`), which
+/// begins at the floor and answers no `Trimmed`; the floor filter states the bound outright. An approximation by frame
+/// sums, until Logkeeper reports a database's `retained_bytes()`.
 async fn retained_home_bytes(writer: &crate::multi::WriterCore, shards: u32) -> (u64, u64) {
     use crate::multi::shard::{HomeLog as _, SegmentHomeLog};
     use rtdb_format::log_record::shard::ShardId;
@@ -2971,9 +2974,10 @@ async fn retained_home_bytes(writer: &crate::multi::WriterCore, shards: u32) -> 
 
     let crate::multi::Role::Writer(epoch) = writer.role() else { panic!("a woken database writes") };
     let log = SegmentHomeLog::new(writer.db_log.clone(), epoch, writer.state().head).unwrap();
+    let floor = writer.state().log_floor;
     let (mut total, mut largest) = (0, 0);
     for shard in (0..shards).map(ShardId) {
-        for frame in log.stream_end(shard, Version(0)).await.unwrap() {
+        for frame in log.stream_end(shard, Version(0)).await.unwrap().into_iter().filter(|frame| frame.lsn >= floor) {
             let record = frame.record.encode().map_or(0, |bytes| bytes.len() as u64);
             let sections = frame.sections.encode().map_or(0, |bytes| bytes.len() as u64);
             total += record.max(sections);
