@@ -97,7 +97,7 @@ impl FundedAllocation {
             custody,
             charged_bytes,
         });
-        let allocation: Arc<dyn Allocation> = Arc::clone(&owner);
+        let allocation: Arc<dyn Allocation> = owner.clone();
         // SAFETY: `owner` keeps the heap backing of `vec` alive and immutable at `ptr` for `byte_len`
         // bytes until the last `Arc<FundedAllocation>` drops; moving `vec` into `Box` does not move its heap buffer.
         let buffer = unsafe { Buffer::from_custom_allocation(ptr, byte_len, allocation) };
@@ -129,7 +129,7 @@ impl FundedAllocation {
             custody,
             charged_bytes: capacity_bytes,
         });
-        let allocation: Arc<dyn Allocation> = Arc::clone(&owner);
+        let allocation: Arc<dyn Allocation> = owner.clone();
         // SAFETY: `owner` keeps `blocks` alive and immutable at `ptr` for `byte_len <= allocated_bytes`
         // bytes until the last `Arc<FundedAllocation>` drops; moving `blocks` into `Box` does not move its heap buffer.
         let buffer = unsafe { Buffer::from_custom_allocation(ptr, byte_len, allocation) };
@@ -157,7 +157,7 @@ impl FundedAllocation {
             custody,
             charged_bytes,
         });
-        let allocation: Arc<dyn Allocation> = Arc::clone(&owner);
+        let allocation: Arc<dyn Allocation> = owner.clone();
         // SAFETY: `owner` retains the immutable backing buffer for the lifetime of the custom allocation,
         // keeping `start..start + len` valid until drop.
         let wrapped = unsafe { Buffer::from_custom_allocation(start, len, allocation) };
@@ -190,7 +190,7 @@ impl FundedAllocation {
             return buffer.clone();
         }
         let start = NonNull::from(buffer.as_slice()).cast::<u8>();
-        let allocation: Arc<dyn Allocation> = Arc::clone(owner);
+        let allocation: Arc<dyn Allocation> = owner.clone();
         // SAFETY: caller guarantees `owner` retains `buffer`'s backing immutably until drop.
         unsafe { Buffer::from_custom_allocation(start, buffer.len(), allocation) }
     }
@@ -217,7 +217,7 @@ impl FundedAllocation {
             custody: Some(custody),
             charged_bytes,
         });
-        let allocation: Arc<dyn Allocation> = Arc::clone(&owner);
+        let allocation: Arc<dyn Allocation> = owner.clone();
         // SAFETY: forwarded from caller's contract; `owner` keeps `custody` alive until drop.
         let buffer = unsafe { Buffer::from_custom_allocation(ptr, len, allocation) };
         (buffer, Some(owner))

@@ -100,7 +100,7 @@ pub mod gather;
 pub use apply::ApplyPages;
 pub use batch::*;
 pub use cells::{TextTypes, expression_value, periods};
-pub use float_vector::{FloatVector, RelayoutInput, nonnull, relayout};
+pub use float_vector::{FloatVector, nonnull, relayout};
 pub use float_vectors::{PackedFloatColumn, float_vector_kind, pack_float_vectors};
 pub use join_positions::{JoinPositions, ProbeRunSpans, ProbeRuns};
 pub use layout::{

@@ -546,9 +546,9 @@ pub fn defs() -> Vec<FunctionDef> {
                 params: Params::fixed([TypePattern::Timestamp, TypePattern::Text]),
                 result: ResultRule::FixedNullable(ts_local_ty()),
                 kernel: Kernel::Elementwise(|args, ctx| {
-                    let [ts, zone] = args else { return Err(temporal_err("AT TIME ZONE expects 2 arguments")); };
+                    let [ts, zone] = args else { return Err(time_err("AT TIME ZONE expects 2 arguments")); };
                     if is_null(ts) || is_null(zone) { return Ok(Value::Null); }
-                    let Value::Utf8(z) = zone else { return Err(temporal_err("AT TIME ZONE requires text zone")); };
+                    let Value::Utf8(z) = zone else { return Err(time_err("AT TIME ZONE requires text zone")); };
                     let target = match ts {
                         Value::Timestamp { unit, timezone: Some(_), .. } => {
                             crate::CastTarget::Timestamp { unit: *unit, timezone: crate::CastTimezone::Local, precision: None }
@@ -556,10 +556,9 @@ pub fn defs() -> Vec<FunctionDef> {
                         Value::Timestamp { unit, timezone: None, .. } => {
                             crate::CastTarget::Timestamp { unit: *unit, timezone: crate::CastTimezone::Explicit(z.clone()), precision: None }
                         }
-                        _ => return Err(temporal_err("AT TIME ZONE requires a timestamp operand")),
+                        _ => return Err(time_err("AT TIME ZONE requires a timestamp operand")),
                     };
-                    let mut zctx = ctx.clone();
-                    zctx.timezone = rtdb_value::zone::ZoneId::parse(z)?;
+                    let zctx = crate::context::EvalContext { timezone: rtdb_value::zone::ZoneId::parse(z)?, ..*ctx };
                     crate::CastPlan::plan(&ts.logical_type(), &target)?.apply_value(ts, &zctx)
                 }),
                 volatility: Volatility::Immutable,

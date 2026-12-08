@@ -414,9 +414,9 @@ pub fn defs() -> Vec<FunctionDef> {
                 params: Params::fixed([TypePattern::Any]),
                 result: f64_rule(),
                 kernel: Kernel::Elementwise(|args, _| {
-                    let [a] = args else { return Err(arith_err("double expects 1 argument")); };
+                    let [a] = args else { return Err(type_mismatch("double expects 1 argument")); };
                     if matches!(a, Value::Null | Value::Undefined) { return Ok(Value::Null); }
-                    number(a).map(Value::F64).ok_or_else(|| arith_err("double requires numeric operand"))
+                    number(a).map(Value::F64).ok_or_else(|| type_mismatch("double requires numeric operand"))
                 }),
                 volatility: Volatility::Immutable,
             }]),
@@ -428,9 +428,9 @@ pub fn defs() -> Vec<FunctionDef> {
                 params: Params::fixed([TypePattern::Any]),
                 result: f64_rule(),
                 kernel: Kernel::Elementwise(|args, _| {
-                    let [a] = args else { return Err(arith_err("_meta_double expects 1 argument")); };
+                    let [a] = args else { return Err(type_mismatch("_meta_double expects 1 argument")); };
                     if matches!(a, Value::Null | Value::Undefined) { return Ok(Value::Null); }
-                    number(a).map(Value::F64).ok_or_else(|| arith_err("_meta_double requires numeric operand"))
+                    number(a).map(Value::F64).ok_or_else(|| type_mismatch("_meta_double requires numeric operand"))
                 }),
                 volatility: Volatility::Immutable,
             }]),

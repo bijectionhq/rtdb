@@ -229,30 +229,6 @@ enum OutputRow<'a> {
     Nested(ArrowCell<'a>, LogicalType),
 }
 
-pub enum RelayoutInput<'a, F> {
-    Values(&'a [Value]),
-    Arrow(F),
-}
-
-impl<'a, F: Fn(usize) -> Option<Option<(ArrowCell<'a>, LogicalType)>>> RelayoutInput<'a, F> {
-    fn row(&self, index: usize) -> Option<OutputRow<'a>> {
-        match self {
-            Self::Values(values) => {
-                let value = values.get(index)?;
-                if matches!(value, Value::Null | Value::Undefined) {
-                    Some(OutputRow::Null)
-                } else {
-                    FloatVector::value(value).map(|vector| OutputRow::Vector(vector, None))
-                }
-            }
-            Self::Arrow(read) => match read(index)? {
-                Some((cell, logical)) => output_row(cell, logical),
-                None => Some(OutputRow::Null),
-            },
-        }
-    }
-}
-
 fn output_row(cell: ArrowCell<'_>, logical: LogicalType) -> Option<OutputRow<'_>> {
     if logical == LogicalType::Null || cell.array.is_null(cell.row) {
         return Some(OutputRow::Null);
@@ -279,18 +255,13 @@ fn output_row(cell: ArrowCell<'_>, logical: LogicalType) -> Option<OutputRow<'_>
 }
 
 pub fn relayout<'a>(
-    input: RelayoutInput<'a, impl Fn(usize) -> Option<Option<(ArrowCell<'a>, LogicalType)>>>,
+    read: impl Fn(usize) -> Option<Option<(ArrowCell<'a>, LogicalType)>>,
     len: usize,
     field: &Field,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<(ArrayRef, Arc<MemoryReservation>)>> {
     if !scalar_layout(field.data_type()) && !matches!(field.data_type(),
         DataType::Union(_, UnionMode::Dense) | DataType::Struct(_) | DataType::List(_) | DataType::FixedSizeList(_, _) | DataType::Map(_, _)) {
-        return Ok(None);
-    }
-    if matches!(input, RelayoutInput::Values(_)) && vector_width(field).is_none()
-        && !matches!(field.data_type(), DataType::Union(fields, UnionMode::Dense) if fields.iter().any(|(_, field)| vector_width(field).is_some()))
-    {
         return Ok(None);
     }
     let bound = field
@@ -307,7 +278,10 @@ pub fn relayout<'a>(
         return Ok(None);
     }
     let Some(rows) = (0..len)
-        .map(|index| input.row(index))
+        .map(|index| match read(index)? {
+            Some((cell, logical)) => output_row(cell, logical),
+            None => Some(OutputRow::Null),
+        })
         .collect::<Option<Vec<_>>>()
     else {
         return Ok(None);
@@ -772,11 +746,6 @@ fn read_position(column: &Column, row: usize) -> Option<Option<(ArrowCell<'_>, L
 impl Column {
     pub fn relayout_floats(&self, len: usize, field: &Field, memory: &Arc<MemoryBudget>)
         -> Result<Option<(ArrayRef, Arc<MemoryReservation>)>> {
-        let read = |row| read_position(self, row);
-        let input = match self {
-            Self::Values(values) => RelayoutInput::Values(values),
-            _ => RelayoutInput::Arrow(read),
-        };
-        relayout(input, len, field, memory)
+        relayout(|row| read_position(self, row), len, field, memory)
     }
 }
