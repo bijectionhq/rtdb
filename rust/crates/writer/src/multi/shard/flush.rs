@@ -56,12 +56,16 @@ impl TrimLedger {
         *root = (*root).max(through);
     }
 
-    /// Records a frame of `shard` of `bytes` bytes appended at `lsn`. A shard no root was recorded for replays from its
-    /// first frame.
-    pub fn appended(&mut self, shard: ShardId, lsn: Lsn, bytes: u64) {
-        self.roots.entry(shard).or_insert(Lsn(lsn.0.saturating_sub(1)));
-        self.frames.insert(lsn, (shard, bytes));
-        self.tail = self.tail.max(Lsn(lsn.0.saturating_add(1)));
+    /// Records a frame of `shard` of `bytes` bytes appended at `lsn` ([`Self::appended_batch`] of one frame).
+    pub fn appended(&mut self, shard: ShardId, lsn: Lsn, bytes: u64) { self.appended_batch(shard, lsn, lsn, bytes); }
+
+    /// Records a batch of `shard` of `bytes` bytes whose frames lie at `first` through `last` of home's log, entered at
+    /// `last`. A shard no root was recorded for replays from its batch's first frame, so it is rooted just below it:
+    /// the batch's earlier frames are not covered, and trim never passes them before the shard flushes.
+    pub fn appended_batch(&mut self, shard: ShardId, first: Lsn, last: Lsn, bytes: u64) {
+        self.roots.entry(shard).or_insert(Lsn(first.0.saturating_sub(1)));
+        self.frames.insert(last, (shard, bytes));
+        self.tail = self.tail.max(Lsn(last.0.saturating_add(1)));
     }
 
     /// The bytes of `shard`'s own frames above its root.
@@ -187,6 +191,7 @@ impl ShardPort for TrimGate {
             return Err(error);
         }
         let shard = batch.shard;
+        let count = batch.frames.len() as u64;
         let bytes = batch.frames.iter().map(|frame| {
             let record_bytes = frame.record.encode().map_or(0, |bytes| bytes.len() as u64);
             let section_bytes = frame.sections.encode().map_or(0, |bytes| bytes.len() as u64);
@@ -196,7 +201,9 @@ impl ShardPort for TrimGate {
         if let Some(bound) = &bound {
             // A batch's bytes are entered at its last frame's log position, which over-counts the log above the trim
             // point where its frames straddle it, and never under-counts it.
-            self.lock().appended(shard, Lsn(bound.lsn.0), bytes);
+            let last = Lsn(bound.lsn.0);
+            let first = Lsn(last.0.saturating_sub(count.saturating_sub(1)));
+            self.lock().appended_batch(shard, first, last, bytes);
         }
         Ok(bound)
     }
@@ -256,6 +263,20 @@ mod tests {
         assert_eq!(ledger.above(), 0);
         ledger.rooted(ONE, Lsn(1));
         assert_eq!(ledger.replay_start(ONE), Lsn(4), "a root never moves back");
+    }
+
+    #[test]
+    fn an_unrooted_shard_is_rooted_below_its_batch_s_first_frame_so_trim_leaves_the_whole_batch_replayable() {
+        let mut ledger = TrimLedger::new(100, Lsn(1));
+        ledger.appended_batch(ONE, Lsn(1), Lsn(3), 30);
+        assert_eq!(ledger.replay_start(ONE), Lsn(1), "the shard replays from its batch's first frame");
+        assert_eq!(ledger.own_bytes(ONE), 30);
+        assert_eq!(ledger.trim_point(), Lsn(1));
+        assert_eq!(ledger.trim(), Lsn(1), "a trim passes none of the three frames");
+        assert_eq!(ledger.above(), 30);
+
+        ledger.rooted(ONE, Lsn(3));
+        assert_eq!(ledger.trim(), Lsn(4), "once the shard's root covers the batch, the trim passes it");
     }
 
     #[test]

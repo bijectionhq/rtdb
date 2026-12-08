@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/flush.rs"
+      ],
+      "require": {
+        "an unrooted shard is rooted below its batch's first frame": "self\\.roots\\.entry\\(shard\\)\\.or_insert\\(Lsn\\(first\\.0\\.saturating_sub\\(1\\)\\)\\);",
+        "a gate enters a batch from its first frame to its last": "let first = Lsn\\(last\\.0\\.saturating_sub\\(count\\.saturating_sub\\(1\\)\\)\\);\\s*self\\.lock\\(\\)\\.appended_batch\\(shard, first, last, bytes\\);"
+      }
+    }
+  ]
+}

@@ -1658,6 +1658,17 @@ class ShellTests(unittest.TestCase):
             ("        let mut ask = Ask::of(request, floor, false);\n        ask.framed = true;\n",
              "        let ask = Ask { framed: true, ..Ask::of(request, floor, false) };\n"))
 
+    def test_an_unrooted_shard_is_rooted_below_its_batch_s_first_frame(self):
+        shell = "trim-root"
+        rooted = "an unrooted shard is rooted below its batch's first frame"
+        for law, original, replacement in (
+            (rooted, "self.roots.entry(shard).or_insert(Lsn(first.0.saturating_sub(1)));", "self.roots.entry(shard).or_insert(Lsn(last.0.saturating_sub(1)));"),
+            (rooted, "self.roots.entry(shard).or_insert(Lsn(first.0.saturating_sub(1)));", "self.roots.entry(shard).or_insert(Lsn(first.0));"),
+            ("a gate enters a batch from its first frame to its last",
+             "let first = Lsn(last.0.saturating_sub(count.saturating_sub(1)));", "let first = last;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_only_the_fence_places_without_waiting_on_home_s_slot(self):
         shell = "fence-place"
         only = "only the fence places without waiting on home's slot: a place_record outside fn fence passes false"
