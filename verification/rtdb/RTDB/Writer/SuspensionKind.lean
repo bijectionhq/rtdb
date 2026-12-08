@@ -18,9 +18,11 @@ erasure and the grant carries erase rights; the erasure kind is checked against 
 against the suspension. A capability erases under its write right, a workload grant never; an ungranted scope check
 is the write kind.
 (d) Parked wake: a submit exchange under the database's own authority refused `rtdb/suspended` at its Serving wake
-retries for erasure only when its first submit frame erases only, and such a frame lowers to the erasure kind of (a),
-so a write never wakes a suspended database. A seat held only for erasure answers every other use with its
-`rtdb/suspended` refusal, never as not held, so ingress retries it for erasure.
+retries for erasure only when its first submit, its branches lowered by `lower_submit_branches` (as
+`lower_data_submit` lowers them), is erase-only by `erasesOnly`, the one function `transact_kind` calls: the wake and
+the writer classify erasure alike, so a write never wakes a suspended database and every erasure the writer would
+record wakes it, an erase-only alternative with no primary mutation included. A seat held only for erasure answers every
+other use with its `rtdb/suspended` refusal, never as not held, so ingress retries it for erasure.
 (e) Origin of puts (`effectsCommitBeyondErasure`): a record's puts are erasure-derived only into the tables its own
 erase-only submit derives (the change entries of the tables its `EraseVersions` erase and, under a hold, `sys.held`
 with its index tables); a put of any transaction that is not the erasure kind, or of a record whose request does not
@@ -28,8 +30,9 @@ decode, always commits beyond erasure.
 
 Production correspondence (`shells/suspension.json`):
 - `writer/src/multi/writer.rs` `transact_kind` and `WriteView`'s admission (`transactKind`, `admitsTransact`):
-  `transaction admission requires erase only operations`, `transaction admission is the write kind`.
-- `tx/src/adapter_request.rs` `Submit::{all_ops, all_adds}` (`Submit.allOps`, the add conjuncts):
+  `transaction admission requires erase only operations` (it calls `erases_only`, `Submit.ErasesOnly`),
+  `transaction admission is the write kind`.
+- `tx/src/adapter_request.rs` `erases_only` reads both branches (`Submit.allOps`):
   `a suspended transaction checks both operation branches`.
 - `writer/src/multi/admission.rs` `Admission::check` (`admits`): `suspended writers reject requests that do more than
   erase`.
@@ -46,15 +49,26 @@ Production correspondence (`shells/suspension.json`):
 - `tx/src/log_entry.rs` `effect_commits_beyond_erasure`, `erasure_derived_tables`, `effects_commit_beyond_erasure`,
   `tx_commits_beyond_erasure`: `an erasure's own puts are classified by their origin and a client put never is`.
 - `data-api/src/adapter.rs` `suspended_submit_purpose` and the Serving-wake retry (`suspendedRetry`): `a suspended
-  submit exchange wakes for erasure only on an erase-only first submit`; `cell-api/src/protocol/flight.rs`
-  `submit_frame_erases_only` (`submitFrameErasesOnly`): `a submit frame erases only when every mutation of either
-  branch erases`.
+  submit exchange wakes for erasure only on an erase-only first submit`; `tx/src/adapter_request.rs` `erases_only`
+  (`erasesOnly`): `a submit erases only when it has an operation and every operation of either branch erases`;
+  `data-api/src/adapter.rs` `suspended_submit_purpose` over `cell-api/src/protocol/native.rs` `lower_submit_branches`
+  (`submitFrameErasesOnly`, `lowerSubmitBranches`): `the wake and the writer classify erasure by one function`;
+  `cell-api` `lower_data_submit` (`WireSubmit.lowered`): `the writer lowers a submit's branches as the wake lowers
+  them`.
 - `cell/src/agent/residency.rs` `Tenancies::enter` and `cell/src/agent/mover.rs` `Mover::adapter_writer`
   (`enter`): `a suspended database held for erase answers suspended, never NotHere`, `ingress answers a held
   erase-only seat's suspended refusal, never NotHere`.
 
+Regressions: data-api
+`adapter::tests::an_erase_only_alternative_with_no_primary_mutation_wakes_a_suspended_database_for_erasure` and
+flight-sql `tests/flight/adapter.rs`
+`erase::while_suspended_an_erase_only_typed_submit_is_recorded_and_a_mixed_or_epoch_bound_one_is_refused_whole` are
+the instances of `an_erase_only_alternative_with_no_primary_mutation_wakes_and_records` and
+`a_submit_with_no_mutation_in_either_branch_never_wakes`.
+
 Premises: an `Adds` condition adds something (`BoundedAddGroup::new` refuses an empty group), so the condition's adds
-are modelled by its kind; `cell-api` `lower_data_submit` keeps each mutation's kind and the condition's (`lower`); the
+are modelled by its kind; `cell-api` `lower_submit_branches` keeps each mutation's kind and the condition's, and a frame
+whose branches it refuses is one that does not decode (`none`); the
 record backstop applies `effectsCommitBeyondErasure` to the record's decoded canonical request (`RTDB.Writer.Suspension`
 models the record predicate abstractly).
 -/
@@ -120,14 +134,28 @@ def Submit.conditionAdds (s : Submit) : Bool :=
   | some a => a.condition.isAdds
   | none => false
 
-/-- The submit conjuncts of `transact_kind`: `all_adds` is empty (the condition adds nothing and no operation of either
-branch is an add), `all_ops` is not, and every operation of either branch is an erase. -/
+/-- `adapter_request::erases_only(ops, alternative)`, the one classification: the condition adds nothing, there is an
+operation in either branch, and every operation of either branch is an erase. `transact_kind`,
+`erasure_derived_tables` and the wake (`submitFrameErasesOnly`) all call it. -/
+def erasesOnly (ops : List Op) (alternative : Option Alternative) : Bool :=
+  let adds := match alternative with
+    | some a => a.condition.isAdds
+    | none => false
+  let every := ops ++ (match alternative with
+    | some a => a.onFalse
+    | none => [])
+  !adds && decide (every ≠ []) && every.all Op.isErase
+
+/-- The submit conjuncts of `transact_kind`: `erases_only` of its two branches. -/
 def Submit.ErasesOnly (s : Submit) : Prop :=
-  s.conditionAdds = false ∧ (∀ op ∈ s.allOps, op.isAdd = false) ∧ s.allOps ≠ [] ∧ ∀ op ∈ s.allOps, op.isErase = true
+  erasesOnly s.ops s.alternative = true
 
 instance submitErasesOnlyDecidable (s : Submit) : Decidable s.ErasesOnly :=
-  inferInstanceAs (Decidable (s.conditionAdds = false ∧ (∀ op ∈ s.allOps, op.isAdd = false) ∧ s.allOps ≠ [] ∧
-    ∀ op ∈ s.allOps, op.isErase = true))
+  inferInstanceAs (Decidable (erasesOnly s.ops s.alternative = true))
+
+theorem erases_only_of_submit (s : Submit) :
+    erasesOnly s.ops s.alternative = (!s.conditionAdds && decide (s.allOps ≠ []) && s.allOps.all Op.isErase) := by
+  rcases s with ⟨ops, _ | a⟩ <;> rfl
 
 /-- A transaction: `submit` is `Transact::adapter_submit` (`some` iff its operations are exactly one typed submit), and
 `otherwiseEmpty` is `otherwise.is_empty()`. -/
@@ -150,14 +178,13 @@ theorem every_erase_adds_nothing (op : Op) (erases : op.isErase = true) : op.isA
   | add => exact absurd erases (by decide)
   | other => exact absurd erases (by decide)
 
-/-- Once every operation erases, `all_adds` is empty exactly when the condition adds nothing. -/
+/-- `erases_only` unfolded. Once every operation erases, none adds (`every_erase_adds_nothing`), so the retired
+`all_adds` conjunct is the condition's alone. -/
 theorem erases_only_iff (s : Submit) :
     s.ErasesOnly ↔ s.conditionAdds = false ∧ s.allOps ≠ [] ∧ ∀ op ∈ s.allOps, op.isErase = true := by
-  constructor
-  · rintro ⟨noCondition, _, nonempty, every⟩
-    exact ⟨noCondition, nonempty, every⟩
-  · rintro ⟨noCondition, nonempty, every⟩
-    exact ⟨noCondition, fun op present => every_erase_adds_nothing op (every op present), nonempty, every⟩
+  show erasesOnly s.ops s.alternative = true ↔ _
+  rw [erases_only_of_submit]
+  cases s.conditionAdds <;> simp [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true]
 
 theorem the_erasure_kind_is_one_erase_only_submit (t : Transact) :
     transactKind t = .erasure ↔ ∃ s, t.submit = some s ∧ t.otherwiseEmpty = true ∧ s.ErasesOnly := by
@@ -410,18 +437,13 @@ def WireSubmit.allMutations (r : WireSubmit) : List Mutation :=
     | some a => a.onFalse
     | none => [])
 
-/-- `submit_frame_erases_only` on a decoded request: no adding condition, a mutation, every mutation of either branch
-an erase. -/
+/-- A decoded request that erases only: no adding condition, a mutation in either branch, every mutation of either
+branch an erase (`a_frame_erases_only_iff_its_lowered_branches_do` ties it to the wake's classification). -/
 def WireSubmit.ErasesOnly (r : WireSubmit) : Prop :=
-  r.adds = false ∧ r.mutations ≠ [] ∧ ∀ m ∈ r.allMutations, m.isErase = true
+  r.adds = false ∧ r.allMutations ≠ [] ∧ ∀ m ∈ r.allMutations, m.isErase = true
 
 instance wireErasesOnlyDecidable (r : WireSubmit) : Decidable r.ErasesOnly :=
-  inferInstanceAs (Decidable (r.adds = false ∧ r.mutations ≠ [] ∧ ∀ m ∈ r.allMutations, m.isErase = true))
-
-/-- `submit_frame_erases_only`; `none` is a frame that does not decode as a `SubmitRequest`. -/
-def submitFrameErasesOnly : Option WireSubmit → Bool
-  | none => false
-  | some r => decide r.ErasesOnly
+  inferInstanceAs (Decidable (r.adds = false ∧ r.allMutations ≠ [] ∧ ∀ m ∈ r.allMutations, m.isErase = true))
 
 def Mutation.lower : Mutation → Op
   | .erase hold => .erase hold
@@ -434,39 +456,87 @@ theorem lowering_keeps_an_erase (m : Mutation) : m.lower.isErase = m.isErase := 
 def WireAlternative.lower (a : WireAlternative) : Alternative :=
   { condition := if a.adds = true then .adds else .guards, onFalse := a.onFalse.map Mutation.lower }
 
+/-- `lower_submit_branches`: a submit's primary mutations and its alternative, lowered. -/
+def lowerSubmitBranches (r : WireSubmit) : List Op × Option Alternative :=
+  (r.mutations.map Mutation.lower, r.alternative.map WireAlternative.lower)
+
+/-- `lower_data_submit` lowers its branches through `lower_submit_branches`. -/
 def WireSubmit.lowered (r : WireSubmit) : Submit :=
-  { ops := r.mutations.map Mutation.lower, alternative := r.alternative.map WireAlternative.lower }
+  { ops := (lowerSubmitBranches r).1, alternative := (lowerSubmitBranches r).2 }
+
+/-- The wake's classification in `suspended_submit_purpose`: the decoded frame's branches lowered by
+`lower_submit_branches`, classified by `erasesOnly`, the function `transact_kind` calls. `none` is a frame that does
+not decode as a `SubmitRequest` or whose branches do not lower. -/
+def submitFrameErasesOnly : Option WireSubmit → Bool
+  | none => false
+  | some r => erasesOnly (lowerSubmitBranches r).1 (lowerSubmitBranches r).2
+
+/-- `the writer lowers a submit's branches as the wake lowers them`. -/
+theorem the_writer_lowers_a_submit_s_branches_as_the_wake_lowers_them (r : WireSubmit) :
+    (r.lowered.ops, r.lowered.alternative) = lowerSubmitBranches r := rfl
+
+theorem the_wake_classifies_the_lowered_submit (r : WireSubmit) :
+    submitFrameErasesOnly (some r) = erasesOnly r.lowered.ops r.lowered.alternative := rfl
 
 /-- `lower_data_submit` under `Transact::adapter`: one typed submit and no otherwise branch. -/
 def WireSubmit.lower (r : WireSubmit) : Transact := { submit := some r.lowered, otherwiseEmpty := true }
 
 theorem lowered_ops (r : WireSubmit) : r.lowered.allOps = r.allMutations.map Mutation.lower := by
   rcases r with ⟨ms, _ | a⟩
-  · simp [WireSubmit.lowered, Submit.allOps, WireSubmit.allMutations]
-  · simp [WireSubmit.lowered, Submit.allOps, WireSubmit.allMutations, WireAlternative.lower]
+  · simp [WireSubmit.lowered, lowerSubmitBranches, Submit.allOps, WireSubmit.allMutations]
+  · simp [WireSubmit.lowered, lowerSubmitBranches, Submit.allOps, WireSubmit.allMutations, WireAlternative.lower]
 
 theorem lowered_condition (r : WireSubmit) : r.lowered.conditionAdds = r.adds := by
   rcases r with ⟨ms, _ | ⟨b, onFalse⟩⟩
   · rfl
   · cases b <;> rfl
 
+/-- `the wake and the writer classify erasure by one function`: the wake wakes for erasure on a decoded frame exactly
+when the writer admits its lowering as the erasure kind. -/
+theorem the_wake_and_the_writer_classify_erasure_by_one_function (r : WireSubmit) :
+    submitFrameErasesOnly (some r) = true ↔ transactKind r.lower = .erasure := by
+  rw [the_wake_classifies_the_lowered_submit]
+  show r.lowered.ErasesOnly ↔ _
+  rw [the_erasure_kind_is_one_erase_only_submit]
+  constructor
+  · intro erases
+    exact ⟨r.lowered, rfl, rfl, erases⟩
+  · rintro ⟨s, submitted, _, erases⟩
+    have same : r.lowered = s := Option.some.inj submitted
+    subst same
+    exact erases
+
+/-- `a submit erases only when it has an operation and every operation of either branch erases`, read on the frame. -/
+theorem a_frame_erases_only_iff_its_lowered_branches_do (r : WireSubmit) :
+    r.ErasesOnly ↔ submitFrameErasesOnly (some r) = true := by
+  rw [the_wake_classifies_the_lowered_submit]
+  show _ ↔ r.lowered.ErasesOnly
+  rw [erases_only_iff, lowered_condition, lowered_ops]
+  constructor
+  · rintro ⟨noAdds, nonempty, every⟩
+    refine ⟨noAdds, ?_, ?_⟩
+    · cases hm : r.allMutations with
+      | nil => exact absurd hm nonempty
+      | cons m rest => simp
+    · intro op present
+      obtain ⟨m, mem, rfl⟩ := List.mem_map.mp present
+      rw [lowering_keeps_an_erase]
+      exact every m mem
+  · rintro ⟨noAdds, nonempty, every⟩
+    refine ⟨noAdds, ?_, ?_⟩
+    · intro empty
+      apply nonempty
+      simp [empty]
+    · intro m mem
+      have erased := every m.lower (List.mem_map.mpr ⟨m, mem, rfl⟩)
+      rw [lowering_keeps_an_erase] at erased
+      exact erased
+
 /-- A frame that erases only lowers to a transaction of the erasure kind. -/
-theorem a_frame_that_erases_only_lowers_to_the_erasure_kind (r : WireSubmit) (erasesOnly : r.ErasesOnly) :
-    transactKind r.lower = .erasure := by
-  obtain ⟨noAdds, nonempty, every⟩ := erasesOnly
-  apply (a_transaction_is_the_erasure_kind_iff_every_op_erases_nothing_adds_and_no_otherwise r.lower).mpr
-  refine ⟨r.lowered, rfl, rfl, ?_, ?_, ?_⟩
-  · rw [lowered_condition]
-    exact noAdds
-  · rw [lowered_ops]
-    cases hm : r.mutations with
-    | nil => exact absurd hm nonempty
-    | cons m rest => simp [WireSubmit.allMutations, hm]
-  · rw [lowered_ops]
-    intro op present
-    obtain ⟨m, mem, rfl⟩ := List.mem_map.mp present
-    rw [lowering_keeps_an_erase]
-    exact every m mem
+theorem a_frame_that_erases_only_lowers_to_the_erasure_kind (r : WireSubmit) (erases : r.ErasesOnly) :
+    transactKind r.lower = .erasure :=
+  (the_wake_and_the_writer_classify_erasure_by_one_function r).mp
+    ((a_frame_erases_only_iff_its_lowered_branches_do r).mp erases)
 
 inductive Purpose where
   | serving
@@ -501,11 +571,13 @@ theorem a_suspended_submit_exchange_wakes_for_erasure_only_on_an_erase_only_firs
     cases frame with
     | none => simp [submitFrameErasesOnly] at woken
     | some r =>
-      by_cases e : r.ErasesOnly
-      · simp [submitFrameErasesOnly, e] at woken
-        subst woken
-        exact ⟨rfl, c.1, c.2, r, rfl, e, a_frame_that_erases_only_lowers_to_the_erasure_kind r e⟩
-      · simp [submitFrameErasesOnly, e] at woken
+      by_cases e : submitFrameErasesOnly (some r) = true
+      · rw [if_pos e] at woken
+        cases woken
+        exact ⟨rfl, c.1, c.2, r, rfl, (a_frame_erases_only_iff_its_lowered_branches_do r).mpr e,
+          (the_wake_and_the_writer_classify_erasure_by_one_function r).mp e⟩
+      · rw [if_neg e] at woken
+        cases woken
   · rw [if_neg c] at woken
     simp at woken
 
@@ -523,6 +595,25 @@ theorem a_write_never_wakes_a_suspended_database (route : Route) (ownAuthority :
 theorem a_frame_that_does_not_decode_never_wakes (route : Route) (ownAuthority : Bool) :
     suspendedRetry route ownAuthority none = none := by
   simp [suspendedRetry, suspendedSubmitPurpose, submitFrameErasesOnly]
+
+/-- A submit with no primary mutation whose alternative (a guard condition) erases only. -/
+def alternativeOnlyFrame : WireSubmit := ⟨[], some ⟨false, [.erase false]⟩⟩
+
+/-- An erase-only alternative with no primary mutation wakes and records: it is the erasure kind at the writer, its
+first submit wakes a parked suspended database for erasure, and the suspended writer then records it (the defect
+12734b7401 fixed; regressions
+`an_erase_only_alternative_with_no_primary_mutation_wakes_a_suspended_database_for_erasure` and `erase::while_suspended_an_erase_only_typed_submit_is_recorded_and_a_mixed_or_epoch_bound_one_is_refused_whole`). -/
+theorem an_erase_only_alternative_with_no_primary_mutation_wakes_and_records :
+    submitFrameErasesOnly (some alternativeOnlyFrame) = true ∧ transactKind alternativeOnlyFrame.lower = .erasure ∧
+      suspendedRetry .submit true (some alternativeOnlyFrame) = some .erasure ∧
+      admitsTransact .suspended alternativeOnlyFrame.lower = true := by
+  decide
+
+/-- A submit with no mutation in either branch erases nothing, so it never wakes a suspended database. -/
+theorem a_submit_with_no_mutation_in_either_branch_never_wakes (route : Route) (ownAuthority : Bool) :
+    suspendedRetry route ownAuthority (some ⟨[], some ⟨false, []⟩⟩) = none := by
+  apply a_write_never_wakes_a_suspended_database
+  decide
 
 /-- The kind of use asked of a held seat (`WakeKind`). -/
 inductive WakeKind where
@@ -840,12 +931,18 @@ theorem an_erase_only_seat_that_answers_not_held_loses_the_suspended_refusal :
     enterNotHeld true true false .demand = .notHeld ∧ enter true true false .demand = .refused := by
   decide
 
-/-- The wire rule is stricter than `transact_kind`: a submit with no primary mutation and an erase-only alternative is
-the erasure kind, yet its frame does not wake a parked suspended database (it is refused `rtdb/suspended`). -/
-def alternativeOnlyFrame : WireSubmit := ⟨[], some ⟨false, [.erase false]⟩⟩
+/-- Mutation: the wake classifies by a predicate of its own that requires a primary mutation (the retired
+`submit_frame_erases_only`, `!request.mutations.is_empty()`). It diverges from the writer: an erase-only alternative
+with no primary mutation is the erasure kind, yet does not wake a parked suspended database, which refuses an erasure
+it would record. -/
+def primaryRequiredWake : Option WireSubmit → Bool
+  | none => false
+  | some r => decide (r.adds = false ∧ r.mutations ≠ [] ∧ ∀ m ∈ r.allMutations, m.isErase = true)
 
-theorem an_erasure_with_no_primary_mutation_does_not_wake :
-    submitFrameErasesOnly (some alternativeOnlyFrame) = false ∧ transactKind alternativeOnlyFrame.lower = .erasure := by
+theorem a_wake_that_requires_a_primary_mutation_diverges_from_the_writer :
+    primaryRequiredWake (some alternativeOnlyFrame) = false ∧
+      submitFrameErasesOnly (some alternativeOnlyFrame) = true ∧
+      transactKind alternativeOnlyFrame.lower = .erasure := by
   decide
 
 end Controls
