@@ -1,7 +1,7 @@
 [
   {
     "name": "erase_beyond_admission_head",
-    "theorem": "link_admit",
+    "theorem": "link_admits_event",
     "file": "verification/verus/temporal/link_projection.rs",
     "find": "time <= seen && !masked",
     "replace": "time > seen && !masked"

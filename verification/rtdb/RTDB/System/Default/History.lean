@@ -21,7 +21,7 @@ private theorem committed_frame_uses_physical_index {Value : Type}
   | cons next rest ih =>
     change (Log.Kafka.committedFrom fence
       (next.record first :: Kafka.Produced.records rest (first + 1)))[index]? = some (some frame) at present
-    cases admitted : fence.admit (next.record first) with
+    cases admitted : fence.admitRecord (next.record first) with
     | mk fenceAfter verdict =>
       rw [Log.Kafka.committedFrom, admitted] at present
       cases index with
@@ -48,9 +48,9 @@ private theorem kafka_effective_values {Value : Type} (fence : Log.Kafka.TermFen
   induction raw generalizing fence with
   | nil => rfl
   | cons record rest ih =>
-    have unchanged : fence.admit (Writer.Kafka.tag record) = fence.admit record := by
+    have unchanged : fence.admitRecord (Writer.Kafka.tag record) = fence.admitRecord record := by
       cases record <;> rfl
-    cases admitted : fence.admit record with
+    cases admitted : fence.admitRecord record with
     | mk next verdict =>
       simp only [Writer.Kafka.effFrom, List.map_cons, Log.Kafka.committedFrom, unchanged, admitted,
         List.filterMap_cons]

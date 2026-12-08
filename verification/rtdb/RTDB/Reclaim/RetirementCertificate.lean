@@ -31,7 +31,7 @@ def ready (retirement : Nat) (state : Ledger) : Prop :=
   retirement ≤ state.head ∧ allHoldsAfter retirement state
 
 inductive Step (retirement : Nat) (selected : ObjectVersion) : Ledger → Ledger → Prop
-  | admit (state : Ledger) (hold : Hold) (aboveFloor : state.floor ≤ hold.generation)
+  | admitHold (state : Ledger) (hold : Hold) (aboveFloor : state.floor ≤ hold.generation)
       (belowHead : hold.generation ≤ state.head) :
       Step retirement selected state
         { state with holds := hold :: state.holds, revision := state.revision + 1 }
@@ -76,7 +76,7 @@ theorem certificate_preserved_by_step {retirement : Nat} {selected : ObjectVersi
     (plan : ProposalSound retirement before) (sound : CertificateSound retirement selected before) :
     CertificateSound retirement selected after := by
   cases step with
-  | admit hold aboveFloor belowHead =>
+  | admitHold hold aboveFloor belowHead =>
     intro identity cert
     obtain ⟨selectedIdentity, floor, holds⟩ := sound identity cert
     refine ⟨selectedIdentity, floor, ?_⟩
@@ -101,7 +101,7 @@ theorem proposal_preserved_by_step {retirement : Nat} {selected : ObjectVersion}
     {before after : Ledger} (step : Step retirement selected before after)
     (sound : ProposalSound retirement before) : ProposalSound retirement after := by
   cases step with
-  | admit hold aboveFloor belowHead => exact retain_stale_proposal sound rfl rfl
+  | admitHold hold aboveFloor belowHead => exact retain_stale_proposal sound rfl rfl
   | release hold => exact retain_stale_proposal sound rfl rfl
   | publishHead head advance => exact retain_stale_proposal sound rfl rfl
   | certify observed samePublication fresh => exact retain_stale_proposal sound rfl rfl

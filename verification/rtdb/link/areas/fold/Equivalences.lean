@@ -85,7 +85,7 @@ theorem link_first_suffix_position (through head : Nat) (bounded : head < 2 ^ 64
 
 theorem link_advances_coordinate_order (previousTime nextTime : Int) (previousOrd nextOrd : Nat) :
     advances_coordinate_order previousTime previousOrd nextTime nextOrd ↔
-      RTDB.Core.Intake.admit (fun _ => some ⟨previousTime, previousOrd⟩)
+      RTDB.Core.Intake.admissible (fun _ => some ⟨previousTime, previousOrd⟩)
         ⟨.source, ⟨nextTime, nextOrd⟩⟩ = true := by
   change advances_coordinate_order previousTime previousOrd nextTime nextOrd ↔
     decide (previousTime < nextTime ∨ (previousTime = nextTime ∧ previousOrd < nextOrd)) = true

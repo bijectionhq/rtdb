@@ -12,8 +12,8 @@ Area owners can register additional links as the source definitions and projecti
 
 | Verus area | Lean reference and spec surface | Emitter fit and mappings | Foreign contracts or differential |
 | --- | --- | --- | --- |
-| `fold` | `Recovery.Cursor.decide/stepCut`, `Install.admit`, `Select.{rank,bases,baseFor}`, `Readiness.readiness`, `Read.Ack.mayAcknowledge`, cover edges, intake, changes and `sigma_cat` | Ready for decision, readiness, ack and intake using a cursor shape and the decision/readiness/refusal enums. Project mutable step to its cut, digest and verdict, and admit to summary clauses. Split rank into membership and order. | Project retained maps and catalog digests as sorted bindings. Use differential for fold, install, changes materialization and digest encoding. |
-| `replica_admission` | `Log.Kafka.staleTerm`, `classifySequence`, `TermFence.admit`, barrier read-back | `link_fences_superseded` links the signed comparison over Int. Project sequences, term position, verdict and admission as a first-order branch result. Today's multi-clause executable contract needs a separate spec surface. | Check bounded signed conversion and overflow against production. Barrier durability and invocation order are broker obligations. |
+| `fold` | `Recovery.Cursor.decide/stepCut`, `Install.admitCandidate`, `Select.{rank,bases,baseFor}`, `Readiness.readiness`, `Read.Ack.mayAcknowledge`, cover edges, intake, changes and `sigma_cat` | Ready for decision, readiness, ack and intake using a cursor shape and the decision/readiness/refusal enums. Project mutable step to its cut, digest and verdict, and admit to summary clauses. Split rank into membership and order. | Project retained maps and catalog digests as sorted bindings. Use differential for fold, install, changes materialization and digest encoding. |
+| `replica_admission` | `Log.Kafka.staleTerm`, `classifySequence`, `TermFence.admitRecord`, barrier read-back | `link_fences_superseded` links the signed comparison over Int. Project sequences, term position, verdict and admission as a first-order branch result. Today's multi-clause executable contract needs a separate spec surface. | Check bounded signed conversion and overflow against production. Barrier durability and invocation order are broker obligations. |
 | `framing_decoders` | `Core.History` frame, header, entry and stored digest | Ready for projected tag and header checks using byte sequences and enums. | Project slice lengths and numeric ranges. Frame codec, native decoding and authenticated envelopes by differential. |
 | `retained_change_history` | `Read.Changes` cut and cursor expiry | Ready for cut ordering and refusal enum. Project page bounds and whole batches. | Range iteration and projection of the retained source by differential. |
 | `codec` | `Recovery.Image` checkpoint and restore | Differential for full round trip and canonical serialized bytes. | Reuse frame and digest projections. Codec, compression and storage parsers have native contracts. |
@@ -94,7 +94,7 @@ These names come from the current area manifests and their matching equivalence 
 | `membership_step` | `link_renew_code` |
 | `reclaim_kernel_step` | `link_projects_known`, `link_compacts_through`, `link_hold_until`, `link_removal_code`, `link_skips_code`, `link_lost_code` |
 | `system_time` | `link_assign` |
-| `temporal` | `link_admit`, `link_step`, `link_window`, `link_admission`, `link_query_clock`, `link_recency_bound_step`, `link_point_cell_clip`, `link_join_coverage`, `link_overwrite_at` |
+| `temporal` | `link_admits_event`, `link_step`, `link_window`, `link_admission`, `link_query_clock`, `link_recency_bound_step`, `link_point_cell_clip`, `link_join_coverage`, `link_overwrite_at` |
 | `trie_leaf_load` | `link_ordered` |
 | `trie_leaf_merge` | `link_ordered` |
 

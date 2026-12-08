@@ -72,7 +72,7 @@ inductive FaultMode where
 inductive OracleId where
   | authority | serving | failover | progress | durable | bounded | storage | fork
   | reads | time | keepers | loss | chain | idle | size | identity | security
-  | erase | admit | stamp | clocks | outcomes | routing | churn
+  | erase | admission | stamp | clocks | outcomes | routing | churn
   deriving DecidableEq, Repr
 
 def oracleCatalog : List (OracleId × Stage) :=
@@ -82,7 +82,7 @@ def oracleCatalog : List (OracleId × Stage) :=
    (.time, .phase1aRed), (.keepers, .phase1aRed), (.loss, .phase1aRed),
    (.chain, .endgame .segments), (.idle, .phase1aRed), (.size, .phase1aRed),
    (.identity, .phase1aRed), (.security, .endgame .security),
-   (.erase, .phase1aRed), (.admit, .phase1aRed), (.stamp, .phase1aRed),
+   (.erase, .phase1aRed), (.admission, .phase1aRed), (.stamp, .phase1aRed),
    (.clocks, .phase1aRed), (.outcomes, .phase1aRed), (.routing, .takeoverSwitch),
    (.churn, .endgame .elasticity)]
 
@@ -203,10 +203,10 @@ def registry : List ClassSpec :=
   , ⟨.load, "bounded admission and queue progress", [.rtNode, .hint], .inModel, false,
       [⟨.phase1aRed, [.takeover, .park, .wake, .steady]⟩,
        ⟨.endgame .elasticity, [.scaleIn, .deploy, .drain]⟩],
-      [⟨"NC-DECLARED", .bounded, .phase1aRed⟩, ⟨"NC-CHARGE", .admit, .phase1aRed⟩,
-       ⟨"NC-WAKE-UNADMITTED", .admit, .endgame .routing⟩,
+      [⟨"NC-DECLARED", .bounded, .phase1aRed⟩, ⟨"NC-CHARGE", .admission, .phase1aRed⟩,
+       ⟨"NC-WAKE-UNADMITTED", .admission, .endgame .routing⟩,
        ⟨"NC-FAILOVER-STARVED", .progress, .endgame .routing⟩,
-       ⟨"NC-J8-NEST", .admit, .endgame .elasticity⟩]⟩
+       ⟨"NC-J8-NEST", .admission, .endgame .elasticity⟩]⟩
   , ⟨.issuer, "scoped issuance and age-bounded renewal", [.issuer, .kms],
       .inModel, false, [⟨.endgame .security, [.steady, .wake, .takeover, .issue]⟩],
       [⟨"NC-J20-REGIONAL", .serving, .endgame .security⟩]⟩

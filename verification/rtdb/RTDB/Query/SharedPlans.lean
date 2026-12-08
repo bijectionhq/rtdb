@@ -138,7 +138,7 @@ def removeKey (k : K) (c : Cache K Q A P) : Cache K Q A P :=
   ⟨removeFirst k c.entries, c.reserved - removedBytes k c.entries⟩
 
 /-- Reserves and keeps a fresh planning of `k`, or keeps nothing where the budget, the capacity or an equal key forbids it. -/
-def admit (k : K) (cat : Q → A) (bytes : Nat) (c : Cache K Q A P) : Cache K Q A P :=
+def admitEntry (k : K) (cat : Q → A) (bytes : Nat) (c : Cache K Q A P) : Cache K Q A P :=
   if c.reserved + bytes ≤ budget ∧ c.entries.length < capacity ∧ (∀ x ∈ c.entries, x.key ≠ k) then
     ⟨c.entries ++ [⟨k, (run (planner k) cat).1, (run (planner k) cat).2, bytes⟩], c.reserved + bytes⟩
   else c
@@ -149,7 +149,7 @@ def serve (c : Cache K Q A P) (kind : Kind) (k : K) (cat : Q → A) (bytes : Nat
   | .query =>
     match lookup c.entries k cat with
     | some p => (p, c)
-    | none => (fresh planner k cat, admit planner budget capacity k cat bytes (removeKey k c))
+    | none => (fresh planner k cat, admitEntry planner budget capacity k cat bytes (removeKey k c))
   | _ => (fresh planner k cat, c)
 
 inductive Step (K Q A : Type) where
@@ -322,8 +322,8 @@ theorem explain_and_dml_bypass_the_cache (c : Cache K Q A P) (kind : Kind) (k : 
   | dml => rfl
 
 theorem admit_keeps_the_invariant (k : K) (cat : Q → A) (bytes : Nat) (c : Cache K Q A P)
-    (hi : Inv planner budget capacity c) : Inv planner budget capacity (admit planner budget capacity k cat bytes c) := by
-  unfold admit
+    (hi : Inv planner budget capacity c) : Inv planner budget capacity (admitEntry planner budget capacity k cat bytes c) := by
+  unfold admitEntry
   split
   · rename_i guard
     obtain ⟨fits, room, absent⟩ := guard
@@ -428,9 +428,9 @@ theorem a_repeated_query_is_served_from_the_cache (k : K) (cat : Q → A) (bytes
     (fits : bytes ≤ budget) (room : 0 < capacity) :
     lookup (serve planner budget capacity (⟨[], 0⟩ : Cache K Q A P) .query k cat bytes).2.entries k cat
       = some (fresh planner k cat) := by
-  have admitted : admit planner budget capacity k cat bytes (removeKey k (⟨[], 0⟩ : Cache K Q A P))
+  have admitted : admitEntry planner budget capacity k cat bytes (removeKey k (⟨[], 0⟩ : Cache K Q A P))
       = ⟨[⟨k, (run (planner k) cat).1, (run (planner k) cat).2, bytes⟩], 0 + bytes⟩ := by
-    unfold admit removeKey
+    unfold admitEntry removeKey
     rw [ite_eq_left ⟨by simpa [removedBytes] using fits, by simpa [removeFirst] using room, fun x hx => by cases hx⟩]
     rfl
   have missed : lookup ([] : List (Entry K Q A P)) k cat = none := rfl

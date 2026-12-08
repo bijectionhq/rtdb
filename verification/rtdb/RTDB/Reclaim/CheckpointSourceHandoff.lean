@@ -33,7 +33,7 @@ inductive Step (needs : Root → Publication → Prop) :
     State Root Publication Owner → State Root Publication Owner → Prop where
   | adopt (state) (root : Root) :
       Covered needs state root → Step needs state { state with current := root }
-  | admit (state) (owner : Owner) (root : Root) :
+  | admitRoot (state) (owner : Owner) (root : Root) :
       state.holds owner = none →
       Covered needs state root →
       Step needs state (setHold state owner (some root))
@@ -60,7 +60,7 @@ theorem exchanges_preserve_exact_dependencies (transition : Step needs state upd
   obtain ⟨current, holds, reading⟩ := safe
   cases transition with
   | adopt _ covered => exact ⟨covered, holds, reading⟩
-  | admit owner root free covered =>
+  | admitRoot owner root free covered =>
     refine ⟨current, ?_, ?_⟩
     · intro other used held
       by_cases same : other = owner

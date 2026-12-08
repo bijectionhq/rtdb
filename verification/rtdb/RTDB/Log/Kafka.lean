@@ -42,7 +42,7 @@ def staleTerm (highest observed : Int) : Prop := observed < highest
 instance (highest observed : Int) : Decidable (staleTerm highest observed) :=
   inferInstanceAs (Decidable (observed < highest))
 
-def TermFence.admit {Entry : Type} (fence : TermFence) (record : Record Entry) :
+def TermFence.admitRecord {Entry : Type} (fence : TermFence) (record : Record Entry) :
     TermFence × Verdict :=
   match record with
   | .barrier _ => (fence, .discarded)
@@ -67,7 +67,7 @@ def Record.project {Entry : Type} (record : Record Entry) (verdict : Verdict) : 
 def committedFrom {Entry : Type} (fence : TermFence) : List (Record Entry) → List (Option Entry)
   | [] => []
   | record :: rest =>
-    let (next, verdict) := fence.admit record
+    let (next, verdict) := fence.admitRecord record
     record.project verdict :: committedFrom next rest
 
 def committed {Entry : Type} (raw : List (Record Entry)) : List (Option Entry) :=
@@ -78,7 +78,7 @@ theorem committedFrom_length {Entry : Type} (fence : TermFence) (raw : List (Rec
   induction raw generalizing fence with
   | nil => rfl
   | cons record rest ih =>
-    cases admission : fence.admit record
+    cases admission : fence.admitRecord record
     simp [committedFrom, admission, ih]
 
 theorem committedFrom_prefix_mono {Entry : Type} {first last : List (Record Entry)}
@@ -92,7 +92,7 @@ theorem committedFrom_prefix_mono {Entry : Type} {first last : List (Record Entr
     | cons next tail =>
       obtain ⟨same, remaining⟩ := List.cons_prefix_cons.mp extendsRaw
       subst next
-      cases admission : fence.admit record
+      cases admission : fence.admitRecord record
       simp only [committedFrom, admission, List.cons_prefix_cons]
       exact ⟨trivial, ih _ remaining⟩
 
@@ -101,25 +101,25 @@ theorem committed_prefix_mono {Entry : Type} {first last : List (Record Entry)}
   committedFrom_prefix_mono _ extendsRaw
 
 theorem barrier_discarded {Entry : Type} (fence : TermFence) (seen : Nat) :
-    fence.admit (.barrier seen : Record Entry) = (fence, .discarded) := rfl
+    fence.admitRecord (.barrier seen : Record Entry) = (fence, .discarded) := rfl
 
 theorem stale_never_committed {Entry : Type} (fence : TermFence) {term sequence : Nat}
     (entry : Entry) (stale : term < fence.highest) :
-    fence.admit (.sequenced term sequence entry) = (fence, .fenced) ∧
+    fence.admitRecord (.sequenced term sequence entry) = (fence, .fenced) ∧
     Record.project (.sequenced term sequence entry)
-      (fence.admit (.sequenced term sequence entry)).2 = none := by
-  simp [TermFence.admit, staleTerm, stale, Record.project]
+      (fence.admitRecord (.sequenced term sequence entry)).2 = none := by
+  simp [TermFence.admitRecord, staleTerm, stale, Record.project]
 
 theorem claim_opens_term {Entry : Type} (fence : TermFence) {term : Nat} (entry : Entry)
     (higher : fence.highest < term) :
-    fence.admit (.sequenced term 0 entry) = (⟨term, .expecting 1⟩, .apply) := by
-  simp [TermFence.admit, staleTerm, Nat.not_lt_of_ge (Nat.le_of_lt higher), higher]
+    fence.admitRecord (.sequenced term 0 entry) = (⟨term, .expecting 1⟩, .apply) := by
+  simp [TermFence.admitRecord, staleTerm, Nat.not_lt_of_ge (Nat.le_of_lt higher), higher]
 
 theorem gap_voids_term {Entry : Type} {term expected observed : Nat} (entry : Entry)
     (gap : expected < observed) :
-    (TermFence.mk term (.expecting expected)).admit (.sequenced term observed entry) =
+    (TermFence.mk term (.expecting expected)).admitRecord (.sequenced term observed entry) =
       (⟨term, .voided⟩, .voided) := by
-  simp [TermFence.admit, staleTerm, classifySequence, Nat.ne_of_gt gap, gap]
+  simp [TermFence.admitRecord, staleTerm, classifySequence, Nat.ne_of_gt gap, gap]
 
 theorem void_after_gap {Entry : Type} (term : Nat) (records : List (Nat × Entry)) :
     committedFrom ⟨term, .voided⟩ (records.map fun (sequence, entry) =>
@@ -128,33 +128,33 @@ theorem void_after_gap {Entry : Type} (term : Nat) (records : List (Nat × Entry
   | nil => rfl
   | cons record rest ih =>
     rcases record with ⟨sequence, entry⟩
-    simp [committedFrom, TermFence.admit, staleTerm, Record.project, ih]
+    simp [committedFrom, TermFence.admitRecord, staleTerm, Record.project, ih]
 
 theorem TermFence.highest_mono {Entry : Type} (fence : TermFence) (record : Record Entry) :
-    fence.highest ≤ (fence.admit record).1.highest := by
+    fence.highest ≤ (fence.admitRecord record).1.highest := by
   cases record with
   | barrier => exact Nat.le_refl _
   | sequenced term sequence entry =>
     by_cases stale : staleTerm fence.highest term
-    · simp [TermFence.admit, stale]
+    · simp [TermFence.admitRecord, stale]
     by_cases higher : fence.highest < term
     · by_cases zero : sequence = 0 <;>
-        simp [TermFence.admit, stale, higher, zero, Nat.le_of_lt higher]
+        simp [TermFence.admitRecord, stale, higher, zero, Nat.le_of_lt higher]
     cases position : fence.position with
-    | voided => simp [TermFence.admit, stale, higher, position]
+    | voided => simp [TermFence.admitRecord, stale, higher, position]
     | expecting expected =>
       cases decision : classifySequence expected (some sequence) <;>
-        simp [TermFence.admit, stale, higher, position, decision]
+        simp [TermFence.admitRecord, stale, higher, position, decision]
 
 def foldFence {Entry : Type} (fence : TermFence) (records : List (Record Entry)) : TermFence :=
-  records.foldl (fun state record => (state.admit record).1) fence
+  records.foldl (fun state record => (state.admitRecord record).1) fence
 
 theorem foldFence_highest_mono {Entry : Type} (fence : TermFence) (records : List (Record Entry)) :
     fence.highest ≤ (foldFence fence records).highest := by
   induction records generalizing fence with
   | nil => exact Nat.le_refl _
   | cons record rest ih =>
-    exact Nat.le_trans (fence.highest_mono record) (ih (fence.admit record).1)
+    exact Nat.le_trans (fence.highest_mono record) (ih (fence.admitRecord record).1)
 
 theorem committedFrom_append {Entry : Type} (fence : TermFence)
     (before after : List (Record Entry)) :
@@ -163,26 +163,26 @@ theorem committedFrom_append {Entry : Type} (fence : TermFence)
   induction before generalizing fence with
   | nil => rfl
   | cons record rest ih =>
-    cases admission : fence.admit record
+    cases admission : fence.admitRecord record
     simp [committedFrom, foldFence, admission, ih]
 
 theorem committed_slot {Entry : Type} (before : List (Record Entry))
     (record : Record Entry) (after : List (Record Entry)) :
     (committed (before ++ record :: after))[before.length]? =
-      some (record.project ((foldFence TermFence.initial before).admit record).2) := by
+      some (record.project ((foldFence TermFence.initial before).admitRecord record).2) := by
   unfold committed
   rw [committedFrom_append, List.getElem?_append_right]
   · rw [committedFrom_length, Nat.sub_self]
-    cases admission : (foldFence TermFence.initial before).admit record
+    cases admission : (foldFence TermFence.initial before).admitRecord record
     simp [committedFrom, admission]
   · simpa only [committedFrom_length] using Nat.le_refl before.length
 
 theorem ack_survives_claim {Entry : Type} (fence : TermFence) {term oldTerm sequence : Nat}
     (claim late : Entry) (intervening : List (Record Entry))
     (higher : fence.highest < term) (stale : oldTerm < term) :
-    let opened := (fence.admit (.sequenced term 0 claim)).1
+    let opened := (fence.admitRecord (.sequenced term 0 claim)).1
     let current := foldFence opened intervening
-    (current.admit (.sequenced oldTerm sequence late)).2 = .fenced := by
+    (current.admitRecord (.sequenced oldTerm sequence late)).2 = .fenced := by
   dsimp only
   rw [claim_opens_term fence claim higher]
   have highest := foldFence_highest_mono ⟨term, .expecting 1⟩ intervening
@@ -240,7 +240,7 @@ theorem barrier_slot_is_inert {Entry : Type} {opening returned : List (Record En
       committed ((opening ++ barrier.intervening) ++ Record.barrier barrier.seenTerm :: barrier.later) := by
     exact (congrArg committed barrier.readBack).trans (by simp only [List.append_assoc, List.singleton_append])
   rw [observed]
-  simpa [BarrierReadBack.position, TermFence.admit, Record.project] using
+  simpa [BarrierReadBack.position, TermFence.admitRecord, Record.project] using
     committed_slot (opening ++ barrier.intervening) (.barrier barrier.seenTerm) barrier.later
 
 def barrierHead {Entry : Type} {opening returned : List (Record Entry)}

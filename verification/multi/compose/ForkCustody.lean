@@ -37,7 +37,7 @@ structure State where
   withdrawn : Bool := false
 
 inductive Step : State → State → Prop where
-  | admit (s : State) (unused : s.started = false) (openSource : s.withdrawn = false) :
+  | admitFork (s : State) (unused : s.started = false) (openSource : s.withdrawn = false) :
       Step s { s with started := true, preparation := true, hold := true }
   | reencrypt (s : State) (held : s.hold = true) (preparing : s.preparation = true) :
       Step s { s with reencrypted := true }
@@ -104,7 +104,7 @@ theorem step_preserves_custody {before after : State} (safe : Safe before)
   | reencrypt =>
       exact ⟨held, withdrawn, fun domain exactDomain =>
         ⟨(published domain exactDomain).1, fun kind => ⟨((published domain exactDomain).2 kind).1, rfl⟩⟩⟩
-  | admit _ openSource => exact ⟨fun _ _ _ => rfl, by simp [openSource], published⟩
+  | admitFork _ openSource => exact ⟨fun _ _ _ => rfl, by simp [openSource], published⟩
   | fenceRejected => exact ⟨held, withdrawn, published⟩
   | disposeRejected => exact ⟨by simp, withdrawn, published⟩
   | withdraw released => exact ⟨held, fun _ => released, published⟩
@@ -127,7 +127,7 @@ theorem export_reaches_publication_release_and_withdrawal :
   let published := { copied with preparation := false, destination := some .independent }
   let released := { published with hold := false }
   refine ⟨{ released with withdrawn := true }, ?_, rfl, rfl, rfl, rfl⟩
-  exact .next (.next (.next (.next (.next (.empty _) (.admit _ rfl rfl))
+  exact .next (.next (.next (.next (.next (.empty _) (.admitFork _ rfl rfl))
     (.reencrypt held rfl rfl)) (.publish copied .independent rfl rfl rfl))
     (.release published true rfl rfl rfl)) (.withdraw released (by simp [mayWithdraw, released]))
 
@@ -136,7 +136,7 @@ theorem dependent_fork_reaches_publication_with_its_hold :
       published.hold = true := by
   let held := { initial .dependent with started := true, preparation := true, hold := true }
   exact ⟨{ held with preparation := false, destination := some .source },
-    .next (.next (.empty _) (.admit _ rfl rfl)) (.publish held .source rfl rfl rfl), rfl, rfl⟩
+    .next (.next (.empty _) (.admitFork _ rfl rfl)) (.publish held .source rfl rfl rfl), rfl, rfl⟩
 
 theorem a_rejected_fork_can_release_after_disposal :
     ∃ final, Trace (initial .dependent) final ∧ final.destination = none ∧
@@ -145,7 +145,7 @@ theorem a_rejected_fork_can_release_after_disposal :
   let fenced := { held with preparation := false }
   let disposed := { fenced with disposed := true }
   refine ⟨{ disposed with hold := false }, ?_, rfl, rfl, rfl⟩
-  exact .next (.next (.next (.next (.empty _) (.admit _ rfl rfl)) (.fenceRejected held rfl))
+  exact .next (.next (.next (.next (.empty _) (.admitFork _ rfl rfl)) (.fenceRejected held rfl))
     (.disposeRejected fenced rfl rfl rfl)) (.release disposed false rfl rfl rfl)
 
 #print axioms release_requires_a_settled_outcome

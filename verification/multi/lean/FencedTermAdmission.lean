@@ -55,7 +55,7 @@ theorem a_superseded_record_is_fenced (highest arriving : Int) (stale : arriving
 
 inductive Reaches (boundary : Int) : Int → Prop where
   | start : Reaches boundary boundary
-  | admit {highest : Int} (reached : Reaches boundary highest) (arriving : Int) :
+  | admitTerm {highest : Int} (reached : Reaches boundary highest) (arriving : Int) :
       Reaches boundary (highest_after_admission highest arriving)
 
 theorem a_superseded_term_stays_fenced {boundary highest : Int} (reached : Reaches boundary highest)
@@ -63,13 +63,13 @@ theorem a_superseded_term_stays_fenced {boundary highest : Int} (reached : Reach
   have monotone : boundary ≤ highest := by
     induction reached with
     | start => exact Int.le_refl _
-    | admit _ _ ih => exact Int.le_trans ih (Int.le_max_left _ _)
+    | admitTerm _ _ ih => exact Int.le_trans ih (Int.le_max_left _ _)
   exact (a_superseded_record_is_fenced highest arriving (Int.lt_of_lt_of_le stale monotone)).1
 
 theorem promotion_and_fencing_are_reachable :
     fenced_promotion 0 true true false true 0 = some (1, 0) ∧
     Reaches 0 1 ∧ fences_superseded 1 0 = true :=
-  ⟨rfl, .admit .start 1, rfl⟩
+  ⟨rfl, .admitTerm .start 1, rfl⟩
 
 #print axioms fenced_promotion_after_empty_read
 #print axioms fenced_driver_never_starts_a_claim

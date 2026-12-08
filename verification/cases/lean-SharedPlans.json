@@ -82,7 +82,7 @@
         {
           "file": "verification/rtdb/RTDB/Query/SharedPlans.lean",
           "find": "  | _ => (fresh planner k cat, c)",
-          "replace": "  | _ => (fresh planner k cat, admit planner budget capacity k cat bytes c)"
+          "replace": "  | _ => (fresh planner k cat, admitEntry planner budget capacity k cat bytes c)"
         }
       ]
     }

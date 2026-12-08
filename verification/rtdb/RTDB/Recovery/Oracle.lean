@@ -91,7 +91,7 @@ def trace (seed : Nat) : Json :=
     ("extends", toJson extendsTip), ("overlap", toJson matchesOverlap),
     ("decision", toJson (cursorVerdict (Cursor.decide cut atPosition extendsTip matchesOverlap))),
     ("through", toJson through), ("variant", toJson variant),
-    ("admission", toJson (installVerdict (admit candidate))),
+    ("admission", toJson (installVerdict (admitCandidate candidate))),
     ("sigma", toJson (hexBytes (sigmaBytes through variant))),
     ("installed", toJson (installSum through (variant % 4 + 1)))
   ]

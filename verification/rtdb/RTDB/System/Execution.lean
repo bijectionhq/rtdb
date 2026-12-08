@@ -284,59 +284,59 @@ private def groupsAt {Value Group : Type} (groups : Core.Batch Value → List Gr
 /-- A changes response projects a retained journal page at one cut with the same erasure basis. -/
 theorem changes_from_port {Value Group : Type} {view : Log.View (Database.Slot Value)}
     (page : Log.Page view) (historyFloor : Nat) (active : historyFloor ≤ page.after)
-    (groups : Core.Batch Value → List Group) (admit : Read.Changes.Basis → Group → Read.Changes.GroupAdmission) :
+    (groups : Core.Batch Value → List Group) (classifyGroup : Read.Changes.Basis → Group → Read.Changes.GroupAdmission) :
     let basis : Read.Changes.Basis := ⟨page.through, view.head⟩
     Read.Changes.changes ((view.history.drop view.floor).map (groupsAt groups))
-      view.floor historyFloor page.after page.through view.head admit =
-      (Read.Changes.projectBatches basis admit ((page.records.map (groupsAt groups)).zipIdx (page.after + 1))).map
+      view.floor historyFloor page.after page.through view.head classifyGroup =
+      (Read.Changes.projectBatches basis classifyGroup ((page.records.map (groupsAt groups)).zipIdx (page.after + 1))).map
         (fun batches => (basis, batches)) := by
   have complete : ((view.history.drop view.floor).map (groupsAt groups)).length = view.head - view.floor := by
     simp [Log.View.head]
-  rw [Read.Changes.changes_exact _ admit (Nat.max_le.mpr ⟨page.retained, active⟩) page.ordered page.available complete]
+  rw [Read.Changes.changes_exact _ classifyGroup (Nat.max_le.mpr ⟨page.retained, active⟩) page.ordered page.available complete]
   simp [Read.Changes.segment, Log.Page.records, ← List.map_drop, ← List.map_take,
     List.drop_drop, Nat.add_sub_of_le page.retained]
 
 theorem changes_refuse_expired_cursor {Value Group : Type} (view : Log.View (Database.Slot Value))
     (historyFloor after through : Nat) (groups : Core.Batch Value → List Group)
-    (admit : Read.Changes.Basis → Group → Read.Changes.GroupAdmission)
+    (classifyGroup : Read.Changes.Basis → Group → Read.Changes.GroupAdmission)
     (expired : after < max view.floor historyFloor) :
     Read.Changes.changes ((view.history.drop view.floor).map (groupsAt groups))
-      view.floor historyFloor after through view.head admit = .error .cursorExpired :=
-  Read.Changes.cursor_expired_definite _ admit expired
+      view.floor historyFloor after through view.head classifyGroup = .error .cursorExpired :=
+  Read.Changes.cursor_expired_definite _ classifyGroup expired
 
 section ChangesVisibility
 
 open Read.Changes
 
-def visibleSegment {Group : Type} (basis : Basis) (admit : Basis → Group → GroupAdmission) :
+def visibleSegment {Group : Type} (basis : Basis) (classifyGroup : Basis → Group → GroupAdmission) :
     List (Option (List Group) × Nat) → List (Option (List Group) × Nat) :=
-  List.map fun (groups, position) => (some ((groups.getD []).filter fun group => (admit basis group).visible), position)
+  List.map fun (groups, position) => (some ((groups.getD []).filter fun group => (classifyGroup basis group).visible), position)
 
-private theorem filter_visible_groups {Group : Type} (basis : Basis) (admit : Basis → Group → GroupAdmission)
+private theorem filter_visible_groups {Group : Type} (basis : Basis) (classifyGroup : Basis → Group → GroupAdmission)
     (position : Nat) (groups : List Group) :
-    groups.filterM (fun group => groupVisible basis position (admit basis group)) =
-      (groups.filter fun group => (admit basis group).visible).filterM
-        (fun group => groupVisible basis position (admit basis group)) := by
+    groups.filterM (fun group => groupVisible basis position (classifyGroup basis group)) =
+      (groups.filter fun group => (classifyGroup basis group).visible).filterM
+        (fun group => groupVisible basis position (classifyGroup basis group)) := by
   suffices same : ∀ acc,
-      groups.filterAuxM (fun group => groupVisible basis position (admit basis group)) acc =
-        (groups.filter fun group => (admit basis group).visible).filterAuxM
-          (fun group => groupVisible basis position (admit basis group)) acc by
+      groups.filterAuxM (fun group => groupVisible basis position (classifyGroup basis group)) acc =
+        (groups.filter fun group => (classifyGroup basis group).visible).filterAuxM
+          (fun group => groupVisible basis position (classifyGroup basis group)) acc by
     rw [List.filterM, List.filterM, same []]
   induction groups with
   | nil => intro acc; rfl
   | cons group rest ih =>
     intro acc
-    cases permitted : (admit basis group).visible
-    · have skip : groupVisible basis position (admit basis group) = .ok false := by simp [groupVisible, permitted]
+    cases permitted : (classifyGroup basis group).visible
+    · have skip : groupVisible basis position (classifyGroup basis group) = .ok false := by simp [groupVisible, permitted]
       simp only [List.filter_cons, permitted, Bool.false_eq_true, ite_false, List.filterAuxM, skip, Except.bind,
         bind, Bool.cond_false]
       exact ih acc
     · simp only [List.filter_cons, permitted, ite_true, List.filterAuxM, ih]
 
 
-private theorem project_visible_segment {Group : Type} (basis : Basis) (admit : Basis → Group → GroupAdmission)
+private theorem project_visible_segment {Group : Type} (basis : Basis) (classifyGroup : Basis → Group → GroupAdmission)
     (segment : List (Option (List Group) × Nat)) :
-    projectBatches basis admit segment = projectBatches basis admit (visibleSegment basis admit segment) := by
+    projectBatches basis classifyGroup segment = projectBatches basis classifyGroup (visibleSegment basis classifyGroup segment) := by
   induction segment with
   | nil => rfl
   | cons slot rest ih =>
@@ -347,31 +347,31 @@ private theorem project_visible_segment {Group : Type} (basis : Basis) (admit : 
     all_goals rw [← ih]
     · rfl
     · rename_i groups
-      rw [← filter_visible_groups basis admit position groups]
+      rw [← filter_visible_groups basis classifyGroup position groups]
 
 theorem changes_projection_ignores_hidden_groups {Group : Type} (basis : Basis)
-    (admit : Basis → Group → GroupAdmission) {left right : List (Option (List Group) × Nat)}
-    (same : visibleSegment basis admit left = visibleSegment basis admit right) :
-    projectBatches basis admit left = projectBatches basis admit right := by
-  rw [project_visible_segment basis admit left, project_visible_segment basis admit right, same]
+    (classifyGroup : Basis → Group → GroupAdmission) {left right : List (Option (List Group) × Nat)}
+    (same : visibleSegment basis classifyGroup left = visibleSegment basis classifyGroup right) :
+    projectBatches basis classifyGroup left = projectBatches basis classifyGroup right := by
+  rw [project_visible_segment basis classifyGroup left, project_visible_segment basis classifyGroup right, same]
 
 /-- At one retained interval and erasure basis, hidden journal groups do not change a Changes reply. -/
 theorem changes_response_isolated {Value Group : Type}
     {left right : Log.View (Database.Slot Value)} (first : Log.Page left) (last : Log.Page right)
     (historyFloor : Nat) (activeFirst : historyFloor ≤ first.after) (activeLast : historyFloor ≤ last.after)
-    (groups : Core.Batch Value → List Group) (admit : Read.Changes.Basis → Group → GroupAdmission)
+    (groups : Core.Batch Value → List Group) (classifyGroup : Read.Changes.Basis → Group → GroupAdmission)
     (after : first.after = last.after) (through : first.through = last.through) (seen : left.head = right.head)
     (visible :
-      visibleSegment ⟨first.through, left.head⟩ admit ((first.records.map (groupsAt groups)).zipIdx (first.after + 1)) =
-      visibleSegment ⟨first.through, left.head⟩ admit ((last.records.map (groupsAt groups)).zipIdx (first.after + 1))) :
+      visibleSegment ⟨first.through, left.head⟩ classifyGroup ((first.records.map (groupsAt groups)).zipIdx (first.after + 1)) =
+      visibleSegment ⟨first.through, left.head⟩ classifyGroup ((last.records.map (groupsAt groups)).zipIdx (first.after + 1))) :
     changes ((left.history.drop left.floor).map (groupsAt groups)) left.floor historyFloor first.after first.through
-        left.head admit =
+        left.head classifyGroup =
       changes ((right.history.drop right.floor).map (groupsAt groups)) right.floor historyFloor last.after last.through
-        right.head admit := by
-  rw [changes_from_port first historyFloor activeFirst groups admit,
-    changes_from_port last historyFloor activeLast groups admit, ← through, ← seen, ← after]
+        right.head classifyGroup := by
+  rw [changes_from_port first historyFloor activeFirst groups classifyGroup,
+    changes_from_port last historyFloor activeLast groups classifyGroup, ← through, ← seen, ← after]
   exact congrArg (Except.map fun batches => (Basis.mk first.through left.head, batches))
-    (changes_projection_ignores_hidden_groups _ admit visible)
+    (changes_projection_ignores_hidden_groups _ classifyGroup visible)
 
 theorem hidden_withholding_matches_inert_slot :
     projectBatches ⟨1, 1⟩ (fun _ (_ : Nat) => ⟨false, true, some 1⟩) [(some [7], 1)] =

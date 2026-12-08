@@ -27,7 +27,7 @@ def Safe (state : State Archive Region) : Prop :=
   ∀ region, state.reading region → ∃ slots, state.regions region = some slots
 
 inductive Step : State Archive Region → State Archive Region → Prop where
-  | admit (state) (region : Region) (slots : Archives Archive) :
+  | admitArchive (state) (region : Region) (slots : Archives Archive) :
       state.regions region = none →
       (∀ archive, Covers slots archive → ¬ state.closed archive) →
       Step state (setRegion state region (some slots))
@@ -50,7 +50,7 @@ variable {state updated : State Archive Region}
 theorem transitions_preserve_archive_custody (step : Step state updated) (safe : Safe state) : Safe updated := by
   obtain ⟨erasures, retained, reading⟩ := safe
   cases step with
-  | admit region slots _ openArchives =>
+  | admitArchive region slots _ openArchives =>
     refine ⟨erasures, ?_, ?_⟩
     · intro other manifest archive held covered erased
       by_cases same : other = region

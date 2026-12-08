@@ -27,7 +27,7 @@ private instance (effect : AdmissionEffect) : Decidable (inert effect) := by
   cases effect <;> unfold inert <;> infer_instance
 
 def admissionEffects : Oracle (List AdmissionSpan) where
-  name := .admit
+  name := .admission
   Holds := fun spans => (spans.map AdmissionSpan.request).Nodup ∧
     ∀ span ∈ spans, span.decision = .refused → ∀ effect ∈ span.effects, inert effect
   check := fun spans => decide (spans.map AdmissionSpan.request).Nodup && spans.all fun span =>

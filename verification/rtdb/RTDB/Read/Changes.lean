@@ -32,12 +32,12 @@ def groupVisible (basis : Basis) (atPosition : Nat) (admission : GroupAdmission)
 def segment (entries : List (Option (List G))) (trimmedThrough after through : Nat) :=
   ((entries.drop (after - trimmedThrough)).take (through - after)).zipIdx (after + 1)
 
-def projectBatches (basis : Basis) (admit : Basis → G → GroupAdmission)
+def projectBatches (basis : Basis) (classifyGroup : Basis → G → GroupAdmission)
     (seg : List (Option (List G) × Nat)) : Except Refusal (List (Nat × List G)) :=
   seg.filterMapM fun
     | (none, _) => pure none
     | (some groups, atPosition) => do
-      let visible ← groups.filterM (fun group => groupVisible basis atPosition (admit basis group))
+      let visible ← groups.filterM (fun group => groupVisible basis atPosition (classifyGroup basis group))
       pure (if visible.isEmpty then none else some (atPosition, visible))
 
 def admitWindow (trimmedThrough historyFloor entryCount after through seen : Nat) : Except Refusal Basis :=
@@ -47,22 +47,22 @@ def admitWindow (trimmedThrough historyFloor entryCount after through seen : Nat
   else .ok ⟨through, seen⟩
 
 def changes (entries : List (Option (List G))) (trimmedThrough historyFloor after through seen : Nat)
-    (admit : Basis → G → GroupAdmission) : Except Refusal (Basis × List (Nat × List G)) :=
+    (classifyGroup : Basis → G → GroupAdmission) : Except Refusal (Basis × List (Nat × List G)) :=
   match admitWindow trimmedThrough historyFloor entries.length after through seen with
   | .error refusal => .error refusal
   | .ok basis =>
-    (projectBatches basis admit (segment entries trimmedThrough after through)).map (fun batches => (basis, batches))
+    (projectBatches basis classifyGroup (segment entries trimmedThrough after through)).map (fun batches => (basis, batches))
 
 theorem cursor_expired_definite (entries : List (Option (List G)))
-    (admit : Basis → G → GroupAdmission) (expired : after < max trimmedThrough historyFloor) :
-    changes entries trimmedThrough historyFloor after through seen admit = .error .cursorExpired := by
+    (classifyGroup : Basis → G → GroupAdmission) (expired : after < max trimmedThrough historyFloor) :
+    changes entries trimmedThrough historyFloor after through seen classifyGroup = .error .cursorExpired := by
   simp [changes, admitWindow, expired]
 
-theorem changes_exact (entries : List (Option (List G))) (admit : Basis → G → GroupAdmission)
+theorem changes_exact (entries : List (Option (List G))) (classifyGroup : Basis → G → GroupAdmission)
     (retained : max trimmedThrough historyFloor ≤ after) (ordered : after ≤ through)
     (applied : through ≤ seen) (complete : entries.length = seen - trimmedThrough) :
-    changes entries trimmedThrough historyFloor after through seen admit =
-      (projectBatches ⟨through, seen⟩ admit (segment entries trimmedThrough after through)).map
+    changes entries trimmedThrough historyFloor after through seen classifyGroup =
+      (projectBatches ⟨through, seen⟩ classifyGroup (segment entries trimmedThrough after through)).map
         (fun batches => (⟨through, seen⟩, batches)) := by
   simp [changes, admitWindow, Nat.not_lt_of_ge retained, Nat.not_lt_of_ge ordered,
     Nat.not_lt_of_ge applied, complete]

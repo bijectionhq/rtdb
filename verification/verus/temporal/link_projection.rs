@@ -3,7 +3,7 @@ use vstd::prelude::*;
 
 verus! {
 
-pub open spec fn admit(time: int, erase: bool, cut: int, seen: int, cap: int, masked: bool) -> bool {
+pub open spec fn admits_event(time: int, erase: bool, cut: int, seen: int, cap: int, masked: bool) -> bool {
     time <= seen && !masked && (erase || (time <= cut && time < cap))
 }
 
@@ -37,7 +37,7 @@ pub fn admission_projects_to_the_link(
     time: i64, erase: bool, cut: i64, seen: i64, cap: i64, masked: bool,
 ) {
     let outcome = events::admit(time, erase, cut, seen, cap, masked);
-    assert((outcome is Apply) == admit(time as int, erase, cut as int, seen as int, cap as int, masked));
+    assert((outcome is Apply) == admits_event(time as int, erase, cut as int, seen as int, cap as int, masked));
     proof {
         let code: int = if outcome is Apply { 1 } else { 0 };
         assert(code == admission(time as int, erase, cut as int, seen as int, cap as int, masked));

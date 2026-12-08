@@ -4,7 +4,7 @@ import RTDB.Core.Temporal.EventAdmission
 namespace RTDB.Core.Temporal
 
 abbrev Admission := EventAdmission.Admission
-abbrev admit := EventAdmission.admit
+abbrev admitEvent := EventAdmission.admitEvent
 
 structure Cursor (Key Value : Type) where
   last : Event Key Value
@@ -35,7 +35,7 @@ def step [Ord Key] [DecidableEq Key] (basis : Basis) (meets : Key → Bool)
     let erasures := entity.elim [] (·.erasures)
     let later := entity.elim [] (·.later)
     dispatch meets event erasures later
-      (admit basis event.time event.op.isErase (erasures.any (erases · event)))
+      (admitEvent basis event.time event.op.isErase (erasures.any (erases · event)))
 
 theorem unsorted_refused [Ord Key] [DecidableEq Key]
     {event : Event Key Value} {previous : Cursor Key Value}

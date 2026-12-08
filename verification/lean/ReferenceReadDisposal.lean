@@ -21,7 +21,7 @@ def Safe (s : State Read) : Prop :=
   Covered s ∧ (s.erased = true → s.copy = true ∧ ∀ r, ¬ s.pending r)
 
 inductive Step : State Read → State Read → Prop where
-  | admit (s) (r : Read) :
+  | admitRead (s) (r : Read) :
       s.closed = false → s.erased = false →
       Step s { s with held := fun other => other = r ∨ s.held other,
                       pending := fun other => other = r ∨ s.pending other }
@@ -48,7 +48,7 @@ theorem every_step_keeps_reads_and_the_fork {s next : State Read}
     (transition : Step s next) (safe : Safe s) : Safe next := by
   obtain ⟨covered, afterErase⟩ := safe
   cases transition with
-  | admit r _ available =>
+  | admitRead r _ available =>
     refine ⟨?_, ?_⟩
     · intro other active
       exact active.elim Or.inl (fun pending => Or.inr (covered other pending))

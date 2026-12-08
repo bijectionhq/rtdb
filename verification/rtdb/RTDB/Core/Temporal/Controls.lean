@@ -7,16 +7,16 @@ namespace RTDB.Core.Temporal.Controls
 private def readsThroughCut := Basis.mk 10 20 11
 
 private def ignoresLaterErase (basis : Basis) (time : Int) (erase : Bool) : Admission :=
-  if basis.cut < time then .skip else admit basis time erase false
+  if basis.cut < time then .skip else admitEvent basis time erase false
 
 theorem ignoring_later_erase_changes_the_outcome :
     ignoresLaterErase readsThroughCut 20 true = .skip ∧
-      admit readsThroughCut 20 true false = .apply := by
+      admitEvent readsThroughCut 20 true false = .apply := by
   decide
 
 theorem applying_the_cap_to_erase_resurrects_predecessors :
-    admit { readsThroughCut with cap := 10 } 10 true false = .apply ∧
-      admit { readsThroughCut with cap := 10 } 10 false false = .skip := by
+    admitEvent { readsThroughCut with cap := 10 } 10 true false = .apply ∧
+      admitEvent { readsThroughCut with cap := 10 } 10 false false = .skip := by
   decide
 
 theorem timestamp_only_cannot_order_a_batch :

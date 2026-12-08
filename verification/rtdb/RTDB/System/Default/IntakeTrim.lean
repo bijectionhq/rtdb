@@ -21,7 +21,7 @@ private theorem latest_accepted_is_folded (watermark : Intake.Watermarks) (submi
   | nil => rfl
   | cons submission rest ih =>
     obtain ⟨intake, position⟩ := submission
-    by_cases accept : Intake.admit watermark intake = true
+    by_cases accept : Intake.admissible watermark intake = true
     · have remainder := ih (Intake.advance watermark intake)
       rw [foldedMarks] at remainder ⊢
       simp only [List.foldl_cons, remainder, latestAccepted, Intake.accepts, accept, ite_true, List.filter_cons]
@@ -59,7 +59,7 @@ private theorem submission_marks_match_fold {State Value : Type} (logical : Mach
       cases carried : batch.intake with
       | none => simp [indexedSubmissions, applyEntry, Intake.machine, carried]
       | some intake =>
-        by_cases accepted : Intake.admit state.2 intake = true
+        by_cases accepted : Intake.admissible state.2 intake = true
         · simp [indexedSubmissions, applyEntry, Intake.machine, carried, accepted, foldedMarks]
         · simp [indexedSubmissions, applyEntry, Intake.machine, carried, accepted, Intake.advance, foldedMarks]
 

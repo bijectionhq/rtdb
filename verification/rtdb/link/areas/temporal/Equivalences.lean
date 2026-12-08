@@ -12,11 +12,11 @@ open RTDB.Core.Temporal (systemWindowCap capSystem point)
 
 abbrev EventAdmission := RTDB.Core.Temporal.EventAdmission.Admission
 
-theorem link_admit (time : Int) (erase : Bool) (cut seen cap : Int) (alreadyErased : Bool) :
-    admit time erase cut seen cap alreadyErased ↔
-      RTDB.Core.Temporal.EventAdmission.admit ⟨cut, seen, cap⟩ time erase alreadyErased = .apply := by
+theorem link_admits_event (time : Int) (erase : Bool) (cut seen cap : Int) (alreadyErased : Bool) :
+    admits_event time erase cut seen cap alreadyErased ↔
+      RTDB.Core.Temporal.EventAdmission.admitEvent ⟨cut, seen, cap⟩ time erase alreadyErased = .apply := by
   rw [RTDB.Core.Temporal.EventAdmission.admit_applies]
-  cases erase <;> cases alreadyErased <;> simp [admit]
+  cases erase <;> cases alreadyErased <;> simp [admits_event]
 
 private def admissionCode : EventAdmission → Int
   | .skip => 0
@@ -24,10 +24,10 @@ private def admissionCode : EventAdmission → Int
 
 theorem link_admission (time : Int) (erase : Bool) (cut seen cap : Int) (masked : Bool) :
     admission time erase cut seen cap masked =
-      admissionCode (RTDB.Core.Temporal.EventAdmission.admit ⟨cut, seen, cap⟩ time erase masked) := by
+      admissionCode (RTDB.Core.Temporal.EventAdmission.admitEvent ⟨cut, seen, cap⟩ time erase masked) := by
   cases erase <;> cases masked <;>
     by_cases beyond : seen < time <;> by_cases future : cut < time <;> by_cases gated : cap ≤ time <;>
-    simp [admission, admissionCode, RTDB.Core.Temporal.EventAdmission.admit, beyond, future, gated]
+    simp [admission, admissionCode, RTDB.Core.Temporal.EventAdmission.admitEvent, beyond, future, gated]
 
 theorem link_query_clock (observed cut : Int) :
     query_clock observed cut = RTDB.Core.Temporal.query_clock observed cut := by

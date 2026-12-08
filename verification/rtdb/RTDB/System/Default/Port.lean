@@ -17,7 +17,7 @@ private theorem barriers_have_no_entries {Value : Type} (fence : Log.Kafka.TermF
   induction seen with
   | nil => rfl
   | cons term rest ih =>
-    simpa [Log.Kafka.committedFrom, Log.Kafka.TermFence.admit, Log.Kafka.Record.project, frameEntry] using ih
+    simpa [Log.Kafka.committedFrom, Log.Kafka.TermFence.admitRecord, Log.Kafka.Record.project, frameEntry] using ih
 
 /-- Each barrier occupies a broker position and contributes an empty entry to the predecessor fold. -/
 theorem prepared_basis_preserved_by_barriers {State Request Value Error : Type}
@@ -46,7 +46,7 @@ private theorem accepts_prefix (watermark : Intake.Watermarks) (first rest : Lis
   | nil => simp [Intake.accepts]
   | cons submission first ih =>
     obtain ⟨intake, position⟩ := submission
-    by_cases admitted : Intake.admit watermark intake = true
+    by_cases admitted : Intake.admissible watermark intake = true
     · simpa [Intake.accepts, admitted] using ih (Intake.advance watermark intake)
     · simpa [Intake.accepts, admitted] using ih watermark
 
@@ -68,7 +68,7 @@ private theorem accepts_sublist (watermark : Intake.Watermarks) (submissions : L
   | nil => exact List.Sublist.slnil
   | cons submission rest ih =>
     obtain ⟨intake, position⟩ := submission
-    by_cases admitted : Intake.admit watermark intake = true
+    by_cases admitted : Intake.admissible watermark intake = true
     · simpa [Intake.accepts, admitted] using (ih (Intake.advance watermark intake)).cons_cons (intake, position)
     · simpa [Intake.accepts, admitted] using (ih watermark).cons (intake, position)
 
@@ -115,7 +115,7 @@ private theorem accepts_in_source_order (watermark : Intake.Watermarks) (submiss
   | nil => exact List.Pairwise.nil
   | cons submission rest ih =>
     obtain ⟨intake, position⟩ := submission
-    by_cases admitted : Intake.admit watermark intake = true
+    by_cases admitted : Intake.admissible watermark intake = true
     · simp only [Intake.accepts, admitted, ite_true, List.pairwise_cons]
       refine ⟨?_, ih _⟩
       rintro ⟨later, laterPos⟩ accepted sameSource

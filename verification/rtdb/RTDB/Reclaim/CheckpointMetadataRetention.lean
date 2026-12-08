@@ -29,7 +29,7 @@ def Safe (state : State Reader) : Prop :=
 inductive Step : State Reader → State Reader → Prop where
   | publish (state : State Reader) (head : Nat) :
       state.published ≤ head → Step state { state with published := head }
-  | admit (state : State Reader) (reader : Reader) (floor : Nat) :
+  | admitReader (state : State Reader) (reader : Reader) (floor : Nat) :
       state.held reader = none → MayAdmit state floor → Step state (setHold state reader (some floor))
   | release (state : State Reader) (reader : Reader) : Step state (setHold state reader none)
   | authorize (state : State Reader) (block : Nat) : MayAuthorize state block →
@@ -51,7 +51,7 @@ theorem plans_survive_interleavings (transition : Step state updated) (safe : Sa
     intro block planned
     obtain ⟨before, bounds⟩ := plans block planned
     exact ⟨Nat.lt_of_lt_of_le before forward, bounds⟩
-  | admit reader floor _ admission =>
+  | admitReader reader floor _ admission =>
     refine ⟨?_, deletions⟩
     intro block planned
     obtain ⟨before, bounds⟩ := plans block planned

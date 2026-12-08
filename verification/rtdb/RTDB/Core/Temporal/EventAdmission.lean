@@ -7,7 +7,7 @@ inductive Admission where
   | apply
   deriving DecidableEq, Repr
 
-def admit (basis : Basis) (time : Int) (erase alreadyErased : Bool) : Admission :=
+def admitEvent (basis : Basis) (time : Int) (erase alreadyErased : Bool) : Admission :=
   if time > basis.seen || alreadyErased then .skip
   else if erase then .apply
   else if time > basis.cut || time ≥ basis.cap then .skip
@@ -17,12 +17,12 @@ def admitGenesis (time : Int) (erase : Bool) (seen : Option Int) : Admission :=
   if erase && seen.any (fun head => decide (time ≤ head)) then .apply else .skip
 
 theorem admit_applies (basis : Basis) (time : Int) (erase alreadyErased : Bool) :
-    admit basis time erase alreadyErased = .apply ↔
+    admitEvent basis time erase alreadyErased = .apply ↔
       time ≤ basis.seen ∧ alreadyErased = false ∧
         (erase = true ∨ time ≤ basis.cut ∧ time < basis.cap) := by
   cases erase <;> cases alreadyErased <;>
     by_cases beyond : basis.seen < time <;> by_cases future : basis.cut < time <;>
-    by_cases cap : basis.cap ≤ time <;> simp [admit, beyond, future, cap] <;> omega
+    by_cases cap : basis.cap ≤ time <;> simp [admitEvent, beyond, future, cap] <;> omega
 
 theorem genesis_applies_only_an_observed_erase (time : Int) (erase : Bool) (seen : Option Int) :
     admitGenesis time erase seen = .apply ↔

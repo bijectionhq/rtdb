@@ -23,7 +23,7 @@ inductive Reply where
   | existing (outcome : Terminal)
   deriving DecidableEq
 
-def admit (cutoff sample : Int) (body : Receipt) (state : State) : State × Reply :=
+def admitReceipt (cutoff sample : Int) (body : Receipt) (state : State) : State × Reply :=
   let observed := max state.clock sample
   let withClock := { state with clock := observed }
   if cutoff ≤ observed then (withClock, .expired)
@@ -36,16 +36,16 @@ def admit (cutoff sample : Int) (body : Receipt) (state : State) : State × Repl
 theorem observing_expiry_is_irreversible
     (cutoff sample : Int) (body : Receipt) (state : State)
     (expired : cutoff ≤ state.clock) :
-    (admit cutoff sample body state).2 = .expired ∧
-    cutoff ≤ (admit cutoff sample body state).1.clock := by
+    (admitReceipt cutoff sample body state).2 = .expired ∧
+    cutoff ≤ (admitReceipt cutoff sample body state).1.clock := by
   have bound : cutoff ≤ max state.clock sample := by omega
-  simp [admit, bound]
+  simp [admitReceipt, bound]
 
 theorem the_first_terminal_outcome_survives_all_other_attempts
     (cutoff sample : Int) (body original : Receipt) (state : State)
     (recorded : state.receipt = some original) :
-    (admit cutoff sample body state).1.receipt = some original := by
-  unfold admit
+    (admitReceipt cutoff sample body state).1.receipt = some original := by
+  unfold admitReceipt
   simp only [recorded]
   split
   · rfl
@@ -55,8 +55,8 @@ theorem same_body_redeems_the_original_terminal_outcome
     (cutoff sample : Int) (body original : Receipt) (state : State)
     (recorded : state.receipt = some original)
     (before : max state.clock sample < cutoff) (same : original.digest = body.digest) :
-    (admit cutoff sample body state).2 = .existing original.outcome := by
-  simp [admit, recorded, same, Int.not_le.mpr before]
+    (admitReceipt cutoff sample body state).2 = .existing original.outcome := by
+  simp [admitReceipt, recorded, same, Int.not_le.mpr before]
 
 structure RetainedPayload where
   coordinate : Nat

@@ -22,8 +22,8 @@ theorem a_checkpoint_with_a_different_fold_cannot_be_installed :
     let announced : Install.ImageHeader := ⟨0, 1, 3, 5, 2, [], 7⟩
     let decoded := { announced with fold := 8 }
     let summary : Install.CandidateSummary := ⟨some ⟨0, 1, 2⟩, 2, announced, decoded, 2, 2, some (2, 2)⟩
-    Install.admit summary = .error .foldMismatch := by
-  simp [Install.admit, Install.announcedInEvidence, Recovery.Image.supported]
+    Install.admitCandidate summary = .error .foldMismatch := by
+  simp [Install.admitCandidate, Install.announcedInEvidence, Recovery.Image.supported]
 
 theorem the_own_applied_seal_suffices_for_writable_readiness :
     Recovery.Readiness.readiness 4 4 true (some 4) 5 true = .writable 4 := by decide

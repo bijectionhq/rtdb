@@ -294,7 +294,7 @@ private theorem presentStep [Std.OrientedOrd Key]
         rowsFor event ((liveAdmitted earlier basis).filter (·.iid == event.iid)) else []) := by
   let erasures := (activeCursor previous event).elim [] (·.erasures)
   let later := (activeCursor previous event).elim [] (·.later)
-  let status := admit basis event.time event.op.isErase (erasures.any (erases · event))
+  let status := admitEvent basis event.time event.op.isErase (erasures.any (erases · event))
   let next := Cursor.mk event
     (if eraseActive basis earlier event then event :: erasures else erasures)
     (if selectedAfter basis earlier event then later ++ [event] else later)
@@ -304,7 +304,7 @@ private theorem presentStep [Std.OrientedOrd Key]
   have exactLater : later = (liveAdmitted earlier basis).filter (·.iid == event.iid) := faithful.later event ahead
   have applies : status = .apply ↔ atAdmission basis event = true ∧ erasures.any (erases · event) = false ∧
       (event.op.isErase = true ∨ event.time < basis.cap) := by
-    change EventAdmission.admit basis event.time event.op.isErase (erasures.any (erases · event)) = .apply ↔ _
+    change EventAdmission.admitEvent basis event.time event.op.isErase (erasures.any (erases · event)) = .apply ↔ _
     rw [EventAdmission.admit_applies]
     cases kind : event.op.isErase <;> simp [atAdmission, inCut, kind, and_assoc, and_left_comm, and_comm]
   have updatesErase : eraseActive basis earlier event = true ↔ status = .apply ∧ event.op.isErase = true := by

@@ -102,7 +102,7 @@ structure Deletion where
   identity : Identity
 
 inductive LocalEdit where
-  | admit
+  | admitSlot
   | beginIO
   | close
   | drain
@@ -124,7 +124,7 @@ structure LocalObservation where
   coverage : Option LocalCoverage
 
 def LocalEdit.event (slot : Nat) : LocalEdit → Exec.Observations.Event
-  | .admit => .admitLocal slot
+  | .admitSlot => .admitLocal slot
   | .beginIO => .beginIO slot
   | .close => .closeLocal slot
   | .drain => .drainIO slot
@@ -496,9 +496,9 @@ private def decodeLocal (sequence : Nat) (edit : LocalEdit) (row : Json) :
   let revision ← (row.getObjVal? "coverage_revision").toOption.mapM fun _ =>
     decodeU64 row "coverage_revision"
   let coverage ← match edit, cut, revision with
-    | .admit, some cut, some revision => pure (some ⟨revision, cut⟩)
-    | .admit, _, none | _, none, none => pure none
-    | .admit, none, some _ => throw "local coverage revision requires its cut"
+    | .admitSlot, some cut, some revision => pure (some ⟨revision, cut⟩)
+    | .admitSlot, _, none | _, none, none => pure none
+    | .admitSlot, none, some _ => throw "local coverage revision requires its cut"
     | _, _, _ => throw "coverage fields are only valid on local admission"
   return ⟨sequence, ⟨session, slot⟩, edit, coverage⟩
 
@@ -521,7 +521,7 @@ private def decode (sequence : Nat) (kind : String) (row : Json) : Except String
     guard (["deleted", "absent"].contains outcome) "provider effect has no confirmation"
     let actual ← decodeIdentity database (← row.getObjVal? "grant")
     return some (.deletion database ⟨sequence, actual⟩)
-  | "reclamation_local_admit" => return some (.localSlot database (← decodeLocal sequence .admit row))
+  | "reclamation_local_admit" => return some (.localSlot database (← decodeLocal sequence .admitSlot row))
   | "reclamation_io_begin" => return some (.localSlot database (← decodeLocal sequence .beginIO row))
   | "reclamation_local_close" => return some (.localSlot database (← decodeLocal sequence .close row))
   | "reclamation_io_drain" => return some (.localSlot database (← decodeLocal sequence .drain row))

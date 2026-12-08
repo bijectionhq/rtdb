@@ -60,7 +60,7 @@ def suffixRefusal (through target floor : Nat) (range : Option (Nat × Nat)) : O
     else if first < floor ∨ through + 1 < floor then some .trimmed
     else if first = through + 1 ∧ last = target then none else some .inexactSuffix
 
-def admit (summary : CandidateSummary) : Except Refusal CutPlan :=
+def admitCandidate (summary : CandidateSummary) : Except Refusal CutPlan :=
   match summary.evidence with
   | none => .error .unverified
   | some evidence =>
@@ -82,25 +82,25 @@ def admit (summary : CandidateSummary) : Except Refusal CutPlan :=
       | none => .ok ⟨evidence, announced.through, summary.target⟩
 
 theorem unverified_refusal (summary : CandidateSummary) (absent : summary.evidence = none) :
-    admit summary = .error .unverified := by
-  simp [admit, absent]
+    admitCandidate summary = .error .unverified := by
+  simp [admitCandidate, absent]
 
 theorem install_refuses_cleanly (summary : CandidateSummary) (failure : Refusal)
-    (refused : admit summary = .error failure) :
-    ¬ ∃ plan, admit summary = .ok plan := by
+    (refused : admitCandidate summary = .error failure) :
+    ¬ ∃ plan, admitCandidate summary = .ok plan := by
   intro candidate
   obtain ⟨plan, accepted⟩ := candidate
   rw [refused] at accepted
   contradiction
 
 theorem admit_requires_supported_codec (summary : CandidateSummary) (plan : CutPlan)
-    (accepted : admit summary = .ok plan) :
+    (accepted : admitCandidate summary = .ok plan) :
     supported summary.currentCodec summary.announced.codec = true := by
   cases hasEvidence : summary.evidence with
-  | none => simp [admit, hasEvidence] at accepted
+  | none => simp [admitCandidate, hasEvidence] at accepted
   | some evidence =>
     cases supportedVersion : supported summary.currentCodec summary.announced.codec
-    · simp [admit, hasEvidence, supportedVersion] at accepted
+    · simp [admitCandidate, hasEvidence, supportedVersion] at accepted
       split at accepted
       · contradiction
       · split at accepted

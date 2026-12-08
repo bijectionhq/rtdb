@@ -7,8 +7,8 @@ namespace RTDB.Log.Kafka.Controls
 
 def admitWithoutStaleFence (fence : TermFence) (record : Record Unit) : TermFence × Verdict :=
   match record with
-  | .sequenced term sequence payload => fence.admit (.sequenced (max term fence.highest) sequence payload)
-  | .barrier seen => fence.admit (.barrier seen : Record Unit)
+  | .sequenced term sequence payload => fence.admitRecord (.sequenced (max term fence.highest) sequence payload)
+  | .barrier seen => fence.admitRecord (.barrier seen : Record Unit)
 
 theorem admitting_old_terms_breaks_stale_never_committed :
     ¬ (∀ (fence : TermFence) (term sequence : Nat), term < fence.highest →
@@ -20,8 +20,8 @@ theorem admitting_old_terms_breaks_stale_never_committed :
 def admitAcrossGap (fence : TermFence) (record : Record Unit) : TermFence × Verdict :=
   match record, fence.position with
   | .sequenced term observed payload, .expecting expected =>
-    fence.admit (.sequenced term (min observed expected) payload)
-  | _, _ => fence.admit record
+    fence.admitRecord (.sequenced term (min observed expected) payload)
+  | _, _ => fence.admitRecord record
 
 theorem accepting_a_sequence_gap_breaks_gap_voids_term :
     ¬ (∀ (term expected observed : Nat), expected < observed →
@@ -33,12 +33,12 @@ theorem accepting_a_sequence_gap_breaks_gap_voids_term :
 private def resumeVoidedTerm (fence : TermFence) (record : Record Unit) : TermFence × Verdict :=
   match record, fence.position with
   | .sequenced _ sequence _, .voided =>
-    { fence with position := .expecting sequence }.admit record
-  | _, _ => fence.admit record
+    { fence with position := .expecting sequence }.admitRecord record
+  | _, _ => fence.admitRecord record
 
 theorem reopening_a_voided_term_can_commit_a_late_record :
     ¬ (∀ (term expected observed late : Nat), expected < observed →
-      let afterGap := (TermFence.admit ⟨term, .expecting expected⟩ (.sequenced term observed ())).1
+      let afterGap := (TermFence.admitRecord ⟨term, .expecting expected⟩ (.sequenced term observed ())).1
       let record : Record Unit := .sequenced term late ()
       record.project (resumeVoidedTerm afterGap record).2 = none) := by
   intro inert
@@ -47,7 +47,7 @@ theorem reopening_a_voided_term_can_commit_a_late_record :
 
 private def discardHigherClaim (fence : TermFence) (term : Nat) : TermFence × Verdict :=
   if fence.highest < term then (fence, .discarded)
-  else fence.admit (.sequenced term 0 ())
+  else fence.admitRecord (.sequenced term 0 ())
 
 theorem discarding_a_higher_claim_breaks_claim_opens_term :
     ¬ (∀ (fence : TermFence) (term : Nat), fence.highest < term →
@@ -59,7 +59,7 @@ theorem discarding_a_higher_claim_breaks_claim_opens_term :
 theorem bypassing_fencing_breaks_ack_survives_claim :
     ¬ (∀ (fence : TermFence) (term oldTerm sequence : Nat) (intervening : List (Record Unit)),
       fence.highest < term → oldTerm < term →
-      let opened := (fence.admit (.sequenced term 0 ())).1
+      let opened := (fence.admitRecord (.sequenced term 0 ())).1
       let current := foldFence opened intervening
       (admitWithoutStaleFence current (.sequenced oldTerm sequence ())).2 = .fenced) := by
   intro fenced
@@ -67,7 +67,7 @@ theorem bypassing_fencing_breaks_ack_survives_claim :
   contradiction
 
 def admitBarrierAsClaim (fence : TermFence) (seen : Nat) : TermFence × Verdict :=
-  fence.admit (.sequenced seen 0 ())
+  fence.admitRecord (.sequenced seen 0 ())
 
 theorem a_sequenced_barrier_can_displace_the_writer :
     ¬ (∀ (fence : TermFence) (seenTerm : Nat),
