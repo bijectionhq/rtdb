@@ -1,7 +1,9 @@
 mod fold;
+mod register;
 mod timeline;
 
 pub use fold::CensusFold;
+pub use register::CensusHostRegister;
 pub(crate) use fold::{CensusSummary, Row, RowId};
 pub use timeline::RowTimeline;
 use timeline::Contribution;

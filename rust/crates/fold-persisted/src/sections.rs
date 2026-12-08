@@ -18,8 +18,7 @@ use rtdb_value::{
 use crate::{
     proto,
     schemas::{
-        CENSUS_HOST_SNAPSHOT_ID, CENSUS_HOST_SNAPSHOT_NAME, CENSUS_REGISTER_EDIT_ID,
-        CENSUS_REGISTER_EDIT_NAME, CENSUS_SNAPSHOT_ID, CENSUS_SNAPSHOT_NAME,
+        CENSUS_REGISTER_EDIT_ID, CENSUS_REGISTER_EDIT_NAME, CENSUS_SNAPSHOT_ID, CENSUS_SNAPSHOT_NAME,
         HISTORY_PIN_ID, HISTORY_PIN_NAME, HISTORY_PIN_RELEASED_ID, HISTORY_PIN_RELEASED_NAME,
         HISTORY_WINDOW_ID, HISTORY_WINDOW_NAME, LINEAGE_MASK_ID, LINEAGE_MASK_NAME,
         IDLE_MARKER_ID, IDLE_MARKER_NAME, PUNCTURED_ID, PUNCTURED_NAME,
@@ -251,22 +250,52 @@ pub struct CensusRegisterEdit {
 
 impl CensusRegisterEdit {
     pub(crate) fn to_proto(&self) -> proto::CensusRegisterEdit {
-        proto::CensusRegisterEdit {
-            previous: Some(self.previous),
-            version: Some(self.declaration.version()),
-            groups: self.declaration.groups().iter().map(|group| proto::CensusGroup {
-                name: Some(group.name.clone()),
-                prefix: Some(group.prefix.clone()),
-            }).collect(),
-            counters: self.declaration.counters().iter().map(|counter| proto::CensusCounter {
-                name: Some(counter.name.clone()),
-                schema: Some(counter.table.schema.clone()),
-                table: Some(counter.table.table.clone()),
-                key: Some(counter.key.clone()),
-                field: Some(counter.field.clone()),
-            }).collect(),
-        }
+        let proto::CensusDeclaration { version, groups, counters } = declaration_to_proto(&self.declaration);
+        proto::CensusRegisterEdit { previous: Some(self.previous), version, groups, counters }
     }
+}
+
+/// A census declaration as its protobuf messages carry it.
+pub(crate) fn declaration_to_proto(declaration: &rtdb_format::census::CensusRegister) -> proto::CensusDeclaration {
+    proto::CensusDeclaration {
+        version: Some(declaration.version()),
+        groups: declaration.groups().iter().map(|group| proto::CensusGroup {
+            name: Some(group.name.clone()),
+            prefix: Some(group.prefix.clone()),
+        }).collect(),
+        counters: declaration.counters().iter().map(|counter| proto::CensusCounter {
+            name: Some(counter.name.clone()),
+            schema: Some(counter.table.schema.clone()),
+            table: Some(counter.table.table.clone()),
+            key: Some(counter.key.clone()),
+            field: Some(counter.field.clone()),
+        }).collect(),
+    }
+}
+
+/// The census declaration a protobuf message carries, refusing any absent field and any declaration
+/// [`rtdb_format::census::CensusRegister::with_counters`] refuses.
+pub(crate) fn declaration_from_proto(declaration: proto::CensusDeclaration) -> Result<rtdb_format::census::CensusRegister> {
+    let version = declaration.version.ok_or_else(|| invalid("A census declaration requires its version"))?;
+    let groups = declaration.groups.into_iter().map(|group| {
+        let name = group.name.ok_or_else(|| invalid("A census group requires its name"))?;
+        let prefix = group.prefix.ok_or_else(|| invalid("A census group requires its prefix"))?;
+        Ok(rtdb_format::census::CensusGroup { name, prefix })
+    }).collect::<Result<Vec<_>>>()?;
+    let counters = declaration.counters.into_iter().map(|counter| {
+        let name = counter.name.ok_or_else(|| invalid("A census counter requires its name"))?;
+        let schema = counter.schema.ok_or_else(|| invalid("A census counter requires its schema"))?;
+        let table = counter.table.ok_or_else(|| invalid("A census counter requires its table"))?;
+        let key = counter.key.ok_or_else(|| invalid("A census counter requires its key"))?;
+        let field = counter.field.ok_or_else(|| invalid("A census counter requires its field"))?;
+        Ok(rtdb_format::census::CensusCounter {
+            name,
+            table: rtdb_value::id::TableRef::new(schema, table),
+            key,
+            field,
+        })
+    }).collect::<Result<Vec<_>>>()?;
+    rtdb_format::census::CensusRegister::with_counters(version, groups, counters)
 }
 
 impl Schema for CensusRegisterEdit {
@@ -287,26 +316,9 @@ impl TryFrom<proto::CensusRegisterEdit> for CensusRegisterEdit {
 
     fn try_from(edit: proto::CensusRegisterEdit) -> Result<Self> {
         let previous = edit.previous.ok_or_else(|| invalid("A census register edit requires its previous version"))?;
-        let version = edit.version.ok_or_else(|| invalid("A census register edit requires its version"))?;
-        let groups = edit.groups.into_iter().map(|group| {
-            let name = group.name.ok_or_else(|| invalid("A census group requires its name"))?;
-            let prefix = group.prefix.ok_or_else(|| invalid("A census group requires its prefix"))?;
-            Ok(rtdb_format::census::CensusGroup { name, prefix })
-        }).collect::<Result<Vec<_>>>()?;
-        let counters = edit.counters.into_iter().map(|counter| {
-            let name = counter.name.ok_or_else(|| invalid("A census counter requires its name"))?;
-            let schema = counter.schema.ok_or_else(|| invalid("A census counter requires its schema"))?;
-            let table = counter.table.ok_or_else(|| invalid("A census counter requires its table"))?;
-            let key = counter.key.ok_or_else(|| invalid("A census counter requires its key"))?;
-            let field = counter.field.ok_or_else(|| invalid("A census counter requires its field"))?;
-            Ok(rtdb_format::census::CensusCounter {
-                name,
-                table: rtdb_value::id::TableRef::new(schema, table),
-                key,
-                field,
-            })
-        }).collect::<Result<Vec<_>>>()?;
-        let declaration = rtdb_format::census::CensusRegister::with_counters(version, groups, counters)?;
+        let declaration = declaration_from_proto(proto::CensusDeclaration {
+            version: edit.version, groups: edit.groups, counters: edit.counters,
+        })?;
         Ok(Self { previous, declaration })
     }
 }
@@ -332,18 +344,7 @@ impl Schema for CensusSnapshot {
         if self.entries.is_empty() {
             return Err(invalid("A census snapshot section requires at least one shard entry"));
         }
-        let mut seen = BTreeSet::new();
-        let mut entries = Vec::with_capacity(self.entries.len());
-        for entry in &self.entries {
-            if !seen.insert(entry.shard) {
-                return Err(invalid("A census snapshot names a shard more than once"));
-            }
-            entries.push(proto::PersistedCensusEntry {
-                shard: Some(entry.shard.0),
-                digest: Some(entry.digest.to_vec()),
-            });
-        }
-        Ok(proto::CensusSnapshot { entries }.encode_to_vec())
+        Ok(proto::CensusSnapshot { entries: persisted_to_proto(&self.entries)? }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
@@ -358,78 +359,35 @@ impl TryFrom<proto::CensusSnapshot> for CensusSnapshot {
         if snapshot.entries.is_empty() {
             return Err(invalid("A census snapshot section requires at least one shard entry"));
         }
-        let mut seen = BTreeSet::new();
-        let mut entries = Vec::with_capacity(snapshot.entries.len());
-        for entry in snapshot.entries {
-            let shard = rtdb_format::log_record::shard::ShardId(
-                entry.shard.ok_or_else(|| invalid("A persisted census entry requires its shard id"))?,
-            );
-            if !seen.insert(shard) {
-                return Err(invalid("A census snapshot names a shard more than once"));
-            }
-            let digest = entry.digest.and_then(|bytes| bytes.try_into().ok())
-                .ok_or_else(|| invalid("A persisted census entry requires a 32-byte digest"))?;
-            entries.push(PersistedCensus { shard, digest });
-        }
-        Ok(Self { entries })
+        Ok(Self { entries: persisted_from_proto(snapshot.entries)? })
     }
 }
 
-/// Snapshot of the host census register stored in a head snapshot entry.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CensusHostSnapshot {
-    pub register: Option<CensusRegisterEdit>,
-    pub persisted: Vec<PersistedCensus>,
+/// Persisted census digests as their protobuf entries carry them, refusing a shard named twice.
+pub(crate) fn persisted_to_proto(entries: &[PersistedCensus]) -> Result<Vec<proto::PersistedCensusEntry>> {
+    let mut seen = BTreeSet::new();
+    entries.iter().map(|entry| {
+        if !seen.insert(entry.shard) {
+            return Err(invalid("A census snapshot names a shard more than once"));
+        }
+        Ok(proto::PersistedCensusEntry { shard: Some(entry.shard.0), digest: Some(entry.digest.to_vec()) })
+    }).collect()
 }
 
-impl Schema for CensusHostSnapshot {
-    const NAME: &'static str = CENSUS_HOST_SNAPSHOT_NAME;
-    const ID: SchemaId = CENSUS_HOST_SNAPSHOT_ID;
-
-    fn encode(&self) -> Result<Vec<u8>> {
-        let mut seen = BTreeSet::new();
-        let mut persisted = Vec::with_capacity(self.persisted.len());
-        for entry in &self.persisted {
-            if !seen.insert(entry.shard) {
-                return Err(invalid("A census host snapshot names a shard more than once"));
-            }
-            persisted.push(proto::PersistedCensusEntry {
-                shard: Some(entry.shard.0),
-                digest: Some(entry.digest.to_vec()),
-            });
+/// The persisted census digests protobuf entries carry, refusing an absent field and a shard named twice.
+pub(crate) fn persisted_from_proto(entries: Vec<proto::PersistedCensusEntry>) -> Result<Vec<PersistedCensus>> {
+    let mut seen = BTreeSet::new();
+    entries.into_iter().map(|entry| {
+        let shard = rtdb_format::log_record::shard::ShardId(
+            entry.shard.ok_or_else(|| invalid("A persisted census entry requires its shard id"))?,
+        );
+        if !seen.insert(shard) {
+            return Err(invalid("A census snapshot names a shard more than once"));
         }
-        Ok(proto::CensusHostSnapshot {
-            register: self.register.as_ref().map(CensusRegisterEdit::to_proto),
-            persisted,
-        }.encode_to_vec())
-    }
-
-    fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::CensusHostSnapshot::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
-    }
-}
-
-impl TryFrom<proto::CensusHostSnapshot> for CensusHostSnapshot {
-    type Error = Anomaly;
-
-    fn try_from(snapshot: proto::CensusHostSnapshot) -> Result<Self> {
-        let register = snapshot.register.map(CensusRegisterEdit::try_from).transpose()?;
-        let mut seen = BTreeSet::new();
-        let mut persisted = Vec::with_capacity(snapshot.persisted.len());
-        for entry in snapshot.persisted {
-            let shard = rtdb_format::log_record::shard::ShardId(
-                entry.shard.ok_or_else(|| invalid("A persisted census entry requires its shard id"))?,
-            );
-            if !seen.insert(shard) {
-                return Err(invalid("A census host snapshot names a shard more than once"));
-            }
-            let digest = entry.digest
-                .and_then(|bytes| bytes.try_into().ok())
-                .ok_or_else(|| invalid("A persisted census digest has 32 bytes"))?;
-            persisted.push(PersistedCensus { shard, digest });
-        }
-        Ok(Self { register, persisted })
-    }
+        let digest = entry.digest.and_then(|bytes| bytes.try_into().ok())
+            .ok_or_else(|| invalid("A persisted census entry requires a 32-byte digest"))?;
+        Ok(PersistedCensus { shard, digest })
+    }).collect()
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {

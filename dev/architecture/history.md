@@ -7,6 +7,7 @@ Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.
 `rtdb-history` owns ordered entry sections, passive register contracts, canonical `SignedBirth` (created, forked, declared-loss), and authenticated `ForkFilterOpening` under domain-separated derived sub-salts (`salt_r` for restore openings, `salt_f` for fork-filter openings, never revealing the record salt).
 `rtdb-format` owns per-family `Schema`/`SchemaId`/`SchemaAdmitted` framing, trie encodings, copy-on-write page decoding, and plaintext log record encoding.
 `rtdb-fold-core` computes pure fold, temporal visibility, and erase-mask decisions; `rtdb-fold-persisted` applies them to `IndexHead` and `FoldMeta`.
+`DbHead = Head<HostRegisters>` composes the index head with the host registers: the source register (rewound by the `SourceSection::Rewind` every restore entry carries), the census register (declaration history, live aggregate and persisted census pages, recounted by the fold driver) and the SHARD-v1 placement map, which folds the frame's `Record::Shard` through `DbHead::fold_frame`.
 
 ## Recovery and restore
 

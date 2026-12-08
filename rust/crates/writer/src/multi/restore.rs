@@ -110,6 +110,7 @@ impl Forks<'_> {
             let sections = rtdb_history::Entry::new(vec![
                 rtdb_format::schema::Framed::encode(&restored_section)?.into_untyped(),
                 rtdb_format::schema::Framed::encode(&census_section)?.into_untyped(),
+                rtdb_format::schema::Framed::encode(&rtdb_source_state::SourceSection::Rewind)?.into_untyped(),
             ])?;
             let restore_opening = self.database.writes().append_restore(writer_epoch, sections).await?;
             if let Some(opening) = restore_opening
@@ -340,6 +341,7 @@ impl Forks<'_> {
                 let sections = rtdb_history::Entry::new(vec![
                     rtdb_format::schema::Framed::encode(&restored_section)?.into_untyped(),
                     rtdb_format::schema::Framed::encode(&census_section)?.into_untyped(),
+                    rtdb_format::schema::Framed::encode(&rtdb_source_state::SourceSection::Rewind)?.into_untyped(),
                 ])?;
                 let mut entry = Entry {
                     epoch: WriterEpoch(scope.successor_epoch), witnessed: Vec::new(), fork: None, sections, coordinates: Default::default(),

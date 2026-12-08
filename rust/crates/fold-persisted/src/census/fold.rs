@@ -23,11 +23,11 @@ pub struct CensusFold {
     due: OrdSet<(Timestamp, RowId)>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct CensusSummary {
-    time: Timestamp,
-    moment_time: Timestamp,
-    aggregate: Aggregate,
+    pub(super) time: Timestamp,
+    pub(super) moment_time: Timestamp,
+    pub(super) aggregate: Aggregate,
 }
 
 impl From<CensusSummary> for CensusFold {

@@ -45,12 +45,13 @@ use rtdb_history::{
     lineage::{ForkMaterialized, ForkPinned, ForkReleased, Restored, fork_pins::{ForkPins, PinnedRoot}},
 };
 use crate::{
+    census::CensusHostRegister,
     sections::{
-        CatalogPublish, CensusHostSnapshot, CensusRegisterEdit, CensusSnapshot, FlushCut,
-        HistoryPin, HistoryPinReleased, HistoryWindow, IdleMarker, LineageMask, PersistedCensus,
-        Punctured, Removed, RootPublish, SketchesDropped, TxBatch,
+        CatalogPublish, FlushCut, HistoryPin, HistoryPinReleased, HistoryWindow, IdleMarker, LineageMask, Punctured, Removed,
+        RootPublish, SketchesDropped, TxBatch,
     },
 };
+use rtdb_format::log_record::Record;
 use rtdb_value::{
     coord::{Cut, TimedCut},
     error::{Anomaly, Result},
@@ -338,57 +339,28 @@ impl Register<IndexHead> for HostSourceRegister {
     }
 }
 
-/// Host-composed census register implementing [`Register<IndexHead>`] (Pass B §3.4, TB-37).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CensusHostRegister {
-    register: Option<CensusRegisterEdit>,
-    persisted: Vec<PersistedCensus>,
-}
-
-impl CensusHostRegister {
-    pub fn register(&self) -> Option<&CensusRegisterEdit> { self.register.as_ref() }
-
-    pub fn persisted(&self) -> &[PersistedCensus] { &self.persisted }
-}
-
-impl Register<IndexHead> for CensusHostRegister {
-    const FAMILIES: &'static [&'static str] = &[CensusRegisterEdit::NAME, CensusSnapshot::NAME];
-    const SNAPSHOT: &'static str = CensusHostSnapshot::NAME;
-
-    fn fold(&self, section: &Section, _index: &IndexHead) -> Result<Self> {
-        let mut next = self.clone();
-        match section.family() {
-            CensusRegisterEdit::NAME => {
-                next.register = Some(section.decode()?);
-            }
-            CensusSnapshot::NAME => {
-                let snapshot: CensusSnapshot = section.decode()?;
-                next.persisted = snapshot.entries;
-            }
-            family => return Err(invalid(format!("Census register does not claim section family {family}"))),
-        }
-        Ok(next)
-    }
-
-    fn snapshot(&self) -> Result<Section> {
-        let snapshot = CensusHostSnapshot {
-            register: self.register.clone(),
-            persisted: self.persisted.clone(),
-        };
-        Ok(Framed::encode(&snapshot)?.into_untyped())
-    }
-
-    fn restore(snapshot: &Section, _index: &IndexHead) -> Result<Self> {
-        let decoded: CensusHostSnapshot = snapshot.decode()?;
-        Ok(Self { register: decoded.register, persisted: decoded.persisted })
-    }
-}
-
-/// The host-root tuple of control registers folded outside [`IndexHead`] (Pass B §3.4, TB-30).
-pub type HostRegisters = (HostSourceRegister, CensusHostRegister);
+/// The host-root tuple of control registers folded outside [`IndexHead`] (Pass B §3.4, TB-30): the source (pass F),
+/// the census (pass D) and the SHARD-v1 placement map.
+pub type HostRegisters = (HostSourceRegister, CensusHostRegister, ShardPlacement);
 
 /// The full folded head generation of a database (Pass B §3.4, TB-30).
 pub type DbHead = Head<HostRegisters>;
+
+impl Head<HostRegisters> {
+    /// Folds one frame at `cut`: its entry as [`Head::fold`] does, then its SHARD-v1 record into the placement map at
+    /// the frame's version. A beacon's record folds nothing. A refusal anywhere leaves this head standing.
+    pub fn fold_frame(
+        &self, cut: Cut, system_time: Option<Timestamp>, witness: Option<Timestamp>, entry: &Entry, record: &Record,
+        inventory: &SchemaInventory,
+    ) -> Result<Self> {
+        let mut next = self.fold(cut, system_time, witness, entry, inventory)?;
+        match record {
+            Record::Beacon => {}
+            Record::Shard(record) => next.rest.2 = next.rest.2.fold_record(record, cut.version.0)?,
+        }
+        Ok(next)
+    }
+}
 
 /// The single-publisher Monitor Object for full database head generations (Pass B §3.4, TB-39).
 pub type DbHeadWatch = HeadWatch<HostRegisters>;
@@ -700,12 +672,12 @@ mod tests {
             HostRegisters::default(),
         ).unwrap();
         let admission = initial.index().admitted().admissions(&inventory).unwrap().unwrap();
-        let edit = CensusRegisterEdit {
-            previous: 0,
-            declaration: rtdb_format::census::CensusRegister::with_counters(1, Vec::new(), Vec::new()).unwrap(),
+        let edit = crate::sections::CensusRegisterEdit {
+            previous: 1,
+            declaration: rtdb_format::census::CensusRegister::with_counters(2, Vec::new(), Vec::new()).unwrap(),
         };
-        let census = CensusSnapshot {
-            entries: vec![PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [7; 32] }],
+        let census = crate::sections::CensusSnapshot {
+            entries: vec![crate::sections::PersistedCensus { shard: rtdb_format::log_record::shard::ShardId::HOME, digest: [7; 32] }],
         };
         let entry = Entry::new(vec![
             Framed::encode(&admission).unwrap().into_untyped(),
@@ -717,8 +689,12 @@ mod tests {
         let folded = initial.fold(Cut::new([1; 16], 1), None, None, &entry, &inventory).unwrap();
         assert_eq!(folded.index().history_window(), std::time::Duration::from_micros(120_000_000));
         assert_eq!(folded.index().fork_pins().fork_pin(&[2; 16]), Some(PinnedRoot { at: 4, root: [9; 32] }));
-        assert_eq!(folded.rest().1.register(), Some(&edit));
+        assert_eq!(folded.rest().1.register(), &edit.declaration);
+        assert_eq!(folded.rest().1.register_at(0), &rtdb_format::census::CensusRegister::ungrouped());
         assert_eq!(folded.rest().1.persisted(), census.entries.as_slice());
+        assert!(folded.snapshots().is_err(), "a head awaiting its census recount is not snapshotted");
+        let recounted = crate::census::CensusFold::empty(edit.declaration.clone());
+        let folded = Head { rest: (folded.rest.0.clone(), folded.rest.1.clone().with_fold(&recounted).unwrap(), folded.rest.2.clone()), ..folded };
 
         let snapshots = folded.snapshots().unwrap();
         let restored = DbHead::restore(folded.index().cut(), &snapshots, &inventory).unwrap();
@@ -792,5 +768,47 @@ mod tests {
         let refused = one.fold(Cut::new([1; 16], 2), None, None, &Entry::new(vec![pin("b")]).unwrap(), &inventory).unwrap_err();
         assert_eq!(refused.category, rtdb_value::error::AnomalyCategory::Busy);
         assert!(one.index().history_pin("b").is_none());
+    }
+
+    #[test]
+    fn a_db_head_folds_a_frame_s_shard_record_into_its_placement_map_and_restores_it() {
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+        let inventory = crate::catalog::roots::host_inventory();
+        let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, HostRegisters::default()).unwrap();
+        let place = Record::Shard(ShardRecord::Place {
+            places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: None }], shard: ShardId(1), epoch: 1,
+        });
+        let placed = head.fold_frame(Cut::new([1; 16], 1), None, None, &Entry::default(), &place, &inventory).unwrap();
+        assert_eq!(placed.rest().2.version(), 1);
+        assert_eq!(placed.rest().2.owner(rtdb_value::id::Place::At([0x50, 0, 0, 0])).shard, ShardId(1));
+        let beacon = placed.fold_frame(Cut::new([1; 16], 2), None, None, &Entry::default(), &Record::Beacon, &inventory).unwrap();
+        assert_eq!(beacon.rest().2, placed.rest().2);
+        let restored = DbHead::restore(beacon.index().cut(), &beacon.snapshots().unwrap(), &inventory).unwrap();
+        assert_eq!(restored.rest(), beacon.rest());
+        let stale = Record::Shard(ShardRecord::Place { places: vec![], shard: ShardId(1), epoch: 0 });
+        assert_eq!(beacon.fold_frame(Cut::new([1; 16], 3), None, None, &Entry::default(), &stale, &inventory).unwrap_err().code,
+            PLACEMENT_INVALID);
+        assert_eq!(beacon.index().cut().basis, Cut::new([1; 16], 2), "a refused frame leaves the head standing");
+    }
+
+    #[test]
+    fn a_restore_entry_s_rewind_section_rewinds_the_host_source_register() {
+        use rtdb_source_state::register::SourceSection;
+        let inventory = crate::catalog::roots::host_inventory();
+        let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, HostRegisters::default()).unwrap()
+            .fold(Cut::new([1; 16], 9), Some(Timestamp(900)), None, &Entry::default(), &inventory).unwrap();
+        let entry = Entry::new(vec![
+            Framed::encode(&Restored {
+                cap: 300, position: rtdb_value::coord::Version(3), at: rtdb_value::coord::Version(9), root: [9; 32],
+                kept: None, scope_change: None, previous_marker: None,
+            }).unwrap().into_untyped(),
+            Framed::encode(&SourceSection::Rewind).unwrap().into_untyped(),
+        ]).unwrap();
+        let restored = head.fold(Cut::new([1; 16], 10), None, None, &entry, &inventory).unwrap();
+        let expected = head.rest().0.0.apply_section(&SourceSection::Rewind, rtdb_source_state::register::SourceFoldContext {
+            database_id: [1; 16], record_position: 10,
+        }).unwrap();
+        assert_eq!(restored.rest().0.0, expected);
+        assert_eq!(restored.index().restores().len(), 1);
     }
 }

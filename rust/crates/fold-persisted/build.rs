@@ -16,7 +16,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("LINEAGE_MASK", "erasure.proto", "LineageMask"),
         ("CENSUS_REGISTER_EDIT", "census.proto", "CensusRegisterEdit"),
         ("CENSUS_SNAPSHOT", "census.proto", "CensusSnapshot"),
-        ("CENSUS_HOST_SNAPSHOT", "census.proto", "CensusHostSnapshot"),
+        ("CENSUS_FOLD_SNAPSHOT", "census.proto", "CensusFoldSnapshot"),
         ("CATALOG_PUBLISH", "catalog.proto", "CatalogPublish"),
         ("ROOT_PUBLISH", "catalog.proto", "RootPublish"),
         ("REMOVED", "catalog.proto", "Removed"),
@@ -30,8 +30,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("RETENTION_SNAPSHOT", "registers.proto", "RetentionSnapshot"),
         ("ERASURE_SNAPSHOT", "registers.proto", "ErasureSnapshot"),
         ("CATALOG_HEAD_SNAPSHOT", "registers.proto", "CatalogHeadSnapshot"),
+        ("SHARD_PLACEMENT_SNAPSHOT", "placement.proto", "ShardPlacementSnapshot"),
     ];
-    let paths = ["retention.proto", "erasure.proto", "census.proto", "catalog.proto", "rows.proto", "registers.proto", "marker.proto"]
+    let paths = ["retention.proto", "erasure.proto", "census.proto", "catalog.proto", "rows.proto", "registers.proto", "marker.proto", "placement.proto"]
         .map(|file| PathBuf::from("proto").join(file));
     let descriptors = config.load_fds(&paths, &["proto"])?;
     let mut schemas = String::new();

@@ -33,8 +33,54 @@ message CensusSnapshot {
   repeated PersistedCensusEntry entries = 1;
 }
 
-// Snapshot of the host census register stored in a head snapshot entry.
-message CensusHostSnapshot {
-  optional CensusRegisterEdit register = 1;
-  repeated PersistedCensusEntry persisted = 2;
+// A census register declaration: its version, groups and counters.
+message CensusDeclaration {
+  optional uint32 version = 1;
+  repeated CensusGroup groups = 2;
+  repeated CensusCounter counters = 3;
+}
+
+// One group's exact totals and their first moments (each a big-endian u128).
+message CensusGroupTotals {
+  optional uint64 live_keys = 1;
+  optional uint64 logical_key_bytes = 2;
+  optional uint64 logical_value_bytes = 3;
+  optional uint64 index_bytes = 4;
+  repeated bytes moments = 5;
+}
+
+message CensusCounterTotal {
+  optional sint64 value = 1;
+  optional bytes moment = 2;
+}
+
+// The exact aggregate under one declaration: one totals entry per group plus the ungrouped remainder, one per counter.
+message CensusAggregate {
+  optional CensusDeclaration register = 1;
+  repeated CensusGroupTotals totals = 2;
+  repeated CensusCounterTotal counters = 3;
+}
+
+// One declaration in force from log position `at` on.
+message CensusDeclarationAt {
+  optional uint64 at = 1;
+  optional sint64 time = 2;
+  optional CensusDeclaration register = 3;
+}
+
+message FilteredBirthCensusEntry {
+  optional uint64 position = 1;
+  optional sint64 time = 2;
+  optional CensusAggregate aggregate = 3;
+}
+
+// Snapshot of the host census register (Pass B §3.4): the live aggregate and its timeline, the declaration history,
+// a filtered fork's birth census and the persisted census pages that hold the rows.
+message CensusFoldSnapshot {
+  optional sint64 time = 1;
+  optional sint64 moment_time = 2;
+  optional CensusAggregate aggregate = 3;
+  repeated CensusDeclarationAt history = 4;
+  optional FilteredBirthCensusEntry filtered_birth = 5;
+  repeated PersistedCensusEntry persisted = 6;
 }

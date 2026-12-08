@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// The SHARD-v1 placement map as the host placement register snapshots it (Pass B §3.4, SHARD-v1 §1, §9, V7).
+
+// The prefixes `[start, end)` read big-endian, `end` up to 2^32, owned by `shard`.
+message PlacedRangeEntry {
+  optional uint32 start = 1;
+  optional uint64 end = 2;
+  optional uint32 shard = 3;
+}
+
+message ShardEpochEntry {
+  optional uint32 shard = 1;
+  optional uint64 epoch = 2;
+}
+
+message OwnStreamEntry {
+  optional uint32 shard = 1;
+  optional bytes database = 2;
+  optional uint64 since = 3;
+}
+
+message VersionLeaseEntry {
+  optional uint64 through_version = 1;
+  optional sint64 through_micros = 2;
+}
+
+message ShardPlacementSnapshot {
+  optional uint64 version = 1;
+  repeated PlacedRangeEntry ranges = 2;
+  repeated ShardEpochEntry epochs = 3;
+  repeated OwnStreamEntry streams = 4;
+  repeated OwnStreamEntry prepared = 5;
+  optional VersionLeaseEntry lease = 6;
+}

@@ -10,9 +10,13 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+use prost::Message;
+use rtdb_format::{log_record::shard::{PlaceRange, ShardId, ShardRecord}, schema::{Framed, Schema, SchemaId}};
+use rtdb_history::{Register, Section};
 use rtdb_value::{error::{Anomaly, Result}, id::Place};
 use serde::{Deserialize, Serialize};
+
+use crate::{proto, schemas::{SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME}};
 
 /// The refusal of a `Place` record that the placement map cannot fold: an empty prefix range, `Home` given to a shard
 /// other than home, or an epoch below the shard's current one.
@@ -235,6 +239,119 @@ impl ShardPlacement {
     fn home(&self) -> Owner { Owner { shard: ShardId::HOME, epoch: None } }
 }
 
+impl ShardPlacement {
+    /// Folds the SHARD-v1 record of the frame at version `at` (Pass B §3.4, SHARD-v1 §9, V7): a `Place`, `Prepare`,
+    /// `Stream` or `VersionLease` changes the map, and every other shard record leaves it as it was. A refusal leaves
+    /// the map as it was.
+    pub fn fold_record(&self, record: &ShardRecord, at: u64) -> Result<Self> {
+        let mut next = self.clone();
+        match record {
+            ShardRecord::Place { places, shard, epoch } => {
+                next.place(&places.iter().map(PlacedRange::from).collect::<Vec<_>>(), *shard, *epoch, at)?;
+            }
+            ShardRecord::Prepare { shard, database } => next.prepare(*shard, database.into_bytes(), at)?,
+            ShardRecord::Stream { shard, database } => next.stream(*shard, database.into_bytes(), at)?,
+            ShardRecord::VersionLease { through_version, through_micros } => {
+                next.leased(VersionLease { through_version: *through_version, through_micros: *through_micros });
+            }
+            ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. }
+            | ShardRecord::Adopted { .. } => {}
+        }
+        Ok(next)
+    }
+}
+
+/// The host register of the placement map (Pass B §3.4): it claims no section family, since SHARD-v1's records stay
+/// the frame's `Record::Shard`, which the host head folds through [`ShardPlacement::fold_record`].
+impl Register<crate::history::IndexHead> for ShardPlacement {
+    const FAMILIES: &'static [&'static str] = &[];
+    const SNAPSHOT: &'static str = SHARD_PLACEMENT_SNAPSHOT_NAME;
+
+    fn fold(&self, section: &Section, _: &crate::history::IndexHead) -> Result<Self> {
+        Err(Anomaly::incorrect("rtdb.history/invalid-fold", format!("The placement map claims no section family {}", section.family())))
+    }
+
+    fn snapshot(&self) -> Result<Section> { Ok(Framed::encode(self)?.into_untyped()) }
+
+    fn restore(snapshot: &Section, _: &crate::history::IndexHead) -> Result<Self> { snapshot.decode() }
+}
+
+impl Schema for ShardPlacement {
+    const NAME: &'static str = SHARD_PLACEMENT_SNAPSHOT_NAME;
+    const ID: SchemaId = SHARD_PLACEMENT_SNAPSHOT_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        let stream = |(&shard, stream): (&u32, &OwnStream)| proto::OwnStreamEntry {
+            shard: Some(shard), database: Some(stream.database.to_vec()), since: Some(stream.since),
+        };
+        Ok(proto::ShardPlacementSnapshot {
+            version: Some(self.version),
+            ranges: self.ranges.iter().map(|(&start, &(end, shard))| proto::PlacedRangeEntry {
+                start: Some(start), end: Some(end), shard: Some(shard),
+            }).collect(),
+            epochs: self.epochs.iter().map(|(&shard, &epoch)| proto::ShardEpochEntry { shard: Some(shard), epoch: Some(epoch) }).collect(),
+            streams: self.streams.iter().map(stream).collect(),
+            prepared: self.prepared.iter().map(stream).collect(),
+            lease: self.lease.map(|lease| proto::VersionLeaseEntry {
+                through_version: Some(lease.through_version), through_micros: Some(lease.through_micros),
+            }),
+        }.encode_to_vec())
+    }
+
+    /// Refuses any absent field, a range that is empty, reaches past the top of the prefix space, overlaps another or
+    /// belongs to home, a shard named twice, and home given an epoch or a stream.
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        let snapshot = proto::ShardPlacementSnapshot::decode(bytes).map_err(|error| invalid_snapshot(error.to_string()))?;
+        let field = |name: &str| invalid_snapshot(format!("The placement snapshot requires {name}"));
+        let not_home = |shard: u32| if shard == ShardId::HOME.0 { Err(invalid_snapshot("Home's placement is implicit")) } else { Ok(shard) };
+        let mut ranges = BTreeMap::new();
+        let mut reached = 0;
+        for range in snapshot.ranges {
+            let (start, end) = (range.start.ok_or_else(|| field("a range start"))?, range.end.ok_or_else(|| field("a range end"))?);
+            let shard = not_home(range.shard.ok_or_else(|| field("a range owner"))?)?;
+            if u64::from(start) < reached || u64::from(start) >= end || end > TOP {
+                return Err(invalid_snapshot("Placement ranges must be nonempty, disjoint and in prefix order"));
+            }
+            reached = end;
+            ranges.insert(start, (end, shard));
+        }
+        let mut epochs = BTreeMap::new();
+        for entry in snapshot.epochs {
+            let shard = not_home(entry.shard.ok_or_else(|| field("an epoch's shard"))?)?;
+            if epochs.insert(shard, entry.epoch.ok_or_else(|| field("an epoch"))?).is_some() {
+                return Err(invalid_snapshot("A shard has one epoch"));
+            }
+        }
+        let streams = |entries: Vec<proto::OwnStreamEntry>| {
+            let mut streams = BTreeMap::new();
+            for entry in entries {
+                let shard = not_home(entry.shard.ok_or_else(|| field("a stream's shard"))?)?;
+                let database = entry.database.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| field("a 16-byte stream database"))?;
+                let stream = OwnStream { database, since: entry.since.ok_or_else(|| field("a stream's version"))? };
+                if streams.insert(shard, stream).is_some() {
+                    return Err(invalid_snapshot("A shard has one stream"));
+                }
+            }
+            Ok(streams)
+        };
+        Ok(Self {
+            version: snapshot.version.ok_or_else(|| field("its version"))?,
+            ranges,
+            epochs,
+            streams: streams(snapshot.streams)?,
+            prepared: streams(snapshot.prepared)?,
+            lease: snapshot.lease.map(|lease| Ok::<_, Anomaly>(VersionLease {
+                through_version: lease.through_version.ok_or_else(|| field("a lease's version"))?,
+                through_micros: lease.through_micros.ok_or_else(|| field("a lease's time"))?,
+            })).transpose()?,
+        })
+    }
+}
+
+fn invalid_snapshot(message: impl Into<String>) -> Anomaly {
+    Anomaly::incorrect("rtdb.shard/invalid-placement-snapshot", message)
+}
+
 /// The fold of the `Place` record at version `at` that gives `places` to `shard` under `epoch`.
 pub fn place_effect(places: &[PlaceRange], shard: ShardId, epoch: u64, at: u64) -> crate::meta::FoldMetaEffect {
     crate::meta::FoldMetaEffect::PlaceShard { places: places.iter().map(PlacedRange::from).collect(), shard: shard.0, epoch, at }
@@ -398,6 +515,37 @@ mod tests {
         assert_eq!(decoded.shard_placement(), moved.shard_placement());
         assert_eq!(decoded.shard_placement().stream_of(ShardId(1)).unwrap().since, 6);
         assert_eq!(decoded.shard_placement().lease(), Some(VersionLease { through_version: 1_000, through_micros: 2_000 }));
+    }
+
+    #[test]
+    fn the_placement_register_folds_the_frame_s_shard_record_and_round_trips_its_snapshot() {
+        let empty = ShardPlacement::default();
+        let place = ShardRecord::Place {
+            places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch: 2,
+        };
+        let placed = empty.fold_record(&place, 5).unwrap();
+        assert_eq!(placed.owner(at(0x4000_0000)), Owner { shard: ShardId(1), epoch: Some(2) });
+        let staged = placed.fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(7) }, 6).unwrap()
+            .fold_record(&ShardRecord::Stream { shard: ShardId(1), database: uuid::Uuid::from_u128(7) }, 7).unwrap()
+            .fold_record(&ShardRecord::VersionLease { through_version: 9, through_micros: 10 }, 8).unwrap()
+            .fold_record(&ShardRecord::Void { slot: 3 }, 9).unwrap();
+        assert_eq!(staged.stream_of(ShardId(1)).map(|stream| stream.since), Some(7));
+        assert_eq!(ShardPlacement::try_decode(&staged.encode().unwrap()).unwrap(), staged);
+        assert_eq!(ShardPlacement::try_decode(&empty.encode().unwrap()).unwrap(), empty);
+        assert_eq!(placed.fold_record(&place, 5).unwrap_err().code, "rtdb/transaction-order", "a refused Place leaves the map");
+    }
+
+    #[test]
+    fn a_placement_snapshot_with_overlapping_or_home_owned_ranges_is_refused() {
+        let snapshot = |ranges: Vec<(u32, u64, u32)>| proto::ShardPlacementSnapshot {
+            version: Some(1),
+            ranges: ranges.into_iter().map(|(start, end, shard)| proto::PlacedRangeEntry { start: Some(start), end: Some(end), shard: Some(shard) }).collect(),
+            ..Default::default()
+        }.encode_to_vec();
+        assert!(ShardPlacement::try_decode(&snapshot(vec![(0, 10, 1), (10, 20, 2)])).is_ok());
+        for refused in [vec![(0, 10, 1), (5, 20, 2)], vec![(4, 4, 1)], vec![(0, TOP + 1, 1)], vec![(0, 10, 0)]] {
+            assert_eq!(ShardPlacement::try_decode(&snapshot(refused)).unwrap_err().code, "rtdb.shard/invalid-placement-snapshot");
+        }
     }
 
     #[test]

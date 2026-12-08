@@ -76,6 +76,9 @@ entity HistoryFold {
     restores: List<RestoreLink>
     stream_versions: Map<StreamId, Version>
     multiplexed: Boolean
+    -- Host registers folded beside the index head (Pass B §3.4): the source register's last rewind and the SHARD-v1 placement map's version.
+    source_rewound_at: Version?
+    placement_version: Version
 
     invariant FoldMatchesImagePlusSuffix {
         -- Checkpoint + suffix law: installing any complete root image and replaying its admitted suffix yields the exact fold of the prefix.
@@ -182,6 +185,24 @@ rule RecordInPlaceRestore {
             witnessed_time_micros: witnessed_time
         })
         fold.head.version = marker
+}
+
+rule RestoreEntryRewindsSource {
+    -- An in-place restore entry carries the source family's rewind beside its Restored section, so the host source register rewinds in the same entry as the lineage.
+    when: RestoreFolded(fold, marker, cap, witnessed_time)
+    requires: cap.value < marker.value
+
+    ensures:
+        fold.source_rewound_at = marker
+}
+
+rule ShardRecordFoldsPlacement {
+    -- SHARD-v1 stays whole: a frame's Place, Prepare, Stream or VersionLease record folds into the host placement register at the frame's version, and a refused record leaves the head standing.
+    when: PlacementRecordFolded(fold, frame)
+    requires: frame.version.value > fold.placement_version.value
+
+    ensures:
+        fold.placement_version = frame.version
 }
 
 rule DerivedSaltOpeningNeverRevealsRecordSalt {

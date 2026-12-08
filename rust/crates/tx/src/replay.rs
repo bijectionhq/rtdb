@@ -1535,6 +1535,16 @@ impl Committed {
                         receipt = self.transactions.apply(frame_version.0, record)?;
                     }
                 }
+                // A restore's rewind of the source (Pass F X7-r), which the entry's `Restored` already folded through
+                // the head's restore; every other source change is still a transaction's effect.
+                rtdb_source_state::SOURCE_SECTION_FAMILY => {
+                    let rtdb_source_state::SourceSection::Rewind = section.decode()? else {
+                        return Err(invalid("Only a restore carries a source section"));
+                    };
+                    if entry.sections.section(<rtdb_history::lineage::Restored as rtdb_format::schema::Schema>::NAME).is_none() {
+                        return Err(invalid("A source rewind is carried only by a restore"));
+                    }
+                }
                 family => return Err(invalid(&format!("Unclaimed section family {family}"))),
             }
         }
