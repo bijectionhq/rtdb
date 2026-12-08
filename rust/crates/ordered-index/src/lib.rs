@@ -1,13 +1,17 @@
 #![recursion_limit = "256"]
 
 //! Per-owner Format 16 ordered secondary indexes on the shared packed `CowTree` (Pass K K-06r).
-//! Behavioural spec: `dev/doc/ordered-index.allium`.
+//! Behavioural spec: `spec/ordered-index.allium`.
+//!
+//! The crate reaches no object store, file system or async runtime itself: the build lane's byte access goes through
+//! the [`media`] ports the host implements, and section pages are read through a `CowTree` page reader.
 
 pub mod accelerate;
 #[allow(dead_code)]
 mod domain;
 pub mod key;
 pub mod lane;
+pub mod media;
 pub mod plugin;
 #[allow(dead_code)]
 mod replay_coverage;
@@ -25,6 +29,9 @@ use sha2::{Digest, Sha256};
 pub use accelerate::OrderedIndexAccelerator;
 pub use key::{Atom, AtomRef, Family, KeyCodec, Scalar};
 pub use lane::OrderedIndexArtefacts;
+pub use media::{
+    MemorySectionFiles, OwnerEventFile, OwnerInput, SectionFiles, SectionPublication, SectionStorage,
+};
 pub use plugin::{
     ClaimBoundValue, ClaimOp, DESCRIPTOR as ORDERED_DESCRIPTOR, ORDERED_FORMAT, ORDERED_KIND,
     OrderedClaimPayload, OrderedClaimProvider, OrderedDerivedBuilder, OrderedReader,

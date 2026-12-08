@@ -4,8 +4,9 @@ use std::{
 };
 
 use async_trait::async_trait;
-use rtdb_fold_persisted::derived::{
-    BuiltDerived, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy,
+use rtdb_fold_persisted::{
+    cow_tree::ResidencyPageReader,
+    derived::{BuiltDerived, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy},
 };
 use rtdb_format::{
     SystemColumn,
@@ -28,7 +29,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     key::{Atom, KeyCodec},
-    section::{OrderedReceipt, build_packed_ordered_section, extract_event_atoms, scan_ordered_section},
+    section::{
+        DECODED_PAGE_KIND, OrderedReceipt, build_packed_ordered_section, extract_event_atoms,
+        scan_ordered_section,
+    },
 };
 
 pub const ORDERED_KIND: KindId = KindId::literal("ordered-index");
@@ -414,9 +418,9 @@ impl IndexReader for OrderedReader {
             let Some(root) = &receipt.root else {
                 continue;
             };
+            let pages = ResidencyPageReader::new(Arc::clone(partition.storage), object, DECODED_PAGE_KIND);
             let entries = match scan_ordered_section(
-                partition.storage,
-                object,
+                &pages,
                 root,
                 declaration.columns.len(),
                 scan_range.clone(),

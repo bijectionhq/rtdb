@@ -32,7 +32,7 @@ pub fn default_artefact_kinds() -> Vec<Arc<dyn rtdb_fold_persisted::derived::Art
     default_search().artefact_kinds.into_iter().chain([
         Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
         Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
-        Arc::new(rtdb_ordered_index::OrderedIndexArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
+        Arc::new(rtdb_ordered_index::OrderedIndexArtefacts::new(Arc::new(crate::ordered_sections::StoredSections::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)))) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
     ]).collect()
 }
 

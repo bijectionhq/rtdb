@@ -1,6 +1,8 @@
 -- allium: 3
 -- Ordered-index subsystem: per-owner Format 16 packed CowTree ordered secondary indexes,
 -- OwnerView coverage, closed decline policy, and ordered/narrow candidate streams for BoundMerge and SortLimit.
+-- A section build reads its owner's events and stores its section only through the host's section media,
+-- so the subsystem itself reaches no store, file system or runtime.
 
 use "./catalog.allium" as catalog
 use "./read.allium" as read

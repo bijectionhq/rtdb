@@ -1,6 +1,7 @@
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
+use rtdb_fold_persisted::cow_tree::ResidencyPageReader;
 use rtdb_plan::{BinaryOp, Expr};
 use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, Narrowing, ScanRequest};
 use rtdb_query_scan::CandidateIids;
@@ -12,7 +13,7 @@ use rtdb_value::{
 use crate::{
     key::{Atom, KeyCodec},
     plugin::{ORDERED_FORMAT, ORDERED_KIND},
-    section::{OrderedReceipt, extract_event_atoms, scan_ordered_section},
+    section::{DECODED_PAGE_KIND, OrderedReceipt, extract_event_atoms, scan_ordered_section},
 };
 
 const MAX_CANDIDATES: usize = 100_000;
@@ -196,9 +197,9 @@ impl OrderedIndexAccelerator {
                 let Some(root) = &receipt.root else {
                     continue;
                 };
+                let pages = ResidencyPageReader::new(Arc::clone(request.storage), object, DECODED_PAGE_KIND);
                 match scan_ordered_section(
-                    request.storage,
-                    object,
+                    &pages,
                     root,
                     declaration.columns.len(),
                     range.clone(),

@@ -3,23 +3,17 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{FundedBatch, object_keys::ArtefactOwner};
+use bytes::Bytes;
 use rtdb_fold_persisted::{
     PartitionValue,
     artefact::ArtefactDatabase,
-    derived::{
-        ArtefactBuilder, ArtefactDefinition, ArtefactJob, ArtefactKind, DerivedPublisher,
-        StagedDerived,
-    },
-    io::read_page,
     catalog::Decision,
+    derived::{ArtefactBuilder, ArtefactDefinition, ArtefactJob, ArtefactKind, DerivedPublisher},
+    io::{TriePublication, read_page},
 };
 use rtdb_format::{
     derived::{BuildId, ReadPattern},
     log::proto::ArtefactRecord,
-};
-use rtdb_unit_store::{
-    ObjectStore,
-    artefact_io::{ArtefactStager, download, staged_reader_sha256},
 };
 use rtdb_value::{
     coord::Version,
@@ -29,18 +23,20 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     Definition,
+    media::{OwnerInput, SectionFiles, SectionPublication, SectionStorage},
     plugin::{ORDERED_FORMAT, ORDERED_KIND},
     section::build_packed_ordered_section,
 };
 
-/// The ordered-index artefact kind: builds per-owner Format 16 packed `CowTree` sections.
+/// The ordered-index artefact kind: builds per-owner Format 16 packed `CowTree` sections over the section media
+/// `storage` opens for each database.
 pub struct OrderedIndexArtefacts {
-    stager: &'static dyn ArtefactStager,
+    storage: Arc<dyn SectionStorage>,
 }
 
 impl OrderedIndexArtefacts {
-    pub fn new(stager: &'static dyn ArtefactStager) -> Self {
-        Self { stager }
+    pub fn new(storage: Arc<dyn SectionStorage>) -> Self {
+        Self { storage }
     }
 }
 
@@ -54,17 +50,15 @@ impl ArtefactKind<PartitionValue> for OrderedIndexArtefacts {
         database: ArtefactDatabase,
     ) -> Result<Arc<dyn ArtefactBuilder<PartitionValue>>> {
         Ok(Arc::new(OrderedSectionBuilder {
-            store: database.store,
+            files: self.storage.database(&database),
             memory: database.memory,
-            stager: self.stager,
         }))
     }
 }
 
 struct OrderedSectionBuilder {
-    store: Arc<dyn ObjectStore>,
+    files: Arc<dyn SectionFiles>,
     memory: Arc<MemoryBudget>,
-    stager: &'static dyn ArtefactStager,
 }
 
 #[async_trait]
@@ -136,26 +130,14 @@ impl ArtefactBuilder<PartitionValue> for OrderedSectionBuilder {
             .ok_or_else(|| fault("An ordered-index input trie is not catalogued"))?;
         let owner_view = catalogued.owner_view();
 
-        let workdir = self.stager.directory("rtdb-ordered-").map_err(fault)?;
-        let input_file = match source.local_input() {
-            Some((_, path)) => rtdb_unit_store::artefact_io::open_file(path).map_err(fault)?,
-            None => {
-                if let Some(expected) = catalogued.data_object() {
-                    self.store
-                        .prefetch_sealed(&catalogued.data_key(&entry.slug)?, &expected)
-                        .await
-                        .map_err(fault)?;
-                }
-                download(
-                    self.store.as_ref(),
-                    &self.memory,
-                    &catalogued.data_key(&entry.slug)?,
-                    &workdir.path().join("input.arrow"),
-                    cancellation,
-                )
-                .await?
-            }
+        let owner = match source.local_input() {
+            Some((_, path)) => OwnerInput::Local(path),
+            None => OwnerInput::Stored {
+                trie: catalogued,
+                slug: &entry.slug,
+            },
         };
+        let input_file = self.files.owner_events(owner, cancellation).await?;
 
         let (mut reader, _opening) =
             rtdb_fold_persisted::io::open_input(input_file, &self.memory)?;
@@ -188,17 +170,7 @@ impl ArtefactBuilder<PartitionValue> for OrderedSectionBuilder {
         )
         .await?;
 
-        let out_path = workdir.path().join("ordered.cow");
-        {
-            use std::io::Write as _;
-            let mut file = self.stager.create(&out_path).map_err(fault)?;
-            file.write_all(&object_bytes).map_err(fault)?;
-            file.flush().map_err(fault)?;
-        }
-        let mut staged_reader = self.stager.open(&out_path).map_err(fault)?;
-        let length = staged_reader.length().map_err(fault)?;
-        let sha256 = staged_reader_sha256(&mut staged_reader)?;
-
+        let length = object_bytes.len();
         let build_id = BuildId::fresh();
         let record = ArtefactRecord {
             kind: Some(ORDERED_KIND.as_str().to_owned()),
@@ -218,21 +190,21 @@ impl ArtefactBuilder<PartitionValue> for OrderedSectionBuilder {
             ..Default::default()
         };
 
-        rtdb_fold_persisted::io::publish_derived_file(
-            rtdb_fold_persisted::io::DerivedOutput::Unit(self.store.as_ref()),
-            publisher,
-            &rtdb_fold_persisted::io::TriePublication(snapshot.trie_catalog().as_ref()),
-            entry,
-            base,
-            &job.tries(),
-            StagedDerived {
-                file: &out_path,
-                sha256,
-                length,
-                record,
-            },
-        )
-        .await
+        let catalog = TriePublication(snapshot.trie_catalog().as_ref());
+        let tries = job.tries();
+        self.files
+            .publish(
+                Bytes::from(object_bytes),
+                SectionPublication {
+                    publisher,
+                    catalog: &catalog,
+                    entry,
+                    base,
+                    tries: &tries,
+                    record,
+                },
+            )
+            .await
     }
 }
 

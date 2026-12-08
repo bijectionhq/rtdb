@@ -2,22 +2,20 @@
 //!
 //! Each owner trie builds one self-contained packed `CowTree` storing unresolved `(key_atoms..., iid,
 //! system_from, valid_from, valid_to)` entries — no chains, checkpoints, frontiers, valid-time buckets,
-//! or cross-trie replay. Pages are read through the node's unified [`BufferPool`] (`Residency`) via
-//! [`ResidencyPageReader`], and every page's length and SHA-256 digest are verified before decoding in
+//! or cross-trie replay. Pages are read through a [`PageReader`] the caller supplies (the node's residency on the
+//! read path), and every page's length and SHA-256 digest are verified before decoding in
 //! `rtdb_format::cow_page::decode_referenced`.
 
 use std::{ops::Range, sync::Arc};
 
-use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{EntityIdRef, FundedBatch};
-use rtdb_fold_persisted::cow_tree::{self, Edit, NoSummary, PackedPageStore, ResidencyPageReader};
+use rtdb_fold_persisted::cow_tree::{self, Edit, NoSummary, PackedPageStore, PageReader};
 use rtdb_format::{
     batch::EventBatch,
     cow_page::{RootRef, Row},
     event::EventRef,
 };
-use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     error::{Anomaly, AnomalyKind, Result},
     id::{Iid, TableRef},
@@ -30,7 +28,7 @@ use crate::key::{Atom, AtomRef, KeyCodec, Scalar};
 /// The single persisted ordered-index format: per-owner unresolved key-sorted packed `CowTree`.
 pub const ORDERED_FORMAT_VERSION: u32 = 16;
 
-/// Decoded-page residency kind discriminator for Format 16 ordered-index `CowTree` pages in [`BufferPool`].
+/// Decoded-page residency kind discriminator for Format 16 ordered-index `CowTree` pages in the node's residency.
 pub const DECODED_PAGE_KIND: u16 = 16;
 
 const TRAILER_MAGIC: &[u8; 8] = b"RTDBORDX";
@@ -206,21 +204,19 @@ pub async fn build_packed_ordered_section(
     Ok((object_bytes, receipt))
 }
 
-/// Scans entries in `range` from a Format 16 packed ordered-index `CowTree` through node [`BufferPool`].
+/// Scans entries in `range` from a Format 16 packed ordered-index `CowTree` whose pages `pages` reads.
 ///
 /// When `reverse` is true, entries are returned in descending key order using the Verus-verified
 /// [`crate::seek::slot`] index mapping.
 pub async fn scan_ordered_section(
-    residency: &Arc<BufferPool>,
-    object: ObjectKey,
+    pages: &dyn PageReader,
     root: &RootRef,
     column_count: usize,
     range: Range<Vec<u8>>,
     reverse: bool,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Vec<OrderedSectionEntry>> {
-    let reader = ResidencyPageReader::new(Arc::clone(residency), object, DECODED_PAGE_KIND);
-    let rows = cow_tree::scan(&reader, root, range, memory).await?;
+    let rows = cow_tree::scan(pages, root, range, memory).await?;
     let mut entries = Vec::with_capacity(rows.len());
     let mut consumed = 0;
     while let Some(idx) = crate::seek::slot(rows.len(), consumed, reverse) {
@@ -256,8 +252,8 @@ fn corrupt(message: &str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures::executor::block_on;
     use rtdb_format::event::PageEvent;
-    use rtdb_store::ObjectStore as _;
     use rtdb_value::{
         id::EntityId,
         ordered::OrderedMap,
@@ -288,23 +284,22 @@ mod tests {
         FundedBatch::admit_raw(EventBatch::from_events(&events).unwrap().into_record_batch(), &MemoryBudget::new(16 << 20)).unwrap()
     }
 
-    #[tokio::test]
-    async fn format_16_ordered_section_round_trips_forward_and_reverse_through_residency() {
+    #[test]
+    fn format_16_ordered_section_round_trips_forward_and_reverse_through_its_packed_pages() {
         let memory = MemoryBudget::new(16 << 20);
         let table = TableRef::new("public", "orders");
         let columns = vec!["customer".to_owned(), "priority".to_owned(), "_id".to_owned()];
         let spec = vec![1];
         let batch = make_batch(&[(3, 30, "a"), (1, 10, "a"), (2, 20, "b"), (4, 5, "a")]);
 
-        let (bytes, receipt) = build_packed_ordered_section(
+        let (bytes, receipt) = block_on(build_packed_ordered_section(
             &table,
             &columns,
             &spec,
             &[(0, batch)],
             &memory,
             &CancellationToken::new(),
-        )
-        .await
+        ))
         .unwrap();
 
         let decoded_receipt = OrderedReceipt::decode(&receipt.encode()).unwrap();
@@ -315,42 +310,32 @@ mod tests {
         );
         let root = decoded_receipt.root.as_ref().expect("non-empty section");
 
-        let store = Arc::new(rtdb_store::memory::MemoryStore::default());
-        let object = ObjectKey::new(
-            "tables/orders/artefacts/l00-rc-b01/ordered-index/d1/00000000000000000000000000000001.16",
-        )
-        .unwrap();
-        store.put(&object, bytes.into()).await.unwrap();
-        let residency = Arc::new(BufferPool::new(store, 4 << 20, rtdb_effects::system::monotonic()));
+        let pages = PackedPageStore::from_bytes(bytes);
 
         let start = KeyCodec::prefix_bound(&[Scalar::Text("a")]);
         let end = KeyCodec::prefix_successor(&start);
-        let forward = scan_ordered_section(
-            &residency,
-            object.clone(),
+        let forward = block_on(scan_ordered_section(
+            &pages,
             root,
             columns.len(),
             start.clone()..end.clone(),
             false,
             &memory,
-        )
-        .await
+        ))
         .unwrap();
         assert_eq!(
             forward.iter().map(|e| e.iid).collect::<Vec<_>>(),
             vec![Iid([4; 16]), Iid([1; 16]), Iid([3; 16])]
         );
 
-        let reverse = scan_ordered_section(
-            &residency,
-            object,
+        let reverse = block_on(scan_ordered_section(
+            &pages,
             root,
             columns.len(),
             start..end,
             true,
             &memory,
-        )
-        .await
+        ))
         .unwrap();
         assert_eq!(
             reverse.iter().map(|e| e.iid).collect::<Vec<_>>(),

@@ -776,6 +776,7 @@
    "rtdb.ordered-index/invalid-partition",
    "rtdb.ordered-index/invalid-spec",
    "rtdb.ordered-index/missing-declaration",
+   "rtdb.ordered-index/missing-object",
    "rtdb.ordered-index/unknown-option",
    "rtdb.owned/change-feed-uncovered",
    "rtdb.owned/invalid-handle",
