@@ -76,13 +76,6 @@ pub(crate) fn operation_places(
             }
             Ok(places)
         }
-        TxOp::SqlBytes { sql, .. } => {
-            let mut places = Some(BTreeSet::new());
-            for statement in &bound_statements(head, database, sql, memory)? {
-                name_statement(&mut places, statement, &NoParameters, &rows)?;
-            }
-            Ok(places)
-        }
         TxOp::InsertDocs { table, documents, .. } | TxOp::PutDocs { table, documents, .. }
         | TxOp::PatchDocs { table, documents, .. } => {
             let rows = rows(table);

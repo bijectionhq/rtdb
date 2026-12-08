@@ -188,7 +188,7 @@ fn compatible(ty: &LogicalType) -> bool {
 mod tests {
     use super::*;
     use rtdb_xtdb_wire::{TransitValue as T, wire as transit};
-    use rtdb_tx::{Documents, TxOp, source::SourceTransaction};
+    use rtdb_tx::TxOp;
     use std::io::Write;
 
     const FORMATS: [CopyFormat; 2] = [CopyFormat::TransitJson, CopyFormat::TransitMsgpack];
@@ -208,7 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn transit_copy_combines_arrow_pages_with_exact_source_bytes() {
+    fn transit_copy_combines_arrow_pages_into_the_documents_rows_decode_to() {
         let memory = MemoryBudget::new(1 << 28);
         let messages = (0..PAGE_ROWS + 2).map(|row| {
             let mut fields = vec![
@@ -247,9 +247,15 @@ mod tests {
                 other => panic!("Expected a document, got {other:?}"),
             }).collect();
             let legacy = TransitDocuments::Rows(rows).into_operation(table, &memory).unwrap();
-            let tx = |op| SourceTransaction::new(vec![op], Default::default(), &memory).unwrap();
-            let (actual, legacy) = (tx(actual), tx(legacy.into()));
-            assert_eq!(actual.encode().unwrap().as_slice(), legacy.encode().unwrap().as_slice());
+            let legacy: TxOp = legacy.into();
+            let (TxOp::PutArrowDocs { documents: actual, .. }, TxOp::PutDocs { documents: legacy, .. }) = (actual, legacy) else {
+                panic!("Expected Arrow and row puts")
+            };
+            assert_eq!(actual.row_count(), legacy.rows().len());
+            for (row, document) in legacy.rows().iter().enumerate() {
+                assert_eq!(actual.value_at(row, "_id", &memory).unwrap().as_ref(), document.get("_id"));
+                assert_eq!(actual.value_at(row, "new", &memory).unwrap().as_ref(), document.get("new"));
+            }
         }
         assert_eq!(memory.used_bytes(), 0);
     }
@@ -306,18 +312,9 @@ mod tests {
         assert!(matches!(explicit, TransitDocuments::Rows(_)));
 
         let table = TableRef::new("public", "docs");
-        let encode = |copy: TransitDocuments| {
-            let earlier = TxOp::PutDocs {
-                table: table.clone(),
-                documents: Documents::new(vec![StructFields::from([
-                    ("_id".into(), Value::I64(0)), ("v".into(), Value::Utf8("first".into())),
-                ])], &memory).unwrap(),
-                valid_from: None,
-                valid_to: None,
-            };
-            let copy = copy.into_operation(table.clone(), &memory).unwrap();
-            SourceTransaction::new(vec![earlier, copy.into()], Default::default(), &memory).unwrap().encode().unwrap()
-        };
-        assert_ne!(encode(auto).as_slice(), encode(explicit).as_slice());
+        let auto: TxOp = auto.into_operation(table.clone(), &memory).unwrap().into();
+        let explicit: TxOp = explicit.into_operation(table, &memory).unwrap().into();
+        assert!(matches!(auto, TxOp::PutArrowDocs { .. }));
+        assert!(matches!(explicit, TxOp::PutDocs { .. }));
     }
 }

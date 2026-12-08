@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use arrow_array::Array;
 use rtdb_query::QueryCursor;
-use rtdb_tx::{ArrowDocumentWrite, TxOp, source::Operation};
+use rtdb_tx::{ArrowDocumentWrite, TxOp};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::{EventHeader, EventOp, Interval}, id::{Iid, TableRef}, timestamp::Timestamp};
 
 use super::{
@@ -135,20 +135,20 @@ fn insert_exists() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, "rtdb.tx/exists", "Insert overlaps an existing document")
 }
 
-pub(super) fn validate_document_operation(operation: &Operation) -> Result<()> {
+pub(super) fn validate_document_operation(operation: &TxOp) -> Result<()> {
     let put_columns = &["_id", "_fn", "_valid_from", "_valid_to"][..];
     let (table, columns, verb, permitted) = match operation {
-        Operation::Public(TxOp::InsertDocs { table, documents, .. }) =>
+        TxOp::InsertDocs { table, documents, .. } =>
             (table, documents.columns(), "insert", put_columns),
-        Operation::Public(TxOp::WriteArrowDocs { table, documents, write: ArrowDocumentWrite::Insert, .. }) =>
+        TxOp::WriteArrowDocs { table, documents, write: ArrowDocumentWrite::Insert, .. } =>
             (table, documents.columns(), "insert", put_columns),
-        Operation::Public(TxOp::PutDocs { table, documents, .. }) =>
+        TxOp::PutDocs { table, documents, .. } =>
             (table, documents.columns(), "put", put_columns),
-        Operation::Public(TxOp::PutArrowDocs { table, documents } | TxOp::WriteArrowDocs { table, documents, write: ArrowDocumentWrite::Put, .. }) =>
+        TxOp::PutArrowDocs { table, documents } | TxOp::WriteArrowDocs { table, documents, write: ArrowDocumentWrite::Put, .. } =>
             (table, documents.columns(), "put", put_columns),
-        Operation::Public(TxOp::PatchDocs { table, documents, .. }) =>
+        TxOp::PatchDocs { table, documents, .. } =>
             (table, documents.columns(), "patch", &["_id", "_fn"][..]),
-        Operation::Public(TxOp::WriteArrowDocs { table, documents, write: ArrowDocumentWrite::Patch, .. }) =>
+        TxOp::WriteArrowDocs { table, documents, write: ArrowDocumentWrite::Patch, .. } =>
             (table, documents.columns(), "patch", &["_id", "_fn"][..]),
         _ => return Ok(()),
     };

@@ -18,7 +18,6 @@ use rtdb_value::{
 use super::{OpenTransaction, SqlResolve};
 use crate::lower::{session_ops, unnamed_entities};
 use rtdb_tx::resolution::{ResolutionBatch, ResolvedWrite, Resolver, ShardBase};
-use rtdb_tx::source::Operation;
 use rtdb_tx::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::TxOp;
@@ -119,7 +118,7 @@ impl ResolutionBatch for WriterBatch {
         tx.plans = Some(Arc::clone(&self.resolve.plans));
         tx.reads.claim_reads = Some(Arc::clone(&self.reads));
         tx.reads.shards = self.shards.clone();
-        tx.apply(&Operation::Public(operation)).await?;
+        tx.apply(&operation).await?;
         self.buffer = Some(tx.writes.buffer);
         Ok(())
     }

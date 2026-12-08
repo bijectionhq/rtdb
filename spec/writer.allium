@@ -127,6 +127,9 @@ rule DeferBeforeWindowOpens {
 
 rule ReplayRecordedReceipt {
     -- A matching retry key returns its durable recorded receipt without re-applying.
+    -- The key matches only for the same request: the session's request digest is the SHA-256 of the buffered WriteIntent's canonical value under the domain tag rtdb.write-intent.v2, taken before resolution, so every re-resolution and resend of one request has one digest.
+    -- The canonical value is the request as values (verb, table, valid-time bounds, documents, ids, SQL text and argument rows), so row and Arrow documents with the same cells share it.
+    -- Hard cutover (ex-transact-2): v2 replaced the v1 digest over the XTDB source-log envelope, so a receipt digested before the cutover does not match a resend after it.
     when: WriteRetried(writer, retry_key)
     requires: writer.receipts.contains(retry_key)
 

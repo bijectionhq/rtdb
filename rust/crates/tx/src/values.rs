@@ -4,9 +4,7 @@ use std::{borrow::Cow, ops::Deref, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, ListArray, RecordBatch, StructArray, cast::AsArray};
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef};
-use rtdb_format::ipc::funded::RetainedBytes;
 #[cfg(test)]
-use crate::transaction_api::submission::SubmitOptions;
 use rtdb_budget::allocation::allocation_overflow as overflow;
 use rtdb_columnar::{ArrowCell, ColumnReader, FundedBatch, FundedColumn, from_field};
 use rtdb_columnar::documents::{compatible_document_field, compatible_float_cell, normalized_document_array, normalized_field};
@@ -413,6 +411,10 @@ impl ArrowDocuments {
 
 
     pub fn row_count(&self) -> usize { self.array.len() }
+    /// Row `row` as one document with every column present, nulls kept.
+    pub(crate) fn document_at(&self, row: usize, memory: &Arc<MemoryBudget>) -> Result<Documents> {
+        Documents::read_arrow(&self.array.slice(row, 1), Arc::clone(&self.layout), false, memory)
+    }
     pub fn array(&self) -> &StructArray { &self.array }
     pub fn columns(&self) -> &[String] { &self.layout.columns }
     pub fn column_type(&self, name: &str) -> Option<&LogicalType> { self.layout.types.get(name) }
@@ -743,7 +745,7 @@ pub fn plain_scalar_field(field: &arrow_schema::Field) -> bool {
 }
 
 #[test]
-fn temporal_ingest_preserves_arrow_layout_and_source_bytes() {
+fn temporal_ingest_preserves_arrow_layout_and_document_values() {
     use rtdb_value::logical::TimeUnit;
     use arrow_schema::Field;
 
@@ -774,13 +776,12 @@ fn temporal_ingest_preserves_arrow_layout_and_source_bytes() {
     let table = TableRef::new("public", "docs");
     let arrow = TxOp::PutArrowDocs { table: table.clone(), documents };
     let rows = TxOp::PutDocs { table, documents: Documents::new(docs, &memory).unwrap(), valid_from: None, valid_to: None };
-    let encode = |op| crate::source::SourceTransaction::new(vec![op], SubmitOptions::default(), &memory).unwrap().encode().unwrap();
-    let arrow = encode(arrow);
-    assert_eq!(arrow.as_slice(), encode(rows).as_slice());
+    let (TxOp::PutArrowDocs { documents: arrow, .. }, TxOp::PutDocs { documents: rows, .. }) = (arrow, rows) else { unreachable!() };
+    assert_eq!(arrow.to_rows(true, &memory).unwrap().rows(), rows.rows());
 }
 
 #[test]
-fn scalar_ingest_batches_match_row_encoded_source_bytes() {
+fn scalar_ingest_batches_read_back_as_their_rows() {
     use arrow_array::{BooleanArray, Int64Array, StringArray, UInt64Array};
     use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer, ScalarBuffer};
     use arrow_schema::Field;
@@ -812,8 +813,8 @@ fn scalar_ingest_batches_match_row_encoded_source_bytes() {
     let table = TableRef::new("public", "docs");
     let row_operation = TxOp::PutDocs { table: table.clone(), documents: Documents::new(rows, &memory).unwrap(), valid_from: None, valid_to: None };
     let arrow_operation = TxOp::PutArrowDocs { table, documents: docs };
-    let encoded = |operation| crate::source::SourceTransaction::new(vec![operation], SubmitOptions::default(), &memory).unwrap().encode().unwrap();
-    assert_eq!(encoded(arrow_operation).as_slice(), encoded(row_operation).as_slice());
+    let (TxOp::PutArrowDocs { documents: arrow, .. }, TxOp::PutDocs { documents: rows, .. }) = (arrow_operation, row_operation) else { unreachable!() };
+    assert_eq!(arrow.to_rows(false, &memory).unwrap().rows(), rows.rows());
 
     let null_first = FundedBatch::admit_raw(batch.as_record_batch().slice(1, 1), &memory).unwrap();
     let null_first = ArrowDocuments::from_ingest_batch(&null_first, &memory).unwrap().unwrap();
@@ -887,7 +888,7 @@ fn nested_ingest_does_not_charge_the_unselected_list_prefix() {
 }
 
 #[test]
-fn nested_ingest_compacts_list_offsets_and_uses_the_canonical_source_layout() {
+fn nested_ingest_compacts_list_offsets_and_reads_back_as_its_rows() {
     use arrow_array::{BooleanArray, FixedSizeListArray, Int64Array, UInt64Array};
     use arrow_buffer::{BooleanBuffer, Buffer, OffsetBuffer, ScalarBuffer};
     use arrow_schema::Field;
@@ -921,8 +922,8 @@ fn nested_ingest_compacts_list_offsets_and_uses_the_canonical_source_layout() {
     let table = TableRef::new("public", "docs");
     let row_operation = TxOp::PutDocs { table: table.clone(), documents: Documents::new(rows, &memory).unwrap(), valid_from: None, valid_to: None };
     let arrow_operation = TxOp::PutArrowDocs { table, documents: docs };
-    let encoded = |operation| crate::source::SourceTransaction::new(vec![operation], SubmitOptions::default(), &memory).unwrap().encode().unwrap();
-    assert_eq!(encoded(arrow_operation).as_slice(), encoded(row_operation).as_slice());
+    let (TxOp::PutArrowDocs { documents: arrow, .. }, TxOp::PutDocs { documents: rows, .. }) = (arrow_operation, row_operation) else { unreachable!() };
+    assert_eq!(arrow.to_rows(false, &memory).unwrap().rows(), rows.rows());
 }
 
 #[derive(Clone, Debug)]
@@ -1222,28 +1223,10 @@ impl SqlArguments {
         pages.iter().all(|page| page.schema_ref() == first).then_some(pages)
     }
 
-    pub fn has_single_canonical_arrow_row(&self) -> bool {
-        matches!(self.chunks.as_slice(), [(_, chunk)] if
-            matches!(chunk.as_ref(), ArgumentChunk::Arrow { source_layout: SourceArgumentLayout::CanonicalRow, .. }))
-    }
-
-    pub(crate) fn retains_uploaded_source_layout(&self) -> bool {
-        self.chunks.iter().all(|(_, chunk)| matches!(chunk.as_ref(), ArgumentChunk::Arrow { source_layout: SourceArgumentLayout::Uploaded, .. }))
-    }
-
-    pub(crate) fn value_bytes(&self) -> Result<usize> {
-        self.chunks.iter().try_fold(0usize, |bytes, (_, chunk)| match chunk.as_ref() {
-            ArgumentChunk::Arrow { batch, .. } => bytes.checked_add(batch.as_record_batch().get_array_memory_size()).ok_or_else(overflow),
-            ArgumentChunk::Rows { rows, .. } => rows.iter().flatten().try_fold(bytes, |bytes, value| {
-                bytes.checked_add(value.retained_bytes()?).ok_or_else(overflow)
-            }),
-        })
-    }
     /// Appends argument rows in order and widens each positional column's type.
     pub fn append(&mut self, other: Self) -> Result<()> {
         self.append_rows(other, self.row_count)
     }
-    pub(crate) fn append_page(&mut self, other: Self) -> Result<()> { self.append_rows(other, 0) }
     fn append_rows(&mut self, other: Self, start: usize) -> Result<()> {
         if self.types.len() != other.types.len() { return Err(Anomaly::incorrect("rtdb.resolve/incorrect-sql-arg-count", "Coalesced SQL arguments have different widths")); }
         let count = self.row_count.checked_add(other.row_count).ok_or_else(overflow)?;
@@ -1282,7 +1265,6 @@ pub enum ArrowDocumentWrite { Put, Insert, Patch }
 #[derive(Clone, Debug)]
 pub enum TxOp {
     Sql { sql: String, args: Option<SqlArguments> },
-    SqlBytes { sql: String, arg_bytes: RetainedBytes },
     InsertDocs { table: TableRef, documents: Documents, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
     PutDocs { table: TableRef, documents: Documents, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
     PutArrowDocs { table: TableRef, documents: ArrowDocuments },
@@ -1316,7 +1298,7 @@ impl TxOp {
 
     pub fn retained_bytes(&self, overflow: fn() -> Anomaly) -> Result<usize> {
         Ok(match self {
-            Self::Sql { sql, .. } | Self::SqlBytes { sql, .. } => sql.capacity(),
+            Self::Sql { sql, .. } => sql.capacity(),
             Self::InsertDocs { table, .. }
             | Self::PutDocs { table, .. }
             | Self::PutArrowDocs { table, .. }
@@ -1362,11 +1344,8 @@ mod tests {
     }
 
     #[test]
-    fn decoded_parameter_pages_reset_error_indices_but_coalesced_batches_continue() {
+    fn coalesced_argument_batches_continue_their_error_indices() {
         let memory = MemoryBudget::new(1 << 20);
-        let mut args = SqlArguments::from_rows(vec![vec![Value::I64(1)], vec![Value::I64(2)]], &memory).unwrap();
-        args.append_page(SqlArguments::from_rows(vec![vec![Value::I64(3)]], &memory).unwrap()).unwrap();
-        assert_eq!(args.indexed_rows().map(|row| row.unwrap().0).collect::<Vec<_>>(), [0, 1, 0]);
         let mut coalesced = SqlArguments::from_rows(vec![vec![Value::I64(1)]], &memory).unwrap();
         coalesced.append(SqlArguments::from_rows(vec![vec![Value::I64(2)]], &memory).unwrap()).unwrap();
         assert_eq!(coalesced.indexed_rows().map(|row| row.unwrap().0).collect::<Vec<_>>(), [0, 1]);

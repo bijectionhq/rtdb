@@ -248,6 +248,13 @@ fn can_copy_argument(ty: &LogicalType) -> bool {
     }
 }
 
+/// The IPC stream of the arguments' columnar batch: what tests compare between Arrow and row arguments.
+#[cfg(test)]
+fn encode_arguments(arguments: &SqlArguments, memory: &Arc<MemoryBudget>) -> Result<rtdb_format::ipc::funded::RetainedBytes> {
+    let batch = arguments.source_columnar_batch(memory)?;
+    rtdb_format::ipc::funded::encode(batch.schema(), [batch.as_record_batch()], memory)
+}
+
 #[test]
 fn decoding_one_argument_chunk_preserves_compatible_arrow_inputs() {
     use rtdb_value::{logical::ScalarType, value::Value};
@@ -302,8 +309,8 @@ fn canonical_temporal_arguments_keep_storage_and_clear_masked_payloads_in_source
         assert!(scratch.is_none());
         assert!(Arc::ptr_eq(&kept, batch.as_record_batch().column(index)));
     }
-    assert_eq!(crate::source::encode_arguments(&arrow, &memory).unwrap().as_slice(),
-        crate::source::encode_arguments(&row, &memory).unwrap().as_slice());
+    assert_eq!(encode_arguments(&arrow, &memory).unwrap().as_slice(),
+        encode_arguments(&row, &memory).unwrap().as_slice());
 }
 
 #[test]
@@ -331,8 +338,8 @@ fn canonical_annotated_byte_arguments_gather_visible_cells_in_row_layout() {
         assert!(scratch.is_none());
         assert!(Arc::ptr_eq(&kept, batch.as_record_batch().column(position)));
     }
-    assert_eq!(crate::source::encode_arguments(&arrow, &memory).unwrap().as_slice(),
-        crate::source::encode_arguments(&rows, &memory).unwrap().as_slice());
+    assert_eq!(encode_arguments(&arrow, &memory).unwrap().as_slice(),
+        encode_arguments(&rows, &memory).unwrap().as_slice());
 }
 
 #[test]
@@ -397,8 +404,8 @@ fn canonical_argument_ipc_matches_rows_with_nullable_vectors_and_extension_field
         assert!(Arc::ptr_eq(&retained, batch.as_record_batch().column(position)));
     }
     arguments.append(SqlArguments::from_rows(rows[2..].to_vec(), &memory).unwrap()).unwrap();
-    let encoded = crate::source::encode_arguments(&arguments, &memory).unwrap();
-    let expected = crate::source::encode_arguments(&from_rows, &memory).unwrap();
+    let encoded = encode_arguments(&arguments, &memory).unwrap();
+    let expected = encode_arguments(&from_rows, &memory).unwrap();
     assert_eq!(encoded.as_slice(), expected.as_slice());
 }
 
@@ -427,8 +434,8 @@ fn argument_ipc_gathers_float_union_positions_with_an_unused_conflicting_alias()
     let arrow = SqlArguments::from_arrow_with_canonical_source(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
     let rows = SqlArguments::from_rows(vec![vec![Value::F32(-0.0)], vec![Value::F64(2.0)],
         vec![Value::F32(f32::from_bits(0x7fc00003))]], &memory).unwrap();
-    assert_eq!(crate::source::encode_arguments(&arrow, &memory).unwrap().as_slice(),
-        crate::source::encode_arguments(&rows, &memory).unwrap().as_slice());
+    assert_eq!(encode_arguments(&arrow, &memory).unwrap().as_slice(),
+        encode_arguments(&rows, &memory).unwrap().as_slice());
 }
 
 #[test]
@@ -476,8 +483,8 @@ fn canonical_mixed_float_vectors_stay_columnar_in_source_arguments() {
     assert!(scratch.is_none());
     assert_eq!(kept.as_union().type_ids().as_ptr(), array.as_union().type_ids().as_ptr());
     let rows = SqlArguments::from_rows(values.into_iter().map(|value| vec![value]).collect(), &memory).unwrap();
-    assert_eq!(crate::source::encode_arguments(&canonical, &memory).unwrap().as_slice(),
-        crate::source::encode_arguments(&rows, &memory).unwrap().as_slice());
+    assert_eq!(encode_arguments(&canonical, &memory).unwrap().as_slice(),
+        encode_arguments(&rows, &memory).unwrap().as_slice());
 }
 
 #[test]
@@ -511,8 +518,8 @@ fn canonical_argument_ipc_remaps_a_null_in_a_dense_float_union() {
     let ArgumentChunk::Arrow { batch, .. } = arguments.chunks[0].1.as_ref() else { panic!("Expected Arrow arguments"); };
     let original = batch.as_record_batch().column(0).as_list::<i32>().values().as_union();
     assert_eq!(kept.child(kept.type_id(2)).to_data().buffers()[0].as_ptr(), original.child(3).to_data().buffers()[0].as_ptr());
-    let encoded = crate::source::encode_arguments(&arguments, &memory).unwrap();
-    let expected = crate::source::encode_arguments(&expected, &memory).unwrap();
+    let encoded = encode_arguments(&arguments, &memory).unwrap();
+    let expected = encode_arguments(&expected, &memory).unwrap();
     assert_eq!(encoded.as_slice(), expected.as_slice());
 }
 
@@ -538,8 +545,8 @@ fn canonical_argument_ipc_widens_float_vector_children_when_pages_join() {
     assert_eq!(child.child(child.type_id(0)).to_data().buffers()[0].as_ptr(), original.to_data().buffers()[0].as_ptr());
 
     let from_rows = SqlArguments::from_rows(vec![vec![left], vec![right]], &memory).unwrap();
-    let expected = crate::source::encode_arguments(&from_rows, &memory).unwrap();
-    let actual = crate::source::encode_arguments(&arguments, &memory).unwrap();
+    let expected = encode_arguments(&from_rows, &memory).unwrap();
+    let actual = encode_arguments(&arguments, &memory).unwrap();
     assert_eq!(actual.as_slice(), expected.as_slice());
 }
 
@@ -571,8 +578,8 @@ fn canonical_source_arguments_keep_nested_buffers_and_match_row_padding() {
 
         let rows = arguments.rows().map(|row| row.unwrap().to_vec()).collect();
         let reference = SqlArguments::new(vec![ty.clone()], rows, &memory).unwrap();
-        let actual = crate::source::encode_arguments(&arguments, &memory).unwrap();
-        let expected = crate::source::encode_arguments(&reference, &memory).unwrap();
+        let actual = encode_arguments(&arguments, &memory).unwrap();
+        let expected = encode_arguments(&reference, &memory).unwrap();
         assert_eq!(actual.as_slice(), expected.as_slice());
     }
 }
@@ -602,8 +609,8 @@ fn canonical_source_arguments_align_nested_list_elements_and_missing_fields() {
 
     let rows = arguments.rows().map(|row| row.unwrap().to_vec()).collect();
     let reference = SqlArguments::new(vec![ty.clone()], rows, &memory).unwrap();
-    let actual = crate::source::encode_arguments(&arguments, &memory).unwrap();
-    let expected = crate::source::encode_arguments(&reference, &memory).unwrap();
+    let actual = encode_arguments(&arguments, &memory).unwrap();
+    let expected = encode_arguments(&reference, &memory).unwrap();
     assert_eq!(actual.as_slice(), expected.as_slice());
 }
 
@@ -628,7 +635,7 @@ fn canonical_fixed_float_union_arguments_preserve_padding_under_null_vectors() {
     let rebuilt = copy_selected_cells(&[rebuilt.as_ref()], &[(0, 0), (0, 1)]).unwrap();
     let old = RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![rebuilt]).unwrap();
     let old = rtdb_format::ipc::funded::encode(old.schema_ref(), [&old], &memory).unwrap();
-    assert_eq!(crate::source::encode_arguments(&canonical, &memory).unwrap().as_slice(), old.as_slice());
+    assert_eq!(encode_arguments(&canonical, &memory).unwrap().as_slice(), old.as_slice());
 }
 
 #[test]
@@ -660,8 +667,8 @@ fn canonical_source_map_arguments_keep_buffers_and_match_row_bytes() {
         let (kept, scratch) = argument_vector(&arguments.chunks[0].1, 0, &field, ty, &memory).unwrap();
         assert!(scratch.is_none());
         assert_eq!(keys(kept.as_ref()), keys(arguments.first_arrow_page().unwrap().as_record_batch().column(0).as_ref()));
-        assert_eq!(crate::source::encode_arguments(&arguments, &memory).unwrap().as_slice(),
-            crate::source::encode_arguments(&reference, &memory).unwrap().as_slice());
+        assert_eq!(encode_arguments(&arguments, &memory).unwrap().as_slice(),
+            encode_arguments(&reference, &memory).unwrap().as_slice());
     }
 }
 
@@ -689,8 +696,8 @@ fn canonical_source_arguments_expand_plain_scalar_runs_when_coalescing_unencoded
     let values = expanded.as_primitive::<Int64Type>();
     assert_eq!(values.values().as_ref(), &[10, 10, 0, 0, 20]);
     assert_eq!(values.iter().collect::<Vec<_>>(), [Some(10), Some(10), None, None, Some(20)]);
-    assert_eq!(crate::source::encode_arguments(&arguments, &memory).unwrap().as_slice(),
-        crate::source::encode_arguments(&reference, &memory).unwrap().as_slice());
+    assert_eq!(encode_arguments(&arguments, &memory).unwrap().as_slice(),
+        encode_arguments(&reference, &memory).unwrap().as_slice());
 }
 
 #[test]
@@ -726,8 +733,8 @@ fn canonical_source_arguments_preserve_the_null_map_key_error() {
         let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![column]).unwrap();
         let arguments = SqlArguments::from_arrow_with_canonical_source(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
         let reference = SqlArguments::new(arguments.types().to_vec(), vec![vec![value]], &memory).unwrap();
-        let expected = crate::source::encode_arguments(&reference, &memory).unwrap_err();
+        let expected = encode_arguments(&reference, &memory).unwrap_err();
         assert_eq!(expected.code, "rtdb/null-map-key");
-        assert_eq!(crate::source::encode_arguments(&arguments, &memory).unwrap_err().code, expected.code);
+        assert_eq!(encode_arguments(&arguments, &memory).unwrap_err().code, expected.code);
     }
 }

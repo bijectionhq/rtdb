@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::transaction_api::submission::SubmitOptions;
-use rtdb_tx::{ArrowDocumentWrite, TxOp, overflow, source::{Operation, decode_arguments, table_name}};
+use rtdb_tx::{ArrowDocumentWrite, TxOp, overflow, source::table_name};
 
 mod mutation_encoding;
 mod mutation_plans;
@@ -141,10 +141,10 @@ impl<'a> OpenTransaction<'a> {
         self.writes.tx_key().system_time
     }
 
-    async fn apply(&mut self, operation: &Operation) -> Result<()> {
+    async fn apply(&mut self, operation: &TxOp) -> Result<()> {
         let span = match operation {
-            Operation::Public(TxOp::Sql { sql, .. } | TxOp::SqlBytes { sql, .. }) => self.reads.context.transaction_span(self.reads.trace_parent, "xtdb.transaction.sql", &[("query.text", rtdb_observe::TraceValue::Text(sql))]),
-            Operation::Public(TxOp::PatchDocs { table, .. } | TxOp::WriteArrowDocs { table, write: ArrowDocumentWrite::Patch, .. }) => self.reads.context.transaction_span(self.reads.trace_parent, "xtdb.transaction.patch-docs", &[("db", rtdb_observe::TraceValue::Text(&self.reads.context.database)), ("schema", rtdb_observe::TraceValue::Text(&table.schema)), ("table", rtdb_observe::TraceValue::Text(&table.table))]),
+            TxOp::Sql { sql, .. } => self.reads.context.transaction_span(self.reads.trace_parent, "xtdb.transaction.sql", &[("query.text", rtdb_observe::TraceValue::Text(sql))]),
+            TxOp::PatchDocs { table, .. } | TxOp::WriteArrowDocs { table, write: ArrowDocumentWrite::Patch, .. } => self.reads.context.transaction_span(self.reads.trace_parent, "xtdb.transaction.patch-docs", &[("db", rtdb_observe::TraceValue::Text(&self.reads.context.database)), ("schema", rtdb_observe::TraceValue::Text(&table.schema)), ("table", rtdb_observe::TraceValue::Text(&table.table))]),
             _ => None,
         };
         let parent = self.reads.trace_parent;
@@ -154,45 +154,37 @@ impl<'a> OpenTransaction<'a> {
         result
     }
 
-    async fn apply_inner(&mut self, operation: &Operation) -> Result<()> {
+    async fn apply_inner(&mut self, operation: &TxOp) -> Result<()> {
         self.reads.context.check_cancelled()?;
         validate_document_operation(operation)?;
         match operation {
-            Operation::Public(TxOp::Sql { sql, args }) => match args {
+            TxOp::Sql { sql, args } => match args {
                 Some(arguments) => self.sql().execute_sql_arguments(sql, arguments).await,
                 None => self.sql().execute_sql(sql, None).await,
             }.map_err(|error| error.with_context("sql", sql.as_str().into())),
-            Operation::Public(TxOp::SqlBytes { sql, arg_bytes }) => {
-                async {
-                    if arg_bytes.as_slice().is_empty() { return self.sql().execute_sql(sql, None).await; }
-                    let arguments = decode_arguments(arg_bytes.clone().into_bytes(), &self.reads.context.memory)?;
-                    self.sql().execute_sql_arguments(sql, &arguments).await
-                }.await.map_err(|error| error.with_context("sql", sql.as_str().into()))
-            }
-            Operation::Public(TxOp::PutArrowDocs { table, documents }) => self.documents().put_arrow_documents(table, documents, None, None, false).await,
-            Operation::Public(TxOp::WriteArrowDocs { table, documents, write, valid_from, valid_to }) => match write {
+            TxOp::PutArrowDocs { table, documents } => self.documents().put_arrow_documents(table, documents, None, None, false).await,
+            TxOp::WriteArrowDocs { table, documents, write, valid_from, valid_to } => match write {
                 ArrowDocumentWrite::Put => self.documents().put_arrow_documents(table, documents, *valid_from, *valid_to, false).await,
                 ArrowDocumentWrite::Insert => self.documents().put_arrow_documents(table, documents, *valid_from, *valid_to, true).await,
                 ArrowDocumentWrite::Patch => self.sql().patch_arrow_documents(table, documents, *valid_from, *valid_to).await,
             },
-            Operation::Public(TxOp::InsertDocs { table, documents, valid_from, valid_to }) => self.documents().put_documents(table, documents, *valid_from, *valid_to, DocumentWrite::Insert).await,
-            Operation::Public(TxOp::PutDocs { table, documents, valid_from, valid_to }) => self.documents().put_documents(table, documents, *valid_from, *valid_to, DocumentWrite::Put).await,
-            Operation::Public(TxOp::DeleteDocs { table, ids, valid_from, valid_to }) => {
+            TxOp::InsertDocs { table, documents, valid_from, valid_to } => self.documents().put_documents(table, documents, *valid_from, *valid_to, DocumentWrite::Insert).await,
+            TxOp::PutDocs { table, documents, valid_from, valid_to } => self.documents().put_documents(table, documents, *valid_from, *valid_to, DocumentWrite::Put).await,
+            TxOp::DeleteDocs { table, ids, valid_from, valid_to } => {
                 check_table(table)?;
                 if ids.ids().is_empty() { return Ok(()); }
                 let interval = interval(valid_from.unwrap_or(self.writes.tx_key().system_time), valid_to.unwrap_or(Timestamp::MAX))?;
                 for id in ids.ids() { self.writes.buffer.delete(table.clone(), id, interval)?; }
                 Ok(())
             }
-            Operation::Public(TxOp::EraseDocs { table, ids }) => {
+            TxOp::EraseDocs { table, ids } => {
                 check_table(table)?;
                 for id in ids.ids() {
                     self.writes.buffer.erase(table.clone(), id)?;
                 }
                 Ok(())
             }
-            Operation::Public(TxOp::PatchDocs { table, documents, valid_from, valid_to }) => self.sql().patch_documents(table, documents, *valid_from, *valid_to).await,
-            Operation::Removed(name) => Err(Anomaly::unsupported(if name == "xtql" { "rtdb.resolve/xtql-dml-removed" } else { "rtdb.resolve/tx-fns-removed" }, if name == "xtql" { "XTQL DML is no longer supported, as of 2.0.0-beta7. Please use SQL DML statements instead - see the release notes for more information." } else { "tx-fns are no longer supported, as of 2.0.0-beta7. Please use ASSERTs and SQL DML statements instead - see the release notes for more information." })),
+            TxOp::PatchDocs { table, documents, valid_from, valid_to } => self.sql().patch_documents(table, documents, *valid_from, *valid_to).await,
         }
     }
 }

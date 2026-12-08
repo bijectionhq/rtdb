@@ -17,8 +17,6 @@ pub mod source;
 pub mod ingest;
 pub mod system_time;
 pub mod time;
-#[cfg(test)]
-mod inspection;
 
 pub use values::*;
 

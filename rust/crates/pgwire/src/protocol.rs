@@ -2494,12 +2494,12 @@ mod argument_tests {
     use rtdb_columnar::FundedBatch;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_pg_codec::Format;
-    use rtdb_tx::{source::SourceTransaction, SqlArguments, TxOp};
+    use rtdb_tx::{resolution::WriteIntent, SqlArguments, TxOp};
     use rtdb_tx::transaction_api::submission::SubmitOptions;
     use rtdb_pg_codec::PgType;
 
     #[test]
-    fn canonical_pgwire_arguments_keep_legacy_sql_log_bytes() {
+    fn canonical_pgwire_arguments_fingerprint_as_their_rows() {
         let memory = MemoryBudget::new(16 << 20);
         let nan = 0x7fa0_0001u32.to_be_bytes();
         let binary_array = [1i32, 0, 23, 1, 1, 4, -9].into_iter().flat_map(i32::to_be_bytes).collect::<Vec<_>>();
@@ -2534,15 +2534,15 @@ mod argument_tests {
         let typed = SqlArguments::from_canonical_arrow_row(bound.page().clone(), &memory).unwrap();
         assert_eq!(bound.types(), typed.types());
         let rows = SqlArguments::from_rows(vec![values], &memory).unwrap();
-        let encode = |sql: &str, args| {
-            SourceTransaction::new(vec![TxOp::Sql { sql: sql.into(), args: Some(args) }], SubmitOptions::default(), &memory)
-                .unwrap().encode().unwrap()
+        let fingerprint = |sql: &str, args| {
+            WriteIntent::new(vec![TxOp::Sql { sql: sql.into(), args: Some(args) }], SubmitOptions::default())
+                .fingerprint(&memory).unwrap()
         };
         let sql = "UPDATE docs SET v = $2 WHERE _id = $1";
-        assert_eq!(encode(sql, typed.clone()).as_slice(), encode(sql, rows.clone()).as_slice());
+        assert_eq!(fingerprint(sql, typed.clone()), fingerprint(sql, rows.clone()));
         let (mut typed_pair, mut row_pair) = (typed.clone(), rows.clone());
         typed_pair.append(typed.clone()).unwrap();
         row_pair.append(rows.clone()).unwrap();
-        assert_eq!(encode(sql, typed_pair).as_slice(), encode(sql, row_pair).as_slice());
+        assert_eq!(fingerprint(sql, typed_pair), fingerprint(sql, row_pair));
     }
 }

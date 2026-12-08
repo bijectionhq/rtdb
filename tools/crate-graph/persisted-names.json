@@ -1008,8 +1008,6 @@
    "rtdb.resolve/missing-sql-args",
    "rtdb.resolve/role-membership-non-primary",
    "rtdb.resolve/transaction-cancelled",
-   "rtdb.resolve/tx-fns-removed",
-   "rtdb.resolve/xtql-dml-removed",
    "rtdb.restore-cold/time",
    "rtdb.s3/config",
    "rtdb.seal/invalid-range",
@@ -1204,7 +1202,6 @@
    "rtdb.tx/insert-table",
    "rtdb.tx/invalid-iids",
    "rtdb.tx/invalid-ipc",
-   "rtdb.tx/invalid-param-names",
    "rtdb.tx/invalid-source-transaction",
    "rtdb.tx/invalid-sql-arguments",
    "rtdb.tx/invalid-user-metadata",
@@ -1216,9 +1213,8 @@
    "rtdb.tx/overflow",
    "rtdb.tx/patch-parameters",
    "rtdb.tx/receipt-row",
-   "rtdb.tx/removed-operation",
-   "rtdb.tx/sql-argument-normalization",
    "rtdb.tx/unstable-oids",
+   "rtdb.tx/write-intent-digest",
    "rtdb.typed/stored-row",
    "rtdb.unit-store/invalid-partition",
    "rtdb.unit-store/invalid-total-partitions",
@@ -5378,6 +5374,12 @@
    "IndexWrite::Put",
    "Instant::At",
    "Instant::CommitTime",
+   "IntentVerb::Delete",
+   "IntentVerb::Erase",
+   "IntentVerb::Insert",
+   "IntentVerb::Patch",
+   "IntentVerb::Put",
+   "IntentVerb::Sql",
    "Interpolation::geodesic",
    "Interpolation::linear_shortest",
    "InterruptedKind::cancelled",
@@ -8545,6 +8547,16 @@
     "serde.variant FoldMetaEffect::Witnessed"
    ],
    "reason": "bx-switch: control frames fold their sections and SHARD-v1 records straight into DbHead; the control-only FoldMetaEffect variants are deleted and transaction records move to versions 9/21"
+  },
+  {
+   "names": [
+    "error.code rtdb.resolve/tx-fns-removed",
+    "error.code rtdb.resolve/xtql-dml-removed",
+    "error.code rtdb.tx/invalid-param-names",
+    "error.code rtdb.tx/removed-operation",
+    "error.code rtdb.tx/sql-argument-normalization"
+   ],
+   "reason": "ex-transact-2: SourceTransaction and the XTDB source-log operation codec are deleted (pass E \u00a74 tx source.rs, \u00a76 SourceTransaction); their refusal codes for retired source operations, classic argument normalisation and decoded argument names go with them; the write-intent fingerprint is the v2 canonical value"
   }
  ]
 }
