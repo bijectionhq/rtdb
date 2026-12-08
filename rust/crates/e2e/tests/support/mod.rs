@@ -436,9 +436,7 @@ impl Cell {
             memory: memory.scope(),
             buffer_bytes: 16 << 20,
             disposal_pace: Duration::from_secs(60),
-            derived_kinds: rtdb_fold_persisted::derived::DerivedKinds::new(
-                rtdb_host::node_assembly::default_artefact_kinds(),
-            )?,
+            derived_kinds: rtdb_host::node_assembly::default_derived_kinds()?,
             read_cache: None,
             plaintext_tier: rtdb_unit_store::unit_store::PlaintextTier::Off,
             lineage_secrets,

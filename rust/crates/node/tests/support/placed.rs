@@ -15,12 +15,11 @@ use rtdb_writer::{DomainId, JobDispatcher, WorkerDirectory};
 use rtdb_value::names::NodeId;
 use rtdb_fold_persisted::HeadState;
 
-use rtdb_fold_persisted::PartitionValue;
-use rtdb_fold_persisted::derived::ArtefactKind;
+use rtdb_fold_persisted::derived::DerivedBuilder;
 use rtdb_fold_persisted::catalog::TrieCatalog;
 use rtdb_fold_persisted::catalog::Decision;
 use rtdb_maintenance::jobs::{JobReply, JobRequest};
-use rtdb_host::node_assembly::default_artefact_kinds;
+use rtdb_host::node_assembly::default_side_indexes;
 use rtdb_session::node_runtime::{Database, Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::Attachment;
@@ -125,15 +124,15 @@ impl Placed {
 
     /// A placed node opened with `options` and `services`, whose clock must be `clock`, with `xtdb` attached.
     pub async fn start_with(options: NodeOptions, services: NodeServices, clock: Arc<TestClock>) -> Self {
-        Self::start_building(options, services, clock, default_artefact_kinds()).await
+        Self::start_building(options, services, clock, default_builders()).await
     }
 
-    /// [`Self::start_with`], whose cell's writers build `artefact_kinds`: pass the kinds of the search runtime the node's
-    /// services read with, so the writer publishes what the node's queries read.
+    /// [`Self::start_with`], whose cell's writers build the plug-in `builders`: pass the builder ports of the plug-ins the
+    /// node's services read with, so the writer publishes what the node's queries read.
     pub async fn start_building(
-        options: NodeOptions, services: NodeServices, clock: Arc<TestClock>, artefact_kinds: Vec<Arc<dyn ArtefactKind<PartitionValue>>>,
+        options: NodeOptions, services: NodeServices, clock: Arc<TestClock>, builders: Vec<Arc<dyn DerivedBuilder>>,
     ) -> Self {
-        let placed = Self::open(&options, services, clock, artefact_kinds).await;
+        let placed = Self::open(&options, services, clock, builders).await;
         placed.attach("xtdb").await;
         placed
     }
@@ -141,10 +140,10 @@ impl Placed {
     /// A placed node with nothing attached.
     pub async fn empty(local: NodeServices) -> Self {
         let clock = TestClock::starting_at(1_000_000);
-        Self::open(&Self::options(), Self::services(clock.clone(), local), clock, default_artefact_kinds()).await
+        Self::open(&Self::options(), Self::services(clock.clone(), local), clock, default_builders()).await
     }
 
-    async fn open(options: &NodeOptions, services: NodeServices, clock: Arc<TestClock>, artefact_kinds: Vec<Arc<dyn ArtefactKind<PartitionValue>>>) -> Self {
+    async fn open(options: &NodeOptions, services: NodeServices, clock: Arc<TestClock>, builders: Vec<Arc<dyn DerivedBuilder>>) -> Self {
         let (node, driver) = rtdb_host::node_assembly::open(options.clone(), services).await.unwrap();
         let cell = TestCell::building(
             Arc::new(MemoryStore::default()),
@@ -152,7 +151,7 @@ impl Placed {
                 let clock = clock.clone();
                 move || Timestamp(clock.now().as_micros())
             }),
-            artefact_kinds,
+            builders,
         );
         let tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
             .with_safe_default_protocol_versions().unwrap()
@@ -321,4 +320,9 @@ pub fn row(mut document: StructFields<Value>, valid: Option<ValidTime>) -> Row {
     };
     let cells = document.into_iter().map(|(column, value)| (column, Cell::Value(value))).collect();
     Row { id, valid, cells }
+}
+
+/// The builder ports of the plug-ins a node assembles by default.
+pub fn default_builders() -> Vec<Arc<dyn DerivedBuilder>> {
+    default_side_indexes().unwrap().builders().collect()
 }

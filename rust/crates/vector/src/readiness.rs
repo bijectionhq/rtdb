@@ -66,7 +66,7 @@ pub(crate) async fn visit_native_generations(
         }
     }
     tries.sort_by(|left, right| left.key.scan_precedence().cmp(&right.key.scan_precedence()));
-    let artefact = definition.artefact();
+    let artefact_id = definition.artefact_id();
     let mut found = false;
     let mut bytes_read = 0u64;
     for trie in tries {
@@ -75,7 +75,7 @@ pub(crate) async fn visit_native_generations(
             if bounds.is_some_and(|bounds| crate::shortlist::visible(trie, bounds)) { return Ok(false); }
             continue;
         }
-        let Some(record) = trie.artefact(&artefact.kind, &artefact.id, artefact.version) else { return Ok(false); };
+        let Some(record) = trie.artefact(crate::KIND, &artefact_id, definition.generation) else { return Ok(false); };
         let Some(size) = record.file_size.and_then(|size| u64::try_from(size).ok()).filter(|size| *size > 0) else {
             return Ok(false);
         };

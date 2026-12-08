@@ -584,7 +584,6 @@
    "rtdb.logging/level",
    "rtdb.maintenance/closed",
    "rtdb.maintenance/compaction-worker",
-   "rtdb.maintenance/derived-build",
    "rtdb.maintenance/derived-refused",
    "rtdb.maintenance/invalid-state",
    "rtdb.maintenance/publication-table",
@@ -801,17 +800,14 @@
    "rtdb.node/submit-result",
    "rtdb.node/transaction-state",
    "rtdb.observe/invalid-metric-name",
-   "rtdb.ordered-index/build",
    "rtdb.ordered-index/cancelled",
    "rtdb.ordered-index/corrupt-file",
-   "rtdb.ordered-index/definition-dropped",
    "rtdb.ordered-index/format",
    "rtdb.ordered-index/invalid-claim",
    "rtdb.ordered-index/invalid-columns",
    "rtdb.ordered-index/invalid-partition",
    "rtdb.ordered-index/invalid-spec",
    "rtdb.ordered-index/missing-declaration",
-   "rtdb.ordered-index/missing-object",
    "rtdb.ordered-index/unknown-option",
    "rtdb.owned/change-feed-uncovered",
    "rtdb.owned/invalid-handle",
@@ -934,10 +930,8 @@
    "rtdb.s3/config",
    "rtdb.seal/invalid-range",
    "rtdb.seal/io",
-   "rtdb.search/build",
    "rtdb.search/cancelled",
    "rtdb.search/corrupt-file",
-   "rtdb.search/definition-dropped",
    "rtdb.search/invalid-claim",
    "rtdb.search/invalid-columns",
    "rtdb.search/invalid-option",
@@ -1017,7 +1011,6 @@
    "rtdb.side-index/duplicate-kind",
    "rtdb.side-index/kind-mismatch",
    "rtdb.side-index/reserved-kind",
-   "rtdb.spatial/build",
    "rtdb.spatial/cancelled",
    "rtdb.spatial/invalid",
    "rtdb.spatial/invalid-columns",
@@ -1106,7 +1099,6 @@
    "rtdb.v1/main-merged-visibility",
    "rtdb.value/canonical-size-overflow",
    "rtdb.vector/arrow",
-   "rtdb.vector/build",
    "rtdb.vector/cancelled",
    "rtdb.vector/component",
    "rtdb.vector/corrupt-generation",
@@ -5313,7 +5305,6 @@
    "IntervalUnit::YearMonth",
    "JobKind::Artefact",
    "JobKind::Compaction",
-   "JobKind::Pass",
    "JoinKind::Anti",
    "JoinKind::Cross",
    "JoinKind::Full",
@@ -6683,6 +6674,20 @@
     "serde.variant UploadFence::Multipart"
    ],
    "reason": "rv-l: UploadFence and its provider-named variants deleted with ForkUpload.fence (Pass L \u00a76 byte contract deletions); the 'blocks/' matcher left with the dead store-fs publication_batch segment writer (public LocalPublicationBatch deleted, Pass L \u00a76)"
+  },
+  {
+   "names": [
+    "error.code rtdb.maintenance/derived-build",
+    "error.code rtdb.ordered-index/build",
+    "error.code rtdb.ordered-index/definition-dropped",
+    "error.code rtdb.ordered-index/missing-object",
+    "error.code rtdb.search/build",
+    "error.code rtdb.search/definition-dropped",
+    "error.code rtdb.spatial/build",
+    "error.code rtdb.vector/build",
+    "serde.variant JobKind::Pass"
+   ],
+   "reason": "rv-k: the old ArtefactBuilder lanes (search, vector, spatial, ordered-index), the maintenance default derived-build refusal and the job protocol's per-kind Pass job are deleted; every derived kind builds through DerivedLane's one build path over the DerivedBuilder port (pass K K-20, K-21)"
   }
  ]
 }

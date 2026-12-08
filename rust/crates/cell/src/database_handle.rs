@@ -301,14 +301,6 @@ impl DatabaseHandle {
         }
     }
 
-    pub async fn build_derived(
-        &self, builders: &[Arc<dyn rtdb_fold_persisted::derived::ArtefactBuilder<rtdb_fold_persisted::PartitionValue>>],
-        cancellation: &CancellationToken,
-    ) -> Result<()> {
-        if !self.is_writer().await { return Ok(()); }
-        self.writes.build_derived(builders, cancellation).await
-    }
-
     pub async fn is_writer(&self) -> bool {
         matches!(self.writes.status().role, Role::Writer(_))
     }

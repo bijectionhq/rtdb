@@ -1003,7 +1003,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_scratch_database_stays_idle_through_its_derived_pass_and_refuses_writes() {
+    async fn a_scratch_database_refuses_writes() {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
@@ -1012,9 +1012,7 @@ mod tests {
         writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
         let scratch = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
 
-        scratch.handle().build_derived(&[], &cancellation).await.unwrap();
         assert_eq!(scratch.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap_err().code, "rtdb/no-writer");
-        scratch.handle().build_derived(&[], &cancellation).await.unwrap();
     }
 
     #[tokio::test]

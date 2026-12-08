@@ -1342,7 +1342,6 @@ def main():
         "rust/crates/azure/src/lib.rs",
         "rust/crates/unit-store/src/publication.rs",
         "rust/crates/search/src/file.rs",
-        "rust/crates/search/src/lane.rs",
         "rust/crates/format/src/lib.rs",
         "rust/crates/format/src/envelope.rs",
         "rust/crates/format/src/envelope/decoder_leaves.rs",

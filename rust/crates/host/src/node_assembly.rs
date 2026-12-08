@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use rtdb_fold_persisted::PartitionValue;
 use rtdb_observe::CatalogMetrics;
 use rtdb_auth::AuthUsers;
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeOptions, NodeServices, RuntimeAssembly};
@@ -27,43 +26,26 @@ pub fn default_side_indexes() -> Result<Arc<rtdb_query::SideIndexes>> {
     ])?))
 }
 
-/// The side-index plug-ins a node installs by default.
-pub fn default_artefact_kinds() -> Vec<Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>> {
-    default_search().artefact_kinds.into_iter().chain([
-        Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
-        Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
-        Arc::new(rtdb_ordered_index::OrderedIndexArtefacts::new(Arc::new(crate::ordered_sections::StoredSections::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)))) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
-    ]).collect()
+/// The derived builder ports of the default side-index plug-ins, which a placed domain's writers build beside the
+/// intrinsic entity history (K-20, K-21).
+pub fn default_derived_kinds() -> Result<rtdb_fold_persisted::derived::DerivedKinds> {
+    rtdb_fold_persisted::derived::DerivedKinds::new(default_side_indexes()?.builders())
 }
 
-fn default_search() -> SearchServices {
-    let runtime = rtdb_search::SearchRuntime::new(256 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);
-    SearchServices { artefact_kinds: vec![runtime.artefacts()], indexes: vec![runtime.accelerator()] }
+fn default_search() -> Arc<dyn rtdb_query::IndexAccess> {
+    rtdb_search::SearchRuntime::new(256 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager).accelerator()
 }
-struct SearchServices { artefact_kinds: Vec<Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>>, indexes: Vec<Arc<dyn rtdb_query::IndexAccess>> }
+
 pub fn local_services(authorization: Arc<dyn TransactionAuthorization>, users: Arc<dyn AuthUsers>, metrics: Arc<dyn CatalogMetrics>) -> NodeServices {
-    local_services_with_artefacts(authorization, users, metrics).0
-}
-
-/// The node's query services and the corresponding artefacts for a local placed writer.
-pub fn local_services_with_artefacts(authorization: Arc<dyn TransactionAuthorization>,
-    users: Arc<dyn AuthUsers>, metrics: Arc<dyn CatalogMetrics>,
-) -> (NodeServices, Vec<Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>>) {
-    let search = default_search();
-    let artefact_kinds: Vec<_> = search.artefact_kinds.into_iter().chain([
-        Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
-        Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::derived::ArtefactKind<PartitionValue>>,
-    ]).collect();
-    let services = NodeServices { transaction_authorization: authorization, clock: Arc::new(rtdb_effects::system::SystemEffects::new()), cpu: Some(Arc::new(rtdb_effects::system::SystemEffects::new())), entropy: Some(Arc::new(rtdb_effects::system::SystemEffects::new())), monotonic: Arc::new(rtdb_effects::system::SystemEffects::new()), catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
+    NodeServices { transaction_authorization: authorization, clock: Arc::new(rtdb_effects::system::SystemEffects::new()), cpu: Some(Arc::new(rtdb_effects::system::SystemEffects::new())), entropy: Some(Arc::new(rtdb_effects::system::SystemEffects::new())), monotonic: Arc::new(rtdb_effects::system::SystemEffects::new()), catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
         scan_fragmenter: None,
-        indexes: search.indexes.into_iter()
+        indexes: [default_search()].into_iter()
             .chain([
                 Arc::new(rtdb_vector::VectorAccelerator::default()) as Arc<dyn rtdb_query::IndexAccess>,
                 Arc::new(rtdb_spatial::SpatialIndex),
             ]).collect(),
         side_indexes: default_side_indexes().expect("built-in side-index plug-ins have distinct KindIds"),
-    };
-    (services, artefact_kinds)
+    }
 }
 
 pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Node, NodeDriver)> {

@@ -21,7 +21,9 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
 use crate::CompactionJob;
-use rtdb_fold_persisted::derived::{ArtefactDefinition, ArtefactJob};
+use rtdb_format::derived::DerivedOrigin;
+
+use crate::DerivedJob;
 use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 
 /// The longest frame either side reads. A `Publish` names a few output descriptors.
@@ -61,11 +63,9 @@ impl JobRoot {
 pub enum JobKind {
     /// The compaction of `table` whose output trie is `output`.
     Compaction { table: TableRef, output: String },
-    /// The derived artefact `id` (an `ArtefactId`, as it displays) at `version`, of kind `kind`, over the tries `tries` of `table`.
-    Artefact { table: TableRef, kind: String, id: String, version: i64, tries: Vec<String> },
-    /// One publication of the pass a kind's builder makes over the whole database beside its per-trie jobs, such as
-    /// search's sealing of its logical runs.
-    Pass { kind: String },
+    /// The derived record of kind `kind` over the tries `tries` of `table`: of the declaration at `generation`, or of
+    /// the intrinsic kind where `None` (K-20, K-23r).
+    Artefact { table: TableRef, kind: String, generation: Option<u64>, tries: Vec<String> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,39 +84,38 @@ impl JobRequest {
         Self { database_id, root, ledger, job: JobKind::Compaction { table: job.table.clone(), output: job.output.to_string() } }
     }
 
-    pub fn artefact(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, job: &ArtefactJob) -> Self {
-        let ArtefactDefinition { table, kind, id, version, .. } = &job.definition;
+    /// The request for the derived job `job` a database's lane planned at `root`.
+    pub fn derived(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, job: &DerivedJob) -> Self {
         Self { database_id, root, ledger, job: JobKind::Artefact {
-            table: table.clone(), kind: kind.clone(), id: id.to_string(), version: *version,
-            tries: job.tries().iter().map(ToString::to_string).collect(),
+            table: job.table.clone(), kind: job.kind.to_string(), generation: generation(job.origin),
+            tries: job.tries.iter().map(ToString::to_string).collect(),
         } }
     }
 
-    /// What a dispatcher ranks workers by: one table's jobs, or one kind's pass, go to the same worker while it lives.
+    /// What a dispatcher ranks workers by: one table's jobs go to the same worker while it lives.
     pub fn affinity(&self) -> Vec<u8> {
         let mut key = self.database_id.to_vec();
-        match &self.job {
-            JobKind::Compaction { table, .. } | JobKind::Artefact { table, .. } => {
-                key.extend_from_slice(table.schema.as_bytes());
-                key.push(0);
-                key.extend_from_slice(table.table.as_bytes());
-            }
-            JobKind::Pass { kind } => {
-                key.push(1);
-                key.extend_from_slice(kind.as_bytes());
-            }
-        }
+        let (JobKind::Compaction { table, .. } | JobKind::Artefact { table, .. }) = &self.job;
+        key.extend_from_slice(table.schema.as_bytes());
+        key.push(0);
+        key.extend_from_slice(table.table.as_bytes());
         key
     }
 }
 
+fn generation(origin: DerivedOrigin) -> Option<u64> {
+    match origin {
+        DerivedOrigin::Intrinsic => None,
+        DerivedOrigin::Declared { generation } => Some(generation),
+    }
+}
+
 impl JobKind {
-    /// Whether `job` is the artefact this names.
-    pub fn names_artefact(&self, job: &ArtefactJob) -> bool {
-        matches!(self, Self::Artefact { table, kind, id, version, tries }
-            if *table == job.definition.table && *kind == job.definition.kind && *id == job.definition.id.to_string()
-                && *version == job.definition.version
-                && job.tries().iter().map(ToString::to_string).eq(tries.iter().cloned()))
+    /// Whether `job` is the derived job this names.
+    pub fn names_derived(&self, job: &DerivedJob) -> bool {
+        matches!(self, Self::Artefact { table, kind, generation: named, tries }
+            if *table == job.table && *kind == job.kind.as_str() && *named == generation(job.origin)
+                && job.tries.iter().map(ToString::to_string).eq(tries.iter().cloned()))
     }
 }
 

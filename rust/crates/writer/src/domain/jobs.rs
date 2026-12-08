@@ -1,8 +1,8 @@
 //! A domain worker's side of the job protocol (`rtdb_maintenance::jobs`), and the writer's planning and acceptance.
 //!
 //! A worker installs the root a request names from the store, read-only: it needs no log, since a job reads only the
-//! files a root names. It plans the job again there and builds it with the compactor, or the artefact builder of the
-//! domain's registered kinds, that a writer would run.
+//! files a root names. It plans the job again there and builds it with the compactor, or with the derived lane's one
+//! build path over the builder port of the domain's registered kinds (`rtdb_maintenance::build_derived_job`).
 //!
 //! A job whose root is collected while it reads fails on the missing file, and the writer plans it again at a newer
 //! root; outputs it uploaded are reached by no root, and collection takes them once their writer epoch ends.
@@ -13,24 +13,22 @@
 use std::sync::{Arc, Mutex};
 
 use rtdb_format::PublishRecord;
-use rtdb_unit_store::layout::CURRENT_STORAGE_VERSION;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, root_name};
 use rtdb_fold_persisted::live::LiveIndex;
 use rtdb_fold_persisted::catalog::Decision;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_maintenance::{CompactionExecutor, MergeConfig, SegmentCompactor, available_jobs_erasing, jobs::{JobBuilder, JobKind, JobRequest, JobRoot, offered_compaction}};
-use rtdb_fold_persisted::derived::{ArtefactBuilder, SnapshotSource};
-use rtdb_fold_persisted::artefact::ArtefactDatabase;
-use rtdb_maintenance::{EntityHistoryPublication, available_artefact_jobs, retired_artefacts};
+use rtdb_fold_persisted::derived::DerivedBuilder;
+use rtdb_format::derived::KindId;
+use rtdb_maintenance::{SnapshotSource, build_derived_job, plan_derived_jobs, uncovered_records};
 use rtdb_fold_persisted::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY;
-use rtdb_fold_persisted::derived::ArtefactSource;
-use rtdb_unit_store::{HeldView, ObjectStore, ReadContext};
+use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::keyrings::PublicationKeys;
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::{TransactionKey, TxId}, timestamp::Timestamp},
-    rtdb_budget::{position::StorageEpoch, kernel::{LineageId, ObjectRef}},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::{TransactionKey, TxId}},
+    rtdb_budget::kernel::{LineageId, ObjectRef},
 };
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -47,7 +45,7 @@ struct JobPublication {
 
 /// A fixed partition: the files of the root a job was planned at.
 pub(super) struct AtRoot(pub(super) Arc<PartitionValue>);
-impl SnapshotSource<PartitionValue> for AtRoot {
+impl SnapshotSource for AtRoot {
     fn snapshot(&self) -> Arc<PartitionValue> { Arc::clone(&self.0) }
 }
 
@@ -208,64 +206,39 @@ impl DomainStorage {
         JobPublication { store: self.units.sealing(Arc::clone(&keys), tag), keys }
     }
 
-    /// The intrinsic history builder and each registered plug-in builder for this database.
-    fn artefact_builders(&self, db_id: Uuid, store: &Arc<dyn ObjectStore>) -> Result<Vec<(String, Arc<dyn ArtefactBuilder<PartitionValue>>)>> {
-        let history: Arc<dyn ArtefactBuilder<PartitionValue>> = Arc::new(EntityHistoryPublication::new(
-            self.options.derived_kinds.entity_history(), Arc::clone(store), Arc::clone(&self.options.memory),
-        ));
-        self.options.derived_kinds.plugins().map(|(id, kind)| {
-            let wall = Arc::clone(&self.options.wall);
-            let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(move || Timestamp(wall.now().as_micros()));
-            let builder = kind.builder(ArtefactDatabase {
-                name: db_id.to_string(), store: Arc::clone(store), storage: Arc::clone(&self.buffers),
-                memory: Arc::clone(&self.options.memory), history: None, clock,
-            })?;
-            Ok((id.to_string(), builder))
-        }).chain(std::iter::once(Ok((ENTITY_HISTORY.id.to_string(), history)))).collect()
+    /// The intrinsic history builder and each registered plug-in builder, by kind: the builders a database's derived
+    /// lane runs (K-20, K-21).
+    fn derived_builders(&self) -> std::collections::BTreeMap<KindId, Arc<dyn DerivedBuilder>> {
+        let kinds = &self.options.derived_kinds;
+        kinds.plugins().map(|builder| (builder.descriptor().id, builder))
+            .chain(std::iter::once((ENTITY_HISTORY.id, Arc::new(kinds.entity_history()) as Arc<dyn DerivedBuilder>)))
+            .collect()
     }
 
-    /// The artefact builds and passes `root` of `db_id` offers, as requests a worker can build.
-    pub async fn artefact_requests(&self, db_id: Uuid, root: JobRoot, cancellation: &CancellationToken) -> Result<Vec<JobRequest>> {
+    /// The derived builds `root` of `db_id` offers, planned as its derived lane plans them, as requests a worker can
+    /// build.
+    pub async fn artefact_requests(&self, db_id: Uuid, root: JobRoot, _cancellation: &CancellationToken) -> Result<Vec<JobRequest>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
         let ledger = self.ledger_mark(db_id, &catalog).await?;
         let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(Vec::new()); };
-        let publication = self.publication(db_id, root, value.head()?.meta.lineage_id());
-        let mut requests = Vec::new();
-        for (kind, builder) in self.artefact_builders(db_id, &publication.store)? {
-            let mut jobs = builder.repairs(&value, cancellation).await?;
-            jobs.extend(available_artefact_jobs(value.trie_catalog(), &builder.definitions(&value, cancellation).await?));
-            requests.extend(jobs.iter().map(|job| JobRequest::artefact(*db_id.as_bytes(), root, ledger.clone(), job)));
-            if kind != ENTITY_HISTORY.id.as_str() {
-                requests.push(JobRequest { database_id: *db_id.as_bytes(), root, ledger: ledger.clone(), job: JobKind::Pass { kind } });
-            }
-        }
-        Ok(requests)
+        let jobs = plan_derived_jobs(&value, &self.derived_builders(), &std::collections::BTreeSet::new(), &mut 0);
+        Ok(jobs.iter().map(|job| JobRequest::derived(*db_id.as_bytes(), root, ledger.clone(), job)).collect())
     }
 
-    /// Retires, through `db_writer`, every derived file whose definition version has left force at `root` of `db_id`.
-    /// A retirement builds nothing, so the writer publishes it itself, planned against the chain's ledgers as they
-    /// stand now like any job.
+    /// Retires, through `db_writer`, every derived record `root` of `db_id` no longer covers: over a superseded owner
+    /// view, of a superseded format, or of a declaration that left the snapshot (K-06, K-28). A retirement builds
+    /// nothing, so the writer publishes it itself, planned against the chain's ledgers as they stand now like any job.
     pub async fn retire_artefacts(&self, db_id: Uuid, root: JobRoot, db_writer: &crate::WriterHandle,
-        cancellation: &CancellationToken) -> Result<()>
+        _cancellation: &CancellationToken) -> Result<()>
     {
         let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(()); };
         let head = value.head()?;
         let base = head.catalog().at();
         let publisher = &db_writer.planned(self.ledger_mark(db_id, head.catalog()).await?);
-        let basis = value.snapshot().tx_basis().map_or(i64::MIN, |basis| basis.tx_id.0);
-        let publication = self.publication(db_id, root, head.meta.lineage_id());
-        for (kind, builder) in self.artefact_builders(db_id, &publication.store)? {
-            let definitions = builder.retained_definitions(&builder.definitions(&value, cancellation).await?);
-            for table in value.snapshot().tables() {
-                let mut records = retired_artefacts(value.trie_catalog(), &table, &kind, &definitions, basis);
-                records.retain(|(_, record)| !builder.retire_with_owner(record));
-                let retirements = records.iter().filter_map(|(_, record)| rtdb_format::Retirement::of(record))
-                    .collect::<std::collections::BTreeSet<_>>();
-                if !retirements.is_empty() {
-                    let entry = value.table_catalog().require_entry(&table)?;
-                    rtdb_fold_persisted::io::retire_derived(publisher, entry, base, retirements.into_iter().collect()).await?;
-                }
-            }
+        for (table, retirements) in uncovered_records(&value, &self.derived_builders()) {
+            if retirements.is_empty() { continue; }
+            let entry = value.table_catalog().require_entry(&table)?;
+            rtdb_fold_persisted::io::retire_derived(publisher, entry, base, retirements).await?;
         }
         Ok(())
     }
@@ -273,35 +246,20 @@ impl DomainStorage {
     async fn build_artefact(
         &self, db_id: Uuid, root: JobRoot, job: &JobKind, store: &Arc<dyn ObjectStore>, cancellation: &CancellationToken,
     ) -> Result<Option<PublishRecord>> {
-        let JobKind::Artefact { table, kind, .. } = job else { return Ok(None); };
+        let JobKind::Artefact { kind, .. } = job else { return Ok(None); };
         let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(None); };
-        let view = HeldView::new(value.clone());
-        let read_ctx = ReadContext::foreground().with_held_view(view);
-        let bound_store = rtdb_unit_store::with_read_context(store, &read_ctx);
-        let Some((_, builder)) = self.artefact_builders(db_id, &bound_store)?.into_iter().find(|(name, _)| name == kind) else {
+        let builders = self.derived_builders();
+        let Some(builder) = builders.iter().find(|(id, _)| id.as_str() == kind).map(|(_, builder)| Arc::clone(builder)) else {
             return Err(unregistered(kind));
         };
-        let mut jobs = builder.repairs(&value, cancellation).await?;
-        jobs.extend(available_artefact_jobs(value.trie_catalog(), &builder.definitions(&value, cancellation).await?));
-        let Some(artefact) = jobs.into_iter().find(|offered| &offered.definition.table == table && job.names_artefact(offered)) else {
+        let Some(derived) = plan_derived_jobs(&value, &builders, &std::collections::BTreeSet::new(), &mut 0)
+            .into_iter().find(|offered| job.names_derived(offered)) else {
             return Ok(None);
         };
-        let base = value.head()?.catalog().at();
         let captured = Captured::new(cancellation);
-        let built = builder.build_derived(&artefact, ArtefactSource::Stored, &value, base, &captured, &captured.stop).await;
+        let built = build_derived_job(&derived, builder.as_ref(), &AtRoot(value), &captured, Arc::clone(store),
+            Arc::clone(&self.options.memory), &captured.stop).await;
         captured.take(built.map(drop))
-    }
-
-    async fn build_pass(
-        &self, db_id: Uuid, root: JobRoot, kind: &str, store: &Arc<dyn ObjectStore>, cancellation: &CancellationToken,
-    ) -> Result<Option<PublishRecord>> {
-        let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(None); };
-        let Some((_, builder)) = self.artefact_builders(db_id, store)?.into_iter().find(|(name, _)| name == kind) else {
-            return Err(unregistered(kind));
-        };
-        let captured = Captured::new(cancellation);
-        let built = builder.maintain_independent(&AtRoot(value), &captured, (CURRENT_STORAGE_VERSION, StorageEpoch(0)), &captured.stop).await;
-        captured.take(built)
     }
 }
 
@@ -338,7 +296,6 @@ impl DomainStorage {
         let built = match job {
             JobKind::Compaction { table, output } => self.build_compaction(db_id, root, ledger, table, output, store, cancellation).await?,
             JobKind::Artefact { .. } => self.build_artefact(db_id, root, job, store, cancellation).await?,
-            JobKind::Pass { kind } => self.build_pass(db_id, root, kind, store, cancellation).await?,
         };
         if built.is_some() {
             publication.keys.publish().await?;

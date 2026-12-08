@@ -30,7 +30,7 @@ use rtdb_value::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::{SearchAccelerator, SearchArtefacts, SearchDefinition, definitions_in};
+use crate::{SearchAccelerator, SearchDefinition, definitions_in};
 
 const LIVE_POSTING_BYTES: usize = 64 << 20;
 const LIVE_PAGE_ROWS: u32 = 1024;
@@ -166,7 +166,7 @@ impl LivePostingPage {
             if let (event, PutText::Utf8(text)) = column.read(offset)? {
                 texts[(row - from) as usize] = Some(LiveText {
                     text,
-                    integer_id: crate::lane::integer_sql_id(&event),
+                    integer_id: integer_sql_id(&event),
                 });
             }
             Ok(true)
@@ -509,10 +509,6 @@ impl SearchRuntime {
         Arc::new(SearchAccelerator::with_runtime(Arc::clone(self)))
     }
 
-    pub fn artefacts(self: &Arc<Self>) -> Arc<SearchArtefacts> {
-        Arc::new(SearchArtefacts::new(Arc::clone(self)))
-    }
-
     /// Reads the search declarations directly from `read`'s captured table catalog (no cache or clock).
     pub async fn definitions(
         &self,
@@ -736,5 +732,12 @@ impl SearchRuntime {
                 Ok(true)
             }
         })
+    }
+}
+
+fn integer_sql_id(event: &rtdb_format::event::EventRef<'_>) -> Option<i64> {
+    match event.put_identity().ok().flatten() {
+        Some(rtdb_columnar::EntityIdRef::Integer(id)) => Some(id),
+        _ => None,
     }
 }

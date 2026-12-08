@@ -25,7 +25,7 @@ use rtdb_unit_store::{HeldView, LocalFile, ObjectStore, ReadContext, ReadReserva
 use rtdb_value::{error::{AnomalyKind, Result}, time::EventOp, id::{Iid, StatsSeed, TableRef}, logical::{LogicalType, RunEndWidth, ScalarType}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::{CompactionExecutor, CompactionJob, RecencyMode};
-use rtdb_fold_persisted::derived::SnapshotSource;
+use crate::SnapshotSource;
 use rtdb_fold_persisted::io::{open_input, read_page};
 use rtdb_unit_store::artefact_io::{download_to, read_input_bytes, try_reserve_input_read};
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion, ScratchWriter as SpillWriter};
@@ -51,13 +51,13 @@ impl Default for MergeConfig {
 #[derive(Clone)]
 pub struct SegmentCompactor {
     pub(crate) store: Arc<dyn ObjectStore>,
-    snapshots: Arc<dyn SnapshotSource<PartitionValue>>,
+    snapshots: Arc<dyn SnapshotSource>,
     pub(crate) memory: Arc<MemoryBudget>,
     pub(crate) config: MergeConfig,
 }
 
 impl SegmentCompactor {
-    pub fn new(store: Arc<dyn ObjectStore>, snapshots: Arc<dyn SnapshotSource<PartitionValue>>, memory: Arc<MemoryBudget>,
+    pub fn new(store: Arc<dyn ObjectStore>, snapshots: Arc<dyn SnapshotSource>, memory: Arc<MemoryBudget>,
         config: MergeConfig) -> Result<Self> {
         if config.page_size == 0 || config.temporary_byte_limit == 0 { return Err(crate::invalid("Compaction page size and temporary byte limit must be positive")); }
         Ok(Self { store, snapshots, memory, config })

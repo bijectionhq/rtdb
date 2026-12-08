@@ -9,7 +9,6 @@ mod accelerate;
 mod definition;
 mod file;
 mod kmeans;
-mod lane;
 mod nearest;
 pub mod plugin;
 mod probe;
@@ -19,7 +18,6 @@ mod rows;
 
 pub use accelerate::VectorAccelerator;
 pub use definition::{Approximate, CatalogDefinition, Definitions, KIND, Method, VectorDefinition, definitions_in};
-pub use lane::{VectorArtefacts, stage_native_generation};
 pub use nearest::{HeldVectorOverlay, NativeNearest, NearestQuery};
 pub use plugin::{DESCRIPTOR as VECTOR_DESCRIPTOR, VECTOR_FORMAT, VECTOR_KIND, VectorSpec, scalar_defs, vector_plugin};
 pub use readiness::mounted_native_definition;

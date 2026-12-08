@@ -6,7 +6,6 @@
 pub mod accelerate;
 pub mod definitions;
 pub mod file;
-pub mod lane;
 #[allow(dead_code)]
 mod member_bounds;
 pub mod plugin;
@@ -22,7 +21,6 @@ pub use file::{
     build_packed_search_tree, match_phrase, read_term_header, read_term_postings, spec_digest,
     term_bound,
 };
-pub use lane::{KIND, SearchArtefacts};
 pub use plugin::{
     ClaimStatistics, DESCRIPTOR as SEARCH_DESCRIPTOR, SEARCH_FORMAT, SEARCH_KIND,
     ScorerStatistics, SearchClaimPayload, SearchSpec, search_plugin,

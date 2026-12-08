@@ -136,9 +136,7 @@ pub fn domain_storage(
         wall: Arc::clone(effects.wall()),
         memory: memory.scope(),
         disposal_pace: settings.collection_interval,
-        derived_kinds: rtdb_fold_persisted::derived::DerivedKinds::new(
-            crate::node_assembly::default_artefact_kinds(),
-        )?,
+        derived_kinds: crate::node_assembly::default_derived_kinds()?,
         read_cache: cache.cloned(),
         plaintext_tier,
         lineage_secrets,

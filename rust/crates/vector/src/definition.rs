@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::object_keys::ArtefactId;
-use rtdb_fold_persisted::derived::ArtefactDefinition;
 use rtdb_format::derived::IndexDeclaration;
 use rtdb_query::{DatabaseSnapshot, QueryContext};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, instant_text::Instant};
@@ -80,14 +79,6 @@ impl VectorDefinition {
     /// The artefact ID: the definition's ordinal, its method and the file layout.
     pub fn artefact_id(&self) -> ArtefactId {
         ArtefactId::new(self.ordinal, format!("{}f{}", self.approximate.method.name(), FILE_VERSION))
-    }
-
-    /// Generations cover current tries; history and temporal ranges take the exact route.
-    pub fn artefact(&self) -> ArtefactDefinition {
-        ArtefactDefinition {
-            table: self.table.clone(), kind: KIND.into(), id: self.artefact_id(), version: self.generation,
-            historical: false, group_bytes: None, packed: false,
-        }
     }
 
     /// The columns a generation build projects from each put.

@@ -21,7 +21,7 @@ use rtdb_columnar::object_keys::{ArtefactOwner, BUILT_IN_ARTEFACT_ORDINAL, TrieK
 use rtdb_fold_persisted::{
     PartitionValue,
     derived::{
-        ArtefactPublisher, DerivedBuilder, DerivedStager, OwnerEvents, SnapshotSource, StagedDerived, StagedObject,
+        DerivedBuilder, DerivedPublisher, DerivedStager, OwnerEvents, StagedDerived, StagedObject,
         entity_history::{DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR, EntityHistoryBuilder},
     },
     catalog::{CatalogTrie, TrieState},
@@ -45,7 +45,7 @@ use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    CompactionFailure, CompactionObserver, LoggingCompactionObserver,
+    CompactionFailure, CompactionObserver, LoggingCompactionObserver, SnapshotSource,
     driver::Completion,
     merge::{PrimaryData, primary_data_budget},
 };
@@ -121,9 +121,9 @@ impl DerivedLaneHandle {
 /// One Active Object per placed database driving all derived builds (intrinsic entity history plus registered plug-ins).
 pub struct DerivedLane {
     database: String,
-    snapshots: Arc<dyn SnapshotSource<PartitionValue>>,
+    snapshots: Arc<dyn SnapshotSource>,
     builders: BTreeMap<KindId, Arc<dyn DerivedBuilder>>,
-    publisher: Arc<dyn ArtefactPublisher>,
+    publisher: Arc<dyn DerivedPublisher>,
     store: Arc<dyn ObjectStore>,
     memory: Arc<MemoryBudget>,
     observer: Arc<dyn CompactionObserver>,
@@ -142,9 +142,9 @@ impl DerivedLane {
     #[expect(clippy::too_many_arguments, reason = "explicit dependency injection for one database's lane")]
     pub fn new(
         database: impl Into<String>,
-        snapshots: Arc<dyn SnapshotSource<PartitionValue>>,
+        snapshots: Arc<dyn SnapshotSource>,
         plugins: impl IntoIterator<Item = Arc<dyn DerivedBuilder>>,
-        publisher: Arc<dyn ArtefactPublisher>,
+        publisher: Arc<dyn DerivedPublisher>,
         store: Arc<dyn ObjectStore>,
         memory: Arc<MemoryBudget>,
         parallelism: usize,
@@ -267,7 +267,21 @@ impl DerivedLane {
                     let memory = Arc::clone(&self.memory);
                     let token = workers.clone();
                     running.push(async move {
-                        let outcome = execute_job(&job, builder.as_ref(), snapshots.as_ref(), publisher.as_ref(), store, memory, &token).await;
+                        let outcome = build_derived_job(&job, builder.as_ref(), snapshots.as_ref(), publisher.as_ref(), store, memory, &token)
+                            .await
+                            .and_then(|decision| match decision {
+                                None
+                                | Some(Decision::Applied
+                                | Decision::AlreadyApplied
+                                | Decision::InputNotLive(_)
+                                | Decision::TableRetired
+                                | Decision::ErasedSincePlan(_)
+                                | Decision::TaintedInput { .. }) => Ok(()),
+                                Some(refused) => Err(Anomaly::fault(
+                                    "rtdb.maintenance/derived-refused",
+                                    format!("The catalog refused a derived publication: {refused:?}"),
+                                )),
+                            });
                         (job, outcome)
                     }.boxed());
                 }
@@ -553,15 +567,22 @@ async fn read_owner_events(
     })
 }
 
-async fn execute_job(
+/// Builds one planned derived job through its passive builder port and publishes the record through `publisher`, the
+/// one build path of every derived kind: a database's [`DerivedLane`] runs it on its own task, and a domain worker runs
+/// it against the fixed root a job request names (K-20, K-21).
+///
+/// Publishes only while `over` still matches the database's resolved view of the owner (X8''', X8''''); a build whose
+/// view was superseded meanwhile publishes nothing and answers `None`. The catalog's decision on the publication is
+/// returned, so the caller decides which outcomes it accepts.
+pub async fn build_derived_job(
     job: &DerivedJob,
     builder: &dyn DerivedBuilder,
-    snapshots: &dyn SnapshotSource<PartitionValue>,
-    publisher: &dyn ArtefactPublisher,
+    snapshots: &dyn SnapshotSource,
+    publisher: &dyn DerivedPublisher,
     store: Arc<dyn ObjectStore>,
     memory: Arc<MemoryBudget>,
     cancellation: &CancellationToken,
-) -> Result<()> {
+) -> Result<Option<Decision>> {
     let snapshot = snapshots.snapshot();
     let base = snapshot.head()?.catalog().at();
     let entry = snapshot.table_catalog().require_entry(&job.table)?.clone();
@@ -579,7 +600,7 @@ async fn execute_job(
             .is_some_and(|trie| trie.state == TrieState::Live && trie.owner_view() == job.owner_view)
     });
     if !still_matches_view {
-        return Ok(());
+        return Ok(None);
     }
 
     let descriptor = builder.descriptor();
@@ -605,7 +626,7 @@ async fn execute_job(
         read_pattern: Some(read_pattern),
         ..Default::default()
     };
-    let decision = publish_derived_file(
+    publish_derived_file(
         DerivedOutput::Unit(store.as_ref()),
         publisher,
         &TriePublication(snapshot.trie_catalog().as_ref()),
@@ -618,19 +639,7 @@ async fn execute_job(
             length: built.object.length,
             record,
         },
-    ).await?;
-    match decision {
-        Decision::Applied
-        | Decision::AlreadyApplied
-        | Decision::InputNotLive(_)
-        | Decision::TableRetired
-        | Decision::ErasedSincePlan(_)
-        | Decision::TaintedInput { .. } => Ok(()),
-        refused => Err(Anomaly::fault(
-            "rtdb.maintenance/derived-refused",
-            format!("The catalog refused a derived publication: {refused:?}"),
-        )),
-    }
+    ).await.map(Some)
 }
 
 #[cfg(test)]

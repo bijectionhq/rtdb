@@ -9,8 +9,7 @@ use crate::log_cell::LogCell;
 use rtdb_writer::{DomainOptions, DomainStorage, WriterHandle};
 use rtdb_erasure::{ByReachability, Collector};
 
-use rtdb_fold_persisted::PartitionValue;
-use rtdb_fold_persisted::derived::ArtefactKind;
+use rtdb_fold_persisted::derived::DerivedBuilder;
 use rtdb_fold_persisted::catalog::Limits;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::keyrings::L_KEY;
@@ -44,10 +43,10 @@ impl TestCell {
         Self::building(store, clock, Vec::new())
     }
 
-    /// [`Self::over`], whose writers' job passes also build `artefact_kinds`.
+    /// [`Self::over`], whose writers' job passes also build the plug-in `builders`.
     pub fn building(
         store: Arc<dyn ObjectStore>, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
-        artefact_kinds: Vec<Arc<dyn ArtefactKind<PartitionValue>>>,
+        builders: Vec<Arc<dyn DerivedBuilder>>,
     ) -> Self {
         struct ClosureWall(Arc<dyn Fn() -> Timestamp + Send + Sync>);
         impl rtdb_effects::WallClock for ClosureWall {
@@ -66,7 +65,7 @@ impl TestCell {
             memory: Arc::clone(&memory),
             buffer_bytes: 1 << 20,
             disposal_pace: Duration::from_secs(5 * 60),
-            derived_kinds: rtdb_fold_persisted::derived::DerivedKinds::new(artefact_kinds).unwrap(),
+            derived_kinds: rtdb_fold_persisted::derived::DerivedKinds::new(builders).unwrap(),
             read_cache: None,
             plaintext_tier: rtdb_unit_store::unit_store::PlaintextTier::Off,
             lineage_secrets: Arc::new(rtdb_keys::memory::FixedLineageSecret),

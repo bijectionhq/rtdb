@@ -18,13 +18,12 @@ use rtdb_value::coord::WriterEpoch;
 use rtdb_unit_store::crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, log_record::{Record, shard::ShardRecord}};
 use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Transact, Lookup, TransactState, TransactionRecord, TxKey, read_until};
-use rtdb_fold_persisted::{PartitionValue, head::HeadState};
-use rtdb_fold_persisted::derived::{ArtefactBuilder, ArtefactSource};
+use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::catalog::{Admission, Decision as CatalogDecision, PublicationRequest, UnpublishedBudget};
 use rtdb_fold_persisted::meta::{FoldMetaEffect};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 use rtdb_source_state::{HaltedReason, SourceBinding};
-use rtdb_maintenance::{CapRewrite, available_artefact_jobs};
+use rtdb_maintenance::CapRewrite;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
@@ -495,26 +494,6 @@ impl WriterHandle {
             .request(|reply| Submission::Control(Box::new(ports::WriterControl::PlannedHead { cut, reply })))
             .await?;
         Ok((head, self.planned(mark)))
-    }
-
-    /// Builds every derived file `builders` lack over the writer's confirmed head and publishes each through its write
-    /// pipeline, ordered between writes like a flush cut, planned against the erase ledgers the head reads under.
-    /// A publication the catalog does not apply, as when compaction superseded the trie meanwhile, leaves an orphan for
-    /// collection rather than failing the pass.
-    pub async fn build_derived(&self, builders: &[Arc<dyn ArtefactBuilder<PartitionValue>>], cancellation: &CancellationToken) -> Result<()> {
-        if builders.is_empty() { return Ok(()); }
-        let (head, publisher) = self.planned_head().await?;
-        let tables = head.catalog().tables().cloned().collect::<Vec<TableRef>>();
-        let head = head.make_resident(&tables).await?;
-        let base = head.catalog().at();
-        let value = Arc::new(PartitionValue::at_head(&head, None, Default::default()));
-        for builder in builders {
-            let definitions = builder.retained_definitions(&builder.definitions(&value, cancellation).await?);
-            for job in available_artefact_jobs(value.trie_catalog(), &definitions) {
-                builder.build_derived(&job, ArtefactSource::Stored, &value, base, &publisher, cancellation).await?;
-            }
-        }
-        Ok(())
     }
 
     /// Settles and withdraws the writer between append groups; the caller then ends the writer epoch.

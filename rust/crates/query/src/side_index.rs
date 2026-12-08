@@ -293,6 +293,11 @@ impl SideIndexes {
         self.plugins.get(kind).map(|plugin| plugin.builder.as_ref())
     }
 
+    /// Every registered plug-in's builder port, by kind: what a domain's derived lanes build (K-21).
+    pub fn builders(&self) -> impl Iterator<Item = Arc<dyn DerivedBuilder>> + '_ {
+        self.plugins.values().map(|plugin| Arc::clone(&plugin.builder))
+    }
+
     pub fn claim_providers(&self) -> Vec<&dyn ClaimProvider> {
         self.plugins.values().map(|plugin| plugin.claims.as_ref()).collect()
     }
