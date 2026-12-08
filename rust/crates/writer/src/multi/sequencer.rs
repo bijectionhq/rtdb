@@ -6,7 +6,7 @@
 //! Each grant names `(shard, epoch, home epoch)` (V9).
 //!
 //! At N = 1 the grant is an in-process call for one transaction at a time, and it returns exactly today's reservation:
-//! the version of the writer's next log position, the next one too for a timed or funded terminal, and the time the
+//! the version of the writer's next log position, the next one too for a framed grant, and the time the
 //! decision assigned itself before the sequencer granted times. The database-wide predecessor is then the home
 //! pipeline's own, and the epochs are the writer's, constant while it holds the log. Aligned mode is the only mode: every
 //! granted version is its record's log position plus the stream's offset `d`, which the grant checks.
@@ -21,7 +21,7 @@ use rtdb_log::frame_header::FrameCoordinates;
 use rtdb_tx::{system_time::{self, TimeReq}, transact::{Frame, GrantedTime}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
-/// How many versions one transaction takes: its own, and the adjacent one of a timed or funded terminal.
+/// How many versions one transaction takes: its own, and the adjacent one of a framed grant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Slots {
     One,
@@ -218,7 +218,7 @@ impl Sequencer {
         self.last = self.last.max(last);
     }
 
-    /// Resumes after `last`: the writer's state was rebuilt from the log, or a `Refuse` freed every version after it.
+    /// Resumes after `last`: the writer's state was rebuilt from the log, or a framed cross-shard grant's unused versions were freed.
     pub(super) fn resume(&mut self, last: Version) {
         self.last = last;
     }
@@ -308,8 +308,8 @@ mod tests {
     }
 
     /// `grant_aligned_is_reserve`: at N = 1, granting each arrived transaction in turn returns today's reservation,
-    /// over random workloads of plain, timed and funded transactions, control records that take a log position
-    /// between them, decisions that take nothing, `Refuse`s that free the versions after a terminal, and offsets `d`.
+    /// over random workloads of plain and framed transactions, control records that take a log position
+    /// between them, decisions that take nothing, freed versions after a terminal, and offsets `d`.
     #[test]
     fn a_grant_at_n1_is_todays_reservation() {
         for seed in 1..=64u64 {
@@ -328,7 +328,7 @@ mod tests {
                         continue;
                     }
                     1 if last_terminal.is_some() => {
-                        // A `Refuse` freed every version after the terminal.
+                        // Freed versions after the terminal.
                         let terminal: Version = last_terminal.take().unwrap();
                         today.next = Lsn(stream.own_lsn(terminal).unwrap().0 + 1);
                         sequencer.resume(terminal);

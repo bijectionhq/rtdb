@@ -21,7 +21,7 @@
 //! ending lands (home's [`SlotLedger`](super::super::slots)), so no later work of its can see or miss the slot's writes.
 //!
 //! A definition, a custody change or any other operation only home runs is a global record (V6), never a cross-shard
-//! transaction, and a timed write's `v + 1` would be its terminal's, not the `Settle`'s: both stay refused
+//! transaction, and a timed global is one record judged at ordering, which an expired deadline refuses and ships nothing: both stay refused
 //! [`SHARD_CROSS_SHARD`](super::super::SHARD_CROSS_SHARD) where they reach another shard. At N = 1 no writer has peers,
 //! every key is its own, and none of this runs.
 

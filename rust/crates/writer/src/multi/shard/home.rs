@@ -1359,7 +1359,8 @@ impl Home {
                     if ask.shard == ShardId::HOME {
                         for (grant, ask) in grants.iter().zip(&ask.asks) {
                             if ask.global {
-                                // A timed write's effects take hold at its terminal: the gate stays shut through it.
+                                // A global write's effects take hold when it commits: the gate stays shut through its version (and a framed
+                                // grant's second one, which a plain ask never takes).
                                 state.armed.insert(grant.version);
                                 state.armed.extend(grant.terminal);
                             }

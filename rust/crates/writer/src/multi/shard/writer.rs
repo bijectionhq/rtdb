@@ -18,11 +18,11 @@
 //! Each kind of write runs through the same batch ([`ShardRequest`]): an ordinary transaction or a granted serving
 //! write whose grant is checked at its admission.
 //!
-//! A timed write takes a framed grant `(v, v + 1)` and ends its batch. Its original is appended at `v`; its terminal is
-//! decided by the keepers' witness `hi` at the append that held the original, which home returns with the bound (§5),
-//! and appended at `v + 1`. Home's own timed write may write a global record: home owns every global record, so it is a
-//! home transaction like any other. Its grant keeps the V6 gate shut through `v + 1`, and home ships it to the other
-//! shards at its `Settle`, or not at all on a `Refuse`.
+//! A timed write is one record at one version `v`, judged at ordering against its deadline, and ends its batch. An
+//! expired timed write is one receipted refusal at `v`; an expired timed global refuses and ships nothing. Home's own
+//! timed write may write a global record: home owns every global record, so it is a home transaction like any other.
+//! Its grant keeps the V6 gate shut through `v`, and home ships it to the other shards once it commits. There is no
+//! second terminal record, and no `Settle`/`Refuse` pair for a timed write.
 //!
 //! The writer opens its batch's claims before the grant and verifies each against the places it owns at the head it
 //! decides at. With peers it reads a claim's footprint on every shard at the version below its decision's; without, a
@@ -295,8 +295,8 @@ impl ShardWriter {
         self.run(&requests).await
     }
 
-    /// Runs `requests` and answers each, in order. A timed write ends its batch, so no later decision of the batch
-    /// assumes its terminal; an adapter submission runs alone.
+    /// Runs `requests` and answers each, in order. A timed write is one record, judged at ordering, and ends its
+    /// batch, so no later decision of the batch assumes its judgement; an adapter submission runs alone.
     pub async fn run(&mut self, requests: &[ShardRequest]) -> Vec<Result<Receipt>> {
         let mut replies = Vec::with_capacity(requests.len());
         let mut batch = Vec::new();
@@ -369,8 +369,8 @@ impl ShardWriter {
             }
         }
         let mut receipts = Vec::new();
-        // Why a request committed without its receipt, or resolved as not landed, has none: its timed write's terminal
-        // failed, or its submission's outcome was lost and the reopen found it not appended.
+        // Why a request committed without its receipt, or resolved as not landed, has none: its timed write's single
+        // record failed to commit, or its submission's outcome was lost and the reopen found it not appended.
         let mut terminal_error = None;
         // Settles when the attempt ends, after its frames are acknowledged or its versions released (O-M1).
         let _requested = (!admitted.is_empty()).then(|| self.progress.request());
@@ -433,7 +433,7 @@ impl ShardWriter {
         }
         planned.into_iter().zip(requests).map(|(planned, ready)| match planned {
             Some(Planned::Reply(reply)) => Ok(reply),
-            // A request committed without its receipt fails alone: its timed write's terminal failed.
+            // A request committed without its receipt fails alone: its timed write's single record failed.
             Some(Planned::Frame { version, .. }) => Ok(receipts.iter()
                 .position(|receipt| receipt.basis.position() == version.0 && receipt.key == ready.transact.key)
                 .map(|found| receipts.swap_remove(found))
@@ -579,7 +579,7 @@ impl ShardWriter {
     /// passes once home appended a frame on its behalf that it has not folded (SHARD-v1 §6.8).
     pub(crate) fn stream_through(&self) -> Version { self.stream_applied() }
 
-    /// The last version of this writer's own stream it has applied or noted: a pending timed original leaves the cut
+    /// The last version of this writer's own stream it has applied or noted: an appended frame not yet applied leaves the cut
     /// below it, and the last frame noted covers it.
     fn stream_applied(&self) -> Version {
         let applied = Version(self.pipeline.durable().cut().basis.position());
@@ -841,7 +841,7 @@ impl ShardWriter {
 }
 
 /// The transaction record the committed frame at `version` of a shard's own stream folds, and the version it folds at:
-/// a transaction or a timed write's terminal at the frame's own version, and a cross-shard share at its slot's
+/// a transaction, timed or not, at the frame's own version, and a cross-shard share at its slot's
 /// (SHARD-v1 §6), the transaction's one serialization point on every participant. `None` for a record that folds no
 /// transaction: a slot, a coordinator's settle and a void fold nothing. A share writes the transaction's receipt row only
 /// where `own`, by `head`'s placement map, owns the transaction's anchor ([`rtdb_tx::log_entry::share_for`]).
