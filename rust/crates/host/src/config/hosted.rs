@@ -29,9 +29,6 @@ fn check_value(value: &Yaml, fields: &Value) -> Result<()> {
 
     match (value, fields) {
         (Yaml::Null, _) => Ok(()),
-        (Yaml::Tagged(value), Value::Bool(true)) if value.tag == "Env" => {
-            rtdb_format::config::scalar_string(&value.value, "!Env").map(|_| ())
-        }
         (Yaml::Bool(_) | Yaml::Number(_) | Yaml::String(_), Value::Bool(true)) => Ok(()),
         (Yaml::Mapping(values), Value::Object(keys)) => {
             for (name, value) in values {
@@ -58,10 +55,10 @@ mod tests {
         for yaml in [
             "query: {spillLimitBytes: 123}",
             "compactor: {threads: 2}",
-            "server: {ssl: {certificate: /tls/certificate.pem, privateKey: !Env RTDB_TLS_KEY}}",
+            "server: {ssl: {certificate: /tls/certificate.pem, privateKey: /tls/key.pem}}",
             "authn: !UserList {users: {principal: !BCrypt fixture}}",
             "remotes: {source: !S3 {accessKey: access, secretKey: secret}}",
-            "domainStorage: {collectionInterval: !Env INTERVAL, plaintextCache: {memoryBytes: 1024}}",
+            "domainStorage: {collectionInterval: PT10S, plaintextCache: {memoryBytes: 1024}}",
             "peerCache: {enabled: false, timeout: PT1S}",
         ] {
             check(&parse_yaml(yaml).unwrap()).unwrap();
@@ -78,6 +75,8 @@ mod tests {
             "log: !Local {path: /log}",
             "storage: !Local {path: /objects}",
             "log: !Env LOG",
+            "domainStorage: {collectionInterval: !Env INTERVAL}",
+            "server: {ssl: {certificate: /tls/certificate.pem, privateKey: !Env RTDB_TLS_KEY}}",
             "domainStorage: {keyService: {kmsKeyId: arn}}",
             "domainStorage: {domain: pool, keyService: {files: /keys}}",
             "domainStorage: {bucket: data}",

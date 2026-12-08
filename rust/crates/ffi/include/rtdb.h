@@ -74,6 +74,11 @@ typedef struct RtdbAbi {
         const uint8_t *properties, size_t properties_length,
         RtdbHandle *out, RtdbHandle *scope, RtdbHandle *error);
 
+    int32_t (*database_open_ephemeral)(
+        const uint8_t *name, size_t name_length,
+        size_t memory_bytes,
+        RtdbHandle *out, RtdbHandle *error);
+
     int32_t (*database_serving_scope)(RtdbHandle database, RtdbHandle *out, RtdbHandle *error);
     int32_t (*database_pgwire_port)(RtdbHandle database, int32_t *out, RtdbHandle *error);
     int32_t (*database_pgwire_client_host)(RtdbHandle database, uint8_t *out, size_t capacity, size_t *length, RtdbHandle *error);

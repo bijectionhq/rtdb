@@ -23,6 +23,7 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
 
 use crate::deployment::Deployment;
+use crate::secret::{Environment, resolve_engine_secrets};
 
 /// The document a process runs from.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -153,12 +154,23 @@ fn enabled() -> bool { true }
 pub const INVALID_CONFIG: &str = "rtdb.deploy/invalid-config";
 
 impl Config {
-    /// Decodes and checks a document.
+    /// Decodes and checks a document against an empty environment map (no `SecretRef::Env` lookups succeed).
     pub fn decode(text: &str) -> Result<Self> {
-        let config: Self = serde_yaml::from_str(text).map_err(|error| invalid(format!("Invalid configuration: {error}")))?;
+        Self::decode_with_environment(text, &Environment::empty())
+    }
+
+    /// Decodes and checks a document, resolving [`SecretRef`](crate::secret::SecretRef) values on secret engine fields
+    /// against `environment` and refusing environment references everywhere else (Pass O §3.3, N18).
+    pub fn decode_with_environment(text: &str, environment: &Environment) -> Result<Self> {
+        let mut config: Self = serde_yaml::from_str(text).map_err(|error| invalid(format!("Invalid configuration: {error}")))?;
         config.deployment.validate()?;
         if matches!(config.deployment, Deployment::Local(_)) {
             config.process.require_loopback()?;
+        }
+        match &mut config.process {
+            Process::Node(node) => resolve_engine_secrets(&mut node.engine, environment)?,
+            Process::Worker(worker) => resolve_engine_secrets(&mut worker.engine, environment)?,
+            Process::Ingress(_) | Process::Control(_) => {}
         }
         Ok(config)
     }

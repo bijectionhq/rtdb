@@ -149,3 +149,45 @@ fn ingress_and_control_configs_produce_their_role_specs() {
     let ProcessSpec { role: Role::Control(sections) } = control.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Control") };
     assert_eq!(sections.listen, "127.0.0.1:3005".parse().unwrap());
 }
+
+#[test]
+fn only_secret_engine_fields_accept_secret_refs_against_the_supplied_environment() {
+    use std::collections::BTreeMap;
+    use crate::secret::{Environment, INVALID_SECRET_REF};
+
+    let secret_dir = tempfile::tempdir().unwrap();
+    let pw_file = secret_dir.path().join("root.pw");
+    std::fs::write(&pw_file, "file-secret\n").unwrap();
+
+    let with_env_secret = CLOUD.replace(
+        "      server: {host: 127.0.0.1, port: 0}\n",
+        "      server: {host: 127.0.0.1, port: 0}\n      authn: !SingleRootUser {password: {env: ROOT_PW}}\n",
+    );
+    // Default Config::decode passes an empty environment map, refusing SecretRef::Env.
+    assert_eq!(Config::decode(&with_env_secret).unwrap_err().code, INVALID_SECRET_REF);
+
+    let env = Environment::from_map(BTreeMap::from([("ROOT_PW".into(), "env-secret".into())]));
+    let decoded = Config::decode_with_environment(&with_env_secret, &env).unwrap();
+    let Process::Node(node) = &decoded.process else { panic!("expected node") };
+    let Yaml::Tagged(authn) = node.engine.get("authn").unwrap() else { panic!("expected tagged authn") };
+    assert_eq!(authn.value.get("password").and_then(Yaml::as_str), Some("env-secret"));
+    assert!(decoded.spec(UNIX_EPOCH).is_ok());
+
+    let with_file_secret = CLOUD.replace(
+        "      server: {host: 127.0.0.1, port: 0}\n",
+        &format!("      server: {{host: 127.0.0.1, port: 0}}\n      authn: !SingleRootUser {{password: {{file: {}}}}}\n", pw_file.display()),
+    );
+    let decoded = Config::decode(&with_file_secret).unwrap();
+    let Process::Node(node) = &decoded.process else { panic!("expected node") };
+    let Yaml::Tagged(authn) = node.engine.get("authn").unwrap() else { panic!("expected tagged authn") };
+    assert_eq!(authn.value.get("password").and_then(Yaml::as_str), Some("file-secret"));
+    assert!(decoded.spec(UNIX_EPOCH).is_ok());
+
+    // Non-secret fields refuse !Env and !File even when the variable exists in the environment map.
+    let non_secret = CLOUD.replace(
+        "      server: {host: 127.0.0.1, port: 0}\n",
+        "      server: {host: !Env HOST, port: 0}\n",
+    );
+    let env_with_host = Environment::from_map(BTreeMap::from([("HOST".into(), "127.0.0.1".into())]));
+    assert_eq!(Config::decode_with_environment(&non_secret, &env_with_host).unwrap_err().code, INVALID_SECRET_REF);
+}

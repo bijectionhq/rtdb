@@ -9,3 +9,4 @@ pub mod config;
 pub mod deployment;
 pub mod iam;
 pub mod providers;
+pub mod secret;

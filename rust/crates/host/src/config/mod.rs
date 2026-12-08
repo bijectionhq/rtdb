@@ -175,16 +175,15 @@ impl NodeConfiguration {
 
     pub fn from_yaml(text: &str, wall: std::time::SystemTime) -> Result<Self> { Self::from_yaml_with_environment(text, &|name| std::env::var(name).ok(), false, wall) }
     /// A node's or worker's engine settings, the `engine` mapping of its configuration document. They name no medium:
-    /// the deployment does. A null mapping takes every default.
+    /// the deployment does, and `rtdb-deploy` resolves [`SecretRef`]s on secret fields before calling here. No ambient
+    /// process environment variable is consulted (Pass O §3.3, N18). A null mapping takes every default.
     #[cfg(feature = "multi")]
     pub fn from_engine(mut value: Yaml, wall: std::time::SystemTime) -> Result<Self> {
-        let environment = |name: &str| std::env::var(name).ok();
         if value.is_null() { value = Yaml::Mapping(Default::default()); }
         reject_retired_compactor_setting(&value)?;
         reject_java_keystore(&value)?;
         hosted::check(&value)?;
-        resolve_env_vars(&mut value, &environment)?;
-        Self::from_value(value, &environment, false, wall)
+        Self::from_value(value, &|_| None, false, wall)
     }
 
     pub fn from_ingest_yaml(text: &str, wall: std::time::SystemTime) -> Result<Self> { Self::from_yaml_with_environment(text, &|name| std::env::var(name).ok(), true, wall) }

@@ -81,10 +81,11 @@ impl Arguments {
         self.required(name)?.parse().map_err(|_| usage(format!("--{name} must be a number")))
     }
 
-    /// The configuration document `--config` names.
+    /// The configuration document `--config` names, resolving `SecretRef::Env` fields against the process environment.
     pub(crate) fn config(&self) -> Result<rtdb_deploy::config::Config> {
         let path = self.required("config")?;
-        rtdb_deploy::config::Config::decode(&std::fs::read_to_string(path).map_err(io)?)
+        let environment = rtdb_deploy::secret::Environment::from_process();
+        rtdb_deploy::config::Config::decode_with_environment(&std::fs::read_to_string(path).map_err(io)?, &environment)
     }
 
     /// An operator's trust anchors and identity: `--trust`, and `--identity-url` or `--certificate` with

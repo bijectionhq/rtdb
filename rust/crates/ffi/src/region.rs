@@ -1,11 +1,48 @@
-use std::{future::Future, sync::{Arc, atomic::{AtomicBool, Ordering}}};
+use std::{future::Future, path::{Path, PathBuf}, sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering}}};
 use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_deploy::config::{Config, NodeProcess, Process};
 use rtdb_host::handle::{Attachment, HostHandle};
+use rtdb_host::memory::MemoryMedia;
+use rtdb_host::spec::{NodeSections, ProcessSpec, Role};
 use rtdb_host::ServerHandle;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::runtime::Runtime;
+
+static EPHEMERAL_SEQUENCE: AtomicU64 = AtomicU64::new(1);
+
+struct EphemeralDir(PathBuf);
+
+impl EphemeralDir {
+    fn create() -> Result<Self> {
+        let id = EPHEMERAL_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("rtdb-ffi-ephemeral-{}-{id}", std::process::id()));
+        std::fs::create_dir_all(&path)
+            .map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.ffi/tempdir", error.to_string()))?;
+        Ok(Self(path))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for EphemeralDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+struct EphemeralResources {
+    _media: MemoryMedia,
+    _cache_dir: EphemeralDir,
+}
+
+struct RunningNode {
+    attachment: Attachment,
+    driver: tokio::task::JoinHandle<Result<()>>,
+    ephemeral: Option<EphemeralResources>,
+}
 
 struct Admission { closing: AtomicBool, calls: RwLock<()> }
 
@@ -16,8 +53,8 @@ pub(crate) struct EmbeddedRegion {
     catalog: String,
     runtime: Runtime,
     handle: HostHandle,
-    /// The attached database and the node's running driver, until closed.
-    node: Mutex<Option<(Attachment, tokio::task::JoinHandle<Result<()>>)>>,
+    /// The attached database, the node's running driver, and any ephemeral memory media, until closed.
+    node: Mutex<Option<RunningNode>>,
     admission: Admission,
     _reservation: Arc<MemoryReservation>,
 }
@@ -48,6 +85,69 @@ impl EmbeddedRegion {
                 }
             }
         })?;
+        Self::finish_open(runtime, handle, attachment, driver, None)
+    }
+
+    /// Ephemeral entry point (Pass O §3.1, §3.2): takes no configuration document and assembles a cell of one over a
+    /// fresh, undecorated [`MemoryMedia::new`] on system effects, attaching `name` in-process.
+    pub(crate) fn open_ephemeral(name: &str, memory_bytes: usize) -> Result<Arc<Self>> {
+        blocking_caller()?;
+        if memory_bytes == 0 { return Err(super::invalid("A positive allocation limit is required")); }
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES)
+            .enable_all()
+            .build()
+            .map_err(|error| Anomaly::fault("rtdb.ffi/runtime", error.to_string()))?;
+        let name = name.to_owned();
+        let (handle, attachment, driver, ephemeral) = Self::run_on(&runtime, move || async move {
+            let effects = rtdb_effects::system::effects();
+            let now = effects.wall().now().to_system_time().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            let media = MemoryMedia::new(effects)?;
+            let providers = media.providers("local").await?;
+            let cache_dir = EphemeralDir::create()?;
+            let configuration = rtdb_host::config::NodeConfiguration::from_engine(
+                rtdb_format::config::parse_yaml("server: null\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}")?,
+                now,
+            )?;
+            let memory = configuration.execution_memory(memory_bytes)?;
+            let spec = ProcessSpec {
+                role: Role::Node(NodeSections {
+                    configuration,
+                    allocation_limit_bytes: memory_bytes,
+                    memory,
+                    limits: media.limits(),
+                    scale: rtdb_log::keeper::Scale::default(),
+                    peer: "127.0.0.1:0".parse().expect("loopback socket address"),
+                    client: "127.0.0.1:0".parse().expect("loopback socket address"),
+                    advertise_host: None,
+                    peer_cache: None,
+                    cache_dir: cache_dir.path().to_owned(),
+                    local_compaction: true,
+                    agent: rtdb_cell::agent::AgentOptions::default(),
+                    history_policy: rtdb_cell::records::HistoryPolicy::default(),
+                }),
+            };
+            let (handle, driver) = rtdb_host::assemble::assemble(spec, providers).await?;
+            let driver = tokio::spawn(driver.run());
+            match handle.attach(&name).await {
+                Ok(attachment) => Ok((handle, attachment, driver, EphemeralResources { _media: media, _cache_dir: cache_dir })),
+                Err(error) => {
+                    handle.kill();
+                    let _ = driver.await;
+                    Err(error)
+                }
+            }
+        })?;
+        Self::finish_open(runtime, handle, attachment, driver, Some(ephemeral))
+    }
+
+    fn finish_open(
+        runtime: Runtime,
+        handle: HostHandle,
+        attachment: Attachment,
+        driver: tokio::task::JoinHandle<Result<()>>,
+        ephemeral: Option<EphemeralResources>,
+    ) -> Result<Arc<Self>> {
         let server = attachment.session().clone();
         let reservation = match server.node().memory().reserve(std::mem::size_of::<Self>() + 8192) {
             Ok(reservation) => reservation,
@@ -55,19 +155,22 @@ impl EmbeddedRegion {
                 drop(attachment);
                 handle.shutdown();
                 let _ = runtime.block_on(driver);
+                drop(ephemeral);
                 return Err(error);
             }
         };
         let (name, catalog) = (attachment.name().to_owned(), attachment.catalog().to_owned());
         Ok(Arc::new(Self {
-            server, name, catalog, runtime, handle, node: Mutex::new(Some((attachment, driver))),
-            admission: Admission { closing: AtomicBool::new(false), calls: RwLock::new(()) }, _reservation: reservation,
+            server, name, catalog, runtime, handle,
+            node: Mutex::new(Some(RunningNode { attachment, driver, ephemeral })),
+            admission: Admission { closing: AtomicBool::new(false), calls: RwLock::new(()) },
+            _reservation: reservation,
         }))
     }
     pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { self.server.node().memory() }
     pub(crate) fn serving_scope_json(&self) -> Result<Vec<u8>> {
         let node = self.node.lock();
-        let scope = node.as_ref().ok_or_else(super::closed)?.0.serving_scope();
+        let scope = node.as_ref().ok_or_else(super::closed)?.attachment.serving_scope();
         serde_json::to_vec(scope).map_err(|error| Anomaly::fault("rtdb.ffi/serving-scope", error.to_string()))
     }
     /// The catalog name a session opens `name` under: only the attached database is served.
@@ -110,10 +213,12 @@ impl EmbeddedRegion {
         self.admission.closing.store(true, Ordering::Release);
         self.server.node().shutdown();
         let _drained = self.admission.calls.write();
-        if let Some((attachment, driver)) = self.node.lock().take() {
+        if let Some(RunningNode { attachment, driver, ephemeral }) = self.node.lock().take() {
             drop(attachment);
             self.handle.shutdown();
-            self.run(move || async move { driver.await.map_err(|error| Anomaly::fault("rtdb.ffi/task", error.to_string()))? })?;
+            let result = self.run(move || async move { driver.await.map_err(|error| Anomaly::fault("rtdb.ffi/task", error.to_string()))? });
+            drop(ephemeral);
+            result?;
         }
         Ok(())
     }

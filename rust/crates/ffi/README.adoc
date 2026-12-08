@@ -18,7 +18,8 @@ Errors cross `error_bytes` as `rtdb.error.v1.Error` protobuf bytes with typed `K
 == Embedded node and ownership
 
 `database_attach` takes a configuration document (`rtdb_deploy::config::Config`, YAML or JSON) whose process is a node and which leaves `memoryLimitBytes` to the call's `memory_bytes`.
-It opens the document's deployment through `rtdb_deploy::providers::providers`, assembles the node with `rtdb_host::assemble::assemble`, runs its `HostDriver` and attaches one named database in the node's pool through `HostHandle::attach`.
+It opens the document's deployment through `rtdb_deploy::providers::node_providers`, assembles the node with `rtdb_host::assemble::assemble`, runs its `HostDriver` and attaches one named database in the node's pool through `HostHandle::attach`.
+`database_open_ephemeral` takes no configuration document and assembles a cell of one over a fresh, undecorated `rtdb_host::memory::MemoryMedia::new(rtdb_effects::system::effects())`, attaching the named database in-process.
 `all-backends` enables the configured object-store backends on `rtdb_host`.
 Handles are monotonically allocated 64-bit identities; `retain` creates an alias, `release` invalidates one alias, and `close` tears down the underlying resource and reports teardown failures.
 `EmbeddedRegion` owns the Tokio runtime, the node's `HostHandle`, its `Attachment` and running driver, and an admission `RwLock` that drains admitted calls before shutting down the node.

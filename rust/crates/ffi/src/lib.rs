@@ -74,6 +74,11 @@ pub struct RtdbAbi {
         properties: *const u8, properties_length: usize,
         out: *mut u64, scope: *mut u64, error: *mut u64,
     ) -> i32,
+    pub database_open_ephemeral: unsafe extern "C" fn(
+        name: *const u8, name_length: usize,
+        memory_bytes: usize,
+        out: *mut u64, error: *mut u64,
+    ) -> i32,
     pub database_serving_scope: unsafe extern "C" fn(database: u64, out: *mut u64, error: *mut u64) -> i32,
     pub database_pgwire_port: unsafe extern "C" fn(database: u64, out: *mut i32, error: *mut u64) -> i32,
     pub database_pgwire_client_host: unsafe extern "C" fn(database: u64, out: *mut u8, capacity: usize, length: *mut usize, error: *mut u64) -> i32,
@@ -170,6 +175,7 @@ static ABI_V2: RtdbAbi = RtdbAbi {
     size: std::mem::size_of::<RtdbAbi>(),
     database_attach,
     database_attach_scoped,
+    database_open_ephemeral,
     database_serving_scope,
     database_pgwire_port,
     database_pgwire_client_host,
@@ -315,6 +321,20 @@ unsafe extern "C" fn database_attach_scoped(
                     Err(error)
                 }
             }
+        })
+    }
+}
+
+unsafe extern "C" fn database_open_ephemeral(
+    name: *const u8, name_length: usize, memory_bytes: usize, out: *mut u64, error: *mut u64,
+) -> i32 {
+    unsafe {
+        call(error, || {
+            let out = output(out)?;
+            *out = 0;
+            let region = region::EmbeddedRegion::open_ephemeral(text(name, name_length)?, memory_bytes)?;
+            *out = handles::insert(Handle::Database(Arc::new(region::DatabaseHandle(region))))?;
+            Ok(())
         })
     }
 }
