@@ -11,6 +11,24 @@
         "home's shard-path flush publishes a covering root checkpoint": "Ok\\(epoch\\) => match self\\.publish_home_checkpoint\\(epoch\\)\\.await \\{\\s*Ok\\(\\(\\)\\) => self\\.flush_writer\\(\\)\\.drop_covered_segments_through\\(epoch, ceiling\\)[\\s\\S]*?async fn publish_home_checkpoint\\([\\s\\S]*?newest_checkpoint\\(self\\.store\\.as_ref\\(\\), self\\.options\\.database\\)[\\s\\S]*?\\.is_some_and\\(\\|checkpoint\\| checkpoint\\.through >= newest\\.at\\)[\\s\\S]*?\\.put_root_object_at\\(epoch, newest\\.root_publish\\.clone\\(\\), depth, newest\\.at\\)",
         "home's checkpoint sits at its root group's committed batch end": "\\.is_some_and\\(\\|checkpoint\\| checkpoint\\.through >= newest\\.at\\)[\\s\\S]*?\\.put_root_object_at\\(epoch, newest\\.root_publish\\.clone\\(\\), depth, newest\\.at\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "every frame on home's shared log is counted by the trim ledger: a group's frames, its global records, markers and endings on a participant's behalf included": "Ok\\(appended\\) => \\{\\s*self\\.count_appended\\(frames\\.iter\\(\\)\\.enumerate\\(\\)\\.map\\(\\|\\(offset, \\(_, index, record, sections\\)\\)\\| \\{\\s*let shard = if behalf\\[\\*index\\] \\{ ShardId::HOME \\} else \\{ accepted\\[\\*index\\]\\.0\\.shard \\};\\s*\\(shard, first\\.0 \\+ offset as u64, super::flush::frame_bytes\\(record, sections\\)\\)\\s*\\}\\)\\);\\s*appended\\s*\\}",
+        "every frame on home's shared log is counted by the trim ledger: the root group": "self\\.count_appended\\(slots\\.iter\\(\\)\\.zip\\(records\\.iter\\(\\)\\)\\.map\\(\\|\\(\\(_, lsn\\), sections\\)\\| \\{\\s*\\(ShardId::HOME, lsn\\.0, super::flush::frame_bytes\\(&Record::Beacon, sections\\)\\)\\s*\\}\\)\\);",
+        "every frame on home's shared log is counted by the trim ledger: home takes a ledger and answers that it counts": "fn count_into\\(&self, ledger: Arc<Mutex<super::TrimLedger>>\\) -> bool \\{\\s*\\*self\\.ledger\\.lock\\(\\)\\.unwrap_or_else\\(\\|error\\| error\\.into_inner\\(\\)\\) = Some\\(ledger\\);\\s*true\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/flush.rs"
+      ],
+      "require": {
+        "every frame on home's shared log is counted by the trim ledger: a gate over home hands it the ledger and counts only what the port does not": "let counted = port\\.count_into\\(Arc::clone\\(&ledger\\)\\);"
+      }
     }
   ]
 }

@@ -134,11 +134,32 @@ impl TrimLedger {
 /// they are holes and no one waits on them.
 pub struct TrimGate {
     port: Arc<dyn ShardPort>,
-    ledger: Mutex<TrimLedger>,
+    ledger: Arc<Mutex<TrimLedger>>,
+    /// Whether the port enters every frame it appends in the ledger itself ([`ShardPort::count_into`]).
+    counted: bool,
+}
+
+/// The control frames home appends in one flush round beyond what admission bounds: the root group (a `Publish` per
+/// flushed table, a `SketchesDropped`, a `Beacon` and the `RootPublish`), the global records and the `recover_lost`
+/// marker a round may carry, and the endings home appends for a participant. Home's control frames are counted in the
+/// ledger and never refused, since a round needs them to make progress, so the log above the trim point stays within `2U`
+/// plus this many frames of the largest size, and one segment's rollover. Sixteen covers a round's root group over a
+/// handful of tables with the few records and endings that accompany it.
+pub const CONTROL_FRAMES_PER_ROUND: u64 = 16;
+
+/// The bytes a frame of `record` and `sections` counts in the ledger: the larger of its two encodings.
+pub(super) fn frame_bytes(record: &rtdb_format::log_record::Record, sections: &rtdb_history::Entry) -> u64 {
+    let record_bytes = record.encode().map_or(0, |bytes| bytes.len() as u64);
+    let section_bytes = sections.encode().map_or(0, |bytes| bytes.len() as u64);
+    record_bytes.max(section_bytes)
 }
 
 impl TrimGate {
-    pub fn new(port: Arc<dyn ShardPort>, ledger: TrimLedger) -> Self { Self { port, ledger: Mutex::new(ledger) } }
+    pub fn new(port: Arc<dyn ShardPort>, ledger: TrimLedger) -> Self {
+        let ledger = Arc::new(Mutex::new(ledger));
+        let counted = port.count_into(Arc::clone(&ledger));
+        Self { port, ledger, counted }
+    }
 
     /// The ledger as it stands.
     pub fn ledger(&self) -> TrimLedger { self.lock().clone() }
@@ -198,7 +219,7 @@ impl ShardPort for TrimGate {
             record_bytes.max(section_bytes)
         }).sum();
         let bound = self.port.submit(batch).await?;
-        if let Some(bound) = &bound {
+        if let Some(bound) = bound.as_ref().filter(|_| !self.counted) {
             // A batch's bytes are entered at its last frame's log position, which over-counts the log above the trim
             // point where its frames straddle it, and never under-counts it.
             let last = Lsn(bound.lsn.0);

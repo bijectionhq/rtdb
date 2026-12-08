@@ -2989,7 +2989,7 @@ async fn retained_home_bytes(writer: &crate::multi::WriterCore, shards: u32) -> 
 
 /// SHARD-v1 §8 "Trim, stage 1" at N = 2: shard 1 writes once and goes idle, holding the trim point back, while home
 /// writes steadily. After each flush round the log above the trim point stays within `2U` (and one frame, since home's
-/// own frames are never refused); the gate flushes the laggard once the log reaches `2U`, and once it has flushed, the
+/// own frames are never refused, and counted with the rest of its control frames); the gate flushes the laggard once the log reaches `2U`, and once it has flushed, the
 /// bound still holds over more rounds. The bytes home's segments actually retain stay within `2U` and one segment's
 /// rollover as well, since a drop takes whole segments.
 #[tokio::test]
@@ -3015,15 +3015,17 @@ async fn home_s_shared_log_stays_within_2u_with_a_lagging_shard() {
     let (_, one_frame) = retained_home_bytes(&writer, 2).await;
     let one_frame = one_frame.max(1);
     let rollover = SEGMENT_ROLLOVER_RECORDS * one_frame;
+    // Home's control frames are counted and never refused, so the bound is 2U plus a round's control allowance.
+    let control = crate::multi::shard::CONTROL_FRAMES_PER_ROUND * one_frame;
 
     for key in 10..70u8 {
         // Home's frames are never refused at the gate; a refusal of any other kind is not under test here.
         let _ = writer.shard_transact(&placed_put(key, i64::from(key), "at home", Place::Home)).await;
         writer.shard_enforce_trim().await.unwrap();
         let above = writer.sharded().unwrap().trim().ledger().above();
-        assert!(above <= 2 * u + one_frame, "round {key}: {above} bytes above the trim point");
+        assert!(above <= 2 * u + control + one_frame, "round {key}: {above} bytes above the trim point");
         let (retained, _) = retained_home_bytes(&writer, 2).await;
-        assert!(retained <= 2 * u + rollover + one_frame, "round {key}: home's segments retain {retained} bytes");
+        assert!(retained <= 2 * u + control + rollover + one_frame, "round {key}: home's segments retain {retained} bytes");
     }
 
     writer.shard_flush().await.unwrap();
@@ -3033,9 +3035,9 @@ async fn home_s_shared_log_stays_within_2u_with_a_lagging_shard() {
         let _ = writer.shard_transact(&placed_put(key, i64::from(key), "at home", Place::Home)).await;
         writer.shard_enforce_trim().await.unwrap();
         let above = writer.sharded().unwrap().trim().ledger().above();
-        assert!(above <= 2 * u + one_frame, "round {key}: {above} bytes above the trim point after the laggard flushed");
+        assert!(above <= 2 * u + control + one_frame, "round {key}: {above} bytes above the trim point after the laggard flushed");
         let (retained, _) = retained_home_bytes(&writer, 2).await;
-        assert!(retained <= 2 * u + rollover + one_frame, "round {key}: home's segments retain {retained} bytes after the laggard flushed");
+        assert!(retained <= 2 * u + control + rollover + one_frame, "round {key}: home's segments retain {retained} bytes after the laggard flushed");
     }
 }
 

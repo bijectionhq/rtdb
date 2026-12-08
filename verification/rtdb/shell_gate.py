@@ -1725,6 +1725,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_every_frame_on_home_s_shared_log_is_counted_by_the_trim_ledger(self):
+        shell = "home-trim"
+        law = "every frame on home's shared log is counted by the trim ledger"
+        for suffix, original, replacement in (
+            (": a group's frames, its global records, markers and endings on a participant's behalf included",
+             "self.count_appended(frames.iter().enumerate()", "drop(frames.iter().enumerate()"),
+            (": a group's frames, its global records, markers and endings on a participant's behalf included",
+             "if behalf[*index] { ShardId::HOME }", "if false { ShardId::HOME }"),
+            (": the root group", "self.count_appended(slots.iter().zip(records.iter())", "drop(slots.iter().zip(records.iter())"),
+            (": home takes a ledger and answers that it counts",
+             "= Some(ledger);\n        true\n", "= Some(ledger);\n        false\n"),
+            (": a gate over home hands it the ledger and counts only what the port does not",
+             "let counted = port.count_into(Arc::clone(&ledger));", "let counted = false;"),
+        ):
+            self.check_rejected_replacements(shell, law + suffix, original, (replacement,))
+
     def test_home_s_checkpoint_sits_at_its_root_group_s_committed_batch_end(self):
         shell = "home-trim"
         law = "home's checkpoint sits at its root group's committed batch end"

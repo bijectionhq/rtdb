@@ -258,6 +258,14 @@ pub struct Reopened {
 /// The calls a shard writer makes on home.
 #[async_trait::async_trait]
 pub trait ShardPort: Send + Sync {
+    /// Makes the port enter every frame it appends to home's shared log in `ledger` as it appends it, those of home's
+    /// own control paths included, and answers whether it does: a [`TrimGate`](super::TrimGate) over it then admits
+    /// frames but does not count them (SHARD-v1 §8 "Trim, stage 1"). A port that appends elsewhere answers `false`.
+    fn count_into(&self, ledger: std::sync::Arc<std::sync::Mutex<super::TrimLedger>>) -> bool {
+        let _ = ledger;
+        false
+    }
+
     /// Grants `ask`'s batch, or refuses it [`SHARD_STALE`] when its epochs are not current. A grant to a shard other
     /// than home waits while a global record of the visible class is uncommitted (V6).
     async fn grant(&self, ask: GrantAsk) -> Result<Granted>;
