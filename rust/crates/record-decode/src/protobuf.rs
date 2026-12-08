@@ -53,7 +53,8 @@ pub fn decode_with_descriptor(
 }
 
 fn admit_message(message: &DynamicMessage) -> Result<Value, Refusal> {
-    let full_name = message.descriptor().full_name();
+    let descriptor = message.descriptor();
+    let full_name = descriptor.full_name();
     match full_name {
         "google.protobuf.Timestamp" => {
             let secs = message

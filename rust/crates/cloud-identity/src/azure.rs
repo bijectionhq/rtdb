@@ -96,7 +96,7 @@ async fn fetch_azure_token(
                         format!("Azure token acquisition failed: {error}"),
                     )
                 })?;
-            let expires_at = Some(WallTime::from_unix_micros(
+            let expires_at = Some(WallTime::from_micros(
                 token.expires_on.unix_timestamp().saturating_mul(1_000_000),
             ));
             Ok((

@@ -140,7 +140,7 @@ impl S3CredentialPort for AwsTokenFileSource {
                 }
                 let expires_at = payload
                     .expires_at_unix_secs
-                    .map(|secs| WallTime::from_unix_micros(secs.saturating_mul(1_000_000) as i64));
+                    .map(|secs| WallTime::from_micros(secs.saturating_mul(1_000_000) as i64));
                 Ok((
                     S3Credential {
                         access_key_id: payload.access_key_id,

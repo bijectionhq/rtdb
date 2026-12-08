@@ -104,7 +104,7 @@ pub fn decode_avro_datum(
     reader: Option<&AvroSchema>,
 ) -> Result<Value, DecodeError> {
     let datum = match reader {
-        Some(reader_schema) => from_avro_datum_schemata(writer, &[], &mut payload, Some(reader_schema)),
+        Some(reader_schema) => from_avro_datum_schemata(writer, Vec::new(), &mut payload, Some(reader_schema)),
         None => from_avro_datum(writer, &mut payload, None),
     }
     .map_err(|e| Refusal::new(RefusalCode::SchemaMismatch, format!("Avro decode failed: {e}")))?;
@@ -257,10 +257,6 @@ fn admit_avro_value(val: AvroValue, schema: &AvroSchema) -> Result<Value, Refusa
             RefusalCode::UnmappedType,
             "Unbounded Avro big-decimal requires explicit decimal precision/scale",
         )),
-        AvroValue::BigInt(bi) => {
-            let text = bi.to_string();
-            Ok(Value::Utf8(text))
-        }
         AvroValue::Bytes(_) => unreachable!(),
     }
 }

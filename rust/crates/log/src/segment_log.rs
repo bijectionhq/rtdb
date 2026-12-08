@@ -175,7 +175,7 @@ impl SeatedLog {
     pub fn stand(&self) -> Arc<crate::seat::Stand> { self.writer.stand() }
 
     pub fn has_head_lease(&self) -> Option<std::time::Instant> {
-        self.writer.has_head_lease(self.log.limits?.quiet_ms)
+        self.writer.has_head_lease(self.log.limits.quiet_ms())
     }
 }
 

@@ -84,7 +84,7 @@ fn open_segment_store(
         member.zone.clone(),
         Some(cell.clone()),
         Arc::new(identities.issue(member.keeper)),
-        Arc::clone(identities),
+        identities.clone(),
     );
     let settings = StoreSettings::new(identity, quiet_ms);
     let clock = Skewed::new(wall, skew);
@@ -238,7 +238,7 @@ pub fn in_process(
     let identities = Arc::new(TestIdentities::new());
     let mut members = Vec::with_capacity(keeper_count);
     for idx in 0..keeper_count {
-        let keeper = KeeperId(u64::try_from(idx + 1).expect("keeper index fits u64"));
+        let keeper = KeeperId(u128::try_from(idx + 1).expect("keeper index fits u128"));
         let zone_idx = (idx % zone_count) + 1;
         let zone = Zone::new(format!("zone-{zone_idx}")).expect("valid zone name");
         members.push(Member { keeper, zone });
