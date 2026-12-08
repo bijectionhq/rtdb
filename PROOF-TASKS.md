@@ -1613,7 +1613,7 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 ## SHARD-v1 §8: a shard's root drops inherited-erase sketches and is cut again once overtaken
 
-- status: todo
+- status: claimed RT-B 2026-12-08T05:25
 - files: `rust/crates/writer/src/multi/shard/catalog_flush.rs` (`CatalogFlush::{flush_shard, flush_home, drops_sketches}`), `rust/crates/writer/src/multi/shard/sharded.rs` (`Sharded::roots_overtaken`, `MultiDatabase::{shard_flush, shard_enforce_trim, cut_overtaken_roots}`).
 - obligation: (a) every root a shard writes names a catalog for which `sketch_drops` under the erasures read before the flush is empty; (b) home's `SketchesDropped` precedes its `Beacon` and `RootPublish` in one exclusive group, so a replay of home's log folds the same catalog the root names; (c) after the roots are written the ledgers are read again, and a root whose catalog must now drop sketches is followed by a newer root that drops them, or the flush fails `rtdb/root-overtaken` after `DROP_ATTEMPTS`; (d) no shard publication is folded after an erase of its table that lands between its plan and its fold (the writer is at rest; the catalog refuses otherwise).
 - maps-to: SHARD-v1 §8 "Flush" and "Root of roots"; today's `publish_root`, `drop_inherited_sketches`, `absorbing_later_erases`.
