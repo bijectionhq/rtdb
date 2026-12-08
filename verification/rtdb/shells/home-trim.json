@@ -66,6 +66,23 @@
         "control frames per round stay within CONTROL_FRAMES_PER_ROUND: MAX_GROUP_FRAMES is the group commit size": "pub const MAX_GROUP_FRAMES: u64 = super::home::GROUP_FRAMES as u64;",
         "control frames per round stay within CONTROL_FRAMES_PER_ROUND: the counting point asserts the round and one group": "debug_assert!\\(self\\.control <= CONTROL_FRAMES_PER_ROUND \\+ MAX_GROUP_FRAMES,"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "a participant's ending is a control frame counted at home, never a shard batch admitted to U: home appends it on the participant's behalf and counts it as its own": "let shard = if behalf\\[\\*index\\] \\{ ShardId::HOME \\} else \\{ accepted\\[\\*index\\]\\.0\\.shard \\};",
+        "a participant's ending is a control frame counted at home, never a shard batch admitted to U: every shard record is a control frame": "let control = shard == ShardId::HOME && \\(matches!\\(record, Record::Shard\\(_\\)\\) \\|\\| ships_to_shards\\(record, sections\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/slots.rs"
+      ],
+      "require": {
+        "a participant's ending is a control frame counted at home, never a shard batch admitted to U: no shard writer submits one": "ShardRecord::Slot \\{ \\.\\. \\} \\| ShardRecord::Apply \\{ \\.\\. \\} \\| ShardRecord::Void \\{ \\.\\. \\} => \\{\\s*Err\\(stale\\(\\\"Home appends a participant's Slot and its ending on its behalf\\\"\\)\\)"
+      }
     }
   ]
 }

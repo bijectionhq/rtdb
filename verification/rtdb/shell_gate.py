@@ -1795,6 +1795,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("stage-one-trim", law + suffix, original, (replacement,))
 
+    def test_a_participant_s_ending_is_a_control_frame_counted_at_home(self):
+        law = "a participant's ending is a control frame counted at home, never a shard batch admitted to U"
+        for suffix, original, replacement in (
+            (": home appends it on the participant's behalf and counts it as its own",
+             "if behalf[*index] { ShardId::HOME } else { accepted[*index].0.shard };",
+             "if false { ShardId::HOME } else { accepted[*index].0.shard };"),
+            (": every shard record is a control frame",
+             "(matches!(record, Record::Shard(_)) || ships_to_shards(record, sections))",
+             "(matches!(record, Record::Shard(ShardRecord::Settle { .. })) || ships_to_shards(record, sections))"),
+            (": no shard writer submits one",
+             "ShardRecord::Slot { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. } => {\n                Err(stale(",
+             "ShardRecord::Slot { .. } | ShardRecord::Void { .. } => {\n                Err(stale("),
+        ):
+            self.check_rejected_replacements("home-trim", law + suffix, original, (replacement,))
+
     def test_a_shard_batch_never_exceeds_max_batch_bytes(self):
         for law, original, replacement in (
             ("a shard batch never exceeds MAX_BATCH_BYTES",
