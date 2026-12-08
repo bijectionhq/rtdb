@@ -1978,6 +1978,75 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_each_shard_flushes_into_its_own_catalog_and_home_publishes_the_root_of_roots(self):
+        shell = "shard-catalogs"
+        law0 = "a shard's root is written under its own catalog id"
+        law1 = "a shard's root records its last frame's version, or the applied one if newer, and that frame's position"
+        law2 = "a shard's root carries its frontier and through"
+        law3 = "home's group is its records, an optional sketch drop, a beacon and the root, appended with the log to itself"
+        law4 = "home's group is appended exclusively, its root chained"
+        law5 = "home folds its Publish records at the group's versions, as a replay does"
+        law6 = "the root covers the beacon's slot"
+        law7 = "the RootPublish's frontier is the beacon's version and through its position"
+        law8 = "home's returned entry names the beacon right before its root"
+        law9 = "only home's catalog takes the root of roots"
+        law10 = "home's catalog id is the database id, every other shard's a domain-separated hash of the database and the shard"
+        law11 = 'a group takes the log only with no group holding it and no begun record in flight'
+        law12 = 'a group asks one-slot grants for each record'
+        law13 = 'slots pair each version with the next consecutive position'
+        law14 = 'a failed build appends nothing and releases its versions'
+        law15 = 'append_rooted refuses a RootPublish that does not cover the record right before it'
+        law16 = "a grant's first version lies above every version taken"
+        law17 = "one grant's versions are consecutive by the slots each takes"
+        law18 = "the root-of-roots read installs the published page's shard roots and nothing else"
+        for law, original, replacement in (
+            (law0, 'let id = catalog_id(self.database, shard);',
+             'let id = catalog_id(self.database, ShardId::HOME);'),
+            (law1, '(version.max(writer.applied_through()), Lsn(lsn.0))',
+             '(version, Lsn(lsn.0))'),
+            (law1, '(version.max(writer.applied_through()), Lsn(lsn.0))',
+             '(version.max(writer.applied_through()), Lsn(lsn.0 - 1))'),
+            (law2, '.with_frontier(frontier, through);',
+             '.with_frontier(frontier, Lsn(0));'),
+            (law3, 'let count = written.records.len() + dropping + 2;',
+             'let count = written.records.len() + dropping + 1;'),
+            (law4, 'self.home.append_exclusive(count, Some(chain),',
+             'self.home.append_exclusive(count, None,'),
+            (law5, '|index| slots[index].0).await?;',
+             '|_| above).await?;'),
+            (law6, 'slots[records.len() + dropping];\n            let through',
+             'slots[records.len()];\n            let through'),
+            (law7, 'frontier: beacon, through, root: root.digest,',
+             'frontier: Version(beacon.0 + 1), through, root: root.digest,'),
+            (law8, 'let beacon = Version(bound.through.0 - 1);',
+             'let beacon = bound.through;'),
+            (law8, 'through: Lsn(bound.lsn.0 - 1) })',
+             'through: bound.lsn })'),
+            (law9, 'home_writer.head().catalog().with_shard_roots(roots)?',
+             'home_writer.head().catalog().clone()'),
+            (law10, 'hash.update(shard.0.to_be_bytes());',
+             ''),
+            (law10, 'hash.update(b"rtdb.db.catalog-shard-id.v1");',
+             ''),
+            (law11, 'if !state.appending && state.begun.is_empty() {\n                    state.appending = true;',
+             'if !state.appending {\n                    state.appending = true;'),
+            (law12, 'GrantRequest::observed(floor, false); count]',
+             'GrantRequest::observed(floor, true); count]'),
+            (law13, '(*version, Lsn(first.0 + offset as u64))',
+             '(*version, Lsn(first.0 + 2 * offset as u64))'),
+            (law14, '                self.release(ShardId::HOME, &versions);\n                self.lead().await;\n                return Err(error);',
+             '                self.lead().await;\n                return Err(error);'),
+            (law15, 'if publish.through.0.checked_add(1) != Some(at) || from.0 > at {',
+             'if from.0 > at {'),
+            (law16, 'Version(self.last.0.checked_add(1).ok_or_else(exhausted)?).max(stream.version(after.next_lsn)?)',
+             'Version(self.last.0).max(stream.version(after.next_lsn)?)'),
+            (law17, 'let taken = request.slots.count();',
+             'let taken = request.slots.count() + 1;'),
+            (law18, 'with_shard_roots(listed.shard_roots().to_vec())?;\n                self.transactions',
+             'with_shard_roots(head.catalog().shard_roots().to_vec())?;\n                self.transactions'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_the_park_hand_back_resumes_today_s_writer_as_stream_zero_at_the_last_frame_s_offset(self):
         shell = "multi-replay"
         hand_back = ("a home-scope multiplexed replay hands back the aligned map at the highest version any stream holds, "
