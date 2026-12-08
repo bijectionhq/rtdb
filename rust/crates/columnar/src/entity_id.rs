@@ -266,18 +266,18 @@ mod tests {
     #[test]
     fn execution_owned_id_reads_distinguish_invalid_values_from_arrow_read_errors() {
         use arrow_array::BooleanArray;
-        use rtdb_value::error::AnomalyKind;
+        use rtdb_value::error::{IncorrectKind, Kind};
 
         let field = Field::new("_id", DataType::Boolean, true);
         let values = BooleanArray::from(vec![Some(true), None]);
         let invalid = crate::read_execution_owned_entity_id(&field, &values, 0).unwrap_err();
-        assert!(invalid.is(AnomalyKind::InvalidEntityId));
+        assert!(invalid.is(&Kind::Incorrect(IncorrectKind::InvalidEntityId)));
         assert_eq!(invalid.code, "xtdb/invalid-id");
         assert_eq!(crate::read_execution_owned_entity_id(&field, &values, 1).unwrap(), None);
 
         let out_of_bounds = crate::read_execution_owned_entity_id(&field, &values, 2).unwrap_err();
         assert_eq!(out_of_bounds.code, "rtdb/row-index");
-        assert!(!out_of_bounds.is(AnomalyKind::InvalidEntityId));
+        assert!(!out_of_bounds.is(&Kind::Incorrect(IncorrectKind::InvalidEntityId)));
     }
 
     #[test]

@@ -401,7 +401,7 @@ async fn open_log_sql<A: ServingAttachment>(
     attachment: &Arc<A>, at: ReadSelector, now: Timestamp, cancellation: &CancellationToken,
 ) -> Result<LogQueryCapture<A>> {
     let read = attachment.serving().query().admit(at, now, cancellation).await.map_err(|error| {
-        if at.is_linearizable() && error.is(rtdb_value::error::AnomalyKind::NoWriter) {
+        if at.is_linearizable() && error.is(&rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::NoWriter)) {
             lost_placement(attachment.name())
         } else {
             error

@@ -955,7 +955,7 @@ mod tests {
         let rows = UInt32Array::from(vec![2, 0]);
         let budget = MemoryBudget::new(0);
         let error = take_from_array(&input, &rows, &budget).unwrap_err();
-        assert_eq!(error.kind, Some(rtdb_value::error::AnomalyKind::ResourceExhausted));
+        assert_eq!(error.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted));
         assert_eq!(budget.used_bytes(), 0);
     }
 

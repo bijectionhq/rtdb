@@ -98,14 +98,17 @@ impl Error {
 
 impl From<Error> for rtdb_value::error::Anomaly {
     fn from(error: Error) -> Self {
-        use rtdb_value::error::{Anomaly, AnomalyCategory as Category, AnomalyKind};
+        use rtdb_value::error::{
+            Anomaly, AnomalyCategory as Category, BusyKind, ConflictKind, FaultKind, IncorrectKind, Kind, LimitKind,
+            NotFoundKind,
+        };
         let message = error.to_string();
         let kind = match &error {
-            Error::MemoryLimit { .. } => Some(AnomalyKind::ResourceExhausted),
-            Error::MessageTooLarge { .. } => Some(AnomalyKind::ConfigurationLimitExceeded),
-            Error::MissingObject(_) => Some(AnomalyKind::MissingObject),
-            Error::InvalidRange { .. } | Error::CorruptUnit { .. } => Some(AnomalyKind::CorruptObject),
-            Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked } => Some(AnomalyKind::ReadExpired),
+            Error::MemoryLimit { .. } => Some(Kind::Busy(BusyKind::ResourceExhausted)),
+            Error::MessageTooLarge { .. } => Some(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration))),
+            Error::MissingObject(_) => Some(Kind::NotFound(NotFoundKind::MissingObject)),
+            Error::InvalidRange { .. } | Error::CorruptUnit { .. } => Some(Kind::Fault(FaultKind::CorruptObject)),
+            Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked } => Some(Kind::Conflict(ConflictKind::ReadExpired)),
             _ => None,
         };
         let (category, code, context) = match error {
@@ -145,7 +148,9 @@ impl From<Error> for rtdb_value::error::Anomaly {
             }
         };
         let mut anomaly = Anomaly::new(category, code, message);
-        anomaly.kind = kind;
+        if let Some(kind) = kind {
+            anomaly = anomaly.with_kind(kind);
+        }
         if let serde_json::Value::Object(context) = context {
             anomaly.context.extend(context);
         }
@@ -164,14 +169,14 @@ mod tests {
             &path,
             std::io::Error::new(std::io::ErrorKind::PermissionDenied, "injected access policy"),
         ));
-        assert_eq!(anomaly.category, rtdb_value::error::AnomalyCategory::Forbidden);
+        assert_eq!(anomaly.category(), rtdb_value::error::AnomalyCategory::Forbidden);
         assert_eq!(anomaly.code, "rtdb.storage/permission-denied");
         assert_eq!(anomaly.context["path"], serde_json::json!(path));
         let generic = rtdb_value::error::Anomaly::from(Error::io(
             "/isolated/other",
             std::io::Error::other("PermissionDenied"),
         ));
-        assert_eq!(generic.category, rtdb_value::error::AnomalyCategory::Unavailable);
+        assert_eq!(generic.category(), rtdb_value::error::AnomalyCategory::Unavailable);
         assert_eq!(generic.code, "rtdb.storage/io");
     }
 
@@ -187,7 +192,7 @@ mod tests {
                 message: "abort unavailable".into(),
             }),
         });
-        assert_eq!(anomaly.category, rtdb_value::error::AnomalyCategory::Forbidden);
+        assert_eq!(anomaly.category(), rtdb_value::error::AnomalyCategory::Forbidden);
         assert_eq!(anomaly.code, "rtdb.storage/permission-denied");
         assert_eq!(anomaly.context["key"], "meta/trie.arrow");
         assert_eq!(anomaly.context["multipart-abort"]["code"], "rtdb.storage/remote");
@@ -204,10 +209,8 @@ mod tests {
             missing.message.as_deref(),
             Some("Object tables/public$foo/data/l00-rc-b00.arrow doesn't exist.")
         );
-        assert!(missing.is(rtdb_value::error::AnomalyKind::MissingObject));
-        assert_eq!(
-            missing.typed_kind(),
-            &rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)
+        assert!(missing.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)));
+        assert_eq!(missing.kind, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)
         );
         let short = rtdb_value::error::Anomaly::from(Error::InvalidRange {
             key: "k".into(),
@@ -215,7 +218,7 @@ mod tests {
             end: 9,
             length: 4,
         });
-        assert!(short.is(rtdb_value::error::AnomalyKind::CorruptObject));
+        assert!(short.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::CorruptObject)));
     }
 
     #[test]
@@ -225,7 +228,7 @@ mod tests {
             limit: 1,
             retained: 0,
         });
-        assert!(exhausted.is(rtdb_value::error::AnomalyKind::ResourceExhausted));
-        assert_eq!(exhausted.category, rtdb_value::error::AnomalyCategory::Busy);
+        assert!(exhausted.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)));
+        assert_eq!(exhausted.category(), rtdb_value::error::AnomalyCategory::Busy);
     }
 }

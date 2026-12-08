@@ -246,7 +246,7 @@ pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
     if let Some(reason) = anomaly_refusal(error) {
         return reason;
     }
-    match error.category {
+    match error.category() {
         AnomalyCategory::Incorrect | AnomalyCategory::Conflict => Reason::InvalidRequest(Empty {}),
         AnomalyCategory::Forbidden => Reason::Forbidden(Empty {}),
         AnomalyCategory::NotFound => Reason::Gone(Gone {

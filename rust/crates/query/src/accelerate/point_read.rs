@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use rtdb_plan::{Expr, Schema};
 use rtdb_columnar::ColumnBatch;
 use rtdb_query_scan::PointPages;
-use rtdb_value::{error::{AnomalyKind, Result}, id::Iid, time::TemporalBounds};
+use rtdb_value::{error::{BusyKind, Kind, Result}, id::Iid, time::TemporalBounds};
 
 use crate::{DatabaseSnapshot, IndexAsk, Narrowing, RowNarrowing};
 
@@ -48,7 +48,7 @@ impl PointRead<'_> {
         rows.retain(|row| !self.verifier.erased(row));
         if rows.is_empty() { return Ok(PointOutcome::Empty); }
         let mut batch = match self.verifier.gather_search_rows(scan, &rows, pages.as_ref()).await {
-            Err(error) if error.is(AnomalyKind::ResourceExhausted) && pages.is_some() => {
+            Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) && pages.is_some() => {
                 pages.as_ref().expect("point reuse is active").clear();
                 self.verifier.gather_search_rows(scan, &rows, None).await?
             }

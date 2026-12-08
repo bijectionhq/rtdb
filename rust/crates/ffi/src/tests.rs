@@ -25,7 +25,7 @@ fn incorrect_anomaly(status: i32, error: u64, code: &str) -> rtdb_value::error::
     assert_eq!(status, 1);
     let Handle::Error(diagnostic) = handles::get(error).unwrap() else { panic!("expected diagnostic") };
     handles::release(error).unwrap();
-    assert_eq!(diagnostic.error.category, AnomalyCategory::Incorrect);
+    assert_eq!(diagnostic.error.category(), AnomalyCategory::Incorrect);
     assert_eq!(diagnostic.error.code, code);
     (*diagnostic.error).clone()
 }
@@ -251,7 +251,7 @@ fn error_bytes_round_trips_rtdb_error_v1_protobuf_without_sqlstate_or_transit() 
     }).unwrap();
     assert_eq!(decoded.code, "rtdb.ffi/test-error");
     assert_eq!(decoded.message.as_deref(), Some("échec"));
-    assert_eq!(decoded.typed_kind(), &rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Overloaded));
+    assert_eq!(decoded.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Overloaded));
     assert_eq!(decoded.retry_after(), Some(std::time::Duration::from_millis(250)));
     handles::release(retained).unwrap();
 
@@ -260,7 +260,7 @@ fn error_bytes_round_trips_rtdb_error_v1_protobuf_without_sqlstate_or_transit() 
     let emergency = rtdb_wire::error_codec::decode_error_bytes(unsafe {
         std::slice::from_raw_parts(slice.data, slice.length)
     }).unwrap();
-    assert_eq!(emergency.typed_kind(), &rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted));
+    assert_eq!(emergency.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted));
 }
 
 #[test]
@@ -1064,7 +1064,7 @@ fn cursor_cancel_and_close_interrupt_active_pulls_without_cancelling_the_operati
         });
         joined.recv_timeout(Duration::from_secs(3)).unwrap();
         let observed = received.recv_timeout(Duration::from_secs(3)).unwrap();
-        assert!(matches!(&observed, Err(error) if error.category == rtdb_value::error::AnomalyCategory::Interrupted), "{observed:?}");
+        assert!(matches!(&observed, Err(error) if error.category() == rtdb_value::error::AnomalyCategory::Interrupted), "{observed:?}");
         closer.join().unwrap(); worker.join().unwrap();
         assert!(!token.is_cancelled());
     }
@@ -1458,9 +1458,7 @@ fn session_configure_applies_protobuf_settings_and_enforces_read_write_client_ke
     }).unwrap();
     ok(unsafe { (abi().release)(error, &mut read_error) }, read_error);
     error = 0;
-    assert_eq!(
-        decoded.typed_kind(),
-        &rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::TransactionCharacteristicsFixed)
+    assert_eq!(decoded.kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::TransactionCharacteristicsFixed)
     );
     ok(unsafe { (abi().session_action)(native.session, operation, 7, &mut error) }, error);
 

@@ -11,7 +11,7 @@ use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, StatementKind, StatementSyntaxBatch};
 use rtdb_sql::PreparedDml;
 use rtdb_tx::{scheduled_operation::ScheduledOperation, values::{SqlArguments, TxOp}};
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, logical::LogicalType, value::Value}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, BusyKind, Kind, Result}, logical::LogicalType, value::Value}, rtdb_budget::memory::MemoryBudget};
 
 /// The search path and parameter types a protocol binds for a request.
 #[derive(Clone, Default)]
@@ -497,7 +497,7 @@ impl PreparedSql {
             let (field, cast) = match rtdb_lang::cast_bound_float_list(cell, &target, &allocation, backing)? {
                 Some((element, child, shared)) => {
                     let length = i32::try_from(child.len()).map_err(|_| {
-                        Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)
+                        Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)))
                     })?;
                     allocation.reserve(field.name().len().checked_add(1024).ok_or_else(size_error)?)?;
                     let field = rtdb_columnar::to_field(field.name(), &LogicalType::list(element))?;
@@ -679,7 +679,7 @@ impl PreparedSql {
             Ok::<_, Anomaly>((query, recording.finish()))
         };
         let (kept, lookups) = match plan_in(budget) {
-            Err(error) if error.is(AnomalyKind::ResourceExhausted) && !Arc::ptr_eq(budget, &context.memory) => {
+            Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) && !Arc::ptr_eq(budget, &context.memory) => {
                 return Ok(plan_in(&context.memory)?.0);
             }
             result => result?,
@@ -798,7 +798,7 @@ fn shared_plan(
     let (lookups, query, inferred, notices) = match plan_for_sharing(source, context, &plans.entry_budget(), prepare) {
         Ok(Some(plan)) => plan,
         Ok(None) => return Ok(None),
-        Err(error) if error.is(AnomalyKind::ResourceExhausted) => return Ok(None),
+        Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => return Ok(None),
         Err(error) => return Err(error),
     };
     plans.insert(key, lookups, query, inferred, notices)
@@ -1009,7 +1009,7 @@ fn cast_arrow_timestamp(
 
 fn parameter_error(message: &str) -> Anomaly { Anomaly::incorrect("xtdb/parameter-count-mismatch", message) }
 fn kind_error() -> Anomaly { Anomaly::incorrect("rtdb.node/statement-kind", "Prepared statement has the wrong execution kind") }
-fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.node/preparation-size", "Prepared statement retained size exceeds usize").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
+fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.node/preparation-size", "Prepared statement retained size exceeds usize").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))) }
 fn retained_bytes(source: &String, options: &PrepareOptions, parameters: &Vec<LogicalType>, notices: &Vec<SqlNotice>, result: &PreparedResult) -> Result<usize> {
     let mut bytes = 1024usize.checked_add(source.capacity()).and_then(|bytes| bytes.checked_add(options.default_timezone.capacity())).ok_or_else(size_error)?;
     for path in &options.search_path { bytes = bytes.checked_add(path.capacity()).and_then(|n| n.checked_add(64)).ok_or_else(size_error)?; }
@@ -1575,7 +1575,7 @@ mod shared_plan_tests {
         let options = PrepareOptions::default();
         let error = super::shared_plan(source, &context, &options, Some(&plans), |catalog, budget| rtdb_sql::prepare_in(source, catalog, &options, budget))
             .err().expect("a binder error must propagate instead of being swallowed and re-planned");
-        assert!(!error.is(AnomalyKind::ResourceExhausted));
+        assert!(!error.is(&Kind::Busy(BusyKind::ResourceExhausted)));
 
         let tiny_node = MemoryBudget::new(1);
         let tiny_plans = Arc::new(SharedPlans::new(&tiny_node));

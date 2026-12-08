@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use std::{future::Future, pin::Pin};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{Schema, WindowExpr, WindowNumericOrder, WindowNumericOrderColumn, WindowRowNumberLimit};
-use rtdb_value::error::{AnomalyKind, Result};
+use rtdb_value::error::{BusyKind, Kind, Result};
 
 use super::{WindowPartitions, window_size};
 use crate::keys::KeyWork;
@@ -206,7 +206,7 @@ fn admit(reservation: &mut Arc<MemoryReservation>, bytes: usize, memory_bytes: u
     let total = reservation.bytes().checked_add(bytes).ok_or_else(window_size)?;
     if total > memory_bytes {
         return Err(rtdb_value::error::Anomaly::incorrect("rtdb.query/window-top-k-size", "Window top-k exceeds the sort memory limit")
-            .with_kind(AnomalyKind::ResourceExhausted));
+            .with_kind(Kind::Busy(BusyKind::ResourceExhausted)));
     }
     Arc::get_mut(reservation).expect("Window top-k owns its inventory").grow_to(total)
 }
@@ -248,7 +248,7 @@ impl BatchCursor for TopKWindow {
                     output
                 }
                 Ok(None) => State::Ordinary(reopen().await?),
-                Err(error) if error.is(AnomalyKind::ResourceExhausted) => State::Ordinary(reopen().await?),
+                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => State::Ordinary(reopen().await?),
                 Err(error) => return Err(error),
             };
         }

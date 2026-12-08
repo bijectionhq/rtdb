@@ -495,7 +495,7 @@ mod tests {
                 (crate::live::DEFINITION_ORDINAL.into(), Value::I64(16_384)),
             ]), Interval::ALL).unwrap();
             let refused = tx.stage().unwrap_err();
-            assert_eq!((refused.code.as_str(), refused.category), ("rtdb.index/definition-ordinal", AnomalyCategory::Incorrect), "{refused:?}");
+            assert_eq!((refused.code.as_str(), refused.category()), ("rtdb.index/definition-ordinal", AnomalyCategory::Incorrect), "{refused:?}");
         }
     }
 

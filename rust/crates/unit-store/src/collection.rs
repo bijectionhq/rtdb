@@ -1109,13 +1109,13 @@ mod tests {
         assert_eq!(current.root_published().collect::<Vec<_>>(), vec![(10, [1; 32])]);
 
         let fenced = records.write_root_register(db, 4, [(8, [3; 32])], None).await.unwrap_err();
-        assert_eq!((fenced.category, fenced.code.as_str()), (AnomalyCategory::Conflict, WRITER_FENCED));
+        assert_eq!((fenced.category(), fenced.code.as_str()), (AnomalyCategory::Conflict, WRITER_FENCED));
 
         let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
         let bad = br#"{"format":99,"register":{"epoch":1,"live":[],"pending":[]}}"#;
         store.put_if(&key, Bytes::from_static(bad), Condition::Unconditional, rtdb_store::UploadStaging::Plain).await.unwrap();
         let refused = records.read_root_register(db).await.unwrap_err();
-        assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unsupported, "rtdb/root-registry-format"));
+        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Unsupported, "rtdb/root-registry-format"));
     }
 
     #[tokio::test]

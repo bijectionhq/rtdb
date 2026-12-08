@@ -16,16 +16,16 @@ pub(crate) fn cancelled() -> Anomaly {
     Anomaly::from_code(QUERY_CANCELLED, "query cancelled during execution")
 }
 
-/// The SQLSTATE an error reports, derived totally from `error.typed_kind()`.
+/// The SQLSTATE an error reports, derived totally from `error.kind`.
 pub(crate) fn state(error: &Anomaly) -> &'static str {
-    crate::sqlstate::sqlstate(error.typed_kind()).as_str()
+    crate::sqlstate::sqlstate(&error.kind).as_str()
 }
 
 /// The SQLSTATE of an error frame about to be sent, logging uncaught internal failures.
 pub(crate) fn frame_state(error: &Anomaly) -> &'static str {
-    let state = crate::sqlstate::sqlstate(error.typed_kind()).as_str();
-    if crate::sqlstate::is_uncaught(error.typed_kind()) {
-        tracing::error!(code = %error.code, kind = ?error.typed_kind(), "Uncaught exception processing message: {error}");
+    let state = crate::sqlstate::sqlstate(&error.kind).as_str();
+    if crate::sqlstate::is_uncaught(&error.kind) {
+        tracing::error!(code = %error.code, kind = ?error.kind, "Uncaught exception processing message: {error}");
     }
     state
 }
@@ -33,7 +33,7 @@ pub(crate) fn frame_state(error: &Anomaly) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::error::{AnomalyKind, ConflictKind, LimitKind};
+    use rtdb_value::error::{BusyKind, ConflictKind, LimitKind};
 
     #[test]
     fn protocol_and_cancelled_carry_typed_kinds_without_sql_state_context() {
@@ -49,12 +49,12 @@ mod tests {
     #[test]
     fn each_kind_reports_its_postgres_state_without_code_text_matching() {
         for (kind, expected) in [
-            (AnomalyKind::ResourceExhausted, "XX000"),
-            (AnomalyKind::ConfigurationLimitExceeded, "53400"),
-            (AnomalyKind::ProgramLimitExceeded, "54000"),
-            (AnomalyKind::NumericValueOutOfRange, "22003"),
+            (Kind::Busy(BusyKind::ResourceExhausted), "XX000"),
+            (Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration)), "53400"),
+            (Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)), "54000"),
+            (Kind::Incorrect(IncorrectKind::NumericValueOutOfRange), "22003"),
         ] {
-            assert_eq!(state(&Anomaly::incorrect("test/limit", "detail").with_kind(kind)), expected, "{kind:?}");
+            assert_eq!(state(&Anomaly::incorrect("test/limit", "detail").with_kind(kind.clone())), expected, "{kind:?}");
         }
         assert_eq!(
             state(&Anomaly::from_code(Code::new("test/serial", Kind::Conflict(ConflictKind::SerializationFailure)), "retry")),

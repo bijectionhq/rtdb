@@ -99,11 +99,11 @@ mod tests {
             Field::new("name", DataType::Utf8, true),
         ]);
         let err = signature.admits(&changed).unwrap_err();
-        assert_eq!(err.typed_kind(), &Kind::Conflict(ConflictKind::PreparedQueryOutOfDate));
-        assert_eq!(crate::sqlstate::sqlstate(err.typed_kind()).as_str(), "0A000");
+        assert_eq!(err.kind, Kind::Conflict(ConflictKind::PreparedQueryOutOfDate));
+        assert_eq!(crate::sqlstate::sqlstate(&err.kind).as_str(), "0A000");
 
         let narrower = Schema::new(vec![Field::new("id", DataType::Int64, false)]);
         let err = signature.admits(&narrower).unwrap_err();
-        assert_eq!(err.typed_kind(), &Kind::Conflict(ConflictKind::PreparedQueryOutOfDate));
+        assert_eq!(err.kind, Kind::Conflict(ConflictKind::PreparedQueryOutOfDate));
     }
 }

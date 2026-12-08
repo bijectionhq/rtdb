@@ -236,7 +236,7 @@ impl SealHistory {
             let at = Lsn(seal.previous_last.0.checked_add(1).ok_or(HistoryError::Discontinuous)?);
             let frames = match log.frame_batch(&segment, at).await {
                 Ok(frames) => frames,
-                Err(error) if error.category == rtdb_value::error::AnomalyCategory::NotFound => break,
+                Err(error) if error.category() == rtdb_value::error::AnomalyCategory::NotFound => break,
                 Err(error) => return Err(error.into()),
             };
             if !frames.witness.seal.is_some_and(|held| held.reseals(&seal)) { return Err(HistoryError::Discontinuous); }

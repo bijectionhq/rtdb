@@ -449,7 +449,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 let mut columns = Vec::<arrow_array::ArrayRef>::new();
                 let mut charges = Vec::new();
                 for reserve in [fields.try_reserve_exact(count), columns.try_reserve_exact(count), charges.try_reserve_exact(charge_slots)] {
-                    reserve.map_err(|cause| Anomaly::incorrect("rtdb/allocation-failed", cause.to_string()).with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted))?;
+                    reserve.map_err(|cause| Anomaly::incorrect("rtdb/allocation-failed", cause.to_string()).with_kind(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)))?;
                 }
                 for index in 0..count {
                     let length = input.integer()?;
@@ -720,7 +720,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         let oid_capacity = oids.capacity().max(parameter_count);
         let reservation = self.node.memory().reserve(retained_prepared_bytes(source, &command, oid_capacity, columns.as_deref())?)?;
         oids.try_reserve_exact(parameter_count.saturating_sub(oids.len()))
-            .map_err(|cause| Anomaly::incorrect("rtdb/allocation-failed", cause.to_string()).with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted))?;
+            .map_err(|cause| Anomaly::incorrect("rtdb/allocation-failed", cause.to_string()).with_kind(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)))?;
         oids.resize(parameter_count, 0);
         Ok(Arc::new(Prepared { body: PreparedBody::Ordinary { source: source.into(), command, kind }, oids, columns, _reservation: reservation }))
     }
@@ -1178,7 +1178,7 @@ fn sql_shape(prepared: PreparedSql, declared_parameters: usize, dynamic_pg: bool
 
 /// Extended Parse reaches the reference's multi-statement grammar, as Simple Query does.
 fn extended_syntax_error(original: &str, error: Anomaly, memory: &Arc<MemoryBudget>) -> Anomaly {
-    if error.category != AnomalyCategory::Incorrect || error.code != "xtdb/sql-error" {
+    if error.category() != AnomalyCategory::Incorrect || error.code != "xtdb/sql-error" {
         return error;
     }
     let (body, suffix) = normalized_simple_text(original);
@@ -1225,7 +1225,7 @@ impl SimpleQueryFailure {
 }
 
 fn invalid_argument(error: Anomaly, index: usize, format: Format) -> Anomaly {
-    if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) { return error; }
+    if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) { return error; }
     Anomaly::new_nullable(rtdb_value::error::AnomalyCategory::Incorrect, "xtdb.pgwire/invalid-arg-representation", error.message)
         .with_context("arg-idx", index.into()).with_context("arg-format", if format == Format::Binary { "binary" } else { "text" }.into())
 }
@@ -1777,7 +1777,7 @@ mod tests {
             for format in [Format::Text, Format::Binary] {
                 let error = invalid_argument(Anomaly::new_nullable(rtdb_value::error::AnomalyCategory::Fault, "test/decode", message.clone()), 2, format);
                 assert_eq!(error.message, message);
-                assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Incorrect);
+                assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Incorrect);
                 assert_eq!(error.code, "xtdb.pgwire/invalid-arg-representation");
                 assert_eq!(error.context["arg-idx"], 2);
                 assert_eq!(error.context["arg-format"], if format == Format::Binary { "binary" } else { "text" });
@@ -1952,7 +1952,7 @@ mod tests {
             let valid = bind_frame(format, valid);
             let blocked = memory.reserve(memory.limit_bytes() - memory.used_bytes() - 4096).unwrap();
             let error = frontend.message(&valid, &mut writer).await.unwrap_err();
-            assert!(error.is(rtdb_value::error::AnomalyKind::ResourceExhausted));
+            assert!(error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)));
             assert_eq!(error.code, "rtdb/memory-budget-exceeded");
             assert_eq!(crate::error::state(&error), "XX000");
             assert!(!frontend.portals.contains_key("candidate"));

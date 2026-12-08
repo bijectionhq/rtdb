@@ -19,7 +19,7 @@ use rtdb_format::{
 use rtdb_text::{Analyzer, RankScorer, stored_length};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
-    error::{Anomaly, AnomalyKind, Result},
+    error::{Anomaly, FaultKind, Kind, Result},
     id::Iid,
     time::{EventOp, TemporalBounds},
 };
@@ -448,7 +448,7 @@ pub fn posting_meets_bounds(posting: &Posting, bounds: TemporalBounds) -> bool {
 }
 
 fn corrupt(message: &str) -> Anomaly {
-    Anomaly::fault("rtdb.search/corrupt-file", message).with_kind(AnomalyKind::CorruptObject)
+    Anomaly::fault("rtdb.search/corrupt-file", message).with_kind(Kind::Fault(FaultKind::CorruptObject))
 }
 
 #[cfg(test)]

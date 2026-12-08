@@ -243,7 +243,7 @@ fn write_compacted_records(
 ) -> Result<()> {
     let batch = rtdb_columnar::kernel::concat_from_batches(&schema.physical, records, context.memory())
         .map_err(|error| {
-            if error.kind == Some(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) {
+            if matches!(error.kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(limit)) if limit != rtdb_value::error::LimitKind::Configuration) {
                 layout_error()
             } else {
                 error

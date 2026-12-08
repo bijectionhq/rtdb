@@ -136,7 +136,7 @@ impl MemoryHashTrie {
     /// Reader errors propagate.
     /// Validation stops with `rtdb/trie-root-path` at the first IID outside this root's path.
     pub fn add_range<R: IidReader + ?Sized>(&self, reader: &R, start: u32, count: u32) -> Result<Self> {
-        let end = start.checked_add(count).ok_or_else(|| Anomaly::incorrect("rtdb/trie-row-overflow", "Trie row range exceeds u32").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?;
+        let end = start.checked_add(count).ok_or_else(|| Anomaly::incorrect("rtdb/trie-row-overflow", "Trie row range exceeds u32").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?;
         self.add_rows(reader, start..end)
     }
 
@@ -233,7 +233,7 @@ fn insert_rows<R: IidReader + ?Sized>(
 fn insert_leaf<R: IidReader + ?Sized>(
     leaf: &Leaf, reader: &R, rows: impl ExactSizeIterator<Item = u32>, config: TrieConfig,
 ) -> Result<Arc<TrieNode>> {
-    let count = leaf.log.len().checked_add(rows.len()).ok_or_else(|| Anomaly::incorrect("rtdb/trie-size", "Trie pending row count overflow").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?;
+    let count = leaf.log.len().checked_add(rows.len()).ok_or_else(|| Anomaly::incorrect("rtdb/trie-size", "Trie pending row count overflow").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?;
     let iid = |row| reader.iid(row).map(|iid| iid.0);
     if count > config.log_limit {
         let merged = merge_overflow_rows(&leaf.data, leaf.log.iter().copied(), rows, iid)?;

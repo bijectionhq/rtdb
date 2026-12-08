@@ -16,7 +16,7 @@ use rtdb_format::ipc::RecordSpans;
 use rtdb_scratch::{ScratchFile, ScratchReader, ScratchRegion, ScratchWriter};
 use rtdb_value::{logical::LogicalType, error::Result};
 #[cfg(test)]
-use rtdb_value::error::AnomalyKind;
+use rtdb_value::error::{IncorrectKind, Kind, LimitKind};
 use tokio_util::sync::CancellationToken;
 
 use {rtdb_columnar::{Column, ColumnBatch, PageSpans, RowExpansion, SelectedColumn, SelectedRows, StoredVector, gather_column_cells, nested_layout, size_error}, rtdb_format::{FragmentBytes, decode_batches, encode_batch}, crate::with_borrowed_record};
@@ -50,7 +50,7 @@ impl SpillRegion {
 /// The spill quota refusing more bytes: SQLSTATE 53400, which PostgreSQL reports when a query's temporary files
 /// exceed `temp_file_limit`.
 fn spill_limit(message: &str) -> rtdb_value::error::Anomaly {
-    invalid("spill-limit", message).with_kind(rtdb_value::error::AnomalyKind::ConfigurationLimitExceeded)
+    invalid("spill-limit", message).with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Configuration)))
 }
 
 pub struct SpillFile {
@@ -501,7 +501,7 @@ fn a_configured_spill_limit_refuses_past_it() {
     let limited = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(1 << 10).unwrap()).unwrap());
     let mut writer = limited.create().unwrap();
     writer.write_frame(&vec![1u8; (1 << 10) - 8]).unwrap();
-    assert!(writer.write_frame(&[0]).unwrap_err().is(AnomalyKind::ConfigurationLimitExceeded));
+    assert!(writer.write_frame(&[0]).unwrap_err().is(&Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration))));
 }
 
 #[test]
@@ -612,7 +612,7 @@ fn single_join_spill_matches_the_encoded_record_with_only_span_scratch() {
     assert_eq!(writer.position().unwrap(), size);
     let error = writer.write_single_join_record(batch, &scratch).unwrap_err();
     assert_eq!(error.code, "rtdb.query/spill-limit");
-    assert!(error.is(AnomalyKind::ConfigurationLimitExceeded));
+    assert!(error.is(&Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration))));
     assert_eq!(writer.position().unwrap(), size + 9);
     assert_eq!(spill.retained_bytes(), ScratchRegion::sealed_size_for(size + 9).unwrap());
     assert_eq!(scratch.used_bytes(), 0);
@@ -671,7 +671,7 @@ fn a_zero_spill_quota_refuses_the_first_byte_as_an_exceeded_temporary_file_limit
     let mut writer = spill.create().unwrap();
     let error = writer.write_frame(&[0]).unwrap_err();
     assert_eq!(error.code, "rtdb.query/spill-limit");
-    assert!(error.is(AnomalyKind::ConfigurationLimitExceeded));
+    assert!(error.is(&Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration))));
     drop(writer);
     assert_eq!(spill.retained_bytes(), 0);
 }

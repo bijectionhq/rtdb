@@ -363,7 +363,7 @@ pub fn outer_bindings_size() -> Anomaly {
         "rtdb.query/expression-size",
         "Outer row bindings exceed addressable memory",
     )
-    .with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)
+    .with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)))
 }
 
 pub(crate) fn cancelled() -> Anomaly {

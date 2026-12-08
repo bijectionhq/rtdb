@@ -143,4 +143,4 @@ fn static_plan_bytes(options: &PrepareOptions, mutation: &StaticMutation) -> Res
     Ok(bytes)
 }
 
-fn overflow() -> Anomaly { Anomaly::incorrect("rtdb.tx/allocation-overflow", "Static transaction allocation exceeds address space").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
+fn overflow() -> Anomaly { Anomaly::incorrect("rtdb.tx/allocation-overflow", "Static transaction allocation exceeds address space").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))) }

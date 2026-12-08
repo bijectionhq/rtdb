@@ -64,7 +64,7 @@ impl<W: ScanEvaluator> Fragment<W> {
                 Ok(FragmentState::Remote { batches: batches.into() })
             }
             Err(error) if matches!(error.code.as_str(), "rtdb/erased-under-view" | "rtdb/basis-retired") => Err(error),
-            Err(error) if error.category == rtdb_value::error::AnomalyCategory::Unavailable => Ok(FragmentState::Local),
+            Err(error) if error.category() == rtdb_value::error::AnomalyCategory::Unavailable => Ok(FragmentState::Local),
             Err(error) => Err(error),
         }
     }

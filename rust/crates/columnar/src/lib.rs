@@ -73,7 +73,7 @@ pub fn arrow_error(error: arrow_schema::ArrowError) -> Anomaly {
             "rtdb/invalid-arrow",
             format!("Offset overflow error: {offset}"),
         )
-        .with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded),
+        .with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))),
         other => Anomaly::incorrect("rtdb/invalid-arrow", other.to_string()),
     }
 }

@@ -498,7 +498,7 @@ async fn live_unsigned_cells_open_signed_while_native_metadata_rejects_unsigned_
     let store = Arc::new(MemoryStore::default());
     let live = state.value().snapshot();
     let error = rtdb_format::columns::type_to_proto(&physical).unwrap_err();
-    assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Unsupported);
+    assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Unsupported);
     assert_eq!(error.code, "xtdb/col-meta-unsigned-int");
     assert_eq!(error.message.as_deref(), Some("unsigned ints"));
     {

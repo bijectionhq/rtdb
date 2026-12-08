@@ -59,7 +59,7 @@ mod tests {
         held.pin_fork(child, pin)?;
         assert_eq!(held.fork_pin(&child), Some(pin));
         held.pin_fork(child, pin)?;
-        assert_eq!(held.pin_fork(child, PinnedRoot { at: 6, ..pin }).unwrap_err().category, AnomalyCategory::Fault);
+        assert_eq!(held.pin_fork(child, PinnedRoot { at: 6, ..pin }).unwrap_err().category(), AnomalyCategory::Fault);
         assert_eq!(held.fork_pin(&child), Some(pin));
         held.release_fork(&child);
         held.release_fork(&child);

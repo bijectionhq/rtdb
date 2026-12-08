@@ -290,8 +290,8 @@ impl AdmittedCeiling {
         let reservation = memory.reserve(bytes)?;
         let mut valid = Vec::new();
         let mut system = Vec::new();
-        valid.try_reserve_exact(valid_capacity).map_err(|error| Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted))?;
-        system.try_reserve_exact(capacity).map_err(|error| Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted))?;
+        valid.try_reserve_exact(valid_capacity).map_err(|error| Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)))?;
+        system.try_reserve_exact(capacity).map_err(|error| Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)))?;
         valid.extend_from_slice(valid_times);
         system.extend_from_slice(system_time_ceilings);
         Ok(Some(Self { ceiling: Ceiling { valid_times: valid, system_time_ceilings: system }, capacity, _reservation: reservation }))
@@ -299,7 +299,7 @@ impl AdmittedCeiling {
 }
 
 fn ceiling_size() -> Anomaly {
-    Anomaly::incorrect("rtdb.temporal/ceiling-size", "Temporal ceiling capacity exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)
+    Anomaly::incorrect("rtdb.temporal/ceiling-size", "Temporal ceiling capacity exceeds addressable memory").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)))
 }
 
 /// Resolves events in order and retains the current ceiling's storage on the supplied budget.
@@ -403,13 +403,13 @@ impl<R> ResolvedRows<R> {
 
     fn push(&mut self, memory: &Arc<MemoryBudget>, row: impl FnOnce() -> ResolvedRow<R>) -> Result<()> {
         if self.rows.len() == self.capacity {
-            let overflow = || Anomaly::incorrect("rtdb.temporal/history-row-size", "Resolved history capacity exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded);
+            let overflow = || Anomaly::incorrect("rtdb.temporal/history-row-size", "Resolved history capacity exceeds addressable memory").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)));
             let capacity = self.capacity.checked_mul(2).ok_or_else(overflow)?.max(1);
             let bytes = capacity.checked_mul(std::mem::size_of::<ResolvedRow<R>>())
                 .and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?;
             let reservation = memory.reserve(bytes)?;
             self.rows.try_reserve_exact(capacity - self.rows.len())
-                .map_err(|error| Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted))?;
+                .map_err(|error| Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)))?;
             self.capacity = capacity;
             self._reservation = Some(reservation);
         }

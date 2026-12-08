@@ -19,7 +19,7 @@ use rtdb_query::{
 };
 use rtdb_query_scan::CandidateIids;
 use rtdb_value::{
-    error::{Anomaly, AnomalyKind, Result},
+    error::{Anomaly, Result},
     id::{Iid, TableRef},
     order::{Direction, OrderBound, OwnedOrderKey},
     time::EventOp,
@@ -306,8 +306,8 @@ fn extract_ordered_predicate(
 
 fn classify_storage_error(error: Anomaly) -> std::result::Result<Decline, Anomaly> {
     match error.kind {
-        Some(AnomalyKind::MissingObject) => Ok(Decline::Damaged(DamageCause::Missing)),
-        Some(AnomalyKind::CorruptObject) => Ok(Decline::Damaged(DamageCause::Corrupt)),
+        rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject) => Ok(Decline::Damaged(DamageCause::Missing)),
+        rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::CorruptObject) => Ok(Decline::Damaged(DamageCause::Corrupt)),
         _ => Err(error),
     }
 }

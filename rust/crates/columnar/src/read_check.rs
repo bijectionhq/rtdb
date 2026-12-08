@@ -375,7 +375,7 @@ impl ReadPlan {
             },
             (LogicalType::Scalar(ScalarType::Decimal { bit_width, .. }), _)
                 if !matches!(bit_width, 32 | 64 | 128 | 256) =>
-                Self::Invalid(Anomaly::incorrect("rtdb/decimal-width", "Decimal coefficient must fill its declared signed width").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)),
+                Self::Invalid(Anomaly::incorrect("rtdb/decimal-width", "Decimal coefficient must fill its declared signed width").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)))),
             _ => Self::Invalid(layout()),
         }
     }

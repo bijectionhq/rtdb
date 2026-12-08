@@ -172,10 +172,10 @@ mod tests {
         assert_eq!(opened, handoff);
 
         let db_err = open_handoff(&sealed, &rotated, db2, "alice").unwrap_err();
-        assert!(matches!(db_err.typed_kind(), Kind::Route(RouteRefusal::Gone { .. })));
+        assert!(matches!(db_err.kind, Kind::Route(RouteRefusal::Gone { .. })));
 
         let principal_err = open_handoff(&sealed, &rotated, db1, "bob").unwrap_err();
-        assert_eq!(principal_err.typed_kind(), &Kind::Forbidden(ForbiddenKind::PermissionDenied));
+        assert_eq!(principal_err.kind, Kind::Forbidden(ForbiddenKind::PermissionDenied));
     }
 
     #[test]

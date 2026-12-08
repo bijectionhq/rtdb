@@ -446,7 +446,7 @@ pub fn refusal(error: &Anomaly) -> Reason {
         let name = error.context.get("name").and_then(|name| name.as_str()).unwrap_or_default().to_owned();
         return Reason::NameTaken(NameTaken { name });
     }
-    match error.category {
+    match error.category() {
         AnomalyCategory::Forbidden => Reason::Forbidden(Empty {}),
         AnomalyCategory::Incorrect => Reason::InvalidRequest(Empty {}),
         _ => unavailable(),

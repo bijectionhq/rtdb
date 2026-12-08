@@ -157,7 +157,7 @@ impl Authentication {
         Ok(Arc::new(Caller { owner, principal, mac: credentials.raw().map(|raw| self.keyring.credential_mac(raw)) }))
     }
 }
-pub(crate) fn auth_error(error: Anomaly) -> Status { match error.category { AnomalyCategory::Fault => Status::internal("authentication failed"), AnomalyCategory::Unsupported => Status::unimplemented(error.message.unwrap_or_default()), _ => unauthenticated(error.message.unwrap_or_else(|| "authentication failed".into())) } }
+pub(crate) fn auth_error(error: Anomaly) -> Status { match error.category() { AnomalyCategory::Fault => Status::internal("authentication failed"), AnomalyCategory::Unsupported => Status::unimplemented(error.message.unwrap_or_default()), _ => unauthenticated(error.message.unwrap_or_else(|| "authentication failed".into())) } }
 pub(crate) fn unauthenticated(message: impl Into<String>) -> Status { Status::unauthenticated(message) }
 
 #[cfg(test)]

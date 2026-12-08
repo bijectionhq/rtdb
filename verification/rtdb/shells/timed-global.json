@@ -15,7 +15,7 @@
         "rust/crates/value/src/error.rs"
       ],
       "require": {
-        "a conflict is a caller error": "pub\\s*fn\\s*is_caller_error\\(\\&self\\)\\s*\\->\\s*bool\\s*\\{\\s*matches!\\(self\\.typed_kind\\.category\\(\\),\\s*AnomalyCategory::Incorrect\\s*\\|\\s*AnomalyCategory::Unsupported\\s*\\|\\s*AnomalyCategory::NotFound\\s*\\|\\s*AnomalyCategory::Forbidden\\s*\\|\\s*AnomalyCategory::Conflict\\)"
+        "a conflict is a caller error": "pub\\s*fn\\s*is_caller_error\\(\\&self\\)\\s*\\->\\s*bool\\s*\\{\\s*matches!\\(self\\.kind\\.category\\(\\),\\s*AnomalyCategory::Incorrect\\s*\\|\\s*AnomalyCategory::Unsupported\\s*\\|\\s*AnomalyCategory::NotFound\\s*\\|\\s*AnomalyCategory::Forbidden\\s*\\|\\s*AnomalyCategory::Conflict\\)"
       }
     },
     {

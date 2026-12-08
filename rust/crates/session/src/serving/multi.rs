@@ -17,7 +17,7 @@ use rtdb_cell::database_handle::{read_capture::CapturedHead, sharded_read, trans
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::coord::TimedCut as Cut;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, coord::Cut as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, BusyKind, Kind, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
     rtdb_cell::database_handle::read_selector::{ReadPoint, ReadSelector},
 
@@ -824,7 +824,7 @@ impl QueryPort<'_> {
                             }
                             return Ok(query);
                         }
-                        Err(error) if error.is(AnomalyKind::BasisAhead) && self.0.runtime_now() < deadline => {
+                        Err(error) if error.is(&Kind::Busy(BusyKind::BasisAhead)) && self.0.runtime_now() < deadline => {
                             drop(head);
                             applied.changed(deadline).await?;
                         }
@@ -977,7 +977,7 @@ mod tests {
         tokio::pin!(drain);
         assert!(futures::poll!(drain.as_mut()).is_pending());
         assert!(matches!(writer.query().release_read(None, &cancellation).await,
-            Err(error) if matches!(error.typed_kind(), rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::WriterClosing))));
+            Err(error) if matches!(error.kind, rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::WriterClosing))));
 
         drop(permit);
         drain.await.unwrap();
@@ -999,7 +999,7 @@ mod tests {
 
         gate.close();
         assert!(matches!(writer.query().release_read(None, &cancellation).await,
-            Err(error) if matches!(error.typed_kind(), rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::WriterClosing))));
+            Err(error) if matches!(error.kind, rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::WriterClosing))));
     }
 
     #[tokio::test]
@@ -1369,7 +1369,7 @@ mod tests {
         for at in [ReadSelector::exact(first.basis), ReadSelector::as_of(first.system_time)] {
             let refused = writer.query().admit(at, now(), &cancellation).await.err().unwrap();
             assert_eq!(refused.code, "rtdb/history-window");
-            assert_eq!(refused.category, AnomalyCategory::Incorrect);
+            assert_eq!(refused.category(), AnomalyCategory::Incorrect);
             assert_eq!(refused.context["earliest-system-time"], floor.0);
         }
     }
@@ -1619,7 +1619,7 @@ mod tests {
         writer.query().check_erased_since(&basis, &cancellation).await.expect("a read finishing within the deadline is served");
         cell.set_keeper_interval(deadline.0 + 1, deadline.0 + 2);
         let refused = writer.query().check_erased_since(&basis, &cancellation).await.unwrap_err();
-        assert_eq!((refused.code.as_str(), refused.category), ("rtdb/erased-since-basis", AnomalyCategory::Busy));
+        assert_eq!((refused.code.as_str(), refused.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy));
 
         let rebased = writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
         writer.query().check_erased_since(&InflightBasis::of(&rebased), &cancellation).await
@@ -1646,7 +1646,7 @@ mod tests {
         writer.query().check_erased_since(&basis, &cancellation).await.expect("a transaction read delivered within the deadline is served");
         cell.set_keeper_interval(deadline.0 + 1, deadline.0 + 2);
         let refused = writer.query().check_erased_since(&basis, &cancellation).await.unwrap_err();
-        assert_eq!((refused.code.as_str(), refused.category), ("rtdb/erased-since-basis", AnomalyCategory::Busy));
+        assert_eq!((refused.code.as_str(), refused.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy));
     }
 
     #[tokio::test]
@@ -1668,7 +1668,7 @@ mod tests {
         failed_over.query().check_erased_since(&basis, &cancellation).await.expect("work within the recorded bound is served");
         cell.set_keeper_interval(recorded.0 + 1, recorded.0 + 2);
         let refused = failed_over.query().check_erased_since(&basis, &cancellation).await.unwrap_err();
-        assert_eq!((refused.code.as_str(), refused.category), ("rtdb/erased-since-basis", AnomalyCategory::Busy),
+        assert_eq!((refused.code.as_str(), refused.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy),
             "a later raise of the cell's bound does not extend an erase recorded before it");
     }
 

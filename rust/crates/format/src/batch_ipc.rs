@@ -689,7 +689,7 @@ mod tests {
         let prefix = out.as_slice().to_vec();
 
         let error = encode_batch(&batch, &memory, &mut out).unwrap_err();
-        assert!(error.is(rtdb_value::error::AnomalyKind::ResourceExhausted));
+        assert!(error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)));
         assert_eq!(out.as_slice(), prefix);
 
         let frames = decode_batches(out.into_ipc_buffer(), &source_memory).unwrap();

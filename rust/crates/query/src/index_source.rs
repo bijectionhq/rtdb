@@ -14,7 +14,7 @@ use rtdb_query_scan::{OpenedRange, RangeMetadata, POINT_READ_AHEAD_WORKSPACE, Po
 use rtdb_unit_store::ReadPriority;
 
 use rtdb_blob::key::ObjectKey;
-use {rtdb_value::{error::{Anomaly, AnomalyKind, Result}, time::EventOp, id::Iid}, rtdb_columnar::object_keys::{TableSlug, TrieKey}};
+use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, time::EventOp, id::Iid}, rtdb_columnar::object_keys::{TableSlug, TrieKey}};
 
 struct CachedPage(Arc<ScanPage>);
 
@@ -169,7 +169,7 @@ impl ScanSource for IndexScanSource {
             }).await;
             drop(buffering);
             match result {
-                Err(error) if error.is(AnomalyKind::ResourceExhausted) => {
+                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {
                     loaded.truncate(reused_pages);
                     file.clear_layout();
                 }

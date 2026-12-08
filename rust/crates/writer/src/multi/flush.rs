@@ -1043,7 +1043,7 @@ mod scan_tests {
     fn record_scan_flush_chain_faults_on_missing_or_backward_records() {
         for error in [ScanError::Gap, ScanError::Regressed] {
             let fault = flush_chain_scan_error(error);
-            assert_eq!(fault.category, AnomalyCategory::Fault);
+            assert_eq!(fault.category(), AnomalyCategory::Fault);
             assert_eq!(fault.code, "rtdb/flush-chain");
         }
         assert_eq!(flush_chain_scan_error(ScanError::Trimmed { floor: Lsn(3) }).code, rtdb_value::error::HISTORY_WINDOW);

@@ -446,7 +446,7 @@ fn point_system_coverage_refuses_an_unfunded_gap_before_emitting_or_advancing() 
     assert_eq!(resolver.resolve(&start, ()).unwrap().len(), 1);
     let disjoint = EventHeader { system_from: Timestamp(8), valid_time: span(3, 4), ..start };
     let error = resolver.visit_winners(&disjoint, |_, _| panic!("Unfunded coverage cannot emit")).unwrap_err();
-    assert!(error.is(rtdb_value::error::AnomalyKind::ResourceExhausted));
+    assert!(error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)));
     let adjoining = EventHeader { system_from: Timestamp(9), valid_time: span(1, 2), ..start };
     assert_eq!(resolver.resolve(&adjoining, ()).unwrap()[0].valid_time, span(1, 2));
     assert_eq!(memory.used_bytes(), 0);

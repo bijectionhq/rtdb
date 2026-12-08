@@ -2523,7 +2523,7 @@ impl rtdb_query::IndexAccess for LosesAFile {
         if self.armed.swap(false, Ordering::SeqCst) {
             self.lost.fetch_add(1, Ordering::SeqCst);
             return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::NotFound, "rtdb.storage/missing-object", "collected")
-                .with_kind(rtdb_value::error::AnomalyKind::MissingObject));
+                .with_kind(rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)));
         }
         Ok(None)
     }

@@ -252,7 +252,7 @@ mod tests {
         let error = redact_event_page(
             &batch, |iid, _, _| iid == ERASED, false, rtdb_keys::memory::stats_seed(), &budget,
         ).unwrap_err();
-        assert_eq!(error.kind, Some(rtdb_value::error::AnomalyKind::ResourceExhausted));
+        assert_eq!(error.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted));
         assert_eq!(budget.used_bytes(), 0);
     }
 

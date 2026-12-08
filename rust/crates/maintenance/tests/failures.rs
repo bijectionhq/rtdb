@@ -388,7 +388,7 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
         let (driver, handle) = CompactionDriver::new(catalog, executor, Arc::new(RejectPublication), 1, 1, false).unwrap();
         let cancel = CancellationToken::new(); let task = tokio::spawn(driver.with_observer(observer.clone()).run(cancel.clone()));
         let error = handle.compact_all().await.unwrap_err(); cancel.cancel(); task.await.unwrap().unwrap();
-        assert_eq!(error.category, AnomalyCategory::Forbidden); assert_eq!(error.code, "rtdb.storage/permission-denied");
+        assert_eq!(error.category(), AnomalyCategory::Forbidden); assert_eq!(error.code, "rtdb.storage/permission-denied");
         let uploads = store.uploads.lock().unwrap().clone();
         let [data_key, metadata_key] = uploads.as_slice() else { panic!("expected one data and one metadata upload") };
         assert_eq!(error.context["key"], metadata_key.to_string()); assert_eq!(error.context["operation"], "put_file");

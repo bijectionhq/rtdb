@@ -79,7 +79,7 @@ pub async fn handle(
     let (status, body) = match outcome {
         Ok(body) => (200, body),
         Err(error) => {
-            let status = if error.category == AnomalyCategory::Forbidden { 403 } else { 503 };
+            let status = if error.category() == AnomalyCategory::Forbidden { 403 } else { 503 };
             (status, serde_json::json!({ "code": error.code }).to_string())
         }
     };

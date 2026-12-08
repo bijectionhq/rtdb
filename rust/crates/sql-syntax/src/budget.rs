@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::error::{Anomaly, AnomalyKind, Result};
+use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
 
 /// Default maximum parser recursion depth.
 pub const DEFAULT_MAX_DEPTH: usize = 256;
@@ -68,7 +68,7 @@ impl ParseBudget {
                 "rtdb.sql/parse-work-limit",
                 "SQL statement exceeds parse work budget",
             )
-            .with_kind(AnomalyKind::ProgramLimitExceeded));
+            .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program))));
         }
         self.work = next;
         Ok(())
@@ -81,7 +81,7 @@ impl ParseBudget {
                 "rtdb.sql/parse-depth-limit",
                 "SQL statement exceeds maximum nesting depth",
             )
-            .with_kind(AnomalyKind::ProgramLimitExceeded));
+            .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program))));
         }
         self.depth += 1;
         self.charge_work(1)

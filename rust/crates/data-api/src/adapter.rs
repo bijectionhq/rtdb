@@ -331,7 +331,7 @@ impl<D: AdapterLifecycleAttachment> AdapterEraseRoute<D> for NodeErase {
         let (position, _) = rtdb_tx::adapter_request::erasure_of(erasure).ok_or_else(invalid)?;
         let state = call.lifecycle()
             .erase_status(position.0, &call.cancellation).await
-            .map_err(|error| match error.category {
+            .map_err(|error| match error.category() {
                 rtdb_value::error::AnomalyCategory::NotFound => Reason::NoDecision(proto::Empty {}),
                 _ => refusal_of(&error),
             })?;

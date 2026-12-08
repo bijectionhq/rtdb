@@ -477,7 +477,7 @@ fn expired() -> rtdb_value::error::Anomaly {
         "rtdb.storage/plaintext-delivery-expired",
         "The live unit-key grant expired during answer delivery",
     )
-    .with_kind(rtdb_value::error::AnomalyKind::ReadExpired)
+    .with_kind(rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReadExpired))
 }
 
 pub struct PlaintextDelivery {

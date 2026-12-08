@@ -66,7 +66,7 @@ pub fn parse_admitted_control_in(source: &str, options: &PrepareOptions, memory:
 
 fn control_size() -> Anomaly {
     Anomaly::incorrect("rtdb.sql/control-size", "SQL control statement exceeds addressable memory")
-        .with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)
+        .with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)))
 }
 
 fn control_parser_bytes(source_len: usize, tokens: usize) -> Result<usize> {

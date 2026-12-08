@@ -16,7 +16,7 @@ pub(crate) async fn while_sending<T>(
 }
 
 pub(crate) fn delivery_error(error: Anomaly) -> Anomaly {
-    if error.is(rtdb_value::error::AnomalyKind::ReadExpired) {
+    if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReadExpired)) {
         network(error.message.as_deref().unwrap_or("The plaintext delivery grant expired"))
     } else {
         error

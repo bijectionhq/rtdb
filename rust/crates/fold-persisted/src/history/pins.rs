@@ -178,7 +178,7 @@ mod tests {
         let meta = FoldMeta::new([1; 16]).apply(at(7, 3))?.apply(at(9, 3))?;
         assert_eq!(meta.pin("feed").and_then(|held| held.at), Some(7));
         assert_eq!(meta.apply(at(9, 4)).unwrap_err().code, PIN_CONFLICT, "a hold from another cursor at the same time conflicts");
-        assert_eq!(meta.apply(pin("feed", 6, 100)).unwrap_err().category, rtdb_value::error::AnomalyCategory::Incorrect);
+        assert_eq!(meta.apply(pin("feed", 6, 100)).unwrap_err().category(), rtdb_value::error::AnomalyCategory::Incorrect);
         Ok(())
     }
 

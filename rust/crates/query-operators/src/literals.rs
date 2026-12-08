@@ -56,7 +56,7 @@ pub async fn materialize_columns(
         match materialize_bound_rows(rows, width, execution) {
             Ok(Some(batch)) => return Ok(Some(batch)),
             Ok(None) => {}
-            Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => {},
+            Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => {},
             Err(error) => return Err(error),
         }
     }

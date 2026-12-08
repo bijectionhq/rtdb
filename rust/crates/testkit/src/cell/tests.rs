@@ -2164,7 +2164,7 @@ mod suspension {
         assert_eq!(x.lifecycle.park(db).await.unwrap_err().code, SUSPENSION_UNREAD, "a park that cannot read its tail does not happen");
         assert_eq!(x.lifecycle.writing(), vec![db], "its writer, and every record it holds, stay");
         let refused = x.lifecycle.resume("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![8; 16], expected).await.unwrap_err();
-        assert_eq!((refused.code.as_str(), refused.category), (SUSPENSION_UNREAD, AnomalyCategory::Unavailable), "retryable");
+        assert_eq!((refused.code.as_str(), refused.category()), (SUSPENSION_UNREAD, AnomalyCategory::Unavailable), "retryable");
 
         storage.suspended.unavailable.store(false, Ordering::SeqCst);
         let (_, resumed) = x.lifecycle.resume("n", ScopeRef { database_id: db, writer_epoch: epoch }, vec![8; 16], expected).await.expect("resume");

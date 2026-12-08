@@ -101,7 +101,7 @@ fn scope_poisoned() -> Anomaly {
 
 pub fn allocation_overflow() -> Anomaly {
     Anomaly::incorrect("rtdb.tx/allocation-overflow", "Transaction allocation exceeds address space")
-        .with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)
+        .with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)))
 }
 
 pub fn checked_add(left: usize, right: usize) -> Result<usize> {

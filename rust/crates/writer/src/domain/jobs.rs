@@ -95,7 +95,7 @@ impl DomainStorage {
                 };
                 Ok(Some(Arc::new(catalog.with_successors(successors))))
             }
-            Err(error) if error.category == AnomalyCategory::NotFound => Ok(None),
+            Err(error) if error.category() == AnomalyCategory::NotFound => Ok(None),
             Err(error) => Err(error),
         }
     }

@@ -77,7 +77,7 @@ pub fn no_writer() -> Anomaly {
         AnomalyCategory::Unavailable,
         "rtdb/no-writer",
         "This node has no active writer epoch",
-    ).with_kind(rtdb_value::error::AnomalyKind::NoWriter)
+    ).with_kind(rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::NoWriter))
 }
 
 /// A log refusal as the anomaly a caller of the writer's entry points sees.
@@ -152,7 +152,7 @@ mod tests {
         let max = logkeeper_contract::MAX_TERMINAL_MEMO;
         let refusal = Refusal::MemoTooLarge { len: max + 1 };
         assert_eq!(
-            write_error(WriteError::Definite(refusal.clone())).category,
+            write_error(WriteError::Definite(refusal.clone())).category(),
             AnomalyCategory::Incorrect,
         );
         assert_eq!(
@@ -172,7 +172,7 @@ mod tests {
             },
         } };
         let anomaly = log_anomaly(refusal);
-        assert_eq!((anomaly.category, anomaly.code.as_ref()), (AnomalyCategory::NotFound, "rtdb/cursor-expired"));
+        assert_eq!((anomaly.category(), anomaly.code.as_ref()), (AnomalyCategory::NotFound, "rtdb/cursor-expired"));
     }
 
     fn seal(last: u64, previous_last: u64) -> BatchSeal {
@@ -196,18 +196,18 @@ mod tests {
         let equivocated = crate::segment_log::write_error(unknown);
         assert_eq!(equivocated, SegmentLogError::Equivocated { held: None, sent }, "not an unavailable log, nor nothing appended");
         let anomaly = crate::segment_log::segment_log_error(equivocated);
-        assert_eq!((anomaly.category, anomaly.code.as_ref()), (AnomalyCategory::Interrupted, crate::WRITER_EQUIVOCATED));
+        assert_eq!((anomaly.category(), anomaly.code.as_ref()), (AnomalyCategory::Interrupted, crate::WRITER_EQUIVOCATED));
     }
 
     #[test]
     fn an_unknown_write_is_never_reported_as_a_definite_refusal() {
         for cause in [UnknownCause::Append, UnknownCause::Register, UnknownCause::Keepers] {
             let anomaly = write_error(WriteError::unknown(cause));
-            assert_eq!((anomaly.category, anomaly.code.as_ref()), (AnomalyCategory::Unavailable, LOG_UNKNOWN));
+            assert_eq!((anomaly.category(), anomaly.code.as_ref()), (AnomalyCategory::Unavailable, LOG_UNKNOWN));
         }
-        assert_eq!(write_error(WriteError::Definite(Refusal::Fenced)).category, AnomalyCategory::Forbidden);
+        assert_eq!(write_error(WriteError::Definite(Refusal::Fenced)).category(), AnomalyCategory::Forbidden);
         assert_eq!(crate::segment_log::write_error(WriteError::Definite(Refusal::Corrupted)), crate::segment_log::SegmentLogError::Corrupted);
-        assert_eq!(log_error(Refusal::Unreachable).category, AnomalyCategory::Unavailable);
+        assert_eq!(log_error(Refusal::Unreachable).category(), AnomalyCategory::Unavailable);
         assert_eq!(log_error(Refusal::InvalidFence).code, FENCE_CERTIFICATE);
     }
 }

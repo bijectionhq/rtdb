@@ -1,5 +1,5 @@
 use rtdb_value::ordered::StructFields;
-use rtdb_value::error::AnomalyKind;
+use rtdb_value::error::{BusyKind, Kind};
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
@@ -462,7 +462,7 @@ impl BlockPages<'_> {
             });
             match result {
                 Ok(batch) => return Ok(batch),
-                Err(error) if error.is(AnomalyKind::ResourceExhausted) => (),
+                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => (),
                 Err(error) => return Err(error),
             }
         }
@@ -470,7 +470,7 @@ impl BlockPages<'_> {
             match self.copy_relayout(rows) {
                 Ok(Some(batch)) => return Ok(batch),
                 Ok(None) => (),
-                Err(error) if error.is(AnomalyKind::ResourceExhausted) => (),
+                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => (),
                 Err(error) => return Err(error),
             }
         }

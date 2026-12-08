@@ -25,7 +25,7 @@ use rtdb_unit_store::{
     cache::{BufferPool, Cached, LiveSlot},
 };
 use rtdb_value::{
-    error::{AnomalyKind, Result},
+    error::Result,
     instant_text::Instant,
 };
 use tokio_util::sync::CancellationToken;
@@ -184,7 +184,7 @@ impl LivePostingPage {
                 cancellation,
             ) {
                 Ok(page) => return Ok(page),
-                Err(error) if error.kind == Some(AnomalyKind::ResourceExhausted) => {
+                Err(error) if error.kind == rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted) => {
                     let free = residency.limit_bytes().saturating_sub(residency.used_bytes());
                     if free >= available || !evict() {
                         return Ok(None);

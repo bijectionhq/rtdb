@@ -22,7 +22,7 @@ use rtdb_fold_persisted::PartitionValue;
 use rtdb_store::ExpectedObject;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::{HeldView, LocalFile, ObjectStore, ReadContext, ReadReservation, RetainedBytes};
-use rtdb_value::{error::{AnomalyKind, Result}, time::EventOp, id::{Iid, StatsSeed, TableRef}, logical::{LogicalType, RunEndWidth, ScalarType}, timestamp::Timestamp};
+use rtdb_value::{error::{BusyKind, Kind, Result}, time::EventOp, id::{Iid, StatsSeed, TableRef}, logical::{LogicalType, RunEndWidth, ScalarType}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::{CompactionExecutor, CompactionJob, RecencyMode};
 use crate::SnapshotSource;
@@ -173,7 +173,7 @@ fn event_reservation(memory: &Arc<MemoryBudget>, events: &[PageEvent], multiplie
 fn if_memory_available<T>(result: Result<T>) -> Result<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),
-        Err(error) if error.is(AnomalyKind::ResourceExhausted) => Ok(None),
+        Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -544,7 +544,7 @@ impl SegmentCompactor {
         let outputs = loop {
             let spill = SpillRegion::in_directory(&self.config.temporary_directory, self.config.temporary_byte_limit).map_err(crate::invalid)?;
             match self.merge_inputs(job, &entry.slug, &spill, &retained_data, &retained_metadata, cancellation).await {
-                Err(error) if error.is(AnomalyKind::ResourceExhausted)
+                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted))
                     && (retained_data.peak_bytes() > 0 || retained_metadata.peak_bytes() > 0) => {
                     if cancellation.is_cancelled() { return Err(crate::closed()); }
                     retained_data = self.memory.scope_with_limit(0);
@@ -620,7 +620,7 @@ impl SegmentCompactor {
             }
             match self.merge_tasks(job, &mut inputs, &plan, initial, cancellation).await {
                 // The next task can run out of scratch before it can spill the retained pages.
-                Err(error) if retain && retain_multiple && error.is(AnomalyKind::ResourceExhausted) => {
+                Err(error) if retain && retain_multiple && error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {
                     if cancellation.is_cancelled() { return Err(crate::closed()); }
                     retain = false;
                 }
@@ -835,7 +835,7 @@ impl MergeOutput {
     pub(crate) fn normalize(mut self, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed,
         cancellation: &CancellationToken) -> Result<layout::Normalized> {
         let result = layout::normalize(&self, config, memory, seed, cancellation);
-        if !matches!(self.pages, MergePages::Retained(_)) || !result.as_ref().is_err_and(|error| error.is(AnomalyKind::ResourceExhausted)) {
+        if !matches!(self.pages, MergePages::Retained(_)) || !result.as_ref().is_err_and(|error| error.is(&Kind::Busy(BusyKind::ResourceExhausted))) {
             return result;
         }
         if cancellation.is_cancelled() { return Err(crate::closed()); }
@@ -1137,7 +1137,7 @@ mod tests {
     fn a_memory_refusal_is_recognised_by_its_kind_not_its_code() {
         let refused = MemoryBudget::new(1).reserve(2).map(drop);
         assert_eq!(if_memory_available(refused).unwrap(), None);
-        let storage = rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, "rtdb.storage/memory-limit", "full").with_kind(AnomalyKind::ResourceExhausted);
+        let storage = rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, "rtdb.storage/memory-limit", "full").with_kind(Kind::Busy(BusyKind::ResourceExhausted));
         assert_eq!(if_memory_available::<()>(Err(storage)).unwrap(), None);
         let code_only = rtdb_value::error::Anomaly::incorrect("rtdb/memory-budget-exceeded", "a code alone is not a refusal");
         assert_eq!(if_memory_available::<()>(Err(code_only)).unwrap_err().code, "rtdb/memory-budget-exceeded");

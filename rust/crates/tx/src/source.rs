@@ -3291,7 +3291,7 @@ mod tests {
                 let selected = cells.iter().map(Some).collect::<Vec<_>>();
                 assert!(gather_document_column(&target, &ty, &selected, &memory).unwrap().is_some(), "{}", field.name());
                 assert!(gather_document_column(&target, &ty, &selected, &MemoryBudget::new(0))
-                    .unwrap_err().is(rtdb_value::error::AnomalyKind::ResourceExhausted));
+                    .unwrap_err().is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)));
             }
             let table = TableRef::new("public", "docs");
             let actual = SourceTransaction::from_operations(vec![Operation::Public(TxOp::WriteArrowDocs {

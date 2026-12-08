@@ -136,7 +136,7 @@ async fn decide(
 async fn recorded(writer: &dyn Writer, key: &[u8], anchor: Place, cancellation: &CancellationToken) -> Result<Option<OrderedReceipt>> {
     match writer.tx_status_at(key, anchor, cancellation).await {
         Ok(receipt) => Ok(Some(receipt)),
-        Err(error) if matches!(error.category, AnomalyCategory::NotFound | AnomalyCategory::Busy) => Ok(None),
+        Err(error) if matches!(error.category(), AnomalyCategory::NotFound | AnomalyCategory::Busy) => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -162,7 +162,7 @@ async fn send(writer: &dyn Writer, request: OrderedTransaction, cancellation: &C
         }
         match writer.transact(request.clone(), cancellation).await {
             Ok(receipt) => return Ok(Some(receipt)),
-            Err(error) if matches!(error.typed_kind(), Kind::Conflict(ConflictKind::KeyConflict)) => return Ok(None),
+            Err(error) if matches!(error.kind, Kind::Conflict(ConflictKind::KeyConflict)) => return Ok(None),
             Err(error) if is_in_doubt(&error, cancellation) => {
                 standing = crate::txn::Standing::InDoubt;
                 if retries >= 3 {
@@ -180,7 +180,7 @@ async fn send(writer: &dyn Writer, request: OrderedTransaction, cancellation: &C
                     ));
                 }
             }
-            Err(error) if matches!(error.typed_kind().retry(), rtdb_value::error::Retry::Later | rtdb_value::error::Retry::Now) && retries < 3 => {
+            Err(error) if matches!(error.retry(), rtdb_value::error::Retry::Later | rtdb_value::error::Retry::Now) && retries < 3 => {
                 standing = crate::txn::Standing::Clean;
                 retries += 1;
                 let pause = error.retry_after().unwrap_or_else(|| std::time::Duration::from_millis(10 * u64::from(retries)));
@@ -198,8 +198,8 @@ async fn send(writer: &dyn Writer, request: OrderedTransaction, cancellation: &C
 
 /// Whether the writer may have decided the request that drew `error`.
 fn is_in_doubt(error: &Anomaly, cancellation: &CancellationToken) -> bool {
-    matches!(error.typed_kind(), Kind::Interrupted(InterruptedKind::CompletionUnknown))
-        || (error.category == AnomalyCategory::Interrupted && !cancellation.is_cancelled())
+    matches!(error.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown))
+        || (error.category() == AnomalyCategory::Interrupted && !cancellation.is_cancelled())
 }
 
 /// Single logical receipt key for one transaction, scoped to its principal (`Client` key or
@@ -432,7 +432,7 @@ mod tests {
             receipts.down_after_applying = true;
         }
         let unanswered = run(&writer, &mut Resolutions::default()).await.err().unwrap();
-        assert_eq!(unanswered.typed_kind(), &Kind::Interrupted(InterruptedKind::CompletionUnknown));
+        assert_eq!(unanswered.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
         writer.0.lock().unwrap().down = false;
 
         let mut resolutions = Resolutions::default();
@@ -476,7 +476,7 @@ mod tests {
         let retry = RetryKey::minted(Some("alice"));
         let refused = decide(&writer, &retry, [9; 32], read, &mut resolutions, &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap();
         assert_eq!(refused.code, "rtdb.session/serialization-failure");
-        assert_eq!(refused.typed_kind(), &Kind::Conflict(ConflictKind::SerializationFailure));
+        assert_eq!(refused.kind, Kind::Conflict(ConflictKind::SerializationFailure));
         assert_eq!(resolutions.0, 0, "the transaction is not resolved again");
         assert!(conflicts::interactive() > before);
     }

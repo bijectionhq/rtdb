@@ -1,5 +1,5 @@
 use std::sync::{Arc, Barrier, atomic::{AtomicUsize, Ordering}};
-use {rtdb_value::error::AnomalyKind, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::error::BusyKind, Kind, rtdb_budget::memory::MemoryBudget};
 
 #[test]
 fn shrinking_a_lease_releases_every_ancestor_without_changing_peaks() {
@@ -228,11 +228,11 @@ fn every_refusal_by_a_budget_is_resource_exhaustion() {
     let refused_growth = Arc::get_mut(&mut reservation).unwrap().grow_to(51).unwrap_err();
     drop(reservation);
     for error in [leaf.reserve(51).unwrap_err(), root.reserve(usize::MAX).unwrap_err(), refused_growth] {
-        assert!(error.is(AnomalyKind::ResourceExhausted), "{error}");
+        assert!(error.is(&Kind::Busy(BusyKind::ResourceExhausted)), "{error}");
         assert_eq!(error.code, "rtdb/memory-budget-exceeded");
     }
     assert_eq!(root.used_bytes(), 0);
-    assert!(!Arc::get_mut(&mut root.reserve(10).unwrap()).unwrap().shrink_to(11).unwrap_err().is(AnomalyKind::ResourceExhausted));
+    assert!(!Arc::get_mut(&mut root.reserve(10).unwrap()).unwrap().shrink_to(11).unwrap_err().is(&Kind::Busy(BusyKind::ResourceExhausted)));
 }
 
 #[test]

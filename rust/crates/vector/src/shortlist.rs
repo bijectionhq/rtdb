@@ -17,8 +17,8 @@ use rtdb_query_scan::{CandidateIids, IidScope, OrderedIidBuffer};
 use rtdb_fold_persisted::persisted::visit_projected_data_events;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, time::TemporalBounds};
-use rtdb_value::error::AnomalyKind;
+use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, time::TemporalBounds};
+use rtdb_value::error::{BusyKind, FaultKind, Kind, NotFoundKind};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -257,8 +257,7 @@ fn rank_block(block: &Block, cut: Cut<'_>, probe: &[f32], scope: Option<IidScope
 }
 
 fn refused_read_memory(error: &Anomaly) -> bool {
-    error.category != AnomalyCategory::Interrupted
-        && error.is(AnomalyKind::ResourceExhausted)
+    error.is(&Kind::Busy(BusyKind::ResourceExhausted))
 }
 
 enum SourceKind { Generation { key: ObjectKey, locator: Locator }, Frontier { data: ObjectKey } }
@@ -502,8 +501,10 @@ fn may_be_visible(valid_from: i64, valid_to: i64, system_from: i64, bounds: Temp
 
 /// The approximate route is optional: a refused budget or an unreadable generation hands the read to the exact route.
 pub fn declined(error: &Anomaly) -> bool {
-    error.category != AnomalyCategory::Interrupted
-        && matches!(error.kind, Some(AnomalyKind::ResourceExhausted | AnomalyKind::MissingObject | AnomalyKind::CorruptObject))
+    matches!(
+        error.kind,
+        Kind::Busy(BusyKind::ResourceExhausted) | Kind::NotFound(NotFoundKind::MissingObject) | Kind::Fault(FaultKind::CorruptObject)
+    )
 }
 
 #[cfg(test)]
@@ -745,7 +746,7 @@ mod tests {
         let tiny = MemoryBudget::new(16);
         let mut scores = Scores::new(&tiny, 8).unwrap();
         let error = scores.add(Iid([1; 16]), 1.0).unwrap_err();
-        assert_eq!(error.kind, Some(rtdb_value::error::AnomalyKind::ResourceExhausted));
+        assert_eq!(error.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted));
         assert!(scores.by_iid.is_empty());
         drop(scores);
         assert_eq!(tiny.used_bytes(), 0);

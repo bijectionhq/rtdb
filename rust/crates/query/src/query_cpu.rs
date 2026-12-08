@@ -9,7 +9,7 @@ use std::{
 
 use parking_lot::Mutex;
 use rtdb_effects::{CpuMeter, Monotonic, Tick};
-use rtdb_value::error::{Anomaly, AnomalyKind, Result};
+use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 
 #[derive(Default)]
 pub struct QueryCpu {
@@ -123,7 +123,7 @@ pub(crate) fn measure<T>(counter: Arc<QueryCpu>, mut work: Pin<&mut impl Future<
     poll_fn(move |context| {
         counter.measure_poll(|| work.as_mut().poll(context)).unwrap_or_else(|| {
             Poll::Ready(Err(Anomaly::incorrect("rtdb/query-cpu-exhausted", "The database used its query CPU allowance")
-                .with_kind(AnomalyKind::ResourceExhausted)))
+                .with_kind(Kind::Busy(BusyKind::ResourceExhausted))))
         })
     })
 }

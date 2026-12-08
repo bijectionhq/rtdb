@@ -199,7 +199,7 @@ impl DerivedLane {
     }
 
     fn report_failure(&self, job: &DerivedJob, error: &Anomaly) {
-        if error.code == "rtdb.maintenance/closed" || error.category == AnomalyCategory::Interrupted {
+        if error.code == "rtdb.maintenance/closed" || error.category() == AnomalyCategory::Interrupted {
             return;
         }
         self.observer.failed(&CompactionFailure::new(&job.table, &job.first_trie(), error));

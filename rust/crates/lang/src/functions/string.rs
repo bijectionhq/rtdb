@@ -6,7 +6,7 @@
 
 use regex::RegexBuilder;
 use rtdb_value::{
-    error::{Anomaly, AnomalyKind, Result},
+    error::{Anomaly, IncorrectKind, Kind, LimitKind, Result},
     logical::{LogicalType, ScalarType, TimeUnit},
     numeric::integer,
     value::Value,
@@ -384,7 +384,7 @@ fn compile_like_regex(pattern: &str, escape: Option<char>, case_insensitive: boo
         .build()
         .map_err(|e| {
             Anomaly::incorrect("rtdb.expr/regex-limit", e.to_string())
-                .with_kind(AnomalyKind::ProgramLimitExceeded)
+                .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)))
         })
 }
 

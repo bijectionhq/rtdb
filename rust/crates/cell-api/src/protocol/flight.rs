@@ -667,8 +667,8 @@ where
 
 pub(crate) fn watch_subscription_refusal(error: &rtdb_value::error::Anomaly) -> proto::refusal::Reason {
     use proto::{Empty, refusal::Reason};
-    match error.category {
-        _ if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => watch_bytes_refusal(),
+    match error.category() {
+        _ if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => watch_bytes_refusal(),
         rtdb_value::error::AnomalyCategory::Forbidden => Reason::Forbidden(Empty {}),
         rtdb_value::error::AnomalyCategory::Incorrect => Reason::InvalidRequest(Empty {}),
         _ => super::anomaly_refusal(error).unwrap_or(Reason::Unavailable(Empty {})),

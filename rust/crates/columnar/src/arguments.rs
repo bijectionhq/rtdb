@@ -18,12 +18,17 @@ use crate::{FundedBatch, from_field};
 
 const INVALID_ARGUMENTS: Code = Code::new(
     "rtdb.columnar/invalid-arguments",
-    Kind::Incorrect(IncorrectKind::InvalidArgument),
+    Kind::Incorrect(IncorrectKind::Invalid),
 );
 
-const ARGUMENT_LIMIT: Code = Code::new(
-    "rtdb.columnar/argument-limit",
-    Kind::Incorrect(IncorrectKind::ProgramLimitExceeded),
+const ARGUMENT_ROWS: Code = Code::new(
+    "rtdb.columnar/argument-rows",
+    Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)),
+);
+
+const ARGUMENT_COLUMNS: Code = Code::new(
+    "rtdb.columnar/argument-columns",
+    Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::BatchSize)),
 );
 
 /// Admission bounds enforced by [`ArgumentBatch::admit`].
@@ -114,27 +119,25 @@ fn check_limits(batch: &RecordBatch, limits: ArgumentLimits) -> Result<()> {
     if batch.num_rows() > limits.max_rows {
         return Err(
             Anomaly::from_code(
-                ARGUMENT_LIMIT,
+                ARGUMENT_ROWS,
                 format!(
                     "Query parameter batch has {} rows, exceeding limit {}",
                     batch.num_rows(),
                     limits.max_rows
                 ),
-            )
-            .with_limit(LimitKind::RowCount),
+            ),
         );
     }
     if batch.num_columns() > limits.max_columns {
         return Err(
             Anomaly::from_code(
-                ARGUMENT_LIMIT,
+                ARGUMENT_COLUMNS,
                 format!(
                     "Query parameter batch has {} columns, exceeding limit {}",
                     batch.num_columns(),
                     limits.max_columns
                 ),
-            )
-            .with_limit(LimitKind::BatchSize),
+            ),
         );
     }
     Ok(())

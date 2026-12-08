@@ -13,7 +13,7 @@ impl std::io::Write for MetadataBytes {
 pub fn status(error: Anomaly) -> Status { status_ref(&error) }
 
 fn status_ref(error: &Anomaly) -> Status {
-    let code = match error.category {
+    let code = match error.category() {
         AnomalyCategory::Incorrect => Code::InvalidArgument,
         AnomalyCategory::Forbidden => Code::PermissionDenied,
         AnomalyCategory::NotFound => Code::NotFound,
@@ -38,7 +38,7 @@ pub fn allocation_bound(error: &Anomaly) -> Result<usize, Status> {
     Ok(bytes)
 }
 fn description(error: &Anomaly) -> &str {
-    error.message.as_deref().unwrap_or(match error.category {
+    error.message.as_deref().unwrap_or(match error.category() {
         AnomalyCategory::Incorrect => "xtdb.api.error.Incorrect",
         AnomalyCategory::Unsupported => "xtdb.api.error.Unsupported",
         AnomalyCategory::NotFound => "xtdb.api.error.NotFound",

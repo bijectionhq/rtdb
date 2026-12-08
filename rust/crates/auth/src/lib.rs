@@ -1378,7 +1378,7 @@ mod tests {
         assert!(ListenerAuth::plain_from_rules(&[MethodRule::any(Method::Trust), MethodRule::any(Method::DeviceAuth)]).is_ok());
         for forbidden_method in [Method::Password, Method::ClientCredentials] {
             let error = ListenerAuth::plain_from_rules(&[MethodRule::any(forbidden_method)]).unwrap_err();
-            assert_eq!(error.typed_kind(), &Kind::Incorrect(IncorrectKind::Invalid));
+            assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::Invalid));
             assert_eq!(error.code, PLAIN_LISTENER_SECRET.name);
         }
         let tls = ListenerAuth::tls_from_rules(&[MethodRule::any(Method::Password), MethodRule::any(Method::ClientCredentials)]);
@@ -1417,7 +1417,7 @@ mod tests {
             Timestamp(10),
         ).await.unwrap_err();
         assert_eq!(err.code, CHAIN_REQUIRES_KEY.name);
-        assert_eq!(err.typed_kind(), &Kind::Forbidden(ForbiddenKind::NoMatchingRule));
+        assert_eq!(err.kind, Kind::Forbidden(ForbiddenKind::NoMatchingRule));
 
         let named = auth.admit_login(
             MethodOutcome::Named(UserName::new("alice").unwrap()),
@@ -1435,7 +1435,7 @@ mod tests {
             None,
             Timestamp(10),
         ).await.unwrap_err();
-        assert_eq!(no_rule.typed_kind(), &Kind::Forbidden(ForbiddenKind::NoMatchingRule));
+        assert_eq!(no_rule.kind, Kind::Forbidden(ForbiddenKind::NoMatchingRule));
     }
 
     #[test]

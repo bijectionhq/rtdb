@@ -969,14 +969,14 @@ pub(crate) fn ordinal(expr: &ast::Expr) -> Result<Option<usize>> {
 #[cfg(test)]
 mod tests {
     use crate::planning_diagnostic::stands_alone;
-    use rtdb_value::error::AnomalyKind;
+    use rtdb_value::error::{IncorrectKind, Kind, LimitKind};
 
     use super::*;
 
     #[test]
     fn limits_stand_alone_but_a_missing_table_joins_the_planning_report() {
         assert!(stands_alone(
-            &Anomaly::incorrect("rtdb/type-size", "too big").with_kind(AnomalyKind::ProgramLimitExceeded)
+            &Anomaly::incorrect("rtdb/type-size", "too big").with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)))
         ));
         assert!(!stands_alone(&rtdb_plan::table_not_found("Table not found: t")));
     }

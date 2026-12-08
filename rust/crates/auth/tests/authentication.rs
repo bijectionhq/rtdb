@@ -136,7 +136,7 @@ async fn configured_users_keep_trusted_embedded_and_unsupported_oauth_contracts(
     assert_eq!(auth.verify_password("alice", "secret").await.unwrap().user_id(), Some("alice"));
     let wrong = auth.verify_password("alice", "wrong").await.err().unwrap();
     let absent = auth.verify_password("unknown", "wrong").await.err().unwrap();
-    assert_eq!(wrong.category, absent.category);
+    assert_eq!(wrong.category(), absent.category());
     assert_eq!(wrong.code, absent.code);
     assert_eq!(auth.authenticate_trusted("other").unwrap().user_id(), Some("other"));
     assert_eq!(auth.verify_client_credentials("id", "secret").await.err().unwrap().code, "verifyClientCredentials");

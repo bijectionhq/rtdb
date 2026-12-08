@@ -555,7 +555,7 @@ impl SegmentLog {
         match protection.open_restore_opening(at, &frame.opening, &record.plain_commit, frame.ciphertext).await {
             Ok(opening) => Ok(opening),
             Err(error) if error.code == "rtdb.log/plain-commitment" => Err(fault().await),
-            Err(error) if error.category == AnomalyCategory::Unavailable => Err(SegmentLogError::Unavailable),
+            Err(error) if error.category() == AnomalyCategory::Unavailable => Err(SegmentLogError::Unavailable),
             Err(_) => Err(SegmentLogError::Corrupted),
         }
     }
@@ -571,7 +571,7 @@ impl SegmentLog {
             Ok(Some(plain)) => plain,
             Ok(None) => return Ok(None),
             Err(error) if error.code == "rtdb.log/plain-commitment" => return Err(fault().await),
-            Err(error) if error.category == AnomalyCategory::Unavailable => return Err(SegmentLogError::Unavailable),
+            Err(error) if error.category() == AnomalyCategory::Unavailable => return Err(SegmentLogError::Unavailable),
             Err(_) => return Err(SegmentLogError::Corrupted),
         };
         commitment::StoredFrame { opening: frame.opening, ciphertext: &plain }.encode_opened(record.bytes.len())
@@ -883,7 +883,7 @@ pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
         SegmentLogError::Equivocated { .. } => (AnomalyCategory::Interrupted, WRITER_EQUIVOCATED),
     };
     let anomaly = Anomaly::new(category, code, error.to_string());
-    if matches!(error, SegmentLogError::TooLarge { .. }) { anomaly.with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) } else { anomaly }
+    if matches!(error, SegmentLogError::TooLarge { .. }) { anomaly.with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))) } else { anomaly }
 }
 
 /// The log's linearizable head and the last masking record at or below it, from one probe.

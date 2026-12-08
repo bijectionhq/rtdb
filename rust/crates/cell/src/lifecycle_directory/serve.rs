@@ -5,7 +5,7 @@ use crate::records::{DatabaseClass, DropRecord, ForkDiscard, ForkDiscardFence, F
 use rtdb_store::directory::registers::terminal::TerminalRecord;
 use {
     rtdb_history::lineage::ForkFilter,
-    rtdb_value::error::{Anomaly, AnomalyCategory, AnomalyKind, Result},
+    rtdb_value::error::{Anomaly, AnomalyCategory, Kind, RouteRefusal, Result},
     rtdb_log::sealed_frame::SealedBirth,
     rtdb_source_state::Cursor,
     rtdb_format::census::CensusRegister,
@@ -798,8 +798,8 @@ impl LifecycleRefusal {
             Self::Unavailable | Self::Redirect(_) | Self::Cut { reason: CutRefusal::SealUnavailable, .. }
             | Self::Suspension { refusal: SuspensionRefusal::Suspended { .. } | SuspensionRefusal::HeadMoved { .. }, .. } => false,
             Self::Anomaly(error) => {
-                if error.is_overloaded() || error.is(AnomalyKind::NoWriter) { return false; }
-                if error.is_gone() || error.category == AnomalyCategory::Unsupported { return true; }
+                if error.is_overloaded() || error.is(&Kind::Route(RouteRefusal::NoWriter)) { return false; }
+                if error.is_gone() || error.category() == AnomalyCategory::Unsupported { return true; }
                 match error.code.as_str() {
                     rtdb_value::error::SUSPENDED | rtdb_value::error::WRITER_QUARANTINED => false,
                     RETRY_KEY_REUSED | CLAIMED_ID_TAKEN | "rtdb.multi/fork-evidence" | "rtdb/name-taken"
@@ -808,7 +808,7 @@ impl LifecycleRefusal {
                     | rtdb_value::error::ERASE_FAMILY_FORBIDDEN | "rtdb/idempotency-key" | rtdb_value::error::KEY_EXPIRED
                     | rtdb_value::error::CUT_UNDONE
                     | "rtdb.adapter/frame-unavailable" | rtdb_value::error::PIN_CONFLICT | rtdb_value::error::PIN_OUT_OF_WINDOW => true,
-                    _ => matches!(error.category, AnomalyCategory::Forbidden | AnomalyCategory::Incorrect),
+                    _ => matches!(error.category(), AnomalyCategory::Forbidden | AnomalyCategory::Incorrect),
                 }
             }
             _ => true,

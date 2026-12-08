@@ -252,7 +252,7 @@ impl SourceCredentials for SecretVaultCredentials {
                 let site = match kind {
                     SourceKindId::Postgres => Evidence::pg(
                         PgSite::Session,
-                        if err.category == rtdb_value::error::AnomalyCategory::Unavailable {
+                        if err.category() == rtdb_value::error::AnomalyCategory::Unavailable {
                             EvidenceDetail::Transport
                         } else {
                             EvidenceDetail::Check(RtdbCheck::MissingCredential)
@@ -260,14 +260,14 @@ impl SourceCredentials for SecretVaultCredentials {
                     ),
                     SourceKindId::Kafka => Evidence::kafka(
                         KafkaSite::Sasl,
-                        if err.category == rtdb_value::error::AnomalyCategory::Unavailable {
+                        if err.category() == rtdb_value::error::AnomalyCategory::Unavailable {
                             EvidenceDetail::Transport
                         } else {
                             EvidenceDetail::Check(RtdbCheck::MissingCredential)
                         },
                     ),
                 };
-                if err.category == rtdb_value::error::AnomalyCategory::Unavailable {
+                if err.category() == rtdb_value::error::AnomalyCategory::Unavailable {
                     SourceFault::Transient(site)
                 } else {
                     SourceFault::Misconfigured(site)

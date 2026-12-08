@@ -7,7 +7,7 @@
 
 use ::regex::{Captures, Regex, RegexBuilder};
 use rtdb_budget::allocation::AllocationScope;
-use rtdb_value::error::{Anomaly, AnomalyKind, Result};
+use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
 
 /// Maximum pattern byte length admitted by RTDB.
 pub const PATTERN_BYTES: usize = 64 * 1024;
@@ -256,7 +256,7 @@ impl CompiledReplacement {
 
 pub fn pattern_limit(message: impl Into<String>) -> Anomaly {
     Anomaly::incorrect("rtdb.regex/pattern-limit", message)
-        .with_kind(AnomalyKind::ProgramLimitExceeded)
+        .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)))
 }
 
 fn detect_unsupported_construct(pattern: &str) -> Option<&'static str> {

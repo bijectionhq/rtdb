@@ -405,7 +405,7 @@ mod tests {
         assert_eq!(error.code, "rtdb/memory-budget-exceeded");
         drop(hold);
         let error = tx.writes.append_arrow_deletes(&table, bad_page).unwrap_err();
-        assert!(error.is(rtdb_value::error::AnomalyKind::InvalidEntityId));
+        assert!(error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidEntityId)));
         assert_eq!(error.code, "xtdb/invalid-id");
 
         let owned = TableRef::new("rtdb_owned_v1", "items");

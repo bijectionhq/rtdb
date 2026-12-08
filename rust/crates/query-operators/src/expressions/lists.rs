@@ -5,7 +5,7 @@ use arrow_schema::Field;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{BinaryOp, Expr, Schema};
 use rtdb_columnar::{Column, ColumnBatch, owned_projection_bytes, primitive_numeric, stable_read_layout};
-use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, list_value::ListBuilder, logical::LogicalType, value::Value};
+use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, list_value::ListBuilder, logical::LogicalType, value::Value};
 
 use super::{BatchRow, size_error};
 use crate::expression_execution::ExpressionExecution;
@@ -49,7 +49,7 @@ pub async fn numeric_constructor(
         .and_then(|bytes| bytes.checked_add(batch.len.checked_mul(size_of::<i32>())?)).ok_or_else(size_error)?;
     let mut owner = match execution.context.memory().reserve(bytes) {
         Ok(owner) => owner,
-        Err(error) if error.is(AnomalyKind::ResourceExhausted) => return Ok(None),
+        Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => return Ok(None),
         Err(error) => return Err(error),
     };
     let metadata = execution.scope()?;

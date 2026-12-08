@@ -52,7 +52,7 @@ impl JobDispatcher {
         for (node, address) in ranked(&request.affinity(), workers) {
             match self.request_from(address, &request).await {
                 Ok(reply) => return Ok(Some(reply)),
-                Err(error) if error.category == AnomalyCategory::Unavailable => {
+                Err(error) if error.category() == AnomalyCategory::Unavailable => {
                     tracing::warn!(%node, %address, code = %error.code, "A worker did not take a job; trying the next");
                 }
                 Err(error) => return Err(error),

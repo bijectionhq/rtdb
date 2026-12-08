@@ -285,7 +285,7 @@ fn a_key_home_bucket_that_is_the_data_bucket_is_refused() {
         DOMAIN_STORAGE.replace("replicaBucket: keys-replica", "replicaBucket: objects"),
     ] {
         let error = decode(&shared).unwrap_err();
-        assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Incorrect, "{shared}");
+        assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Incorrect, "{shared}");
     }
 }
 
@@ -293,7 +293,7 @@ fn a_key_home_bucket_that_is_the_data_bucket_is_refused() {
 #[test]
 fn a_collection_grace_is_no_longer_accepted() {
     let error = decode(&DOMAIN_STORAGE.replace("  collectionInterval: PT5M\n", "  collectionInterval: PT5M\n  collectionGrace: PT30M\n")).unwrap_err();
-    assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Incorrect);
+    assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Incorrect);
 }
 
 #[cfg(feature = "multi")]
@@ -306,7 +306,7 @@ fn a_domain_storage_section_refuses_unknown_and_missing_keys() {
         DOMAIN_STORAGE.replace("  bucket: objects\n", ""),
         DOMAIN_STORAGE.replace("domain: pool-a", "domain: Pool_A"),
     ] {
-        assert_eq!(decode(&invalid).unwrap_err().category, rtdb_value::error::AnomalyCategory::Incorrect, "{invalid}");
+        assert_eq!(decode(&invalid).unwrap_err().category(), rtdb_value::error::AnomalyCategory::Incorrect, "{invalid}");
     }
     assert!(decode("log: binding.json").is_err());
 }
@@ -325,7 +325,7 @@ fn a_kms_key_arn_without_a_parseable_region_is_refused() {
             let field = key.split_once(':').unwrap().0;
             let invalid = DOMAIN_STORAGE.replace(&format!("{key}:000000000000:key/mrk-0"), &format!("{field}: {arn}"));
             assert_ne!(invalid, DOMAIN_STORAGE);
-            assert_eq!(decode(&invalid).unwrap_err().category, rtdb_value::error::AnomalyCategory::Incorrect, "{invalid}");
+            assert_eq!(decode(&invalid).unwrap_err().category(), rtdb_value::error::AnomalyCategory::Incorrect, "{invalid}");
         }
     }
 }

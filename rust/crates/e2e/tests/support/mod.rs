@@ -568,7 +568,7 @@ pub struct HeadCases {
 fn register_error(error: Anomaly) -> RegisterError {
     if error.code == rtdb_store::register::OUTCOME_UNKNOWN {
         RegisterError::Ambiguous
-    } else if error.category == AnomalyCategory::Busy {
+    } else if error.category() == AnomalyCategory::Busy {
         RegisterError::Busy
     } else {
         RegisterError::Failed(format!("{}: {}", error.code, error.message.unwrap_or_default()))

@@ -1297,7 +1297,7 @@ mod apply_argument_tests {
 fn outer_bindings_past_addressable_memory_are_a_program_limit() {
     let error = outer_bindings_size();
     assert_eq!(error.code, "rtdb.query/expression-size");
-    assert!(error.is(rtdb_value::error::AnomalyKind::ProgramLimitExceeded));
+    assert!(error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))));
 }
 
 #[cfg(test)]

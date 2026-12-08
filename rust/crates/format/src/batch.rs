@@ -1748,7 +1748,7 @@ mod tests {
         let header = EventHeader { position: None, commit_position: 0, iid: doc_iid(1), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put };
 
         let error = funded_put_batch(Arc::new(documents.slice(0, 1)), &[header], &memory).unwrap_err();
-        assert_eq!(error.kind, Some(rtdb_value::error::AnomalyKind::ResourceExhausted));
+        assert_eq!(error.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted));
         assert_eq!(memory.used_bytes(), 0);
     }
 

@@ -15,7 +15,7 @@ fn transaction_object_owners_reject_wide_dates_before_durable_copying() {
             SqlArguments::from_rows(vec![vec![Value::list(vec![value])]], &memory).unwrap_err(),
             UserMetadata::new(Value::Struct(document), &memory).unwrap_err(),
         ] {
-            assert_eq!(error.category, AnomalyCategory::Incorrect);
+            assert_eq!(error.category(), AnomalyCategory::Incorrect);
             assert_eq!(error.code, "xtdb/date-out-of-range");
         }
         assert_eq!(memory.used_bytes(), 0);

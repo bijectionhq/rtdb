@@ -18,8 +18,7 @@ use std::time::Duration;
 use rtdb_effects::WallClock;
 use rtdb_value::{
     error::{
-        Anomaly, BusyKind, Code, ConflictKind, IncorrectKind, InterruptedKind, Kind, OutcomeEffect,
-        Result,
+        Anomaly, BusyKind, Code, ConflictKind, IncorrectKind, InterruptedKind, Kind, Result,
     },
     instant_text::Instant,
     timestamp::Timestamp,
@@ -560,7 +559,7 @@ impl Submitting {
                 }
                 SubmitReply::InDoubt(error) => {
                     self.standing = Standing::InDoubt;
-                    self.last_non_deciding = Some((error.typed_kind().clone(), error.retry_after()));
+                    self.last_non_deciding = Some((error.kind.clone(), error.retry_after()));
                     let wait = error
                         .retry_after()
                         .map_or(backoff, |floor| backoff.max(floor));
@@ -606,8 +605,7 @@ impl Submitting {
             Standing::Clean => Anomaly::from_code(
                 COMMIT_CANCELLED,
                 "Statement cancelled before the write was sent; not applied",
-            )
-            .with_effect(OutcomeEffect::NotApplied),
+            ),
             Standing::InDoubt => self.completion_unknown(
                 "Statement cancelled while the write outcome was unknown; completion unknown",
             ),
@@ -620,8 +618,7 @@ impl Submitting {
                 let mut error = Anomaly::from_code(
                     COMMIT_DEADLINE_EXCEEDED,
                     "Statement budget exhausted before the write was decided; not applied",
-                )
-                .with_effect(OutcomeEffect::NotApplied);
+                );
                 if let Some((_, Some(retry_after))) = &self.last_non_deciding {
                     error = error.with_retry_after(*retry_after);
                 }
@@ -634,8 +631,7 @@ impl Submitting {
     }
 
     fn completion_unknown(&self, message: &str) -> Anomaly {
-        let mut error = Anomaly::from_code(COMMIT_COMPLETION_UNKNOWN, message)
-            .with_effect(OutcomeEffect::MayHaveApplied);
+        let mut error = Anomaly::from_code(COMMIT_COMPLETION_UNKNOWN, message);
         if let Some((_, Some(retry_after))) = &self.last_non_deciding {
             error = error.with_retry_after(*retry_after);
         }
@@ -646,7 +642,7 @@ impl Submitting {
 /// Helper converting a writer's `NotYet` busy error into a [`SubmitReply::NotYet`].
 pub fn not_yet_reply<R>(error: Anomaly) -> SubmitReply<R> {
     SubmitReply::NotYet {
-        kind: error.typed_kind().clone(),
+        kind: error.kind.clone(),
         retry_after: error.retry_after(),
         reason: error.message.unwrap_or(error.code),
     }
@@ -654,12 +650,14 @@ pub fn not_yet_reply<R>(error: Anomaly) -> SubmitReply<R> {
 
 /// Helper classifying whether an anomaly is a non-deciding `Busy` reply.
 pub fn is_non_deciding_busy(error: &Anomaly) -> bool {
-    matches!(error.typed_kind(), Kind::Busy(BusyKind::Busy | BusyKind::Overloaded))
+    matches!(error.kind, Kind::Busy(BusyKind::Busy | BusyKind::Overloaded))
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
+
+    use rtdb_value::error::OutcomeEffect;
 
     use super::*;
 
@@ -689,9 +687,7 @@ mod tests {
         let mut state = TxnState::Idle;
         let err = state.begin(None, Some(key.clone()), &settings).unwrap_err();
         assert_eq!(err.code, KEYED_READ_ONLY.name());
-        assert_eq!(
-            err.typed_kind(),
-            &Kind::Incorrect(IncorrectKind::TransactionCharacteristicsFixed)
+        assert_eq!(err.kind, Kind::Incorrect(IncorrectKind::TransactionCharacteristicsFixed)
         );
         assert!(state.is_idle());
 
@@ -737,9 +733,7 @@ mod tests {
             )
             .await
             .unwrap_err();
-        assert_eq!(
-            err.typed_kind(),
-            &Kind::Interrupted(InterruptedKind::DeadlineExceeded)
+        assert_eq!(err.kind, Kind::Interrupted(InterruptedKind::DeadlineExceeded)
         );
         assert_eq!(err.effect(), OutcomeEffect::NotApplied);
         assert_eq!(err.retry_after(), Some(Duration::from_millis(80)));
@@ -769,9 +763,7 @@ mod tests {
             )
             .await
             .unwrap_err();
-        assert_eq!(
-            err.typed_kind(),
-            &Kind::Interrupted(InterruptedKind::CompletionUnknown)
+        assert_eq!(err.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown)
         );
         assert_eq!(err.effect(), OutcomeEffect::MayHaveApplied);
     }
@@ -816,9 +808,7 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(sub.standing(), Standing::Clean);
-        assert_eq!(
-            err.typed_kind(),
-            &Kind::Interrupted(InterruptedKind::DeadlineExceeded)
+        assert_eq!(err.kind, Kind::Interrupted(InterruptedKind::DeadlineExceeded)
         );
         assert_eq!(err.effect(), OutcomeEffect::NotApplied);
     }
@@ -837,9 +827,7 @@ mod tests {
             .run(&clock, &cancel, |_, _| async { SubmitReply::Decided(()) }, |_| async {})
             .await
             .unwrap_err();
-        assert_eq!(
-            err.typed_kind(),
-            &Kind::Interrupted(InterruptedKind::Cancelled)
+        assert_eq!(err.kind, Kind::Interrupted(InterruptedKind::Cancelled)
         );
         assert_eq!(err.effect(), OutcomeEffect::NotApplied);
     }

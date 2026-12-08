@@ -344,6 +344,6 @@ mod tests {
         within_residency(2, 2).unwrap();
         let refused = within_residency(3, 2).unwrap_err();
         assert_eq!(refused.code, "rtdb/overloaded-awake-state");
-        assert_eq!(refused.category, rtdb_value::error::AnomalyCategory::Busy);
+        assert_eq!(refused.category(), rtdb_value::error::AnomalyCategory::Busy);
     }
 }

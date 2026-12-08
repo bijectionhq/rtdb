@@ -301,7 +301,7 @@ async fn pgwire_timezone_controls_have_distinct_tags_and_rollback_together() {
     }
     let invalid = parse("SET TIME ZONE 'Mars/Olympus'");
     let Err(error) = session.execute_control_with(&invalid, &[], &token, options).await else { panic!("unknown zone accepted"); };
-    assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Incorrect);
+    assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Incorrect);
     assert_eq!(error.code, "xtdb/invalid-timezone");
     assert_eq!(error.message.as_deref(), Some("Unknown time-zone ID: Mars/Olympus"));
     assert_eq!(session.state().effective_timezone(), "America/New_York");
@@ -360,7 +360,7 @@ async fn sql_snapshot_tokens_are_xtdb_time_bases_read_at_the_redeeming_clock() {
         Ok(cursor) => rows_result(cursor).await.unwrap_err(),
         Err(error) => error,
     };
-    assert_eq!((invalid.category, invalid.code.as_str()), (rtdb_value::error::AnomalyCategory::Incorrect, "xtdb.basis/invalid-basis"));
+    assert_eq!((invalid.category(), invalid.code.as_str()), (rtdb_value::error::AnomalyCategory::Incorrect, "xtdb.basis/invalid-basis"));
     reader.state_mut().begin_with(TransactionSettings {
         access: Some(AccessSettings::ReadOnly(ReadOnlySettings { snapshot_token: OptionUpdate::Set(token), ..Default::default() })),
         ..Default::default()
@@ -868,7 +868,7 @@ async fn caller_or_node_cancellation_drops_inflight_identity_refresh_before_quer
             };
             entered.acquire().await.unwrap().forget();
             if cancel_node { node.shutdown(); } else { cancellation.cancel(); }
-            assert_eq!(request.await.unwrap().err().unwrap().category, rtdb_value::error::AnomalyCategory::Interrupted);
+            assert_eq!(request.await.unwrap().err().unwrap().category(), rtdb_value::error::AnomalyCategory::Interrupted);
             assert!(released.load(Ordering::Acquire));
             placed.stop().await;
         }
@@ -930,7 +930,7 @@ async fn node_shutdown_cancels_direct_query_contexts_with_independent_caller_tok
     let mut cursor = prepared.open_query(context, Vec::new()).await.unwrap();
     placed.stop().await;
     assert!(!cancellation.is_cancelled());
-    assert_eq!(cursor.next_batch().await.unwrap_err().category, rtdb_value::error::AnomalyCategory::Interrupted);
+    assert_eq!(cursor.next_batch().await.unwrap_err().category(), rtdb_value::error::AnomalyCategory::Interrupted);
 }
 
 #[tokio::test]
@@ -1054,7 +1054,7 @@ async fn a_write_to_a_database_attached_only_to_read_is_refused_for_want_of_a_wr
     node.attach_multi("ro_db".into(), reader, placement, permit).await.unwrap();
     let mut session = node.session("ro_db", placed::principal()).unwrap();
     let error = match session.state_mut().execute_tx(vec![put(node, 1, 1).into()], AutonomousTxOptions::default()).await { Ok(result) => result.error().cloned().expect("rejected"), Err(error) => error };
-    assert!(error.is(rtdb_value::error::AnomalyKind::NoWriter), "a reader attachment with no route to a writer refuses the write: {error:?}");
+    assert!(error.is(&rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::NoWriter)), "a reader attachment with no route to a writer refuses the write: {error:?}");
     drop(session);
     placed.stop().await;
 }

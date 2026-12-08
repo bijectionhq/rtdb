@@ -17,7 +17,7 @@ use rtdb_budget::{
     credit::FundedVec,
     memory::{MemoryBudget, MemoryReservation},
 };
-use rtdb_value::error::{Anomaly, AnomalyKind, Result};
+use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
 
 /// 64-byte aligned storage unit for funded Arrow buffers whose alignment requirements exceed `u8`
 /// (such as IPC decompression and alignment copies).
@@ -1085,5 +1085,5 @@ pub(crate) fn check_slice(offset: usize, length: usize, total: usize) -> Result<
 
 pub(crate) fn builder_overflow() -> Anomaly {
     Anomaly::incorrect("rtdb/allocation-overflow", "Arrow builder offset or size exceeds limit")
-        .with_kind(AnomalyKind::ProgramLimitExceeded)
+        .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)))
 }

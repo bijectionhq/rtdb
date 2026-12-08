@@ -983,9 +983,9 @@ mod tests {
 
         let (_, unfunded) = erased_head_with(&store, PageCache::new(MemoryBudget::new(0)));
         let refused = unfunded.make_event_resident(&rewrite).await.unwrap_err();
-        assert!(refused.is(rtdb_value::error::AnomalyKind::ResourceExhausted), "a retryable refusal, not a fold without the sketches");
+        assert!(refused.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)), "a retryable refusal, not a fold without the sketches");
         let refused = unfunded.apply_catalog_event(Version(6), &rewrite).await.unwrap_err();
-        assert!(refused.is(rtdb_value::error::AnomalyKind::ResourceExhausted));
+        assert!(refused.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)));
     }
 
     #[test]

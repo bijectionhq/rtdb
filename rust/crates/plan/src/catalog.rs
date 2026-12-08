@@ -2,7 +2,7 @@ use rtdb_format::SystemColumn;
 use rtdb_value::ordered::StructFields;
 use crate::{ColumnId, Expr};
 use rtdb_value::{
-    error::{Anomaly, AnomalyKind, Result},
+    error::{Anomaly, Kind, NotFoundKind, Result},
     id::TableRef,
     logical::{ListKind, LogicalType, ScalarType, TimeUnit},
 };
@@ -452,7 +452,7 @@ pub fn resolve_table(catalog: &dyn Catalog, name: &[Identifier], search_path: &[
 }
 
 pub fn table_not_found(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("xtdb/table-not-found", message).with_kind(AnomalyKind::TableNotFound)
+    Anomaly::incorrect("xtdb/table-not-found", message).with_kind(Kind::NotFound(NotFoundKind::Table))
 }
 
 /// Identifier components are normalized before construction.
@@ -478,7 +478,7 @@ impl ColumnQualifier {
             Self::Alias(alias) => &[alias],
             Self::ScopedAlias { alias, symbol } => &[alias, symbol],
         };
-        for part in parts { bytes = bytes.checked_add(part.capacity()).ok_or_else(|| Anomaly::incorrect("rtdb.plan/qualifier-size", "Column qualifier exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?; }
+        for part in parts { bytes = bytes.checked_add(part.capacity()).ok_or_else(|| Anomaly::incorrect("rtdb.plan/qualifier-size", "Column qualifier exceeds addressable memory").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?; }
         Ok(bytes)
     }
 
@@ -607,7 +607,7 @@ enum Lookup {
 pub struct CatalogLookups(Vec<Lookup>);
 impl CatalogLookups {
     pub fn retained_bytes(&self) -> Result<usize> {
-        let overflow = || Anomaly::incorrect("rtdb.plan/catalog-size", "Catalog lookup storage exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded);
+        let overflow = || Anomaly::incorrect("rtdb.plan/catalog-size", "Catalog lookup storage exceeds addressable memory").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)));
         let name_bytes = |name: &QualifiedTable| name.database.capacity().saturating_add(name.table.schema.capacity()).saturating_add(name.table.table.capacity());
         let table_bytes = |table: &TableBinding| -> Result<usize> {
             let mut size = name_bytes(&table.name);

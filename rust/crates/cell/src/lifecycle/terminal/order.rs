@@ -450,7 +450,7 @@ mod tests {
         for (request, evidence) in [(original.clone(), None), (contender.clone(), None), (contender.clone(), Some(&damaged))] {
             let failure = seal_terminal(&x.registers, &x.cell, &x.log, "orders", request, TerminalMode::Order, evidence).await.unwrap_err();
             assert_eq!(failure.code, "rtdb/terminal-unsealed");
-            assert_eq!(failure.category, AnomalyCategory::Unavailable);
+            assert_eq!(failure.category(), AnomalyCategory::Unavailable);
             assert_eq!(terminals.terminal(&x.cell, db).await.unwrap().unwrap().value.record, deciding);
             assert!(terminals.terminal_seal(&x.cell, db).await.unwrap().is_none());
         }
@@ -636,7 +636,7 @@ mod tests {
         x.log.heads.seal(&x.log.db, parked.version, Next::End(terminal::decision(at, original.memo().unwrap().encode()))).await.unwrap();
 
         let refusal = seal_terminal(&x.registers, &x.cell, &x.log, "orders", original.clone(), TerminalMode::Order, None).await.unwrap_err();
-        assert_eq!((refusal.code.as_str(), refusal.category), (TERMINAL_UNSEALED, AnomalyCategory::Unavailable));
+        assert_eq!((refusal.code.as_str(), refusal.category()), (TERMINAL_UNSEALED, AnomalyCategory::Unavailable));
         assert_eq!(terminals.terminal(&x.cell, db).await.unwrap().unwrap().value.record, deciding);
         assert!(terminals.terminal_seal(&x.cell, db).await.unwrap().is_none());
     }

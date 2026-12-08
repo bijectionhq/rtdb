@@ -258,7 +258,7 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(
-            (missing.code.as_str(), missing.category),
+            (missing.code.as_str(), missing.category()),
             ("rtdb/source-credential", AnomalyCategory::Incorrect)
         );
         let other = vault("e", &primary, &secondary)

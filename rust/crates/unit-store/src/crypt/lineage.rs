@@ -565,7 +565,7 @@ mod tests {
         let observed = other.read(store.as_ref()).await.unwrap();
         assert!(other.swap(store.as_ref(), &observed, framed(FORMAT + 1, b"{}")).await.unwrap());
         let refused = lineage(store.as_ref(), Uuid::from_u128(3)).await.unwrap_err();
-        assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unsupported, "rtdb/lineage-manifest-format"));
+        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Unsupported, "rtdb/lineage-manifest-format"));
     }
 
     #[tokio::test]
@@ -689,7 +689,7 @@ mod tests {
         let body = br#"{"born_of":{"database":"00000000-0000-0000-0000-000000000001","birth":{"Fork":{"at":7,"as_of":null}}},"children":[],"edges":{}}"#;
         assert!(old.swap(store.as_ref(), &observed, framed(2, body)).await.unwrap());
         let refused = lineage(store.as_ref(), child).await.unwrap_err();
-        assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unsupported, "rtdb/lineage-manifest-format"));
+        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Unsupported, "rtdb/lineage-manifest-format"));
     }
 
     #[tokio::test]

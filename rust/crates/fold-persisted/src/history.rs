@@ -233,7 +233,7 @@ impl IndexHead {
         }
         if basis > self.cut.basis {
             return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::NotFound, "rtdb/unknown-basis", "The database has no transaction at this basis")
-                .with_kind(rtdb_value::error::AnomalyKind::UnknownBasis));
+                .with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::UnknownBasis)));
         }
         Ok(())
     }
@@ -920,7 +920,7 @@ mod tests {
             .unwrap().into_untyped();
         let one = head.fold(Cut::new([1; 16], 1), None, None, &Entry::new(vec![pin("a")]).unwrap(), &inventory).unwrap();
         let refused = one.fold(Cut::new([1; 16], 2), None, None, &Entry::new(vec![pin("b")]).unwrap(), &inventory).unwrap_err();
-        assert_eq!(refused.category, rtdb_value::error::AnomalyCategory::Busy);
+        assert_eq!(refused.category(), rtdb_value::error::AnomalyCategory::Busy);
         assert!(one.index().history_pin("b").is_none());
     }
 

@@ -65,7 +65,7 @@ impl Output {
         let (capacity, reservation) = reserve_growth(&self.reservation, capacity, required)?;
         let additional = capacity - self.len();
         self.data.try_reserve_exact(additional)
-            .map_err(|error| Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted))?;
+            .map_err(|error| Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)))?;
         self.reservation = reservation;
         Ok(())
     }
@@ -171,7 +171,7 @@ impl Write for DigestOutput<'_> {
             };
             let count = (end - self.prefix.len()).min(bytes.len());
             self.prefix.try_reserve_exact(count).map_err(|error| {
-                io::Error::other(Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted))
+                io::Error::other(Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)))
             })?;
             let (prefix, rest) = bytes.split_at(count);
             self.prefix.extend_from_slice(prefix);

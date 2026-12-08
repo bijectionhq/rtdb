@@ -5,7 +5,7 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 
 use allocator_api2::alloc::Allocator;
-use rtdb_value::error::{Anomaly, AnomalyKind, Result};
+use rtdb_value::error::{Anomaly, BusyKind, IncorrectKind, Kind, LimitKind, Result};
 
 use crate::allocation::AllocationScope;
 use crate::credit::{BudgetAlloc, Credit, FundedVec, try_push};
@@ -264,7 +264,7 @@ unsafe fn drop_in_place_erased<T>(ptr: *mut u8) {
 
 fn arena_overflow() -> Anomaly {
     Anomaly::incorrect("rtdb.expr/allocation-size", "Arena allocation size exceeds addressable memory")
-        .with_kind(AnomalyKind::ProgramLimitExceeded)
+        .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)))
 }
 
 fn arena_budget_exceeded(bytes: usize, budget: &MemoryBudget) -> Anomaly {
@@ -276,7 +276,7 @@ fn arena_budget_exceeded(bytes: usize, budget: &MemoryBudget) -> Anomaly {
             budget.used_bytes()
         ),
     )
-    .with_kind(AnomalyKind::ResourceExhausted)
+    .with_kind(Kind::Busy(BusyKind::ResourceExhausted))
 }
 
 #[cfg(test)]

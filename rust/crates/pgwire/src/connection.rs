@@ -105,7 +105,7 @@ impl<N: NativeSessionHost> ConnectionDriver<N> {
                     let send = writer.error(
                         &error,
                         PgType::Json,
-                        matches!(error.typed_kind(), Kind::NotFound(NotFoundKind::Database)),
+                        matches!(error.kind, Kind::NotFound(NotFoundKind::Database)),
                     );
                     let _ = tokio::time::timeout(
                         std::time::Duration::from_secs(1),

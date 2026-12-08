@@ -55,7 +55,7 @@ use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow};
 #[cfg(test)]
 use rtdb_query_scan::gather;
 use rtdb_format::trie::{PageSummary};
-use rtdb_value::{time::{EventHeader, EventOp, Interval, TemporalBounds}, error::{AnomalyKind, Result}, id::{EntityId, Iid}, logical::TimeUnit, timestamp::Timestamp, value::Value};
+use rtdb_value::{time::{EventHeader, EventOp, Interval, TemporalBounds}, error::{BusyKind, Kind, Result}, id::{EntityId, Iid}, logical::TimeUnit, timestamp::Timestamp, value::Value};
 
 use {rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, rtdb_query_operators::expressions::{BatchFilter, admitted_predicate_selection}};
 use rtdb_query_scan::{ScanFragment, ScanPart, ScanParts};
@@ -126,7 +126,7 @@ impl ScanFilter {
             .and_then(|bytes| bytes.checked_add(size_of::<Self>()))
             .ok_or_else(|| invalid("scan-filter-size", "Scan predicate exceeds addressable memory"))?;
         let reservation = match memory.reserve(bytes) {
-            Err(error) if !range && error.is(AnomalyKind::ResourceExhausted) => return Ok(None),
+            Err(error) if !range && error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => return Ok(None),
             result => result?,
         };
         Ok(Some(Self { schema, predicate: predicate.clone(), admission: Admission::of(predicate), compiled, _reservation: reservation }))
@@ -1787,7 +1787,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let result = tokio::time::timeout(std::time::Duration::from_secs(5),
             visit_buffered_pages([0, 1].into_iter(), read, |_, _| panic!("The first page failed")),
         ).await.unwrap();
-        assert!(result.unwrap_err().is(AnomalyKind::ResourceExhausted));
+        assert!(result.unwrap_err().is(&Kind::Busy(BusyKind::ResourceExhausted)));
         assert!(finished.load(std::sync::atomic::Ordering::Relaxed));
         assert_eq!(memory.used_bytes(), 0);
     }

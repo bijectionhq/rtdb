@@ -270,7 +270,7 @@ fn copy_nested_cells(arrays: &[&dyn Array], cells: Selection<'_>, padding: Paddi
 
 pub(crate) fn run_selection_end<R: RunEndIndexType>(length: usize) -> Result<R::Native> {
     R::Native::from_usize(length).ok_or_else(|| {
-        Anomaly::incorrect("rtdb/run-end-selection-width", "Selected rows exceed the run-end width").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)
+        Anomaly::incorrect("rtdb/run-end-selection-width", "Selected rows exceed the run-end width").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)))
     })
 }
 

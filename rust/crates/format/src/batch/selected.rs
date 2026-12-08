@@ -197,7 +197,7 @@ fn plain_primitive_column<E: EncodedEvent>(
     }
     match arrow_array::downcast_primitive!(ty => (primitive), _ => unreachable!("Plain primitive")) {
         Ok(col) => Ok(Some(Arc::clone(col.array()))),
-        Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => Ok(None),
+        Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -265,13 +265,13 @@ pub(super) fn plain_leaf_column<E: EncodedEvent>(
             if i32::try_from(payload).is_err() { return Ok(None); }
             let mut output = match <$builder>::with_capacity(&credit, rows, payload) {
                 Ok(output) => output,
-                Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => return Ok(None),
+                Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => return Ok(None),
                 Err(error) => return Err(error),
             };
             for cell in cells() {
                 match output.append_option(cell.expect("Admitted plain byte cell")) {
                     Ok(()) => (),
-                    Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => return Ok(None),
+                    Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => return Ok(None),
                     Err(error) => return Err(error),
                 }
             }
@@ -292,13 +292,13 @@ pub(super) fn plain_leaf_column<E: EncodedEvent>(
             if !cells().all(|cell| cell.is_some()) { return Ok(None); }
             let mut output = match FundedBooleanBuilder::with_capacity(&credit, rows) {
                 Ok(output) => output,
-                Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => return Ok(None),
+                Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => return Ok(None),
                 Err(error) => return Err(error),
             };
             for cell in cells() {
                 match output.append_option(cell.expect("Admitted plain Boolean cell")) {
                     Ok(()) => (),
-                    Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => return Ok(None),
+                    Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => return Ok(None),
                     Err(error) => return Err(error),
                 }
             }
@@ -313,7 +313,7 @@ pub(super) fn plain_leaf_column<E: EncodedEvent>(
             if !cells().all(|cell| cell.is_some()) { return Ok(None); }
             let mut output = match FundedFixedSizeBinaryBuilder::with_capacity(&credit, rows, *width) {
                 Ok(output) => output,
-                Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => return Ok(None),
+                Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => return Ok(None),
                 Err(error) => return Err(error),
             };
             for cell in cells() {
@@ -323,7 +323,7 @@ pub(super) fn plain_leaf_column<E: EncodedEvent>(
                 };
                 match res {
                     Ok(()) => (),
-                    Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => return Ok(None),
+                    Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => return Ok(None),
                     Err(error) => return Err(error),
                 }
             }
@@ -333,7 +333,7 @@ pub(super) fn plain_leaf_column<E: EncodedEvent>(
     };
     match built {
         Ok(col) => Ok(Some(Arc::clone(col.array()))),
-        Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => Ok(None),
+        Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -643,7 +643,7 @@ fn gather(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
                 };
                 ids.push(id);
                 offsets.push(i32::try_from(picks[position].len())
-                    .map_err(|_| Anomaly::incorrect("rtdb/union-offset-overflow", "Union child exceeds i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?);
+                    .map_err(|_| Anomaly::incorrect("rtdb/union-offset-overflow", "Union child exceeds i32 offsets").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?);
                 picks[position].push(cell);
             }
             let mut values = Vec::with_capacity(legs.len());
@@ -683,7 +683,7 @@ fn gather(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
         }
         DataType::FixedSizeList(item, 2) if is_range(target) => {
             if cells.len() > i32::MAX as usize / 2 {
-                return Err(Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded));
+                return Err(Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))));
             }
             // Range values store the endpoint integers verbatim and write them in the canonical UTC layout.
             let field = rtdb_columnar::to_field(item.name(), &range_endpoint_type())?;
@@ -738,7 +738,7 @@ fn gather(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
                         width.unwrap_or(0)
                     }
                 };
-                let overflow = || Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded);
+                let overflow = || Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)));
                 let offset = i32::try_from(added).map_err(|_| overflow())?;
                 length = length.checked_add(offset).ok_or_else(overflow)?;
                 if width.is_none() { offsets.push(length); }

@@ -1794,7 +1794,7 @@ mod tests {
             let refused = writer.put(&key, Bytes::from_static(b"plaintext")).await.unwrap_err();
             assert!(matches!(&refused, Error::UnsealedKeyFamily { .. }), "{key} is refused");
             let anomaly = rtdb_value::error::Anomaly::from(refused);
-            assert_eq!((anomaly.code.as_str(), anomaly.category), ("rtdb/unsealed-key-family", rtdb_value::error::AnomalyCategory::Fault));
+            assert_eq!((anomaly.code.as_str(), anomaly.category()), ("rtdb/unsealed-key-family", rtdb_value::error::AnomalyCategory::Fault));
             assert!(matches!(store.read_object(&key, ObjectRead::Whole).await, Err(Error::UnsealedKeyFamily { .. })));
             assert!(matches!(store.delete(&key).await, Err(Error::UnsealedKeyFamily { .. })));
         }

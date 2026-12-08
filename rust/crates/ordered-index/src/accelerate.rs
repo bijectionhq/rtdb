@@ -6,7 +6,7 @@ use rtdb_plan::{BinaryOp, Expr};
 use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, Narrowing, ScanRequest};
 use rtdb_query_scan::CandidateIids;
 use rtdb_value::{
-    error::{Anomaly, AnomalyCategory, AnomalyKind, Result},
+    error::{Anomaly, AnomalyCategory, Result},
     time::EventOp,
 };
 
@@ -223,7 +223,7 @@ impl OrderedIndexAccelerator {
                     Err(error)
                         if matches!(
                             error.kind,
-                            Some(AnomalyKind::MissingObject | AnomalyKind::CorruptObject)
+                            rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject) | rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::CorruptObject)
                         ) =>
                     {
                         failed = true;

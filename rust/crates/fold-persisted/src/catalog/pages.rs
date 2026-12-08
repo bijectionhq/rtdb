@@ -1079,7 +1079,7 @@ fn decode_schema(bytes: &[u8]) -> Result<SchemaPage> {
 fn sha256(bytes: &[u8]) -> Digest { Sha256::digest(bytes).into() }
 
 fn corrupt(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::fault("rtdb.catalog/corrupt-page", message.to_string()).with_kind(rtdb_value::error::AnomalyKind::CorruptObject)
+    Anomaly::fault("rtdb.catalog/corrupt-page", message.to_string()).with_kind(rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::CorruptObject))
 }
 
 #[cfg(test)]

@@ -196,7 +196,7 @@ impl HostDriver {
                 () = self.exit.cancelled() => break HostExit::Requested,
                 Some(joined) = self.components.join_next() => match joined {
                     Ok(Ok(())) => {}
-                    Ok(Err(error)) if error.category == AnomalyCategory::Interrupted => {}
+                    Ok(Err(error)) if error.category() == AnomalyCategory::Interrupted => {}
                     Ok(Err(error)) => break HostExit::Failed(error),
                     Err(panicked) => break HostExit::Failed(Anomaly::fault("rtdb.host/component", panicked.to_string())),
                 },
@@ -223,7 +223,7 @@ impl HostDriver {
         }
         let mut failure = None;
         while let Some(joined) = self.components.join_next().await {
-            if let Ok(Err(error)) = joined && error.category != AnomalyCategory::Interrupted {
+            if let Ok(Err(error)) = joined && error.category() != AnomalyCategory::Interrupted {
                 failure.get_or_insert(error);
             }
         }

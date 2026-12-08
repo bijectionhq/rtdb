@@ -71,6 +71,7 @@ pub const PIN_OUT_OF_WINDOW: &str = "rtdb/pin-out-of-window";
 /// A pin's name is held at another time, or a feed hold's id names a hold from another cursor.
 pub const PIN_CONFLICT: &str = "rtdb/pin-conflict";
 
+/// The top level of `Kind`: derived by `Kind::category()`, never stored in an `Anomaly`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AnomalyCategory {
@@ -99,11 +100,9 @@ pub enum Retry {
     Now,
 }
 
-/// Whether a refused or interrupted operation may have mutated durable state (Amendment 9).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+/// Whether a refused or interrupted operation may have mutated durable state (Amendment 9), derived by `Kind::effect()`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OutcomeEffect {
-    #[default]
     NotApplied,
     MayHaveApplied,
 }
@@ -259,34 +258,6 @@ impl Kind {
         }
     }
 
-    pub fn from_legacy(category: AnomalyCategory, legacy: AnomalyKind) -> Self {
-        match legacy {
-            AnomalyKind::ResourceExhausted => Self::Busy(BusyKind::ResourceExhausted),
-            AnomalyKind::ConfigurationLimitExceeded => Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration)),
-            AnomalyKind::ProgramLimitExceeded => Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)),
-            AnomalyKind::NumericValueOutOfRange => Self::Incorrect(IncorrectKind::NumericValueOutOfRange),
-            AnomalyKind::TableNotFound => Self::NotFound(NotFoundKind::Table),
-            AnomalyKind::OptimisticConflict => Self::Conflict(ConflictKind::OptimisticConflict),
-            AnomalyKind::MissingObject => Self::NotFound(NotFoundKind::MissingObject),
-            AnomalyKind::CorruptObject => Self::Fault(FaultKind::CorruptObject),
-            AnomalyKind::InputOutOfOrder => Self::Incorrect(IncorrectKind::InputOutOfOrder),
-            AnomalyKind::BasisAhead => Self::Busy(BusyKind::BasisAhead),
-            AnomalyKind::UnknownBasis => Self::Incorrect(IncorrectKind::UnknownBasis),
-            AnomalyKind::NoWriter => Self::Route(RouteRefusal::NoWriter),
-            AnomalyKind::ReadExpired => Self::Conflict(ConflictKind::ReadExpired),
-            AnomalyKind::InvalidEntityId => Self::Incorrect(IncorrectKind::InvalidEntityId),
-        }
-        .preserving_fault(category)
-    }
-
-    fn preserving_fault(self, category: AnomalyCategory) -> Self {
-        if category == AnomalyCategory::Fault && matches!(self, Self::Incorrect(_) | Self::Busy(_)) {
-            Self::Fault(FaultKind::Internal)
-        } else {
-            self
-        }
-    }
-
     pub fn category(&self) -> AnomalyCategory {
         match self {
             Self::Incorrect(_) => AnomalyCategory::Incorrect,
@@ -378,101 +349,23 @@ impl Code {
 
 /// Structured, typed diagnostics carried by an `Anomaly`.
 /// Diagnostics never choose an action; `retry_after` is only the floor of a `Retry::Later` wait.
+/// Limit and outcome effect are facts of the kind (`Kind::limit`, `Kind::effect`), not diagnostics.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Diagnostics {
     pub retry_after: Option<Duration>,
-    pub limit: Option<LimitKind>,
-    pub effect: OutcomeEffect,
 }
 
-impl Diagnostics {
-    pub fn for_kind(kind: &Kind) -> Self {
-        Self {
-            retry_after: None,
-            limit: kind.limit(),
-            effect: kind.effect(),
-        }
-    }
-}
-
-/// Legacy flat kind enum retained for non-wire callers until crate-local error sweeps complete.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum AnomalyKind {
-    /// A memory budget, byte limit or allocator had no room for the work.
-    ResourceExhausted,
-    /// The work outgrew a limit the operator configured, such as the query spill cap.
-    ConfigurationLimitExceeded,
-    /// The work outgrew a fixed limit of the implementation, such as the size a compiled pattern may reach.
-    ProgramLimitExceeded,
-    /// A number did not fit the type it was to be stored or sent as.
-    NumericValueOutOfRange,
-    /// A table name resolved to no table.
-    TableNotFound,
-    /// A transaction conflicted with data that changed under it: a failed `ASSERT`, or a write fenced by another work's grant.
-    OptimisticConflict,
-    /// The object store holds no object under the key, as when a read reaches a file collected after its block left the retention window.
-    MissingObject,
-    /// A stored object could not be decoded as the artefact it should hold.
-    CorruptObject,
-    /// An index build was handed rows outside the order it requires.
-    InputOutOfOrder,
-    /// A read asked for a basis this node has not applied yet.
-    BasisAhead,
-    /// A read asked for a basis this database never had, or one from another database id.
-    UnknownBasis,
-    /// This node is not the database's writer, so a write must go to the node that does.
-    NoWriter,
-    /// A read's lease or plaintext delivery grant expired before its answer was delivered.
-    ReadExpired,
-    InvalidEntityId,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+/// An anomaly: its kind is the client contract, its code and message are diagnostic.
+/// Category, retry action, limit and outcome effect are derived from `kind`, never stored beside it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Anomaly {
-    pub category: AnomalyCategory,
+    pub kind: Kind,
     pub code: String,
     pub message: Option<String>,
     #[serde(with = "context")]
     pub context: BTreeMap<String, Value>,
     #[serde(default)]
-    pub kind: Option<AnomalyKind>,
-    #[serde(default = "default_typed_kind")]
-    pub typed_kind: Kind,
-    #[serde(default)]
     pub diagnostics: Diagnostics,
-}
-
-fn default_typed_kind() -> Kind {
-    Kind::Fault(FaultKind::Internal)
-}
-
-/// Omits an absent legacy `kind` in human-readable formats (such as JSON), while always
-/// writing all fields in positional binary formats.
-impl Serialize for Anomaly {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        use serde::ser::SerializeStruct;
-
-        struct Context<'a>(&'a BTreeMap<String, Value>);
-        impl Serialize for Context<'_> {
-            fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-                context::serialize(self.0, serializer)
-            }
-        }
-
-        let skip_kind = serializer.is_human_readable() && self.kind.is_none();
-        let mut state = serializer.serialize_struct("Anomaly", if skip_kind { 6 } else { 7 })?;
-        state.serialize_field("category", &self.category)?;
-        state.serialize_field("code", &self.code)?;
-        state.serialize_field("message", &self.message)?;
-        state.serialize_field("context", &Context(&self.context))?;
-        if !skip_kind {
-            state.serialize_field("kind", &self.kind)?;
-        }
-        state.serialize_field("typed_kind", &self.typed_kind)?;
-        state.serialize_field("diagnostics", &self.diagnostics)?;
-        state.end()
-    }
 }
 
 /// A JSON value decodes only from a self-describing format, so a binary
@@ -498,34 +391,17 @@ mod context {
 impl Anomaly {
     /// One typed construction point binding an owner-declared `Code` (and its fixed `Kind`) to a message.
     pub fn from_code(code: Code, message: impl Into<String>) -> Self {
-        let category = code.kind.category();
-        let diagnostics = Diagnostics::for_kind(&code.kind);
-        Self {
-            category,
-            code: code.name.into(),
-            message: Some(message.into()),
-            context: BTreeMap::new(),
-            kind: legacy_kind_for(&code.kind),
-            typed_kind: code.kind,
-            diagnostics,
-        }
+        Self::of_kind(code.kind, code.name, Some(message.into()))
     }
 
     /// Constructs a routing refusal anomaly with its fixed code and payload-bearing `RouteRefusal`.
     pub fn route(route: RouteRefusal, message: impl Into<String>) -> Self {
         let code = route.code();
-        let kind = Kind::Route(route);
-        let category = kind.category();
-        let diagnostics = Diagnostics::for_kind(&kind);
-        Self {
-            category,
-            code: code.into(),
-            message: Some(message.into()),
-            context: BTreeMap::new(),
-            kind: legacy_kind_for(&kind),
-            typed_kind: kind,
-            diagnostics,
-        }
+        Self::of_kind(Kind::Route(route), code, Some(message.into()))
+    }
+
+    fn of_kind(kind: Kind, code: impl Into<String>, message: Option<String>) -> Self {
+        Self { kind, code: code.into(), message, context: BTreeMap::new(), diagnostics: Diagnostics::default() }
     }
 
     pub fn new(category: AnomalyCategory, code: impl Into<String>, message: impl Into<String>) -> Self {
@@ -533,10 +409,7 @@ impl Anomaly {
     }
 
     pub fn new_nullable(category: AnomalyCategory, code: impl Into<String>, message: Option<String>) -> Self {
-        let code = code.into();
-        let typed_kind = Kind::default_for(category);
-        let diagnostics = Diagnostics::for_kind(&typed_kind);
-        Self { category, code, message, context: BTreeMap::new(), kind: None, typed_kind, diagnostics }
+        Self::of_kind(Kind::default_for(category), code, message)
     }
 
     pub fn incorrect(code: impl Into<String>, message: impl Into<String>) -> Self {
@@ -544,7 +417,7 @@ impl Anomaly {
     }
 
     pub fn invalid_entity_id(message: impl Into<String>) -> Self {
-        Self::incorrect("xtdb/invalid-id", message).with_kind(AnomalyKind::InvalidEntityId)
+        Self::incorrect("xtdb/invalid-id", message).with_kind(Kind::Incorrect(IncorrectKind::InvalidEntityId))
     }
 
     pub fn unsupported(code: impl Into<String>, message: impl Into<String>) -> Self {
@@ -622,13 +495,14 @@ impl Anomaly {
     }
 
     pub fn is_gone(&self) -> bool {
-        matches!(self.typed_kind, Kind::Route(RouteRefusal::Gone { .. }))
-            || (self.category == AnomalyCategory::NotFound && self.code == GONE)
+        matches!(self.kind, Kind::Route(RouteRefusal::Gone { .. }))
     }
 
+    /// An overload refusal. Producers still built through `Anomaly::new(AnomalyCategory::Busy, ..)` are
+    /// recognised by their `rtdb/overloaded-<dimension>` code until each declares a `Busy::Overloaded` `Code`.
     pub fn is_overloaded(&self) -> bool {
-        matches!(self.typed_kind, Kind::Busy(BusyKind::Overloaded))
-            || (self.category == AnomalyCategory::Busy && self.code.starts_with(OVERLOADED_PREFIX))
+        matches!(self.kind, Kind::Busy(BusyKind::Overloaded))
+            || (self.category() == AnomalyCategory::Busy && self.code.starts_with(OVERLOADED_PREFIX))
     }
 
     pub fn with_context(mut self, key: impl Into<String>, value: Value) -> Self {
@@ -636,20 +510,9 @@ impl Anomaly {
         self
     }
 
-    pub fn with_kind(mut self, kind: AnomalyKind) -> Self {
-        self.kind = Some(kind);
-        self.typed_kind = Kind::from_legacy(self.category, kind);
-        self.diagnostics.limit = self.typed_kind.limit().or(self.diagnostics.limit);
-        self.diagnostics.effect = self.typed_kind.effect();
-        self
-    }
-
-    pub fn with_typed_kind(mut self, kind: Kind) -> Self {
-        self.category = kind.category();
-        self.kind = legacy_kind_for(&kind);
-        self.diagnostics.limit = kind.limit().or(self.diagnostics.limit);
-        self.diagnostics.effect = kind.effect();
-        self.typed_kind = kind;
+    /// Narrows the anomaly to the leaf `kind`, replacing the category's default leaf.
+    pub fn with_kind(mut self, kind: Kind) -> Self {
+        self.kind = kind;
         self
     }
 
@@ -659,22 +522,14 @@ impl Anomaly {
         self
     }
 
-    pub fn with_limit(mut self, limit: LimitKind) -> Self {
-        self.diagnostics.limit = Some(limit);
-        self
-    }
+    pub fn is(&self, kind: &Kind) -> bool { &self.kind == kind }
 
-    pub fn with_effect(mut self, effect: OutcomeEffect) -> Self {
-        self.diagnostics.effect = effect;
-        self
-    }
-
-    pub fn typed_kind(&self) -> &Kind {
-        &self.typed_kind
+    pub fn category(&self) -> AnomalyCategory {
+        self.kind.category()
     }
 
     pub fn retry(&self) -> Retry {
-        self.typed_kind.retry()
+        self.kind.retry()
     }
 
     pub fn retry_after(&self) -> Option<Duration> {
@@ -682,42 +537,16 @@ impl Anomaly {
     }
 
     pub fn effect(&self) -> OutcomeEffect {
-        self.diagnostics.effect
+        self.kind.effect()
     }
 
     pub fn limit(&self) -> Option<LimitKind> {
-        self.diagnostics.limit
+        self.kind.limit()
     }
-
-    pub fn is(&self, kind: AnomalyKind) -> bool { self.kind == Some(kind) }
 
     pub fn is_caller_error(&self) -> bool {
-        matches!(self.typed_kind.category(), AnomalyCategory::Incorrect | AnomalyCategory::Unsupported
+        matches!(self.kind.category(), AnomalyCategory::Incorrect | AnomalyCategory::Unsupported
             | AnomalyCategory::NotFound | AnomalyCategory::Forbidden | AnomalyCategory::Conflict)
-    }
-}
-
-fn legacy_kind_for(kind: &Kind) -> Option<AnomalyKind> {
-    match kind {
-        Kind::Busy(BusyKind::ResourceExhausted) => Some(AnomalyKind::ResourceExhausted),
-        Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration)) => {
-            Some(AnomalyKind::ConfigurationLimitExceeded)
-        }
-        Kind::Incorrect(IncorrectKind::LimitExceeded(_)) => Some(AnomalyKind::ProgramLimitExceeded),
-        Kind::Incorrect(IncorrectKind::NumericValueOutOfRange) => Some(AnomalyKind::NumericValueOutOfRange),
-        Kind::NotFound(NotFoundKind::Table) => Some(AnomalyKind::TableNotFound),
-        Kind::Conflict(ConflictKind::OptimisticConflict | ConflictKind::SerializationFailure | ConflictKind::AssertFailed) => {
-            Some(AnomalyKind::OptimisticConflict)
-        }
-        Kind::NotFound(NotFoundKind::MissingObject) => Some(AnomalyKind::MissingObject),
-        Kind::Fault(FaultKind::CorruptObject) => Some(AnomalyKind::CorruptObject),
-        Kind::Incorrect(IncorrectKind::InputOutOfOrder) => Some(AnomalyKind::InputOutOfOrder),
-        Kind::Busy(BusyKind::BasisAhead) => Some(AnomalyKind::BasisAhead),
-        Kind::Incorrect(IncorrectKind::UnknownBasis) => Some(AnomalyKind::UnknownBasis),
-        Kind::Route(RouteRefusal::NoWriter) => Some(AnomalyKind::NoWriter),
-        Kind::Conflict(ConflictKind::ReadExpired) => Some(AnomalyKind::ReadExpired),
-        Kind::Incorrect(IncorrectKind::InvalidEntityId) => Some(AnomalyKind::InvalidEntityId),
-        _ => None,
     }
 }
 
@@ -750,20 +579,37 @@ mod tests {
     }
 
     #[test]
-    fn a_kind_survives_serialisation_and_an_absent_legacy_kind_adds_no_field() {
-        let exhausted = Anomaly::incorrect("test/error", "detail").with_kind(AnomalyKind::ResourceExhausted);
-        assert!(exhausted.is(AnomalyKind::ResourceExhausted));
-        assert_eq!(exhausted.typed_kind(), &Kind::Busy(BusyKind::ResourceExhausted));
+    fn a_leaf_kind_survives_serialisation_and_is_the_only_stored_kind() {
+        let exhausted = Anomaly::incorrect("test/error", "detail").with_kind(Kind::Busy(BusyKind::ResourceExhausted));
+        assert!(exhausted.is(&Kind::Busy(BusyKind::ResourceExhausted)));
+        assert_eq!(exhausted.category(), AnomalyCategory::Busy);
         assert_eq!(exhausted.limit(), Some(LimitKind::MemoryBudget));
         let json = serde_json::to_value(&exhausted).unwrap();
-        assert_eq!(json["kind"], "resource-exhausted");
+        assert_eq!(json["kind"], serde_json::json!({"busy": "resource-exhausted"}));
+        for retired in ["category", "typed_kind"] {
+            assert!(json.get(retired).is_none(), "{retired}");
+        }
+        assert!(json["diagnostics"].get("limit").is_none());
+        assert!(json["diagnostics"].get("effect").is_none());
         assert_eq!(serde_json::from_value::<Anomaly>(json).unwrap(), exhausted);
 
         let plain = Anomaly::incorrect("test/error", "detail");
-        assert!(!plain.is(AnomalyKind::ResourceExhausted));
-        let json = serde_json::to_value(&plain).unwrap();
-        assert!(json.get("kind").is_none());
-        assert_eq!(serde_json::from_value::<Anomaly>(json).unwrap(), plain);
+        assert_eq!(plain.kind, Kind::Incorrect(IncorrectKind::Invalid));
+        assert!(!plain.is(&Kind::Busy(BusyKind::ResourceExhausted)));
+        assert_eq!(serde_json::from_value::<Anomaly>(serde_json::to_value(&plain).unwrap()).unwrap(), plain);
+    }
+
+    #[test]
+    fn narrowing_a_kind_moves_its_category_limit_and_effect_with_it() {
+        let limited = Anomaly::fault("test/error", "detail")
+            .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)));
+        assert_eq!(limited.category(), AnomalyCategory::Incorrect);
+        assert_eq!(limited.limit(), Some(LimitKind::RowCount));
+        assert_eq!(limited.effect(), OutcomeEffect::NotApplied);
+        let corrupt = Anomaly::fault("test/error", "detail").with_kind(Kind::Fault(FaultKind::CorruptObject));
+        assert_eq!(corrupt.category(), AnomalyCategory::Fault);
+        assert_eq!(corrupt.limit(), None);
+        assert_eq!(corrupt.effect(), OutcomeEffect::MayHaveApplied);
     }
 
     #[test]
@@ -772,7 +618,7 @@ mod tests {
             Code::new("rtdb.session/cancelled", Kind::Interrupted(InterruptedKind::Cancelled)),
             "cancelled",
         );
-        assert_eq!(cancelled.category, AnomalyCategory::Interrupted);
+        assert_eq!(cancelled.category(), AnomalyCategory::Interrupted);
         assert_eq!(cancelled.retry(), Retry::Never);
         assert_eq!(cancelled.effect(), OutcomeEffect::NotApplied);
 
@@ -781,7 +627,7 @@ mod tests {
             "budget exhausted before write decided",
         )
         .with_retry_after(Duration::from_millis(25));
-        assert_eq!(deadline.category, AnomalyCategory::Interrupted);
+        assert_eq!(deadline.category(), AnomalyCategory::Interrupted);
         assert_eq!(deadline.retry(), Retry::Later);
         assert_eq!(deadline.effect(), OutcomeEffect::NotApplied);
         assert_eq!(deadline.retry_after(), Some(Duration::from_millis(25)));
@@ -792,46 +638,34 @@ mod tests {
             Code::new("rtdb.session/completion-unknown", Kind::Interrupted(InterruptedKind::CompletionUnknown)),
             "send fate unknown",
         );
-        assert_eq!(unknown.category, AnomalyCategory::Interrupted);
+        assert_eq!(unknown.category(), AnomalyCategory::Interrupted);
         assert_eq!(unknown.retry(), Retry::ResolveFirst);
         assert_eq!(unknown.effect(), OutcomeEffect::MayHaveApplied);
 
         let not_here = Anomaly::route(RouteRefusal::NotHere { redirect: Some("node-2".into()) }, "moved");
-        assert_eq!(not_here.category, AnomalyCategory::Unavailable);
+        assert_eq!(not_here.category(), AnomalyCategory::Unavailable);
         assert_eq!(not_here.retry(), Retry::Now);
         assert_eq!(not_here.effect(), OutcomeEffect::NotApplied);
 
         let gone = Anomaly::route(RouteRefusal::Gone { rescope: Some("pool-b".into()) }, "gone");
         assert!(gone.is_gone());
-        assert_eq!(gone.category, AnomalyCategory::NotFound);
+        assert_eq!(gone.category(), AnomalyCategory::NotFound);
         assert_eq!(gone.retry(), Retry::Never);
         assert_eq!(gone.effect(), OutcomeEffect::NotApplied);
     }
 
     #[test]
-    fn every_legacy_kind_serialises_under_its_kebab_case_name() {
-        for (kind, name) in [(AnomalyKind::ResourceExhausted, "resource-exhausted"), (AnomalyKind::ConfigurationLimitExceeded, "configuration-limit-exceeded"),
-            (AnomalyKind::ProgramLimitExceeded, "program-limit-exceeded"), (AnomalyKind::NumericValueOutOfRange, "numeric-value-out-of-range"),
-            (AnomalyKind::TableNotFound, "table-not-found"), (AnomalyKind::OptimisticConflict, "optimistic-conflict"),
-            (AnomalyKind::MissingObject, "missing-object"), (AnomalyKind::CorruptObject, "corrupt-object"),
-            (AnomalyKind::InputOutOfOrder, "input-out-of-order"),
-            (AnomalyKind::BasisAhead, "basis-ahead"), (AnomalyKind::UnknownBasis, "unknown-basis"), (AnomalyKind::NoWriter, "no-writer"),
-            (AnomalyKind::ReadExpired, "read-expired"), (AnomalyKind::InvalidEntityId, "invalid-entity-id")] {
-            assert_eq!(serde_json::to_value(kind).unwrap(), name);
-            assert_eq!(serde_json::from_value::<AnomalyKind>(name.into()).unwrap(), kind);
-        }
-    }
-
-    #[test]
-    fn overload_and_gone_predicates_check_category_and_code() {
+    fn overload_and_gone_predicates_read_the_kind() {
         let overloaded = Anomaly::new(AnomalyCategory::Busy, "rtdb/overloaded-unpublished-bytes", "full");
         assert!(overloaded.is_overloaded());
+        assert!(Anomaly::new(AnomalyCategory::Busy, "rtdb/other", "").with_kind(Kind::Busy(BusyKind::Overloaded)).is_overloaded());
         assert!(!Anomaly::fault("rtdb/overloaded-unpublished-bytes", "").is_overloaded());
         assert!(!Anomaly::new(AnomalyCategory::Busy, "rtdb/other", "").is_overloaded());
         let gone = Anomaly::gone("ended");
         assert!(gone.is_gone());
         assert_eq!(gone.code, "rtdb/gone");
         assert!(!Anomaly::new(AnomalyCategory::Busy, GONE, "").is_gone());
+        assert!(!Anomaly::new(AnomalyCategory::NotFound, GONE, "").is_gone(), "the code text names no route");
     }
 
     #[test]

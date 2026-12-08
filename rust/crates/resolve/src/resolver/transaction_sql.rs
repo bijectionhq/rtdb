@@ -5,7 +5,7 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use rtdb_tx::{ArrowDocuments, transact::check_search_index_name, values::BoundArgumentRow};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{Iid, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, ConflictKind, Kind, Result}, id::{Iid, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 use super::{
     check_table, interval,
@@ -15,7 +15,7 @@ use super::{
 };
 
 fn assert_failed(message: String) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, "xtdb/assert-failed", message).with_kind(AnomalyKind::OptimisticConflict)
+    Anomaly::new(AnomalyCategory::Conflict, "xtdb/assert-failed", message).with_kind(Kind::Conflict(ConflictKind::OptimisticConflict))
 }
 
 mod sql_argument_table;

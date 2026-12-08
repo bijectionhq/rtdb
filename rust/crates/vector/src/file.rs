@@ -574,7 +574,7 @@ impl Block {
 
 fn io(error: std::io::Error) -> Anomaly { Anomaly::fault("rtdb.vector/io", error.to_string()) }
 fn arrow(error: arrow_schema::ArrowError) -> Anomaly { Anomaly::fault("rtdb.vector/arrow", error.to_string()) }
-pub(crate) fn corrupt(detail: &str) -> Anomaly { Anomaly::fault("rtdb.vector/corrupt-generation", format!("Corrupt vector generation: {detail}")).with_kind(rtdb_value::error::AnomalyKind::CorruptObject) }
+pub(crate) fn corrupt(detail: &str) -> Anomaly { Anomaly::fault("rtdb.vector/corrupt-generation", format!("Corrupt vector generation: {detail}")).with_kind(rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::CorruptObject)) }
 
 #[cfg(test)]
 mod tests {

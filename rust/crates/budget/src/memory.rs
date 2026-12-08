@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}};
 
-use rtdb_value::error::{Anomaly, AnomalyKind, Result};
+use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 
 /// Finite byte admission shared across retained allocation leases.
 /// Child scopes track their own retained/peak bytes while charging every ancestor.
@@ -33,7 +33,7 @@ impl Refusal {
     fn into_anomaly(self) -> Anomaly {
         let Self { bytes, limit, retained } = self;
         Anomaly::incorrect("rtdb/memory-budget-exceeded", format!("Cannot reserve {bytes} bytes from budget {limit} with {retained} retained"))
-            .with_kind(AnomalyKind::ResourceExhausted)
+            .with_kind(Kind::Busy(BusyKind::ResourceExhausted))
     }
 }
 
@@ -123,7 +123,7 @@ impl MemoryBudget {
     ) -> Result<Arc<MemoryReservation>> {
         let bytes = backing.len().checked_mul(std::mem::size_of::<Arc<MemoryReservation>>())
             .and_then(|slots| bytes.checked_add(slots))
-            .ok_or_else(|| Anomaly::incorrect("rtdb/reservation-size", "Combined reservation exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?;
+            .ok_or_else(|| Anomaly::incorrect("rtdb/reservation-size", "Combined reservation exceeds addressable memory").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?;
         self.admit(bytes).map_err(Refusal::into_anomaly)?;
         Ok(Arc::new(MemoryReservation { budget: Arc::clone(self), bytes, backing: backing.collect() }))
     }
@@ -168,7 +168,7 @@ impl MemoryBudget {
         let mut count = 1usize;
         let mut budget = self;
         while let Some(parent) = &budget.parent {
-            count = count.checked_add(1).ok_or_else(|| Anomaly::incorrect("rtdb/allocation-overflow", "Reservation ancestor count exceeds range").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?;
+            count = count.checked_add(1).ok_or_else(|| Anomaly::incorrect("rtdb/allocation-overflow", "Reservation ancestor count exceeds range").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?;
             budget = parent;
         }
         Ok(count)
@@ -263,7 +263,7 @@ impl MemoryReservation {
             return Err(Anomaly::incorrect("rtdb/reservation-backing", "Reservation depends on other allocations"));
         }
         let bytes = self.bytes.checked_add(other.bytes)
-            .ok_or_else(|| Anomaly::incorrect("rtdb/reservation-size", "Combined reservation exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?;
+            .ok_or_else(|| Anomaly::incorrect("rtdb/reservation-size", "Combined reservation exceeds addressable memory").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?;
         self.bytes = bytes;
         other.bytes = 0;
         Ok(())

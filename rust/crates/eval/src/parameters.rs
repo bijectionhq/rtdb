@@ -15,7 +15,7 @@ use rtdb_plan::{
 };
 use rtdb_columnar::{Column, ColumnBatch, FundedArrowCell};
 use rtdb_value::{
-    error::{Anomaly, AnomalyKind, Result},
+    error::{Anomaly, BusyKind, Kind, Result},
     logical::LogicalType,
     value::Value,
 };
@@ -256,7 +256,7 @@ impl ArrowBinding {
         let reservation =
             match memory.reserve_with_backing(bytes, std::iter::once(Arc::clone(backing))) {
                 Ok(reservation) => reservation,
-                Err(error) if error.is(AnomalyKind::ResourceExhausted) => return Ok(None),
+                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => return Ok(None),
                 Err(error) => return Err(error),
             };
         let Ok(logical) = rtdb_columnar::from_field(cell.field) else {

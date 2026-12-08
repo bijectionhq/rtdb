@@ -56,7 +56,7 @@ fn kernel_boundary_returns_fault_and_drops_output_when_bound_is_exceeded() {
         Ok(Arc::new(Int64Array::from(vec![42i64; 64])))
     })
     .unwrap_err();
-    assert_eq!(err.category, AnomalyCategory::Fault);
+    assert_eq!(err.category(), AnomalyCategory::Fault);
     assert_eq!(err.code, "rtdb/selection-allocation-bound");
     assert_eq!(budget.used_bytes(), 0);
 }

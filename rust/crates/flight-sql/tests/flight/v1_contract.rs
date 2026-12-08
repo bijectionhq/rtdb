@@ -547,7 +547,7 @@ fn error(
         .get_bin("rtdb-error-bin")
         .expect("typed error");
     let detail = rtdb_native_api::error_v1::v1::Error::decode(metadata.to_bytes().unwrap()).unwrap();
-    assert_eq!(rtdb_native_api::error_codec::decode_anomaly(&detail).category, expected);
+    assert_eq!(rtdb_native_api::error_codec::decode_anomaly(&detail).category(), expected);
     assert_eq!(detail.code, code);
     detail
 }
@@ -1852,7 +1852,7 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     };
     let refused = transact_wire(&mut client, stale.clone()).await.unwrap();
     let Some(Outcome::Refused(refusal)) = &refused.outcome else { panic!("expected refusal"); };
-    assert_eq!(rtdb_native_api::error_codec::decode_anomaly(refusal).category, AnomalyCategory::Conflict);
+    assert_eq!(rtdb_native_api::error_codec::decode_anomaly(refusal).category(), AnomalyCategory::Conflict);
     assert_eq!(refusal.code, "rtdb/requirement-failed");
     assert_eq!(refusal.message, "Requirement 0 failed");
     assert!(!refused.replayed);
@@ -2012,7 +2012,7 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
         },
     );
     let error = delivered.err().expect("capability revoked before delivery must deliver nothing");
-    assert_eq!(error.category, AnomalyCategory::Forbidden);
+    assert_eq!(error.category(), AnomalyCategory::Forbidden);
     running.stop().await;
 }
 
@@ -2155,7 +2155,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
         },
     );
     let error = delivered.err().expect("configured authority revoked before delivery must deliver nothing");
-    assert_eq!(error.category, AnomalyCategory::Forbidden);
+    assert_eq!(error.category(), AnomalyCategory::Forbidden);
     assert!(refresh_calls.load(Ordering::Acquire) >= 2);
     running.stop().await;
 }

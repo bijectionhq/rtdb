@@ -1650,7 +1650,7 @@ async fn witness_straddling_not_before_returns_window_pending_without_receipt_an
     // with retry_after = N - lo, leaving log head and receipt ledger untouched.
     let pending = writer.apply_transaction(&request).await.unwrap_err();
     assert_eq!(pending.code, "rtdb/window-pending");
-    assert_eq!(pending.category, AnomalyCategory::Busy);
+    assert_eq!(pending.category(), AnomalyCategory::Busy);
     assert_eq!(pending.retry_after(), Some(std::time::Duration::from_micros(200)));
     assert_eq!(writer.db_log.head().await.unwrap(), head_before);
     assert_eq!(
@@ -2009,7 +2009,7 @@ async fn a_fork_child_whose_parent_root_object_cannot_be_read_is_refused_at_open
     let mut woken = cell.storage.writer_state(CHILD).await.unwrap();
     let refused = woken.seat_lifecycle().open_writer(Won { log: child, writer, version: won.version, root: cold, tail: Vec::new() })
         .await.unwrap_err();
-    assert_eq!(refused.category, rtdb_value::error::AnomalyCategory::NotFound, "{refused:?}");
+    assert_eq!(refused.category(), rtdb_value::error::AnomalyCategory::NotFound, "{refused:?}");
 }
 
 #[tokio::test]
@@ -2228,7 +2228,7 @@ async fn an_expired_segment_refuses_every_write_without_withdrawing_its_writer_u
     log.expire(segment(&handle).await.id);
 
     for attempt in ["expired", "retried"] {
-        let refused = database.apply_transaction(&put(1, 1, attempt)).await.err().map(|error| (error.category, error.code));
+        let refused = database.apply_transaction(&put(1, 1, attempt)).await.err().map(|error| (error.category(), error.code));
         assert_eq!(refused, Some((rtdb_value::error::AnomalyCategory::Unavailable, rtdb_log::segment_log::SEGMENT_EXPIRED.into())), "{attempt}");
     }
     assert!(database.seat_status().needs_reseal());

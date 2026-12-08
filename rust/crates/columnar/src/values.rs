@@ -284,7 +284,7 @@ fn build_scalar(scalar: &ScalarType, values: &[impl Borrow<Value>], check_precis
         Time { unit, bit_width } => {
             if *bit_width == 32 {
                 let converted = values.iter().map(Borrow::borrow).map(|value| match value {
-                    Value::Time { value, .. } => i32::try_from(*value).map(Some).map_err(|_| Anomaly::incorrect("rtdb/time-overflow", "Time exceeds i32 representation").with_kind(rtdb_value::error::AnomalyKind::NumericValueOutOfRange)),
+                    Value::Time { value, .. } => i32::try_from(*value).map(Some).map_err(|_| Anomaly::incorrect("rtdb/time-overflow", "Time exceeds i32 representation").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::NumericValueOutOfRange))),
                     _ => Ok(None),
                 }).collect::<Result<Vec<_>>>()?;
                 match unit {
@@ -426,7 +426,7 @@ fn build_list(logical: &LogicalType, kind: &ListKind, element: &LogicalType, val
             },
             _ => if let Some(size) = fixed { flat.extend((0..size).map(|_| Cow::Borrowed(&Value::Undefined))); },
         }
-        offsets.push(i32::try_from(flat.len()).map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?);
+        offsets.push(i32::try_from(flat.len()).map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?);
     }
     let array = build(element, &flat, check_precision)?;
     match field.data_type() {
@@ -477,7 +477,7 @@ fn build_float_lists(item: &Arc<Field>, width: Option<i32>, values: &[impl Borro
                 }
                 if width.is_none() {
                     offsets.push(i32::try_from(arrow_array::builder::ArrayBuilder::len(&builder))
-                        .map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?);
+                        .map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?);
                 }
             }
             let child = Arc::new(builder.finish());
@@ -532,7 +532,7 @@ fn build_packed_lists(item: &Arc<Field>, width: Option<i32>, values: &[impl Borr
             children.push(array);
         }
         if width.is_none() {
-            offsets.push(i32::try_from(length).map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?);
+            offsets.push(i32::try_from(length).map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?);
         }
     }
     let child = match children.as_slice() {
@@ -574,7 +574,7 @@ fn build_union(logical: &LogicalType, values: &[impl Borrow<Value>], check_preci
             admissions.iter().position(|leg| leg.accepts(value)).ok_or_else(|| Anomaly::incorrect("rtdb/union-value", "Value has no matching union leg"))?
         };
         type_ids.push(ids[leg]);
-        offsets.push(i32::try_from(children[leg].len()).map_err(|_| Anomaly::incorrect("rtdb/union-offset-overflow", "Union child exceeds i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?);
+        offsets.push(i32::try_from(children[leg].len()).map_err(|_| Anomaly::incorrect("rtdb/union-offset-overflow", "Union child exceeds i32 offsets").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?);
         children[leg].push(value);
     }
     let children = legs.iter().zip(children).map(|(leg, values)| build(leg, &values, check_precision)).collect::<Result<Vec<_>>>()?;
@@ -1176,8 +1176,8 @@ fn copy_numeric_components(values: &dyn Array) -> Result<ArrayRef> {
 
 fn downcast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_ref().ok_or_else(layout_error) }
 pub(crate) fn layout_error() -> Anomaly { Anomaly::incorrect("rtdb/array-layout", "Arrow array and logical field layout disagree") }
-pub(crate) fn decimal_width() -> Anomaly { Anomaly::incorrect("rtdb/decimal-width", "Decimal coefficient must fill its declared signed width").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
-pub(crate) fn run_overflow() -> Anomaly { Anomaly::incorrect("rtdb/run-end-overflow", "Array length exceeds its run-end index width").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
+pub(crate) fn decimal_width() -> Anomaly { Anomaly::incorrect("rtdb/decimal-width", "Decimal coefficient must fill its declared signed width").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))) }
+pub(crate) fn run_overflow() -> Anomaly { Anomaly::incorrect("rtdb/run-end-overflow", "Array length exceeds its run-end index width").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))) }
 
 #[cfg(test)]
 mod tests {
@@ -1277,7 +1277,7 @@ mod tests {
         let too_wide = Value::Decimal(DecimalValue::new(i256::MIN.to_be_bytes().to_vec(), 76, 0, 256).unwrap());
         let refused = build_array(&too_wide.logical_type(), &[too_wide]).unwrap_err();
         assert_eq!(refused.code, "rtdb/decimal-precision");
-        assert!(refused.is(rtdb_value::error::AnomalyKind::NumericValueOutOfRange));
+        assert!(refused.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::NumericValueOutOfRange)));
     }
 
     #[test]

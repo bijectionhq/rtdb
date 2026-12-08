@@ -58,13 +58,13 @@ pub struct JsonAnomaly<'a> {
 
 impl<'a> From<&'a Anomaly> for JsonAnomaly<'a> {
     fn from(error: &'a Anomaly) -> Self {
-        Self { category: error.category, code: error_code(error), message: error.message.as_deref(),
+        Self { category: error.category(), code: error_code(error), message: error.message.as_deref(),
             data: (!error.context.is_empty()).then_some(JsonContext { entries: &error.context, encoding: Encoding::Plain, code: None }) }
     }
 }
 
 pub fn json_ld(error: &Anomaly) -> std::result::Result<Value, serde_json::Error> {
-    let category = serde_json::to_value(error.category)?;
+    let category = serde_json::to_value(error.category())?;
     let context = JsonContext { entries: &error.context, encoding: Encoding::Linked, code: error_code(error) };
     Ok(serde_json::json!({"@type":format!("xt:{}", category.as_str().expect("anomaly category name")),
         "@value":{"xtdb.error/message":error.message, "xtdb.error/data":serde_json::to_value(context)?}}))

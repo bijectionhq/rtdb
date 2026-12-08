@@ -196,7 +196,7 @@ async fn pool_create_drop_and_rebind_reuse_the_route_and_an_operator_can_repoint
     let route = node_registers.control_records().read_route(&cell, "orders").await.unwrap().unwrap();
     assert_eq!(route.value.pool, p);
     assert_eq!(node_registers.control_records().put_route(&cell, "orders", Some(&route.tag), &q)
-        .await.unwrap_err().category, rtdb_value::error::AnomalyCategory::Forbidden);
+        .await.unwrap_err().category(), rtdb_value::error::AnomalyCategory::Forbidden);
 
     backend.drop_database(drop_request(first, 3)).await.unwrap();
     assert_eq!(node_registers.control_records().name(&p, "orders").await.unwrap().unwrap().value, NameRecord::Dropped { db: first });

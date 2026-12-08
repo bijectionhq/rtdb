@@ -17,7 +17,7 @@ use rtdb_format::{
     event::EventRef,
 };
 use rtdb_value::{
-    error::{Anomaly, AnomalyKind, Result},
+    error::{Anomaly, FaultKind, Kind, Result},
     id::{Iid, TableRef},
     time::{EventOp, TemporalBounds},
 };
@@ -246,7 +246,7 @@ pub fn lower_bound_entry(entries: &[OrderedSectionEntry], lead_target: AtomRef<'
 
 fn corrupt(message: &str) -> Anomaly {
     Anomaly::fault("rtdb.ordered-index/corrupt-file", message)
-        .with_kind(AnomalyKind::CorruptObject)
+        .with_kind(Kind::Fault(FaultKind::CorruptObject))
 }
 
 #[cfg(test)]

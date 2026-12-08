@@ -11,7 +11,7 @@ pub type FundedBox<T> = allocator_api2::boxed::Box<T, BudgetAlloc>;
 pub type FundedVec<T> = allocator_api2::vec::Vec<T, BudgetAlloc>;
 
 use allocator_api2::alloc::Global;
-use rtdb_value::error::{Anomaly, AnomalyKind, Result};
+use rtdb_value::error::{Anomaly, BusyKind, IncorrectKind, Kind, LimitKind, Result};
 
 use crate::memory::{MemoryBudget, MemoryReservation};
 
@@ -326,7 +326,7 @@ pub fn map_reserve_error(error: TryReserveError, budget: &MemoryBudget) -> Anoma
                 budget.used_bytes()
             ),
         )
-        .with_kind(AnomalyKind::ResourceExhausted),
+        .with_kind(Kind::Busy(BusyKind::ResourceExhausted)),
     }
 }
 
@@ -389,7 +389,7 @@ fn credit_poisoned() -> Anomaly {
 
 pub(crate) fn allocation_size_overflow() -> Anomaly {
     Anomaly::incorrect("rtdb.expr/allocation-size", "Expression allocation exceeds addressable memory")
-        .with_kind(AnomalyKind::ProgramLimitExceeded)
+        .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)))
 }
 
 #[cfg(test)]

@@ -74,7 +74,7 @@ async fn group_by_set_quantifier_is_ignored() {
         }
     }
     let error = prepare("SELECT v FROM foo GROUP BY ALL", &context.catalog, &PrepareOptions::default()).unwrap_err();
-    assert_eq!((error.category, error.code.as_str()), (rtdb_value::error::AnomalyCategory::Incorrect, "xtdb/sql-error"));
+    assert_eq!((error.category(), error.code.as_str()), (rtdb_value::error::AnomalyCategory::Incorrect, "xtdb/sql-error"));
 }
 
 #[tokio::test]

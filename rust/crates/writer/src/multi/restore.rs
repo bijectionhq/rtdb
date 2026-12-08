@@ -269,7 +269,7 @@ impl Forks<'_> {
                 return Ok((base, None));
             }
             Err(error) => {
-                if matches!(error.category, AnomalyCategory::Unsupported | AnomalyCategory::Incorrect)
+                if matches!(error.category(), AnomalyCategory::Unsupported | AnomalyCategory::Incorrect)
                     && let Some(registers) = &log.scoped_heads
                 {
                     registers.cancel_unstarted_restore(&log.db, retry).await.map_err(log_anomaly)?;
@@ -294,7 +294,7 @@ impl Forks<'_> {
                 let unchanged = history.at_restore_head(to.position);
                 if exact.is_err() || unchanged {
                     if let Some(registers) = &log.scoped_heads
-                        && (unchanged || exact.as_ref().is_err_and(|error| matches!(error.category, AnomalyCategory::NotFound | AnomalyCategory::Incorrect)))
+                        && (unchanged || exact.as_ref().is_err_and(|error| matches!(error.category(), AnomalyCategory::NotFound | AnomalyCategory::Incorrect)))
                     {
                         registers.cancel_unstarted_restore(&log.db, retry).await.map_err(log_anomaly)?;
                     }

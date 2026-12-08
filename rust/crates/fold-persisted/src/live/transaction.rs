@@ -1,5 +1,5 @@
 use rtdb_value::ordered::{OrderedSet, StructFields};
-use rtdb_value::error::AnomalyKind;
+
 #[cfg(test)]
 use rtdb_value::id::IidReader;
 use std::collections::BTreeMap;

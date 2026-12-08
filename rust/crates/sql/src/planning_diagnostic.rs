@@ -3,7 +3,7 @@ use std::fmt::Write;
 use rtdb_plan::{Expr, Identifier, SqlNotice, Unresolved};
 use rtdb_sql_syntax::ast;
 use rtdb_value::{
-    error::{Anomaly, AnomalyKind, Result},
+    error::{Anomaly, BusyKind, ConflictKind, FaultKind, IncorrectKind, Kind, NotFoundKind, Result, RouteRefusal},
     value::Value as SqlValue,
 };
 use serde_json::{Map, Value};
@@ -113,5 +113,24 @@ impl PlanningReport {
 /// Whether a terminal error is reported on its own rather than after the planning errors gathered before it:
 /// a limit, exhaustion or out-of-range value is not a planning error, whereas a missing table joins the report.
 pub(crate) fn stands_alone(error: &Anomaly) -> bool {
-    error.kind.is_some_and(|kind| kind != AnomalyKind::TableNotFound)
+    matches!(
+        error.kind,
+        Kind::Busy(BusyKind::ResourceExhausted | BusyKind::BasisAhead)
+            | Kind::Incorrect(
+                IncorrectKind::LimitExceeded(_)
+                    | IncorrectKind::NumericValueOutOfRange
+                    | IncorrectKind::InputOutOfOrder
+                    | IncorrectKind::UnknownBasis
+                    | IncorrectKind::InvalidEntityId
+            )
+            | Kind::NotFound(NotFoundKind::MissingObject)
+            | Kind::Fault(FaultKind::CorruptObject)
+            | Kind::Conflict(
+                ConflictKind::OptimisticConflict
+                    | ConflictKind::SerializationFailure
+                    | ConflictKind::AssertFailed
+                    | ConflictKind::ReadExpired
+            )
+            | Kind::Route(RouteRefusal::NoWriter)
+    )
 }

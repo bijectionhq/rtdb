@@ -910,7 +910,7 @@ mod tests {
             .resume(db, ExpectedHead { position: 10, version: 5 }, DueSet::empty())
             .await
             .unwrap_err();
-        assert_eq!(seat_err.category, AnomalyCategory::Unavailable);
+        assert_eq!(seat_err.category(), AnomalyCategory::Unavailable);
         assert!(matches!(
             trace.standing.lock().2,
             Standing::Live { service: Service::Suspended { .. }, quarantine: None }
@@ -980,7 +980,7 @@ mod tests {
 
         let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"park-report-fail".to_vec() };
         let err = acts.suspend(db, id, DueSet::empty()).await.unwrap_err();
-        assert_eq!(err.category, AnomalyCategory::Unavailable);
+        assert_eq!(err.category(), AnomalyCategory::Unavailable);
         assert!(tenancy.is_released(), "tenancy must be released once park seal lands");
         assert!(residency.held_databases().is_empty(), "suspended database must not remain held");
         assert!(residency.get(db).is_none(), "released tenancy must be pruned from Residency");
@@ -1000,7 +1000,7 @@ mod tests {
 
         let id2 = SuspensionId { database_id: db2.0, writer_epoch: 4, retry_key: b"park-hygiene-fail".to_vec() };
         let err2 = acts.suspend(db2, id2, DueSet::empty()).await.unwrap_err();
-        assert_eq!(err2.category, AnomalyCategory::Unavailable);
+        assert_eq!(err2.category(), AnomalyCategory::Unavailable);
         assert!(tenancy2.is_released(), "tenancy must be released even if hygiene fails after park");
         assert!(residency.held_databases().is_empty());
         assert!(residency.get(db2).is_none());

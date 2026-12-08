@@ -407,7 +407,7 @@ mod tests {
     fn durable_key_conflict_carries_the_decided_receipt_diagnostics() {
         let receipt = sample_receipt(Some(Timestamp(9_000)));
         let anomaly: Anomaly = SubmitRefusal::KeyConflict { receipt: receipt.clone() }.into();
-        assert_eq!(anomaly.category, AnomalyCategory::Conflict);
+        assert_eq!(anomaly.category(), AnomalyCategory::Conflict);
         assert_eq!(anomaly.code, KEY_CONFLICT);
         assert_eq!(anomaly.context.get("receipt-position").and_then(|v| v.as_u64()), Some(7));
         assert_eq!(

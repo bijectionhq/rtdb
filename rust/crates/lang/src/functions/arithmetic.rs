@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 
 use rtdb_value::{
-    error::{Anomaly, AnomalyKind, Result},
+    error::{Anomaly, IncorrectKind, Kind, Result},
     logical::{LogicalType, ScalarType},
     numeric::{integer, number},
     order::OrderKey,
@@ -17,7 +17,7 @@ use crate::volatility::Volatility;
 
 fn overflow() -> Anomaly {
     Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error")
-        .with_kind(AnomalyKind::NumericValueOutOfRange)
+        .with_kind(Kind::Incorrect(IncorrectKind::NumericValueOutOfRange))
 }
 
 fn div_zero() -> Anomaly {

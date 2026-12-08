@@ -1428,7 +1428,7 @@ fn time32_extremum_checks_winning_ticks_at_publication() {
     states.values[0].temporal_extremum(i64::from(i32::MAX) + 1, false).unwrap();
     let error = fixed_scalar_results(&states.values, &AggregateFunction::Max, &output, &execution.context.memory, &|row| execution.context.check_cancelled_at(row)).err().unwrap();
     assert_eq!(error.code, "rtdb/time-overflow");
-    assert!(error.is(rtdb_value::error::AnomalyKind::NumericValueOutOfRange));
+    assert!(error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::NumericValueOutOfRange)));
 }
 
 #[test]
@@ -2459,6 +2459,6 @@ async fn grouping_past_the_query_budget_fails_rather_than_spilling() {
             Err(error) => break error,
         }
     };
-    assert!(error.is(rtdb_value::error::AnomalyKind::ResourceExhausted), "{error:?}");
+    assert!(error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)), "{error:?}");
     assert_eq!(execution.context.spill_peak_bytes(), 0);
 }

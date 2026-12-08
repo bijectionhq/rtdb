@@ -72,6 +72,6 @@ async fn distinct_past_the_query_budget_fails_rather_than_spilling() {
         while cursor.next_batch().await?.is_some() {}
         Ok::<_, rtdb_value::error::Anomaly>(())
     }.await.expect_err("the distinct fits a budget below its peak");
-    assert!(error.is(rtdb_value::error::AnomalyKind::ResourceExhausted), "{error:?}");
+    assert!(error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)), "{error:?}");
     assert_eq!(context.spill_peak_bytes(), 0);
 }

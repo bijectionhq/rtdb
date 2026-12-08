@@ -5,7 +5,7 @@
 
 use rtdb_value::{
     calendar::{CivilDate, CivilDateTime, DateUnit},
-    error::{Anomaly, AnomalyKind, Result},
+    error::{Anomaly, IncorrectKind, Kind, Result},
     instant_text::Instant,
     logical::{LogicalType, ScalarType, TimeUnit},
     numeric::integer,
@@ -28,7 +28,7 @@ fn time_err(msg: impl Into<String>) -> Anomaly {
 
 fn overflow() -> Anomaly {
     Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error")
-        .with_kind(AnomalyKind::NumericValueOutOfRange)
+        .with_kind(Kind::Incorrect(IncorrectKind::NumericValueOutOfRange))
 }
 
 fn instant_micros(inst: Instant) -> Result<i64> {

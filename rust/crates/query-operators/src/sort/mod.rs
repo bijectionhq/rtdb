@@ -158,5 +158,5 @@ fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::An
 
 pub fn sort_size_error() -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::incorrect("rtdb.query/sort-size", "Sort state exceeds addressable memory")
-        .with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)
+        .with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)))
 }

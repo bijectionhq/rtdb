@@ -9,7 +9,7 @@ use rtdb_value::coord::TimedCut as Cut;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_fold_core::temporal::time_map::{self, TimeLookup, anchored_receipt_id, batch_iid, batches_table, receipts_table};
 use {
-    rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyKind, Result}, id::{EntityId, Iid, TableRef, TypedRange}, ordered::StructFields, timestamp::Timestamp, value::Value},
+    rtdb_value::{labels::LabelScope, error::{Anomaly, BusyKind, Kind, Result}, id::{EntityId, Iid, TableRef, TypedRange}, ordered::StructFields, timestamp::Timestamp, value::Value},
     rtdb_fold_core::erasure::ErasePredicate,
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
 };
@@ -600,7 +600,7 @@ impl Charge<'_> {
         let reservation = self.admission.reservation_mut();
         let target = reservation.bytes().checked_add(more).ok_or_else(|| crate::catalog::WritePressure::UnpublishedBytes.into_anomaly())?;
         reservation.grow_to(target).map_err(|error| {
-            if error.is(AnomalyKind::ResourceExhausted) { crate::catalog::WritePressure::UnpublishedBytes.into_anomaly() } else { error }
+            if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) { crate::catalog::WritePressure::UnpublishedBytes.into_anomaly() } else { error }
         })?;
         self.bytes = self.bytes.saturating_add(more);
         Ok(())
@@ -662,7 +662,7 @@ pub async fn rebuild_census(
                 events.push(event);
                 Ok(())
             }).await;
-            if visited.as_ref().is_err_and(|error| error.is(AnomalyKind::ResourceExhausted)) && lower < upper {
+            if visited.as_ref().is_err_and(|error| error.is(&Kind::Busy(BusyKind::ResourceExhausted))) && lower < upper {
                 let middle = lower + (upper - lower) / 2;
                 spans.extend([(middle + 1, upper), (lower, middle)]);
                 continue;
@@ -710,7 +710,7 @@ pub async fn folded_row_deadlines(
             events.push(event);
             Ok(())
         }).await;
-        if visited.as_ref().is_err_and(|error| error.is(AnomalyKind::ResourceExhausted)) && lower < upper {
+        if visited.as_ref().is_err_and(|error| error.is(&Kind::Busy(BusyKind::ResourceExhausted))) && lower < upper {
             let middle = lower + (upper - lower) / 2;
             spans.extend([(middle + 1, upper), (lower, middle)]);
             continue;

@@ -66,7 +66,7 @@ async fn postgres_source_runtime_validates_secret_free_settings_and_refuses_unkn
     let err = runtime
         .validate(SourceKindId::Postgres, bad, &MapperSpec::mirror(vec![]))
         .unwrap_err();
-    assert_eq!(err.category, AnomalyCategory::Incorrect);
+    assert_eq!(err.category(), AnomalyCategory::Incorrect);
 
     let cred_ref = CredentialRef::new("upstream").unwrap();
     assert_eq!(cred_ref.key_home_name(), "upstream");

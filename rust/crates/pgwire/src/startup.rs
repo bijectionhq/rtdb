@@ -240,7 +240,7 @@ mod tests {
         duplicate.insert(CAPABILITY_CHAIN_PARAMETER.into(), encoded.clone());
         duplicate.insert("options".into(), format!("--{CAPABILITY_CHAIN_PARAMETER}={encoded}"));
         let err = PgStartup::parse(&duplicate).unwrap_err();
-        assert_eq!(err.typed_kind(), &Kind::Incorrect(IncorrectKind::ProtocolViolation));
+        assert_eq!(err.kind, Kind::Incorrect(IncorrectKind::ProtocolViolation));
 
         for retired in [
             "rtdb.capability",
@@ -253,7 +253,7 @@ mod tests {
             let mut raw = BTreeMap::new();
             raw.insert(retired.into(), "value".into());
             let err = PgStartup::parse(&raw).unwrap_err();
-            assert_eq!(err.typed_kind(), &Kind::Incorrect(IncorrectKind::ProtocolViolation), "{retired}");
+            assert_eq!(err.kind, Kind::Incorrect(IncorrectKind::ProtocolViolation), "{retired}");
         }
     }
 

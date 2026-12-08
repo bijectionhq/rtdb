@@ -94,7 +94,7 @@ impl RecordProtection for LogRecordProtection {
                 Ok(Some((_, OpenedBody::Sections(sections), _)))
                     if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => return Ok(()),
                 Ok(Some(_)) => {}
-                Err(error) if error.category == AnomalyCategory::Unavailable => return Err(error),
+                Err(error) if error.category() == AnomalyCategory::Unavailable => return Err(error),
                 Err(_) => {}
             }
         }

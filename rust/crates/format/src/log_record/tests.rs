@@ -218,7 +218,7 @@ fn every_shard_record_is_refused_with_its_typed_code() {
     for record in shard_records() {
         let refusal = record.unsupported();
         assert_eq!(refusal.code, shard::SHARD_RECORD_UNSUPPORTED, "{record:?}");
-        assert_eq!(refusal.category, rtdb_value::error::AnomalyCategory::Unsupported, "{record:?}");
+        assert_eq!(refusal.category(), rtdb_value::error::AnomalyCategory::Unsupported, "{record:?}");
         assert!(refusal.message.as_deref().is_some_and(|message| message.contains(record.name())), "{refusal:?}");
     }
 }

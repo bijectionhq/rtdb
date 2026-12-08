@@ -12,7 +12,7 @@ use rtdb_value::{
     calendar::{CivilDate, CivilDateTime, DateUnit, MILLIS_PER_DAY},
     decimal_float::decimal_bytes_to_f64,
     decimal_text::{DecimalValue, decimal_text, parse_decimal},
-    error::{Anomaly, AnomalyKind, Result},
+    error::{Anomaly, IncorrectKind, Kind, Result},
     id::Keyword,
     instant_text::Instant,
     logical::{LogicalType, ScalarType, TimeUnit},
@@ -642,7 +642,7 @@ fn cast_err(msg: impl Into<String>) -> Anomaly {
 
 fn overflow() -> Anomaly {
     Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error")
-        .with_kind(AnomalyKind::NumericValueOutOfRange)
+        .with_kind(Kind::Incorrect(IncorrectKind::NumericValueOutOfRange))
 }
 
 #[cfg(test)]

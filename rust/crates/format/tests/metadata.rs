@@ -236,7 +236,7 @@ fn run_index_admits_its_prefix_before_allocating_and_checks_the_recorded_extent(
 
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::copy_event_batch_with_recency, ipc::write_file, metadata::MetadataBuilder, page_directory::PageDirectory, run_index::{PointDirectory, PointNode}};
-    use rtdb_value::{error::AnomalyKind, id::Iid, time::Interval};
+    use rtdb_value::{error::BusyKind, Kind, id::Iid, time::Interval};
 
     let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
         iid: Iid::MIN, system_from: Timestamp(100), valid_time: Interval::ALL,
@@ -259,7 +259,7 @@ fn run_index_admits_its_prefix_before_allocating_and_checks_the_recorded_extent(
     let bound = PointDirectory::allocation_bound(prefix.len()).unwrap();
     let tight = MemoryBudget::new(bound - 1);
     let denied = MetadataFile::read_reserved(Cursor::new(index.clone()), Some((&published, index.len() as u64)), &tight).err().unwrap();
-    assert!(denied.is(AnomalyKind::ResourceExhausted));
+    assert!(denied.is(&Kind::Busy(BusyKind::ResourceExhausted)));
     assert_eq!(tight.used_bytes(), 0);
 
     let point = PointDirectory::decode(prefix, memory.reserve(bound).unwrap()).unwrap();

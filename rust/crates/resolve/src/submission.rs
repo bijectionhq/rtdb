@@ -76,7 +76,7 @@ mod prepared_tests {
     use super::{ArrowDocumentWrite, MemoryBudget, Operation, PrepareOptions, PreparedDml, ScheduledOperation, SqlArguments, SubmitOptions, TxOp,
         prepare_scheduled_submission, prepare_submission, prepare_submission_with_sql_options};
     use rtdb_tx::scheduled_operation::ScheduledWrite;
-    use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, timestamp::Timestamp, value::Value};
+    use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp, value::Value};
     use std::sync::Arc;
 
     fn schedule(statement: &PreparedDml, args: Option<SqlArguments>) -> ScheduledOperation<PreparedDml> {
@@ -130,7 +130,7 @@ mod prepared_tests {
         let statement = PreparedDml::new(&sql, &owner).unwrap();
         let submit = |memory| prepare_scheduled_submission([schedule(&statement, None)], SubmitOptions::default(), "xtdb", memory, &PrepareOptions::default());
 
-        assert!(submit(&constrained).err().unwrap().is(AnomalyKind::ResourceExhausted));
+        assert!(submit(&constrained).err().unwrap().is(&Kind::Busy(BusyKind::ResourceExhausted)));
         let expected = submit(&owner)?;
         let actual = submit(&constrained)?;
         assert_eq!(actual.encode()?.as_slice(), expected.encode()?.as_slice());
@@ -764,7 +764,7 @@ fn patch_bound_value(expression: &rtdb_plan::Expr, fallback: Timestamp, context:
     if matches!(value, Value::Null | Value::Undefined) { Ok(None) }
     else { rtdb_lang::query_clock_instant(&value, context.timezone)?.as_micros().map(Some) }
 }
-fn overflow() -> Anomaly { Anomaly::incorrect("rtdb.tx/allocation-overflow", "Static transaction allocation exceeds address space").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
+fn overflow() -> Anomaly { Anomaly::incorrect("rtdb.tx/allocation-overflow", "Static transaction allocation exceeds address space").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))) }
 
 #[cfg(test)]
 mod tests {
@@ -1051,7 +1051,7 @@ mod tests {
         let value = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(vec![127; 32], i32::MAX, i32::MIN, 256).unwrap());
         let args = SqlArguments::new(vec![value.logical_type()], vec![vec![value]], &memory).unwrap();
         let error = prepare_submission(vec![TxOp::Sql { sql: "INSERT INTO docs (_id, v) VALUES (1, ?)".into(), args: Some(args) }], SubmitOptions::default(), "xtdb", &memory).err().unwrap();
-        assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Unsupported);
+        assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Unsupported);
         assert_eq!(error.code, "");
         assert_eq!(error.message.as_deref(), Some("Unsupported precision: 77"));
         assert_eq!(memory.used_bytes(), 0);

@@ -169,13 +169,13 @@ fn source_family_and_precision_errors_follow_codegen_consumption_order() {
         let source = format!("(fn [x] (-> (rel [{{}}] []) (return {{:v {expression}}})))");
         let options = CompileOptions { parameter_types: vec![value.logical_type()], ..Default::default() };
         let planned = compile(&source, &EmptyCatalog, &options).unwrap_err();
-        assert_eq!((planned.category, planned.code.as_str()), (category, code), "{expression}");
+        assert_eq!((planned.category(), planned.code.as_str()), (category, code), "{expression}");
         let Statement::Query(relation) = compile(&source, &EmptyCatalog, &CompileOptions::default()).unwrap().statement else { panic!() };
         let RelationNode::Project { input, expressions } = relation.node() else { panic!() };
         let env = common::TestEnv::utc();
         let params = [value];
         let evaluated = evaluate(&expressions[0].expr, input.schema(), &[], &env.eval().with_parameters(rtdb_eval::Parameters::Values(&params))).unwrap_err();
-        assert_eq!((evaluated.category, evaluated.code.as_str()), (category, code), "{expression}");
+        assert_eq!((evaluated.category(), evaluated.code.as_str()), (category, code), "{expression}");
     }
 }
 

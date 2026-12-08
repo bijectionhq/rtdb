@@ -990,7 +990,7 @@ fn wrap_execute_list(item: &arrow_schema::FieldRef, width: Option<i32>, child: a
     let array: arrow_array::ArrayRef = match width {
         Some(width) => Arc::new(FixedSizeListArray::try_new(Arc::clone(item), width, child, None).map_err(error)?),
         None => {
-            let len = i32::try_from(child.len()).map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?;
+            let len = i32::try_from(child.len()).map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?;
             Arc::new(ListArray::try_new(Arc::clone(item), OffsetBuffer::new(vec![0, len].into()), child, None).map_err(error)?)
         }
     };
@@ -1286,7 +1286,7 @@ mod copy_target_tests {
                 panic!("COPY FROM STDIN");
             };
             let error = CopyTarget(Vec::new()).resolve(format).unwrap_err();
-            assert_eq!(error.category, AnomalyCategory::Incorrect);
+            assert_eq!(error.category(), AnomalyCategory::Incorrect);
             assert_eq!(error.code, "xtdb.pgwire/invalid-copy-format");
             assert_eq!(error.context.get("format"), Some(&serde_json::Value::Null));
         }

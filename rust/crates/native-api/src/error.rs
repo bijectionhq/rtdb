@@ -80,7 +80,7 @@ fn with_error_detail(mut status: Status, detail: Error) -> Status {
 }
 
 pub fn anomaly(native: Anomaly) -> Status {
-    let kind = native.typed_kind().clone();
+    let kind = native.kind.clone();
     as_status(&kind, detail(native))
 }
 
@@ -159,7 +159,7 @@ pub fn map_status(status: Status) -> Status {
         format!("rtdb.native/{:?}", kind.category()).to_ascii_lowercase(),
         status.message().to_owned(),
     )
-    .with_typed_kind(kind.clone());
+    .with_kind(kind.clone());
     let mut mapped = as_status(&kind, detail(native));
     for key in ["set-cookie", "authorization"] {
         if let Some(value) = status.metadata().get(key) {

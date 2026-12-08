@@ -101,9 +101,7 @@ mod tests {
                 HeadQuery { database_id: id1 },
             ],
         };
-        assert_eq!(
-            DecodedHeadsRequest::try_from(dup).unwrap_err().typed_kind(),
-            &Kind::Incorrect(IncorrectKind::Invalid)
+        assert_eq!(DecodedHeadsRequest::try_from(dup).unwrap_err().kind, Kind::Incorrect(IncorrectKind::Invalid)
         );
 
         let too_many = proto::HeadsRequest {
@@ -111,9 +109,7 @@ mod tests {
                 .map(|n| HeadQuery { database_id: Uuid::from_u128(n).as_bytes().to_vec() })
                 .collect(),
         };
-        assert_eq!(
-            DecodedHeadsRequest::try_from(too_many).unwrap_err().typed_kind(),
-            &Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::BatchSize))
+        assert_eq!(DecodedHeadsRequest::try_from(too_many).unwrap_err().kind, Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::BatchSize))
         );
     }
 }

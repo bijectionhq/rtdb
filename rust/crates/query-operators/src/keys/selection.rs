@@ -1,7 +1,7 @@
 use rtdb_columnar::gather::{GatherCustody, gather_rows};
 use std::{mem::size_of, ops::Range, sync::Arc};
 
-use {rtdb_value::{error::{AnomalyKind, Result}, logical::LogicalType}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::{error::{BusyKind, Kind, Result}, logical::LogicalType}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 use rtdb_columnar::{
     Column, ColumnBatch, can_interleave_layout, compact_arrow_rows, distinct_charges, size_error,
@@ -16,7 +16,7 @@ pub(super) fn select_keys(batch: &ColumnBatch, rows: &[(usize, usize)], memory: 
         match select_key_span(batch, start..end, memory) {
             Ok(Some(keys)) => return Ok(keys),
             Ok(None) => {}
-            Err(error) if error.is(AnomalyKind::ResourceExhausted) => {}
+            Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {}
             Err(error) => return Err(error),
         }
     }
@@ -24,7 +24,7 @@ pub(super) fn select_keys(batch: &ColumnBatch, rows: &[(usize, usize)], memory: 
     if rows.len() < batch.len {
         match gather_rows(&[batch], rows, &positions, GatherCustody::Compact, memory) {
             Ok(output) => return Ok(output),
-            Err(error) if error.is(AnomalyKind::ResourceExhausted) => {}
+            Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {}
             Err(error) => return Err(error),
         }
     }

@@ -5,7 +5,7 @@ use bytes::Bytes;
 use rtdb_geometry::{GeometryWork, predicates::prepared::{Preparation, PreparedGeometry}};
 use rtdb_fold_persisted::catalog::TrieState;
 use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, Narrowing, ScanRequest};
-use rtdb_value::{error::{AnomalyCategory, AnomalyKind, Result}, value::Value};
+use rtdb_value::{error::{AnomalyCategory, BusyKind, Kind, Result}, value::Value};
 
 use crate::{definition, kernel, postings};
 
@@ -24,7 +24,7 @@ impl IndexAccess for SpatialIndex {
 
     async fn narrow<'a>(&'a self, request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>> {
         match nominate(request, ask).await {
-            Err(error) if error.category != AnomalyCategory::Interrupted => Ok(None),
+            Err(error) if error.category() != AnomalyCategory::Interrupted => Ok(None),
             result => result,
         }
     }
@@ -74,7 +74,7 @@ async fn nominate<'a>(request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Op
         }, |iid| {
             if scope.is_some_and(|scope| !scope.contains(&iid)) || iids.contains(&iid) { return Ok(()); }
             if iids.len() == MAX_CANDIDATES {
-                return Err(postings::work_limit().with_kind(AnomalyKind::ResourceExhausted));
+                return Err(postings::work_limit().with_kind(Kind::Busy(BusyKind::ResourceExhausted)));
             }
             Arc::get_mut(&mut charge).expect("spatial nomination owns its reservation").grow_to((iids.len() + 1) * 64)?;
             iids.insert(iid);

@@ -63,7 +63,7 @@ impl WriteView<'_> {
                     let frame = batch.frames.get((at.0 - seal.previous_last.0 - 1) as usize).ok_or_else(invalid_evidence)?;
                     return Ok(Some((frame.opening.header.digest(), batch.witness)));
                 }
-                Err(error) if matches!(error.category, AnomalyCategory::NotFound | AnomalyCategory::Unavailable) => {}
+                Err(error) if matches!(error.category(), AnomalyCategory::NotFound | AnomalyCategory::Unavailable) => {}
                 Err(error) => return Err(error),
             }
         }

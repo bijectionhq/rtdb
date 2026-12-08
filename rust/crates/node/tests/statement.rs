@@ -273,7 +273,7 @@ async fn prepared_vector_projection_propagates_memory_exhaustion_instead_of_decl
     let tight_context = context(None, &exhausted);
     let error = query.try_open_parameter_projection(tight_context, &arguments, &types).await
         .err().expect("a memory budget refusal must fail the query instead of falling through to a second bind");
-    assert!(error.is(rtdb_value::error::AnomalyKind::ResourceExhausted));
+    assert!(error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)));
 }
 
 #[tokio::test]
@@ -490,7 +490,7 @@ async fn minmax_type_errors_are_emitted_without_reading_input_rows() {
         let statement = PreparedSql::prepare(&sql, &context, PrepareOptions::default()).unwrap();
         assert_eq!(statement.prepared_schema().unwrap().fields()[0].name, "m");
         let description_error = statement.result_schema(&context, &[]).err().unwrap();
-        assert_eq!(description_error.category, category);
+        assert_eq!(description_error.category(), category);
         assert_eq!(description_error.code, code);
         let json = serde_json::to_value(rtdb_format::diagnostics::JsonAnomaly::from(&description_error)).unwrap();
         if values == "(true)" {
@@ -1149,7 +1149,7 @@ fn statements_outside_the_reference_grammar_are_sql_errors_while_session_control
     let context = context(None, &memory);
     for sql in ["CREATE VIEW v AS SELECT 1", "DROP TABLE foo", "CREATE UNIQUE INDEX i ON foo (a)", "TRUNCATE foo", "ALTER TABLE foo ADD COLUMN x INT"] {
         let error = PreparedSql::prepare(sql, &context, PrepareOptions::default()).err().unwrap();
-        assert_eq!((error.code.as_str(), error.category), ("xtdb/sql-error", rtdb_value::error::AnomalyCategory::Incorrect), "{sql}");
+        assert_eq!((error.code.as_str(), error.category()), ("xtdb/sql-error", rtdb_value::error::AnomalyCategory::Incorrect), "{sql}");
         let error = PreparedSql::prepare_typed(sql, &context, vec!["public".into()], &[], true).err().unwrap();
         assert_eq!(error.code, "xtdb/sql-error", "{sql}");
     }

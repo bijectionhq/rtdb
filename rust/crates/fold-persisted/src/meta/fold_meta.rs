@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 pub(crate) type Map<K, V> = imbl::OrdMap<K, V>;
 
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Version, coord::Cut as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, IncorrectKind, Kind, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Version, coord::Cut as Basis},
     rtdb_budget::kernel::{Cut as KernelCut, EraseBy, ForkEdge as KernelEdge, DatabaseId, LineageId},
 };
 use {rtdb_fold_core::ancestry::Ancestor, rtdb_source_state::{CredentialRef, Cursor, DecodeEnvironment, EraseRef, Frontier, FrontierFixed, HaltedReason, MapperSpec, PendingRelease, Position, Reinstated, RefusalPolicy, SourceKindId, SourcePhase, SourceRegister, UpstreamId}};
@@ -834,7 +834,7 @@ impl FoldMeta {
         self.require_database_id(basis)?;
         if basis > self.head.cut.basis {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-basis", "The database has no transaction at this basis")
-                .with_kind(AnomalyKind::UnknownBasis));
+                .with_kind(Kind::Incorrect(IncorrectKind::UnknownBasis)));
         }
         Ok(())
     }
@@ -1032,7 +1032,7 @@ mod tests {
         let define = |table: &str| FoldMetaEffect::Define { table: TableRef::new("public", table), definition: BranchTable::default() };
         let meta = meta.apply(define("a"))?;
         let refused = meta.apply(define("b")).unwrap_err();
-        assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Busy, "rtdb/fold-meta-full"));
+        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Busy, "rtdb/fold-meta-full"));
         assert_eq!(meta.definitions().tables(meta.head().basis).count(), 1);
         assert!(meta.apply(define("a")).is_ok(), "a further definition of a known table takes no table slot");
         Ok(())
@@ -1125,7 +1125,7 @@ mod tests {
             .advance(timed(2, 200))?.apply(define(2))?
             .advance(timed(3, 300))?;
         let refused = meta.apply(define(3)).unwrap_err();
-        assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Busy, "rtdb/definition-history-full"));
+        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Busy, "rtdb/definition-history-full"));
         assert_eq!(meta.definitions().definition_at(&table, Timestamp(150)).map(|definition| definition.generation), Some(1));
         assert_eq!(meta.table(&table).map(|definition| definition.generation), Some(2));
         Ok(())
@@ -1162,7 +1162,7 @@ mod tests {
             meta = define_at(&meta, &table, position, generation(position), floor)?;
         }
         let refused = define_at(&meta, &table, 257, generation(257), floor).unwrap_err();
-        assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Busy, "rtdb/definition-history-full"));
+        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Busy, "rtdb/definition-history-full"));
         assert_eq!(meta.definitions().definition_at(&table, floor).map(|definition| definition.generation), Some(1));
         Ok(())
     }
@@ -1245,7 +1245,7 @@ mod tests {
         let hold = hold_request(TableRef::new("public", "docs"), EntityId::Integer(1));
         let retain = FoldMetaEffect::ScopedHold { command: ScopedHoldCommand::Retain(hold), observed_at: Timestamp(10), floor: Timestamp(5) };
         let refused = FoldMeta::new([1; 16]).advance(cut(1))?.apply(retain).unwrap_err();
-        assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Fault, "rtdb.fold/unaddressed-effect"));
+        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Fault, "rtdb.fold/unaddressed-effect"));
         Ok(())
     }
 

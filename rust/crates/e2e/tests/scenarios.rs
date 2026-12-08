@@ -1489,7 +1489,7 @@ async fn a_write_an_expired_segment_refuses_is_definite_and_rolls_without_the_wr
 
     let key = uuid::Uuid::new_v4().into_bytes();
     let refused = node.put_keyed(db, &[(2, "two")], key).await.expect_err("S1 expired");
-    assert_eq!((refused.category, refused.code.as_ref()), (rtdb_value::error::AnomalyCategory::Unavailable, "rtdb/segment-expired"),
+    assert_eq!((refused.category(), refused.code.as_ref()), (rtdb_value::error::AnomalyCategory::Unavailable, "rtdb/segment-expired"),
         "{refused:?}");
     let mut rolled = None;
     for _ in 0..100 {
@@ -1550,7 +1550,7 @@ async fn a_write_fenced_after_send_is_unknown_and_its_keyed_retry_applies_it_exa
         Err(error) if error.code == "rtdb/writer-fenced" => {
             assert_eq!(versions(&node, db, 2).await, 0, "a definite Fenced applied nothing");
         }
-        Err(error) => assert_eq!((error.category, error.code.as_ref()),
+        Err(error) => assert_eq!((error.category(), error.code.as_ref()),
             (rtdb_value::error::AnomalyCategory::Unavailable, "rtdb/log-unavailable"), "sent and refused Fenced is unknown: {error:?}"),
     }
 

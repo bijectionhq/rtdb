@@ -79,7 +79,7 @@ pub fn collect_lists(
     let schema = rtdb_plan::Schema::new(vec![child_field])?;
     let record = if batch.len == 0 { None } else { match crate::owned_record(batch, &schema, memory) {
         Ok(record) => record,
-        Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => None,
+        Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => None,
         Err(error) => return Err(error),
     } };
     let (child, item, mut reservation) = match record {

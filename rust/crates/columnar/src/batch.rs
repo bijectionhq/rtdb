@@ -2058,7 +2058,7 @@ pub fn scalar_result(values: &[Value], memory: &Arc<MemoryBudget>) -> Result<Opt
     let Some(ty) = scalar_result_type(values.iter()) else { return Ok(None); };
     match pack_scalar_values(values, ty, memory) {
         Ok(column) => Ok(Some(column)),
-        Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => Ok(None),
+        Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => Ok(None),
         Err(error) => Err(error),
     }
 }

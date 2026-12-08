@@ -15,7 +15,7 @@ use rtdb_pg_codec::Format;
 use rtdb_columnar::copy_format::CopyFormat;
 use rtdb_session::{IngestDocuments, PutDocuments};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
-use rtdb_value::error::AnomalyKind;
+use rtdb_value::error::{BusyKind, Kind};
 use tokio_util::sync::CancellationToken;
 use crate::error::{cancelled, protocol};
 use crate::wire::{Frame, Writer};
@@ -401,7 +401,7 @@ impl CopyInput {
                             };
                             return Ok(ArrowCopy { table, batches, _decoder: decoder, _input: input });
                         }
-                        Err(error) if !extended || !error.is(AnomalyKind::ResourceExhausted) => return Err(error),
+                        Err(error) if !extended || !error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => return Err(error),
                         Err(_) => {}
                     }
                 }

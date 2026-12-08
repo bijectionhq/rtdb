@@ -9,7 +9,7 @@ use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, MatchAsk, Narrowing as Ind
 use rtdb_query_scan::CandidateIids;
 use rtdb_text::Query;
 use rtdb_value::{
-    error::{Anomaly, AnomalyCategory, AnomalyKind, Result},
+    error::{Anomaly, AnomalyCategory, Result},
     id::Iid,
 };
 
@@ -267,7 +267,7 @@ impl SearchAccelerator {
                 Err(error)
                     if matches!(
                         error.kind,
-                        Some(AnomalyKind::MissingObject | AnomalyKind::CorruptObject)
+                        rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject) | rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::CorruptObject)
                     ) =>
                 {
                     return Ok(None);
@@ -299,7 +299,7 @@ impl SearchAccelerator {
                 Err(error)
                     if matches!(
                         error.kind,
-                        Some(AnomalyKind::MissingObject | AnomalyKind::CorruptObject)
+                        rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject) | rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::CorruptObject)
                     ) =>
                 {
                     return Ok(None);

@@ -7,7 +7,7 @@ use rtdb_fold_persisted::catalog::{CatalogTrie, TrieState};
 use rtdb_format::metadata::iid_path::path_contains;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
-use {rtdb_value::{coord::Version, error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, time::{EventHeader, EventOp}, id::Iid}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::{coord::Version, error::{Anomaly, AnomalyCategory, BusyKind, Kind, Result}, time::{EventHeader, EventOp}, id::Iid}, rtdb_budget::memory::MemoryBudget};
 
 use crate::{LocatedHistoryEvent, ResolvedSearchRow, ScanRequest, SearchRowLocation};
 
@@ -58,7 +58,7 @@ pub(crate) async fn table_point_rows_with_pages(
     }
     let read_ahead = request.memory.snapshot_budget().is_some();
     match read_history(request, keys, read_ahead, pages).await {
-        Err(error) if (read_ahead || pages.is_some()) && error.is(AnomalyKind::ResourceExhausted) => {
+        Err(error) if (read_ahead || pages.is_some()) && error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {
             if let Some(pages) = pages { pages.clear(); }
             read_history(request, keys, false, None).await
         }
@@ -130,7 +130,7 @@ async fn read_history(
             Ok(batch)
         });
         let Some((rows, _held, _)) = (match next {
-            Err(error) if read_ahead && error.is(AnomalyKind::ResourceExhausted) => {
+            Err(error) if read_ahead && error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {
                 while reads.try_next().await.transpose().is_some() {}
                 return Err(error);
             }

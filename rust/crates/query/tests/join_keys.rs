@@ -377,7 +377,7 @@ async fn fallible_anti_residuals_observe_native_build_order_within_reached_parti
                 },
                 Err(error) => {
                     assert_eq!(
-                        error.category,
+                        error.category(),
                         AnomalyCategory::Incorrect,
                         "{label}: {error:?}"
                     );

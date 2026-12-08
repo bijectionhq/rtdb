@@ -104,7 +104,7 @@ impl AccessPathSelection<'_> {
                                 |existing: &CandidateIids| existing.contains(iid))
                     }, &execution.context.memory) {
                         // An unaffordable candidate set leaves the query to the plain scan, as above.
-                        Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => continue,
+                        Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => continue,
                         result => result?,
                     };
                 }

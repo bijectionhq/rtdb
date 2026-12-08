@@ -684,7 +684,7 @@ mod tests {
         same_domain(&registers, &blue, &also_blue).await.unwrap();
         assert_eq!(same_domain(&registers, &blue, &green).await.unwrap_err().code, "rtdb.multi/move-domain");
         let unknown = same_domain(&registers, &blue, &unstarted).await.unwrap_err();
-        assert_eq!((unknown.category, unknown.code.as_str()), (AnomalyCategory::Unavailable, "rtdb.multi/pool-domain-unknown"));
+        assert_eq!((unknown.category(), unknown.code.as_str()), (AnomalyCategory::Unavailable, "rtdb.multi/pool-domain-unknown"));
     }
 
     #[test]

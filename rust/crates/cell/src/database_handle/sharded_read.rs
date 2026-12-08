@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, id::TableRef, coord::Version, coord::Cut as Basis};
+use rtdb_value::{error::{Anomaly, Kind, RouteRefusal, Result}, id::TableRef, coord::Version, coord::Cut as Basis};
 use rtdb_fold_persisted::read::{AdmittedRead, AdmittedShards, NonEmpty};
 use super::read_selector::{ReadPoint, ReadSelector};
 use rtdb_value::coord::TimedCut as Cut;
@@ -18,7 +18,7 @@ impl DatabaseHandle {
     /// today's path, and where this node writes nothing.
     pub async fn shard_reads(&self) -> Result<Option<ShardReads>> {
         match self.writes.shard_reads().await {
-            Err(error) if error.is(AnomalyKind::NoWriter) => Ok(None),
+            Err(error) if error.is(&Kind::Route(RouteRefusal::NoWriter)) => Ok(None),
             reply => reply,
         }
     }

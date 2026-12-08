@@ -81,7 +81,7 @@ impl CompactionDriver {
     }
 
     fn report_failure(&self, key: &JobKey, error: &Anomaly) {
-        if error.code == "rtdb.maintenance/closed" || error.category == AnomalyCategory::Interrupted { return; }
+        if error.code == "rtdb.maintenance/closed" || error.category() == AnomalyCategory::Interrupted { return; }
         self.observer.failed(&CompactionFailure::new(&key.0, &key.1, error));
     }
 

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{event::PageEvent, batch::EventBatch, ipc::ArrowFileWriter, metadata::MetadataBuilder};
-use rtdb_value::{error::{AnomalyKind, Result}, id::{Iid, StatsSeed}, timestamp::Timestamp};
+use rtdb_value::{error::{BusyKind, Kind, Result}, id::{Iid, StatsSeed}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use super::{MergeConfig, MergeOutput, MergePages, OutputSchema, row_bytes};
 use rtdb_fold_persisted::io::{open_input, read_page};
@@ -69,7 +69,7 @@ impl FinalWriter<'_> {
             match rtdb_format::batch::copy_spill_event_ranges(sources, self.memory) {
                 Ok(Some(batch)) => return self.page(batch.as_record_batch()),
                 Ok(None) => {}
-                Err(error) if error.is(AnomalyKind::ResourceExhausted) => {}
+                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {}
                 Err(error) => return Err(error),
             }
         }

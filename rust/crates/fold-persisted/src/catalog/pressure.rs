@@ -204,7 +204,7 @@ mod tests {
         let first = budget.admit(50, 0).unwrap();
         assert_eq!(budget.unpublished(), 80);
         let refused = budget.admit(21, 0).unwrap_err();
-        assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Busy, OVERLOADED_UNPUBLISHED_BYTES));
+        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Busy, OVERLOADED_UNPUBLISHED_BYTES));
         assert_eq!(budget.unpublished(), 80, "a refusal reserves nothing");
         drop(first);
         assert_eq!(budget.unpublished(), 30);
@@ -218,7 +218,7 @@ mod tests {
         admission.charge(80).unwrap();
         assert_eq!(admission.reserved(), 90);
         let refused = admission.charge(11).unwrap_err();
-        assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Busy, OVERLOADED_UNPUBLISHED_BYTES));
+        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Busy, OVERLOADED_UNPUBLISHED_BYTES));
         assert_eq!(admission.charged(), 90);
     }
 
@@ -232,7 +232,7 @@ mod tests {
         admission.hold_staged(65).unwrap();
         assert_eq!(budget.unpublished(), 100);
         let refused = admission.hold_staged(66).unwrap_err();
-        assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Busy, OVERLOADED_UNPUBLISHED_BYTES));
+        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Busy, OVERLOADED_UNPUBLISHED_BYTES));
     }
 
     #[test]

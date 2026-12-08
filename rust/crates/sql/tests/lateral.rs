@@ -151,7 +151,7 @@ async fn lateral_cursor_cancellation_releases_dependent_state_but_retains_return
     let retained = batch.as_record_batch().clone();
     drop(batch);
     cursor.cancel();
-    assert_eq!(cursor.next_batch().await.unwrap_err().category, AnomalyCategory::Interrupted);
+    assert_eq!(cursor.next_batch().await.unwrap_err().category(), AnomalyCategory::Interrupted);
     drop(cursor);
     assert!(context.memory.used_bytes() > baseline);
     assert_eq!(read_value(retained.schema().field(0), retained.column(0).as_ref(), 0).unwrap(), Value::I64(11));
@@ -179,7 +179,7 @@ fn recursive_ctes_retain_the_reference_unsupported_anomaly() {
     let context = context();
     for sql in ["WITH RECURSIVE c AS (SELECT 1 AS x) SELECT * FROM c", "WITH RECURSIVE c AS (SELECT 1 AS x UNION ALL SELECT x + 1 FROM c WHERE x < 3) SELECT * FROM c"] {
         let error = prepare(sql, &context.catalog, &PrepareOptions::default()).unwrap_err();
-        assert_eq!(error.category, AnomalyCategory::Unsupported);
+        assert_eq!(error.category(), AnomalyCategory::Unsupported);
         assert_eq!(error.code, "xtdb.sql/recursive-ctes");
         assert_eq!(error.message.as_deref(), Some("Recursive CTEs are not supported yet"));
     }

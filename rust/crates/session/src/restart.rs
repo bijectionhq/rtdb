@@ -24,7 +24,7 @@ const ROOT_COLLECTED: Code = Code::new(
 
 /// Whether `error` is a file gone from under a read.
 pub fn restarts(error: &Anomaly) -> bool {
-    matches!(error.typed_kind(), Kind::NotFound(NotFoundKind::MissingObject))
+    matches!(error.kind, Kind::NotFound(NotFoundKind::MissingObject))
 }
 
 pub fn restarts_exhausted() -> Anomaly {
@@ -49,7 +49,7 @@ pub fn after_delivery(error: Anomaly) -> Anomaly {
 /// Whether `error` is a unit a read could not open, which an erase pass's puncture leaves until the read follows the
 /// unit's successor.
 pub fn unreadable(error: &Anomaly) -> bool {
-    matches!(error.typed_kind(), Kind::Fault(FaultKind::CorruptObject))
+    matches!(error.kind, Kind::Fault(FaultKind::CorruptObject))
 }
 
 /// Passive: one read's restarts so far, for a caller that cannot hand its attempts to [`on_newest_root`].
@@ -124,9 +124,7 @@ mod tests {
         })
         .await
         .unwrap_err();
-        assert_eq!(
-            error.typed_kind(),
-            &Kind::Unavailable(UnavailableKind::ReadRestartsExhausted)
+        assert_eq!(error.kind, Kind::Unavailable(UnavailableKind::ReadRestartsExhausted)
         );
         assert_eq!(attempts.load(Ordering::Relaxed), READ_RESTARTS + 1);
     }
@@ -165,8 +163,8 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(
-            (error.typed_kind(), attempts.load(Ordering::Relaxed)),
-            (&Kind::Fault(FaultKind::CorruptObject), 2)
+            (error.kind, attempts.load(Ordering::Relaxed)),
+            (Kind::Fault(FaultKind::CorruptObject), 2)
         );
     }
 

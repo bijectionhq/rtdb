@@ -535,7 +535,7 @@ fn declared_schema_metadata_is_reserved_before_exact_or_adapted_clones() {
         let source = FundedBatch::admit_raw(source, &memory).unwrap();
         let error = conform_batch(source, &target, &memory).err().unwrap();
         assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-        assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Incorrect);
+        assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Incorrect);
         assert_eq!(memory.used_bytes(), 0);
     }
 }
@@ -698,7 +698,7 @@ fn arrow_surface_conformance_admits_repeated_union_offsets_before_copying() {
 
     let limited = MemoryBudget::new(256 << 10);
     let error = conform_batch(source.clone(), &target, &limited).err().unwrap();
-    assert!(error.is(rtdb_value::error::AnomalyKind::ResourceExhausted));
+    assert!(error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)));
     assert!(limited.peak_bytes() < value.len() * 3);
     assert_eq!(limited.used_bytes(), 0);
 
@@ -723,7 +723,7 @@ fn arrow_surface_conformance_admits_typed_null_padding_before_copying() {
 
     let error = conform_batch(source, &target, &limited).err().unwrap();
 
-    assert!(error.is(rtdb_value::error::AnomalyKind::ResourceExhausted));
+    assert!(error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)));
     assert!(limited.peak_bytes() < (64 << 10));
     assert_eq!(limited.used_bytes(), 0);
 }

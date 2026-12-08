@@ -4851,7 +4851,7 @@ class ShellTests(unittest.TestCase):
             "                Ok(Some((_, OpenedBody::Sections(sections), _)))\n"
             "                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => return Ok(()),\n"
             "                Ok(Some(_)) => {}\n"
-            "                Err(error) if error.category == AnomalyCategory::Unavailable => return Err(error),\n"
+            "                Err(error) if error.category() == AnomalyCategory::Unavailable => return Err(error),\n"
             "                Err(_) => {}\n"
             "            }\n"
             "        }"

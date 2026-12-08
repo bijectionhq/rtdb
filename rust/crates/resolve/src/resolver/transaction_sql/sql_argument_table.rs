@@ -6,7 +6,7 @@ use rtdb_columnar::{FundedBatch, FundedColumn};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema};
 use rtdb_query::QueryContext;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::TableRef};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, BusyKind, IncorrectKind, Kind, LimitKind, Result}, id::TableRef};
 
 use rtdb_tx::{SqlArguments, values::{BoundArgumentRow, plain_scalar_field}};
 
@@ -221,15 +221,8 @@ impl TransactionSql<'_, '_> {
 /// Whether `error` is one an argument row's own values raise, rather than an unsupported feature, cancellation,
 /// exhaustion, limit or a fault.
 fn raised_by_a_row(error: &Anomaly) -> bool {
-    error.category == AnomalyCategory::Incorrect
-        && !matches!(
-            error.kind,
-            Some(
-                AnomalyKind::ResourceExhausted
-                    | AnomalyKind::ConfigurationLimitExceeded
-                    | AnomalyKind::ProgramLimitExceeded
-            )
-        )
+    matches!(error.kind, Kind::Incorrect(_))
+        && !matches!(error.kind, Kind::Incorrect(IncorrectKind::LimitExceeded(_)))
 }
 
 fn argument_put_document(batch: &RecordBatch) -> Option<&StructArray> {
@@ -318,12 +311,12 @@ mod tests {
     fn only_a_row_error_runs_the_statement_again_row_by_row() {
         assert!(raised_by_a_row(&Anomaly::incorrect("xtdb.expression/division-by-zero", "division by zero")));
         assert!(!raised_by_a_row(&Anomaly::new(AnomalyCategory::Unsupported, "rtdb.test/unsupported", "unsupported")));
-        let mut exhausted = Anomaly::incorrect("rtdb/memory-budget-exceeded", "no room");
-        exhausted.kind = Some(AnomalyKind::ResourceExhausted);
+        let exhausted = Anomaly::incorrect("rtdb/memory-budget-exceeded", "no room")
+            .with_kind(Kind::Busy(BusyKind::ResourceExhausted));
         assert!(!raised_by_a_row(&exhausted));
-        for kind in [AnomalyKind::ConfigurationLimitExceeded, AnomalyKind::ProgramLimitExceeded] {
-            let mut limited = Anomaly::incorrect("rtdb.test/limit", "limit exceeded");
-            limited.kind = Some(kind);
+        for limit in [LimitKind::Configuration, LimitKind::Program] {
+            let limited = Anomaly::incorrect("rtdb.test/limit", "limit exceeded")
+                .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(limit)));
             assert!(!raised_by_a_row(&limited));
         }
         assert!(!raised_by_a_row(&Anomaly::new(AnomalyCategory::Interrupted, "rtdb/cancelled", "cancelled")));

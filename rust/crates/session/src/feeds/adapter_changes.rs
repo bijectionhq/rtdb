@@ -263,8 +263,7 @@ async fn batch_time_at(
 }
 
 fn is_unretained_position(error: &Anomaly) -> bool {
-    matches!(
-        error.typed_kind(),
+    matches!(error.kind,
         rtdb_value::error::Kind::NotFound(_)
             | rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::UnknownBasis)
             | rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReadExpired)

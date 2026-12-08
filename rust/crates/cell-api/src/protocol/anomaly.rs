@@ -1,6 +1,6 @@
 //! The adapter refusals a route's anomaly names (Logkeeper endgame SPEC §11.1 and §9.2).
 
-use rtdb_value::error::{ADAPTER_FENCED, Anomaly, AnomalyCategory, AnomalyKind, CUT_UNDONE, ERASE_FAMILY_FORBIDDEN, HEAD_MOVED, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, PIN_CONFLICT, PIN_OUT_OF_WINDOW, SUSPENDED, UNKNOWN_TABLE, WRITER_EPOCH_STALE, WRITER_QUARANTINED};
+use rtdb_value::error::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Kind, RouteRefusal, CUT_UNDONE, ERASE_FAMILY_FORBIDDEN, HEAD_MOVED, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, PIN_CONFLICT, PIN_OUT_OF_WINDOW, SUSPENDED, UNKNOWN_TABLE, WRITER_EPOCH_STALE, WRITER_QUARANTINED};
 
 use crate::protocol::proto::{
     Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
@@ -12,7 +12,7 @@ use crate::protocol::proto::{
 };
 
 fn overload_dimension(error: &Anomaly) -> Option<OverloadDimension> {
-    if error.category != AnomalyCategory::Busy {
+    if error.category() != AnomalyCategory::Busy {
         return None;
     }
     match error.code.as_str() {
@@ -58,10 +58,10 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             current_scope: serving_scope(error),
         }));
     }
-    if error.is(AnomalyKind::NoWriter) {
+    if error.is(&Kind::Route(RouteRefusal::NoWriter)) {
         return Some(Reason::NotWriter(Empty {}));
     }
-    if error.category == AnomalyCategory::Unsupported {
+    if error.category() == AnomalyCategory::Unsupported {
         let feature = error
             .context
             .get("feature")
@@ -331,7 +331,7 @@ mod tests {
             Some(Reason::HoldConflict(Empty {}))
         );
         let no_writer = Anomaly::new(AnomalyCategory::Unavailable, "rtdb/no-writer", "elsewhere")
-            .with_kind(AnomalyKind::NoWriter);
+            .with_kind(Kind::Route(RouteRefusal::NoWriter));
         assert_eq!(
             anomaly_refusal(&no_writer),
             Some(Reason::NotWriter(Empty {}))

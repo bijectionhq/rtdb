@@ -9,7 +9,7 @@ use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_plan::Scan;
 use crate::IidScope;
 use rtdb_blob::key::ObjectKey;
-use {rtdb_value::{error::{AnomalyKind, Result}, time::{EventHeader, EventOrigin}, id::Iid}, rtdb_columnar::object_keys::{TableSlug, TrieKey}};
+use {rtdb_value::{error::{BusyKind, Kind, Result}, time::{EventHeader, EventOrigin}, id::Iid}, rtdb_columnar::object_keys::{TableSlug, TrieKey}};
 
 use crate::OpenedRange;
 
@@ -96,7 +96,7 @@ pub async fn visit_buffered_pages<'a, T: 'a>(
                 Ok(true) => (),
                 Ok(false) => return Ok(false),
                 Err(error) => {
-                    if error.is(AnomalyKind::ResourceExhausted) {
+                    if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) {
                         while reads.next().await.is_some() {}
                     }
                     return Err(error);

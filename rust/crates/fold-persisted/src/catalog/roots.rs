@@ -163,7 +163,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
     let flushed = TransactionKey { tx_id, system_time: root_publish.t_through };
     let head = HeadState::install(root, &catalogs.store, Arc::clone(&catalogs.cache),
         LiveIndex::new(Some(flushed), TrieConfig::default()), catalogs.lineage_keys.clone()).await
-        .map_err(|error| match error.category {
+        .map_err(|error| match error.category() {
             // Unavailable storage refuses nothing deterministically: the caller retries the install.
             AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
             _ => refused(&error),
@@ -191,7 +191,7 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: T
     let refused = |detail: &dyn std::fmt::Display| InstallRefusal::Refused.anomaly(detail);
     let name = root_name(database_id(parent), rtdb_value::coord::Lsn(pin.at));
     let catalog = BoundedCatalog::install(ObjectRef { name, digest: pin.root }, catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache)).await
-        .map_err(|error| match error.category {
+        .map_err(|error| match error.category() {
             AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
             _ => refused(&error),
         })?;

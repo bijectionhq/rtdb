@@ -369,8 +369,10 @@ fn mutation_run_batch(
     }
     let content = match rtdb_columnar::kernel::interleave_from_arrays(&sources, &picks, memory) {
         Ok(content) => content,
-        Err(error) if error.kind == Some(rtdb_value::error::AnomalyKind::ResourceExhausted)
-            || error.category == rtdb_value::error::AnomalyCategory::Fault => return Err(error),
+        Err(error) if matches!(
+            error.kind,
+            rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted) | rtdb_value::error::Kind::Fault(_)
+        ) => return Err(error),
         Err(_) => return Ok(None),
     };
     rtdb_format::batch::owned_put_batch(Arc::clone(content.array()), &headers, None, memory).map(Some)

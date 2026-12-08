@@ -30,7 +30,7 @@ use rtdb_unit_store::{cache::BufferPool, crypt::tokens::TokenAuthority};
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_tx::{ingest::{SourceRunHandle, SourceRuntime}, transact::Receipt};
 use {
-    rtdb_value::error::{Anomaly, AnomalyCategory, AnomalyKind, Result},
+    rtdb_value::error::{Anomaly, AnomalyCategory, Kind, RouteRefusal, Result},
     rtdb_source_state::{Cursor, SourceBinding},
 };
 use rtdb_writer::{BindSourceRequest, JobDispatcher, JobPacing, Parked, Role, WriterHandle, start_source_ingest};
@@ -125,7 +125,7 @@ impl DatabaseHandle {
     /// The writer's log-confirmed head, or the database's uncapped replay head while following.
     pub async fn current_head(&self) -> Result<CapturedHead> {
         match self.writes.confirmed_head().await {
-            Err(error) if error.is(AnomalyKind::NoWriter) => {
+            Err(error) if error.is(&Kind::Route(RouteRefusal::NoWriter)) => {
                 self.writes.replayed_head().await.map(CapturedHead::from)
             }
             reply => reply.map(CapturedHead::from),
@@ -329,11 +329,11 @@ struct RunningSource {
 }
 
 fn no_writer() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/no-writer", "This node has no active writer epoch").with_kind(AnomalyKind::NoWriter)
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/no-writer", "This node has no active writer epoch").with_kind(Kind::Route(RouteRefusal::NoWriter))
 }
 
 fn not_held(error: Anomaly) -> Anomaly {
-    if error.is(AnomalyKind::NoWriter) {
+    if error.is(&Kind::Route(RouteRefusal::NoWriter)) {
         Anomaly::new(AnomalyCategory::Unavailable, rtdb_value::error::NOT_HELD, "This node no longer holds the database")
     } else {
         error

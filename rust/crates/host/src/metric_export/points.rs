@@ -82,7 +82,7 @@ fn truncate_utf16(value: &str, units: usize) -> String {
     let mut left = units;
     value.chars().take_while(|character| { let size = character.len_utf16(); if size > left { false } else { left -= size; true } }).collect()
 }
-fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.metrics/export-size", "Metric export allocation size overflow").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
+fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.metrics/export-size", "Metric export allocation size overflow").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))) }
 
 #[cfg(test)]
 mod tests {
@@ -129,7 +129,7 @@ mod tests {
     fn metric_points_refuse_when_budget_is_too_small_and_release_on_drop() {
         let tiny = MemoryBudget::new(8);
         let error = Points::new(&[timer(2)], Destination::CloudWatch, &tiny).unwrap_err();
-        assert_eq!(error.kind, Some(rtdb_value::error::AnomalyKind::ResourceExhausted));
+        assert_eq!(error.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted));
         assert_eq!(tiny.used_bytes(), 0);
     }
 }

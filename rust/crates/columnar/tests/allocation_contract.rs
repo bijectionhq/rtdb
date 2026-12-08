@@ -311,7 +311,6 @@ fn indexed_run_end_selection_reserves_only_reached_runs() {
 fn indexed_run_end_selection_rejects_output_wider_than_run_ends() {
     use arrow_array::{Array, Int16Array, Int64Array, RunArray, types::Int16Type};
     use arrow_schema::Field;
-    use rtdb_value::error::AnomalyKind;
 
     let run = RunArray::<Int16Type>::try_new(&Int16Array::from(vec![1]), &Int64Array::from(vec![42])).unwrap();
     let schema = Arc::new(Schema::new(vec![Field::new("value", run.data_type().clone(), false)]));
@@ -322,6 +321,6 @@ fn indexed_run_end_selection_rejects_output_wider_than_run_ends() {
 
     let error = source.select(&Selection::Indices(vec![0; i16::MAX as usize + 1]), &budget).err().unwrap();
     assert_eq!(error.code, "rtdb/run-end-selection-width");
-    assert_eq!(error.kind, Some(AnomalyKind::ProgramLimitExceeded));
+    assert_eq!(error.kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)));
     assert_eq!(budget.used_bytes(), used);
 }

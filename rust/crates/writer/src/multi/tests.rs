@@ -171,7 +171,7 @@ async fn decide_group_respects_witnessed_not_before_without_taking_a_position() 
 
     let pending = writer.transact(request.clone()).await.unwrap_err();
     assert_eq!(pending.code, "rtdb/window-pending");
-    assert_eq!(pending.category, AnomalyCategory::Busy);
+    assert_eq!(pending.category(), AnomalyCategory::Busy);
     assert_eq!(pending.retry_after(), Some(std::time::Duration::from_micros(1_500)));
     assert_eq!(writer.applied_head().await.unwrap().cut().basis.position(), head_before);
     assert_eq!(writer.tx_status(&request.key).await.unwrap_err().code, "rtdb/unknown-transaction");
@@ -1531,7 +1531,7 @@ async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
     let refused = rtdb_fold_persisted::persisted::prefetch(&head, &scratch.buffers, &std::collections::BTreeSet::from([key]), head.cut(), &mut admission).await
         .err().expect("a read of a collected file never answers");
-    assert!(refused.is(rtdb_value::error::AnomalyKind::MissingObject), "it refuses as a missing object: {refused:?}");
+    assert!(refused.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)), "it refuses as a missing object: {refused:?}");
 }
 
 #[tokio::test]
@@ -2645,7 +2645,7 @@ async fn narrowing_the_window_raises_the_floor_and_evicts_and_widening_never_low
         publish_root(&mut writer, key + 10).await;
     }
     let error = writer.apply_transaction(&ttl(3, 3_000_000)).await.unwrap_err();
-    assert_eq!((error.category, error.code.as_str()), (AnomalyCategory::Busy, "rtdb/definition-history-full"),
+    assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Busy, "rtdb/definition-history-full"),
         "under the default window no definition is below the floor");
     let wide = writer.history_floor();
 
@@ -3307,7 +3307,7 @@ async fn writer_and_follower_evict_the_same_definitions_from_the_folded_floor_wh
     assert!(matches!(evicting.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then), "{evicting:?}");
     cell.at(1_000_000_000_000);
     let error = writer.apply_transaction(&ttl(key + 2, 7_000_000)).await.unwrap_err();
-    assert_eq!((error.category, error.code.as_str()), (AnomalyCategory::Busy, "rtdb/definition-history-full"),
+    assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Busy, "rtdb/definition-history-full"),
         "no clock moves the floor: only published roots do");
     assert_eq!(writer.history_floor(), floor);
 }
@@ -4002,7 +4002,7 @@ async fn a_repeated_feed_hold_returns_its_original_cut_and_another_cursor_under_
     assert_eq!(writer.head().cut().basis.position(), second.basis.position(), "a retry appends nothing");
     let moved = writer.forks().hold_feed("feed", second.basis.position(), longest(second.system_time)).await.unwrap_err();
     assert_eq!(moved.code, rtdb_value::error::PIN_CONFLICT);
-    assert_eq!(moved.category, rtdb_value::error::AnomalyCategory::Incorrect);
+    assert_eq!(moved.category(), rtdb_value::error::AnomalyCategory::Incorrect);
     drop(writer);
 
     let mut reopened = cell.writer(DATABASE, 2).await;

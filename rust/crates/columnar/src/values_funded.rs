@@ -17,7 +17,7 @@ use rtdb_budget::{
 };
 use rtdb_value::{
     calendar::{CalendarDate, DateUnit},
-    error::{Anomaly, AnomalyKind, Result},
+    error::{Anomaly, IncorrectKind, Kind, LimitKind, Result},
     logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit},
     ordered::StructFields,
     value::Value,
@@ -126,7 +126,7 @@ pub fn copy_evaluated_funded_column(
     const CELLS: usize = 128;
     let overflow = || {
         Anomaly::incorrect("rtdb/column-size", "Evaluated column exceeds addressable memory")
-            .with_kind(AnomalyKind::ProgramLimitExceeded)
+            .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)))
     };
     let credit = Credit::new(memory);
     let mut columns = try_funded_vec_with_capacity(rows.div_ceil(CELLS), credit.allocator())?;
@@ -334,7 +334,7 @@ fn build_scalar(
             if *bit_width == 32 {
                 let overflow = || {
                     Anomaly::incorrect("rtdb/time-overflow", "Time exceeds i32 representation")
-                        .with_kind(AnomalyKind::NumericValueOutOfRange)
+                        .with_kind(Kind::Incorrect(IncorrectKind::NumericValueOutOfRange))
                 };
                 match unit {
                     TimeUnit::Second => {
@@ -668,7 +668,7 @@ fn build_list(
         }
         let next_offset = i32::try_from(flat.len()).map_err(|_| {
             Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets")
-                .with_kind(AnomalyKind::ProgramLimitExceeded)
+                .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)))
         })?;
         offsets.append(next_offset)?;
     }
@@ -791,7 +791,7 @@ fn build_funded_float_lists(
                 if width.is_none() {
                     let next = i32::try_from(builder.len()).map_err(|_| {
                         Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets")
-                            .with_kind(AnomalyKind::ProgramLimitExceeded)
+                            .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)))
                     })?;
                     offsets.append(next)?;
                 }
@@ -846,7 +846,7 @@ fn build_union(
         };
         let offset = i32::try_from(children[leg].len()).map_err(|_| {
             Anomaly::incorrect("rtdb/union-offset-overflow", "Union child exceeds i32 offsets")
-                .with_kind(AnomalyKind::ProgramLimitExceeded)
+                .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)))
         })?;
         union_builder.append_dense(ids[leg], offset)?;
         children[leg].push(value);

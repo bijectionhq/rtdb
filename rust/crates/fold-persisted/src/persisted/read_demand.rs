@@ -6,7 +6,7 @@ use rtdb_value::coord::TimedCut as Cut;
 use crate::meta::{Visibility};
 use crate::snapshot::ReadBasis;
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, coord::Cut as Basis}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, BusyKind, Kind, Result}, coord::Cut as Basis}, rtdb_budget::memory::MemoryBudget};
 
 use super::{ReadKey, ReadSet, batch_time, prefetch, projected_basis};
 
@@ -54,7 +54,7 @@ pub async fn source_cut(
 
 pub fn basis_ahead() -> Anomaly {
     Anomaly::new(AnomalyCategory::Busy, "rtdb/basis-ahead", "The requested basis has not applied")
-        .with_kind(AnomalyKind::BasisAhead)
+        .with_kind(Kind::Busy(BusyKind::BasisAhead))
 }
 
 pub fn visible_to_labels(visibility: Option<&Visibility>, event: &StoredEvent, labels: &LabelScope) -> bool {

@@ -171,7 +171,7 @@ mod tests {
         let t_e = Timestamp(1_000);
         assert!(require_within(inflight.deadline(t_e), Timestamp(1_000 + hour)).is_ok());
         let refused = require_within(inflight.deadline(t_e), Timestamp(1_000 + hour + 1)).unwrap_err();
-        assert_eq!((refused.code.as_str(), refused.category), (ERASED_SINCE_BASIS, AnomalyCategory::Busy));
+        assert_eq!((refused.code.as_str(), refused.category()), (ERASED_SINCE_BASIS, AnomalyCategory::Busy));
     }
 
     #[test]

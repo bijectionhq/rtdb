@@ -121,14 +121,6 @@ pub fn native_limit(limit: WireLimit) -> Option<NativeLimit> {
     })
 }
 
-pub fn native_effect(effect: WireEffect) -> Option<NativeEffect> {
-    Some(match effect {
-        WireEffect::Unspecified => return None,
-        WireEffect::NotApplied => NativeEffect::NotApplied,
-        WireEffect::MayHaveApplied => NativeEffect::MayHaveApplied,
-    })
-}
-
 fn wire_route(kind: &Kind) -> Option<WireRoute> {
     let Kind::Route(route) = kind else {
         return None;
@@ -164,7 +156,7 @@ fn native_duration(delay: &prost_types::Duration) -> Option<Duration> {
 
 /// Canonical single encoder from Foundation `Anomaly` to `rtdb.error.v1.Error`.
 pub fn encode_anomaly(native: &Anomaly) -> Error {
-    let kind = native.typed_kind();
+    let kind = &native.kind;
     let message = native.message.as_deref().unwrap_or(native.code.as_str());
     Error {
         kind: wire_kind(kind) as i32,
@@ -281,21 +273,16 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::RouteWriterClosing => Kind::Route(NativeRoute::WriterClosing),
         ErrorKind::RouteNoWriter => Kind::Route(NativeRoute::NoWriter),
     };
+    // The effect and limit on the wire are renderings of the kind; the decoded kind is their one source.
     let mut anomaly = Anomaly::new(kind.category(), wire.code.clone(), wire.message.clone())
-        .with_typed_kind(kind);
-    if let Some(diag) = &wire.diagnostics {
-        if let Some(delay) = diag.retry_after.as_ref().and_then(native_duration) {
-            anomaly = anomaly.with_retry_after(delay);
-        }
-        if let Some(effect) = WireEffect::try_from(diag.effect)
-            .ok()
-            .and_then(native_effect)
-        {
-            anomaly = anomaly.with_effect(effect);
-        }
-        if let Some(limit) = limit {
-            anomaly = anomaly.with_limit(limit);
-        }
+        .with_kind(kind);
+    if let Some(delay) = wire
+        .diagnostics
+        .as_ref()
+        .and_then(|diag| diag.retry_after.as_ref())
+        .and_then(native_duration)
+    {
+        anomaly = anomaly.with_retry_after(delay);
     }
     if let Some(feature) = &wire.feature {
         anomaly = anomaly.with_context("feature", serde_json::Value::String(feature.clone()));
@@ -344,8 +331,7 @@ mod tests {
                     Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::RowCount)),
                 ),
                 "too many rows",
-            )
-            .with_limit(NativeLimit::RowCount),
+            ),
             Anomaly::route(
                 NativeRoute::NotHere {
                     redirect: Some("node-2:5432".into()),
@@ -364,7 +350,7 @@ mod tests {
         for expected in cases {
             let bytes = encode_error_bytes(&expected);
             let actual = decode_error_bytes(&bytes).unwrap();
-            assert_eq!(actual.typed_kind(), expected.typed_kind());
+            assert_eq!(actual.kind, expected.kind);
             assert_eq!(actual.code, expected.code);
             assert_eq!(actual.effect(), expected.effect());
             assert_eq!(actual.retry_after(), expected.retry_after());

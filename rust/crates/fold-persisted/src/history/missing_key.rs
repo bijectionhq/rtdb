@@ -36,6 +36,6 @@ mod tests {
     #[test]
     fn an_unexplained_missing_key_refuses_unit_unreadable() {
         let refusal = explain_missing_key(false).unwrap_err();
-        assert_eq!((refusal.category, refusal.code.as_str()), (AnomalyCategory::Fault, UNIT_UNREADABLE));
+        assert_eq!((refusal.category(), refusal.code.as_str()), (AnomalyCategory::Fault, UNIT_UNREADABLE));
     }
 }
