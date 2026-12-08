@@ -10,7 +10,6 @@ use rtdb_fold_persisted::{
 use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_log::frame_header::FrameStream;
-use rtdb_store::memory::MemoryStore;
 use rtdb_tx::{
     system_time::TimeReq,
     transact::{CatalogEffect, Effects, Receipt, RowEffect, GuardedWrite, TransactState, Window},
@@ -51,7 +50,7 @@ async fn a_witnessed_floor_below_the_last_grant_never_runs_granted_time_backward
     let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(seen.load(Ordering::SeqCst)))));
     let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
         DbHead::genesis([1; 16]));
-    let database = Database { home, log, store: Arc::new(MemoryStore::default()) };
+    let database = Database { home, log, store: rtdb_unit_store::memory::writer() };
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let unfloored = Ask { floor: Timestamp::MIN, time: TimeReq::Observed(Timestamp::MIN.0), global: false };
     let unfloored_ask = |shard: ShardId, epoch: u64| GrantAsk { asks: vec![unfloored], ..ask(shard, epoch, HOME_EPOCH) };
@@ -90,7 +89,7 @@ struct Database {
 impl Database {
     fn new() -> Self {
         let (home, log) = in_memory_home(HOME_EPOCH, DbHead::genesis([1; 16]));
-        Self { home, log, store: Arc::new(MemoryStore::default()) }
+        Self { home, log, store: rtdb_unit_store::memory::writer() }
     }
 
     /// A database whose home log's keepers witness every append at `witness`.
@@ -98,7 +97,7 @@ impl Database {
         let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(witness))));
         let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
             DbHead::genesis([1; 16]));
-        Self { home, log, store: Arc::new(MemoryStore::default()) }
+        Self { home, log, store: rtdb_unit_store::memory::writer() }
     }
 
     /// Persists an empty census fold at `cap` for every shard in `shards` so test-constructed global records validate.
@@ -1099,7 +1098,7 @@ fn windowed(lower: &Arc<std::sync::atomic::AtomicI64>, upper: i64) -> Database {
         .with_lower(Arc::new(move || Timestamp(seen.load(Ordering::SeqCst)))));
     let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
         DbHead::genesis([1; 16]));
-    Database { home, log, store: Arc::new(MemoryStore::default()) }
+    Database { home, log, store: rtdb_unit_store::memory::writer() }
 }
 
 /// Pass E-window at N = 2: a shard writer judges a write's `not_before` on the keepers' witnessed lower bound its grant

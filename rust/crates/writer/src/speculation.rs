@@ -419,7 +419,6 @@ fn pending_error() -> Anomaly {
 mod tests {
     use rtdb_budget::{kernel::DatabaseId, memory::MemoryBudget};
     use rtdb_fold_persisted::catalog::PageCache;
-    use rtdb_store::memory::MemoryStore;
     use rtdb_tx::{
         decide::WriteContext,
         request::{PublicationRequest, SourceStep},
@@ -504,7 +503,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_decision_appends_at_the_position_its_caller_reserved() {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
         let mut head = speculative(&store);
         let first = decide_at(&mut head, &store, Frame::at(Version(5)), &delete(&[1; 16])).await.unwrap();
         assert!(matches!(first, Decision::Append { position: 5, .. }));
@@ -515,7 +514,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_reserved_position_at_or_below_a_decided_one_is_refused() {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
         let mut head = speculative(&store);
         decide_at(&mut head, &store, Frame::at(Version(5)), &delete(&[1; 16])).await.unwrap();
         assert_eq!(
@@ -530,7 +529,7 @@ mod tests {
 
     #[tokio::test]
     async fn receipt_row_is_readable_after_the_first_ordered_write() -> Result<()> {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
         let mut head = speculative(&store);
         let key = [1; 16];
         let decision = decide_at(&mut head, &store, Frame::at(Version(5)), &delete(&key)).await?;
@@ -552,7 +551,7 @@ mod tests {
 
     #[tokio::test]
     async fn expired_timed_write_stages_single_refused_record_at_commit_ts() {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
         let mut head_state = speculative(&store);
         let mut timed = delete(&[1; 16]);
         timed.window.before = Some(Timestamp(1_500));
@@ -598,7 +597,7 @@ mod tests {
         };
         use rtdb_value::coord::Lsn;
 
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
         let mut head_state = speculative(&store);
         let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(
             Arc::clone(&store),

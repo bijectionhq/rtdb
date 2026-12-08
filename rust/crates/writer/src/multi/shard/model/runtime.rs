@@ -489,7 +489,7 @@ struct Runtime {
 impl Runtime {
     async fn start(config: Config) -> Result<Self> {
         let (home, log) = in_memory_home(HOME_EPOCH, DbHead::genesis(META));
-        let store: Arc<dyn ObjectStore> = Arc::new(rtdb_store::memory::MemoryStore::default());
+        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 22, rtdb_effects::system::monotonic()));
         let writes = workload(config.shape, &mut Rng::of(config.seed, component::WORKLOAD));
         let txns = writes.iter().map(Write::txn).collect();
