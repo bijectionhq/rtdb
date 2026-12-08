@@ -10,12 +10,10 @@ multi = ["tonic/tls-ring", "tonic/tls-native-roots"]
 
 [dependencies]
 rtdb-blob.workspace = true
-rtdb-store.workspace = true
 rtdb-budget.workspace = true
 rtdb-crypto.workspace = true
 rtdb-effects.workspace = true
 rtdb-trust.workspace = true
-rtdb-fold-persisted.workspace = true
 rtdb-history.workspace = true
 rtdb-tx.workspace = true
 rtdb-log.workspace = true

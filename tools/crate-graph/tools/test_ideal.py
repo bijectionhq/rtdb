@@ -141,6 +141,8 @@ class Architecture(unittest.TestCase):
 
     def test_each_forbidden_edge_fires_under_every_dependency_kind(self):
         self.assertEqual(set(ideal.FORBIDDEN), {
+            ('rtdb-flight-sql', 'rtdb-fold-persisted'),
+            ('rtdb-flight-sql', 'rtdb-store'),
             ('rtdb-native-api', 'rtdb-fold-persisted'),
             ('rtdb-native-api', 'rtdb-store'),
             ('rtdb-ordered-index', 'rtdb-store'),
@@ -166,6 +168,8 @@ class Architecture(unittest.TestCase):
                         'the layer rules alone admit a protocol test on the store; the forbidden edge is what refuses it')
         self.assertTrue(ideal.permits('rtdb-native-api', 'rtdb-fold-persisted', 'dev'),
                         'the layer rules alone admit a protocol test on fold reads; the forbidden edge is what refuses it')
+        self.assertTrue(ideal.permits('rtdb-flight-sql', 'rtdb-store', 'dev'),
+                        'the layer rules alone admit a Flight test on the store; the forbidden edge is what refuses it')
 
     def test_an_allowlist_entry_cannot_exempt_a_forbidden_edge(self):
         packages = {name: {'dependencies': []} for name in ideal.MAP}

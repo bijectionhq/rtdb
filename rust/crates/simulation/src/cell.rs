@@ -4,6 +4,8 @@
 pub mod fault;
 #[path = "cell/keepers.rs"]
 pub mod keepers;
+#[path = "cell/objects.rs"]
+pub mod objects;
 #[path = "cell/plan.rs"]
 pub mod plan;
 #[path = "cell/registers.rs"]

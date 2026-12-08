@@ -1,11 +1,9 @@
 //! In-process Multi and Flight fixture for the shared deterministic I/O scheduler.
 
-use rtdb_store::ObjectStore as _;
 use std::{
     future::Future,
     io,
     net::{Ipv4Addr, SocketAddr},
-    path::Path,
     pin::Pin,
     sync::{
         Arc,
@@ -16,24 +14,17 @@ use std::{
 
 use anyhow::{Context as _, Result, ensure};
 use async_trait::async_trait;
-use bytes::Bytes;
 use hyper_util::rt::TokioIo;
 use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
-use rtdb_columnar::object_keys::ObjectId;
 use logkeeper_contract::{Lsn, WriteError};
 use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
-use rtdb_simulation::scheduler::{Effect, Io, Owner};
+use rtdb_simulation::{objects::ScheduledObjects, scheduler::{Effect, Io, Owner}};
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::Attachment;
 use rtdb_effects::{WallClock, WallTime};
 use rtdb_testkit::placed::TestCell;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_store::memory::MemoryStore;
-use rtdb_store::{ExpectedObject, ObjectRead, StoredObject};
-use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
-use rtdb_unit_store::ObjectStore;
-use rtdb_unit_store::ReservedReads;
 use {rtdb_value::{error::Anomaly, timestamp::Timestamp}, rtdb_budget::memory::MemoryBudget};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -99,10 +90,7 @@ impl Fixture {
 
     async fn start_with(seed: u64, io: Io, deployment_admin: Option<Arc<dyn DeploymentAdminAuthority<rtdb_auth::Principal>>>) -> Result<Self> {
         let clock = Arc::new(VirtualClock(Instant::now()));
-        let objects = Arc::new(ScheduledObjects {
-            io: io.clone(),
-            store: MemoryStore::default(),
-        });
+        let objects = Arc::new(ScheduledObjects::new(io.clone()));
         let cell = TestCell::over(
             objects,
             Arc::new({
@@ -384,103 +372,6 @@ impl CatalogMetrics for Metrics {
     fn metrics(&self) -> rtdb_value::error::Result<CatalogRows<CatalogMetric>> {
         Ok(CatalogRows::new(Vec::new(), Arc::new(())))
     }
-}
-
-struct ScheduledObjects {
-    io: Io,
-    store: MemoryStore,
-}
-
-impl ScheduledObjects {
-    async fn complete(&self, operation: &str, key: Option<&ObjectKey>) -> rtdb_blob::error::Result<()> {
-        let endpoint = key.map_or("objects", |key| {
-            let path = key.as_str();
-            // An epoch's allocation sequence is stable while its encrypted digest varies by run.
-            if path.parse::<ObjectId>().is_ok() {
-                path.rsplit_once('/').expect("canonical object path").0
-            } else {
-                path
-            }
-        });
-        self.io
-            .complete(Effect::new(Owner::Rtdb, endpoint, operation))
-            .await
-            .map_err(|error| StorageError::Task(error.to_string()))
-    }
-}
-
-#[async_trait]
-impl rtdb_store::ObjectStore for ScheduledObjects {
-
-    async fn head(&self, key: &ObjectKey) -> rtdb_blob::error::Result<StoredObject> {
-        self.complete("object.head", Some(key)).await?;
-        self.store.head(key).await
-    }
-
-    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_blob::error::Result<Bytes> {
-        match read {
-            ObjectRead::Fresh => self.read_object(key, ObjectRead::Whole).await,
-            ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
-            ObjectRead::Range(range) => {
-                self.complete("object.get_range", Some(key)).await?;
-                self.store.read_object(key, ObjectRead::Range(range)).await
-            }
-            read => {
-                self.complete("object.get", Some(key)).await?;
-                self.store.read_object(key, read).await
-            }
-        }
-    }
-
-    async fn get_tagged(&self, key: &ObjectKey) -> rtdb_blob::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
-        self.complete("object.get", Some(key)).await?;
-        self.store.get_tagged(key).await
-    }
-    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Condition, staging: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<rtdb_store::PutOutcome> {
-        self.complete("object.put", Some(key)).await?;
-        let written = self.store.put_if(key, bytes, precondition, staging).await?;
-        self.complete("object.put.reply", Some(key)).await?;
-        Ok(written)
-    }
-
-    async fn put_file(&self, _: &ObjectKey, _: &Path, _: rtdb_store::UploadStaging<'_>) -> rtdb_blob::error::Result<()> {
-        Err(StorageError::Task(
-            "The DST object store accepts only in-memory publications".to_owned(),
-        ))
-    }
-
-    async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_blob::error::Result<Vec<StoredObject>> {
-        self.complete("object.list", directory).await?;
-        self.store.list(directory).await
-    }
-
-    async fn delete(&self, key: &ObjectKey) -> rtdb_blob::error::Result<()> {
-        self.complete("object.delete", Some(key)).await?;
-        self.store.delete(key).await
-    }
-}
-
-#[async_trait]
-impl ObjectStore for ScheduledObjects {
-
-    async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> {
-        self.complete("object.put", Some(name.key())).await?;
-        let stored = self.store.put_unit(name, form, bytes).await?;
-        self.complete("object.put.reply", Some(name.key())).await?;
-        Ok(stored)
-    }
-    async fn put_unit_file(&self, _: &rtdb_unit_store::unit_name::UnitName, _: rtdb_columnar::page_layout::ObjectForm, _: &Path) -> rtdb_blob::error::Result<rtdb_unit_store::StoredUnit> {
-        Err(StorageError::Task("The DST object store accepts only in-memory publications".to_owned()))
-    }
-
-}
-
-#[async_trait::async_trait]
-impl ReservedReads for ScheduledObjects {
-    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> rtdb_blob::error::Result<()> {
-        self.store.prefetch_sealed(key, expected).await
-    }
-    fn permits_shared_read_cache(&self) -> bool { self.store.permits_shared_read_cache() }
 }
 
 /// Schedule Flight exchanges at request and response delivery. HTTP/2 control

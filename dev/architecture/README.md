@@ -281,6 +281,8 @@ The layer permissions alone would admit some of them, so each is its own rule in
 
 | Source | Target | Reason |
 | --- | --- | --- |
+| `rtdb-flight-sql` | `rtdb-fold-persisted` | A protocol translator reaches database reads only through session and cell ports. |
+| `rtdb-flight-sql` | `rtdb-store` | A protocol translator reaches stored objects only through the cell. |
 | `rtdb-native-api` | `rtdb-fold-persisted` | A protocol translator reaches database reads only through session and cell ports. |
 | `rtdb-native-api` | `rtdb-store` | A protocol translator reaches stored objects only through the cell. |
 | `rtdb-ordered-index` | `rtdb-store` | Section objects are reached only through the ordered-index section media. |

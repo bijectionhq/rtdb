@@ -743,14 +743,10 @@ mod writer_scope {
     use rtdb_session::{feeds::{AdapterReadDelivery, AdapterReadGrant}};
     use rtdb_cell::PlacementAt;
     use rtdb_session::serving::Attachment;
-    use rtdb_store::PutOutcome;
-    use rtdb_store::memory::MemoryStore;
-    use rtdb_cell::records::{Resume, ScopeRef, Suspension, SuspensionRecord};
-    use rtdb_store::{register::{Cell, Db}, directory::registers::terminal::TerminalCut};
     use rtdb_cell::registers::{Registers};
     use rtdb_testkit::placed::TestCell;
     use rtdb_value::timestamp::Timestamp;
-    use rtdb_writer::{Narrowing, SeatGrant};
+    use rtdb_testkit::suspension;
     use tokio::sync::Notify;
     use uuid::Uuid;
 
@@ -941,7 +937,7 @@ mod writer_scope {
 
     #[tokio::test]
     async fn writer_epoch_mismatch_refuses_typed_reads_retained_reads_and_typed_changes() {
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = rtdb_testkit::cell::registers();
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let (running, epoch, writer) = start(Arc::new(NodeRead), &cell, &registers).await;
         define(&writer).await;
@@ -965,7 +961,7 @@ mod writer_scope {
 
     #[tokio::test]
     async fn a_read_delayed_past_writer_retirement_returns_gone_without_a_page() {
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = rtdb_testkit::cell::registers();
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedRead::default());
         let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
@@ -976,7 +972,7 @@ mod writer_scope {
         delay.ready.notified().await;
         let successor = Arc::new(Attachment::new(
             rtdb_cell::database_handle::DatabaseHandle::open(
-                cell.writer_with_grant(DATABASE, 2, SeatGrant::Serving { retired_through: epoch }).await,
+                suspension::successor(&cell, DATABASE, 2, epoch).await,
             ),
             Arc::clone(&cell.memory),
         ));
@@ -989,18 +985,7 @@ mod writer_scope {
             PlacementAt { database: DATABASE, version: successor_epoch, segment: 2 },
             permit,
         ).await.unwrap();
-        let db = Db(DATABASE);
-        let cut = TerminalCut { position: 0, time_micros: None };
-        let suspension = Suspension {
-            scope: ScopeRef { database_id: db, writer_epoch: epoch }, retry_key: vec![1; 16],
-            fence: cut, fence_head_version: epoch, frame_digest: None, sealed: None,
-        };
-        let resumed = SuspensionRecord::Resumed {
-            resume: Resume { suspension, retry_key: vec![2; 16], resumed: cut, sealed: None },
-            successor_epoch, retired_through: epoch,
-        };
-        assert!(matches!(registers.control_records().put_suspension(&Cell::new("cell"), db, None, &resumed).await.unwrap(), PutOutcome::Applied(_)));
-        writer.maintenance().restrict(Narrowing::ToErasureOnly).await.unwrap();
+        suspension::resume(&registers, writer.maintenance(), DATABASE, epoch, successor_epoch).await;
         delay.release.notify_one();
         let reply = read_outcome(pending.await.unwrap());
         assert!(matches!(reply, read_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::Suspended(_)))));
@@ -1020,7 +1005,7 @@ mod writer_scope {
         ).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
         det.block_on(async move {
-            let registers = Registers::new(Arc::new(MemoryStore::default()));
+            let registers = rtdb_testkit::cell::registers();
             let cell = TestCell::new(Arc::new(|| Timestamp(10)));
             let delay = Arc::new(DelayedRead::default());
             let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
@@ -1033,7 +1018,7 @@ mod writer_scope {
             });
             delay.ready.notified().await;
             monotonic.sleep(Duration::from_millis(log.limits.unwrap().quiet_ms)).await;
-            let successor = cell.writer_with_grant(DATABASE, 2, SeatGrant::Serving { retired_through: epoch }).await;
+            let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
             let successor_epoch = log.head().await.unwrap().version.0;
             delay.release.notify_one();
             let reply = read_outcome(pending.await.unwrap());
@@ -1052,7 +1037,7 @@ mod writer_scope {
         ).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
         det.block_on(async move {
-            let registers = Registers::new(Arc::new(MemoryStore::default()));
+            let registers = rtdb_testkit::cell::registers();
             let cell = TestCell::new(Arc::new(|| Timestamp(10)));
             let delay = Arc::new(DelayedGrant::default());
             let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
@@ -1077,7 +1062,7 @@ mod writer_scope {
 
     #[tokio::test]
     async fn a_suspend_during_a_scoped_read_refuses_delivery_on_the_same_segment() {
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = rtdb_testkit::cell::registers();
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedRead::default());
         let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
@@ -1088,12 +1073,7 @@ mod writer_scope {
         });
         delay.ready.notified().await;
         writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
-        let db = Db(DATABASE);
-        let suspending = SuspensionRecord::Suspending {
-            scope: ScopeRef { database_id: db, writer_epoch: epoch }, retry_key: vec![1; 16], retired_through: 0,
-        };
-        assert!(matches!(registers.control_records().put_suspension(&Cell::new("cell"), db, None, &suspending).await.unwrap(), PutOutcome::Applied(_)));
-        writer.maintenance().restrict(Narrowing::ToErasureOnly).await.unwrap();
+        suspension::suspend(&registers, writer.maintenance(), DATABASE, epoch).await;
         delay.release.notify_one();
         let reply = read_outcome(pending.await.unwrap());
         assert!(matches!(reply, read_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::Suspended(_)))));
@@ -1102,7 +1082,7 @@ mod writer_scope {
 
     #[tokio::test]
     async fn a_suspend_during_a_scoped_typed_change_poll_delivers_no_page() {
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = rtdb_testkit::cell::registers();
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedChanges::default());
         let (running, epoch, writer) = start_with(Arc::new(NodeRead), delay.clone(), &cell, &registers).await;
@@ -1112,12 +1092,7 @@ mod writer_scope {
         });
         delay.ready.notified().await;
         writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
-        let db = Db(DATABASE);
-        let suspending = SuspensionRecord::Suspending {
-            scope: ScopeRef { database_id: db, writer_epoch: epoch }, retry_key: vec![1; 16], retired_through: 0,
-        };
-        assert!(matches!(registers.control_records().put_suspension(&Cell::new("cell"), db, None, &suspending).await.unwrap(), PutOutcome::Applied(_)));
-        writer.maintenance().restrict(Narrowing::ToErasureOnly).await.unwrap();
+        suspension::suspend(&registers, writer.maintenance(), DATABASE, epoch).await;
         delay.release.notify_one();
         let reply = changes_outcome(pending.await.unwrap());
         assert!(matches!(reply, changes_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::Suspended(_)))));
@@ -1132,7 +1107,7 @@ mod writer_scope {
         ).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
         det.block_on(async move {
-            let registers = Registers::new(Arc::new(MemoryStore::default()));
+            let registers = rtdb_testkit::cell::registers();
             let cell = TestCell::new(Arc::new(|| Timestamp(10)));
             let delay = Arc::new(DelayedChanges::default());
             let (running, epoch, writer) = start_with(Arc::new(NodeRead), delay.clone(), &cell, &registers).await;
@@ -1144,7 +1119,7 @@ mod writer_scope {
             });
             delay.ready.notified().await;
             monotonic.sleep(Duration::from_millis(log.limits.unwrap().quiet_ms)).await;
-            let successor = cell.writer_with_grant(DATABASE, 2, SeatGrant::Serving { retired_through: epoch }).await;
+            let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
             let successor_epoch = log.head().await.unwrap().version.0;
             delay.release.notify_one();
             let reply = changes_outcome(pending.await.unwrap());
@@ -1157,7 +1132,7 @@ mod writer_scope {
 
     #[tokio::test]
     async fn a_scoped_typed_change_page_valid_at_its_final_scope_check_is_delivered() {
-        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let registers = rtdb_testkit::cell::registers();
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedChanges::default());
         let (running, epoch, _) = start_with(Arc::new(NodeRead), delay.clone(), &cell, &registers).await;
@@ -1331,7 +1306,7 @@ mod erase {
         for at in [Some(written), Some(erased_at), None] {
             assert_eq!(count(&mut client, at).await, 1, "only the kept unit's row reads at {at:?}");
         }
-        let recorded = rtdb_fold_persisted::ledger::erase_ledger::entry(cell.storage().units(), "test", DATABASE, erased_at).await.unwrap();
+        let recorded = rtdb_testkit::suspension::erase_ledger_entry(&cell, "test", DATABASE, erased_at).await;
         match status(&mut client, &erasure).await {
             erase_status_reply::Outcome::Pending(pending) => {
                 assert_eq!(pending.erased.map(|cut| (cut.position, cut.time_micros)), Some((erased_at, Some(recorded.t_e.0))));
@@ -1369,9 +1344,6 @@ mod erase {
     #[tokio::test]
     async fn while_suspended_an_erase_only_typed_submit_is_recorded_and_a_mixed_or_epoch_bound_one_is_refused_whole() {
         use rtdb_session::Adapter;
-        use rtdb_store::register::Db;
-        use rtdb_writer::{ScopeRef, SeatGrant, WriterAdmission};
-        use rtdb_store::directory::registers::terminal::TerminalCut;
 
         let running = Running::start_with_options(Some("secret"), server(), &[], None, NodeOptions::default()).await;
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
@@ -1392,15 +1364,7 @@ mod erase {
             ).await.unwrap();
             receipt.basis.position()
         };
-        let suspended_writer = cell.writer_with_grant(
-            DATABASE,
-            1,
-            SeatGrant::from_admission(WriterAdmission::Suspended {
-                scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 },
-                fence: Some(TerminalCut { position: fence, time_micros: None }),
-                retired_through: 0,
-            }),
-        ).await;
+        let suspended_writer = rtdb_testkit::suspension::suspended(&cell, DATABASE, 1, fence).await;
         let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(suspended_writer), Arc::clone(&cell.memory)));
         let epoch = serving.local_writer_epoch().await.unwrap();
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();

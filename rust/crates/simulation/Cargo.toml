@@ -11,8 +11,13 @@ description = "Deterministic inputs and effect delivery for RTDB cell tests"
 path = "src/cell.rs"
 
 [dependencies]
+rtdb-blob.workspace = true
+rtdb-columnar.workspace = true
 rtdb-effects.workspace = true
+rtdb-store.workspace = true
+rtdb-unit-store.workspace = true
 rtdb-value.workspace = true
+async-trait.workspace = true
 bytes.workspace = true
 serde_json.workspace = true
 logkeeper = { workspace = true, features = ["stream"] }
