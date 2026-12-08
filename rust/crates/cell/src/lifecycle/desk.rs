@@ -13,20 +13,22 @@
 //!
 //! It NEVER reads or seals a database head.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_store::register::UpdateOutcome;
+use rtdb_store::PutOutcome;
+use rtdb_store::directory::registers::terminal::TerminalCut;
+use rtdb_store::register::{Cell, Db, Millis, Pool, UpdateOutcome};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 
 use crate::lifecycle::source_declaration::SourceDeclaration;
 use crate::name::DatabaseName;
 use crate::records::{
-    ControlRecords, DatabaseClass, DropRecord, ForkDiscard, HistoryPolicy, LifecycleOutcome, ReceiptKey,
-    ReceiptRecord, TerminalSealEvidenceRecord,
+    ControlRecords, DatabaseClass, DropRecord, ForkDiscard, ForkDisposition, ForkName, HistoryPolicy,
+    LifecycleOutcome, ReceiptKey, ReceiptRecord, TerminalSealEvidenceRecord,
 };
 use rtdb_format::census::CensusRegister;
 use rtdb_history::lineage::ForkFilter;
@@ -66,6 +68,7 @@ impl CallerScope {
 pub enum LifecycleVerb {
     Create,
     Fork,
+    Attach,
     DiscardFork,
     Drop,
     Restore,
@@ -120,6 +123,29 @@ pub enum LifecycleRequest {
         pool: Pool,
         history_window: Option<Duration>,
         planned: Db,
+    },
+    /// First phase of a two-phase fork (`PrepareFork` / `PrepareFilteredFork`): verifies parent cut evidence
+    /// and cut time, arms reservation expiry, and prepares the unborn child without binding a pool name yet.
+    PrepareFork {
+        parent: DatabaseName,
+        parent_db: Db,
+        child: Db,
+        pool: Pool,
+        cut: TerminalCut,
+        evidence: Vec<u8>,
+        filter: Option<ForkFilter>,
+        feed_key: Vec<u8>,
+        history_window: Option<Duration>,
+        expires_at: Millis,
+    },
+    /// Second phase of a two-phase fork: binds `name` to a prepared `child` once its `reservation_receipt`
+    /// admits attaching it, claiming `ForkDisposition::Attaching -> Attached`.
+    Attach {
+        child: Db,
+        name: DatabaseName,
+        pool: Pool,
+        reservation_receipt: ReceiptKey,
+        principals: BTreeSet<String>,
     },
     DiscardFork {
         child: DatabaseName,
@@ -214,6 +240,7 @@ impl LifecycleRequest {
     pub fn name(&self) -> &DatabaseName {
         match self {
             Self::Create { name, .. }
+            | Self::Attach { name, .. }
             | Self::Drop { name, .. }
             | Self::Restore { name, .. }
             | Self::Suspend { name, .. }
@@ -226,6 +253,7 @@ impl LifecycleRequest {
             | Self::EditCensusRegister { name, .. }
             | Self::BindSource { name, .. }
             | Self::UnbindSource { name, .. } => name,
+            Self::PrepareFork { parent, .. } => parent,
             Self::Fork { child, .. } | Self::DiscardFork { child, .. } => child,
         }
     }
@@ -234,6 +262,8 @@ impl LifecycleRequest {
         match self {
             Self::Create { pool, .. }
             | Self::Fork { pool, .. }
+            | Self::PrepareFork { pool, .. }
+            | Self::Attach { pool, .. }
             | Self::DiscardFork { pool, .. }
             | Self::Drop { pool, .. }
             | Self::Restore { pool, .. }
@@ -253,7 +283,8 @@ impl LifecycleRequest {
     pub const fn verb(&self) -> LifecycleVerb {
         match self {
             Self::Create { .. } => LifecycleVerb::Create,
-            Self::Fork { .. } => LifecycleVerb::Fork,
+            Self::Fork { .. } | Self::PrepareFork { .. } => LifecycleVerb::Fork,
+            Self::Attach { .. } => LifecycleVerb::Attach,
             Self::DiscardFork { .. } => LifecycleVerb::DiscardFork,
             Self::Drop { .. } => LifecycleVerb::Drop,
             Self::Restore { .. } => LifecycleVerb::Restore,
@@ -274,7 +305,7 @@ impl LifecycleRequest {
     /// a restore's subject, or the database a declared loss would be succeeded from.
     pub fn rebuilds(&self) -> Option<Db> {
         match self {
-            Self::Fork { parent_db, .. } => Some(*parent_db),
+            Self::Fork { parent_db, .. } | Self::PrepareFork { parent_db, .. } => Some(*parent_db),
             Self::Restore { db, .. } | Self::DeclareLost { db, .. } => Some(*db),
             _ => None,
         }
@@ -283,6 +314,7 @@ impl LifecycleRequest {
     pub fn planned(&self) -> Option<Db> {
         match self {
             Self::Create { planned, .. } | Self::Fork { planned, .. } => Some(*planned),
+            Self::PrepareFork { child, .. } | Self::Attach { child, .. } => Some(*child),
             Self::Restore { keep_as: Some((_, kept)), .. } => Some(*kept),
             Self::DeclareLost { successor: (_, successor), .. } => Some(*successor),
             _ => None,
@@ -319,6 +351,8 @@ impl LifecycleRequest {
             Self::EditCensusRegister { .. } => 13,
             Self::BindSource { .. } => 14,
             Self::UnbindSource { .. } => 15,
+            Self::PrepareFork { .. } => 16,
+            Self::Attach { .. } => 17,
         };
         h.update([tag]);
         h.update(self.name().as_str().as_bytes());
@@ -426,6 +460,23 @@ impl LifecycleRequest {
             Self::UnbindSource { db, .. } => {
                 h.update(db.0.as_bytes());
             }
+            Self::PrepareFork { parent_db, child, cut, evidence, filter, feed_key, history_window, expires_at, .. } => {
+                h.update(parent_db.0.as_bytes());
+                h.update(child.0.as_bytes());
+                json(&mut h, cut)?;
+                h.update((evidence.len() as u64).to_be_bytes());
+                h.update(evidence);
+                json(&mut h, filter)?;
+                h.update((feed_key.len() as u64).to_be_bytes());
+                h.update(feed_key);
+                window(&mut h, *history_window);
+                h.update(expires_at.to_be_bytes());
+            }
+            Self::Attach { child, reservation_receipt, principals, .. } => {
+                h.update(child.0.as_bytes());
+                json(&mut h, reservation_receipt)?;
+                json(&mut h, principals)?;
+            }
         }
         Ok(h.finalize().into())
     }
@@ -452,6 +503,17 @@ pub enum LifecycleAct {
         claim: IdClaim,
     },
     Fork { child: DatabaseName, db: Db, parent: Db, cut_position: u64, filter: Option<ForkFilter>, window: Duration },
+    PrepareFork {
+        parent: Db,
+        child: Db,
+        cut: TerminalCut,
+        evidence: Vec<u8>,
+        filter: Option<ForkFilter>,
+        feed_key: Vec<u8>,
+        window: Duration,
+        expires_at: Millis,
+    },
+    Attach { name: DatabaseName, db: Db },
     DiscardFork { child: Db, order: ForkDiscard },
     Drop { name: DatabaseName, db: Db, record: DropRecord, scope: DropScope },
     Restore { name: DatabaseName, db: Db, target_position: u64, keep_as: Option<(DatabaseName, Db)>, window: Duration },
@@ -627,6 +689,43 @@ impl LifecycleDesk {
                     window,
                 }
             }
+            LifecycleRequest::PrepareFork {
+                parent_db, child, cut, evidence, filter, feed_key, history_window, expires_at, ..
+            } => {
+                if parent_db == child {
+                    return Err(Anomaly::incorrect("rtdb.multi/fork", "A fork requires a distinct child database"));
+                }
+                if let Some(filter) = filter {
+                    super::admit_fork_filter(filter)?;
+                    if cut.time_micros.is_none() {
+                        return Err(Anomaly::incorrect(
+                            "rtdb.multi/fork-evidence",
+                            "A filtered fork requires an exact cut time",
+                        ));
+                    }
+                }
+                let window = self.policy.resolve(*history_window)?;
+                if self.records.fork_disposition(&pool, *child).await?.is_some_and(|state| {
+                    matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
+                }) {
+                    return Err(Anomaly::new(
+                        AnomalyCategory::Conflict,
+                        "rtdb.multi/fork-discard-selected",
+                        "Discard owns the reserved fork",
+                    ));
+                }
+                LifecycleAct::PrepareFork {
+                    parent: *parent_db,
+                    child: *child,
+                    cut: *cut,
+                    evidence: evidence.clone(),
+                    filter: filter.clone(),
+                    feed_key: feed_key.clone(),
+                    window,
+                    expires_at: *expires_at,
+                }
+            }
+            LifecycleRequest::Attach { child, name, .. } => LifecycleAct::Attach { name: name.clone(), db: *child },
             LifecycleRequest::DiscardFork { db, order, .. } => LifecycleAct::DiscardFork { child: *db, order: *order },
             LifecycleRequest::EditHistoryWindow { name, db, window, .. } => {
                 self.policy.check(*window)?;
@@ -764,6 +863,9 @@ impl LifecycleDesk {
         }
         // A receipt this admission did not create is a retry: its create's id was claimed by an earlier attempt.
         let act = if created_fresh { act } else { act.retried() };
+        if let LifecycleRequest::Attach { child, name, reservation_receipt, principals, .. } = &request {
+            self.claim_attach(caller, &pool, *child, name, reservation_receipt, principals, confirmed_watermark).await?;
+        }
 
         // Dispatch typed Act to the holding pool node; if a concurrent retry won `finish_receipt`,
         // answer from the recorded receipt rather than the losing caller's outcome.
@@ -844,26 +946,191 @@ impl LifecycleDesk {
     /// route sends to the source still finds the name bound. A retry re-drives every step, each
     /// idempotent against what it finds.
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
-        let LifecycleAct::MovePool { name, db, to_pool } = act else {
-            return self.dispatcher.dispatch(pool, act).await;
+        match act {
+            LifecycleAct::MovePool { name, db, to_pool } => {
+                let moved = self
+                    .dispatcher
+                    .dispatch(pool, LifecycleAct::MovePool { name: name.clone(), db, to_pool: to_pool.clone() })
+                    .await?;
+                if !matches!(&moved, LifecycleOutcome::Moved { to_pool: moved_to, .. } if *moved_to == to_pool) {
+                    return Ok(moved);
+                }
+                let adopted = self
+                    .dispatcher
+                    .dispatch(&to_pool, LifecycleAct::Adopt { name: name.clone(), db, from_pool: pool.clone() })
+                    .await?;
+                if !matches!(&adopted, LifecycleOutcome::Moved { to_pool: adopted_in, .. } if *adopted_in == to_pool) {
+                    return Ok(adopted);
+                }
+                self.records.move_route(&self.cell, name.as_str(), pool, &to_pool, db).await?;
+                self.dispatcher.dispatch(pool, LifecycleAct::MarkMoved { name, db, to_pool }).await?;
+                Ok(adopted)
+            }
+            LifecycleAct::Attach { name, db } => self.complete_attach(pool, name, db).await,
+            other => self.dispatcher.dispatch(pool, other).await,
+        }
+    }
+
+    /// Claims `ForkDisposition::Attaching { binding }` for `child` after verifying that the
+    /// `reservation_receipt` belongs to `caller`, has not expired past `watermark`, and admits
+    /// attaching `child`.
+    #[allow(clippy::too_many_arguments)]
+    async fn claim_attach(
+        &self,
+        caller: &CallerScope,
+        pool: &Pool,
+        child: Db,
+        name: &DatabaseName,
+        reservation_receipt: &ReceiptKey,
+        principals: &BTreeSet<String>,
+        watermark: i64,
+    ) -> Result<()> {
+        let binding = ForkName { name: name.as_str().to_owned(), principals: principals.clone() };
+        let state = match self.records.fork_disposition(pool, child).await? {
+            Some(existing) => existing.value,
+            None => {
+                if reservation_receipt.principal != caller.principal() {
+                    return Err(Anomaly::new(
+                        AnomalyCategory::Forbidden,
+                        "rtdb.auth/access-denied",
+                        "Caller does not own this fork reservation",
+                    ));
+                }
+                if reservation_receipt.issued_at_millis <= watermark {
+                    return Err(Anomaly::new(
+                        AnomalyCategory::Conflict,
+                        "rtdb.multi/fork-never-admitted",
+                        "Fork reservation receipt has expired",
+                    ));
+                }
+                let receipt = self
+                    .records
+                    .receipts()
+                    .read(&self.records.receipt_key(pool, reservation_receipt)?)
+                    .await?
+                    .map(|tagged| tagged.value);
+                let admitted = receipt.is_some_and(|record| {
+                    record.planned == Some(child)
+                        && record.outcome.as_ref().is_some_and(|outcome| outcome.admits_fork(child))
+                });
+                if !admitted {
+                    return Err(Anomaly::new(
+                        AnomalyCategory::Conflict,
+                        "rtdb.multi/fork-never-admitted",
+                        "Fork reservation has no admitted fork receipt for this child",
+                    ));
+                }
+                let claim = ForkDisposition::Attaching { binding: binding.clone() };
+                match self.records.put_fork_disposition(pool, child, None, &claim).await? {
+                    PutOutcome::Applied(_) => claim,
+                    PutOutcome::Conflict => self
+                        .records
+                        .fork_disposition(pool, child)
+                        .await?
+                        .map(|existing| existing.value)
+                        .ok_or_else(|| {
+                            Anomaly::new(
+                                AnomalyCategory::Unavailable,
+                                rtdb_store::register::OUTCOME_UNKNOWN,
+                                "Fork disposition moved under attach; retry",
+                            )
+                        })?,
+                }
+            }
         };
-        let moved = self
-            .dispatcher
-            .dispatch(pool, LifecycleAct::MovePool { name: name.clone(), db, to_pool: to_pool.clone() })
-            .await?;
-        if !matches!(&moved, LifecycleOutcome::Moved { to_pool: moved_to, .. } if *moved_to == to_pool) {
-            return Ok(moved);
+        match state {
+            ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                "rtdb.multi/fork-discard-selected",
+                "Discard owns the reserved fork",
+            )),
+            ForkDisposition::Attaching { binding: prior } | ForkDisposition::Attached { binding: prior, .. }
+                if prior == binding =>
+            {
+                Ok(())
+            }
+            ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } => Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                "rtdb.multi/retry-conflict",
+                "Fork reservation is already attached under another binding",
+            )),
         }
-        let adopted = self
-            .dispatcher
-            .dispatch(&to_pool, LifecycleAct::Adopt { name: name.clone(), db, from_pool: pool.clone() })
-            .await?;
-        if !matches!(&adopted, LifecycleOutcome::Moved { to_pool: adopted_in, .. } if *adopted_in == to_pool) {
-            return Ok(adopted);
+    }
+
+    /// Dispatches `LifecycleAct::Attach` when `ForkDisposition::Attaching` stands, then advances it to
+    /// `ForkDisposition::Attached`; if already `Attached`, reads `ForkBirth` without re-dispatching.
+    async fn complete_attach(&self, pool: &Pool, name: DatabaseName, child: Db) -> Result<LifecycleOutcome> {
+        let prior = self.records.fork_disposition(pool, child).await?.ok_or_else(|| {
+            Anomaly::new(
+                AnomalyCategory::Unavailable,
+                rtdb_store::register::OUTCOME_UNKNOWN,
+                "Fork disposition vanished before attach dispatch; retry",
+            )
+        })?;
+        let binding = match prior.value {
+            ForkDisposition::Attached { binding, writer_epoch } if binding.name == name.as_str() => {
+                let LifecycleReadAnswer::ForkBirth(birth_bytes) =
+                    self.dispatcher.read(pool, LifecycleRead::ForkBirth { child }).await?
+                else {
+                    return Err(Anomaly::fault("rtdb.multi/read-answer", "ForkBirth read answered another variant"));
+                };
+                return Ok(LifecycleOutcome::Created {
+                    database: child,
+                    writer_epoch,
+                    pool: pool.clone(),
+                    birth_bytes: birth_bytes.unwrap_or_default(),
+                });
+            }
+            ForkDisposition::Attaching { binding } if binding.name == name.as_str() => binding,
+            ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => {
+                return Err(Anomaly::new(
+                    AnomalyCategory::Conflict,
+                    "rtdb.multi/fork-discard-selected",
+                    "Discard owns the reserved fork",
+                ));
+            }
+            _ => {
+                return Err(Anomaly::new(
+                    AnomalyCategory::Conflict,
+                    "rtdb.multi/retry-conflict",
+                    "Fork disposition changed under attach",
+                ));
+            }
+        };
+        let outcome = self.dispatcher.dispatch(pool, LifecycleAct::Attach { name, db: child }).await?;
+        let LifecycleOutcome::Created { database, mut writer_epoch, pool: created_pool, birth_bytes } = outcome else {
+            return Ok(outcome);
+        };
+        let current = self.records.fork_disposition(pool, child).await?.ok_or_else(|| {
+            Anomaly::new(
+                AnomalyCategory::Unavailable,
+                rtdb_store::register::OUTCOME_UNKNOWN,
+                "Fork disposition vanished during attach; retry",
+            )
+        })?;
+        match current.value {
+            ForkDisposition::Attaching { binding: held } if held == binding => {
+                let next = ForkDisposition::Attached { binding, writer_epoch };
+                if self.records.put_fork_disposition(pool, child, Some(&current.tag), &next).await? == PutOutcome::Conflict {
+                    return Err(Anomaly::new(
+                        AnomalyCategory::Unavailable,
+                        rtdb_store::register::OUTCOME_UNKNOWN,
+                        "Fork disposition moved while finalizing attach; retry",
+                    ));
+                }
+            }
+            ForkDisposition::Attached { binding: held, writer_epoch: recorded_epoch } if held == binding => {
+                writer_epoch = recorded_epoch;
+            }
+            _ => {
+                return Err(Anomaly::new(
+                    AnomalyCategory::Conflict,
+                    "rtdb.multi/retry-conflict",
+                    "Fork disposition changed under attach",
+                ));
+            }
         }
-        self.records.move_route(&self.cell, name.as_str(), pool, &to_pool, db).await?;
-        self.dispatcher.dispatch(pool, LifecycleAct::MarkMoved { name, db, to_pool }).await?;
-        Ok(adopted)
+        Ok(LifecycleOutcome::Created { database, writer_epoch, pool: created_pool, birth_bytes })
     }
 }
 
@@ -915,7 +1182,7 @@ mod tests {
             let mut claims = self.0.lock();
             claims.push(claim);
             if claims.len() == 1 {
-                return Err(Anomaly::unavailable("the first attempt's answer was lost"));
+                return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.test/unavailable", "the first attempt's answer was lost"));
             }
             Ok(LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: pool.clone(), birth_bytes: Vec::new() })
         }

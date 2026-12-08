@@ -142,6 +142,19 @@ pub struct BindSource {
     pub cursor: Option<Cursor>,
 }
 
+/// A two-phase fork preparation: signed parent cut evidence, optional key-range filter, birth feed key,
+/// child history window and reservation expiry (Pass C §3.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PreparedFork {
+    pub parent: Db,
+    pub cut: TerminalCut,
+    pub evidence: Vec<u8>,
+    pub filter: Option<ForkFilter>,
+    pub feed_key: Vec<u8>,
+    pub window: Duration,
+    pub expires_at: rtdb_store::register::Millis,
+}
+
 /// What a birth seals: the database is born `Cold` with no writer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BirthPlan {
@@ -207,6 +220,9 @@ pub trait HeadAuthority: Send + Sync {
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome>;
     /// Births `db` (`Heads::birth` → `Cold`); create-only, so a retry answers the birth that stands.
     async fn birth(&self, db: Db, plan: BirthPlan) -> Result<Born>;
+    /// Prepares a two-phase fork child (`PrepareFork` / `PrepareFilteredFork`): verifies parent cut
+    /// evidence and time, arms fork expiry and stages the child's `Cold{ForkRoot}` without binding a name.
+    async fn prepare_fork(&self, child: Db, fork: PreparedFork) -> Result<Born>;
     /// Refuses an id anything ever used, read fresh: a head (an ended one is `PLANNED_ENDED`), a disposal
     /// tombstone, or a birth root no head followed.
     async fn require_unclaimed(&self, db: Db) -> Result<()>;
@@ -590,7 +606,7 @@ mod tests {
             if !position.is_cover() && *self.fail_next_exact_report.lock() {
                 *self.fail_next_exact_report.lock() = false;
                 self.events.lock().push(format!("exact-failed:v{}", position.head_version));
-                return Box::pin(async { Err(Anomaly::unavailable("injected exact report failure")) });
+                return Box::pin(async { Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.test/unavailable", "injected exact report failure")) });
             }
             let label = if position.is_cover() {
                 format!("cover:v{}", position.head_version)
@@ -649,7 +665,7 @@ mod tests {
                     if *self.fail_next_seat.lock() {
                         *self.fail_next_seat.lock() = false;
                         self.events.lock().push(format!("seat-failed:e{writer_epoch}"));
-                        return Err(Anomaly::unavailable("injected seat failure"));
+                        return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.test/unavailable", "injected seat failure"));
                     }
                     assert_eq!(state.0, expected_version, "seat expected_version mismatch");
                     state.0 += 1;
@@ -695,6 +711,19 @@ mod tests {
                 self.events.lock().push(format!("birth:{db}"));
             }
             Ok(Born { version: 1, lsn: 0, writer_epoch: 1, birth_bytes: db.0.as_bytes().to_vec() })
+        }
+
+        async fn prepare_fork(&self, child: Db, fork: PreparedFork) -> Result<Born> {
+            self.birth(
+                child,
+                BirthPlan::Forked {
+                    parent: fork.parent,
+                    cut_position: fork.cut.position,
+                    filter: fork.filter,
+                    window: fork.window,
+                },
+            )
+            .await
         }
 
         async fn require_unclaimed(&self, db: Db) -> Result<()> {
@@ -801,7 +830,7 @@ mod tests {
             if *self.fail_next_hygiene.lock() {
                 *self.fail_next_hygiene.lock() = false;
                 self.events.lock().push("hygiene-failed".into());
-                return Err(Anomaly::unavailable("injected hygiene failure"));
+                return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.test/unavailable", "injected hygiene failure"));
             }
             self.events.lock().push("hygiene".into());
             Ok(())

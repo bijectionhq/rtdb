@@ -15,7 +15,9 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use rtdb_format::census::CensusRegister;
 
-use super::{BindSource, BirthPlan, Born, LifecycleActs, NameWrite, PostSealRecord, SealOp, SealOutcome, SealPlan};
+use super::{
+    BindSource, BirthPlan, Born, LifecycleActs, NameWrite, PostSealRecord, PreparedFork, SealOp, SealOutcome, SealPlan,
+};
 use crate::lifecycle::source_declaration::SourceDeclaration;
 use crate::decide::LossEvidence;
 use crate::due::{Disposition, DueSet, EndDisposition};
@@ -71,6 +73,10 @@ impl LifecycleActs {
             LifecycleAct::Fork { child, db, parent, cut_position, filter, window } => {
                 self.fork(parent, db, &child, cut_position, filter, window).await
             }
+            LifecycleAct::PrepareFork { parent, child, cut, evidence, filter, feed_key, window, expires_at } => {
+                self.prepare_fork(child, PreparedFork { parent, cut, evidence, filter, feed_key, window, expires_at }).await
+            }
+            LifecycleAct::Attach { name, db } => self.attach(db, &name).await,
             LifecycleAct::DiscardFork { child, order } => self.discard_fork(child, order).await,
             LifecycleAct::Drop { name, db, record, scope } => self.drop_database(db, &name, record, scope).await,
             LifecycleAct::Restore { db, target_position, keep_as, window, .. } => {
@@ -237,6 +243,124 @@ impl LifecycleActs {
             writer_epoch: born.writer_epoch,
             pool: self.pool.clone(),
             birth_bytes: born.birth_bytes,
+        })
+    }
+
+    /// Two-phase fork preparation (`PrepareFork` / `PrepareFilteredFork`): verifies parent cut evidence and
+    /// cut time, arms fork expiry, stages and adopts `child`'s `Cold{ForkRoot}` under `child`'s turn, records
+    /// its create-only birth binding without binding a pool name yet (`Attach` binds it), and reports the
+    /// parked exact set before returning.
+    pub async fn prepare_fork(&self, child: Db, fork: PreparedFork) -> Result<LifecycleOutcome> {
+        if fork.parent == child {
+            return Err(Anomaly::incorrect("rtdb.multi/fork", "A fork requires a distinct child database"));
+        }
+        if let Some(filter) = &fork.filter {
+            admit_fork_filter(filter)?;
+            if fork.cut.time_micros.is_none() {
+                return Err(Anomaly::incorrect(
+                    "rtdb.multi/fork-evidence",
+                    "A filtered fork requires an exact cut time",
+                ));
+            }
+        }
+        self.records.require_rebuildable(&self.cell, fork.parent).await?;
+        let prepared = {
+            let tenancy = self.residency.tenancy(child);
+            let _turn = tenancy.lock_turn().await;
+            self.prepare_fork_under_turn(child, fork).await
+        };
+        self.residency.prune_if_released(child);
+        prepared
+    }
+
+    async fn prepare_fork_under_turn(&self, child: Db, fork: PreparedFork) -> Result<LifecycleOutcome> {
+        if self.records.fork_disposition(&self.pool, child).await?.is_some_and(|state| {
+            matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
+        }) {
+            return Err(Anomaly::gone("Discard owns the reserved fork"));
+        }
+        let parent = fork.parent;
+        let cut = fork.cut;
+        let expected_feed_key = rtdb_log::feed_key::at_birth(&fork.feed_key, child.0);
+        let born = self.heads.prepare_fork(child, fork).await?;
+        let named = NamedRecord {
+            feed_key: expected_feed_key.clone(),
+            fork_source: Some(ForkSource { parent, cut }),
+            ..NamedRecord::new(child.to_string())
+        };
+        match self.records.create_named(&self.cell, child, &named).await? {
+            PutOutcome::Applied(_) => {}
+            PutOutcome::Conflict => {
+                let bound = self.records.named(&self.cell, child).await?.map(|tagged| tagged.value);
+                if bound.as_ref().is_none_or(|bound| {
+                    bound.fork_source != named.fork_source || bound.feed_key != expected_feed_key
+                }) {
+                    return Err(birth_conflict(child));
+                }
+            }
+        }
+        let exact = self.heads.derive(child, Disposition::Parked).await?;
+        self.due_reporter.report(child.0, crate::due::ReportPosition::sealed(born.version, born.lsn), &exact).await?;
+        self.heads.run_hygiene(child).await?;
+        Ok(LifecycleOutcome::Forked {
+            child,
+            parent,
+            writer_epoch: born.writer_epoch,
+            pool: self.pool.clone(),
+            birth_bytes: born.birth_bytes,
+        })
+    }
+
+    /// Second phase of a two-phase fork: binds `name` to the prepared fork `db` under `db`'s turn, claiming
+    /// its route, after checking that discard does not own it and that `db` has not ended; if `db` ended
+    /// before its name bound, unbinds it and refuses.
+    pub async fn attach(&self, db: Db, name: &DatabaseName) -> Result<LifecycleOutcome> {
+        let attached = {
+            let tenancy = self.residency.tenancy(db);
+            let _turn = tenancy.lock_turn().await;
+            self.attach_under_turn(db, name).await
+        };
+        self.residency.prune_if_released(db);
+        attached
+    }
+
+    async fn attach_under_turn(&self, db: Db, name: &DatabaseName) -> Result<LifecycleOutcome> {
+        if self.records.fork_disposition(&self.pool, db).await?.is_some_and(|state| {
+            matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
+        }) {
+            return Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                "rtdb.multi/fork-discard-selected",
+                "Discard owns the reserved fork",
+            ));
+        }
+        let Some(before) = self.heads.head_view(db).await? else {
+            return Err(Anomaly::new(
+                AnomalyCategory::NotFound,
+                "rtdb.multi/unknown-database",
+                format!("{db} does not exist"),
+            ));
+        };
+        if before.standing.is_ended() {
+            return Err(ended(db));
+        }
+        self.records.bind_name(&self.cell, &self.pool, name.as_str(), db, RouteClaim::Claim).await?;
+        let after = self.heads.head_view(db).await?;
+        if after.as_ref().is_none_or(|head| head.standing.is_ended()) {
+            self.records.drop_name(&self.pool, name.as_str(), db).await?;
+            return Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                "rtdb.multi/lifecycle-conflict",
+                format!("{name}: the fork ended before its name bound; retry"),
+            ));
+        }
+        let birth_bytes = self.heads.fork_birth(db).await?.unwrap_or_default();
+        self.heads.run_hygiene(db).await?;
+        Ok(LifecycleOutcome::Created {
+            database: db,
+            writer_epoch: before.writer_epoch,
+            pool: self.pool.clone(),
+            birth_bytes,
         })
     }
 

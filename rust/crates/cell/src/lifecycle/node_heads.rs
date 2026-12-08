@@ -15,7 +15,7 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use rtdb_format::census::CensusRegister;
 
-use super::acts::{BindSource, BirthPlan, Born, HeadAuthority, SealOp, SealOutcome, WriterSeat};
+use super::acts::{BindSource, BirthPlan, Born, HeadAuthority, PreparedFork, SealOp, SealOutcome, WriterSeat};
 use super::desk::HeadView;
 use super::restore_points::RestorePoints;
 use rtdb_store::directory::registers::terminal::TerminalCut;
@@ -130,6 +130,10 @@ impl HeadAuthority for NodeHeads {
 
     async fn birth(&self, db: Db, plan: BirthPlan) -> Result<Born> {
         self.seats.birth(db, &plan).await
+    }
+
+    async fn prepare_fork(&self, child: Db, fork: PreparedFork) -> Result<Born> {
+        self.seats.prepare_fork(child, &fork).await
     }
 
     async fn require_unclaimed(&self, db: Db) -> Result<()> {

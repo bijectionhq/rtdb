@@ -1137,6 +1137,7 @@ pub(crate) async fn keep_parked_seal(registers: &Registers, cell: &Cell, db: Db,
     }
 }
 
+mod fork;
 mod quarantine;
 
 pub use quarantine::{QUARANTINE_EVIDENCE, QUARANTINE_OUTSIDE_BOUND};
