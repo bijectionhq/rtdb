@@ -230,7 +230,7 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
                 let input_type = expression.argument.as_ref().map(|argument| type_of(argument, &input)).transpose()?.unwrap_or(L::Nothing);
                 if let Some(filter) = &expression.filter { type_of(filter, &input)?; }
                 for order in &expression.order_by { type_of(&order.expr, &input)?; }
-                let types = crate::AggregateTypes::derive(expression, input_type, groups.is_empty(), emitter.mode)?;
+                let types = crate::reduction::aggregate_types(expression, input_type, groups.is_empty(), emitter.mode)?;
                 fields.push(field_type(&expression.field, types.output_type().clone()));
                 aggregates.push(types);
             }

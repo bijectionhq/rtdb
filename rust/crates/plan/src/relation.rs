@@ -224,6 +224,28 @@ impl AggregateFunction {
     pub fn retained_bytes(&self) -> Result<usize> {
         Ok(std::mem::size_of::<Self>())
     }
+    /// Returns the catalog identity whose `AggregateDef` owns this aggregate's typing and reduction.
+    pub fn id(&self) -> rtdb_lang::AggregateId {
+        use rtdb_lang::AggregateId as I;
+        match self {
+            Self::Count => I::Count,
+            Self::CountStar => I::CountStar,
+            Self::Sum => I::Sum,
+            Self::Average => I::Avg,
+            Self::Min => I::Min,
+            Self::Max => I::Max,
+            Self::VariancePopulation => I::VarPop,
+            Self::VarianceSample => I::VarSamp,
+            Self::StddevPopulation => I::StddevPop,
+            Self::StddevSample => I::StddevSamp,
+            Self::Every => I::BoolAnd,
+            Self::Any => I::BoolOr,
+            Self::ArrayAgg => I::ArrayAgg,
+            Self::VecAgg => I::VecAgg,
+            Self::Percentile { kind: PercentileKind::Continuous, .. } => I::PercentileCont,
+            Self::Percentile { kind: PercentileKind::Discrete, .. } => I::PercentileDisc,
+        }
+    }
     /// Returns the canonical factory symbol used by plan descriptions.
     pub fn name(&self) -> &str {
         match self {

@@ -112,23 +112,51 @@ fn avg_or_stat_output(_input: &LogicalType, _grouped: bool, _filtered: bool) -> 
     Ok(LogicalType::Scalar(ScalarType::F64).maybe())
 }
 
+/// `MIN`/`MAX` over incomparable legs, or over a type with no total order, is a bind error.
 fn min_max_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
-    Ok(LogicalType::least_upper_bound(std::slice::from_ref(input))
-        .unwrap_or_else(|| input.clone())
-        .maybe())
+    use LogicalType as T;
+    use ScalarType as S;
+    match LogicalType::least_upper_bound(std::slice::from_ref(input)) {
+        None => {
+            let form = input.type_form()?;
+            let data = rtdb_format::diagnostics::vector_type_data(&form)?;
+            Err(Anomaly::incorrect(
+                "rtdb.query-operators/incomparable-min-max-types",
+                format!("Incomparable types in min/max aggregate: #xt/type {form}"),
+            )
+            .with_context("from-type", data))
+        }
+        Some(ty @ (T::Nothing | T::Null | T::Scalar(
+            S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64 | S::F16 | S::F32 | S::F64
+            | S::Decimal { .. } | S::Duration(_) | S::DateDay | S::DateMilli | S::Timestamp { .. } | S::Time { .. }
+            | S::Utf8 | S::Binary | S::Keyword | S::Uri,
+        ))) => Ok(ty.maybe()),
+        Some(ty) => {
+            let code = "rtdb.query-operators/unsupported-min-max-type";
+            let Ok(form) = ty.type_form() else {
+                return Err(Anomaly::unsupported(code, format!("Unsupported type in min/max aggregate: {ty:?}")));
+            };
+            let data = rtdb_format::diagnostics::column_type_data(&form)?;
+            Err(Anomaly::unsupported(code, format!("Unsupported type in min/max aggregate: {form}"))
+                .with_context("unsupported-type", data))
+        }
+    }
 }
 
 fn bool_agg_output(_input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
     Ok(LogicalType::Scalar(ScalarType::Bool).maybe())
 }
 
-fn array_agg_output(input: &LogicalType, grouped: bool, _filtered: bool) -> Result<LogicalType> {
+/// An ungrouped or filtered `ARRAY_AGG` may see no row, so its list is nullable.
+fn array_agg_output(input: &LogicalType, grouped: bool, filtered: bool) -> Result<LogicalType> {
     let list = LogicalType::list(input.clone());
-    Ok(if grouped { list } else { list.maybe() })
+    Ok(if grouped && !filtered { list } else { list.maybe() })
 }
 
-fn vec_agg_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
-    Ok(LogicalType::list(input.clone()))
+/// `VEC_AGG` yields an empty list over no row, so only a filter makes it nullable.
+fn vec_agg_output(input: &LogicalType, _grouped: bool, filtered: bool) -> Result<LogicalType> {
+    let list = LogicalType::list(input.clone());
+    Ok(if filtered { list.maybe() } else { list })
 }
 
 fn percentile_disc_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
@@ -474,4 +502,32 @@ pub fn builtin_aggregates() -> Vec<AggregateDef> {
             new_reducer: |_| Ok(Box::new(ListReducer { empty_as_null: true, values: Vec::new() })),
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scalar(ty: ScalarType) -> LogicalType { LogicalType::Scalar(ty) }
+
+    #[test]
+    fn min_max_over_incomparable_legs_is_a_bind_error() {
+        let mixed = LogicalType::join_all(&[scalar(ScalarType::I64), scalar(ScalarType::Utf8)]);
+        let error = output_type_for(AggregateId::Min, &mixed, true, false).unwrap_err();
+        assert_eq!(error.code, "rtdb.query-operators/incomparable-min-max-types");
+        let error = output_type_for(AggregateId::Max, &scalar(ScalarType::Bool), true, false).unwrap_err();
+        assert_eq!(error.code, "rtdb.query-operators/unsupported-min-max-type");
+        assert_eq!(output_type_for(AggregateId::Max, &scalar(ScalarType::I32), true, false).unwrap(), scalar(ScalarType::I32).maybe());
+    }
+
+    #[test]
+    fn list_aggregates_are_nullable_when_ungrouped_or_filtered() {
+        let input = scalar(ScalarType::I64);
+        let list = LogicalType::list(input.clone());
+        assert_eq!(output_type_for(AggregateId::ArrayAgg, &input, true, false).unwrap(), list);
+        assert_eq!(output_type_for(AggregateId::ArrayAgg, &input, false, false).unwrap(), list.clone().maybe());
+        assert_eq!(output_type_for(AggregateId::ArrayAgg, &input, true, true).unwrap(), list.clone().maybe());
+        assert_eq!(output_type_for(AggregateId::VecAgg, &input, false, false).unwrap(), list);
+        assert_eq!(output_type_for(AggregateId::VecAgg, &input, true, true).unwrap(), list.maybe());
+    }
 }

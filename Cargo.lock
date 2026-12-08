@@ -5200,6 +5200,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-effects",
+ "rtdb-format",
  "rtdb-geometry",
  "rtdb-sql-syntax",
  "rtdb-value",

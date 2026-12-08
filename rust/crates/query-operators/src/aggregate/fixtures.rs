@@ -158,7 +158,7 @@ impl EmittedRelation {
         let runtime = crate::EmittedRelation::emit(rtdb_plan::PhysicalNode::lower(Arc::clone(&relation)), parameters, memory, mode)?;
         let RelationNode::Aggregate { aggregates, groups, .. } = relation.node() else { unreachable!("the fixture emits an aggregate") };
         let types = runtime.aggregates()?.iter().zip(aggregates).map(|(ty, expression)|
-            AggregateTypes::derive(expression, ty.input().clone(), groups.is_empty(), mode)).collect::<Result<_>>()?;
+            crate::reduction::aggregate_types(expression, ty.input().clone(), groups.is_empty(), mode)).collect::<Result<_>>()?;
         Ok(Arc::new(Self { runtime, types }))
     }
 }

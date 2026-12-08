@@ -17,57 +17,24 @@ use rtdb_value::{
 
 pub struct AggregateTypes { input: LogicalType, declared_output: LogicalType, output: LogicalType }
 
+/// Types one aggregate through its single `AggregateDef` (`rtdb_lang::aggregate::output_type_for`).
+/// `ArrowFields` mode types the runtime input; `Execution` mode types the plan's declared argument,
+/// except that list aggregates keep the join of both, and only `Execution` counts a filter.
+pub(crate) fn aggregate_types(expression: &AggregateExpr, input: LogicalType, global: bool, mode: EmissionMode) -> Result<AggregateTypes> {
+    let declared = match mode {
+        EmissionMode::ArrowFields => input.clone(),
+        EmissionMode::Execution => expression.argument.as_ref().map_or(LogicalType::Nothing, rtdb_plan::Expr::data_type),
+    };
+    let typed = match expression.function {
+        AggregateFunction::ArrayAgg | AggregateFunction::VecAgg => declared.join(&input),
+        _ => declared,
+    };
+    let filtered = matches!(mode, EmissionMode::Execution) && expression.filter.is_some();
+    let output = rtdb_lang::aggregate::output_type_for(expression.function.id(), &typed, !global, filtered)?;
+    Ok(AggregateTypes { input, output: mode.field_type(&output), declared_output: output })
+}
+
 impl AggregateTypes {
-    pub fn derive(expression: &AggregateExpr, input: LogicalType, global: bool, mode: EmissionMode) -> Result<Self> {
-        use AggregateFunction as A;
-        use LogicalType as T;
-        use ScalarType as S;
-        let declared_input = match mode {
-            EmissionMode::ArrowFields => input.clone(),
-            EmissionMode::Execution => expression.argument.as_ref().map_or(T::Nothing, rtdb_plan::Expr::data_type),
-        };
-        let promoted = || T::least_upper_bound(std::slice::from_ref(&declared_input))
-            .ok_or_else(|| rtdb_value::error::Anomaly::incorrect("rtdb.query-operators/incomparable-aggregate-types", format!("Cannot compute {:?} over {declared_input:?}", expression.function)));
-        let output = match expression.function {
-            A::Count | A::CountStar => T::Scalar(S::I64),
-            A::VariancePopulation | A::VarianceSample | A::StddevPopulation | A::StddevSample => T::Scalar(S::F64).maybe(),
-            A::Every | A::Any => T::Scalar(S::Bool).maybe(),
-            A::Percentile { kind: PercentileKind::Continuous, .. } => T::Scalar(S::F64).maybe(),
-            A::Percentile { kind: PercentileKind::Discrete, .. } => declared_input.clone().maybe(),
-            A::ArrayAgg | A::VecAgg => {
-                let list = T::list(declared_input.join(&input));
-                if (global && expression.function == A::ArrayAgg) || (matches!(mode, EmissionMode::Execution) && expression.filter.is_some()) {
-                    list.maybe()
-                } else { list }
-            }
-            A::Sum => promoted()?.maybe(),
-            A::Average => match promoted()? {
-                ty @ T::Scalar(S::Duration(_)) => ty.maybe(),
-                T::Nothing | T::Null | T::Scalar(S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64 | S::F16 | S::F32 | S::F64 | S::Decimal { .. }) => T::Scalar(S::F64).maybe(),
-                _ => return Err(invalid("invalid-aggregate-type", "AVG requires numeric or duration input")),
-            },
-            A::Min | A::Max => match T::least_upper_bound(std::slice::from_ref(&declared_input)) {
-                None => {
-                    let form = declared_input.type_form()?;
-                    let data = rtdb_format::diagnostics::vector_type_data(&form)?;
-                    return Err(rtdb_value::error::Anomaly::incorrect("rtdb.query-operators/incomparable-min-max-types", format!("Incomparable types in min/max aggregate: #xt/type {form}"))
-                        .with_context("from-type", data));
-                }
-                Some(ty @ (T::Nothing | T::Null | T::Scalar(S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64 | S::F16 | S::F32 | S::F64 | S::Decimal { .. }
-                    | S::Duration(_) | S::DateDay | S::DateMilli | S::Timestamp { .. } | S::Time { .. } | S::Utf8 | S::Binary | S::Keyword | S::Uri))) => ty.maybe(),
-                Some(ty) => {
-                    let code = "rtdb.query-operators/unsupported-min-max-type";
-                    let Ok(form) = ty.type_form() else {
-                        return Err(rtdb_value::error::Anomaly::unsupported(code, format!("Unsupported type in min/max aggregate: {ty:?}")));
-                    };
-                    let data = rtdb_format::diagnostics::column_type_data(&form)?;
-                    return Err(rtdb_value::error::Anomaly::unsupported(code, format!("Unsupported type in min/max aggregate: {form}"))
-                        .with_context("unsupported-type", data));
-                }
-            },
-        };
-        Ok(Self { input, output: mode.field_type(&output), declared_output: output })
-    }
     pub fn input(&self) -> &LogicalType { &self.input }
     pub fn output_type(&self) -> &LogicalType { &self.output }
 }

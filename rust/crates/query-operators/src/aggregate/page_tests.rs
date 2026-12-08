@@ -1259,7 +1259,7 @@ fn primitive_cursor(execution: &TestExecution,function: AggregateFunction,declar
     let schema = Schema::new(vec![field(0,input.clone())]).unwrap();
     let argument = field(0,declared).expression();
     let mut aggregate = AggregateExpr { field: field(1,LogicalType::Null),function,argument: Some(argument),distinct: false,filter,order_by: vec![] };
-    aggregate.field.data_type = AggregateTypes::derive(&aggregate,input,true,EmissionMode::Execution).unwrap().output_type().clone();
+    aggregate.field.data_type = crate::reduction::aggregate_types(&aggregate,input,true,EmissionMode::Execution).unwrap().output_type().clone();
     cursor(execution,schema,pages.into_iter().map(|page|page.into_iter().map(|value|vec![value]).collect()).collect(),vec![],vec![aggregate],None).0
 }
 async fn primitive_result(mut cursor: AggregateCursor) -> Value {
@@ -1317,7 +1317,7 @@ fn aggregate_input_inline_extrema_and_boolean_fit_in_reserved_group_state() {
                 field: field(1, input.clone()), function,
                 argument: Some(field(0, input.clone()).expression()), distinct: false, filter: None, order_by: vec![],
             };
-            let types = AggregateTypes::derive(&aggregate, input.clone(), false, EmissionMode::Execution).unwrap();
+            let types = crate::reduction::aggregate_types(&aggregate, input.clone(), false, EmissionMode::Execution).unwrap();
             let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
             states.ensure(3).unwrap();
             let pressure = memory.reserve(memory.available_bytes()).unwrap();
@@ -1381,7 +1381,7 @@ fn signed_extrema_widen_arrow_operands_and_validate_reached_narrowing() {
     let scope = execution.scope().unwrap();
     for (function, expected) in [(AggregateFunction::Min, i64::MIN), (AggregateFunction::Max, i64::from(i16::MAX))] {
         let extrema = aggregate(function, input.clone());
-        let types = AggregateTypes::derive(&extrema, input.clone(), false, EmissionMode::Execution).unwrap();
+        let types = crate::reduction::aggregate_types(&extrema, input.clone(), false, EmissionMode::Execution).unwrap();
         assert_eq!(types.output_type(), &wide);
         let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
         states.ensure(3).unwrap();
@@ -1397,7 +1397,7 @@ fn signed_extrema_widen_arrow_operands_and_validate_reached_narrowing() {
     }
 
     let maximum = aggregate(AggregateFunction::Max, narrow);
-    let types = AggregateTypes::derive(&maximum, input, true, EmissionMode::Execution).unwrap();
+    let types = crate::reduction::aggregate_types(&maximum, input, true, EmissionMode::Execution).unwrap();
     let mut narrowed = ScalarGroups::new(&execution.context.memory).unwrap();
     let error = narrowed.aggregate(page, GroupMapping::Global(4), |_| true, 1,
         Some(0), &maximum, &types, &scope, &execution.context, &execution.context.timezone).unwrap_err();
@@ -1578,7 +1578,7 @@ fn aggregate_input_duration_sum_preserves_the_reached_null_index_and_wrapping() 
             field: field(1, output.clone()), function: AggregateFunction::Average,
             argument: Some(field(0, output.clone()).expression()), distinct: false, filter: None, order_by: vec![],
         };
-        let types = AggregateTypes::derive(&aggregate, input.clone(), true, EmissionMode::Execution).unwrap();
+        let types = crate::reduction::aggregate_types(&aggregate, input.clone(), true, EmissionMode::Execution).unwrap();
         let arrow_field = Arc::new(rtdb_columnar::to_field("c0", &input).unwrap());
         let array = Arc::new(arrow_array::DurationSecondArray::from(vec![i64::MAX]));
         let millis_field = Arc::new(rtdb_columnar::to_field("c0", &output).unwrap());
@@ -1892,7 +1892,7 @@ fn keyword_extrema_fund_winners_and_borrow_losing_and_equal_names() {
             field: field(1, ty.clone()), function, argument: Some(field(0, ty.clone()).expression()),
             distinct: false, filter: None, order_by: vec![],
         };
-        let types = AggregateTypes::derive(&aggregate, ty.clone(), false, EmissionMode::Execution).unwrap();
+        let types = crate::reduction::aggregate_types(&aggregate, ty.clone(), false, EmissionMode::Execution).unwrap();
         let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
         states.ensure(2).unwrap();
         let pressure = memory.reserve(memory.available_bytes()).unwrap();
@@ -2013,7 +2013,7 @@ fn uri_extrema_fund_replacements_and_borrow_losing_and_equal_spellings() {
             field: field(1, ty.clone()), function, argument: Some(field(0, ty.clone()).expression()),
             distinct: false, filter: None, order_by: vec![],
         };
-        let types = AggregateTypes::derive(&aggregate, ty.clone(), false, EmissionMode::Execution).unwrap();
+        let types = crate::reduction::aggregate_types(&aggregate, ty.clone(), false, EmissionMode::Execution).unwrap();
         let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
         states.ensure(1).unwrap();
         let winner = Value::Uri(winner.to_owned());
@@ -2271,7 +2271,7 @@ fn failing_duration_average_sum_does_not_start_the_count_pass() {
     let input = LogicalType::Scalar(ScalarType::Duration(TimeUnit::Millisecond)).maybe();
     let argument = field(0,input.clone()).expression();
     let aggregate = AggregateExpr { field: field(1,input.clone()),function: AggregateFunction::Average,argument: Some(argument),distinct: false,filter: None,order_by: vec![] };
-    let types = AggregateTypes::derive(&aggregate,input,true,EmissionMode::Execution).unwrap();
+    let types = crate::reduction::aggregate_types(&aggregate,input,true,EmissionMode::Execution).unwrap();
     let rows = vec![vec![Value::Duration { value: 10,unit: TimeUnit::Millisecond }], vec![Value::Null]];
     let page = ColumnBatch::from_rows(&rows, &execution.context.memory).unwrap();let scope = execution.scope().unwrap();
     let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
@@ -2362,7 +2362,7 @@ async fn arrow_wave4_numeric_aggregates_match_scalar_rows_and_float_bits() {
                 field: field(1, LogicalType::Null), function, argument: Some(input_field.expression()),
                 distinct, filter: None, order_by: vec![],
             };
-            aggregate.field.data_type = AggregateTypes::derive(&aggregate, ty.clone(), true, EmissionMode::Execution).unwrap().output_type().clone();
+            aggregate.field.data_type = crate::reduction::aggregate_types(&aggregate, ty.clone(), true, EmissionMode::Execution).unwrap().output_type().clone();
             let input = Arc::new(Relation::new(schema.clone(), RelationNode::Values { rows: vec![] }).unwrap());
             let output = Schema::new(vec![aggregate.field.clone()]).unwrap();
             let relation = Arc::new(Relation::new(output, RelationNode::Aggregate {

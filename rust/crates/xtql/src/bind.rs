@@ -714,31 +714,8 @@ fn aggregate_function(name: &str) -> Option<(AggregateFunction, bool)> {
     })
 }
 
-fn aggregate_id_of(function: &AggregateFunction) -> rtdb_lang::AggregateId {
-    use AggregateFunction as A;
-    use rtdb_lang::AggregateId as I;
-    match function {
-        A::Count => I::Count,
-        A::CountStar => I::CountStar,
-        A::Sum => I::Sum,
-        A::Average => I::Avg,
-        A::Min => I::Min,
-        A::Max => I::Max,
-        A::VariancePopulation => I::VarPop,
-        A::VarianceSample => I::VarSamp,
-        A::StddevPopulation => I::StddevPop,
-        A::StddevSample => I::StddevSamp,
-        A::Every => I::BoolAnd,
-        A::Any => I::BoolOr,
-        A::ArrayAgg => I::ArrayAgg,
-        A::VecAgg => I::VecAgg,
-        A::Percentile { kind: rtdb_plan::PercentileKind::Continuous, .. } => I::PercentileCont,
-        A::Percentile { kind: rtdb_plan::PercentileKind::Discrete, .. } => I::PercentileDisc,
-    }
-}
-
 fn aggregate_type(function: &AggregateFunction, input: LogicalType, grouped: bool) -> Result<LogicalType> {
-    rtdb_lang::aggregate::output_type_for(aggregate_id_of(function), &input, grouped, false)
+    rtdb_lang::aggregate::output_type_for(function.id(), &input, grouped, false)
 }
 
 fn contains_aggregate(expr: &Expr) -> bool {
