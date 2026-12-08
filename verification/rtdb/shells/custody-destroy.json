@@ -42,7 +42,7 @@
         "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
       ],
       "require": {
-        "ancestor remasking reads each ancestor's fresh erase mark and loads only entries past its cached position": "if\\s+db\\s+==\\s+self\\.own\\s+\\{\\s+continue;\\s+\\}\\s+let\\s+mark\\s+=\\s+self\\.marks\\.fresh\\(db\\)\\.await\\?;\\s+if\\s+mark\\.erase\\s+>\\s+\\*newest\\s+\\{\\s+moved\\s+=\\s+true;\\s+for\\s+position\\s+in\\s+listed\\(store,\\s+domain,\\s+db\\)\\.await\\?\\.into_iter\\(\\)\\.filter\\(\\|position\\|\\s+Some\\(\\*position\\)\\s+>\\s+\\*newest\\)\\s+\\{\\s+delta\\.add\\(\\&subjects\\(store,\\s+domain,\\s+db,\\s+position\\)\\.await\\?\\.1\\);\\s+within\\(delta\\.subjects\\(\\),\\s+self\\.limit\\)\\?;\\s+\\}\\s+\\}"
+        "ancestor remasking reads each ancestor's fresh erase mark and loads only entries past its cached position": "if\\s+db\\s+==\\s+self\\.own\\s+\\{\\s+continue;\\s+\\}\\s+let\\s+mark\\s+=\\s+marks\\.fresh\\(db\\)\\.await\\?;\\s+if\\s+mark\\.erase\\s+>\\s+\\*newest\\s+\\{\\s+moved\\s+=\\s+true;\\s+for\\s+position\\s+in\\s+listed\\(store,\\s+domain,\\s+db\\)\\.await\\?\\.into_iter\\(\\)\\.filter\\(\\|position\\|\\s+Some\\(\\*position\\)\\s+>\\s+\\*newest\\)\\s+\\{\\s+delta\\.add\\(\\&subjects\\(store,\\s+domain,\\s+db,\\s+position\\)\\.await\\?\\.1\\);\\s+within\\(delta\\.subjects\\(\\),\\s+limit\\)\\?;\\s+\\}\\s+\\}"
       }
     },
     {

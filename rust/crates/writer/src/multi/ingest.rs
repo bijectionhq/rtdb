@@ -267,7 +267,7 @@ impl SourceIngest<'_> {
         }
 
         let head = self.database.head();
-        let erased = self.database.ledger_reads.current();
+        let erased = self.database.erasure_reader.current();
         let filtered = admitted.iter().any(|(phase, row, replayed)| match &row.write {
             SourceWrite::Put { table, id, doc, .. } => {
                 *phase == SourcePhase::Snapshot

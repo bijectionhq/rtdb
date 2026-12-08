@@ -2048,7 +2048,7 @@ impl WriteView<'_> {
         let state = self.database.state();
         let durable = state.transactions.clone();
         let mut pipeline = SpeculativeHead::new(durable, CAPACITY)?;
-        pipeline.set_lineage_erasures(self.database.ledger_reads.current());
+        pipeline.set_lineage_erasures(self.database.erasure_reader.current());
         Ok(pipeline)
     }
 

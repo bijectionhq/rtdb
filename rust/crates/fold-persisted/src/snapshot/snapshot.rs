@@ -34,9 +34,14 @@ struct VisibleState {
     memos: SnapshotMemos,
 }
 
-/// A passive [`crate::ledger::erase_ledger::AncestorRemask`], which a snapshot carries without printing.
+/// A passive [`crate::ledger::erase_ledger::ErasureReader`] bound to a captured ledger mark, which a snapshot carries
+/// without printing.
 #[derive(Clone)]
-struct RemaskHandle(Arc<crate::ledger::erase_ledger::AncestorRemask>);
+struct RemaskHandle {
+    reader: Arc<crate::ledger::erase_ledger::ErasureReader>,
+    ledgers: rtdb_fold_core::erasure::LedgerMark,
+    limit: u64,
+}
 
 impl std::fmt::Debug for RemaskHandle {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -143,9 +148,18 @@ impl Snapshot {
         self
     }
 
-    /// The same snapshot, whose reads ask `remask` once for what a missing key's explanation may have missed.
-    pub fn with_remask(mut self, remask: Arc<crate::ledger::erase_ledger::AncestorRemask>) -> Self {
-        self.visible = Arc::new(VisibleState { remask: Some(RemaskHandle(remask)), ..(*self.visible).clone() });
+    /// The same snapshot, whose reads ask `reader` once for what a missing key's explanation may have missed past
+    /// `ledgers`.
+    pub fn with_erasure_reader(
+        mut self,
+        reader: Arc<crate::ledger::erase_ledger::ErasureReader>,
+        ledgers: rtdb_fold_core::erasure::LedgerMark,
+        limit: u64,
+    ) -> Self {
+        self.visible = Arc::new(VisibleState {
+            remask: Some(RemaskHandle { reader, ledgers, limit }),
+            ..(*self.visible).clone()
+        });
         self
     }
 
@@ -153,7 +167,7 @@ impl Snapshot {
     /// re-read applies.
     pub async fn remasked(&self) -> rtdb_value::error::Result<Option<Arc<rtdb_fold_core::erasure::LineageErasures>>> {
         match &self.visible.remask {
-            Some(RemaskHandle(remask)) => remask.remasked(&self.visible.erased).await,
+            Some(handle) => handle.reader.remasked(&handle.ledgers, &self.visible.erased, handle.limit).await,
             None => Ok(None),
         }
     }

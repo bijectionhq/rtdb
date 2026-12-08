@@ -88,14 +88,12 @@ impl ErasureWork<'_> {
         let ancestors = self.database.seat.health.prefix().map(|state| state.transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
         let chain = self.database.options.domain_storage.chain_of(self.database.options.database, ancestors).await?;
-        let marks = self.database.options.domain_storage.masking_marks();
-        let erasures = self.database.ledger_reads.refresh(
-            self.database.store.as_ref(), &self.database.options.domain, self.database.options.database, &chain, self.database.options.erase_ledger_bytes, marks.as_ref(),
-            ancestor_marks,
+        let erasures = self.database.erasure_reader.refresh(
+            &chain, self.database.options.erase_ledger_bytes, ancestor_marks,
         ).await?;
         // The shards' flushes mask their files under what was read here (SHARD-v1 §8); nothing runs at N = 1.
         if let Some(sharded) = self.database.sharded.as_deref() {
-            sharded.erasures(Arc::clone(&erasures), self.database.ledger_reads.read_mark());
+            sharded.erasures(Arc::clone(&erasures), self.database.erasure_reader.read_mark());
         }
         if let Some(writer) = self.database.write_state.writer.as_mut() {
             writer.pipeline.set_lineage_erasures(erasures);
@@ -226,14 +224,13 @@ impl ErasureView<'_> {
     /// `head` reading under the lineage erasures as last read, and re-reading its ancestors' masking once afresh for a
     /// key they do not explain.
     pub(super) fn masked(&self, head: &HeadState) -> HeadState {
-        let head = head.with_lineage_erasures(self.database.ledger_reads.current());
-        let (Some(marks), Some(ledgers)) =
-            (self.database.options.domain_storage.masking_marks(), self.database.ledger_reads.read_mark())
-        else { return head };
-        head.with_remask(Arc::new(rtdb_fold_persisted::ledger::erase_ledger::AncestorRemask {
-            store: Arc::clone(&self.database.store), marks, own: self.database.options.database, ledgers,
-            limit: self.database.options.erase_ledger_bytes,
-        }))
+        let head = head.with_lineage_erasures(self.database.erasure_reader.current());
+        let Some(ledgers) = self.database.erasure_reader.read_mark() else { return head };
+        head.with_erasure_reader(
+            Arc::clone(&self.database.erasure_reader),
+            ledgers,
+            self.database.options.erase_ledger_bytes,
+        )
     }
 
     /// The δ_e of the erase at `erase`: its folded legal deadline; one whose deadline has passed is due now. Refuses

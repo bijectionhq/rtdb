@@ -167,9 +167,14 @@ impl HeadState {
         self.clone().with_snapshot(self.snapshot().clone().with_lineage_erasures(erased))
     }
 
-    /// This head, whose reads ask `remask` once for what a missing key's explanation may have missed.
-    pub fn with_remask(&self, remask: Arc<crate::ledger::erase_ledger::AncestorRemask>) -> Self {
-        self.clone().with_snapshot(self.snapshot().clone().with_remask(remask))
+    /// This head, whose reads ask `reader` once for what a missing key's explanation may have missed past `ledgers`.
+    pub fn with_erasure_reader(
+        &self,
+        reader: Arc<crate::ledger::erase_ledger::ErasureReader>,
+        ledgers: rtdb_fold_core::erasure::LedgerMark,
+        limit: u64,
+    ) -> Self {
+        self.clone().with_snapshot(self.snapshot().clone().with_erasure_reader(reader, ledgers, limit))
     }
 
     /// This head reading its files through `successors` for the reading database.

@@ -263,7 +263,7 @@ pub(crate) struct WriterCore {
     apply_fault: Option<Anomaly>,
     exact_mirror: Arc<std::sync::RwLock<Option<VerifiedExactState>>>,
     /// The erase ledgers of this database's lineage chain as last read, which every head it hands out reads under.
-    ledger_reads: rtdb_fold_persisted::ledger::erase_ledger::LedgerReads,
+    erasure_reader: Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader>,
     applied: tokio::sync::watch::Sender<u64>,
     on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
     /// The stage-1 shard runtime, while the seated writer runs more than one shard (SHARD-v1 §0); `None` at N = 1.
@@ -294,6 +294,12 @@ impl WriterCore {
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unpublished = UnpublishedBudget::new(options.limits)?;
         let seat = seat::WriterState::unseated(&options);
+        let erasure_reader = Arc::new(rtdb_fold_persisted::ledger::erase_ledger::ErasureReader::new(
+            Arc::clone(&store),
+            options.domain.clone(),
+            options.database,
+            options.domain_storage.masking_marks(),
+        ));
         Ok(Self {
             db_log,
             options,
@@ -308,7 +314,7 @@ impl WriterCore {
             #[cfg(test)]
             apply_fault: None,
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),
-            ledger_reads: rtdb_fold_persisted::ledger::erase_ledger::LedgerReads::default(),
+            erasure_reader,
             applied: tokio::sync::watch::channel(0).0,
             on_progress: Arc::new(std::sync::Mutex::new(None)),
             sharded: None,

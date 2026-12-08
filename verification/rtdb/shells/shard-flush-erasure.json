@@ -14,7 +14,7 @@
         "rust/crates/writer/src/multi/erasure.rs"
       ],
       "require": {
-        "a ledger read hands its erasures and mark to the shards' flushes, and only where the database is sharded": "if\\s+let\\s+Some\\(sharded\\)\\s*=\\s*self\\.database\\.sharded\\.as_deref\\(\\)\\s*\\{\\s*sharded\\.erasures\\(Arc::clone\\(&erasures\\),\\s*self\\.database\\.ledger_reads\\.read_mark\\(\\)\\);\\s*\\}",
+        "a ledger read hands its erasures and mark to the shards' flushes, and only where the database is sharded": "if\\s+let\\s+Some\\(sharded\\)\\s*=\\s*self\\.database\\.sharded\\.as_deref\\(\\)\\s*\\{\\s*sharded\\.erasures\\(Arc::clone\\(&erasures\\),\\s*self\\.database\\.erasure_reader\\.read_mark\\(\\)\\);\\s*\\}",
         "masked_under merges a mark into the database's unrooted mark by its earliest": "pub\\(crate\\)\\s+fn\\s+masked_under\\(&mut\\s+self,\\s*mark:\\s*&rtdb_fold_core::erasure::LedgerMark\\)\\s*\\{\\s*self\\.database\\.flush_cut\\.unrooted\\s*=\\s*Some\\(match\\s+self\\.database\\.flush_cut\\.unrooted\\.take\\(\\)\\s*\\{\\s*Some\\(unrooted\\)\\s*=>\\s*unrooted\\.earliest\\(mark\\),\\s*None\\s*=>\\s*mark\\.clone\\(\\),\\s*\\}\\);\\s*\\}",
         "cover_unrooted takes the unrooted mark and runs every issuer whose newest entry needs masking past it": "let\\s+Some\\(mark\\)\\s*=\\s*self\\.database\\.flush_cut\\.unrooted\\.take\\(\\)\\s*else\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\)\\s*\\};[\\s\\S]*?for\\s+issuer\\s+in\\s+chain\\s*\\{[\\s\\S]*?if\\s+rtdb_reclaim::needs_masking\\(newest,\\s*mark\\.newest\\(\\*issuer\\.as_bytes\\(\\)\\)\\)\\s*\\{[\\s\\S]*?run_erasures\\(&time,\\s*issuer\\)\\.await\\?;"
       }
@@ -50,7 +50,7 @@
         "rust/crates/writer/src/multi/flush.rs"
       ],
       "require": {
-        "at N = 1 today's cut masks its upload under the ledgers it read and holds their mark": "self\\.database\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*let\\s+erased\\s*=\\s*self\\.database\\.ledger_reads\\.current\\(\\);\\s*let\\s+mark\\s*=\\s*self\\.database\\.ledger_reads\\.mark\\(\\);\\s*self\\.database\\.erasure_work\\(\\)\\.masked_under\\(&mark\\);[\\s\\S]*?head\\.live\\(\\)\\.freeze\\(cut\\.hi\\)\\?\\.masking_erased\\(&erased,"
+        "at N = 1 today's cut masks its upload under the ledgers it read and holds their mark": "self\\.database\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*let\\s+erased\\s*=\\s*self\\.database\\.erasure_reader\\.current\\(\\);\\s*let\\s+mark\\s*=\\s*self\\.database\\.erasure_reader\\.mark\\(\\);\\s*self\\.database\\.erasure_work\\(\\)\\.masked_under\\(&mark\\);[\\s\\S]*?head\\.live\\(\\)\\.freeze\\(cut\\.hi\\)\\?\\.masking_erased\\(&erased,"
       }
     }
   ]

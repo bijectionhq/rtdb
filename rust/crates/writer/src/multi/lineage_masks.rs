@@ -1,6 +1,6 @@
 //! How a database's head advances under its ancestors' erase masks: every change to its logical census through an
 //! inherited erase is recorded as an ordered `LineageMask` effect. The ledgers themselves are read through
-//! `LedgerReads` and written only through `rtdb_fold_persisted::ledger::erase_ledger::EraseLedger`.
+//! `ErasureReader` and written only through `rtdb_fold_persisted::ledger::erase_ledger::EraseLedger`.
 
 use std::sync::Arc;
 
@@ -39,7 +39,7 @@ impl WriterCore {
     /// Confirms that the masks used by a recorded-cut census still belong to that cut, and that no unapplied
     /// ancestor erase mask has changed the database's logical census without advancing its head.
     pub async fn confirm_recorded_masks(&mut self, recorded: u64) -> Result<bool> {
-        let Some(ledgers) = self.ledger_reads.read_mark() else { return Ok(false); };
+        let Some(ledgers) = self.erasure_reader.read_mark() else { return Ok(false); };
         let own = self.options.database;
         if ledgers.newest(*own.as_bytes()).is_some_and(|position| position > recorded) {
             return Ok(false);
@@ -48,14 +48,14 @@ impl WriterCore {
             return Ok(false);
         }
         self.erasure_work().refresh_ledgers_now().await?;
-        Ok(self.ledger_reads.read_mark().as_ref() == Some(&ledgers))
+        Ok(self.erasure_reader.read_mark().as_ref() == Some(&ledgers))
     }
 
     /// Refreshes ancestor masking state afresh and reports whether any inherited erase mask
     /// needs to advance this database's head register.
     pub async fn pending_lineage_masks(&mut self) -> Result<bool> {
         self.erasure_work().refresh_ledgers_now().await?;
-        let Some(ledgers) = self.ledger_reads.read_mark() else { return Ok(false); };
+        let Some(ledgers) = self.erasure_reader.read_mark() else { return Ok(false); };
         Ok(!self.unapplied_lineage_masks(&ledgers).is_empty())
     }
 
@@ -66,10 +66,10 @@ impl WriterCore {
         if !self.pending_lineage_masks().await? {
             return Ok(false);
         }
-        let Some(ledgers) = self.ledger_reads.read_mark() else { return Ok(false); };
+        let Some(ledgers) = self.erasure_reader.read_mark() else { return Ok(false); };
         let erases = self.unapplied_lineage_masks(&ledgers);
         if !erases.is_empty() {
-            let masks = self.ledger_reads.current();
+            let masks = self.erasure_reader.current();
             if self.sharded.is_some() {
                 self.apply_sharded_lineage_mask(erases, &masks).await?;
                 return Ok(true);
@@ -96,7 +96,7 @@ impl WriterCore {
     }
 
     pub(super) fn exact_masking(&self) -> Option<Arc<dyn ExactMasking>> {
-        let mark = self.ledger_reads.read_mark()?;
+        let mark = self.erasure_reader.read_mark()?;
         Some(self.erase_ledger().exact_masking(mark))
     }
 

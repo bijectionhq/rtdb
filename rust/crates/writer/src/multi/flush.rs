@@ -340,8 +340,8 @@ impl FlushWriter<'_> {
         self.database.erasure_work().finish_owed_erasure().await?;
         // A cut re-reads the lineage chain's ledgers, so no version an entry written before it erases reaches its files.
         self.database.erasure_work().refresh_ledgers_now().await?;
-        let erased = self.database.ledger_reads.current();
-        let mark = self.database.ledger_reads.mark();
+        let erased = self.database.erasure_reader.current();
+        let mark = self.database.erasure_reader.mark();
         self.database.erasure_work().masked_under(&mark);
         let state = self.database.state();
         let cut = state.cut.clone().ok_or_else(|| Anomaly::fault("rtdb/flush", "The flush cut did not fold"))?;
@@ -454,7 +454,7 @@ impl FlushWriter<'_> {
     /// and each whose sketch page this writer cannot read. Answers whether it appended one.
     async fn drop_inherited_sketches(&mut self, writer_epoch: AppendAuthority) -> Result<bool> {
         self.database.erasure_work().refresh_ledgers_now().await?;
-        let tables = self.database.state().transactions.head().catalog().sketch_drops(&self.database.ledger_reads.current());
+        let tables = self.database.state().transactions.head().catalog().sketch_drops(&self.database.erasure_reader.current());
         if tables.is_empty() { return Ok(false) }
         let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::SketchesDropped { tables })?;
         self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
@@ -523,7 +523,7 @@ impl FlushWriter<'_> {
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
         self.database.flush_read().put_root_object(writer_epoch, root_publish.clone(), meta.fork_depth()).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
-        if !self.database.state().transactions.head().catalog().sketch_drops(&self.database.ledger_reads.current()).is_empty() {
+        if !self.database.state().transactions.head().catalog().sketch_drops(&self.database.erasure_reader.current()).is_empty() {
             return Ok(None);
         }
         let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootPublish(root_publish))?;

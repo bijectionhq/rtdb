@@ -765,7 +765,7 @@ impl WriterCore {
         let time = time.unwrap_or_else(|| shard_heads.iter().map(|head| head.meta.census_fold().time()).max().unwrap_or(Timestamp::MIN));
         let moment_time = shard_heads.iter().map(|head| head.meta.census_fold().moment_time()).max().unwrap_or(Timestamp::MIN);
         let mut aggregate = Aggregate::empty(home.meta.census_register().clone());
-        let masks = self.ledger_reads.current();
+        let masks = self.erasure_reader.current();
         for head in shard_heads {
             let mut fold = head.meta.census_fold().clone();
             fold.advance_at(time, moment_time)?;
@@ -814,7 +814,7 @@ impl WriterCore {
             own: None, own_ports: BTreeMap::new(),
         };
         // The shards' flushes mask under the ledgers as last read; every later refresh hands them the new reading.
-        sharded.erasures(self.ledger_reads.current(), self.ledger_reads.read_mark());
+        sharded.erasures(self.erasure_reader.current(), self.erasure_reader.read_mark());
         let placement = home.placement();
         let globals_through = home.stream_head(ShardId::HOME).unwrap_or(Version(0));
         for shard in opened {

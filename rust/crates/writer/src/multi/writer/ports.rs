@@ -166,13 +166,13 @@ impl WriterControl {
                 let database = db;
                 let result = async {
                     if let Some(home) = database.sharded().and_then(|sharded| sharded.home_head()) {
-                        return Ok((home, database.ledger_reads.mark()));
+                        return Ok((home, database.erasure_reader.mark()));
                     }
                     if !matches!(database.role(), Role::Writer(_)) {
                         return Err(no_writer());
                     }
                     database.seat_lifecycle().confirm_cut(cut).await?;
-                    Ok((database.head(), database.ledger_reads.mark()))
+                    Ok((database.head(), database.erasure_reader.mark()))
                 }
                 .await;
                 finish(database, status, reply, result);

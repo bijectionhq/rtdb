@@ -1882,7 +1882,7 @@ class ShellTests(unittest.TestCase):
             ("the erasures a ledger read hands are held whole with the mark they stand at, and take_unrooted takes the flush's mark",
              "= (erased, mark);", "= (erased, None);"),
             ("a ledger read hands its erasures and mark to the shards' flushes, and only where the database is sharded",
-             "sharded.erasures(Arc::clone(&erasures), self.database.ledger_reads.read_mark());", "let _ = sharded;"),
+             "sharded.erasures(Arc::clone(&erasures), self.database.erasure_reader.read_mark());", "let _ = sharded;"),
             ("masked_under merges a mark into the database's unrooted mark by its earliest",
              "Some(unrooted) => unrooted.earliest(mark),", "Some(_) => mark.clone(),"),
             ("a shard flush reads the ledgers afresh before it flushes, and runs what a root runs once the roots are cut",
@@ -4147,7 +4147,7 @@ class ShellTests(unittest.TestCase):
         final_check = "if self.database.options.domain_storage.ledger_overtaken(self.database.options.database, ancestors, &planned).await? {"
         for law, original, replacements in (
             ("one confirmed head supplies the builder view and its planned ledger mark",
-             "Ok((database.head(), database.ledger_reads.mark()))",
+             "Ok((database.head(), database.erasure_reader.mark()))",
              ("Ok((database.head(), mark_after_build))",)),
             ("the final check reads the whole lineage including declared loss links",
              "let chain = self.chain_of(db_id, ancestors).await?;\n        rtdb_fold_persisted::ledger::erase_ledger::overtaken",
@@ -5809,7 +5809,7 @@ class ShellTests(unittest.TestCase):
         )
         remask_law = "ancestor remasking reads each ancestor's fresh erase mark and loads only entries past its cached position"
         for original, replacement in (
-            ("let mark = self.marks.fresh(db).await?;", "let mark = self.marks.leased(db).await?;"),
+            ("let mark = marks.fresh(db).await?;", "let mark = marks.leased(db).await?;"),
             ("if mark.erase > *newest {\n                moved = true;", "if false {\n                moved = true;"),
             ("if db == self.own { continue; }", "let _ = db;"),
         ):
