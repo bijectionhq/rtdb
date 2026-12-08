@@ -1,0 +1,24 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/flush.rs"
+      ],
+      "require": {
+        "a landed batch converts exactly its reservation: the gate counts the bytes it reserved": "let\\s*_reservation\\s*=\\s*Reservation::of\\(&self\\.ledger,\\s*batch\\.shard,\\s*batch_bytes\\(&batch\\)\\);[\\s\\S]*?let\\s*bytes\\s*=\\s*batch\\.frames\\.iter\\(\\)\\.map\\(\\|frame\\|\\s*\\{\\s*let\\s*record_bytes\\s*=\\s*frame\\.record\\.encode\\(\\)\\.map_or\\(0,\\s*\\|bytes\\|\\s*bytes\\.len\\(\\)\\s*as\\s*u64\\);\\s*let\\s*section_bytes\\s*=\\s*frame\\.sections\\.encode\\(\\)\\.map_or\\(0,\\s*\\|bytes\\|\\s*bytes\\.len\\(\\)\\s*as\\s*u64\\);\\s*record_bytes\\.max\\(section_bytes\\)\\s*\\}\\)\\.sum\\(\\);",
+        "a landed batch converts exactly its reservation: a batch reserves its frames' bytes": "pub\\(super\\)\\s*fn\\s*batch_bytes\\(batch:\\s*&FrameBatch\\)\\s*->\\s*u64\\s*\\{\\s*batch\\.frames\\.iter\\(\\)\\.map\\(\\|frame\\|\\s*frame_bytes\\(&frame\\.record,\\s*&frame\\.sections\\)\\)\\.sum\\(\\)\\s*\\}",
+        "a landed batch converts exactly its reservation: a frame counts the larger of its encodings": "pub\\(super\\)\\s*fn\\s*frame_bytes\\([^)]*\\)\\s*->\\s*u64\\s*\\{\\s*let\\s*record_bytes\\s*=\\s*record\\.encode\\(\\)\\.map_or\\(0,\\s*\\|bytes\\|\\s*bytes\\.len\\(\\)\\s*as\\s*u64\\);\\s*let\\s*section_bytes\\s*=\\s*sections\\.encode\\(\\)\\.map_or\\(0,\\s*\\|bytes\\|\\s*bytes\\.len\\(\\)\\s*as\\s*u64\\);\\s*record_bytes\\.max\\(section_bytes\\)\\s*\\}",
+        "home's own frames are never reserved: they are counted at their append": "fn\\s*of\\(ledger:\\s*&Arc<Mutex<TrimLedger>>,\\s*shard:\\s*ShardId,\\s*bytes:\\s*u64\\)\\s*->\\s*Self\\s*\\{\\s*Self\\s*\\{\\s*ledger:\\s*Arc::clone\\(ledger\\),\\s*shard,\\s*bytes:\\s*if\\s*shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*0\\s*\\}\\s*else\\s*\\{\\s*bytes\\s*\\}\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "no shard batch is admitted inside a flush round: every writer is at rest before the round's first root": "pub\\(crate\\)\\s*async\\s*fn\\s*enforce_trim\\(&mut\\s*self\\)\\s*->\\s*Result<Option<ShardRoot>>\\s*\\{\\s*let\\s*due\\s*=\\s*self\\.must_flush\\(\\);\\s*if\\s*due\\.is_empty\\(\\)\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}\\s*self\\.rest\\(\\)\\.await\\?;\\s*for\\s*shard\\s*in\\s*due\\.into_iter\\(\\)",
+        "no shard batch is admitted inside a flush round: the round's trim follows its roots before any lane resumes": "if\\s*let\\s*Some\\(root\\)\\s*=\\s*self\\.sharded_or_refuse\\(\\)\\?\\.enforce_trim\\(\\)\\.await\\?\\s*\\{\\s*self\\.cut_overtaken_roots\\(root\\)\\.await\\?;\\s*self\\.shards_rooted\\(\\)\\.await;\\s*self\\.trim_home_log\\(\\)\\.await;\\s*\\}"
+      }
+    }
+  ]
+}

@@ -1949,6 +1949,25 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("stage-one-trim", law, original, (replacement,))
 
+    def test_the_log_above_the_trim_point_stays_within_the_full_bound(self):
+        shell = "trim-bound"
+        for law, original, replacement in (
+            ("a landed batch converts exactly its reservation: the gate counts the bytes it reserved",
+             "            record_bytes.max(section_bytes)\n        }).sum();", "            record_bytes\n        }).sum();"),
+            ("a landed batch converts exactly its reservation: a batch reserves its frames' bytes",
+             "batch.frames.iter().map(|frame| frame_bytes(&frame.record, &frame.sections)).sum()",
+             "batch.frames.iter().map(|frame| frame.record.encode().map_or(0, |bytes| bytes.len() as u64)).sum()"),
+            ("a landed batch converts exactly its reservation: a frame counts the larger of its encodings",
+             "    record_bytes.max(section_bytes)\n}", "    record_bytes\n}"),
+            ("home's own frames are never reserved: they are counted at their append",
+             "bytes: if shard == ShardId::HOME { 0 } else { bytes } }", "bytes }"),
+            ("no shard batch is admitted inside a flush round: every writer is at rest before the round's first root",
+             "        self.rest().await?;\n        for shard in due.into_iter()", "        for shard in due.into_iter()"),
+            ("no shard batch is admitted inside a flush round: the round's trim follows its roots before any lane resumes",
+             "            self.shards_rooted().await;\n            self.trim_home_log().await;\n", "            self.shards_rooted().await;\n"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_every_frame_on_home_s_shared_log_is_counted_by_the_trim_ledger(self):
         shell = "home-trim"
         law = "every frame on home's shared log is counted by the trim ledger"
