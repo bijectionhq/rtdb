@@ -2034,7 +2034,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 F6: a shard's flush publishes its root only when its image is complete
 
-- status: claimed RT-B 2026-12-08T14:00 (un-mooted: `flush_shard` is restored at 67f2e3c84e)
+- status: written 227001e379 (proved in `RTDB.Repr.ShardFlush`, composed with `RTDB.Repr.ShardImage`; the ordering law and four mutants added to `shells/shard-image.json`; see the question)
+- question: (RT-B 2026-12-08) the union theorem takes every listed root complete against its own frontier, home's included, but home's root in the shard runtime is published by `CatalogFlush::flush_home` (through `publish_roots`), which judges no `image_complete` before `write_root`: only `flush_shard` and the single-writer `multi/flush.rs` paths (publish, park; `shells/image-frontier.json`) do. Is home's image complete against its beacon by construction (its flush writes every staged allocation, `self.write(&head, &head.with_staged_allocations()?)`, and the group holds the log to itself), or should `flush_home` judge `image_complete(beacon)` and fail Busy as `flush_shard` does? `RTDB.Repr.ShardFlush.an_exact_read_across_published_roots_sees_every_version_at_or_below_it` states home's completeness as the premise that each listed root was published by a flush that judged it. Not weakened.
 - files: `rust/crates/writer/src/multi/shard/catalog_flush.rs` (`flush_shard`), `verification/rtdb/shells/shard-image.json`
 - obligation: `flush_shard` writes and returns a `ShardRoot` only if `catalog.image_complete(frontier)` holds for the catalog it writes, as home's `publish_catalog` and park do; otherwise it fails `rtdb/shard-image-incomplete` (Busy) before any root is written, leaving the shard's head unchanged. So the union theorem for exact reads across shard roots may assume every listed shard root's image complete.
 - maps-to: SHARD-v1 §0, exact reads across shard roots; `image_complete` (FL-3(a)).
