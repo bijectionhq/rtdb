@@ -159,20 +159,35 @@ fn names(predecessor: &Predecessor, image: &ColdImage) -> Option<bool> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
     use bytes::Bytes;
-    use logkeeper_contract::{Lsn, Record};
-    use rtdb_store::register::Pool;
+    use logkeeper_contract::{CellId, Head, HeadVersion, LogWriter, Lsn, Next, NodeId, NoRoots, PoolId, Record, Scope, Sealed, Versioned};
+    use logkeeper_testkit::MemoryLog;
+    use rtdb_log::{CellLimits, DatabaseLog, PoolLog};
     use rtdb_store::memory::MemoryStore;
-    use rtdb_testkit::cell::{FakeStorage, SharedLog, wake_as};
     use uuid::Uuid;
 
     use super::*;
 
+    async fn wake_as(log: &DatabaseLog, expected: HeadVersion) -> (Versioned<Head>, Box<dyn LogWriter>) {
+        match log.heads.seal(&log.db, expected, Next::Hot { checkpoint: None }).await.unwrap() {
+            Sealed::Hot { head, writer } => (head, writer),
+            Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
+        }
+    }
+
     #[tokio::test]
     async fn fold_recovery_refuses_a_continuation_without_a_quorum_fence() {
         let db = Uuid::from_u128(1);
-        let log = SharedLog::default().as_writer([1; 32])
-            .pool_log(&Pool::new("pool"), &FakeStorage::default()).database(db);
+        let world = MemoryLog::world(Duration::from_millis(50));
+        let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
+        let scope = Scope { cell: CellId::new("test").unwrap(), pool: PoolId::new("pool").unwrap() };
+        let handle = Arc::new(MemoryLog::handle(
+            &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+        ));
+        let log = PoolLog::new(handle, verifier, CellLimits::TEST_DEFAULT, scope).database(db);
         let store = MemoryStore::default();
         let birth = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW).unwrap();
         crate::placed_roots::put_birth_root(&store, db, &birth).await.unwrap();

@@ -43,7 +43,6 @@ uuid.workspace = true
 keyhome = { workspace = true, features = ["logkeeper"] }
 logkeeper-testkit.workspace = true
 rtdb-source-state.workspace = true
-rtdb-testkit.workspace = true
 rtdb-tx.workspace = true
 rtdb-writer.workspace = true
 

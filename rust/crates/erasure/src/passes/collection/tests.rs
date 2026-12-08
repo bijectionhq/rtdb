@@ -12,21 +12,20 @@ use rtdb_unit_store::{ObjectStore, passthrough::delete_missing_ok};
 use std::sync::Arc;
 use uuid::Uuid;
 use rtdb_store::memory::MemoryStore;
-use rtdb_testkit::placed::TestCell;
-use rtdb_value::timestamp::Timestamp;
 use super::{Collected, Reclamation};
 
 const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
 
-fn fixture() -> (TestCell, Arc<MemoryStore>) {
-    let store = Arc::new(MemoryStore::default());
-    let cell = TestCell::over(
-        store.clone(),
-        Arc::new(|| Timestamp(10)),
-    );
+fn fixture() -> (crate::tests::Cell, Arc<MemoryStore>) {
+    let cell = crate::tests::Cell::new();
     cell.set_keeper_interval(10, 10);
+    let store = Arc::clone(&cell.store);
     (cell, store)
+}
+
+fn collector(cell: &crate::tests::Cell) -> crate::Collector {
+    crate::Collector::over(&crate::tests::erasure_storage(&cell.storage), cell.keeper_time(Uuid::from_u128(1)))
 }
 
 #[tokio::test]
@@ -35,7 +34,7 @@ async fn collection_checks_for_children_without_listing_the_index() {
     let store = store.as_ref();
     let key = ObjectKey::new(format!("lineage/{}/children/invalid", DATABASE.simple())).unwrap();
     store.put(&key, Bytes::new()).await.unwrap();
-    let erasure = crate::tests::erasure_storage(cell.storage());
+    let erasure = crate::tests::erasure_storage(&cell.storage);
     let reclamation = Reclamation::over(&erasure, cell.keeper_time(DATABASE));
 
     assert!(lineage::children(store, DATABASE).await.is_err());
@@ -60,7 +59,7 @@ async fn a_lost_head_fences_collection_before_the_release_marker() {
         end: logkeeper_contract::Lsn(0), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
         cause: EndCause::Lost { successor: None }, last_masking: logkeeper_contract::Lsn(0),
     };
-    let erasure = crate::tests::erasure_storage(cell.storage());
+    let erasure = crate::tests::erasure_storage(&cell.storage);
     let reclamation = Reclamation::over(&erasure, cell.keeper_time(DATABASE));
     assert_eq!(reclamation.collect_after_head(CHILD, LostEnd::is_lost(&lost), None).await.unwrap(), Collected::default());
     assert_eq!(collection.retirements(CHILD).await.unwrap().len(), 1);
@@ -78,7 +77,7 @@ async fn a_collection_pass_deletes_unreached_retired_objects_over_fresh_evidence
     let record = Retirement::from_keys(1, [0; 32], [object.clone()], []).unwrap();
     collection.write_retirement(CHILD, &record).await.unwrap();
 
-    let collected = Reclamation::over(&crate::tests::erasure_storage(cell.storage()), cell.keeper_time(DATABASE)).collect_db(&cell.logs().observer(CHILD)).await.unwrap();
+    let collected = Reclamation::over(&crate::tests::erasure_storage(&cell.storage), cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(CHILD)).await.unwrap();
     assert_eq!(collected, Collected { deleted: 1, pending: 0 });
     assert!(store.head_fresh(&object).await.is_err());
 }
@@ -95,8 +94,8 @@ async fn disposal_collects_retired_objects_for_a_dropped_database() {
 
     let writer = cell.writer(CHILD, 1).await;
     drop(writer);
-    let ended = cell.logs().end(CHILD).await.unwrap();
-    cell.collector().dispose(ended).await.unwrap();
+    let ended = cell.end(CHILD).await;
+    collector(&cell).dispose(ended).await.unwrap();
     assert!(store.head_fresh(&object).await.is_err());
 }
 
@@ -116,7 +115,7 @@ async fn a_child_disposal_can_resume_after_removing_its_lineage_and_birth() {
     lineage::forget_child(store, DATABASE, CHILD).await.unwrap();
     lineage::remove(store, CHILD).await.unwrap();
     lineage_secrets::forget_birth(store, CHILD).await.unwrap();
-    Reclamation::over(&crate::tests::erasure_storage(cell.storage()), cell.keeper_time(DATABASE)).forget_ended(CHILD).await.unwrap();
+    Reclamation::over(&crate::tests::erasure_storage(&cell.storage), cell.keeper_time(DATABASE)).forget_ended(CHILD).await.unwrap();
     assert!(!collection.is_disposed(CHILD).await.unwrap());
 }
 
@@ -128,7 +127,7 @@ async fn a_child_disposal_resumes_its_parents_sweep_after_the_loss_marker_goes()
     collection.write_tombstone(DATABASE, None).await.unwrap();
     collection.write_tombstone(CHILD, Some(DATABASE)).await.unwrap();
 
-    Reclamation::over(&crate::tests::erasure_storage(cell.storage()), cell.keeper_time(DATABASE)).forget_ended(CHILD).await.unwrap();
+    Reclamation::over(&crate::tests::erasure_storage(&cell.storage), cell.keeper_time(DATABASE)).forget_ended(CHILD).await.unwrap();
     assert!(!collection.is_disposed(CHILD).await.unwrap());
     assert!(!collection.is_disposed(DATABASE).await.unwrap());
 }
@@ -149,7 +148,7 @@ async fn collection_does_not_open_an_unshared_siblings_catalog() {
     store.as_ref().put(&upload, Bytes::new()).await.unwrap();
     let record = Retirement::from_keys(1, [0; 32], [upload.clone()], []).unwrap();
     collection.write_retirement(CHILD, &record).await.unwrap();
-    let result = Reclamation::over(&crate::tests::erasure_storage(cell.storage()), cell.keeper_time(DATABASE)).collect_after_head(CHILD, false, None).await.unwrap();
+    let result = Reclamation::over(&crate::tests::erasure_storage(&cell.storage), cell.keeper_time(DATABASE)).collect_after_head(CHILD, false, None).await.unwrap();
     assert_eq!(result.pending, 0);
     assert!(matches!(store.head_fresh(&upload).await, Err(rtdb_blob::error::Error::MissingObject(_))));
 }
@@ -181,7 +180,7 @@ async fn certified_leaf_birth_release_withholds_until_disposed_and_leaf_is_clear
     let (cell, store) = fixture();
     let store_ref = store.as_ref();
     let collection = CollectionRecords::new(store_ref);
-    let erasure = crate::tests::erasure_storage(cell.storage());
+    let erasure = crate::tests::erasure_storage(&cell.storage);
     let reclamation = Reclamation::over(&erasure, cell.keeper_time(DATABASE));
     let grandchild = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
     let mut family = super::Reachability::of(&reclamation, CHILD).await.unwrap();
@@ -228,7 +227,7 @@ async fn a_fork_childs_objects_stay_claimed_until_it_publishes_its_own_roots() {
     store.put(&object, Bytes::from_static(b"birth-object")).await.unwrap();
     collection.claim(CHILD, Claimant::WriterEpoch(0), None, object.clone()).await.unwrap();
 
-    let erasure = crate::tests::erasure_storage(cell.storage());
+    let erasure = crate::tests::erasure_storage(&cell.storage);
     let reclamation = Reclamation::over(&erasure, cell.keeper_time(DATABASE));
     assert_eq!(reclamation.collect_after_head(CHILD, false, None).await.unwrap(), Collected::default());
     assert!(store.head_fresh(&object).await.is_ok());
@@ -255,7 +254,7 @@ async fn settle_retired_objects_refuses_foreign_database_records_and_objects() {
     let foreign_root = rtdb_fold_persisted::placed_roots::root_key(DATABASE, logkeeper_contract::Lsn(1)).unwrap();
     store_ref.put(&foreign_root, Bytes::from_static(b"parent-root")).await.unwrap();
 
-    let erasure = crate::tests::erasure_storage(cell.storage());
+    let erasure = crate::tests::erasure_storage(&cell.storage);
     let reclamation = Reclamation::over(&erasure, cell.keeper_time(DATABASE));
     let mut family = super::Reachability::of(&reclamation, CHILD).await.unwrap();
     let claims = BTreeMap::new();
@@ -336,7 +335,7 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
         cause: EndCause::Lost { successor: Some(named) }, last_masking: Lsn(0),
     };
     let lost = LostEnd::checked(CHILD, &lost).unwrap();
-    let erasure = crate::tests::erasure_storage(cell.storage());
+    let erasure = crate::tests::erasure_storage(&cell.storage);
     Reclamation::over(&erasure, cell.keeper_time(CHILD)).release_lost(lost).await.unwrap();
     assert!(collection.has_final_retirement(CHILD).await.unwrap() || !collection.is_disposed(CHILD).await.unwrap());
     assert!(store_ref.head_fresh(&tail).await.is_err(), "the dead tail's orphan is collected");
@@ -346,6 +345,6 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
         cause: EndCause::Terminal { last: None, memo: Bytes::new() }, last_masking: Lsn(0),
     };
     let dropped = LogEnded::checked(DROPPED, EndWitness::Drop(&dropped)).unwrap();
-    assert_eq!(cell.collector().dispose(dropped).await.unwrap_err().code, "rtdb.reclaim/uncertified-coverage");
+    assert_eq!(collector(&cell).dispose(dropped).await.unwrap_err().code, "rtdb.reclaim/uncertified-coverage");
     assert!(!collection.is_disposed(DROPPED).await.unwrap(), "the drop waits for its range to be archived");
 }
