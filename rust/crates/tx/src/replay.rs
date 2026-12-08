@@ -1487,9 +1487,8 @@ impl Committed {
                             (Some(_), _) => return Err(invalid("The re-published root is not the applied catalog")),
                             (None, cut) => {
                                 let head = self.transactions.head();
-                                let meta = cut.as_ref().map_or(head.meta.as_ref(), |cut| cut.meta.as_ref())
-                                    .compact_writer_history(root_publish.writer_history_floor)?;
-                                (head.catalog().with_fold_meta(&meta)?, meta.readable_window())
+                                let meta = cut.as_ref().map_or(head.meta.as_ref(), |cut| cut.meta.as_ref());
+                                (head.catalog().with_fold_meta(meta)?, meta.readable_window())
                             }
                         };
                         // An image naming a sketch page the root does not name as it does has no digest, and differs.
@@ -1529,8 +1528,7 @@ impl Committed {
                             return Err(invalid("The published reader lease floor exceeds the history floor"));
                         }
                         let catalog = image.with_fold(floor).with_published(root_publish.t_through, window, head.meta.oldest_pin());
-                        let meta = Arc::new(head.meta.compact_writer_history(root_publish.writer_history_floor)?);
-                        self.transactions.rebase(head.with_catalog(Arc::new(catalog)).with_meta(meta))?;
+                        self.transactions.rebase(head.with_catalog(Arc::new(catalog)))?;
                         self.root_catalog = Some(image);
                         self.root_publishes = Some(match self.root_publishes.take() {
                             Some((_, current)) => (Some(current), newest),

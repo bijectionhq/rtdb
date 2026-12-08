@@ -242,14 +242,17 @@ impl Query {
     }
 }
 
+fn column_values<'a>(rows: &'a [&'a Row], column: &'a String) -> impl Iterator<Item = &'a Value> + 'a {
+    rows.iter().filter_map(move |row| row.columns.get(column).filter(|value| !value.is_null()))
+}
+
 fn measured(measure: &Measure, rows: &[&Row]) -> Value {
-    let values = |column: &String| rows.iter().filter_map(move |row| row.columns.get(column).filter(|value| !value.is_null()));
     match measure {
         Measure::Count => Value::Int64(rows.len() as i64),
-        Measure::Min(column) => values(column).min().cloned().unwrap_or(Value::Null),
-        Measure::Max(column) => values(column).max().cloned().unwrap_or(Value::Null),
+        Measure::Min(column) => column_values(rows, column).min().cloned().unwrap_or(Value::Null),
+        Measure::Max(column) => column_values(rows, column).max().cloned().unwrap_or(Value::Null),
         Measure::Sum(column) => {
-            let mut values = values(column).peekable();
+            let mut values = column_values(rows, column).peekable();
             match values.peek() {
                 None => Value::Null,
                 Some(Value::Float64(_)) => Value::Float64(F64(values.map(|value| match value { Value::Float64(float) => float.0, _ => 0.0 }).sum())),

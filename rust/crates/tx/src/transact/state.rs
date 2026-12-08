@@ -2,7 +2,7 @@
 //! (`dev/doc/bounded-writer-cutover.md` §2.7).
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::catalog::{CatalogEvent, OwedNotice, Revocation, Taint};
+use rtdb_fold_persisted::catalog::{CatalogEvent, OwedNotice, Taint};
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_value::coord::TimedCut as Cut;
 
@@ -264,14 +264,6 @@ impl TransactState {
         if head_cut(&head) != self.cut() { return Err(invalid_record()); }
         self.head = head.keeping_successors_of(&self.head);
         Ok(())
-    }
-
-    pub fn pending_effects(&self) -> Option<&[Effect]> {
-        self.pending.as_ref().map(|pending| pending.tx.effects())
-    }
-
-    pub fn pending_receipt_namespace(&self) -> Option<[u8; 32]> {
-        self.pending.as_ref().and_then(|pending| pending.tx.receipt_namespace())
     }
 
     /// The keys a first resolve round of `request` reads. Rounds that depend on earlier reads

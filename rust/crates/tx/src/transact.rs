@@ -31,7 +31,7 @@ use rtdb_value::coord::TimedCut as Cut;
 pub(crate) use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaEffect};
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 pub mod peer;
-mod frame;
+pub(crate) mod frame;
 mod publication;
 pub(crate) mod receipts;
 use receipts::{StoredReceipt, replay, unknown_receipt, validate_key};

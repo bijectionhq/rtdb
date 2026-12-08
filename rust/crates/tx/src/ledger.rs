@@ -71,12 +71,8 @@ impl PrincipalKey {
         &self.0
     }
 
-    pub const fn as_namespace(&self) -> Option<[u8; 32]> {
-        if matches!(self.0, [0; 32]) {
-            None
-        } else {
-            Some(self.0)
-        }
+    pub fn as_namespace(&self) -> Option<[u8; 32]> {
+        (self.0 != [0; 32]).then_some(self.0)
     }
 }
 

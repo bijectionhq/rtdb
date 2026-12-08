@@ -97,7 +97,7 @@ pub struct ErasedIids {
 
 /// Where an erase sits in its database's event order, `(system time, ordinal)` compared lexicographically: it covers
 /// every version at or below it, so a put later in the same system time re-inserts its entity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub struct EraseMark {
     pub time: Timestamp,
     pub ordinal: u64,

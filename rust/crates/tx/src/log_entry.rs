@@ -376,7 +376,8 @@ fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
         FoldMetaEffect::ScopedHold { .. } => false,
         FoldMetaEffect::ForkPinned { .. } | FoldMetaEffect::ForkReleased { .. } | FoldMetaEffect::ForkMaterialized { .. } => false,
         FoldMetaEffect::Pin { .. } | FoldMetaEffect::ReleasePin { .. } | FoldMetaEffect::Witnessed { .. } => false,
-        FoldMetaEffect::BindSource { .. } | FoldMetaEffect::AdvanceSource { .. } | FoldMetaEffect::UnbindSource => false,
+        FoldMetaEffect::BindSource { .. } | FoldMetaEffect::AdvanceSource { .. } | FoldMetaEffect::HaltSource { .. }
+        | FoldMetaEffect::LeaseReleased { .. } | FoldMetaEffect::UnbindSource => false,
         FoldMetaEffect::PlaceShard { .. } | FoldMetaEffect::PrepareShard { .. } | FoldMetaEffect::StreamShard { .. }
         | FoldMetaEffect::LeaseVersions { .. } => false,
     }

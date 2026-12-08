@@ -131,13 +131,11 @@ impl ResolvedTransact {
         struct AdmissionFields {
             key: Vec<u8>,
             _require: Vec<String>,
-            window: Window,
         }
 
         if let Some(request) = &self.request {
             let fields: AdmissionFields =
                 encoding::decode_prefix(request.payload()).map_err(|_| invalid_record())?;
-            let window_matches = self.before.is_none() || fields.window.before == self.before;
             let time_matches = match &self.adapter_frame {
                 Some(bytes) => {
                     let frame = crate::adapter::SubmitFrame::decode(bytes)?;
@@ -145,7 +143,7 @@ impl ResolvedTransact {
                 }
                 None => self.admitted_at <= self.receipt.system_time,
             };
-            if fields.key != self.receipt.key || !window_matches || !time_matches {
+            if fields.key != self.receipt.key || !time_matches {
                 return Err(invalid_record());
             }
         }

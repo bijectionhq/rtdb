@@ -772,7 +772,8 @@ fn write_document_column(
         let columns = prepare(None, &mut Vec::new())?;
         let inputs = columns.iter().map(|array| array.as_ref()).collect::<Vec<_>>();
         let combined = rtdb_columnar::kernel::concat_from_arrays(&inputs, memory)?;
-        drop((inputs, columns, alignment));
+        drop(inputs);
+        drop((columns, alignment));
         return Ok(Arc::clone(combined.array()));
     }
     let _aligned = memory.reserve(alignment_bound)?;
@@ -1108,7 +1109,7 @@ fn gather_document_column(
         if !(0..array.len()).all(|row| canonical::selectable_cell(ArrowCell { field, array: array.as_ref(), row }, packed_null_bytes)) {
             return Ok(None);
         }
-        sources.push((array, Some(reserve)));
+        sources.push((array, None));
     }
     let mut next_value = 0;
     for cell in cells {

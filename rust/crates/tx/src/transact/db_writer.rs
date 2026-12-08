@@ -31,8 +31,6 @@ use {
     rtdb_format::SystemColumn,
 };
 
-use rtdb_format::SystemColumn;
-
 pub(crate) const NEED_READS: &str = "rtdb.tx/need-reads";
 
 pub(crate) fn need_reads() -> Anomaly {
