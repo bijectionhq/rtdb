@@ -443,7 +443,7 @@ impl Cell {
             adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
         };
-        let (keys, retirement) = keys.with_retirement::<rtdb_erasure::CondemnedSeries>();
+        let (keys, retirement) = keys.with_retirement::<rtdb_reclaim::CondemnedSeries>();
         Ok((DomainStorage::new(domain, store, keys, Arc::clone(&keyrings), options, Arc::new(rtdb_cell::DomainCollection(ByReachability::new(retirement))))?, keyrings))
     }
 

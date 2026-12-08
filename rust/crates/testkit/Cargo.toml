@@ -33,6 +33,7 @@ rtdb-cell.workspace = true
 rtdb-columnar.workspace = true
 rtdb-writer.workspace = true
 rtdb-erasure.workspace = true
+rtdb-reclaim.workspace = true
 rtdb-format.workspace = true
 rtdb-identity.workspace = true
 rtdb-log.workspace = true

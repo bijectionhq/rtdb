@@ -3100,7 +3100,7 @@ async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_succes
     let refused = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).release_lost(witness).await.unwrap_err();
     assert_eq!(
         refused,
-        rtdb_testkit::LossReleaseRefusal::Await(rtdb_testkit::AwaitReason::SuccessorUnrooted { successor: CHILD }),
+        rtdb_testkit::LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::SuccessorUnrooted { successor: CHILD }),
         "no release before the successor has a root of its own",
     );
     assert!(!collection.has_final_retirement(DATABASE).await.unwrap());

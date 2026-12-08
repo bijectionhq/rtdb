@@ -77,7 +77,7 @@ impl TestCell {
         };
         let lease = Arc::new(ManualLeaseClock::default());
         let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
-        let (keys, retirement) = LocalKeyService::default().with_retirement::<rtdb_erasure::CondemnedSeries>();
+        let (keys, retirement) = LocalKeyService::default().with_retirement::<rtdb_reclaim::CondemnedSeries>();
         let storage = DomainStorage::new(
             StorageDomain::new("test").unwrap(), Arc::clone(&store), keys, keyrings, options,
             Arc::new(rtdb_cell::DomainCollection(ByReachability::new(retirement))),

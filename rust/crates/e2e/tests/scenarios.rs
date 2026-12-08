@@ -19,7 +19,8 @@ use logkeeper_contract::{
 };
 use rtdb_log::lost_end::LostEnd;
 use rtdb_fold_persisted::placed_roots::{ColdRoot, ForkCut, ForkRoot};
-use rtdb_erasure::{AwaitReason, Collector, LossReleaseRefusal, Reclamation};
+use rtdb_erasure::{Collector, LossReleaseRefusal, Reclamation};
+use rtdb_reclaim::AwaitReason;
 use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::seam::ChildWindow;
 use rtdb_cell::wire::{self, Act};

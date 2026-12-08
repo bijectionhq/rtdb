@@ -10,7 +10,7 @@ publish.workspace = true
 [features]
 default = []
 hosted = ["multi", "dep:rtdb-edge", "dep:rtdb-log", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-proto"]
-multi = ["dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-erasure", "dep:rtdb-cell-api", "dep:rtdb-data-api", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-identity", "dep:rtdb-outbound", "dep:rtdb-source", "serde_json/arbitrary_precision"]
+multi = ["dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-erasure", "dep:rtdb-reclaim", "dep:rtdb-cell-api", "dep:rtdb-data-api", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-identity", "dep:rtdb-outbound", "dep:rtdb-source", "serde_json/arbitrary_precision"]
 kafka-connect = ["source-kafka"]
 source-kafka = ["multi", "dep:rtdb-source", "dep:rtdb-source-kafka", "dep:rtdb-outbound"]
 # Serialization audit: profile heap allocations into RTDB_DHAT_DIR.
@@ -65,6 +65,7 @@ rtdb-source-postgres = { workspace = true, optional = true }
 rtdb-source-state.workspace = true
 rtdb-writer = { path = "../writer", optional = true }
 rtdb-erasure = { workspace = true, optional = true }
+rtdb-reclaim = { workspace = true, optional = true }
 rtdb-identity = { workspace = true, optional = true }
 rtdb-search.workspace = true
 tempfile.workspace = true

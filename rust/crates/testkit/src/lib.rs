@@ -6,7 +6,7 @@ mod faulty_store;
 pub use faulty_store::FaultyStore;
 mod collection_fixture;
 pub use collection_fixture::{
-    Audit, AwaitReason, Collected, DisposalProgress, EraseOutcome, FixtureCollector, FixtureDisposal,
+    Audit, Collected, DisposalProgress, EraseOutcome, FixtureCollector, FixtureDisposal,
     FixtureReclamation, LossReleaseRefusal, WriterCollectionStorage, collection_fixture,
 };
 pub mod jobs;

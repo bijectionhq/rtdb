@@ -25,6 +25,7 @@ keyhome = { workspace = true, features = ["logkeeper"] }
 rtdb-cell.workspace = true
 rtdb-writer.workspace = true
 rtdb-erasure.workspace = true
+rtdb-reclaim.workspace = true
 rtdb-identity.workspace = true
 rtdb-search.workspace = true
 logkeeper-contract.workspace = true
