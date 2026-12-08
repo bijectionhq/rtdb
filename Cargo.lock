@@ -4683,6 +4683,7 @@ dependencies = [
  "futures",
  "keyhome",
  "logkeeper-contract",
+ "logkeeper-testkit",
  "ring",
  "rtdb-blob",
  "rtdb-budget",
@@ -6102,12 +6103,9 @@ name = "rtdb-testkit"
 version = "0.1.0"
 dependencies = [
  "arrow-array",
- "arrow-buffer",
- "arrow-schema",
  "async-trait",
  "bytes",
  "futures",
- "keyhome",
  "logkeeper-contract",
  "logkeeper-testkit",
  "parking_lot",
@@ -6135,7 +6133,6 @@ dependencies = [
  "rtdb-session",
  "rtdb-source-state",
  "rtdb-store",
- "rtdb-store-fs",
  "rtdb-tx",
  "rtdb-unit-store",
  "rtdb-value",
