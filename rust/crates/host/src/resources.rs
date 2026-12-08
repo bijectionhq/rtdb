@@ -153,17 +153,14 @@ pub(crate) fn source_runtime_with(
     Arc::new(registry)
 }
 
-#[cfg(feature = "multi")]
 pub(crate) fn logged_incidents() -> Arc<dyn rtdb_observe::IncidentSink> {
     Arc::new(LoggedIncidents)
 }
 
 /// The node's incident sink (Pass G incident port): each incident is logged through `tracing` at error level with its
 /// kind, code and database, which the node's log export carries to the operator.
-#[cfg(feature = "multi")]
 struct LoggedIncidents;
 
-#[cfg(feature = "multi")]
 impl rtdb_observe::IncidentSink for LoggedIncidents {
     fn record(&self, incident: rtdb_observe::Incident) {
         tracing::error!(

@@ -245,6 +245,8 @@ pub struct SideIndexes {
     /// Spec codecs kept even when scan acceleration for a kind is switched off, so DDL validation
     /// and `xt.indexes` rendering remain available.
     specs: Arc<BTreeMap<KindId, Arc<dyn IndexSpec>>>,
+    /// Single host decline policy shared by every scan reading through this registry (K-18).
+    decline_policy: Arc<DeclinePolicy>,
 }
 
 impl SideIndexes {
@@ -279,7 +281,22 @@ impl SideIndexes {
                 ));
             }
         }
-        Ok(Self { plugins: Arc::new(by_kind), specs: Arc::new(specs) })
+        Ok(Self {
+            plugins: Arc::new(by_kind),
+            specs: Arc::new(specs),
+            decline_policy: Arc::new(DeclinePolicy::default()),
+        })
+    }
+
+    /// Replaces the shared host [`DeclinePolicy`] attached to this registry (K-18).
+    pub fn with_decline_policy(mut self, decline_policy: Arc<DeclinePolicy>) -> Self {
+        self.decline_policy = decline_policy;
+        self
+    }
+
+    /// The shared host [`DeclinePolicy`] that counts every decline and reports damaged objects (K-18).
+    pub fn decline_policy(&self) -> &DeclinePolicy {
+        &self.decline_policy
     }
 
     pub fn is_empty(&self) -> bool { self.plugins.is_empty() }
@@ -296,6 +313,7 @@ impl SideIndexes {
                     .collect(),
             ),
             specs: Arc::clone(&self.specs),
+            decline_policy: Arc::clone(&self.decline_policy),
         }
     }
 
@@ -448,5 +466,12 @@ mod tests {
         // Non-decline faults always propagate to fail the query (K-17).
         let fault = policy.decide("xtdb", &kind, &table, Err(Anomaly::fault("rtdb.io/failed", "boom")));
         assert!(fault.is_err());
+
+        // Registry keeps its shared decline policy across retaining / without_acceleration (K-18).
+        let policy = Arc::new(policy);
+        let registry = SideIndexes::empty().with_decline_policy(Arc::clone(&policy));
+        let retained = registry.without_acceleration();
+        retained.decline_policy().decide("xtdb", &kind, &table, Ok(ReadOutcome::Decline(Decline::NotCovered))).unwrap();
+        assert_eq!(counts.get(&kind, Decline::NotCovered), 2);
     }
 }

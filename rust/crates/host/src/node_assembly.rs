@@ -18,12 +18,20 @@ pub fn default_function_catalog() -> Result<Arc<rtdb_lang::FunctionCatalog>> {
 
 /// The immutable side-index plug-in registry assembled at host startup.
 pub fn default_side_indexes() -> Result<Arc<rtdb_query::SideIndexes>> {
-    Ok(Arc::new(rtdb_query::SideIndexes::new([
-        rtdb_search::search_plugin(),
-        rtdb_vector::vector_plugin(),
-        rtdb_spatial::spatial_plugin(),
-        rtdb_ordered_index::ordered_index_plugin(),
-    ])?))
+    let policy = Arc::new(rtdb_query::DeclinePolicy::new(
+        Arc::new(rtdb_query::DeclineCounts::default()),
+        Some(crate::resources::logged_incidents()),
+        None,
+    ));
+    Ok(Arc::new(
+        rtdb_query::SideIndexes::new([
+            rtdb_search::search_plugin(),
+            rtdb_vector::vector_plugin(),
+            rtdb_spatial::spatial_plugin(),
+            rtdb_ordered_index::ordered_index_plugin(),
+        ])?
+        .with_decline_policy(policy),
+    ))
 }
 
 /// The derived builder ports of the default side-index plug-ins, which a placed domain's writers build beside the
