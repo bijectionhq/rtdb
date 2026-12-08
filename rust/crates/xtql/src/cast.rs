@@ -162,7 +162,7 @@ pub(crate) fn data_type(form: &Edn) -> Result<LogicalType> {
         "tstz-range" => return Ok(LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(LogicalType::Scalar(S::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) })) }),
         "bool" => S::Bool, "i8" => S::I8, "i16" => S::I16, "i32" => S::I32, "i64" => S::I64,
         "f32" => S::F32, "f64" => S::F64, "utf8" => S::Utf8, "varbinary" => S::Binary,
-        "keyword" => S::Keyword, "uuid" => S::Uuid, "uri" => S::Uri, "transit" => S::Transit,
+        "keyword" => S::Keyword, "uuid" => S::Uuid, "uri" => S::Uri,
         "oid" => S::Oid, "regclass" => S::RegClass, "regproc" => S::RegProc,
         "iid" => S::FixedSizeBinary(16),
         "fixed-size-binary" => S::FixedSizeBinary(i32::try_from(integer(arg(0)?)?).map_err(|_| error("rtdb.value/invalid-type", "Fixed binary width exceeds signed 32 bits"))?),

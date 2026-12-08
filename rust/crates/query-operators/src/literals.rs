@@ -85,7 +85,7 @@ pub async fn materialize_columns(
                     && matches!(field.data_type(), DataType::Boolean | DataType::Int8 | DataType::Int16
                         | DataType::Int32 | DataType::Int64 | DataType::Float32 | DataType::Float64 | DataType::Utf8 | DataType::Binary)
                     && let Ok(logical) = rtdb_columnar::from_field(field)
-                    && &logical == invocation.data_type()
+                    && &logical == invocation.result_type()
                     && let Some(owner) = source.columns()[*index].sole_adopted_reservation()
                 {
                     *bound = Some(FundedArrowCell { array, field, logical: None, owner, row });
@@ -231,7 +231,7 @@ fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &Expressi
         for expression in row {
             let invocation = execution.prepare_expression(expression, &input, &scope)?;
             let Expr::Parameter { index, .. } = expression else { unreachable!("Admitted Arrow parameter"); };
-            if invocation.data_type() != &execution.parameters.types()[*index] { return Ok(None); }
+            if invocation.result_type() != &execution.parameters.types()[*index] { return Ok(None); }
         }
     }
 

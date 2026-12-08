@@ -294,7 +294,7 @@ pub fn plan_fork_cap_jobs(
         .filter(|(((meta, _), (admitted, capped_at)), tainted)| {
             let must_rewrite = fold.inherited_cap(**capped_at).is_some()
                 || fold.fork_edge().is_some() && **admitted == Version(0);
-            meta.level >= 1 && !taken.contains(&meta.object.name) && must_rewrite && (masked || !**tainted)
+            meta.level >= 1 && !taken.contains(&meta.object.name) && must_rewrite && (masked || !*tainted)
         })
         .take(FORK_CAP_REWRITES_PER_PLAN)
         .map(|(((meta, descriptor), (admitted, capped_at)), _)| {
@@ -329,7 +329,7 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
         let inputs: Vec<CompactionInput> = inputs;
         let output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?;
         jobs.push(CompactionJob {
-            table: table.clone(), base, inputs, part: Vec::new(), output, recency_mode, erasure: None,
+            table: table.clone(), base, inputs, part: Vec::new(), output, recency_mode, absorbs_erase: None,
             horizon: None, mask: None,
         });
         return Ok(jobs);

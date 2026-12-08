@@ -3,7 +3,7 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::BoxBatchCursor;
-use rtdb_fold_persisted::live::Snapshot;
+use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_format::{FragmentBytes, encode_batch};
 use rtdb_plan::{Scan, TemporalFilter};
 use rtdb_unit_store::cache::BufferPool;

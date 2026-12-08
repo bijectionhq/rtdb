@@ -366,7 +366,7 @@ impl ScalarAccumulator {
         let previous = if let Value::Decimal(value) = &value
             && let Some((precision, scale, 128)) = decimal_type(output)
         {
-            if !matches!(self.accumulator, ScalarState::Retained(_))
+            if !matches!(self.accumulator, ScalarState::Retained(..))
                 && let Ok(bytes) = value.unscaled.as_slice().try_into()
             {
                 return self.decimal_extremum(i128::from_be_bytes(bytes), minimum);
@@ -448,7 +448,7 @@ impl ScalarAccumulator {
                     output.reserve(16)?;
                     Value::Decimal(decimal128_value(i128::from_ne_bytes(*coefficient), precision, scale)?)
                 }
-                ScalarState::Retained(row) => row.values[0].clone(),
+                ScalarState::Retained(value, _) => value.clone(),
             },
         };
         Ok(value)
@@ -534,7 +534,7 @@ impl<'a> SumFactory<'a> {
             }
             LogicalType::Scalar(S::Decimal { precision, scale, bit_width }) => {
                 let input = if null { None } else { Some(decimal_value(value)?) };
-                if *bit_width == 128 && *scale >= 0 && !matches!(state.accumulator, ScalarState::Retained(_))
+                if *bit_width == 128 && *scale >= 0 && !matches!(state.accumulator, ScalarState::Retained(..))
                     && let Some(coefficient) = match input {
                         None => Some(0),
                         Some(value) if value.bit_width == 128 && value.scale == *scale =>

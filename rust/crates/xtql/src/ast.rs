@@ -219,7 +219,7 @@ pub(crate) fn table_ref(form: &Edn, in_options: bool) -> Result<TableRef> {
     }
 }
 
-impl Syntax<'_> {
+impl Syntax {
 fn parse_tail(&self, form: &Edn) -> Result<Tail> {
     let (op, args) = form_list(form, "xtql/malformed-query-tail")?;
     Ok(match op {

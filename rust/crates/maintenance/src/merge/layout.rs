@@ -15,7 +15,7 @@ use rtdb_scratch::{ScratchFile as SpilledFile, ScratchWriter as SpillWriter};
 use super::planner::bucket;
 
 #[derive(Clone, Debug)]
-pub(super) struct Leaf {
+pub(crate) struct Leaf {
     pub page: usize,
     pub path: Vec<u8>,
     pub rows: usize,

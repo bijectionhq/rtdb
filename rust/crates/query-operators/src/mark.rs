@@ -545,7 +545,7 @@ impl SharedBatchMark {
             let mut mark = Some(false);
             match candidates {
                 CandidatePages::Memory(pages, _charge) => for page in pages {
-                    compare_page(&probe, page, &invocation, &mut mark, true, keys, &self.execution).await?;
+                    compare_page(&probe, &page, &invocation, &mut mark, true, keys, &self.execution).await?;
                     if mark == Some(true) { break; }
                 },
                 CandidatePages::Spill { width, multiple_pages, .. } => {
@@ -556,12 +556,12 @@ impl SharedBatchMark {
                         first_page = read_mark_candidate(reader, *width, replay_frames)?;
                     }
                     if let Some(page) = &first_page {
-                        compare_page(&probe, page, &invocation, &mut mark, true, keys, &self.execution).await?;
+                        compare_page(&probe, &page, &invocation, &mut mark, true, keys, &self.execution).await?;
                         if mark != Some(true) {
                             if *multiple_pages {
                                 drop(first_page.take());
                                 while let Some(page) = read_mark_candidate(reader, *width, replay_frames)? {
-                                    compare_page(&probe, page, &invocation, &mut mark, true, keys, &self.execution).await?;
+                                    compare_page(&probe, &page, &invocation, &mut mark, true, keys, &self.execution).await?;
                                     if mark == Some(true) { break; }
                                 }
                             } else if self.execution.context.cancellation().is_cancelled()

@@ -58,7 +58,7 @@ pub enum RepairCause {
 }
 
 /// Per-database lane mailbox message posted by the host decline policy on `Decline::Damaged(_)`.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RepairRequest {
     pub database: String,
     pub kind: KindId,

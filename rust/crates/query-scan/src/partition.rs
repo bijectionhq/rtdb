@@ -160,6 +160,7 @@ enum ActiveRows { Live { table: Arc<LiveTable>, rows: Arc<LocatedRows> }, File(A
 struct LoadedPage { rows: ActiveRows, deferred: bool, _reservation: Arc<MemoryReservation>, _charge: Option<Arc<MemoryReservation>> }
 impl ActiveRows {
     fn len(&self) -> usize { match self { Self::Live { rows, .. } => rows.located.len(), Self::File(batch) => batch.len(), Self::Absent => 0 } }
+    fn is_empty(&self) -> bool { self.len() == 0 }
     fn row(&self, index: usize) -> Result<RowSource> {
         match self {
             Self::Live { table, rows } => table.row_at(rows.located[index]),

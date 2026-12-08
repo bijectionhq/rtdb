@@ -1,7 +1,7 @@
 use rtdb_format::{PublishRecord, run_index::RunIndexRef};
 pub(crate) mod layout;
 mod planner;
-mod row_heap;
+pub(crate) mod row_heap;
 
 use rtdb_value::ordered::StructFields;
 use std::collections::BTreeMap;
@@ -160,7 +160,7 @@ impl OutputSchema {
 }
 
 /// What encoding an event may hold at once: its document's decoded cells, and the event itself.
-fn row_bytes(event: &PageEvent) -> Result<usize> {
+pub(crate) fn row_bytes(event: &PageEvent) -> Result<usize> {
     event.document_bytes()?.checked_add(event.entity_key().map_or(0, |key| key.len()))
         .and_then(|bytes| bytes.checked_add(std::mem::size_of::<PageEvent>() + 128)).ok_or_else(|| crate::invalid("Compaction row size overflow"))
 }

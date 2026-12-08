@@ -5,19 +5,20 @@ use rtdb_format::event::{EncodedEvent, PageEvent};
 use rtdb_fold_core::temporal::AdmittedPolygonCalculator;
 use rtdb_value::{time::{EventOp, Interval}, id::Iid, error::Result, timestamp::Timestamp};
 
-use super::{super::row_bytes, horizon_step::system_cell_closed};
+use super::horizon_step::system_cell_closed;
+use crate::merge::row_bytes;
 
-pub(in crate::merge) struct MergeStep<'a> {
+pub(crate) struct MergeStep<'a> {
     states: EntityStates<'a, AdmittedPolygonCalculator>,
     horizon: Option<Timestamp>,
 }
 
 impl<'a> MergeStep<'a> {
-    pub(in crate::merge) fn new(horizon: Option<Timestamp>) -> Self {
+    pub(crate) fn new(horizon: Option<Timestamp>) -> Self {
         Self { states: EntityStates::new(), horizon }
     }
 
-    pub(in crate::merge) fn visit(
+    pub(crate) fn visit(
         &mut self,
         event: &'a PageEvent,
         same_time_erase: impl FnOnce() -> bool,
@@ -98,7 +99,7 @@ struct SameTimeState {
     erased: bool,
 }
 
-pub(in crate::merge) fn needs_same_time_resolution(events: &[PageEvent]) -> bool {
+pub(crate) fn needs_same_time_resolution(events: &[PageEvent]) -> bool {
     events.windows(2).any(|pair| pair[0].iid >= pair[1].iid)
         || events.iter().any(|event| {
             event.op == EventOp::Erase
@@ -107,7 +108,7 @@ pub(in crate::merge) fn needs_same_time_resolution(events: &[PageEvent]) -> bool
         })
 }
 
-pub(in crate::merge) fn resolve_same_time(
+pub(crate) fn resolve_same_time(
     events: &[PageEvent],
     memory: &Arc<MemoryBudget>,
 ) -> Result<(Vec<PageEvent>, Vec<Arc<MemoryReservation>>)> {

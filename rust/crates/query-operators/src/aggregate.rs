@@ -702,7 +702,7 @@ impl CollectionOrder {
                 })
             };
             let (span, count) = if let Column::Arrow { array, .. } = &batch.columns[group]
-                && array.data_type() == &DataType::Int64 && array.null_count() == 0
+                && array.data_type() == &arrow_schema::DataType::Int64 && array.null_count() == 0
             {
                 context.check_cancelled()?;
                 (0..batch.len, batch.len)
