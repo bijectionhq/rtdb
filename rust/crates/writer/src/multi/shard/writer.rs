@@ -162,8 +162,8 @@ impl ShardWriter {
 
     pub fn epoch(&self) -> u64 { self.epoch }
 
-    /// Sends this writer's calls on home through `port` from now on: the runtime's trim gate, in front of home's own
-    /// writer as of every other (SHARD-v1 §8 "Trim, stage 1"). Called before the writer runs or hands out a reader.
+    /// Sends this writer's calls on home through `port` from now on: the runtime's `U` account, in front of home's own
+    /// writer as of every other (SHARD-v2 §2). Called before the writer runs or hands out a reader.
     pub(crate) fn submit_through(&mut self, port: Arc<dyn ShardPort>) { self.port = port; }
 
     /// This shard's read side, for fresh reads while the writer runs (SHARD-v1 §4).

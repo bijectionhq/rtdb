@@ -14,9 +14,6 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version, time
 /// current (V9), or a frame whose version is not above the last one appended for its own stream (V1). Nothing it names
 /// was appended, so the shard re-admits the work.
 pub const SHARD_STALE: &str = "rtdb.shard/stale";
-/// The code of the definite refusal of a shard's batch of more bytes than `MAX_BATCH_BYTES` ([`TrimLedger::max_batch_bytes`]),
-/// which no admitted batch reaches: each request of one is admitted against the shard's `U` ([`UnpublishedBudget`]).
-pub const SHARD_BATCH_TOO_LARGE: &str = "rtdb.shard/batch-too-large";
 /// The code of the refusal a shard gives work for a place it does not own: its context names the placement map's
 /// version and the shard that owns the place.
 pub const SHARD_MOVED: &str = "rtdb.shard/moved";
@@ -67,13 +64,11 @@ pub(crate) fn late() -> Anomaly {
 pub fn is_stale(error: &Anomaly) -> bool { error.code == SHARD_STALE }
 
 /// Whether `error` is a refusal of a submission that appended none of it, now or later, and released its versions:
-/// home's [`SHARD_STALE`], the trim gate's `Overloaded` past `2U`, or home's [`SHARD_LATE`] refusal of a decision the
+/// home's [`SHARD_STALE`] or home's [`SHARD_LATE`] refusal of a decision the
 /// keepers' witness shows late at its append. Any other failure of a submission leaves its outcome unknown.
 pub fn is_definite(error: &Anomaly) -> bool {
     is_stale(error)
-        || error.overload() == Some(rtdb_value::error::Overload::UnpublishedBytes)
         || error.code == SHARD_LATE
-        || error.code == SHARD_BATCH_TOO_LARGE
         || error.code == SHARD_HOME_ONLY_ANCHOR_ELSEWHERE
 }
 
@@ -273,14 +268,6 @@ pub struct Reopened {
 /// The calls a shard writer makes on home.
 #[async_trait::async_trait]
 pub trait ShardPort: Send + Sync {
-    /// Makes the port enter every frame it appends to home's shared log in `ledger` as it appends it, those of home's
-    /// own control paths included, and answers whether it does: a [`TrimGate`](super::TrimGate) over it then admits
-    /// frames but does not count them (SHARD-v1 §8 "Trim, stage 1"). A port that appends elsewhere answers `false`.
-    fn count_into(&self, ledger: std::sync::Arc<std::sync::Mutex<super::TrimLedger>>) -> bool {
-        let _ = ledger;
-        false
-    }
-
     /// Grants `ask`'s batch, or refuses it [`SHARD_STALE`] when its epochs are not current. A grant to a shard other
     /// than home waits while a global record of the visible class is uncommitted (V6).
     async fn grant(&self, ask: GrantAsk) -> Result<Granted>;

@@ -108,9 +108,8 @@ async fn a_split_into_stage_2_adopts_the_giver_s_tail_into_the_receiver_s_own_lo
 /// ledger, in `flush.rs`.)
 #[tokio::test]
 async fn an_own_log_shard_s_root_and_trim_are_its_own_log_s() {
-    // This test is about an own log's positions, its root's `through` and its trim, not about admission: `U` is far above
-    // the eight frames written, so the gate admits every write (a gate past 2U refuses all but the laggard's one batch of
-    // a round, and no round ends here). The gate's own `U` is tested in `flush.rs` and `topology.rs`.
+    // This test is about an own log's positions, its root's `through` and its trim, not about `U`: `U` is far above
+    // the eight frames written. The account's own `U` is tested in `flush.rs` and `topology.rs`.
     const OWN_LOG_U: u64 = 1 << 20;
     for shards in [2u32, 4] {
         let memory = Arc::new(MemoryShardDatabases::new());
@@ -122,7 +121,7 @@ async fn an_own_log_shard_s_root_and_trim_are_its_own_log_s() {
         };
         let shard = if shards == 2 { ShardId(1) } else { ShardId(shards - 1) };
         let anchor = Place::At([0x40 * u8::try_from(shard.0).unwrap() + 0x10, 0, 0, 0]);
-        let gate = Arc::new(TrimGate::new(Arc::clone(&port) as Arc<dyn ShardPort>, TrimLedger::new(OWN_LOG_U, rtdb_value::coord::Lsn(1))));
+        let gate = Arc::new(UnpublishedGate::new(Arc::clone(&port) as Arc<dyn ShardPort>, OWN_LOG_U));
         let mut writer = database.writer_on(shard, 1, Arc::clone(&gate) as Arc<dyn ShardPort>).await;
         let mut last = 0;
         for key in 0..8u8 {
@@ -133,11 +132,11 @@ async fn an_own_log_shard_s_root_and_trim_are_its_own_log_s() {
         let held = memory.frames(port.database()).unwrap();
         assert!(held.iter().any(|(lsn, frame)| *lsn == frame_lsn && frame.version(*lsn).unwrap() == frame_version),
             "the last frame's position is its own log's, where a root's `through` resumes its replay (N = {shards})");
-        assert!(gate.must_flush().is_empty(), "far under U of its own frames above its root, the shard flushes nothing");
+        assert!(!gate.must_flush(), "far under U of its own frames above its root, the shard flushes nothing");
 
         // A root through the last frame, as `Sharded`'s flush records it in the shard's own gate.
-        gate.rooted_at(shard, rtdb_value::coord::Lsn(frame_lsn.0));
-        assert!(gate.must_flush().is_empty(), "the root covers its own log through its last frame");
+        gate.rooted_at(rtdb_value::coord::Lsn(frame_lsn.0));
+        assert!(!gate.must_flush(), "the root covers its own log through its last frame");
     }
 }
 

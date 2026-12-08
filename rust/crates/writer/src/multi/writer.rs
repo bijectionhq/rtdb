@@ -790,9 +790,9 @@ impl Writer {
         loop {
             // A database of shards starts every writer an operation left at rest again, over the queues it kept, and lets a
             // lane ask a flush; at N = 1 no runtime is running.
-            let trim_due = database.sharded.as_deref_mut().map(|sharded| {
+            let flush_due = database.sharded.as_deref_mut().map(|sharded| {
                 sharded.resume();
-                sharded.trim_due()
+                sharded.flush_due()
             });
             let submission = if let Some(control) = pending.take() {
                 match control {
@@ -817,9 +817,9 @@ impl Writer {
                         Box::pin(finish_cut(&mut database, &status, uploaded, &mut waiting)).await;
                         continue;
                     }
-                    () = async { trim_due.as_ref().expect("guarded by the branch condition").notified().await }, if trim_due.is_some() => {
-                        if let Err(error) = Box::pin(database.shard_enforce_trim()).await {
-                            tracing::warn!(code = %error.code, "A shard's flush the trim gate asked did not finish; the next batch asks it again");
+                    () = async { flush_due.as_ref().expect("guarded by the branch condition").notified().await }, if flush_due.is_some() => {
+                        if let Err(error) = Box::pin(database.shard_enforce_flush()).await {
+                            tracing::warn!(code = %error.code, "A shard's flush its own bytes asked did not finish; the next batch asks it again");
                         }
                         status.publish(&database);
                         continue;

@@ -24,7 +24,7 @@ use tokio::sync::{Notify, mpsc, oneshot};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 use super::writer::{BATCH, ShardRequest, home_only};
-use super::{Home, PeerReads, SHARD_MOVED, ShardReader, ShardWriter, TrimGate};
+use super::{Home, PeerReads, SHARD_MOVED, ShardReader, ShardWriter, UnpublishedGate};
 
 /// How many times a request a writer answered `Moved` is routed again: once for the move it raced, once more for a
 /// second move landing meanwhile.
@@ -132,8 +132,8 @@ pub(crate) struct Lane {
 
 impl Lane {
     /// Runs `writer` as its own task, answering the requests of `queue`. After each batch it signals `due` when the
-    /// trim gate asks a flush, which only writers at rest can run.
-    pub(crate) fn spawn(mut writer: ShardWriter, queue: Queue, routes: Arc<Routes>, trim: Arc<TrimGate>, due: Arc<Notify>) -> Self {
+    /// shard is over `U`, which asks a flush that only writers at rest can run.
+    pub(crate) fn spawn(mut writer: ShardWriter, queue: Queue, routes: Arc<Routes>, trim: Arc<UnpublishedGate>, due: Arc<Notify>) -> Self {
         let reader = writer.reader();
         // Every running writer reads the others at the version below a decision's, and is read by them (SHARD-v1 §6).
         routes.register(reader.clone());
@@ -160,7 +160,7 @@ impl Lane {
 /// A lane's task: one batch at a time, each of every request queued when it starts, up to the pipeline's speculative
 /// suffix. A stop is taken only between two batches, so every request a batch took is answered.
 async fn drive(
-    mut writer: ShardWriter, mut queue: Queue, routes: Arc<Routes>, trim: Arc<TrimGate>, due: Arc<Notify>, stop: CancellationToken,
+    mut writer: ShardWriter, mut queue: Queue, routes: Arc<Routes>, trim: Arc<UnpublishedGate>, due: Arc<Notify>, stop: CancellationToken,
 ) -> (ShardWriter, Queue) {
     // The period paces the cover on the runtime's timer, which tests and the simulator pause, with no clock read here.
     let mut cover_due = tokio::time::interval(IDLE_MARK);
@@ -222,7 +222,7 @@ async fn drive(
                 Err(error) => moved.into_iter().for_each(|job| job.reply.send(Err(error.clone()))),
             }
         }
-        if !trim.must_flush().is_empty() || trim.closed() {
+        if trim.must_flush() {
             due.notify_one();
         }
         // A writer kept busy by requests that append nothing covers its stream on the same period.

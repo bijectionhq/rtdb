@@ -28,7 +28,7 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "each turn of run resumes the lanes while a runtime runs": "let\\s*trim_due\\s*=\\s*database\\.sharded\\.as_deref_mut\\(\\)\\.map\\(\\|sharded\\|\\s*\\{\\s*sharded\\.resume\\(\\);"
+        "each turn of run resumes the lanes while a runtime runs": "let\\s*flush_due\\s*=\\s*database\\.sharded\\.as_deref_mut\\(\\)\\.map\\(\\|sharded\\|\\s*\\{\\s*sharded\\.resume\\(\\);"
       }
     }
   ]

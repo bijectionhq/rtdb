@@ -2839,33 +2839,30 @@ async fn a_database_of_shards_opted_into_stage_2_writes_each_shard_to_its_own_lo
     }
 }
 
-/// SHARD-v1 §8 "Trim, stage 2": a shard moved to its own log and written past 2U at once. Its own gate counts only the
-/// frames its own log holds, so it closes at 2U over them; it asks its shard to flush and root in its own log (not a root
-/// naming home's log); the root and the trim after it reopen it with a real drop; and every write completes, each refusal
-/// retried after the flush round the gate asked.
+/// SHARD-v2 §2: a shard on its own log, written past `U` at once. It flushes and roots in its own log once its own frames
+/// exceed `U`; no write is refused for another shard's bytes, and a write the shard's own admission turns away is
+/// retried after the flush round that its account asked.
 #[tokio::test]
-async fn a_moved_shard_s_own_gate_reopens_after_its_own_flush() {
+async fn a_shard_over_u_flushes_in_its_own_log_and_every_write_completes() {
     use crate::multi::shard::ShardDatabases as _;
     use rtdb_format::log_record::shard::ShardId;
     use rtdb_value::{id::Place, coord::Version};
 
-    const TRIM_BUDGET: u64 = 2_000;
+    const FLUSH_BUDGET: u64 = 2_000;
     let shard = ShardId(1);
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
-    writer.options.limits.unpublished_bytes = TRIM_BUDGET;
+    writer.options.limits.unpublished_bytes = FLUSH_BUDGET;
     writer.start_shards().await.unwrap();
     writer.opt_into_stage_2().unwrap();
-    writer.split_shard(ShardId::HOME, shard, shard_one_places()).await.unwrap();
-    let database = writer.move_shard_to_own(shard).await.unwrap();
-    let gate = writer.sharded().unwrap().own_gate(shard).expect("the moved shard has a gate of its own log");
+    let (_, database) = writer.split_shard_to_own(ShardId::HOME, shard, shard_one_places()).await.unwrap();
 
-    let (mut refused, mut closed_seen, mut reopened) = (0u32, false, false);
+    let (mut refused, mut asked) = (0u32, false);
     for key in 0..120u8 {
-        let request = placed_put(key, i64::from(key), "written at once after the move", Place::At([0x50, 0, 0, 0]));
+        let request = placed_put(key, i64::from(key), "written at once after the split", Place::At([0x50, 0, 0, 0]));
         let mut landed = false;
         for _ in 0..8 {
             match writer.shard_transact(&request).await {
@@ -2876,133 +2873,28 @@ async fn a_moved_shard_s_own_gate_reopens_after_its_own_flush() {
                 Err(error) => {
                     assert_eq!(error.overload(), Some(rtdb_value::error::Overload::UnpublishedBytes), "a write is refused only as Busy: {error:?}");
                     refused += 1;
-                    let ledger = gate.ledger();
-                    assert!(ledger.closed(), "the own gate refuses only while it is closed");
-                    assert!(ledger.own_bytes(shard) > TRIM_BUDGET, "closed over frames of its own log, which no root of home's log covers");
-                    assert!(writer.sharded().unwrap().must_flush().contains(&shard), "the closed own gate asks its shard to flush");
-                    closed_seen = true;
-                    writer.shard_enforce_trim().await.unwrap();
-                    reopened |= !gate.closed();
+                    writer.shard_enforce_flush().await.unwrap();
                 }
             }
         }
         assert!(landed, "write {key} completes once the own flush landed");
+        if writer.sharded().unwrap().flush_pending() {
+            asked = true;
+            assert!(writer.sharded().unwrap().must_flush().contains(&shard), "only the shard over `U` is asked to flush");
+            writer.shard_enforce_flush().await.unwrap();
+            assert!(!writer.sharded().unwrap().gate(shard).unwrap().must_flush(), "the own root covers the shard's own frames");
+        }
     }
-    assert!(closed_seen && refused > 0, "past 2U the own gate closed and refused a write");
-    assert!(reopened, "the own flush and the trim after it reopened the gate");
+    assert!(asked || refused > 0, "past U the shard's own account asked a flush");
 
-    // A real drop: the trim point advanced to a position of the own log, never past what the own log holds.
     let frames = writer.shard_databases().unwrap().reader(database).await.unwrap().stream_end(shard, Version(0)).await.unwrap();
-    let own_next = frames.last().map_or(0, |frame| frame.lsn.0 + 1);
-    let committed = gate.ledger().committed_trim();
-    assert!(committed.0 > 0, "an own trim committed");
-    assert!(committed.0 <= own_next, "no vacuous trim: the committed point {} is a position of the own log, which ends at {own_next}", committed.0);
+    assert!(!frames.is_empty(), "the shard's frames live in its own log");
 }
 
-/// SHARD-v1 stage 2 on Logkeeper (§3, V5, V9): an append to a shard's own Logkeeper database whose outcome is lost is
-/// resolved by the writer's reopen, which takes the database over, fencing the seat the append went through, and reads
-/// the stream back: the lost write never landed, the shard is complete again, and the next write lands in its own log.
-/// The port's own resolution without a reopen (`OwnLogPort::recover_lost`) is `stage2b`'s.
-#[tokio::test]
-async fn a_lost_append_to_a_shard_s_own_logkeeper_database_is_resolved_by_a_takeover() {
-    use crate::multi::shard::{HomeLog as _, ShardDatabases as _};
-    use rtdb_format::log_record::shard::ShardId;
-    use rtdb_value::{id::Place, coord::Version};
-
-    let cell = Cell::new();
-    let log = Mem::new();
-    let (_, cold) = born(&cell, &log).await;
-    let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
-    let faulty = DatabaseLog::open(Arc::clone(&faults), log.world().identities(), rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
-    let mut writer = wake(&cell, &faulty, cold).await;
-    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
-    writer.start_shards().await.unwrap();
-    writer.opt_into_stage_2().unwrap();
-    let (_, database) = writer.split_shard_to_own(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
-    let databases = writer.shard_databases().unwrap();
-
-    faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Keepers));
-    assert!(writer.shard_transact(&placed_put(1, 1, "lost", Place::At([0x50, 0, 0, 0]))).await.is_err(), "the append's outcome is lost");
-    assert_eq!(faults.pending(LogCall::Append), 0, "the shard's append to its own database took the fault");
-    // The writer learns no outcome, so it reopens at once (`ShardPort::reopen`): its port takes the database over, which
-    // fences the seat the append went through, reads the stream back and resolves the lost append before it answers.
-    let home = Arc::clone(writer.sharded().unwrap().home());
-    assert_eq!(home.lost_floor(ShardId(1)), None, "the takeover resolved the lost append");
-
-    let landed = writer.shard_transact(&placed_put(2, 2, "after", Place::At([0x51, 0, 0, 0]))).await.unwrap().basis.position();
-    assert_eq!(home.lost_floor(ShardId(1)), None);
-    assert!(home.complete_through(ShardId(1), Version(landed)));
-    let frames = databases.reader(database).await.unwrap().stream_end(ShardId(1), Version(0)).await.unwrap();
-    let written: Vec<u64> = frames.iter()
-        .filter(|frame| frame.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_format::schema::Schema>::NAME).is_some())
-        .map(|frame| frame.version.0).collect();
-    assert_eq!(written, vec![landed], "the lost write never landed, and the next one did");
-}
-
-/// SHARD-v1 stage 2 on Logkeeper (§8, §9, V5, V7), at N = 2: a database whose shard 1 writes its own Logkeeper
-/// database wakes on a new writer with shard 1 opened from its root plus its own log, its writes and versions intact;
-/// the new home writes a lease of its own and shard 1's beacon lands in its log; both shards go on writing above every
-/// version the old home granted; and the next root of roots trims shard 1's log below its root, dropping the segment
-/// the wake fenced with the frames before it.
-#[tokio::test]
-async fn a_database_whose_shard_writes_its_own_logkeeper_database_wakes_intact_and_trims_that_log_below_its_root() {
-    use crate::multi::shard::{HomeLog as _, ShardDatabases as _};
-    use rtdb_format::log_record::shard::{ShardId, ShardRecord};
-    use rtdb_value::{id::Place, coord::Version};
-
-    let cell = Cell::new();
-    let log = Mem::new();
-    let (handle, cold) = born(&cell, &log).await;
-    let mut first = wake(&cell, &handle, cold).await;
-    first.options.shards = std::num::NonZeroU32::new(2).unwrap();
-    first.start_shards().await.unwrap();
-    first.opt_into_stage_2().unwrap();
-    let (_, database) = first.split_shard_to_own(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
-    let rooted = first.shard_transact(&placed_put(1, 1, "below the root", Place::At([0x50, 0, 0, 0]))).await.unwrap();
-    first.shard_flush().await.unwrap();
-    let unrooted = first.shard_transact(&placed_put(2, 2, "above the root", Place::At([0x51, 0, 0, 0]))).await.unwrap();
-    let homed = first.shard_transact(&placed_put(3, 3, "at home", Place::Home)).await.unwrap().basis.position();
-    assert!(rooted.basis.position() < unrooted.basis.position() && unrooted.basis.position() < homed);
-
-    let won = reseal(&cell, &mut first).await;
-    let mut second = writer_database(&cell).await;
-    second.options.shards = std::num::NonZeroU32::new(2).unwrap();
-    second.seat_lifecycle().open_writer(won).await.unwrap();
-    let sharded = second.sharded().expect("a wake at N = 2 runs the shard runtime");
-    assert!(sharded.own_port(ShardId(1)).is_some_and(|port| port.database() == database), "shard 1 opens on its own database");
-    let one = sharded.writer(ShardId(1)).expect("shard 1 opens from its root plus its own log");
-    assert_eq!(one.applied_through().0, unrooted.basis.position(), "the write above shard 1's root replays from its own log");
-    assert_eq!(sharded.home().stream_head(ShardId(1)), Some(Version(unrooted.basis.position())), "home learns shard 1's stream head");
-    assert!(sharded.home().version_lease().is_some_and(|(through, _)| through.0 > homed), "the new home holds a lease of its own");
-
-    let next = second.shard_transact(&placed_put(4, 4, "after the wake", Place::At([0x52, 0, 0, 0]))).await.unwrap().basis.position();
-    assert!(next > homed, "shard 1 resumes above every version the old home granted");
-    assert!(second.shard_transact(&placed_put(5, 5, "home after the wake", Place::Home)).await.unwrap().basis.position() > next);
-    for (receipt, place) in [(&rooted, [0x50, 0, 0, 0]), (&unrooted, [0x51, 0, 0, 0])] {
-        let found = second.writes().tx_status_at(&receipt.key, Place::At(place)).await.unwrap();
-        assert_eq!(found.basis, receipt.basis, "shard 1's write at {place:?} is intact at its version");
-    }
-    let databases = second.shard_databases().unwrap();
-    let frames = databases.reader(database).await.unwrap().stream_end(ShardId(1), Version(0)).await.unwrap();
-    assert!(frames.iter().any(|frame| matches!(frame.record, Record::Beacon) && frame.version.0 > homed), "the new home's beacon lands in shard 1's log");
-    assert!(frames.iter().any(|frame| frame.version.0 == next), "the write after the wake lands in shard 1's own log");
-
-    second.shard_flush().await.unwrap();
-    let root = second.sharded().unwrap().roots().into_iter().find(|root| root.shard == ShardId(1)).unwrap();
-    assert_eq!(root.frontier.0, next);
-    let coverage = rtdb_fold_persisted::placed_roots::newest_checkpoint(cell.store.as_ref(), database).await.unwrap()
-        .expect("the trim writes shard 1's root as a root object of its database");
-    assert_eq!(coverage.through.0, root.through.0, "the trim's checkpoint is at the root's `through`");
-    let frames = databases.reader(database).await.unwrap().stream_end(ShardId(1), Version(0)).await.unwrap();
-    assert!(!frames.iter().any(|frame| matches!(frame.record, Record::Shard(ShardRecord::Adopted { .. }))),
-        "the segment the wake fenced is dropped with the frames before the wake");
-    assert!(frames.iter().any(|frame| frame.version.0 == next), "the frames of the segment the root lies in stay");
-}
-
-/// The flush the trim gate asks reads the lineage chain's ledgers only when the gate asks one: under `U` it reads and
+/// The flush a shard over `U` asks reads the lineage chain's ledgers only when one is asked: under `U` it reads and
 /// appends nothing, and a later flush of every shard still publishes.
 #[tokio::test]
-async fn a_trim_flush_under_u_reads_no_ledger_and_appends_nothing() {
+async fn a_flush_under_u_reads_no_ledger_and_appends_nothing() {
     use rtdb_format::log_record::shard::ShardId;
     use rtdb_value::id::Place;
 
@@ -3014,145 +2906,12 @@ async fn a_trim_flush_under_u_reads_no_ledger_and_appends_nothing() {
     writer.start_shards().await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
     writer.shard_transact(&placed_put(1, 1, "on shard 1", Place::At([0x50, 0, 0, 0]))).await.unwrap();
-    assert!(!writer.sharded().unwrap().trim_pending(), "one write is far under U");
+    assert!(!writer.sharded().unwrap().flush_pending(), "one write is far under U");
     let before = writer.db_log.head().await.unwrap();
-    writer.shard_enforce_trim().await.unwrap();
+    writer.shard_enforce_flush().await.unwrap();
     assert_eq!(writer.db_log.head().await.unwrap(), before, "no flush was due, so no root was published");
     let published = writer.shard_flush().await.unwrap().unwrap();
     assert!(published > before);
-}
-
-/// The bytes home's log still holds, and the largest frame among them: every frame of every stream at or above the
-/// log's floor (`log_floor`, the first position the trimmed log holds), each counted as the trim gate counts it (the
-/// larger of its record's and its sections' encodings). The read is of the retained records (`read_retained`), which
-/// begins at the floor and answers no `Trimmed`; the floor filter states the bound outright. An approximation by frame
-/// sums, until Logkeeper reports a database's `retained_bytes()`.
-async fn retained_home_bytes(writer: &crate::multi::WriterCore, shards: u32) -> (u64, u64) {
-    use crate::multi::shard::{HomeLog as _, SegmentHomeLog};
-    use rtdb_format::log_record::shard::ShardId;
-    use rtdb_format::schema::Schema as _;
-    use rtdb_value::coord::Version;
-
-    let crate::multi::Role::Writer(epoch) = writer.role() else { panic!("a woken database writes") };
-    let log = SegmentHomeLog::new(writer.db_log.clone(), epoch, writer.state().head).unwrap();
-    let floor = writer.state().log_floor;
-    let (mut total, mut largest) = (0, 0);
-    for shard in (0..shards).map(ShardId) {
-        for frame in log.stream_end(shard, Version(0)).await.unwrap().into_iter().filter(|frame| frame.lsn >= floor) {
-            let record = frame.record.encode().map_or(0, |bytes| bytes.len() as u64);
-            let sections = frame.sections.encode().map_or(0, |bytes| bytes.len() as u64);
-            total += record.max(sections);
-            largest = largest.max(record.max(sections));
-        }
-    }
-    (total, largest)
-}
-
-/// SHARD-v1 §8 "Trim, stage 1" at N = 2: shard 1 writes once and goes idle, holding the trim point back, while home
-/// writes steadily. After each flush round the log above the trim point stays within `2U` (and one frame, since home's
-/// own frames are never refused, and counted with the rest of its control frames); the gate flushes the laggard once the log reaches `2U`, and once it has flushed, the
-/// bound still holds over more rounds. The bytes home's segments actually retain stay within `2U` and one segment's
-/// rollover as well, since a drop takes whole segments.
-#[tokio::test]
-async fn home_s_shared_log_stays_within_2u_with_a_lagging_shard() {
-    use rtdb_format::log_record::shard::ShardId;
-    use rtdb_value::id::Place;
-
-    /// The unpublished-bytes budget `U` the database is configured with.
-    const TRIM_BUDGET: u64 = 2_000;
-    /// Records one segment of the test log holds before it rolls: drops happen in whole segments of this many records.
-    const SEGMENT_ROLLOVER_RECORDS: u64 = 8;
-    let cell = Cell::new();
-    let log = Mem::new();
-    log.world().set_max_segment_records(SEGMENT_ROLLOVER_RECORDS);
-    let (handle, cold) = born(&cell, &log).await;
-    let mut writer = wake(&cell, &handle, cold).await;
-    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
-    writer.options.limits.unpublished_bytes = TRIM_BUDGET;
-    let u = writer.options.limits.unpublished_bytes;
-    writer.start_shards().await.unwrap();
-    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
-    writer.shard_transact(&placed_put(1, 1, "the laggard's only write", Place::At([0x50, 0, 0, 0]))).await.unwrap();
-    let (_, one_frame) = retained_home_bytes(&writer, 2).await;
-    let one_frame = one_frame.max(1);
-    let rollover = SEGMENT_ROLLOVER_RECORDS * one_frame;
-    // Home's control frames are counted and never refused, so the bound is 2U plus a round's control allowance: the
-    // round's control frames and one group in flight.
-    let control_frames = crate::multi::shard::CONTROL_FRAMES_PER_ROUND + crate::multi::shard::MAX_GROUP_FRAMES;
-    let max_batch = writer.sharded().unwrap().trim().ledger().max_batch_bytes();
-    // The bound: 2U, a round's control frames and one group, a segment's rollover, and two shard batches of at most
-    // `MAX_BATCH_BYTES` = U + FRAME_OVERHEAD_MAX x MAX_FRAMES_PER_BATCH (the one admitted over an empty log or by the
-    // laggard, and one counted after it was admitted).
-    let control = writer.sharded().unwrap().trim().ledger().control_allowance_bytes(one_frame) + 2 * max_batch;
-
-    for key in 10..70u8 {
-        // Home's data batches are checked at the gate like any shard's (a refusal is retried next round); its control
-        // frames are never refused. A refusal is not under test here.
-        let _ = writer.shard_transact(&placed_put(key, i64::from(key), "at home", Place::Home)).await;
-        writer.shard_enforce_trim().await.unwrap();
-        let above = writer.sharded().unwrap().trim().ledger().above();
-        assert!(above <= 2 * u + control + one_frame, "round {key}: {above} bytes above the trim point");
-        assert!(writer.sharded().unwrap().trim().ledger().control_frames() <= control_frames,
-            "round {key}: control frames per round stay within the bound");
-        let (retained, _) = retained_home_bytes(&writer, 2).await;
-        assert!(retained <= 2 * u + control + rollover + one_frame, "round {key}: home's segments retain {retained} bytes");
-    }
-
-    writer.shard_flush().await.unwrap();
-    let flushed = writer.sharded().unwrap().trim().ledger();
-    assert!(flushed.above() <= one_frame, "after the laggard flushed, the next trim leaves almost nothing above the trim point: {}", flushed.above());
-    for key in 70..130u8 {
-        let _ = writer.shard_transact(&placed_put(key, i64::from(key), "at home", Place::Home)).await;
-        writer.shard_enforce_trim().await.unwrap();
-        let above = writer.sharded().unwrap().trim().ledger().above();
-        assert!(above <= 2 * u + control + one_frame, "round {key}: {above} bytes above the trim point after the laggard flushed");
-        let (retained, _) = retained_home_bytes(&writer, 2).await;
-        assert!(retained <= 2 * u + control + rollover + one_frame, "round {key}: home's segments retain {retained} bytes after the laggard flushed");
-    }
-}
-
-/// SHARD-v1 §8 "Trim, stage 1": a round whose publish fails leaves the ledger's trim point where it was, and the next round
-/// trims. The store fails the first put of a root object once, in the round the gate asks after a laggard shard held the trim
-/// point back; the ledger then still counts every frame the log holds and its trim point has not moved, and an explicit flush
-/// round afterwards drops the log and advances it.
-#[tokio::test]
-async fn a_failed_publish_leaves_the_trim_point_unchanged_and_the_next_round_trims() {
-    use rtdb_format::log_record::shard::ShardId;
-    use rtdb_value::id::Place;
-
-    const TRIM_BUDGET: u64 = 2_000;
-    let cell = Cell::new();
-    let log = Mem::new();
-    log.world().set_max_segment_records(8);
-    let (handle, cold) = born(&cell, &log).await;
-    let mut writer = wake(&cell, &handle, cold).await;
-    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
-    writer.options.limits.unpublished_bytes = TRIM_BUDGET;
-    writer.start_shards().await.unwrap();
-    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
-    writer.shard_transact(&placed_put(1, 1, "the laggard's only write", Place::At([0x50, 0, 0, 0]))).await.unwrap();
-
-    // Home writes until the gate asks a flush round: shard 1's one frame holds the trim point back.
-    let mut key = 10u8;
-    while !writer.sharded().unwrap().trim_pending() {
-        assert!(key < 250, "the gate never asked a flush round");
-        let _ = writer.shard_transact(&placed_put(key, i64::from(key), "at home", Place::Home)).await;
-        key += 1;
-    }
-    let before = writer.sharded().unwrap().trim().ledger();
-    assert_eq!(before.committed_trim(), rtdb_value::coord::Lsn(0), "no round has trimmed yet");
-
-    cell.faults.fail_next_write("/roots/");
-    let _ = writer.shard_enforce_trim().await;
-    assert_eq!(cell.faults.failures(), 1, "the round's publish reached a root object and the store failed it once");
-    let failed = writer.sharded().unwrap().trim().ledger();
-    assert_eq!(failed.committed_trim(), before.committed_trim(), "a round that failed leaves the ledger's trim point unchanged");
-    assert!(failed.above() >= before.above(), "and the ledger still counts every frame the log holds: {} then {}", before.above(), failed.above());
-
-    writer.shard_flush().await.unwrap();
-    let trimmed = writer.sharded().unwrap().trim().ledger();
-    assert!(trimmed.committed_trim() > failed.committed_trim(), "the next round trims: the ledger's trim point advances");
-    assert!(trimmed.above() < failed.above(), "and forgets the frames below it");
 }
 
 #[tokio::test]

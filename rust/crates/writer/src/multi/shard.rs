@@ -10,7 +10,8 @@
 //!   places to a new shard, a merge ([`merge_into_home`]) gives them back, and a park merges every shard into home
 //!   first ([`merge_for_park`]). A fork is taken from every shard's root and born at one shard ([`roots_for_fork`],
 //!   [`child_catalog`]), and a restore is home's global `Restored` ([`restore`]).
-//! - Home's shared log is trimmed below every shard's replay start, and a [`TrimGate`] keeps it within `2U` above it.
+//! - Each shard, home included, flushes once its own frames above its root exceed `U` ([`UnpublishedGate`]); no log is
+//!   shared, so no shard's traffic enters another's count (SHARD-v2 §2, V10).
 //! - [`CatalogFlush`] flushes each shard into its own catalog, and publishes home's root, the root of roots, on home's
 //!   stream.
 //!
@@ -25,7 +26,6 @@
 
 mod catalog_flush;
 mod claims;
-mod control;
 mod exact;
 mod flush;
 mod fork;
@@ -57,7 +57,7 @@ pub use own_log::{
 };
 pub use own_db::LogShardDatabases;
 pub use home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
-pub use port::{SHARD_BATCH_TOO_LARGE, 
+pub use port::{
     AppendTerms, Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
     SHARD_STALE, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, SlotAsk, StreamRound, is_definite, is_stale,
 };
@@ -67,7 +67,7 @@ pub use stream_merge::{FollowerMerge, StreamRead, fences, merge_streams};
 pub use catalog_flush::CatalogFlush;
 pub use claims::{ClaimOpener, SHARD_CROSS_SHARD, TokenClaims};
 pub use exact::{ExactShard, SHARD_EXACT_ROOT_MISSING, exact_suffix, fold_exact, plan_exact};
-pub use flush::{CONTROL_FRAMES_PER_ROUND, MAX_GROUP_FRAMES, ShardFlush, TrimGate, TrimLedger};
+pub use flush::{ShardFlush, Unpublished, UnpublishedGate};
 pub use fork::{FORK_UNFLUSHED, child_catalog, restore, roots_for_fork, shards_to_flush};
 pub use read::{
     FreshRead, GrantRequested, READ_PATIENCE, SHARD_FRESH_BEHIND, SHARD_INCOMPLETE, ShardHead, ShardProgress, ShardReader, ShardReads,

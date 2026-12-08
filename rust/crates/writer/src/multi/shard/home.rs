@@ -47,7 +47,6 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::Place, coord::Ve
 use tokio::sync::{Notify, oneshot, watch};
 
 use super::super::sequencer::{GlobalGate, GrantRequest, Predecessor, Seat, Sequencer, Slots};
-use super::control::is_control_frame;
 use super::home_log::{HomeAppended, HomeLog, LoggedFrame};
 use super::port::{
     Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, ShardFrame, ShardGrant, ShardPort, SlotAsk,
@@ -66,9 +65,6 @@ pub struct Home {
     log: Arc<dyn HomeLog>,
     stream: FrameCoordinates,
     state: Mutex<HomeState>,
-    /// The trim ledger that counts every frame this home appends ([`ShardPort::count_into`]): its own control frames, the
-    /// endings it appends for a participant and the root group among them, and never refuses one.
-    ledger: Mutex<Option<Arc<Mutex<super::TrimLedger>>>>,
     /// The number of global records committed, which a gated grant waits on.
     globals_committed: watch::Sender<u64>,
     /// Woken whenever no append is running, for home's own group that must hold the log to itself
@@ -516,7 +512,6 @@ impl Home {
                 slots,
                 own: own::OwnStreams { unknown_through, ..Default::default() },
             }),
-            ledger: Mutex::new(None),
             globals_committed: watch::channel(0).0,
             idle: Notify::new(),
             pushed: watch::channel(0).0,
@@ -803,7 +798,7 @@ impl Home {
         if count == 0 {
             return Err(Anomaly::fault("rtdb/transaction-order", "Home appends no empty group"));
         }
-        if count as u64 > super::flush::MAX_GROUP_FRAMES {
+        if count > GROUP_FRAMES {
             return Err(Anomaly::fault("rtdb/transaction-order", "Home's exclusive group holds more frames than a group may"));
         }
         let (versions, first) = loop {
@@ -891,9 +886,6 @@ impl Home {
             }
             match appended {
                 Ok((HomeAppended { seal, upper }, records, value, sealed)) => {
-                    self.count_appended(slots.iter().zip(records.iter()).map(|((_, lsn), sections)| {
-                        (ShardId::HOME, lsn.0, super::flush::frame_bytes(&Record::Beacon, sections), true)
-                    }));
                     for ((version, lsn), sections) in slots.iter().zip(records) {
                         state.forwarded.entry(ShardId::HOME).or_default()
                             .push(CommittedFrame { version: *version, lsn: *lsn, record: Record::Beacon, sections });
@@ -1035,21 +1027,6 @@ impl Home {
         Ok(Some(FrameBatch {
             terms: Default::default(), shard, epoch, home_epoch, frames: vec![ShardFrame::record(version, record)], released: Vec::new(),
         }))
-    }
-
-    /// Enters in the trim ledger, if one counts this home's log, each frame appended: its stream's shard (home for
-    /// control frames and the endings it appends on a participant's behalf), its log position and its bytes. Counted,
-    /// never refused (SHARD-v1 §8 "Trim, stage 1").
-    fn count_appended(&self, frames: impl IntoIterator<Item = (ShardId, u64, u64, bool)>) {
-        let Some(ledger) = self.ledger.lock().unwrap_or_else(|error| error.into_inner()).clone() else { return };
-        let mut ledger = ledger.lock().unwrap_or_else(|error| error.into_inner());
-        let frames: Vec<_> = frames.into_iter().collect();
-        debug_assert!(frames.iter().filter(|(.., control)| *control).count() as u64 <= super::flush::MAX_GROUP_FRAMES,
-            "a group's control frames are within the group cap");
-        for (shard, lsn, bytes, control) in frames {
-            let lsn = rtdb_value::coord::Lsn(lsn);
-            if control { ledger.control_appended(shard, lsn, bytes) } else { ledger.appended(shard, lsn, bytes) }
-        }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HomeState> {
@@ -1268,14 +1245,7 @@ impl Home {
             Err(error) => Err(error),
         };
         let HomeAppended { seal, upper } = match appended {
-            Ok(appended) => {
-                self.count_appended(frames.iter().enumerate().map(|(offset, (_, index, record, sections))| {
-                    let shard = if behalf[*index] { ShardId::HOME } else { accepted[*index].0.shard };
-                    let control = shard == ShardId::HOME && is_control_frame(record, sections);
-                    (shard, first.0 + offset as u64, super::flush::frame_bytes(record, sections), control)
-                }));
-                appended
-            }
+            Ok(appended) => appended,
             Err(error) => {
                 // Nothing of the group is known appended, and any of it may be: every batch learns the outcome is
                 // unknown, and each stream goes on above the group's versions so no later frame lands below one.
@@ -1759,11 +1729,6 @@ impl ShardPort for Home {
     fn witnessed_lower(&self) -> Timestamp { self.log.witnessed_lower() }
 
     fn carried_witness(&self) -> Option<Timestamp> { self.log.carried_witness() }
-
-    fn count_into(&self, ledger: Arc<Mutex<super::TrimLedger>>) -> bool {
-        *self.ledger.lock().unwrap_or_else(|error| error.into_inner()) = Some(ledger);
-        true
-    }
 
     fn lags(&self, shard: ShardId) -> bool {
         let state = self.lock();

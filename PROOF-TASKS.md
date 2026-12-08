@@ -2498,3 +2498,10 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: replace the strict `batchTime` premise of `cut_is_time` by a monotone one, so a time names the last cut at or below it (`cut_at_time x = max {v | t v <= x}`) and two cuts with equal times are told apart by version; state the decoder and replay contract as `previous <= time` (a tie is admitted, a fall is refused) beside `assign`'s unchanged strict emission; check that the stream-order, merge and replay lemmas order by version alone.
 - maps-to: SHARD-v2 §6 law V11, `shells/version-time.json`.
 - mutation-controls: a decoder that refuses a tie (`time.0 <= last`), a lookup that answers the first version at the time, a feed that resumes at the first version above the time.
+
+## SHARD-v2 §2: the §8 trim bound and its shells are deleted (v2-stage2 lane)
+- status: todo
+- files: `verification/rtdb/RTDB/Multi/StageOneTrim.lean`, `verification/rtdb/RTDB/Multi/TrimBound.lean`, `verification/rtdb/RTDB/Multi/TrimAdmission.lean` and the `verification/rtdb/TRACE.md` rows naming `TrimLedger`, `TrimGate`, `control.rs` and the shells `stage-one-trim`, `home-trim`, `trim-bound`, `trim-admission`, `trim-root`.
+- obligation: retire the three modules and their TRACE rows. Their code is deleted by SHARD-v2 §2 (TrimLedger, TrimGate, the 2U bound, `MAX_BATCH_BYTES`, `CONTROL_FRAMES_PER_ROUND`, the shared-log trim of home's log, `control.rs`). The five shells are removed with their selftests. Per-shard flush at `U` is now `Unpublished`/`UnpublishedGate` in `writer/src/multi/shard/flush.rs` and needs no bound proof beyond N = 1's.
+- maps-to: SHARD-v2 §2 (deleted: A1, A10, A19, the §8 trim laws), §8 Laws "Removed".
+- mutation-controls: none survive; the shells' mutants mutated only deleted code. `own-wake` is rebound to `Sharded::{trim_own, publish, flush_shard, must_flush}` with mutants for the trimmed-through, own-root and U-flush rules.

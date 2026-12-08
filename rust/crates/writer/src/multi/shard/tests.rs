@@ -635,7 +635,7 @@ async fn four_shard_writers_run_as_their_own_tasks_and_home_interleaves_their_fr
     let class = PlacementClass::PlaceBy { column: "_id".into() };
     let barrier = Arc::new(tokio::sync::Barrier::new(4));
     let routes = Arc::new(Routes::new(Arc::clone(&database.home)));
-    let trim = Arc::new(TrimGate::new(Arc::clone(&database.home) as Arc<dyn ShardPort>, TrimLedger::new(1 << 40, rtdb_value::coord::Lsn(1))));
+    let trim = Arc::new(UnpublishedGate::new(Arc::clone(&database.home) as Arc<dyn ShardPort>, 1 << 40));
     let due = Arc::new(tokio::sync::Notify::new());
     let mut writers = Vec::new();
     for shard in 0..4 {

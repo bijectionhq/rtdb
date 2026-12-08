@@ -373,33 +373,26 @@ async fn a_restore_undoes_a_definition_an_idle_shard_applied_after_the_cap() {
 }
 
 #[tokio::test]
-async fn home_refuses_overloaded_the_frames_of_shards_other_than_the_laggard_past_two_u() {
+async fn a_shard_over_u_flushes_and_no_shard_is_refused_for_another_s_frames() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
-    let ledger = TrimLedger::new(1, rtdb_value::coord::Lsn(3));
-    let gate = Arc::new(TrimGate::new(Arc::clone(&database.home) as Arc<dyn ShardPort>, ledger));
-    let port = Arc::clone(&gate) as Arc<dyn ShardPort>;
-    let mut one = ShardWriter::open(ShardWriterParts { port: Arc::clone(&port), ..parts(&database, ShardId(1), 1) }).await.unwrap();
-    let mut two = ShardWriter::open(ShardWriterParts { port, ..parts(&database, ShardId(2), 1) }).await.unwrap();
+    let one_gate = Arc::new(UnpublishedGate::new(Arc::clone(&database.home) as Arc<dyn ShardPort>, 1));
+    let two_gate = Arc::new(UnpublishedGate::new(Arc::clone(&database.home) as Arc<dyn ShardPort>, 1 << 40));
+    let mut one = ShardWriter::open(ShardWriterParts { port: Arc::clone(&one_gate) as Arc<dyn ShardPort>, ..parts(&database, ShardId(1), 1) }).await.unwrap();
+    let mut two = ShardWriter::open(ShardWriterParts { port: Arc::clone(&two_gate) as Arc<dyn ShardPort>, ..parts(&database, ShardId(2), 1) }).await.unwrap();
 
-    let first = ok(one.transact(&[delete(b"a", ONE)]).await);
-    assert_eq!(gate.ledger().laggard(), Some(ShardId(1)));
-    assert_eq!(gate.ledger().must_flush(), vec![ShardId(1)], "a shard whose own frames exceed U is flushed");
-    let refused = two.transact(&[delete(b"b", TWO)]).await;
-    assert_eq!(refused[0].as_ref().unwrap_err().overload(), Some(rtdb_value::error::Overload::UnpublishedBytes),
-        "past 2U a shard other than the laggard is refused");
-    let again = ok(one.transact(&[delete(b"c", ONE)]).await);
-    assert!(again > first, "the laggard is admitted so its flush can land");
-    assert!(database.home.complete_through(ShardId(2), Version(again)), "the refused frame's version is a hole");
-
-    let roots = gate.enforce(&RootAt, std::slice::from_mut(&mut one)).await.unwrap();
-    assert_eq!(roots.iter().map(|root| root.shard).collect::<Vec<_>>(), vec![ShardId(1)]);
-    let mut ledger = gate.ledger();
-    assert_eq!(ledger.trim(), ledger.replay_start(ShardId(1)), "the flushed laggard counts as the log tail");
-    assert_eq!(ledger.above(), 0);
-    gate.commit_trim(gate.begin_trim());
+    ok(one.transact(&[delete(b"a", ONE)]).await);
+    assert!(one_gate.must_flush(), "a shard whose own frames exceed U is flushed");
     ok(two.transact(&[delete(b"b", TWO)]).await);
+    assert!(!two_gate.must_flush(), "another shard's bytes do not enter its count (V10)");
+    ok(one.transact(&[delete(b"c", ONE)]).await);
+
+    let (_, last) = one.last_frame().expect("the shard noted its last frame");
+    one_gate.rooted_at(rtdb_value::coord::Lsn(last.0));
+    assert!(!one_gate.must_flush(), "the flushed shard's frames are all below its root");
+    assert_eq!(one_gate.account().above(), 0);
+    ok(two.transact(&[delete(b"d", TWO)]).await);
 }
 
 #[tokio::test]

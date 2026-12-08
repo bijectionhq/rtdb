@@ -54,8 +54,8 @@ pub trait ShardDatabases: Send + Sync {
 
     /// Trims `database`'s log below `root`, its shard's newest root, which home's published root of roots lists
     /// (SHARD-v1 §8 "Trim, stage 2"): every record at or below the root's `through`, a position of this log, may go,
-    /// since the shard's replay resumes after it. The caller's trim gate of this log checked that the shard's replay
-    /// starts above it. A log that keeps every record answers without trimming.
+    /// since the shard's replay resumes after it. The shard's replay starts above it.
+    /// A log that keeps every record answers without trimming.
     async fn trim(&self, database: Uuid, root: &ShardRoot) -> Result<()> {
         let _ = (database, root);
         Ok(())
@@ -394,8 +394,8 @@ pub fn copied(frames: &[CommittedFrame]) -> Result<rtdb_format::log_record::shar
 }
 
 /// [`copied`], refused [`SHARD_TAIL_OVER_U`] past `unpublished`, the giver's `U` (SHARD-v1 §8 merge step 2: in stage 2
-/// the receiver copies at most `U`). Stage 1's trim forces a shard whose own frames above its root exceed `U` to flush
-/// (§8 "Trim, stage 1"), and stage 2 keeps the rule in each own log, so a giver that flushed before the handoff holds
+/// the receiver copies at most `U`). Each own log keeps a shard whose own frames above its root exceed `U` flushing
+/// (SHARD-v2 §2), so a giver that flushed before the handoff holds
 /// a tail under `U`; one that did not flushes, and the handoff is tried again.
 pub fn copied_within(frames: &[CommittedFrame], unpublished: u64) -> Result<rtdb_format::log_record::shard::AdoptedTail> {
     let tail = copied(frames)?;

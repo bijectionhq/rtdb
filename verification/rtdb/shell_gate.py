@@ -1707,9 +1707,9 @@ class ShellTests(unittest.TestCase):
              "        if self.uncertain {\n            self.catch_up().await?;\n        }\n        Ok(())", "        Ok(())"),
             ("a lost submission releases nothing: it is resolved by a reopen or left outstanding",
              "Err(_) => return Err(error),", "Err(_) => { self.release_granted(); return Err(error) }"),
-            ("only a stale, overloaded or late refusal is definite",
-             "    is_stale(error)\n        || error.overload()", "    true\n        || error.overload()"),
-            ("only a stale, overloaded or late refusal is definite",
+            ("only a stale, late or home-only-anchor refusal is definite",
+             "    is_stale(error)\n        || error.code == SHARD_LATE", "    true\n        || error.code == SHARD_LATE"),
+            ("only a stale, late or home-only-anchor refusal is definite",
              "        || error.code == SHARD_HOME_ONLY_ANCHOR_ELSEWHERE\n", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -2027,336 +2027,6 @@ class ShellTests(unittest.TestCase):
             shell, "a root-signed link never has its signatures taken one at a time against a single key",
             "pub(crate) fn verify<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",
             ("pub(crate) fn verify_cose<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",))
-
-    def test_home_s_shared_log_is_trimmed_below_the_stage_1_trim_point_after_each_flush_round(self):
-        shell = "home-trim"
-        trimmed = "home's shared log is trimmed below the stage-1 trim point after each flush round"
-        for law, original, replacement in (
-            (trimmed, "            Ok(sharded) => sharded.trim().begin_trim(),\n", "            Ok(sharded) => sharded.trim().ledger().trim_point(),\n"),
-            (trimmed, "let ceiling = logkeeper_contract::Lsn(point.0 - 1);", "let ceiling = logkeeper_contract::Lsn(u64::MAX);"),
-            (trimmed, ".drop_covered_segments_through(epoch, ceiling)", ".drop_covered_segments(epoch)"),
-            ("a trim-gate round trims home's log after it flushed",
-             "            self.shards_rooted().await;\n            self.trim_home_log().await;\n", "            self.shards_rooted().await;\n"),
-            ("an explicit flush round trims home's log after it flushed",
-             "        self.shards_rooted().await;\n        self.trim_home_log().await;\n", "        self.shards_rooted().await;\n"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-
-    def test_admission_reserves_before_it_answers(self):
-        law = "admission reserves before it answers"
-        for suffix, original, replacement in (
-            (": the reservation is made in the admitting step",
-             "        let reserved = self.reserved.entry(shard).or_default();\n        *reserved = reserved.saturating_add(bytes);\n",
-             "            let _ = bytes;\n"),
-            (": the gate takes the reservation",
-             "self.lock().reserve_batch(batch.shard, batch_bytes(&batch), batch.frames.len() as u64)", "self.lock().admit_batch(batch.shard, batch_bytes(&batch), batch.frames.len() as u64)"),
-            (": a reservation is released once, on every path",
-             "self.ledger.lock().unwrap_or_else(|error| error.into_inner()).unreserve(self.shard, self.bytes);", "let _ = self.bytes;"),
-            (": counted frames convert the reservation, never add to it",
-             "        self.unreserve(shard, bytes);\n        self.enter(shard, first, last, bytes);", "        self.enter(shard, first, last, bytes);"),
-        ):
-            self.check_rejected_replacements("stage-one-trim", law + suffix, original, (replacement,))
-
-    def test_the_control_allowance_sizes_a_frame_by_its_largest_possible_share(self):
-        law = "control frames per round stay within CONTROL_FRAMES_PER_ROUND"
-        for suffix, original, replacement in (
-            (": a control frame counts at CONTROL_FRAME_BYTES_MAX, its largest possible share",
-             "largest_control_frame.max(self.max_batch_bytes())", "largest_control_frame"),
-            (": the allowance is a round's frames and a group at that size",
-             "self.control_frame_bytes_max(largest_control_frame))", "largest_control_frame)"),
-            (": the lagging-shard test bounds use the allowance",
-             "control_allowance_bytes(one_frame)", "control_frames_times(one_frame)"),
-        ):
-            self.check_rejected_replacements("home-trim", law + suffix, original, (replacement,))
-
-    def test_a_participant_s_ending_is_a_control_frame_counted_at_home(self):
-        law = "a participant's ending is a control frame counted at home, never a shard batch admitted to U"
-        for suffix, original, replacement in (
-            (": home appends it on the participant's behalf and counts it as its own",
-             "if behalf[*index] { ShardId::HOME } else { accepted[*index].0.shard };",
-             "if false { ShardId::HOME } else { accepted[*index].0.shard };"),
-            (": the append counts a frame control by that definition",
-             "let control = shard == ShardId::HOME && is_control_frame(record, sections);",
-             "let control = shard == ShardId::HOME && ships_to_shards(record, sections);"),
-            (": no shard writer submits one",
-             "ShardRecord::Slot { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. } => {\n                Err(stale(",
-             "ShardRecord::Slot { .. } | ShardRecord::Void { .. } => {\n                Err(stale("),
-        ):
-            self.check_rejected_replacements("home-trim", law + suffix, original, (replacement,))
-
-    def test_a_shard_batch_never_exceeds_max_batch_bytes(self):
-        for law, original, replacement in (
-            ("a shard batch never exceeds MAX_BATCH_BYTES",
-             "frames > MAX_FRAMES_PER_BATCH || bytes > self.batch_cap(frames) {", "false {"),
-            ("a shard batch never exceeds MAX_BATCH_BYTES",
-             "frames > MAX_FRAMES_PER_BATCH || bytes > self.batch_cap(frames) {", "frames > u64::MAX || bytes > self.batch_cap(frames) {"),
-            ("a shard batch never exceeds MAX_BATCH_BYTES",
-             "frames > MAX_FRAMES_PER_BATCH || bytes > self.batch_cap(frames) {", "frames > MAX_FRAMES_PER_BATCH || bytes > u64::MAX {"),
-            ("MAX_BATCH_BYTES is U", "pub fn max_batch_bytes(&self) -> u64 { self.batch_cap(MAX_FRAMES_PER_BATCH) }",
-             "pub fn max_batch_bytes(&self) -> u64 { u64::MAX }"),
-            ("a batch's cap allows its frames' encoding overhead", "self.unpublished.saturating_add(FRAME_OVERHEAD_MAX_BYTES.saturating_mul(frames))",
-             "self.unpublished"),
-            ("a batch holds at most MAX_FRAMES_PER_BATCH frames", "pub const MAX_FRAMES_PER_BATCH: u64 = MAX_GROUP_FRAMES;",
-             "pub const MAX_FRAMES_PER_BATCH: u64 = u64::MAX;"),
-            ("the frame overhead is the format's", "rtdb_log::frame_header::FRAME_OVERHEAD_MAX as u64;", "0;"),
-        ):
-            self.check_rejected_replacements("stage-one-trim", law, original, (replacement,))
-        for law, original, replacement, path in (
-            ("the frame overhead is derived from the header's fields", "+ (4 + 8 + 8) + 4 +", "+ 4 +", None),
-            ("a stored frame's overhead is its magic, its lengths, its record leaf and its header", "12 + 4 + 4 + 32 + FRAME_HEADER_MAX_BYTES;",
-             "FRAME_HEADER_MAX_BYTES;", None),
-            ("no stored frame exceeds its ciphertext and FRAME_OVERHEAD_MAX",
-             "debug_assert!(bytes.len() <= self.ciphertext.len() + crate::frame_header::FRAME_OVERHEAD_MAX,",
-             "debug_assert!(true || bytes.len() <= self.ciphertext.len() + crate::frame_header::FRAME_OVERHEAD_MAX,", None),
-        ):
-            self.check_rejected_replacements("frame-overhead", law, original, (replacement,))
-
-    def test_a_batch_is_admitted_only_if_it_fits_in_2u(self):
-        law = "a batch is admitted only if it fits: its own bytes count against 2U, unless nothing is above the trim point, or it is the laggard's one unchecked batch of the round"
-        for original, replacement in (
-            ("|| held.saturating_add(bytes) <= self.unpublished.saturating_mul(2)", "|| true"),
-            ("|| held.saturating_add(bytes) <= self.unpublished.saturating_mul(2)", "|| self.above() <= self.unpublished.saturating_mul(2)"),
-            ("held == 0 || ", ""),
-        ):
-            self.check_rejected_replacements("stage-one-trim", law, original, (replacement,))
-
-    def test_a_control_frame_is_classified_by_its_content_never_by_its_shape(self):
-        shell = "home-trim"
-        law = "a control frame is classified by its content, never by its shape"
-        wildcard = law + ": no wildcard arm in the classification"
-        for suffix, original, replacement in (
-            (": every record variant is named, a beacon by its sections and every shard record control",
-             "        Record::Beacon => sections_are_control(record, sections),\n", "        Record::Beacon => true,\n"),
-            (": every record variant is named, a beacon by its sections and every shard record control",
-             "        Record::Beacon => sections_are_control(record, sections),\n", "        Record::Beacon => sections.is_empty(),\n"),
-            (": every record variant is named, a beacon by its sections and every shard record control",
-             "            | ShardRecord::Place { .. } | ShardRecord::Adopted { .. }", "            | ShardRecord::Adopted { .. }"),
-            (": a section family is control, by content, or unnamed and fails a debug_assert",
-             "            false\n        }\n    })", "            true\n        }\n    })"),
-            (": a section family is control, by content, or unnamed and fails a debug_assert",
-             "            debug_assert!(false, \"the section family", "            debug_assert!(true, \"the section family"),
-            (": a section family is control, by content, or unnamed and fails a debug_assert",
-             "Some(SectionClass::ByContent) => ships_to_shards(record, sections),", "Some(SectionClass::ByContent) => false,"),
-            (": the table names every family a frame may carry", "    (HistoryPin::NAME, SectionClass::Control),\n", ""),
-            (": the table names every family a frame may carry", "    (CensusSnapshot::NAME, SectionClass::Control),\n", ""),
-            (": the table names every family a frame may carry", "    (TxBatch::NAME, SectionClass::ByContent),\n", ""),
-            (": a transaction batch is the one family classified by content",
-             "(TxBatch::NAME, SectionClass::ByContent),", "(TxBatch::NAME, SectionClass::Control),"),
-            (": every family the index folds is classified, and every classified family is folded",
-             "assert!(named.contains(family),", "assert!(true || named.contains(family),"),
-            (": every family the index folds is classified, and every classified family is folded",
-             "assert!(folded.contains(family),", "assert!(true || folded.contains(family),"),
-        ):
-            self.check_rejected_replacements(shell, law + suffix, original, (replacement,))
-        for original, replacement in (
-            ("            | ShardRecord::VersionLease { .. },\n        ) => true,\n", "            | ShardRecord::VersionLease { .. },\n        ) => true,\n        _ => false,\n"),
-            ("            false\n        }\n    })", "            false\n        }\n        _ => true,\n    })"),
-        ):
-            self.check_forbidden_replacements(shell, wildcard, original, (replacement,))
-
-    def test_home_s_data_batches_pass_the_cap_and_the_fit_check(self):
-        self.check_forbidden_replacements(
-            "stage-one-trim", "home's data batches pass the cap and the fit check: no step of admission names home",
-            "        if frames > MAX_FRAMES_PER_BATCH || bytes > self.batch_cap(frames) {",
-            ("        if shard != ShardId::HOME && (frames > MAX_FRAMES_PER_BATCH || bytes > self.batch_cap(frames)) {",))
-        self.check_forbidden_replacements(
-            "stage-one-trim", "home's data batches pass the cap and the fit check: no step of admission names home",
-            "        if held == 0 || held.saturating_add(bytes)",
-            ("        if shard == ShardId::HOME || held == 0 || held.saturating_add(bytes)",))
-        self.check_forbidden_replacements(
-            "stage-one-trim", "home's data batches pass the cap and the fit check: no step of admission names home",
-            "        if !self.closed || self.exempt(shard) {",
-            ("        if shard == ShardId::HOME || !self.closed || self.exempt(shard) {",))
-        self.check_forbidden_replacements(
-            "stage-one-trim", "home's data batches pass the cap and the fit check: no step of admission names home",
-            "        let reserved = self.reserved.entry(shard).or_default();\n        *reserved = reserved.saturating_add(bytes);\n        Ok(())",
-            ("        if shard != ShardId::HOME {\n            let reserved = self.reserved.entry(shard).or_default();\n            *reserved = reserved.saturating_add(bytes);\n        }\n        Ok(())",))
-
-    def test_the_gate_stays_closed_while_the_log_is_above_2u(self):
-        law = "the gate stays closed while the log is above 2U"
-        for suffix, original, replacement in (
-            (": the log closes it at 2U", "        if self.above() >= self.unpublished.saturating_mul(2) {\n            self.closed = true;\n        }\n", ""),
-            (": the log closes it at 2U", "if self.above() >= self.unpublished.saturating_mul(2) {\n            self.closed = true;",
-             "if self.above() >= self.unpublished.saturating_mul(3) {\n            self.closed = true;"),
-            (": only a trim that leaves the log under 2U reopens it",
-             "        if self.above() < self.unpublished.saturating_mul(2) {\n            self.closed = false;\n        }\n",
-             "        self.closed = false;\n"),
-        ):
-            self.check_rejected_replacements("stage-one-trim", law + suffix, original, (replacement,))
-        forbidden = law + ": no root, entry, admission or round end reopens it"
-        self.check_forbidden_replacements(
-            "stage-one-trim", forbidden, "        *root = (*root).max(through);\n",
-            ("        *root = (*root).max(through);\n        self.closed = false;\n",))
-        self.check_forbidden_replacements(
-            "stage-one-trim", forbidden, "        self.spent = false;\n",
-            ("        self.spent = false;\n        self.closed = false;\n",))
-        self.check_forbidden_replacements(
-            "stage-one-trim", forbidden, "        let exempt = self.admission(shard, bytes, frames)?;\n",
-            ("        let exempt = self.admission(shard, bytes, frames)?;\n        self.closed = false;\n",))
-        for suffix, original, replacement in (
-            (": a closed gate asks a trim round", " || self.trim.closed() }", " }"),
-            (": and the round runs when no shard is due to flush", "        } else if self.sharded_or_refuse()?.trim().closed() {", "        } else if false {"),
-            (": a lane asks the round after a batch that left the gate closed", " || trim.closed() {", " {"),
-        ):
-            self.check_rejected_replacements("home-trim", law + suffix, original, (replacement,))
-
-    def test_the_ledger_s_trim_point_advances_only_after_a_successful_drop(self):
-        law = "the ledger's trim point advances only after a successful drop"
-        for suffix, original, replacement in (
-            (": the gate begins a trim by ending the round and naming the candidate, which forgets nothing",
-             "        ledger.end_round();\n        ledger.trim_point()\n", "        ledger.end_round();\n        ledger.trim()\n"),
-            (": the gate commits the point it is given", "self.lock().commit_trim(point); }", "let _ = point; }"),
-        ):
-            self.check_rejected_replacements("stage-one-trim", law + suffix, original, (replacement,))
-        for law_suffix, original, replacement in (
-            (": the commit takes the point it is given and never moves back",
-             "        let point = point.max(self.floor);\n", "        let point = self.trim_point();\n"),
-        ):
-            self.check_rejected_replacements("stage-one-trim", "a trim forgets exactly the frames below the trim point", original, (replacement,))
-        forbidden = law + ": no root, entry, admission or round end raises it"
-        self.check_forbidden_replacements(
-            "stage-one-trim", forbidden, "        *root = (*root).max(through);\n",
-            ("        *root = (*root).max(through);\n        self.floor = through;\n",))
-        self.check_forbidden_replacements(
-            "stage-one-trim", forbidden, "        self.spent = false;\n",
-            ("        self.spent = false;\n        self.floor = self.trim_point();\n",))
-        self.check_forbidden_replacements(
-            "stage-one-trim", law + ": beginning a trim forgets nothing",
-            "        ledger.end_round();\n        ledger.trim_point()\n",
-            ("        ledger.end_round();\n        ledger.commit_trim(ledger.trim_point());\n        ledger.trim_point()\n",))
-        self.check_rejected_replacements(
-            "home-trim", law + ": home's commit follows its drop, and only its success",
-            "            Ok(()) => {\n                if let Ok(sharded) = self.sharded_or_refuse() {\n                    sharded.trim().commit_trim(point);",
-            ("            Ok(()) | Err(_) => {\n                if let Ok(sharded) = self.sharded_or_refuse() {\n                    sharded.trim().commit_trim(point);",))
-        self.check_forbidden_replacements(
-            "home-trim", law + ": home's ledger is not advanced before the drop",
-            "        let ceiling = logkeeper_contract::Lsn(point.0 - 1);\n",
-            ("        let ceiling = logkeeper_contract::Lsn(point.0 - 1);\n        if let Ok(sharded) = self.sharded_or_refuse() {\n            sharded.trim().commit_trim(point);\n        }\n",))
-
-    def test_a_round_lands_at_most_one_unchecked_batch_whatever_its_shard(self):
-        law = "a round lands at most one unchecked batch, whatever its shard"
-        for suffix, original, replacement in (
-            (": the exemption is the laggard's, once for the whole gate", "&& !self.spent }", "}"),
-            # the exemption keyed per shard: the laggard that changes mid-round gets a second unchecked batch
-            (": the exemption is the laggard's, once for the whole gate",
-             "&& !self.spent }", "&& !self.spent_by.contains(&shard) }"),
-            (": admitting a batch only the exemption admits spends it", "        if exempt {\n            self.spent = true;\n        }\n", ""),
-            (": admitting a batch only the exemption admits spends it",
-             "            self.spent = true;", "            self.spent_by.insert(shard);"),
-            (": the exemption comes back only when the round ends", "        self.spent = false;\n", ""),
-            (": the spent flag is the gate's, not a shard's", "    spent: bool,", "    spent: BTreeSet<ShardId>,"),
-        ):
-            self.check_rejected_replacements("stage-one-trim", law + suffix, original, (replacement,))
-
-    def test_the_log_above_the_trim_point_stays_within_the_full_bound(self):
-        shell = "trim-bound"
-        for law, original, replacement in (
-            ("a landed batch converts exactly its reservation: the gate counts the bytes it reserved",
-             "            record_bytes.max(section_bytes)\n        }).sum();", "            record_bytes\n        }).sum();"),
-            ("a landed batch converts exactly its reservation: a batch reserves its frames' bytes",
-             "batch.frames.iter().map(|frame| frame_bytes(&frame.record, &frame.sections)).sum()",
-             "batch.frames.iter().map(|frame| frame.record.encode().map_or(0, |bytes| bytes.len() as u64)).sum()"),
-            ("a landed batch converts exactly its reservation: a frame counts the larger of its encodings",
-             "    record_bytes.max(section_bytes)\n}", "    record_bytes\n}"),
-            ("home's control frames are never reserved or refused: the port counts them at their append",
-             "if self.counted && is_control_batch(&batch) {", "if false && is_control_batch(&batch) {"),
-            ("home's control frames are never reserved or refused: the port counts them at their append",
-             "if self.counted && is_control_batch(&batch) {", "if self.counted {"),
-            ("home's control frames are the frames the ledger counts as control, and a batch with one data frame is a data batch",
-             "batch.frames.iter().all(|frame|", "batch.frames.iter().any(|frame|"),
-            ("home's control frames are the frames the ledger counts as control, and a batch with one data frame is a data batch",
-             "batch.shard == ShardId::HOME && batch.frames", "batch.frames"),
-            ("home's control frames are the frames the ledger counts as control, and a batch with one data frame is a data batch",
-             "super::control::is_control_frame(&frame.record", "super::home::ships_to_shards(&frame.record"),
-            ("no shard batch is admitted inside a flush round: every writer is at rest before the round's first root",
-             "        self.rest().await?;\n        for shard in due.into_iter()", "        for shard in due.into_iter()"),
-            ("no shard batch is admitted inside a flush round: the round's trim follows its roots before any lane resumes",
-             "            self.shards_rooted().await;\n            self.trim_home_log().await;\n", "            self.shards_rooted().await;\n"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-
-    def test_every_frame_on_home_s_shared_log_is_counted_by_the_trim_ledger(self):
-        shell = "home-trim"
-        law = "every frame on home's shared log is counted by the trim ledger"
-        for suffix, original, replacement in (
-            (": a group's frames, its global records, markers and endings on a participant's behalf included",
-             "self.count_appended(frames.iter().enumerate()", "drop(frames.iter().enumerate()"),
-            (": a group's frames, its global records, markers and endings on a participant's behalf included",
-             "if behalf[*index] { ShardId::HOME }", "if false { ShardId::HOME }"),
-            (": the root group", "self.count_appended(slots.iter().zip(records.iter())", "drop(slots.iter().zip(records.iter())"),
-            (": home takes a ledger and answers that it counts",
-             "= Some(ledger);\n        true\n", "= Some(ledger);\n        false\n"),
-            (": a gate over home hands it the ledger and counts only what the port does not",
-             "let counted = port.count_into(Arc::clone(&ledger));", "let counted = false;"),
-        ):
-            self.check_rejected_replacements(shell, law + suffix, original, (replacement,))
-
-    def test_control_frames_per_round_stay_within_control_frames_per_round(self):
-        shell = "home-trim"
-        law = "control frames per round stay within CONTROL_FRAMES_PER_ROUND"
-        for suffix, original, replacement in (
-            (": the ledger asks a flush at the bound",
-             "pub fn control_due(&self) -> bool { self.control >= CONTROL_FRAMES_PER_ROUND }",
-             "pub fn control_due(&self) -> bool { self.control >= 2 * CONTROL_FRAMES_PER_ROUND }"),
-            (": a control frame is one of the round",
-             "self.control = self.control.saturating_add(1);", "self.control = self.control.saturating_add(0);"),
-            (": the round ends at the trim", "let mut ledger = self.lock();\n        ledger.end_round();\n", "let mut ledger = self.lock();\n"),
-            (": a full round asks home's flush",
-             "if self.trim.control_due() && !due.contains(&ShardId::HOME) {", "if false && !due.contains(&ShardId::HOME) {"),
-            (": home counts a control frame as one",
-             "if control { ledger.control_appended(shard, lsn, bytes) } else", "if false { ledger.control_appended(shard, lsn, bytes) } else"),
-        ):
-            self.check_rejected_replacements(shell, law + suffix, original, (replacement,))
-        for suffix, original, replacement in (
-            (": a group exceeding MAX_GROUP_FRAMES is refused",
-             "if count as u64 > super::flush::MAX_GROUP_FRAMES {", "if false {"),
-            (": a group's control frames are within the group cap",
-             "debug_assert!(frames.iter().filter(|(.., control)| *control).count() as u64 <= super::flush::MAX_GROUP_FRAMES,",
-             "debug_assert!(frames.iter().filter(|(.., control)| *control).count() as u64 <= u64::MAX,"),
-            (": MAX_GROUP_FRAMES is the group commit size",
-             "pub const MAX_GROUP_FRAMES: u64 = super::home::GROUP_FRAMES as u64;", "pub const MAX_GROUP_FRAMES: u64 = u64::MAX;"),
-            (": the counting point asserts the round and one group",
-             "debug_assert!(self.control <= CONTROL_FRAMES_PER_ROUND + MAX_GROUP_FRAMES,", "debug_assert!(self.control <= u64::MAX,"),
-        ):
-            self.check_rejected_replacements(shell, law + suffix, original, (replacement,))
-        self.check_rejected_replacements(
-            shell, "every frame on home's shared log is counted by the trim ledger: a group's frames, its global records, markers and endings on a participant's behalf included",
-            "let control = shard == ShardId::HOME && is_control_frame(record, sections);",
-            ("let control = false;",))
-
-    def test_home_s_checkpoint_sits_at_its_root_group_s_committed_batch_end(self):
-        shell = "home-trim"
-        law = "home's checkpoint sits at its root group's committed batch end"
-        for original, replacement in (
-            ("depth, newest.at).await", "depth, Lsn(newest.root_publish.through.0)).await"),
-            (".is_some_and(|checkpoint| checkpoint.through >= newest.at);",
-             ".is_some_and(|checkpoint| checkpoint.through.0 >= newest.root_publish.through.0);"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-
-    def test_home_s_shard_path_flush_publishes_a_covering_root_checkpoint(self):
-        shell = "home-trim"
-        law = "home's shard-path flush publishes a covering root checkpoint"
-        for original, replacement in (
-            ("            Ok(epoch) => match self.publish_home_checkpoint(epoch).await {\n                Ok(()) => self.flush_writer()",
-             "            Ok(epoch) => match Ok::<(), Anomaly>(()) {\n                Ok(()) => self.flush_writer()"),
-            ("self.flush_read().put_root_object_at(epoch, newest.root_publish.clone(), depth, newest.at).await",
-             "Ok(())"),
-            ("newest_checkpoint(self.store.as_ref(), self.options.database).await?\n            .is_some_and",
-             "newest_checkpoint(self.store.as_ref(), self.options.database).await?\n            .is_none_and"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-
-    def test_an_unrooted_shard_is_rooted_below_its_batch_s_first_frame(self):
-        shell = "trim-root"
-        rooted = "an unrooted shard is rooted below its batch's first frame"
-        for law, original, replacement in (
-            (rooted, "self.roots.entry(shard).or_insert(Lsn(first.0.saturating_sub(1)));", "self.roots.entry(shard).or_insert(Lsn(last.0.saturating_sub(1)));"),
-            (rooted, "self.roots.entry(shard).or_insert(Lsn(first.0.saturating_sub(1)));", "self.roots.entry(shard).or_insert(Lsn(first.0));"),
-            ("a gate enters a batch from its first frame to its last",
-             "let first = Lsn(last.0.saturating_sub(count.saturating_sub(1)));", "let first = last;"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_only_the_fence_places_without_waiting_on_home_s_slot(self):
         shell = "fence-place"
@@ -2798,9 +2468,9 @@ class ShellTests(unittest.TestCase):
     def test_the_wake_from_own_logs_and_the_own_log_trim(self):
         shell = "own-wake"
         wake = "the wake takes each shard database over, then reads its stream by version above the listed root's frontier, with home's global records over the same versions"
-        listed = "an own log is trimmed only through a listed root above Stream, below the own gate's replay start"
+        listed = "an own log is trimmed only through a listed root above Stream, once per root"
         published = ("        let root = self.flush.publish_roots(home_writer, roots).await?;\n"
-                     "        self.trim.rooted_at(ShardId::HOME, root.through);\n        self.trim_own().await;\n")
+                     "        self.gate_of(ShardId::HOME).rooted_at(root.through);\n        self.trim_own().await;\n")
         for law, original, replacement in (
             (wake, "tail_across(sharded.log.as_ref(), log.as_ref(), shard, since, frontier, Version(u64::MAX))",
              "tail_across(sharded.log.as_ref(), log.as_ref(), shard, since, "
@@ -2812,13 +2482,13 @@ class ShellTests(unittest.TestCase):
              "home.resumed_own(shard, writer.stream_through());", "home.resumed_own(shard, Version(u64::MAX));"),
             ("an own log is trimmed only after the root of roots listing its root is published", published,
              "        self.trim_own().await;\n        let root = self.flush.publish_roots(home_writer, roots).await?;\n"
-             "        self.trim.rooted_at(ShardId::HOME, root.through);\n"),
-            (listed, "root.frontier <= Version(stream.since) || ", ""),
-            (listed, " || point.0 <= root.through.0", ""),
-            (listed, "                Ok(()) => gate.commit_trim(point),\n", "                Ok(()) => {}\n"),
-            ("an own log's trim point advances only when a drop was made: none is made vacuously",
-             "                continue;\n            }\n            match databases.trim",
-             "                gate.commit_trim(point);\n                continue;\n            }\n            match databases.trim"),
+             "        self.gate_of(ShardId::HOME).rooted_at(root.through);\n"),
+            (listed, "let covers_own_log = root.frontier > Version(stream.since) && root.through.0 > 0;",
+             "let covers_own_log = root.through.0 > 0;"),
+            (listed, "self.trimmed.get(shard).is_none_or(|through| *through < root.through)", "true"),
+            ("an own log's trimmed-through advances only after its drop succeeded",
+             "match databases.trim(database, &root).await {\n                Ok(()) => { self.trimmed.insert(shard, root.through); }",
+             "self.trimmed.insert(shard, root.through);\n            match databases.trim(database, &root).await {\n                Ok(()) => {}"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -2827,10 +2497,10 @@ class ShellTests(unittest.TestCase):
         law = "an own-log gate counts only frames its own log holds"
         for suffix, original, replacement in (
             (": a root names the own log only above Stream, and only such a root is the own gate's",
-             "                if self.root_in_own_log(shard, &root) {", "                if true {"),
+             "if !self.own_ports.contains_key(&shard) || self.root_in_own_log(shard, &root) {", "if true {"),
             (": the own log's root is one above the shard's Stream",
              "root.frontier > Version(stream.since))\n", "root.frontier <= Version(stream.since))\n"),
-            (": a closed own gate asks its shard's flush", " || gate.closed()) && ", ") && "),
+            (": a shard over U asks its own flush", ".filter(|(_, gate)| gate.must_flush())", ".filter(|(_, gate)| !gate.must_flush())"),
         ):
             self.check_rejected_replacements(shell, law + suffix, original, (replacement,))
 
@@ -3527,38 +3197,6 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_the_stage_one_trim_keeps_every_replay_and_bounds_home_s_log(self):
-        shell = "stage-one-trim"
-        LAW_CLOSED = "the gate stays closed while the log is above 2U"
-        for law, original, replacement in (
-            ("a replay starts after its root while its shard has a frame above it, and at the tail otherwise",
-             "{ after } else { self.tail }", "{ after } else { after }"),
-            ("a shard over U must flush, and the laggard past 2U",
-             " || Some(shard) == laggard).collect()", ").collect()"),
-            (LAW_CLOSED + ": admission refuses every shard but the laggard's one batch while it is closed",
-             " || self.exempt(shard) {", " {"),
-            (LAW_CLOSED + ": admission refuses every shard but the laggard's one batch while it is closed",
-             "if !self.closed || self.exempt(shard) {",
-             "if shard == ShardId::HOME || !self.closed || self.exempt(shard) {"),
-            (LAW_CLOSED + ": admission refuses every shard but the laggard's one batch while it is closed",
-             "if !self.closed || self.exempt(shard) {",
-             "if self.above() < self.unpublished.saturating_mul(2) || self.exempt(shard) {"),
-            ("a refused batch's versions are released at home before the refusal",
-             "            self.port.submit(release).await?;\n", ""),
-            ("a root never moves back", "*root = (*root).max(through);", "*root = through;"),
-            ("the trim point is the least replay start, at most the tail",
-             ".min().unwrap_or(self.tail).min(self.tail)", ".max().unwrap_or(self.tail).min(self.tail)"),
-            ("the log above the trim point is every frame the log still holds: those at or above the position it was last trimmed below",
-             "self.frames.range(self.floor..)", "self.frames.range(self.trim_point()..)"),
-            ("the log above the trim point is every frame the log still holds: those at or above the position it was last trimmed below",
-             "self.frames.range(self.floor..)", "self.frames.range(self.tail..)"),
-            ("the laggard is the first shard at the least replay start below the tail",
-             "            .filter(|&shard| self.replay_start(shard) < self.tail)\n", ""),
-            ("enforce flushes every shard must_flush names and records its root",
-             "            self.rooted(&root);\n            roots.push(root);", "            roots.push(root);"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-
     def test_a_shard_s_completeness_admits_no_later_frame_at_or_below(self):
         shell = "shard-completeness"
         for law, original, replacement in (
@@ -3696,29 +3334,6 @@ class ShellTests(unittest.TestCase):
             ("today's drop attempts", "pub(super) const DROP_ATTEMPTS: usize = 4;", "pub(super) const DROP_ATTEMPTS: usize = 1;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
-
-    def test_shard_timed_writes_are_admitted_as_today_and_home_s_writer_is_under_the_trim_gate(self):
-        shell = "trim-admission"
-        terms = "a batch with frames whose cutoff the witnessed lower has reached is refused, and only such a batch"
-        group = "the group's appender reads the witnessed lower once before it checks the group, and judges every batch on it"
-        refused = "a refused batch appends nothing and its versions stop being outstanding at once"
-        gate = "the gate admits by the batch's shard alone: the laggard once a round, any other shard only while the gate is open"
-        submit = "every batch with frames passes the gate but home's control frames, a refused one released at home first, and every landed one is entered"
-        for law, original, replacement in (
-            (terms, "batch.terms.admit_before.is_some_and(|cutoff| lower >= cutoff)", "batch.terms.admit_before.is_some_and(|cutoff| lower > cutoff)"),
-            (group, ".and_then(|()| admit_terms(&batch, lower))", ".and_then(|()| admit_terms(&batch, Timestamp::MIN))"),
-            (refused, "                    if let Some(outstanding) = state.outstanding.get_mut(&batch.shard) {\n                        for version in &refused {\n                            outstanding.remove(version);\n                        }\n                    }\n",
-             ""),
-            (gate, "if !self.closed || self.exempt(shard) {", "if self.above() < self.unpublished.saturating_mul(3) || self.exempt(shard) {"),
-            (submit, "            let release = FrameBatch { frames: Vec::new(), released, ..batch };\n            self.port.submit(release).await?;\n",
-             "            let _ = released;\n"),
-            ("home's own writer submits through the trim gate",
-             "        home_writer.submit_through(Arc::clone(&trim) as Arc<dyn ShardPort>);\n", ""),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-        self.check_forbidden_replacements(shell, "a shard batch built with a cutoff",
-            "terms: AppendTerms { admit_before: None, alone }, shard: self.shard,",
-            ("terms: AppendTerms { admit_before: Some(rtdb_value::timestamp::Timestamp::MAX), alone }, shard: self.shard,",))
 
     def test_an_exact_read_takes_each_shard_root_complete_against_its_frontier(self):
         shell = "shard-image"
@@ -6339,11 +5954,8 @@ class ShellTests(unittest.TestCase):
              "StandingEvent::BeginResume { expected_head, retire_through }",
              "StandingEvent::BeginResume { expected_head, retire_through: 0 }"),
             ("dropping covered segments honours suspension retention",
-             "drop_covered(&coverage, roots.as_ref(), database.drop_limit().min(ceiling),",
-             "drop_covered(&coverage, roots.as_ref(), Lsn(u64::MAX).min(ceiling),"),
-            ("dropping covered segments honours suspension retention",
-             "drop_covered(&coverage, roots.as_ref(), database.drop_limit().min(ceiling),",
-             "drop_covered(&coverage, roots.as_ref(), database.drop_limit(),"),
+             "drop_covered(&coverage, roots.as_ref(), database.drop_limit(),",
+             "drop_covered(&coverage, roots.as_ref(), Lsn(u64::MAX),"),
             ("a suspended scan starts at or above the fence",
              "retry_from.unwrap_or_else(|| self.database.drop_limit().0).max(fence.position)",
              "retry_from.unwrap_or_else(|| self.database.drop_limit().0)"),
