@@ -1876,3 +1876,43 @@ mod group_tests {
         assert_eq!(shards(&take_group(&mut queue)), vec![1], "the first batch is taken whatever its size");
     }
 }
+
+#[cfg(test)]
+mod marker_tests {
+    use std::sync::Arc;
+
+    use logkeeper_contract::Lsn;
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_fold_persisted::meta::FoldMeta;
+    use rtdb_log::frame_header::FrameCoordinates;
+    use rtdb_value::coord::{Version, WriterEpoch};
+
+    use super::super::home_log::{HomeLog, MemoryHomeLog};
+    use super::super::port::ShardPort;
+    use super::{Home, MARKERS_KEPT};
+
+    /// A shard that is fenced stops marking while the others go on: its last marker is not evicted, however many newer
+    /// markers other streams append, and `is_marker` still answers true for it. A marker that is no stream's last and
+    /// has left the newest `MARKERS_KEPT` is forgotten.
+    #[test]
+    fn home_keeps_a_fenced_shards_last_marker_after_more_than_the_window_of_newer_markers() {
+        let log = Arc::new(MemoryHomeLog::starting_at(Lsn(1)));
+        let home = Home::new(log as Arc<dyn HomeLog>, FrameCoordinates::default(), WriterEpoch(7), Version(0), FoldMeta::new([1; 16]));
+        let fenced = Version(5);
+        let newer = u64::try_from(MARKERS_KEPT).unwrap() + 10;
+        {
+            let mut state = home.lock();
+            state.mark(ShardId(1), fenced);
+            // Shard 2 and home go on marking, more than the window holds.
+            for version in 6..6 + newer {
+                state.mark(if version % 2 == 0 { ShardId(2) } else { ShardId::HOME }, Version(version));
+            }
+            assert!(!state.markers.contains(&fenced), "the window alone no longer holds it");
+            assert!(state.markers.len() <= MARKERS_KEPT);
+        }
+        assert!(home.is_marker(fenced), "the fenced shard's last marker is not evicted");
+        assert!(home.is_marker(Version(5 + newer)), "the newest marker is held");
+        assert!(!home.is_marker(Version(6)), "a marker that is no stream's last and is past the window is forgotten");
+        assert!(!home.is_marker(Version(4)), "a version no marker holds is no marker");
+    }
+}
