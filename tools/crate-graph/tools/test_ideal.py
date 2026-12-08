@@ -107,6 +107,9 @@ class Architecture(unittest.TestCase):
         doc.append('## Upward test dependencies')
         doc.extend(f'| `{src}` | `{dst}` | Install the test implementation. |'
                    for src, dst in sorted(ideal.UPWARD_TEST_USES))
+        doc.append('## Forbidden edges')
+        forbidden = [f'| `{src}` | `{dst}` | {reason} |' for (src, dst), reason in sorted(ideal.FORBIDDEN.items())]
+        doc.extend(forbidden)
         doc.extend(['## Known violations', '| normal | `rtdb-query` | `rtdb-sql` | `cut-query` | Move binding. |'])
         self.assertEqual(ideal.check_doc('\n'.join(doc), allowed), [])
         doc[0], doc[1] = doc[1], doc[0]
@@ -115,6 +118,61 @@ class Architecture(unittest.TestCase):
             'layer order differs between README.md and ideal.py',
             'normal rtdb-query -> rtdb-sql differs between README.md and inversions.allow',
         ])
+
+    def test_document_lists_every_forbidden_edge_with_its_reason(self):
+        doc = [f'## {number}. {band}\n**Crates.** ' + ', '.join(f'`rtdb-{name}`' for name in crates.split()) + '.'
+               for number, (band, crates) in enumerate(ideal.BANDS.items(), 1)]
+        doc.append('## Forbidden edges')
+        rows = {pair: f'| `{pair[0]}` | `{pair[1]}` | {reason} |' for pair, reason in ideal.FORBIDDEN.items()}
+        self.assertEqual(ideal.check_doc('\n'.join(doc + list(rows.values())), {}), [])
+        for (src, dst), row in rows.items():
+            missing = [other for other in rows.values() if other != row]
+            self.assertEqual(ideal.check_doc('\n'.join(doc + missing), {}), [
+                f'forbidden {src} -> {dst} differs between README.md and ideal.py',
+            ])
+            reworded = missing + [row.replace(ideal.FORBIDDEN[(src, dst)], 'Some other reason.')]
+            self.assertEqual(ideal.check_doc('\n'.join(doc + reworded), {}), [
+                f'forbidden {src} -> {dst} differs between README.md and ideal.py',
+            ])
+
+    def test_each_forbidden_edge_fires_under_every_dependency_kind(self):
+        self.assertEqual(set(ideal.FORBIDDEN), {
+            ('rtdb-ordered-index', 'rtdb-store'),
+            ('rtdb-ordered-index', 'tokio'),
+            ('rtdb-source-kafka', 'rtdb-query'),
+            ('rtdb-source-postgres', 'rtdb-query'),
+        })
+        for src, dst in ideal.FORBIDDEN:
+            for kind in (None, 'build', 'dev'):
+                packages = {name: {'dependencies': []} for name in ideal.MAP}
+                packages[src] = {'dependencies': [dict(name=dst, kind=kind, optional=False, target=None)]}
+                found = ideal.inversions(packages) | ideal.forbidden_edges(packages)
+                edge = (kind or 'normal', src, dst)
+                self.assertEqual(ideal.forbidden_edges(packages), {edge})
+                self.assertEqual(ideal.check(packages, found, {}), [
+                    f'forbidden {kind or "normal"} {src} -> {dst}: {ideal.FORBIDDEN[(src, dst)]}',
+                ])
+        self.assertTrue(ideal.permits('rtdb-source-kafka', 'rtdb-query', 'dev'),
+                        'the layer rules alone admit a dev edge; the forbidden edge is what refuses it')
+        self.assertTrue(ideal.permits('rtdb-ordered-index', 'rtdb-store', 'normal'),
+                        'the plug-in rule alone admits the store port; the forbidden edge is what refuses it')
+
+    def test_an_allowlist_entry_cannot_exempt_a_forbidden_edge(self):
+        packages = {name: {'dependencies': []} for name in ideal.MAP}
+        packages['rtdb-ordered-index'] = {'dependencies': [dict(name='rtdb-store', kind=None)]}
+        found = ideal.inversions(packages) | ideal.forbidden_edges(packages)
+        allowed = {('normal', 'rtdb-ordered-index', 'rtdb-store'): ('cut-index', 'Keep the store.')}
+        self.assertEqual(ideal.check(packages, found, allowed), [
+            'normal rtdb-ordered-index -> rtdb-store is forbidden outright: remove it from inversions.allow',
+        ])
+
+    def test_unrelated_external_and_permitted_edges_are_not_forbidden(self):
+        packages = {name: {'dependencies': []} for name in ideal.MAP}
+        packages['rtdb-ordered-index'] = {'dependencies': [dict(name='tokio-util', kind=None),
+                                                           dict(name='rtdb-fold-persisted', kind=None)]}
+        packages['rtdb-query'] = {'dependencies': [dict(name='rtdb-store', kind=None), dict(name='tokio', kind=None)]}
+        packages['rtdb-source'] = {'dependencies': [dict(name='rtdb-query', kind='dev')]}
+        self.assertEqual(ideal.forbidden_edges(packages), set())
 
     def test_literal_path_cannot_mount_another_package_in_any_configuration(self):
         with tempfile.TemporaryDirectory() as temp:

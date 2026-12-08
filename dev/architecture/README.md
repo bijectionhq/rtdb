@@ -154,6 +154,7 @@ Keep writer orchestration, lifecycle and provider implementations out of query e
 
 **Allowed dependencies.** Every crate in this layer may use Foundation.
 The executor, query operators, scans, resolver and side-index plug-ins may also use Index and the named `rtdb-unit-store`, `rtdb-scratch` and `rtdb-store` ports for admitted page access and always-sealed spill.
+`rtdb-ordered-index` is the exception: it defines its own section media ports, which Roots implement, and never uses `rtdb-store` or `tokio` (see [Forbidden edges](#forbidden-edges)).
 Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan`, `rtdb-query` and the `rtdb-query-*` crates listed above.
 
 - `rtdb-plan -> rtdb-keys` derives the places and row keys a bound plan can read.
@@ -179,6 +180,7 @@ Only Roots assemble `SourceKinds` with the concrete `rtdb-source-postgres` and `
 **Allowed dependencies.** Foundation for all three crates.
 `rtdb-source` uses `rtdb-keys`, `rtdb-outbound`, and `rtdb-tx` (for the writer-declared `rtdb-tx::ingest` port).
 `rtdb-source-postgres` and `rtdb-source-kafka` use `rtdb-outbound` and `rtdb-source`.
+Neither source adapter uses `rtdb-query`, even as a dev-dependency (see [Forbidden edges](#forbidden-edges)).
 Roots supply the concrete services (`Monotonic`, `WallClock`, `Entropy`, `IncidentSink`, `SecretVault`, `OutboundConnector`).
 
 ## 7. Control plane
@@ -270,6 +272,18 @@ The only incoming edges to other Roots are the exceptions below.
 
 Workspace tests may depend on `rtdb-testkit` and `rtdb-simulation` through dev-dependencies for shared fixtures and deterministic execution.
 No other upward test dependency exists.
+
+## Forbidden edges
+
+Each edge below is forbidden under every dependency kind (normal, build and dev), whether its target is a workspace or an external crate.
+The layer permissions alone would admit some of them, so each is its own rule in `tools/crate-graph/ideal.py`, and no entry under [Known violations](#known-violations) can exempt one.
+
+| Source | Target | Reason |
+| --- | --- | --- |
+| `rtdb-ordered-index` | `rtdb-store` | Section objects are reached only through the ordered-index section media. |
+| `rtdb-ordered-index` | `tokio` | Runtime and file access go through ports the host implements. |
+| `rtdb-source-kafka` | `rtdb-query` | A source adapter never executes queries. |
+| `rtdb-source-postgres` | `rtdb-query` | A source adapter never executes queries. |
 
 ## Cross-cutting rules
 

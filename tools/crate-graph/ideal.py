@@ -95,6 +95,16 @@ USES = {
 USES = {crate: set(deps.split()) for crate, deps in USES.items()}
 PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS
 
+# Edges forbidden under every dependency kind (normal, build and dev), to workspace and external crates alike.
+# The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
+# own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
+FORBIDDEN = {
+    ('rtdb-ordered-index', 'rtdb-store'): 'Section objects are reached only through the ordered-index section media.',
+    ('rtdb-ordered-index', 'tokio'): 'Runtime and file access go through ports the host implements.',
+    ('rtdb-source-kafka', 'rtdb-query'): 'A source adapter never executes queries.',
+    ('rtdb-source-postgres', 'rtdb-query'): 'A source adapter never executes queries.',
+}
+
 
 def points_upward(src, dst):
     return BAND_RANK[MAP[src]] < BAND_RANK[MAP[dst]]
@@ -147,6 +157,12 @@ def inversions(packages):
             for src, package in packages.items() if src in MAP
             for dep in package['dependencies'] if dep['name'] in packages and dep['name'] in MAP
             if not permits(src, dep['name'], dep['kind'] or 'normal')}
+
+
+def forbidden_edges(packages):
+    return {(dep['kind'] or 'normal', src, dep['name'])
+            for src, package in packages.items()
+            for dep in package['dependencies'] if (src, dep['name']) in FORBIDDEN}
 
 
 PATH_ATTR = re.compile(r'#\s*\[\s*(?:path\s*=|cfg_attr\s*\()')
@@ -242,7 +258,10 @@ def describe(entry):
 def check(packages, found, allowed):
     problems = [f'unmapped crate {n}: assign it a layer in ideal.py' for n in sorted(set(packages) - MAP.keys())]
     problems += [f'mapped crate {n} is absent from the workspace' for n in sorted(MAP.keys() - set(packages))]
-    problems += [f'forbidden {describe(e)}' for e in sorted(found - allowed.keys())]
+    problems += [f'forbidden {describe(e)}' + (f': {FORBIDDEN[e[1:]]}' if e[1:] in FORBIDDEN else '')
+                 for e in sorted(found - allowed.keys())]
+    problems += [f'{describe(e)} is forbidden outright: remove it from inversions.allow'
+                 for e in sorted(allowed) if e[1:] in FORBIDDEN]
     problems += [f'{describe(e)} is no longer a violation: remove it from the target and inversions.allow'
                  for e in sorted(allowed.keys() - found)]
     return problems
@@ -253,6 +272,7 @@ def check_doc(target, allowed):
     layers = []
     listed = {}
     test_uses = set()
+    forbidden = {}
     violations = {}
     problems = []
     for line in target.splitlines():
@@ -272,6 +292,11 @@ def check_doc(target, allowed):
             if test_row:
                 src, dst, _ = test_row.groups()
                 test_uses.add((src, dst))
+        if section == 'Forbidden edges':
+            forbidden_row = re.fullmatch(r'\| `(rtdb-[\w-]+)` \| `([\w-]+)` \| (\S.*) \|', line)
+            if forbidden_row:
+                src, dst, reason = forbidden_row.groups()
+                forbidden[(src, dst)] = reason
         row = re.fullmatch(r'\| (normal|build|dev|path) \| `([^`]+)` \| `([^`]+)` \| `([^`]+)` \| (.+) \|', line)
         if row and section == 'Known violations':
             kind, src, dst, lane, reason = row.groups()
@@ -283,6 +308,9 @@ def check_doc(target, allowed):
         problems.append(f'layer order differs between {TARGET.name} and ideal.py')
     for src, dst in sorted(UPWARD_TEST_USES ^ test_uses):
         problems.append(f'upward dev {src} -> {dst} differs between {TARGET.name} and ideal.py')
+    for src, dst in sorted(FORBIDDEN.keys() | forbidden.keys()):
+        if FORBIDDEN.get((src, dst)) != forbidden.get((src, dst)):
+            problems.append(f'forbidden {src} -> {dst} differs between {TARGET.name} and ideal.py')
     for name in sorted(MAP.keys() | listed.keys()):
         if MAP.get(name) != listed.get(name):
             problems.append(f'{name} has a different layer in {TARGET.name} and ideal.py')
@@ -295,7 +323,7 @@ def check_doc(target, allowed):
 def check_main(meta):
     packages = workspace(meta)
     allowed = read_allow(ALLOW)
-    found = inversions(packages) | path_inversions(packages, REPO)
+    found = inversions(packages) | forbidden_edges(packages) | path_inversions(packages, REPO)
     problems = check(packages, found, allowed) + check_doc(TARGET.read_text(), allowed)
     for problem in problems:
         print('crate-graph:', problem)
