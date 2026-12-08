@@ -3214,4 +3214,8 @@ async fn an_unbounded_read_at_two_shards_reads_every_shard_at_one_version() {
     one.readers.remove(&ShardId(1));
     assert_eq!(one.fresh(&reads.every_shard(), None).await.unwrap_err().code, crate::multi::shard::SHARD_INCOMPLETE,
         "a shard no writer serves here is refused, never skipped");
+    assert_eq!(one.every_shard(), reads.every_shard(), "a placed shard no writer runs for still counts: the set comes from placement");
+    assert_eq!(one.fresh(&one.every_shard(), None).await.unwrap_err().code, crate::multi::shard::SHARD_INCOMPLETE,
+        "an unbounded read or the merged feed over a stopped placed shard is refused Busy, never answered short");
+    assert_eq!(one.provable_through(&one.every_shard()), Version(0), "a follower proves nothing through a shard no writer serves");
 }

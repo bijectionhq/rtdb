@@ -360,8 +360,15 @@ pub struct FreshRead {
 }
 
 impl ShardReads {
-    /// Every shard running here, home included: the shards a read no `PLACE BY` predicate bounds touches.
-    pub fn every_shard(&self) -> BTreeSet<ShardId> { self.readers.keys().copied().collect() }
+    /// Every shard the placement map gives a range, and home: the shards a read no `PLACE BY` predicate bounds touches
+    /// (SHARD-v1 §4). It comes from placement, never from the writers running here: a placed shard no writer runs for
+    /// is still an owner of ranges the read touches, and [`ShardReads::fresh`] refuses it Busy
+    /// ([`SHARD_INCOMPLETE`]) instead of answering short of it or moving a feed past versions it may still write.
+    pub fn every_shard(&self) -> BTreeSet<ShardId> {
+        std::iter::once(ShardId::HOME)
+            .chain(self.placement.shards().filter(|shard| !self.placement.ranges_of(*shard).is_empty()))
+            .collect()
+    }
 
     /// The version `shard` was born at: it contributes to the change feed only above it.
     pub fn born(&self, shard: ShardId) -> Version { self.born.get(&shard).copied().unwrap_or(Version(0)) }
@@ -380,6 +387,10 @@ impl ShardReads {
     /// The version every one of `shards` has a frame of its stream at or above, an idle marker's included: the last
     /// version a follower can prove them all complete through from the log alone (V5). `Version(u64::MAX)` for no shard.
     pub fn provable_through(&self, shards: &BTreeSet<ShardId>) -> Version {
+        // A shard no writer runs for here proves nothing: the follower's bound is 0, never the others' alone.
+        if shards.iter().any(|shard| !self.readers.contains_key(shard)) {
+            return Version(0);
+        }
         shards.iter().filter_map(|shard| self.readers.get(shard)).map(ShardReader::applied).min().unwrap_or(Version(u64::MAX))
     }
 

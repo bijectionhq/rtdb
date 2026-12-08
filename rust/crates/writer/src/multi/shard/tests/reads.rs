@@ -232,7 +232,7 @@ async fn a_reported_time_never_exceeds_what_a_follower_can_prove() {
         readers: std::collections::BTreeMap::from([(ShardId(1), a.reader().clone()), (ShardId(2), b.reader().clone())]),
         placement: Default::default(), born: Default::default(),
     };
-    let both = reads.every_shard();
+    let both = std::collections::BTreeSet::from([ShardId(1), ShardId(2)]);
     assert!(reads.provable_through(&both) < ten, "B holds no frame at or above A's write: a follower cannot prove it complete through it");
     assert_eq!(reads.real_below(ten), ten, "a real version maps to itself");
 

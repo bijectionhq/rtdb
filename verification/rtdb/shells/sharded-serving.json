@@ -74,6 +74,15 @@
         "a page holds at most limit versions, its cursor the last version it emitted where more remain": "if\\s+page\\.len\\(\\)\\s*==\\s*request\\.limit\\s*\\{\\s*next\\s*=\\s*Some\\(\\*version\\);\\s*break;\\s*\\}[\\s\\S]*?let\\s+through\\s*=\\s*match\\s*\\(descending,\\s*next,\\s*page\\.last\\(\\)\\)\\s*\\{\\s*\\(true,\\s*Some\\(next\\),\\s*_\\)\\s*=>\\s*next,\\s*\\(false,\\s*Some\\(_\\),\\s*Some\\(group\\)\\)\\s*=>\\s*group\\.cut\\.basis\\.position\\(\\),\\s*\\(true,\\s*None,\\s*_\\)\\s*=>\\s*after,\\s*_\\s*=>\\s*upper\\.max\\(after\\),\\s*\\};",
         "a part emits every write of a key no earlier part of the version emitted, and only then marks its keys": "let\\s+mut\\s+emitted\\s*=\\s*BTreeSet::new\\(\\);\\s*for\\s+\\(index,\\s*batch\\)\\s+in\\s+parts\\s*\\{\\s*let\\s+source\\s*=\\s*&streams\\[\\*index\\]\\.source;\\s*let\\s+writes:\\s*Vec<_>\\s*=\\s*batch\\.writes\\.iter\\(\\)\\s*\\.filter\\(\\|write\\|\\s*!emitted\\.contains\\(&\\(write\\.table\\.clone\\(\\),\\s*write\\.event\\.iid\\)\\)\\)\\.collect\\(\\);[^{}]*?for\\s+write\\s+in\\s+&writes\\s*\\{[^{}]*?append_change_rows\\(&mut\\s+rows,\\s*&write\\.table,\\s*&write\\.id,\\s*&write\\.event,\\s*previous,\\s*request\\.images\\)\\?;\\s*\\}\\s*emitted\\.extend\\(writes\\.iter\\(\\)\\.map\\(\\|write\\|\\s*\\(write\\.table\\.clone\\(\\),\\s*write\\.event\\.iid\\)\\)\\);\\s*\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/read.rs"
+      ],
+      "require": {
+        "a read or feed covers every owner shard of the ranges it touches": "std::iter::once\\(ShardId::HOME\\)\\s*\\.chain\\(self\\.placement\\.shards\\(\\)\\.filter\\(\\|shard\\|\\s*!self\\.placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\)\\s*\\.collect\\(\\)",
+        "a follower proves nothing through a shard no writer serves": "if\\s+shards\\.iter\\(\\)\\.any\\(\\|shard\\|\\s*!self\\.readers\\.contains_key\\(shard\\)\\)\\s*\\{\\s*return\\s+Version\\(0\\);\\s*\\}"
+      }
     }
   ]
 }
