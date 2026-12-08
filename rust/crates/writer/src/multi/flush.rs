@@ -900,6 +900,22 @@ impl FlushRead<'_> {
         rtdb_fold_persisted::placed_roots::publication::put_root(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root, checkpoint).await
     }
 
+    /// [`Self::put_root_object`] for a root home's shard-path flush appended in one group: the group's frames after the
+    /// beacon at `through` fold no state (its `RootPublish` is the last), so the root's state is the same at the group's
+    /// committed batch end `end`, where the log checkpoints (a checkpoint describes a committed batch end), and the
+    /// object carries that checkpoint as its basis.
+    pub(super) async fn put_root_object_at(&self, writer_epoch: AppendAuthority, root_publish: RootPublish, depth: u32, end: Lsn) -> Result<()> {
+        let through = Lsn(root_publish.through.0);
+        debug_assert!(end.0 == through.0 + 1, "only the `RootPublish` follows the beacon the root names, and it folds no state");
+        let last_masking = self.last_masking().await?.min(through);
+        let root = RootRef { root_publish, through, last_masking, depth };
+        let digest = logkeeper_contract::root_digest(&rtdb_fold_persisted::placed_roots::ColdRoot::Root(root.clone()).encode()?);
+        let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
+        let checkpoint = seat.writer.checkpoint(end, digest, last_masking).await
+            .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?;
+        rtdb_fold_persisted::placed_roots::publication::put_root(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root, checkpoint).await
+    }
+
     /// Where this writer's publications seal their objects: in the database's fork family, tagged with its writer epoch.
     pub(super) fn publications(&self) -> Publications {
         self.publications_tagged(self.database.seat.epoch.map(|writer_epoch| writer_epoch.epoch.0))

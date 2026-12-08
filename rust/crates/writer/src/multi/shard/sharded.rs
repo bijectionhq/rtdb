@@ -1042,20 +1042,21 @@ impl WriterCore {
         }
     }
 
-    /// Writes the root object of home's newest `RootPublish` on the log's checkpoint at its `through`, as today's flush
-    /// does before it appends one ([`FlushRead::put_root_object`]), unless a root object's checkpoint already covers it.
-    /// Home's shard-path flush appends its root group whole, so the checkpoint is taken once the group is durable; a
+    /// Writes the root object of home's newest `RootPublish` on the log's checkpoint at its root group's committed batch
+    /// end, the `RootPublish`'s own position ([`FlushRead::put_root_object_at`]), unless a root object's checkpoint
+    /// already covers it. Home's shard-path flush appends its root group whole, so the checkpoint is taken once the
+    /// group is durable, and a checkpoint describes a committed batch end, not the beacon at `through`; a
     /// drop of home's log needs the checkpoint to cover what it drops (`newest_checkpoint`), and without it drops nothing.
     async fn publish_home_checkpoint(&mut self, epoch: super::super::AppendAuthority) -> Result<()> {
         self.refresh().await?;
         let Some((_, newest)) = self.state().root_publishes.clone() else { return Ok(()) };
         let covered = rtdb_fold_persisted::placed_roots::newest_checkpoint(self.store.as_ref(), self.options.database).await?
-            .is_some_and(|checkpoint| checkpoint.through.0 >= newest.root_publish.through.0);
+            .is_some_and(|checkpoint| checkpoint.through >= newest.at);
         if covered {
             return Ok(());
         }
         let depth = self.state().transactions.head().meta.fork_depth();
-        self.flush_read().put_root_object(epoch, newest.root_publish.clone(), depth).await
+        self.flush_read().put_root_object_at(epoch, newest.root_publish.clone(), depth, newest.at).await
     }
 
     /// Re-reads the ledgers once the roots are written, as today's root does after its root object is written: where

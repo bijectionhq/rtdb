@@ -1704,13 +1704,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_home_s_checkpoint_sits_at_its_root_group_s_committed_batch_end(self):
+        shell = "home-trim"
+        law = "home's checkpoint sits at its root group's committed batch end"
+        for original, replacement in (
+            ("depth, newest.at).await", "depth, Lsn(newest.root_publish.through.0)).await"),
+            (".is_some_and(|checkpoint| checkpoint.through >= newest.at);",
+             ".is_some_and(|checkpoint| checkpoint.through.0 >= newest.root_publish.through.0);"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_home_s_shard_path_flush_publishes_a_covering_root_checkpoint(self):
         shell = "home-trim"
         law = "home's shard-path flush publishes a covering root checkpoint"
         for original, replacement in (
             ("            Ok(epoch) => match self.publish_home_checkpoint(epoch).await {\n                Ok(()) => self.flush_writer()",
              "            Ok(epoch) => match Ok::<(), Anomaly>(()) {\n                Ok(()) => self.flush_writer()"),
-            ("self.flush_read().put_root_object(epoch, newest.root_publish.clone(), depth).await",
+            ("self.flush_read().put_root_object_at(epoch, newest.root_publish.clone(), depth, newest.at).await",
              "Ok(())"),
             ("newest_checkpoint(self.store.as_ref(), self.options.database).await?\n            .is_some_and",
              "newest_checkpoint(self.store.as_ref(), self.options.database).await?\n            .is_none_and"),
