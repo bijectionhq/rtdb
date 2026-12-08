@@ -9,7 +9,7 @@ Spec: [trust.allium](../../spec/trust.allium) · Lean namespace: `RTDB.Trust` ·
 `rtdb-auth` owns native credentials, OIDC authentication, and rights-based capability admission against `rtdb-trust`; `read_footprint` grants metering only and never row access.
 `rtdb-identity`, `rtdb-identity-aws`, and `rtdb-tls` own node certificate identity, AWS Private CA issuance, and verified rustls path validation.
 `rtdb-tls` owns the runtime's one key-material format, PEM, and every certificate path validation; the runtime decodes no JKS or PKCS#12 store.
-A Java keystore is converted to PEM once, offline, by the import tool, which holds the Java keystore decoder (`rtdb_source_import::java_keystore`); the host refuses a `server.ssl.keyStore` setting `rtdb.server/java-keystore`.
+A Java keystore is converted to PEM once, offline, by `rtdb-source-import keystore`, which holds the Java keystore decoder (`rtdb_source_import::java_keystore`); the host refuses a `server.ssl.keyStore` setting `rtdb.server/java-keystore`.
 No application-specific issuer topology and no Store-writer fence grant live in RTDB.
 
 ## Capability chains

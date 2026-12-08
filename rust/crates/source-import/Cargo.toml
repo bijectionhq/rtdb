@@ -24,5 +24,9 @@ subtle.workspace = true
 unicode-normalization.workspace = true
 zeroize = "1.8"
 
+[dev-dependencies]
+rtdb-tls.workspace = true
+tempfile.workspace = true
+
 [lints]
 workspace = true

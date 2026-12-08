@@ -1142,6 +1142,7 @@
    "rtdb.side-index/reserved-kind",
    "rtdb.source-import/invalid-keystore",
    "rtdb.source-import/unsupported-identifier",
+   "rtdb.source-import/usage",
    "rtdb.spatial/cancelled",
    "rtdb.spatial/invalid",
    "rtdb.spatial/invalid-columns",

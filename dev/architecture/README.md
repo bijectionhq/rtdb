@@ -252,7 +252,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 - `rtdb-cli` (the `rtdb` binary) runs the process its configuration document names (`rtdb run --config FILE`) and the operator verbs.
 - `rtdb-node` exercises placed node assembly through shared fixtures.
 - `rtdb-simulation` assembles deterministic clocks, schedules and fault inputs for protocol scenarios.
-- `rtdb-source-import` is the offline compatibility tool translating legacy Java properties, JAAS, keystores, Connect converters/SMTs, and `SimpleDateFormat` patterns into typed RTDB source bindings and credentials.
+- `rtdb-source-import` is the offline compatibility tool translating legacy Java properties, JAAS, keystores (into typed DER credentials and PEM files via `rtdb-source-import keystore`), Connect converters/SMTs, and `SimpleDateFormat` patterns into typed RTDB source bindings and credentials.
 - `rtdb-testkit` assembles shared fixtures for storage, logs and placed databases.
 - `rtdb-xtdb-import` is the client-to-client migration tool reading XTDB history over pgwire, replaying grouped batches into RTDB at explicit system times, and verifying full target history against replayed source rows.
 

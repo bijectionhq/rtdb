@@ -162,7 +162,7 @@ impl Identity {
         Ok(PemIdentity { bytes: output, _reservation: reservation })
     }
 }
-fn pem_block(output: &mut Vec<u8>, label: &str, bytes: &[u8]) {
+pub(crate) fn pem_block(output: &mut Vec<u8>, label: &str, bytes: &[u8]) {
     output.extend_from_slice(format!("-----BEGIN {label}-----\n").as_bytes());
     let encoded = Zeroizing::new(STANDARD.encode(bytes));
     for line in encoded.as_bytes().chunks(64) { output.extend_from_slice(line); output.push(b'\n'); }

@@ -5953,11 +5953,13 @@ dependencies = [
  "rtdb-source-kafka",
  "rtdb-source-postgres",
  "rtdb-source-state",
+ "rtdb-tls",
  "rtdb-value",
  "serde",
  "serde_json",
  "sha1 0.10.6",
  "subtle",
+ "tempfile",
  "unicode-normalization",
  "zeroize",
 ]

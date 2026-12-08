@@ -1,7 +1,7 @@
 = Java keystore decoding (offline)
 
-The import tool's decoder for JKS, PKCS#12 and PEM stores, which `keystore` uses to translate Java key material into typed RTDB credentials.
-The RTDB runtime never reads a Java keystore: `rtdb-tls` reads PEM key material only, and an operator converts a JKS or PKCS#12 store once, offline.
+The import tool's decoder for JKS, PKCS#12 and PEM stores, which `keystore` uses to translate Java key material into typed RTDB credentials and PEM files (`rtdb-source-import keystore`).
+The RTDB runtime never reads a Java keystore: `rtdb-tls` reads PEM key material only, and an operator converts a JKS or PKCS#12 store once, offline, with `rtdb-source-import keystore`.
 The error codes are `rtdb.source-import/invalid-keystore` and `rtdb.source-import/unsupported-identifier`.
 
 `KeyStore` and its borrowed `Identity` values are passive immutable key material.
