@@ -1,0 +1,33 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/read.rs"
+      ],
+      "require": {
+        "a request is counted and unsettled before it leaves the writer": "pub\\s*fn\\s*request\\(self:\\s*\\&Arc<Self>\\)\\s*\\->\\s*GrantRequested\\s*\\{\\s*let\\s*mut\\s*ticket\\s*=\\s*0;\\s*self\\.progress\\.send_modify\\(\\|progress\\|\\s*\\{\\s*ticket\\s*=\\s*progress\\.issued;\\s*progress\\.issued\\s*\\+=\\s*1;\\s*progress\\.unsettled\\.insert\\(ticket\\);\\s*\\}\\);",
+        "a request settles when its guard drops": "impl\\s*Drop\\s*for\\s*GrantRequested\\s*\\{\\s*fn\\s*drop\\(\\&mut\\s*self\\)\\s*\\{\\s*let\\s*ticket\\s*=\\s*self\\.ticket;\\s*self\\.progress\\.progress\\.send_modify\\(\\|progress\\|\\s*\\{\\s*progress\\.unsettled\\.remove\\(\\&ticket\\);\\s*\\}\\);",
+        "a read waits for every request numbered below its count": "drop\\(progress\\.wait_for\\(\\|progress\\|\\s*progress\\.unsettled\\.first\\(\\)\\.is_none_or\\(\\|first\\|\\s*\\*first\\s*>=\\s*issued\\)\\)\\.await\\);",
+        "a fresh read takes its round, then counts the requests and waits for them, then the writer's head through the round's": "let\\s*round\\s*=\\s*self\\.port\\.stream_round\\(self\\.shard,\\s*self\\.progress\\.epoch\\(\\),\\s*self\\.home_epoch\\)\\.await\\?;[\\s\\S]*?self\\.progress\\.settled\\(self\\.progress\\.issued\\(\\)\\)\\.await;[\\s\\S]*?if\\s*let\\s*Some\\(stream\\)\\s*=\\s*stream\\s*\\{\\s*self\\.progress\\.applied_through_at_least\\(stream\\)\\.await;\\s*\\}\\s*let\\s*\\(head,\\s*real\\)\\s*=\\s*self\\.progress\\.applied_and_real\\(\\);\\s*if\\s*self\\.port\\.completeness\\(self\\.shard,\\s*head\\)\\.await\\?\\s*\\{",
+        "a read of one shard is fresh, and across shards waits until every touched shard is complete through v_r": "\\[reader\\]\\s*=>\\s*reader\\.fresh\\(basis\\)\\.await,\\s*readers\\s*=>\\s*\\{\\s*let\\s*heads\\s*=\\s*futures::future::try_join_all\\(readers\\.iter\\(\\)\\.map\\(\\|reader\\|\\s*reader\\.fresh\\(None\\)\\)\\)\\.await\\?;[\\s\\S]*?let\\s*v_r\\s*=\\s*heads\\.into_iter\\(\\)\\.chain\\(basis\\.filter\\(\\|basis\\|\\s*Some\\(\\*basis\\)\\s*!=\\s*marker\\)\\)\\.max\\(\\)\\.unwrap_or\\(Version\\(0\\)\\);\\s*futures::future::try_join_all\\(readers\\.iter\\(\\)\\.map\\(\\|reader\\|\\s*reader\\.await_complete\\(marker\\.unwrap_or\\(v_r\\)\\.max\\(v_r\\)\\)\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer.rs"
+      ],
+      "require": {
+        "a writer's attempt takes its request guard before the grant": "let\\s*_requested\\s*=\\s*\\(!admitted\\.is_empty\\(\\)\\)\\.then\\(\\|\\|\\s*self\\.progress\\.request\\(\\)\\);[\\s\\S]*?let\\s*granted\\s*=\\s*self\\.port\\.grant\\(ask\\)\\.await\\?;",
+        "a control frame takes its request guard before the grant": "let\\s*_requested\\s*=\\s*self\\.progress\\.request\\(\\);\\s*let\\s*granted\\s*=\\s*self\\.port\\.grant\\(ask\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "only a current writer's round answers": "async\\s*fn\\s*stream_round\\(\\&self,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64,\\s*home_epoch:\\s*WriterEpoch\\)\\s*\\->\\s*Result<StreamRound>\\s*\\{\\s*let\\s*state\\s*=\\s*self\\.lock\\(\\);\\s*if\\s*!Self::current\\(\\&state,\\s*\\&state\\.meta,\\s*shard,\\s*epoch,\\s*home_epoch\\)\\s*\\{\\s*return\\s*Err\\(stale\\(\"The\\s*read's\\s*shard\\s*epoch\\s*or\\s*home\\s*epoch\\s*is\\s*no\\s*longer\\s*current\"\\)\\);\\s*\\}"
+      }
+    }
+  ]
+}

@@ -2278,6 +2278,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_fresh_read_waits_for_every_earlier_request_and_complete_shards(self):
+        shell = "fresh-read"
+        for law, original, replacement in (
+            ("a fresh read takes its round, then counts the requests and waits for them, then the writer's head through the round's",
+             "every frame the round saw.\n        self.progress.settled(self.progress.issued()).await;\n", "every frame the round saw.\n"),
+            ("a request is counted and unsettled before it leaves the writer",
+             "            progress.unsettled.insert(ticket);\n", ""),
+            ("a read waits for every request numbered below its count",
+             "is_none_or(|first| *first >= issued)", "is_none_or(|first| *first + 1 >= issued)"),
+            ("a read of one shard is fresh, and across shards waits until every touched shard is complete through v_r",
+             "            futures::future::try_join_all(readers.iter().map(|reader| reader.await_complete(marker.unwrap_or(v_r).max(v_r)))).await?;\n", ""),
+            ("a writer's attempt takes its request guard before the grant",
+             "let _requested = (!admitted.is_empty()).then(|| self.progress.request());", "let _requested: Option<()> = None;"),
+            ("only a current writer's round answers",
+             "return Err(stale(\"The read's shard epoch or home epoch is no longer current\"));", "return Ok(StreamRound { head: None });"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_shard_writer_judges_not_before_on_the_keeper_witnessed_lower_bound(self):
         shell = "window-pending"
         single = "a shard writer judges a write's not_before on its grant's keeper-witnessed lower bound"
