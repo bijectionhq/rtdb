@@ -4636,6 +4636,34 @@ class ShellTests(unittest.TestCase):
                 "suspension", "a capability erases under the write right and a workload grant never erases",
                 original, (replacement,))
 
+    def test_an_erasure_s_own_puts_are_classified_by_origin_and_a_client_put_never_is(self):
+        law = "an erasure's own puts are classified by their origin and a client put never is"
+        for original, replacement in (
+            # A client put on a suspended database classified as erasure-derived: a submit with any erase derives;
+            ("submit.all_ops().all(|op| matches!(op, Op::Erase(_)));", "submit.all_ops().any(|op| matches!(op, Op::Erase(_)));"),
+            # or any submit derives.
+            ("if !erase_only { return None; }", "let _ = erase_only;"),
+            # Held copies derived without a hold.
+            ("if submit.all_ops().any(|op| matches!(op, Op::Erase(erase) if erase.hold.is_some())) {", "if true {"),
+            # Every put in an erase-only record is derived, whatever its table.
+            ("!matches!(effect, Effect::Put { table, .. } if derived.contains(table))", "!matches!(effect, Effect::Put { .. })"),
+            # The defect: no put is ever derived, so the backstop refuses the erase's change entries and held copies.
+            ("effect_commits_beyond_erasure(effect) && !matches!(effect, Effect::Put { table, .. } if derived.contains(table))",
+             "effect_commits_beyond_erasure(effect)"),
+            # An undecodable request would not fail closed.
+            ("let request = tx.canonical_request().and_then(|request| request.decode().ok());",
+             "let request = tx.canonical_request().and_then(|request| request.decode().ok()).or_else(|| Some(Transact::default()));"),
+            # A cross-shard share bypasses the classification.
+            ("let TransactionRecord::Tx(tx) = share_transaction(share)?;\n            tx_commits_beyond_erasure(&tx)",
+             "let TransactionRecord::Tx(_tx) = share_transaction(share)?;\n            false"),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "suspension", "the scan classifies resolved writes history windows and restores",
+            "if tx_commits_beyond_erasure(&tx) {\n                    return Ok(true);",
+            ("if false {\n                    return Ok(true);",),
+        )
+
     def test_scoped_delivery_checks_the_captured_page_with_the_conservative_lease(self):
         for shell, law, original, replacement in (
             ("suspension", "reads check the writer scope after capturing each chunk",

@@ -399,6 +399,58 @@ pub(crate) fn effect_commits_beyond_erasure(effect: &Effect) -> bool {
     }
 }
 
+/// The tables an erase-only typed submit's own lowering (`adapter_resolve::lower`) puts rows in: the change entry of each
+/// row it erases (the `Index::Changes` of every table its `EraseVersions` name) and, under a hold, its `sys.held` copies
+/// of the erased versions with their index entries. `None` unless `request` is one typed submit with an operation, every
+/// operation of either branch an erase, a condition that adds nothing and no otherwise branch (the writer's
+/// `transact_kind`): a submit with any other operation is no erasure, so no client put is ever erasure-derived.
+pub(crate) fn erasure_derived_tables(
+    request: &crate::transact::Transact, effects: &[Effect],
+) -> Option<std::collections::BTreeSet<rtdb_value::id::TableRef>> {
+    use crate::{adapter_request::Op, typed::{index::{self, Index}, model::{TableName, held_table}}};
+    let (_, submit) = request.adapter_submit()?;
+    let erase_only = request.otherwise.is_empty()
+        && submit.all_adds().next().is_none()
+        && submit.all_ops().next().is_some()
+        && submit.all_ops().all(|op| matches!(op, Op::Erase(_)));
+    if !erase_only { return None; }
+    let mut tables: std::collections::BTreeSet<_> = effects.iter().filter_map(|effect| match effect {
+        Effect::EraseVersions { table, .. } => {
+            Some(Index::Changes.of(&TableName { schema: table.schema.clone(), name: table.table.clone() }))
+        }
+        _ => None,
+    }).collect();
+    if submit.all_ops().any(|op| matches!(op, Op::Erase(erase) if erase.hold.is_some())) {
+        let held = held_table();
+        tables.insert(held.table.table_ref());
+        tables.extend(Index::ALL.map(|kind| kind.of(&held.table)));
+        tables.extend(index::ordered_indexes(&held).map(|(name, _)| index::ordered_of(&held.table, name)));
+    }
+    Some(tables)
+}
+
+/// Whether `effects`, of the transaction `request` asked for, commit anything beyond erasure: any effect that does
+/// ([`effect_commits_beyond_erasure`]) other than a put the erasure itself derives ([`erasure_derived_tables`]): the
+/// change entries and `sys.held` copies of an erase-only submit. A suspension never blocks the right to erasure, a
+/// hold's copies included; a put is classified by its origin, so a client's put is never erasure-derived.
+pub(crate) fn effects_commit_beyond_erasure(request: Option<&crate::transact::Transact>, effects: &[Effect]) -> bool {
+    let derived = request.and_then(|request| erasure_derived_tables(request, effects)).unwrap_or_default();
+    effects.iter().any(|effect| {
+        effect_commits_beyond_erasure(effect) && !matches!(effect, Effect::Put { table, .. } if derived.contains(table))
+    })
+}
+
+/// Whether the resolved transaction `tx` commits anything beyond erasure ([`effects_commit_beyond_erasure`]); its
+/// canonical request is decoded only when an effect would otherwise commit, and one that does not decode derives
+/// nothing, so the record commits.
+fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
+    if !tx.effects().iter().any(effect_commits_beyond_erasure) {
+        return false;
+    }
+    let request = tx.canonical_request().and_then(|request| request.decode().ok());
+    effects_commit_beyond_erasure(request.as_ref(), tx.effects())
+}
+
 /// Whether `entry` commits more than an erase: a transaction with any other effect, a history window or a restore.
 pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
     for section in entry.sections.sections() {
@@ -409,7 +461,7 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
             <rtdb_fold_persisted::sections::TxBatch as Schema>::NAME => {
                 let batch: rtdb_fold_persisted::sections::TxBatch = section.decode()?;
                 let TransactionRecord::Tx(tx) = TransactionRecord::decode(&batch.payload)?;
-                if tx.effects().iter().any(effect_commits_beyond_erasure) {
+                if tx_commits_beyond_erasure(&tx) {
                     return Ok(true);
                 }
             }
@@ -423,7 +475,7 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
         Record::Shard(ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Void { .. }) => false,
         Record::Shard(ShardRecord::Apply { share, .. }) => {
             let TransactionRecord::Tx(tx) = share_transaction(share)?;
-            tx.effects().iter().any(effect_commits_beyond_erasure)
+            tx_commits_beyond_erasure(&tx)
         }
     })
 }

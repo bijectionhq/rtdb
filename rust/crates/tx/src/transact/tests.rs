@@ -121,6 +121,48 @@ fn an_expired_interval_reads_as_absent_while_the_put_interval_is_visible() {
     assert!(visible(&history, Timestamp(25)).is_none());
 }
 
+/// An erase under a hold copies each erased version into `sys.held`, and every typed erase writes its rows' change
+/// entries: puts, which a suspended database's backstop and scan refused as commits. They are classified by their
+/// origin, the record's own erase-only submit, so the erase records while suspended; a client's put never is.
+#[test]
+fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_unbroken() {
+    use crate::adapter_request::{EraseUnits, Hold, Op as TypedOp, Submit};
+    use crate::typed::{index::{self, Index}, model::{TableName, held_table}};
+    let notes = TableName { schema: "public".into(), name: "notes".into() };
+    let held = held_table();
+    let typed = |ops: Vec<TypedOp>| Transact::adapter([4; 32], Submit {
+        database_id: [1; 32], retry_key: vec![9; 16], guards: Vec::new(), ops, alternative: None, within: None,
+    });
+    let erase = |hold: bool| TypedOp::Erase(EraseUnits {
+        units: [b"subject".to_vec()].into(), permit: [7; 32],
+        hold: hold.then(|| Hold { id: b"hold".to_vec(), place: b"home".to_vec() }),
+    });
+    let put = |table: TableRef| Effect::Put {
+        table, valid: Interval::ALL, cells: StructFields::from([("_id".into(), Value::Utf8("a".into()))]),
+    };
+    let erased = Effect::EraseVersions {
+        table: notes.table_ref(), id: EntityId::Binary(vec![1]), iid: rtdb_value::id::Iid::default(), versions: Vec::new(),
+    };
+    let copies = || vec![
+        erased.clone(), put(Index::Changes.of(&notes)), put(held.table.table_ref()), put(Index::Units.of(&held.table)),
+        put(Index::Changes.of(&held.table)), put(index::ordered_of(&held.table, "by_hold")),
+    ];
+    let beyond = crate::log_entry::effects_commit_beyond_erasure;
+    assert!(!beyond(Some(&typed(vec![erase(false)])), &[erased.clone(), put(Index::Changes.of(&notes))]),
+        "an erase's own change entry");
+    assert!(!beyond(Some(&typed(vec![erase(true)])), &copies()), "an erase under a hold and its sys.held copies");
+    assert!(beyond(Some(&typed(vec![erase(false)])), &copies()), "no hold, so no held copy is the erase's");
+    assert!(beyond(Some(&typed(vec![erase(true)])), &[erased.clone(), put(notes.table_ref())]), "a put of the erased table");
+    assert!(beyond(Some(&typed(vec![erase(true)])), &[erased.clone(), put(TableRef::new("public", "other$changes"))]),
+        "the change entry of a table the record does not erase");
+    let client = TypedOp::Put { table: held.table.clone(), row: crate::typed::model::Row {
+        id: b"a".to_vec(), place: b"home".to_vec(), units: Default::default(),
+        valid: crate::typed::model::ValidTime::ALWAYS, expires: None, columns: Default::default(),
+    } };
+    assert!(beyond(Some(&typed(vec![erase(true), client])), &copies()), "a client's put beside an erase is never derived");
+    assert!(beyond(None, &copies()), "a record without its request derives nothing");
+}
+
 #[test]
 fn only_erasure_effects_leave_a_suspension_unbroken() {
     let table = || TableRef::new("public", "notes");
