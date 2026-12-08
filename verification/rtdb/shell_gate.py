@@ -197,6 +197,34 @@ class ShellTests(unittest.TestCase):
             ("rtdb_log::log_error(error)",),
         )
 
+    def test_pool_feed_moves_cursors_per_range_and_drains_and_expands_closed_ranges(self):
+        more = "a More page advances only its own range's cursor"
+        self.check_rejected_replacements("pool-feed", more, "if &next_cursor.range_id != range_id {", ("if false {",))
+        self.check_rejected_replacements("pool-feed", more, "*slot = next_cursor;", ("next.cursors.push(next_cursor);",))
+        drained = "a range leaves the position only as the drained one, after its terminal page is decoded"
+        self.check_rejected_replacements(
+            "pool-feed", drained, "next.cursors.retain(|c| &c.range_id != drained_id);", ("next.cursors.clear();",))
+        self.check_rejected_replacements(
+            "pool-feed", drained, "if !position.cursors.iter().any(|c| &c.range_id == drained_id) {", ("if false {",))
+        self.check_rejected_replacements(
+            "pool-feed", drained, "decode_advances(interval, page.entries, &mut changes)?;",
+            ("if matches!(page.end, RangePageEnd::More { .. }) { decode_advances(interval, page.entries, &mut changes)?; }",),
+        )
+        successors = "every successor in the interval is held live or pending at its exact start cursor"
+        self.check_rejected_replacements(
+            "pool-feed", successors, "next.pending_merges.push(cursor.clone());", ("let _ = cursor;",))
+        self.check_rejected_replacements(
+            "pool-feed", successors, "if !cursor.range_id.interval.intersects(client_interval) {", ("if true {",))
+        merge = "a merged successor is activated only once no live cursor overlaps it"
+        self.check_rejected_replacements("pool-feed", merge, "if blocked_by_live {", ("if false {",))
+        busy = "an unavailable or malformed keeper answer fails the page"
+        self.check_rejected_replacements(
+            "pool-feed", busy, "\n                    return Err(FeedPollError::Unavailable(r));", ("\n                    break;",))
+        self.check_rejected_replacements(
+            "pool-feed", busy, "\n                            return Err(FeedPollError::Unavailable(r));",
+            ("\n                            break;",),
+        )
+
     def test_pool_feed_replays_losses_as_explicit_reset_and_never_skips_entries(self):
         self.check_rejected_replacements(
             "pool-feed",
