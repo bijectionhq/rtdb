@@ -7,7 +7,7 @@ use std::time::Duration;
 use rtdb_columnar::read_value;
 use rtdb_format::log_record::shard::PlaceRange;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_fold_persisted::read::AdmittedRead;
+use rtdb_cell::database_handle::held_read::HeldRead;
 use rtdb_cell::database_handle::read_selector::ReadSelector;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_auth::{AuthUser, AuthUsers};
@@ -65,7 +65,7 @@ fn note(text: &str) -> Vec<Value> { vec![Value::Utf8(text.into())] }
 
 /// The notes `read` reads, in `_id` order, through the engine's database over every shard's part, the statement
 /// opening the table it scans.
-async fn read_notes(read: AdmittedRead, files: &DatabaseFiles, placed: &Placed) -> Vec<Vec<Value>> {
+async fn read_notes(read: HeldRead, files: &DatabaseFiles, placed: &Placed) -> Vec<Vec<Value>> {
     let memory = Arc::clone(&placed.cell.memory);
     let cut = read.cut();
     let snapshot = rtdb_session::admitted_snapshot(read, files).unwrap();

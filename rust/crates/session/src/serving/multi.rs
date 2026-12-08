@@ -29,8 +29,7 @@ use work_gate::{GateEntry, WritePermit, WriterWorkGate, closing_anomaly};
 use rtdb_cell::database_handle::read_progress::AppliedProgress;
 use rtdb_cell::AdapterLifecycle;
 use crate::{Adapter, AdmittedQuery, ServingScope, cut};
-use rtdb_cell::database_handle::read_capture::{DatabaseRead, admit_cut};
-use rtdb_fold_persisted::read::{AdmittedCut, AdmittedRead};
+use rtdb_cell::database_handle::{held_read::HeldRead, read_capture::DatabaseRead};
 
 
 /// Explicit attachment access policy: never an `Option` meaning admit-all.
@@ -145,7 +144,7 @@ impl MultiFollower {
     /// against the writer where `observe_progress`. Its statements each open the tables they scan.
     pub async fn query(
         &self, at: ReadSelector, _now: Timestamp, observe_progress: bool, cancellation: &CancellationToken,
-    ) -> Result<(AdmittedRead, Option<MultiFollowerProgress>)> {
+    ) -> Result<(HeldRead, Option<MultiFollowerProgress>)> {
         let read = self.admit(at, None, cancellation).await?;
         let progress = self.progress(read.cut(), observe_progress, cancellation).await?;
         Ok((read, progress))
@@ -155,13 +154,13 @@ impl MultiFollower {
     /// complete (SHARD-v1 §4).
     pub async fn query_sql(
         &self, at: ReadSelector, database: &str, sql: &str, _now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<AdmittedRead> {
+    ) -> Result<HeldRead> {
         self.admit(at, Some((database, sql)), cancellation).await
     }
 
     async fn admit(
         &self, at: ReadSelector, statements: Option<(&str, &str)>, cancellation: &CancellationToken,
-    ) -> Result<AdmittedRead> {
+    ) -> Result<HeldRead> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(self.admitted(at, statements)).await.ok_or_else(interrupted)?
         }).await
@@ -171,7 +170,7 @@ impl MultiFollower {
     /// multiplexed log holds every shard's stream, so the follower folds each shard's head from it beside home's, routes
     /// `statements` as the writer does, every shard for a read held for any statement, and admits where every touched
     /// shard is complete ([`sharded_read::complete_cuts`]).
-    async fn admitted(&self, at: ReadSelector, statements: Option<(&str, &str)>) -> Result<AdmittedRead> {
+    async fn admitted(&self, at: ReadSelector, statements: Option<(&str, &str)>) -> Result<HeldRead> {
         let at = self.confirmed(at).await?;
         if !matches!(at.point, ReadPoint::Head | ReadPoint::Exact(_)) {
             return Err(Anomaly::unsupported("rtdb/follower-source", "The follower selects Latest, AtLeast or Exactly"));
@@ -186,10 +185,10 @@ impl MultiFollower {
                 None => every,
             };
             let parts = parts.into_iter().filter(|part| touched.contains(&part.shard)).collect();
-            return sharded_read::complete_cuts(parts, &self.serving.storage, at).await?.admitted();
+            return sharded_read::complete_cuts(parts, &self.serving.storage, at).await?.admitted().map(HeldRead::from);
         }
         let selected = rtdb_cell::database_handle::read_capture::resolve(&head, &self.serving.storage, at).await?;
-        Ok(AdmittedRead::Cut(admit_cut(&head, selected)?))
+        HeldRead::at(&head, selected)
     }
 
     /// Whether the follower can read exactly at `basis`. Across shards (SHARD-v1 §4) a basis is a version of the
@@ -310,32 +309,17 @@ impl Attachment {
         ChangeSource { head, storage, memory: &self.memory, floor: 0, generation: None }
     }
 
-    /// The admitted cut an unscoped read is served from: the mirrored head's where it admits `at` as the confirmed head
-    /// would, the history floor of the mirror's own image included, otherwise the confirmed one's. A floor raised past
-    /// the mirror only makes a cut refusable from then on: the mirror's files still hold every version at it.
-    async fn admitted_reply(&self, at: ReadSelector) -> Result<AdmittedCut> {
-        if let Some(mirrored) = self.handle.mirrored_head(at).await? {
-            return rtdb_cell::database_handle::read_capture::admit(&mirrored, &self.storage, at).await;
-        }
-        let reply = if at.is_linearizable() {
-            Arc::new(self.linearizable_head().await?)
-        } else {
-            self.handle.coalesced_head().await?
-        };
-        rtdb_cell::database_handle::read_capture::admit(&reply, &self.storage, at).await
-    }
-
     /// The read `at` admits for its statements (Pass J §3.1 stage 1): a cut of one head, or across shards (SHARD-v1 §4)
     /// the version `v_r` of the shards `statements` route to, every shard for a read held for any statement.
     async fn admit_query(
         &self, at: ReadSelector, statements: Option<(&str, &str)>, cancellation: &CancellationToken,
-    ) -> Result<AdmittedRead> {
+    ) -> Result<HeldRead> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 if let Some(read) = self.admit_sharded(at, statements).await? {
                     return Ok(read);
                 }
-                Ok(AdmittedRead::Cut(self.admitted_reply(at).await?))
+                Ok(HeldRead::from(self.handle.admit_read(&self.storage, at).await?))
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -344,7 +328,7 @@ impl Attachment {
     /// today's path. Routed against home's head, the shards it touches answer at one version `v_r`, each part at its
     /// own last batch at or below it, and their rows are unioned: one shard where `PLACE BY` predicates bound every
     /// scan to its places, every shard where none does or the statements are not yet known.
-    async fn admit_sharded(&self, at: ReadSelector, statements: Option<(&str, &str)>) -> Result<Option<AdmittedRead>> {
+    async fn admit_sharded(&self, at: ReadSelector, statements: Option<(&str, &str)>) -> Result<Option<HeldRead>> {
         let Some(reads) = self.handle.shard_reads().await? else { return Ok(None) };
         let every = reads.every_shard();
         let shards = match statements {
@@ -355,7 +339,7 @@ impl Attachment {
             None => every,
         };
         let cuts = sharded_read::select(&reads, &shards, &self.storage, at).await?;
-        cuts.admitted().map(Some)
+        cuts.admitted().map(|read| Some(HeldRead::from(read)))
     }
 
     /// Home's head a read across shards routes and answers its catalog against: the writer's own for a linearizable
@@ -379,7 +363,7 @@ impl Attachment {
                     let cuts = sharded_read::select(&reads, &reads.every_shard(), &self.storage, at).await?;
                     return cuts.read(&tables).await;
                 }
-                let admitted = self.admitted_reply(at).await?;
+                let admitted = self.handle.admit_read(&self.storage, at).await?;
                 let head = CapturedHead::from(admitted.head().clone());
                 head.read(admitted.cut(), &head.all_tables()?).await
             }).await.ok_or_else(interrupted)?
@@ -470,7 +454,7 @@ impl QueryPort<'_> {
     }
 
     /// A read held for any statement (Pass J §3.1 stage 1), across shards every shard's cut at one version.
-    pub async fn admit(&self, at: ReadSelector, _now: Timestamp, cancellation: &CancellationToken) -> Result<AdmittedRead> {
+    pub async fn admit(&self, at: ReadSelector, _now: Timestamp, cancellation: &CancellationToken) -> Result<HeldRead> {
         self.0.admit_query(at, None, cancellation).await
     }
 
@@ -964,9 +948,9 @@ mod tests {
     fn latest() -> ReadSelector { ReadSelector::latest() }
 
     /// The titles a statement over `read` reads, opening the table it scans.
-    async fn titles(read: AdmittedRead, cell: &TestCell) -> Vec<Value> {
+    async fn titles(read: HeldRead, cell: &TestCell) -> Vec<Value> {
         let cut = read.cut();
-        let snapshot = DatabaseSnapshot::admitted(read, Arc::clone(&cell.buffers), rtdb_query::open_source).unwrap();
+        let snapshot = DatabaseSnapshot::admitted(read.into_admitted(), Arc::clone(&cell.buffers), rtdb_query::open_source).unwrap();
         let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), snapshot)])).unwrap();
         let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory).unwrap();
         let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())
@@ -1474,8 +1458,8 @@ mod tests {
     }
 
     /// The read `reply` admits at `at`, whose statements each open the tables they scan.
-    async fn admit_from(writer: &Attachment, reply: Arc<CapturedHead>, at: ReadSelector) -> Result<AdmittedRead> {
-        Ok(AdmittedRead::Cut(rtdb_cell::database_handle::read_capture::admit(&reply, &writer.storage, at).await?))
+    async fn admit_from(writer: &Attachment, reply: Arc<CapturedHead>, at: ReadSelector) -> Result<HeldRead> {
+        rtdb_cell::database_handle::read_capture::admit(&reply, &writer.storage, at).await.map(HeldRead::from)
     }
 
     /// The mirrored head a quiet writer serves `at` from, then the confirmed head.
@@ -1858,9 +1842,9 @@ mod tests {
     }
 
     /// The titles `view` reads through a buffer pool of its own.
-    async fn opened_titles(view: AdmittedRead, cell: &TestCell) -> Result<Vec<Value>> {
+    async fn opened_titles(view: HeldRead, cell: &TestCell) -> Result<Vec<Value>> {
         let cut = view.cut();
-        let snapshot = DatabaseSnapshot::admitted(view, cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source)?;
+        let snapshot = DatabaseSnapshot::admitted(view.into_admitted(), cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source)?;
         let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), snapshot)]))?;
         let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory)?;
         let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())?;
@@ -1890,9 +1874,9 @@ mod tests {
     }
 
     /// Scans through a buffer pool of its own, so that no page an earlier read cached hides a deleted file.
-    async fn scanned_titles(view: AdmittedRead, cell: &TestCell) -> Result<Vec<Value>> {
+    async fn scanned_titles(view: HeldRead, cell: &TestCell) -> Result<Vec<Value>> {
         let cut = view.cut();
-        let snapshot = DatabaseSnapshot::admitted(view, cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source)?;
+        let snapshot = DatabaseSnapshot::admitted(view.into_admitted(), cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source)?;
         let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), snapshot)]))?;
         let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory)?;
         let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())?;

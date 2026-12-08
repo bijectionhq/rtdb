@@ -18,13 +18,20 @@
       "require": {
         "the serving buffer pool comes from the same resident database": "(?s)pub fn new\\(handle: impl Into<Arc<DatabaseHandle>>, memory: Arc<MemoryBudget>\\) -> Self \\{\\s*let handle = handle\\.into\\(\\);\\s*let monotonic = handle\\.monotonic\\(\\);\\s*let buffers = handle\\.files\\(\\);(?:(?!\\n    \\}).)*?Self \\{\\s*monotonic,\\s*database_id,\\s*tokens,\\s*handle,\\s*storage: buffers,",
         "the serving shell uses the holder-confirmed head": "(?s)async fn linearizable_head\\(&self\\) -> Result<CapturedHead> \\{\\s*self\\.handle\\.linearizable_head\\(\\)\\.await\\s*\\}",
-        "the mirror applies read admission to the same head that it returns": "(?s)async fn admitted_reply\\(&self, at: ReadSelector\\) -> Result<AdmittedCut> \\{\\s*if let Some\\(mirrored\\) = self\\.handle\\.mirrored_head\\(at\\)\\.await\\? \\{\\s*return rtdb_cell::database_handle::read_capture::admit\\(&mirrored, &self\\.storage, at\\)\\.await;\\s*\\}",
-        "read admission resolves the cut on the same head": "(?s)async fn admitted_reply\\b(?:(?!\\n    \\}).)*?let reply = if at\\.is_linearizable\\(\\) \\{\\s*Arc::new\\(self\\.linearizable_head\\(\\)\\.await\\?\\)\\s*\\} else \\{\\s*self\\.handle\\.coalesced_head\\(\\)\\.await\\?\\s*\\};\\s*rtdb_cell::database_handle::read_capture::admit\\(&reply, &self\\.storage, at\\)\\.await\\s*\\}",
-        "an active query carries the captured head and its admission into its admitted read": "(?s)async fn admit_query\\b(?:(?!\\n    \\}).)*?if let Some\\(read\\) = self\\.admit_sharded\\(at, statements\\)\\.await\\? \\{\\s*return Ok\\(read\\);\\s*\\}\\s*Ok\\(AdmittedRead::Cut\\(self\\.admitted_reply\\(at\\)\\.await\\?\\)\\)",
-        "a session write reads the admitted head and cut with every table resident": "(?s)async fn write_read\\b(?:(?!\\n    \\}).)*?let at = ReadSelector::linearizable\\(\\);(?:(?!\\n    \\}).)*?let admitted = self\\.admitted_reply\\(at\\)\\.await\\?;\\s*let head = CapturedHead::from\\(admitted\\.head\\(\\)\\.clone\\(\\)\\);\\s*head\\.read\\(admitted\\.cut\\(\\), &head\\.all_tables\\(\\)\\?\\)\\.await"
+        "an active query carries the captured head and its admission into its admitted read": "(?s)async fn admit_query\\b(?:(?!\\n    \\}).)*?if let Some\\(read\\) = self\\.admit_sharded\\(at, statements\\)\\.await\\? \\{\\s*return Ok\\(read\\);\\s*\\}\\s*Ok\\(HeldRead::from\\(self\\.handle\\.admit_read\\(&self\\.storage, at\\)\\.await\\?\\)\\)",
+        "a session write reads the admitted head and cut with every table resident": "(?s)async fn write_read\\b(?:(?!\\n    \\}).)*?let at = ReadSelector::linearizable\\(\\);(?:(?!\\n    \\}).)*?let admitted = self\\.handle\\.admit_read\\(&self\\.storage, at\\)\\.await\\?;\\s*let head = CapturedHead::from\\(admitted\\.head\\(\\)\\.clone\\(\\)\\);\\s*head\\.read\\(admitted\\.cut\\(\\), &head\\.all_tables\\(\\)\\?\\)\\.await"
       },
       "forbid": {
         "a retained plaintext snapshot cache": "\\bSnapshotCache\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/database_handle/held_read.rs"
+      ],
+      "require": {
+        "the mirror applies read admission to the same head that it returns": "(?s)pub async fn admit_read\\(&self, storage: &DatabaseFiles, at: ReadSelector\\) -> Result<AdmittedCut> \\{\\s*if let Some\\(mirrored\\) = self\\.mirrored_head\\(at\\)\\.await\\? \\{\\s*return read_capture::admit\\(&mirrored, storage, at\\)\\.await;\\s*\\}",
+        "read admission resolves the cut on the same head": "(?s)pub async fn admit_read\\b(?:(?!\\n    \\}).)*?let reply = if at\\.is_linearizable\\(\\) \\{\\s*Arc::new\\(self\\.linearizable_head\\(\\)\\.await\\?\\)\\s*\\} else \\{\\s*self\\.coalesced_head\\(\\)\\.await\\?\\s*\\};\\s*read_capture::admit\\(&reply, storage, at\\)\\.await\\s*\\}"
       }
     },
     {
@@ -142,7 +149,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "the Multi query role takes the admitted read path": "(?s)impl QueryPort<'_> \\{(?:(?!\\n\\}).)*?pub async fn admit\\(&self, at: ReadSelector, _now: Timestamp, cancellation: &CancellationToken\\) -> Result<AdmittedRead> \\{\\s*self\\.0\\.admit_query\\(at, None, cancellation\\)\\.await",
+        "the Multi query role takes the admitted read path": "(?s)impl QueryPort<'_> \\{(?:(?!\\n\\}).)*?pub async fn admit\\(&self, at: ReadSelector, _now: Timestamp, cancellation: &CancellationToken\\) -> Result<HeldRead> \\{\\s*self\\.0\\.admit_query\\(at, None, cancellation\\)\\.await",
         "the Multi statement query role routes its statements on the admitted read path": "(?s)impl QueryPort<'_> \\{(?:(?!\\n\\}).)*?pub async fn admit_sql\\((?:(?!\\n    \\}).)*?let read = self\\.0\\.admit_query\\(at, Some\\(\\(database, sql\\)\\), cancellation\\)\\.await\\?;",
         "the Multi writer admits ordinary requests and submits them to its database under cancellation": "(?s)impl WritePort<'_> \\{(?:(?!\\n\\}).)*?async fn transact\\(\\s*&self,\\s*request: OrderedTransaction,\\s*cancellation: &CancellationToken,\\s*\\) -> Result<OrderedReceipt> \\{\\s*cancellation\\.run_until_cancelled\\(self\\.0\\.serve\\(async \\{\\s*self\\.0\\.handle\\.transact\\(request\\)\\.await\\s*\\}\\)\\)\\.await\\.ok_or_else\\(interrupted\\)\\?",
         "the Multi writer looks up the receipt on its database": "(?s)impl WritePort<'_> \\{(?:(?!\\n\\}).)*?async fn tx_status\\(&self, key: &\\[u8\\], cancellation: &CancellationToken\\) -> Result<OrderedReceipt> \\{\\s*self\\.0\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.0\\.handle\\.tx_status\\(key\\)\\.await",

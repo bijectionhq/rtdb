@@ -13,7 +13,7 @@ use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::{TimeBasis, TxBasis, TxId}, timestamp::Timestamp},
     rtdb_budget::memory::MemoryBudget,
-    rtdb_fold_persisted::read::AdmittedRead,
+    rtdb_cell::database_handle::held_read::HeldRead,
     rtdb_cell::database_handle::read_selector::ReadSelector,
 };
 use tokio_util::sync::CancellationToken;
@@ -148,7 +148,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
     /// Builds a wire query context directly over the cell's admitted `read`, whose statements each open the tables they
     /// scan, at its cut, with `current_time`, for a reader in `reader_scope`.
     async fn wire_query_context_at_read(
-        &self, database: &str, principal: &Principal, read: AdmittedRead,
+        &self, database: &str, principal: &Principal, read: HeldRead,
         current_time: rtdb_value::instant_text::Instant, reader_scope: ReaderScope, cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
         let admitted = self.admit_attached(database, Right::Read, principal, cancellation).await?;

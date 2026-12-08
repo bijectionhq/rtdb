@@ -11,7 +11,6 @@ use {
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
     rtdb_tx::{adapter_request::Evidence, transaction_api::{NativeOutcome, NativeReceipt}},
     rtdb_keys::claims::Claim,
-    rtdb_fold_persisted::scoped_hold::ScopedHoldCommand,
 };
 
 /// The settled transaction observed through the cell's writer port.
@@ -73,12 +72,6 @@ impl OrderedTransaction {
         let anchor = request.anchor.take();
         let transaction = native_transaction(request, memory);
         Ok(Self(transaction, anchor))
-    }
-
-    pub fn scoped_hold(command: ScopedHoldCommand, memory: Arc<MemoryReservation>) -> Self {
-        let mut request = Transact::scoped_hold(command);
-        request.request_memory = Some(memory);
-        Self(request, None)
     }
 
     /// The anchor the request's client named, which [`Self::anchored`] places.

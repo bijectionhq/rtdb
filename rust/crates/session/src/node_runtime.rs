@@ -10,7 +10,7 @@ use rtdb_auth::AuthUsers;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryContext, QueryHost, ReadSettings};
 use rtdb_tx::transaction_api::TransactionAuthorization;
-use rtdb_fold_persisted::read::AdmittedRead;
+use rtdb_cell::database_handle::held_read::HeldRead;
 use rtdb_cell::database_handle::read_selector::ReadSelector;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
@@ -189,7 +189,7 @@ impl Node {
     }
 
     pub async fn wire_query_context_at_read(
-        &self, database: &str, principal: &Principal, read: AdmittedRead,
+        &self, database: &str, principal: &Principal, read: HeldRead,
         current_time: rtdb_value::instant_text::Instant, reader_scope: rtdb_query_scan::ReaderScope,
         cancellation: &CancellationToken,
     ) -> Result<crate::StatementRead> {
@@ -263,7 +263,7 @@ impl Node {
         let admitted = tokio::time::timeout(catch_up, query.admit(ReadSelector::exact(basis), self.now(), cancellation));
         let admitted = cancellation.run_until_cancelled(admitted).await.ok_or_else(cancelled)?.map_err(|_| missed())??;
         // A fragment reads one partition, the catalog part's at its cut, with the files the fragment names.
-        let read = AdmittedRead::Cut(admitted.catalog().clone()).unloaded(Arc::clone(database.storage.engine_files()))?
+        let read = admitted.catalog_capture(&database.storage)?
             .with_system_time_cap(Some(fragment.basis.system_time))?;
         let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::from_capture(read, rtdb_query::open_source))]);
         let catalog = CatalogSnapshot::new(database.name(), snapshots)?;

@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_tx::transaction_api::settlement::Outcome;
-use {rtdb_budget::memory::MemoryReservation, rtdb_fold_persisted::scoped_hold::ScopedHoldCommand, rtdb_value::error::Result};
+use {rtdb_budget::memory::MemoryReservation, rtdb_value::error::Result};
 use rtdb_cell::database_handle::transaction::{OrderedTransaction, native_receipt};
 use rtdb_tx::transaction_api::{NativeReceipt, request};
 use tokio_util::sync::CancellationToken;
@@ -44,21 +43,5 @@ impl TransactionWriter<'_> {
                 "A scoped transaction's receipt is not anchored at a place")),
         }?;
         Ok(native_receipt(receipt))
-    }
-}
-
-impl WritePort<'_> {
-    /// Orders a scoped hold under the same labels used to read its publication.
-    pub async fn order_scoped_hold(
-        &self, command: ScopedHoldCommand, scope: &ServingScope, memory: Arc<MemoryReservation>,
-        cancellation: &CancellationToken,
-    ) -> Result<bool> {
-        let request = OrderedTransaction::scoped_hold(command, memory);
-        let receipt = self.transact_scoped(request, scope.clone(), cancellation).await?;
-        match receipt.outcome {
-            Outcome::Then => Ok(true),
-            Outcome::Refused { error } => Err(error),
-            Outcome::Otherwise { .. } => Ok(false),
-        }
     }
 }

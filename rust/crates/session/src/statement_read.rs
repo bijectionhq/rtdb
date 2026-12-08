@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Instant};
 
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_fold_persisted::read::AdmittedRead;
+use rtdb_cell::database_handle::held_read::HeldRead;
 use rtdb_cell::database_handle::delivery::DeliveryGrant;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
@@ -93,7 +93,7 @@ impl StatementRead {
     /// tables they scan (Pass J §3.1), observed through `observation`.
     #[allow(clippy::too_many_arguments)]
     pub fn admitted(
-        database: &str, storage: &DatabaseFiles, read: AdmittedRead, memory: Arc<MemoryBudget>, clock: Timestamp,
+        database: &str, storage: &DatabaseFiles, read: HeldRead, memory: Arc<MemoryBudget>, clock: Timestamp,
         reader_scope: ReaderScope, observation: Observation, cancellation: &CancellationToken,
     ) -> Result<Self> {
         let settings = ReadSettings { reader_scope, ..ReadSettings::at(clock, "UTC") };

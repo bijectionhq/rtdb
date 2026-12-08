@@ -2,17 +2,15 @@ use rtdb_cell::database_handle::retained_batches::FeedHistory;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use rtdb_cell::database_handle::read_capture::{CapturedHead, admit_cut};
+use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_fold_persisted::scoped_hold::ScopedHold;
-use rtdb_cell::database_handle::visibility::{check_hold, event_visible, open_hold};
+use rtdb_cell::database_handle::visibility::{admit_scoped, event_visible};
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_query_scan::ReaderScope;
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::MemoryBudget,
-    rtdb_fold_persisted::read::AdmittedRead,
-    rtdb_cell::database_handle::read_selector::{ReadPoint, ReadSelector},
+    rtdb_cell::database_handle::read_selector::ReadSelector,
 };
 
 use crate::{AdmittedQuery, feeds::{CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows}};
@@ -27,53 +25,16 @@ pub struct ServingScope {
 }
 
 impl ServingScope {
-    pub async fn open_hold(
-        &self, head: &CapturedHead, storage: &DatabaseFiles, id: [u8; 16], now: impl FnOnce() -> Timestamp,
-    ) -> Result<ScopedHold> {
-        open_hold(head, storage, &self.labels, self.receipt_namespace, id, now).await
-    }
-
-    /// A label-filtered read admitted at the raw cut that `at`, in projected coordinates, selects (Pass J §3.2: the
-    /// projected position is translated to a raw point before admission). Returns the admitted query, whose cut is
-    /// projected and whose statements each open the tables they scan, and the raw basis it reads.
+    /// A label-filtered read the cell admits at the raw cut that `at`, in projected coordinates, selects. Returns the
+    /// admitted query, whose cut is projected and whose statements each open the tables they scan, and the raw basis
+    /// it reads.
     pub async fn query(
         &self, head: &CapturedHead, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, at: ReadSelector, now: Timestamp,
     ) -> Result<(AdmittedQuery, Basis)> {
-        let raw = match at.point {
-            ReadPoint::Head | ReadPoint::Linearizable => {
-                if let Some(projected) = at.floor {
-                    storage.source_cut(head, memory, &self.labels, projected).await?;
-                }
-                head.cut()
-            }
-            ReadPoint::Exact(projected) => {
-                if let Some(floor) = at.floor {
-                    storage.source_cut(head, memory, &self.labels, floor).await?;
-                    if floor > projected {
-                        return Err(rtdb_fold_persisted::persisted::basis_ahead());
-                    }
-                }
-                storage.source_cut(head, memory, &self.labels, projected).await?
-            }
-            ReadPoint::AsOf(_) => {
-                if let Some(floor) = at.floor {
-                    storage.source_cut(head, memory, &self.labels, floor).await?;
-                }
-                rtdb_cell::database_handle::read_capture::resolve(head, storage, at.with_floor(None)).await?
-            }
-        };
-        let basis = storage.projected(head, memory, &self.labels, raw).await?;
-        if let Some(id) = self.hold {
-            check_hold(head, storage, &self.labels, self.receipt_namespace, id, now, raw, basis).await?;
-        }
-        let query = AdmittedQuery {
-            read: AdmittedRead::Cut(admit_cut(head, raw)?),
-            cut: Cut { basis, system_time: raw.system_time },
-            claim: None,
-            reader_scope: ReaderScope::scoped(self.labels.clone()),
-            key_generation: None,
-        };
-        Ok((query, raw.basis))
+        let (read, cut, raw) =
+            admit_scoped(head, storage, memory, &self.labels, self.receipt_namespace, self.hold, at, now).await?;
+        let query = AdmittedQuery { read, cut, claim: None, reader_scope: ReaderScope::scoped(self.labels.clone()), key_generation: None };
+        Ok((query, raw))
     }
 
     /// The change page in projected coordinates: only batches with a row visible to the scope count,

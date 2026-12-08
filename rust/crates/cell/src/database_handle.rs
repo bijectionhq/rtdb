@@ -1,6 +1,7 @@
 //! Serving ports for a placed database and its captured reads.
 
 pub mod delivery;
+pub mod held_read;
 pub mod history;
 pub mod maintenance;
 pub mod ordered_reads;

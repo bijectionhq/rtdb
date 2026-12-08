@@ -1,24 +1,57 @@
-use rtdb_fold_persisted::{meta::Visibility, history::scoped_publication_version, persisted::visible_to_labels};
+use rtdb_fold_persisted::{meta::Visibility, history::scoped_publication_version, persisted::{basis_ahead, visible_to_labels}};
 use rtdb_format::event::StoredEvent;
 use {
-    rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
+    rtdb_value::{labels::LabelScope, error::Result, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_value::coord::TimedCut as Cut,
-    rtdb_fold_persisted::scoped_hold::ScopedHold,
 };
 
-use super::{read_capture::CapturedHead, read_files::DatabaseFiles};
+use std::sync::Arc;
 
-pub async fn open_hold(
-    captured: &CapturedHead, storage: &DatabaseFiles, labels: &LabelScope, receipt_namespace: [u8; 32],
-    id: [u8; 16], now: impl FnOnce() -> Timestamp,
-) -> Result<ScopedHold> {
-    let head = captured.fold();
-    let held = head.meta.scoped_hold(id, receipt_namespace).ok_or_else(|| {
-        Anomaly::new(AnomalyCategory::NotFound, "rtdb/scoped-hold", "The projected hold is unavailable")
-    })?;
-    let at = captured.exact(storage, held.basis).await?;
-    let publication = scoped_hold_publication(captured, storage, held, at, labels).await?;
-    head.meta.open_scoped_hold(id, receipt_namespace, now(), publication.as_ref()).cloned()
+use rtdb_budget::memory::MemoryBudget;
+
+use super::{
+    held_read::HeldRead,
+    read_capture::{self, CapturedHead},
+    read_files::DatabaseFiles,
+    read_selector::{ReadPoint, ReadSelector},
+};
+
+/// A label-filtered read admitted at the raw cut that `at`, in projected coordinates, selects (Pass J §3.2: the
+/// projected position is translated to a raw point before admission), with the hold `hold` names checked at it.
+/// Returns the admitted read, the projected cut its reply names, and the raw basis it reads.
+#[allow(clippy::too_many_arguments)]
+pub async fn admit_scoped(
+    head: &CapturedHead, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, labels: &LabelScope,
+    receipt_namespace: [u8; 32], hold: Option<[u8; 16]>, at: ReadSelector, now: Timestamp,
+) -> Result<(HeldRead, Cut, Basis)> {
+    let raw = match at.point {
+        ReadPoint::Head | ReadPoint::Linearizable => {
+            if let Some(projected) = at.floor {
+                storage.source_cut(head, memory, labels, projected).await?;
+            }
+            head.cut()
+        }
+        ReadPoint::Exact(projected) => {
+            if let Some(floor) = at.floor {
+                storage.source_cut(head, memory, labels, floor).await?;
+                if floor > projected {
+                    return Err(basis_ahead());
+                }
+            }
+            storage.source_cut(head, memory, labels, projected).await?
+        }
+        ReadPoint::AsOf(_) => {
+            if let Some(floor) = at.floor {
+                storage.source_cut(head, memory, labels, floor).await?;
+            }
+            read_capture::resolve(head, storage, at.with_floor(None)).await?
+        }
+    };
+    let basis = storage.projected(head, memory, labels, raw).await?;
+    if let Some(id) = hold {
+        check_hold(head, storage, labels, receipt_namespace, id, now, raw, basis).await?;
+    }
+    Ok((HeldRead::at(head, raw)?, Cut { basis, system_time: raw.system_time }, raw.basis))
 }
 
 pub async fn check_hold(

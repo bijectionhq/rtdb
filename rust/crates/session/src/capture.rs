@@ -1,7 +1,7 @@
 use std::sync::{Arc, Weak};
 
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_fold_persisted::read::AdmittedRead;
+use rtdb_cell::database_handle::held_read::HeldRead;
 use rtdb_keys::claims::Claim;
 use rtdb_query::{DatabaseSnapshot, OverlaidCapture};
 use rtdb_query_scan::ReaderScope;
@@ -14,7 +14,7 @@ use crate::connection::SessionCapture;
 /// opens the stored tables it scans (Pass J §3.1).
 pub struct LogQueryCapture<A> {
     pub attachment: Weak<A>,
-    pub read: AdmittedRead,
+    pub read: HeldRead,
 }
 
 impl<A> std::fmt::Debug for LogQueryCapture<A> {
@@ -27,7 +27,7 @@ impl<A> std::fmt::Debug for LogQueryCapture<A> {
 /// (projected for a label-scoped reader), the claim a tracked read sealed and the reader scope placed from auth
 /// admission. Its statements open their own tables ([`DatabaseSnapshot::admitted`]).
 pub struct AdmittedQuery {
-    pub read: AdmittedRead,
+    pub read: HeldRead,
     pub cut: Cut,
     pub claim: Option<Claim>,
     /// The explicit reader scope placed from auth admission; unrestricted reads carry `ReaderScope::Unrestricted`.
@@ -37,15 +37,15 @@ pub struct AdmittedQuery {
 
 impl AdmittedQuery {
     /// An unscoped read at the admitted read's own cut.
-    pub fn unscoped(read: AdmittedRead, claim: Option<Claim>) -> Self {
+    pub fn unscoped(read: HeldRead, claim: Option<Claim>) -> Self {
         let cut = read.cut();
         Self { read, cut, claim, reader_scope: ReaderScope::Unrestricted, key_generation: None }
     }
 }
 
 /// The engine's database over an admitted read, whose statements each open the tables they scan.
-pub fn admitted_snapshot(read: AdmittedRead, storage: &DatabaseFiles) -> Result<DatabaseSnapshot> {
-    DatabaseSnapshot::admitted(read, Arc::clone(storage.engine_files()), rtdb_query::open_source)
+pub fn admitted_snapshot(read: HeldRead, storage: &DatabaseFiles) -> Result<DatabaseSnapshot> {
+    DatabaseSnapshot::admitted(read.into_admitted(), Arc::clone(storage.engine_files()), rtdb_query::open_source)
 }
 
 /// A read inside a read-write transaction: the snapshot its first statement read, with its own writes so far, as the
