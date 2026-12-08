@@ -336,6 +336,7 @@
    "rtdb.cell-api/invalid-request",
    "rtdb.cell-api/root-admin",
    "rtdb.cell-api/unimplemented",
+   "rtdb.cell/answer-egress",
    "rtdb.cell/db-exists",
    "rtdb.cell/due-executor",
    "rtdb.cell/grant-root-change",

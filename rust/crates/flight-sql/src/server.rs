@@ -1,14 +1,14 @@
-use std::{convert::Infallible, future::Future, io::{self, IoSlice}, net::SocketAddr, pin::Pin, sync::{Arc, Mutex}, task::{Context, Poll}};
+use std::{convert::Infallible, future::Future, io, net::SocketAddr, pin::Pin, sync::Arc, task::{Context, Poll}};
 #[cfg(feature = "multi")]
 use std::net::IpAddr;
 use arrow_flight::flight_service_server::FlightServiceServer;
-use futures::{Stream, StreamExt, task::AtomicWaker};
+use futures::{Stream, StreamExt};
 use rtdb_cell::peer::Transport;
 use rtdb_crypto::ConnectionProof;
 use rtdb_auth::Authenticator;
 use rtdb_session::node_runtime::Node;
 use rtdb_effects::WallClock;
-use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
+use rtdb_cell::database_handle::delivery::egress::{ConnectionEgress, EgressIo};
 use rtdb_value::error::{Anomaly, Result};
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, net::{TcpListener, TcpStream}, sync::{mpsc, watch}};
 use tokio_rustls::{TlsAcceptor, rustls, server::TlsStream};
@@ -16,8 +16,6 @@ use tokio_stream::wrappers::TcpListenerStream;
 use tokio_util::sync::CancellationToken;
 use tonic::{body::Body, codegen::{Service as HttpService, http}, server::NamedService, transport::server::{Connected, TcpConnectInfo}};
 use crate::{FlightPorts, FlightTransport, service::Service};
-
-mod egress_gate;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ServerStatus { pub active_calls: usize, pub sessions: usize, pub transactions: usize, pub prepared_statements: usize, pub stopped: bool }
@@ -51,7 +49,7 @@ impl ServerHandle {
     fn accept_pooled(&self, stream: Box<dyn Transport>, remote: Option<SocketAddr>, proof: ConnectionProof, relayed: bool) -> Result<()> {
         self.pooled.try_send(AcceptedFlight::new(ConnectionIo {
             peer: TcpConnectInfo { local_addr: Some(self.address), remote_addr: remote },
-            stream: FlightEgressIo::new(stream, Arc::new(FlightEgress::default())),
+            stream: EgressIo::new(stream, Arc::new(ConnectionEgress::default())),
             cancellation: Box::pin(self.cancellation.clone().cancelled_owned()),
             proof,
             relayed,
@@ -138,7 +136,7 @@ impl ServerDriver {
         let incoming = TcpListenerStream::new(listener).map(move |result| {
             result.and_then(|stream| stream.set_nodelay(true).map(|()| ConnectionIo {
                 peer: stream.connect_info(),
-                stream: FlightEgressIo::new(stream, Arc::new(FlightEgress::default())),
+                stream: EgressIo::new(stream, Arc::new(ConnectionEgress::default())),
                 cancellation: Box::pin(incoming_cancel.clone().cancelled_owned()),
                 proof: ConnectionProof::Anonymous, relayed: false,
             }))
@@ -195,131 +193,9 @@ impl Drop for ServerDriver { fn drop(&mut self) { self.service.0.cancellation.ca
 #[derive(Clone)]
 pub(crate) struct FlightConnectInfo {
     pub(crate) peer: TcpConnectInfo,
-    pub(crate) egress: Arc<FlightEgress>,
+    pub(crate) egress: Arc<ConnectionEgress>,
     pub(crate) proof: ConnectionProof,
     pub(crate) relayed: bool,
-}
-
-#[derive(Default)]
-pub struct FlightEgress {
-    state: Mutex<EgressState>,
-    socket: AtomicWaker,
-}
-
-#[derive(Default)]
-struct EgressState {
-    cutoff: Option<DeliveryCutoff>,
-    closed: bool,
-    grants: Vec<DeliveryGrant>,
-}
-
-impl FlightEgress {
-    pub(crate) fn admit(&self, grant: DeliveryGrant, relay: Option<DeliveryCutoff>) -> Result<()> {
-        grant.check()?;
-        if let (Some(grant), Some(relay)) = (grant.transport_deadline(), relay.as_ref()) && !grant.covers(relay) {
-            return Err(network(expired()));
-        }
-        let Some(cutoff) = relay.or_else(|| grant.transport_deadline()) else {
-            grant.observe_answer();
-            return Ok(());
-        };
-        let mut state = self.state.lock().expect("Flight egress state");
-        state.restrict(cutoff).map_err(network)?;
-        grant.check()?;
-        grant.observe_answer();
-        state.grants.push(grant);
-        drop(state);
-        self.socket.wake();
-        Ok(())
-    }
-
-    /// Retains the issuer's exclusive cutoff for downstream socket writes.
-    pub fn restrict(&self, cutoff: DeliveryCutoff) -> io::Result<()> {
-        self.state.lock().expect("Flight egress state").restrict(cutoff)?;
-        self.socket.wake();
-        Ok(())
-    }
-
-    fn cutoff(&self, cx: &mut Context<'_>) -> io::Result<Option<DeliveryCutoff>> {
-        self.socket.register(cx.waker());
-        let state = self.state.lock().expect("Flight egress state");
-        let cutoff_live = state.cutoff.as_ref().is_none_or(|cutoff| cutoff.is_live());
-        let grants_live = state.grants.iter().all(|grant| grant.check().is_ok());
-        if !egress_gate::admits_egress(state.closed, cutoff_live, grants_live) { return Err(expired()); }
-        Ok(state.cutoff.clone())
-    }
-
-    fn close(&self) {
-        let mut state = self.state.lock().expect("Flight egress state");
-        state.closed = true;
-        let grants = std::mem::take(&mut state.grants);
-        drop(state);
-        drop(grants);
-    }
-}
-
-impl EgressState {
-    fn restrict(&mut self, cutoff: DeliveryCutoff) -> io::Result<()> {
-        let prior_live = self.cutoff.as_ref().is_none_or(|prior| prior.is_live());
-        if !egress_gate::admits_restrict(self.closed, cutoff.is_live(), prior_live) {
-            return Err(expired());
-        }
-        self.cutoff = Some(self.cutoff.take().map_or(cutoff.clone(), |prior| prior.earlier(&cutoff)));
-        Ok(())
-    }
-}
-
-fn expired() -> io::Error { io::Error::new(io::ErrorKind::TimedOut, "The Flight answer delivery deadline expired") }
-
-/// Guards the connection after HTTP/2 accepts a protected reply into its own queues.
-/// A multiplexed connection carries its earliest cutoff until it closes.
-pub struct FlightEgressIo<W> {
-    stream: W,
-    egress: Arc<FlightEgress>,
-    timer: Option<Pin<Box<tokio::time::Sleep>>>,
-}
-
-impl<W> FlightEgressIo<W> {
-    pub fn new(stream: W, egress: Arc<FlightEgress>) -> Self { Self { stream, egress, timer: None } }
-
-    fn check(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
-        if let Some(cutoff) = self.egress.cutoff(cx)? {
-            let cutoff = cutoff.instant().into_tokio();
-            let timer = self.timer.get_or_insert_with(|| Box::pin(tokio::time::sleep_until(cutoff)));
-            if timer.deadline() != cutoff { timer.as_mut().reset(cutoff); }
-            if timer.as_mut().poll(cx).is_ready() { return Err(expired()); }
-        }
-        Ok(())
-    }
-}
-
-impl<W> Drop for FlightEgressIo<W> { fn drop(&mut self) { self.egress.close(); } }
-
-impl<W: AsyncRead + Unpin> AsyncRead for FlightEgressIo<W> {
-    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buffer: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
-        self.check(cx)?;
-        Pin::new(&mut self.stream).poll_read(cx, buffer)
-    }
-}
-
-impl<W: AsyncWrite + Unpin> AsyncWrite for FlightEgressIo<W> {
-    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
-        self.check(cx)?;
-        Pin::new(&mut self.stream).poll_write(cx, bytes)
-    }
-    fn is_write_vectored(&self) -> bool { self.stream.is_write_vectored() }
-    fn poll_write_vectored(mut self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[IoSlice<'_>]) -> Poll<io::Result<usize>> {
-        self.check(cx)?;
-        Pin::new(&mut self.stream).poll_write_vectored(cx, bytes)
-    }
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        self.check(cx)?;
-        Pin::new(&mut self.stream).poll_flush(cx)
-    }
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        self.check(cx)?;
-        Pin::new(&mut self.stream).poll_shutdown(cx)
-    }
 }
 
 struct AcceptedFlight {
@@ -357,7 +233,7 @@ impl AsyncWrite for AcceptedFlight {
 }
 
 struct ConnectionIo<T = TcpStream> {
-    stream: FlightEgressIo<T>,
+    stream: EgressIo<T>,
     peer: TcpConnectInfo,
     cancellation: Pin<Box<dyn Future<Output = ()> + Send>>,
     proof: ConnectionProof,
@@ -408,7 +284,7 @@ impl AsyncWrite for TlsConnection {
 impl<T> Connected for ConnectionIo<T> {
     type ConnectInfo = FlightConnectInfo;
     fn connect_info(&self) -> Self::ConnectInfo {
-        FlightConnectInfo { peer: self.peer.clone(), egress: self.stream.egress.clone(), proof: self.proof, relayed: self.relayed }
+        FlightConnectInfo { peer: self.peer.clone(), egress: Arc::clone(self.stream.egress()), proof: self.proof, relayed: self.relayed }
     }
 }
 
@@ -428,35 +304,4 @@ impl<T: AsyncWrite + Unpin> AsyncWrite for ConnectionIo<T> {
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> { self.check(cx)?; Pin::new(&mut self.stream).poll_flush(cx) }
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> { Pin::new(&mut self.stream).poll_shutdown(cx) }
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::{AtomicI64, Ordering};
-    use rtdb_unit_store::{HeldView, ReadLease, delivery::PlaintextView};
-    use rtdb_budget::memory::MemoryBudget;
-    use tokio::io::AsyncWriteExt;
-
-    #[cfg(feature = "multi")]
-    #[tokio::test]
-    async fn queued_flight_bytes_require_the_original_grant_at_the_socket() {
-        let time = Arc::new(AtomicI64::new(0));
-        let clock = {
-            let time = time.clone();
-            Arc::new(move || time.load(Ordering::Relaxed))
-        };
-        let view = PlaintextView::new(MemoryBudget::new(64 << 10), rtdb_effects::system::monotonic(), Some(rtdb_effects::system::wall()));
-        let grant = view.grant().await.unwrap().holding(
-            HeldView::new(Arc::new(())), Some(Arc::new(ReadLease::new(2_000_000, clock))),
-        );
-        let egress = Arc::new(FlightEgress::default());
-        egress.admit(grant.into(), None).unwrap();
-        let mut output = Vec::new();
-
-        time.store(2_000_000, Ordering::Relaxed);
-        let error = FlightEgressIo::new(&mut output, egress).write_all(b"queued HTTP/2 body").await.unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
-        assert!(output.is_empty());
-    }
-}
-
 fn network(error: impl std::fmt::Display) -> Anomaly { Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.flight-sql/transport", error.to_string()) }

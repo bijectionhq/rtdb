@@ -12,6 +12,8 @@ use rtdb_unit_store::{
 };
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
 
+pub mod egress;
+
 /// Explicit per-connection handoff channel connecting a protected socket to its writer
 /// and active [`DeliveryGrant::deliver`] calls (replaces `ANSWER_HANDOFF`, Pass G §3.2).
 #[derive(Clone, Default)]

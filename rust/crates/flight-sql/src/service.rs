@@ -22,18 +22,6 @@ use crate::{FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransp
 
 pub(crate) const CLOSE_SESSION: &str = "CloseSession";
 
-fn routed_answer_deadline(
-    grant: Option<DeliveryCutoff>,
-    streaming: bool,
-    monotonic: Arc<dyn rtdb_effects::Monotonic>,
-    wall: Arc<dyn WallClock>,
-) -> Option<DeliveryCutoff> {
-    if !streaming { return grant; }
-    // Later batches may load encrypted objects whose delivery grants last only one answer window.
-    let window = DeliveryCutoff::answer_window(monotonic, wall);
-    Some(grant.map_or(window.clone(), |grant| grant.earlier(&window)))
-}
-
 pub(crate) type Output<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send + 'static>>;
 #[derive(Clone)]
 pub(crate) struct Service(pub Arc<Inner>);
@@ -129,7 +117,7 @@ pub(crate) struct Call {
     #[cfg(feature = "multi")]
     pub(crate) adapter_attachment: Option<Arc<rtdb_session::node_runtime::Database>>,
     _reservation: Arc<MemoryReservation>,
-    egress: Option<Arc<crate::server::FlightEgress>>,
+    egress: Option<Arc<rtdb_cell::database_handle::delivery::egress::ConnectionEgress>>,
     routed_delivery: bool,
 }
 
@@ -165,7 +153,7 @@ impl Call {
     ) -> Result<(tonic::metadata::MetadataMap, Option<DeliveryCutoff>), Status> {
         let mut headers = self.response(())?.metadata().clone();
         let cutoff = if self.routed_delivery {
-            routed_answer_deadline(grant.transport_deadline(), streaming, self.monotonic(), self.wall())
+            rtdb_cell::database_handle::delivery::egress::routed_answer_cutoff(grant.transport_deadline(), streaming, self.monotonic(), self.wall())
         } else { None };
         if let Some(cutoff) = &cutoff {
             let wire = cutoff.wire_nanos().ok_or_else(|| Status::unavailable("Flight answer deadline cannot be routed"))?;
@@ -716,11 +704,10 @@ pub(crate) fn query_ticket(ticket: Bytes, memory: &Arc<MemoryBudget>) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{Any, DeliveryCutoff, MemoryBudget, RouteAdmission, TicketStatementQuery, query_ticket, routed_answer_deadline, wire};
+    use super::{Any, MemoryBudget, RouteAdmission, TicketStatementQuery, query_ticket, wire};
     use arrow_flight::sql::ProstMessageExt;
     use bytes::Bytes;
     use prost::Message;
-    use std::sync::Arc;
 
     #[test]
     fn query_ticket_writes_the_protobuf_envelope_under_its_final_size_budget() {
@@ -748,29 +735,5 @@ mod tests {
             assert!(RouteAdmission::ADAPTER.unary_permit);
             assert!(RouteAdmission::ADAPTER.allows_capability);
         }
-    }
-
-    #[tokio::test]
-    async fn routed_streaming_deadline_is_capped_before_loading_encrypted_batches() {
-        use std::time::Duration;
-        use rtdb_unit_store::{HeldView, ReadLease, delivery::PlaintextView};
-
-        let monotonic = rtdb_effects::system::monotonic();
-        let wall = rtdb_effects::system::wall();
-        let plaintext = PlaintextView::new(MemoryBudget::new(1 << 20), Arc::clone(&monotonic), Some(Arc::clone(&wall)));
-        let long = plaintext.grant().await.unwrap().holding(HeldView::new(Arc::new(())),
-            Some(Arc::new(ReadLease::until(monotonic.now().saturating_add(Duration::from_secs(60)), Arc::clone(&monotonic)))));
-        let long = DeliveryCutoff::from(long.transport_deadline().unwrap());
-        let selected = routed_answer_deadline(Some(long.clone()), true, Arc::clone(&monotonic), Arc::clone(&wall)).unwrap();
-        assert!(long.covers(&selected));
-        assert!(!selected.covers(&long));
-        assert!(DeliveryCutoff::answer_window(Arc::clone(&monotonic), Arc::clone(&wall)).covers(&selected));
-
-        let short = plaintext.grant().await.unwrap().holding(HeldView::new(Arc::new(())),
-            Some(Arc::new(ReadLease::until(monotonic.now().saturating_add(Duration::from_secs(5)), Arc::clone(&monotonic)))));
-        let short = DeliveryCutoff::from(short.transport_deadline().unwrap());
-        let selected = routed_answer_deadline(Some(short.clone()), true, Arc::clone(&monotonic), Arc::clone(&wall)).unwrap();
-        assert!(short.covers(&selected) && selected.covers(&short));
-        assert!(routed_answer_deadline(Some(long.clone()), false, monotonic, wall).unwrap().covers(&long));
     }
 }

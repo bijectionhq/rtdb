@@ -1,3 +1,6 @@
+//! Pure Verus-verifiable answer-egress admission predicates.
+//!
+//! `verification/verus/retained_store_delivery` mounts this file.
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]

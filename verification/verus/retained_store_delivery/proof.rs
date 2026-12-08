@@ -1,6 +1,6 @@
 #![allow(unexpected_cfgs)]
 
-#[path = "../../../rust/crates/flight-sql/src/server/egress_gate.rs"]
+#[path = "../../../rust/crates/cell/src/database_handle/delivery/egress/gate.rs"]
 mod egress_gate;
 
 use vstd::prelude::*;
