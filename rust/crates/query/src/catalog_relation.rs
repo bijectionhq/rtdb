@@ -771,7 +771,15 @@ fn catalog_pages(
                 let (files, _inventory) = artefact_inventory(&context, snapshots, physical_tables())?;
                 for ((table, object), (historical, owner, artefact)) in files {
                     let definition = snapshots.iter().find_map(|snapshot| {
-                        snapshot.table_catalog().definition_of(artefact.definition_ordinal()).map(|key| key.id.clone())
+                        snapshot
+                            .table_catalog()
+                            .table_index_declarations(&table)
+                            .find(|declaration| {
+                                declaration.kind.as_str() == artefact.kind()
+                                    && i64::try_from(declaration.generation).ok()
+                                        == Some(artefact.definition_version())
+                            })
+                            .map(|declaration| declaration.name.clone())
                     });
                     if let Some(page) = record!(output, [
                         ("schema_name", Cell::Str(&table.schema)),

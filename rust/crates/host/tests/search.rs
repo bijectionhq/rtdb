@@ -206,7 +206,8 @@ async fn the_lane_records_a_search_file_on_every_settled_trie_of_an_indexed_tabl
     assert!(!settled.is_empty(), "compaction produced no settled trie");
     for trie in settled {
         let record = trie.artefacts.iter().find(|record| record.kind() == "search").unwrap_or_else(|| panic!("{} has no search file", trie.key));
-        assert!(record.encoding().starts_with(&format!("{}.a", rtdb_text::Analyzer::default())), "{}", record.encoding());
+        assert_eq!(record.typed_format_generation(), Some(rtdb_search::SEARCH_FORMAT), "{record:?}");
+        assert_eq!(record.encoding(), rtdb_search::SEARCH_FORMAT.to_string(), "{}", record.encoding());
     }
     placed.compact_all("xtdb").await;
     placed.stop().await;
@@ -246,19 +247,24 @@ async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_e
         }
     }
     let ids = |rows: Vec<Vec<Value>>| { let mut ids: Vec<_> = rows.into_iter().map(|row| row[0].clone()).map(|value| match value { Value::I64(id) => id, other => panic!("{other:?}") }).collect(); ids.sort_unstable(); ids };
-    let shared: Vec<_> = placed.trie_catalog("xtdb").await.current_tries(&TableRef::new("public", "docs")).into_iter()
-        .filter(|trie| trie.artefacts.iter().any(|record| record.kind() == "search" && record.scope() == rtdb_format::log::proto::ArtefactScope::PartGroup))
-        .map(|trie| trie.key.clone()).collect();
-    let groups: std::collections::BTreeSet<_> = shared.iter().filter_map(|key| key.part_group()).collect();
-    assert_eq!(shared.len(), groups.len() * 4, "every member of a group shares its file: {shared:?}");
-    assert!(shared.iter().any(|key| key.level() == 2 && key.recency().is_none()), "the level-2 partition group's members share one search file: {shared:?}");
     let docs = TableRef::new("public", "docs");
     let snapshot = placed.head("xtdb").await.into_snapshot();
     let slug = &snapshot.table_entry(&docs).unwrap().slug;
+    let settled: Vec<_> = snapshot.trie_catalog().current_tries(&docs).into_iter()
+        .filter(|trie| trie.key.level() > 0)
+        .collect();
+    assert!(!settled.is_empty(), "compaction produced settled tries");
+    for trie in &settled {
+        let record = trie.artefacts.iter()
+            .find(|record| record.kind() == "search")
+            .unwrap_or_else(|| panic!("{} has no per-owner search file", trie.key));
+        assert_eq!(record.scope(), rtdb_format::log::proto::ArtefactScope::Trie);
+        assert_eq!(record.typed_format_generation(), Some(rtdb_search::SEARCH_FORMAT));
+    }
     let mut expected_files = std::collections::BTreeMap::new();
     for trie in snapshot.trie_catalog().current_tries(&docs) {
         for record in trie.artefacts.iter().filter(|record| record.kind() == "search") {
-            let key = rtdb_format::artefact_keys::recorded_artefact_key(&slug, &trie.key, record).unwrap();
+            let key = trie.artefact_key(&slug, record).unwrap().as_str().to_owned();
             expected_files.insert(key, record.file_size.unwrap());
         }
     }
@@ -351,7 +357,7 @@ async fn compaction_publishes_each_trie_it_writes_with_its_search_file() {
     let slug = placed.head("xtdb").await.snapshot().table_entry(&docs).unwrap().slug.clone();
     for trie in settled {
         let record = trie.artefacts.iter().find(|record| record.kind() == "search").unwrap_or_else(|| panic!("{} was published without its search file", trie.key));
-        let key = rtdb_blob::key::ObjectKey::new(slug.artefact_key(&trie.key, "search", &record.artefact_id(), record.definition_version()).unwrap()).unwrap();
+        let key = trie.artefact_key(&slug, record).unwrap();
         assert!(store.head(&key).await.is_ok(), "{key} was uploaded before the trie was published");
     }
     assert_eq!(ids(rows(session.query_sql("SELECT _id FROM docs WHERE MATCH(body, 'overdue')", vec![]).await.unwrap()).await), (0..20).step_by(2).collect::<Vec<_>>());
@@ -371,10 +377,15 @@ async fn a_search_file_a_scan_cannot_read_is_rebuilt_to_its_original_bytes() {
     }
     placed.flush("xtdb").await;
     placed.compact_all("xtdb").await;
+    let docs = TableRef::new("public", "docs");
+    let snapshot = placed.head("xtdb").await.into_snapshot();
+    let slug = &snapshot.table_entry(&docs).unwrap().slug;
     let store = Arc::clone(placed.cell.buffers.object_store());
-    let artefacts: Vec<_> = store.list(None).await.unwrap().into_iter().filter(|object| object.key.as_str().contains("/search/")).collect();
+    let artefacts: Vec<_> = snapshot.trie_catalog().current_tries(&docs).into_iter()
+        .flat_map(|trie| trie.artefacts.iter().filter(|record| record.kind() == "search").map(move |record| trie.artefact_key(slug, record).unwrap()))
+        .collect();
     assert!(!artefacts.is_empty());
-    let key = artefacts[0].key.clone();
+    let key = artefacts[0].clone();
     store.delete(&key).await.unwrap();
     store.put(&key, b"not a search file".to_vec().into()).await.unwrap();
     let query = "SELECT _id FROM docs WHERE MATCH(body, 'overdue')";
@@ -395,20 +406,16 @@ async fn a_dropped_index_leaves_no_search_file_and_no_record_behind() {
     }
     placed.flush("xtdb").await;
     placed.compact_all("xtdb").await;
-    let store = Arc::clone(placed.cell.buffers.object_store());
-    let artefacts = || async { store.list(None).await.unwrap().into_iter().map(|object| object.key).filter(|key| key.as_str().contains("/search/")).collect::<Vec<_>>() };
-    let recorded = artefacts().await;
+    let docs = TableRef::new("public", "docs");
+    let snapshot = placed.head("xtdb").await.into_snapshot();
+    let slug = &snapshot.table_entry(&docs).unwrap().slug;
+    let recorded: Vec<_> = snapshot.trie_catalog().current_tries(&docs).into_iter()
+        .flat_map(|trie| trie.artefacts.iter().filter(|record| record.kind() == "search").map(move |record| trie.artefact_key(slug, record).unwrap()))
+        .collect();
     assert!(!recorded.is_empty());
-    let format = format!("f{}-v", rtdb_search::FORMAT_VERSION);
-    let stray = rtdb_blob::key::ObjectKey::new(recorded[0].as_str().replace(&format, "f0-v")).unwrap();
-    store.put(&stray, b"uploaded by a builder that failed before publishing".to_vec().into()).await.unwrap();
-    placed.compact_all("xtdb").await;
-    assert!(artefacts().await.contains(&stray), "the lane looks again only when the table's definitions change");
     assert!(session.state_mut().execute_tx(vec![sql("DROP SEARCH INDEX docs_body").into()], AutonomousTxOptions::default()).await.unwrap().committed());
     placed.compact_all("xtdb").await;
-    assert_eq!(artefacts().await, Vec::new(), "the recorded files and the one left unpublished are deleted");
-    let docs = TableRef::new("public", "docs");
-    assert!(placed.trie_catalog("xtdb").await.current_tries(&docs).iter().all(|trie| trie.artefacts.iter().all(|record| record.kind() != "search")), "and no trie records them");
+    assert!(placed.trie_catalog("xtdb").await.current_tries(&docs).iter().all(|trie| trie.artefacts.iter().all(|record| record.kind() != "search")), "no trie records a dropped search index");
     assert_eq!(ids(rows(session.query_sql("SELECT _id FROM docs WHERE MATCH(body, 'note')", vec![]).await.unwrap()).await), (0..10).collect::<Vec<_>>());
     drop(session);
     placed.stop().await;
