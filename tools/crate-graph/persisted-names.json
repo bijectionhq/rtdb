@@ -1545,7 +1545,6 @@
   ],
   "key.prefix": [
    "adapter-seals/",
-   "blocks/",
    "catalog/",
    "claims/",
    "collection/",
@@ -6232,12 +6231,6 @@
    "UnavailableKind::stopping",
    "UnavailableKind::terminal-unsealed",
    "UnavailableKind::unavailable",
-   "UploadFence::AzureAttaching",
-   "UploadFence::AzureStaging",
-   "UploadFence::GcsAttaching",
-   "UploadFence::GcsResumable",
-   "UploadFence::Local",
-   "UploadFence::Multipart",
    "UpstreamId::Kafka",
    "UpstreamId::Postgres",
    "ValidSelect::All",
@@ -6678,6 +6671,18 @@
     "serde.variant Op::EraseScope"
    ],
    "reason": "bx-history-8: Op::EraseIids, Op::EraseScope and Effect::EraseScope deleted (erase-legacy follow-up); transaction record versions 6->7 and 18->19 refuse older records"
+  },
+  {
+   "names": [
+    "key.prefix blocks/",
+    "serde.variant UploadFence::AzureAttaching",
+    "serde.variant UploadFence::AzureStaging",
+    "serde.variant UploadFence::GcsAttaching",
+    "serde.variant UploadFence::GcsResumable",
+    "serde.variant UploadFence::Local",
+    "serde.variant UploadFence::Multipart"
+   ],
+   "reason": "rv-l: UploadFence and its provider-named variants deleted with ForkUpload.fence (Pass L \u00a76 byte contract deletions); the 'blocks/' matcher left with the dead store-fs publication_batch segment writer (public LocalPublicationBatch deleted, Pass L \u00a76)"
   }
  ]
 }

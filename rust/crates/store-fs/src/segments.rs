@@ -13,7 +13,6 @@ use std::future::Future;
 use std::io::{BufWriter, Read};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Weak};
 
 use bytes::Bytes;
@@ -135,9 +134,6 @@ pub(crate) struct Segments {
     state: parking_lot::RwLock<Option<SegmentMap>>,
     /// Serializes removals and loading, which read and then replace segment generations.
     writing: parking_lot::Mutex<()>,
-    /// Serializes publications from their check of existing keys through their registration.
-    publishing: parking_lot::Mutex<()>,
-    root_synced: AtomicBool,
 }
 
 /// The segments of every local store on one root, so that sibling stores agree on which members exist.
@@ -148,7 +144,7 @@ pub(crate) fn root_segments(root: &Path) -> Arc<Segments> {
     if let Some(segments) = roots.get(root).and_then(Weak::upgrade) { return segments; }
     let segments = Arc::new(Segments {
         root: root.to_path_buf(), state: parking_lot::RwLock::new(None),
-        writing: parking_lot::Mutex::new(()), publishing: parking_lot::Mutex::new(()), root_synced: AtomicBool::new(false),
+        writing: parking_lot::Mutex::new(()),
     });
     roots.insert(root.to_path_buf(), Arc::downgrade(&segments));
     segments
@@ -185,14 +181,6 @@ impl Segments {
             .map(|(key, member)| Ok((ObjectKey::new(key.clone())?, member.len())))
             .collect()
     }
-
-    /// Held from a publication's check of existing keys through its registration.
-    pub(crate) fn publishing(&self) -> parking_lot::MutexGuard<'_, ()> { self.publishing.lock() }
-
-    /// Whether this process has yet to make the segment directory's own entry durable.
-    pub(crate) fn root_unsynced(&self) -> bool { !self.root_synced.load(Ordering::Acquire) }
-
-    pub(crate) fn note_root_synced(&self) { self.root_synced.store(true, Ordering::Release); }
 
     /// Registers the members of durable segment files together, refusing them all when any key is already held.
     pub(crate) fn install(&self, written: &[(PathBuf, PackIndex)]) -> Result<()> {

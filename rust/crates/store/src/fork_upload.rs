@@ -8,30 +8,6 @@ use uuid::Uuid;
 
 use rtdb_blob::{error::{Error, Result}, key::ObjectKey};
 
-/// The authority the provider must revoke before an absent object can settle.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum UploadFence {
-    Multipart(String),
-    Local,
-    AzureStaging(Uuid),
-    AzureAttaching(Uuid),
-    GcsResumable(String),
-    GcsAttaching(String),
-}
-
-impl std::fmt::Debug for UploadFence {
-    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        out.write_str(match self {
-            Self::Multipart(_) => "Multipart",
-            Self::Local => "Local",
-            Self::AzureStaging(_) => "AzureStaging",
-            Self::AzureAttaching(_) => "AzureAttaching",
-            Self::GcsResumable(_) => "GcsResumable",
-            Self::GcsAttaching(_) => "GcsAttaching",
-        })
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForkUpload {
     pub id: Uuid,
@@ -39,7 +15,6 @@ pub struct ForkUpload {
     pub key: ObjectKey,
     pub length: u64,
     pub digest: [u8; 32],
-    pub fence: UploadFence,
 }
 
 mod object_key {

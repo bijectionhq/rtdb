@@ -3,10 +3,10 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{Condition, ObjectStore, PutOutcome, Tag, fork_upload::{ForkUpload, UploadFence}, register::{Db, Millis, RegisterStore, Tagged, check_component, decode_envelope, encode_envelope}};
+use crate::{Condition, ObjectStore, PutOutcome, Tag, fork_upload::ForkUpload, register::{Db, Millis, RegisterStore, Tagged, check_component, decode_envelope, encode_envelope}};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 
 async fn read_at(store: &RegisterStore, key: &str, format: u32) -> Result<Option<Tagged<ForkStagingPhase>>> {
     match store.get_tagged(key).await? {
@@ -88,27 +88,6 @@ impl WritingForkStaging {
             uploads.insert(upload.id, upload.clone());
             Ok(true)
         }).await
-    }
-
-    /// Once the attempt has closed, a staged upload can no longer issue its final publication request.
-    pub async fn arm_attachment(&self, upload: &mut ForkUpload) -> Result<()> {
-        let fence = match &upload.fence {
-            UploadFence::AzureStaging(id) => UploadFence::AzureAttaching(*id),
-            UploadFence::GcsResumable(uri) => UploadFence::GcsAttaching(uri.clone()),
-            UploadFence::Multipart(_) | UploadFence::Local | UploadFence::AzureAttaching(_) | UploadFence::GcsAttaching(_) => {
-                return Err(staging_pending());
-            }
-        };
-        let mut attaching = upload.clone();
-        attaching.fence = fence;
-        self.staging.update(self.attempt, |phase| {
-            let ForkStagingPhase::Writing { uploads, .. } = phase else { return Err(staging_pending()); };
-            if uploads.get(&upload.id) != Some(&*upload) { return Err(staging_pending()); }
-            uploads.insert(upload.id, attaching.clone());
-            Ok(true)
-        }).await?;
-        *upload = attaching;
-        Ok(())
     }
 
     /// Removes a publication only after a provider success or an observed and fenced outcome.
@@ -282,7 +261,7 @@ mod tests {
         let writer = staging.start(prepared).await.unwrap();
         let physical = |id| ForkUpload {
             id: Uuid::from_u128(id), key: ObjectKey::new("collection/fork-test").unwrap(),
-            length: 1, digest: [0; 32], fence: UploadFence::Multipart("upload".into()),
+            length: 1, digest: [0; 32],
         };
         writer.admit(&physical(3)).await.unwrap();
         assert!(staging.close_expired(attempt, 50).await.is_err());
@@ -293,22 +272,5 @@ mod tests {
         let ForkStagingPhase::Draining { uploads } = &observed.value else { panic!("attempt is still open"); };
         assert_eq!(uploads.values().collect::<Vec<_>>(), vec![&physical(3)]);
         assert!(staging.settle(attempt, &observed).await.is_err());
-    }
-
-    #[tokio::test]
-    async fn azure_cannot_arm_its_final_block_list_after_the_deadline_closes_admission() {
-        let registers = registers();
-        let staging = ForkStaging::new(&registers, "domain", db(1)).unwrap();
-        let attempt = Uuid::from_u128(2);
-        let writer = staging.start(staging.prepare(attempt, 50).await.unwrap()).await.unwrap();
-        let id = Uuid::from_u128(3);
-        let mut upload = ForkUpload {
-            id, key: ObjectKey::new("collection/fork-test").unwrap(),
-            length: 1, digest: [0; 32], fence: UploadFence::AzureStaging(id),
-        };
-        writer.admit(&upload).await.unwrap();
-        staging.close_expired(attempt, 51).await.unwrap();
-        assert!(writer.arm_attachment(&mut upload).await.is_err());
-        assert_eq!(upload.fence, UploadFence::AzureStaging(id));
     }
 }

@@ -4,7 +4,6 @@ pub mod blob_store;
 pub mod durability;
 mod local;
 mod pack;
-mod publication_batch;
 mod segments;
 mod write_vectored;
 

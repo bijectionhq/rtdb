@@ -36,10 +36,6 @@ pub use object_store::{
     with_read_context_source,
 };
 
-pub const CELL_STORAGE_NAMESPACE_MARKER: &str = "~cell-namespace";
-
-
-
 pub use rtdb_keys::keyrings;
 pub mod record_payload;
 pub mod unit;

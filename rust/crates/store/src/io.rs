@@ -7,12 +7,6 @@ use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 
 use crate::{ObjectObservation, ObjectRead, ObservedRead, Condition, PutOutcome, Tag, TaggedRead, StoredObject, UploadStaging, digest_mismatch, wrong_size};
 
-/// Writes an opaque publication unit and returns the digest of the bytes as stored.
-#[async_trait]
-pub trait OpaqueUnitWriter: Send + Sync {
-    async fn put_opaque_unit(&self, key: ObjectKey, bytes: Bytes) -> Result<[u8; 32]>;
-}
-
 /// The byte operations a store performs on its caller's task.
 #[async_trait]
 pub trait ObjectStore: Send + Sync {

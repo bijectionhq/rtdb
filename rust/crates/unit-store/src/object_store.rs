@@ -344,13 +344,6 @@ impl ReservedReads for ForkStagedObjectStore {
     }
 }
 
-#[async_trait]
-impl rtdb_store::OpaqueUnitWriter for dyn ObjectStore + '_ {
-    async fn put_opaque_unit(&self, key: ObjectKey, bytes: Bytes) -> Result<[u8; 32]> {
-        Ok(self.put_unit(&UnitName::new(key)?, ObjectForm::Opaque, bytes).await?.sha256)
-    }
-}
-
 pub fn checked_range(key: &ObjectKey, range: Range<u64>, length: u64) -> Result<Range<usize>> {
     if range.start > range.end || range.end > length || range.end > usize::MAX as u64 {
         return Err(Error::InvalidRange {
