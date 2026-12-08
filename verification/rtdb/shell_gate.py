@@ -3438,6 +3438,32 @@ class ShellTests(unittest.TestCase):
             guard, ("rooted", "records.has_final_retirement(db_id).await?"),
         )
 
+    def test_the_writer_s_grant_asks_carry_no_explicit_time_and_no_lead(self):
+        shell = "funded-clock-range"
+        law = "the writer's grant asks carry no explicit time and no lead"
+        for original, replacement in (
+            ("        TimeReq::Hint { hint, .. } => TimeReq::Hint { hint, observed: floor },\n",
+             "        TimeReq::Hint { hint, .. } => TimeReq::Hint { hint, observed: floor },\n"
+             "        TimeReq::Explicit { requested, .. } => TimeReq::Explicit { requested, observed: floor },\n"),
+            ("    pub(super) time: TimeReq,\n", "    pub(super) time: TimeReq,\n    pub(super) lead: Option<u64>,\n"),
+            ("    pub time: TimeReq,\n", "    pub time: TimeReq,\n    pub lead: Option<u64>,\n"),
+        ):
+            self.check_forbidden_replacements(shell, law, original, (replacement,))
+        self.check_rejected_replacements(
+            shell, "a grant's observation is replaced by its batch's floor",
+            "TimeReq::Hint { hint, .. } => TimeReq::Hint { hint, observed: floor },",
+            ("TimeReq::Hint { hint, observed } => TimeReq::Hint { hint, observed },",),
+        )
+        self.check_rejected_replacements(
+            shell, "the sequencer grants time after the database-wide predecessor at its batch's maximum floor",
+            "system_time::assign(None, previous", ("system_time::assign(Some(0), previous",),
+        )
+        self.check_rejected_replacements(
+            shell, "every production ask takes the observed time at its floor with no lead",
+            "time: TimeReq::Observed(floor.0), slots: Slots::of(terminal) }",
+            ("time: TimeReq::Hint { hint: floor.0, observed: floor.0 }, slots: Slots::of(terminal) }",),
+        )
+
     def test_a_session_write_s_joined_read_across_shards_seals_its_claim_at_the_read(self):
         shell = "funded-clock-range"
         fresh = "driver.query().write_read(cancellation).await?"

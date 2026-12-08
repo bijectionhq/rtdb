@@ -503,7 +503,7 @@ impl ShardWriter {
         let ask = GrantAsk {
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
             applied_through: Version(self.pipeline.durable().cut().basis.position()),
-            asks: vec![Ask { floor, time: rtdb_tx::system_time::TimeReq::Observed(floor.0), lead: None, global: false }],
+            asks: vec![Ask { floor, time: rtdb_tx::system_time::TimeReq::Observed(floor.0), global: false }],
         };
         let _requested = self.progress.request();
         let granted = self.port.grant(ask).await?;

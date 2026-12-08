@@ -53,7 +53,7 @@ async fn a_witnessed_floor_below_the_last_grant_never_runs_granted_time_backward
         FoldMeta::new([1; 16]));
     let database = Database { home, log, store: Arc::new(MemoryStore::default()) };
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
-    let unfloored = Ask { floor: Timestamp::MIN, time: TimeReq::Observed(Timestamp::MIN.0), lead: None, global: false };
+    let unfloored = Ask { floor: Timestamp::MIN, time: TimeReq::Observed(Timestamp::MIN.0), global: false };
     let unfloored_ask = |shard: ShardId, epoch: u64| GrantAsk { asks: vec![unfloored], ..ask(shard, epoch, HOME_EPOCH) };
     let time = |grant: &ShardGrant| grant.time.expect("a granted time");
 
@@ -180,7 +180,7 @@ fn version(receipt: &Result<Receipt>) -> u64 { receipt.as_ref().unwrap().basis.p
 fn ask(shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> GrantAsk {
     GrantAsk {
         shard, epoch, home_epoch, globals_through: Version(0), applied_through: Version(0),
-        asks: vec![Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), lead: None, global: false }],
+        asks: vec![Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), global: false }],
     }
 }
 

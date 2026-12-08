@@ -18,16 +18,16 @@
         "rust/crates/writer/src/multi/sequencer.rs"
       ],
       "require": {
-        "the sequencer grants time after the database-wide predecessor at its batch's maximum floor": "let\\s+time\\s+=\\s+system_time::assign\\(request\\.lead,\\s+previous\\.map\\(\\|time\\|\\s+time\\.0\\),\\s+observed_at\\(request\\.time,\\s+floor\\.0\\)\\)\\.map\\(Timestamp\\);\\s+if\\s+let\\s+Ok\\(time\\)\\s+=\\s+time\\s+\\{\\s+previous\\s+=\\s+Some\\(time\\);\\s+\\}",
+        "the sequencer grants time after the database-wide predecessor at its batch's maximum floor": "let\\s+time\\s+=\\s+system_time::assign\\(None,\\s+previous\\.map\\(\\|time\\|\\s+time\\.0\\),\\s+observed_at\\(request\\.time,\\s+floor\\.0\\)\\)\\.map\\(Timestamp\\);\\s+if\\s+let\\s+Ok\\(time\\)\\s+=\\s+time\\s+\\{\\s+previous\\s+=\\s+Some\\(time\\);\\s+\\}",
         "a grant's floor is the maximum floor of its batch": "let\\s+Some\\(floor\\)\\s+=\\s+batch\\.iter\\(\\)\\.map\\(\\|request\\|\\s+request\\.floor\\)\\.max\\(\\)",
         "an aligned grant starts at the larger of the version above the last taken and the next log position's version": "let\\s+mut\\s+version\\s+=\\s+Version\\(self\\.last\\.0\\.checked_add\\(1\\)\\.ok_or_else\\(exhausted\\)\\?\\)\\.max\\(stream\\.version\\(after\\.next_lsn\\)\\?\\);\\s+let\\s+mut\\s+lsn\\s+=\\s+after\\.next_lsn;\\s+let\\s+mut\\s+previous\\s+=\\s+after\\.time;",
         "an aligned grant checks every version against its record's log position": "if\\s+let\\s+Line::Aligned\\s+=\\s+line\\s+\\{\\s+stream\\.check_aligned\\(lsn,\\s+version\\)\\?;\\s+\\}",
         "a framed request takes the next version for its terminal and a single one takes none": "let\\s+terminal\\s+=\\s+match\\s+request\\.slots\\s+\\{\\s+Slots::One\\s+=>\\s+None,\\s+Slots::Framed\\s+=>\\s+Some\\(Version\\(version\\.0\\.checked_add\\(1\\)\\.ok_or_else\\(exhausted\\)\\?\\)\\),\\s+\\};\\s+let\\s+last\\s+=\\s+terminal\\.unwrap_or\\(version\\);",
         "a batch's versions and log positions advance together by each request's slots": "if\\s+index\\s+\\+\\s+1\\s+<\\s+batch\\.len\\(\\)\\s+\\{\\s+let\\s+taken\\s+=\\s+request\\.slots\\.count\\(\\);\\s+version\\s+=\\s+Version\\(version\\.0\\.checked_add\\(taken\\)\\.ok_or_else\\(exhausted\\)\\?\\);\\s+lsn\\s+=\\s+Lsn\\(lsn\\.0\\.checked_add\\(taken\\)\\.ok_or_else\\(exhausted\\)\\?\\);\\s+\\}",
         "a request takes one version, or two with its terminal": "fn\\s+count\\(self\\)\\s+->\\s+u64\\s+\\{\\s+match\\s+self\\s+\\{\\s+Self::One\\s+=>\\s+1,\\s+Self::Framed\\s+=>\\s+2,\\s+\\}\\s+\\}",
-        "every production ask takes the observed time at its floor with no lead": "Self\\s+\\{\\s+floor,\\s+time:\\s+TimeReq::Observed\\(floor\\.0\\),\\s+lead:\\s+None,\\s+slots:\\s+Slots::of\\(terminal\\)\\s+\\}",
+        "every production ask takes the observed time at its floor with no lead": "Self\\s+\\{\\s+floor,\\s+time:\\s+TimeReq::Observed\\(floor\\.0\\),\\s+slots:\\s+Slots::of\\(terminal\\)\\s+\\}",
         "a transaction with a terminal takes the framed slots": "if\\s+terminal\\s+\\{\\s+Self::Framed\\s+\\}\\s+else\\s+\\{\\s+Self::One\\s+\\}",
-        "a grant's observation is replaced by its batch's floor": "TimeReq::Observed\\(_\\)\\s+=>\\s+TimeReq::Observed\\(floor\\),\\s+TimeReq::Hint\\s+\\{\\s+hint,\\s+\\.\\.\\s+\\}\\s+=>\\s+TimeReq::Hint\\s+\\{\\s+hint,\\s+observed:\\s+floor\\s+\\},\\s+TimeReq::Explicit\\s+\\{\\s+requested,\\s+\\.\\.\\s+\\}\\s+=>\\s+TimeReq::Explicit\\s+\\{\\s+requested,\\s+observed:\\s+floor\\s+\\},",
+        "a grant's observation is replaced by its batch's floor": "TimeReq::Observed\\(_\\)\\s+=>\\s+TimeReq::Observed\\(floor\\),\\s+TimeReq::Hint\\s+\\{\\s+hint,\\s+\\.\\.\\s+\\}\\s+=>\\s+TimeReq::Hint\\s+\\{\\s+hint,\\s+observed:\\s+floor\\s+\\},",
         "the owner of every global record has no ceiling": "Self::Owner\\s+\\|\\s+Self::Shard\\s+\\{\\s+uncommitted:\\s+None\\s+\\}\\s+=>\\s+None,",
         "a grant's last version is its terminal's, else its own": "pub\\(super\\)\\s+fn\\s+last\\(self\\)\\s+->\\s+Version\\s+\\{\\s+self\\.terminal\\.unwrap_or\\(self\\.version\\)\\s+\\}",
         "a grant's frame carries its versions and its time": "Frame::at\\(self\\.version\\)\\.granted\\(self\\.time\\)",
@@ -165,6 +165,15 @@
       ],
       "require": {
         "a session write resolves at a linearizable read with every table resident, across shards every part at one version": "(?s)async fn write_read\\(&self, cancellation: &CancellationToken\\) -> Result<DatabaseRead> \\{(?:(?!\\n    \\}).)*?let at = ReadSelector::linearizable\\(\\);\\s*if let Some\\(reads\\) = self\\.handle\\.shard_reads\\(\\)\\.await\\? \\{\\s*let tables = self\\.sharded_home\\(at\\)\\.await\\?\\.all_tables\\(\\)\\?;\\s*let cuts = sharded_read::select\\(&reads, &reads\\.every_shard\\(\\), &self\\.storage, at\\)\\.await\\?;\\s*return cuts\\.read\\(&tables\\)\\.await;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/sequencer.rs",
+        "rust/crates/writer/src/multi/shard/port.rs"
+      ],
+      "forbid": {
+        "the writer's grant asks carry no explicit time and no lead": "\\bTimeReq::Explicit\\b|\\blead:\\s*Option<u64>"
       }
     }
   ]

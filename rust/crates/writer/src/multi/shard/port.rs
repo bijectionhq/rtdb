@@ -69,9 +69,6 @@ pub struct Ask {
     /// The time its system time may not fall below: the shard's ordering clock sample.
     pub floor: Timestamp,
     pub time: TimeReq,
-    /// How far past its observation an explicit time may lead, in microseconds, as an adapter submission asks; `None`
-    /// bounds it nowhere.
-    pub lead: Option<u64>,
     /// Whether home's own transaction may write a global record of the visible class (V6), which gates the grants
     /// of every other shard until it commits or is released. Only home's asks carry it.
     pub global: bool,
@@ -118,7 +115,7 @@ impl ShardGrant {
 impl Ask {
     /// The ask of `request`, sampled at `floor`: every transaction asks the observed time.
     pub fn of(_request: &rtdb_tx::transact::Transact, floor: Timestamp, global: bool) -> Self {
-        Self { floor, time: TimeReq::Observed(floor.0), lead: None, global }
+        Self { floor, time: TimeReq::Observed(floor.0), global }
     }
 }
 

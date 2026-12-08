@@ -16,7 +16,8 @@ fn system_time_agrees_with_the_lean_reference_trace() {
         _ => panic!("unknown time refusal {field}"),
     };
     let mut cases = 0;
-    for line in input.lines().filter(|line| line.starts_with("time\t")) {
+    // The trace's `explicit` requests are retired with `TimeReq::Explicit` (nothing built one): a Lean regeneration drops them.
+    for line in input.lines().filter(|line| line.starts_with("time\t") && !line.split('\t').nth(2).is_some_and(|kind| kind == "explicit")) {
         let fields: Vec<_> = line.split('\t').collect();
         let [
             "time",
@@ -39,36 +40,15 @@ fn system_time_agrees_with_the_lean_reference_trace() {
                 hint: time(supplied),
                 observed,
             },
-            "explicit" => TimeReq::Explicit {
-                requested: time(supplied),
-                observed,
-            },
             _ => panic!("unknown time request {line}"),
         };
-        let explicit = matches!(request, TimeReq::Explicit { .. });
         let result = assign(lead, previous, request);
         match outcome {
             ["committed", assigned] => assert_eq!(result, Ok(time(assigned)), "{line}"),
-            ["aborted", assigned, reason] => {
-                assert!(explicit, "{line}");
-                assert_eq!(result, Err(refusal(reason, previous)), "{line}");
-                assert_eq!(
-                    assign(lead, previous, TimeReq::Observed(observed)),
-                    Ok(time(assigned)),
-                    "{line}"
-                );
-            }
-            ["refused", reason] => {
-                let selected = if explicit && result.is_err() {
-                    assign(lead, previous, TimeReq::Observed(observed))
-                } else {
-                    result
-                };
-                assert_eq!(selected, Err(refusal(reason, previous)), "{line}");
-            }
+            ["refused", reason] => assert_eq!(result, Err(refusal(reason, previous)), "{line}"),
             _ => panic!("unknown time outcome {line}"),
         }
         cases += 1;
     }
-    assert_eq!(cases, 16);
+    assert_eq!(cases, 9);
 }

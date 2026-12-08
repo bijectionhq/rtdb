@@ -1490,7 +1490,7 @@ impl Home {
         let (witnessed_lo, witnessed) = self.log.commit_window(fallback).await?;
         let requests = ask.asks.iter().map(|ask| GrantRequest {
             floor: if ask.floor == Timestamp::MIN { witnessed } else { ask.floor },
-            time: ask.time, lead: ask.lead, slots: Slots::One,
+            time: ask.time, slots: Slots::One,
         }).collect::<Vec<_>>();
         let mut committed = self.globals_committed.subscribe();
         loop {
@@ -1570,7 +1570,7 @@ impl Home {
         let (witnessed_lo, witnessed) = self.log.commit_window(ask.ask.floor).await?;
         let request = [GrantRequest {
             floor: if ask.ask.floor == Timestamp::MIN { witnessed } else { ask.ask.floor },
-            time: ask.ask.time, lead: ask.ask.lead, slots: Slots::Framed,
+            time: ask.ask.time, slots: Slots::Framed,
         }];
         let mut committed = self.globals_committed.subscribe();
         loop {

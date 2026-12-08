@@ -50,15 +50,13 @@ pub(super) struct GrantRequest {
     pub(super) floor: Timestamp,
     /// The time it asks for. Its observation is replaced by its batch's maximum floor.
     pub(super) time: TimeReq,
-    /// How far past its observation an explicit or hinted time may lead, in microseconds; `None` bounds it nowhere.
-    pub(super) lead: Option<u64>,
     pub(super) slots: Slots,
 }
 
 impl GrantRequest {
     /// The ask of a transaction that takes the observed time.
     pub(super) fn observed(floor: Timestamp, terminal: bool) -> Self {
-        Self { floor, time: TimeReq::Observed(floor.0), lead: None, slots: Slots::of(terminal) }
+        Self { floor, time: TimeReq::Observed(floor.0), slots: Slots::of(terminal) }
     }
 
     /// The ask of `request`, sampled at `floor`: every transaction takes the observed time.
@@ -197,7 +195,7 @@ impl Sequencer {
             if gate.ceiling().is_some_and(|ceiling| last > ceiling) {
                 return Err(Anomaly::fault("rtdb/transaction-order", "A grant passes an uncommitted global record"));
             }
-            let time = system_time::assign(request.lead, previous.map(|time| time.0), observed_at(request.time, floor.0)).map(Timestamp);
+            let time = system_time::assign(None, previous.map(|time| time.0), observed_at(request.time, floor.0)).map(Timestamp);
             if let Ok(time) = time {
                 previous = Some(time);
             }
@@ -229,7 +227,6 @@ fn observed_at(request: TimeReq, floor: i64) -> TimeReq {
     match request {
         TimeReq::Observed(_) => TimeReq::Observed(floor),
         TimeReq::Hint { hint, .. } => TimeReq::Hint { hint, observed: floor },
-        TimeReq::Explicit { requested, .. } => TimeReq::Explicit { requested, observed: floor },
     }
 }
 

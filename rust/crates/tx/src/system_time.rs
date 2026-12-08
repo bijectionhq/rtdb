@@ -36,7 +36,6 @@ pub const DEFAULT_SYSTEM_TIME_LEAD_MICROS: u64 = 0;
 pub enum TimeReq {
     Observed(i64),
     Hint { hint: i64, observed: i64 },
-    Explicit { requested: i64, observed: i64 },
 }
 
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
@@ -78,14 +77,6 @@ verus! {
             TimeReq::Observed(observed) => addressable_time(step_past(previous, observed as int)),
             TimeReq::Hint { hint, observed } =>
                 addressable_time(step_past(previous, clamped_hint(lead, hint, observed))),
-            TimeReq::Explicit { requested, observed } => {
-                match previous {
-                    Some(predecessor) if requested <= predecessor =>
-                        Err(TimeRefusal::NotAfterPredecessor { predecessor }),
-                    _ if requested as int > time_bound(lead, observed) => Err(TimeRefusal::LeadsTooFar),
-                    _ => addressable_time(requested as int),
-                }
-            }
         }
     }
 
@@ -115,20 +106,6 @@ pub fn assign(
         TimeReq::Hint { hint, observed } => {
             let bound = supplied_bound(lead, observed);
             if hint < bound { hint } else { bound }
-        }
-        TimeReq::Explicit {
-            requested,
-            observed,
-        } => {
-            if let Some(predecessor) = previous {
-                if requested <= predecessor {
-                    return Err(TimeRefusal::NotAfterPredecessor { predecessor });
-                }
-            }
-            if requested > supplied_bound(lead, observed) {
-                return Err(TimeRefusal::LeadsTooFar);
-            }
-            return finish_assignment(requested);
         }
     };
     match automatic_time(previous, candidate) {
@@ -207,17 +184,6 @@ mod tests {
             Err(TimeRefusal::Exhausted)
         );
         assert_eq!(
-            assign(
-                None,
-                None,
-                TimeReq::Explicit {
-                    requested: open,
-                    observed: 0
-                }
-            ),
-            Err(TimeRefusal::Exhausted)
-        );
-        assert_eq!(
             assign(None, Some(open - 2), TimeReq::Observed(0)),
             Ok(open - 1)
         );
@@ -228,36 +194,12 @@ mod tests {
     }
 
     #[test]
-    fn supplied_time_lead_is_inclusive_and_never_relaxes_predecessor_order() {
-        let explicit = |requested| TimeReq::Explicit {
-            requested,
-            observed: 100,
-        };
+    fn a_hint_s_lead_is_inclusive_and_never_relaxes_predecessor_order() {
         let hint = |hint| TimeReq::Hint {
             hint,
             observed: 100,
         };
-        assert_eq!(assign(Some(10), Some(90), explicit(110)), Ok(110));
-        assert_eq!(
-            assign(Some(10), Some(90), explicit(111)),
-            Err(TimeRefusal::LeadsTooFar)
-        );
-        assert_eq!(
-            assign(Some(10), Some(110), explicit(110)),
-            Err(TimeRefusal::NotAfterPredecessor { predecessor: 110 })
-        );
         assert_eq!(assign(Some(10), Some(90), hint(200)), Ok(110));
         assert_eq!(assign(Some(10), Some(110), hint(200)), Ok(111));
-        assert_eq!(
-            assign(
-                Some(u64::MAX),
-                None,
-                TimeReq::Explicit {
-                    requested: 0,
-                    observed: i64::MIN
-                }
-            ),
-            Ok(0),
-        );
     }
 }
