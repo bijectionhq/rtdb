@@ -2098,8 +2098,8 @@ class ShellTests(unittest.TestCase):
             "stage-one-trim", forbidden, "        *root = (*root).max(through);\n",
             ("        *root = (*root).max(through);\n        self.closed = false;\n",))
         self.check_forbidden_replacements(
-            "stage-one-trim", forbidden, "        self.spent.clear();\n",
-            ("        self.spent.clear();\n        self.closed = false;\n",))
+            "stage-one-trim", forbidden, "        self.spent = false;\n",
+            ("        self.spent = false;\n        self.closed = false;\n",))
         self.check_forbidden_replacements(
             "stage-one-trim", forbidden, "        let exempt = self.admission(shard, bytes, frames)?;\n",
             ("        let exempt = self.admission(shard, bytes, frames)?;\n        self.closed = false;\n",))
@@ -2128,8 +2128,8 @@ class ShellTests(unittest.TestCase):
             "stage-one-trim", forbidden, "        *root = (*root).max(through);\n",
             ("        *root = (*root).max(through);\n        self.floor = through;\n",))
         self.check_forbidden_replacements(
-            "stage-one-trim", forbidden, "        self.spent.clear();\n",
-            ("        self.spent.clear();\n        self.floor = self.trim_point();\n",))
+            "stage-one-trim", forbidden, "        self.spent = false;\n",
+            ("        self.spent = false;\n        self.floor = self.trim_point();\n",))
         self.check_forbidden_replacements(
             "stage-one-trim", law + ": beginning a trim forgets nothing",
             "        ledger.end_round();\n        ledger.trim_point()\n",
@@ -2143,15 +2143,20 @@ class ShellTests(unittest.TestCase):
             "        let ceiling = logkeeper_contract::Lsn(point.0 - 1);\n",
             ("        let ceiling = logkeeper_contract::Lsn(point.0 - 1);\n        if let Ok(sharded) = self.sharded_or_refuse() {\n            sharded.trim().commit_trim(point);\n        }\n",))
 
-    def test_the_laggard_lands_at_most_one_unchecked_batch_per_round(self):
-        law = "the laggard lands at most one unchecked batch per round"
+    def test_a_round_lands_at_most_one_unchecked_batch_whatever_its_shard(self):
+        law = "a round lands at most one unchecked batch, whatever its shard"
         for suffix, original, replacement in (
-            (": the exemption is the laggard's, once", "&& !self.spent.contains(&shard) }", "}"),
-            (": admitting a batch only the exemption admits spends it", "        if exempt {\n            self.spent.insert(shard);\n        }\n", ""),
+            (": the exemption is the laggard's, once for the whole gate", "&& !self.spent }", "}"),
+            # the exemption keyed per shard: the laggard that changes mid-round gets a second unchecked batch
+            (": the exemption is the laggard's, once for the whole gate",
+             "&& !self.spent }", "&& !self.spent_by.contains(&shard) }"),
+            (": admitting a batch only the exemption admits spends it", "        if exempt {\n            self.spent = true;\n        }\n", ""),
+            (": admitting a batch only the exemption admits spends it",
+             "            self.spent = true;", "            self.spent_by.insert(shard);"),
+            (": the exemption comes back only when the round ends", "        self.spent = false;\n", ""),
+            (": the spent flag is the gate's, not a shard's", "    spent: bool,", "    spent: BTreeSet<ShardId>,"),
         ):
             self.check_rejected_replacements("stage-one-trim", law + suffix, original, (replacement,))
-        self.check_rejected_replacements(
-            "stage-one-trim", "the laggard's exemption comes back when the round ends", "        self.spent.clear();\n", ("",))
 
     def test_the_log_above_the_trim_point_stays_within_the_full_bound(self):
         shell = "trim-bound"

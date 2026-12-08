@@ -15,7 +15,7 @@
 //!
 //! At N = 1 none of it runs: the one stream's log is trimmed below its root as today.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};
+use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::catalog::{OVERLOADED_UNPUBLISHED_BYTES, ShardRoot, WritePressure};
@@ -51,8 +51,10 @@ pub struct TrimLedger {
     /// answers against the frames above the trim point and these, so batches admitted at once do not each see an
     /// empty log.
     reserved: BTreeMap<ShardId, u64>,
-    /// The shards whose one unchecked batch of the round the gate admitted ([`Self::reserve_batch`]).
-    spent: BTreeSet<ShardId>,
+    /// Whether the round's one unchecked batch was admitted ([`Self::reserve_batch`]): one per round for the whole gate,
+    /// whichever shard is the laggard when it is asked, since the laggard can change within a round (a failed flush round
+    /// raises a root and does not end it) and the bound covers one such batch.
+    spent: bool,
     /// Whether the log above the trim point reached `2U` and no trim has brought it back under since: every admission
     /// but the laggard's one unchecked batch is refused while it holds ([`Self::admit`]). Only [`Self::commit_trim`] reopens it,
     /// so a round that ends past `2U` leaves it closed, and the next round's allowance is not added to an open log.
@@ -66,7 +68,7 @@ pub struct TrimLedger {
 impl TrimLedger {
     /// The ledger of a log whose next append lands at `tail`, every shard's `U` being `unpublished`.
     pub fn new(unpublished: u64, tail: Lsn) -> Self {
-        Self { unpublished, tail, roots: BTreeMap::new(), frames: BTreeMap::new(), control: 0, reserved: BTreeMap::new(), spent: BTreeSet::new(), closed: false, floor: Lsn(0) }
+        Self { unpublished, tail, roots: BTreeMap::new(), frames: BTreeMap::new(), control: 0, reserved: BTreeMap::new(), spent: false, closed: false, floor: Lsn(0) }
     }
 
     /// Records that `shard`'s newest root covers the log through `through`. A root never moves back.
@@ -160,9 +162,9 @@ impl TrimLedger {
             .with_context("shard", shard.0.into()))
     }
 
-    /// Whether `shard` holds the round's exemption: it is the laggard and has not landed its one unchecked batch of
-    /// the round. The exemption is spent when a batch only it admits is reserved, and comes back when the round ends.
-    fn exempt(&self, shard: ShardId) -> bool { self.laggard() == Some(shard) && !self.spent.contains(&shard) }
+    /// Whether `shard` holds the round's exemption: it is the laggard and the round has landed no unchecked batch yet,
+    /// whichever shard's. The exemption is spent when a batch only it admits is reserved, and comes back when the round ends.
+    fn exempt(&self, shard: ShardId) -> bool { self.laggard() == Some(shard) && !self.spent }
 
     /// `MAX_BATCH_BYTES`: the most bytes one shard batch may hold, `U`. Every request of a batch is admitted against
     /// the shard's `U` ([`UnpublishedBudget::admit`], held until the batch is absorbed), so what one batch holds never
@@ -224,7 +226,7 @@ impl TrimLedger {
     pub fn reserve_batch(&mut self, shard: ShardId, bytes: u64, frames: u64) -> Result<()> {
         let exempt = self.admission(shard, bytes, frames)?;
         if exempt {
-            self.spent.insert(shard);
+            self.spent = true;
         }
         let reserved = self.reserved.entry(shard).or_default();
         *reserved = reserved.saturating_add(bytes);
@@ -267,7 +269,7 @@ impl TrimLedger {
     /// Ends a flush round: the control frames counted so far, and the root group the round appended, are the round's.
     pub fn end_round(&mut self) {
         self.control = 0;
-        self.spent.clear();
+        self.spent = false;
     }
 
     /// Forgets every frame below the trim point and returns it ([`Self::commit_trim`] at [`Self::trim_point`]): the
@@ -794,6 +796,30 @@ mod tests {
         assert!(ledger.closed(), "the root alone does not reopen the gate");
         assert_eq!(ledger.trim(), Lsn(3));
         assert!(!ledger.closed(), "the trim after the own root does");
+    }
+
+    /// A round lands at most one unchecked batch whatever its shard: the laggard changes within the round (a failed flush
+    /// round raised a root without ending it), and the new laggard's batch is refused Busy until the round ends, then admitted.
+    #[test]
+    fn a_round_lands_one_unchecked_batch_even_when_the_laggard_changes_mid_round() {
+        let mut ledger = TrimLedger::new(100, Lsn(1));
+        for shard in [ONE, TWO] {
+            ledger.rooted(shard, Lsn(0));
+        }
+        ledger.appended(ONE, Lsn(1), 120);
+        ledger.appended(TWO, Lsn(2), 100);
+        assert_eq!(ledger.laggard(), Some(ONE));
+        assert!(ledger.reserve_batch(ONE, 100, 1).is_ok(), "the first laggard's batch is the round's unchecked one");
+
+        // A failed trim round: shard 1's flush landed and raised its root, but the round did not end.
+        ledger.rooted(ONE, Lsn(1));
+        assert_eq!(ledger.laggard(), Some(TWO), "the laggard changed within the round");
+        assert_eq!(ledger.reserve_batch(TWO, 100, 1).unwrap_err().code, OVERLOADED_UNPUBLISHED_BYTES,
+            "the second laggard's batch is refused Busy: the round's exemption is spent");
+        assert_eq!(ledger.reserved_bytes(), 100, "the refusal reserved nothing");
+
+        ledger.end_round();
+        assert!(ledger.reserve_batch(TWO, 100, 1).is_ok(), "once the round ends the new laggard is admitted");
     }
 
     /// A reservation is released once, whatever the outcome, and counted frames convert it instead of adding to it.
