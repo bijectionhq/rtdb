@@ -36,6 +36,15 @@ pub fn units_of(leaf: &Arc<MemoryBlobStore>, keyrings: Arc<UnitKeyrings>) -> Uni
     UnitStore::open_provider(opened, keyrings, PlaintextTier::Off).expect("a unit store opens over a memory leaf").0
 }
 
+/// The fork family every [`writer`] seals under.
+pub const WRITER_LINEAGE: LineageId = LineageId([0x5a; 16]);
+
+/// A genesis-tagged writer of a fresh memory leaf's units, sealing under a new publication keyring of
+/// [`WRITER_LINEAGE`]: the unit store a test both writes and reads its units through.
+pub fn writer() -> Arc<UnitStore> {
+    publisher(&units(), WRITER_LINEAGE)
+}
+
 /// A writer of `units` confined to the fork family `lineage`, sealing under a new publication keyring of it and
 /// tagging its uploads as the genesis writer of the nil database.
 pub fn publisher(units: &UnitStore, lineage: LineageId) -> Arc<UnitStore> {
@@ -82,6 +91,16 @@ mod tests {
         assert_eq!(stored.length, bytes.len() as u64);
         assert_eq!(store.read_object(name.key(), ObjectRead::Whole).await.unwrap(), bytes);
         assert!(store.permits_shared_read_cache());
+    }
+
+    #[tokio::test]
+    async fn a_memory_writer_reads_back_the_plaintext_of_the_units_it_wrote() {
+        let store = writer();
+        let name = UnitName::new(rtdb_blob::key::ObjectKey::new("~objects/a/0").unwrap()).unwrap();
+        let bytes = Bytes::from_static(b"unit body");
+        let stored = store.put_unit(&name, ObjectForm::Opaque, bytes.clone()).await.unwrap();
+        assert_eq!(stored.sealed.map(|sealed| sealed.seal.lineage), Some(WRITER_LINEAGE));
+        assert_eq!(store.read_object(name.key(), ObjectRead::Whole).await.unwrap(), bytes);
     }
 
     #[tokio::test]
