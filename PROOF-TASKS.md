@@ -1637,7 +1637,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v1 §6: home's slot ledger, the participant hold and the installed end
 
-- status: todo
+- status: claimed RT-B 2026-12-08T12:00
 - files: `rust/crates/writer/src/multi/shard/slots.rs` (`SlotLedger`), `rust/crates/writer/src/multi/shard/home.rs` (`ShardPort::{grant, grant_slot, slot_durable, slot_end, completeness}` for `Home`, `Home::{append_group, queue_due, behalf_batch, fence, install_end, complete_through, release}`, `HomeResume::of_frames`), `rust/crates/writer/src/multi/shard/writer.rs` (`take_granted`), `rust/crates/writer/src/multi/shard/lane.rs` (`drive`).
 - obligation: (a) every participant's stream holds its `Slot` at `v` above every lower version of that stream and below every later one (V1); (b) a committed `Settle{v + 1}` lands only from the slot's coordinator under the epoch its Slots name, after every participant's `Slot` landed; (c) each participant gets exactly one ending of each of its slots, an `Apply` of its share iff the log holds a committed `Settle` before the coordinator's installed end, else a `Void`, and its endings land in slot order; (d) a participant is granted no version while one of its slots has not ended, so no transaction of its stream folds between a slot and its `Apply`, and the `Apply`'s fold at `v` is admitted; (e) completeness of a participant through `x ≥ v` holds only once its ending landed; (f) after a fence of the coordinator, and after a home reseat, every undecided slot is voided and no later `Settle` of the fenced epoch lands (O-M2).
 - maps-to: SHARD-v1 §6.3 steps 1, 2, 5, 6, §6.6, §6.8, V1, V5, V9; CONVERGENCE R2.2 O-M2; ordering review M6.
