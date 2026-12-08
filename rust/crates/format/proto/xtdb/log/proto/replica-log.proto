@@ -126,7 +126,7 @@ message SequencedKernelRecord {
     reserved 4;
     reserved control;
     reserved 9;
-    reserved "format_floor";
+    reserved format_floor;
     reserved 10;
     reserved drop_tables;
     oneof record {
