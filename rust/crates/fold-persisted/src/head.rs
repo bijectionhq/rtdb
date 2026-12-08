@@ -40,6 +40,24 @@ pub enum CatalogApplyOutcome {
 }
 
 impl HeadState {
+    /// The head reading `snapshot` over `catalog` under `meta`.
+    pub fn new(snapshot: Snapshot, catalog: Arc<BoundedCatalog>, meta: Arc<FoldMeta>) -> Self { Self { snapshot, catalog, meta } }
+
+    /// The live index over the resident files of the catalog this head reads.
+    pub fn snapshot(&self) -> &Snapshot { &self.snapshot }
+
+    /// The folded catalog whose resident leaves this head's snapshot reads.
+    pub fn catalog(&self) -> &Arc<BoundedCatalog> { &self.catalog }
+
+    /// This head reading `snapshot` instead, over the same catalog and metadata.
+    pub fn with_snapshot(self, snapshot: Snapshot) -> Self { Self { snapshot, ..self } }
+
+    /// This head over `catalog` instead, reading the same snapshot under the same metadata.
+    pub fn with_catalog(self, catalog: Arc<BoundedCatalog>) -> Self { Self { catalog, ..self } }
+
+    /// This head under `meta` instead, reading the same snapshot over the same catalog.
+    pub fn with_meta(self, meta: Arc<FoldMeta>) -> Self { Self { meta, ..self } }
+
     /// The head of a database no flush has published yet: a catalog named under `database id` and an empty live index.
     /// Its registry holds the batch-time table alone, which a flush publishes though no transaction writes it.
     pub fn empty(
