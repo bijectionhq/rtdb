@@ -603,9 +603,10 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
         coverage,
         rights,
         expires_at: rtdb_value::timestamp::Timestamp(now.0 + DUE_TICKET_MICROS),
+        access: None,
     };
     let signed = Signed::sign(&leaf, key.signer()).unwrap();
-    let chain = Chain::single_leaf(cell, pool_name, leaf.root.clone(), 1, vec![signed]).unwrap();
+    let chain = Chain::single_leaf(cell, pool_name, leaf.root.clone(), 1, signed).unwrap();
     let auth = Authenticator::open(
         AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), Arc::new(NoHttp),
     ).await.unwrap();
@@ -1076,9 +1077,10 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
         coverage,
         rights,
         expires_at: rtdb_value::timestamp::Timestamp(now.0 + DUE_TICKET_MICROS),
+        access: None,
     };
     let signed = Signed::sign(&leaf, key.signer()).unwrap();
-    let chain = Chain::single_leaf(cell, pool_name, leaf.root.clone(), 1, vec![signed]).unwrap();
+    let chain = Chain::single_leaf(cell, pool_name, leaf.root.clone(), 1, signed).unwrap();
     let auth = Authenticator::open(
         AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), Arc::new(NoHttp),
     ).await.unwrap();
@@ -1264,9 +1266,10 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
         coverage,
         rights,
         expires_at: rtdb_value::timestamp::Timestamp(now.0 + DUE_TICKET_MICROS),
+        access: None,
     };
     let signed = Signed::sign(&leaf, key.signer()).unwrap();
-    let chain = Chain::single_leaf(cell, pool_name, leaf.root.clone(), 1, vec![signed]).unwrap();
+    let chain = Chain::single_leaf(cell, pool_name, leaf.root.clone(), 1, signed).unwrap();
     let auth = Authenticator::open(
         AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), Arc::new(NoHttp),
     ).await.unwrap();
@@ -2182,9 +2185,10 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
             coverage,
             rights,
             expires_at: rtdb_value::timestamp::Timestamp(now.0 + DUE_TICKET_MICROS),
+            access: None,
         };
         let signed = Signed::sign(&leaf, key.signer()).unwrap();
-        let chain = Chain::single_leaf(cell_name.clone(), pool_name.clone(), leaf.root.clone(), 1, vec![signed]).unwrap();
+        let chain = Chain::single_leaf(cell_name.clone(), pool_name.clone(), leaf.root.clone(), 1, signed).unwrap();
         auth.admit_capability_chain(
             &chain.encode_cbor(),
             rtdb_crypto::ConnectionProof::Keyed([7; 32]),
@@ -2619,9 +2623,10 @@ async fn feed_range_reader(fixture: &Fixture, store: Arc<MemoryStore>) -> Arc<Pr
         coverage,
         rights,
         expires_at: rtdb_value::timestamp::Timestamp(now.0 + DUE_TICKET_MICROS),
+        access: None,
     };
     let signed = Signed::sign(&leaf, key.signer()).unwrap();
-    let chain = Chain::single_leaf(cell, pool_name, leaf.root.clone(), 1, vec![signed]).unwrap();
+    let chain = Chain::single_leaf(cell, pool_name, leaf.root.clone(), 1, signed).unwrap();
     let auth = Authenticator::open(
         AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), Arc::new(NoHttp),
     ).await.unwrap();

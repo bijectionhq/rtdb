@@ -10,6 +10,7 @@ use rtdb_value::{
 use tokio::sync::{Notify, watch};
 
 use crate::{
+    access::{Access, AccessVerb},
     capability::{
         AccessTarget, Attestable, Attestation, Chain, Coverage, Leaf, PoolSigner, PoolSignerSlot,
         RootRef, RootSet,
@@ -245,8 +246,25 @@ impl AdmittedCapability {
         &self.leaf.coverage
     }
 
+    /// The leaf's rights on a database, narrowed by its access: an assigned chain's Read keeps the read rights and
+    /// its Write the write rights; Shape and Recover keep none.
     pub fn rights(&self) -> RightSet {
-        self.leaf.rights
+        match self.leaf.access {
+            None => self.leaf.rights,
+            Some(access) => access.database_rights(self.leaf.rights),
+        }
+    }
+
+    /// The access field of an assigned chain's leaf; absent under every other root.
+    pub fn access(&self) -> Option<Access> {
+        self.leaf.access
+    }
+
+    /// Whether this capability admits a lifecycle `verb` across its pool: only an assigned chain with pool coverage
+    /// whose access admits it does.
+    pub fn admits_lifecycle(&self, verb: AccessVerb, now: WallTime) -> Result<bool> {
+        self.check(now)?;
+        Ok(matches!(self.leaf.coverage, Coverage::Pool) && self.leaf.access.is_some_and(|access| access.admits(verb)))
     }
 
     pub fn chain_digest(&self) -> [u8; 32] {
@@ -290,11 +308,14 @@ impl AdmittedCapability {
         if matches!(target, AccessTarget::PublicRoots) {
             return Ok(RightSet::only(Right::ReadPublicRoots));
         }
-        if self.leaf.coverage.admits(target) {
-            Ok(self.leaf.rights)
-        } else {
-            Ok(RightSet::NONE)
+        if !self.leaf.coverage.admits(target) {
+            return Ok(RightSet::NONE);
         }
+        Ok(match (self.leaf.access, target) {
+            (None, _) => self.leaf.rights,
+            (Some(access), AccessTarget::Feed(_) | AccessTarget::FeedOf { .. }) => access.feed_rights(self.leaf.rights),
+            (Some(access), _) => access.database_rights(self.leaf.rights),
+        })
     }
 }
 
@@ -448,6 +469,64 @@ mod tests {
         assert!(roots.admit(&chain, subject_key, now).is_err());
         let renewed = second.issue(&cell(), &pool(), db, birth_key, subject_key, Timestamp(now.as_micros())).unwrap();
         assert!(roots.admit(&renewed, subject_key, now).is_ok());
+    }
+
+    #[test]
+    fn an_assigned_leaf_admits_only_the_verbs_and_rights_its_access_does() {
+        use crate::access::{ASSIGNMENT_ROOT, Access, AccessVerb};
+        use rtdb_crypto::signed::Signed;
+        use rtdb_value::key_range::KeyRange;
+        let det = DeterministicEffects::new(Seed(5), FaultPlan::empty()).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        let key = PoolSigner::new(1, &[7; 32]);
+        let assignment = RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap();
+        let set = RootSet::genesis()
+            .apply(RootTransition::Register {
+                id: assignment.clone(),
+                ceiling: RootCeiling { coverage: Coverage::Pool, rights: RightSet::DATABASE_ALL.with(Right::HandoffWriter) },
+                rule: RootRule::Single { key: key.slot().key().clone() },
+            })
+            .unwrap();
+        let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+        roots.install(set, monotonic.now());
+        let now = WallTime::from_micros(1);
+        let admit = |coverage: Coverage, access: Access| {
+            let leaf = Leaf {
+                cell: cell(),
+                pool: pool(),
+                root: RootRef::Operator(assignment.clone()),
+                root_version: 1,
+                parent_digest: [0; 32],
+                subject_key: [2; 32],
+                coverage,
+                rights: RightSet::DATABASE_ALL.with(Right::HandoffWriter),
+                expires_at: Timestamp(1_000),
+                access: Some(access),
+            };
+            let chain = Chain::single_leaf(cell(), pool(), leaf.root.clone(), 1, Signed::sign(&leaf, &key).unwrap()).unwrap();
+            roots.admit(&chain, [2; 32], now).unwrap()
+        };
+
+        let shell = admit(Coverage::Pool, Access::RECOVER);
+        assert!(shell.admits_lifecycle(AccessVerb::Create, now).unwrap());
+        assert!(shell.admits_lifecycle(AccessVerb::Restore, now).unwrap());
+        assert!(!shell.admits_lifecycle(AccessVerb::Split, now).unwrap());
+        assert!(shell.rights().is_empty());
+
+        let interval = Coverage::KeyRanges { ranges: vec![KeyRange::bounded(vec![1], vec![5]).unwrap()] };
+        let worker = admit(interval.clone(), Access::SHAPE);
+        assert!(!worker.admits_lifecycle(AccessVerb::Fork, now).unwrap());
+        let ranges = [KeyRange::bounded(vec![2], vec![3]).unwrap()];
+        assert!(worker.rights_on(AccessTarget::Feed(&ranges), now).unwrap().contains(Right::Read));
+        assert!(worker.rights_on(AccessTarget::FeedOf { id: [1; 16], birth_key: &[2] }, now).unwrap().contains(Right::Read));
+        let database = AccessTarget::Database { id: [1; 16], birth_key: &[2], labels: &LabelCoverage::All };
+        assert!(worker.rights_on(database, now).unwrap().is_empty());
+
+        let reader = admit(interval, Access::READ);
+        assert!(reader.rights_on(database, now).unwrap().contains(Right::Read));
+        assert!(!reader.rights().contains(Right::Write));
+        let outside = AccessTarget::Database { id: [1; 16], birth_key: &[6], labels: &LabelCoverage::All };
+        assert!(reader.rights_on(outside, now).unwrap().is_empty());
     }
 
     #[test]

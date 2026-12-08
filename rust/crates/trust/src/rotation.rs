@@ -3,9 +3,7 @@ use rtdb_crypto::signed::{Signable, Signed};
 use rtdb_value::names::{CellName, PoolName, RootId};
 use serde::{Deserialize, Serialize};
 
-use crate::capability::{
-    MAX_KEYS, RootCeiling, RootRule, decode_ceiling, decode_rule, encode_ceiling, encode_rule,
-};
+use crate::capability::{RootCeiling, RootRule, decode_ceiling, decode_rule, encode_ceiling, encode_rule};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -14,7 +12,8 @@ pub struct Rotation {
     pub version: u64,
     pub ceiling: RootCeiling,
     pub rule: RootRule,
-    pub signatures: Vec<Vec<u8>>,
+    /// The COSE_Sign1 bytes of the rotation statement, signed by the current root key.
+    pub signature: Vec<u8>,
 }
 
 impl Rotation {
@@ -36,15 +35,7 @@ impl Rotation {
         let Some(expected) = self.statement(cell, pool) else {
             return false;
         };
-        if self.signatures.is_empty() || self.signatures.len() > MAX_KEYS {
-            return false;
-        }
-        let Ok(signed): std::result::Result<Vec<_>, _> = self
-            .signatures
-            .iter()
-            .map(|bytes| Signed::<RotationStatement>::from_bytes(bytes))
-            .collect()
-        else {
+        let Ok(signed) = Signed::<RotationStatement>::from_bytes(&self.signature) else {
             return false;
         };
         rule.verify_cose(&signed).is_some_and(|statement| statement == expected)

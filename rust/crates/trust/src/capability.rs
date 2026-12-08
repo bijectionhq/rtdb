@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{
+    access::{ASSIGNMENT_ROOT, Access},
     rights::{Right, RightSet},
     rotation::Rotation,
 };
@@ -44,7 +45,6 @@ pub const MAX_DELEGATIONS: usize = 7;
 pub const MAX_LINKS: usize = MAX_DELEGATIONS + 1;
 pub const MAX_COVERAGE_RANGES: usize = 16;
 pub const MAX_CHAIN_BYTES: usize = 16 * 1024;
-pub(crate) const MAX_KEYS: usize = 32;
 const MAX_ROOTS: usize = 32;
 const MAX_LABELS: usize = 256;
 const MAX_LABEL_BYTES: usize = 1024;
@@ -145,6 +145,9 @@ impl Coverage {
                     *cid == id && ck.as_slice() == birth_key && cl.contains(labels)
                 }
             },
+            AccessTarget::FeedOf { id, birth_key } => {
+                self.admits(AccessTarget::Database { id, birth_key, labels: &LabelCoverage::All })
+            }
         }
     }
 }
@@ -155,63 +158,28 @@ pub enum AccessTarget<'a> {
     PublicRoots,
     Feed(&'a [KeyRange]),
     Database { id: [u8; 16], birth_key: &'a [u8], labels: &'a LabelCoverage },
+    /// One database's changes delivered by a pool feed: covered as the database is, admitted to feed rights.
+    FeedOf { id: [u8; 16], birth_key: &'a [u8] },
 }
 
+/// A root's signature rule: one key signs every first link and rotation.
+/// Threshold (k-of-n) roots and multi-signature links are deleted (Bijection RG-673).
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum RootRule {
     Single { key: PublicKey },
-    Threshold { k: usize, keys: Vec<PublicKey> },
 }
 
 impl RootRule {
     pub fn valid(&self) -> bool {
         match self {
             Self::Single { .. } => true,
-            Self::Threshold { k, keys } => {
-                if *k == 0 || *k > keys.len() || keys.len() > MAX_KEYS {
-                    return false;
-                }
-                let mut digests = BTreeSet::new();
-                keys.iter().all(|key| digests.insert(key.digest()))
-            }
         }
     }
 
-    pub(crate) fn verify_cose<T: Signable + PartialEq>(&self, signatures: &[Signed<T>]) -> Option<T> {
+    pub(crate) fn verify_cose<T: Signable>(&self, signed: &Signed<T>) -> Option<T> {
         match self {
-            Self::Single { key } => match signatures {
-                [signed] => signed.verify(key).ok(),
-                _ => None,
-            },
-            Self::Threshold { k, keys } => {
-                if signatures.len() < *k || signatures.len() > keys.len() {
-                    return None;
-                }
-                let mut seen = BTreeSet::new();
-                let mut expected: Option<T> = None;
-                for signed in signatures {
-                    let mut matched = None;
-                    for key in keys {
-                        let digest = key.digest();
-                        if seen.contains(&digest) {
-                            continue;
-                        }
-                        if let Ok(value) = signed.verify(key) {
-                            matched = Some((digest, value));
-                            break;
-                        }
-                    }
-                    let (digest, value) = matched?;
-                    seen.insert(digest);
-                    match &expected {
-                        Some(prior) if *prior != value => return None,
-                        None => expected = Some(value),
-                        _ => {}
-                    }
-                }
-                expected
-            }
+            Self::Single { key } => signed.verify(key).ok(),
         }
     }
 }
@@ -372,8 +340,12 @@ impl RootSet {
         let signer_valid = self.pool_signer.as_ref().is_none_or(|slot| slot.valid() && slot.version <= self.version);
         signer_valid
             && self.roots.len() <= MAX_ROOTS
-            && self.roots.values().all(|root| {
-                root.version > 0 && root.version <= self.version && root.ceiling.valid() && root.rule.valid()
+            && self.roots.iter().all(|(id, root)| {
+                root.version > 0
+                    && root.version <= self.version
+                    && root.ceiling.valid()
+                    && root.rule.valid()
+                    && (id.as_str() != ASSIGNMENT_ROOT || root.ceiling.coverage == Coverage::Pool)
             })
     }
 
@@ -451,6 +423,8 @@ pub struct Delegation {
     pub coverage: Coverage,
     pub rights: RightSet,
     pub expires_at: Timestamp,
+    /// Present on every link of a chain under the assignment root, absent under every other root.
+    pub access: Option<Access>,
 }
 
 impl Signable for Delegation {
@@ -459,7 +433,7 @@ impl Signable for Delegation {
 
     fn encode_cbor(&self) -> Vec<u8> {
         let mut encoder = Encoder::new(Vec::new());
-        encoder.array(9).expect("Vec write");
+        encoder.array(link_len(self.access)).expect("Vec write");
         encoder.str(self.cell.as_str()).and_then(|e| e.str(self.pool.as_str())).expect("Vec write");
         encode_root_ref(&mut encoder, &self.root).expect("Vec write");
         encoder.u64(self.root_version)
@@ -468,14 +442,13 @@ impl Signable for Delegation {
             .expect("Vec write");
         encode_coverage(&mut encoder, &self.coverage).expect("Vec write");
         encoder.u8(self.rights.bits()).and_then(|e| e.i64(self.expires_at.0)).expect("Vec write");
+        encode_access(&mut encoder, self.access).expect("Vec write");
         encoder.into_writer()
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut decoder = Decoder::new(bytes);
-        if decoder.array().ok()? != Some(9) {
-            return None;
-        }
+        let len = decoder.array().ok()??;
         let cell = CellName::try_from(decoder.str().ok()?.to_owned()).ok()?;
         let pool = PoolName::try_from(decoder.str().ok()?.to_owned()).ok()?;
         let root = decode_root_ref(&mut decoder)?;
@@ -485,10 +458,11 @@ impl Signable for Delegation {
         let coverage = decode_coverage(&mut decoder)?;
         let rights = RightSet::from_bits(decoder.u8().ok()?)?;
         let expires_at = Timestamp(decoder.i64().ok()?);
+        let access = decode_access(&mut decoder, len)?;
         if decoder.position() != bytes.len() || root_version == 0 || !coverage.valid() || rights.is_empty() || expires_at.0 <= 0 {
             return None;
         }
-        Some(Self { cell, pool, root, root_version, parent_digest, delegate, coverage, rights, expires_at })
+        Some(Self { cell, pool, root, root_version, parent_digest, delegate, coverage, rights, expires_at, access })
     }
 }
 
@@ -503,6 +477,8 @@ pub struct Leaf {
     pub coverage: Coverage,
     pub rights: RightSet,
     pub expires_at: Timestamp,
+    /// Present on every link of a chain under the assignment root, absent under every other root.
+    pub access: Option<Access>,
 }
 
 impl Signable for Leaf {
@@ -511,7 +487,7 @@ impl Signable for Leaf {
 
     fn encode_cbor(&self) -> Vec<u8> {
         let mut encoder = Encoder::new(Vec::new());
-        encoder.array(9).expect("Vec write");
+        encoder.array(link_len(self.access)).expect("Vec write");
         encoder.str(self.cell.as_str()).and_then(|e| e.str(self.pool.as_str())).expect("Vec write");
         encode_root_ref(&mut encoder, &self.root).expect("Vec write");
         encoder.u64(self.root_version)
@@ -520,14 +496,13 @@ impl Signable for Leaf {
             .expect("Vec write");
         encode_coverage(&mut encoder, &self.coverage).expect("Vec write");
         encoder.u8(self.rights.bits()).and_then(|e| e.i64(self.expires_at.0)).expect("Vec write");
+        encode_access(&mut encoder, self.access).expect("Vec write");
         encoder.into_writer()
     }
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut decoder = Decoder::new(bytes);
-        if decoder.array().ok()? != Some(9) {
-            return None;
-        }
+        let len = decoder.array().ok()??;
         let cell = CellName::try_from(decoder.str().ok()?.to_owned()).ok()?;
         let pool = PoolName::try_from(decoder.str().ok()?.to_owned()).ok()?;
         let root = decode_root_ref(&mut decoder)?;
@@ -537,10 +512,11 @@ impl Signable for Leaf {
         let coverage = decode_coverage(&mut decoder)?;
         let rights = RightSet::from_bits(decoder.u8().ok()?)?;
         let expires_at = Timestamp(decoder.i64().ok()?);
+        let access = decode_access(&mut decoder, len)?;
         if decoder.position() != bytes.len() || root_version == 0 || !coverage.valid() || rights.is_empty() || expires_at.0 <= 0 {
             return None;
         }
-        Some(Self { cell, pool, root, root_version, parent_digest, subject_key, coverage, rights, expires_at })
+        Some(Self { cell, pool, root, root_version, parent_digest, subject_key, coverage, rights, expires_at, access })
     }
 }
 
@@ -550,13 +526,13 @@ pub struct Chain {
     pool: PoolName,
     root: RootRef,
     root_version: u64,
-    delegations: Vec<Vec<Signed<Delegation>>>,
-    leaf: Vec<Signed<Leaf>>,
+    delegations: Vec<Signed<Delegation>>,
+    leaf: Signed<Leaf>,
 }
 
 impl Chain {
     pub fn single_leaf(
-        cell: CellName, pool: PoolName, root: RootRef, root_version: u64, leaf: Vec<Signed<Leaf>>,
+        cell: CellName, pool: PoolName, root: RootRef, root_version: u64, leaf: Signed<Leaf>,
     ) -> Result<Self> {
         Self::new(cell, pool, root, root_version, Vec::new(), leaf)
     }
@@ -566,8 +542,8 @@ impl Chain {
         pool: PoolName,
         root: RootRef,
         root_version: u64,
-        delegations: Vec<Vec<Signed<Delegation>>>,
-        leaf: Vec<Signed<Leaf>>,
+        delegations: Vec<Signed<Delegation>>,
+        leaf: Signed<Leaf>,
     ) -> Result<Self> {
         let chain = Self { cell, pool, root, root_version, delegations, leaf };
         if !chain.well_formed() {
@@ -597,19 +573,16 @@ impl Chain {
     }
 
     fn well_formed(&self) -> bool {
-        if self.root_version == 0 || self.delegations.len() > MAX_DELEGATIONS {
-            return false;
-        }
-        for (index, signatures) in self.delegations.iter().enumerate() {
-            let max = if index == 0 { MAX_KEYS } else { 1 };
-            if signatures.is_empty() || signatures.len() > max {
-                return false;
-            }
-        }
-        let max_leaf = if self.delegations.is_empty() { MAX_KEYS } else { 1 };
-        !self.leaf.is_empty() && self.leaf.len() <= max_leaf
+        self.root_version > 0 && self.delegations.len() <= MAX_DELEGATIONS
     }
 
+    /// Whether every link of a chain under `root` must carry an access field: exactly the assignment root's chains do.
+    fn assigned(root: &RootRef) -> bool {
+        matches!(root, RootRef::Operator(id) if id.as_str() == ASSIGNMENT_ROOT)
+    }
+
+    /// The chain's CBOR: [cell, pool, root, root_version, [delegation COSE_Sign1 bytes...], leaf COSE_Sign1 bytes].
+    /// Every link carries exactly one signature.
     pub fn encode_cbor(&self) -> Vec<u8> {
         let mut encoder = Encoder::new(Vec::new());
         encoder.array(6).expect("Vec write");
@@ -618,9 +591,9 @@ impl Chain {
         encoder.u64(self.root_version).expect("Vec write");
         encoder.array(self.delegations.len() as u64).expect("Vec write");
         for link in &self.delegations {
-            encode_link_bytes(&mut encoder, link.iter().map(Signed::as_bytes)).expect("Vec write");
+            encoder.bytes(link.as_bytes()).expect("Vec write");
         }
-        encode_link_bytes(&mut encoder, self.leaf.iter().map(Signed::as_bytes)).expect("Vec write");
+        encoder.bytes(self.leaf.as_bytes()).expect("Vec write");
         encoder.into_writer()
     }
 
@@ -642,27 +615,10 @@ impl Chain {
                 return None;
             }
             let mut delegations = Vec::with_capacity(delegation_count);
-            for index in 0..delegation_count {
-                let max = if index == 0 { MAX_KEYS } else { 1 };
-                let link_len = usize::try_from(decoder.array().ok()??).ok()?;
-                if link_len == 0 || link_len > max {
-                    return None;
-                }
-                let mut signatures = Vec::with_capacity(link_len);
-                for _ in 0..link_len {
-                    signatures.push(Signed::<Delegation>::from_bytes(decoder.bytes().ok()?).ok()?);
-                }
-                delegations.push(signatures);
+            for _ in 0..delegation_count {
+                delegations.push(Signed::<Delegation>::from_bytes(decoder.bytes().ok()?).ok()?);
             }
-            let max_leaf = if delegations.is_empty() { MAX_KEYS } else { 1 };
-            let leaf_len = usize::try_from(decoder.array().ok()??).ok()?;
-            if leaf_len == 0 || leaf_len > max_leaf {
-                return None;
-            }
-            let mut leaf = Vec::with_capacity(leaf_len);
-            for _ in 0..leaf_len {
-                leaf.push(Signed::<Leaf>::from_bytes(decoder.bytes().ok()?).ok()?);
-            }
+            let leaf = Signed::<Leaf>::from_bytes(decoder.bytes().ok()?).ok()?;
             if decoder.position() != bytes.len() {
                 return None;
             }
@@ -688,10 +644,9 @@ impl Chain {
         Sha256::digest(self.encode_cbor()).into()
     }
 
-    pub fn link_digest<T: Signable>(signatures: &[Signed<T>]) -> [u8; 32] {
-        let mut encoder = Encoder::new(Vec::new());
-        encode_link_bytes(&mut encoder, signatures.iter().map(Signed::as_bytes)).expect("Vec write");
-        Sha256::digest(encoder.into_writer()).into()
+    /// A child link's `parent_digest`: SHA-256 of its parent link's COSE_Sign1 bytes.
+    pub fn link_digest<T: Signable>(link: &Signed<T>) -> [u8; 32] {
+        Sha256::digest(link.as_bytes()).into()
     }
 
     pub fn verify(&self, roots: &RootSet, proved_key: KeyDigest, now: Timestamp) -> Result<Leaf> {
@@ -702,19 +657,17 @@ impl Chain {
         if self.root_version != observed_version {
             return Err(invalid_capability());
         }
+        let assigned = Self::assigned(&self.root);
         let mut parent_digest = [0u8; 32];
         let mut expiry = i64::MAX;
         let mut delegate: Option<PublicKey> = None;
+        let mut parent_access: Option<Access> = None;
 
-        for (index, signatures) in self.delegations.iter().enumerate() {
-            let link = if index == 0 {
-                root_rule.verify_cose(signatures).ok_or_else(invalid_capability)?
-            } else {
-                let key = delegate.as_ref().ok_or_else(invalid_capability)?;
-                match signatures.as_slice() {
-                    [signed] => signed.verify(key).map_err(|_| invalid_capability())?,
-                    _ => return Err(invalid_capability()),
-                }
+        for (index, signed) in self.delegations.iter().enumerate() {
+            let link = match &delegate {
+                None if index == 0 => root_rule.verify_cose(signed).ok_or_else(invalid_capability)?,
+                Some(key) => signed.verify(key).map_err(|_| invalid_capability())?,
+                None => return Err(invalid_capability()),
             };
             if link.cell != self.cell
                 || link.pool != self.pool
@@ -725,23 +678,20 @@ impl Chain {
                 || !link.rights.is_subset_of(ceiling.rights)
                 || link.expires_at.0 > expiry
                 || link.expires_at.0 <= now.0
+                || !access_narrows(assigned, parent_access, link.access)
             {
                 return Err(invalid_capability());
             }
-            parent_digest = Self::link_digest(signatures);
+            parent_digest = Self::link_digest(signed);
             ceiling = RootCeiling { coverage: link.coverage, rights: link.rights };
             expiry = link.expires_at.0;
+            parent_access = link.access;
             delegate = Some(link.delegate);
         }
 
-        let leaf = if self.delegations.is_empty() {
-            root_rule.verify_cose(&self.leaf).ok_or_else(invalid_capability)?
-        } else {
-            let key = delegate.as_ref().ok_or_else(invalid_capability)?;
-            match self.leaf.as_slice() {
-                [signed] => signed.verify(key).map_err(|_| invalid_capability())?,
-                _ => return Err(invalid_capability()),
-            }
+        let leaf = match &delegate {
+            None => root_rule.verify_cose(&self.leaf).ok_or_else(invalid_capability)?,
+            Some(key) => self.leaf.verify(key).map_err(|_| invalid_capability())?,
         };
 
         if leaf.cell != self.cell
@@ -754,6 +704,7 @@ impl Chain {
             || !leaf.rights.is_subset_of(ceiling.rights)
             || leaf.expires_at.0 > expiry
             || leaf.expires_at.0 <= now.0
+            || !access_narrows(assigned, parent_access, leaf.access)
         {
             return Err(invalid_capability());
         }
@@ -767,6 +718,17 @@ impl Chain {
         }
 
         Ok(leaf)
+    }
+}
+
+/// Whether a link's access fits its chain: present on every link under the assignment root and never wider than
+/// its parent's, absent under every other root.
+fn access_narrows(assigned: bool, parent: Option<Access>, link: Option<Access>) -> bool {
+    match (assigned, parent, link) {
+        (false, _, None) => true,
+        (false, _, Some(_)) | (true, _, None) => false,
+        (true, None, Some(_)) => true,
+        (true, Some(parent), Some(link)) => link.is_subset_of(parent),
     }
 }
 
@@ -878,9 +840,10 @@ impl PoolSigner {
             coverage: Coverage::Database { id: database_id, birth_key, labels: LabelCoverage::All },
             rights: Self::RIGHTS,
             expires_at,
+            access: None,
         };
         let signed = Signed::sign(&leaf, self)?;
-        Chain::single_leaf(cell.clone(), pool.clone(), RootRef::PoolSigner, self.version, vec![signed])
+        Chain::single_leaf(cell.clone(), pool.clone(), RootRef::PoolSigner, self.version, signed)
     }
 }
 
@@ -902,15 +865,28 @@ impl Signer for PoolSigner {
     }
 }
 
-fn encode_link_bytes<'a>(
+/// A signed link's CBOR array length: nine elements, and a tenth, the access bits, only when present.
+fn link_len(access: Option<Access>) -> u64 {
+    if access.is_some() { 10 } else { 9 }
+}
+
+fn encode_access(
     encoder: &mut Encoder<Vec<u8>>,
-    signatures: impl ExactSizeIterator<Item = &'a [u8]>,
+    access: Option<Access>,
 ) -> std::result::Result<(), encode::Error<Infallible>> {
-    encoder.array(signatures.len() as u64)?;
-    for bytes in signatures {
-        encoder.bytes(bytes)?;
+    if let Some(access) = access {
+        encoder.u8(access.bits())?;
     }
     Ok(())
+}
+
+/// The access a link of `len` elements carries: none at nine, a nonzero closed bit set at ten.
+fn decode_access(decoder: &mut Decoder<'_>, len: u64) -> Option<Option<Access>> {
+    match len {
+        9 => Some(None),
+        10 => Access::from_bits(decoder.u8().ok()?).map(Some),
+        _ => None,
+    }
 }
 
 pub(crate) fn encode_root_ref(
@@ -1085,12 +1061,6 @@ pub(crate) fn encode_rule(
         RootRule::Single { key } => {
             encoder.array(2)?.u8(0)?.bytes(key.spki())?;
         }
-        RootRule::Threshold { k, keys } => {
-            encoder.array(3)?.u8(1)?.u64(*k as u64)?.array(keys.len() as u64)?;
-            for key in keys {
-                encoder.bytes(key.spki())?;
-            }
-        }
     }
     Ok(())
 }
@@ -1099,19 +1069,6 @@ pub(crate) fn decode_rule(decoder: &mut Decoder<'_>) -> Option<RootRule> {
     let count = decoder.array().ok()??;
     match (decoder.u8().ok()?, count) {
         (0, 2) => Some(RootRule::Single { key: PublicKey::from_spki(decoder.bytes().ok()?).ok()? }),
-        (1, 3) => {
-            let k = usize::try_from(decoder.u64().ok()?).ok()?;
-            let key_count = usize::try_from(decoder.array().ok()??).ok()?;
-            if key_count > MAX_KEYS {
-                return None;
-            }
-            let mut keys = Vec::with_capacity(key_count);
-            for _ in 0..key_count {
-                keys.push(PublicKey::from_spki(decoder.bytes().ok()?).ok()?);
-            }
-            let rule = RootRule::Threshold { k, keys };
-            rule.valid().then_some(rule)
-        }
         _ => None,
     }
 }

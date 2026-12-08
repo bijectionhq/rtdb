@@ -122,6 +122,85 @@ rule WorkloadGrantConfinesTypedTables {
         call.admitted = true
 }
 
+enum Access {
+    -- The access bits of an assigned chain: read 1, write 2, shape 4, recover 8.
+    read
+    write
+    shape
+    recover
+}
+
+value CapabilityLink {
+    root_id: String
+    rights: Set<Right>
+    access: Set<Access>?
+    -- Signed as nine CBOR elements, with access appended as a tenth element only when present.
+}
+
+rule RootsAreSingleKey {
+    -- Every grant root, the pool signer included, verifies one signature with one key: each link and each rotation carries exactly one COSE_Sign1 signature.
+    -- Threshold (k-of-n) roots and multi-signature links are deleted, with no fallback.
+    when: RootRegistered(root)
+    requires: root.rule.kind == "single"
+
+    ensures:
+        root.registered = true
+}
+
+rule AssignmentRootCoversThePool {
+    -- The pool's `assignment` root holds the Cell assignment key (P-256 or Ed25519), and its maximum scope is the pool.
+    when: RootRegistered(root)
+    requires: root.id == "assignment" and root.ceiling.coverage == "pool"
+
+    ensures:
+        root.registered = true
+}
+
+rule AssignedChainCarriesAccess {
+    -- Every link of a chain under the `assignment` root carries access, and no link's access is wider than its parent's.
+    -- A link of a chain under any other root carries no access, and a chain that does is refused.
+    when: ChainVerified(chain, link, parent)
+    requires: (chain.root_id == "assignment") == (link.access != null)
+        and (parent == null or parent.access == null or parent.access.contains_all(link.access))
+
+    ensures:
+        link.admitted = true
+}
+
+rule AccessAdmitsItsVerbs {
+    -- An assigned leaf's access narrows its rights per verb.
+    -- Read admits reads and feeds, Write admits appends under the writer epoch and handoff, Shape admits feeds of the assigned interval, forks and the terminal seal that splits a range, and Recover admits lifecycle Create, Fork and Restore.
+    -- Lifecycle verbs need the leaf's coverage to be the pool; every other lifecycle verb is refused to an assigned chain.
+    when: AssignedCallRequested(leaf, verb)
+    requires: (verb == "read" and leaf.access.contains(read))
+        or (verb == "feed" and (leaf.access.contains(read) or leaf.access.contains(shape)))
+        or (verb == "write" and leaf.access.contains(write))
+        or (verb == "split" and leaf.access.contains(shape))
+        or (verb == "fork" and (leaf.access.contains(shape) or leaf.access.contains(recover)))
+        or ((verb == "create" or verb == "restore") and leaf.access.contains(recover))
+
+    ensures:
+        leaf.admitted = true
+}
+
+rule FeedKeyIntervalBindsItsDatabase {
+    -- A capability whose coverage is feed-key intervals admits a database request only when the named database's immutable birth feed key lies inside one of the intervals.
+    when: DatabaseCallRequested(capability, database)
+    requires: capability.intervals.any(i => i.contains(database.feed_key))
+
+    ensures:
+        capability.admitted = true
+}
+
+rule ConfirmationIsTheKeyDigest {
+    -- A leaf binds its subject key: SHA-256 of the DER SubjectPublicKeyInfo of the TLS client certificate's key, never a certificate thumbprint.
+    when: ChainAdmitted(leaf, connection)
+    requires: leaf.subject_key == connection.spki_sha256
+
+    ensures:
+        leaf.bound = true
+}
+
 ---- Invariants
 
 invariant FootprintRightGrantsNoRowAccess {

@@ -38,7 +38,14 @@ package rtdb.data.v1;
 // pool. The first SNI label names the pool. The edge splices the TLS stream to
 // a pool node, which presents the pool certificate. Each request authenticates
 // separately using a capability chain rooted at a grant root registered via
-// rtdb.admin.v1 (x-rtdb-capability-chain, bound to the TLS leaf certificate).
+// rtdb.admin.v1 (x-rtdb-capability-chain, bound to the SHA-256 of the TLS
+// client key's DER SubjectPublicKeyInfo). Every root is a single key and every
+// link carries one COSE_Sign1 signature. A chain under the pool's `assignment`
+// root carries an access field (Read 1, Write 2, Shape 4, Recover 8) on every
+// link, never wider than its parent's: Read admits reads and feeds, Write
+// appends, Shape feeds of its interval, forks and splits, and Recover
+// lifecycle Create, Fork and Restore. A feed-key interval admits a database
+// request only when the named database's birth feed key lies inside it.
 // Database exchanges carry the current name in x-xtdb-database and the 16-byte
 // database id in the body. Each reply to a database exchange echoes the
 // request's database id. A request reaching a rebound name is refused Gone,

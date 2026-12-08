@@ -1975,9 +1975,10 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
         coverage,
         rights: RightSet::only(Right::Read),
         expires_at: Timestamp(now.0 + DUE_TICKET_MICROS),
+        access: None,
     };
     let signed = Signed::sign(&leaf, &op_signer).unwrap();
-    let chain = Chain::single_leaf(cell, pool, leaf.root.clone(), 1, vec![signed]).unwrap();
+    let chain = Chain::single_leaf(cell, pool, leaf.root.clone(), 1, signed).unwrap();
     let admitted_cap = roots.admit(&chain, key, WallTime::from_micros(now.0)).unwrap();
     let principal = Principal::keyed(admitted_cap, running.node.memory()).unwrap();
     let caller = Caller { owner: CallerOwner::Anonymous, principal, mac: None };

@@ -219,6 +219,7 @@ message GrantRoot {
   // The pool version that installed this root's current definition.
   uint64 version = 2;
   // UTF-8 JSON signature rule and scope, encoded as at the top of this file.
+  // The rule is always {"kind":"single","key":{...}}; threshold rules are deleted.
   bytes rule = 3;
   bytes maximum_scope = 4;
 }

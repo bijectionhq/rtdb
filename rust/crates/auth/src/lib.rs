@@ -1575,9 +1575,10 @@ mod tests {
             coverage,
             rights: RightSet::only(Right::Read),
             expires_at: Timestamp(now.as_micros() + DUE_TICKET_MICROS),
+            access: None,
         };
         let signed = Signed::sign(&leaf, &op_signer).unwrap();
-        let op_chain = Chain::single_leaf(cell, pool, leaf.root.clone(), 3, vec![signed]).unwrap();
+        let op_chain = Chain::single_leaf(cell, pool, leaf.root.clone(), 3, signed).unwrap();
         let op_principal = authenticator
             .admit_capability_chain(
                 &op_chain.encode_cbor(),
