@@ -377,11 +377,20 @@ impl Sharded {
             due.push(ShardId::HOME);
         }
         for (shard, (_, gate)) in &self.own_ports {
-            if !gate.must_flush().is_empty() && !due.contains(shard) {
+            // A closed own gate asks its shard's flush too: only a root of the own log and the trim after it reopens it.
+            if (!gate.must_flush().is_empty() || gate.closed()) && !due.contains(shard) {
                 due.push(*shard);
             }
         }
         due
+    }
+
+    /// Whether `root`'s `through` names a position of `shard`'s own log, its frontier above the shard's `Stream`, as
+    /// opposed to one of home's log, whose frames home's ledger counts and home's bound holds. An own gate takes only a
+    /// root of its own log: a root at or below `Stream` recorded there would put a home-log position among the own
+    /// log's, and cover (or fail to cover) frames the own log does not hold.
+    fn root_in_own_log(&self, shard: ShardId, root: &ShardRoot) -> bool {
+        self.home.placement().stream_of(shard).is_some_and(|stream| root.frontier > Version(stream.since))
     }
 
     /// Flushes each shard whose own frames above its root exceed `U` (SHARD-v1 §8 "Trim, stage 1"), over writers at
@@ -407,7 +416,10 @@ impl Sharded {
             // Stage 2: the root's `through` is a position of the shard's own log, which its own gate keeps; it covers
             // every frame of the shard home's log holds, all below its `Stream`, so home's log keeps none for it.
             Some((_, gate)) => {
-                gate.rooted(&root);
+                // An own gate counts only frames its own log holds: a root naming home's log is home's ledger's.
+                if self.root_in_own_log(shard, &root) {
+                    gate.rooted(&root);
+                }
                 self.trim.rooted_at(shard, Lsn(HomeLog::next(self.log.as_ref()).0.saturating_sub(1)));
             }
             None => self.trim.rooted(&root),

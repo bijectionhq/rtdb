@@ -772,6 +772,30 @@ mod tests {
         assert_eq!(gate.ledger().above(), 0);
     }
 
+    /// An own log's gate counts only frames its own log holds: closed over its own frames, it asks its shard's flush, and the
+    /// shard's root of its own log and the trim after it reopen it, with a real drop. A root naming a position of home's log
+    /// is not the own gate's ([`Sharded::root_in_own_log`]): recorded there it would cover every own frame below that
+    /// position and leave the gate closed with nothing of its own to flush.
+    #[test]
+    fn an_own_gate_closed_over_its_own_frames_reopens_once_its_own_root_lands() {
+        let mut ledger = TrimLedger::new(100, Lsn(1));
+        ledger.appended(ONE, Lsn(1), 120);
+        ledger.appended(ONE, Lsn(2), 100);
+        assert!(ledger.closed());
+        assert_eq!(ledger.must_flush(), vec![ONE], "the own gate asks its shard's flush");
+
+        let mut misrooted = ledger.clone();
+        misrooted.rooted(ONE, Lsn(900));
+        assert_eq!(misrooted.own_bytes(ONE), 0, "a root at a position of home's log covers frames of the own log it does not hold");
+        assert!(misrooted.must_flush().is_empty() && misrooted.closed(), "so the gate would stay closed and ask nothing");
+
+        ledger.rooted(ONE, Lsn(2));
+        assert_eq!(ledger.trim_point(), Lsn(3));
+        assert!(ledger.closed(), "the root alone does not reopen the gate");
+        assert_eq!(ledger.trim(), Lsn(3));
+        assert!(!ledger.closed(), "the trim after the own root does");
+    }
+
     /// A reservation is released once, whatever the outcome, and counted frames convert it instead of adding to it.
     #[test]
     fn a_reservation_is_released_on_a_lost_outcome_and_converted_by_counted_frames() {

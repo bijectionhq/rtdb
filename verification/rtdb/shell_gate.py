@@ -2714,6 +2714,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_an_own_log_gate_counts_only_frames_its_own_log_holds(self):
+        shell = "own-wake"
+        law = "an own-log gate counts only frames its own log holds"
+        for suffix, original, replacement in (
+            (": a root names the own log only above Stream, and only such a root is the own gate's",
+             "                if self.root_in_own_log(shard, &root) {", "                if true {"),
+            (": the own log's root is one above the shard's Stream",
+             "root.frontier > Version(stream.since))\n", "root.frontier <= Version(stream.since))\n"),
+            (": a closed own gate asks its shard's flush", " || gate.closed()) && ", ") && "),
+        ):
+            self.check_rejected_replacements(shell, law + suffix, original, (replacement,))
+
     def test_no_shard_decision_reads_a_wall_clock(self):
         shell = "shard-clock"
         witnessed = "if self.keeper_time().await?.upper() >= expiry {"
