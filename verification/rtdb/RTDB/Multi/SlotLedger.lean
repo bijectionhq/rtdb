@@ -491,7 +491,7 @@ def Kind.movesFold : Kind → Bool
 /-- Home as a participant: its sequencer's next fresh version, the versions of the restore and placement records it
 began with `after_slot`, and its open slot it has not ended. -/
 structure HomePart where
-  next : Nat
+  fresh : Nat
   changes : List Nat
   slot : Option Nat
   deriving DecidableEq
@@ -510,17 +510,17 @@ def refuses (p : HomePart) (kind : Kind) (afterSlot : Bool) : Bool :=
   afterSlot && kind.movesFold && p.slot.isSome
 
 def homeStep (p : HomePart) : HomeStep → HomePart
-  | .openSlot => if p.slot = none then { p with slot := some p.next, next := p.next + 1 } else p
+  | .openSlot => if p.slot = none then { p with slot := some p.fresh, fresh := p.fresh + 1 } else p
   | .ending => { p with slot := none }
   | .record kind afterSlot =>
     if refuses p kind afterSlot then p
-    else if afterSlot && kind.movesFold then { p with changes := p.next :: p.changes, next := p.next + 1 }
-    else { p with next := p.next + 1 }
+    else if afterSlot && kind.movesFold then { p with changes := p.fresh :: p.changes, fresh := p.fresh + 1 }
+    else { p with fresh := p.fresh + 1 }
 
 /-- Every record taken lies below the next fresh version, and an open slot lies below it and above every restore or
 placement record begun with `after_slot`. -/
 def HomeInv (p : HomePart) : Prop :=
-  (∀ w ∈ p.changes, w < p.next) ∧ ∀ v, p.slot = some v → v < p.next ∧ ∀ w ∈ p.changes, w < v
+  (∀ w ∈ p.changes, w < p.fresh) ∧ ∀ v, p.slot = some v → v < p.fresh ∧ ∀ w ∈ p.changes, w < v
 
 /-- A refused record leaves home as it was: no version is taken. -/
 theorem a_held_home_refuses_a_restore_or_placement {p : HomePart} {kind : Kind} {v : Nat} (moves : kind.movesFold = true)
@@ -537,13 +537,13 @@ theorem a_home_step_keeps_its_records_out_of_its_slot (p : HomePart) (s : HomeSt
   cases s with
   | openSlot =>
     by_cases free : p.slot = none
-    · have stepped : homeStep p .openSlot = { p with slot := some p.next, next := p.next + 1 } := by
+    · have stepped : homeStep p .openSlot = { p with slot := some p.fresh, fresh := p.fresh + 1 } := by
         simp only [homeStep]
         rw [if_pos free]
       rw [stepped]
       refine ⟨fun w hw => Nat.lt_succ_of_lt (below w hw), ?_⟩
       intro v hv
-      have same : p.next = v := Option.some.inj hv
+      have same : p.fresh = v := Option.some.inj hv
       rw [← same]
       exact ⟨Nat.lt_succ_self _, below⟩
     · have stepped : homeStep p .openSlot = p := by
@@ -572,7 +572,7 @@ theorem a_home_step_keeps_its_records_out_of_its_slot (p : HomePart) (s : HomeSt
             apply refused
             simp only [refuses, moving, hs, Option.isSome_some, Bool.and_self]
         have stepped : homeStep p (.record kind afterSlot) =
-            { p with changes := p.next :: p.changes, next := p.next + 1 } := by
+            { p with changes := p.fresh :: p.changes, fresh := p.fresh + 1 } := by
           simp only [homeStep]
           rw [if_neg refused, if_pos moving]
         rw [stepped]
@@ -586,7 +586,7 @@ theorem a_home_step_keeps_its_records_out_of_its_slot (p : HomePart) (s : HomeSt
           have slotIs : p.slot = some v := hv
           rw [free] at slotIs
           exact absurd slotIs (by simp)
-      · have stepped : homeStep p (.record kind afterSlot) = { p with next := p.next + 1 } := by
+      · have stepped : homeStep p (.record kind afterSlot) = { p with fresh := p.fresh + 1 } := by
           simp only [homeStep]
           rw [if_neg refused, if_neg moving]
         rw [stepped]
@@ -601,7 +601,7 @@ theorem every_home_run_keeps_its_records_out_of_its_slot :
   | s :: rest, p, inv =>
     every_home_run_keeps_its_records_out_of_its_slot rest (homeStep p s) (a_home_step_keeps_its_records_out_of_its_slot p s inv)
 
-theorem a_fresh_home_holds_the_invariant (next : Nat) : HomeInv ⟨next, [], none⟩ := by
+theorem a_fresh_home_holds_the_invariant (fresh : Nat) : HomeInv ⟨fresh, [], none⟩ := by
   unfold HomeInv
   exact ⟨fun w hw => by simp at hw, fun v hv => by simp at hv⟩
 
@@ -619,7 +619,7 @@ theorem a_restore_or_placement_never_lands_inside_a_slot_that_holds_home {p : Ho
 (`begin_waiting` retries on `globals_committed`, which the ending bumps). -/
 theorem after_the_ending_a_waiting_record_lands_above_the_slot {p : HomePart} {kind : Kind} {v : Nat}
     (inv : HomeInv p) (opened : p.slot = some v) (moves : kind.movesFold = true) :
-    (homeStep (homeStep p .ending) (.record kind true)).changes = p.next :: p.changes ∧ v < p.next := by
+    (homeStep (homeStep p .ending) (.record kind true)).changes = p.fresh :: p.changes ∧ v < p.fresh := by
   unfold HomeInv at inv
   refine ⟨?_, (inv.2 v opened).1⟩
   simp [homeStep, refuses, moves]
@@ -726,8 +726,8 @@ theorem completeness_without_the_slot_passes_an_unended_participant :
 takes version 1, inside the slot. -/
 def homeStepUnheld (p : HomePart) : HomeStep → HomePart
   | .record kind afterSlot =>
-    if afterSlot && kind.movesFold then { p with changes := p.next :: p.changes, next := p.next + 1 }
-    else { p with next := p.next + 1 }
+    if afterSlot && kind.movesFold then { p with changes := p.fresh :: p.changes, fresh := p.fresh + 1 }
+    else { p with fresh := p.fresh + 1 }
   | s => homeStep p s
 
 theorem a_place_without_the_hold_lands_inside_the_slot :
@@ -737,7 +737,7 @@ theorem a_place_without_the_hold_lands_inside_the_slot :
 
 /-- Mutation: the hold checked for a `Place` only: a `Restored` section lands inside the slot. -/
 def homeStepPlaceOnly (p : HomePart) : HomeStep → HomePart
-  | .record .restored true => { p with changes := p.next :: p.changes, next := p.next + 1 }
+  | .record .restored true => { p with changes := p.fresh :: p.changes, fresh := p.fresh + 1 }
   | s => homeStep p s
 
 theorem a_restore_without_the_hold_lands_inside_the_slot :
