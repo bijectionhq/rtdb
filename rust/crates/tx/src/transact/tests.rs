@@ -88,7 +88,7 @@ fn an_anchored_request_carries_its_anchor_in_its_canonical_encoding_and_a_home_r
     use rtdb_value::id::Place;
     let home = Transact {
         key: vec![4; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), ops: Vec::new(), otherwise: Vec::new(),
-        requires: Vec::new(), request_digest: None, request_memory: None, anchor: Place::Home,
+        requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, anchor: Place::Home,
     };
     let bytes = home.canonical_request().unwrap();
     assert_eq!(bytes.as_bytes(), encoding::encode(&home).unwrap().as_slice(), "a home request's canonical bytes are its payload");

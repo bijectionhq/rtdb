@@ -220,8 +220,8 @@ async fn apply_staged<A: PlacedWriteHost>(database: &A, staged: &mut Staged<A>, 
 async fn finish<A: PlacedWriteHost>(database: &A, staged: Staged<A>, cancellation: &CancellationToken) -> Result<ClaimedWrite> {
     let Staged { batch, across } = staged;
     let anchor = across.as_ref().map_or(Place::Home, Across::anchor);
-    let (effects, evidence) = database.finish_batch(batch).await?.into_parts();
-    let ops = ResolvedEffects::from(effects).anchored_at(anchor);
+    let (catalog_effects, row_effects, evidence) = database.finish_batch(batch).await?.into_parts();
+    let ops = ResolvedEffects::from((catalog_effects, row_effects)).anchored_at(anchor);
     let authority = database.serving().read_tokens();
     let claim = cancellation.run_until_cancelled(authority.seal_claim(&evidence)).await
         .ok_or_else(|| Anomaly::new(AnomalyCategory::Interrupted, "rtdb/request-cancelled", "The request was cancelled"))??;

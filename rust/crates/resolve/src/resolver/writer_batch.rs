@@ -159,13 +159,13 @@ impl ResolutionBatch for WriterBatch {
             }
             ids.insert(table, found);
         }
-        let ops = session_ops(&staged, &ids, &localities)?;
+        let (catalog_effects, row_effects) = session_ops(&staged, &ids, &localities)?;
         let evidence = ClaimEvidence {
             basis: base.cut().basis,
             footprint: reads.footprint(),
             binding: ClaimBinding::Unbound,
         };
-        Ok(ResolvedWrite::new(ops, evidence))
+        Ok(ResolvedWrite::new(catalog_effects, row_effects, evidence))
     }
 }
 

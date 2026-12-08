@@ -9,7 +9,7 @@ use rtdb_value::{coord::TimedCut as Cut, error::Result, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    transact::Op,
+    transact::{CatalogEffect, RowEffect},
     transaction_api::submission::SubmitOptions,
     values::TxOp,
 };
@@ -87,18 +87,29 @@ pub trait ResolutionBatch: Send + Sync {
     async fn finish(self: Box<Self>) -> Result<ResolvedWrite>;
 }
 
-/// The effects resolved at one capture and the evidence the session seals for ordering.
+/// The typed catalog and row effects resolved at one capture and the evidence the session seals for ordering.
 pub struct ResolvedWrite {
-    effects: Vec<Op>,
+    catalog_effects: Vec<CatalogEffect>,
+    row_effects: Vec<RowEffect>,
     claim: ClaimEvidence,
 }
 
 impl ResolvedWrite {
-    pub fn new(effects: Vec<Op>, claim: ClaimEvidence) -> Self {
-        Self { effects, claim }
+    pub fn new(
+        catalog_effects: Vec<CatalogEffect>,
+        row_effects: Vec<RowEffect>,
+        claim: ClaimEvidence,
+    ) -> Self {
+        Self { catalog_effects, row_effects, claim }
     }
 
-    pub fn into_parts(self) -> (Vec<Op>, ClaimEvidence) { (self.effects, self.claim) }
+    pub fn catalog_effects(&self) -> &[CatalogEffect] { &self.catalog_effects }
+    pub fn row_effects(&self) -> &[RowEffect] { &self.row_effects }
+    pub fn claim(&self) -> &ClaimEvidence { &self.claim }
+
+    pub fn into_parts(self) -> (Vec<CatalogEffect>, Vec<RowEffect>, ClaimEvidence) {
+        (self.catalog_effects, self.row_effects, self.claim)
+    }
 }
 
 #[cfg(test)]
@@ -129,5 +140,33 @@ mod tests {
         assert_eq!(digest, same.fingerprint(&memory).unwrap());
         assert_ne!(digest, other_op.fingerprint(&memory).unwrap());
         assert_ne!(digest, other_tz.fingerprint(&memory).unwrap());
+    }
+
+    #[test]
+    fn resolved_write_keeps_catalog_and_row_effects_typed_apart() {
+        use rtdb_keys::claims::{ClaimBinding, ClaimFootprint};
+        use rtdb_value::{coord::Cut, id::{EntityId, TableRef}};
+
+        let table = TableRef::new("public", "docs");
+        let catalog = vec![CatalogEffect::Declare {
+            table: table.clone(),
+            change: crate::transact::Declaration::Erasable,
+        }];
+        let rows = vec![RowEffect::Erase {
+            table,
+            ids: vec![EntityId::Integer(1)],
+            permit_digest: None,
+        }];
+        let claim = ClaimEvidence {
+            basis: Cut::new([1; 16], 1),
+            footprint: ClaimFootprint::WholeDatabase,
+            binding: ClaimBinding::Unbound,
+        };
+        let resolved = ResolvedWrite::new(catalog, rows, claim);
+        assert_eq!(resolved.catalog_effects().len(), 1);
+        assert_eq!(resolved.row_effects().len(), 1);
+        let (catalog_out, row_out, _) = resolved.into_parts();
+        assert!(matches!(catalog_out.as_slice(), [CatalogEffect::Declare { .. }]));
+        assert!(matches!(row_out.as_slice(), [RowEffect::Erase { .. }]));
     }
 }

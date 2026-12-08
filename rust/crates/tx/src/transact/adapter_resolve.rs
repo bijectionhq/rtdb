@@ -22,8 +22,19 @@ use super::frame::GrantedTime;
 use crate::adapter_request::{self as adapter, ChangeError, Evidence, Head, Predecessor, Refusal, RetainedReceipt, TableChanges, UnitVersion, VersionAt};
 use crate::typed::{cells, filter::Predicate, index::{self, Index, PlaceSeeks}, model::{self as typed, Defined, TableDef, TableName}};
 
-pub(super) const ADAPTER_SHAPE: &str = "rtdb.adapter/submit-shape";
 pub const ADAPTER_CLOCK_REFUSED: &str = "rtdb.adapter/clock-refused";
+
+/// Writer-internal lowered operation produced by [`lower`] for an adapter submission.
+/// Keeps `EraseVersions` strictly writer-internal rather than representable on wire [`Op`].
+pub(super) enum LoweredOp {
+    Op(Op),
+    EraseVersions {
+        table: TableRef,
+        id: EntityId,
+        versions: Vec<EraseMark>,
+        permit_digest: Option<[u8; 32]>,
+    },
+}
 
 /// How long an adapter receipt answers a retry by default, as the lifecycle's retry keys do.
 pub const ADAPTER_RECEIPT_RETENTION: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
@@ -39,10 +50,6 @@ pub fn adapter_receipt_retention(configured: std::time::Duration, history_window
 fn receipt_expired(time: Timestamp, retention: std::time::Duration, witnessed_lo: Option<Timestamp>) -> bool {
     let retention = i64::try_from(retention.as_micros()).unwrap_or(i64::MAX);
     witnessed_lo.is_some_and(|lo| lo.0 >= time.0.saturating_add(retention))
-}
-
-pub(super) fn adapter_shape() -> Anomaly {
-    Anomaly::incorrect(ADAPTER_SHAPE, "An adapter submission is its transaction's only operation, under its principal-scoped key")
 }
 
 /// The reads a first resolve round of a typed submission makes beyond its receipt: the definition registry, each row
@@ -546,12 +553,6 @@ pub(super) struct AdapterResolve<'a> {
 /// at `position`, at the time its grant assigned; everything else answers at the head.
 pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
     let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention } = input;
-    if request.key != adapter::receipt_key(principal, &submit.retry_key) || !request.require.is_empty()
-        || request.window != Window::default() || !request.guards.is_empty() || !request.otherwise.is_empty()
-        || !request.requires.is_empty() || request.request_digest.is_some()
-    {
-        return Err(adapter_shape());
-    }
     let predecessor = ViewPredecessor::read(view, request.key.clone(), submit, stored, receipt_retention)?;
     let resolved = SubmitJudge::judge_at(&predecessor, *principal, submit, now, |previous| match time {
         Some(Ok(granted)) => Ok(granted),
@@ -582,7 +583,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     let (outcome, effects) = match batch.outcome() {
         BatchOutcome::Writes { writes, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
-            then.execute(&lower(writes, position)?, &request.key)?;
+            then.execute_adapter(&lower(writes, position)?, &request.key)?;
             then.check_constraints()?;
             (Outcome::Then, then.into_effects())
         }
@@ -609,10 +610,10 @@ fn clock_refused() -> Anomaly {
 }
 
 /// The batch's writes, at `position`, as table operations, in order. A row is stored at its storage key, its place and
-/// id together. An erase by unit masks exactly the versions it names ([`Op::EraseVersions`]), never the whole row. A definition is a registry row, and every definition declares the table and its indexes erasable, its
+/// id together. An erase by unit masks exactly the versions it names ([`LoweredOp::EraseVersions`]), never the whole row. A definition is a registry row, and every definition declares the table and its indexes erasable, its
 /// schema redeclaring a dropped table; an evolving definition keeps the table's rows, and only a drop empties it and
 /// its indexes. Each put, delete and erase writes its index entries ([`index`]) beside the row.
-pub(super) fn lower(writes: &[adapter::Write], position: u64) -> Result<Vec<Op>> {
+pub(super) fn lower(writes: &[adapter::Write], position: u64) -> Result<Vec<LoweredOp>> {
     let registry = cells::definitions();
     let mut ops = Vec::with_capacity(writes.len());
     let put = |table: TableRef, id: &[u8], stored: StructFields<Value>| Op::Put {
@@ -620,33 +621,33 @@ pub(super) fn lower(writes: &[adapter::Write], position: u64) -> Result<Vec<Op>>
         rows: vec![Row { id: entity_id(id), valid: None, cells: stored.into_iter().map(|(name, value)| (name, Cell::Value(value))).collect() }],
         if_absent: false,
     };
-    let entries = |ops: &mut Vec<Op>, entries: Vec<index::Entry>, permit: Option<[u8; 32]>| {
+    let entries = |ops: &mut Vec<LoweredOp>, entries: Vec<index::Entry>, permit: Option<[u8; 32]>| {
         for entry in entries {
-            ops.push(match entry {
+            ops.push(LoweredOp::Op(match entry {
                 index::Entry::Put { index, key, row } => put(index, &key, StructFields::from([(index::ROW_CELL.to_owned(), Value::Binary(row))])),
                 index::Entry::Erase { index, key } => Op::Erase { table: index, ids: vec![entity_id(&key)], permit_digest: permit },
-            });
+            }));
         }
     };
     for write in writes {
         match write {
-            adapter::Write::Index(write) => ops.push(lower_index(write)),
+            adapter::Write::Index(write) => ops.push(LoweredOp::Op(lower_index(write))),
             adapter::Write::Define { def, lineage } => {
                 let table = def.table.table_ref();
-                ops.push(Op::Declare { table: table.clone(), change: Declaration::Schema(system_schema()) });
-                ops.push(Op::Declare { table, change: Declaration::Erasable });
+                ops.push(LoweredOp::Op(Op::Declare { table: table.clone(), change: Declaration::Schema(system_schema()) }));
+                ops.push(LoweredOp::Op(Op::Declare { table, change: Declaration::Erasable }));
                 for kind in Index::ALL {
-                    ops.push(Op::Declare { table: kind.of(&def.table), change: Declaration::Schema(index_schema()) });
-                    ops.push(Op::Declare { table: kind.of(&def.table), change: Declaration::Erasable });
+                    ops.push(LoweredOp::Op(Op::Declare { table: kind.of(&def.table), change: Declaration::Schema(index_schema()) }));
+                    ops.push(LoweredOp::Op(Op::Declare { table: kind.of(&def.table), change: Declaration::Erasable }));
                 }
-                ops.extend(ordered_declarations(def, lineage.evolves()));
+                ops.extend(ordered_declarations(def, lineage.evolves()).into_iter().map(LoweredOp::Op));
                 let id = cells::definition_id(&def.table);
-                ops.push(put(registry.clone(), &id, StructFields::from([(cells::DEFINITION_CELL.to_owned(), cells::encode_definition(&lineage.defined(def.clone(), position))?)])));
+                ops.push(LoweredOp::Op(put(registry.clone(), &id, StructFields::from([(cells::DEFINITION_CELL.to_owned(), cells::encode_definition(&lineage.defined(def.clone(), position))?)]))));
             }
             adapter::Write::Drop(table) => {
-                ops.push(Op::Declare { table: table.table_ref(), change: Declaration::Drop });
-                ops.extend(Index::ALL.map(|kind| Op::Declare { table: kind.of(table), change: Declaration::Drop }));
-                ops.push(Op::Delete { table: registry.clone(), ids: vec![entity_id(&cells::definition_id(table))], valid: None });
+                ops.push(LoweredOp::Op(Op::Declare { table: table.table_ref(), change: Declaration::Drop }));
+                ops.extend(Index::ALL.map(|kind| LoweredOp::Op(Op::Declare { table: kind.of(table), change: Declaration::Drop })));
+                ops.push(LoweredOp::Op(Op::Delete { table: registry.clone(), ids: vec![entity_id(&cells::definition_id(table))], valid: None }));
             }
             adapter::Write::Put { table, row } => {
                 let stored = cells::cells(row)?;
@@ -659,15 +660,15 @@ pub(super) fn lower(writes: &[adapter::Write], position: u64) -> Result<Vec<Op>>
                         )?));
                     }
                 }
-                ops.push(op);
+                ops.push(LoweredOp::Op(op));
                 entries(&mut ops, index::put_entries(table, row, position), None);
             }
             adapter::Write::Delete { table, key } => {
-                ops.push(Op::Delete { table: table.table_ref(), ids: vec![entity_id(key)], valid: None });
+                ops.push(LoweredOp::Op(Op::Delete { table: table.table_ref(), ids: vec![entity_id(key)], valid: None }));
                 entries(&mut ops, index::removal_entries(table, key, position, false, &BTreeSet::new()), None);
             }
             adapter::Write::Erase { table, key, permit, units, versions, .. } => {
-                ops.push(Op::EraseVersions {
+                ops.push(LoweredOp::EraseVersions {
                     table: table.table_ref(), id: entity_id(key),
                     versions: versions.iter().map(|version| EraseMark { time: version.system_from, ordinal: version.ordinal }).collect(),
                     permit_digest: Some(*permit),
@@ -789,10 +790,10 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
             }
             // Each row the frame puts (0), deletes (1) or erases (2) is exactly a row effect; declarations add metadata.
             let written = lower(writes, applied.cut.through.0)?.iter().flat_map(|op| match op {
-                Op::Put { table, rows, .. } => rows.iter().map(|row| (table.clone(), row.id.clone(), 0u8)).collect::<Vec<_>>(),
-                Op::Delete { table, ids, .. } => ids.iter().map(|id| (table.clone(), id.clone(), 1)).collect(),
-                Op::Erase { table, ids, .. } => ids.iter().map(|id| (table.clone(), id.clone(), 2)).collect(),
-                Op::EraseVersions { table, id, .. } => vec![(table.clone(), id.clone(), 2)],
+                LoweredOp::Op(Op::Put { table, rows, .. }) => rows.iter().map(|row| (table.clone(), row.id.clone(), 0u8)).collect::<Vec<_>>(),
+                LoweredOp::Op(Op::Delete { table, ids, .. }) => ids.iter().map(|id| (table.clone(), id.clone(), 1)).collect(),
+                LoweredOp::Op(Op::Erase { table, ids, .. }) => ids.iter().map(|id| (table.clone(), id.clone(), 2)).collect(),
+                LoweredOp::EraseVersions { table, id, .. } => vec![(table.clone(), id.clone(), 2)],
                 _ => Vec::new(),
             }).collect::<BTreeSet<_>>();
             let effected = tx.effects.iter().filter(|effect| !effect.is_tally() && !matches!(effect, Effect::Meta(_))).map(|effect| match effect {
@@ -846,16 +847,16 @@ mod tests {
     }
 
     /// Each lowered row write as `(table, key, kind)`: a put 0, a delete 1, an erase 2.
-    fn written(ops: &[Op]) -> BTreeSet<(TableRef, Vec<u8>, u8)> {
+    fn written(ops: &[LoweredOp]) -> BTreeSet<(TableRef, Vec<u8>, u8)> {
         let key = |id: &EntityId| match id {
             EntityId::Binary(bytes) => bytes.clone(),
             other => panic!("a binary key: {other:?}"),
         };
         ops.iter().flat_map(|op| match op {
-            Op::Put { table, rows, .. } => rows.iter().map(|row| (table.clone(), key(&row.id), 0)).collect::<Vec<_>>(),
-            Op::Delete { table, ids, .. } => ids.iter().map(|id| (table.clone(), key(id), 1)).collect(),
-            Op::Erase { table, ids, .. } => ids.iter().map(|id| (table.clone(), key(id), 2)).collect(),
-            Op::EraseVersions { table, id, .. } => vec![(table.clone(), key(id), 2)],
+            LoweredOp::Op(Op::Put { table, rows, .. }) => rows.iter().map(|row| (table.clone(), key(&row.id), 0)).collect::<Vec<_>>(),
+            LoweredOp::Op(Op::Delete { table, ids, .. }) => ids.iter().map(|id| (table.clone(), key(id), 1)).collect(),
+            LoweredOp::Op(Op::Erase { table, ids, .. }) => ids.iter().map(|id| (table.clone(), key(id), 2)).collect(),
+            LoweredOp::EraseVersions { table, id, .. } => vec![(table.clone(), key(id), 2)],
             _ => Vec::new(),
         }).collect()
     }
@@ -889,9 +890,9 @@ mod tests {
             table: table(), key: key.clone(), permit: [1; 32], units: [b"u1".to_vec()].into(), versions: vec![version], ends_visible: true,
         };
         let lowered = lower(&[erase], 9).unwrap();
-        assert!(lowered.iter().any(|op| matches!(op, Op::EraseVersions { versions, .. }
+        assert!(lowered.iter().any(|op| matches!(op, LoweredOp::EraseVersions { versions, .. }
             if *versions == [EraseMark { time: Timestamp(5), ordinal: 2 }])), "an erase by unit names exactly its versions");
-        assert!(!lowered.iter().any(|op| matches!(op, Op::Erase { table: erased, .. } if *erased == table().table_ref())),
+        assert!(!lowered.iter().any(|op| matches!(op, LoweredOp::Op(Op::Erase { table: erased, .. }) if *erased == table().table_ref())),
             "and never erases the row whole");
         assert_eq!(written(&lowered), BTreeSet::from([
             (table().table_ref(), key.clone(), 2),

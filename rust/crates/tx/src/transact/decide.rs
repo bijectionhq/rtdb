@@ -1,10 +1,9 @@
 //! One decision: the checks, guards and operations of a request, judged at a [`View`].
 
 use super::candidate::Candidate;
-use rtdb_format::event::StoredEvent;
 
 use rtdb_value::coord::TimedCut as Cut;
-use super::db_writer::{Effect, FoldMetaEffect};
+use super::db_writer::Effect;
 use super::state::{Input, Rows, View};
 use super::*;
 
@@ -21,16 +20,6 @@ pub(crate) enum Decision {
 pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
     let Input { request, position, time, commit_ts, now, features, claims, authority } = input;
     validate_key(&request.key)?;
-    let hold = if request.ops.iter().chain(&request.otherwise).any(|op| matches!(op, Op::ScopedHold(_))) {
-        let [Op::ScopedHold(command)] = request.ops.as_slice() else { return Err(invalid_scoped_hold()); };
-        if authority.is_none_or(|authority| authority.receipt_namespace != command.owner())
-            || request.canonical_request()? != Transact::scoped_hold(command.clone()).canonical_request()?
-            || request.request_digest.is_some()
-        {
-            return Err(invalid_scoped_hold());
-        }
-        Some(command)
-    } else { None };
     let receipt_namespace = request.receipt_namespace(
         authority.map(|authority| authority.receipt_namespace)
     );
@@ -38,11 +27,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         return Err(Anomaly::incorrect(ANCHOR_UNSUPPORTED, "Only an ordinary transaction may anchor its receipt at a place"));
     }
     let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;
-    if request.ops.iter().chain(&request.otherwise).any(|op| matches!(op, Op::Adapter { .. })) {
-        let (principal, submit) = request.adapter_submit().ok_or_else(adapter_resolve::adapter_shape)?;
-        if authority.is_some() || hold.is_some() || receipt_namespace.is_some() {
-            return Err(adapter_resolve::adapter_shape());
-        }
+    if let Some((principal, submit)) = request.adapter_submit() {
         return adapter_resolve::resolve_adapter(view, adapter_resolve::AdapterResolve {
             request, principal, submit, stored: stored.as_ref(), position, time, commit_ts, now,
             canonical_request: request.canonical_request()?, receipt_retention: adapter_receipt_retention,
@@ -105,16 +90,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     };
     let decision_time = now.max(cut.system_time);
     let scope = authority.map(|authority| authority.labels);
-    let result = if let Some(command) = hold {
-        let labels = scope.ok_or_else(invalid_scoped_hold)?;
-        let publication = scoped_publication(view, command, labels)?;
-        view.meta().check_scoped_hold(command, now, publication.as_ref(), &view.head.snapshot().addresses()).map(|()| {
-            let floor = view.head.catalog().fold().read_floor();
-            (Outcome::Then, vec![Effect::Meta(FoldMetaEffect::ScopedHold { command: command.clone(), observed_at: now, floor })])
-        })
-    } else {
-        decide_ops(view, claims, OpsDecisionInput { request, cut, sample: now, time: decision_time, features, scope })
-    };
+    let result = decide_ops(view, claims, OpsDecisionInput { request, cut, sample: now, time: decision_time, features, scope });
     let (outcome, effects) = match result {
         Ok(decision) => decision,
         Err(error) if error.code == db_writer::NEED_READS => return Err(error),
@@ -286,17 +262,4 @@ fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp) -> Re
         }
     }
     Ok(true)
-}
-
-/// A retained hold's publication row as the scope sees it at the hold's basis and valid time.
-fn scoped_publication(view: &View<'_>, command: &ScopedHoldCommand, labels: &LabelScope) -> Result<Option<StoredEvent>> {
-    let ScopedHoldCommand::Retain(hold) = command else { return Ok(None); };
-    let table = &hold.publication.table;
-    let cut = view.exact(hold.basis)?;
-    let Some(visibility) = view.meta().definition_at(table, cut.system_time)
-        .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.clone()) else {
-        return Ok(None);
-    };
-    let events = view.reads.point(table, view.head.snapshot().iids(table).of(&hold.publication.id))?;
-    Ok(rtdb_fold_persisted::history::scoped_publication_version(hold, events, cut.system_time, &visibility, labels).cloned())
 }

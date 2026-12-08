@@ -32,6 +32,7 @@ use fixtures::placed::TestCell;
 
 fn write(key: u8, title: &str, before: Option<Timestamp>) -> Transact {
     Transact {
+        adapter: None,
         request_digest: None,
         request_memory: None, anchor: Default::default(),
         key: vec![key; 16],

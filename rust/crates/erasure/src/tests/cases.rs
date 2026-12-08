@@ -120,6 +120,7 @@ macro_rules! writer_case_helpers {
 
         pub(super) fn request(key: u8, op: Op) -> Transact {
             Transact {
+                adapter: None,
                 request_digest: None,
                 request_memory: None, anchor: Default::default(),
                 key: vec![key; 16],

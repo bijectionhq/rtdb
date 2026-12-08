@@ -935,13 +935,15 @@ fn row_places(request: &Transact, head: &HeadState) -> Vec<Place> {
 /// Whether `request` does anything but row work: a definition, custody, a store, a source, an adapter submission or a
 /// branch. Home owns all of it.
 pub(super) fn home_only(request: &Transact) -> bool {
-    request.ops.iter().chain(&request.otherwise).any(|op| {
-        !matches!(op, Op::Put { .. } | Op::Delete { .. } | Op::DeletePlaced { .. } | Op::Erase { .. } | Op::ErasePlaced { .. })
-    })
+    request.adapter.is_some()
+        || request.ops.iter().chain(&request.otherwise).any(|op| {
+            !matches!(op, Op::Put { .. } | Op::Delete { .. } | Op::DeletePlaced { .. } | Op::Erase { .. } | Op::ErasePlaced { .. })
+        })
 }
 
 /// Whether home's own `request` may write a global record of the visible class (V6): anything but puts and deletes,
 /// since an erase masks.
 fn may_gate(request: &Transact) -> bool {
-    request.ops.iter().chain(&request.otherwise).any(|op| !matches!(op, Op::Put { .. } | Op::Delete { .. } | Op::DeletePlaced { .. }))
+    request.adapter.is_some()
+        || request.ops.iter().chain(&request.otherwise).any(|op| !matches!(op, Op::Put { .. } | Op::Delete { .. } | Op::DeletePlaced { .. }))
 }

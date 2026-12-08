@@ -1021,6 +1021,7 @@ impl Node {
         let database = self.server.node().catalog().database(catalog)?;
         let writer = database.serving().write();
         let request = Transact {
+            adapter: None,
             request_digest: None,
             request_memory: None, anchor: Default::default(),
             key: key.to_vec(),

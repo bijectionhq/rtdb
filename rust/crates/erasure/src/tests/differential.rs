@@ -54,7 +54,7 @@ impl Write {
             Write::Delete(id) => Op::Delete { table: docs(), ids: vec![EntityId::Integer(*id)], valid: None },
         };
         Transact {
-            request_digest: None, request_memory: None, anchor: Default::default(), key: vec![key; 16], require: vec![], window: Window::default(),
+            adapter: None, request_digest: None, request_memory: None, anchor: Default::default(), key: vec![key; 16], require: vec![], window: Window::default(),
             guards: vec![], ops: vec![op], otherwise: vec![], requires: vec![],
         }
     }

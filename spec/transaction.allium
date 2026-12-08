@@ -1,7 +1,9 @@
 -- allium: 3
 -- Transaction subsystem: connection-level begin, buffer, commit, rollback, access mode,
--- read basis, HistoryWindow checks, generic Guard::{Unchanged, Absent}, keyed retry receipts,
--- and definite apply-status outcomes (NOT_APPLIED | MAY_HAVE_APPLIED).
+-- read basis, typed RowEffect and CatalogEffect write resolution, HistoryWindow checks,
+-- generic Guard::{Unchanged, Absent}, keyed retry receipts, and definite apply-status outcomes
+-- (NOT_APPLIED | MAY_HAVE_APPLIED).
+-- Writer-only operations (version-level erase, adapter submissions) are typed apart from wire Op.
 -- Contains no route-advertisement rule and no wire/expression header.
 
 use "./history.allium" as history

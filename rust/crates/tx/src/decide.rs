@@ -312,6 +312,7 @@ mod tests {
             }],
             otherwise: Vec::new(),
             requires: Vec::new(),
+            adapter: None,
             request_digest: None,
             request_memory: None,
             anchor: Default::default(),

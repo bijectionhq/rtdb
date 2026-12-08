@@ -3,7 +3,7 @@ use std::sync::Arc;
 mod native_request;
 pub use native_request::native_transaction;
 
-use rtdb_tx::transact::{Guard, Op, Receipt, Transact, Window};
+use rtdb_tx::transact::{CatalogEffect, Guard, Op, Receipt, RowEffect, Transact, Window};
 use rtdb_tx::transaction_api::request::Anchor;
 use rtdb_tx::transaction_api::settlement::Outcome;
 use {
@@ -105,32 +105,33 @@ impl OrderedTransaction {
     }
 }
 
-/// Effects materialized against one admitted read and ready for writer submission, with the place their request is
-/// anchored at: `Home` at one shard, and across shards a place of the shard they resolved on, which routes the request
-/// to it (SHARD-v1 §3).
-pub struct ResolvedEffects(Vec<Op>, rtdb_value::id::Place);
+/// Typed catalog and row effects materialized against one admitted read and ready for writer submission, with the place
+/// their request is anchored at: `Home` at one shard, and across shards a place of the shard they resolved on, which
+/// routes the request to it (SHARD-v1 §3).
+pub struct ResolvedEffects(Vec<CatalogEffect>, Vec<RowEffect>, rtdb_value::id::Place);
 
-impl From<Vec<Op>> for ResolvedEffects {
-    fn from(ops: Vec<Op>) -> Self {
-        Self(ops, rtdb_value::id::Place::Home)
+impl From<(Vec<CatalogEffect>, Vec<RowEffect>)> for ResolvedEffects {
+    fn from((catalog_effects, row_effects): (Vec<CatalogEffect>, Vec<RowEffect>)) -> Self {
+        Self(catalog_effects, row_effects, rtdb_value::id::Place::Home)
     }
 }
 
 impl ResolvedEffects {
     /// These effects anchored at `anchor`, a place of the shard they resolved on (SHARD-v1 §3).
     pub fn anchored_at(self, anchor: rtdb_value::id::Place) -> Self {
-        Self(self.0, anchor)
+        Self(self.0, self.1, anchor)
     }
 
     /// The place their request is anchored at, where its receipt lives (SHARD-v1 §7).
     pub fn anchor(&self) -> rtdb_value::id::Place {
-        self.1
+        self.2
     }
 
     pub fn guarded(self, key: Vec<u8>, claim: Claim, fingerprint: [u8; 32], memory: &Arc<MemoryBudget>) -> Result<OrderedTransaction> {
+        let ops = self.0.into_iter().map(Op::from).chain(self.1.into_iter().map(Op::from)).collect();
         let mut request = Transact {
-            key, require: Vec::new(), window: Window::default(), guards: vec![Guard::Unchanged(claim)], ops: self.0,
-            otherwise: Vec::new(), requires: Vec::new(), request_digest: Some(fingerprint), request_memory: None, anchor: self.1,
+            key, require: Vec::new(), window: Window::default(), guards: vec![Guard::Unchanged(claim)], ops,
+            otherwise: Vec::new(), requires: Vec::new(), adapter: None, request_digest: Some(fingerprint), request_memory: None, anchor: self.2,
         };
         let bytes = request.canonical_request()?.as_bytes().len();
         request.request_memory = Some(memory.reserve(bytes)?);

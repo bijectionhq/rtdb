@@ -101,6 +101,7 @@ async fn the_placed_handle_reads_back_its_ordered_transaction_receipt() {
         guards: vec![],
         ops: vec![],
         otherwise: vec![],
+        adapter: None,
         request_digest: None,
         request_memory: None, anchor: Default::default(),
     }.into()).await.unwrap();

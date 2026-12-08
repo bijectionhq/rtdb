@@ -1601,7 +1601,8 @@ class ShellTests(unittest.TestCase):
              "let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections)? else {\n                        return Err(invalid(\"A transaction batch decodes to no transaction\"));",
              "let Some(TransactionRecord::Tx(tx)) = None::<TransactionRecord> else {\n                        return Err(invalid(\"A transaction batch decodes to no transaction\"));"),
             ("home's write that is not only puts and deletes may write a global record",
-             "fn may_gate(request: &Transact) -> bool {\n    request.ops", "fn may_gate(request: &Transact) -> bool {\n    false && request.ops"),
+             "fn may_gate(request: &Transact) -> bool {\n    request.adapter.is_some()\n        || request.ops",
+             "fn may_gate(request: &Transact) -> bool {\n    false && request.ops"),
             ("a transaction frame ships exactly when it gates shard grants or a shard's replay folds it",
              "rtdb_tx::log_entry::gates_shard_grants(&entry).unwrap_or(true)", "true"),
             ("a transaction frame ships exactly when it gates shard grants or a shard's replay folds it",
@@ -3776,8 +3777,8 @@ class ShellTests(unittest.TestCase):
             ("a placed delete never gates a grant",
              "| Op::Delete { .. } | Op::DeletePlaced { .. }))", "| Op::Delete { .. }))"),
             ("a session delete of a row with a known locality value lowers to DeletePlaced, else to Delete by _id",
-             "_ => ops.push(Op::DeletePlaced { table: table.clone(), rows: vec![row], valid: Some(valid) }),",
-             "_ => ops.push(Op::Delete { table: table.clone(), ids: vec![row.id], valid: Some(valid) }),"),
+             "_ => rows.push(RowEffect::DeletePlaced { table: table.clone(), rows: vec![row], valid: Some(valid) }),",
+             "_ => rows.push(RowEffect::Delete { table: table.clone(), ids: vec![row.id], valid: Some(valid) }),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

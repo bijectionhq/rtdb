@@ -152,7 +152,7 @@ impl Write {
         };
         Transact {
             key: [KEY_TAG, &self.txn.0.to_be_bytes()[..]].concat(), require: Vec::new(), window: Window::default(), guards,
-            ops: vec![put], otherwise, requires: Vec::new(), request_digest: None, request_memory: None,
+            ops: vec![put], otherwise, requires: Vec::new(), adapter: None, request_digest: None, request_memory: None,
             anchor: self.key().place,
         }
     }
@@ -186,7 +186,7 @@ pub fn declare_orders() -> Transact {
         ops: vec![Write_::Declare {
             table: orders().table, change: Declaration::Place(PlacementClass::PlaceBy { column: "customer".into() }),
         }],
-        otherwise: Vec::new(), requires: Vec::new(), request_digest: None, request_memory: None, anchor: Place::Home,
+        otherwise: Vec::new(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, anchor: Place::Home,
     }
 }
 

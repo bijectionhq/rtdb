@@ -534,6 +534,12 @@ pub(super) fn read_keys(
             Guard::Unchanged(_) => {}
         }
     }
+    if let Some((_, submit)) = request.adapter_submit() {
+        super::adapter_resolve::read_keys(lineage_keys, submit, &mut keys);
+        for table in submit.tables() {
+            constrained(meta, &table.table_ref(), &mut keys);
+        }
+    }
     for op in request.ops.iter().chain(&request.otherwise) {
         match op {
             Op::Put { table, rows: put, .. } => {
@@ -551,10 +557,6 @@ pub(super) fn read_keys(
                 keys.extend(ids.iter().filter_map(|id| written(table, id, None)));
                 constrained(meta, table, &mut keys);
             }
-            Op::EraseVersions { table, id, .. } => {
-                keys.extend(written(table, id, None));
-                constrained(meta, table, &mut keys);
-            }
             Op::ErasePlaced { table, rows: erased, .. } | Op::DeletePlaced { table, rows: erased, .. } => {
                 keys.extend(erased.iter().filter_map(|row| written(table, &row.id, Some(&row.locality))));
                 constrained(meta, table, &mut keys);
@@ -570,16 +572,7 @@ pub(super) fn read_keys(
             } => {
                 keys.insert(whole_table(table));
             }
-            Op::ScopedHold(ScopedHoldCommand::Retain(hold)) => {
-                keys.insert(point(&hold.publication.table, &hold.publication.id));
-            }
-            Op::Adapter { submit, .. } => {
-                super::adapter_resolve::read_keys(lineage_keys, submit, &mut keys);
-                for table in submit.tables() {
-                    constrained(meta, &table.table_ref(), &mut keys);
-                }
-            }
-            _ => {}
+            Op::Declare { .. } => {}
         }
     }
     keys

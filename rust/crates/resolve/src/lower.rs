@@ -16,7 +16,7 @@ use {
 use rtdb_fold_persisted::meta::IndexDefinition;
 use rtdb_format::derived::KindId;
 use rtdb_tx::{
-    transact::{Cell, Declaration, Op, PlacedEntity, Row, SideIndexDeclaration},
+    transact::{CatalogEffect, Cell, Declaration, PlacedEntity, Row, RowEffect, SideIndexDeclaration},
     transaction_api::submission::is_reserved_write_schema,
 };
 
@@ -49,18 +49,19 @@ pub(super) fn unnamed_entities(staged: &StagedWrite) -> Result<BTreeMap<TableRef
     Ok(unnamed)
 }
 
-/// The operations of `staged` in its order within each table, with the ids `ids` holds for the entities
-/// [`unnamed_entities`] listed. A valid-time bound at the write's system time is relative to the writer's.
-/// Side-index declarations and drops staged on `staged.index_changes()` lower to [`Op::Declare`] operations.
+/// The typed catalog and row effects of `staged` in its order within each table, with the ids `ids` holds for the
+/// entities [`unnamed_entities`] listed. A valid-time bound at the write's system time is relative to the writer's.
+/// Side-index declarations and drops staged on `staged.index_changes()` lower to [`CatalogEffect::Declare`] effects.
 /// A delete or an erase of an entity `localities` holds a locality value for, a row of a table placed by another column
-/// (SHARD-v1 §7), names it by `_id` and that value in an [`Op::DeletePlaced`] or an [`Op::ErasePlaced`], so the writer
-/// deletes or erases it at its place. A delete of a row the same write puts is named by `_id` alone: the writer keys it
-/// where the put keyed it.
+/// (SHARD-v1 §7), names it by `_id` and that value in a [`RowEffect::DeletePlaced`] or a [`RowEffect::ErasePlaced`], so
+/// the writer deletes or erases it at its place. A delete of a row the same write puts is named by `_id` alone: the
+/// writer keys it where the put keyed it.
 pub(super) fn session_ops(
     staged: &StagedWrite, ids: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>, localities: &BTreeMap<TableRef, BTreeMap<Iid, EntityId>>,
-) -> Result<Vec<Op>> {
+) -> Result<(Vec<CatalogEffect>, Vec<RowEffect>)> {
     let resolved_at = staged.tx_key().system_time;
-    let mut ops = Vec::new();
+    let mut catalog = Vec::new();
+    let mut rows = Vec::new();
     for ((table, name), change) in staged.index_changes() {
         let declaration = match change {
             Some(decl) if decl.kind == ORDERED_KIND => {
@@ -83,7 +84,7 @@ pub(super) fn session_ops(
             }),
             None => Declaration::DropIndex(name.clone()),
         };
-        ops.push(Op::Declare { table: table.clone(), change: declaration });
+        catalog.push(CatalogEffect::Declare { table: table.clone(), change: declaration });
     }
     for (table, write) in staged.tables() {
         if is_reserved_write_schema(&table.schema) {
@@ -98,10 +99,10 @@ pub(super) fn session_ops(
         let id_of = |iid: &Iid| named.get(iid).or_else(|| ids.get(table).and_then(|ids| ids.get(iid))).cloned()
             .ok_or_else(|| Anomaly::fault("rtdb.multi/session-identity", format!("A write to {table} names an entity by its iid alone")));
         if !write.placement().is_home() {
-            ops.push(Op::Declare { table: table.clone(), change: Declaration::Place(write.placement().clone()) });
+            catalog.push(CatalogEffect::Declare { table: table.clone(), change: Declaration::Place(write.placement().clone()) });
         }
         if !write.declared_columns().is_empty() {
-            ops.push(Op::Declare { table: table.clone(), change: Declaration::Schema(declared_schema(write.declared_columns())) });
+            catalog.push(CatalogEffect::Declare { table: table.clone(), change: Declaration::Schema(declared_schema(write.declared_columns())) });
         }
         for event in events {
             match event.operation {
@@ -111,9 +112,9 @@ pub(super) fn session_ops(
                     let cells = document.into_iter().filter(|(name, value)| name != "_id" && !matches!(value, Value::Undefined))
                         .map(|(name, value)| (name, Cell::Value(value))).collect();
                     let row = Row { id, valid: Some(valid), cells };
-                    match ops.last_mut() {
-                        Some(Op::Put { table: last, rows, if_absent: false }) if last == table => rows.push(row),
-                        _ => ops.push(Op::Put { table: table.clone(), rows: vec![row], if_absent: false }),
+                    match rows.last_mut() {
+                        Some(RowEffect::Put { table: last, rows: batch, if_absent: false }) if last == table => batch.push(row),
+                        _ => rows.push(RowEffect::Put { table: table.clone(), rows: vec![row], if_absent: false }),
                     }
                 }
                 StoredOperation::Delete => {
@@ -122,14 +123,14 @@ pub(super) fn session_ops(
                     match localities.get(table).and_then(|localities| localities.get(&event.iid)).cloned() {
                         Some(locality) => {
                             let row = PlacedEntity { id, locality };
-                            match ops.last_mut() {
-                                Some(Op::DeletePlaced { table: last, rows, valid: Some(last_valid) }) if last == table && *last_valid == valid => rows.push(row),
-                                _ => ops.push(Op::DeletePlaced { table: table.clone(), rows: vec![row], valid: Some(valid) }),
+                            match rows.last_mut() {
+                                Some(RowEffect::DeletePlaced { table: last, rows: batch, valid: Some(last_valid) }) if last == table && *last_valid == valid => batch.push(row),
+                                _ => rows.push(RowEffect::DeletePlaced { table: table.clone(), rows: vec![row], valid: Some(valid) }),
                             }
                         }
-                        None => match ops.last_mut() {
-                            Some(Op::Delete { table: last, ids, valid: Some(last_valid) }) if last == table && *last_valid == valid => ids.push(id),
-                            _ => ops.push(Op::Delete { table: table.clone(), ids: vec![id], valid: Some(valid) }),
+                        None => match rows.last_mut() {
+                            Some(RowEffect::Delete { table: last, ids, valid: Some(last_valid) }) if last == table && *last_valid == valid => ids.push(id),
+                            _ => rows.push(RowEffect::Delete { table: table.clone(), ids: vec![id], valid: Some(valid) }),
                         },
                     }
                 }
@@ -138,14 +139,14 @@ pub(super) fn session_ops(
                     match localities.get(table).and_then(|localities| localities.get(&event.iid)).cloned() {
                         Some(locality) => {
                             let row = PlacedEntity { id, locality };
-                            match ops.last_mut() {
-                                Some(Op::ErasePlaced { table: last, rows, permit_digest: None }) if last == table => rows.push(row),
-                                _ => ops.push(Op::ErasePlaced { table: table.clone(), rows: vec![row], permit_digest: None }),
+                            match rows.last_mut() {
+                                Some(RowEffect::ErasePlaced { table: last, rows: batch, permit_digest: None }) if last == table => batch.push(row),
+                                _ => rows.push(RowEffect::ErasePlaced { table: table.clone(), rows: vec![row], permit_digest: None }),
                             }
                         }
-                        None => match ops.last_mut() {
-                            Some(Op::Erase { table: last, ids, permit_digest: None }) if last == table => ids.push(id),
-                            _ => ops.push(Op::Erase { table: table.clone(), ids: vec![id], permit_digest: None }),
+                        None => match rows.last_mut() {
+                            Some(RowEffect::Erase { table: last, ids, permit_digest: None }) if last == table => ids.push(id),
+                            _ => rows.push(RowEffect::Erase { table: table.clone(), ids: vec![id], permit_digest: None }),
                         },
                     }
                 }
@@ -155,7 +156,7 @@ pub(super) fn session_ops(
             }
         }
     }
-    Ok(ops)
+    Ok((catalog, rows))
 }
 
 fn table_events(write: &TableWrite) -> Result<Vec<StoredEvent>> {
@@ -207,8 +208,9 @@ mod tests {
         let two = rtdb_keys::memory::lineage_keys().table(&docs()).of(&EntityId::Integer(2));
         assert_eq!(unnamed, BTreeMap::from([(docs(), BTreeSet::from([two]))]), "the deleted entity is named by iid alone");
         let ids = BTreeMap::from([(docs(), BTreeMap::from([(two, EntityId::Integer(2))]))]);
-        let ops = session_ops(&staged, &ids, &BTreeMap::new()).unwrap();
-        let [Op::Put { rows, .. }, Op::Delete { ids, valid: Some(deleted), .. }] = ops.as_slice() else { panic!("{ops:?}") };
+        let (catalog, ops) = session_ops(&staged, &ids, &BTreeMap::new()).unwrap();
+        assert!(catalog.is_empty(), "{catalog:?}");
+        let [RowEffect::Put { rows, .. }, RowEffect::Delete { ids, valid: Some(deleted), .. }] = ops.as_slice() else { panic!("{ops:?}") };
         assert_eq!(rows[0].id, EntityId::Integer(1));
         assert!(!rows[0].cells.contains_key("_id"));
         assert_eq!(rows[0].valid, Some(ValidTime::new(ValidTimeBound::TransactionMicros(0), ValidTimeBound::Instant(Timestamp(5_000))).unwrap()));
@@ -241,16 +243,18 @@ mod tests {
         buffer.declare_placement(orders.clone(), class.clone()).unwrap();
         let order = StructFields::from([("_id".into(), Value::I64(1)), ("customer".into(), Value::Utf8("acme".into()))]);
         buffer.put(orders.clone(), order, Interval::new(now, Timestamp::MAX).unwrap()).unwrap();
-        let ops = session_ops(&buffer.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
-        let [Op::Declare { change: Declaration::Place(placed), .. }, Op::Declare { change: Declaration::Schema(_), .. }, Op::Put { rows, .. }] = ops.as_slice()
-        else { panic!("{ops:?}") };
+        let (catalog, ops) = session_ops(&buffer.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
+        let [CatalogEffect::Declare { change: Declaration::Place(placed), .. }, CatalogEffect::Declare { change: Declaration::Schema(_), .. }] = catalog.as_slice()
+        else { panic!("{catalog:?}") };
+        let [RowEffect::Put { rows, .. }] = ops.as_slice() else { panic!("{ops:?}") };
         assert_eq!(placed, &class);
         assert_eq!(rows[0].id, EntityId::Integer(1));
 
         let mut home = self::buffer(now);
         home.put(docs(), StructFields::from([("_id".into(), Value::I64(1))]), Interval::new(now, Timestamp::MAX).unwrap()).unwrap();
-        let ops = session_ops(&home.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
-        assert!(matches!(ops.as_slice(), [Op::Put { .. }]), "an undeclared table declares no placement: {ops:?}");
+        let (catalog, ops) = session_ops(&home.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
+        assert!(catalog.is_empty(), "an undeclared table declares no placement: {catalog:?}");
+        assert!(matches!(ops.as_slice(), [RowEffect::Put { .. }]), "an undeclared table declares no placement: {ops:?}");
     }
 
     #[test]
@@ -270,10 +274,11 @@ mod tests {
             (orders.clone(), BTreeMap::from([(placed, EntityId::Integer(1))])), (docs(), BTreeMap::from([(home, EntityId::Integer(2))])),
         ]);
         let localities = BTreeMap::from([(orders.clone(), BTreeMap::from([(placed, EntityId::String("acme".into()))]))]);
-        let ops = session_ops(&staged, &ids, &localities).unwrap();
-        assert!(ops.iter().any(|op| matches!(op, Op::ErasePlaced { table, rows, permit_digest: None }
+        let (catalog, ops) = session_ops(&staged, &ids, &localities).unwrap();
+        assert!(catalog.is_empty(), "{catalog:?}");
+        assert!(ops.iter().any(|op| matches!(op, RowEffect::ErasePlaced { table, rows, permit_digest: None }
             if *table == orders && rows == &[PlacedEntity { id: EntityId::Integer(1), locality: EntityId::String("acme".into()) }])), "{ops:?}");
-        assert!(ops.iter().any(|op| matches!(op, Op::Erase { table, ids, permit_digest: None } if *table == docs() && ids == &[EntityId::Integer(2)])),
+        assert!(ops.iter().any(|op| matches!(op, RowEffect::Erase { table, ids, permit_digest: None } if *table == docs() && ids == &[EntityId::Integer(2)])),
             "a home table's erase names its id: {ops:?}");
     }
 
@@ -295,11 +300,12 @@ mod tests {
             (orders.clone(), BTreeMap::from([(placed, EntityId::Integer(1))])), (docs(), BTreeMap::from([(home, EntityId::Integer(2))])),
         ]);
         let localities = BTreeMap::from([(orders.clone(), BTreeMap::from([(placed, EntityId::String("acme".into()))]))]);
-        let ops = session_ops(&staged, &ids, &localities).unwrap();
+        let (catalog, ops) = session_ops(&staged, &ids, &localities).unwrap();
+        assert!(catalog.is_empty(), "{catalog:?}");
         let literal = ValidTime::Literal(valid);
-        assert!(ops.iter().any(|op| matches!(op, Op::DeletePlaced { table, rows, valid: Some(deleted) }
+        assert!(ops.iter().any(|op| matches!(op, RowEffect::DeletePlaced { table, rows, valid: Some(deleted) }
             if *table == orders && *deleted == literal && rows == &[PlacedEntity { id: EntityId::Integer(1), locality: EntityId::String("acme".into()) }])), "{ops:?}");
-        assert!(ops.iter().any(|op| matches!(op, Op::Delete { table, ids, valid: Some(deleted) } if *table == docs() && *deleted == literal && ids == &[EntityId::Integer(2)])),
+        assert!(ops.iter().any(|op| matches!(op, RowEffect::Delete { table, ids, valid: Some(deleted) } if *table == docs() && *deleted == literal && ids == &[EntityId::Integer(2)])),
             "a home table's delete names its id: {ops:?}");
     }
 
@@ -326,9 +332,10 @@ mod tests {
             generation: 0,
             spec: vec![1],
         }).unwrap();
-        let ops = session_ops(&buffer.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
+        let (ops, rows) = session_ops(&buffer.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
+        assert!(rows.is_empty(), "{rows:?}");
         assert_eq!(ops.len(), 2);
-        let Op::Declare { table, change: Declaration::SideIndex(side) } = &ops[0] else { panic!("{ops:?}") };
+        let CatalogEffect::Declare { table, change: Declaration::SideIndex(side) } = &ops[0] else { panic!("{ops:?}") };
         assert_eq!(table, &docs());
         assert_eq!(side, &SideIndexDeclaration {
             name: "body_text".into(),
@@ -337,7 +344,7 @@ mod tests {
             partition_columns: Vec::new(),
             spec: vec![1, 0, 1],
         });
-        let Op::Declare { table, change: Declaration::Index(index) } = &ops[1] else { panic!("{ops:?}") };
+        let CatalogEffect::Declare { table, change: Declaration::Index(index) } = &ops[1] else { panic!("{ops:?}") };
         assert_eq!(table, &docs());
         assert_eq!(index, &IndexDefinition {
             name: "docs_key".into(),
@@ -347,8 +354,9 @@ mod tests {
 
         let mut dropping = self::buffer(now);
         dropping.drop_index(docs(), "body_text".into());
-        let ops = session_ops(&dropping.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
-        let [Op::Declare { table, change: Declaration::DropIndex(name) }] = ops.as_slice() else { panic!("{ops:?}") };
+        let (ops, rows) = session_ops(&dropping.stage().unwrap(), &BTreeMap::new(), &BTreeMap::new()).unwrap();
+        assert!(rows.is_empty(), "{rows:?}");
+        let [CatalogEffect::Declare { table, change: Declaration::DropIndex(name) }] = ops.as_slice() else { panic!("{ops:?}") };
         assert_eq!((table, name.as_str()), (&docs(), "body_text"));
     }
 }

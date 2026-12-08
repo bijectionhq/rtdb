@@ -230,88 +230,106 @@ impl<'a> Candidate<'a> {
         self.own.entry((table.clone(), id.clone())).or_default()
     }
 
-    pub(super) fn execute(&mut self, ops: &[Op], request_key: &[u8]) -> Result<()> {
+    pub(super) fn execute(&mut self, ops: &[Op], _request_key: &[u8]) -> Result<()> {
+        let cut = self.terms();
+        for op in ops {
+            self.execute_op(op, cut)?;
+        }
+        self.fold_tallies()
+    }
+
+    pub(super) fn execute_adapter(&mut self, ops: &[super::adapter_resolve::LoweredOp], _request_key: &[u8]) -> Result<()> {
         let cut = self.terms();
         for op in ops {
             match op {
-                Op::Put { table, rows, if_absent } => {
-                    let definition = self.write_definition(table)?;
-                    for row in rows {
-                        let (valid, cells, expires_at) = self.put_cells(table, &definition, row)?;
-                        self.key_placed(table, &row.id, Some(&cells))?;
-                        if *if_absent && self.present(table, &row.id, valid)? {
-                            return Err(conflict("rtdb/already-present", "The put overlaps an existing row"));
-                        }
-                        self.write(table, row.id.clone(), valid, Some((cells, expires_at)))?;
-                    }
-                }
-                Op::Delete { table, ids, valid } => {
-                    let definition = self.write_definition(table)?;
-                    if definition.visibility.is_some() && !valid.is_some_and(ValidTime::is_literal) {
-                        return Err(labelled_time_error());
-                    }
-                    let valid = effective_valid(*valid, cut.system_time)?;
-                    for id in ids {
-                        let placed = self.key_placed_delete(table, id, None)?;
-                        self.authorize_write(table, id, valid, &definition, None)?;
-                        if let Some(iid) = placed {
-                            self.delete_at(table, id.clone(), iid, valid)?;
-                            continue;
-                        }
-                        self.write(table, id.clone(), valid, None)?;
-                    }
-                }
-                Op::DeletePlaced { table, rows, valid } => {
-                    let definition = self.write_definition(table)?;
-                    if definition.visibility.is_some() && !valid.is_some_and(ValidTime::is_literal) {
-                        return Err(labelled_time_error());
-                    }
-                    let valid = effective_valid(*valid, cut.system_time)?;
-                    for row in rows {
-                        let placed = self.key_placed_delete(table, &row.id, Some(&row.locality))?;
-                        self.authorize_write(table, &row.id, valid, &definition, None)?;
-                        match placed {
-                            Some(iid) => self.delete_at(table, row.id.clone(), iid, valid)?,
-                            None => self.write(table, row.id.clone(), valid, None)?,
-                        }
-                    }
-                }
-                Op::Erase { table, ids, .. } => {
-                    let definition = self.erase_definition(table)?;
-                    for id in ids {
-                        self.key_placed_erase(table, id, None)?;
-                        self.erase_entity(table, id, &definition)?;
-                    }
-                }
-                Op::ErasePlaced { table, rows, .. } => {
-                    let definition = self.erase_definition(table)?;
-                    for row in rows {
-                        self.key_placed_erase(table, &row.id, Some(&row.locality))?;
-                        self.erase_entity(table, &row.id, &definition)?;
-                    }
-                }
-                Op::EraseVersions { table, id, versions, .. } => {
+                super::adapter_resolve::LoweredOp::Op(op) => self.execute_op(op, cut)?,
+                super::adapter_resolve::LoweredOp::EraseVersions { table, id, versions, .. } => {
                     self.erase_definition(table)?;
                     self.remember(table, id)?;
                     let iid = self.view.reads.entity_iid(table, id)?;
-                    self.effects.push(Effect::EraseVersions { table: table.clone(), id: id.clone(), iid, versions: versions.clone() });
+                    self.effects.push(Effect::EraseVersions {
+                        table: table.clone(),
+                        id: id.clone(),
+                        iid,
+                        versions: versions.clone(),
+                    });
                     self.touched.insert(table.clone());
                 }
-                Op::Declare { table, change: Declaration::Place(class) } => {
-                    self.require_unrestricted()?;
-                    validate_table(table)?;
-                    self.place(table, class)?;
-                }
-                Op::Declare { table, change } => {
-                    self.require_unrestricted()?;
-                    self.fold_tallies()?;
-                    self.declare(table, change)?;
-                }
-                Op::ScopedHold(_) => return Err(invalid_scoped_hold()),
-                Op::Adapter { .. } => return Err(super::adapter_resolve::adapter_shape()),
             }
         }
         self.fold_tallies()
+    }
+
+    fn execute_op(&mut self, op: &Op, cut: Cut) -> Result<()> {
+        match op {
+            Op::Put { table, rows, if_absent } => {
+                let definition = self.write_definition(table)?;
+                for row in rows {
+                    let (valid, cells, expires_at) = self.put_cells(table, &definition, row)?;
+                    self.key_placed(table, &row.id, Some(&cells))?;
+                    if *if_absent && self.present(table, &row.id, valid)? {
+                        return Err(conflict("rtdb/already-present", "The put overlaps an existing row"));
+                    }
+                    self.write(table, row.id.clone(), valid, Some((cells, expires_at)))?;
+                }
+            }
+            Op::Delete { table, ids, valid } => {
+                let definition = self.write_definition(table)?;
+                if definition.visibility.is_some() && !valid.is_some_and(ValidTime::is_literal) {
+                    return Err(labelled_time_error());
+                }
+                let valid = effective_valid(*valid, cut.system_time)?;
+                for id in ids {
+                    let placed = self.key_placed_delete(table, id, None)?;
+                    self.authorize_write(table, id, valid, &definition, None)?;
+                    if let Some(iid) = placed {
+                        self.delete_at(table, id.clone(), iid, valid)?;
+                        continue;
+                    }
+                    self.write(table, id.clone(), valid, None)?;
+                }
+            }
+            Op::DeletePlaced { table, rows, valid } => {
+                let definition = self.write_definition(table)?;
+                if definition.visibility.is_some() && !valid.is_some_and(ValidTime::is_literal) {
+                    return Err(labelled_time_error());
+                }
+                let valid = effective_valid(*valid, cut.system_time)?;
+                for row in rows {
+                    let placed = self.key_placed_delete(table, &row.id, Some(&row.locality))?;
+                    self.authorize_write(table, &row.id, valid, &definition, None)?;
+                    match placed {
+                        Some(iid) => self.delete_at(table, row.id.clone(), iid, valid)?,
+                        None => self.write(table, row.id.clone(), valid, None)?,
+                    }
+                }
+            }
+            Op::Erase { table, ids, .. } => {
+                let definition = self.erase_definition(table)?;
+                for id in ids {
+                    self.key_placed_erase(table, id, None)?;
+                    self.erase_entity(table, id, &definition)?;
+                }
+            }
+            Op::ErasePlaced { table, rows, .. } => {
+                let definition = self.erase_definition(table)?;
+                for row in rows {
+                    self.key_placed_erase(table, &row.id, Some(&row.locality))?;
+                    self.erase_entity(table, &row.id, &definition)?;
+                }
+            }
+            Op::Declare { table, change: Declaration::Place(class) } => {
+                self.require_unrestricted()?;
+                validate_table(table)?;
+                self.place(table, class)?;
+            }
+            Op::Declare { table, change } => {
+                self.require_unrestricted()?;
+                self.fold_tallies()?;
+                self.declare(table, change)?;
+            }
+        }
+        Ok(())
     }
 
     /// A put's valid interval, its stored cells (with `_id` and the written basis), and when the table's TTL expires it.

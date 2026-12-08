@@ -230,7 +230,7 @@ impl Placed {
         let key = self.keys.fetch_add(1, Ordering::Relaxed).to_be_bytes().repeat(2);
         let request = Transact {
             key, require: Vec::new(), window: Window { not_before: None, before: None, not_after: None }, guards: Vec::new(), ops,
-            otherwise: Vec::new(), requires: Vec::new(), request_digest: None, request_memory: None, anchor: Default::default(),
+            otherwise: Vec::new(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, anchor: Default::default(),
         };
         self.serving(name).write().transact(request.into(), &CancellationToken::new()).await.unwrap().into_kernel_receipt()
     }

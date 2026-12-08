@@ -1,4 +1,3 @@
-use rtdb_fold_persisted::scoped_hold::ScopedHoldCommand;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
@@ -50,6 +49,14 @@ pub struct Window {
     pub not_after: Option<Timestamp>,
 }
 
+/// An `rtdb.data.v1` typed-table submission carried as its own typed arm on [`Transact`],
+/// separate from ordinary row/catalog operations.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AdapterSubmission {
+    pub principal: [u8; 32],
+    pub submit: crate::adapter_request::Submit,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Transact {
     pub key: Vec<u8>,
@@ -61,6 +68,8 @@ pub struct Transact {
     pub otherwise: Vec<Op>,
     #[serde(default)]
     pub requires: Vec<Guard>,
+    #[serde(default)]
+    pub adapter: Option<AdapterSubmission>,
     #[serde(skip)]
     pub request_digest: Option<[u8; 32]>,
     #[serde(skip)]
@@ -78,38 +87,37 @@ pub const ANCHOR_UNSUPPORTED: &str = "rtdb.place/anchor-unsupported";
 const ANCHOR_CANONICAL: &[u8] = b"\xffrtdb.place.anchor.v1\0";
 
 impl Transact {
-    /// The principal and submission of a single adapter operation.
+    /// The principal and submission of an adapter transaction.
     pub fn adapter_submit(&self) -> Option<(&[u8; 32], &crate::adapter_request::Submit)> {
-        match self.ops.as_slice() {
-            [Op::Adapter { principal, submit }] => Some((principal, submit)),
-            _ => None,
-        }
+        self.adapter.as_ref().map(|submission| (&submission.principal, &submission.submit))
     }
 
-    /// The transaction an adapter submission by `principal` resolves as: its one operation, under its principal-scoped receipt key.
+    /// The transaction an adapter submission by `principal` resolves as, under its principal-scoped receipt key.
     pub fn adapter(principal: [u8; 32], submit: crate::adapter_request::Submit) -> Self {
         Self {
             key: crate::adapter_request::receipt_key(&principal, &submit.retry_key),
             require: Vec::new(),
             window: Window::default(),
             guards: Vec::new(),
-            ops: vec![Op::Adapter { principal, submit }],
+            ops: Vec::new(),
             otherwise: Vec::new(),
             requires: Vec::new(),
+            adapter: Some(AdapterSubmission { principal, submit }),
             request_digest: None,
             request_memory: None, anchor: Default::default(),
         }
     }
 
-    /// Whether the request only validates: no operations in either arm. It answers at
-    /// the acquired basis and publishes no record.
+    /// Whether the request only validates: no adapter submission and no operations in either arm.
+    /// It answers at the acquired basis and publishes no record.
     pub fn validates_only(&self) -> bool {
-        self.otherwise.is_empty() && self.ops.is_empty()
+        self.adapter.is_none() && self.otherwise.is_empty() && self.ops.is_empty()
     }
 
     /// An ordinary write, including a session write carrying its pre-resolution intent fingerprint.
     pub fn is_row_or_catalog_write(&self) -> bool {
-        !self.validates_only()
+        self.adapter.is_none()
+            && !self.validates_only()
             && self.ops.iter().chain(&self.otherwise).all(|op| matches!(op, Op::Put { .. } | Op::Delete { .. } | Op::Declare { .. }))
     }
 
@@ -159,34 +167,20 @@ impl Transact {
 
     /// The tables the request's ops write rows into: those whose level-0 backlog weighs on its admission.
     pub fn tables(&self) -> BTreeSet<TableRef> {
-        self.ops.iter().filter_map(|op| match op {
+        self.ops.iter().map(|op| match op {
             Op::Put { table, .. } | Op::Delete { table, .. } | Op::Erase { table, .. }
-            | Op::ErasePlaced { table, .. } | Op::DeletePlaced { table, .. } | Op::Declare { table, .. }
-            | Op::EraseVersions { table, .. } => Some(table.clone()),
-            _ => None,
+            | Op::ErasePlaced { table, .. } | Op::DeletePlaced { table, .. } | Op::Declare { table, .. } => table.clone(),
         }).chain(self.adapter_submit().into_iter().flat_map(|(_, submit)| submit.tables().into_iter().map(|table| table.table_ref())))
             .collect()
     }
 
     pub fn uses_erasure(&self) -> bool {
-        self.ops.iter().chain(&self.otherwise).any(|op| matches!(op, Op::Erase { .. } | Op::ErasePlaced { .. } | Op::EraseVersions { .. }))
+        self.ops.iter().chain(&self.otherwise).any(|op| matches!(op, Op::Erase { .. } | Op::ErasePlaced { .. }))
             || self.adapter_submit().is_some_and(|(_, submit)| submit.erases())
     }
 
     pub fn receipt_namespace(&self, scope: Option<[u8; 32]>) -> Option<[u8; 32]> {
         scope
-    }
-
-    pub fn scoped_hold(command: ScopedHoldCommand) -> Self {
-        let mut hash = Sha256::new();
-        hash.update(b"rtdb/v1/projected-hold\0");
-        hash.update(command.id());
-        hash.update([u8::from(matches!(&command, ScopedHoldCommand::Release { .. }))]);
-        Self {
-            key: hash.finalize().to_vec(), require: Vec::new(), window: Window::default(), guards: Vec::new(),
-            ops: vec![Op::ScopedHold(command)], otherwise: Vec::new(), requires: Vec::new(),
-            request_digest: None, request_memory: None, anchor: Default::default(),
-        }
     }
 }
 
@@ -303,6 +297,44 @@ pub struct Row {
     pub cells: StructFields<Cell>,
 }
 
+/// Typed row mutation effect produced by write resolution (Pass E §2, §3.6).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum RowEffect {
+    Put { table: TableRef, rows: Vec<Row>, if_absent: bool },
+    Delete { table: TableRef, ids: Vec<EntityId>, valid: Option<ValidTime> },
+    DeletePlaced { table: TableRef, rows: Vec<PlacedEntity>, valid: Option<ValidTime> },
+    Erase { table: TableRef, ids: Vec<EntityId>, permit_digest: Option<[u8; 32]> },
+    ErasePlaced { table: TableRef, rows: Vec<PlacedEntity>, permit_digest: Option<[u8; 32]> },
+}
+
+/// Typed catalog mutation effect produced by write resolution (Pass E §2, §3.6).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum CatalogEffect {
+    Declare { table: TableRef, change: Declaration },
+}
+
+impl From<RowEffect> for Op {
+    fn from(effect: RowEffect) -> Self {
+        match effect {
+            RowEffect::Put { table, rows, if_absent } => Self::Put { table, rows, if_absent },
+            RowEffect::Delete { table, ids, valid } => Self::Delete { table, ids, valid },
+            RowEffect::DeletePlaced { table, rows, valid } => Self::DeletePlaced { table, rows, valid },
+            RowEffect::Erase { table, ids, permit_digest } => Self::Erase { table, ids, permit_digest },
+            RowEffect::ErasePlaced { table, rows, permit_digest } => Self::ErasePlaced { table, rows, permit_digest },
+        }
+    }
+}
+
+impl From<CatalogEffect> for Op {
+    fn from(effect: CatalogEffect) -> Self {
+        match effect {
+            CatalogEffect::Declare { table, change } => Self::Declare { table, change },
+        }
+    }
+}
+
+/// Row and catalog operations of an ordinary transaction request; writer-only operations
+/// (`EraseVersions`, `AdapterSubmission`) cannot be represented here.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Op {
     Put { table: TableRef, rows: Vec<Row>, if_absent: bool },
@@ -314,20 +346,6 @@ pub enum Op {
         permit_digest: Option<[u8; 32]>,
     },
     Declare { table: TableRef, change: Declaration },
-    ScopedHold(ScopedHoldCommand),
-    /// An `rtdb.data.v1` submission by the authenticated `principal`: the request's only operation, resolved by
-    /// [`adapter_resolve::resolve_adapter`] against the prefetched view and never executed as an operation.
-    Adapter { principal: [u8; 32], submit: crate::adapter_request::Submit },
-    /// Erases exactly the stored versions of `id`'s row of `table` that `versions` names, each by its system time and
-    /// event ordinal: how an erase by unit lowers. Each reads as a tombstone over its own valid-time slice from then
-    /// on, and every other version of the row stays as it was. `permit_digest` is as in [`Op::Erase`].
-    #[serde(deserialize_with = "reject_native_operation")]
-    EraseVersions {
-        table: TableRef,
-        id: EntityId,
-        versions: Vec<rtdb_fold_core::erasure::EraseMark>,
-        permit_digest: Option<[u8; 32]>,
-    },
     /// Erases rows of a table placed by a column other than `_id`, each named by its `_id` and the locality value that
     /// places it (SHARD-v1 §7), as [`Op::Erase`] erases a home table's rows by `_id`. `permit_digest` is as there.
     ErasePlaced {
@@ -350,14 +368,6 @@ pub enum Op {
 pub struct PlacedEntity {
     pub id: EntityId,
     pub locality: EntityId,
-}
-
-fn reject_native_operation<'de, D: serde::Deserializer<'de>, T>(_: D) -> std::result::Result<T, D::Error> {
-    Err(serde::de::Error::custom("A writer-only operation cannot be decoded from a request"))
-}
-
-fn invalid_scoped_hold() -> Anomaly {
-    Anomaly::incorrect("rtdb/scoped-hold", "Projected retention requires the exact verified scope")
 }
 
 /// One side-index declaration submitted to the writer; the writer stamps the declaring transaction's

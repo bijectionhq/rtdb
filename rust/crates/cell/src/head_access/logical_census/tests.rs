@@ -48,7 +48,7 @@ impl Fixture {
 
 fn request(key: u8, op: Op) -> Transact {
     Transact {
-        request_digest: None, request_memory: None, anchor: Default::default(), key: vec![key; 16],
+        adapter: None, request_digest: None, request_memory: None, anchor: Default::default(), key: vec![key; 16],
         require: vec![], window: Window::default(), guards: vec![], ops: vec![op], otherwise: vec![], requires: vec![],
     }
 }
