@@ -2438,6 +2438,15 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - maps-to: SHARD-v1 V6.
 - mutation-controls: `shells/home-resume.json` forbid `a resumed home rebuilds its shipped globals only from its log's frames, never by a later restore`, with a mutant that puts the function back.
 
+## SHARD-v1 follow-ups after 69d4bd95b5, 4f0917ba74, 9218f27e40 and b65f75c04e (RT-C)
+
+- status: claimed RT-C 2026-12-08 06:28
+- cause: three SHARD source fixes closed findings and questions the proofs had recorded: `fresh_across` answers only among reals at or below its checked bound (4f0917ba74); `ShardReads::every_shard` comes from placement and `provable_through` is 0 over a shard no writer serves (9218f27e40, with the feed's regression b65f75c04e); home refuses a home-only write anchored at another shard's place definitely, before any `Moved` (69d4bd95b5).
+- files: `verification/rtdb/RTDB/Multi/MarkerBasis.lean` (the finding `a_marker_basis_read_across_shards_can_answer_above_what_it_waited_for` becomes a law, the unclamped answer an ablation), `verification/rtdb/RTDB/Multi/ShardedServing.lean` (`Wellplaced.rangedRun` becomes a theorem over the placement-based set; reads and the merged feed refuse a placed owner without a reader; `provable_through` is 0 over an unserved shard), `verification/rtdb/RTDB/Multi/WriteKinds.lean` (`a_home_only_write_anchored_off_home_is_admitted_nowhere` becomes the definite refusal at home, the reroute loop an ablation), `verification/rtdb/TRACE.md`.
+- obligation: (a) `fresh_across` answers at or below `checked = max(marker, v_r)`, at or above `v_r`, at no marker, and every touched shard checked complete through `checked` is complete through the answer; (b) `every_shard` is home plus every shard the placement map gives a range, so every place's owner is in it whatever runs here; a fresh read or the merged feed over it refuses `SHARD_INCOMPLETE` for a placed owner without a reader, and `provable_through` over a set holding a shard no writer serves is 0; (c) home refuses a home-only write anchored at a place another shard owns with the definite `SHARD_HOME_ONLY_ANCHOR_ELSEWHERE` on its first attempt, before any `Moved`, whatever the reroutes left; a non-home shard still moves a home-only write to home.
+- maps-to: SHARD-v1 §3, §4, V5, A7; shells `fresh-read.json`, `sharded-serving.json`, `write-kinds.json`, `refused-holes.json`.
+- mutation-controls: the shell mutants of the source commits; Lean ablations: the unclamped fold, every shard read from the running readers, the unguarded `provable_through`, the `Moved` reroute of a home-only write.
+
 ## SHARD-v1 §8 trim: the three run premises of the 2U bound closed in code (trim-premises lane)
 
 - status: todo
