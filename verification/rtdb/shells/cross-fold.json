@@ -1,0 +1,42 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "outside a multiplexed log a cross-shard record is refused before the frame's stream is read and its witness folds": "if\\s*let\\s*Record::Shard\\(record\\)\\s*=\\s*&entry\\.record\\s*&&\\s*!matches!\\(record,\\s*ShardRecord::Place\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Adopted\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*&&\\s*!\\(self\\.multiplexed\\s*&&\\s*\\(cross_shard\\(record\\)\\s*\\|\\|\\s*stage_2\\(record\\)\\)\\)\\s*\\{\\s*return\\s*Err\\(record\\.unsupported\\(\\)\\);\\s*\\}\\s*let\\s*frame_version\\s*=\\s*self\\.read_stream\\(lsn,\\s*&entry\\)\\?;\\s*for\\s*rtdb_log::FoldedWitness",
+        "the cross-shard records are the Slot, the Settle, the Apply and the Void": "fn\\s*cross_shard\\(record:\\s*&ShardRecord\\)\\s*->\\s*bool\\s*\\{\\s*matches!\\(record,\\s*ShardRecord::Slot\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Settle\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Apply\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Void\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*\\}",
+        "a Slot, a Settle and a Void fold nothing, and an Apply folds its share at its slot unless a root holds its own frame": "Record::Shard\\(ShardRecord::Slot\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Settle\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Void\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*\\}\\s*Record::Shard\\(ShardRecord::Apply\\s*\\{\\s*slot,\\s*share\\s*\\}\\)\\s*=>\\s*\\{\\s*if\\s*!self\\.rooted\\(frame_version\\)\\s*\\{\\s*let\\s*own\\s*=\\s*match\\s*self\\.scope\\s*\\{\\s*FoldScope::Home\\s*=>\\s*ShardId::HOME,\\s*FoldScope::Shard\\(shard\\)\\s*=>\\s*shard,\\s*\\};\\s*let\\s*record\\s*=\\s*crate::log_entry::share_for\\(share,\\s*self\\.transactions\\.head\\(\\),\\s*own\\)\\?;\\s*receipt\\s*=\\s*self\\.transactions\\.apply\\(\\*slot,\\s*record\\)\\?;\\s*\\}\\s*\\}",
+        "an adopted Apply is held at its giver frame's version and folds its share at its slot": "Record::Shard\\(ShardRecord::Apply\\s*\\{\\s*slot,\\s*share\\s*\\}\\)\\s*=>\\s*Some\\(\\(held,\\s*Version\\(\\*slot\\),\\s*crate::log_entry::share_transaction\\(share\\)\\?\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "a Slot, a Settle and a Void mask nothing, and an Apply masks as its share's transaction does": "pub\\(crate\\)\\s*fn\\s*masking\\(record:\\s*&Record\\)\\s*->\\s*Result<bool>\\s*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?Record::Shard\\(ShardRecord::Slot\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Settle\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Void\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*false,\\s*Record::Shard\\(ShardRecord::Apply\\s*\\{\\s*share,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*share_transaction\\(share\\)\\?;\\s*tx\\.effects\\(\\)\\.iter\\(\\)\\.any\\(effect_masks\\)\\s*\\}",
+        "a transaction's batch masks by its effects, as an Apply's share does": "<rtdb_fold_persisted::sections::TxBatch\\s*as\\s*Schema>::NAME\\s*=>\\s*\\{\\s*let\\s*batch:\\s*rtdb_fold_persisted::sections::TxBatch\\s*=\\s*section\\.decode\\(\\)\\?;\\s*let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*TransactionRecord::decode\\(&batch\\.payload\\)\\?;\\s*if\\s*tx\\.effects\\(\\)\\.iter\\(\\)\\.any\\(effect_masks\\)\\s*\\{\\s*return\\s*Ok\\(true\\);\\s*\\}\\s*\\}",
+        "a Slot, a Settle and a Void commit nothing beyond erasure, and an Apply commits as its share's transaction does": "pub\\s*fn\\s*commits_beyond_erasure\\(entry:\\s*&Entry<Record>\\)\\s*->\\s*Result<bool>\\s*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*TransactionRecord::decode\\(&batch\\.payload\\)\\?;\\s*if\\s*tx_commits_beyond_erasure\\(&tx\\)\\s*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?Record::Shard\\(ShardRecord::Slot\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Settle\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Void\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*false,\\s*Record::Shard\\(ShardRecord::Apply\\s*\\{\\s*share,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*share_transaction\\(share\\)\\?;\\s*tx_commits_beyond_erasure\\(&tx\\)\\s*\\}",
+        "a share that is not one resolved transaction is refused share-invalid, and the share a participant folds is decoded so": "pub\\s*fn\\s*share_transaction\\(share:\\s*&\\[u8\\]\\)\\s*->\\s*Result<TransactionRecord>\\s*\\{\\s*TransactionRecord::decode\\(share\\)\\s*\\.map_err\\(\\|_\\|\\s*Anomaly::incorrect\\(SHARD_SHARE_INVALID,\\s*\\\"[^\\\"]*\\\"\\)\\)\\s*\\}[\\s\\S]*?pub\\s*fn\\s*share_for\\((?:(?!\\n\\}\\n)[\\s\\S])*?\\{\\s*let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*share_transaction\\(share\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer.rs"
+      ],
+      "require": {
+        "a shard writer folds an Apply's share at its slot": "Record::Shard\\(ShardRecord::Apply\\s*\\{\\s*slot,\\s*share\\s*\\}\\)\\s*=>\\s*Some\\(\\(Version\\(\\*slot\\),\\s*rtdb_tx::log_entry::share_for\\(share,\\s*head,\\s*own\\)\\?\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/exact.rs"
+      ],
+      "require": {
+        "an exact read places an Apply at its slot and folds its share there": "Record::Shard\\(ShardRecord::Apply\\s*\\{\\s*slot,\\s*share\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s*record\\s*=\\s*rtdb_tx::log_entry::share_for\\(share,\\s*state\\.head\\(\\),\\s*own\\)\\?;\\s*state\\.apply\\(\\*slot,\\s*record\\)\\?;\\s*\\}[\\s\\S]*?fn\\s*folds_at\\(frame:\\s*&CommittedFrame\\)\\s*->\\s*Version\\s*\\{\\s*match\\s*&frame\\.record\\s*\\{\\s*Record::Shard\\(ShardRecord::Apply\\s*\\{\\s*slot,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*Version\\(\\*slot\\),\\s*_\\s*=>\\s*frame\\.version,\\s*\\}\\s*\\}"
+      }
+    }
+  ]
+}

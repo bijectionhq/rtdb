@@ -2415,6 +2415,38 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_the_cross_shard_records_fold_only_an_apply_s_share_at_its_slot(self):
+        shell = "cross-fold"
+        guard = "outside a multiplexed log a cross-shard record is refused before the frame's stream is read and its witness folds"
+        fold = "a Slot, a Settle and a Void fold nothing, and an Apply folds its share at its slot unless a root holds its own frame"
+        masks = "a Slot, a Settle and a Void mask nothing, and an Apply masks as its share's transaction does"
+        commits = "a Slot, a Settle and a Void commit nothing beyond erasure, and an Apply commits as its share's transaction does"
+        for law, original, replacement in (
+            (guard, "!(self.multiplexed && (cross_shard(record) || stage_2(record)))",
+             "!(cross_shard(record) || (self.multiplexed && stage_2(record)))"),
+            ("the cross-shard records are the Slot, the Settle, the Apply and the Void",
+             "ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. })\n}",
+             "ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Void { .. })\n}"),
+            (fold, "receipt = self.transactions.apply(*slot, record)?;", "receipt = self.transactions.apply(frame_version.0, record)?;"),
+            (fold, "if !self.rooted(frame_version) {\n                    let own = match self.scope {\n                        FoldScope::Home => ShardId::HOME,",
+             "if !self.rooted(Version(*slot)) {\n                    let own = match self.scope {\n                        FoldScope::Home => ShardId::HOME,"),
+            ("an adopted Apply is held at its giver frame's version and folds its share at its slot",
+             "Some((held, Version(*slot), crate::log_entry::share_transaction(share)?))",
+             "Some((held, held, crate::log_entry::share_transaction(share)?))"),
+            (masks, "let TransactionRecord::Tx(tx) = share_transaction(share)?;\n            tx.effects().iter().any(effect_masks)",
+             "let _ = share;\n            false"),
+            (commits, "let TransactionRecord::Tx(tx) = share_transaction(share)?;\n            tx_commits_beyond_erasure(&tx)",
+             "let _ = share;\n            false"),
+            ("a shard writer folds an Apply's share at its slot",
+             "Some((Version(*slot), rtdb_tx::log_entry::share_for(share, head, own)?))",
+             "Some((version, rtdb_tx::log_entry::share_for(share, head, own)?))"),
+            ("an exact read places an Apply at its slot and folds its share there",
+             "Record::Shard(ShardRecord::Apply { slot, .. }) => Version(*slot),", "Record::Shard(ShardRecord::Apply { .. }) => frame.version,"),
+            ("an exact read places an Apply at its slot and folds its share there",
+             "state.apply(*slot, record)?;", "state.apply(frame.version.0, record)?;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_an_exact_read_takes_each_shard_root_complete_against_its_frontier(self):
         shell = "shard-image"
         for law, original, replacement in (
