@@ -52,9 +52,6 @@ impl Kind {
             _ => Ok(()),
         }
     }
-
-    /// Whether the request asks a framed grant `(v, v + 1)`.
-    pub(super) fn framed(&self, _transact: &Transact) -> bool { false }
 }
 
 impl ShardWriter {

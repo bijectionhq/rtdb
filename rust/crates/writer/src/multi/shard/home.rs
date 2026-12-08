@@ -1324,7 +1324,7 @@ impl Home {
         let (witnessed_lo, witnessed) = self.log.commit_window(fallback).await?;
         let requests = ask.asks.iter().map(|ask| GrantRequest {
             floor: if ask.floor == Timestamp::MIN { witnessed } else { ask.floor },
-            time: ask.time, lead: ask.lead, slots: Slots::of(ask.framed),
+            time: ask.time, lead: ask.lead, slots: Slots::One,
         }).collect::<Vec<_>>();
         let mut committed = self.globals_committed.subscribe();
         loop {
@@ -1359,10 +1359,8 @@ impl Home {
                     if ask.shard == ShardId::HOME {
                         for (grant, ask) in grants.iter().zip(&ask.asks) {
                             if ask.global {
-                                // A global write's effects take hold when it commits: the gate stays shut through its version (and a framed
-                                // grant's second one, which a plain ask never takes).
+                                // A global write's effects take hold when it commits: the gate stays shut through its version.
                                 state.armed.insert(grant.version);
-                                state.armed.extend(grant.terminal);
                             }
                         }
                     }

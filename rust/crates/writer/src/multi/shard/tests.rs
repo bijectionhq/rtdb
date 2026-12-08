@@ -52,7 +52,7 @@ async fn a_witnessed_floor_below_the_last_grant_never_runs_granted_time_backward
         FoldMeta::new([1; 16]));
     let database = Database { home, log, store: Arc::new(MemoryStore::default()) };
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
-    let unfloored = Ask { floor: Timestamp::MIN, time: TimeReq::Observed(Timestamp::MIN.0), lead: None, framed: false, global: false };
+    let unfloored = Ask { floor: Timestamp::MIN, time: TimeReq::Observed(Timestamp::MIN.0), lead: None, global: false };
     let unfloored_ask = |shard: ShardId, epoch: u64| GrantAsk { asks: vec![unfloored], ..ask(shard, epoch, HOME_EPOCH) };
     let time = |grant: &ShardGrant| grant.time.expect("a granted time");
 
@@ -70,7 +70,7 @@ async fn a_witnessed_floor_below_the_last_grant_never_runs_granted_time_backward
     upper.store(1, Ordering::SeqCst);
     let slot = database.home.grant_slot(SlotAsk {
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
-        ask: Ask { framed: true, ..unfloored }, transaction: [9; 32],
+        ask: unfloored, transaction: [9; 32],
         participants: std::collections::BTreeMap::from([
             (ShardId::HOME, rtdb_format::log_record::shard::Hold::default()),
             (ShardId(1), rtdb_format::log_record::shard::Hold::default()),
@@ -179,7 +179,7 @@ fn version(receipt: &Result<Receipt>) -> u64 { receipt.as_ref().unwrap().basis.p
 fn ask(shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> GrantAsk {
     GrantAsk {
         shard, epoch, home_epoch, globals_through: Version(0), applied_through: Version(0),
-        asks: vec![Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), lead: None, framed: false, global: false }],
+        asks: vec![Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), lead: None, global: false }],
     }
 }
 
@@ -974,23 +974,6 @@ async fn a_home_never_resumes_under_a_home_epoch_below_one_its_log_names() {
     let log = Arc::clone(&database.log) as Arc<dyn HomeLog>;
     assert!(Home::resuming(Arc::clone(&log), rtdb_log::frame_header::FrameCoordinates::default(), WriterEpoch(HOME_EPOCH.0 - 1), meta.clone(), resume.clone()).is_err());
     assert!(Home::resuming(log, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, meta, resume).is_ok(), "the same seat resumes");
-}
-
-#[tokio::test]
-async fn a_shard_s_grant_waits_through_the_terminal_of_home_s_timed_global_write() {
-    let database = Database::new();
-    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
-    let mut own = ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH);
-    own.asks[0].framed = true;
-    own.asks[0].global = true;
-    let grant = database.home.grant(own).await.unwrap().grants[0];
-    let terminal = grant.terminal.unwrap();
-    let mut gated = Box::pin(database.home.grant(ask(ShardId(1), 1, HOME_EPOCH)));
-    assert!(futures::poll!(gated.as_mut()).is_pending(), "V6: no grant to shard 1 passes home's uncommitted global record");
-    submit_one(&database.home, ShardId::HOME, HOME_EPOCH.0, grant.version).await.unwrap().unwrap();
-    assert!(futures::poll!(gated.as_mut()).is_pending(), "the original's commit leaves the gate shut through its terminal");
-    submit_one(&database.home, ShardId::HOME, HOME_EPOCH.0, terminal).await.unwrap().unwrap();
-    assert!(gated.await.unwrap().grants[0].version > terminal);
 }
 
 /// Home's timed declaration that `public.orders` is placed by `customer`, a global record of the visible class.

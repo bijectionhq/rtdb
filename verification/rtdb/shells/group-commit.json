@@ -24,7 +24,7 @@
         "rust/crates/writer/src/multi/shard/writer.rs"
       ],
       "require": {
-        "an alone request closes the batch before it and ends its own batch": "let\\s+alone\\s*=\\s*request\\.alone\\(\\);\\s*if\\s+alone\\s*&&\\s*!batch\\.is_empty\\(\\)\\s*\\{\\s*replies\\.extend\\(self\\.transact_batch\\(&std::mem::take\\(&mut\\s+batch\\)\\)\\.await\\);\\s*\\}[\\s\\S]*?let\\s+ends\\s*=\\s*alone\\s*\\|\\|",
+        "an alone request closes the batch before it and ends its own batch": "let\\s+alone\\s*=\\s*request\\.alone\\(\\);\\s*if\\s+alone\\s*&&\\s*!batch\\.is_empty\\(\\)\\s*\\{\\s*replies\\.extend\\(self\\.transact_batch\\(&std::mem::take\\(&mut\\s+batch\\)\\)\\.await\\);\\s*\\}[\\s\\S]*?let\\s+ends\\s*=\\s*alone;",
         "a batch holding an adapter submission is marked alone for home's group": "let\\s+alone\\s*=\\s*requests\\.iter\\(\\)\\.any\\(\\|ready\\|\\s*ready\\.transact\\.adapter_submit\\(\\)\\.is_some\\(\\)\\);\\s*[\\s\\S]{0,200}?terms:\\s*AppendTerms\\s*\\{\\s*admit_before:\\s*None,\\s*alone\\s*\\}"
       }
     },

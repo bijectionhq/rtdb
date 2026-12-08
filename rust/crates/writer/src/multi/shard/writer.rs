@@ -317,7 +317,7 @@ impl ShardWriter {
                     false
                 }
                 None => {
-                    let ends = alone || ready.kind.framed(&ready.transact);
+                    let ends = alone;
                     batch.push(ready);
                     ends
                 }
@@ -381,9 +381,7 @@ impl ShardWriter {
             let opened = self.claims.open(claims).await;
             let asks = admitted.iter().map(|admitted| {
                 let ready = &requests[admitted.index];
-                let mut ask = Ask::of(&ready.transact, admitted.floor, self.shard == ShardId::HOME && may_gate(&ready.transact));
-                ask.framed = ready.kind.framed(&ready.transact);
-                ask
+                Ask::of(&ready.transact, admitted.floor, self.shard == ShardId::HOME && may_gate(&ready.transact))
             }).collect();
             let ask = GrantAsk {
                 shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
@@ -505,7 +503,7 @@ impl ShardWriter {
         let ask = GrantAsk {
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
             applied_through: Version(self.pipeline.durable().cut().basis.position()),
-            asks: vec![Ask { floor, time: rtdb_tx::system_time::TimeReq::Observed(floor.0), lead: None, framed: false, global: false }],
+            asks: vec![Ask { floor, time: rtdb_tx::system_time::TimeReq::Observed(floor.0), lead: None, global: false }],
         };
         let _requested = self.progress.request();
         let granted = self.port.grant(ask).await?;

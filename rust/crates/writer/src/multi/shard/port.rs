@@ -68,8 +68,6 @@ pub struct Ask {
     /// How far past its observation an explicit time may lead, in microseconds, as an adapter submission asks; `None`
     /// bounds it nowhere.
     pub lead: Option<u64>,
-    /// Whether it takes the adjacent version of a terminal record too.
-    pub framed: bool,
     /// Whether home's own transaction may write a global record of the visible class (V6), which gates the grants
     /// of every other shard until it commits or is released. Only home's asks carry it.
     pub global: bool,
@@ -116,7 +114,7 @@ impl ShardGrant {
 impl Ask {
     /// The ask of `request`, sampled at `floor`: every transaction asks the observed time.
     pub fn of(_request: &rtdb_tx::transact::Transact, floor: Timestamp, global: bool) -> Self {
-        Self { floor, time: TimeReq::Observed(floor.0), lead: None, framed: false, global }
+        Self { floor, time: TimeReq::Observed(floor.0), lead: None, global }
     }
 }
 
@@ -153,7 +151,7 @@ pub struct SlotAsk {
     pub home_epoch: WriterEpoch,
     pub globals_through: Version,
     pub applied_through: Version,
-    /// The transaction's own ask; a slot is always framed.
+    /// The transaction's own ask; a slot is always framed `(v, v + 1)`, whatever the ask says: no batch grant is framed.
     pub ask: Ask,
     pub transaction: [u8; 32],
     /// Each predicted participant's footprint `Ĥ_p`, the coordinator's included.

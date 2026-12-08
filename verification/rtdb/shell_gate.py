@@ -1613,6 +1613,14 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_no_batch_grant_is_framed_and_only_a_cross_shard_slot_takes_two_versions(self):
+        law = "no batch grant is framed: an ask carries no framed flag, and only a cross-shard slot takes (v, v + 1)"
+        self.check_forbidden_replacements(
+            "framed-grant", law,
+            "        let ask = Ask::of(request, floor, false);\n",
+            ("        let mut ask = Ask::of(request, floor, false);\n        ask.framed = true;\n",
+             "        let ask = Ask { framed: true, ..Ask::of(request, floor, false) };\n"))
+
     def test_a_handoff_moves_each_receipt_with_its_anchor_place(self):
         shell = "receipt-handoff"
         retain = ("retaining_places marks the receipt elsewhere iff the applying shard does not own the anchor, "

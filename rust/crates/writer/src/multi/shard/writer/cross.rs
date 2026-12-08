@@ -332,8 +332,7 @@ impl ShardWriter {
         let opened = self.claims.open(claims).await;
         let transaction = transaction_id(request);
         let _requested = self.progress.request();
-        let mut ask = Ask::of(request, floor, false);
-        ask.framed = true;
+        let ask = Ask::of(request, floor, false);
         let granted = self.port.grant_slot(SlotAsk {
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
             applied_through: Version(self.pipeline.durable().cut().basis.position()), ask, transaction,

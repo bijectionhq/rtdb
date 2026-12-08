@@ -159,7 +159,7 @@ impl ShardWriter {
         let ask = GrantAsk {
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
             applied_through: self.applied_through(),
-            asks: vec![Ask { floor, time: TimeReq::Observed(floor.0), lead: None, framed: false, global: false }],
+            asks: vec![Ask { floor, time: TimeReq::Observed(floor.0), lead: None, global: false }],
         };
         let _requested = self.progress.request();
         let granted = self.port.grant(ask).await?;

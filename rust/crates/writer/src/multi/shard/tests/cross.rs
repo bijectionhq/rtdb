@@ -17,7 +17,7 @@ async fn opened() -> (Database, ShardGrant) {
     database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
     let ask = SlotAsk {
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
-        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), lead: None, framed: true, global: false },
+        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), lead: None, global: false },
         transaction: TRANSACTION,
         participants: BTreeMap::from([(ShardId::HOME, Hold::default()), (PARTICIPANT, Hold::default())]),
     };
@@ -160,7 +160,7 @@ async fn lost_ending(lands: bool) -> (Database, ShardGrant) {
     database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
     let ask = SlotAsk {
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
-        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), lead: None, framed: true, global: false },
+        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), lead: None, global: false },
         transaction: TRANSACTION,
         participants: BTreeMap::from([(ShardId::HOME, Hold::default()), (PARTICIPANT, Hold::default())]),
     };
