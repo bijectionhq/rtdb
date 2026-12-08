@@ -1,0 +1,49 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "home appends the group's records, reads the chain through the record before its RootPublish, seals it and appends the RootPublish alone": "let\\s+at\\s*=\\s*self\\.log\\.next\\(\\)\\.0\\s*\\+\\s*logged\\.len\\(\\)\\s+as\\s+u64;\\s*if\\s+publish\\.through\\.0\\.checked_add\\(1\\)\\s*!=\\s*Some\\(at\\)\\s*\\|\\|\\s*from\\.0\\s*>\\s*at\\s*\\{\\s*return\\s+Err\\(Anomaly::fault\\(\\\"rtdb/flush-chain\\\",[^)]*\\)\\);\\s*\\}\\s*self\\.log\\.append\\(logged\\)\\.await\\?;\\s*let\\s+sealed\\s*=\\s*self\\.log\\.chain\\(seed,\\s*from,\\s*Lsn\\(publish\\.through\\.0\\)\\)\\.await\\?;\\s*root\\.sections\\s*=\\s*sealed_root\\(std::mem::take\\(&mut\\s+root\\.sections\\),\\s*sealed\\)\\?;\\s*let\\s+appended\\s*=\\s*self\\.log\\.append\\(vec!\\[root\\]\\)\\.await\\?;\\s*Ok\\(\\(appended,\\s*Some\\(sealed\\)\\)\\)",
+        "only a group closing with a RootPublish after other records is rooted": "let\\s+closes\\s*=\\s*logged\\.len\\(\\)\\s*>\\s*1\\s*&&\\s*logged\\.last\\(\\)\\.is_some_and\\(\\|frame\\|\\s*frame\\.sections\\.section\\(<rtdb_fold_persisted::sections::RootPublish\\s+as\\s+rtdb_format::schema::Schema>::NAME\\)\\.is_some\\(\\)\\);",
+        "sealing writes the chain into the RootPublish": "fn\\s+sealed_root\\(sections:\\s*rtdb_history::Entry,\\s*sealed:\\s*\\[u8;\\s*32\\]\\)\\s*->\\s*Result<rtdb_history::Entry>\\s*\\{\\s*match\\s+sections\\.decode_section::<rtdb_fold_persisted::sections::RootPublish>\\(\\)\\?\\s*\\{\\s*Some\\(rtdb_fold_persisted::sections::RootPublish\\(mut\\s+publish\\)\\)\\s*=>\\s*\\{\\s*publish\\.chain\\s*=\\s*sealed;",
+        "a group whose build fails appends nothing and releases every version, and an appended group's versions leave the outstanding set": "Err\\(error\\)\\s*=>\\s*\\{\\s*//\\s*Nothing\\s+was\\s+appended:\\s*every\\s+version\\s+is\\s+a\\s+hole\\.\\s*self\\.release\\(ShardId::HOME,\\s*&versions\\);[\\s\\S]*?if\\s+let\\s+Some\\(outstanding\\)\\s*=\\s*state\\.outstanding\\.get_mut\\(&ShardId::HOME\\)\\s*\\{\\s*for\\s+version\\s+in\\s+&versions\\s*\\{\\s*outstanding\\.remove\\(version\\);\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home_log.rs"
+      ],
+      "require": {
+        "home's log links the evidence of every frame from the anchor through the covered record, in log order": "async\\s+fn\\s+chain\\(&self,\\s*chain:\\s*\\[u8;\\s*32\\],\\s*from:\\s*Lsn,\\s*through:\\s*Lsn\\)\\s*->\\s*Result<\\[u8;\\s*32\\]>\\s*\\{\\s*use\\s+futures::StreamExt\\s+as\\s+_;\\s*let\\s+mut\\s+chain\\s*=\\s*chain;\\s*let\\s+mut\\s+records\\s*=\\s*self\\.db_log\\.records\\(from\\.\\.=through\\);\\s*while\\s+let\\s+Some\\(record\\)\\s*=\\s*records\\.next\\(\\)\\.await\\s*\\{\\s*let\\s+\\(_,\\s*bytes\\)\\s*=\\s*record\\.map_err\\(super::super::flush::flush_chain_scan_error\\)\\?;\\s*chain\\s*=\\s*rtdb_fold_core::digest::chain_link\\(chain,\\s*rtdb_log::segment_log::commitment::frame_evidence\\(&bytes\\)\\?\\.0\\);\\s*\\}\\s*Ok\\(chain\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/catalog_flush.rs"
+      ],
+      "require": {
+        "home's root group ends with a Beacon and a RootPublish through the beacon's position, appended under the anchor": "let\\s+\\(beacon,\\s*beacon_at\\)\\s*=\\s*slots\\[records\\.len\\(\\)\\s*\\+\\s*dropping\\];\\s*let\\s+through\\s*=\\s*Lsn\\(beacon_at\\.0\\);[\\s\\S]*?appended\\.push\\(rtdb_history::Entry::default\\(\\)\\);\\s*appended\\.push\\(rtdb_history::Entry::single\\(&RootPublishSection\\(root_publish\\)\\)\\?\\);",
+        "the anchor moves to the sealed chain at the RootPublish's position": "let\\s+sealed\\s*=\\s*sealed\\.ok_or_else\\([^;]*\\)\\?;\\s*\\*self\\.chain\\.lock\\(\\)\\.unwrap_or_else\\(std::sync::PoisonError::into_inner\\)\\s*=\\s*Some\\(\\(sealed,\\s*bound\\.lsn\\)\\);",
+        "home's flush seals its root group under the anchor": "self\\.home\\.append_exclusive\\(count,\\s*Some\\(chain\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/flush.rs"
+      ],
+      "require": {
+        "the anchor starts at the newest root's chain after its covered record, or the seed at an untrimmed or forked log": "Some\\(\\(_,\\s*newest\\)\\)\\s*=>\\s*next\\(Lsn\\(newest\\.root_publish\\.through\\.0\\)\\)\\.ok\\(\\)\\.map\\(\\|from\\|\\s*\\(newest\\.root_publish\\.chain,\\s*from\\)\\),\\s*None\\s+if\\s+state\\.log_floor\\s*==\\s*Lsn\\(1\\)\\s*\\|\\|\\s*state\\.forked\\.is_some\\(\\)\\s*=>\\s*\\{\\s*Some\\(\\(chain_seed\\(rtdb_fold_persisted::catalog::database_id\\(self\\.database\\.options\\.database\\)\\),\\s*state\\.log_floor\\)\\)\\s*\\}\\s*None\\s*=>\\s*None,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "the shard runtime takes home's anchor from today's flush": "let\\s+chain\\s*=\\s*self\\.flush_read\\(\\)\\.chain_from\\(\\);"
+      }
+    }
+  ]
+}

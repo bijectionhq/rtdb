@@ -1530,6 +1530,25 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_home_s_root_publish_carries_the_frame_chain_at_its_beacon(self):
+        shell = "root-chain"
+        rooted = ("home appends the group's records, reads the chain through the record before its RootPublish, "
+                  "seals it and appends the RootPublish alone")
+        for law, original, replacement in (
+            (rooted, "        root.sections = sealed_root(std::mem::take(&mut root.sections), sealed)?;\n", ""),
+            (rooted, "self.log.chain(seed, from, Lsn(publish.through.0))", "self.log.chain(seed, from, Lsn(publish.through.0 - 1))"),
+            (rooted, "if publish.through.0.checked_add(1) != Some(at) || from.0 > at {", "if from.0 > at {"),
+            (rooted, "        self.log.append(logged).await?;\n", ""),
+            ("sealing writes the chain into the RootPublish", "publish.chain = sealed;", "let _ = sealed;"),
+            ("home's log links the evidence of every frame from the anchor through the covered record, in log order",
+             "self.db_log.records(from..=through)", "self.db_log.records(from..through)"),
+            ("the anchor moves to the sealed chain at the RootPublish's position",
+             "Some((sealed, bound.lsn))", "Some((sealed, chain.1))"),
+            ("home's root group ends with a Beacon and a RootPublish through the beacon's position, appended under the anchor",
+             "            appended.push(rtdb_history::Entry::default());\n", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_handoff_moves_each_receipt_with_its_anchor_place(self):
         shell = "receipt-handoff"
         retain = ("retaining_places marks the receipt elsewhere iff the applying shard does not own the anchor, "
