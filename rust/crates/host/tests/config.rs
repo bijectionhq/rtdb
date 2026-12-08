@@ -565,3 +565,21 @@ fn startup_does_not_read_the_retired_checkpoint_segments_setting() {
     };
     NodeConfiguration::from_yaml_with_environment("server: null\nflightSql: null", &environment, false, std::time::UNIX_EPOCH).unwrap();
 }
+
+#[cfg(feature = "hosted")]
+#[test]
+fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_key_retirement() {
+    use std::sync::Arc;
+    use rtdb_host::providers::{Keys, OpenedObjects, StorageMedia};
+
+    let configuration = decode("domainStorage:\n  domain: pool-a\n  keyService:\n    files: /var/lib/rtdb/keys\n").unwrap();
+    let media = StorageMedia {
+        domain: rtdb_keys::bucket::StorageDomain::new("pool-a").unwrap(),
+        objects: OpenedObjects::Store(Arc::new(rtdb_store::memory::MemoryStore::new())),
+        keys: Keys::Shared(Arc::new(rtdb_keys::memory::LocalKeyService::new())),
+        keyrings: rtdb_keys::memory::boot_clock_keyrings(),
+    };
+    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 30);
+    let refused = rtdb_host::process::domain_storage(&configuration, media, &memory, None, &rtdb_effects::system::effects()).err().unwrap();
+    assert_eq!(refused.code, rtdb_host::process::KEY_RETIREMENT_ROLE);
+}

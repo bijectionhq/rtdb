@@ -27,13 +27,13 @@ use rtdb_store::ObjectStore;
 use rtdb_identity::NodeIdentity;
 use rtdb_effects::Effects;
 use rtdb_log::{CellLimits, PoolLog};
-use rtdb_log::keeper::{LogTier, Placement, Scale, Zones};
+use rtdb_log::keeper::{KeeperBoundary, LogTier, Placement, Scale, Zones};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 #[cfg(test)]
 mod tests;
 
-/// The node's keeper transport and its certificate name different keys (`LogkeeperLogs::connect`).
+/// The node's keeper port and its certificate name different keys (`LogkeeperLogs::over`).
 const WRITER_KEY_MISMATCH: &str = "rtdb.multi/writer-key-mismatch";
 
 /// A node on keeper hints was told no zone, or an unnamed one, to read them in.
@@ -60,7 +60,6 @@ pub(crate) struct LogkeeperLogs {
     /// Every pool log's `RootFetch`: the domain's root objects once its opened databases give it their store
     /// (`DomainStorage::with_parent_roots`), and a database's current head for a root not yet written as an object.
     parent_roots: Arc<ParentRoots>,
-    transport: Arc<dyn Transport>,
     #[cfg(test)]
     hint_registers: RegisterStore,
     /// The pool this node writes, whose log places segments.
@@ -74,34 +73,10 @@ const KEEPER_HINTS_EVERY: Duration = Duration::from_secs(10);
 const ROOT_HEAD_BOUND: Duration = Duration::from_secs(5);
 
 impl LogkeeperLogs {
-    /// The node's log tier, placing segments on the keepers its cell's hints in `zones` advertise. `limits.quiet_ms()`
-    /// must be the keepers' own `q`.
-    /// This attempts one hint refresh before returning the logs.
-    /// `segment_keys` is where the log client keeps each segment's data key (IDEAL §0.1).
-    pub(crate) async fn connect(
-        identity: &NodeIdentity, store: Arc<dyn ObjectStore>, limits: CellLimits, scale: Scale, zones: Zones,
-        segment_keys: Arc<dyn SegmentKeys>, effects: &Effects,
-    ) -> Result<Arc<Self>> {
-        let hints: Arc<dyn HintStore> = Arc::new(LogRegisters::new(RegisterStore::new(Arc::clone(&store)), Arc::clone(effects.monotonic())));
-        let cell = CellId::new(identity.scope().cell)
-            .ok_or_else(|| Anomaly::incorrect("rtdb.multi/cell", "The node certificate names no valid cell"))?;
-        let directory = Arc::new(KeeperDirectory::new(hints, cell, zones.names().to_vec(), scale.node_buckets, []).map_err(tier_error)?);
-        let transport = connect(identity, directory.discovery().clone()).map_err(tier_error)?;
-        let port = Arc::new(TransportPort::new(Arc::clone(&transport)));
-        // Fence certificates verify under the cell CA of `--trust`, the anchors peer TLS and this node's own identity
-        // chain to.
-        let logs = Self::over(identity, transport, directory, port, store, limits, scale, ca_verifier(identity.trust()), segment_keys,
-            effects)?;
-        if let Err(error) = logs.refresh_keepers().await {
-            tracing::warn!(code = %error.code, "The keeper hints could not be read at startup; the node retries before placing a segment");
-        }
-        Ok(logs)
-    }
-
     /// Re-reads the leaves of this node's hash points in the cell's keeper hints for each pool log, its own pool's
     /// first: the transport dials what they name until their hints expire, and new segments go on the eligible ones.
     /// Returns how many are eligible.
-    async fn refresh_keepers(&self) -> Result<usize> {
+    pub(crate) async fn refresh_keepers(&self) -> Result<usize> {
         self.tier.refresh_keepers(&self.own).await.map_err(|error| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/keeper-hints", format!("The keeper hints could not be read: {error:?}"))
         })
@@ -123,12 +98,12 @@ impl LogkeeperLogs {
 
     /// The agent seals heads as `identity.key().digest()` and Logkeeper writes geneses as `port.key()`; a node whose
     /// two disagree would lose every head it won, so it refuses to start.
+    /// The node's log tier over its keeper boundary (Pass O §3.1: built by `assemble`, never by a provider).
+    /// `limits.quiet_ms()` must be the keepers' own `q`; `verifier` verifies the keepers' identities.
     #[allow(clippy::too_many_arguments)]
-    fn over(
+    pub(crate) fn over(
         identity: &NodeIdentity,
-        transport: Arc<dyn Transport>,
-        directory: Arc<KeeperDirectory>,
-        port: Arc<dyn KeeperPort>,
+        keepers: KeeperBoundary,
         store: Arc<dyn ObjectStore>,
         limits: CellLimits,
         scale: Scale,
@@ -136,6 +111,7 @@ impl LogkeeperLogs {
         segment_keys: Arc<dyn SegmentKeys>,
         effects: &Effects,
     ) -> Result<Arc<Self>> {
+        let KeeperBoundary { port, placement } = keepers;
         if port.key() != identity.key().digest() {
             return Err(Anomaly::fault(
                 WRITER_KEY_MISMATCH,
@@ -201,7 +177,7 @@ impl LogkeeperLogs {
         let tier = LogTier::new(
             port,
             heads.clone(),
-            Placement::Hints(Arc::clone(&directory)),
+            placement,
             cell.clone(),
             limits.quiet_ms(),
             scale.log_config(LogConfig::new(limits.quiet())),
@@ -220,18 +196,43 @@ impl LogkeeperLogs {
             limits,
             verifier,
             parent_roots,
-            transport,
             #[cfg(test)]
             hint_registers,
             own,
         }))
     }
 
+}
+
+/// The node's mTLS transport to the cell's keepers, which a certificate renewal re-keys in place.
+pub(crate) struct KeeperTransport(Arc<dyn Transport>);
+
+impl KeeperTransport {
     /// SPEC P6: installs a renewed certificate into the keepers' transport, for `Renewal::on_renew`.
     pub(crate) fn renew(&self, identity: &NodeIdentity) -> Result<()> {
-        renew(self.transport.as_ref(), identity).map_err(tier_error)?;
+        renew(self.0.as_ref(), identity).map_err(tier_error)?;
         Ok(())
     }
+}
+
+/// Opens the production keeper boundary: keepers are chosen from the hints they advertise in the registers `store`
+/// under the cell's `zones`, and reached over mTLS presenting `identity`'s certificate.
+pub(crate) fn open_keepers(
+    identity: &NodeIdentity, store: Arc<dyn ObjectStore>, scale: Scale, zones: Zones, effects: &Effects,
+) -> Result<(KeeperBoundary, KeeperTransport)> {
+    let hints: Arc<dyn HintStore> = Arc::new(LogRegisters::new(RegisterStore::new(store), Arc::clone(effects.monotonic())));
+    let cell = CellId::new(identity.scope().cell)
+        .ok_or_else(|| Anomaly::incorrect("rtdb.multi/cell", "The node certificate names no valid cell"))?;
+    let directory = Arc::new(KeeperDirectory::new(hints, cell, zones.names().to_vec(), scale.node_buckets, []).map_err(tier_error)?);
+    let transport = connect(identity, directory.discovery().clone()).map_err(tier_error)?;
+    let port: Arc<dyn KeeperPort> = Arc::new(TransportPort::new(Arc::clone(&transport)));
+    Ok((KeeperBoundary::new(port, Placement::Hints(directory)), KeeperTransport(transport)))
+}
+
+/// The verifier of keepers' fence certificates under the cell CA of `trust`, the anchors peer TLS and the node's own
+/// identity chain to.
+pub(crate) fn keeper_verifier(trust: &rtdb_identity::Trust) -> Arc<dyn IdentityVerifier> {
+    ca_verifier(trust)
 }
 
 impl PoolLogs for LogkeeperLogs {

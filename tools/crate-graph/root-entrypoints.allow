@@ -75,6 +75,7 @@ rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbSlice	Defines the borrowed byte s
 
 
 # rtdb-host
+rtdb-host	rust/crates/host/src/assemble.rs	fn assemble	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/command.rs	const HELP	Parses launcher arguments and starts or stops a hosted process.
 rtdb-host	rust/crates/host/src/command.rs	fn configuration	Parses launcher arguments and starts or stops a hosted process.
 rtdb-host	rust/crates/host/src/command.rs	fn due_signing_key	Parses launcher arguments and starts or stops a hosted process.
@@ -211,6 +212,7 @@ rtdb-host	rust/crates/host/src/host_effects.rs	fn process_environment	Reads the 
 rtdb-host	rust/crates/host/src/host_effects.rs	impl ObservabilityConfig > fn from_env	Supplies root production effects and parsed host observability config.
 rtdb-host	rust/crates/host/src/host_effects.rs	impl ObservabilityConfig > fn from_lookup	Supplies root production effects and parsed host observability config.
 rtdb-host	rust/crates/host/src/host_effects.rs	struct ObservabilityConfig	Supplies root production effects and parsed host observability config.
+rtdb-host	rust/crates/host/src/lib.rs	mod assemble	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/lib.rs	mod command	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod config	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod control	Exposes the shared host assembly and lifecycle API to launchers.
@@ -223,6 +225,8 @@ rtdb-host	rust/crates/host/src/lib.rs	mod node_assembly	Exposes the shared host 
 rtdb-host	rust/crates/host/src/lib.rs	mod process	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod process_runtime	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod prometheus	Exposes the shared host assembly and lifecycle API to launchers.
+rtdb-host	rust/crates/host/src/lib.rs	mod providers	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/lib.rs	mod spec	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/lib.rs	mod tls	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod tracing	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod worker	Exposes the shared host assembly and lifecycle API to launchers.
@@ -249,15 +253,21 @@ rtdb-host	rust/crates/host/src/node_assembly.rs	fn local_services_with_artefacts
 rtdb-host	rust/crates/host/src/node_assembly.rs	fn open	Installs the session, listeners, and derived artefact providers.
 rtdb-host	rust/crates/host/src/node_assembly.rs	fn open_with_memory	Installs the session, listeners, and derived artefact providers.
 rtdb-host	rust/crates/host/src/process.rs	const DRAIN_WITHIN	Selects providers or connects services for a Multi process.
+rtdb-host	rust/crates/host/src/process.rs	const KEY_RETIREMENT_ROLE	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process.rs	fn domain_storage	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process.rs	fn join	Selects providers or connects services for a Multi process.
+rtdb-host	rust/crates/host/src/process.rs	fn open_domain_media	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process.rs	fn run_ingress	Selects providers or connects services for a Multi process.
-rtdb-host	rust/crates/host/src/process.rs	fn start_node	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process.rs	struct IngressSettings	Selects providers or connects services for a Multi process.
-rtdb-host	rust/crates/host/src/process.rs	struct NodeSettings	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process.rs	struct PeerCache	Selects providers or connects services for a Multi process.
 rtdb-host	rust/crates/host/src/process_runtime.rs	const WORKER_STACK_BYTES	Supplies the worker stack setting.
 rtdb-host	rust/crates/host/src/prometheus.rs	fn render	Renders registered host metrics for the exporter.
+rtdb-host	rust/crates/host/src/providers.rs	enum Keys	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/providers.rs	enum OpenedObjects	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/providers.rs	impl Keys > fn service	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/providers.rs	struct DomainMedia	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/providers.rs	struct Providers	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/providers.rs	struct StorageMedia	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/resources.rs	fn domain_segment_keys	Opens the concrete storage, key or ingestion providers for assembly.
 rtdb-host	rust/crates/host/src/resources.rs	fn domain_source_credentials	Opens the concrete storage, key or ingestion providers for assembly.
 rtdb-host	rust/crates/host/src/resources.rs	fn source_kinds	Opens the concrete storage, key or ingestion providers for assembly.
@@ -276,6 +286,9 @@ rtdb-host	rust/crates/host/src/runtime.rs	struct ListenerAddresses	Configures or
 rtdb-host	rust/crates/host/src/runtime.rs	struct PlacedOptions	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	struct ServerDriver	Configures or drives the shared server lifecycle and listeners.
 rtdb-host	rust/crates/host/src/runtime.rs	struct ServerHandle	Configures or drives the shared server lifecycle and listeners.
+rtdb-host	rust/crates/host/src/spec.rs	enum Role	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/spec.rs	struct NodeSections	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/spec.rs	struct ProcessSpec	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/tls.rs	fn from_pem_identity	Loads or selects TLS material for host listeners.
 rtdb-host	rust/crates/host/src/tls.rs	fn load	Loads or selects TLS material for host listeners.
 rtdb-host	rust/crates/host/src/tls.rs	fn pool_identity	Loads or selects TLS material for host listeners.

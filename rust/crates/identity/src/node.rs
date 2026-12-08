@@ -60,7 +60,7 @@ struct Inner {
 }
 
 /// The certificate chain and private key of one process, which the keepers' transport presents
-/// (`LogkeeperLogs::connect` in the host).
+/// (`logkeeper_logs::open_keepers` in the host).
 #[derive(Clone)]
 pub struct NodeIdentity {
     inner: Arc<Inner>,

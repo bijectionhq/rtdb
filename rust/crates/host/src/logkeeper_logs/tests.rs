@@ -131,8 +131,8 @@ async fn keeper_logs() -> (Arc<super::LogkeeperLogs>, KeyDigest) {
     let directory = Arc::new(logkeeper::KeeperDirectory::new(
         hints, CellId::new("cell").unwrap(), zones.names().to_vec(), rtdb_log::keeper::Scale::default().node_buckets, [],
     ).unwrap());
-    let transport = super::connect(&identity, directory.discovery().clone()).unwrap();
-    let logs = super::LogkeeperLogs::over(&identity, transport, directory, port, store, LIMITS,
+    let keepers_boundary = rtdb_log::keeper::KeeperBoundary::new(port, rtdb_log::keeper::Placement::Hints(directory));
+    let logs = super::LogkeeperLogs::over(&identity, keepers_boundary, store, LIMITS,
         rtdb_log::keeper::Scale::default(), keepers.identities(), Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), &rtdb_effects::system::effects()).unwrap();
     assert_eq!(logs.refresh_keepers().await.unwrap(), 6);
     (logs, me)
@@ -214,8 +214,8 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let cell = CellId::new("cell").unwrap();
     let port: Arc<dyn KeeperPort> = keepers.port([7; 32], LogNode(identity.node().as_uuid().as_u128()), cell, PoolId::new("pool").unwrap());
     let directory = directory_over(Arc::new(logkeeper_testkit::MemoryHints::new()));
-    let transport = super::connect(&identity, directory.discovery().clone()).unwrap();
-    let refused = super::LogkeeperLogs::over(&identity, transport, directory, port, Arc::new(MemoryStore::default()), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
+    let boundary = rtdb_log::keeper::KeeperBoundary::new(port, rtdb_log::keeper::Placement::Hints(directory));
+    let refused = super::LogkeeperLogs::over(&identity, boundary, Arc::new(MemoryStore::default()), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), &rtdb_effects::system::effects()).err().unwrap();
     assert_eq!(refused.code, super::WRITER_KEY_MISMATCH);
 }
@@ -224,10 +224,14 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
 async fn the_keepers_transport_presents_the_node_certificates_key() {
     let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).unwrap();
     let identity = certified(&authority).await;
-    let logs = super::LogkeeperLogs::connect(&identity, Arc::new(MemoryStore::default()), LIMITS, rtdb_log::keeper::Scale::default(), zones(&["a", "b", "c"]), Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), &rtdb_effects::system::effects()).await.unwrap();
+    let effects = rtdb_effects::system::effects();
+    let store: Arc<dyn rtdb_store::ObjectStore> = Arc::new(MemoryStore::default());
+    let (boundary, transport) = super::open_keepers(&identity, Arc::clone(&store), rtdb_log::keeper::Scale::default(), zones(&["a", "b", "c"]), &effects).unwrap();
+    let logs = super::LogkeeperLogs::over(&identity, boundary, store, LIMITS, rtdb_log::keeper::Scale::default(), super::keeper_verifier(identity.trust()),
+        Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), &effects).unwrap();
     assert_eq!(logs.of(&Pool::new("pool")).unwrap().limits, LIMITS);
     assert_eq!(logs.refresh_keepers().await.unwrap(), 0, "a cell whose keepers advertise nothing yet has none to place on");
-    logs.renew(&identity).unwrap();
+    transport.renew(&identity).unwrap();
 }
 
 

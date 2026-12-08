@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use crate::logkeeper_logs::{self, LogkeeperLogs};
+use crate::logkeeper_logs;
 use rtdb_log::keeper::{Scale, Zones};
 use rtdb_cell::zone_peers;
 use rtdb_cell::registers::Registers;
@@ -24,7 +24,8 @@ use tokio_rustls::rustls;
 use rtdb_cell::agent::{AgentOptions, admission::AdmissionOptions};
 use crate::driver::HostDriver;
 use crate::handle::HostHandle;
-use crate::process::{self, NodeSettings};
+use crate::providers::Providers;
+use crate::spec::{NodeSections, ProcessSpec, Role};
 
 pub const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb --build-info\n\
@@ -73,37 +74,27 @@ the IP of --peer or --listen; 0 picks a free port) unless the configuration sets
 
 const IDENTITY_FLAGS: &[&str] = &["trust", "identity-url", "certificate", "private-key"];
 
-/// Starts the node `arguments` describe, serving `configuration` (read with [`configuration`]): the agent, the relay
-/// and the serving engine.
+/// Starts the node `arguments` describe, serving `configuration` (read with [`configuration`]): opens its production
+/// providers and assembles it.
 pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration, effects: rtdb_effects::Effects) -> Result<(HostHandle, HostDriver)> {
     let (identity, standing, renewal) = identity(arguments, &effects).await?;
     let store = register_store(arguments.required("registers")?, Arc::clone(effects.monotonic())).await?;
-    let registers = Registers::new(Arc::clone(&store));
     let limits = CellLimits::from_quiet_ms(
         arguments.required_number("q-cell-ms")?,
         arguments.required_number("quota-bytes")?,
         arguments.required_number("max-record-bytes")?,
     );
+    let scale = scale(arguments)?;
     let settings = configuration.domain_storage.as_ref()
         .ok_or_else(|| usage("A node needs its pool's domain storage, whose key home keeps its log's segment keys".into()))?;
-    let credentials: Arc<dyn rtdb_keys::secret_vault::SecretVault> = Arc::new(crate::domain_source_credentials(settings).await?);
-    let logs = LogkeeperLogs::connect(&identity, store, limits, scale(arguments)?, keeper_zones(arguments)?,
-        crate::domain_segment_keys(settings).await?, &effects).await?;
+    let segment_keys = crate::domain_segment_keys(settings).await?;
+    let (log, transport) = logkeeper_logs::open_keepers(&identity, Arc::clone(&store), scale, keeper_zones(arguments)?, &effects)?;
     // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
     // across it.
     if let Some(renewal) = &renewal {
-        let logs = Arc::clone(&logs);
-        renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| logs.renew(renewed)));
+        renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| transport.renew(renewed)));
     }
-    let history_policy = rtdb_cell::records::HistoryPolicy::default();
-    let pool_feed = logs.pool_feed();
-    let heads = rtdb_cell_api::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
-        registers.clone(), logs.clone(),
-        Some((rtdb_store::register::Pool::new(identity.scope().pool.to_string()), pool_feed)),
-        rtdb_store::register::Cell::new(identity.scope().cell.to_string()),
-    ));
-    let mut configuration = configuration.with_adapter_heads(Arc::new(rtdb_cell_api::heads::route::HeadsRoute(Arc::clone(&heads))));
-    configuration.trust_roots = Some(heads.clone());
+    let domain = crate::process::open_domain_media(&configuration, &identity.scope(), &effects).await?;
     let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;
     let memory = execution_memory(&configuration, allocation_limit_bytes)?;
     let defaults = AgentOptions::default();
@@ -130,23 +121,19 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     let tls_key = zeroize::Zeroizing::new(std::fs::read(arguments.required("tls-private-key")?).map_err(io)?);
     let client_tls = client_tls(arguments.required("tls-certificate")?, &tls_key)?;
     let client = SocketAddr::new(peer.ip(), arguments.number("client-port", rtdb_edge::ingress::NODE_CLIENT_PORT)?);
-    let sources = crate::source_kinds(&credentials, &effects);
-    let (handle, mut driver) = process::start_node(NodeSettings {
-        effects,
-        identity, registers, logs: logs.lifecycle_logs(), heads, standing, configuration,
-        allocation_limit_bytes, memory,
-        peer, client, client_tls,
+    let keeper_verifier = logkeeper_logs::keeper_verifier(identity.trust());
+    let providers = Providers {
+        effects, identity, standing, registers: store, log, keeper_verifier, segment_keys, domain, client_tls,
+    };
+    let spec = ProcessSpec { role: Role::Node(NodeSections {
+        configuration, allocation_limit_bytes, memory, limits, scale, peer, client,
         advertise_host: arguments.optional("advertise-host").map(str::to_owned),
         peer_cache: Some(SocketAddr::new(peer.ip(), peer_cache_port(arguments)?)),
         cache_dir: arguments.required("cache")?.into(),
         local_compaction: !arguments.present("no-local-compaction"),
-        sources,
-        agent, history_policy,
-    }).await?;
-    {
-        let (logs, cancellation) = (Arc::clone(&logs), driver.cancellation());
-        driver.spawn(async move { logs.run_keepers(cancellation).await; Ok(()) });
-    }
+        agent, history_policy: rtdb_cell::records::HistoryPolicy::default(),
+    }) };
+    let (handle, mut driver) = crate::assemble::assemble(spec, providers).await?;
     if let Some(renewal) = renewal {
         driver.hold(renewal);
     }

@@ -16,8 +16,11 @@ use rtdb_cell::registers::Registers;
 use rtdb_identity::{NodeIdentity, Standing, PeerPolicy};
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::{HostHandle, NodeParts};
+use crate::providers::{DomainMedia, OpenedObjects, Keys, Providers, StorageMedia};
+use crate::spec::NodeSections;
+use crate::logkeeper_logs::LogkeeperLogs;
 use crate::{PlacedOptions, ServerDriver, config::{CloudObjects, DomainObjects, NodeConfiguration, PeerCacheSettings}};
-use rtdb_unit_store::{IoRegion, ObjectStore};
+use rtdb_unit_store::IoRegion;
 use rtdb_read_tiers::DiskCache;
 use rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_unit_store::plaintext_cache::{PlaintextCacheConfig, PlaintextTier, SpillConfig};
@@ -47,22 +50,64 @@ use rtdb_cell::zone_peers;
 /// How long a node's drain may take: inside ECS's `stopTimeout = 90` (SPEC §5.5).
 pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
 
-/// The storage domain named by `configuration`'s `domainStorage` section, for a node of `scope`'s pool.
-/// Its databases charge their memory to a scope of the node's `memory`. With `cache`, the node's or worker's disk
-/// cache, its immutable objects are read from that cache, then from the zone peer the cache consults, then from storage.
-/// Each database derives its iids from its fork family's lineage secret, from the domain's key home; its log records
-/// are sealed by Logkeeper's client under each segment's own key `K_S`.
-pub async fn domain_storage(
-    configuration: &NodeConfiguration, scope: &rtdb_identity::PoolAddress, memory: &Arc<MemoryBudget>,
-    cache: Option<&Arc<DiskCache>>, effects: &rtdb_effects::Effects,
-) -> Result<DomainStorage> {
-    let settings = configuration.domain_storage.as_ref().ok_or_else(|| {
-        Anomaly::incorrect("rtdb.multi/domain-storage", "A placed node requires a domainStorage section")
-    })?;
+/// Opens the media of the storage domain `configuration`'s `domainStorage` section names, for a process of `scope`'s
+/// pool: its objects (a local directory or a provider leaf) and its key home's services.
+pub async fn open_domain_media(
+    configuration: &NodeConfiguration, scope: &rtdb_identity::PoolAddress, effects: &rtdb_effects::Effects,
+) -> Result<DomainMedia> {
+    let settings = domain_settings(configuration)?;
     let domain = settings.domain.clone();
     tracing::info!(cell = %scope.cell, pool = %scope.pool, %domain, "Opening the pool's storage domain");
-    let keys = crate::resources::domain_key_service(settings).await?;
-    let keyrings = crate::resources::domain_keyrings(settings, scope).await?;
+    let root = rtdb_blob::StorageRoot::parse(format!("data/{domain}"))?;
+    let objects = match &settings.objects {
+        DomainObjects::Files(directory) => OpenedObjects::Store(Arc::new(LocalStore::open(
+            directory.join("objects").join(domain.as_str()),
+            Arc::clone(effects.monotonic()),
+        )?)),
+        DomainObjects::S3 { bucket, prefix } => {
+            let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).load().await;
+            let mut objects = rtdb_s3::S3Config::new(bucket.clone());
+            objects.prefix = prefix.clone();
+            objects.region = aws.region().map(|region| region.as_ref().to_owned());
+            let wall = Arc::clone(effects.wall());
+            let creds = Arc::new(rtdb_cloud_identity::AwsDefaultChainSource::from_env_chain(wall).await?);
+            OpenedObjects::Provider(objects.open(creds, rtdb_blob::IoRegion::new(), &root).await?)
+        }
+        DomainObjects::Cloud(objects) => OpenedObjects::Provider(open_cloud_objects(objects, &root, rtdb_blob::IoRegion::new()).await?),
+    };
+    Ok(DomainMedia {
+        storage: StorageMedia {
+            domain,
+            objects,
+            // A process over a storage domain disposes of its databases' key series, so it holds the retirement.
+            keys: Keys::Retiring(crate::resources::domain_key_service(settings).await?.with_retirement::<rtdb_erasure::CondemnedSeries>().1),
+            keyrings: crate::resources::domain_keyrings(settings, scope).await?,
+        },
+        due_keys: crate::resources::domain_due_signing_keys(settings, scope.cell.as_str(), scope.pool.as_str()).await?,
+        credentials: Arc::new(crate::domain_source_credentials(settings).await?),
+    })
+}
+
+/// The process's `Keys` arm does not match its role (cross-pass X13-p).
+pub const KEY_RETIREMENT_ROLE: &str = "rtdb.host/key-retirement-role";
+
+fn domain_settings(configuration: &NodeConfiguration) -> Result<&crate::config::DomainStorageSettings> {
+    configuration.domain_storage.as_ref().ok_or_else(|| {
+        Anomaly::incorrect("rtdb.multi/domain-storage", "A placed node requires a domainStorage section")
+    })
+}
+
+/// The storage domain over `media`, with `configuration`'s `domainStorage` settings. Its databases charge their memory
+/// to a scope of the process's `memory`. With `cache`, the node's or worker's disk cache, its immutable objects are read
+/// from that cache, then from the zone peer the cache consults, then from storage. Each database derives its iids from
+/// its fork family's lineage secret, from the domain's key home; its log records are sealed by Logkeeper's client under
+/// each segment's own key `K_S`.
+pub fn domain_storage(
+    configuration: &NodeConfiguration, media: StorageMedia, memory: &Arc<MemoryBudget>,
+    cache: Option<&Arc<DiskCache>>, effects: &rtdb_effects::Effects,
+) -> Result<DomainStorage> {
+    let settings = domain_settings(configuration)?;
+    let StorageMedia { domain, objects, keys, keyrings } = media;
     let plaintext_tier = match &settings.plaintext_cache {
         None => PlaintextTier::Off,
         Some(cache) => PlaintextTier::enabled(
@@ -74,38 +119,10 @@ pub async fn domain_storage(
             memory.scope(),
         ),
     };
-    let units = match &settings.objects {
-        DomainObjects::Files(directory) => {
-            let local: Arc<dyn ObjectStore> = Arc::new(LocalStore::open(
-                directory.join("objects").join(domain.as_str()),
-                Arc::clone(effects.monotonic()),
-            )?);
-            rtdb_unit_store::unit_store::UnitStore::open(local, Arc::clone(&keyrings), plaintext_tier.clone())?
-        }
-        DomainObjects::S3 { bucket, prefix } => {
-            let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).load().await;
-            let mut objects = rtdb_s3::S3Config::new(bucket.clone());
-            objects.prefix = prefix.clone();
-            objects.region = aws.region().map(|region| region.as_ref().to_owned());
-            let wall = Arc::clone(effects.wall());
-            let creds = Arc::new(rtdb_cloud_identity::AwsDefaultChainSource::from_env_chain(wall).await?);
-            let opened = objects
-                .open(creds, rtdb_blob::IoRegion::new(), &rtdb_blob::StorageRoot::parse(format!("data/{domain}"))?)
-                .await?;
-            let (units, _spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(
-                opened,
-                Arc::clone(&keyrings),
-                plaintext_tier.clone(),
-            )?;
-            units
-        }
-        DomainObjects::Cloud(objects) => {
-            let opened = open_cloud_objects(objects, &rtdb_blob::StorageRoot::parse(format!("data/{domain}"))?, rtdb_blob::IoRegion::new()).await?;
-            let (units, _spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(
-                opened,
-                Arc::clone(&keyrings),
-                plaintext_tier.clone(),
-            )?;
+    let units = match objects {
+        OpenedObjects::Store(store) => rtdb_unit_store::unit_store::UnitStore::open(store, Arc::clone(&keyrings), plaintext_tier.clone())?,
+        OpenedObjects::Provider(opened) => {
+            let (units, _spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(opened, Arc::clone(&keyrings), plaintext_tier.clone())?;
             units
         }
     };
@@ -126,7 +143,10 @@ pub async fn domain_storage(
         lineage_secrets,
         erase_inflight: EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?,
     });
-    let (keys, retirement) = keys.with_retirement::<rtdb_erasure::CondemnedSeries>();
+    let Keys::Retiring(retirement) = keys else {
+        return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A process over a storage domain disposes of its key series and needs the key retirement"));
+    };
+    let keys = Arc::clone(retirement.service());
     DomainStorage::from_units(domain, units, keys, options, Arc::new(rtdb_cell::DomainCollection(ByReachability::new(retirement))))
 }
 
@@ -170,41 +190,41 @@ async fn open_cloud_objects(
     }
 }
 
-pub struct NodeSettings {
-    pub effects: rtdb_effects::Effects,
-    pub identity: NodeIdentity,
+struct NodeSettings {
+    effects: rtdb_effects::Effects,
+    identity: NodeIdentity,
     /// The registers (`route/`, `name/`, `member/`, `due/`): `--registers`.
-    pub registers: rtdb_cell::registers::Registers,
+    registers: rtdb_cell::registers::Registers,
     /// The head registers of the cell's pools (SPEC r4 §5.2), through Logkeeper.
-    pub logs: rtdb_cell::lifecycle::LifecycleLogs,
-    pub heads: Arc<rtdb_cell_api::heads::route::NodeHeads>,
+    logs: rtdb_cell::lifecycle::LifecycleLogs,
+    heads: Arc<rtdb_cell_api::heads::route::NodeHeads>,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
-    pub standing: watch::Receiver<Standing>,
+    standing: watch::Receiver<Standing>,
     /// Also opens the pool's storage domain (`databases::writer_databases`), once the serving node exists: its writers
     /// tell the node's erasure observer, and wake parked descendants through the cell.
-    pub configuration: NodeConfiguration,
-    pub allocation_limit_bytes: usize,
+    configuration: NodeConfiguration,
+    allocation_limit_bytes: usize,
     /// The node's execution memory, shared by the serving engine and the storage domain's databases.
-    pub memory: Arc<MemoryBudget>,
+    memory: Arc<MemoryBudget>,
     /// Where the node accepts verified peers: operator requests, the control process's acts and its pool's nodes.
-    pub peer: SocketAddr,
+    peer: SocketAddr,
     /// Where the node accepts client TLS from the edge (`front`): the peer listener's host at the cell's client port.
-    pub client: SocketAddr,
+    client: SocketAddr,
     /// The certificate the node presents to clients for its cell's database names.
-    pub client_tls: Arc<tokio_rustls::rustls::ServerConfig>,
+    client_tls: Arc<tokio_rustls::rustls::ServerConfig>,
     /// The address peers use when the listener binds on all interfaces.
-    pub advertise_host: Option<String>,
+    advertise_host: Option<String>,
     /// Where the node serves its disk cache to its zone's nodes and workers (`--peer-cache-port`, default
     /// `zone_peers::PEER_CACHE_PORT`, on the peer listener's IP); `None` keeps it out of the peer cache.
     /// `peerCache.enabled: false` does too.
-    pub peer_cache: Option<SocketAddr>,
-    pub cache_dir: PathBuf,
+    peer_cache: Option<SocketAddr>,
+    cache_dir: PathBuf,
     /// Whether this node's writers compact their own databases; off when the pool has workers.
-    pub local_compaction: bool,
+    local_compaction: bool,
     /// The source runtime installed on this node's writers.
-    pub sources: Arc<dyn SourceRuntime>,
-    pub agent: AgentOptions,
-    pub history_policy: rtdb_cell::records::HistoryPolicy,
+    sources: Arc<dyn SourceRuntime>,
+    agent: AgentOptions,
+    history_policy: rtdb_cell::records::HistoryPolicy,
 }
 
 #[derive(Debug)]
@@ -275,7 +295,36 @@ impl FlightIngress for PoolFlight {
 
 /// Assembles a node: its serving engine, storage domain, agent, client front and peer relay, as components of one
 /// [`HostDriver`]. The node serves once its listeners are bound and its member record names its peer address.
-pub async fn start_node(mut settings: NodeSettings) -> Result<(HostHandle, HostDriver)> {
+pub(crate) async fn start_node(sections: NodeSections, providers: Providers) -> Result<(HostHandle, HostDriver)> {
+    let Providers { effects, identity, standing, registers: store, log, keeper_verifier, segment_keys, domain, client_tls } = providers;
+    let NodeSections {
+        mut configuration, allocation_limit_bytes, memory, limits, scale, peer, client, advertise_host, peer_cache, cache_dir,
+        local_compaction, agent, history_policy,
+    } = sections;
+    let registers = Registers::new(Arc::clone(&store));
+    let logs = LogkeeperLogs::over(&identity, log, store, limits, scale, keeper_verifier, segment_keys, &effects)?;
+    if let Err(error) = logs.refresh_keepers().await {
+        tracing::warn!(code = %error.code, "The keeper hints could not be read at startup; the node retries before placing a segment");
+    }
+    let heads = rtdb_cell_api::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
+        registers.clone(), logs.clone(),
+        Some((rtdb_store::register::Pool::new(identity.scope().pool.to_string()), logs.pool_feed())),
+        rtdb_store::register::Cell::new(identity.scope().cell.to_string()),
+    ));
+    configuration = configuration.with_adapter_heads(Arc::new(rtdb_cell_api::heads::route::HeadsRoute(Arc::clone(&heads))));
+    configuration.trust_roots = Some(heads.clone());
+    let sources = crate::source_kinds(&domain.credentials, &effects);
+    let settings = NodeSettings {
+        effects, identity, registers, logs: logs.lifecycle_logs(), heads, standing, configuration, allocation_limit_bytes, memory,
+        peer, client, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, sources, agent, history_policy,
+    };
+    let (handle, mut driver) = node(settings, domain).await?;
+    let cancellation = driver.cancellation();
+    driver.spawn(async move { logs.run_keepers(cancellation).await; Ok(()) });
+    Ok((handle, driver))
+}
+
+async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHandle, HostDriver)> {
     // The storage domain is opened from the configuration as given, before the node's own adjustments below.
     let storage_configuration = settings.configuration.clone();
     // The node's own listeners are reached only through its client front, which terminates client TLS.
@@ -315,12 +364,8 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<(HostHandle, HostD
     )).await?;
     let opened = async {
         let own_log = settings.logs.pools.of(&pool)?;
-        let storage = domain_storage(&storage_configuration, &settings.identity.scope(), &settings.memory, server.disk_cache(), &effects).await?;
-        let domain = storage_configuration.domain_storage.as_ref().ok_or_else(||
-            Anomaly::incorrect("rtdb.multi/domain-storage", "A node needs its pool's domain storage"))?;
-        let due_keys = crate::resources::domain_due_signing_keys(
-            domain, settings.identity.scope().cell.as_str(), pool.as_str(),
-        ).await?;
+        let DomainMedia { storage, due_keys, credentials: _ } = domain;
+        let storage = domain_storage(&storage_configuration, storage, &settings.memory, server.disk_cache(), &effects)?;
         let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.shared().clone(), pool.clone());
         let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
         let rotations = rtdb_cell::grant_roots::GrantRotations::new(settings.registers.shared().clone(), pool.clone());

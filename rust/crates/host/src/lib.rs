@@ -14,7 +14,13 @@ pub mod command;
 #[cfg(feature = "hosted")]
 pub mod control;
 #[cfg(feature = "hosted")]
+pub mod assemble;
+#[cfg(feature = "hosted")]
 pub mod handle;
+#[cfg(feature = "hosted")]
+pub mod providers;
+#[cfg(feature = "hosted")]
+pub mod spec;
 #[cfg(feature = "hosted")]
 pub mod process;
 #[cfg(feature = "hosted")]
