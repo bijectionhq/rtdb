@@ -436,10 +436,10 @@ theorem a_shard_write_commits_only_once_now_reaches_not_before (s : State Key Bo
     (h : decideRequest s r { lo := grantLo fresh carried, hi := hi } = .decided receipt)
     (committed : receipt.committed = true) (n : Int) (hn : r.window.notBefore = some n) (hfresh : fresh.lo ≤ now)
     (hcarried : carried ≤ now) : n ≤ grantLo fresh carried ∧ n ≤ now := by
-  have bound : n ≤ grantLo fresh carried :=
+  have atMost : n ≤ grantLo fresh carried :=
     a_commit_requires_the_lower_bound_at_not_before s r { lo := grantLo fresh carried, hi := hi } receipt h committed n hn
   have below := (a_grant_s_bound_is_a_lower_bound_on_now fresh carried now hfresh hcarried).2.2
-  exact ⟨bound, by omega⟩
+  exact ⟨atMost, by omega⟩
 
 /-- Below `not_before`, the shard writer's answer is window-pending and stages nothing. -/
 theorem a_shard_write_below_not_before_is_window_pending (s : State Key Body) (r : Request Key Body) (fresh : Witness)
