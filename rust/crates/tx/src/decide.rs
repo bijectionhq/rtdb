@@ -227,7 +227,6 @@ mod tests {
     use rtdb_fold_persisted::catalog::PublishRecord;
     use rtdb_source_state::{CredentialRef, DecodeEnvironment, MapperSpec, RefusalPolicy, SourceKindId};
     use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
-    use rtdb_store::memory::MemoryStore;
     use rtdb_unit_store::{ObjectStore, cache::BufferPool};
     use rtdb_value::{
         coord::{Lsn, Version},
@@ -257,7 +256,7 @@ mod tests {
     }
 
     fn setup() -> (Arc<dyn ObjectStore>, Arc<BufferPool>, Arc<MemoryBudget>, TransactState) {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let store: Arc<dyn ObjectStore> = rtdb_unit_store::memory::writer();
         let memory = MemoryBudget::new(1 << 24);
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let head = HeadState::empty(
