@@ -179,19 +179,15 @@ theorem suspension_blocks_bound_writer_authority_calls (record : Record) (epoch 
 theorem heads_evidence_uses_its_own_route (record : Record) (epoch : Option Nat) :
     routeScope .headsEvidence record epoch = .allowed := rfl
 
-inductive Operation where
-  | erase | revokeCustody | other
-  deriving DecidableEq
+/-! The request kind a suspension admits (pass E §141): `writer.rs` `transact_kind`, `granted_kind` and their wake and
+scope paths are modelled in `RTDB.Writer.SuspensionKind`, which replaces the retired `Transact::erasure_only` model.
 
-def Operation.erasure : Operation → Prop
-  | .erase | .revokeCustody => True
-  | .other => False
-
-def erasureOnly (first fallback : List Operation) : Prop :=
-  first ≠ [] ∧ ∀ op ∈ first ++ fallback, op.erasure
+The append backstop's record predicate below is abstract: `other` is any effect `tx/src/log_entry.rs`
+`effects_commit_beyond_erasure` counts for the record (`SuspensionKind.effectsCommitBeyondErasure`: an effect
+`effect_commits_beyond_erasure` counts that is no put into a table the record's own erase-only submit derives). -/
 
 inductive Effect where
-  | erase | revokeCustody | tally | other
+  | erase | tally | other
   deriving DecidableEq
 
 inductive Entry where
@@ -211,10 +207,9 @@ theorem the_append_backstop_rejects_non_erasure (record : Record) (entry : Entry
     ¬appendAdmitted record entry :=
   fun admitted => admitted suspended ordinary
 
-theorem erasures_and_custody_revocations_survive_both_checks (record : Record) :
-    erasureOnly [.erase, .revokeCustody] [] ∧
-      appendAdmitted record (.transaction [.erase, .revokeCustody, .tally]) := by
-  simp [erasureOnly, Operation.erasure, appendAdmitted, Entry.commitsBeyondErasure]
+theorem erasures_and_their_tallies_survive_the_append_check (record : Record) :
+    appendAdmitted record (.transaction [.erase, .tally]) := by
+  simp [appendAdmitted, Entry.commitsBeyondErasure]
 
 theorem maintenance_records_survive_the_append_check (record : Record) :
     appendAdmitted record .control := by

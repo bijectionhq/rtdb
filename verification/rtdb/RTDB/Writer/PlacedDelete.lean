@@ -19,8 +19,8 @@ Source, bound in `shells/placed-row-keys.json`:
   (`deleteEffect`).
 - `tx/src/transact/db_writer.rs` `stage_over`: `Effect::DeletePlaced` stages `TransactionBuffer::delete_iid` at its
   own iid (`PlacedKeys.stageEffect`).
-- `tx/src/log_entry.rs` `effect_masks`, `tx/src/transact.rs` `ResolvedTransact::{writes_beyond_erasure,
-  retaining_places, written_rows}` and `writer/src/multi/shard/writer.rs` `{row_places, home_only, may_gate}`: a
+- `tx/src/log_entry.rs` `{effect_masks, effect_commits_beyond_erasure}`, `tx/src/transact.rs`
+  `ResolvedTransact::{retaining_places, written_rows}` and `writer/src/multi/shard/writer.rs` `{row_places, home_only, may_gate}`: a
   placed delete is a row write that never masks, commits beyond erasure, never gates a grant, is routed and retained by
   its iid's prefix, the place `TableIids::at` writes first.
 
@@ -218,8 +218,9 @@ theorem a_placed_delete_goes_to_the_shard_of_its_put [DecidableEq Iid] {iids : I
 
 /-! ## A placed delete is a row write -/
 
-/-- The effect kinds `effect_masks` and `writes_beyond_erasure` classify (`Meta` elided: it is classified by its
-change, not by row). -/
+/-- The effect kinds `effect_masks` and `effect_commits_beyond_erasure` classify (`Meta` elided: it is classified by
+its change, not by row). A placed delete is never a put, so the origin classification of puts
+(`effects_commit_beyond_erasure`, `RTDB.Writer.SuspensionKind`) never exempts it. -/
 inductive Kind where
   | put
   | delete
@@ -227,18 +228,19 @@ inductive Kind where
   | erase
   | eraseIid
   | eraseScope
+  | eraseVersions
   | countGroup
   | place
   | censusIndex
 
 /-- `effect_masks`. -/
 def masks : Kind → Bool
-  | .erase | .eraseIid | .eraseScope => true
+  | .erase | .eraseIid | .eraseScope | .eraseVersions => true
   | _ => false
 
-/-- `writes_beyond_erasure`, one effect. -/
+/-- `effect_commits_beyond_erasure`. -/
 def beyondErasure : Kind → Bool
-  | .erase | .eraseIid | .eraseScope | .countGroup => false
+  | .erase | .eraseIid | .eraseScope | .eraseVersions | .countGroup => false
   | _ => true
 
 /-- A suspended database appends a record only if it commits nothing beyond erasure. -/
@@ -291,10 +293,10 @@ theorem an_unkeyed_delete_that_stages_misses_the_row :
 
 /-- Mutation: `Effect::DeletePlaced` classified as masking; a suspended database then admits a record of it. -/
 def masksPlaced : Kind → Bool
-  | .erase | .eraseIid | .eraseScope | .deletePlaced => true
+  | .erase | .eraseIid | .eraseScope | .eraseVersions | .deletePlaced => true
   | _ => false
 
-/-- `writes_beyond_erasure` once a masking effect is taken as erasure. -/
+/-- `effect_commits_beyond_erasure` once a masking effect is taken as erasure. -/
 def beyondErasurePlaced (kind : Kind) : Bool := !masksPlaced kind && beyondErasure kind
 
 def suspendedAdmitsPlaced (record : List Kind) : Bool :=

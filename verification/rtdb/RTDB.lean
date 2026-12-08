@@ -22,6 +22,7 @@ import RTDB.Writer.Safety
 import RTDB.Writer.AppendWitness
 import RTDB.Writer.SessionClaim
 import RTDB.Writer.Suspension
+import RTDB.Writer.SuspensionKind
 import RTDB.Writer.Policy
 import RTDB.Writer.Controls
 import RTDB.Writer.Handoff
