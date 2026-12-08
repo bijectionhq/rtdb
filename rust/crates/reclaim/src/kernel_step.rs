@@ -377,6 +377,16 @@ pub fn reach_step(frontier: &mut Vec<u64>, visited: &mut Vec<u64>, successors: &
         }
         index += 1;
     }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            visited@ == old(visited)@,
+            frontier@.len() <= queued(old(frontier)@, successors@, old(visited)@).len(),
+            forall|k: int| 0 <= k < frontier@.len()
+                ==> #[trigger] frontier@[k] == queued(old(frontier)@, successors@, old(visited)@)[k],
+            forall|k: int| frontier@.len() <= k < queued(old(frontier)@, successors@, old(visited)@).len()
+                ==> old(visited)@.contains(#[trigger] queued(old(frontier)@, successors@, old(visited)@)[k]),
+        decreases frontier@.len(),
+    ))]
     loop {
         match frontier.pop() {
             Some(next) => {
