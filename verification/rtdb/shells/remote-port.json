@@ -87,7 +87,7 @@
       ],
       "require": {
         "a node whose shards run in process builds no shard peer front": "ShardHome::Local => None,",
-        "a node serving home to remote shards builds the one shard peer front": "ShardHome::Remote => \\{[\\s\\S]*?ShardFront::new\\(ring\\)"
+        "a node serving home to remote shards builds the one shard peer front": "ShardHome::Remote => Some\\(Arc::new\\(crate::shard_front::ShardFront::new\\(\\)\\)\\)"
       },
       "forbid": {
         "the host builds no endpoint of its own": "HomeEndpoint::new"
@@ -100,8 +100,8 @@
       "require": {
         "a node holding no home of a sharded database admits no shard peer": "let Some\\(endpoint\\) = writer\\.shard_endpoint\\(\\)\\.await\\? else \\{ return Ok\\(false\\) \\};",
         "a follower certificate is a follower and may not name a shard": "\\(PoolRole::Follower, None\\) => Ok\\(CallerRole::Follower\\),\\s*\\(PoolRole::Follower, Some\\(_\\)\\) => Err",
-        "a member is a shard's writer only where the ring seats it": "if first\\.as_deref\\(\\) == Some\\(node\\) \\|\\| second\\.as_deref\\(\\) == Some\\(node\\) \\{\\s*Ok\\(CallerRole::Shard\\(shard\\)\\)",
-        "a member's claim is checked against home's placement": "endpoint\\.home\\(\\)\\.placement\\(\\)\\.stream_of\\(shard\\)"
+        "a member is a shard's writer only where the placement seats this node": "if placement\\.is_seated\\(shard, node\\) \\{\\s*Ok\\(CallerRole::Shard\\(shard\\)\\)",
+        "a member's claim is checked against home's placement": "placement\\.stream_of\\(shard\\)"
       },
       "forbid": {
         "the shard peer front binds no listener of its own": "TcpListener|UnixListener|\\.bind\\("

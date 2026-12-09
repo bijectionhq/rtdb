@@ -7,9 +7,10 @@
 //!
 //! - the role comes only from the verified certificate ([`Certified::role`]): a [`PoolRole::Follower`] is a
 //!   [`CallerRole::Follower`] and a [`PoolRole::Member`] may be the writer of one shard;
-//! - the shard a member claims is checked against home's placement and the pool ring: it must be placed in a database of
-//!   its own, and the member must be the node the ring seats its writer on (the first, or the second where a failover
-//!   moved it, by [`successor_node`]). A claim that fails is refused `FORBIDDEN`;
+//! - the shard a member claims is checked against home's placement alone: it must be placed in a database of its own,
+//!   and placement must seat this node's writer of it ([`ShardPlacement::is_seated`]): the `Place` that gave the shard its
+//!   ranges, or the failover's `Place` after it, recorded the node in the same record. A claim that fails is refused
+//!   `FORBIDDEN`;
 //! - the pool is checked before this ([`rtdb_cell::peer::admits`]), and the node's `admits_pool_node` for members.
 //!
 //! A node of a database of one shard holds no [`HomeEndpoint`] ([`WriterHandle::shard_endpoint`] answers `None`), so it
@@ -23,21 +24,17 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_identity::{Certified, PoolRole};
 use rtdb_shard_api::{CallerRole, Dial, Duplex, serve_connection};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
-use rtdb_writer::{WriterHandle, shard::{HomeEndpoint, successor_node}};
+use rtdb_writer::{WriterHandle, shard::HomeEndpoint};
 
 use crate::errors::{SHARD_FRONT_FORBIDDEN, SHARD_FRONT_NO_HOME};
-
-/// The live nodes of the pool, as the ring ranks a shard's writer among them.
-pub type Ring = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
 
 /// The shard peer front of one node: the endpoints of the databases whose home it holds.
 pub struct ShardFront {
     endpoints: Mutex<BTreeMap<DatabaseId, Arc<HomeEndpoint>>>,
-    ring: Ring,
 }
 
 impl ShardFront {
-    pub fn new(ring: Ring) -> Self { Self { endpoints: Mutex::new(BTreeMap::new()), ring } }
+    pub fn new() -> Self { Self { endpoints: Mutex::new(BTreeMap::new()) } }
 
     /// Serves `db_id`'s home to its shard peers if its writer runs more than one shard: asks the writer for its endpoint,
     /// which a database of one shard does not build. Answers whether the database is served.
@@ -56,11 +53,11 @@ impl ShardFront {
 }
 
 /// Who `peer` is to the home of `endpoint`, from its certificate alone, and the shard a member claims only to be checked.
-pub fn caller_role(peer: &Certified, claim: Option<u32>, endpoint: &HomeEndpoint, ring: &[String]) -> Result<CallerRole> {
-    role_of(peer.role, &peer.node.to_string(), claim, endpoint, ring)
+pub fn caller_role(peer: &Certified, claim: Option<u32>, endpoint: &HomeEndpoint) -> Result<CallerRole> {
+    role_of(peer.role, &peer.node.to_string(), claim, endpoint)
 }
 
-fn role_of(role: PoolRole, node: &str, claim: Option<u32>, endpoint: &HomeEndpoint, ring: &[String]) -> Result<CallerRole> {
+fn role_of(role: PoolRole, node: &str, claim: Option<u32>, endpoint: &HomeEndpoint) -> Result<CallerRole> {
     let forbidden = |message: &str| Anomaly::from_code(SHARD_FRONT_FORBIDDEN, message.to_owned());
     match (role, claim) {
         (PoolRole::Follower, None) => Ok(CallerRole::Follower),
@@ -71,15 +68,14 @@ fn role_of(role: PoolRole, node: &str, claim: Option<u32>, endpoint: &HomeEndpoi
             if shard == ShardId::HOME {
                 return Err(forbidden("Home is not a remote shard"));
             }
-            let Some(own) = endpoint.home().placement().stream_of(shard) else {
+            let placement = endpoint.home().placement();
+            if placement.stream_of(shard).is_none() {
                 return Err(forbidden("The shard has no database of its own placed"));
-            };
-            let first = successor_node(own.database(), shard, ring, "").cloned();
-            let second = first.as_deref().and_then(|first| successor_node(own.database(), shard, ring, first)).cloned();
-            if first.as_deref() == Some(node) || second.as_deref() == Some(node) {
+            }
+            if placement.is_seated(shard, node) {
                 Ok(CallerRole::Shard(shard))
             } else {
-                Err(forbidden("The ring does not seat this node's writer of the shard"))
+                Err(forbidden("Home's placement does not seat this node's writer of the shard"))
             }
         }
     }
@@ -104,7 +100,7 @@ impl ShardPorts for ShardFront {
     async fn admit(&self, peer: &Certified, db_id: DatabaseId, shard: Option<u32>) -> Result<Box<dyn ShardSession>> {
         let endpoint = self.endpoint(db_id)
             .ok_or_else(|| Anomaly::from_code(SHARD_FRONT_NO_HOME, "This node holds no home of a database of more than one shard".to_owned()))?;
-        let role = caller_role(peer, shard, &endpoint, &(self.ring)())?;
+        let role = caller_role(peer, shard, &endpoint)?;
         Ok(Box::new(Session { endpoint, role }))
     }
 }
@@ -150,40 +146,51 @@ mod tests {
         let (home, _log) = in_memory_home(WriterEpoch(1), DbHead::genesis([1; 16]));
         let databases = Arc::new(MemoryShardDatabases::new());
         let database = uuid::Uuid::from_u128(7);
-        home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
+        home.place_seated(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1, "a".to_owned()).await.unwrap();
         prepare_own(&home, ShardId(1), &*(Arc::clone(&databases) as Arc<dyn ShardDatabases>), database).await.unwrap();
         (HomeEndpoint::new(home, databases as Arc<dyn ShardDatabases>), database)
     }
 
-    fn ring() -> Vec<String> { ["a", "b", "c"].map(str::to_owned).to_vec() }
-
     #[tokio::test]
     async fn a_follower_is_a_follower_and_only_a_member_names_a_shard() {
         let (endpoint, _) = endpoint().await;
-        assert_eq!(role_of(PoolRole::Follower, "a", None, &endpoint, &ring()).unwrap(), CallerRole::Follower);
-        assert!(role_of(PoolRole::Follower, "a", Some(1), &endpoint, &ring()).is_err(), "a follower is never a shard's writer");
-        assert!(role_of(PoolRole::Member, "a", None, &endpoint, &ring()).is_err(), "a member names its shard");
-        assert!(role_of(PoolRole::Member, "a", Some(0), &endpoint, &ring()).is_err(), "home is not remote");
-        assert!(role_of(PoolRole::Member, "a", Some(9), &endpoint, &ring()).is_err(), "an unplaced shard has no writer");
+        assert_eq!(role_of(PoolRole::Follower, "a", None, &endpoint).unwrap(), CallerRole::Follower);
+        assert!(role_of(PoolRole::Follower, "a", Some(1), &endpoint).is_err(), "a follower is never a shard's writer");
+        assert!(role_of(PoolRole::Member, "a", None, &endpoint).is_err(), "a member names its shard");
+        assert!(role_of(PoolRole::Member, "a", Some(0), &endpoint).is_err(), "home is not remote");
+        assert!(role_of(PoolRole::Member, "a", Some(9), &endpoint).is_err(), "an unplaced shard has no writer");
     }
 
     #[tokio::test]
-    async fn a_member_is_the_writer_of_a_shard_only_where_the_ring_seats_it() {
-        let (endpoint, database) = endpoint().await;
-        let ring = ring();
-        let first = successor_node(database, ShardId(1), &ring, "").unwrap().clone();
-        let second = successor_node(database, ShardId(1), &ring, &first).unwrap().clone();
-        let third = ring.iter().find(|node| **node != first && **node != second).unwrap().clone();
-        assert_eq!(role_of(PoolRole::Member, &first, Some(1), &endpoint, &ring).unwrap(), CallerRole::Shard(ShardId(1)));
-        assert_eq!(role_of(PoolRole::Member, &second, Some(1), &endpoint, &ring).unwrap(), CallerRole::Shard(ShardId(1)),
-            "the ring's next node holds the seat after a failover");
-        assert!(role_of(PoolRole::Member, &third, Some(1), &endpoint, &ring).is_err(), "a node the ring does not seat is refused");
-        assert!(role_of(PoolRole::Member, "z", Some(1), &endpoint, &ring).is_err(), "a node outside the ring is refused");
+    async fn a_member_is_the_writer_of_a_shard_only_where_placement_seats_it() {
+        let (endpoint, _) = endpoint().await;
+        assert_eq!(role_of(PoolRole::Member, "a", Some(1), &endpoint).unwrap(), CallerRole::Shard(ShardId(1)));
+        assert!(role_of(PoolRole::Member, "b", Some(1), &endpoint).is_err(), "a node placement does not seat is refused");
+        assert!(role_of(PoolRole::Member, "z", Some(1), &endpoint).is_err(), "a node outside the pool is refused");
+    }
+
+    #[tokio::test]
+    async fn a_failover_moves_the_seat_and_the_old_seat_is_refused() {
+        let (endpoint, _) = endpoint().await;
+        endpoint.home().fence(ShardId(1), Some("b".to_owned())).await.unwrap();
+        assert_eq!(role_of(PoolRole::Member, "b", Some(1), &endpoint).unwrap(), CallerRole::Shard(ShardId(1)),
+            "the failover's Place seats the successor's node");
+        assert!(role_of(PoolRole::Member, "a", Some(1), &endpoint).is_err(), "the dead seat's node is no longer the shard's writer");
+    }
+
+    #[tokio::test]
+    async fn a_shard_placed_with_no_seat_has_no_member_writer() {
+        let (home, _log) = in_memory_home(WriterEpoch(1), DbHead::genesis([1; 16]));
+        let databases = Arc::new(MemoryShardDatabases::new());
+        home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
+        prepare_own(&home, ShardId(1), &*(Arc::clone(&databases) as Arc<dyn ShardDatabases>), uuid::Uuid::from_u128(7)).await.unwrap();
+        let endpoint = HomeEndpoint::new(home, databases as Arc<dyn ShardDatabases>);
+        assert!(role_of(PoolRole::Member, "a", Some(1), &endpoint).is_err(), "a shard that runs in home's process is seated on no node");
     }
 
     #[tokio::test]
     async fn a_node_holding_no_home_of_a_database_admits_no_shard_peer() {
-        let front = ShardFront::new(Arc::new(ring));
+        let front = ShardFront::new();
         assert!(front.endpoint(DatabaseId::from_log_number(1)).is_none(), "nothing is served until a database of shards opens");
     }
 }
