@@ -1616,14 +1616,14 @@ class ShellTests(unittest.TestCase):
         shell = "shard-records"
         reserve = "reserve_control refuses every shard record but Place and Adopted before reserving a position"
         group = "append_group refuses a group holding such a record before reserving any position"
-        fold = "replay folds the stage-2 records Prepare, Stream and VersionLease into the placement map and no other shard kind"
+        fold = "replay folds the stage-2 records Prepare, Stream and Mark into the placement map and no other shard kind"
         for law, original, replacement in (
             (reserve, "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let at = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.reserve()?;",
              "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Prepare { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let at = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.reserve()?;"),
             (group, "            return Err(record.unsupported());\n        }\n        let mut writes = Vec::with_capacity(records.len());\n        for record in records {\n            writes.push(self.reserve_control(writer_epoch, record)?);\n        }",
              "        }\n        let mut writes = Vec::with_capacity(records.len());\n        for record in records {\n            writes.push(self.reserve_control(writer_epoch, record)?);\n        }"),
-            (fold, "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {\n                if !self.rooted(frame_version) {\n                    self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;",
-             "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. } | ShardRecord::Xact { .. })) => {\n                if !self.rooted(frame_version) {\n                    self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;"),
+            (fold, "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. })) => {\n                if !self.rooted(frame_version) {\n                    self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;",
+             "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Xact { .. })) => {\n                if !self.rooted(frame_version) {\n                    self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1676,9 +1676,9 @@ class ShellTests(unittest.TestCase):
         shell = "aligned-switch"
         for law, original, replacement in (
             ("an aligned home replay switches at the first multiplexing frame, before anything of it is read",
-             "            self.begin_multiplexed()?;\n", "            return Err(invalid(\"unsupported\"));\n"),
+             "            self.begin_sharded()?;\n", "            return Err(invalid(\"unsupported\"));\n"),
             ("the switch records every retained applied frame on home's stream at its aligned version, then reads multiplexed",
-             "        for at in first..=self.head.0 {\n            self.streams.push(Lsn(at), &stream)?;\n        }\n", "        let _ = (first, stream);\n"),
+             "        for at in first..=self.head.0 {\n            self.home.push_frame(Lsn(at), &stream)?;\n        }\n", "        let _ = (first, stream);\n"),
             ("another stream's frame, a split's Place or Adopted, a cross-shard record and each stage-2 record multiplex",
              "|| cross_shard(record) || stage_2(record))\n}", "|| cross_shard(record))\n}"),
             ("another stream's frame, a split's Place or Adopted, a cross-shard record and each stage-2 record multiplex",
@@ -1690,13 +1690,13 @@ class ShellTests(unittest.TestCase):
              "            self.transactions.fold_control(|meta| Ok(meta.witnessed(Timestamp(witness.lo))))?;\n        }\n        if self.witnesses.len() > 1 {",
              "            let _ = witness;\n        }\n        if self.witnesses.len() > 1 {"),
             ("an opened replay retaining a multiplexing frame turns multiplexed",
-             "if !state.multiplexed && decoded.iter().any(|decoded| multiplexes(&decoded.entry.0)) {",
-             "if false && decoded.iter().any(|decoded| multiplexes(&decoded.entry.0)) {"),
+             "if !state.sharded && decoded.iter().any(|decoded| only_shards_hold(&decoded.entry.0)) {",
+             "if false && decoded.iter().any(|decoded| only_shards_hold(&decoded.entry.0)) {"),
             ("home ships every stage-2 record to the shards",
-             "ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) {\n        return true;",
+             "ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. })) {\n        return true;",
              "ShardRecord::Stream { .. })) {\n        return true;"),
-            ("every shard writer folds Prepare, Stream and VersionLease at their versions",
-             "Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {\n                self.pipeline",
+            ("every shard writer folds Prepare, Stream and Mark at their versions",
+             "Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. })) => {\n                self.pipeline",
              "Record::Shard(stage_2 @ ShardRecord::Stream { .. }) => {\n                self.pipeline"),
             ("home's writer of shards folds every frame's witness after a split, as its replay of home's log does",
              "        self.pipeline.fold_control(|meta| Ok(meta.witnessed(lo)))\n",
@@ -1727,8 +1727,8 @@ class ShellTests(unittest.TestCase):
              "let alone = requests.iter().any(|ready| ready.transact.adapter_submit().is_some());",
              "let alone = false;"),
             ("on a multiplexed log the cut's position is its frame's, never through home's aligned offset",
-             "        if state.multiplexed() {\n            return state.streams.lsn(version)",
-             "        if false {\n            return state.streams.lsn(version)"),
+             "        if state.sharded() {\n            return state.home.lsn(version)",
+             "        if false {\n            return state.home.lsn(version)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1938,8 +1938,6 @@ class ShellTests(unittest.TestCase):
             ("a read or feed covers every owner shard of the ranges it touches",
              ".chain(self.placement.shards().filter(|shard| !self.placement.ranges_of(*shard).is_empty()))",
              ".chain(self.readers.keys().copied())"),
-            ("a follower proves nothing through a shard no writer serves",
-             "if shards.iter().any(|shard| !self.readers.contains_key(shard)) {", "if false {"),
             ("a writer's read across shards answers at the version fresh answered, every part at its own cut at or below it",
              "ReadPoint::Head | ReadPoint::Linearizable => fresh.version.0,", "ReadPoint::Head | ReadPoint::Linearizable => u64::MAX,"),
             ("each part reads at its own last batch at or below the read's version",
@@ -1979,10 +1977,10 @@ class ShellTests(unittest.TestCase):
         shell = "lost-resolution"
         fence_then_read = ("        let epoch = if shard == ShardId::HOME {\n"
                            "            // Home's own writer: its log is home's, appended by home alone, so a lost append of its stream is final only\n"
-                           "            // once a later append of home's commits. Home appends a marker, as `recover_lost` does, and every version\n"
+                           "            // once a later append of home's commits. Home appends a Mark, as `recover_lost` does, and every version\n"
                            "            // the writer was granted and did not land, below it, is a hole: it leaves the outstanding set.\n"
                            "            let home = self.this.upgrade().ok_or_else(|| Anomaly::fault(\"rtdb/transaction-order\", \"Home stopped while its writer reopened\"))?;\n"
-                           "            let marker = home.append_marker().await?;\n"
+                           "            let marker = home.settle_log_end().await?;\n"
                            "            let unlanded: Vec<Version> = self.lock().outstanding.get(&ShardId::HOME)\n"
                            "                .map(|outstanding| outstanding.range(..=marker.through).copied().collect()).unwrap_or_default();\n"
                            "            home.release(ShardId::HOME, &unlanded);\n"
@@ -2016,9 +2014,9 @@ class ShellTests(unittest.TestCase):
         home = "home's reopen settles its own end before reading it, and no granted home version stays outstanding"
         regressions = "home's reopen regressions: a landed frame is read after the marker, and an unlanded one's versions are released"
         for law, original, replacement in (
-            (home, "            let marker = home.append_marker().await?;\n",
-             "            let early = self.log.stream_end(shard, after).await?;\n            let marker = home.append_marker().await?;\n"),
-            (home, "            let marker = home.append_marker().await?;\n", ""),
+            (home, "            let marker = home.settle_log_end().await?;\n",
+             "            let early = self.log.stream_end(shard, after).await?;\n            let marker = home.settle_log_end().await?;\n"),
+            (home, "            let marker = home.settle_log_end().await?;\n", ""),
             (home, "            home.release(ShardId::HOME, &unlanded);\n", ""),
             (home, "outstanding.range(..=marker.through)", "outstanding.range(marker.through..)"),
             (regressions, "    home_s_writer_reopens_after_a_lost_append(true).await;\n", ""),
@@ -2300,9 +2298,9 @@ class ShellTests(unittest.TestCase):
              '.filter(|_root| true)'),
             (law4, 'root.shard == *from && root.root.digest == *digest',
              'root.shard == *from'),
-            (law5, 'if self.multiplexed && !self.rooted(frame_version) {\n                    self.fold_adopted(',
-             'if self.multiplexed {\n                    self.fold_adopted('),
-            (law5, 'if self.multiplexed && !self.rooted(frame_version) {\n                    self.fold_adopted(',
+            (law5, 'if self.sharded && !self.rooted(frame_version) {\n                    self.fold_adopted(',
+             'if self.sharded {\n                    self.fold_adopted('),
+            (law5, 'if self.sharded && !self.rooted(frame_version) {\n                    self.fold_adopted(',
              'if !self.rooted(frame_version) {\n                    self.fold_adopted('),
             (law7, 'self.rooted_through().is_some_and(|through| version.0 <= through)',
              'self.rooted_through().is_some_and(|through| version.0 < through)'),
@@ -2332,7 +2330,7 @@ class ShellTests(unittest.TestCase):
              'i64::try_from(0u64)'),
             (law20, 'if !self.rooted(version) {\n                let head = self.transactions.head().clone();\n                let listed',
              'if true {\n                let head = self.transactions.head().clone();\n                let listed'),
-            (law20, 'if self.multiplexed\n            && let Record::Shard(ShardRecord::Adopted { from, root: Some(digest), .. }) = &entry.record\n        {',
+            (law20, 'if self.sharded\n            && let Record::Shard(ShardRecord::Adopted { from, root: Some(digest), .. }) = &entry.record\n        {',
              'if let Record::Shard(ShardRecord::Adopted { from, root: Some(digest), .. }) = &entry.record\n        {'),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -2563,8 +2561,8 @@ class ShellTests(unittest.TestCase):
                      "saturated at the frame's position")
         for law, original, replacement in (
             (hand_back, "                FrameCoordinates::aligned_at(lsn, top)?\n", "                FrameCoordinates::default()\n"),
-            (hand_back, "self.streams.heads().map(|(_, held)| held).max()",
-             "self.streams.heads().filter(|(ordinal, _)| *ordinal == 0).map(|(_, held)| held).max()"),
+            (hand_back, "self.home.last().map_or(version, |(_, held)| held.max(version))",
+             "self.home.last().map_or(version, |(_, held)| held)"),
             ("the hand-back is installed after the frame is pushed on its stream, and a one-stream replay keeps its fixed map",
              "            self.stream = aligned;\n            return Ok(version);",
              "            let _ = aligned;\n            return Ok(version);"),
@@ -2707,131 +2705,6 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_only_the_a7_marker_writes_the_idle_marker_section(self):
-        shell = "idle-marker"
-        law = "only the A7 idle path, recover_lost and home's reopen write the IdleMarker section"
-        for original, replacement in (
-            ("        self.append_idle_marker().await?;\n        Ok(true)",
-             "        self.append_control_frame(Record::Beacon, rtdb_history::Entry::default()).await?;\n        Ok(true)"),
-            ("        self.append_control_frame(Record::Beacon, rtdb_fold_persisted::sections::idle_marker()).await",
-             "        self.append_control_frame(Record::Beacon, rtdb_history::Entry::default()).await"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-        close_holes = "        self.append_idle_marker().await\n    }"
-        self.check_forbidden_replacements(
-            shell, law + ": the shard writer makes it in append_idle_marker alone", close_holes,
-            (close_holes.replace("self.append_idle_marker()", "self.append_control_frame(Record::Beacon, rtdb_fold_persisted::sections::idle_marker())"),),
-        )
-        park = "                self.database.writes().append_control(writer_epoch, rtdb_format::log_record::Record::Beacon).await?;"
-        self.check_forbidden_replacements(
-            shell, law + ": no park, tip-seal, lease or catalog path makes it", park,
-            ("                drop(rtdb_fold_persisted::sections::idle_marker());\n" + park,),
-        )
-        lease = "                frames: vec![super::ShardFrame::record(version, Record::Beacon)], released: Vec::new(),"
-        self.check_forbidden_replacements(
-            shell, law + ": no park, tip-seal, lease or catalog path makes it", lease,
-            (lease.replace("super::ShardFrame::record(version, Record::Beacon)",
-                           "super::ShardFrame { version, record: Record::Beacon, sections: rtdb_fold_persisted::sections::idle_marker() }"),),
-        )
-        marker = "self.append_exclusive(1, None, |_| async { Ok((vec![rtdb_fold_persisted::sections::idle_marker()], ())) })"
-        self.check_rejected_replacements(
-            shell, law + ": home makes it in append_marker alone, which recover_lost calls", marker,
-            (marker.replace("rtdb_fold_persisted::sections::idle_marker()", "rtdb_history::Entry::default()"),),
-        )
-        recover = "if let Err(error) = self.append_marker().await {"
-        self.check_rejected_replacements(
-            shell, law + ": home makes it in append_marker alone, which recover_lost calls", recover,
-            (recover.replace("self.append_marker()", "self.append_exclusive(1, None, |_| async { Ok((vec![rtdb_history::Entry::default()], ())) })"),),
-        )
-        self.check_forbidden_replacements(
-            shell, law + ": home makes it in append_marker alone", recover,
-            (recover.replace("self.append_marker()", "self.append_exclusive(1, None, |_| async { Ok((vec![rtdb_fold_persisted::sections::idle_marker()], ())) })"),),
-        )
-
-    def test_home_s_reopen_settles_its_own_end_with_a_marker_before_reading_it_and_releases_unlanded_versions(self):
-        shell = "idle-marker"
-        law = "home's reopen settles its own end with a marker before reading it, and releases unlanded versions"
-        marker = "            let marker = home.append_marker().await?;"
-        # reads the end before the marker is appended
-        self.check_rejected_replacements(
-            shell, law, "        }\n        let epoch = if shard == ShardId::HOME {",
-            ("        }\n        let early = self.log.stream_end(shard, after).await?;\n        let epoch = if shard == ShardId::HOME {",),
-        )
-        self.check_rejected_replacements(
-            shell, law, marker,
-            ("            let early = self.log.stream_end(shard, after).await?;\n" + marker,
-             # no marker at all
-             "            let marker = Bound { lsn: Lsn(0), seal: [0; 32], through: after, upper: Timestamp::MIN };"),
-        )
-        # skips the release
-        self.check_rejected_replacements(
-            shell, law, "            home.release(ShardId::HOME, &unlanded);", ("            drop(unlanded);",),
-        )
-
-    def test_a_frame_holding_the_idle_marker_section_and_data_is_refused(self):
-        shell = "idle-marker"
-        law = "a frame holding the IdleMarker section and data is refused"
-        refusal = "if rtdb_fold_persisted::sections::is_marker_with_data(&frame.record, &frame.sections) {"
-        # a data-carrying frame under the section is accepted
-        self.check_rejected_replacements(shell, law, refusal, (refusal.replace("is_marker_with_data(&frame.record, &frame.sections)", "false"),))
-        definition = "&& !(matches!(record, rtdb_format::log_record::Record::Beacon) && sections.sections().len() == 1)"
-        self.check_rejected_replacements(
-            shell, law + ": a marker is the section alone on a Beacon", definition,
-            ("&& false", definition.replace("== 1", ">= 1"), definition.replace("matches!(record, rtdb_format::log_record::Record::Beacon) && ", "")),
-        )
-        assertion = "debug_assert!(!rtdb_fold_persisted::sections::is_marker_with_data(&record, &sections), \"an idle marker carries no data\");"
-        self.check_rejected_replacements(
-            shell, law + ": the shard writer asserts it before it appends", assertion, ("",),
-        )
-
-    def test_no_client_visible_version_is_an_idle_marker_version(self):
-        shell = "idle-marker"
-        law = "no client-visible version is an IdleMarker version"
-        for rule, original, replacement in (
-            (": a fresh read answers at the shard's last real version",
-             "return Ok::<Version, Anomaly>(real);", "return Ok::<Version, Anomaly>(head);"),
-            (": a basis that is a marker's maps to the last real version below it",
-             "while real.0 > 0 && reader.is_marker(real) {", "while false && reader.is_marker(real) {"),
-            (": a follower's complete version and basis map down to a real version",
-             "let complete = markers.real(Version(complete)).0;", "let complete = complete;"),
-            (": a follower's complete version and basis map down to a real version",
-             "let selector = real_selector(selector, |version| markers.real(version));", "let selector = selector;"),
-            (": a writer's read maps a marker basis down and reports the provable time",
-             "let selector = real_selector(selector, |version| reads.real_below(version));", "let selector = selector;"),
-            (": a writer's read maps a marker basis down and reports the provable time",
-             "cuts_at(heads, storage, version, provable, selector).await", "cuts_at(heads, storage, version, u64::MAX, selector).await"),
-        ):
-            self.check_rejected_replacements(shell, law + rule, original, (replacement,))
-
-    def test_no_streams_last_marker_is_ever_evicted(self):
-        shell = "idle-marker"
-        law = "no stream's last marker is ever evicted"
-        for original, replacement in (
-            ("let last = self.last_markers.entry(ordinal).or_insert(version);\n            *last = (*last).max(version);",
-             "let last = self.last_markers.entry(ordinal).or_insert(version);\n            *last = version; self.last_markers.remove(&ordinal);"),
-            ("self.markers.iter().chain(self.last_markers.values()).copied().collect();",
-             "self.markers.iter().copied().collect();"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-        self.check_rejected_replacements(
-            shell, law + ": home's marker set keeps each stream's last",
-            "state.markers.contains(&version) || state.last_markers.values().any(|&last| last == version)",
-            ("state.markers.contains(&version)",),
-        )
-
-    def test_is_idle_marker_reads_the_section_and_never_the_beacon_shape(self):
-        shell = "idle-marker"
-        law = "is_idle_marker reads the section, never the Beacon shape"
-        self.check_rejected_replacements(
-            shell, law, "Record::Beacon) && sections.section(IdleMarker::NAME).is_some()",
-            ("Record::Beacon) && sections.is_empty()", "Record::Beacon) && !sections.is_empty()"),
-        )
-        classify = "        if rtdb_fold_persisted::sections::is_idle_marker(record, sections) {\n                            state.mark(shard, *version);"
-        self.check_forbidden_replacements(
-            shell, law, classify,
-            (classify.replace("rtdb_fold_persisted::sections::is_idle_marker(record, sections)", "matches!(record, Record::Beacon) && sections.is_empty()"),),
-        )
-
     def test_the_cross_shard_coordinator_its_reads_at_v_minus_one_and_its_shares(self):
         shell = "cross-coordinator"
         outcome = "an Xact commits only a writing decision every participant answered within its window, and every other decision refuses with no write"
@@ -2949,7 +2822,7 @@ class ShellTests(unittest.TestCase):
             ("a writer appends no copy, and an Xact only for its undecided open transaction, as its coordinator under the epoch it opened under, at the version after it",
              "|| *coordinator != shard", ""),
             ("a reseated home decides each transaction by the Xact its log holds, voids every other and owes every uncopied participant its copy",
-             "ledger.decide(v, XactEnd::Void, &[]);", "drop(v);"),
+             "let owed: Vec<Owed> = ledger.open.iter().filter(|(_, open)| open.end.is_some())", "let owed: Vec<Owed> = ledger.open.iter()"),
             ("a hold is acknowledged by its participant alone, and a transaction is ready only once every participant acknowledged",
              "(open.acked == open.participants).then_some(Ok(()))", "Some(Ok(()))"),
             ("a gating global waits until every Xact below its version is decided",
@@ -2961,7 +2834,7 @@ class ShellTests(unittest.TestCase):
             ("a fence installs the fenced coordinator's end under the new epoch once its Place committed",
              "self.install_end(shard, next).await?;", ""),
             ("a resumed home rebuilds its ledger from the log's cross-shard records in version order",
-             "resume.xacts = XactLedger::resumed(&cross, &BTreeMap::new());", "resume.xacts = XactLedger::default();"),
+             "resume.xacts = XactLedger::resumed(&cross, &predicted);", "resume.xacts = XactLedger::default();"),
             ("an idle participant folds what home appended on its behalf",
              "head > writer.stream_through()", "head > Version(u64::MAX)"),
         ):
@@ -2983,7 +2856,7 @@ class ShellTests(unittest.TestCase):
              "self.open.values().any(|open| open.participants.contains(&shard) && !open.copied.contains(&shard) && !self.lost.keys().any(|(lost, _)| *lost == shard))"),
             ("only a landed copy ends the transaction on its participant, clearing its lost and refused marks",
              "self.refusals.remove(&(shard, v));\n                if let Some(open)", "if let Some(open)"),
-            (recover, "if let Err(error) = self.append_marker().await {", "if let Err(error) = Ok::<(), Anomaly>(()) {"),
+            (recover, "if let Err(error) = self.settle_log_end().await {", "if let Err(error) = Ok::<(), Anomaly>(()) {"),
             (recover, "let read = self.log.stream_end(shard, after).await;", "let read = self.log.stream_end(shard, state_head).await;"),
             ("a copy whose append's outcome is lost is recorded with its stream's head before the group, and recovered",
              "state.xacts.refused(shard, record, before.get(&shard).copied());", "state.xacts.refused(shard, record, Some(*version));"),
@@ -3026,6 +2899,71 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_home_s_mark_replaces_the_idle_markers_and_v5_prime_reads_it(self):
+        shell = "home-mark"
+        forbidden = (
+            ("no shard writer or home appends an idle marker, and no replay or read knows one (SHARD-v2 §3)",
+             "    pub async fn settle(&mut self) -> Result<()> {", "    pub async fn mark_idle(&mut self) -> Result<()> {"),
+            ("no shard lane or writer runs an idle timer: nothing is written while idle (SHARD-v2 §3)",
+             "    let mut pushed = routes.home().pushed();\n",
+             "    let mut cover_due = tokio::time::interval(std::time::Duration::from_millis(100));\n    let mut pushed = routes.home().pushed();\n"),
+            ("a database of one stream writes no Mark (SHARD-v2 §9): only home's own Mark writer builds the record",
+             "pub(super) async fn admit_schemas(&mut self, writer_epoch: AppendAuthority) -> Result<()> {",
+             "pub(super) async fn admit_schemas(&mut self, writer_epoch: AppendAuthority) -> Result<()> {\n        let _ = ShardRecord::Mark { w: 0 };"),
+        )
+        for law, original, replacement in forbidden:
+            self.check_forbidden_replacements(shell, law, original, (replacement,))
+        v5 = "V5': a shard is complete through v iff it reaches min(last_grant, v) in the earliest Mark's vector"
+        earliest = "V5': the Mark that decides v is the earliest with w at or above v"
+        frontier = "V5': the frontier is the highest min(w, lowest reach of a shard behind its last grant) over the Marks, never below the floor"
+        full = "the first Mark is full and so is every K-th"
+        for law, original, replacement in (
+            (v5, "(*last).min(v)", "*last"),
+            (v5, "*reached >= mark.last_grant", "*reached > mark.last_grant"),
+            (earliest, "self.vectors.iter().find(|mark| mark.w >= v)", "self.vectors.iter().rev().find(|mark| mark.w >= v)"),
+            (earliest, "|mark| mark.w >= v)", "|mark| mark.w > v)"),
+            (frontier, "behind.min(mark.w)", "behind"),
+            (frontier, ".unwrap_or(Version(0)).max(floor)", ".unwrap_or(Version(0))"),
+            ("a reader starting at a root needs no scan to genesis: Marks count from the first full one, and the root's vector ends the list",
+             "let Some(held) = vector.as_mut() else { continue };", "let held = vector.get_or_insert_with(BTreeMap::new);"),
+            ("the follower's merge takes home's Marks from its log and the newest its placement map folded",
+             "Marks::read(&home, MarkVector::of_placement(&placement))", "Marks::default()"),
+            ("a follower's read across shards is complete through the frontier home's Mark proves, never through the lowest stream",
+             "marks.frontier(&reached, rtdb_value::coord::Version(0)).0", "reached.values().map(|reached| reached.0).min().unwrap_or(0)"),
+            ("a Mark is no frame of home's stream: it never stands in for home's own copy",
+             "let last = self.frames.iter().rev().find(|frame| !matches!(&frame.record, Record::Shard(ShardRecord::Mark { .. })));",
+             "let last = self.frames.last();"),
+            (full, "self.since_full.is_none_or(|since| since + 1 >= MARK_FULL_EVERY)", "self.since_full.is_some_and(|since| since + 1 >= MARK_FULL_EVERY)"),
+            (full, "since + 1 >= MARK_FULL_EVERY", "since + 1 > MARK_FULL_EVERY"),
+            ("a delta lists only the shards whose last grant changed",
+             "if full || self.listed.get(&shard) != Some(&version) {", "if true {"),
+            ("a Mark lists no grant of home's own stream, which its log orders: home is listed only where it owes a copy",
+             "        if shard != ShardId::HOME {\n            vector.insert(shard, head);", "        if true {\n            vector.insert(shard, head);"),
+            ("a shard the old home may have granted above what this one reads is listed at the old lease's bound",
+             "for (&shard, &floor) in &state.own.unknown_through {", "for (&shard, &floor) in &BTreeMap::<ShardId, Version>::new() {"),
+            ("a Mark lists each predicted participant but the coordinator at v until its copy lands",
+             "!open.copied.contains(participant))\n                .map(|&shard| (*v, MarkGrant", ")\n                .map(|&shard| (*v, MarkGrant"),
+            ("a delta lists a transaction's participants once, a full Mark every open transaction's",
+             ".filter(|(v, _)| all || !listed.contains(v))", ".filter(|(v, _)| true)"),
+            ("a full Mark replaces the vector a root checkpoint carries, a delta sets the shards it lists",
+             "        if last_grant.is_full() {\n            self.last_grants.clear();\n        }\n", ""),
+            ("a Mark is written at lease extension, and the lease is durable with it before any grant above it",
+             "self.write_mark(Some(lease)).await", "self.write_mark(None).await"),
+            ("on demand a reader's ask waits for a durable Mark at or above its version, clamped to what was granted",
+             "let through = through.min(state.sequencer.last());", "let through = through;"),
+            ("one Mark is in flight at a time: every trigger inside it is coalesced into it",
+             "        if state.marks.in_flight() {\n            return Err(mark_in_flight());\n        }\n", ""),
+            ("the backstop runs only while a registration is live and ends with the last one",
+             "if state.marks.live(Instant::now()) == 0 {", "if state.marks.live(Instant::now()) == usize::MAX {"),
+            ("the backstop writes only while some grant is unaccounted for",
+             "state.marks.unaccounted(&vector, &state.xacts)\n                };", "{ let _ = &vector; true }\n                };"),
+            ("a reseated home takes its open transactions from the Marks of its log, from the newest full one",
+             ".skip(newest_full.unwrap_or(0))", ".skip(0)"),
+            ("a reseated home decides a transaction its log holds no Xact for by its coordinator's stream, never by voiding it",
+             "self.install_end(coordinator, u64::MAX).await?;", "let _ = coordinator;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_the_version_lease_and_the_beacon(self):
         shell = "version-lease"
         for law, original, replacement in (
@@ -3040,7 +2978,7 @@ class ShellTests(unittest.TestCase):
             ("a grant to a shard writing its own log is checked against the lease before it is taken",
              "self.check_lease(state, &grants)?;", "let _ = &grants;"),
             ("home takes a lease only once its record committed in home's log",
-             "self.own.leased(Version(*through_version), Timestamp(*through_micros));", "let _ = (through_version, through_micros);"),
+             "self.own.leased(Version(*lease_v), Timestamp(*lease_t));", "let _ = (lease_v, lease_t);"),
             ("a home over a lease takes every own-log shard as unknown through it",
              "(shard, Version(lease.through_version))", "(shard, Version(0))"),
             ("a batch is admitted only above the last version of its stream", "frame.version <= previous", "frame.version < previous"),
@@ -3087,7 +3025,9 @@ class ShellTests(unittest.TestCase):
             ("a stream is complete through its last frame or its newest fence",
              "map_or(Version(0), |frame| frame.version)", "map_or(Version(u64::MAX), |frame| frame.version)"),
             ("the frontier is the least completeness of the streams, never below after",
-             ".min().unwrap_or(after)", ".max().unwrap_or(after)"),
+             "marks.frontier(&reached, after)", "marks.frontier(&reached, Version(0))"),
+            ("the frontier is the least completeness of the streams, never below after",
+             "read.reached().max(after)", "read.reached()"),
             ("a stream out of version order is refused",
              "pair[0].version >= pair[1].version", "pair[0].version > pair[1].version"),
             ("only frames above after and at or below the frontier are delivered, sorted by version",
@@ -3157,25 +3097,6 @@ class ShellTests(unittest.TestCase):
             (lost + "self.uncertain |= !is_definite(&error);", lost + "self.uncertain |= false;"),
             ("Ok(None) => {\n                tracing::warn!(shard = self.shard.0, v = v.0, \"Home appended no refusing Xact of an abandoned transaction\");",
              "Ok(None) => {"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-
-    def test_an_idle_shard_s_marker_covers_its_stream_for_a_follower(self):
-        shell = "idle-cover"
-        content = "a marker raises no content, on the append and on the lost-append path, and a stream lags while its head is below content"
-        marks = "an idle writer marks its stream when it lags or its outcome is unknown, at a fresh grant after catching up"
-        caught = "if self.uncertain {\n            self.catch_up().await?;\n        }\n        let floor = (self.clock)();"
-        for law, original, replacement in (
-            (content, "state.mark(shard, version);", "state.content = state.content.max(version);"),
-            (content, "state.mark(shard, *version);", "state.content = state.content.max(*version);"),
-            (content, "unwrap_or(Version(0)) < state.content", "unwrap_or(Version(0)) < Version(0)"),
-            (marks, "if !(uncertain || self.port.lags(self.shard)) {", "if !uncertain {"),
-            (marks, caught, "let floor = (self.clock)();"),
-            ("every idle lane covers its stream once per IDLE_MARK", "cover(&mut writer).await;\n                continue;", "continue;"),
-            ("a follower folds every shard through the same log prefix its stream heads are read from",
-             "self.shard_head_through(&home, end, shard, through)", "self.shard_head_through(&home, end, shard, Version(0))"),
-            ("a follower part is complete through its own fold or its stream's last version, and a read across shards through the lowest",
-             "map(FollowerPart::complete_through).min()", "map(FollowerPart::complete_through).max()"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -3386,9 +3307,9 @@ class ShellTests(unittest.TestCase):
             ("a multiplexed frame of another stream is refused, then home's stream index takes the header's version",
              "            if coordinates.stream != FrameStream::Home {", "            if false {"),
             ("a stream's index reads the frame's version from its own header and pushes it on its own stream",
-             "let version = coordinates.version(lsn)?;\n        self.streams.entry(", "let version = FrameCoordinates::default().version(lsn)?;\n        self.streams.entry("),
+             "let version = coordinates.version(lsn)?;\n        self.push(", "let version = FrameCoordinates::default().version(lsn)?;\n        self.push("),
             ("a multiplexed frame's version is its header's, an aligned one's the stream's",
-             "if self.multiplexed { entry.coordinates.version(lsn) } else", "if false { entry.coordinates.version(lsn) } else"),
+             "if self.sharded { entry.coordinates.version(lsn) } else", "if false { entry.coordinates.version(lsn) } else"),
             ("the Tx arm applies the record at the frame's own version unless the opened root holds it",
              "receipt = self.transactions.apply(frame_version.0, record)?;", "receipt = self.transactions.apply(self.stream.version(lsn)?.0, record)?;"),
             ("home seals each frame under its writer epoch at the coordinates it placed the frame at",
@@ -3430,9 +3351,9 @@ class ShellTests(unittest.TestCase):
             ("a read waits for every request numbered below its count",
              "is_none_or(|first| *first >= issued)", "is_none_or(|first| *first + 1 >= issued)"),
             ("a read of one shard is fresh, and across shards waits until every touched shard is complete through v_r",
-             "            futures::future::try_join_all(readers.iter().map(|reader| reader.await_complete(checked))).await?;\n", ""),
+             "            futures::future::try_join_all(readers.iter().map(|reader| reader.await_complete(v_r))).await?;\n", ""),
             ("a fresh read across shards answers at or below the version every touched shard was checked complete through",
-             ".filter(|real| marker.is_some() && *real <= checked)", ".filter(|real| marker.is_some())"),
+             "            Ok(v_r)\n        }\n    }\n}", "            Ok(heads_max_above(v_r))\n        }\n    }\n}"),
             ("a writer's attempt takes its request guard before the grant",
              "let _requested = (!admitted.is_empty()).then(|| self.progress.request());", "let _requested: Option<()> = None;"),
             ("only a current writer's round answers",
@@ -3485,8 +3406,8 @@ class ShellTests(unittest.TestCase):
         masks = "a refused or voided decision masks nothing, and an Xact or a Copy masks as the shares it carries do"
         commits = "a refused or voided decision commits nothing beyond erasure, and an Xact or a Copy commits as the shares it carries do"
         for law, original, replacement in (
-            (guard, "!(self.multiplexed && (cross_shard(record) || stage_2(record)))",
-             "!(cross_shard(record) || (self.multiplexed && stage_2(record)))"),
+            (guard, "!(self.sharded && (cross_shard(record) || stage_2(record)))",
+             "!(cross_shard(record) || (self.sharded && stage_2(record)))"),
             ("the cross-shard records are the Xact and the Copy",
              "ShardRecord::Xact { .. } | ShardRecord::Copy { .. })\n}",
              "ShardRecord::Xact { .. })\n}"),
@@ -3782,7 +3703,7 @@ class ShellTests(unittest.TestCase):
              "self.epochs.get(&shard.0).is_some_and(|current| epoch < *current)", "self.epochs.get(&shard.0).is_some_and(|_| false)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
-        guard = "        if let Record::Shard(record) = &entry.record\n            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })\n            && !(self.multiplexed"
+        guard = "        if let Record::Shard(record) = &entry.record\n            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })\n            && !(self.sharded"
         self.check_rejected_replacements(
             "shard-records", "replay refuses a shard record one stream never appends before its witness folds", guard,
             ("        self.witnessed = entry.witnessed.last().map(|folded| folded.witness.clone());\n" + guard,))
@@ -5351,7 +5272,7 @@ class ShellTests(unittest.TestCase):
              "        Arc::make_mut(&mut next.index).cut.basis = Cut::new(self.index.cut.basis.database_id(), version);\n        Ok(next)",),
         )
         self.check_rejected_replacements(
-            "shard-records", "the placement register folds Prepare, Stream and VersionLease beside Place and every other shard record folds nothing there",
+            "shard-records", "the placement register folds Prepare, Stream and Mark beside Place and every other shard record folds nothing there",
             "ShardRecord::Stream { shard, database } => next.stream(*shard, database.into_bytes(), at)?,",
             ("ShardRecord::Stream { .. } => {}",),
         )

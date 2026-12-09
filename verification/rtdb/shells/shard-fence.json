@@ -19,7 +19,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "a Place below the shard's current epoch is refused and any other sets it": "if\\s+shard\\s*!=\\s*ShardId::HOME\\s*\\&\\&\\s*self\\.epochs\\.get\\(\\&shard\\.0\\)\\.is_some_and\\(\\|current\\|\\s*epoch\\s*<\\s*\\*current\\)\\s*\\{\\s*return\\s+Err\\(invalid\\(\"A\\s+Place\\s+names\\s+an\\s+epoch\\s+below\\s+the\\s+shard's\\s+current\\s+one\"\\)\\);\\s*\\}[\\s\\S]*?if\\s+shard\\s*!=\\s*ShardId::HOME\\s*\\{\\s*self\\.epochs\\.insert\\(shard\\.0,\\s*epoch\\);\\s*\\}"
+        "a Place below the shard's current epoch is refused and any other sets it": "if\\s+shard\\s*!=\\s*ShardId::HOME\\s*\\&\\&\\s*self\\.epochs\\.get\\(\\&shard\\.0\\)\\.is_some_and\\(\\|current\\|\\s*epoch\\s*<\\s*\\*current\\)\\s*\\{\\s*return\\s+Err\\(invalid\\(\"A\\s+Place\\s+names\\s+an\\s+epoch\\s+below\\s+the\\s+shard's\\s+current\\s+one\"\\)\\);\\s*\\}[\\s\\S]*?if\\s+shard\\s*!=\\s*ShardId::HOME\\s*\\{\\s*if\\s+self\\.epochs\\.get\\(&shard\\.0\\)\\.is_some_and\\(\\|current\\|\\s*epoch\\s*>\\s*\\*current\\)\\s*\\{\\s*self\\.fences\\.insert\\(shard\\.0,\\s*at\\);\\s*\\}\\s*self\\.epochs\\.insert\\(shard\\.0,\\s*epoch\\);\\s*\\}"
       }
     },
     {
@@ -45,6 +45,14 @@
       ],
       "require": {
         "at one shard no request passes through the shard runtime": "pub\\(crate\\)\\s*fn\\s+shard_dispatch\\(\\&mut\\s+self,\\s*request:\\s*ShardRequest,\\s*reply:\\s*Reply\\)\\s*\\{\\s*match\\s+self\\.sharded\\.as_deref_mut\\(\\)\\s*\\{\\s*Some\\(sharded\\)\\s*=>\\s*sharded\\.dispatch\\(request,\\s*reply\\),\\s*None\\s*=>\\s*reply\\.send\\(Err\\(Anomaly::unsupported\\(SHARD_UNSUPPORTED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "a Place that bumps a shard's epoch records the fence at its own version, the version a reader proves the shard complete through (V5')": "if\\s+self\\.epochs\\.get\\(&shard\\.0\\)\\.is_some_and\\(\\|current\\|\\s*epoch\\s*>\\s*\\*current\\)\\s*\\{\\s*self\\.fences\\.insert\\(shard\\.0,\\s*at\\);\\s*\\}"
       }
     }
   ]

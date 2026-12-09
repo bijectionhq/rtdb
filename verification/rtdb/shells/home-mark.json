@@ -1,0 +1,207 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer.rs",
+        "rust/crates/writer/src/multi/shard/lane.rs",
+        "rust/crates/writer/src/multi/shard/home.rs",
+        "rust/crates/writer/src/multi/shard/home/own.rs",
+        "rust/crates/writer/src/multi/shard/home/mark.rs",
+        "rust/crates/writer/src/multi/shard/read.rs",
+        "rust/crates/writer/src/multi/shard/own_log.rs",
+        "rust/crates/fold-persisted/src/sections.rs",
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "forbid": {
+        "no shard writer or home appends an idle marker, and no replay or read knows one (SHARD-v2 §3)": "\\b(?:mark_idle|close_holes|append_idle_marker|idle_marker|is_idle_marker|is_marker_with_data|append_marker|IdleMarker|MarkerMap|MARKERS_KEPT)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/lane.rs",
+        "rust/crates/writer/src/multi/shard/writer.rs",
+        "rust/crates/writer/src/multi/shard/home/mark.rs",
+        "rust/crates/writer/src/multi/shard/home/own.rs"
+      ],
+      "forbid": {
+        "no shard lane or writer runs an idle timer: nothing is written while idle (SHARD-v2 §3)": "tokio::time::interval"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "forbid": {
+        "a database of one stream writes no Mark (SHARD-v2 §9): only home's own Mark writer builds the record": "ShardRecord::Mark\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/marks.rs"
+      ],
+      "require": {
+        "V5': a shard is complete through v iff it reaches min(last_grant, v) in the earliest Mark's vector": "Some\\(reached\\.iter\\(\\)\\.all\\(\\|\\(shard,\\s*reached\\)\\|\\s*\\*reached\\s*>=\\s*mark\\.last_grant\\.get\\(shard\\)\\.map_or\\(Version\\(0\\),\\s*\\|last\\|\\s*\\(\\*last\\)\\.min\\(v\\)\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/marks.rs"
+      ],
+      "require": {
+        "V5': the Mark that decides v is the earliest with w at or above v": "self\\.vectors\\.iter\\(\\)\\.find\\(\\|mark\\|\\s*mark\\.w\\s*>=\\s*v\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/marks.rs"
+      ],
+      "require": {
+        "V5': the frontier is the highest min(w, lowest reach of a shard behind its last grant) over the Marks, never below the floor": "behind\\.map_or\\(mark\\.w,\\s*\\|behind\\|\\s*behind\\.min\\(mark\\.w\\)\\)[\\s\\S]*?\\.max\\(\\)\\.unwrap_or\\(Version\\(0\\)\\)\\.max\\(floor\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/marks.rs"
+      ],
+      "require": {
+        "a reader starting at a root needs no scan to genesis: Marks count from the first full one, and the root's vector ends the list": "if\\s+last_grant\\.is_full\\(\\)\\s*\\{\\s*vector\\s*=\\s*Some\\(BTreeMap::new\\(\\)\\);\\s*\\}\\s*let\\s+Some\\(held\\)\\s*=\\s*vector\\.as_mut\\(\\)\\s*else\\s*\\{\\s*continue\\s*\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/stream_merge.rs"
+      ],
+      "require": {
+        "the follower's merge takes home's Marks from its log and the newest its placement map folded": "let\\s*marks\\s*=\\s*Marks::read\\(&home,\\s*MarkVector::of_placement\\(&placement\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/database_handle/sharded_read.rs"
+      ],
+      "require": {
+        "a follower's read across shards is complete through the frontier home's Mark proves, never through the lowest stream": "let\\s+complete\\s*=\\s*marks\\.frontier\\(&reached,\\s*rtdb_value::coord::Version\\(0\\)\\)\\.0;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/stream_merge.rs"
+      ],
+      "require": {
+        "a Mark is no frame of home's stream: it never stands in for home's own copy": "let\\s*last\\s*=\\s*self\\.frames\\.iter\\(\\)\\.rev\\(\\)\\.find\\(\\|frame\\|\\s*!matches!\\(&frame\\.record,\\s*Record::Shard\\(ShardRecord::Mark\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/mark.rs"
+      ],
+      "require": {
+        "the first Mark is full and so is every K-th": "let\\s+full\\s*=\\s*self\\.since_full\\.is_none_or\\(\\|since\\|\\s*since\\s*\\+\\s*1\\s*>=\\s*MARK_FULL_EVERY\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/mark.rs"
+      ],
+      "require": {
+        "a delta lists only the shards whose last grant changed": "if\\s+full\\s*\\|\\|\\s*self\\.listed\\.get\\(&shard\\)\\s*!=\\s*Some\\(&version\\)\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/mark.rs"
+      ],
+      "require": {
+        "a Mark lists no grant of home's own stream, which its log orders: home is listed only where it owes a copy": "if\\s+shard\\s*!=\\s*ShardId::HOME\\s*\\{\\s*vector\\.insert\\(shard,\\s*head\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/mark.rs"
+      ],
+      "require": {
+        "a shard the old home may have granted above what this one reads is listed at the old lease's bound": "for\\s*\\(&shard,\\s*&floor\\)\\s*in\\s*&state\\.own\\.unknown_through\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/xacts.rs"
+      ],
+      "require": {
+        "a Mark lists each predicted participant but the coordinator at v until its copy lands": "\\.filter\\(\\|participant\\|\\s*\\*\\*participant\\s*!=\\s*open\\.coordinator\\s*&&\\s*!open\\.copied\\.contains\\(participant\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/xacts.rs"
+      ],
+      "require": {
+        "a delta lists a transaction's participants once, a full Mark every open transaction's": "\\.filter\\(\\|\\(v,\\s*_\\)\\|\\s*all\\s*\\|\\|\\s*!listed\\.contains\\(v\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "a full Mark replaces the vector a root checkpoint carries, a delta sets the shards it lists": "if\\s+last_grant\\.is_full\\(\\)\\s*\\{\\s*self\\.last_grants\\.clear\\(\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/own.rs"
+      ],
+      "require": {
+        "a Mark is written at lease extension, and the lease is durable with it before any grant above it": "self\\.write_mark\\(Some\\(lease\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/mark.rs"
+      ],
+      "require": {
+        "on demand a reader's ask waits for a durable Mark at or above its version, clamped to what was granted": "let\\s+through\\s*=\\s*through\\.min\\(state\\.sequencer\\.last\\(\\)\\);\\s*\\(state\\.marks\\.durable_w\\(\\)\\s*>=\\s*through,\\s*state\\.marks\\.in_flight\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/mark.rs"
+      ],
+      "require": {
+        "one Mark is in flight at a time: every trigger inside it is coalesced into it": "if\\s+state\\.marks\\.in_flight\\(\\)\\s*\\{\\s*return\\s+Err\\(mark_in_flight\\(\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/mark.rs"
+      ],
+      "require": {
+        "the backstop runs only while a registration is live and ends with the last one": "if\\s+state\\.marks\\.live\\(Instant::now\\(\\)\\)\\s*==\\s*0\\s*\\{\\s*state\\.marks\\.backstopping\\s*=\\s*false;\\s*return;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/mark.rs"
+      ],
+      "require": {
+        "the backstop writes only while some grant is unaccounted for": "state\\.marks\\.unaccounted\\(&vector,\\s*&state\\.xacts\\)\\s*\\};\\s*if\\s+due\\s*&&\\s*let\\s+Err\\(error\\)\\s*=\\s*home\\.write_mark\\(None\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "a reseated home takes its open transactions from the Marks of its log, from the newest full one": "\\.skip\\(newest_full\\.unwrap_or\\(0\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "a reseated home decides a transaction its log holds no Xact for by its coordinator's stream, never by voiding it": "if\\s+coordinator\\s*!=\\s*ShardId::HOME\\s*&&\\s*!self\\.lock\\(\\)\\.own\\.readers\\.contains_key\\(&coordinator\\)\\s*\\{\\s*continue;\\s*\\}\\s*self\\.install_end\\(coordinator,\\s*u64::MAX\\)\\.await\\?;"
+      }
+    }
+  ]
+}

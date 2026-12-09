@@ -42,7 +42,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "replay re-admits only for a multiplexed log's Adopted naming a merged shard's root": "if\\s+self\\.multiplexed\\s*\\&\\&\\s+let\\s+Record::Shard\\(ShardRecord::Adopted\\s+\\{\\s+from,\\s+root:\\s+Some\\(digest\\),\\s+\\.\\.\\s+\\}\\)\\s+=\\s+\\&entry\\.record[\\s\\S]*?let\\s+readmitted\\s+=\\s+head\\.readmitted\\(version,\\s+\\&giver\\)\\.await\\?;"
+        "replay re-admits only for a multiplexed log's Adopted naming a merged shard's root": "if\\s+self\\.sharded\\s*\\&\\&\\s+let\\s+Record::Shard\\(ShardRecord::Adopted\\s+\\{\\s+from,\\s+root:\\s+Some\\(digest\\),\\s+\\.\\.\\s+\\}\\)\\s+=\\s+\\&entry\\.record[\\s\\S]*?let\\s+readmitted\\s+=\\s+head\\.readmitted\\(version,\\s+\\&giver\\)\\.await\\?;"
       }
     }
   ]
