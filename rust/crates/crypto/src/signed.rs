@@ -1,7 +1,7 @@
 use std::marker::PhantomData;
 
 use minicbor::{Decoder, Encoder, data::Tag};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::{PublicKey, SignatureAlgorithm, Signer};
 
@@ -111,7 +111,7 @@ fn signature_structure(header: &[u8], payload: &[u8]) -> Vec<u8> {
 }
 
 pub(crate) fn invalid() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Forbidden, "rtdb.identity/signature", "Invalid signed value")
+    Anomaly::from_code(crate::errors::SIGNATURE, "Invalid signed value")
 }
 
 #[cfg(test)]

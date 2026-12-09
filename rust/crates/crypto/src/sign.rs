@@ -1,5 +1,5 @@
 use aws_lc_rs::signature::{self, UnparsedPublicKey, VerificationAlgorithm};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
@@ -232,7 +232,7 @@ fn extract_x509_spki(cert_der: &[u8]) -> Option<&[u8]> {
 }
 
 fn refused(message: &str) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Forbidden, "rtdb.identity/signature", message)
+    Anomaly::from_code(crate::errors::SIGNATURE, message)
 }
 
 #[cfg(test)]
