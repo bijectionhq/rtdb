@@ -117,7 +117,7 @@ async fn capability_chain_on_anonymous_connection_is_refused_before_root_lookup(
         FlightTransport::default(),
         FlightPorts::default(),
         Grpc {
-            data: Some(DataRoutes::default()),
+            data: Some(DataRoutes::Catalog),
             trust_roots: Some(Arc::new(NoRootLookup)),
             ..Grpc::default()
         },
@@ -176,7 +176,7 @@ async fn adapter_read_answers_its_authenticated_placement_and_refuses_an_unroute
         Some("secret"),
         FlightTransport::default(),
         FlightPorts::default(),
-        DataRoutes::default(),
+        DataRoutes::Catalog,
         &["tenant", "other"],
     )
     .await;
@@ -238,7 +238,7 @@ async fn adapter_submit_binds_one_database_per_session_on_its_authenticated_plac
         Some("secret"),
         FlightTransport::default(),
         FlightPorts::default(),
-        DataRoutes::default(),
+        DataRoutes::Catalog,
         &["tenant", "other"],
     )
     .await;
@@ -291,19 +291,35 @@ impl rtdb_data_api::AdapterIngress for PoolRoute {
     }
 }
 
+/// A pool member's heads over no pool log: the calls this file makes never read a directory.
+fn unread_heads() -> Arc<rtdb_cell_api::NodeHeads> {
+    struct NoPoolLogs;
+
+    impl rtdb_cell::PoolLogs for NoPoolLogs {
+        fn of(&self, pool: &rtdb_store::register::Pool) -> rtdb_value::error::Result<rtdb_log::PoolLog> {
+            Err(rtdb_value::error::Anomaly::fault("rtdb.test/pool-log", format!("No log of {pool} is read here")))
+        }
+    }
+
+    rtdb_cell_api::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
+        rtdb_cell::registers::Registers::in_memory(), Arc::new(NoPoolLogs), None, rtdb_store::register::Cell::new("cell"),
+    ))
+}
+
 #[tokio::test]
 async fn pool_data_calls_route_many_databases_locally_and_relay_the_write() {
     let writer = Running::start_with_data(
-        Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::default(), &["tenant"],
+        Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"],
     ).await;
     let reader_ids = 1..=3;
     for id in reader_ids.clone() {
         writer.cell.create(uuid::Uuid::from_bytes([id; 16])).await;
     }
-    let receiver = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes {
-        ingress: Some(Arc::new(PoolRoute { writer: writer.server.clone(), readers: Arc::clone(&writer.cell) })),
-        ..DataRoutes::default()
-    }, &[]).await;
+    let receiver = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_data_api::PoolData {
+        ingress: Arc::new(PoolRoute { writer: writer.server.clone(), readers: Arc::clone(&writer.cell) }),
+        heads: unread_heads(),
+        successor: None,
+    }), &[]).await;
     let client = Data::connect(&receiver.server, Some("xtdb:secret")).await;
     let reads = reader_ids.map(|id| {
         let mut client = client.clone();
@@ -342,7 +358,7 @@ async fn hold(client: &mut Data, request: proto::HoldRequest) -> proto::hold_rep
 
 #[tokio::test]
 async fn adapter_hold_is_recorded_on_its_database_and_one_naming_another_database_is_gone() {
-    let running = Running::start_with_data(None, FlightTransport::default(), FlightPorts::default(), DataRoutes::default(), &["tenant"]).await;
+    let running = Running::start_with_data(None, FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"]).await;
     let mut sql = Client::connect_with_database(&running.server, Some("xtdb:"), Some("tenant")).await;
     let mut client = Data::connect(&running.server, Some("xtdb:")).await;
     let maintenance = running.serving("tenant").maintenance();
@@ -372,7 +388,7 @@ async fn unhold(client: &mut Data, database: DatabaseId, hold_id: u64) -> proto:
 async fn adapter_unhold_releases_only_the_callers_pin_and_a_second_release_succeeds() {
     use proto::unhold_reply::Outcome::{Refusal, Released};
 
-    let running = Running::start_with_data(None, FlightTransport::default(), FlightPorts::default(), DataRoutes::default(), &["tenant"]).await;
+    let running = Running::start_with_data(None, FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"]).await;
     let mut sql = Client::connect_with_database(&running.server, Some("xtdb:"), Some("tenant")).await;
     let mut owner = Data::connect(&running.server, Some("xtdb:")).await;
     let mut other = Data::connect(&running.server, Some("other:")).await;
@@ -479,7 +495,7 @@ mod writer_scope {
             Some("secret"),
             FlightTransport::default(),
             FlightPorts::default(),
-            DataRoutes::default(),
+            DataRoutes::Catalog,
             &[],
         ).await;
         cell.create(DATABASE).await;
@@ -756,7 +772,7 @@ mod erase {
     }
 
     async fn start() -> Running {
-        Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::default(), &[]).await
+        Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &[]).await
     }
 
     #[tokio::test]

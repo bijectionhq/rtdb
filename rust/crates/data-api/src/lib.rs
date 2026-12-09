@@ -9,4 +9,4 @@ pub mod service;
 
 pub use adapter::{AdapterIngress, WriterPurpose, WriterTarget};
 pub use decode::{DecodedDatabaseId, DecodedTable};
-pub use service::{DataRoutes, DataService, MAX_MESSAGE_BYTES};
+pub use service::{DataRoutes, DataService, MAX_MESSAGE_BYTES, PoolData};

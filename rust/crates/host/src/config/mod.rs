@@ -98,8 +98,6 @@ pub struct NodeConfiguration {
     #[cfg(feature = "multi")]
     pub(crate) adapter_lifecycle: Option<std::sync::Arc<rtdb_cell_api::lifecycle::PoolLifecycle>>,
     #[cfg(feature = "multi")]
-    pub(crate) adapter_handoff: Option<std::sync::Arc<rtdb_cell::handoff::HandToSuccessor>>,
-    #[cfg(feature = "multi")]
     pub(crate) adapter_heads: Option<std::sync::Arc<rtdb_cell_api::NodeHeads>>,
     #[cfg(feature = "multi")]
     pub(crate) trust_roots: Option<std::sync::Arc<dyn rtdb_auth::TrustRootLookup>>,
@@ -163,14 +161,6 @@ impl NodeConfiguration {
         self
     }
 
-    /// Places the successor's claim after an adapter handoff on this node, through `hook`
-    /// ([`rtdb_data_api::DataRoutes::successor`]).
-    #[cfg(feature = "multi")]
-    pub fn with_adapter_handoff(mut self, hook: std::sync::Arc<rtdb_cell::handoff::HandToSuccessor>) -> Self {
-        self.adapter_handoff = Some(hook);
-        self
-    }
-
     pub fn from_yaml(text: &str, wall: std::time::SystemTime) -> Result<Self> { Self::from_yaml_with_environment(text, &|name| std::env::var(name).ok(), false, wall) }
     /// A node's or worker's engine settings, the `engine` mapping of its configuration document. They name no medium:
     /// the deployment does, and `rtdb-deploy` resolves [`SecretRef`]s on secret fields before calling here. No ambient
@@ -223,8 +213,6 @@ impl NodeConfiguration {
                 #[cfg(feature = "multi")]
                 adapter_lifecycle: None,
                 #[cfg(feature = "multi")]
-                adapter_handoff: None,
-                #[cfg(feature = "multi")]
                 adapter_heads: None,
                 #[cfg(feature = "multi")]
                 trust_roots: None,
@@ -266,8 +254,6 @@ impl NodeConfiguration {
                 deployment_admin,
                 #[cfg(feature = "multi")]
                 adapter_lifecycle: None,
-                #[cfg(feature = "multi")]
-                adapter_handoff: None,
                 #[cfg(feature = "multi")]
                 adapter_heads: None,
                 #[cfg(feature = "multi")]

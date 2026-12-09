@@ -373,11 +373,15 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     ));
     let lifecycle = Arc::new(PoolLifecycle::new(desk, pool.clone(), Arc::clone(effects.wall())));
     settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
-    settings.configuration = settings.configuration.with_adapter_handoff(Arc::new(rtdb_cell::handoff::HandToSuccessor::new(
-        &settings.identity, Arc::clone(&membership), Arc::clone(effects.wall()),
-    )?));
     let adapter = Arc::new(PoolAdapter { pool: pool.as_str().to_owned(), memory: Arc::clone(&settings.memory), agent: Default::default() });
-    let placed = PlacedOptions { adapter_ingress: Some(adapter.clone()), ..Default::default() };
+    let pool_data = rtdb_data_api::PoolData {
+        ingress: adapter.clone(),
+        heads: Arc::clone(&settings.heads),
+        successor: Some(Arc::new(rtdb_cell::handoff::HandToSuccessor::new(
+            &settings.identity, Arc::clone(&membership), Arc::clone(effects.wall()),
+        )?)),
+    };
+    let placed = PlacedOptions { pool_data: Some(pool_data), ..Default::default() };
     let (server, server_driver) = Box::pin(ServerDriver::open_placed_application(
         settings.configuration, settings.allocation_limit_bytes, memory, placed, effects.clone(),
     )).await?;

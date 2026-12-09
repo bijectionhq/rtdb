@@ -56,18 +56,27 @@ pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 type Replies<T> = BoxStream<'static, Result<T, Status>>;
 
-/// What a node's data service reaches beyond its catalog: every call drives the bound database's session attachment
-/// directly.
-#[derive(Clone, Default)]
-pub struct DataRoutes {
-    /// Where the deployment places a handed-off writer's successor; absent, a handoff places nothing.
+/// What a node's data service reaches beyond the bound database: every call drives the bound database's session
+/// attachment directly.
+#[derive(Clone)]
+pub enum DataRoutes {
+    /// A node serving only its own catalog: a request is served on the database its catalog attaches under the name,
+    /// the data directory reads are refused `Unsupported`, and a handoff places nothing.
+    Catalog,
+    /// A pool member.
+    Pool(PoolData),
+}
+
+/// A pool member's data routes.
+#[derive(Clone)]
+pub struct PoolData {
+    /// Each request is routed by its `database` field, read locally and written on, or relayed to, the database's writer.
+    pub ingress: Arc<dyn AdapterIngress>,
+    /// The batched directory reads: sealed changes, pending row dues, retained footprint, logical census.
+    pub heads: Arc<NodeHeads>,
+    /// Where the deployment places a handed-off writer's successor; absent, a handoff places nothing and the
+    /// deployment's own timers wake the database again.
     pub successor: Option<Arc<rtdb_cell::handoff::HandToSuccessor>>,
-    /// The batched directory reads (sealed changes, pending row dues, retained footprint, logical census); absent, they
-    /// are refused `Unsupported`.
-    pub heads: Option<Arc<NodeHeads>>,
-    /// Present on a pool member: each request is routed by its `database` field, read locally and written on, or
-    /// relayed to, the database's writer.
-    pub ingress: Option<Arc<dyn AdapterIngress>>,
 }
 
 struct Inner {
@@ -209,8 +218,12 @@ fn suspended_submit_purpose(request: &SubmitRequest) -> Option<WriterPurpose> {
 }
 
 impl DataService {
-    fn routes(&self) -> &DataRoutes {
-        &self.0.routes
+    /// Pool ingress, on a pool member.
+    fn ingress(&self) -> Option<&Arc<dyn AdapterIngress>> {
+        match &self.0.routes {
+            DataRoutes::Pool(pool) => Some(&pool.ingress),
+            DataRoutes::Catalog => None,
+        }
     }
 
     /// The call, not yet bound to a database, under the admitted principal and the request's writer epoch.
@@ -241,12 +254,12 @@ impl DataService {
             }
             None => {
                 principal.authorize_right(name, needed).map_err(pre)?;
-                if self.routes().ingress.is_none() && needed != Right::Read {
+                if self.ingress().is_none() && needed != Right::Read {
                     principal.authorize_right(name, Right::Read).map_err(pre)?;
                 }
             }
         }
-        if let Some(ingress) = &self.routes().ingress {
+        if let Some(ingress) = self.ingress() {
             if name.is_empty() {
                 return Err(invalid_request_status("A pool data request requires its database field"));
             }
@@ -285,7 +298,7 @@ impl DataService {
     /// attachment.
     async fn reader(&self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>) -> Result<(ReadCall, Held), Status> {
         self.admit(admitted, name, Right::Read)?;
-        let (database, held) = match &self.routes().ingress {
+        let (database, held) = match self.ingress() {
             Some(ingress) => {
                 let reader = ingress.reader(name, admitted.principal()).await.map_err(pre)?;
                 (Reading::Reader(reader), Held { _ingress: None, _active: None })
@@ -305,7 +318,7 @@ impl DataService {
         &self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>, needed: Right, purpose: WriterPurpose,
     ) -> Result<Placed, Status> {
         self.admit(admitted, name, needed)?;
-        let (database, held) = match &self.routes().ingress {
+        let (database, held) = match self.ingress() {
             Some(ingress) => match ingress.writer(name, admitted.principal(), admitted.origin(), purpose).await.map_err(pre)? {
                 WriterTarget::Local { catalog, hold } => self.attachment(admitted, &catalog, Some(hold))?,
                 WriterTarget::Peer(peer) => return Ok(Placed::Peer(peer)),
@@ -318,9 +331,10 @@ impl DataService {
 
     /// The directory backend bound to the call's principal and writer epoch.
     fn heads(&self, admitted: &Admitted, writer_epoch: Option<u64>) -> Result<BoundHeads, Status> {
-        let route = self.routes().heads.as_ref()
-            .ok_or_else(|| unsupported_status("data.directory", "Data directory reads are not served on this listener"))?;
-        Ok(route.bind(Arc::clone(admitted.principal()), writer_epoch))
+        match &self.0.routes {
+            DataRoutes::Pool(pool) => Ok(pool.heads.bind(Arc::clone(admitted.principal()), writer_epoch)),
+            DataRoutes::Catalog => Err(unsupported_status("data.directory", "Data directory reads are not served on this listener")),
+        }
     }
 
     async fn read(&self, request: Request<proto::ReadRequest>) -> Result<Response<Replies<proto::ReadReply>>, Status> {
@@ -472,7 +486,10 @@ impl DataService {
             }
         };
         let bound = call.database_id();
-        let successor = self.routes().successor.as_deref();
+        let successor = match &self.0.routes {
+            DataRoutes::Pool(pool) => pool.successor.as_deref(),
+            DataRoutes::Catalog => None,
+        };
         let handed = verbs::handoff(bound, body, |request| call.handoff(request, successor));
         let answered = run(&admitted, handed, RefusalEffect::MayHaveApplied).await??;
         self.check(&admitted, call.database(), RefusalEffect::MayHaveApplied)?;
@@ -513,7 +530,7 @@ impl DataService {
         };
         let (name, writer_epoch) = (first.database.clone(), first.writer_epoch);
         self.admit(&admitted, &name, Right::Write)?;
-        let (database, held) = match &self.routes().ingress {
+        let (database, held) = match self.ingress() {
             Some(ingress) => {
                 let target = match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Serving).await {
                     // A parked suspended database refuses a Serving wake. A submit session under the database's own

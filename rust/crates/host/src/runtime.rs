@@ -21,8 +21,9 @@ pub struct PlacedOptions {
     pub flight_peer: Option<Arc<dyn rtdb_flight_sql::FlightPeerVerifier>>,
     #[cfg(feature = "multi")]
     pub exact_replicas: Option<Arc<dyn rtdb_native_api::grpc::ExactReplicaResolver>>,
+    /// A pool member's data routes; absent, the data service serves this node's catalog only.
     #[cfg(feature = "multi")]
-    pub adapter_ingress: Option<Arc<dyn rtdb_data_api::AdapterIngress>>,
+    pub pool_data: Option<rtdb_data_api::PoolData>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -160,7 +161,7 @@ impl ServerDriver {
             #[cfg(feature = "multi")]
             exact_replicas,
             #[cfg(feature = "multi")]
-            adapter_ingress,
+            pool_data,
         } = placed;
         let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer,
             ..crate::node_assembly::local_services(authority, auth.clone(), metrics.clone()) };
@@ -266,10 +267,9 @@ impl ServerDriver {
                     auth.clone(), config.trust_roots.clone(), node.memory(), Arc::clone(effects.wall()),
                     cancellation.child_token(), maximum_concurrent_calls,
                 );
-                let data = rtdb_data_api::DataService::new(node.clone(), rtdb_data_api::DataRoutes {
-                    successor: config.adapter_handoff.clone(),
-                    heads: config.adapter_heads.clone(),
-                    ingress: adapter_ingress,
+                let data = rtdb_data_api::DataService::new(node.clone(), match pool_data {
+                    Some(pool) => rtdb_data_api::DataRoutes::Pool(pool),
+                    None => rtdb_data_api::DataRoutes::Catalog,
                 });
                 let cell = rtdb_cell_api::CellService::new(
                     rtdb_cell_api::CellRoutes { lifecycle: config.adapter_lifecycle.clone(), heads: config.adapter_heads.clone() },
