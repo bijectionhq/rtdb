@@ -1,0 +1,285 @@
+# The storage grants of every pool's node and worker task roles (OD-SP14, OD-SP10's split by privilege), rendered
+# once by the cell and attached by each pool root to its own roles (output `pool_contract.grants`). Every statement
+# here names the cell's storage domain, never a pool, so a pool root adds no statement of its own beyond what is
+# scoped to its own pool (its due signing keys, its retry receipts, its registers).
+#
+# Storage (data bucket, key buckets, domain KMS key and replica) is storage.tf's: one domain per cell, shared by
+# every pool. The registers and their per-role grants are registers.tf's (cell) and the pool root's; the keepers'
+# role is the Logkeeper module's. This file grants the domain's `data/` and key home to nodes and workers (IDEAL §9:
+# "`data/` and the key home to the domain").
+#
+# Deletes in the data bucket (SPEC R5, OD-SP14): only the node may remove objects, for disposal and the domain's
+# collection, granted in its own `node_disposal` statements. Nodes collect: the first node by `rank` of each pool
+# runs `collect` (rust/crates/cell/src/agent/disposal.rs). Workers are denied every delete and never collect.
+#
+# The key home (Logkeeper's `keyhome` crate, pinned in Cargo.toml: home.rs, keyring.rs, lineage.rs, custody.rs,
+# aws_kms.rs, object_store_bucket.rs). Key objects live under `keys/<domain>/` in both key buckets (`key_buckets`), each a
+# revisioned envelope. Every keyhome write is conditional: `If-None-Match: *` to create a name, `If-Match: <etag>` to
+# replace what was read. The primary bucket decides; the secondary follows by revision, create-only where it holds
+# nothing and If-Match over a lower revision. Retirement is a tombstone, which overwrites the key material and keeps
+# the name from being created again; the only deletes are a lineage key's destruction and a dropped segment's key. A
+# tombstone is itself a conditional write, If-Match over the object read, or create-only for a name never written, so
+# no grant here allows a blind PutObject. IAM cannot tell a tombstone from any other If-Match write, so an If-Match
+# grant on a prefix is also the right to retire every name under it.
+#   path under keys/<domain>/                    what                            writers and writes
+#   lineage/<lineage>                            a fork family's lineage key     node: create-only (database birth)
+#   lineage/<lineage>/custody/<origin>/<group>   custody group key               node: create-only; revoke If-Match
+#   keyrings/<lineage>/<keyring>                 a publication's keyring         node, worker: create-only, If-Match
+#                                                                                (successors, punctures, names; and
+#                                                                                retirement by tombstone, nodes)
+#   db/<db>/seg/<segment>                        a Logkeeper segment's data key  node: create-only (the sealer, at
+#                                                K_S (IDEAL §0.1), wrapped under  genesis); read (writers, readers);
+#                                                its pool's KEK                  delete (the dropper, when S drops)
+#   kek/<pool>                                   a pool's key-encryption key     node: create-only (first node of
+#                                                                                the pool); read
+#   lineage-kek/<cell>/<pool>                    a pool's lineage KEK            node: create-only; workers: read
+#   due-signing/v1/<cell>/<pool>/<version>       a pool's due signing key        control: create-only; pool nodes: read
+#   <database id>/<generation>                   token keys (BucketKeyService)   node: create-only
+# KMS wraps each pool's lineage and segment KEKs under the domain key and the exact KEK's context.
+# Each process unwraps a needed pool KEK once and locally wraps and unwraps lineage or segment keys.
+# The lineage key continues to seal keyrings and custody groups locally.
+# A lineage key is leased for at most `L_KEY` (30 s).
+# A GetObject of a name never written must answer 404, which S3 gives only to a caller with s3:ListBucket.
+# BucketKeyService (rust/crates/crypt/src/bucket.rs) still keeps each database's token keys, generation 1 under the
+# context {domain, database_id, generation}, created if-none-match; opening it reads both key buckets' posture and
+# describes both regions' domain keys, so every process that opens domain storage needs those reads.
+# Who runs what (rust/crates/storage sealing/keyrings.rs, rust/crates/db domain/lineage_secrets.rs and
+# domain/collection.rs, rust/crates/server resources.rs):
+#   node      creates lineage keys, publishes keyrings (create, then name their objects by If-Match), punctures and
+#             retires them in collection, creates and revokes custody keys, creates token keys. As a Logkeeper
+#             writer it creates its pool's lineage and log KEKs and each segment's key, and seals payloads under it;
+#             as a reader it fetches segment keys; as the dropper (successor writer, parker or timer) it deletes a
+#             dropped segment's key. kms:Encrypt and kms:Decrypt.
+#   worker    `application::jobs`: compaction opens its inputs' keyrings and publishes its outputs' own keyring; the
+#             erase job records successors and punctures by If-Match. Opening or sealing a keyring unwraps its lineage
+#             key under the birth pool's lineage KEK. The writer already created both keys before publication.
+#             Workers use kms:Decrypt for the lineage KEK.
+#             Workers read no Logkeeper log (no keeper hints or `--log`) and open no custody group: they read only
+#             lineage keys (and each lineage's `destroyed` marker), lineage KEKs, keyrings and token keys, and are denied
+#             `db/*/seg/*`, `kek/*` and `lineage/*/custody/*`.
+#   ingress   no domain storage and no keys.
+#   keeper    no keys and no key-home access (the Logkeeper module's role): keepers store ciphertext only.
+# Every process opens both buckets and may unwrap in either region, so every grant names both regions' buckets and
+# keys (`key_buckets`, `domain_keys`).
+
+locals {
+  data_objects  = "${aws_s3_bucket.data.arn}/${local.data_root}/*"
+  data_prefixes = [local.data_root, "${local.data_root}/*"]
+  key_buckets   = [aws_s3_bucket.primary_keys.arn, aws_s3_bucket.replica_keys.arn]
+  key_homes     = [for bucket in local.key_buckets : "${bucket}/keys/${local.domain}"]
+  domain_keys   = [aws_kms_key.domain.arn, aws_kms_replica_key.domain.arn]
+  # Every pool's due signing keys, `due-signing/v1/<cell>/<pool>/<version>`, in both key buckets.
+  due_signing_objects = [for home in local.key_homes : "${home}/due-signing/v1/${var.cell}/*"]
+  # `keys/<domain>/<path>` in both key buckets, for each key-home path pattern.
+  key_paths = { for name, path in {
+    keyrings    = "keyrings/*"
+    lineage     = "lineage/*"
+    custody     = "lineage/*/custody/*"
+    segments    = "db/*/seg/*"
+    kek         = "kek/*"
+    lineage_kek = "lineage-kek/*"
+    # A token-key generation, `<database id>/<generation>`: the database id is 64 hex digits, which no key-home
+    # directory name matches.
+    tokens = "${join("", [for _ in range(64) : "?"])}/*"
+  } : name => [for home in local.key_homes : "${home}/${path}"] }
+
+  # A function URL call needs `InvokeFunctionUrl` and `InvokeFunction`. A direct invoke carries no IAM authorizer
+  # context, so the function refuses it.
+  issuance = {
+    Sid      = "ObtainNodeCertificate"
+    Effect   = "Allow"
+    Action   = ["lambda:InvokeFunctionUrl", "lambda:InvokeFunction"]
+    Resource = local.issuer_arn
+  }
+
+  data_list = {
+    Sid       = "DataList"
+    Effect    = "Allow"
+    Action    = ["s3:ListBucket", "s3:ListBucketVersions"]
+    Resource  = aws_s3_bucket.data.arn
+    Condition = { StringLike = { "s3:prefix" = local.data_prefixes } }
+  }
+  data_bucket = {
+    Sid      = "DataBucketPosture"
+    Effect   = "Allow"
+    Action   = ["s3:GetBucketLocation", "s3:GetBucketVersioning", "s3:ListBucketMultipartUploads"]
+    Resource = aws_s3_bucket.data.arn
+  }
+  data_read = {
+    Sid      = "DataRead"
+    Effect   = "Allow"
+    Action   = ["s3:GetObject", "s3:GetObjectVersion"]
+    Resource = local.data_objects
+  }
+  data_write = {
+    Sid      = "DataWrite"
+    Effect   = "Allow"
+    Action   = ["s3:PutObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]
+    Resource = local.data_objects
+  }
+  # keyhome's two conditional writes: create a name (`If-None-Match: *`), and replace the object read
+  # (`If-Match: <etag>`), which is also how a tombstone retires a name.
+  key_create_only = { StringEquals = { "s3:if-none-match" = "*" } }
+  key_if_match    = { Null = { "s3:if-match" = "false" } }
+
+  # Opening BucketKeyService (`open`, `requalify`), which keeps token keys, reads both key buckets' posture and refuses
+  # on drift (P5): every process that opens domain storage needs it. keyhome itself reads no posture: its buckets
+  # declare themselves unversioned (`Versioning::Unknown`), and storage.tf forbids retained copies.
+  key_posture = {
+    Sid      = "KeyBucketPosture"
+    Effect   = "Allow"
+    Action   = ["s3:GetBucketLocation", "s3:GetBucketVersioning", "s3:GetReplicationConfiguration", "s3:GetBucketObjectLockConfiguration"]
+    Resource = local.key_buckets
+  }
+  # A `GetObject` of a key object never written must answer 404, which S3 gives only to a caller with `s3:ListBucket`;
+  # without it the answer is 403, which keyhome and BucketKeyService read as "unavailable", so every create, which reads
+  # first and expects nothing there, fails. The key buckets hold only this cell's domain, so the grant is not narrowed
+  # by prefix (S3 evaluates this check without an `s3:prefix`).
+  key_list = {
+    Sid      = "KeyBucketList"
+    Effect   = "Allow"
+    Action   = "s3:ListBucket"
+    Resource = local.key_buckets
+  }
+  # BucketKeyService's posture check also describes both regions' replicas of the domain key (multi-Region, enabled,
+  # symmetric). keyhome's `AwsKms` describes nothing.
+  key_describe = {
+    Sid      = "DomainKeyDescribe"
+    Effect   = "Allow"
+    Action   = "kms:DescribeKey"
+    Resource = local.domain_keys
+  }
+  key_context = { StringEquals = { "kms:EncryptionContext:domain" = local.domain } }
+
+  # storage.tf encrypts the data and key buckets with the domain key (SSE-KMS, bucket keys), so object reads and
+  # writes also use the key through S3, under S3's own encryption context: `GenerateDataKey` for any object write
+  # (data files, catalog pages, key objects), `Decrypt` for any object read. This is S3's use of the
+  # key on the caller's behalf, not key generation: `kms:ViaService` confines both to S3.
+  bucket_encryption = [{
+    Sid      = "BucketEncryption"
+    Effect   = "Allow"
+    Action   = ["kms:GenerateDataKey", "kms:Decrypt"]
+    Resource = local.domain_keys
+    Condition = { StringEquals = { "kms:ViaService" = [
+      "s3.${local.region}.amazonaws.com",
+      "s3.${data.aws_region.replica.region}.amazonaws.com",
+    ] } }
+  }]
+
+  grants = {
+    # Node: reads and writes its domain's objects, the key home and the domain key. Its deletes are in
+    # `node_disposal`, its registers the pool root's. No Logkeeper archive access: draft 4 deletes the archive as a
+    # tier (IDEAL §1 "What the laws remove").
+    node = concat([
+      local.issuance,
+      local.data_bucket,
+      local.data_list,
+      local.data_read,
+      local.data_write,
+      local.key_posture,
+      local.key_list,
+      {
+        Sid      = "KeyObjectsRead"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = concat(local.key_paths.lineage, local.key_paths.keyrings, local.key_paths.segments, local.key_paths.kek, local.key_paths.lineage_kek, local.key_paths.tokens)
+      },
+      # Create a name: a lineage key at database birth, a custody group key, a publication's keyring, a segment's key
+      # at genesis, its pool's KEK (the first node of the pool wins), a token-key generation.
+      {
+        Sid       = "KeyObjectsCreateOnly"
+        Effect    = "Allow"
+        Action    = "s3:PutObject"
+        Resource  = concat(local.key_paths.lineage, local.key_paths.keyrings, local.key_paths.segments, local.key_paths.kek, local.key_paths.lineage_kek, local.key_paths.tokens)
+        Condition = local.key_create_only
+      },
+      # Replace a keyring read: name its objects at publish, puncture an object, record an erase; and retire it by
+      # tombstone once collection deleted every object it covers.
+      { Sid = "KeyringCompareAndSwap", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.keyrings, Condition = local.key_if_match },
+      # Revoke a custody group: its key is overwritten by a tombstone, If-Match over the key read.
+      { Sid = "CustodyTombstone", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.custody, Condition = local.key_if_match },
+      local.key_describe,
+      # Wrap and unwrap the pool KEKs and token-key generations.
+      { Sid = "DomainKeyUse", Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = local.domain_keys, Condition = local.key_context },
+    ], local.bucket_encryption)
+
+    # Worker: reads and creates its domain's objects; reads the key home, publishes its jobs' keyrings and records
+    # erasures in them, and unwraps lineage keys but wraps none. It may NOT delete (OD-SP14) and does not collect or
+    # retire keyrings: nodes do (SPEC R5).
+    worker = concat([
+      local.issuance,
+      local.data_bucket,
+      local.data_list,
+      local.data_read,
+      local.data_write,
+      {
+        Sid      = "WorkersNeverDelete"
+        Effect   = "Deny"
+        Action   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
+        Resource = concat(["${aws_s3_bucket.data.arn}/*"], [for bucket in local.key_buckets : "${bucket}/*"])
+      },
+      local.key_posture,
+      local.key_list,
+      # GetObject: what its jobs read (rtdb-maintenance jobs/domain.rs): the lineage keys of its jobs' inputs and
+      # outputs, with each lineage's `destroyed` marker, which keyhome reads beside every lineage key; their keyrings;
+      # token keys.
+      {
+        Sid      = "KeyObjectsRead"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = concat(local.key_paths.lineage, local.key_paths.lineage_kek, local.key_paths.keyrings, local.key_paths.tokens)
+      },
+      # Workers read no Logkeeper log and open no custody group: no segment key, log KEK or custody key, whatever else
+      # grants it (`lineage/*` above spans the custody keys below a lineage).
+      {
+        Sid      = "WorkersReadNoLogOrCustodyKeys"
+        Effect   = "Deny"
+        Action   = ["s3:GetObject", "s3:GetObjectVersion"]
+        Resource = concat(local.key_paths.segments, local.key_paths.kek, local.key_paths.custody)
+      },
+      # Create a compaction output's keyring; then name its objects, or record an erase's successors and punctures,
+      # If-Match over the keyring read.
+      { Sid = "KeyringCreateOnly", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.keyrings, Condition = local.key_create_only },
+      { Sid = "KeyringCompareAndSwap", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.keyrings, Condition = local.key_if_match },
+      local.key_describe,
+      # Unwrap the birth pool's lineage KEK for the keyrings the worker opens or writes.
+      { Sid = "LineageKekUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.domain_keys, Condition = local.key_context },
+    ], local.bucket_encryption)
+
+    # The node's removals: disposal of dropped databases and the domain's collection, scoped to the domain's data
+    # objects. Workers and ingress have no data-bucket delete (R5, OD-SP14). keyhome retires keyrings and custody keys
+    # by an If-Match tombstone, never a delete. Two key-bucket deletes: disposing the last member of a fork family
+    # destroys its lineage key `lineage/<lineage>` (plain DeleteObject in both buckets, so the grant cannot replace a
+    # live family's key); and the dropper of a Logkeeper segment S deletes its key `db/<db>/seg/<S>` before keepers drop
+    # its bytes (IDEAL §0.1), which erases every copy of S. A KEK is never deleted. The key buckets are never versioned,
+    # replicated or locked (storage.tf), so the delete leaves no readable copy. Everything below a lineage
+    # (`lineage/<lineage>/…`: custody keys and the create-only marker that forbids re-creating a destroyed lineage)
+    # stays undeletable by an explicit deny.
+    node_disposal = [
+      {
+        Sid      = "DisposalAndDestroy"
+        Effect   = "Allow"
+        Action   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
+        Resource = local.data_objects
+      },
+      {
+        Sid      = "LineageKeyDestroy"
+        Effect   = "Allow"
+        Action   = "s3:DeleteObject"
+        Resource = local.key_paths.lineage
+      },
+      {
+        Sid      = "SegmentKeyDrop"
+        Effect   = "Allow"
+        Action   = "s3:DeleteObject"
+        Resource = local.key_paths.segments
+      },
+      {
+        Sid      = "LineageChildrenNeverDeleted"
+        Effect   = "Deny"
+        Action   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
+        Resource = [for home in local.key_homes : "${home}/lineage/*/*"]
+      },
+    ]
+  }
+}

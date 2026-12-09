@@ -39,3 +39,11 @@ Row deadlines run in store-microseconds, rewind on in-place restore with a new e
 The fired index is keyed by row (table, then row key) and then firing, so `pending_row_dues` reads only the fired range of the rows its selection names and pages in that order.
 `PoolFeed` maintains an opaque `FeedPosition` over LKVIEW-v1 range cursors: ranges close only on terminal `Successors`, merge successors wait until every intersecting predecessor is drained, and `keeper_floor` repair replays losslessly or surfaces explicit `Reset { reason: Gap }`.
 Under SHARD-v1, `rtdb-cell` manages intra-database shard placement registers, sharded due/timer queues, and pool moves within one storage domain.
+
+## Deployment roots
+
+A cell deploys as one cell root and one root per pool (round 28 G2): `aws/terraform/rtdb-cell` holds the shared identity (cell CA and issuance function), the registers bucket and its control role, the storage domain, the keepers (Logkeeper's `logkeeper-cluster`, composed and placed by zone) and the edge; each pool is its own `aws/terraform/rtdb-pool` root, applied by Control over the cell root's `pool_contract` output.
+The cell root takes no pool and lists none, so a pool's birth or retirement applies or destroys only its own root.
+No cell-wide bucket policy, role policy or resource policy enumerates pools, because S3's 20 KB bucket policy limit would cap the pool count: `rtdb_deploy::iam` renders a grant over every pool as the wildcard pool scope (`rtdb/pool/*/`, `head/*/*`) of the cell's own registers bucket and recognises every pool's node role by the ARN pattern `rtdb.<cell>.*.node`.
+`rtdb_deploy::iam::Root` splits the rendered statements: the cell root renders ingress, control, the control role's break-glass statement and the bucket policy, and each pool root renders its own node and worker statements over its own pool.
+The issuance function has no resource policy naming callers; each pool's roles admit themselves by their own identity policies in the cell's account.

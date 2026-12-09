@@ -1,0 +1,23 @@
+{
+  "node": [
+    {"Sid": "NodePoolSelfRead", "Effect": "Allow", "Action": ["s3:GetObject", "s3:ListBucket"], "Resource": ${jsonencode(concat([registers], ["${registers}/rtdb/pool/${pool}/self/*"]))}},
+    {"Sid": "NodePoolSelfWrite", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/${pool}/self/*/$${aws:PrincipalTag/rtdb_node}"])}},
+    {"Sid": "NodePoolCreateRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/*/pool-create/*"])}},
+    {"Sid": "NodePoolCreateWrite", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/${pool}/pool-create/*"])}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}},
+    {"Sid": "NodePoolMutableRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/*/pool-mutable/*"])}},
+    {"Sid": "NodePoolMutableWrite", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/${pool}/pool-mutable/*"])}},
+    {"Sid": "NodeCellCreateRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/rtdb/cell/${cell}/cell-create/*"])}},
+    {"Sid": "NodeCellCreateWrite", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(["${registers}/rtdb/cell/${cell}/cell-create/*"])}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}},
+    {"Sid": "NodeCellMutableRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/rtdb/cell/${cell}/cell-mutable/*"])}},
+    {"Sid": "NodeCellMutableWrite", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/rtdb/cell/${cell}/cell-mutable/*"])}},
+    {"Sid": "NodeCellAdminRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/rtdb/cell/${cell}/cell-admin/*"])}},
+    {"Sid": "NodeDomainMutableRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/rtdb/domain/${domain}/domain-mutable/*"])}},
+    {"Sid": "NodeDomainMutableWrite", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/rtdb/domain/${domain}/domain-mutable/*"])}},
+    {"Sid": "NodeKeeperHeadsAndHints", "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"], "Resource": ${jsonencode(concat(["${registers}/head/*/*"], ["${registers}/hint/${cell}/*"]))}},
+    {"Sid": "NodeBucketList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode([registers])}, "Condition": {"StringLike": {"s3:prefix": ${jsonencode(concat(["rtdb/pool/${pool}/*"], ["rtdb/cell/${cell}/*"], ["rtdb/domain/${domain}/*"], ["hint/${cell}/*"]))}}}}
+  ],
+  "worker": [
+    {"Sid": "WorkerPoolSelfRead", "Effect": "Allow", "Action": ["s3:GetObject", "s3:ListBucket"], "Resource": ${jsonencode(concat([registers], ["${registers}/rtdb/pool/${pool}/self/*"]))}},
+    {"Sid": "WorkerPoolSelfWrite", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/${pool}/self/*/$${aws:PrincipalTag/rtdb_node}"])}}
+  ]
+}

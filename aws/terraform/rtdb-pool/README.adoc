@@ -1,0 +1,42 @@
+= RTDB pool
+
+This AWS module is one pool of an RTDB cell (round 28 G2).
+One module instance is one pool, its own Terraform root, which Control applies over the cell's link:../rtdb-cell/README.adoc[`rtdb-cell`] root (`Root::StorePool`, from the pool's `store-pool` generation record).
+Adding a pool applies a new root and retiring one destroys its root; neither touches the cell root or any other pool.
+
+== Inputs
+
+[cols="1,3"]
+|===
+| Input | Meaning
+
+| `cell` | The cell root's `pool_contract` output, passed unchanged.
+| `pool` | The pool's name: lowercase letters, digits or hyphens, neither `control` nor `keepers`, short enough that `rtdb.<cell>.<pool>.worker` fits an IAM role name.
+| `image` | The `rtdb` image the pool's nodes and workers run, by digest, as the release manifest names it.
+| `limits` | A node's `quotaBytes` and `maxRecordBytes`.
+| `node`, `worker` | Each service's CPU target tracking range (`min`, `max`) and task size (`cpu`, `memory`).
+| `tags` | Resource tags.
+|===
+
+== Outputs
+
+`pool` names the pool, its client endpoint `<pool>.<client hostname>`, its node and worker task roles and its ECS services.
+
+== What a pool runs
+
+* `<pool>-node`: a node (`rtdb run`), under the task role `rtdb.<cell>.<pool>.node`. It writes, terminates client TLS on port 6432 with its own renewed identity, named `<pool>.<client hostname>`, serves pgwire and Flight from loopback, runs its pool's timers by rank, collects the domain, and drains on SIGTERM within its 90-second stop timeout.
+* `<pool>-worker`: a worker (`rtdb run`), under `rtdb.<cell>.<pool>.worker`. It runs compaction jobs from nodes, creates and reads objects, and never deletes them.
+
+Both join the cell's ECS cluster, the cell's node or worker security group and the cell's execution role for their process role, and run the cell's launcher over the cell's deployment document and their own `process` section.
+The issuance function maps each task role to the certificate's `{cell, pool}`.
+No account authenticates on a node: a client's authority is a capability chain from a registered grant root.
+
+== What a pool may do
+
+Each task role carries the cell's storage grants for its process role (`cell.grants`), which name the storage domain and never a pool, and the statements scoped to its own pool:
+
+* its registers, rendered by `rtdb iam-policy pool` into `registers-policy.json.tftpl` over this pool: its own pool's self-owned, create-only and mutable registers, and reads of the cell's and every pool's registers through the wildcard pool scope;
+* its pool's due signing keys, `due-signing/v1/<cell>/<pool>/`, in both key buckets;
+* every pool's reserved fork receipts, `retry/*/v3/`, and deletion of its own pool's, by `If-Match` only.
+
+A node may write the pool-scoped registers of its own pool only; the cell's bucket policy denies every pool's node role a compare-and-set or delete over the registers a node may only create.

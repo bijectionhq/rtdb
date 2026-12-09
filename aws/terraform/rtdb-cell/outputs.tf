@@ -1,0 +1,109 @@
+output "pool_contract" {
+  description = <<-EOT
+    Everything a pool root of this cell takes (rtdb-pool `cell`), and nothing that names a pool: Control passes it
+    unchanged to every `rtdb-pool` root it applies over this cell. `name`, `cell`, `region` and `vpc_id` place the
+    pool's resources; `cluster_arn` and `cluster_name` are the ECS cluster its services join; `subnet_ids` its tasks'
+    subnets; `security_groups` and `execution_roles` the node and worker ones every pool shares; `registers_arn` the
+    registers bucket its roles' statements name; `node_roles` the pattern every pool's node role matches; `domain` the
+    storage domain; `key_homes` the key home in each key bucket (a pool's due signing keys live under
+    `due-signing/v1/<cell>/<pool>/`); `deployment`, `trust` and `launcher` the configuration every process runs on;
+    `domain_storage` the engine's `domainStorage` timings; `node_configuration_secret` the optional node engine
+    settings; `grants` the storage statements of every pool's node and worker roles (and the node's disposal);
+    `client_hostname` the name under which clients reach pool `p` as `p.<client_hostname>`.
+  EOT
+  value = {
+    name                      = var.name
+    cell                      = var.cell
+    region                    = local.region
+    vpc_id                    = var.vpc_id
+    cluster_arn               = aws_ecs_cluster.cell.arn
+    cluster_name              = aws_ecs_cluster.cell.name
+    subnet_ids                = var.private_subnet_ids
+    security_groups           = { node = aws_security_group.role["node"].id, worker = aws_security_group.role["worker"].id }
+    execution_roles           = { node = aws_iam_role.execution["node"].arn, worker = aws_iam_role.execution["worker"].arn }
+    registers_arn             = local.registers_arn
+    node_roles                = local.node_pattern
+    domain                    = local.domain
+    key_homes                 = local.key_homes
+    deployment                = local.deployment
+    trust                     = local.trust
+    launcher                  = local.launcher
+    domain_storage            = local.domain_storage
+    node_configuration_secret = var.node_configuration_secret
+    grants = {
+      node          = jsonencode(local.grants.node)
+      worker        = jsonencode(local.grants.worker)
+      node_disposal = jsonencode(local.grants.node_disposal)
+    }
+    client_hostname = var.ingress.dns.hostname
+  }
+}
+
+output "ingress_endpoint" {
+  description = "The cell's client hostname, under which clients name pool `p` as `p.<host>`, its pgwire port and, when enabled, its Flight port."
+  value = {
+    host   = var.ingress.dns.hostname
+    pgwire = local.pgwire_port
+    flight = local.flight ? 443 : null
+  }
+}
+
+output "identity" {
+  description = <<-EOT
+    The cell's identity. `url` and `function_arn` are the issuance function every process uses; `ca_arn` is the cell's
+    AWS Private CA, `ca_certificate` its PEM certificate and chain (every process's trust anchors, and what clients and
+    keepers trust), and `signing_algorithm` the algorithm its certificates are signed with. The CA is in short-lived
+    mode: what it issues lives at most 7 days; nodes and workers hold 24-hour certificates and renew every 8 hours.
+  EOT
+  value = {
+    url               = local.identity_url
+    function_arn      = local.issuer_arn
+    ca_arn            = local.ca_arn
+    ca_certificate    = local.trust
+    signing_algorithm = local.signing_algorithm
+  }
+}
+
+output "registers" {
+  description = "The cell's registers bucket and the `control` role, the only writer of the cell's routes."
+  value = {
+    bucket_name      = aws_s3_bucket.registers.bucket
+    bucket_arn       = aws_s3_bucket.registers.arn
+    control_role_arn = aws_iam_role.control.arn
+  }
+}
+
+output "keepers" {
+  description = "The composed Logkeeper module's keepers: their zones, where nodes read keeper hints, their security group, role and timings."
+  value = {
+    zones               = local.keeper_zones
+    security_group_id   = module.keepers.keeper_security_group_id
+    role_arn            = module.keepers.keeper_role_arn
+    q_ms                = var.keepers.q_ms
+    segment_expiry_secs = var.keepers.segment_expiry_secs
+  }
+}
+
+output "storage" {
+  description = "The storage domain: the data bucket, the key home's primary bucket and its replica in the recovery region, and the multi-Region domain key with its replica."
+  value = {
+    domain                  = local.domain
+    data_bucket_name        = aws_s3_bucket.data.bucket
+    data_bucket_arn         = aws_s3_bucket.data.arn
+    primary_key_bucket_name = aws_s3_bucket.primary_keys.bucket
+    primary_key_bucket_arn  = aws_s3_bucket.primary_keys.arn
+    replica_key_bucket_name = aws_s3_bucket.replica_keys.bucket
+    replica_key_bucket_arn  = aws_s3_bucket.replica_keys.arn
+    kms_key_arn             = aws_kms_key.domain.arn
+    replica_kms_key_arn     = aws_kms_replica_key.domain.arn
+  }
+}
+
+output "security_groups" {
+  description = "The security group of each process role, shared by every pool."
+  value       = { for role, group in aws_security_group.role : role => group.id }
+}
+
+output "ingress_task_role_arn" {
+  value = aws_iam_role.ingress.arn
+}

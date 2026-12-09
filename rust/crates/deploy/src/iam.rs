@@ -5,9 +5,16 @@
 //! [`grant`] is that decision, an exhaustive match, and every statement here is derived from it.
 //! The bucket policy denies a node compare-and-set and delete on every class a node may read but never overwrite.
 //!
-//! [`terraform_template`] is the same statements as a Terraform template over the deployment's facts (`registers`,
-//! `cell`, `domain`, `pools`, `pool`, `node_principals`); `aws/terraform/rtdb-cluster` renders it with `templatefile`,
-//! and `rtdb iam-policy` prints it.
+//! A cell deploys as one cell root and one root per pool (round 28 G2), so the statements split by [`Root`]: the cell
+//! root renders the ingress and control roles' statements, the control role's break-glass statement and the bucket
+//! policy; each pool root renders its own node and worker statements over its own pool.
+//! No statement of the cell root names a pool: a grant over every pool is the wildcard pool scope `rtdb/pool/*/` (or
+//! `head/*`) of the cell's own registers bucket, and the bucket policy recognises every pool's node role by the
+//! pattern `rtdb.<cell>.*.node`, so the cell's policies keep one size whatever the pool count.
+//!
+//! [`terraform_template`] is a root's statements as a Terraform template over the deployment's facts (`registers`,
+//! `cell`, `domain`, and `node_roles` for the cell root or `pool` for a pool root); `aws/terraform/rtdb-cell` and
+//! `aws/terraform/rtdb-pool` render theirs with `templatefile`, and `rtdb iam-policy cell|pool` prints them.
 
 use rtdb_cell::records::ControlFamily;
 use rtdb_store::register::{GrantClass, ScopeKind};
@@ -80,8 +87,8 @@ const fn class_sid(class: GrantClass) -> &'static str {
     }
 }
 
-/// Which scopes of a class a grant reaches: a pool-scoped class's own pool or every pool of the cell, or the one cell
-/// or domain of a cell- or domain-scoped class.
+/// Which scopes of a class a grant reaches: a pool-scoped class's own pool or every pool of the cell (the wildcard pool
+/// scope, never a list of pools), or the one cell or domain of a cell- or domain-scoped class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reach {
     OwnPool,
@@ -154,7 +161,7 @@ pub enum Resource {
     Root(&'static str),
     /// `rtdb/<kind>/<scope>/<tail>` over the scopes `reach` names.
     Scoped { kind: ScopeKind, reach: Reach, tail: String },
-    /// Logkeeper's head registers `head/<pool>/*` of `reach`'s pools.
+    /// Logkeeper's head registers `head/<pool>/*` of `reach`'s pools (`head/*` for every pool).
     Heads(Reach),
     /// Logkeeper's keeper hints `hint/<cell>/*`.
     Hints,
@@ -169,9 +176,9 @@ pub enum Condition {
     InsecureTransport,
     /// The put carries neither `If-None-Match` nor `If-Match`.
     Unconditional,
-    /// A node principal's compare-and-set (`If-Match`).
+    /// A compare-and-set (`If-Match`) by any pool's node role.
     NodeCompareAndSet,
-    /// Any node principal.
+    /// Any pool's node role.
     Node,
     /// A listing under these prefixes.
     Prefixes(Vec<Resource>),
@@ -295,14 +302,63 @@ pub fn bucket_statements() -> Vec<Statement> {
     ]
 }
 
-/// The sections of the rendered policy, in order: each role's statements, the control role's break-glass statement and
-/// the bucket policy.
-pub fn sections() -> Vec<(&'static str, Vec<Statement>)> {
-    let mut sections = Principal::ALL.into_iter().map(|principal| (principal.role(), role_statements(principal))).collect::<Vec<_>>();
-    sections.push(("control_break_glass", control_break_glass()));
-    sections.push(("bucket", bucket_statements()));
+/// The Terraform root a section is rendered in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Root {
+    /// The cell root, `aws/terraform/rtdb-cell`: the cell-wide roles and the bucket policy, over no pool.
+    Cell,
+    /// A pool root, `aws/terraform/rtdb-pool`: that pool's node and worker roles, over that pool alone.
+    Pool,
+}
+
+impl Root {
+    pub const ALL: [Self; 2] = [Self::Cell, Self::Pool];
+
+    /// The name `rtdb iam-policy` takes.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Cell => "cell",
+            Self::Pool => "pool",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|root| root.as_str() == name)
+    }
+
+    /// The root whose module renders `principal`'s statements.
+    pub const fn of(principal: Principal) -> Self {
+        match principal {
+            Principal::Node | Principal::Worker => Self::Pool,
+            Principal::Ingress | Principal::Control => Self::Cell,
+        }
+    }
+
+    /// The module directory, from the repository root, that holds this root's template.
+    pub const fn module(self) -> &'static str {
+        match self {
+            Self::Cell => "aws/terraform/rtdb-cell",
+            Self::Pool => "aws/terraform/rtdb-pool",
+        }
+    }
+}
+
+/// The sections `root` renders, in order: each of its roles' statements, then, for the cell, the control role's
+/// break-glass statement and the bucket policy.
+pub fn sections(root: Root) -> Vec<(&'static str, Vec<Statement>)> {
+    let mut sections = Principal::ALL.into_iter()
+        .filter(|principal| Root::of(*principal) == root)
+        .map(|principal| (principal.role(), role_statements(principal)))
+        .collect::<Vec<_>>();
+    if root == Root::Cell {
+        sections.push(("control_break_glass", control_break_glass()));
+        sections.push(("bucket", bucket_statements()));
+    }
     sections
 }
+
+/// The wildcard pool scope: every pool of the cell, in the cell's own registers bucket.
+const EVERY_POOL: &str = "*";
 
 /// One deployment's facts, for rendering concrete statements.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -311,17 +367,17 @@ pub struct Facts {
     pub registers: String,
     pub cell: String,
     pub domain: String,
-    pub pools: Vec<String>,
-    /// The pool of the process whose role statements are rendered; `None` for the cell-wide sections.
+    /// The pool whose root renders the statements; `None` for the cell root.
     pub pool: Option<String>,
-    pub node_principals: Vec<String>,
+    /// The ARN pattern every pool's node role matches, `arn:<partition>:iam::<account>:role/rtdb.<cell>.*.node`.
+    pub node_roles: String,
 }
 
 impl Resource {
     fn paths(&self, facts: &Facts) -> Vec<String> {
         let pools = |reach: Reach| match reach {
             Reach::OwnPool => facts.pool.iter().cloned().collect::<Vec<_>>(),
-            Reach::EveryPool => facts.pools.clone(),
+            Reach::EveryPool => vec![EVERY_POOL.to_owned()],
             Reach::Scope => Vec::new(),
         };
         match self {
@@ -354,8 +410,8 @@ impl Condition {
             Self::CreateOnly => json!({"StringEquals": {"s3:if-none-match": "*"}}),
             Self::InsecureTransport => json!({"Bool": {"aws:SecureTransport": "false"}}),
             Self::Unconditional => json!({"Null": {"s3:if-none-match": "true", "s3:if-match": "true"}}),
-            Self::NodeCompareAndSet => json!({"ArnEquals": {"aws:PrincipalArn": facts.node_principals}, "Null": {"s3:if-match": "false"}}),
-            Self::Node => json!({"ArnEquals": {"aws:PrincipalArn": facts.node_principals}}),
+            Self::NodeCompareAndSet => json!({"ArnLike": {"aws:PrincipalArn": facts.node_roles}, "Null": {"s3:if-match": "false"}}),
+            Self::Node => json!({"ArnLike": {"aws:PrincipalArn": facts.node_roles}}),
             Self::Prefixes(prefixes) => {
                 json!({"StringLike": {"s3:prefix": prefixes.iter().flat_map(|prefix| prefix.paths(facts)).collect::<Vec<_>>()}})
             }
@@ -367,8 +423,8 @@ impl Condition {
             Self::CreateOnly => r#"{"StringEquals": {"s3:if-none-match": "*"}}"#.into(),
             Self::InsecureTransport => r#"{"Bool": {"aws:SecureTransport": "false"}}"#.into(),
             Self::Unconditional => r#"{"Null": {"s3:if-none-match": "true", "s3:if-match": "true"}}"#.into(),
-            Self::NodeCompareAndSet => r#"{"ArnEquals": {"aws:PrincipalArn": ${jsonencode(node_principals)}}, "Null": {"s3:if-match": "false"}}"#.into(),
-            Self::Node => r#"{"ArnEquals": {"aws:PrincipalArn": ${jsonencode(node_principals)}}}"#.into(),
+            Self::NodeCompareAndSet => r#"{"ArnLike": {"aws:PrincipalArn": ${jsonencode(node_roles)}}, "Null": {"s3:if-match": "false"}}"#.into(),
+            Self::Node => r#"{"ArnLike": {"aws:PrincipalArn": ${jsonencode(node_roles)}}}"#.into(),
             Self::Prefixes(prefixes) => format!(r#"{{"StringLike": {{"s3:prefix": ${{jsonencode({})}}}}}}"#, list_expression(prefixes, false)),
         }
     }
@@ -415,10 +471,9 @@ fn literal(text: &str) -> String {
 fn resource_expression(resource: &Resource, arn: bool) -> String {
     let front = if arn { "${registers}/" } else { "" };
     let one = |path: String| format!(r#"["{front}{path}"]"#);
-    let every = |path: String| format!(r#"[for p in pools : "{front}{path}"]"#);
     let pooled = |reach: Reach, path: &dyn Fn(&str) -> String| match reach {
         Reach::OwnPool => one(path("${pool}")),
-        Reach::EveryPool => every(path("${p}")),
+        Reach::EveryPool => one(path(EVERY_POOL)),
         Reach::Scope => "[]".to_owned(),
     };
     match resource {
@@ -439,10 +494,10 @@ fn list_expression(resources: &[Resource], arn: bool) -> String {
     }
 }
 
-/// The rendered policy as a Terraform template over `registers`, `cell`, `domain`, `pools`, `pool` and `node_principals`,
-/// which renders to a JSON object of statement lists keyed by section.
-pub fn terraform_template() -> String {
-    let sections = sections().into_iter()
+/// `root`'s rendered statements as a Terraform template over `registers`, `cell`, `domain`, and `node_roles` (cell) or
+/// `pool` (pool), which renders to a JSON object of statement lists keyed by section.
+pub fn terraform_template(root: Root) -> String {
+    let sections = sections(root).into_iter()
         .map(|(name, statements)| {
             let statements = statements.iter().map(|statement| format!("    {}", statement.template())).collect::<Vec<_>>().join(",\n");
             format!("  \"{name}\": [\n{statements}\n  ]")
@@ -452,9 +507,9 @@ pub fn terraform_template() -> String {
     format!("{{\n{sections}\n}}\n")
 }
 
-/// The rendered policy over one deployment's facts, as the JSON object the template renders to.
-pub fn concrete(facts: &Facts) -> Value {
-    Value::Object(sections().into_iter()
+/// `root`'s rendered statements over one deployment's facts, as the JSON object its template renders to.
+pub fn concrete(root: Root, facts: &Facts) -> Value {
+    Value::Object(sections(root).into_iter()
         .map(|(name, statements)| (name.to_owned(), Value::Array(statements.iter().map(|statement| statement.concrete(facts)).collect())))
         .collect())
 }

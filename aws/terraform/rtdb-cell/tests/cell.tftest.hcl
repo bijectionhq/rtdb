@@ -1,0 +1,224 @@
+mock_provider "aws" {
+  mock_data "aws_region" {
+    defaults = { region = "eu-north-1" }
+  }
+  mock_data "aws_partition" {
+    defaults = { partition = "aws" }
+  }
+  # Mock ARNs are random strings; resources that validate an ARN argument need well-formed ones.
+  mock_resource "aws_lb" {
+    defaults = { arn = "arn:aws:elasticloadbalancing:eu-north-1:123456789012:loadbalancer/net/rtdb-test/1111111111111111" }
+  }
+  mock_resource "aws_lb_target_group" {
+    defaults = { arn = "arn:aws:elasticloadbalancing:eu-north-1:123456789012:targetgroup/rtdb-test/1111111111111111" }
+  }
+  mock_resource "aws_kms_key" {
+    defaults = { arn = "arn:aws:kms:eu-north-1:123456789012:key/mrk-11111111111111111111111111111111" }
+  }
+  mock_resource "aws_s3_bucket" {
+    defaults = { arn = "arn:aws:s3:::rtdb-test-reg-123456789012-eu-north-1" }
+  }
+  # A mock policy document's `json` is a random string, which a bucket policy refuses.
+  mock_data "aws_iam_policy_document" {
+    defaults = { json = "{}" }
+  }
+  mock_data "aws_caller_identity" {
+    defaults = { account_id = "123456789012" }
+  }
+}
+
+mock_provider "aws" {
+  alias = "replica"
+  mock_data "aws_iam_policy_document" {
+    defaults = { json = "{}" }
+  }
+  mock_data "aws_region" {
+    defaults = { region = "eu-west-1" }
+  }
+}
+
+# The composed Logkeeper module's own resources are its tests'; here only its outputs matter.
+override_module {
+  target = module.keepers
+  outputs = {
+    keeper_groups            = { "eu-north-1a" = "rtdb-test-a", "eu-north-1b" = "rtdb-test-b", "eu-north-1c" = "rtdb-test-c" }
+    keeper_security_group_id = "sg-33333333"
+    keeper_role_arn          = "arn:aws:iam::123456789012:role/rtdb-test-keeper"
+  }
+}
+
+variables {
+  name               = "rtdb-test"
+  cell               = "cell-a"
+  image              = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/rtdb@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  vpc_id             = "vpc-11111111"
+  private_subnet_ids = ["subnet-11111111", "subnet-22222222"]
+  recovery_region    = "eu-west-1"
+  issuer             = { filename = "tests/issuer.zip" }
+  keepers = {
+    subnet_ids            = ["subnet-aaaaaaaa", "subnet-bbbbbbbb", "subnet-cccccccc"]
+    ami_id                = "ami-11111111"
+    image_repository_name = "logkeeper"
+    image_digest          = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  }
+  storage = { domain = "main" }
+  ingress = {
+    subnet_ids   = ["subnet-11111111", "subnet-22222222"]
+    client_cidrs = ["10.0.0.0/16"]
+    dns          = { zone_id = "Z1111111111111", hostname = "cell-a.example.com" }
+  }
+}
+
+run "the_cell_root_names_no_pool" {
+  command = apply
+  assert {
+    condition = (
+      strcontains(aws_s3_bucket_policy.registers.policy, "arn:aws:iam::123456789012:role/rtdb.cell-a.*.node") &&
+      strcontains(aws_s3_bucket_policy.registers.policy, "ArnLike") &&
+      !strcontains(aws_s3_bucket_policy.registers.policy, "ArnEquals")
+    )
+    error_message = "The registers bucket policy recognises every pool's node role by one pattern, not a list of roles."
+  }
+  assert {
+    condition = alltrue([for policy in [
+      aws_s3_bucket_policy.registers.policy,
+      aws_iam_role_policy.control_registers.policy,
+      aws_iam_role_policy.control_due_signing.policy,
+      aws_iam_role_policy.ingress_registers.policy,
+      ] : length(regexall("rtdb/pool/[^*]", policy)) == 0 && length(regexall("head/[^*]", policy)) == 0
+    ])
+    error_message = "Every cell-wide statement reaches pools through the wildcard pool scope."
+  }
+  assert {
+    condition     = strcontains(aws_iam_role_policy.control_due_signing.policy, "/keys/main/due-signing/v1/cell-a/*")
+    error_message = "The control role reaches every pool's due signing keys through one prefix per key bucket."
+  }
+  assert {
+    condition     = !contains(keys(output.pool_contract), "pools")
+    error_message = "The cell root takes and publishes no pool."
+  }
+}
+
+run "the_cell_composes_logkeeper_by_zone" {
+  command = apply
+  assert {
+    condition     = strcontains(output.pool_contract.deployment, "zones: [eu-north-1a, eu-north-1b, eu-north-1c]")
+    error_message = "Nodes read keeper hints in the zones of the composed keeper groups."
+  }
+  assert {
+    condition = (
+      output.keepers.zones == ["eu-north-1a", "eu-north-1b", "eu-north-1c"] &&
+      output.keepers.security_group_id == "sg-33333333" &&
+      output.keepers.q_ms == 10000
+    )
+    error_message = "The cell publishes its keepers' zones, security group and q."
+  }
+}
+
+run "the_cell_refuses_fewer_than_three_keeper_zones" {
+  command = plan
+  variables {
+    keepers = {
+      subnet_ids            = ["subnet-aaaaaaaa", "subnet-bbbbbbbb"]
+      ami_id                = "ami-11111111"
+      image_repository_name = "logkeeper"
+      image_digest          = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  }
+  expect_failures = [var.keepers]
+}
+
+run "the_cell_provisions_its_storage_domain" {
+  command = apply
+  assert {
+    condition = (
+      aws_kms_key.domain.multi_region &&
+      aws_kms_replica_key.domain.primary_key_arn == aws_kms_key.domain.arn &&
+      output.storage.data_bucket_name == "rtdb-test-data-123456789012-eu-north-1" &&
+      output.storage.primary_key_bucket_name == "rtdb-test-keys-123456789012-eu-north-1" &&
+      output.storage.replica_key_bucket_name == "rtdb-test-keys-123456789012-eu-west-1"
+    )
+    error_message = "The cell provisions the data bucket, both key buckets and the multi-Region key with its replica."
+  }
+  assert {
+    condition = (
+      keys(aws_s3_bucket_policy.primary) == ["data", "keys"] && keys(aws_s3_bucket_policy.replica) == ["keys"] &&
+      contains([for statement in data.aws_iam_policy_document.bucket["primary_keys"].statement : statement.sid], "DenyRetainedCopies") &&
+      contains([for statement in data.aws_iam_policy_document.bucket["replica_keys"].statement : statement.sid], "DenyRetainedCopies")
+    )
+    error_message = "Each bucket is policed, and the key buckets forbid retained copies."
+  }
+}
+
+run "the_cell_rejects_a_replica_in_the_primary_region" {
+  command = plan
+  providers = {
+    aws         = aws
+    aws.replica = aws
+  }
+  variables {
+    recovery_region = "eu-north-1"
+  }
+  expect_failures = [aws_kms_replica_key.domain]
+}
+
+run "the_cell_rejects_a_replica_outside_the_recovery_region" {
+  command = plan
+  variables {
+    recovery_region = "us-east-1"
+  }
+  expect_failures = [aws_kms_replica_key.domain]
+}
+
+run "the_issuer_names_each_pools_client_hostname_and_lists_no_caller" {
+  command = plan
+  assert {
+    condition     = one(aws_lambda_function.issuer[0].environment).variables.RTDB_ISSUER_CLIENT_DOMAIN == "cell-a.example.com"
+    error_message = "The cell's issuance function names <pool>.<hostname> in every data pool certificate."
+  }
+  assert {
+    condition     = strcontains(aws_iam_role_policy.control_issuance.policy, "lambda:InvokeFunctionUrl")
+    error_message = "The control role obtains its certificate through its own identity policy."
+  }
+}
+
+run "a_supplied_identity_is_the_trust_anchor" {
+  command = apply
+  variables {
+    issuer = null
+    identity = {
+      url          = "https://issuer.lambda-url.eu-north-1.on.aws/"
+      function_arn = "arn:aws:lambda:eu-north-1:123456789012:function:cell-a-issuer"
+      ca_arn       = "arn:aws:acm-pca:eu-north-1:123456789012:certificate-authority/11111111-1111-1111-1111-111111111111"
+      ca_trust_pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
+    }
+  }
+  assert {
+    condition = (
+      output.identity.ca_certificate == "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----" &&
+      output.identity.signing_algorithm == "SHA256WITHECDSA" &&
+      output.pool_contract.trust == output.identity.ca_certificate &&
+      length(aws_lambda_function.issuer) == 0
+    )
+    error_message = "A supplied identity's CA is every process's trust anchor, and the cell creates no issuer."
+  }
+}
+
+run "the_edge_serves_every_pool_under_one_wildcard_name" {
+  command = apply
+  assert {
+    condition = (
+      aws_route53_record.ingress.name == "*.cell-a.example.com" &&
+      output.ingress_endpoint.host == "cell-a.example.com" &&
+      output.pool_contract.client_hostname == "cell-a.example.com"
+    )
+    error_message = "Every pool's client name, <pool>.<hostname>, resolves to the edge."
+  }
+  assert {
+    condition = (
+      strcontains(aws_ecs_task_definition.ingress.container_definitions, "cell: cell-a") &&
+      jsondecode(aws_ecs_task_definition.ingress.container_definitions)[0].image == var.image
+    )
+    error_message = "The edge runs the cell's image as an ingress process of the cell."
+  }
+}

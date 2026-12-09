@@ -2,23 +2,19 @@ use rtdb_cell::records::{ControlFamily, CreateOnlyScope};
 use rtdb_store::register::{GrantClass, ScopeKind, WriteDiscipline};
 use serde_json::{Value, json};
 
-use super::{CLASSES, Facts, Principal, Reach, Write, concrete, grant, scope_kind, terraform_template};
+use super::{CLASSES, Facts, Principal, Reach, Root, Write, concrete, grant, scope_kind, terraform_template};
 
 const REGISTERS: &str = "arn:aws:s3:::cell-reg";
+const NODE_ROLES: &str = "arn:aws:iam::1:role/rtdb.c1.*.node";
 
 fn facts(pool: Option<&str>) -> Facts {
-    Facts {
-        registers: REGISTERS.into(),
-        cell: "c1".into(),
-        domain: "d1".into(),
-        pools: vec!["p1".into(), "p2".into()],
-        pool: pool.map(Into::into),
-        node_principals: vec!["arn:aws:iam::1:role/rtdb.c1.p1.node".into(), "arn:aws:iam::1:role/rtdb.c1.p2.node".into()],
-    }
+    Facts { registers: REGISTERS.into(), cell: "c1".into(), domain: "d1".into(), pool: pool.map(Into::into), node_roles: NODE_ROLES.into() }
 }
 
+/// A section rendered in its own root: a pool's sections over `pool`, the cell's over none.
 fn section(pool: Option<&str>, name: &str) -> Vec<Value> {
-    concrete(&facts(pool))[name].as_array().expect("a statement list").clone()
+    let root = if pool.is_some() { Root::Pool } else { Root::Cell };
+    concrete(root, &facts(pool))[name].as_array().unwrap_or_else(|| panic!("no section {name} in {root:?}")).clone()
 }
 
 fn statement(statements: &[Value], sid: &str) -> Value {
@@ -119,15 +115,15 @@ fn covers(pattern: &str, key: &str) -> bool {
 #[test]
 fn the_bucket_denies_node_compare_and_set_and_delete_over_cell_create_and_cell_admin() {
     let bucket = section(None, "bucket");
-    let principals = json!(facts(None).node_principals);
+    let principals = json!(NODE_ROLES);
     let cas = statement(&bucket, "DenyNodeProtectedCompareAndSet");
     assert_eq!((cas["Effect"].clone(), cas["Principal"].clone()), (json!("Deny"), json!("*")));
     assert_eq!(strings(&cas["Action"]), ["s3:PutObject"]);
-    assert_eq!(cas["Condition"], json!({"ArnEquals": {"aws:PrincipalArn": principals}, "Null": {"s3:if-match": "false"}}));
+    assert_eq!(cas["Condition"], json!({"ArnLike": {"aws:PrincipalArn": principals}, "Null": {"s3:if-match": "false"}}));
     let delete = statement(&bucket, "DenyNodeProtectedDelete");
     assert_eq!((delete["Effect"].clone(), delete["Principal"].clone()), (json!("Deny"), json!("*")));
     assert_eq!(strings(&delete["Action"]), ["s3:DeleteObject", "s3:DeleteObjectVersion"]);
-    assert_eq!(delete["Condition"], json!({"ArnEquals": {"aws:PrincipalArn": principals}}));
+    assert_eq!(delete["Condition"], json!({"ArnLike": {"aws:PrincipalArn": principals}}));
     for denied in [&cas, &delete] {
         let resources = strings(&denied["Resource"]);
         assert!(resources.contains(&cell_create()), "{denied}");
@@ -159,16 +155,71 @@ fn ingress_only_reads() {
 }
 
 #[test]
-fn the_break_glass_statement_deletes_exactly_each_pools_domain_binding() {
+fn the_break_glass_statement_deletes_exactly_every_pools_domain_binding() {
     let rebind = statement(&section(None, "control_break_glass"), "BreakGlassDomainRebind");
-    let expected = ["p1", "p2"].map(|pool| format!("{REGISTERS}/{}", ControlFamily::PoolDomain.key(pool, &["domain"]).unwrap().as_str()));
-    assert_eq!(strings(&rebind["Resource"]), expected);
+    let [resource] = <[String; 1]>::try_from(strings(&rebind["Resource"])).expect("one resource");
     assert_eq!(strings(&rebind["Action"]), ["s3:DeleteObject"]);
+    for pool in ["p1", "p2", "a-pool-added-later"] {
+        let binding = format!("{REGISTERS}/{}", ControlFamily::PoolDomain.key(pool, &["domain"]).unwrap().as_str());
+        assert!(covers(&resource, &binding), "{resource} misses {binding}");
+        assert!(!covers(&resource, &format!("{binding}-other")), "{resource}");
+    }
 }
 
 #[test]
-fn the_terraform_template_is_the_rendered_policy() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../aws/terraform/rtdb-cluster/registers-policy.json.tftpl");
-    let checked_in = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-    assert_eq!(checked_in, terraform_template(), "regenerate with `rtdb iam-policy > aws/terraform/rtdb-cluster/registers-policy.json.tftpl`");
+fn the_cell_root_names_no_pool() {
+    let template = terraform_template(Root::Cell);
+    assert!(!template.contains("pool}") && !template.contains("pools"), "{template}");
+    for (_, statements) in concrete(Root::Cell, &facts(None)).as_object().expect("sections") {
+        for statement in statements.as_array().expect("a statement list") {
+            assert!(!statement.to_string().contains("rtdb.c1.p"), "{statement}");
+        }
+    }
+}
+
+#[test]
+fn every_section_is_rendered_in_exactly_one_root() {
+    let names = |root| {
+        let mut names = concrete(root, &facts(Some("p1"))).as_object().expect("sections").keys().cloned().collect::<Vec<_>>();
+        names.sort();
+        names
+    };
+    assert_eq!(names(Root::Cell), ["bucket", "control", "control_break_glass", "ingress"]);
+    assert_eq!(names(Root::Pool), ["node", "worker"]);
+    for principal in Principal::ALL {
+        assert_eq!(Root::parse(Root::of(principal).as_str()), Some(Root::of(principal)));
+    }
+}
+
+#[test]
+fn a_cell_wide_grant_over_every_pool_covers_a_pool_added_later() {
+    let ingress = statement(&section(None, "ingress"), "IngressPoolSelfRead");
+    let probe = format!("{REGISTERS}/rtdb/pool/a-pool-added-later/self/m/n");
+    assert!(strings(&ingress["Resource"]).iter().any(|resource| covers(resource, &probe)), "{ingress}");
+}
+
+#[test]
+fn a_pool_root_writes_only_its_own_pool() {
+    for name in ["node", "worker"] {
+        for statement in section(Some("p1"), name) {
+            let writes = strings(&statement["Action"]).iter().any(|action| matches!(action.as_str(), "s3:PutObject" | "s3:DeleteObject"));
+            for resource in strings(&statement["Resource"]) {
+                if writes && resource.contains("/rtdb/pool/") {
+                    assert!(resource.starts_with(&format!("{REGISTERS}/rtdb/pool/p1/")), "{statement}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn each_roots_terraform_template_is_its_rendered_policy() {
+    for root in Root::ALL {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(root.module()).join("registers-policy.json.tftpl");
+        let checked_in = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        assert_eq!(
+            checked_in, terraform_template(root),
+            "regenerate with `rtdb iam-policy {} > {}/registers-policy.json.tftpl`", root.as_str(), root.module(),
+        );
+    }
 }

@@ -1,0 +1,255 @@
+variable "name" {
+  description = "Resource prefix of the cell, unique within this AWS account and region."
+  type        = string
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{0,25}$", var.name))
+    error_message = "Use 1–26 lowercase letters, digits or hyphens, starting with a letter."
+  }
+}
+
+variable "cell" {
+  description = <<-EOT
+    The cell's name. Its ingress task role is `rtdb.<cell>.ingress` and its control role `rtdb.<cell>.control`; every
+    pool root of the cell names its task roles `rtdb.<cell>.<pool>.node` and `.worker`, which the issuance function maps
+    to the certificate's `{cell, pool}`. The pools themselves are not an input: each is its own `rtdb-pool` root.
+  EOT
+  type        = string
+  validation {
+    condition     = can(regex("^[a-z0-9-]{1,63}$", var.cell))
+    error_message = "Name the cell with 1–63 lowercase letters, digits or hyphens."
+  }
+}
+
+variable "image" {
+  description = "Immutable Linux ARM64 `rtdb` image reference, built with the `aws` feature, that the ingress runs. The release manifest names it."
+  type        = string
+  validation {
+    condition     = can(regex("@sha256:[0-9a-f]{64}$", var.image))
+    error_message = "Pin the RTDB image by its SHA-256 digest."
+  }
+}
+
+variable "vpc_id" {
+  type = string
+}
+
+variable "private_subnet_ids" {
+  description = "Routed private subnets for the cell's tasks, in at least two availability zones. Every pool root runs its tasks in them (output `pool_contract`)."
+  type        = list(string)
+  validation {
+    condition     = length(distinct(var.private_subnet_ids)) >= 2
+    error_message = "Supply private subnets in at least two availability zones."
+  }
+}
+
+variable "recovery_region" {
+  description = <<-EOT
+    The storage domain's recovery region, where the replica key bucket and the domain key's replica live. Configure the
+    `aws.replica` provider for this region; the module refuses a provider in any other region, and a recovery region
+    equal to the primary's.
+  EOT
+  type        = string
+  validation {
+    condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.recovery_region))
+    error_message = "Name the recovery region as an AWS region code, such as eu-west-1."
+  }
+}
+
+variable "identity" {
+  description = <<-EOT
+    Optional. An existing issuance function's URL and ARN, in this account, and the cell's AWS Private CA, whose
+    certificate and chain become every process's trust anchors. When null (the default), identity.tf creates the cell's
+    CA (`ca`) and issuance function (`issuer`). A supplied CA must have an EC key that signs with SHA256WITHECDSA.
+  EOT
+  type = object({
+    url          = string
+    function_arn = string
+    ca_arn       = string
+    ca_trust_pem = optional(string)
+  })
+  default = null
+  validation {
+    condition = var.identity == null || try(
+      can(regex("^https://[^'\\s]+$", var.identity.url)) &&
+      can(regex("^arn:[a-z0-9-]+:lambda:[a-z0-9-]+:[0-9]{12}:function:[A-Za-z0-9_-]+$", var.identity.function_arn)) &&
+      can(regex("^arn:[a-z0-9-]+:acm-pca:[a-z0-9-]+:[0-9]{12}:certificate-authority/[0-9a-f-]+$", var.identity.ca_arn)),
+      false
+    )
+    error_message = "When supplying identity, give the issuance function URL and ARN and the cell's private CA ARN."
+  }
+}
+
+variable "ca" {
+  description = "The module's own CA when `identity` is null. `type` ROOT (default, for preview cells) is self-signed; SUBORDINATE is signed by `parent_arn`, the regional root, with `parent_signing_algorithm`."
+  type = object({
+    type                     = optional(string, "ROOT")
+    parent_arn               = optional(string)
+    parent_signing_algorithm = optional(string, "SHA256WITHECDSA")
+    validity_years           = optional(number, 10)
+  })
+  default  = {}
+  nullable = false
+}
+
+variable "issuer" {
+  description = <<-EOT
+    The issuance function's package when `identity` is null: a zip whose root holds `bootstrap`, the
+    `rtdb-identity-issuer` binary built for Linux arm64. The release manifest names it as the issuer artifact,
+    `rtdb-identity-issuer-<version>-linux-arm64.zip` (rust/release/README.adoc); pass the downloaded file's path.
+  EOT
+  type = object({
+    filename = string
+  })
+  default = null
+  validation {
+    condition = var.identity != null || try(
+      contains(["ROOT", "SUBORDINATE"], var.ca.type) &&
+      (var.ca.type == "ROOT") == (var.ca.parent_arn == null) &&
+      var.ca.validity_years >= 1 && floor(var.ca.validity_years) == var.ca.validity_years &&
+      endswith(var.issuer.filename, ".zip"),
+      false
+    )
+    error_message = "Without identity, set ca.type to ROOT (no parent_arn) or SUBORDINATE (with parent_arn), whole validity_years, and issuer.filename to the issuance function's zip."
+  }
+}
+
+variable "issuer_log_retention_days" {
+  description = "Retention, in days, of the issuance function's log group, when this module creates the function."
+  type        = number
+  default     = 30
+  validation {
+    condition     = contains([1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653], var.issuer_log_retention_days)
+    error_message = "Use a CloudWatch Logs retention value: 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288 or 3653 days."
+  }
+}
+
+variable "keepers" {
+  description = <<-EOT
+    The cell's keepers, which this module deploys through the Logkeeper `logkeeper-cluster` module it composes
+    (keepers.tf; the release manifest names that module's revision and the keeper image).
+    - `subnet_ids`: private subnets, one per availability zone, at least three. Each zone gets its own keeper group,
+      and the zones of these subnets are the deployment's `keepers.zones`, where nodes read keeper hints. Keepers mint
+      their identity at first boot and advertise it under `hint/<cell>/`, so no keeper roster is an input.
+    - `per_zone`, `instance_type`, `ami_id`: the keeper groups' size and hosts (Logkeeper's README).
+    - `image_repository_name`, `image_digest`: the account's private ECR repository holding the Logkeeper keeper image
+      and that image's digest, which must be the one the release manifest names.
+    - `q_ms`: the writer silence `q`, the deployment's `keepers.quietMs` and every keeper's `quiet_ms`.
+    - `segment_expiry_secs`: every keeper's segment expiry, at least 60 · q.
+    - `metrics_security_group_ids`: security groups that may scrape the keepers.
+  EOT
+  type = object({
+    subnet_ids                 = list(string)
+    per_zone                   = optional(number, 2)
+    instance_type              = optional(string, "i8g.large")
+    ami_id                     = string
+    image_repository_name      = string
+    image_digest               = string
+    q_ms                       = optional(number, 10000)
+    segment_expiry_secs        = optional(number, 21600)
+    metrics_security_group_ids = optional(set(string), [])
+  })
+  validation {
+    condition     = length(distinct(var.keepers.subnet_ids)) == length(var.keepers.subnet_ids) && length(var.keepers.subnet_ids) >= 3
+    error_message = "Give keepers.subnet_ids as at least three distinct subnets, one per availability zone."
+  }
+  validation {
+    condition     = var.keepers.q_ms >= 1 && floor(var.keepers.q_ms) == var.keepers.q_ms
+    error_message = "Give keepers.q_ms as whole positive milliseconds."
+  }
+  validation {
+    condition     = floor(var.keepers.segment_expiry_secs) == var.keepers.segment_expiry_secs && var.keepers.segment_expiry_secs * 1000 >= 60 * var.keepers.q_ms
+    error_message = "Give keepers.segment_expiry_secs as whole seconds of at least 60 · q_ms."
+  }
+}
+
+variable "control_principals" {
+  description = "IAM principal ARNs, besides ECS tasks, that may assume the cell's `control` role, the only writer of the cell's routes."
+  type        = list(string)
+  default     = []
+  nullable    = false
+  validation {
+    condition     = alltrue([for principal in var.control_principals : can(regex("^arn:[a-z0-9-]+:(iam|sts)::[0-9]{12}:.+$", principal))])
+    error_message = "Give IAM ARNs in control_principals."
+  }
+}
+
+variable "storage" {
+  description = "The cell's storage domain, shared by every pool: its name, an optional object prefix and the `domainStorage` timings every pool's nodes and workers use."
+  type = object({
+    domain              = string
+    prefix              = optional(string)
+    collection_interval = optional(string, "PT10M")
+    job_interval        = optional(string, "PT30S")
+  })
+  validation {
+    condition     = can(regex("^[a-z0-9-]{1,63}$", var.storage.domain)) && (var.storage.prefix == null || can(regex("^[^\\s]+$", var.storage.prefix)))
+    error_message = "Name the storage domain with lowercase letters, digits or hyphens, and give a non-empty prefix if any."
+  }
+}
+
+variable "ingress" {
+  description = <<-EOT
+    The cell's ingress: the internal network load balancer's `subnet_ids`, whether it serves Flight on 443 (`flight`),
+    and `dns`, the cell's client hostname and the Route53 zone that holds it. Clients name pool `p` as `p.<hostname>`;
+    one wildcard record points every such name at the load balancer, so adding a pool changes nothing here.
+  EOT
+  type = object({
+    subnet_ids   = list(string)
+    internal     = optional(bool, false)
+    client_cidrs = list(string)
+    flight       = optional(bool, true)
+    dns = object({
+      zone_id  = string
+      hostname = string
+    })
+  })
+  validation {
+    condition = (
+      length(distinct(var.ingress.subnet_ids)) >= 2 && length(var.ingress.client_cidrs) > 0 &&
+      length(var.ingress.dns.hostname) <= 189 &&
+      can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.ingress.dns.hostname))
+    )
+    error_message = "Supply ingress subnets in at least two availability zones, at least one client CIDR, and the cell's client hostname as two or more lowercase DNS labels with room for a pool label."
+  }
+}
+
+variable "ingress_tasks" {
+  description = "The ingress service's CPU target tracking range and task size."
+  type = object({
+    min    = optional(number, 2)
+    max    = optional(number, 8)
+    cpu    = optional(number, 512)
+    memory = optional(number, 1024)
+  })
+  default  = {}
+  nullable = false
+  validation {
+    condition     = var.ingress_tasks.min >= 1 && var.ingress_tasks.max >= var.ingress_tasks.min && floor(var.ingress_tasks.min) == var.ingress_tasks.min && floor(var.ingress_tasks.max) == var.ingress_tasks.max
+    error_message = "Run at least one ingress task, with max >= min."
+  }
+}
+
+variable "node_configuration_secret" {
+  description = "Optional node engine settings for every pool (the `engine` mapping of a node's configuration document), as a Secrets Manager selector or SSM parameter ARN that the cell's node execution role reads. Keep its `domainStorage` section equal to the one the cell renders; it names no medium."
+  type        = string
+  default     = null
+}
+
+variable "secrets_kms_key_arns" {
+  description = "KMS keys the node execution role may decrypt `node_configuration_secret` with."
+  type        = list(string)
+  default     = []
+  nullable    = false
+}
+
+variable "allow_domain_rebind" {
+  description = "Break-glass: let the cell's control role delete any pool's storage-domain binding in the registers bucket, so that a pool bound to the wrong domain can be rebound by its next node. Keep false except during that repair."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "tags" {
+  type    = map(string)
+  default = {}
+}

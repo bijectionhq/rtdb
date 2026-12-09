@@ -59,10 +59,12 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         });
     }
     if command == "iam-policy" {
-        if arguments.len() > 1 {
-            return Err(usage("iam-policy takes no arguments".into()));
-        }
-        print!("{}", rtdb_deploy::iam::terraform_template());
+        let root = match &arguments[1..] {
+            [root] => rtdb_deploy::iam::Root::parse(root),
+            _ => None,
+        };
+        let Some(root) = root else { return Err(usage("iam-policy takes one root, cell or pool".into())) };
+        print!("{}", rtdb_deploy::iam::terraform_template(root));
         return Ok(());
     }
     if command == "grant-root" {

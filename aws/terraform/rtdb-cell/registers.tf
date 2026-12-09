@@ -1,0 +1,126 @@
+# The cell's registers bucket and its control role (Pass C §1.9, §3.6; Pass O §3.4).
+#
+# Every RTDB register family is declared once in Rust via `rtdb_store::register::RegisterFamily`, whose constructor is
+# the sole key builder emitting `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...`.
+#
+# Terraform writes no statement of its own: `rtdb-deploy` renders the cell root's statements (ingress, control, the
+# control role's break-glass statement and the bucket policy) into `registers-policy.json.tftpl`
+# (`rtdb iam-policy cell`), and `cargo test -p rtdb-deploy` fails when the checked-in template differs from the
+# rendering. The template's only facts are the bucket, the cell, the domain and the node role pattern: it has no pool
+# variable, so every statement reaches pools as `rtdb/pool/*/` or `head/*` and stays the same size whatever the pool
+# count. A pool's own node and worker statements are the pool root's (rtdb-pool, `rtdb iam-policy pool`).
+
+locals {
+  registers_arn = aws_s3_bucket.registers.arn
+  registers_policy = jsondecode(templatefile("${path.module}/registers-policy.json.tftpl", {
+    registers  = local.registers_arn
+    cell       = var.cell
+    domain     = local.domain
+    node_roles = local.node_pattern
+  }))
+  # BREAK-GLASS: allows control to delete a pool's domain binding only when explicitly enabled.
+  control_statements = concat(
+    local.registers_policy.control,
+    var.allow_domain_rebind ? local.registers_policy.control_break_glass : [],
+  )
+}
+
+resource "aws_s3_bucket" "registers" {
+  bucket = "${var.name}-reg-${local.bucket_suffix}"
+  tags   = var.tags
+}
+
+resource "aws_s3_bucket_public_access_block" "registers" {
+  bucket                  = aws_s3_bucket.registers.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_ownership_controls" "registers" {
+  bucket = aws_s3_bucket.registers.id
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "registers" {
+  bucket = aws_s3_bucket.registers.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "registers" {
+  bucket     = aws_s3_bucket.registers.id
+  policy     = jsonencode({ Version = "2012-10-17", Statement = local.registers_policy.bucket })
+  depends_on = [aws_s3_bucket_public_access_block.registers]
+}
+
+resource "aws_iam_role" "control" {
+  name = "rtdb.${var.cell}.control"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat(
+      [{ Effect = "Allow", Principal = { Service = "ecs-tasks.amazonaws.com" }, Action = "sts:AssumeRole" }],
+      length(var.control_principals) == 0 ? [] : [
+        { Effect = "Allow", Principal = { AWS = var.control_principals }, Action = "sts:AssumeRole" },
+      ],
+    )
+  })
+  tags = var.tags
+}
+
+resource "aws_iam_role_policy" "control_registers" {
+  name   = "rtdb-control-registers"
+  role   = aws_iam_role.control.id
+  policy = jsonencode({ Version = "2012-10-17", Statement = local.control_statements })
+}
+
+# The control role obtains a certificate of the cell's `control` pool from the issuance function.
+resource "aws_iam_role_policy" "control_issuance" {
+  name   = "rtdb-control-issuance"
+  role   = aws_iam_role.control.id
+  policy = jsonencode({ Version = "2012-10-17", Statement = [local.issuance] })
+}
+
+# The control role creates and reads every pool's due signing keys, `keys/<domain>/due-signing/v1/<cell>/<pool>/...`,
+# in both key buckets: one prefix per key bucket, whatever the pool count.
+resource "aws_iam_role_policy" "control_due_signing" {
+  name = "rtdb-due-signing"
+  role = aws_iam_role.control.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat([
+      local.key_posture,
+      local.key_list,
+      {
+        Sid      = "ReadDueSigningKeys"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = local.due_signing_objects
+      },
+      {
+        Sid       = "CreateDueSigningKeys"
+        Effect    = "Allow"
+        Action    = "s3:PutObject"
+        Resource  = local.due_signing_objects
+        Condition = { StringEquals = { "s3:if-none-match" = "*" } }
+      },
+      {
+        Sid      = "WrapDueSigningKeys"
+        Effect   = "Allow"
+        Action   = ["kms:Encrypt", "kms:Decrypt"]
+        Resource = local.domain_keys
+        Condition = {
+          StringEquals = { "kms:EncryptionContext:domain" = local.domain }
+          # Hex of the wrapping context's purpose prefix, including its terminating zero byte.
+          StringLike = { "kms:EncryptionContext:keyhome-context" = "727464622f6b6579686f6d652f6475652d7369676e696e672f763100*" }
+        }
+      },
+    ], local.bucket_encryption)
+  })
+}

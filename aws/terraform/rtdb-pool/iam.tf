@@ -1,0 +1,78 @@
+# The pool's task roles (OD-SP14, OD-SP10's split by privilege): `rtdb.<cell>.<pool>.node` and `.worker`. The role name
+# is the identity input: the issuance function maps it to the certificate's `{cell, pool}` (P6), and the cell's
+# registers bucket policy recognises every pool's node role by the pattern `rtdb.<cell>.*.node`.
+#
+# Each role carries the cell's storage grants for its process role (rtdb-cell grants.tf, passed in `cell.grants`),
+# which name the storage domain and never a pool, and the statements scoped to this pool alone: its registers
+# (`rtdb iam-policy pool`, rendered over this pool), its due signing keys and its retry receipts.
+
+locals {
+  registers_policy = jsondecode(templatefile("${path.module}/registers-policy.json.tftpl", {
+    registers = var.cell.registers_arn
+    cell      = local.cell
+    domain    = var.cell.domain
+    pool      = var.pool
+  }))
+  task_trust = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Effect = "Allow", Principal = { Service = "ecs-tasks.amazonaws.com" }, Action = "sts:AssumeRole" }]
+  })
+}
+
+resource "aws_iam_role" "unit" {
+  for_each           = local.units
+  name               = each.value.role_name
+  assume_role_policy = local.task_trust
+  tags               = var.tags
+}
+
+resource "aws_iam_role_policy" "storage" {
+  for_each = local.units
+  name     = "rtdb-${each.key}"
+  role     = aws_iam_role.unit[each.key].id
+  policy   = jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.grants[each.key]) })
+}
+
+resource "aws_iam_role_policy" "registers" {
+  for_each = local.units
+  name     = "rtdb-${each.key}-registers"
+  role     = aws_iam_role.unit[each.key].id
+  policy   = jsonencode({ Version = "2012-10-17", Statement = local.registers_policy[each.key] })
+}
+
+# The node's statements scoped to its own pool: its due signing keys in both key buckets, and its pool's retry
+# receipts. It reads every pool's reserved fork receipts, `retry/*/v3/`, a prefix whatever the pool count.
+resource "aws_iam_role_policy" "node_pool" {
+  name = "rtdb-node-pool"
+  role = aws_iam_role.unit["node"].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "ReadPoolDueSigningKeys"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = [for home in var.cell.key_homes : "${home}/due-signing/v1/${local.cell}/${var.pool}/*"]
+      },
+      {
+        Sid      = "ReadReservedForkReceipts"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = ["${var.cell.registers_arn}/retry/*/v3/*"]
+      },
+      {
+        Sid       = "ExpirePoolRetryReceipt"
+        Effect    = "Allow"
+        Action    = "s3:DeleteObject"
+        Resource  = ["${var.cell.registers_arn}/retry/${var.pool}/v3/*"]
+        Condition = { Null = { "s3:if-match" = "false" } }
+      },
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "node_disposal" {
+  name   = "rtdb-node-disposal"
+  role   = aws_iam_role.unit["node"].id
+  policy = jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.grants.node_disposal) })
+}

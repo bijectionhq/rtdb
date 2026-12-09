@@ -67,7 +67,7 @@ It uses jemalloc with a background purge thread, a one-second dirty-page decay a
 The cell's issuance function ships as a versioned release artifact, `rtdb-identity-issuer-<version>-linux-arm64.zip`, with its `.sha256`.
 The zip holds one file at its root, `bootstrap`, the `rtdb-identity-issuer` binary built for AWS Lambda's `provided.al2023` arm64 runtime inside that runtime's own pinned base image.
 The `issuer` job of `.github/workflows/rtdb.yml` builds it on every run; a `v<version>` tag's `release` job attaches it to that version's GitHub release once every other job of the commit has passed.
-Download the release's zip, check it against its `.sha256`, and pass its path as `multi.issuer.filename` to `aws/terraform/rtdb-cluster`.
+Download the release's zip, check it against its `.sha256`, and pass its path as `issuer.filename` to `aws/terraform/rtdb-cell`.
 
 == Multi configuration
 

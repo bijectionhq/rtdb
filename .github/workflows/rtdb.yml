@@ -83,8 +83,8 @@ jobs:
           name: rtdb
           path: target/release/rtdb
 
-  # The cell's issuance function (rust/crates/identity-issuer) as the zip `aws/terraform/rtdb-cluster` deploys
-  # (`multi.issuer.filename`): `bootstrap` at its root, built for Lambda's `provided.al2023` arm64 runtime inside that
+  # The cell's issuance function (rust/crates/identity-issuer) as the zip `aws/terraform/rtdb-cell` deploys
+  # (`issuer.filename`): `bootstrap` at its root, built for Lambda's `provided.al2023` arm64 runtime inside that
   # runtime's own base image, so it links against the glibc it runs on.
   issuer:
     name: Identity issuer package

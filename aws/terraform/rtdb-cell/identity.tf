@@ -1,0 +1,182 @@
+# The cell's identity (SPEC P6, OD-SP13): a managed private CA in short-lived mode and the stateless issuance
+# function in front of it. Created when `var.identity` is null; a cell that supplies its own issuance function and CA
+# through `var.identity` gets neither.
+#
+#   task role ─SigV4─► function URL (AWS_IAM) ─► Lambda `bootstrap` (rust/crates/identity-issuer)
+#                                                   └─► acm-pca:IssueCertificate, GetCertificate on this CA only
+#
+# The function maps the caller's assumed-role ARN to `{cell, pool}` (`rtdb.<cell>.<pool>.node` and `.worker` name
+# `<pool>`, `rtdb.<cell>.control` names the reserved pool `control`); a certificate names no role. It takes the node
+# id from the ECS task id, and issues for T_cert = 24 h with the BlankEndEntityCertificate_APIPassthrough template. Processes
+# renew every T_cert/3 = 8 h over the same key.
+#
+# `var.ca.type` selects the CA: ROOT (the default, for preview cells) is self-signed; SUBORDINATE is signed by
+# `ca.parent_arn`, the regional root, so that every cell's certificates verify under one root (P6).
+
+locals {
+  own_identity = var.identity == null
+  ca_root      = var.ca.type == "ROOT"
+  pca_template = "arn:${local.partition}:acm-pca:::template"
+  # The issuance function signs with SHA256WITHECDSA (identity-aws), so every cell CA, the module's own or a supplied
+  # one, has an EC key and signs with it; keepers request their certificates from it with the same algorithm.
+  signing_algorithm = "SHA256WITHECDSA"
+}
+
+# SHORT_LIVED_CERTIFICATE caps what this CA issues at seven days (T_cert = 24 h fits) and makes it the last CA of its
+# hierarchy (hence the PathLen0 subordinate template). It does not cap the CA's own certificate: AWS Private CA does
+# not check the validity of root CA certificates, and a subordinate's certificate is issued by its parent under the
+# parent's mode ("Understand AWS Private CA CA modes", privateca user guide). `ca.validity_years` (default 10) stands.
+resource "aws_acmpca_certificate_authority" "cell" {
+  count      = local.own_identity ? 1 : 0
+  type       = var.ca.type
+  usage_mode = "SHORT_LIVED_CERTIFICATE"
+  certificate_authority_configuration {
+    key_algorithm     = "EC_prime256v1"
+    signing_algorithm = local.signing_algorithm
+    subject {
+      common_name  = "rtdb ${var.cell} cell"
+      organization = "rtdb"
+    }
+  }
+  permanent_deletion_time_in_days = 7
+  tags                            = var.tags
+}
+
+# The CA's own certificate: self-signed for a root, signed by the regional root for a subordinate.
+resource "aws_acmpca_certificate" "cell" {
+  count                       = local.own_identity ? 1 : 0
+  certificate_authority_arn   = local.ca_root ? aws_acmpca_certificate_authority.cell[0].arn : var.ca.parent_arn
+  certificate_signing_request = aws_acmpca_certificate_authority.cell[0].certificate_signing_request
+  signing_algorithm           = local.ca_root ? local.signing_algorithm : var.ca.parent_signing_algorithm
+  template_arn                = local.ca_root ? "${local.pca_template}/RootCACertificate/V1" : "${local.pca_template}/SubordinateCACertificate_PathLen0/V1"
+  validity {
+    type  = "YEARS"
+    value = var.ca.validity_years
+  }
+}
+
+resource "aws_acmpca_certificate_authority_certificate" "cell" {
+  count                     = local.own_identity ? 1 : 0
+  certificate_authority_arn = aws_acmpca_certificate_authority.cell[0].arn
+  certificate               = aws_acmpca_certificate.cell[0].certificate
+  certificate_chain         = local.ca_root ? null : aws_acmpca_certificate.cell[0].certificate_chain
+}
+
+# The function's own role: it may issue and fetch certificates from this CA, with the passthrough template only, and
+# write to its own log group; nothing else (no other CA, no other log group, no log group creation).
+resource "aws_iam_role" "issuer" {
+  count = local.own_identity ? 1 : 0
+  name  = "${var.name}-issuer"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "lambda.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+  tags = var.tags
+}
+
+resource "aws_iam_role_policy" "issuer" {
+  count = local.own_identity ? 1 : 0
+  name  = "rtdb-issuer"
+  role  = aws_iam_role.issuer[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "IssueNodeCertificates"
+        Effect    = "Allow"
+        Action    = "acm-pca:IssueCertificate"
+        Resource  = aws_acmpca_certificate_authority.cell[0].arn
+        Condition = { StringEquals = { "acm-pca:TemplateArn" = "${local.pca_template}/BlankEndEntityCertificate_APIPassthrough/V1" } }
+      },
+      {
+        Sid      = "FetchNodeCertificates"
+        Effect   = "Allow"
+        Action   = "acm-pca:GetCertificate"
+        Resource = aws_acmpca_certificate_authority.cell[0].arn
+      },
+      {
+        Sid      = "WriteOwnLogs"
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = "${aws_cloudwatch_log_group.issuer[0].arn}:*"
+      },
+    ]
+  })
+}
+
+# The function's log group, created here so the role needs no `logs:CreateLogGroup` and the retention is ours.
+resource "aws_cloudwatch_log_group" "issuer" {
+  count             = local.own_identity ? 1 : 0
+  name              = "/aws/lambda/${var.name}-issuer"
+  retention_in_days = var.issuer_log_retention_days
+  tags              = var.tags
+}
+
+# The package is a zip whose root holds `bootstrap`, the `rtdb-identity-issuer` binary built for Linux arm64.
+resource "aws_lambda_function" "issuer" {
+  count            = local.own_identity ? 1 : 0
+  function_name    = "${var.name}-issuer"
+  role             = aws_iam_role.issuer[0].arn
+  runtime          = "provided.al2023"
+  handler          = "bootstrap"
+  architectures    = ["arm64"]
+  filename         = var.issuer.filename
+  source_code_hash = filebase64sha256(var.issuer.filename)
+  memory_size      = 128
+  # Issuance polls GetCertificate for up to 5 s.
+  timeout = 15
+  environment {
+    variables = {
+      RTDB_ISSUER_ACCOUNT       = local.account
+      RTDB_ISSUER_CELL          = var.cell
+      RTDB_ISSUER_CA_ARN        = aws_acmpca_certificate_authority.cell[0].arn
+      RTDB_ISSUER_SUBJECT_CODEC = "logkeeper"
+      # Every data pool certificate also names `<pool>.<hostname>`, which its nodes present to clients.
+      RTDB_ISSUER_CLIENT_DOMAIN = var.ingress.dns.hostname
+    }
+  }
+  logging_config {
+    log_format = "Text"
+    log_group  = aws_cloudwatch_log_group.issuer[0].name
+  }
+  # The CA issues only once its own certificate is installed.
+  depends_on = [aws_iam_role_policy.issuer, aws_acmpca_certificate_authority_certificate.cell]
+  tags       = var.tags
+}
+
+resource "aws_lambda_function_url" "issuer" {
+  count              = local.own_identity ? 1 : 0
+  function_name      = aws_lambda_function.issuer[0].function_name
+  authorization_type = "AWS_IAM"
+}
+
+# No resource policy names the callers. The function is in the cell's account, where a caller's identity policy alone
+# admits a function URL call: every pool's node and worker role grants itself `lambda:InvokeFunctionUrl` and
+# `lambda:InvokeFunction` on this function (rtdb-pool iam.tf), and so does the control role (registers.tf). A resource
+# policy naming each caller would list every pool's roles and grow with the pool count. The function maps only roles
+# named `rtdb.<cell>.<pool>.node`, `.worker` and `rtdb.<cell>.control` to a certificate and refuses every other caller.
+
+# A supplied identity's CA, read for the trust anchors when no `ca_trust_pem` is given.
+data "aws_acmpca_certificate_authority" "supplied" {
+  count = try(var.identity.ca_trust_pem == null, false) ? 1 : 0
+  arn   = var.identity.ca_arn
+}
+
+locals {
+  # What every process's identity URL, trust anchors and invoke grant use: `var.identity` when given, else the
+  # resources above.
+  identity_url = local.own_identity ? aws_lambda_function_url.issuer[0].function_url : var.identity.url
+  issuer_arn   = local.own_identity ? aws_lambda_function.issuer[0].arn : var.identity.function_arn
+  ca_arn       = local.own_identity ? aws_acmpca_certificate_authority.cell[0].arn : var.identity.ca_arn
+  trust = local.own_identity ? join("\n", compact([
+    aws_acmpca_certificate_authority_certificate.cell[0].certificate,
+    aws_acmpca_certificate_authority_certificate.cell[0].certificate_chain,
+    ])) : var.identity.ca_trust_pem != null ? var.identity.ca_trust_pem : join("\n", compact([
+    data.aws_acmpca_certificate_authority.supplied[0].certificate,
+    data.aws_acmpca_certificate_authority.supplied[0].certificate_chain,
+  ]))
+}

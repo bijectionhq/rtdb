@@ -1,0 +1,154 @@
+# One RTDB cell's shared root (round 28 G2): one module instance is one cell. It holds what every pool shares, and it
+# names no pool anywhere:
+#   identity.tf   the cell CA and the issuance function
+#   registers.tf  the registers bucket, its policy and the control role
+#   storage.tf    the storage domain: data bucket, key buckets, domain KMS key and its replica
+#   keepers.tf    the cell's keepers, Logkeeper's `logkeeper-cluster` module placed by zone
+#   ingress.tf    the edge: the ingress service behind the internal network load balancer
+#   main.tf       the ECS cluster, the per-role security groups and execution roles, and the deployment document
+# Each pool is its own `rtdb-pool` root over output `pool_contract`, applied by Control (`Root::StorePool`). Pool
+# scoping is structural: a pool's task roles are `rtdb.<cell>.<pool>.<process>`, and every cell-wide statement reaches
+# pools through the `rtdb/pool/*/` and `head/*` prefixes of the cell's own registers bucket, or the role name pattern
+# `rtdb.<cell>.*.node`, so no cell-wide policy grows with the pool count (S3's 20 KB bucket policy limit, IAM's role
+# policy limit).
+
+data "aws_region" "current" {}
+data "aws_partition" "current" {}
+data "aws_caller_identity" "current" {}
+
+locals {
+  partition   = data.aws_partition.current.partition
+  account     = data.aws_caller_identity.current.account_id
+  region      = data.aws_region.current.region
+  peer_port   = 3001
+  client_port = 6432
+  jobs_port   = 3002
+  cache_port  = 3003
+  pgwire_port = 5432
+  flight_port = 3000
+  flight      = var.ingress.flight
+  domain      = var.storage.domain
+  data_root   = var.storage.prefix == null || var.storage.prefix == "" ? "data/${local.domain}" : "${trimsuffix(var.storage.prefix, "/")}/data/${local.domain}"
+  role_kinds  = toset(["node", "worker", "ingress"])
+  # Every pool's node task role, `rtdb.<cell>.<pool>.node`; pool names hold no dot, so nothing else matches.
+  node_pattern = "arn:${local.partition}:iam::${local.account}:role/rtdb.${var.cell}.*.node"
+  task_trust = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Effect = "Allow", Principal = { Service = "ecs-tasks.amazonaws.com" }, Action = "sts:AssumeRole" }]
+  })
+
+  # The cell's deployment, the same for every process of every pool: its trust anchors and identity, the registers
+  # bucket, the keepers' zones and `q`, and the storage domain's objects and its key home under the domain's KMS keys.
+  # A node presents its own identity to clients: its certificate names `<pool>.<ingress hostname>` (identity.tf).
+  deployment = <<-YAML
+    deployment:
+      cloud:
+        trust: trust.pem
+        identity: {issued: {url: '${local.identity_url}'}}
+        registers: {bucket: ${aws_s3_bucket.registers.bucket}}
+        keepers:
+          zones: [${join(", ", local.keeper_zones)}]
+          quietMs: ${var.keepers.q_ms}
+        domain: ${local.domain}
+        objects:
+          s3:
+            bucket: ${aws_s3_bucket.data.bucket}
+            %{if var.storage.prefix != null}prefix: ${var.storage.prefix}
+            %{endif}
+        keys:
+          primaryBucket: ${aws_s3_bucket.primary_keys.bucket}
+          replicaBucket: ${aws_s3_bucket.replica_keys.bucket}
+          kmsKeyArn: ${aws_kms_key.domain.arn}
+          replicaKmsKeyArn: ${aws_kms_replica_key.domain.arn}
+  YAML
+
+  # The engine's `domainStorage` settings every storage-backed process of every pool reads (node, worker); the media
+  # are the deployment's.
+  domain_storage = <<-YAML
+    domainStorage:
+      collectionInterval: ${var.storage.collection_interval}
+      jobInterval: ${var.storage.job_interval}
+  YAML
+
+  # Run as `sh -ec SCRIPT rtdb`. It writes the trust anchor to a private directory, then the configuration document:
+  # the deployment, the process section with the task's address and zone filled in, and the engine settings indented
+  # under the process section's `engine`. Every process of the cell, the pools' included, runs it.
+  launcher = <<-SH
+    umask 077
+    cd "$(mktemp -d /tmp/rtdb.XXXXXXXX)"
+    printf '%s' "$RTDB_TRUST" > trust.pem
+    address=127.0.0.1
+    zone=local
+    if [ "$${RTDB_ADVERTISE:-0}" = 1 ]; then
+      address=$(curl --fail --silent --max-time 5 "$ECS_CONTAINER_METADATA_URI_V4" | jq -er '[.Networks[] | select(.NetworkMode == "awsvpc") | .IPv4Addresses[]] | if length == 1 then .[0] else error("Expected one task IPv4 address") end')
+      zone=$(curl --fail --silent --max-time 5 "$ECS_CONTAINER_METADATA_URI_V4/task" | jq -er '.AvailabilityZone')
+    fi
+    {
+      printf '%s\n' "$RTDB_DEPLOYMENT"
+      printf '%s\n' "$RTDB_PROCESS" | sed -e "s/@ADVERTISE_HOST@/$address/" -e "s/@ZONE@/$zone/"
+      if [ -n "$${RTDB_ENGINE:-}" ]; then
+        printf '    engine:\n'
+        printf '%s\n' "$RTDB_ENGINE" | sed 's/^/      /'
+      fi
+    } > config.yaml
+    unset RTDB_TRUST RTDB_DEPLOYMENT RTDB_PROCESS RTDB_ENGINE
+    exec /usr/local/bin/rtdb run --config "$PWD/config.yaml"
+  SH
+
+  # Secrets Manager selectors or SSM parameter ARNs that the node execution role resolves for every pool's nodes.
+  node_secrets = var.node_configuration_secret == null ? {} : { RTDB_ENGINE = var.node_configuration_secret }
+  node_secret_arns = {
+    secrets    = distinct([for value in values(local.node_secrets) : join(":", slice(split(":", value), 0, 7)) if split(":", value)[2] == "secretsmanager"])
+    parameters = distinct([for value in values(local.node_secrets) : value if split(":", value)[2] == "ssm"])
+  }
+}
+
+resource "aws_ecs_cluster" "cell" {
+  name = var.name
+  tags = var.tags
+}
+
+# One security group per process role, shared by every pool's tasks of that role; the rules between them name roles,
+# never pools.
+resource "aws_security_group" "role" {
+  for_each    = local.role_kinds
+  name        = "${var.name}-${each.key}"
+  description = "RTDB ${each.key} tasks"
+  vpc_id      = var.vpc_id
+  tags        = var.tags
+}
+
+# One execution role per process role, shared by every pool. Only the node's reads a secret: its optional engine
+# settings (`node_configuration_secret`).
+resource "aws_iam_role" "execution" {
+  for_each           = local.role_kinds
+  name               = "${var.name}-${each.key}-execution"
+  assume_role_policy = local.task_trust
+  tags               = var.tags
+}
+
+resource "aws_iam_role_policy_attachment" "execution" {
+  for_each   = local.role_kinds
+  role       = aws_iam_role.execution[each.key].name
+  policy_arn = "arn:${local.partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+}
+
+resource "aws_iam_role_policy" "node_execution_secrets" {
+  count = length(local.node_secrets) > 0 ? 1 : 0
+  name  = "rtdb-node-secrets"
+  role  = aws_iam_role.execution["node"].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat(
+      length(local.node_secret_arns.secrets) == 0 ? [] : [
+        { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = local.node_secret_arns.secrets },
+      ],
+      length(local.node_secret_arns.parameters) == 0 ? [] : [
+        { Effect = "Allow", Action = "ssm:GetParameters", Resource = local.node_secret_arns.parameters },
+      ],
+      length(var.secrets_kms_key_arns) == 0 ? [] : [
+        { Effect = "Allow", Action = "kms:Decrypt", Resource = var.secrets_kms_key_arns },
+      ],
+    )
+  })
+}

@@ -20,7 +20,7 @@ Usage: rtdb --build-info\n\
        rtdb grant-root remove OPERATOR --control ADDR --pool POOL --version N --root ID\n\
        rtdb source-credential --config FILE --name NAME --credential-file FILE\n\
        rtdb due-signing-key --config FILE --cell CELL --pool POOL --version N\n\
-       rtdb iam-policy\n\n\
+       rtdb iam-policy cell|pool\n\n\
 `run` runs the process its configuration document names: a node, worker, ingress (the edge) or control process, on\n\
 the deployment the same document names, cloud or local. The document is YAML:\n\
   deployment: {cloud: {trust, identity: {issued: {url}} | {certificate: {certificate, privateKey}}, registers: {bucket,\n\

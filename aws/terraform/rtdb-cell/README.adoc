@@ -1,0 +1,132 @@
+= RTDB cell
+
+This AWS module is one RTDB cell's shared root (round 28 G2).
+One module instance is one cell.
+It holds what every pool of the cell shares: the identity, the registers, the storage domain, the keepers and the edge.
+Each pool is its own root, link:../rtdb-pool/README.adoc[`rtdb-pool`], which Control applies over this root's `pool_contract` output (`Root::StorePool` on the provider-step chain).
+This root takes no pool and lists none: adding or retiring a pool never re-plans it.
+
+Pin `image` to an immutable Linux ARM64 `rtdb` image by digest; it runs the cell's ingress.
+Every artifact this root deploys is named by the RTDB release manifest of its source revision (link:../../../rust/release/README.adoc#_release_manifest[release manifest]): the node image, the issuer zip, this module's revision, and the Logkeeper module and keeper image it composes.
+
+Supply a DNS-enabled VPC, routed private subnets in at least two availability zones, and a second AWS provider as `aws.replica`, configured for `recovery_region`.
+The module refuses a provider in any other region, and a recovery region equal to the primary's.
+
+== Inputs
+
+[cols="1,3"]
+|===
+| Input | Meaning
+
+| `name` | Resource prefix, unique in the account and region.
+| `cell` | The cell's name; it scopes every role name (`rtdb.<cell>.…`) and certificate.
+| `image` | The `rtdb` image the ingress runs, by digest.
+| `vpc_id`, `private_subnet_ids` | Where the cell's tasks, every pool's included, run.
+| `recovery_region` | The storage domain's recovery region (`aws.replica`).
+| `identity` | Optional: an existing issuance function, in this account, and the cell's CA.
+| `ca`, `issuer`, `issuer_log_retention_days` | The module's own CA and the issuance function's zip, when `identity` is null.
+| `keepers` | The composed Logkeeper keepers: `subnet_ids` (one per zone, at least three), `per_zone`, `instance_type`, `ami_id`, `image_repository_name`, `image_digest`, `q_ms`, `segment_expiry_secs`, `metrics_security_group_ids`.
+| `control_principals` | IAM principals, besides ECS tasks, that may assume `rtdb.<cell>.control`.
+| `storage` | The storage domain, an optional object prefix and the `domainStorage` timings.
+| `ingress`, `ingress_tasks` | The edge's load balancer subnets, Flight toggle, DNS name and zone, and its task sizing.
+| `node_configuration_secret`, `secrets_kms_key_arns` | Optional node engine settings for every pool, read by the node execution role.
+| `allow_domain_rebind` | Break-glass: let the control role delete any pool's storage-domain binding.
+|===
+
+== Outputs
+
+[cols="1,3"]
+|===
+| Output | Meaning
+
+| `pool_contract` | The one input of every `rtdb-pool` root of this cell (its `cell` variable), passed unchanged: the ECS cluster, subnets, the node and worker security groups and execution roles, the registers bucket, the node role pattern, the storage domain and key homes, the deployment document, trust anchors and launcher, the `domainStorage` timings, the optional node engine secret, the node and worker storage grants, and the client hostname.
+| `ingress_endpoint` | The client hostname, under which clients name pool `p` as `p.<host>`, and the pgwire and Flight ports.
+| `identity` | The issuance function's URL and ARN, the CA's ARN, its PEM certificate and chain, and `signing_algorithm`.
+| `registers` | The registers bucket and the control role.
+| `keepers` | The keepers' zones, security group, role and timings.
+| `storage` | The data bucket, both key buckets and both domain keys.
+| `security_groups` | The node, worker and ingress security groups, shared by every pool.
+| `ingress_task_role_arn` | The edge's task role.
+|===
+
+== Pool scoping without a pool list
+
+No cell-wide bucket policy, role policy or resource policy lists pools, because S3's 20 KB bucket policy limit and IAM's policy limits would cap the pool count.
+Pools are scoped structurally instead:
+
+* A pool's task roles are named `rtdb.<cell>.<pool>.node` and `.worker`; the registers bucket policy recognises every pool's node role by the ARN pattern `rtdb.<cell>.*.node` (pool names hold no dot).
+* A cell-wide grant over every pool is the wildcard pool scope of the cell's own registers bucket: `rtdb/pool/*/…`, `head/*/*`, `retry/*/v3/*`, and `due-signing/v1/<cell>/*` in each key bucket.
+* The issuance function has no resource policy naming its callers: it is in the cell's account, where each caller's identity policy admits a function URL call, and it maps only `rtdb.<cell>.<pool>.node`, `.worker` and `rtdb.<cell>.control` to a certificate.
+* Security group rules name process roles, never pools: every pool's tasks join the cell's node or worker group.
+* The edge's DNS name is one wildcard record, `*.<hostname>`.
+
+`rtdb iam-policy cell` renders this root's registers statements (ingress, control, the control role's break-glass statement and the bucket policy) into `registers-policy.json.tftpl`; its facts are the bucket, the cell, the domain and the node role pattern, and it has no pool variable.
+`cargo test -p rtdb-deploy` fails when the checked-in template differs from the rendering.
+
+== Processes
+
+Every process runs `rtdb run --config` over one configuration document: the cell's `deployment` (identity, registers bucket, keepers, storage domain media and key home), which this root renders once and every pool reuses, and the process's own `process` section, which the cell's launcher completes with the task's address and zone.
+
+This root runs the edge: an ingress service behind the network load balancer, with TCP passthrough (pgwire on 5432, and Flight on 443 unless `ingress.flight` is false), scaled by CPU.
+The edge is a stateless layer-4 splice (IDEAL §9).
+It reads the pool in the first SNI label of the client's TLS ClientHello and splices the TCP stream to port 6432 of a member of that pool.
+It holds no TLS identity, never parses a database protocol, and reads only pool membership and the cell's routes in the registers.
+The node terminates client TLS with its own identity: the issuance function names `<pool>.<hostname>` in every data pool certificate, and the node renews it every 8 hours while it runs.
+No client certificate, key or password is stored anywhere.
+Clients trust the cell CA (`identity.ca_certificate`), or the regional root when the CA is `SUBORDINATE`, and carry their authority as a capability chain from a registered grant root (link:../../../dev/architecture/trust.md[trust]).
+pgwire clients connect with direct TLS (`sslnegotiation=direct`).
+
+== Identity
+
+When `identity` is null (the default), the module creates the cell's identity (`identity.tf`):
+
+* an AWS Private CA in short-lived mode with an EC P-256 key: `ca.type = "ROOT"` (the default, self-signed, for preview cells) or `"SUBORDINATE"`, signed by `ca.parent_arn`, the regional root;
+* the issuance function, an AWS Lambda (`provided.al2023`, arm64) from `issuer.filename`, behind a function URL with `AWS_IAM` auth. Its own role may only issue and read certificates on that CA.
+
+The function maps the caller's task role to the certificate's `{cell, pool}` and the ECS task id to its node id, and issues for 24 hours; processes renew every 8 hours over the same key.
+The `control` role names the reserved pool `control`; no pool may be named `control` or `keepers`.
+Ingress obtains no certificate, and keepers obtain theirs from the CA directly.
+A supplied `identity` must be in the cell's account, and its CA must have an EC key that signs with `SHA256WITHECDSA`.
+
+== Keepers
+
+The module composes Logkeeper's `logkeeper-cluster` module (`keepers.tf`) at the Logkeeper revision RTDB's `Cargo.lock` pins; re-pin its `ref` in the same commit as the lock.
+It places one keeper group per zone of `keepers.subnet_ids`, at least three, and those zones are the deployment's `keepers.zones`, where nodes read keeper hints.
+Keepers mint their identity from the cell CA at first boot and advertise it under `hint/<cell>/`, so there is no roster.
+Logkeeper owns the keepers' role; keepers hold no keys and store ciphertext only.
+The keepers admit the cell's node security group as their only client.
+`keepers.image_digest` must be the keeper image digest the release manifest names.
+
+== Registers
+
+The control plane's state is object-store registers in the cell's own bucket, `<name>-reg-<account>-<region>` (`registers.tf`), encrypted with SSE-S3: registers hold no user data and no keys.
+The bucket policy denies any unconditional `PutObject` under `rtdb/` and `head/`, and denies every pool's node role a compare-and-set or delete over the classes a node may read but never overwrite.
+The `control` role, `rtdb.<cell>.control`, is the only writer of the cell's routes; ECS tasks and `control_principals` may assume it, and it obtains a certificate of the `control` pool.
+It creates every pool's due signing keys under `due-signing/v1/<cell>/` in both key buckets.
+
+Break-glass: a pool's first node binds it to its storage domain, and nodes of any other domain are then refused.
+To repair a pool bound to the wrong domain, set `allow_domain_rebind = true`, which lets the `control` role delete that binding for any pool; delete it, let the pool's next node rebind it, and set the variable back to `false`.
+
+== Storage
+
+Every pool shares the cell's one storage domain, `storage.domain` (`storage.tf`):
+
+* a multi-Region symmetric KMS domain key in the primary region, with rotation enabled, and its replica in the recovery region;
+* the data bucket, `<name>-data-<account>-<region>`;
+* the primary key bucket, `<name>-keys-<account>-<region>`, and the replica key bucket of the same form in the recovery region.
+
+Each bucket encrypts by default with SSE-KMS under the domain key of its own region, blocks all public access, enforces bucket ownership, and has a policy that denies requests without TLS and uploads that ask for any other encryption or key.
+The key buckets are never versioned, and their policies deny enabling versioning, replication or Object Lock: a key overwritten by a tombstone must leave no readable copy.
+`grants.tf` renders the node and worker storage statements once, for every pool (`pool_contract.grants`): object access to `data/` and the key home, use of both keys, deletes for nodes only, and no Logkeeper segment, KEK or custody key for workers.
+
+== Network
+
+Nodes accept the edge's spliced client connections on port 6432, from the ingress security group only.
+Nodes accept peer requests on port 3001 from nodes, workers and the edge, over mutual TLS.
+Workers accept jobs from nodes on port 3002.
+Nodes and workers serve their disk caches to each other on port 3003.
+
+== Replacing an `rtdb-cluster` cell
+
+`aws/terraform/rtdb-cluster` is deleted: its default mode ran the Classic Kafka node, which the binary no longer has, and its multi mode is this root and one `rtdb-pool` root per pool.
+Preview cells are rebuilt at the cutover with no data carried over, so apply this root and its pool roots on a fresh state.

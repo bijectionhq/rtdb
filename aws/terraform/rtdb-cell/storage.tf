@@ -1,45 +1,34 @@
-data "aws_caller_identity" "current" {}
+# The cell's storage domain (one per cell, shared by every pool): the data bucket, the key home's primary and replica
+# buckets, and the multi-Region domain key with its replica in the recovery region.
 
 data "aws_region" "replica" {
   provider = aws.replica
 }
 
 locals {
-  bucket_suffix = "${data.aws_caller_identity.current.account_id}-${data.aws_region.current.region}"
+  bucket_suffix = "${local.account}-${local.region}"
   key_admin = {
     Sid       = "AccountAdministers"
     Effect    = "Allow"
-    Principal = { AWS = "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:root" }
+    Principal = { AWS = "arn:${local.partition}:iam::${local.account}:root" }
     Action    = "kms:*"
     Resource  = "*"
   }
 }
 
 resource "aws_kms_key" "domain" {
-  count                   = local.multi ? 1 : 0
   description             = "${var.name} domainStorage key"
   multi_region            = true
   enable_key_rotation     = true
   deletion_window_in_days = 30
   policy                  = jsonencode({ Version = "2012-10-17", Statement = [local.key_admin] })
-  lifecycle {
-    precondition {
-      condition = (
-        var.kafka_bootstrap == null && var.kafka_topic == null &&
-        var.bucket == null && var.kms_key == null && var.tls == null && length(var.client_security_group_ids) == 0 &&
-        var.root_password_secret == null
-      )
-      error_message = "Multi mode takes no Kafka bootstrap or topic, and none of default mode's bucket, kms_key, tls, client_security_group_ids or root_password_secret: it creates its own storage, reaches clients through its ingress and stores no password."
-    }
-  }
-  tags = var.tags
+  tags                    = var.tags
 }
 
 resource "aws_kms_replica_key" "domain" {
-  count                   = local.multi ? 1 : 0
   provider                = aws.replica
   description             = "${var.name} domainStorage key replica"
-  primary_key_arn         = aws_kms_key.domain[0].arn
+  primary_key_arn         = aws_kms_key.domain.arn
   deletion_window_in_days = 30
   policy                  = jsonencode({ Version = "2012-10-17", Statement = [local.key_admin] })
   lifecycle {
@@ -52,32 +41,29 @@ resource "aws_kms_replica_key" "domain" {
 }
 
 resource "aws_s3_bucket" "data" {
-  count  = local.multi ? 1 : 0
   bucket = "${var.name}-data-${local.bucket_suffix}"
   tags   = var.tags
 }
 
 resource "aws_s3_bucket" "primary_keys" {
-  count  = local.multi ? 1 : 0
   bucket = "${var.name}-keys-${local.bucket_suffix}"
   tags   = var.tags
 }
 
 resource "aws_s3_bucket" "replica_keys" {
-  count    = local.multi ? 1 : 0
   provider = aws.replica
-  bucket   = "${var.name}-keys-${data.aws_caller_identity.current.account_id}-${data.aws_region.replica.region}"
+  bucket   = "${var.name}-keys-${local.account}-${data.aws_region.replica.region}"
   tags     = var.tags
 }
 
 locals {
-  primary_buckets = { for role in (local.multi ? ["data", "keys"] : []) : role => {
-    bucket = role == "data" ? aws_s3_bucket.data[0] : aws_s3_bucket.primary_keys[0]
-    key    = aws_kms_key.domain[0].arn
+  primary_buckets = { for role in ["data", "keys"] : role => {
+    bucket = role == "data" ? aws_s3_bucket.data : aws_s3_bucket.primary_keys
+    key    = aws_kms_key.domain.arn
   } }
-  replica_buckets = { for role in (local.multi ? ["keys"] : []) : role => {
-    bucket = aws_s3_bucket.replica_keys[0]
-    key    = aws_kms_replica_key.domain[0].arn
+  replica_buckets = { keys = {
+    bucket = aws_s3_bucket.replica_keys
+    key    = aws_kms_replica_key.domain.arn
   } }
   buckets = merge(
     { for role, bucket in local.primary_buckets : "primary_${role}" => merge(bucket, { keys = role == "keys" }) },
