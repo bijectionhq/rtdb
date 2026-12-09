@@ -1906,7 +1906,10 @@ class ShellTests(unittest.TestCase):
              "if home_only(transact) { ShardId::HOME } else { self.home.route(transact.anchor).shard }",
              "self.home.route(transact.anchor).shard"),
             ("at N > 1 a scoped write is refused and every other write kind goes to its shard writer; at N = 1 none of this runs",
-             "Submission::Write(work) if work.scope.is_some() =>", "Submission::Write(work) if false =>"),
+             "Origin::Scoped(_, reply) => {", "Origin::Scoped(_, reply) if false => {"),
+            ("at N > 1 a scoped write is refused and every other write kind goes to its shard writer; at N = 1 none of this runs",
+             "Origin::Local(reply) => database.shard_dispatch(ShardRequest::Plain(request), ShardReply::Receipt(reply)),",
+             "Origin::Local(reply) => drop(reply),"),
             ("a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry",
              "if self.keeper_time().await?.upper() >= expiry {", "if self.keeper_time().await?.lower() >= expiry {"),
             ("an ungranted adapter submission must name home's writer epoch", "if epoch != home_epoch {", "if false {"),
@@ -4940,15 +4943,27 @@ class ShellTests(unittest.TestCase):
             ("the adapter answers erase status under the selected writer lock",
              "self.serve(async {\n            let head = self.current_head().await?;\n            let current = head.cut();",
              "(async {\n            let head = self.current_head().await?;\n            let current = head.cut();"),
-            ("the writer decides a typed submit, erases included, through its serial transaction pipeline under the submit's epoch",
-             "None => database.writes().adapter_submit(epoch, principal, *submit).await?,",
-             "None => database.writes().transact(&GuardedWrite::adapter(principal, *submit)).await?,"),
-            ("the writer decides a typed submit, erases included, through its serial transaction pipeline under the submit's epoch",
-             "TransactionOrder::Granted { epoch, expiry: grant.expiry, erases: grant.erases },",
-             "TransactionOrder::Local,"),
-            ("the actor orders typed submits, erases included, between write groups",
-             "self.request(|reply| Submission::AdapterSubmit { epoch, principal, submit: Box::new(submit), seal, grant, reply }).await",
-             "self.call_control(|reply| Submission::AdapterSubmit { epoch, principal, submit: Box::new(submit), seal, grant, reply }).await"),
+            ("the writer decides a typed submit under its bound epoch, or under its grant's epoch, expiry and erase rights",
+             "Self::Typed { epoch, grant: None, .. } => TransactionOrder::Bound { epoch: *epoch },",
+             "Self::Typed { grant: None, .. } => TransactionOrder::Local,"),
+            ("the writer decides a typed submit under its bound epoch, or under its grant's epoch, expiry and erase rights",
+             "self.write_view().require_adapter_epoch(epoch)?;",
+             "let _ = epoch;"),
+            ("the writer decides a typed submit under its bound epoch, or under its grant's epoch, expiry and erase rights",
+             "TransactionOrder::Granted { epoch: *epoch, expiry: grant.expiry, erases: grant.erases }",
+             "TransactionOrder::Bound { epoch: *epoch }"),
+            ("every queued write's order is checked before its decision, and a write whose order fails takes no position",
+             "Ok(()) => ordered.push(work),\n            Err(error) => joined.fail(work, error),",
+             "Ok(()) | Err(_) => ordered.push(work),"),
+            ("every queued write's order is checked before its decision, and a write whose order fails takes no position",
+             "for (work, decision) in ordered.into_iter().zip(decisions)",
+             "for (work, decision) in queued.into_iter().zip(decisions)"),
+            ("the actor orders typed submits, erases included, in its write queue behind every write before them",
+             "self.order(request, claims, |reply| Origin::Typed { epoch, grant, seal, reply }).await",
+             "self.order(request, claims, |reply| Origin::Typed { epoch: 0, grant, seal, reply }).await"),
+            ("the actor orders typed submits, erases included, in its write queue behind every write before them",
+             "self.input\n            .send(Submission::Write(Work { request, claims, origin: origin(reply) }))",
+             "self.control\n            .send(Submission::Write(Work { request, claims, origin: origin(reply) }))"),
         ):
             self.check_rejected_replacements("adapter-erase", law, original, (replacement,))
 
@@ -5846,6 +5861,11 @@ class ShellTests(unittest.TestCase):
             shell, "filling a burst stops at a nonbatchable command", queued,
             (queued.replace(" if work.batchable()", ""),),
         )
+        serial = "let result = Box::pin(database.apply_serial_transaction(&request, origin.transaction())).await;"
+        self.check_rejected_replacements(
+            shell, "a nonbatchable command waits for the serial method before it replies", serial,
+            ("let result = Err(order_error(\"unordered\"));", serial.replace("origin.transaction()", "TransactionOrder::Local")),
+        )
 
     def test_predicate_resolution_and_disposal_controls(self):
         shell = "predicate-erasure"
@@ -6271,8 +6291,8 @@ class ShellTests(unittest.TestCase):
             ("self.require_granted_scope(request, epoch, erases).await?;", "self.require_scope(epoch).await?;"),
             # The adapter's grant is dropped on the way to the decision, or a serving grant erases.
             ("erases: grant.erases }", "erases: true }"),
-            ("TransactionOrder::Granted { epoch, expiry, erases: false };",
-             "TransactionOrder::Granted { epoch, expiry, erases: true };"),
+            ("TransactionOrder::Granted { epoch: *epoch, expiry: *expiry, erases: false },",
+             "TransactionOrder::Granted { epoch: *epoch, expiry: *expiry, erases: true },"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         self.check_rejected_replacements(

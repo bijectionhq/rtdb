@@ -628,7 +628,8 @@ message Applied {
   bool took_alternative = 2;
   // SHA-256 of the committed frame bytes at cut.position.
   bytes batch_digest = 3;
-  // The seal of the kind requested. An applied submit ends its own batch.
+  // The seal of the kind requested. An applied submit is one frame of the
+  // batch holding cut.position, which other submits may share.
   // RTDB keeps its original Exact seal before sending a reply, and an Exact
   // retry under the same key returns that seal and the original frame digest
   // while the receipt is retained, including after the segment is dropped.

@@ -7,6 +7,14 @@ Spec: [writer.allium](../../spec/writer.allium) · Lean namespace: `RTDB.Writer`
 `rtdb-writer` sequences, applies, stages, flushes, and publishes database writes under bounded memory and derivation-work capacity.
 `rtdb-tx` owns transaction admission, `decide_kernel`, the resolution port, keeper-witnessed time assignment, retry receipts, and replay; `rtdb-resolve` evaluates SQL and document writes against the captured read view and returns `Resolution = Accepted { writes } | Refused(Refusal)` so a refused resolution structurally carries no writes.
 
+## Ordered queue and group commit
+
+Every write reaches the writer's Active Object through one ordered queue, typed submits and serving writes included; each queued write carries its origin, which names the order it is decided under (local, scoped, a grant, or a typed submit's bound epoch) and the reply it owes.
+A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so a later write's guards read an earlier write's staged effects, and the group's decided writes append as one batch.
+Each write keeps its own receipt; a typed submit's Exact seal is the original seal of the batch holding its frame.
+A write whose order fails at its decision is refused before deciding and takes no position.
+Erases and validation-only writes stay alone between groups, and at N > 1 the shard writers keep an adapter submission alone (SHARD-v1).
+
 ## Fencing, staging, and shards
 
 RTDB has no Store-writer fence; the writer reacts to `log`'s segment `Fenced` refusal by tearing down and re-waking rather than rolling in place.

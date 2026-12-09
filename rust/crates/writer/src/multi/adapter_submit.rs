@@ -15,7 +15,7 @@ use rtdb_tx::adapter_request::{self as adapter, AdapterWriter};
 use rtdb_value::error::{ADAPTER_FENCED, Anomaly, Result};
 
 
-use super::{writer::{Writes, WriteView}, Role, seat::SeatLifecycle};
+use super::{writer::{TransactionOrder, Writes, WriteView}, Role, seat::SeatLifecycle};
 
 pub(super) fn fenced(current: Option<u64>) -> Anomaly {
     let error = Anomaly::from_code(crate::errors::FENCED, "The adapter writer binding was superseded");
@@ -75,12 +75,10 @@ impl Writes<'_> {
         }
     }
 
-    /// Resolves one submission by `principal` under the writer epoch its exchange bound.
+    /// Resolves one submission by `principal` under the writer epoch its exchange bound, alone in the serial order.
     /// Refuses [`ADAPTER_FENCED`] once that epoch no longer holds this database's writer epoch.
     pub async fn adapter_submit(&mut self, epoch: u64, principal: [u8; 32], submit: adapter::Submit) -> Result<Receipt> {
-        self.database.refresh().await?;
-        self.database.write_view().require_adapter_epoch(epoch)?;
-        self.transact(&GuardedWrite::adapter(principal, submit)).await
+        self.database.apply_serial_transaction(&GuardedWrite::adapter(principal, submit), TransactionOrder::Bound { epoch }).await
     }
 }
 
@@ -130,19 +128,32 @@ impl WriteView<'_> {
         }
     }
 
+    /// `receipt` with the seal a typed submit asked for: none for a receipt-only submit, and for an Exact one the
+    /// original seal of the batch holding its frame ([`Self::adapter_exact_seal`]).
+    pub(super) async fn submit_seal(&self, receipt: Receipt, seal: adapter::SubmitSeal) -> Result<(Receipt, Option<WriterSeal>)> {
+        match seal {
+            adapter::SubmitSeal::ReceiptOnly => Ok((receipt, None)),
+            adapter::SubmitSeal::Exact => {
+                let seal = self.adapter_exact_seal(&receipt).await?;
+                Ok((receipt, seal))
+            }
+        }
+    }
+
     /// The receipt supplies the original batch position for both the live lookup and the packed archive.
+    /// A submit is one frame of a group's batch: the batch's seal holds its position, `previous_last < position <= last`.
     pub(super) async fn adapter_exact_seal(&self, receipt: &Receipt) -> Result<Option<WriterSeal>> {
         if !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {
             return Ok(None);
         }
         let seal = self.original_cut_seal(receipt.basis.position()).await?;
         if !receipt.replayed && seal.is_none() {
-            return Err(Anomaly::from_code(crate::errors::SUBMIT_UNSEALED, "An adapter submit did not end its own batch, so its writer cannot seal it"));
+            return Err(Anomaly::from_code(crate::errors::SUBMIT_UNSEALED, "An adapter submit's batch has no stored seal, so its writer cannot seal it"));
         }
         Ok(seal)
     }
 
-    fn require_adapter_epoch(&self, epoch: u64) -> Result<()> {
+    pub(super) fn require_adapter_epoch(&self, epoch: u64) -> Result<()> {
         match self.database.role() {
             Role::Writer(current) if current.0 == epoch => Ok(()),
             Role::Writer(current) => Err(fenced(Some(current.0))),

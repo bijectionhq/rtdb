@@ -756,6 +756,88 @@ async fn a_receipt_only_submit_keeps_the_original_seal_for_an_exact_retry() {
 }
 
 #[tokio::test]
+async fn queued_typed_submits_share_one_batch_and_each_keeps_its_receipt_and_exact_seal() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (writer, epoch) = writer_with_history(&cell).await;
+    let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"a", b"one")]);
+    let second = submission(&cell, &writer, 2, vec![], vec![put_value(b"b", b"two")]);
+    let pipeline = crate::WriterHandle::new(writer);
+
+    let (first, second) = tokio::join!(
+        pipeline.adapter_submit(epoch, PRINCIPAL, first, adapter::SubmitSeal::Exact, None),
+        pipeline.adapter_submit(epoch, PRINCIPAL, second, adapter::SubmitSeal::Exact, None),
+    );
+    let ((first, first_seal), (second, second_seal)) = (first.unwrap(), second.unwrap());
+    assert!(matches!(first.adapter, Some(Evidence::Applied { .. })) && matches!(second.adapter, Some(Evidence::Applied { .. })));
+    assert_eq!((first.key.clone(), second.key.clone()), (vec![1; 16], vec![2; 16]), "each submit keeps its own receipt");
+    assert_eq!(second.basis.position(), first.basis.position() + 1, "decided in arrival order at consecutive positions");
+    let first_seal = seals_exactly(first_seal, first.basis.position());
+    let second_seal = seals_exactly(second_seal, second.basis.position());
+    assert_eq!(first_seal, second_seal, "both frames are one group's batch, so one seal holds both");
+    assert_eq!(first_seal.last.0, second.basis.position(), "the batch ends at the last submit of the group");
+}
+
+#[tokio::test]
+async fn a_later_typed_submit_in_a_group_is_judged_after_the_earlier_one_it_conflicts_with() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (writer, epoch) = writer_with_history(&cell).await;
+    let creates = submission(&cell, &writer, 1, vec![absent(b"k")], vec![put_value(b"k", b"first")]);
+    let races = submission(&cell, &writer, 2, vec![absent(b"k")], vec![put_value(b"k", b"second")]);
+    let pipeline = crate::WriterHandle::new(writer);
+
+    let (created, raced) = tokio::join!(
+        pipeline.adapter_submit(epoch, PRINCIPAL, creates, adapter::SubmitSeal::ReceiptOnly, None),
+        pipeline.adapter_submit(epoch, PRINCIPAL, races, adapter::SubmitSeal::ReceiptOnly, None),
+    );
+    let (created, _) = created.unwrap();
+    let (raced, _) = raced.unwrap();
+    assert!(matches!(created.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })), "the first in arrival order wins: {created:?}");
+    assert!(matches!(raced.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }) | Evidence::Refused(Refusal::AssertFailed { guard: 0 }))),
+        "the second reads the first's put on the speculative head: {raced:?}");
+    assert!(raced.basis.position() >= created.basis.position(), "the refusal is judged at or after the put it saw");
+}
+
+#[tokio::test]
+async fn a_typed_submit_bound_to_a_departed_epoch_is_fenced_without_failing_its_group() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (writer, epoch) = writer_with_history(&cell).await;
+    let stale = submission(&cell, &writer, 1, vec![], vec![put_value(b"stale", b"x")]);
+    let current = submission(&cell, &writer, 2, vec![], vec![put_value(b"current", b"y")]);
+    let pipeline = crate::WriterHandle::new(writer);
+
+    let (stale, current) = tokio::join!(
+        pipeline.adapter_submit(epoch + 1, PRINCIPAL, stale, adapter::SubmitSeal::ReceiptOnly, None),
+        pipeline.adapter_submit(epoch, PRINCIPAL, current, adapter::SubmitSeal::Exact, None),
+    );
+    assert_eq!(stale.unwrap_err().code, ADAPTER_FENCED, "a submit applies only under its bound epoch");
+    let (current, seal) = current.unwrap();
+    assert!(matches!(current.adapter, Some(Evidence::Applied { .. })));
+    seals_exactly(seal, current.basis.position());
+}
+
+#[tokio::test]
+async fn a_plain_write_and_a_typed_submit_queued_together_commit_in_one_batch() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (writer, epoch) = writer_with_history(&cell).await;
+    let typed = submission(&cell, &writer, 1, vec![], vec![put_value(b"typed", b"t")]);
+    let pipeline = crate::WriterHandle::new(writer);
+
+    let (plain, typed) = tokio::join!(
+        pipeline.transact(crate::multi::tests::put(9, 1, "plain")),
+        pipeline.adapter_submit(epoch, PRINCIPAL, typed, adapter::SubmitSeal::Exact, None),
+    );
+    let plain = plain.unwrap();
+    let (typed, seal) = typed.unwrap();
+    assert_eq!(typed.basis.position(), plain.basis.position() + 1, "the typed submit follows the write queued before it");
+    let seal = seals_exactly(seal, typed.basis.position());
+    assert!(seal.holds(logkeeper_contract::Lsn(plain.basis.position())), "one batch holds both frames");
+}
+
+#[tokio::test]
 async fn an_adapter_write_starts_a_due_flush_cut() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

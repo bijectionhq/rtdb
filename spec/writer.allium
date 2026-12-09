@@ -115,6 +115,23 @@ rule AdmitGuardedWrite {
         writer.last_commit_time_micros = commit_ts
 }
 
+rule GroupCommitQueuedWrites {
+    -- Every write enters one ordered queue, typed submits and serving writes included, each carrying the order it is decided under: local, scoped, a grant, or a typed submit's bound epoch.
+    -- A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so each decision reads the head every earlier decision of its group staged, and a later write's guards see an earlier write's effects.
+    -- A write whose order fails at its decision (a typed submit's bound epoch, a grant's scope or expiry) is refused before it is decided and takes no position; the rest of its group is unaffected.
+    -- The decided writes append as one batch at consecutive positions; each keeps its own receipt, matched by position and retry key.
+    -- A typed submit's Exact seal is the original seal of the batch holding its frame (seal.previous_last < position <= seal.last), so a frame need not end its batch.
+    -- An erase or a validation-only write stays alone, decided and appended between groups.
+    when: QueuedGroupAppended(writer, decided, refused_before_decision)
+    requires: writer.active
+        and not writer.seat.fenced
+        and decided >= 1
+        and refused_before_decision >= 0
+
+    ensures:
+        writer.head_version.value = writer.head_version.value + decided
+}
+
 rule DeferBeforeWindowOpens {
     -- If witnessed_lo < not_before for an unseen retry key, return NotYet without taking a log position or recording a receipt.
     when: WriteWindowPending(writer, retry_key, not_before_micros)

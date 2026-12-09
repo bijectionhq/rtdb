@@ -63,7 +63,6 @@ type Reply<T> = oneshot::Sender<Result<T>>;
 
 enum Submission {
     Write(Work),
-    ServingSubmit { request: Box<GuardedWrite>, epoch: u64, expiry: Timestamp, reply: Reply<Receipt> },
     Control(Box<ports::WriterControl>),
     AfterCut(Box<ports::AfterCutControl>),
     #[cfg(test)]
@@ -72,14 +71,6 @@ enum Submission {
     FenceForMove(Reply<Lsn>),
     Flush(Reply<Option<LogPosition>>),
     Park(Reply<Parked>),
-    AdapterSubmit {
-        epoch: u64,
-        principal: [u8; 32],
-        submit: Box<rtdb_tx::adapter_request::Submit>,
-        seal: rtdb_tx::adapter_request::SubmitSeal,
-        grant: Option<rtdb_tx::adapter_request::SubmitGrant>,
-        reply: Reply<(Receipt, Option<rtdb_log::writer_seal::WriterSeal>)>,
-    },
     BindSource {
         retry_key: Vec<u8>,
         request: Box<BindSourceRequest>,
@@ -113,10 +104,74 @@ impl Scope {
     }
 }
 
+/// Who ordered a queued write and how it is answered: the authority it is decided under travels with the reply it
+/// owes, so a typed submit always carries its epoch and the seal it asked for, and every other write a receipt reply.
+enum Origin {
+    Local(Reply<Receipt>),
+    Scoped(Scope, Reply<Receipt>),
+    /// A serving write under a workload grant that carries no erase rights.
+    Serving { epoch: u64, expiry: Timestamp, reply: Reply<Receipt> },
+    /// A typed submit under the writer epoch its exchange bound, under `grant` when it names one, answered with its
+    /// receipt and the seal it asked for.
+    Typed {
+        epoch: u64,
+        grant: Option<rtdb_tx::adapter_request::SubmitGrant>,
+        seal: rtdb_tx::adapter_request::SubmitSeal,
+        reply: Reply<(Receipt, Option<rtdb_log::writer_seal::WriterSeal>)>,
+    },
+}
+
+impl Origin {
+    fn scope(&self) -> Option<&Scope> {
+        match self {
+            Self::Scoped(scope, _) => Some(scope),
+            Self::Local(_) | Self::Serving { .. } | Self::Typed { .. } => None,
+        }
+    }
+
+    /// The order the write is decided under, checked at its decision by [`WriterCore::require_transaction_order`].
+    fn transaction(&self) -> TransactionOrder<'_> {
+        match self {
+            Self::Local(_) => TransactionOrder::Local,
+            Self::Scoped(scope, _) => TransactionOrder::Scoped(scope.authority()),
+            Self::Serving { epoch, expiry, .. } => TransactionOrder::Granted { epoch: *epoch, expiry: *expiry, erases: false },
+            Self::Typed { epoch, grant: Some(grant), .. } => {
+                TransactionOrder::Granted { epoch: *epoch, expiry: grant.expiry, erases: grant.erases }
+            }
+            Self::Typed { epoch, grant: None, .. } => TransactionOrder::Bound { epoch: *epoch },
+        }
+    }
+
+    /// Answers with `result`, a receipt already projected to the write's scope; a typed submit's reply carries the
+    /// seal it asked for, an Exact seal being the original seal of the batch holding its own frame.
+    async fn reply(self, database: &WriterCore, result: Result<Receipt>) {
+        match self {
+            Self::Local(reply) | Self::Scoped(_, reply) | Self::Serving { reply, .. } => drop(reply.send(result)),
+            Self::Typed { seal, reply, .. } => {
+                let sealed = match result {
+                    Ok(receipt) => database.write_view().submit_seal(receipt, seal).await,
+                    Err(error) => Err(error),
+                };
+                drop(reply.send(sealed));
+            }
+        }
+    }
+
+    fn fail(self, error: Anomaly) {
+        match self {
+            Self::Local(reply) | Self::Scoped(_, reply) | Self::Serving { reply, .. } => drop(reply.send(Err(error))),
+            Self::Typed { reply, .. } => drop(reply.send(Err(error))),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
-enum TransactionOrder<'a> {
+pub(super) enum TransactionOrder<'a> {
     Local,
     Scoped(ScopedTransact<'a>),
+    /// A typed submit's transaction: it applies only while `epoch`, the writer epoch its exchange bound, is this
+    /// database's writer epoch (`WriteView::require_adapter_epoch`); the append is fenced by the keepers under it.
+    Bound { epoch: u64 },
     /// A grant's transaction: its scope names `epoch`, it expires at `expiry`, and `erases` is whether the grant
     /// carries erase rights, which a suspended database requires of a granted erasure (`granted_kind`).
     Granted { epoch: u64, expiry: Timestamp, erases: bool },
@@ -126,7 +181,7 @@ impl<'a> TransactionOrder<'a> {
     fn scope(self) -> Option<ScopedTransact<'a>> {
         match self {
             Self::Scoped(scope) => Some(scope),
-            Self::Local | Self::Granted { .. } => None,
+            Self::Local | Self::Bound { .. } | Self::Granted { .. } => None,
         }
     }
 }
@@ -138,7 +193,7 @@ impl WriterCore {
         self.apply_serial_transaction(request, TransactionOrder::Local).await
     }
 
-    async fn apply_serial_transaction(&mut self, request: &GuardedWrite, order: TransactionOrder<'_>) -> Result<Receipt> {
+    pub(super) async fn apply_serial_transaction(&mut self, request: &GuardedWrite, order: TransactionOrder<'_>) -> Result<Receipt> {
         let mut attempts = 0usize;
         let receipt = loop {
             match Box::pin(self.resolve_serial_transaction(request, order)).await {
@@ -173,6 +228,9 @@ impl WriterCore {
                 return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT,
                     "The workload grant expired before the writer decision"));
             }
+        }
+        if let TransactionOrder::Bound { epoch } = order {
+            self.write_view().require_adapter_epoch(epoch)?;
         }
         Ok(())
     }
@@ -238,15 +296,14 @@ impl WriterCore {
 
 struct Work {
     request: GuardedWrite,
-    scope: Option<Scope>,
     claims: VerifiedClaims,
-    reply: Reply<Receipt>,
+    origin: Origin,
 }
 
 impl Work {
     fn key(&self) -> TxKey {
         TxKey {
-            namespace: self.request.receipt_namespace(self.scope.as_ref().map(|scope| scope.namespace)),
+            namespace: self.request.receipt_namespace(self.origin.scope().map(|scope| scope.namespace)),
             key: self.request.key.clone(),
         }
     }
@@ -356,12 +413,15 @@ impl WriterHandle {
     }
 
     /// Resolves an adapter submission on the writer even if the caller drops the reply.
-    /// An applied submit ends its own batch and keeps its original seal before replying.
-    /// An Exact request returns the kept seal.
+    /// The submit joins the ordered queue as a write under `epoch`: it is decided in arrival order on the speculative
+    /// head and group-committed with the writes beside it, one frame of a shared batch, and keeps its own receipt.
+    /// An Exact request returns the original seal of the batch holding its frame.
     pub async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter_request::Submit, seal: rtdb_tx::adapter_request::SubmitSeal, grant: Option<rtdb_tx::adapter_request::SubmitGrant>,
     ) -> Result<(Receipt, Option<rtdb_log::writer_seal::WriterSeal>)> {
-        self.request(|reply| Submission::AdapterSubmit { epoch, principal, submit: Box::new(submit), seal, grant, reply }).await
+        let request = GuardedWrite::adapter(principal, submit);
+        let claims = self.verify_claims(&request, None).await;
+        self.order(request, claims, |reply| Origin::Typed { epoch, grant, seal, reply }).await
     }
 
     /// Binds the database's external source between ordered writes.
@@ -431,7 +491,8 @@ impl WriterHandle {
     }
 
     pub async fn transact_at_epoch(&self, request: GuardedWrite, epoch: u64, expiry: Timestamp) -> Result<Receipt> {
-        self.request(|reply| Submission::ServingSubmit { request: Box::new(request), epoch, expiry, reply }).await
+        let claims = self.verify_claims(&request, None).await;
+        self.order(request, claims, |reply| Origin::Serving { epoch, expiry, reply }).await
     }
 
     pub async fn transact_scoped(
@@ -451,21 +512,25 @@ impl WriterHandle {
     }
 
     async fn submit(&self, request: GuardedWrite, scope: Option<Scope>) -> Result<Receipt> {
-        let claims = verify_claims_in(
-            Uuid::from_bytes(self.database_id),
-            self.tokens.as_ref(),
-            request.claims(),
-            scope.as_ref().map(|scope| &scope.labels),
-        )
-        .await;
+        let claims = self.verify_claims(&request, scope.as_ref().map(|scope| &scope.labels)).await;
+        match scope {
+            Some(scope) => self.order(request, claims, |reply| Origin::Scoped(scope, reply)).await,
+            None => self.order(request, claims, Origin::Local).await,
+        }
+    }
+
+    /// The claims `request` carries, verified here, off the writer's task.
+    async fn verify_claims(&self, request: &GuardedWrite, labels: Option<&LabelScope>) -> VerifiedClaims {
+        verify_claims_in(Uuid::from_bytes(self.database_id), self.tokens.as_ref(), request.claims(), labels).await
+    }
+
+    /// Queues `request` in arrival order behind every write before it.
+    async fn order<T>(
+        &self, request: GuardedWrite, claims: VerifiedClaims, origin: impl FnOnce(Reply<T>) -> Origin,
+    ) -> Result<T> {
         let (reply, result) = oneshot::channel();
         self.input
-            .send(Submission::Write(Work {
-                request,
-                scope,
-                claims,
-                reply,
-            }))
+            .send(Submission::Write(Work { request, claims, origin: origin(reply) }))
             .await
             .map_err(|_| pipeline_closed())?;
         result.await.map_err(|_| pipeline_closed())?
@@ -843,48 +908,8 @@ impl Writer {
             // is running and every submission takes today's path.
             let submission = if database.sharded.is_some() {
                 match submission {
-                    Submission::Write(work) if work.scope.is_some() => {
-                        let _ = work.reply.send(Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
-                            "A database of shards runs no scoped transaction in stage 1")));
-                        continue;
-                    }
-                    Submission::Write(work) => {
-                        database.shard_dispatch(ShardRequest::Plain(work.request), ShardReply::Receipt(work.reply));
-                        continue;
-                    }
-                    Submission::ServingSubmit { request, epoch, expiry, reply } => {
-                        match database.shard_granted(epoch, expiry, granted_kind(&request, false)).await {
-                            Ok(()) => database.shard_dispatch(ShardRequest::Granted { transact: *request, expiry }, ShardReply::Receipt(reply)),
-                            Err(error) => drop(reply.send(Err(error))),
-                        }
-                        continue;
-                    }
-                    Submission::AdapterSubmit { epoch, principal, submit, seal, grant, reply } => {
-                        let request = match database.shard_adapter(epoch, GuardedWrite::adapter(principal, *submit), grant).await {
-                            Ok(request) => request,
-                            Err(error) => {
-                                let _ = reply.send(Err(error));
-                                continue;
-                            }
-                        };
-                        let (receipt, answer) = oneshot::channel();
-                        database.shard_dispatch(request, ShardReply::Receipt(receipt));
-                        let answer = async move { answer.await.unwrap_or_else(|_| Err(pipeline_closed())) };
-                        match seal {
-                            rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly => {
-                                drop(tokio::spawn(async move { drop(reply.send(answer.await.map(|receipt| (receipt, None)))) }));
-                            }
-                            rtdb_tx::adapter_request::SubmitSeal::Exact => {
-                                let result = match answer.await {
-                                    Ok(receipt) => match database.applied_through(receipt.basis.position()).await {
-                                        Ok(()) => database.write_view().adapter_exact_seal(&receipt).await.map(|seal| (receipt, seal)),
-                                        Err(error) => Err(error),
-                                    },
-                                    Err(error) => Err(error),
-                                };
-                                let _ = reply.send(result);
-                            }
-                        }
+                    Submission::Write(Work { request, origin, .. }) => {
+                        Box::pin(shard_write(&mut database, request, origin)).await;
                         continue;
                     }
                     Submission::Flush(reply) => {
@@ -914,17 +939,14 @@ impl Writer {
                     status.publish(&database);
                 }
                 Submission::Write(work) => {
-                    let order = work.scope.as_ref().map_or(TransactionOrder::Local, |scope| TransactionOrder::Scoped(scope.authority()));
-                    let result = Box::pin(database.apply_serial_transaction(&work.request, order)).await;
+                    let Work { request, origin, .. } = work;
+                    let result = Box::pin(database.apply_serial_transaction(&request, origin.transaction())).await;
                     status.publish(&database);
-                    let _ = work.reply.send(result);
-                }
-                Submission::ServingSubmit { request, epoch, expiry, reply } => {
-                    // A serving grant carries no erase rights: it is admitted as a write.
-                    let order = TransactionOrder::Granted { epoch, expiry, erases: false };
-                    let result = Box::pin(database.apply_serial_transaction(&request, order)).await;
-                    status.publish(&database);
-                    let _ = reply.send(result);
+                    Box::pin(origin.reply(&database, result)).await;
+                    if upload.is_none() {
+                        upload = start_cut(&mut database).await;
+                        status.publish(&database);
+                    }
                 }
                 Submission::Shutdown(reply) => {
                     let result = Box::pin(async { database.writes().shutdown_writer().await }).await;
@@ -949,31 +971,6 @@ impl Writer {
                     let result = Box::pin(async { database.flush_writer().park().await }).await;
                     status.publish(&database);
                     let _ = reply.send(result);
-                }
-                Submission::AdapterSubmit { epoch, principal, submit, seal, grant, reply } => {
-                    let result = Box::pin(async {
-                        let receipt = match grant {
-                            Some(grant) => database.apply_serial_transaction(
-                                &GuardedWrite::adapter(principal, *submit),
-                                TransactionOrder::Granted { epoch, expiry: grant.expiry, erases: grant.erases },
-                            ).await?,
-                            None => database.writes().adapter_submit(epoch, principal, *submit).await?,
-                        };
-                        let seal = match seal {
-                            rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly => None,
-                            rtdb_tx::adapter_request::SubmitSeal::Exact => database.write_view().adapter_exact_seal(&receipt).await?,
-                        };
-                        Ok((receipt, seal))
-                    }).await;
-                    let appended = result.as_ref().is_ok_and(|(receipt, _)| {
-                        !receipt.replayed && matches!(receipt.adapter, Some(rtdb_tx::adapter_request::Evidence::Applied { .. }))
-                    });
-                    status.publish(&database);
-                    let _ = reply.send(result);
-                    if appended && upload.is_none() {
-                        upload = start_cut(&mut database).await;
-                        status.publish(&database);
-                    }
                 }
                 Submission::BindSource { retry_key, request, reply } => {
                     let result = Box::pin(async {
@@ -1030,6 +1027,49 @@ impl Writer {
                         status.publish(&database);
                         let _ = reply.send(result);
                     }
+                }
+            }
+        }
+    }
+}
+
+/// Routes a queued write of a database of more than one shard to the queues of its shard writers, each running as its
+/// own task and answering for itself (SHARD-v1 §3): a scoped write is refused, a serving write is checked against its
+/// grant at home's writer epoch, and a typed submit runs under its epoch with the seal it asked for.
+async fn shard_write(database: &mut WriterCore, request: GuardedWrite, origin: Origin) {
+    match origin {
+        Origin::Scoped(_, reply) => {
+            let _ = reply.send(Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
+                "A database of shards runs no scoped transaction in stage 1")));
+        }
+        Origin::Local(reply) => database.shard_dispatch(ShardRequest::Plain(request), ShardReply::Receipt(reply)),
+        Origin::Serving { epoch, expiry, reply } => {
+            match database.shard_granted(epoch, expiry, granted_kind(&request, false)).await {
+                Ok(()) => database.shard_dispatch(ShardRequest::Granted { transact: request, expiry }, ShardReply::Receipt(reply)),
+                Err(error) => drop(reply.send(Err(error))),
+            }
+        }
+        Origin::Typed { epoch, grant, seal, reply } => {
+            let request = match database.shard_adapter(epoch, request, grant).await {
+                Ok(request) => request,
+                Err(error) => return drop(reply.send(Err(error))),
+            };
+            let (receipt, answer) = oneshot::channel();
+            database.shard_dispatch(request, ShardReply::Receipt(receipt));
+            let answer = async move { answer.await.unwrap_or_else(|_| Err(pipeline_closed())) };
+            match seal {
+                rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly => {
+                    drop(tokio::spawn(async move { drop(reply.send(answer.await.map(|receipt| (receipt, None)))) }));
+                }
+                rtdb_tx::adapter_request::SubmitSeal::Exact => {
+                    let result = match answer.await {
+                        Ok(receipt) => match database.applied_through(receipt.basis.position()).await {
+                            Ok(()) => database.write_view().adapter_exact_seal(&receipt).await.map(|seal| (receipt, seal)),
+                            Err(error) => Err(error),
+                        },
+                        Err(error) => Err(error),
+                    };
+                    let _ = reply.send(result);
                 }
             }
         }
@@ -1313,25 +1353,35 @@ async fn stage_batch(
     }
 }
 
+/// Decides `queued`, writes of distinct keys in arrival order, on the speculative head: each is decided at the head every
+/// decision before it staged, so a later write's guards see an earlier one's effects. A write whose order no longer
+/// holds (a typed submit's bound epoch, a grant's scope or expiry) is refused before its decision and takes no position.
 async fn stage_distinct_batch(
     database: &mut WriterCore, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, queued: Vec<Work>,
 ) {
-    if queued.len() > 1
-        && queued
+    let mut ordered = Vec::with_capacity(queued.len());
+    for work in queued {
+        match database.require_transaction_order(&work.request, work.origin.transaction()).await {
+            Ok(()) => ordered.push(work),
+            Err(error) => joined.fail(work, error),
+        }
+    }
+    if ordered.len() > 1
+        && ordered
             .iter()
-            .all(|work| work.scope.is_none())
+            .all(|work| work.origin.scope().is_none())
     {
-        let requests: Vec<_> = queued.iter().map(|work| work.request.clone()).collect();
-        let claims = VerifiedClaims::union(queued.iter().map(|work| &work.claims));
+        let requests: Vec<_> = ordered.iter().map(|work| work.request.clone()).collect();
+        let claims = VerifiedClaims::union(ordered.iter().map(|work| &work.claims));
         let decisions = database.writes().decide_group(&requests, &claims).await;
-        for (work, decision) in queued.into_iter().zip(decisions) {
+        for (work, decision) in ordered.into_iter().zip(decisions) {
             stage(database, staged, joined, work, decision).await;
         }
     } else {
-        for work in queued {
+        for work in ordered {
             let decision = database.writes().decide_one(
                 &work.request,
-                work.scope.as_ref().map(Scope::authority),
+                work.origin.scope().map(Scope::authority),
                 &work.claims,
             ).await;
             stage(database, staged, joined, work, decision).await;
@@ -1370,23 +1420,23 @@ impl JoinedRetries {
         if let Some(retries) = self.0.remove(&work.key()) {
             for retry in retries {
                 let answer = match receipt.replay_for(&work.request, &retry.request) {
-                    Ok(replayed) => database.write_view().project_receipt(replayed, retry.scope.as_ref().map(Scope::authority)).await,
+                    Ok(replayed) => database.write_view().project_receipt(replayed, retry.origin.scope().map(Scope::authority)).await,
                     Err(error) => Err(error),
                 };
-                let _ = retry.reply.send(answer);
+                retry.origin.reply(database, answer).await;
             }
         }
-        let answer = database.write_view().project_receipt(receipt, work.scope.as_ref().map(Scope::authority)).await;
-        let _ = work.reply.send(answer);
+        let answer = database.write_view().project_receipt(receipt, work.origin.scope().map(Scope::authority)).await;
+        work.origin.reply(database, answer).await;
     }
 
     fn fail(&mut self, work: Work, error: Anomaly) {
         if let Some(retries) = self.0.remove(&work.key()) {
             for retry in retries {
-                let _ = retry.reply.send(Err(error.clone()));
+                retry.origin.fail(error.clone());
             }
         }
-        let _ = work.reply.send(Err(error));
+        work.origin.fail(error);
     }
 }
 
@@ -2646,7 +2696,7 @@ mod waiting_tests {
         let mut writer = cell.writer(DATABASE, 1).await;
         let work = |request| {
             let (reply, answer) = oneshot::channel();
-            (Work { request, scope: None, claims: VerifiedClaims::default(), reply }, answer)
+            (Work { request, claims: VerifiedClaims::default(), origin: Origin::Local(reply) }, answer)
         };
         let (original, mut original_answer) = work(put(1, 1, "original"));
         let (retry, mut retry_answer) = work(put(1, 1, "original"));
