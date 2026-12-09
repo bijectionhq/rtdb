@@ -1514,6 +1514,89 @@ fn append_envelope_caps_flight_bytes() {
     assert!(matches!(data::submit(&request, limit + 1), Err(data::SubmitError::EnvelopeExceeded)));
 }
 
+/// A submission whose typed rows carry `body` bytes each, one row per entry of `bodies`, in table `app.items`.
+fn submit_with_rows(bodies: &[usize]) -> proto::SubmitRequest {
+    use rtdb_tx::typed::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
+
+    let def = TableDef {
+        table: TableName::new("app", "items").unwrap(),
+        columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
+        indexes: Vec::new(),
+        valid_time: true,
+        expires: true,
+    };
+    let rows: Vec<Row> = bodies.iter().enumerate().map(|(index, bytes)| Row {
+        id: (index as u64).to_be_bytes().to_vec(),
+        place: b"public".to_vec(),
+        units: Default::default(),
+        valid: ValidTime::ALWAYS,
+        expires: None,
+        columns: [("body".to_owned(), Value::Binary(vec![7; *bytes]))].into(),
+    }).collect();
+    let table = proto::Table { schema: "app".into(), name: "items".into() };
+    proto::SubmitRequest {
+        rows: vec![proto::TableRows {
+            table: Some(table),
+            arrow_ipc: crate::protocol::typed_rows::encode(&def, &rows, None).unwrap(),
+        }],
+        ..submit(52)
+    }
+}
+
+fn app_items_put(row: u32) -> proto::Mutation {
+    proto::Mutation {
+        op: Some(proto::mutation::Op::Put(proto::Put {
+            table: Some(proto::Table { schema: "app".into(), name: "items".into() }), row, terms: vec![],
+        })),
+    }
+}
+
+#[test]
+fn append_envelope_charges_a_typed_row_each_time_a_put_names_it() {
+    use crate::protocol::{DataSubmitError, lower_data_submit};
+
+    let binding = TestBackend::new().bind_writer().unwrap();
+    let mut request = submit_with_rows(&[1 << 20]);
+    request.mutations = vec![app_items_put(0)];
+    assert!(lower_data_submit(&binding, &request, request.encoded_len()).is_ok(), "one put charges its row once");
+
+    request.mutations = vec![app_items_put(0); 2];
+    assert!(lower_data_submit(&binding, &request, request.encoded_len()).is_ok(), "the request and two charges fit");
+
+    request.mutations = vec![app_items_put(0); 3];
+    assert!(request.encoded_len() < APPEND_ENVELOPE.max_bytes as usize, "the wire bytes alone fit");
+    assert!(matches!(
+        lower_data_submit(&binding, &request, request.encoded_len()),
+        Err(DataSubmitError::EnvelopeExceeded)
+    ), "a row named again is charged again");
+
+    request.mutations = vec![app_items_put(0)];
+    request.alternative = Some(proto::Alternative {
+        condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![append_envelope_guard()] })),
+        on_false: vec![app_items_put(0); 2],
+    });
+    assert!(matches!(
+        lower_data_submit(&binding, &request, request.encoded_len()),
+        Err(DataSubmitError::EnvelopeExceeded)
+    ), "both arms are charged");
+}
+
+#[test]
+fn append_envelope_charges_a_put_with_its_row_against_the_per_operation_limit() {
+    use crate::protocol::{DataSubmitError, lower_data_submit};
+
+    let binding = TestBackend::new().bind_writer().unwrap();
+    let limit = APPEND_ENVELOPE.max_bytes_per_operation as usize;
+    let mut request = submit_with_rows(&[limit]);
+    request.mutations = vec![app_items_put(0)];
+    assert!(request.encoded_len() < APPEND_ENVELOPE.max_bytes as usize);
+    assert!(data::submit(&request, request.encoded_len()).is_ok(), "the put's own message is small");
+    assert!(matches!(
+        lower_data_submit(&binding, &request, request.encoded_len()),
+        Err(DataSubmitError::EnvelopeExceeded)
+    ), "a put is charged with the row it names");
+}
+
 #[tokio::test]
 async fn append_envelope_refusal_skips_backend_and_keeps_the_submit_stream_open() {
     use proto::submit_reply::Outcome;

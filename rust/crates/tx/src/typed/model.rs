@@ -139,6 +139,23 @@ impl Value {
             Self::Point { lon, lat } => FieldValue::Point { lon: lon.0, lat: lat.0 },
         }
     }
+
+    /// The value bytes a submit's envelope charges for this value: its payload at its fixed width, a struct's field
+    /// names with their values, and nothing for `Null`.
+    pub fn charged_bytes(&self) -> usize {
+        match self {
+            Self::Null => 0,
+            Self::Bool(_) => 1,
+            Self::Int64(_) | Self::Float64(_) | Self::Timestamp(_) => 8,
+            Self::Utf8(text) => text.len(),
+            Self::Binary(bytes) | Self::Id(bytes) => bytes.len(),
+            Self::Vector(items) => items.len().saturating_mul(4),
+            Self::Point { .. } => 16,
+            Self::List(items) => items.iter().fold(0, |bytes, item| bytes.saturating_add(item.charged_bytes())),
+            Self::Struct(fields) => fields.iter()
+                .fold(0, |bytes, (name, value)| bytes.saturating_add(name.len()).saturating_add(value.charged_bytes())),
+        }
+    }
 }
 
 /// The type of a declared column.
@@ -422,6 +439,17 @@ impl Row {
 
     pub fn in_units(&self, units: &BTreeSet<Vec<u8>>) -> bool { !self.units.is_disjoint(units) }
 
+    /// The key and value bytes a submit's envelope charges each time a put names this row (`AppendEnvelope`): its
+    /// storage key, its units, its valid time and expiry, and every column's name and value.
+    pub fn charged_bytes(&self) -> usize {
+        let key = self.place.len().saturating_add(self.id.len()).saturating_add(2);
+        let units = self.units.iter().fold(0usize, |bytes, unit| bytes.saturating_add(unit.len()));
+        let times = 16usize.saturating_add(if self.expires.is_some() { 8 } else { 0 });
+        let columns = self.columns.iter()
+            .fold(0usize, |bytes, (name, value)| bytes.saturating_add(name.len()).saturating_add(value.charged_bytes()));
+        key.saturating_add(units).saturating_add(times).saturating_add(columns)
+    }
+
     /// Whether the row satisfies `def`: known columns of their types, and every non-nullable column present.
     pub fn conforms(&self, def: &TableDef) -> Result<(), String> {
         if self.id.is_empty() || self.id.len() > MAX_KEY_BYTES || self.place.is_empty() || self.place.len() > MAX_KEY_BYTES
@@ -545,5 +573,22 @@ mod tests {
         for invalid in ["catalog", "public.catalog", "sys._id", "sys.Catalog"] {
             assert!(serde_json::from_value::<TableName>(serde_json::json!(invalid)).is_err(), "{invalid}");
         }
+    }
+    #[test]
+    fn a_rows_charge_counts_its_key_units_times_and_each_columns_name_and_value() {
+        let row = Row {
+            id: b"id".to_vec(),
+            place: b"place".to_vec(),
+            units: BTreeSet::from([b"unit".to_vec()]),
+            valid: ValidTime::ALWAYS,
+            expires: Some(9),
+            columns: BTreeMap::from([
+                ("body".to_owned(), Value::Binary(vec![0; 100])),
+                ("n".to_owned(), Value::Int64(1)),
+                ("gone".to_owned(), Value::Null),
+                ("nested".to_owned(), Value::Struct(BTreeMap::from([("at".to_owned(), Value::Point { lon: F64(0.0), lat: F64(0.0) })]))),
+            ]),
+        };
+        assert_eq!(row.charged_bytes(), (5 + 2 + 2) + 4 + (16 + 8) + (4 + 100) + (1 + 8) + 4 + (6 + 2 + 16));
     }
 }

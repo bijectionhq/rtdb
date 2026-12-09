@@ -226,14 +226,56 @@ pub fn lower_data_submit(
 
 /// The operations of a typed submission's two branches, lowered as [`lower_data_submit`] lowers them: its primary
 /// mutations, and its alternative's condition and mutations. Pool ingress classifies a submit it has not yet bound to a
-/// writer by these ([`tx::erases_only`]), as the writer classifies the submit it lowers.
+/// writer by these ([`tx::erases_only`]), as the writer classifies the submit it lowers. Its rows are charged against
+/// the envelope as they are decoded ([`charge_named_rows`]).
 pub fn lower_submit_branches(
     request: &proto::SubmitRequest,
+) -> Result<(Vec<tx::Mutation>, Option<tx::Alternative>), DataSubmitError> {
+    let rows = typed_wire::submit_rows(&request.rows)?;
+    charge_named_rows(request, &rows)?;
+    lower_branches(request, &rows)
+}
+
+/// Charges a typed submission's envelope (`AppendEnvelope`) with the key and value bytes of the typed row each put of
+/// either arm names, each time it names it ([`Row::charged_bytes`]): a put with its row is one operation, and the
+/// encoded submission with every charged row is the whole. A row a thousand puts name costs a thousand times its
+/// bytes, so a submission can materialise no more than its envelope however its puts share rows.
+/// Over either bound it refuses `AppendEnvelopeExceeded`, before anything is lowered; the wire size was bounded
+/// before the rows were decoded ([`crate::protocol::verbs::data::submit`]).
+/// A put naming no row is left to [`lower_put`], which refuses it.
+fn charge_named_rows(
+    request: &proto::SubmitRequest,
+    rows: &BTreeMap<TableName, Vec<Row>>,
+) -> Result<(), DataSubmitError> {
+    use proto::mutation::Op;
+
+    let envelope = crate::protocol::APPEND_ENVELOPE;
+    let arms = request.mutations.iter()
+        .chain(request.alternative.iter().flat_map(|alternative| alternative.on_false.iter()));
+    let mut charged = prost::Message::encoded_len(request);
+    for mutation in arms {
+        let Some(Op::Put(put)) = &mutation.op else { continue };
+        let Ok(table) = typed_wire::table(put.table.as_ref()) else { continue };
+        let Some(row) = rows.get(&table).and_then(|rows| rows.get(put.row as usize)) else { continue };
+        let row_bytes = row.charged_bytes();
+        if prost::Message::encoded_len(mutation).saturating_add(row_bytes) > envelope.max_bytes_per_operation as usize {
+            return Err(DataSubmitError::EnvelopeExceeded);
+        }
+        charged = charged.saturating_add(row_bytes);
+        if charged > envelope.max_bytes as usize {
+            return Err(DataSubmitError::EnvelopeExceeded);
+        }
+    }
+    Ok(())
+}
+
+fn lower_branches(
+    request: &proto::SubmitRequest,
+    rows: &BTreeMap<TableName, Vec<Row>>,
 ) -> Result<(Vec<tx::Mutation>, Option<tx::Alternative>), DataSubmitError> {
     use proto::alternative::Condition;
 
     let invalid = || invalid_request_status("invalid adapter submission");
-    let rows = typed_wire::submit_rows(&request.rows)?;
     let alternative = request
         .alternative
         .as_ref()
@@ -250,11 +292,11 @@ pub fn lower_submit_branches(
             };
             Ok::<_, DataSubmitError>(tx::Alternative {
                 condition,
-                on_false: lower_mutations(&alternative.on_false, &rows)?,
+                on_false: lower_mutations(&alternative.on_false, rows)?,
             })
         })
         .transpose()?;
-    Ok((lower_mutations(&request.mutations, &rows)?, alternative))
+    Ok((lower_mutations(&request.mutations, rows)?, alternative))
 }
 
 fn lower_guard(guard: &proto::Guard) -> Result<tx::Guard, Status> {

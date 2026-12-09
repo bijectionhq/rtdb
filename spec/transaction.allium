@@ -278,6 +278,8 @@ entity TypedSubmit {
     unchanged_conflict: Boolean
     add_out_of_bounds: Boolean
     overflow: Overflow
+    -- The submission counts more guards or mutations, or charges more bytes, than its envelope admits.
+    exceeds_envelope: Boolean
     applied: Boolean
 }
 
@@ -293,6 +295,22 @@ entity TypedSubmitSession {
     invariant ASubmitSessionServesOneDatabaseAndEpoch {
         reaches_writer implies (request_database == bound_database and request_writer_epoch == bound_writer_epoch)
     }
+}
+
+rule RefuseSubmitOverItsEnvelope {
+    -- One submit is one batch and one log append; its envelope is the AppendEnvelope that Capabilities publishes.
+    -- Counts: at most 2048 guards and 2048 mutations, half each of the 4096 records one Logkeeper append carries.
+    -- Both mutation arms count, and every member of an alternative condition group: an asserting condition is a guard and an add a mutation.
+    -- Bytes: its wire size at most 4 MiB, and its encoding plus the key and value bytes of the typed row each put of either arm names, charged each time a put names it (Row::charged_bytes), at most 4 MiB.
+    -- One guard, mutation or condition member, with the row a put names, is at most 2 MiB.
+    -- So one submit carries at most about 2 MiB of typed rows each named once, and a row named by many puts costs each of them its bytes.
+    -- The point reads of an append are its guards: the writer judges each guard at the ordered predecessor, each predicate naming at most 64 places and families and 1024 filter terms, so one append judges at most 2048 predicates and reads nothing else.
+    -- Rows a client reads to build a submit are its own reads, outside the append: one read carries at most 64 queries at one cut, each predicate at most 64 places and 1024 filter terms, and each answer page at most 4096 rows.
+    -- A submission over any bound is refused AppendEnvelopeExceeded, NOT_APPLIED, before it is judged; it records nothing and its submit session stays open.
+    when: TypedSubmitJudged(submit)
+    requires: submit.exceeds_envelope
+    ensures:
+        submit.applied = false
 }
 
 rule RefuseUnknownTypedTable {
