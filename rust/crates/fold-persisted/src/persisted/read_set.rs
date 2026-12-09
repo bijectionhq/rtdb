@@ -384,6 +384,95 @@ impl ReadSet {
         touched
     }
 
+    /// Brings `touched` forward in memory over `staged`, the staged write of every decision above this set's snapshot
+    /// through the speculative head, in position order, masked by the head's `erasures`: a touched point gains every
+    /// event a staged write holds for its entity, and a touched range every event of an entity it already holds.
+    /// Answers the keys it cannot bring forward so, which the caller reads again at the head: every key once a staged
+    /// write changes an index or renews a table, every key of a table a staged write changed whole, a range a staged
+    /// put enters with an entity it does not hold, and every seek, count, receipt and batch or cut time. Each event it
+    /// adds is charged to `admission`.
+    pub fn bring_forward(
+        &mut self, touched: BTreeSet<ReadKey>, staged: &[&crate::live::StagedWrite], erasures: &rtdb_fold_core::erasure::LineageErasures,
+        admission: &mut Admission,
+    ) -> Result<BTreeSet<ReadKey>> {
+        if staged.iter().any(|write| !write.index_changes().is_empty() || write.renews_tables()) {
+            return Ok(touched);
+        }
+        let named: BTreeSet<TableRef> = touched.iter().filter_map(|key| match key {
+            ReadKey::Point { table, .. } | ReadKey::Range { table, .. } => Some(table.clone()),
+            _ => None,
+        }).collect();
+        let mut events = BTreeMap::<TableRef, Option<Vec<StoredEvent>>>::new();
+        for table in named {
+            let mut held = Some(Vec::new());
+            for write in staged {
+                let Some((_, written)) = write.tables().find(|(written, _)| **written == table) else { continue };
+                let (Some(batch), Some(kept)) = (written.batch(), held.as_mut()) else {
+                    held = None;
+                    break;
+                };
+                for row in 0..batch.len() {
+                    if let Some(event) = masked_stored_event(erasures, &table, batch.view().read_event_with_put_columns(row, None)?) {
+                        kept.push(event);
+                    }
+                }
+            }
+            events.insert(table, held);
+        }
+        let mut charge = Charge { admission, bytes: 0 };
+        let mut residual = BTreeSet::new();
+        for key in touched {
+            match &key {
+                ReadKey::Point { table, iid } => {
+                    let (Some(Some(written)), Some(history)) = (events.get(table), self.points.get_mut(&(table.clone(), *iid))) else {
+                        residual.insert(key);
+                        continue;
+                    };
+                    for event in written.iter().filter(|event| event.iid == *iid) {
+                        charge.event(event)?;
+                        history.push(event.clone());
+                    }
+                    newest_first(history);
+                }
+                ReadKey::Range { table, lo, hi } => {
+                    let (Some(Some(written)), Some(entries)) = (events.get(table), self.ranges.get(&(table.clone(), lo.clone(), hi.clone()))) else {
+                        residual.insert(key);
+                        continue;
+                    };
+                    let within = |key: &[u8]| key >= lo.as_slice() && (hi.is_empty() || key < hi.as_slice());
+                    let enters = written.iter().any(|event| {
+                        !entries.iter().any(|(_, history)| history.iter().any(|held| held.iid == event.iid))
+                            && match &event.operation {
+                                StoredOperation::Put(cells) => cells.get("_id").is_none_or(|id| key_bytes(id).is_none_or(within)),
+                                StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => false,
+                            }
+                    });
+                    if enters {
+                        residual.insert(key);
+                        continue;
+                    }
+                    let entries = self.ranges.get_mut(&(table.clone(), lo.clone(), hi.clone())).expect("checked range");
+                    for (_, history) in entries.iter_mut() {
+                        let Some(iid) = history.first().map(|event| event.iid) else { continue };
+                        let before = history.len();
+                        for event in written.iter().filter(|event| event.iid == iid) {
+                            charge.event(event)?;
+                            history.push(event.clone());
+                        }
+                        if history.len() > before {
+                            newest_first(history);
+                        }
+                    }
+                }
+                _ => {
+                    residual.insert(key);
+                }
+            }
+        }
+        self.bytes = self.bytes.saturating_add(charge.bytes);
+        Ok(residual)
+    }
+
     /// This set brought forward to `at`, the cut of a later speculative head: `fresh` holds every key of
     /// [`Self::touched`] read again at `at`, and every other key reads there as it read at this set's cut.
     pub fn rebase(mut self, at: Cut, fresh: ReadSet) -> Result<Self> {

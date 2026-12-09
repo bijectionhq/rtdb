@@ -198,6 +198,16 @@ impl SpeculativeHead {
         (contiguous && through == head).then_some(written)
     }
 
+    /// The staged write of every decision above `mark`'s position through the head's, in position order, while each is
+    /// still staged: `None` where [`Self::written_since`] is, and once one of them was acknowledged, whose rows the
+    /// durable head then holds.
+    pub(crate) fn staged_since(&self, mark: SnapshotMark) -> Option<Vec<Arc<StagedWrite>>> {
+        let written = self.written_since(mark)?;
+        let staged: Vec<_> = self.staged.iter().filter(|(position, _)| *position > mark.position).collect();
+        let contiguous = staged.iter().zip(mark.position + 1..).all(|((position, _), expected)| *position == expected);
+        (contiguous && staged.len() == written.len()).then(|| staged.into_iter().map(|(_, write)| Arc::clone(write)).collect())
+    }
+
     /// The acknowledged state. Reads and `TxStatus` use only this.
     pub(crate) fn durable(&self) -> &TransactState { &self.durable }
     pub(crate) fn durable_mut(&mut self) -> &mut TransactState {
@@ -788,6 +798,42 @@ mod tests {
         head.withdraw();
         assert!(head.written_since(mark).is_none());
         assert!(head.written_since(later).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_touched_point_is_brought_forward_in_memory_from_the_staged_write_as_the_head_reads_it() {
+        use rtdb_fold_persisted::persisted::{ReadFootprint, ReadKey, prefetch};
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let mut head = speculative(&store);
+        let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
+        let budget = MemoryBudget::new(1 << 20);
+        let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
+        let mark = head.decision_snapshot().unwrap().mark;
+        let request = Request::Write(Box::new(delete(&[1; 16])));
+        let (at_snapshot, keys) = head.read_keys_for(&request, None).unwrap();
+        let points: BTreeSet<ReadKey> = keys.into_iter().filter(|key| matches!(key, ReadKey::Point { .. })).collect();
+        assert!(!points.is_empty(), "a delete by id reads its entity");
+        let mut reads = prefetch(&at_snapshot, &storage, &points, at_snapshot.cut(), &mut admission).await.unwrap();
+
+        decide_at(&mut head, &store, Frame::at(Version(mark.position + 1)), &delete(&[1; 16])).await.unwrap();
+        let written = head.written_since(mark).unwrap();
+        let written: Vec<&ReadFootprint> = written.iter().map(Arc::as_ref).collect();
+        let touched = reads.touched(mark.position, &written);
+        assert_eq!(touched, points, "the staged delete touches its entity");
+        let staged = head.staged_since(mark).expect("the decision is still staged");
+        let staged: Vec<&StagedWrite> = staged.iter().map(Arc::as_ref).collect();
+        let (now, _) = head.read_keys_for(&request, None).unwrap();
+        let residual = reads.bring_forward(touched, &staged, now.snapshot().lineage_erasures(), &mut admission).unwrap();
+        assert!(residual.is_empty(), "a touched point is read nowhere but in memory: {residual:?}");
+        let fresh = prefetch(&now, &storage, &points, now.cut(), &mut admission).await.unwrap();
+        for key in &points {
+            let ReadKey::Point { table, iid } = key else { unreachable!("filtered to points") };
+            assert_eq!(reads.point(table, *iid).unwrap(), fresh.point(table, *iid).unwrap(), "as the head reads it");
+        }
+
+        head.acknowledge(mark.position + 1).unwrap();
+        assert!(head.written_since(mark).is_some());
+        assert!(head.staged_since(mark).is_none(), "an acknowledged decision's rows are the durable head's, read there");
     }
 
     #[tokio::test]

@@ -1850,16 +1850,21 @@ async fn first_reads(
     admission: &mut Admission,
 ) -> Result<ReadSet> {
     let cut = head.cut();
-    let Some((Prefetched { mark, reads, admission: snapshot_admission }, written)) =
+    let Some((Prefetched { mark, mut reads, admission: snapshot_admission }, written)) =
         prefetched.and_then(|prefetched| pipeline.written_since(prefetched.mark).map(|written| (prefetched, written)))
     else {
         return prefetch(head, buffers, &keys, cut, admission).await;
     };
     let written: Vec<&ReadFootprint> = written.iter().map(Arc::as_ref).collect();
     let mut stale = reads.touched(mark.position, &written);
-    stale.extend(keys.into_iter().filter(|key| !reads.contains(key)));
     admission.charge(reads.bytes() as u64)?;
     drop(snapshot_admission);
+    if let Some(staged) = pipeline.staged_since(mark) {
+        // A touched point or range is brought forward from the staged writes in memory; only the rest is read again.
+        let staged: Vec<&rtdb_fold_persisted::live::StagedWrite> = staged.iter().map(Arc::as_ref).collect();
+        stale = reads.bring_forward(stale, &staged, head.snapshot().lineage_erasures(), admission)?;
+    }
+    stale.extend(keys.into_iter().filter(|key| !reads.contains(key)));
     let fresh = prefetch(head, buffers, &stale, cut, admission).await?;
     reads.rebase(cut, fresh)
 }
