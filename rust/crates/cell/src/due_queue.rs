@@ -464,6 +464,48 @@ impl ShardSummary {
     }
 }
 
+/// One armed row deadline the due queue indexes: its database, the time the queue next fires it (milliseconds) and
+/// the deadline itself (its row, purpose, time and event).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArmedRowDeadline {
+    pub db: Db,
+    pub due_at: Millis,
+    pub timer: rtdb_fold_persisted::row_deadlines::RowDeadlineTimer,
+}
+
+/// Where a page of [`DueRegisters::armed_row_deadlines`] stopped: the shard it was paging and the last time-index key
+/// it examined there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArmedDeadlinePosition {
+    shard: DueShard,
+    after: String,
+}
+
+impl ArmedDeadlinePosition {
+    /// The position a client's opaque cursor names: a well-formed shard of `pool`, and the part of a key of that
+    /// shard's time index after the index's own prefix.
+    pub fn from_parts(pool: &Pool, shard: String, suffix: &str) -> Option<Self> {
+        let shard = DueShard(shard);
+        let well_formed = (ROOT_BITS..=MAX_SHARD_BITS).contains(&shard.0.len()) && shard.0.bytes().all(|bit| bit == b'0' || bit == b'1');
+        (well_formed && !suffix.is_empty() && check_component(pool.as_str()).is_ok())
+            .then(|| Self { after: format!("{}{suffix}", queue_prefix(pool, &shard)), shard })
+    }
+
+    pub fn shard(&self) -> &DueShard { &self.shard }
+
+    /// The examined key, less its shard index's prefix, which [`Self::from_parts`] takes back.
+    pub fn suffix(&self, pool: &Pool) -> &str {
+        self.after.strip_prefix(&queue_prefix(pool, &self.shard)).unwrap_or(&self.after)
+    }
+}
+
+/// One page of armed row deadlines, and where the next page resumes when this one stopped early.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArmedDeadlinePage {
+    pub deadlines: Vec<ArmedRowDeadline>,
+    pub resume: Option<ArmedDeadlinePosition>,
+}
+
 pub struct DueRegisters<'a> {
     pub(super) store: &'a RegisterStore,
     pub(super) maps: &'a ShardMaps,
@@ -848,6 +890,62 @@ impl DueRegisters<'_> {
             if complete { return Ok(markers); }
             after = keys.into_iter().last();
         }
+    }
+
+    /// One page of `pool`'s armed row deadlines whose due time in the queue lies in `window` (milliseconds, inclusive)
+    /// and that `select` admits, read from each shard's time index (`DueTimeIndex`) and the subject's payload.
+    ///
+    /// Shards are paged in name order and each from the window's start, so a page reads one list per shard it reaches,
+    /// stops at the window's end, and examines at most `scan` index keys and returns at most `limit` deadlines; a page
+    /// that stops early names where the next one resumes. A key is listed only while its subject still indexes that
+    /// generation at that shard, so a retired invitation or the earlier copy of a relocated one is never listed.
+    /// A page sequence is no snapshot: a deadline armed, fired, moved or re-sharded while it runs may be listed twice or
+    /// not at all, so a reader polls.
+    pub async fn armed_row_deadlines(
+        &self, pool: &Pool, window: (Millis, Millis), resume: Option<&ArmedDeadlinePosition>, limit: usize, scan: usize,
+        select: impl Fn(Db, &rtdb_fold_persisted::row_deadlines::RowDeadlineTimer) -> bool,
+    ) -> Result<ArmedDeadlinePage> {
+        check_component(pool.as_str())?;
+        let (from, through) = (window.0.max(0), window.1);
+        let mut shards: Vec<DueShard> = self.shards(pool).await?.into_iter().map(|(shard, _)| shard).collect();
+        shards.sort();
+        let mut deadlines = Vec::new();
+        let mut examined = 0usize;
+        for shard in shards.into_iter().filter(|shard| resume.is_none_or(|resume| *shard >= resume.shard)) {
+            let prefix = queue_prefix(pool, &shard);
+            let mut after = match resume.filter(|resume| resume.shard == shard) {
+                Some(resume) => resume.after.clone(),
+                None => format!("{prefix}{from:020}"),
+            };
+            'shard: loop {
+                let budget = scan.saturating_sub(examined);
+                if budget == 0 {
+                    return Ok(ArmedDeadlinePage { deadlines, resume: Some(ArmedDeadlinePosition { shard, after }) });
+                }
+                let keys = self.store.list(&prefix, Some(&after), budget.min(REPAIR_PAGE)).await?;
+                let complete = keys.len() < budget.min(REPAIR_PAGE);
+                for key in keys {
+                    examined += 1;
+                    let work = DueWork::parse(pool, &shard, &key)?;
+                    if work.marker.at > through { break 'shard; }
+                    after = key;
+                    if work.marker.kind != DueKind::RowDeadline { continue; }
+                    let Some((db, event_id)) = work.marker.row_deadline_subject() else { continue };
+                    let Some(entry) = self.entry(&work.marker).await? else { continue };
+                    if entry.generation != work.generation || entry.shard != work.shard { continue; }
+                    let Some(payload) = entry.body.name else { continue };
+                    let timer: rtdb_fold_persisted::row_deadlines::RowDeadlineTimer = serde_json::from_str(&payload)
+                        .map_err(|_| invalid_key(&after))?;
+                    if timer.event_id != event_id || !select(db, &timer) { continue; }
+                    deadlines.push(ArmedRowDeadline { db, due_at: work.marker.at, timer });
+                    if deadlines.len() >= limit {
+                        return Ok(ArmedDeadlinePage { deadlines, resume: Some(ArmedDeadlinePosition { shard, after }) });
+                    }
+                }
+                if complete { break; }
+            }
+        }
+        Ok(ArmedDeadlinePage { deadlines, resume: None })
     }
 
     pub async fn copy_to(&self, marker: &DueMarker, pool: &Pool) -> Result<()> {
@@ -1260,5 +1358,72 @@ mod tests {
         timers.arm(&other, "n").await.unwrap();
         timers.arm_sole(&first, "n").await.unwrap();
         assert_eq!(timers.markers_of(&pool, first.subject()).await.unwrap().len(), 2);
+    }
+    #[tokio::test]
+    async fn armed_row_deadlines_page_the_pool_by_due_time_and_selection_and_skip_other_kinds_and_cleared_ones() {
+        use rtdb_fold_persisted::row_deadlines::RowDeadlineTimer;
+        use rtdb_value::id::TableRef;
+
+        let registers = Registers::in_memory();
+        let pool = Pool::new("p");
+        let timers = registers.timers();
+        let timer = |row_key: &[u8], role: &str, at_millis: i64, event: u128| RowDeadlineTimer {
+            table: TableRef::new("app", "ranges"), row_key: row_key.to_vec(), role: role.into(),
+            at_micros: at_millis * 1_000, event_id: uuid::Uuid::from_u128(event),
+        };
+        let arm = |db: Db, row: RowDeadlineTimer| {
+            let timers = registers.timers();
+            let pool = pool.clone();
+            async move {
+                let marker = DueMarker::of_row_deadline(pool, db, &row);
+                timers.arm_named(&marker, "n", Some(&serde_json::to_string(&row).unwrap())).await.unwrap();
+                marker
+            }
+        };
+        let owner_a = arm(db(1), timer(b"timer/a", "owner", 1_000, 11)).await;
+        arm(db(2), timer(b"timer/b", "owner", 2_000, 12)).await;
+        arm(db(3), timer(b"timer/c", "owner", 9_000, 13)).await;
+        arm(db(4), timer(b"other", "lease", 1_500, 14)).await;
+        timers.arm(&DueMarker::of_db(pool.clone(), 1_200, DueKind::Fork, db(5)), "n").await.unwrap();
+
+        let owners = |_: Db, row: &RowDeadlineTimer| row.role == "owner" && row.row_key.starts_with(b"timer/");
+        let page = timers.armed_row_deadlines(&pool, (0, 3_000), None, 64, 1024, owners).await.unwrap();
+        assert_eq!(page.resume, None);
+        let mut listed: Vec<_> = page.deadlines.iter().map(|armed| (armed.db, armed.timer.row_key.clone(), armed.due_at)).collect();
+        listed.sort();
+        assert_eq!(listed, [(db(1), b"timer/a".to_vec(), 1_000), (db(2), b"timer/b".to_vec(), 2_000)]);
+
+        let mut paged = Vec::new();
+        let mut resume = None;
+        loop {
+            let page = timers.armed_row_deadlines(&pool, (0, 3_000), resume.as_ref(), 1, 1024, owners).await.unwrap();
+            assert!(page.deadlines.len() <= 1);
+            paged.extend(page.deadlines.into_iter().map(|armed| armed.db));
+            match page.resume { Some(next) => resume = Some(next), None => break }
+        }
+        paged.sort();
+        paged.dedup();
+        assert_eq!(paged, [db(1), db(2)], "pages of one cover the window");
+
+        let narrow = timers.armed_row_deadlines(&pool, (0, 3_000), None, 64, 1, owners).await.unwrap();
+        assert!(narrow.deadlines.len() <= 1 && narrow.resume.is_some(), "a page examines at most its scan budget");
+
+        timers.clear(&owner_a).await.unwrap();
+        let page = timers.armed_row_deadlines(&pool, (0, 3_000), None, 64, 1024, owners).await.unwrap();
+        assert_eq!(page.deadlines.iter().map(|armed| armed.db).collect::<Vec<_>>(), [db(2)], "a cleared deadline is not armed");
+    }
+
+    #[test]
+    fn an_armed_deadline_position_names_a_well_formed_shard_and_round_trips_its_suffix() {
+        let pool = Pool::new("p");
+        let shard = DueShard::roots().remove(3);
+        let suffix = format!("{:020}/row_deadline/x/y", 5);
+        let position = ArmedDeadlinePosition::from_parts(&pool, shard.as_str().into(), &suffix).unwrap();
+        assert_eq!(position.after, format!("{}{suffix}", queue_prefix(&pool, &shard)));
+        assert_eq!(position.suffix(&pool), suffix);
+        assert_eq!(position.shard(), &shard);
+        assert!(ArmedDeadlinePosition::from_parts(&pool, "012".into(), &suffix).is_none());
+        assert!(ArmedDeadlinePosition::from_parts(&pool, "01a1".into(), &suffix).is_none());
+        assert!(ArmedDeadlinePosition::from_parts(&pool, shard.as_str().into(), "").is_none());
     }
 }

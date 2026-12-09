@@ -790,6 +790,19 @@ pub async fn pool_head_replay(
     Ok(proto::PoolHeadReplayReply { outcome: Some(outcome) })
 }
 
+/// One page of the pool's armed row deadlines (`rtdb.cell.v1` `ArmedDeadlines`).
+pub async fn armed_deadlines(
+    backend: &BoundHeads, request: proto::ArmedDeadlinesRequest,
+) -> Result<proto::ArmedDeadlinesReply, Status> {
+    use proto::armed_deadlines_reply::Outcome;
+    directory::armed_deadlines(&request)?;
+    let outcome = match backend.armed_deadlines(request).await {
+        Ok(page) => Outcome::Page(page),
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ArmedDeadlines, reason, true)),
+    };
+    Ok(proto::ArmedDeadlinesReply { outcome: Some(outcome) })
+}
+
 pub(crate) fn pool_watch_reply(result: Outcome<proto::PoolWatchPage>) -> proto::PoolWatchReply {
     use proto::pool_watch_reply::Outcome;
     let outcome = match result {

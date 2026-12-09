@@ -17,6 +17,7 @@ pub enum Verb {
     LogicalCensus,
     PoolWatch,
     PoolHeadReplay,
+    ArmedDeadlines,
     FeedPosition,
     SealsAfter,
     RestoreChain,

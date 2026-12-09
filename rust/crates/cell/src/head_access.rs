@@ -22,10 +22,11 @@ mod footprint;
 mod logical_census;
 pub use footprint::{FootprintBound, FootprintInventory, FootprintUnknown, RetainedFootprint};
 pub use logical_census::{Census, CensusAt, CensusContents, CensusHead, HeldSuspension};
-pub use row_deadlines::{PendingRowDues, PendingRowDuesError, PendingRowPosition};
+pub use row_deadlines::{ARMED_DEADLINE_SCAN, PendingRowDues, PendingRowDuesError, PendingRowPosition};
+pub use crate::due_queue::{ArmedDeadlinePage, ArmedDeadlinePosition, ArmedRowDeadline};
 pub use rtdb_fold_persisted::{
     census::GroupTotals,
-    row_deadlines::{FiredKey, FiredRow, RowRange},
+    row_deadlines::{FiredKey, FiredRow, RowDeadlineTimer, RowRange},
 };
 
 pub struct HeadAccess {

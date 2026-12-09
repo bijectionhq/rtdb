@@ -37,6 +37,22 @@ pub(crate) fn pending_row_dues(request: &proto::PendingRowDuesRequest) -> Result
         "invalid pending row due continuation")
 }
 
+pub(crate) fn armed_deadlines(request: &proto::ArmedDeadlinesRequest) -> Result<(), Status> {
+    require(!request.pool.is_empty(), "an armed deadline page names its pool")?;
+    table(request.table.as_ref())?;
+    require(request.row_key_prefix.len() <= 4096, "invalid armed deadline row key prefix")?;
+    require(request.purpose.is_empty() || rtdb_log::deadline::valid_role(&request.purpose), "invalid armed deadline purpose")?;
+    require(request.not_before_micros <= request.through_micros, "an armed deadline window ends at or after its start")?;
+    require_limit(
+        request.limit <= 128,
+        proto::refusal::LimitKind::PageSize,
+        128,
+        "invalid armed deadline page size",
+    )?;
+    require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= 1024),
+        "invalid armed deadline continuation")
+}
+
 pub(crate) fn sealed_changes(request: &proto::SealedChangesRequest) -> Result<(), Status> {
     database(&request.database_id)?;
     require(

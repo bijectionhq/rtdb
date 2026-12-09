@@ -139,6 +139,10 @@ impl BoundHeads {
         self.read_pending_row_dues(request).await
     }
 
+    pub async fn armed_deadlines(&self, request: proto::ArmedDeadlinesRequest) -> Reply<proto::ArmedDeadlinesPage> {
+        self.read_armed_deadlines(request).await
+    }
+
     pub async fn sealed_changes(&self, request: proto::SealedChangesRequest) -> Reply<crate::protocol::RowChangeResponse> {
         self.sealed_changes_read(request).await
     }

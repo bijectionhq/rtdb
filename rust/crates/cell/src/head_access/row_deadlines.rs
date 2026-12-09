@@ -56,7 +56,23 @@ struct RowDeadlineRead {
     roots: RowDeadlineRoots,
 }
 
+/// The most due-queue index entries one page of armed deadlines examines.
+pub const ARMED_DEADLINE_SCAN: usize = 1024;
+
 impl HeadAccess {
+    /// One page of `pool`'s armed row deadlines whose due time lies in `window` (inclusive, Store microseconds) and
+    /// that `select` admits: read from the due queue's per-shard time index ([`crate::due_queue::DueRegisters::armed_row_deadlines`]),
+    /// never from a database's own log, so a page costs one list per due shard it reaches and one subject read per
+    /// listed entry, at most [`ARMED_DEADLINE_SCAN`] entries, whatever the number of databases.
+    pub async fn armed_row_deadlines(
+        &self, pool: &str, window: (i64, i64), resume: Option<&ArmedDeadlinePosition>, limit: usize,
+        select: impl Fn(Db, &RowDeadlineTimer) -> bool,
+    ) -> Result<ArmedDeadlinePage> {
+        let window = (crate::due_queue::pacing_millis(window.0), window.1.div_euclid(1_000));
+        self.registers.timers()
+            .armed_row_deadlines(&Pool::new(pool), window, resume, limit, ARMED_DEADLINE_SCAN, select).await
+    }
+
     async fn row_deadline_read(
         &self, reader: &SealedChangesReader, pool: &str, database: Uuid, admit_terminal: bool,
     ) -> std::result::Result<Option<RowDeadlineRead>, SealedChangesError> {

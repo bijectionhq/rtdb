@@ -2866,3 +2866,26 @@ fn a_submit_erases_only_iff_its_lowered_branches_have_a_mutation_every_one_an_er
     });
     assert!(!asks(vec![erase()], adds), "a condition that adds");
 }
+
+#[test]
+fn an_armed_deadline_page_names_its_pool_table_and_an_ordered_window_and_at_most_128_deadlines() {
+    let request = proto::ArmedDeadlinesRequest {
+        pool: "pool".into(), not_before_micros: 0, through_micros: 1_000,
+        table: Some(proto::Table { schema: "app".into(), name: "ranges".into() }),
+        row_key_prefix: Bytes::from_static(b"timer/"), purpose: "owner".into(), limit: 128,
+        ..Default::default()
+    };
+    assert!(directory::armed_deadlines(&request).is_ok());
+    assert!(directory::armed_deadlines(&proto::ArmedDeadlinesRequest { purpose: String::new(), ..request.clone() }).is_ok(),
+        "an empty purpose selects every purpose");
+    for invalid in [
+        proto::ArmedDeadlinesRequest { pool: String::new(), ..request.clone() },
+        proto::ArmedDeadlinesRequest { table: None, ..request.clone() },
+        proto::ArmedDeadlinesRequest { not_before_micros: 2_000, ..request.clone() },
+        proto::ArmedDeadlinesRequest { row_key_prefix: Bytes::from(vec![0; 4097]), ..request.clone() },
+        proto::ArmedDeadlinesRequest { continuation: Some(Bytes::new()), ..request.clone() },
+    ] {
+        assert_eq!(directory::armed_deadlines(&invalid).unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
+    assert!(directory::armed_deadlines(&proto::ArmedDeadlinesRequest { limit: 129, ..request }).is_err());
+}

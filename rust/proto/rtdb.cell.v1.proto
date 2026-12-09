@@ -12,8 +12,8 @@ import "rtdb.data.v1.proto";
 //                                       subscription id; the pool feed is a
 //                                       PoolFeedRequest subscription
 //   /rtdb.cell.v1.Cell/Heads, SealsAfter, RestoreChain, ForkFilterOpening,
-//     GrantRoots, FeedPosition, PoolWatch, PoolHeadReplay, ServingScope,
-//     ConfirmScopes
+//     GrantRoots, FeedPosition, PoolWatch, PoolHeadReplay, ArmedDeadlines,
+//     ServingScope, ConfirmScopes
 //                                       unary: the same-named Request -> Reply;
 //                                       PoolWatch is one poll of the pool feed
 //   /rtdb.cell.v1.Cell/Create, Drop, Fork, DiscardFork, Attach, Restore,
@@ -332,6 +332,74 @@ message PoolHeadReplayContinuation {
     TransitionPoint transition = 5;
   }
   bytes floor_digest = 6;
+}
+
+// ArmedDeadlines. Served by a node of pool. A writer epoch is refused Forbidden.
+// One page of the pool's armed row deadlines across its databases: deadlines
+// set and not yet fired, read from the due queue's per-shard time index, whose
+// due time (when the pool next fires the deadline, at or after its own time)
+// lies in [not_before_micros, through_micros], in the selected table, under
+// row_key_prefix and of purpose. A deadline leaves this set when it fires; its
+// fired slot is pending until its row ends it, read per database by
+// rtdb.data.v1 PendingRowDues and delivered by the pool feed's row dues.
+// Requires a capability of this cell and pool; a deadline is listed only when
+// the capability reads its database's feed (as the pool feed delivers it), and
+// the others are left out unnamed.
+// A page examines at most 1024 index entries and returns at most limit
+// deadlines, in shard order and by due time within a shard; a page that
+// stops early carries a continuation. A page sequence is no snapshot: a
+// deadline armed, fired, moved or re-sharded while it runs may be listed
+// twice or not at all, so a reader polls.
+
+message ArmedDeadlinesRequest {
+  string pool = 1;
+  // Inclusive bounds on the due time, in Store microseconds.
+  sint64 not_before_micros = 2;
+  sint64 through_micros = 3;
+  rtdb.data.v1.Table table = 4;
+  // Selects the row keys that start with these bytes; empty selects every row
+  // key of the table.
+  bytes row_key_prefix = 5;
+  // Empty selects every purpose.
+  string purpose = 6;
+  optional bytes continuation = 7;
+  // Zero selects the default page size of 64. Maximum 128.
+  uint32 limit = 8;
+  optional uint64 writer_epoch = 9;
+}
+
+message ArmedDeadlinesReply {
+  oneof outcome {
+    ArmedDeadlinesPage page = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+message ArmedDeadlinesPage {
+  repeated ArmedDeadline deadlines = 1;
+  oneof remainder {
+    bytes continuation = 2;
+    rtdb.data.v1.Empty complete = 3;
+  }
+}
+
+message ArmedDeadline {
+  bytes database_id = 1;
+  rtdb.data.v1.RowDeadlineAddress address = 2;
+  // The deadline's own time.
+  sint64 at_micros = 3;
+  // When the pool next fires it: at_micros, or later once a firing was
+  // deferred or retried.
+  sint64 due_at_micros = 4;
+  bytes event_id = 5;
+}
+
+// Opaque to clients. The binding covers the request's pool, window and selection.
+
+message ArmedDeadlinesCursor {
+  bytes selection_digest = 1;
+  string shard = 2;
+  string after = 3;
 }
 
 // PoolWatch: one poll of the pool feed. Served by a node of pool. A writer
@@ -1334,6 +1402,7 @@ service Cell {
   rpc FeedPosition(FeedPositionRequest) returns (FeedPositionReply);
   rpc PoolWatch(PoolWatchRequest) returns (PoolWatchReply);
   rpc PoolHeadReplay(PoolHeadReplayRequest) returns (PoolHeadReplayReply);
+  rpc ArmedDeadlines(ArmedDeadlinesRequest) returns (ArmedDeadlinesReply);
   rpc ServingScope(ServingScopeRequest) returns (ServingScopeReply);
   rpc ConfirmScopes(ConfirmScopesRequest) returns (ConfirmScopesReply);
   rpc Create(CreateRequest) returns (CreateReply);

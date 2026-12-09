@@ -46,6 +46,7 @@ pub mod cell_paths {
     pub const FEED_POSITION: &str = "/rtdb.cell.v1.Cell/FeedPosition";
     pub const POOL_WATCH: &str = "/rtdb.cell.v1.Cell/PoolWatch";
     pub const POOL_HEAD_REPLAY: &str = "/rtdb.cell.v1.Cell/PoolHeadReplay";
+    pub const ARMED_DEADLINES: &str = "/rtdb.cell.v1.Cell/ArmedDeadlines";
     pub const SERVING_SCOPE: &str = "/rtdb.cell.v1.Cell/ServingScope";
     pub const CONFIRM_SCOPES: &str = "/rtdb.cell.v1.Cell/ConfirmScopes";
     pub const WATCH_SESSION: &str = "/rtdb.cell.v1.Cell/WatchSession";
@@ -207,6 +208,10 @@ where
         pool_watch, cell_paths::POOL_WATCH, cell::PoolWatchRequest, cell::PoolWatchReply
     );
     unary!(pool_head_replay, cell_paths::POOL_HEAD_REPLAY, cell::PoolHeadReplayRequest, cell::PoolHeadReplayReply);
+    unary!(
+        /// One page of the pool's armed row deadlines by due time and row selection.
+        armed_deadlines, cell_paths::ARMED_DEADLINES, cell::ArmedDeadlinesRequest, cell::ArmedDeadlinesReply
+    );
     unary!(serving_scope, cell_paths::SERVING_SCOPE, cell::ServingScopeRequest, cell::ServingScopeReply);
     unary!(confirm_scopes, cell_paths::CONFIRM_SCOPES, cell::ConfirmScopesRequest, cell::ConfirmScopesReply);
     unary!(create, cell_paths::CREATE, cell::CreateRequest, cell::CreateReply);
@@ -321,6 +326,7 @@ mod tests {
         client.feed_position(cell::FeedPositionRequest::default()).await.unwrap_err();
         client.pool_watch(cell::PoolWatchRequest::default()).await.unwrap_err();
         client.pool_head_replay(cell::PoolHeadReplayRequest::default()).await.unwrap_err();
+        client.armed_deadlines(cell::ArmedDeadlinesRequest::default()).await.unwrap_err();
         client.serving_scope(cell::ServingScopeRequest::default()).await.unwrap_err();
         client.confirm_scopes(cell::ConfirmScopesRequest::default()).await.unwrap_err();
         client.create(cell::CreateRequest::default()).await.unwrap_err();
@@ -338,7 +344,8 @@ mod tests {
         assert_eq!(*paths.lock().unwrap(), [
             cell_paths::WATCH_SESSION, cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
             cell_paths::FORK_FILTER_OPENING, cell_paths::GRANT_ROOTS, cell_paths::FEED_POSITION, cell_paths::POOL_WATCH,
-            cell_paths::POOL_HEAD_REPLAY, cell_paths::SERVING_SCOPE, cell_paths::CONFIRM_SCOPES, cell_paths::CREATE,
+            cell_paths::POOL_HEAD_REPLAY, cell_paths::ARMED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::CONFIRM_SCOPES,
+            cell_paths::CREATE,
             cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH, cell_paths::RESTORE,
             cell_paths::SEAL_TERMINAL, cell_paths::BIND_SOURCE, cell_paths::UNBIND_SOURCE, cell_paths::SUSPEND,
             cell_paths::READ_SUSPENSION, cell_paths::RESUME,
