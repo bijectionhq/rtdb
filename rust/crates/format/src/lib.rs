@@ -4,6 +4,7 @@ pub mod catalog;
 pub mod catalog_time;
 pub mod census;
 pub mod place;
+pub mod index_key;
 pub mod columns;
 pub mod batch;
 pub mod cow_page;

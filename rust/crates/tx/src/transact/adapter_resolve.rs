@@ -7,6 +7,7 @@
 //! Its record carries its submit frame, which a follower checks the record against instead of resolving it again.
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_format::index_key::{KeyRange, split_ordered_place};
 use {rtdb_budget::kernel::Cut as KernelCut, rtdb_value::coord::Version};
 
 use super::candidate::{Candidate, Decided};
@@ -80,7 +81,7 @@ pub(super) fn read_keys(
     }
 }
 
-fn range(table: &TableRef, (lo, hi): index::KeyRange) -> ReadKey {
+fn range(table: &TableRef, (lo, hi): KeyRange) -> ReadKey {
     ReadKey::Seek { table: table.clone(), lo, hi }
 }
 
@@ -349,7 +350,7 @@ fn all_read<T>(reads: impl IntoIterator<Item = Result<T>>) -> Result<Vec<T>> {
 }
 
 /// The entries of each of `ranges` of `table`, sought through its key index.
-fn seeks<'v>(view: &'v View<'_>, table: &TableRef, ranges: impl IntoIterator<Item = index::KeyRange>) -> Result<Vec<&'v [(Vec<u8>, Vec<StoredEvent>)]>> {
+fn seeks<'v>(view: &'v View<'_>, table: &TableRef, ranges: impl IntoIterator<Item = KeyRange>) -> Result<Vec<&'v [(Vec<u8>, Vec<StoredEvent>)]>> {
     all_read(ranges.into_iter().map(|(lo, hi)| view.reads.seek(table, &lo, &hi)))
 }
 
@@ -363,10 +364,10 @@ fn points<'v>(view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Vec<u8>>) -> 
 
 /// The key ranges of a predicate's rows: each explicit place's, each family member's the places index names, or the
 /// whole table where it selects every place.
-fn selected_rows(view: &View<'_>, table: &TableName, predicate: &Predicate) -> Result<Vec<index::KeyRange>> {
+fn selected_rows(view: &View<'_>, table: &TableName, predicate: &Predicate) -> Result<Vec<KeyRange>> {
     let selection = PlaceSeeks::of(predicate);
     let families = seeks(view, &Index::Places.of(table), selection.family_ranges())?;
-    let members = families.into_iter().flatten().filter_map(|(key, _)| index::split_ordered_place(key).map(|(place, _)| place));
+    let members = families.into_iter().flatten().filter_map(|(key, _)| split_ordered_place(key).map(|(place, _)| place));
     Ok(selection.row_ranges(members))
 }
 
@@ -918,7 +919,7 @@ mod tests {
         };
         let mut keys = BTreeSet::new();
         read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &submit, &mut keys);
-        let seek = |table: TableRef, (lo, hi): index::KeyRange| ReadKey::Seek { table, lo, hi };
+        let seek = |table: TableRef, (lo, hi): KeyRange| ReadKey::Seek { table, lo, hi };
         assert!(keys.contains(&seek(table().table_ref(), index::place_rows(b"solo"))));
         assert!(keys.contains(&seek(Index::Places.of(&table()), index::family_entries(b"tenant"))));
         assert!(keys.contains(&seek(Index::Changes.of(&table()), index::changed_after(b"solo", 3))));

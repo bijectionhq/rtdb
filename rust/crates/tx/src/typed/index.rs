@@ -34,6 +34,9 @@
 
 use std::collections::BTreeSet;
 
+use rtdb_format::index_key::{
+    KeyRange, ordered_field, ordered_instant, ordered_place, skip_ordered_field, split_ordered_place, successor,
+};
 use rtdb_format::place::{family_of, row_key, split_key};
 use rtdb_value::id::TableRef;
 
@@ -69,47 +72,6 @@ impl Index {
 
 /// The cell of an index entry naming the row's storage key.
 pub const ROW_CELL: &str = "row";
-
-/// A place's ordered form: zero bytes escaped as `00 FF`, ended by `00 01`.
-pub fn ordered_place(place: &[u8]) -> Vec<u8> {
-    let mut ordered = Vec::with_capacity(place.len() + 2);
-    for byte in place {
-        ordered.push(*byte);
-        if *byte == 0 { ordered.push(0xFF); }
-    }
-    ordered.extend_from_slice(&[0, 1]);
-    ordered
-}
-
-/// The place an ordered form names, and what follows it in the key.
-pub fn split_ordered_place(key: &[u8]) -> Option<(Vec<u8>, &[u8])> {
-    let mut place = Vec::new();
-    let mut index = 0;
-    while index < key.len() {
-        match (key[index], key.get(index + 1)) {
-            (0, Some(0xFF)) => { place.push(0); index += 2; }
-            (0, Some(1)) => return Some((place, &key[index + 2..])),
-            (0, _) => return None,
-            (byte, _) => { place.push(byte); index += 1; }
-        }
-    }
-    None
-}
-
-/// The least key above every key `prefix` begins: empty where none is, which a range reads as unbounded.
-pub fn successor(prefix: &[u8]) -> Vec<u8> {
-    let mut end = prefix.to_vec();
-    while let Some(last) = end.pop() {
-        if last < u8::MAX {
-            end.push(last + 1);
-            return end;
-        }
-    }
-    Vec::new()
-}
-
-/// A key range `[lo, hi)`; an empty `hi` is unbounded.
-pub type KeyRange = (Vec<u8>, Vec<u8>);
 
 /// The keys of a typed table's rows at `place`.
 pub fn place_rows(place: &[u8]) -> KeyRange {
@@ -175,9 +137,6 @@ pub fn sought_unit(filter: &Filter) -> Option<Vec<u8>> {
 
 /// Every key: the whole of a table or an index as one range.
 pub fn whole_range() -> KeyRange { (Vec::new(), Vec::new()) }
-
-/// A signed instant as eight bytes ordered as the instants are.
-fn ordered_instant(micros: i64) -> [u8; 8] { ((micros as u64) ^ (1 << 63)).to_be_bytes() }
 
 /// The `expires` entry of the row `id` at `place` expiring at `expires`.
 pub fn expires_key(place: &[u8], expires: i64, id: &[u8]) -> Vec<u8> {
@@ -356,60 +315,6 @@ pub const SEEKABLE: &[u8] = &[0, 0];
 /// The entry key range holding [`SEEKABLE`] alone.
 pub fn seekable_entry() -> KeyRange { (SEEKABLE.to_vec(), successor(SEEKABLE)) }
 
-/// Variable-length bytes in ordered, prefix-free form: zero bytes escaped as `00 FF`, ended by `00 01`.
-fn ordered_bytes(bytes: &[u8], out: &mut Vec<u8>) {
-    for byte in bytes {
-        out.push(*byte);
-        if *byte == 0 { out.push(0xFF); }
-    }
-    out.extend_from_slice(&[0, 1]);
-}
-
-/// Appends the ordered form of one indexed value: a tag ordering the variants as [`Value`] does, then a body ordered
-/// within it and prefix-free, so a key's values split back apart and equal values give equal bytes.
-/// `false` for a value no ordered index holds.
-pub fn ordered_value(value: &Value, out: &mut Vec<u8>) -> bool {
-    match value {
-        Value::Null => out.push(1),
-        Value::Bool(flag) => out.extend_from_slice(&[2, u8::from(*flag)]),
-        Value::Int64(number) => { out.push(3); out.extend_from_slice(&ordered_instant(*number)); }
-        Value::Float64(float) => {
-            let bits = float.0.to_bits();
-            let ordered = if bits >> 63 == 1 { !bits } else { bits ^ (1 << 63) };
-            out.push(4);
-            out.extend_from_slice(&ordered.to_be_bytes());
-        }
-        Value::Utf8(text) => { out.push(5); ordered_bytes(text.as_bytes(), out); }
-        Value::Binary(bytes) => { out.push(6); ordered_bytes(bytes, out); }
-        Value::Timestamp(micros) => { out.push(7); out.extend_from_slice(&ordered_instant(*micros)); }
-        Value::Id(bytes) => { out.push(8); ordered_bytes(bytes, out); }
-        Value::Vector(_) | Value::Point { .. } | Value::List(_) | Value::Struct(_) => return false,
-    }
-    true
-}
-
-/// The bytes after one ordered value at the start of `key`.
-fn skip_ordered_value(key: &[u8]) -> Option<&[u8]> {
-    let (tag, rest) = key.split_first()?;
-    match tag {
-        1 => Some(rest),
-        2 => rest.get(1..),
-        3 | 4 | 7 => rest.get(8..),
-        5 | 6 | 8 => {
-            let mut index = 0;
-            loop {
-                match (rest.get(index)?, rest.get(index + 1)) {
-                    (0, Some(0xFF)) => index += 2,
-                    (0, Some(1)) => return rest.get(index + 2..),
-                    (0, _) => return None,
-                    _ => index += 1,
-                }
-            }
-        }
-        _ => None,
-    }
-}
-
 /// The length of the units digest ending an ordered index entry's key.
 const UNITS_DIGEST: usize = 32;
 
@@ -431,7 +336,7 @@ fn units_digest(units: &BTreeSet<Vec<u8>>) -> [u8; UNITS_DIGEST] {
 pub fn ordered_key(place: &[u8], values: &[Value], id: &[u8], units: &BTreeSet<Vec<u8>>) -> Option<Vec<u8>> {
     let mut key = ordered_place(place);
     for value in values {
-        if !ordered_value(value, &mut key) { return None; }
+        if !ordered_field(&value.field(), &mut key) { return None; }
     }
     key.extend_from_slice(id);
     key.extend_from_slice(&units_digest(units));
@@ -448,7 +353,7 @@ pub fn ordered_entry(columns: &[String], row: &Row) -> Option<Vec<u8>> {
 pub fn ordered_prefix(place: &[u8], prefix: &[Value]) -> Option<KeyRange> {
     let mut lo = ordered_place(place);
     for value in prefix {
-        if !ordered_value(value, &mut lo) { return None; }
+        if !ordered_field(&value.field(), &mut lo) { return None; }
     }
     let hi = successor(&lo);
     Some((lo, hi))
@@ -458,7 +363,7 @@ pub fn ordered_prefix(place: &[u8], prefix: &[Value]) -> Option<KeyRange> {
 pub fn ordered_row(key: &[u8], arity: usize) -> Option<Vec<u8>> {
     let (place, mut rest) = split_ordered_place(key)?;
     for _ in 0..arity {
-        rest = skip_ordered_value(rest)?;
+        rest = skip_ordered_field(rest)?;
     }
     let id = rest.get(..rest.len().checked_sub(UNITS_DIGEST)?)?;
     (!id.is_empty()).then(|| row_key(&place, id))
@@ -737,7 +642,7 @@ mod tests {
 
     #[test]
     fn ordered_values_order_as_values_do_and_a_composite_entry_splits_back_to_its_row() {
-        let encode = |value: &Value| { let mut out = Vec::new(); assert!(ordered_value(value, &mut out)); out };
+        let encode = |value: &Value| { let mut out = Vec::new(); assert!(ordered_field(&value.field(), &mut out)); out };
         let values = [
             Value::Null, Value::Bool(false), Value::Bool(true), Value::Int64(i64::MIN), Value::Int64(-1), Value::Int64(0),
             Value::Int64(7), Value::Float64(super::super::model::F64(-2.5)), Value::Float64(super::super::model::F64(0.0)),
@@ -748,7 +653,7 @@ mod tests {
         for pair in values.windows(2) {
             assert!(encode(&pair[0]) < encode(&pair[1]), "{:?} orders before {:?}", pair[0], pair[1]);
         }
-        assert!(!ordered_value(&Value::List(Vec::new()), &mut Vec::new()));
+        assert!(!ordered_field(&Value::List(Vec::new()).field(), &mut Vec::new()));
         let columns = ["part".to_owned(), "rank".to_owned()];
         let entry = ordered_entry(&columns, &parts_row(b"p", b"id", b"u\0", None)).unwrap();
         assert_eq!(ordered_row(&entry, 2), Some(row_key(b"p", b"id")), "an absent column holds null");

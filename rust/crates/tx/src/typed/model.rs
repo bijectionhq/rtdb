@@ -8,6 +8,7 @@
 
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}};
 
+use rtdb_format::index_key::FieldValue;
 use rtdb_format::place::row_key;
 use serde::{Deserialize, Serialize};
 
@@ -121,6 +122,23 @@ pub enum Value {
 
 impl Value {
     pub fn is_null(&self) -> bool { matches!(self, Self::Null) }
+
+    /// The value as an index reads it ([`rtdb_format::index_key::FieldValue`]).
+    pub fn field(&self) -> FieldValue<'_> {
+        match self {
+            Self::Null => FieldValue::Null,
+            Self::Bool(flag) => FieldValue::Bool(*flag),
+            Self::Int64(number) => FieldValue::Int64(*number),
+            Self::Float64(float) => FieldValue::Float64(float.0),
+            Self::Utf8(text) => FieldValue::Utf8(text),
+            Self::Binary(bytes) => FieldValue::Binary(bytes),
+            Self::Timestamp(micros) => FieldValue::Timestamp(*micros),
+            Self::Id(bytes) => FieldValue::Id(bytes),
+            Self::Vector(components) => FieldValue::Vector(components.iter().map(|component| component.0).collect()),
+            Self::List(_) | Self::Struct(_) => FieldValue::Composite,
+            Self::Point { lon, lat } => FieldValue::Point { lon: lon.0, lat: lat.0 },
+        }
+    }
 }
 
 /// The type of a declared column.

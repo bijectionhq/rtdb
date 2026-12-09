@@ -22,6 +22,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
+use rtdb_format::index_key::{KeyRange, split_ordered_place};
 use tokio_util::sync::CancellationToken;
 
 use crate::{feeds::{AdapterChanges, AdapterChangesRequest}};
@@ -94,14 +95,14 @@ fn whole() -> Result<TypedRange> {
 }
 
 /// The binary ids in `[lo, hi)`, an empty `hi` unbounded above.
-fn byte_range((lo, hi): index::KeyRange) -> Result<TypedRange> {
+fn byte_range((lo, hi): KeyRange) -> Result<TypedRange> {
     let end = (!hi.is_empty()).then(|| EntityId::Binary(hi));
     TypedRange::between(&EntityId::Binary(lo), end.as_ref())
 }
 
 /// Seeks each of `ranges` of `table` in key order.
 async fn seek_ranges(
-    captured: &OrderedRanges<'_>, table: &TableRef, ranges: Vec<index::KeyRange>, admission: &mut ReadBudget,
+    captured: &OrderedRanges<'_>, table: &TableRef, ranges: Vec<KeyRange>, admission: &mut ReadBudget,
 ) -> Result<rtdb_cell::database_handle::ordered_reads::OrderedHistories> {
     let ranges = ranges.into_iter().map(byte_range).collect::<Result<Vec<_>>>()?;
     let seeks: Vec<_> = ranges.iter().map(|range| OrderedSeek { range, reverse: false, wanted: None }).collect();
@@ -141,7 +142,7 @@ pub(crate) async fn read_typed_at(
             (pages, versions) = (found.pages, found.versions);
             for (id, _) in found.entries.into_iter().flatten() {
                 let EntityId::Binary(key) = id else { continue };
-                if let Some((place, _)) = index::split_ordered_place(&key) && families.contains(family_of(&place)) {
+                if let Some((place, _)) = split_ordered_place(&key) && families.contains(family_of(&place)) {
                     members.insert(place);
                 }
             }
@@ -150,7 +151,7 @@ pub(crate) async fn read_typed_at(
         // an index serves reads, at the places no such query reads whole, the rows its entries name.
         let mut places = BTreeSet::new();
         let mut every = false;
-        let mut entry_ranges: BTreeMap<TableRef, (EntryKey, BTreeSet<index::KeyRange>)> = BTreeMap::new();
+        let mut entry_ranges: BTreeMap<TableRef, (EntryKey, BTreeSet<KeyRange>)> = BTreeMap::new();
         let mut unit_places: Vec<&rtdb_tx::typed::filter::Predicate> = Vec::new();
         let planned = seeks.get(name).map_or(&[][..], Vec::as_slice);
         for (predicate, seek) in selected.iter().zip(planned) {
