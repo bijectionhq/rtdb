@@ -41,8 +41,17 @@ pub fn order(key: &str, candidates: Vec<Candidate>, now: Millis, schemas: Option
 }
 
 pub(crate) fn placement_order(key: &str, candidates: Vec<Candidate>, now: Millis, schemas: Option<&AdmittedSchemas>) -> Vec<Candidate> {
-    let mut ranked: Vec<_> = candidates.into_iter()
-        .filter(|candidate| candidate.record.is_candidate(now, schemas))
+    by_headroom(key, candidates.into_iter().filter(|candidate| candidate.record.is_candidate(now, schemas)).collect())
+}
+
+/// Orders the followers a read of `key` is relayed to: rendezvous over every live, undrained follower that reads
+/// `schemas`, weighted by headroom as node placement is, so one database's reads settle on the same few followers.
+pub(crate) fn follower_order(key: &str, followers: &[Candidate], now: Millis, schemas: Option<&AdmittedSchemas>) -> Vec<Candidate> {
+    by_headroom(key, followers.iter().filter(|candidate| candidate.record.is_follower(now, schemas)).cloned().collect())
+}
+
+fn by_headroom(key: &str, eligible: Vec<Candidate>) -> Vec<Candidate> {
+    let mut ranked: Vec<_> = eligible.into_iter()
         .map(|candidate| {
             let score = rtdb_value::rendezvous::score(RANK_DOMAIN, key, candidate.record.rank_id());
             let sample = u64::from_be_bytes(score[..8].try_into().expect("eight score bytes")) >> 12;

@@ -277,12 +277,14 @@ impl std::fmt::Debug for PoolRoute {
 impl rtdb_data_api::AdapterIngress for PoolRoute {
     fn pool(&self) -> &str { "pool" }
 
-    async fn reader(&self, name: &str, _: &rtdb_auth::Principal) -> rtdb_value::error::Result<Arc<rtdb_session::serving::Attachment>> {
+    async fn reader(
+        &self, name: &str, _: &rtdb_auth::Principal, _: rtdb_session::admission::origin::RequestOrigin,
+    ) -> rtdb_value::error::Result<rtdb_data_api::ReaderTarget> {
         let id = name.strip_prefix("db-").unwrap().parse::<u8>().unwrap();
         let reader = self.readers.reader(uuid::Uuid::from_bytes([id; 16])).await;
-        Ok(Arc::new(rtdb_session::serving::Attachment::new(
+        Ok(rtdb_data_api::ReaderTarget::Local(Arc::new(rtdb_session::serving::Attachment::new(
             rtdb_cell::database_handle::DatabaseHandle::open(reader), Arc::clone(&self.readers.memory),
-        )))
+        ))))
     }
 
     async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_session::admission::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose) -> rtdb_value::error::Result<rtdb_data_api::WriterTarget> {
@@ -349,6 +351,105 @@ async fn pool_data_calls_route_many_databases_locally_and_relay_the_write() {
     assert_eq!(receiver.server.status().sessions, 0);
     drop(client);
     receiver.stop().await;
+    writer.stop().await;
+}
+
+/// A follower's pool ingress: it serves every read from a followed handle of the cell's database and refuses writes.
+struct FollowerRoute {
+    readers: Arc<crate::fixtures::placed_cell::PlacedCell>,
+}
+
+impl std::fmt::Debug for FollowerRoute {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("FollowerRoute").finish_non_exhaustive()
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_data_api::AdapterIngress for FollowerRoute {
+    fn pool(&self) -> &str { "pool" }
+
+    async fn reader(
+        &self, name: &str, _: &rtdb_auth::Principal, origin: rtdb_session::admission::origin::RequestOrigin,
+    ) -> rtdb_value::error::Result<rtdb_data_api::ReaderTarget> {
+        assert!(origin.relayed, "a follower is reached only through a node's relay");
+        let id = name.strip_prefix("db-").unwrap().parse::<u8>().unwrap();
+        let followed = rtdb_cell::database_handle::DatabaseHandle::follow(self.readers.reader(uuid::Uuid::from_bytes([id; 16])).await).await?;
+        Ok(rtdb_data_api::ReaderTarget::Local(Arc::new(rtdb_session::serving::Attachment::new(followed, Arc::clone(&self.readers.memory)))))
+    }
+
+    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, _: rtdb_session::admission::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose) -> rtdb_value::error::Result<rtdb_data_api::WriterTarget> {
+        panic!("no write reaches a follower")
+    }
+}
+
+/// A node's pool ingress whose pool places every database's reads on one follower: it relays each read there.
+struct RelayToFollower {
+    follower: rtdb_flight_sql::ServerHandle,
+}
+
+impl std::fmt::Debug for RelayToFollower {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("RelayToFollower").field("follower", &self.follower.address()).finish_non_exhaustive()
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_data_api::AdapterIngress for RelayToFollower {
+    fn pool(&self) -> &str { "pool" }
+
+    async fn reader(
+        &self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_session::admission::origin::RequestOrigin,
+    ) -> rtdb_value::error::Result<rtdb_data_api::ReaderTarget> {
+        let (ingress, target) = tokio::io::duplex(16 << 10);
+        self.follower.accept_pool_relay(Box::new(target), origin.proof, origin.remote)?;
+        Ok(rtdb_data_api::ReaderTarget::Peer(Box::new(ingress)))
+    }
+
+    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, _: rtdb_session::admission::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose) -> rtdb_value::error::Result<rtdb_data_api::WriterTarget> {
+        panic!("this test writes nothing")
+    }
+}
+
+#[tokio::test]
+async fn a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_not_applied() {
+    let writer = Running::start_with_data(
+        Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &[],
+    ).await;
+    writer.cell.create(uuid::Uuid::from_bytes([4; 16])).await;
+    let follower = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_data_api::PoolData {
+        ingress: Arc::new(FollowerRoute { readers: Arc::clone(&writer.cell) }),
+        heads: unread_heads(),
+        successor: None,
+    }), &[]).await;
+    let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_data_api::PoolData {
+        ingress: Arc::new(RelayToFollower { follower: follower.server.clone() }),
+        heads: unread_heads(),
+        successor: None,
+    }), &[]).await;
+    let mut client = Data::connect(&node.server, Some("xtdb:secret")).await;
+    let read = |min_cut: Option<u64>| proto::ReadRequest {
+        database: "db-4".into(), database_id: Some(Bytes::from(vec![4; 16])), min_cut, wait_millis: 0,
+        ..Default::default()
+    };
+
+    let proto::read_reply::Outcome::Page(page) = client.read_outcome(read(Some(0))).await else {
+        panic!("the follower answers a read at its admitted cut")
+    };
+    let answered = page.cut.unwrap().position;
+    assert_eq!(answered, 0);
+
+    let proto::read_reply::Outcome::Refusal(refused) = client.read_outcome(read(Some(answered + 1))).await else {
+        panic!("a follower behind the min cut never answers below it")
+    };
+    assert!(
+        matches!(refused.reason, Some(proto::refusal::Reason::Unavailable(_))),
+        "the follower's basis-ahead refusal comes back through the relay, to be retried: {refused:?}",
+    );
+    assert_eq!(node.server.status().sessions, 0);
+    drop(client);
+    node.stop().await;
+    follower.stop().await;
     writer.stop().await;
 }
 

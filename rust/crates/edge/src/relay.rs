@@ -101,6 +101,52 @@ impl Handler for NodeHandler {
     }
 }
 
+/// A read follower's end of the peer protocol: its pool's nodes relay reads to it over the adapter exchange, and the
+/// control process announces grant-root rotations. It writes, holds and moves no database, so it refuses every
+/// request only a writing node or the control process answers.
+pub struct FollowerHandler {
+    /// Admits the follower's pool's current nodes.
+    pub pool_nodes: Arc<dyn PoolNodes>,
+    pub flight: Option<Arc<dyn FlightIngress>>,
+    pub roots_rotated: Arc<dyn Fn(u64) + Send + Sync>,
+}
+
+/// Whether a peer is a current node of the follower's pool, by its member record.
+#[async_trait::async_trait]
+pub trait PoolNodes: Send + Sync {
+    async fn admits_pool_node(&self, peer: &Certified) -> bool;
+}
+
+#[async_trait::async_trait]
+impl Handler for FollowerHandler {
+    async fn handle(&self, peer: Certified, request: Request, mut stream: Box<dyn Transport>) {
+        let answer = match request {
+            // Only a current node of this pool relays a read here, under its client's own credentials.
+            Request::Adapter { proof, client_addr } => {
+                if self.pool_nodes.admits_pool_node(&peer).await && let Some(flight) = &self.flight {
+                    if peer::write_frame(&mut stream, &Answer::AdapterReady).await.is_ok() {
+                        let _ = flight.peer(stream, proof, client_addr);
+                    }
+                    return;
+                }
+                Answer::refused(&Anomaly::from_code(crate::errors::ADAPTER_RELAY, "Only a node of this pool relays a read to its follower"))
+            }
+            Request::RootsRotated { version, .. } => {
+                (self.roots_rotated)(version);
+                Answer::Done
+            }
+            Request::Move { .. } | Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Drain
+            | Request::Act(_) | Request::Read(_) => {
+                Answer::refused(&Anomaly::from_code(crate::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
+            }
+            Request::Admin(_) | Request::DisposeRegisters { .. } | Request::ReadFootprintRoot { .. } => {
+                Answer::refused(&Anomaly::from_code(crate::errors::NOT_CONTROL, "This request goes to a control process"))
+            }
+        };
+        let _ = peer::write_frame(&mut stream, &answer).await;
+    }
+}
+
 fn done(result: Result<()>) -> Answer {
     match result {
         Ok(()) => Answer::Done,

@@ -24,6 +24,12 @@ A reader whose log version is at or above the summary's log floor catches up fro
 Gossip ships a follower the summary and the log entries after the log version it holds; a follower older than its peer's retained log reads the checkpoint from storage, so no exchange carries a whole membership.
 Member records are read concurrently, since their order does not matter.
 
+## Read followers
+
+A member advertises one of `Node`, `Worker`, `Follower` or `Control` (`rtdb-cell::records::MemberRole`).
+`PoolView` keeps the pool's followers beside its nodes, and `PoolView::followers` ranks the live, undrained ones for a database by headroom-weighted rendezvous (`rank::follower_order`), as `placement_order` ranks nodes, so every node relays one database's reads to the same followers.
+Followers are addressed by (database, min cut): the relayed read carries its `ReadRequest.min_cut`, and a follower behind it refuses `rtdb/basis-ahead` (see `read.md`).
+
 ## Where a database lives
 
 The pool's `head/` registers and the cell's `route/<cell>/` register are the only authority for which pool holds a database (round 28 G3); a client's copy is a hint.

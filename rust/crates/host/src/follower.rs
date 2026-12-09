@@ -1,0 +1,230 @@
+//! The read follower process (`rtdb run` with a `follower` process section): it serves the pool reads its pool's
+//! nodes relay to it (Bijection audit 7 S7). It writes, holds and moves no database.
+//!
+//! A follower advertises `MemberRole::Follower` in its pool's membership; a node places a database's reads on the
+//! pool's followers by rendezvous (`PoolView::followers`) and relays each read over the peer protocol's adapter
+//! exchange. The follower serves it from a followed handle (`rtdb_cell::pool_reads::PoolReads`): a replica folds the
+//! database's log through Logkeeper, and the read is answered at an admitted cut at or above its min cut, or refused
+//! `rtdb/basis-ahead`. Its scope check reads the database's own log, never a seat. Writes and change feeds stay on
+//! the writer's node: a follower refuses them.
+
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_cell::membership::agent::{MembershipAgent, MembershipConfig, StatelessDrain};
+use rtdb_cell::pool_reads::{PoolReads, PoolReadsParts};
+use rtdb_cell::records::{ControlRecords, MemberRole};
+use rtdb_cell::registers::Registers;
+use rtdb_cell::zone_peers;
+use rtdb_edge::front::FlightIngress;
+use rtdb_edge::relay::{FollowerHandler, PoolNodes};
+use rtdb_identity::Certified;
+use rtdb_store::register::{Cell, NodeId, Pool};
+use rtdb_value::error::{Anomaly, Result};
+use tokio::net::TcpListener;
+
+use crate::driver::{Addresses, HostDriver, Supervision};
+use crate::handle::HostHandle;
+use crate::logkeeper_logs::LogkeeperLogs;
+use crate::process::{PoolFlight, PoolSeat, followed_attachment, follower_opener, session_state_keyring};
+use crate::providers::FollowerProviders;
+use crate::spec::FollowerSections;
+use crate::{PlacedOptions, ServerDriver};
+
+/// A follower's pool ingress: every read is served here, from a followed handle; writes and change feeds are refused.
+struct FollowerAdapter {
+    pool: String,
+    memory: Arc<MemoryBudget>,
+    /// Set once the storage domain is open, after the serving engine that routes reads here.
+    reads: OnceLock<PoolReads>,
+}
+
+impl std::fmt::Debug for FollowerAdapter {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("FollowerAdapter").field("pool", &self.pool).finish_non_exhaustive()
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_data_api::AdapterIngress for FollowerAdapter {
+    fn pool(&self) -> &str { &self.pool }
+
+    async fn reader(
+        &self, name: &str, principal: &rtdb_auth::Principal, _: rtdb_session::admission::origin::RequestOrigin,
+    ) -> Result<rtdb_data_api::ReaderTarget> {
+        let reads = self.reads.get()
+            .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The follower is starting"))?;
+        let db_id = reads.admit(name, principal.user_id()).await?;
+        Ok(rtdb_data_api::ReaderTarget::Local(followed_attachment(reads, db_id, &self.pool, &self.memory).await?))
+    }
+
+    async fn writer(
+        &self, _: &str, _: &rtdb_auth::Principal, _: rtdb_session::admission::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose,
+    ) -> Result<rtdb_data_api::WriterTarget> {
+        Err(Anomaly::from_code(crate::errors::FOLLOWER_READS_ONLY, "A read follower serves reads only; writes and change feeds go to the database's writer"))
+    }
+}
+
+/// The follower's pool's current nodes, by their member records: only they relay reads here.
+struct MemberNodes {
+    pool: Pool,
+    records: ControlRecords,
+    wall: Arc<dyn rtdb_effects::WallClock>,
+}
+
+#[async_trait::async_trait]
+impl PoolNodes for MemberNodes {
+    async fn admits_pool_node(&self, peer: &Certified) -> bool {
+        let now = self.wall.now().as_millis().max(0);
+        self.records.admits_pool_node(&self.pool, now, peer).await
+    }
+}
+
+/// Assembles a read follower under one [`HostDriver`]: its log tier, its serving engine with the pool data service,
+/// its read-only storage domain, its member record and its peer listener. It serves once its listener is bound and its
+/// member record names its peer address.
+pub(crate) async fn start_follower(sections: FollowerSections, providers: FollowerProviders) -> Result<(HostHandle, HostDriver)> {
+    let FollowerProviders {
+        effects, identity, certification, registers: store, log, keeper_verifier, segment_keys, storage, due_keys,
+        session_state, network: _network, observers: _observers,
+    } = providers;
+    let FollowerSections {
+        mut configuration, allocation_limit_bytes, memory, limits, scale, peer, advertise_host, zone, cache_dir,
+        member_ttl, max_followed,
+    } = sections;
+    let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
+    let cell = Cell::new(identity.scope().cell.to_string());
+    let node = NodeId::new(identity.node().to_string());
+    let registers = Registers::new(store.clone());
+    let logs = LogkeeperLogs::over(&identity, log, store.clone(), limits, scale, keeper_verifier, segment_keys, &effects)?;
+    if let Err(error) = logs.refresh_keepers().await {
+        tracing::warn!(code = %error.code, "The keeper hints could not be read at startup; the follower retries");
+    }
+    let heads = rtdb_cell_api::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
+        registers.clone(), logs.clone(), Some((pool.clone(), logs.pool_feed())), cell.clone(),
+    ));
+    configuration = configuration.with_adapter_heads(Arc::clone(&heads));
+    configuration.trust_roots = Some(heads.clone());
+    // The storage domain is opened from the configuration as given, before the follower's own adjustments below.
+    let storage_configuration = configuration.clone();
+    // The serving engine is reached only through the peer relay.
+    if let Some(server) = configuration.server.as_mut() { server.host = "127.0.0.1".into(); server.ssl = None; }
+    if let Some(flight) = configuration.flight_sql.as_mut() { flight.host = "127.0.0.1".into(); }
+    if configuration.disk_cache.is_none() {
+        configuration.disk_cache = Some(crate::config::DiskCacheSettings { path: cache_dir, maximum_bytes: Some(1 << 30), maximum_ratio: 0.5 });
+    }
+    // A follower compacts nothing: the writer's node or the pool's workers do.
+    configuration.compactor.threads = 0;
+    configuration.node_options(allocation_limit_bytes)?;
+    let cache_root = configuration.disk_cache.as_ref().map(|cache| cache.path.clone());
+    let adapter = Arc::new(FollowerAdapter { pool: pool.as_str().to_owned(), memory: Arc::clone(&memory), reads: OnceLock::new() });
+    let pool_data = rtdb_data_api::PoolData { ingress: adapter.clone(), heads: Arc::clone(&heads), successor: None };
+    let placed = PlacedOptions { pool_data: Some(pool_data), ..Default::default() };
+    let session_state = session_state_keyring(&session_state).await?;
+    let (server, server_driver) = Box::pin(ServerDriver::open_placed_application(
+        configuration, allocation_limit_bytes, Arc::clone(&memory), placed, session_state, effects.clone(),
+    )).await?;
+    let opened = async {
+        let own_log = logs.lifecycle_logs().pools.of(&pool)?;
+        let parent_roots = logs.lifecycle_logs().parent_roots
+            .unwrap_or_else(|| Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()));
+        let opener = follower_opener(
+            &storage_configuration, storage, &memory, server.disk_cache(), &effects,
+            PoolSeat { registers: &registers, pool: &pool, node: &node, cell: cell.clone() },
+            parent_roots,
+        )?;
+        let grants = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), pool.clone());
+        let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
+        let rotations = rtdb_cell::grant_roots::GrantRotations::new(registers.shared().clone(), pool.clone());
+        heads.attach_pool_watch(pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness());
+        Ok::<_, Anomaly>((own_log, opener, roots, rotations))
+    }.await;
+    let (own_log, opener, roots, rotations) = match opened {
+        Ok(opened) => opened,
+        Err(error) => {
+            server.shutdown();
+            return Err(error);
+        }
+    };
+    let _ = adapter.reads.set(PoolReads::new(PoolReadsParts {
+        cell, pool: pool.clone(), registers: registers.clone(), log: own_log, opener, max_followed,
+    }));
+    let flight = server.flight().map(|handle| Arc::new(PoolFlight(handle.clone())) as Arc<dyn FlightIngress>);
+    let listener = TcpListener::bind(peer).await.map_err(io)?;
+    let peer_address = listener.local_addr().map_err(io)?;
+    let addr = rtdb_cell::peer::advertised(peer_address, advertise_host.as_deref())?;
+    let cache = match (server.disk_cache(), cache_root) {
+        (Some(_), Some(root)) => Some(zone_peers::cache_lifetime(&root)?.hyphenated().to_string()),
+        _ => None,
+    };
+    let Supervision { mut driver, commands, lifecycle } = HostDriver::supervise();
+    let cancellation = driver.cancellation();
+    {
+        let cancellation = cancellation.clone();
+        driver.spawn(async move { roots.follow(rotations, cancellation).await; Ok(()) });
+    }
+    {
+        let (logs, cancellation) = (Arc::clone(&logs), cancellation.clone());
+        driver.spawn(async move { logs.run_keepers(cancellation).await; Ok(()) });
+    }
+    driver.spawn(server_driver.run());
+    let member = Arc::new(MembershipAgent::new(
+        Arc::clone(effects.wall()),
+        pool.clone(),
+        node.clone(),
+        zone,
+        MemberRole::Follower {
+            addr: addr.clone(),
+            cache,
+            schemas: rtdb_fold_persisted::catalog::roots::host_inventory().advertised(),
+            draining: false,
+        },
+        MembershipConfig::new(member_ttl, MEMBER_DISPLACED_PARK)?,
+        ControlRecords::new(store),
+        Arc::new(StatelessDrain),
+    ));
+    {
+        let cancellation = cancellation.clone();
+        driver.spawn(async move {
+            let _ = member.run(|| false, cancellation).await;
+            Ok(())
+        });
+    }
+    let roots_rotated = {
+        let heads = Arc::clone(&heads);
+        Arc::new(move |version| heads.roots_rotated(version)) as Arc<dyn Fn(u64) + Send + Sync>
+    };
+    let pool_nodes = Arc::new(MemberNodes { pool: pool.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()) });
+    let handler = Arc::new(FollowerHandler { pool_nodes, flight, roots_rotated });
+    driver.spawn(rtdb_cell::peer::serve(listener, identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
+    {
+        let server = server.clone();
+        driver.stop_with(move || server.shutdown());
+    }
+    driver.hold(certification);
+    {
+        let monotonic = Arc::clone(effects.monotonic());
+        let node_id = node.as_str().to_owned();
+        driver.ready_with(Box::pin(async move {
+            loop {
+                let record = registers.control_records().read_member(&pool, &node).await?;
+                if record.is_some_and(|record| record.addr() == addr && !record.draining()) {
+                    return Ok(Addresses { peer: Some(peer_address), node: Some(node_id), ..Addresses::default() });
+                }
+                monotonic.sleep(MEMBERSHIP_POLL).await;
+            }
+        }));
+    }
+    Ok((HostHandle::new(commands, lifecycle, None), driver))
+}
+
+/// How long a displaced follower may take to stop admitting reads before it exits.
+const MEMBER_DISPLACED_PARK: Duration = Duration::from_secs(5);
+
+/// How often a starting follower reads its member record until it names the follower's peer address.
+const MEMBERSHIP_POLL: Duration = Duration::from_millis(100);
+
+fn io(error: std::io::Error) -> Anomaly {
+    Anomaly::from_code(crate::errors::MULTI_LISTENER, error.to_string())
+}

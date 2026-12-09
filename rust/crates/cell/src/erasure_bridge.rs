@@ -164,6 +164,43 @@ impl SuccessorSource for DomainCollection {
     }
 }
 
+/// The reclaim of a process that reads a storage domain and never deletes from it, a read follower: it follows a
+/// database's successors as every reader does, and refuses to collect or erase, which only the writing node does.
+pub struct ReadOnlyReclaim {
+    reach: ByReachability,
+}
+
+impl ReadOnlyReclaim {
+    pub fn new() -> Self {
+        Self { reach: ByReachability::without_retirement() }
+    }
+}
+
+impl Default for ReadOnlyReclaim {
+    fn default() -> Self { Self::new() }
+}
+
+#[async_trait::async_trait]
+impl DomainReclaim for ReadOnlyReclaim {
+    async fn collect(&self, _: &DatabaseOpener, _: &DatabaseLog, _: &Versioned<Head>) -> Result<()> {
+        Err(rtdb_value::error::Anomaly::from_code(crate::errors::READ_ONLY_DOMAIN, "A read follower never collects its storage domain"))
+    }
+
+    async fn run_erasures(&self, _: &DatabaseOpener, _: &KeeperTime, _: Uuid) -> Result<()> {
+        Err(rtdb_value::error::Anomaly::from_code(crate::errors::READ_ONLY_DOMAIN, "A read follower never runs erase jobs"))
+    }
+}
+
+impl SuccessorSource for ReadOnlyReclaim {
+    fn followed_successors(&self, store: Arc<UnitStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
+        self.reach.followed_successors(store, units, database)
+    }
+
+    fn successors_through(&self, store: Arc<UnitStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
+        self.reach.successors_through(store, units, database, chain)
+    }
+}
+
 /// A parked database's floor, read by opening it at its head through the domain's opener.
 struct OpenedParkedFloor {
     opener: DatabaseOpener,

@@ -138,6 +138,16 @@ fn a_worker_without_an_engine_cache_takes_its_sections_cache() {
 }
 
 #[test]
+fn a_follower_config_produces_a_read_follower_spec_and_refuses_an_unknown_field() {
+    let config = Config::decode(&local("  follower: {peer: '127.0.0.1:3006', cache: /var/lib/rtdb/follower, maxFollowed: 8}\n")).unwrap();
+    let ProcessSpec { role: Role::Follower(sections) } = config.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Follower") };
+    assert_eq!(sections.peer, "127.0.0.1:3006".parse().unwrap());
+    assert_eq!(sections.cache_dir, std::path::Path::new("/var/lib/rtdb/follower"));
+    assert_eq!(sections.max_followed, 8);
+    assert!(Config::decode(&local("  follower: {peer: '127.0.0.1:3006', cache: /var/lib/rtdb/follower, nativeFollower: true}\n")).is_err());
+}
+
+#[test]
 fn ingress_and_control_configs_produce_their_role_specs() {
     let ingress = Config::decode(&local("  ingress: {cell: test-cell, listen: '127.0.0.1:6432', flightListen: '127.0.0.1:50051'}\n")).unwrap();
     let ProcessSpec { role: Role::Ingress(sections) } = ingress.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Ingress") };

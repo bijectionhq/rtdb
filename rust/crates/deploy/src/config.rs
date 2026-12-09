@@ -15,7 +15,7 @@ use rtdb_cell::zone_peers;
 use rtdb_edge::ingress::IngressOptions;
 use rtdb_host::config::yaml::Yaml;
 use rtdb_host::config::NodeConfiguration;
-use rtdb_host::spec::{ControlSections, IngressSections, NodeSections, ProcessSpec, Role, WorkerSections};
+use rtdb_host::spec::{ControlSections, FollowerSections, IngressSections, NodeSections, ProcessSpec, Role, WorkerSections};
 use rtdb_log::CellLimits;
 use rtdb_log::keeper::Scale;
 use rtdb_store::register::Cell;
@@ -41,6 +41,7 @@ pub struct Config {
 pub enum Process {
     Node(NodeProcess),
     Worker(WorkerProcess),
+    Follower(FollowerProcess),
     Ingress(IngressProcess),
     Control(ControlProcess),
 }
@@ -118,6 +119,39 @@ pub struct WorkerProcess {
     pub engine: Yaml,
 }
 
+/// A read follower: it serves the pool reads its pool's nodes relay to it, and writes no database.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FollowerProcess {
+    /// Where the follower accepts its pool's nodes' relayed reads.
+    pub peer: SocketAddr,
+    /// The address peers use when the peer listener binds on all interfaces.
+    #[serde(default)]
+    pub advertise_host: Option<String>,
+    /// The follower's zone; the agent's default when absent.
+    #[serde(default)]
+    pub zone: Option<String>,
+    /// The follower's disk cache directory.
+    pub cache: PathBuf,
+    /// How many hint leaves the follower reads per keeper zone; Logkeeper's default when absent.
+    #[serde(default)]
+    pub node_buckets: Option<usize>,
+    /// How long a bound on now reuses keeper-witnessed time; Logkeeper's default when absent.
+    #[serde(default)]
+    pub witness_reuse_ms: Option<u64>,
+    #[serde(default)]
+    pub member_ttl_secs: Option<u64>,
+    /// How many databases the follower follows at once; sized from its memory when absent.
+    #[serde(default)]
+    pub max_followed: Option<usize>,
+    /// The follower's allocation limit; unbounded when absent.
+    #[serde(default)]
+    pub memory_limit_bytes: Option<usize>,
+    /// The serving engine's settings.
+    #[serde(default)]
+    pub engine: Yaml,
+}
+
 /// The edge: a stateless layer-4 SNI splice that holds no certificate.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -168,6 +202,7 @@ impl Config {
         match &mut config.process {
             Process::Node(node) => resolve_engine_secrets(&mut node.engine, environment)?,
             Process::Worker(worker) => resolve_engine_secrets(&mut worker.engine, environment)?,
+            Process::Follower(follower) => resolve_engine_secrets(&mut follower.engine, environment)?,
             Process::Ingress(_) | Process::Control(_) => {}
         }
         Ok(config)
@@ -181,6 +216,7 @@ impl Config {
         match &self.process {
             Process::Node(node) => node.spec(&self.deployment, wall),
             Process::Worker(worker) => worker.spec(wall),
+            Process::Follower(follower) => follower.spec(&self.deployment, wall),
             Process::Ingress(ingress) => Ok(ingress.spec()),
             Process::Control(control) => Ok(control.spec()),
         }
@@ -193,6 +229,7 @@ impl Process {
         let (listen, advertise_host) = match self {
             Self::Node(node) => (node.peer, &node.advertise_host),
             Self::Worker(worker) => (worker.listen, &worker.advertise_host),
+            Self::Follower(follower) => (follower.peer, &follower.advertise_host),
             Self::Control(control) => (control.listen, &control.advertise_host),
             Self::Ingress(ingress) => (ingress.listen, &None),
         };
@@ -256,6 +293,42 @@ impl NodeProcess {
             local_compaction: self.local_compaction,
             agent,
             history_policy: rtdb_cell::records::HistoryPolicy::default(),
+        }) })
+    }
+}
+
+impl FollowerProcess {
+    /// The keepers' sizing this follower reads hints at.
+    pub fn scale(&self) -> Result<Scale> {
+        let defaults = Scale::default();
+        let node_buckets = match self.node_buckets {
+            Some(buckets) => NonZeroUsize::new(buckets).ok_or_else(|| invalid("nodeBuckets must be positive"))?,
+            None => defaults.node_buckets,
+        };
+        Ok(Scale {
+            node_buckets,
+            witness_reuse: self.witness_reuse_ms.map_or(defaults.witness_reuse, Duration::from_millis),
+        })
+    }
+
+    /// The follower's process spec, under `deployment`'s keepers. It writes nothing, so its log limits bound no quota
+    /// of its own.
+    pub fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec> {
+        let configuration = NodeConfiguration::from_engine(self.engine.clone(), wall)?;
+        let allocation_limit_bytes = self.memory_limit_bytes.unwrap_or(usize::MAX);
+        let memory = configuration.execution_memory(allocation_limit_bytes)?;
+        let defaults = AgentOptions::default();
+        let admission = AdmissionOptions::for_memory(memory.limit_bytes() as u64);
+        Ok(ProcessSpec { role: Role::Follower(FollowerSections {
+            configuration, allocation_limit_bytes, memory,
+            limits: CellLimits::from_quiet_ms(deployment.keepers().quiet_ms, 0, 0),
+            scale: self.scale()?,
+            peer: self.peer,
+            advertise_host: self.advertise_host.clone(),
+            zone: self.zone.clone().unwrap_or_else(|| defaults.zone.clone()),
+            cache_dir: self.cache.clone(),
+            member_ttl: self.member_ttl_secs.map_or(defaults.member_ttl, Duration::from_secs),
+            max_followed: self.max_followed.unwrap_or(admission.max_followed),
         }) })
     }
 }

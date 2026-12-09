@@ -28,6 +28,7 @@ pub enum Role {
     Worker(WorkerSections),
     Ingress(IngressSections),
     Control(ControlSections),
+    Follower(FollowerSections),
 }
 
 impl Role {
@@ -38,6 +39,7 @@ impl Role {
             Self::Worker(_) => "worker",
             Self::Ingress(_) => "ingress",
             Self::Control(_) => "control",
+            Self::Follower(_) => "follower",
         }
     }
 }
@@ -85,6 +87,32 @@ pub struct WorkerSections {
     pub peer_cache: Option<SocketAddr>,
     /// How long the worker's member record stays fresh before expiry.
     pub member_ttl: Duration,
+}
+
+/// A read follower's sections: it serves the pool reads its pool's nodes relay to it, from databases it follows and
+/// never writes.
+pub struct FollowerSections {
+    /// The serving engine's and storage domain's settings.
+    pub configuration: NodeConfiguration,
+    /// The follower's allocation limit.
+    pub allocation_limit_bytes: usize,
+    /// The follower's execution memory, shared by the serving engine and its followed databases.
+    pub memory: Arc<MemoryBudget>,
+    /// The cell's log limits; `limits.quiet_ms()` is the keepers' own `q`.
+    pub limits: CellLimits,
+    /// The log tier's sizing.
+    pub scale: Scale,
+    /// Where the follower accepts its pool's nodes' relayed reads.
+    pub peer: SocketAddr,
+    /// The address peers use when the listener binds on all interfaces.
+    pub advertise_host: Option<String>,
+    /// The follower's zone, advertised in its member record.
+    pub zone: String,
+    pub cache_dir: PathBuf,
+    /// How long the follower's member record stays fresh before expiry.
+    pub member_ttl: Duration,
+    /// How many databases the follower follows at once, the least recently read dropped first.
+    pub max_followed: usize,
 }
 
 /// The edge's sections: a stateless layer-4 SNI splice that holds no node certificate.

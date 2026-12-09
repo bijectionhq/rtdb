@@ -28,6 +28,7 @@ pub enum Providers {
     Worker(WorkerProviders),
     Ingress(IngressProviders),
     Control(ControlProviders),
+    Follower(FollowerProviders),
 }
 
 impl Providers {
@@ -38,6 +39,7 @@ impl Providers {
             Self::Worker(_) => "worker",
             Self::Ingress(_) => "ingress",
             Self::Control(_) => "control",
+            Self::Follower(_) => "follower",
         }
     }
 }
@@ -80,6 +82,34 @@ pub struct WorkerProviders {
     /// The network transport port.
     pub network: Arc<dyn Network>,
     /// The worker's observation sinks.
+    pub observers: Observers,
+}
+
+/// A read follower's port handles: the log tier it follows databases through, the storage domain it reads them from
+/// with a shared key service (never a retirement: it disposes of nothing), and the key-home services its serving
+/// engine and grant-root follower open. It holds no source credentials: it runs no source.
+pub struct FollowerProviders {
+    pub effects: Effects,
+    pub identity: NodeIdentity,
+    /// How the identity's certificate stays current.
+    pub certification: Certification,
+    /// The cell's register space; the control records, keeper hints and Logkeeper heads live in it.
+    pub registers: RegisterSpace,
+    /// The process's keeper port and its placement source.
+    pub log: KeeperBoundary,
+    /// Verifies the keepers' fence certificates.
+    pub keeper_verifier: Arc<dyn IdentityVerifier>,
+    /// Where the log client keeps each segment's data key.
+    pub segment_keys: Arc<dyn SegmentKeys>,
+    /// The pool's storage domain objects and shared key service.
+    pub storage: StorageMedia,
+    /// The pool's due-ticket signing keys, which the grant-root follower opens.
+    pub due_keys: DueSigningKeys,
+    /// The pool's session-state keys: a relayed read's session state opens under the pool's key.
+    pub session_state: SessionStateKeys,
+    /// The network transport port.
+    pub network: Arc<dyn Network>,
+    /// The follower's observation sinks.
     pub observers: Observers,
 }
 

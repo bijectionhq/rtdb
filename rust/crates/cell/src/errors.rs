@@ -5,6 +5,8 @@ use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, 
 pub const ACCESS_DENIED: Code = Code::new("rtdb.auth/access-denied", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const ACT_ANSWER: Code = Code::new("rtdb.multi/act-answer", Kind::Fault(FaultKind::Internal));
 pub const ACT_OUTCOME: Code = Code::new("rtdb.multi/act-outcome", Kind::Unavailable(UnavailableKind::Unavailable));
+/// A read follower was asked to collect or erase its storage domain, which only the writing node does.
+pub const READ_ONLY_DOMAIN: Code = Code::new("rtdb.multi/read-only-domain", Kind::Unsupported);
 pub const ADAPTER_ACCESS: Code = Code::new("rtdb.multi/adapter-access", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const ADVERTISE: Code = Code::new("rtdb.multi/advertise", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ANCHOR_UNPLACED: Code = Code::new("rtdb.place/anchor-unplaced", Kind::Fault(FaultKind::Internal));

@@ -1,7 +1,7 @@
 #![recursion_limit = "256"]
 
-//! The RTDB cell processes (SPEC §6.1, SPEC r4 §3.3): `rtdb run --config FILE` runs the node, worker, ingress (the
-//! edge) or control process its configuration document names, plus the operator's requests: `admin` to the control
+//! The RTDB cell processes (SPEC §6.1, SPEC r4 §3.3): `rtdb run --config FILE` runs the node, worker, read follower,
+//! ingress (the edge) or control process its configuration document names, plus the operator's requests: `admin` to the control
 //! process, and `move` and `drain` to one node, each sent over the peer protocol, and `grant-root` to the control
 //! process over `rtdb.admin.v1`, all under a certificate of the cell's control pool (task role `rtdb.<cell>.control`).
 //!
@@ -102,13 +102,13 @@ async fn run(arguments: Vec<String>) -> Result<()> {
     }
 }
 
-/// `run`: the process the document names, on the deployment it names. Every role (`node`, `worker`, `ingress`,
-/// `control`) dispatches through `rtdb_deploy::providers::providers` and `rtdb_host::assemble::assemble`. Only a local
+/// `run`: the process the document names, on the deployment it names. Every role (`node`, `worker`, `follower`,
+/// `ingress`, `control`) dispatches through `rtdb_deploy::providers::providers` and `rtdb_host::assemble::assemble`. Only a local
 /// cell's processes take the ready-file handshake.
 async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> Result<()> {
     let config = arguments.config()?;
     let ready = local_ready_file(arguments, &config)?;
-    if config.is_local() && matches!(config.process, Process::Node(_) | Process::Control(_)) {
+    if config.is_local() && matches!(config.process, Process::Node(_) | Process::Follower(_) | Process::Control(_)) {
         use rtdb_host::host_effects::{install_logging, process_environment};
         use rtdb_host::logging::{LogConfig, LogOutput};
         install_logging(LogConfig::from_environment(process_environment())?, LogOutput::Stderr)?;
@@ -150,6 +150,11 @@ fn ready_payload(process: &Process, addresses: &Addresses) -> serde_json::Value 
         Process::Control(_) => serde_json::json!({
             "format": LOCAL_PROCESS_PROTOCOL,
             "control": addresses.peer,
+        }),
+        Process::Follower(_) => serde_json::json!({
+            "format": LOCAL_PROCESS_PROTOCOL,
+            "peer": addresses.peer,
+            "node": addresses.node,
         }),
         Process::Worker(_) | Process::Ingress(_) => serde_json::json!({
             "format": LOCAL_PROCESS_PROTOCOL,

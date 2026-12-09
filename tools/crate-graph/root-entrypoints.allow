@@ -219,6 +219,7 @@ rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn network	Builds on
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn new	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn providers	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn worker_providers	Builds one cell's shared memory media and each process's providers over them (Pass O).
+rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn follower_providers	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	struct MemoryMedia	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/metric_export/azure.rs	impl Azure > fn open	Connects a concrete metrics sink to the host exporter.
 rtdb-host	rust/crates/host/src/metric_export/cloudwatch.rs	impl CloudWatch > fn open	Connects a concrete metrics sink to the host exporter.
@@ -256,6 +257,7 @@ rtdb-host	rust/crates/host/src/providers.rs	struct NodeProviders	Assembles a pro
 rtdb-host	rust/crates/host/src/providers.rs	struct Observers	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	struct StorageMedia	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/providers.rs	struct WorkerProviders	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/providers.rs	struct FollowerProviders	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/resources.rs	fn default_source_kinds	Opens the concrete storage, key or ingestion providers for assembly.
 rtdb-host	rust/crates/host/src/resources.rs	fn source_kinds	Opens the concrete storage, key or ingestion providers for assembly.
 rtdb-host	rust/crates/host/src/resources.rs	struct KeyHomeMedia	Opens the concrete storage, key or ingestion providers for assembly.
@@ -288,6 +290,7 @@ rtdb-host	rust/crates/host/src/spec.rs	struct IngressSections	Assembles a proces
 rtdb-host	rust/crates/host/src/spec.rs	struct NodeSections	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/spec.rs	struct ProcessSpec	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/spec.rs	struct WorkerSections	Assembles a process from its role's spec and its providers (Pass O).
+rtdb-host	rust/crates/host/src/spec.rs	struct FollowerSections	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/tls.rs	fn from_pem_identity	Loads or selects TLS material for host listeners.
 rtdb-host	rust/crates/host/src/tls.rs	fn load	Loads or selects TLS material for host listeners.
 rtdb-host	rust/crates/host/src/tracing.rs	impl TraceExportHandle > fn close	Installs, drives or tears down the host tracing exporter.

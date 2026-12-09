@@ -234,6 +234,8 @@ entity FollowedRead {
     -- A followed read is admitted under the caller's capability scope: the capability's pool, its coverage of the
     -- database, and, for a call bound to a writer epoch, the epoch and Standing the database's own head names now.
     -- The check reads only the database's log, never a seat, so a process that seats no writer admits the same reads.
+    -- A read relayed by a pool node to its read follower (ReadFollowerPlacement in control-plane) is admitted and answered
+    -- the same way at the follower: a follower behind min_cut refuses BasisAhead through the relay.
     min_cut: Integer
     scope_read_a_seat: Boolean
     applied_cut: Integer

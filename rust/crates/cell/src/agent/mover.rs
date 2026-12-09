@@ -11,6 +11,10 @@ use crate::{decide::Outcome, peer::{self, Answer, Dialer, NodeRef, Request, Verd
 use super::{NodePresence, residency::{InUse, Residency, WakeKind, not_held}};
 
 const TAKEOVER_WITHIN: Duration = Duration::from_secs(30);
+/// How long a read waits for a follower to accept its relay before it tries the next one.
+const FOLLOWER_DIAL_WITHIN: Duration = Duration::from_secs(2);
+/// How many of a database's placed followers a read tries before this node serves it itself.
+const FOLLOWER_TRIES: usize = 2;
 
 pub enum AdapterOrigin {
     Client { proof: rtdb_crypto::ConnectionProof, remote: Option<SocketAddr> },
@@ -27,6 +31,8 @@ pub struct Mover {
     residency: Arc<Residency>,
     presence: Arc<NodePresence>,
     dialer: Dialer,
+    /// Dials the followers reads are relayed to.
+    followers: Dialer,
     pace: Duration,
     exit: CancellationToken,
 }
@@ -38,6 +44,7 @@ impl Mover {
     ) -> Result<Self> {
         Ok(Self {
             residency, presence, exit,
+            followers: Dialer::new(identity.clone(), FOLLOWER_DIAL_WITHIN, Arc::clone(&wall))?,
             dialer: Dialer::new(identity, TAKEOVER_WITHIN, Arc::clone(&wall))?,
             wall,
             pace: Duration::from_secs(1) / drain_per_second.max(1),
@@ -77,6 +84,30 @@ impl Mover {
             Verdict::Moved { pool, route_generation } => Err(Anomaly::moved(pool.as_str(), route_generation.0)),
             _ => Err(not_held()),
         }
+    }
+
+    /// The peer relay to a follower the pool places `db_id`'s reads on, best placed first: a live, undrained follower
+    /// of this pool that accepts the relay. `None` when the pool's view names no follower or none accepts; this node
+    /// then serves the read from its own followed handle.
+    pub async fn read_follower(
+        &self, db_id: DatabaseId, proof: rtdb_crypto::ConnectionProof, remote: Option<SocketAddr>,
+    ) -> Option<Box<dyn peer::Transport>> {
+        let view = self.presence.membership().pool(self.residency.seats().pool())?;
+        let now = crate::wall_millis(self.wall.as_ref());
+        let placed = view.followers(&Db(db_id.uuid()).to_string(), now, None);
+        for candidate in placed.into_iter().take(FOLLOWER_TRIES) {
+            let follower = candidate.key.node.as_str();
+            match self.followers.request(candidate.record.addr(), &Request::Adapter { proof, client_addr: remote }).await {
+                Ok((Answer::AdapterReady, stream, peer))
+                    if peer.scope.same_pool(&self.followers.identity().scope()) && peer.node.to_string() == follower =>
+                {
+                    return Some(Box::new(stream));
+                }
+                Ok((answer, ..)) => tracing::warn!(%db_id, follower, ?answer, "A follower refused a relayed read"),
+                Err(error) => tracing::warn!(%db_id, follower, code = %error.code, "A follower did not accept a relayed read"),
+            }
+        }
+        None
     }
 
     pub async fn move_to(&self, db_id: DatabaseId, node: &str) -> Result<()> {

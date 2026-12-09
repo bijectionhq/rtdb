@@ -15,6 +15,8 @@ pub(crate) const DEPLOYMENT_ADMIN_PRINCIPAL: Code = Code::new("rtdb/deployment-a
 pub(crate) const DISK_CACHE: Code = Code::new("rtdb.server/disk-cache", Kind::Unavailable(UnavailableKind::Unavailable));
 pub(crate) const DUPLICATE_REMOTE_ALIAS: Code = Code::new("rtdb.host/duplicate-remote-alias", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const EXPORT_SIZE: Code = Code::new("rtdb.metrics/export-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
+/// A read follower was asked for a write or a change feed, which stay on the database's writer.
+pub(crate) const FOLLOWER_READS_ONLY: Code = Code::new("rtdb.host/follower-reads-only", Kind::Unsupported);
 pub(crate) const FORMAT: Code = Code::new("rtdb.logging/format", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const HANDSHAKE: Code = Code::new("rtdb.jobs/handshake", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const HEALTH_INVALID_CONFIG: Code = Code::new("rtdb.health/invalid-config", Kind::Incorrect(IncorrectKind::Invalid));

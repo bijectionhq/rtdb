@@ -815,6 +815,17 @@ pub enum MemberRole {
     Control {
         addr: String,
     },
+    /// A read follower: it writes no database and holds no writer key. The pool's nodes relay the reads of a database
+    /// to its followers by rendezvous over them (`PoolView::followers`), and it answers at an admitted cut at or above
+    /// the read's min cut. Change feeds and writes stay on the database's writer.
+    Follower {
+        addr: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cache: Option<String>,
+        #[serde(default)]
+        schemas: rtdb_history::admission::AdvertisedSchemas,
+        draining: bool,
+    },
 }
 
 /// Self-owned member record keyed at `member/<node>` (`ControlFamily::Member`, no `alias/`).
@@ -836,7 +847,7 @@ pub struct MemberRecord {
 impl MemberRecord {
     pub fn rank_id(&self) -> &str {
         match &self.role {
-            MemberRole::Node { cache, .. } | MemberRole::Worker { cache, .. } => {
+            MemberRole::Node { cache, .. } | MemberRole::Worker { cache, .. } | MemberRole::Follower { cache, .. } => {
                 cache.as_deref().unwrap_or(self.node.as_str())
             }
             MemberRole::Control { .. } => self.node.as_str(),
@@ -845,7 +856,9 @@ impl MemberRecord {
 
     pub fn schemas(&self) -> Option<&rtdb_history::admission::AdvertisedSchemas> {
         match &self.role {
-            MemberRole::Node { schemas, .. } | MemberRole::Worker { schemas, .. } => Some(schemas),
+            MemberRole::Node { schemas, .. } | MemberRole::Worker { schemas, .. } | MemberRole::Follower { schemas, .. } => {
+                Some(schemas)
+            }
             MemberRole::Control { .. } => None,
         }
     }
@@ -867,6 +880,20 @@ impl MemberRecord {
         matches!(&self.role, MemberRole::Worker { draining: false, .. } if self.expires_at_millis > now_millis)
     }
 
+    /// Whether this member is a live, undrained follower that reads `required_schemas`: a read may be relayed to it.
+    pub fn is_follower(
+        &self,
+        now_millis: i64,
+        required_schemas: Option<&rtdb_history::admission::AdmittedSchemas>,
+    ) -> bool {
+        matches!(
+            &self.role,
+            MemberRole::Follower { schemas, draining: false, .. }
+                if self.expires_at_millis > now_millis
+                    && required_schemas.is_none_or(|admitted| schemas.reads_admitted(admitted))
+        )
+    }
+
     pub fn writer_key(&self) -> Option<[u8; 32]> {
         match &self.role {
             MemberRole::Node { writer_key, .. } => Some(*writer_key),
@@ -876,21 +903,27 @@ impl MemberRecord {
 
     pub fn addr(&self) -> &str {
         match &self.role {
-            MemberRole::Node { addr, .. } | MemberRole::Worker { addr, .. } | MemberRole::Control { addr } => addr,
+            MemberRole::Node { addr, .. }
+            | MemberRole::Worker { addr, .. }
+            | MemberRole::Follower { addr, .. }
+            | MemberRole::Control { addr } => addr,
         }
     }
 
     pub fn draining(&self) -> bool {
         match &self.role {
-            MemberRole::Node { draining, .. } | MemberRole::Worker { draining, .. } => *draining,
+            MemberRole::Node { draining, .. } | MemberRole::Worker { draining, .. } | MemberRole::Follower { draining, .. } => {
+                *draining
+            }
             MemberRole::Control { .. } => false,
         }
     }
 
-    /// The load placement weighs: a node's advertised utilization; a worker or control member takes no placement.
+    /// The load placement weighs: a node's or a follower's advertised utilization; a worker or control member takes no
+    /// placement.
     pub fn utilization(&self) -> f64 {
         match &self.role {
-            MemberRole::Node { .. } => self.utilization,
+            MemberRole::Node { .. } | MemberRole::Follower { .. } => self.utilization,
             MemberRole::Worker { .. } | MemberRole::Control { .. } => 0.0,
         }
     }
@@ -898,7 +931,7 @@ impl MemberRecord {
     pub fn peer_cache(&self) -> Option<&str> {
         match &self.role {
             MemberRole::Node { peer_cache, .. } | MemberRole::Worker { peer_cache, .. } => peer_cache.as_deref(),
-            MemberRole::Control { .. } => None,
+            MemberRole::Control { .. } | MemberRole::Follower { .. } => None,
         }
     }
 

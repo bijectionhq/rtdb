@@ -21,15 +21,16 @@ Usage: rtdb --build-info\n\
        rtdb source-credential --config FILE --name NAME --credential-file FILE\n\
        rtdb due-signing-key --config FILE --cell CELL --pool POOL --version N\n\
        rtdb iam-policy cell|pool\n\n\
-`run` runs the process its configuration document names: a node, worker, ingress (the edge) or control process, on\n\
-the deployment the same document names, cloud or local. The document is YAML:\n\
+`run` runs the process its configuration document names: a node, worker, read follower, ingress (the edge) or control\n\
+process, on the deployment the same document names, cloud or local. The document is YAML:\n\
   deployment: {cloud: {trust, identity: {issued: {url}} | {certificate: {certificate, privateKey}}, registers: {bucket,\n\
     prefix}, keepers: {zones, quietMs}, domain, objects: {s3 | azure | gcs: ...}, keys: {primaryBucket, replicaBucket,\n\
     kmsKeyArn, replicaKmsKeyArn}}}\n\
     or {local: {directory, trust, identity: {certificate, privateKey}, keepers, domain, keys: {directory}}}\n\
-  process: {node: {peer, cache, quotaBytes, maxRecordBytes, ...}} | {worker: {listen, ...}} | {ingress: {cell, listen,\n\
-    ...}} | {control: {listen, ...}}\n\
-A node's and a worker's `engine` mapping holds their serving-engine settings. A local cell's processes listen on\n\
+  process: {node: {peer, cache, quotaBytes, maxRecordBytes, ...}} | {worker: {listen, ...}} | {follower: {peer, cache,\n\
+    ...}} | {ingress: {cell, listen, ...}} | {control: {listen, ...}}\n\
+A follower serves the reads its pool's nodes relay to it; writes and change feeds stay on the database's writer.\n\
+A node's, a worker's and a follower's `engine` mapping holds their serving-engine settings. A local cell's processes listen on\n\
 loopback; only they take --ready-file (written once the process serves) and --parent-stdin (stop when stdin closes).\n\
 A node places segments on the keepers that advertise themselves under hint/<cell>/ in the registers; keepers.quietMs is\n\
 the keepers' writer silence q, and keepers.zones the cell's keeper zones, where a node reads their hints.\n\
@@ -137,6 +138,18 @@ mod tests {
         for retired in ["node", "worker", "ingress", "control"] {
             assert!(parsed(retired, &[]).is_err(), "{retired} runs through `run`");
         }
+    }
+
+    #[test]
+    fn a_retired_follower_flag_is_refused_by_name_with_no_alias() {
+        for command in ["run", "admin", "move", "drain"] {
+            let refused = parsed(command, &["--native-follower"]).err().unwrap();
+            assert_eq!(refused.code, "rtdb.cli/usage", "{command}");
+            assert!(refused.message.as_deref().unwrap_or_default().starts_with(&format!("Unknown {command} option --native-follower")), "{refused:?}");
+        }
+        let refused = parsed("node", &["--multi", "--native-follower"]).err().unwrap();
+        assert!(refused.message.as_deref().unwrap_or_default().starts_with("Unknown command node"), "{refused:?}");
+        assert!(HELP.contains("{follower: {peer, cache"), "a follower runs through `run --config`");
     }
 
     #[test]

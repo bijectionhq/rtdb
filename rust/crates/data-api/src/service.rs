@@ -48,7 +48,7 @@ use tonic::{
 use tonic_prost::ProstCodec;
 use tower::Service;
 
-use crate::adapter::{AdapterIngress, Call, ReadCall, Reading, WriteCall, WriterPurpose, WriterTarget};
+use crate::adapter::{AdapterIngress, Call, ReadCall, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget};
 
 /// The largest request or reply message the service decodes or encodes.
 pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
@@ -293,22 +293,22 @@ impl DataService {
         }
     }
 
-    /// The call bound to the database it reads: through pool ingress, a reader of it; otherwise this node's catalog
-    /// attachment.
-    async fn reader(&self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>) -> Result<(ReadCall, Held), Status> {
+    /// Where a read runs: through pool ingress, a followed reader of the database here, or relayed to the follower the
+    /// pool places its reads on; otherwise this node's catalog attachment.
+    async fn reader(&self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>) -> Result<Placed<ReadCall>, Status> {
         self.admit(admitted, name, Right::Read)?;
         let (database, held) = match self.ingress() {
-            Some(ingress) => {
-                let reader = ingress.reader(name, admitted.principal()).await.map_err(pre)?;
-                (Reading::Reader(reader), Held { _ingress: None, _active: None })
-            }
+            Some(ingress) => match ingress.reader(name, admitted.principal(), admitted.origin()).await.map_err(pre)? {
+                ReaderTarget::Local(reader) => (Reading::Reader(reader), Held { _ingress: None, _active: None }),
+                ReaderTarget::Peer(peer) => return Ok(Placed::Peer(peer)),
+            },
             None => {
                 let (database, held) = self.attachment(admitted, name, None)?;
                 (Reading::Catalog(database), held)
             }
         };
         let call = self.unbound(admitted, writer_epoch).bind(database, Right::Read).map_err(pre)?;
-        Ok((call, held))
+        Ok(Placed::Here(call, held))
     }
 
     /// Where a writer call runs: through pool ingress, on the writer's node (this one, or relayed), woken for `purpose`;
@@ -338,9 +338,12 @@ impl DataService {
 
     async fn read(&self, request: Request<proto::ReadRequest>) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         let admitted = Admitted::of(&request)?;
-        let body = request.into_inner();
+        let (request_metadata, _, body) = request.into_parts();
         let charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        let (reading, held) = self.reader(&admitted, &body.database, body.writer_epoch).await?;
+        let (reading, held) = match self.reader(&admitted, &body.database, body.writer_epoch).await? {
+            Placed::Here(reading, held) => (reading, held),
+            Placed::Peer(peer) => return self.relay_read(admitted, peer, request_metadata, body).await,
+        };
         let database = reading.database().clone();
         let bound = reading.database_id();
         // The verb yields one checked page per reply. Its custody view goes to the same reply.
@@ -475,6 +478,20 @@ impl DataService {
         let forwarded = futures::stream::once(std::future::ready(first)).chain(rest);
         let replies = relayed_reply(run(&admitted, client.changes(relayed(&metadata, forwarded)), RefusalEffect::NotApplied).await)?;
         let replies: Replies<proto::ChangesReply> = Box::pin(replies.into_inner().map(move |reply| {
+            let _admitted = &admitted;
+            reply.map_err(|error| status_from_external(error, RefusalEffect::NotApplied))
+        }));
+        Ok(Response::new(replies))
+    }
+
+    /// Relays a read to the follower the pool placed its database's reads on. The follower answers at its admitted cut
+    /// at or above the read's min cut, or refuses `rtdb/basis-ahead`; either answer comes back unchanged.
+    async fn relay_read(
+        &self, admitted: Admitted, peer: Box<dyn rtdb_cell::peer::Transport>, metadata: MetadataMap, body: proto::ReadRequest,
+    ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
+        let mut client = relay(peer).await?;
+        let replies = relayed_reply(run(&admitted, client.read(relayed(&metadata, body)), RefusalEffect::NotApplied).await)?;
+        let replies: Replies<proto::ReadReply> = Box::pin(replies.into_inner().map(move |reply| {
             let _admitted = &admitted;
             reply.map_err(|error| status_from_external(error, RefusalEffect::NotApplied))
         }));

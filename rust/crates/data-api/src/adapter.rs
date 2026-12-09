@@ -44,9 +44,19 @@ pub enum WriterPurpose {
 pub trait AdapterIngress: Debug + Send + Sync {
     fn pool(&self) -> &str;
 
-    async fn reader(&self, name: &str, principal: &Principal) -> rtdb_value::error::Result<Arc<Attachment>>;
+    /// Where a typed read of `name` is served: here, from a followed handle, or relayed to the follower the pool
+    /// places the database's reads on. A relayed read (`origin.relayed`) is always served where it arrives.
+    async fn reader(&self, name: &str, principal: &Principal, origin: RequestOrigin) -> rtdb_value::error::Result<ReaderTarget>;
 
     async fn writer(&self, name: &str, principal: &Principal, origin: RequestOrigin, purpose: WriterPurpose) -> rtdb_value::error::Result<WriterTarget>;
+}
+
+/// Where a typed read runs.
+pub enum ReaderTarget {
+    /// On this member, from the followed handle of the database.
+    Local(Arc<Attachment>),
+    /// On the follower the pool placed the database's reads on, over the peer relay.
+    Peer(Box<dyn rtdb_cell::peer::Transport>),
 }
 
 pub enum WriterTarget {

@@ -33,7 +33,7 @@ use rtdb_blob::Tag;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
-use crate::rank::{Candidate, K, MemberKey, order, placement_order};
+use crate::rank::{Candidate, K, MemberKey, follower_order, order, placement_order};
 
 pub mod agent;
 pub(crate) mod gossip;
@@ -162,6 +162,8 @@ pub struct PoolView {
     node_positions: BTreeMap<NodeId, usize>,
     repair_expiry: RingExpiry,
     pub(crate) workers: Vec<MemberRecord>,
+    /// The pool's read followers, every one the summary leases, sorted by ring key.
+    followers: Vec<Candidate>,
     cache_zones: BTreeMap<String, CachePeers>,
 }
 
@@ -241,19 +243,22 @@ impl PoolView {
         }
         let mut nodes = Vec::new();
         let mut workers = Vec::new();
+        let mut followers = Vec::new();
         for record in &records {
-            if record.is_node() {
-                nodes.push(Candidate::of(record.clone()));
-            } else if matches!(record.role, crate::records::MemberRole::Worker { .. }) {
-                workers.push(record.clone());
+            match record.role {
+                crate::records::MemberRole::Node { .. } => nodes.push(Candidate::of(record.clone())),
+                crate::records::MemberRole::Worker { .. } => workers.push(record.clone()),
+                crate::records::MemberRole::Follower { .. } => followers.push(Candidate::of(record.clone())),
+                crate::records::MemberRole::Control { .. } => {}
             }
         }
         nodes.sort_unstable_by(|a, b| a.key.cmp(&b.key));
+        followers.sort_unstable_by(|a, b| a.key.cmp(&b.key));
         let node_positions = nodes.iter().enumerate().map(|(index, candidate)| (candidate.key.node.clone(), index)).collect();
         let repair_expiry = RingExpiry::new(&nodes);
         Ok(Self {
             version: summary.version, tag, summary: Arc::new(summary), adverts, log, records, nodes, node_positions,
-            repair_expiry, workers, cache_zones,
+            repair_expiry, workers, followers, cache_zones,
         })
     }
 
@@ -331,6 +336,12 @@ impl PoolView {
         placement_order(key, self.clockwise(key).take(K).cloned().collect(), now, schemas)
     }
 
+    /// The followers a read of `key` is relayed to, best first: every live, undrained follower that reads `schemas`,
+    /// placed by rendezvous weighted by headroom. Empty when the pool has none, and the reading node serves the read.
+    pub fn followers(&self, key: &str, now: Millis, schemas: Option<&AdmittedSchemas>) -> Vec<Candidate> {
+        follower_order(key, &self.followers, now, schemas)
+    }
+
     pub(crate) fn affinity_rank(&self, key: &str, now: Millis) -> Vec<Candidate> {
         order(key, self.clockwise(key).take(K).cloned().collect(), now, None)
     }
@@ -391,6 +402,11 @@ impl PoolView {
                 self.workers.iter()
                     .filter(|worker| worker.expires_at_millis > now)
                     .filter_map(MemberRecord::schemas),
+            )
+            .chain(
+                self.followers.iter()
+                    .filter(|follower| follower.record.expires_at_millis > now)
+                    .filter_map(|follower| follower.record.schemas()),
             );
         admitted.eligible_advertised(candidate, unexpired)
     }
@@ -690,6 +706,53 @@ mod tests {
 
     fn view(refresh_by: Millis, members: Vec<MemberRecord>) -> PoolView {
         PoolView::published(1, 0, refresh_by, members)
+    }
+
+    fn follower(node: &str, draining: bool, expires_at: Millis, utilization: f64) -> MemberRecord {
+        MemberRecord {
+            node: NodeId::new(node),
+            instance: Default::default(),
+            zone: "z".into(),
+            role: MemberRole::Follower { addr: format!("{node}:1"), cache: None, schemas: Default::default(), draining },
+            expires_at_millis: expires_at,
+            utilization,
+        }
+    }
+
+    #[test]
+    fn a_database_s_reads_are_placed_on_live_undrained_followers_by_rendezvous() {
+        let node = MemberRecord {
+            node: NodeId::new("writer"),
+            instance: Default::default(),
+            zone: "z".into(),
+            role: MemberRole::Node {
+                writer_key: [1; 32], addr: "writer:1".into(), peer_cache: None, cache: None, schemas: Default::default(),
+                draining: false,
+            },
+            expires_at_millis: 100,
+            utilization: 0.0,
+        };
+        let members = vec![
+            node, follower("f1", false, 100, 0.0), follower("f2", false, 100, 0.0), follower("f3", false, 100, 0.0),
+            follower("drained", true, 100, 0.0), follower("expired", false, 5, 0.0),
+        ];
+        let placed = view(1_000, members.clone()).followers("db", 10, None);
+        let names: Vec<&str> = placed.iter().map(|candidate| candidate.key.node.as_str()).collect();
+        assert_eq!(names.len(), 3, "{names:?}");
+        assert!(names.iter().all(|name| ["f1", "f2", "f3"].contains(name)), "nodes, drained and expired followers take no reads: {names:?}");
+        assert_eq!(view(1_000, members.clone()).followers("db", 10, None), placed, "placement is stable");
+
+        let without_first: Vec<_> = members.iter().filter(|member| member.node.as_str() != names[0]).cloned().collect();
+        let replaced = view(1_000, without_first).followers("db", 10, None);
+        assert_eq!(replaced, placed[1..].to_vec(), "losing a follower never reorders the others");
+
+        let saturated: Vec<_> = members.iter().cloned().map(|mut member| {
+            if member.node.as_str() == names[0] { member.utilization = 1.0; }
+            member
+        }).collect();
+        let deferred = view(1_000, saturated).followers("db", 10, None);
+        assert_eq!(deferred.last().unwrap().key.node.as_str(), names[0], "a saturated follower is placed last");
+        assert!(view(1_000, Vec::new()).followers("db", 10, None).is_empty(), "with no follower the node serves the read");
     }
 
     #[test]

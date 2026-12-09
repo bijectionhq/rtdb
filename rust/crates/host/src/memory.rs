@@ -23,7 +23,7 @@ use rtdb_value::error::{Anomaly, Result};
 use tokio_rustls::rustls::pki_types::CertificateDer;
 
 use crate::providers::{
-    Certification, ControlProviders, DomainMedia, IngressProviders, Keys, NodeProviders, Observers, OpenedObjects,
+    Certification, ControlProviders, FollowerProviders, DomainMedia, IngressProviders, Keys, NodeProviders, Observers, OpenedObjects,
     Providers, StorageMedia, WorkerProviders,
 };
 use crate::resources::KeyHomeMedia;
@@ -184,6 +184,37 @@ impl MemoryMedia {
             certification,
             registers: self.registers.clone(),
             storage,
+            network: Arc::clone(&self.network) as Arc<dyn Network>,
+            observers: Observers::logged(),
+        }))
+    }
+
+    /// The port handles of one read follower of `pool`: a fresh identity, the shared registers, a keeper boundary
+    /// presenting that identity's key, and the shared storage domain with a shared key service (no retirement).
+    pub async fn follower_providers(&self, pool: &str) -> Result<Providers> {
+        let (identity, certification) = self.issue_identity(pool).await?;
+        let keeper_pool = PoolId::new(pool).ok_or_else(|| Anomaly::from_code(crate::errors::MEMORY_POOL_NAME, format!("{pool} is not a pool name")))?;
+        let log = self.ports.boundary(identity.key().digest(), KeeperNodeId(identity.node().as_uuid().as_u128()), keeper_pool);
+        let scope = identity.scope();
+        let root = StorageRoot::parse(&format!("data/{MEMORY_DOMAIN}"))?;
+        let (opened, _retirement) = self.objects.open_with_retirement(&root)?;
+        let storage = StorageMedia {
+            domain: self.key_home.domain().clone(),
+            objects: OpenedObjects { opened, retirement: None },
+            keys: Keys::Shared(Arc::new(self.keys.clone())),
+            keyrings: self.key_home.keyrings(&scope).await?,
+        };
+        Ok(Providers::Follower(FollowerProviders {
+            effects: self.effects.clone(),
+            identity,
+            certification,
+            registers: self.registers.clone(),
+            log,
+            keeper_verifier: self.ports.verifier(),
+            segment_keys: self.key_home.segment_keys().await?,
+            storage,
+            due_keys: self.key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
+            session_state: self.key_home.session_state_keys(scope.cell.as_str(), scope.pool.as_str())?,
             network: Arc::clone(&self.network) as Arc<dyn Network>,
             observers: Observers::logged(),
         }))

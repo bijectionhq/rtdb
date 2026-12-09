@@ -10,8 +10,8 @@ use rtdb_cell::registers::Registers;
 use rtdb_effects::{Effects, Monotonic, WallClock, WallTime, deadline_tick};
 use rtdb_host::KeyHomeMedia;
 use rtdb_host::providers::{
-    Certification, ControlProviders, DomainMedia, IngressProviders, Keys, NodeProviders, Observers, OpenedObjects,
-    Providers, StorageMedia, WorkerProviders,
+    Certification, ControlProviders, DomainMedia, FollowerProviders, IngressProviders, Keys, NodeProviders, Observers,
+    OpenedObjects, Providers, StorageMedia, WorkerProviders,
 };
 use rtdb_identity::{Certificate, IdentityPort, NodeIdentity, NodeKey, Policy, PoolAddress, Renewal, Standing, Trust};
 use rtdb_log::keeper::Scale;
@@ -32,13 +32,14 @@ pub use keepers::{KeeperTransport, keeper_zones};
 mod tests;
 
 /// Opens only the providers `process` requires over `deployment` (Pass O §3.1, §3.3): a node opens keepers, storage
-/// domain with key retirement and client TLS; a worker opens storage with a shared key service and no retirement;
-/// ingress opens only the cell CA's trust anchors and registers (no node identity); control opens a control-pool
+/// domain with key retirement and client TLS; a worker opens storage with a shared key service and no retirement; a
+/// read follower opens keepers and storage with a shared key service and no retirement; ingress opens only the cell CA's trust anchors and registers (no node identity); control opens a control-pool
 /// identity and registers.
 pub async fn providers(deployment: &Deployment, process: &Process, effects: Effects) -> Result<Providers> {
     match process {
         Process::Node(node) => node_providers(deployment, node.scale()?, effects).await,
         Process::Worker(_) => worker_providers(deployment, effects).await,
+        Process::Follower(follower) => follower_providers(deployment, follower.scale()?, effects).await,
         Process::Ingress(_) => ingress_providers(deployment, effects).await,
         Process::Control(_) => control_providers(deployment, effects).await,
     }
@@ -91,6 +92,40 @@ pub async fn worker_providers(deployment: &Deployment, effects: Effects) -> Resu
         identity,
         certification,
         registers,
+        storage,
+        network,
+        observers: Observers::logged(),
+    }))
+}
+
+/// A read follower's providers over `deployment`: its identity, the cell's registers, a keeper boundary presenting that
+/// identity, the storage domain's objects with a shared key service (no key retirement, no provider retirement
+/// handle), and the key home's due-signing and session-state keys. `scale` is the share of the keepers' hints the
+/// follower reads.
+pub async fn follower_providers(deployment: &Deployment, scale: Scale, effects: Effects) -> Result<Providers> {
+    let (identity, certification) = identity(deployment, &effects).await?;
+    let registers = register_store(deployment, &effects).await?;
+    let key_home = key_home(deployment).await?;
+    let segment_keys = key_home.segment_keys().await?;
+    let zones = keeper_zones(deployment.keepers().zones.iter().cloned())?;
+    let (log, transport) = keepers::open(&identity, registers.clone(), scale, zones, &effects)?;
+    if let Certification::Renewed(renewal) = &certification {
+        renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| transport.renew(renewed)));
+    }
+    let scope = identity.scope();
+    let storage = worker_storage_media(deployment, &key_home, &scope, &effects).await?;
+    let keeper_verifier = keepers::verifier(identity.trust());
+    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new());
+    Ok(Providers::Follower(FollowerProviders {
+        effects,
+        due_keys: key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
+        session_state: key_home.session_state_keys(scope.cell.as_str(), scope.pool.as_str())?,
+        identity,
+        certification,
+        registers,
+        log,
+        keeper_verifier,
+        segment_keys,
         storage,
         network,
         observers: Observers::logged(),

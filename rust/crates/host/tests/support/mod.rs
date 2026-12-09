@@ -9,7 +9,7 @@ use std::sync::Arc;
 use rtdb_effects::deterministic::{Consultation, DeterministicEffects, FaultPlan, ProcessIdentity, Seed, TraceEntry};
 use rtdb_host::memory::MemoryMedia;
 use rtdb_host::providers::{
-    ControlProviders, DomainMedia, IngressProviders, Keys, NodeProviders, OpenedObjects, Providers, StorageMedia,
+    ControlProviders, DomainMedia, FollowerProviders, IngressProviders, Keys, NodeProviders, OpenedObjects, Providers, StorageMedia,
     WorkerProviders,
 };
 use rtdb_log::CellLimits;
@@ -82,6 +82,27 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
                 certification,
                 registers: registers.faulty(consultation.clone(), process.clone()),
                 storage,
+                network: Arc::new(FaultyNetwork::new(network, consultation.clone(), process)) as Arc<dyn Network>,
+                observers,
+            })
+        }
+        Providers::Follower(FollowerProviders {
+            effects, identity, certification, registers, log, keeper_verifier, segment_keys, storage, due_keys,
+            session_state, network, observers,
+        }) => {
+            let KeeperBoundary { port, placement } = log;
+            let storage = decorate_storage(storage, consultation, &process);
+            Providers::Follower(FollowerProviders {
+                effects,
+                identity,
+                certification,
+                registers: registers.faulty(consultation.clone(), process.clone()),
+                log: KeeperBoundary::new(Arc::new(FaultyKeepers::new(ArcKeeperPort(port), consultation.clone(), process.clone())), placement),
+                keeper_verifier,
+                segment_keys,
+                storage,
+                due_keys,
+                session_state,
                 network: Arc::new(FaultyNetwork::new(network, consultation.clone(), process)) as Arc<dyn Network>,
                 observers,
             })

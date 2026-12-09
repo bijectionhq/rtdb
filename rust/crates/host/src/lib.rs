@@ -6,7 +6,8 @@
 //! are `rtdb-cell`'s; the edge's splice, the node's client front and its peer relay are `rtdb-edge`'s.
 //!
 //! Processes (SPEC §6.1, r4 §3.3): `node` (the agent, the relay and the serving engine), `worker` (compaction jobs),
-//! `ingress` (the edge: a stateless layer-4 SNI splice) and `control` (the admin API and `route/`). One [`driver::HostDriver`] supervises each
+//! `follower` (pool reads its pool's nodes relay to it), `ingress` (the edge: a stateless layer-4 SNI splice) and
+//! `control` (the admin API and `route/`). One [`driver::HostDriver`] supervises each
 //! process; a host process embeds a node by attaching a database through its [`handle::HostHandle`].
 #![recursion_limit = "256"]
 
@@ -28,6 +29,8 @@ pub mod spec;
 pub mod process;
 #[cfg(feature = "hosted")]
 mod worker;
+#[cfg(feature = "hosted")]
+mod follower;
 #[cfg(feature = "hosted")]
 mod jobs;
 #[cfg(feature = "hosted")]

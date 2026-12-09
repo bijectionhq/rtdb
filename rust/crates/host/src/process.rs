@@ -149,6 +149,37 @@ pub(crate) fn worker_jobs(
     )))
 }
 
+/// The opener of the storage domain over `media` for a read follower, which reads the domain's databases and never
+/// writes, collects or disposes of them: it takes `Keys::Shared` and no provider retirement handle, as a worker does,
+/// and its reclaim follows successors and refuses to collect ([`rtdb_cell::ReadOnlyReclaim`]). With `cache`, the
+/// follower's disk cache, its immutable objects are read from that cache before storage.
+pub(crate) fn follower_opener(
+    configuration: &NodeConfiguration, media: StorageMedia, memory: &Arc<MemoryBudget>,
+    cache: Option<&Arc<DiskCache>>, effects: &rtdb_effects::Effects, seat: PoolSeat<'_>,
+    parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
+) -> Result<DatabaseOpener> {
+    let StorageMedia { domain, objects, keys, keyrings } = media;
+    let Keys::Shared(keys) = keys else {
+        return Err(Anomaly::from_code(crate::errors::KEY_RETIREMENT_ROLE, "A read follower never disposes of key series and takes only a shared key service"));
+    };
+    let OpenedObjects { opened, retirement } = objects;
+    if retirement.is_some() {
+        return Err(Anomaly::from_code(crate::errors::KEY_RETIREMENT_ROLE, "A read follower never deletes objects and takes no provider retirement handle"));
+    }
+    let opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
+    let ports = rtdb_cell::databases::pool_ports(seat.registers, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
+    Ok(DatabaseOpener::new(OpenerParts {
+        domain,
+        units: opened.units,
+        keys,
+        settings: opened.settings,
+        parent_roots,
+        incidents: Arc::default(),
+        reclaim: Arc::new(rtdb_cell::ReadOnlyReclaim::new()),
+        ports,
+    }))
+}
+
 /// A storage domain's units opened at its provider leaf, its reclaim registers in the provider's `RegisterSpace` (Pass L
 /// §3.1), never the unit store, which refuses a key outside its families, and the settings its databases open with.
 struct OpenedDomain {
@@ -253,15 +284,18 @@ impl PoolAdapter {
 impl rtdb_data_api::AdapterIngress for PoolAdapter {
     fn pool(&self) -> &str { &self.pool }
 
-    async fn reader(&self, name: &str, principal: &rtdb_auth::Principal) -> Result<Arc<rtdb_session::serving::Attachment>> {
+    /// A client's read goes to the follower the pool places its database's reads on; a relayed read, or one whose pool
+    /// has no follower that accepts it, is served here from this node's followed handle.
+    async fn reader(
+        &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_session::admission::origin::RequestOrigin,
+    ) -> Result<rtdb_data_api::ReaderTarget> {
         let agent = self.agent()?;
         let reads = agent.residency().reads();
         let db_id = reads.admit(name, principal.user_id()).await?;
-        let feed_key = reads.feed_key(db_id).await?;
-        Ok(Arc::new(
-            rtdb_session::serving::Attachment::new(reads.reader(db_id).await?, Arc::clone(&self.memory))
-                .with_capability_scope(self.pool.clone(), feed_key),
-        ))
+        if !origin.relayed && let Some(follower) = agent.mover().read_follower(db_id, origin.proof, origin.remote).await {
+            return Ok(rtdb_data_api::ReaderTarget::Peer(follower));
+        }
+        Ok(rtdb_data_api::ReaderTarget::Local(followed_attachment(reads, db_id, &self.pool, &self.memory).await?))
     }
 
     async fn writer(
@@ -287,6 +321,17 @@ impl rtdb_data_api::AdapterIngress for PoolAdapter {
     }
 }
 
+/// The serving attachment of `db_id`'s followed handle, scoped to the capabilities of `pool` that cover its birth feed key.
+pub(crate) async fn followed_attachment(
+    reads: &rtdb_cell::pool_reads::PoolReads, db_id: rtdb_value::coord::DatabaseId, pool: &str, memory: &Arc<MemoryBudget>,
+) -> Result<Arc<rtdb_session::serving::Attachment>> {
+    let feed_key = reads.feed_key(db_id).await?;
+    Ok(Arc::new(
+        rtdb_session::serving::Attachment::new(reads.reader(db_id).await?, Arc::clone(memory))
+            .with_capability_scope(pool.to_owned(), feed_key),
+    ))
+}
+
 struct PoolPgwire(rtdb_pgwire::ServerHandle);
 impl PgwireIngress for PoolPgwire {
     fn client(&self, stream: tokio_rustls::server::TlsStream<tokio::net::TcpStream>, remote: SocketAddr) -> Result<()> {
@@ -294,7 +339,7 @@ impl PgwireIngress for PoolPgwire {
     }
 }
 
-struct PoolFlight(rtdb_flight_sql::ServerHandle);
+pub(crate) struct PoolFlight(pub(crate) rtdb_flight_sql::ServerHandle);
 
 impl FlightIngress for PoolFlight {
     fn client(&self, stream: tokio_rustls::server::TlsStream<tokio::net::TcpStream>, remote: SocketAddr) -> Result<()> {
@@ -349,7 +394,7 @@ const SESSION_STATE_KEY: u32 = 1;
 
 /// The pool's session-state keyring (Pass N §3.4): its key staged in the domain's key home, so every node of the pool
 /// seals and opens portable session state under the same key.
-async fn session_state_keyring(
+pub(crate) async fn session_state_keyring(
     keys: &rtdb_unit_store::crypt::session_state::SessionStateKeys,
 ) -> Result<rtdb_session::portable::SessionStateKeyring> {
     let key = keys.stage(SESSION_STATE_KEY).await.map_err(|error| Anomaly::from_code(crate::errors::KEY_HOME, format!("The pool's session-state key does not open: {error}")))?;

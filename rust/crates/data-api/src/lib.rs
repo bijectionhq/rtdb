@@ -10,6 +10,6 @@ pub mod service;
 pub(crate) mod test_support;
 pub mod errors;
 
-pub use adapter::{AdapterIngress, WriterPurpose, WriterTarget};
+pub use adapter::{AdapterIngress, ReaderTarget, WriterPurpose, WriterTarget};
 pub use decode::{DecodedDatabaseId, DecodedTable};
 pub use service::{DataRoutes, DataService, MAX_MESSAGE_BYTES, PoolData};
