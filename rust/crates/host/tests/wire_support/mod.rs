@@ -53,6 +53,13 @@ impl Running {
         Self::start_with_services(config, authentication, |_| {}).await
     }
     pub async fn start_with_services(config: ServerConfig, authentication: AuthConfig, configure: impl FnOnce(&mut NodeServices)) -> Self {
+        Self::start_with_roots(config, authentication, None, configure).await
+    }
+    /// A server whose startups admit capability chains under `roots`.
+    pub async fn start_with_roots(
+        config: ServerConfig, authentication: AuthConfig, roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
+        configure: impl FnOnce(&mut NodeServices),
+    ) -> Self {
         let clock = TickClock(Arc::new(AtomicI64::new(1_000_000)));
         let cell = PlacedCell::new({
             let clock = clock.clone();
@@ -72,7 +79,7 @@ impl Running {
         node.attach_multi("xtdb".to_owned(), Arc::clone(&multi), placement, permit).await.unwrap();
         let keyring = rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x57; 32]));
         let sessions = rtdb_session::host::SessionHost::new(node.clone(), Arc::new(keyring));
-        let (server, driver) = ServerDriver::bind(config, sessions, auth).await.unwrap(); let server_task = tokio::spawn(driver.run());
+        let (server, driver) = ServerDriver::bind(config, sessions, auth, roots).await.unwrap(); let server_task = tokio::spawn(driver.run());
         Self { node, node_task, server, server_task, multi, clock, _cell: cell }
     }
 

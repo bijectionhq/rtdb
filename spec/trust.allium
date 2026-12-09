@@ -252,6 +252,17 @@ rule NodePresentsItsOwnIdentityToClients {
         node.client_listener.presents = node.identity.current_certificate
 }
 
+rule ChainNeedsNoLoginRule {
+    -- A capability chain is authority, not a login: on pgwire (`rtdb.capability_chain`) and Flight SQL (`x-rtdb-capability-chain`) it is admitted under the node's trust roots against the key the connection proved, whether or not `authn` has a rule matching the connection.
+    -- With no matching rule, or a rule that only names an account, the principal is key-only; a matched rule whose method proves an account makes that account the chain's bearer, and a matched rule whose method fails refuses the connection.
+    -- A node whose `authn` has no users and no rules therefore admits exactly the chains of its pool's registered roots and nothing else.
+    when: ChainLoginRequested(connection, chain, rule)
+    requires: connection.proved_key != null and chain.leaf.subject_key == connection.proved_key and chain.root in connection.node.pool.roots
+
+    ensures:
+        connection.principal.authority = "capability"
+}
+
 rule NodeIdentityRenewsBeforeTheCaLimit {
     -- A node or worker certificate lives T_cert (24 hours), inside the short-lived CA's 7-day limit.
     -- Renewal is over the same key; a renewed chain that changes the key or the names, ends earlier, or is not valid now is refused.

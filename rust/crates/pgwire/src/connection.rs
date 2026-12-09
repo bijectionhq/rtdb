@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use rtdb_auth::{Authenticator, Method, MethodOutcome, PlainMethod};
+use rtdb_auth::{Authenticator, Method, MethodOutcome, PlainMethod, TrustRootLookup};
 use rtdb_crypto::ConnectionProof;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::session::Session;
@@ -39,6 +39,7 @@ pub(crate) struct ConnectionDriver {
     proof: ConnectionProof,
     host: SessionHost,
     auth: Arc<Authenticator>,
+    roots: Option<Arc<dyn TrustRootLookup>>,
     config: Arc<ServerConfig>,
     registry: Arc<CancellationRegistry>,
     cancellation: CancellationToken,
@@ -54,6 +55,7 @@ impl ConnectionDriver {
         proof: ConnectionProof,
         host: SessionHost,
         auth: Arc<Authenticator>,
+        roots: Option<Arc<dyn TrustRootLookup>>,
         config: Arc<ServerConfig>,
         registry: Arc<CancellationRegistry>,
         cancellation: CancellationToken,
@@ -69,6 +71,7 @@ impl ConnectionDriver {
             proof,
             host,
             auth,
+            roots,
             config,
             registry,
             cancellation,
@@ -92,6 +95,7 @@ impl ConnectionDriver {
                     self.proof,
                     &self.host,
                     &self.auth,
+                    self.roots.as_deref(),
                     &self.config,
                     &self.registry,
                     &self.cancellation,
@@ -207,6 +211,7 @@ async fn startup(
     mut proof: ConnectionProof,
     host: &SessionHost,
     auth: &Arc<Authenticator>,
+    roots: Option<&dyn TrustRootLookup>,
     config: &ServerConfig,
     registry: &CancellationRegistry,
     cancellation: &CancellationToken,
@@ -343,7 +348,7 @@ async fn startup(
                 };
                 let principal = match (parsed.capability_chain.as_deref(), proved_principal) {
                     (None, Some(principal)) => principal,
-                    (chain, _) => auth.admit_login(outcome, chain, proof, None, host.node().now()).await?,
+                    (chain, _) => auth.admit_login(outcome, chain, proof, roots, host.node().now()).await?,
                 };
                 let mut session = host.node().session(database, principal)?;
                 let mut startup_params = parsed.opaque_gucs;

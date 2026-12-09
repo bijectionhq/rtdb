@@ -2499,3 +2499,138 @@ async fn closing_a_statement_closes_only_portals_bound_from_that_registration() 
     running.stop().await;
 }
 
+
+#[derive(Debug)]
+struct FixedRoots(Arc<rtdb_trust::trust_roots::TrustRootFreshness>);
+
+#[async_trait::async_trait]
+impl rtdb_auth::TrustRootLookup for FixedRoots {
+    async fn roots_for(&self, _: &str, _: &str, _: u64) -> Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
+        Ok(Arc::clone(&self.0))
+    }
+}
+
+/// A TLS pgwire startup that carries `rtdb.capability_chain` over a connection whose client certificate proved the
+/// chain's leaf key, against a node whose `authn` is a user list with no users and no rules (a multi cell's nodes).
+async fn chain_startup(registered_seed: u8, present_key: bool) -> Vec<(u8, Vec<u8>)> {
+    use tokio_rustls::rustls::{self, pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, pem::PemObject}};
+    use rtdb_crypto::{ConnectionProof, PublicKey, signed::Signed};
+    use rtdb_trust::{
+        capability::{Chain, Coverage, DUE_TICKET_MICROS, Leaf, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition},
+        trust_roots::TrustRootFreshness,
+    };
+    use rtdb_value::{names::{CellName, PoolName, RootId}, timestamp::Timestamp};
+
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let certificate = CertificateDer::from_pem_slice(include_bytes!("wire_fixtures/xtdb.example.com.crt")).unwrap();
+    let key = PrivateKeyDer::from_pem_slice(include_bytes!("wire_fixtures/xtdb.example.com.key")).unwrap();
+    let tls = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider)).with_safe_default_protocol_versions().unwrap()
+        .with_client_cert_verifier(rtdb_tls::validation::optional_client_possession(&provider))
+        .with_single_cert(vec![certificate.clone()], key).unwrap();
+    let issuer = PoolSigner::new(1, &[0x31; 32]);
+    let registered = PoolSigner::new(1, &[registered_seed; 32]);
+    let root = RootId::try_from("client-issuer".to_owned()).unwrap();
+    let ceiling = RootCeiling { coverage: Coverage::Pool, rights: RightSet::only(Right::Read).with(Right::Write) };
+    let set = RootSet::genesis().apply(RootTransition::Register {
+        id: root.clone(),
+        ceiling,
+        rule: RootRule::Single { key: PublicKey::from_spki(registered.slot().key().spki()).unwrap() },
+    }).unwrap();
+    let authentication = AuthConfig::UserList { users: Default::default(), rules: Vec::new(), grants: Default::default() };
+    let monotonic = rtdb_effects::system::monotonic();
+    let freshness = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+    freshness.install(set, monotonic.now());
+    let running = Running::start_with_roots(
+        ServerConfig { transport: rtdb_pgwire::ListenerTransport::Tls(Arc::new(tls)), ..Default::default() },
+        authentication, Some(Arc::new(FixedRoots(freshness))), |_| {},
+    ).await;
+
+    let client_key = rcgen::KeyPair::generate().unwrap();
+    let client_certificate = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap().self_signed(&client_key).unwrap();
+    let ConnectionProof::Keyed(holder) = ConnectionProof::from_x509_der(client_certificate.der()).unwrap() else { panic!("a certificate proves a key") };
+    let leaf = Leaf {
+        cell: CellName::try_from("cell".to_owned()).unwrap(),
+        pool: PoolName::try_from("pool".to_owned()).unwrap(),
+        root: RootRef::Operator(root),
+        root_version: 1,
+        parent_digest: [0; 32],
+        subject_key: holder,
+        coverage: Coverage::Pool,
+        rights: RightSet::only(Right::Read),
+        expires_at: Timestamp(running.node.now().0 + DUE_TICKET_MICROS),
+        access: None,
+    };
+    let signed = Signed::sign(&leaf, &issuer).unwrap();
+    let chain = Chain::single_leaf(leaf.cell.clone(), leaf.pool.clone(), leaf.root.clone(), 1, signed).unwrap();
+
+    let builder = rustls::ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap()
+        .dangerous().with_custom_certificate_verifier(Arc::new(PinnedCertificate(certificate)));
+    let client = if present_key {
+        let der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(client_key.serialize_der()));
+        builder.with_client_auth_cert(vec![client_certificate.der().clone()], der).unwrap()
+    } else {
+        builder.with_no_client_auth()
+    };
+    let mut socket = TcpStream::connect(running.server.address()).await.unwrap();
+    socket.write_all(&[0, 0, 0, 8, 4, 210, 22, 47]).await.unwrap();
+    assert_eq!(socket.read_u8().await.unwrap(), b'S');
+    let mut socket = tokio_rustls::TlsConnector::from(Arc::new(client)).connect(ServerName::try_from("xtdb.example.com").unwrap(), socket).await.unwrap();
+    let mut startup = 196608i32.to_be_bytes().to_vec();
+    startup.extend_from_slice(b"user\0workload\0database\0xtdb\0rtdb.capability_chain\0");
+    startup.extend_from_slice(&cstring(&chain.encode_base64url()));
+    startup.push(0);
+    socket.write_i32(startup.len() as i32 + 4).await.unwrap();
+    socket.write_all(&startup).await.unwrap();
+    async fn receive<S: tokio::io::AsyncRead + Unpin>(socket: &mut S) -> (u8, Vec<u8>) {
+        let tag = socket.read_u8().await.unwrap();
+        let length = socket.read_i32().await.unwrap();
+        let mut bytes = vec![0; (length - 4) as usize];
+        socket.read_exact(&mut bytes).await.unwrap();
+        (tag, bytes)
+    }
+    let frames = tokio::time::timeout(Duration::from_secs(10), async {
+        let mut frames = Vec::new();
+        loop {
+            let frame = receive(&mut socket).await;
+            let done = frame.0 == b'Z' || frame.0 == b'E';
+            frames.push(frame);
+            if done { break; }
+        }
+        if frames.last().is_some_and(|frame| frame.0 == b'Z') {
+            let query = cstring("SELECT 42 AS n");
+            socket.write_u8(b'Q').await.unwrap();
+            socket.write_i32(query.len() as i32 + 4).await.unwrap();
+            socket.write_all(&query).await.unwrap();
+            socket.flush().await.unwrap();
+            loop {
+                let frame = receive(&mut socket).await;
+                let ready = frame.0 == b'Z';
+                frames.push(frame);
+                if ready { break; }
+            }
+        }
+        frames
+    }).await.unwrap();
+    drop(socket);
+    running.stop().await;
+    frames
+}
+
+#[tokio::test]
+async fn a_chain_from_a_registered_root_logs_in_on_a_node_with_no_authn_rules() {
+    let frames = chain_startup(0x31, true).await;
+    assert!(!frames.iter().any(|frame| frame.0 == b'E'), "{:?}", frames.iter().map(|frame| String::from_utf8_lossy(&frame.1).into_owned()).collect::<Vec<_>>());
+    assert_eq!(rows(&frames[frames.len() - 4..]), vec![vec![Some(b"42".to_vec())]]);
+}
+
+#[tokio::test]
+async fn a_chain_on_a_connection_that_proved_no_key_is_refused() {
+    let frames = chain_startup(0x31, false).await;
+    assert_eq!(frames.last().unwrap().0, b'E');
+}
+
+#[tokio::test]
+async fn a_chain_from_an_unregistered_root_is_refused() {
+    let frames = chain_startup(0x32, true).await;
+    assert_eq!(frames.last().unwrap().0, b'E');
+}

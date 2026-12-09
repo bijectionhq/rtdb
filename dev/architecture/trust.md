@@ -35,3 +35,7 @@ The pool's `assignment` root's maximum scope is the pool.
 Every link of a chain under it carries an access field (Read 1, Write 2, Shape 4, Recover 8), appended to the signed link as a tenth CBOR element, never wider than its parent's.
 `rtdb_trust::access::Access` narrows the leaf's rights per verb: Read keeps reads and feeds, Write keeps appends and handoff, Shape keeps feeds of the assigned interval, forks and splits, and Recover keeps lifecycle Create, Fork, Restore and Drop.
 A feed-key interval leaf admits a database request only when the named database's birth feed key lies inside it.
+
+## Chain admission
+
+pgwire and Flight SQL admit a chain under the node's trust roots whether or not `authn` has a rule for the connection, so a node whose `authn` names no account admits exactly the chains of its pool's registered roots.

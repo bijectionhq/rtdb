@@ -204,7 +204,12 @@ impl ServerDriver {
                     pending_connections: settings.connections, read_only, transport,
                     gateway_listener: true, ..Default::default() };
                 configuration.parameters.insert("timezone".into(), timezone.clone());
-                let (handle, driver) = rtdb_pgwire::ServerDriver::without_listener(configuration, sessions.clone(), auth.clone())?;
+                // A chain in a startup's `rtdb.capability_chain` is admitted under the same trust roots as Flight SQL's.
+                #[cfg(feature = "multi")]
+                let roots = config.trust_roots.clone();
+                #[cfg(not(feature = "multi"))]
+                let roots = None;
+                let (handle, driver) = rtdb_pgwire::ServerDriver::without_listener(configuration, sessions.clone(), auth.clone(), roots)?;
                 registrations.push(metrics.register_provider(handle.metrics_provider()?)?);
                 if read_only { addresses.read_only_pgwire = Some(handle.address()); } else { addresses.pgwire = Some(handle.address()); }
                 let accept = AcceptLoop::new(

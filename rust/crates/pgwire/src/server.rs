@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::net::SocketAddr;
 use std::time::Duration;
 use std::sync::{Arc, Mutex, Weak};
-use rtdb_auth::Authenticator;
+use rtdb_auth::{Authenticator, TrustRootLookup};
 use rtdb_crypto::ConnectionProof;
 use rtdb_session::host::SessionHost;
 use rtdb_value::error::{Anomaly, Result};
@@ -24,6 +24,7 @@ pub async fn serve<S>(
     proof: ConnectionProof,
     host: SessionHost,
     auth: Arc<Authenticator>,
+    roots: Option<Arc<dyn TrustRootLookup>>,
     config: Arc<ServerConfig>,
     cancellation: CancellationToken,
 ) -> Result<()>
@@ -43,6 +44,7 @@ where
         proof,
         host,
         auth,
+        roots,
         config,
         registry,
         cancellation,
@@ -185,28 +187,30 @@ impl rtdb_observe::CatalogMetrics for ConnectionMetrics {
     }
 }
 
-pub struct ServerDriver { listener: Option<TcpListener>, pooled: mpsc::Receiver<PendingConnection>, config: Arc<ServerConfig>, host: SessionHost, auth: Arc<Authenticator>, shutdown: CancellationToken, status: watch::Sender<ServerStatus>, registry: Arc<CancellationRegistry> }
+pub struct ServerDriver { listener: Option<TcpListener>, pooled: mpsc::Receiver<PendingConnection>, config: Arc<ServerConfig>, host: SessionHost, auth: Arc<Authenticator>, roots: Option<Arc<dyn TrustRootLookup>>, shutdown: CancellationToken, status: watch::Sender<ServerStatus>, registry: Arc<CancellationRegistry> }
 impl ServerDriver {
-    pub async fn bind(config: ServerConfig, host: SessionHost, auth: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
+    /// `roots` are the cell's trust roots a capability chain in a startup's `rtdb.capability_chain` is admitted under;
+    /// without them, a chain is refused (Pass M §3.1, N-7).
+    pub async fn bind(config: ServerConfig, host: SessionHost, auth: Arc<Authenticator>, roots: Option<Arc<dyn TrustRootLookup>>) -> Result<(ServerHandle, Self)> {
         if config.maximum_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() { return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "PostgreSQL capacities and authentication timeout must be positive")); }
         let listener = TcpListener::bind(config.address).await.map_err(network)?;
         let address = listener.local_addr().map_err(network)?;
-        Ok(Self::with_listener(config, address, Some(listener), host, auth))
+        Ok(Self::with_listener(config, address, Some(listener), host, auth, roots))
     }
     /// Builds a PostgreSQL server driven solely by accepted connections pushed via [`ServerHandle::serve_connection`]
     /// or [`ServerHandle::accept_pool_client`] (used when `rtdb-host`'s `AcceptLoop` owns the listener).
-    pub fn without_listener(config: ServerConfig, host: SessionHost, auth: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
+    pub fn without_listener(config: ServerConfig, host: SessionHost, auth: Arc<Authenticator>, roots: Option<Arc<dyn TrustRootLookup>>) -> Result<(ServerHandle, Self)> {
         if config.maximum_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() { return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "PostgreSQL capacities and authentication timeout must be positive")); }
         let address = config.address;
-        Ok(Self::with_listener(config, address, None, host, auth))
+        Ok(Self::with_listener(config, address, None, host, auth, roots))
     }
-    fn with_listener(config: ServerConfig, address: SocketAddr, listener: Option<TcpListener>, host: SessionHost, auth: Arc<Authenticator>) -> (ServerHandle, Self) {
+    fn with_listener(config: ServerConfig, address: SocketAddr, listener: Option<TcpListener>, host: SessionHost, auth: Arc<Authenticator>, roots: Option<Arc<dyn TrustRootLookup>>) -> (ServerHandle, Self) {
         let shutdown = host.node().cancellation().child_token();
         let (status, receiver) = watch::channel(ServerStatus::default());
         let (pooled_tx, pooled) = mpsc::channel(config.maximum_connections.saturating_add(config.pending_connections).max(16));
         let registry = Arc::new(CancellationRegistry { slots: Mutex::new(BTreeMap::new()), observer: host.execution_observer() });
         let handle = ServerHandle { address, shutdown: shutdown.clone(), status: receiver, memory: Arc::clone(host.memory()), registry: Arc::downgrade(&registry), pooled: pooled_tx };
-        (handle, Self { listener, pooled, config: Arc::new(config), host, auth, shutdown, status, registry })
+        (handle, Self { listener, pooled, config: Arc::new(config), host, auth, roots, shutdown, status, registry })
     }
     /// Request shutdown through the handle, then await this future through every connection join.
     pub async fn run(mut self) -> Result<()> {
@@ -219,7 +223,7 @@ impl ServerDriver {
             while tasks.len() < self.config.maximum_connections {
                 let Some((stream, address, encrypted, proof)) = pending.pop_front() else { break; };
                 let Some(process) = next_process.checked_add(1) else { failure = Some(Anomaly::from_code(crate::errors::PROCESS_ID, "PostgreSQL connection identifier exhausted")); break 'accept; }; next_process = process;
-                let connection = crate::connection::ConnectionDriver::new(next_process, stream, address, encrypted, proof, self.host.clone(), Arc::clone(&self.auth), Arc::clone(&self.config), Arc::clone(&self.registry), cancellation.child_token(), draining.clone());
+                let connection = crate::connection::ConnectionDriver::new(next_process, stream, address, encrypted, proof, self.host.clone(), Arc::clone(&self.auth), self.roots.clone(), Arc::clone(&self.config), Arc::clone(&self.registry), cancellation.child_token(), draining.clone());
                 tasks.spawn(connection.run());
             }
             state.active_connections = tasks.len(); state.pending_connections = pending.len(); self.status.send_replace(state.clone());
