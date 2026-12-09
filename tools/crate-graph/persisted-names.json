@@ -1315,6 +1315,7 @@
    "rtdb.xtdb-wire/allocation-overflow",
    "rtdb.xtdb-wire/clojure-form",
    "rtdb.xtdb-wire/invalid-transit",
+   "rtdb.xtdb-wire/json-parse",
    "rtdb.xtdb-wire/key-fn",
    "rtdb.xtdb-wire/link",
    "rtdb.xtdb-wire/path",

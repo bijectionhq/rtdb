@@ -160,7 +160,7 @@ impl TransitCodec {
 }
 
 fn size_error() -> Anomaly {
-    Anomaly::fault("rtdb.xtdb-wire/allocation-overflow", "Transit allocation exceeds addressable memory")
+    Anomaly::from_code(crate::errors::ALLOCATION_OVERFLOW, "Transit allocation exceeds addressable memory")
 }
 
 fn decode_msgpack_shaped(bytes: &[u8], memory: &Arc<MemoryBudget>, shape: Shape) -> RtdbResult<DecodedTransit> {

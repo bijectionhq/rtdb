@@ -29,15 +29,15 @@ impl TransitRefusal {
     pub fn into_anomaly(self) -> Anomaly {
         let message = self.to_string();
         match self {
-            Self::ClojureForm => Anomaly::unsupported("rtdb.xtdb-wire/clojure-form", message),
-            Self::Throwable => Anomaly::unsupported("rtdb.xtdb-wire/throwable", message),
-            Self::Link => Anomaly::unsupported("rtdb.xtdb-wire/link", message),
-            Self::TxKey => Anomaly::unsupported("rtdb.xtdb-wire/tx-key", message),
-            Self::Path => Anomaly::unsupported("rtdb.xtdb-wire/path", message),
-            Self::KeyFn => Anomaly::unsupported("rtdb.xtdb-wire/key-fn", message),
-            Self::UnknownTag(_) => Anomaly::unsupported("rtdb.xtdb-wire/unknown-tag", message),
-            Self::UnsupportedMapKey => Anomaly::unsupported("rtdb.xtdb-wire/unsupported-map-key", message),
-            Self::Malformed(_) => Anomaly::incorrect("rtdb.xtdb-wire/invalid-transit", message),
+            Self::ClojureForm => Anomaly::from_code(crate::errors::CLOJURE_FORM, message),
+            Self::Throwable => Anomaly::from_code(crate::errors::THROWABLE, message),
+            Self::Link => Anomaly::from_code(crate::errors::LINK, message),
+            Self::TxKey => Anomaly::from_code(crate::errors::TX_KEY, message),
+            Self::Path => Anomaly::from_code(crate::errors::PATH, message),
+            Self::KeyFn => Anomaly::from_code(crate::errors::KEY_FN, message),
+            Self::UnknownTag(_) => Anomaly::from_code(crate::errors::UNKNOWN_TAG, message),
+            Self::UnsupportedMapKey => Anomaly::from_code(crate::errors::UNSUPPORTED_MAP_KEY, message),
+            Self::Malformed(_) => Anomaly::from_code(crate::errors::INVALID_TRANSIT, message),
         }
     }
 }

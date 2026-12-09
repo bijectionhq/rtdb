@@ -10,6 +10,7 @@ pub mod codec;
 pub mod interval;
 pub mod refusal;
 pub mod wire;
+pub mod errors;
 
 pub use arrow_json::{write_arrow_batch_json, write_arrow_json, write_arrow_row_json};
 pub use codec::{DecodedTransit, TransitCodec};
