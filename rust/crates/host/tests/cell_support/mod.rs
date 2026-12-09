@@ -299,7 +299,7 @@ impl Cell {
         config.fresh_deadline = Duration::from_secs(3);
         if let Some(lifetime) = options.segment_lifetime { config.segment_lifetime = lifetime; }
         if let Some(records) = options.max_segment_records { config.max_segment_records = records; }
-        let (home, kms) = self.key_home().await?;
+        let (home, _, kms) = self.key_home().await?;
         let segment_keys = Arc::new(CreatedKeys {
             home: keyhome::SegmentKeys::new(home, kms),
             created: Arc::clone(&self.created_keys),
@@ -367,7 +367,7 @@ impl Cell {
     /// K_S of `segment` of `db` under `pool`'s KEK, read through the key home's segment-key client
     /// (`keyhome::SegmentKeys`, a fresh one with nothing cached) from `keys/e2e/db/<db>/seg/<segment>`.
     pub async fn segment_key(&self, pool: &str, db: Db, segment: SegmentId) -> Result<SegmentKey> {
-        let (home, kms) = self.key_home().await?;
+        let (home, _, kms) = self.key_home().await?;
         match keyhome::SegmentKeys::new(home, kms).segment_key(pool, db.0.as_u128(), segment.0).await {
             Ok(key) => Ok(SegmentKey::Present(key)),
             Err(keyhome::Error::Punctured) => Ok(SegmentKey::Retired),
@@ -465,7 +465,7 @@ impl Cell {
         let cell = CellId::new(CELL).expect("a valid cell name");
         let pool = PoolId::new(pool).ok_or_else(|| Anomaly::from_code(POOL_2, "not a pool name"))?;
         let port: Arc<dyn KeeperPort> = self.keepers.port([0xE2; 32], KeeperNodeId(0), cell.clone(), pool.clone());
-        let (home, kms) = self.key_home().await?;
+        let (home, _, kms) = self.key_home().await?;
         let log = logkeeper::Log::new(
             port, self.head_registers(), Arc::new(keyhome::SegmentKeys::new(home, kms)),
             logkeeper::KeeperSet::new(self.keepers.members()), cell.clone(), pool.clone(), LogConfig::new(Q),
@@ -484,8 +484,8 @@ impl Cell {
     ) -> Result<(DatabaseOpener, Arc<rtdb_cell::DomainCollection>, Arc<rtdb_maintenance::jobs::DomainJobs>, Arc<UnitKeyrings>)> {
         let domain = rtdb_unit_store::crypt::StorageDomain::new(DOMAIN)?;
         let keys = rtdb_unit_store::crypt::BucketKeyService::files(domain.clone(), self.key_files.0.clone()).await?;
-        let (home, kms) = self.key_home().await?;
-        let keyrings = Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::clone(&home), Arc::clone(&kms)))));
+        let (home, copies, kms) = self.key_home().await?;
+        let keyrings = Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::clone(&home), Arc::clone(&kms))), copies));
         let (units, _, objects) = self.open_objects(Arc::clone(&keyrings));
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let lineage_secrets = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
@@ -553,16 +553,15 @@ impl Cell {
     }
 
     /// The domain's key home over the cell's key files, as each node opens it: segment keys and lineage secrets alike.
-    async fn key_home(&self) -> Result<(Arc<keyhome::KeyHome>, Arc<dyn keyhome::Kms>)> {
+    async fn key_home(&self) -> Result<(Arc<keyhome::KeyHome>, rtdb_keys::recovery_copies::KeyringCopies, Arc<dyn keyhome::Kms>)> {
         let key_home = |error: keyhome::Error| Anomaly::from_code(KEY_HOME, error.to_string());
         let root = &self.key_files.0;
         let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::FileKms::open(root.join("kms.key")).map_err(key_home)?);
-        let home = Arc::new(keyhome::KeyHome::open(
-            DOMAIN,
-            Arc::new(keyhome::FileKeyBucket::new("primary", root.join("primary"))),
-            Arc::new(keyhome::FileKeyBucket::new("secondary", root.join("secondary"))),
-        ).await.map_err(key_home)?);
-        Ok((home, kms))
+        let primary: Arc<dyn keyhome::KeyBucket> = Arc::new(keyhome::FileKeyBucket::new("primary", root.join("primary")));
+        let secondary: Arc<dyn keyhome::KeyBucket> = Arc::new(keyhome::FileKeyBucket::new("secondary", root.join("secondary")));
+        let copies = rtdb_keys::recovery_copies::KeyringCopies::new(DOMAIN, Arc::clone(&primary), Arc::clone(&secondary));
+        let home = Arc::new(keyhome::KeyHome::open(DOMAIN, primary, secondary).await.map_err(key_home)?);
+        Ok((home, copies, kms))
     }
 }
 

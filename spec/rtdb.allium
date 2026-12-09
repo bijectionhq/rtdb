@@ -150,7 +150,7 @@ guarantee LogicalErasure {
 }
 
 guarantee PhysicalErasure {
-    -- Erased pages are patched or rewritten and superseded page keys and retired generation series are destroyed in the unversioned key home before erasure settles.
+    -- Erased pages are patched or rewritten and superseded page keys and retired generation series are destroyed in the unversioned key home, in the serving region's copy and the recovery region's alike, before erasure settles.
     for s in SystemState:
         s.key_env.destroyed_key_unreadable and s.key_env.unversioned_key_home
             implies s.erased_keys_and_pages_destroyed

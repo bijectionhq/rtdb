@@ -1400,7 +1400,9 @@ message PurgeReceipt {
   // One line per surface; each surface at most once.
   repeated SurfacePurge surfaces = 8;
   // 32 bytes: the key posture after the purge, which key generations remain
-  // for the punctured pages and log frames.
+  // for the punctured pages and log frames, in the serving region and in the
+  // recovery region. A receipt exists only once every regional copy of the
+  // punctured keyrings holds the punctures; until then the erase is pending.
   bytes key_posture = 9;
   // The 16-byte ids of every database of the fork family the erase reached,
   // root first.
@@ -1418,7 +1420,9 @@ message PurgeReceipt {
 }
 
 // Masked at erased; the physical purge is still owed, aimed at target_micros
-// and due by erase_by_micros.
+// and due by erase_by_micros. An erase stays pending until every copy in
+// every region is gone: a recovery region out of reach shows as an overdue
+// pending erase, never as a receipt.
 message ErasePending {
   Cut erased = 1;
   sint64 erase_by_micros = 2;

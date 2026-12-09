@@ -12,7 +12,9 @@
 //! - `unwrap` needs KMS and the primary bucket, and caches the master key for
 //!   the life of the service, so a writer keeps working through an outage.
 //! - `destroy` replaces the generation's object with a tombstone in both
-//!   buckets and returns after both. The buckets are unversioned, with no
+//!   buckets and returns after both. A generation whose primary holds the
+//!   tombstone and whose replica does not is `Destroying`, never `Destroyed`,
+//!   so a retried series destruction reaches the recovery region too. The buckets are unversioned, with no
 //!   replication, no backup plan and no Object Lock, so a replaced object
 //!   leaves no readable copy (`A-destroy`). The tombstone keeps the generation
 //!   destroyed: a later `create` of the same id refuses.
@@ -445,15 +447,18 @@ impl KeyService for BucketKeyService {
         unwrap_wrapped_key(&master, wrapped, context)
     }
 
+    /// A generation the primary holds destroyed is destroyed only once the replica holds it destroyed too: a
+    /// `destroy` that failed after the primary took its tombstone leaves the replica's copy readable, and
+    /// `destroy_series` destroys a [`GenerationState::Destroying`] generation again.
     async fn state(&self, generation: ServiceGeneration) -> Result<GenerationState> {
-        match self
-            .read(self.primary.bucket.as_ref(), &self.object(generation))
-            .await
-            .map_err(Anomaly::from)?
-        {
+        let name = self.object(generation);
+        match self.read(self.primary.bucket.as_ref(), &name).await.map_err(Anomaly::from)? {
             None => Ok(GenerationState::Absent),
             Some(Stored::Live(_)) => Ok(GenerationState::Live),
-            Some(Stored::Destroyed) => Ok(GenerationState::Destroyed),
+            Some(Stored::Destroyed) => match self.read(self.replica.bucket.as_ref(), &name).await.map_err(Anomaly::from)? {
+                Some(Stored::Destroyed) => Ok(GenerationState::Destroyed),
+                Some(Stored::Live(_)) | None => Ok(GenerationState::Destroying),
+            },
         }
     }
 }
@@ -476,4 +481,55 @@ fn hex(bytes: &[u8]) -> String {
         let _ = write!(out, "{byte:02x}");
         out
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use rtdb_budget::kernel::DatabaseId;
+
+    use super::*;
+    use crate::service::RetirementBackend;
+
+    /// A replica bucket whose replaces fail while `failing` is set, as a recovery region out of reach.
+    struct Unreachable {
+        inner: MemoryBucket,
+        failing: AtomicBool,
+    }
+
+    #[async_trait]
+    impl KeyBucket for Unreachable {
+        async fn posture(&self) -> Result<BucketPosture> { self.inner.posture().await }
+        async fn get(&self, name: &str) -> Result<Option<Vec<u8>>> { self.inner.get(name).await }
+        async fn create(&self, name: &str, bytes: &[u8]) -> Result<bool> { self.inner.create(name, bytes).await }
+        async fn replace(&self, name: &str, bytes: &[u8]) -> Result<()> {
+            if self.failing.load(Ordering::Relaxed) {
+                return Err(Anomaly::from_code(crate::errors::KEY_MEDIA_DRIFT, "the recovery region is unreachable"));
+            }
+            self.inner.replace(name, bytes).await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_generation_destroyed_only_in_the_serving_region_is_destroying_until_the_replica_is_destroyed() {
+        let (primary_key, replica_key) = MemoryDomainKey::pair("k", "eu-north-1", "eu-west-1").unwrap();
+        let replica = Arc::new(Unreachable { inner: MemoryBucket::new("eu-west-1"), failing: AtomicBool::new(false) });
+        let service = BucketKeyService::open(
+            StorageDomain::new("d").unwrap(),
+            Medium { bucket: Arc::new(MemoryBucket::new("eu-north-1")), key: Arc::new(primary_key) },
+            Medium { bucket: replica.clone(), key: Arc::new(replica_key) },
+        ).await.unwrap();
+        let generation = ServiceGeneration { domain: DatabaseId([1; 32]), generation: 1 };
+        service.create(generation).await.unwrap();
+
+        replica.failing.store(true, Ordering::Relaxed);
+        assert!(service.destroy_key(generation).await.is_err());
+        assert_eq!(service.state(generation).await.unwrap(), GenerationState::Destroying);
+
+        replica.failing.store(false, Ordering::Relaxed);
+        service.destroy_key(generation).await.unwrap();
+        assert_eq!(service.state(generation).await.unwrap(), GenerationState::Destroyed);
+        assert_eq!(replica.inner.get(&service.object(generation)).await.unwrap().as_deref(), Some(TOMBSTONE));
+    }
 }

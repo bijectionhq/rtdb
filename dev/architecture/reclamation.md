@@ -15,3 +15,9 @@ A row counts in the group of its table whose selector admits the place its stora
 The register digest binds the canonical typed form under the domain `rtdb/census-register/v2`.
 For every exact census quantity `S`, RTDB maintains its first moment `M = sum(delta_S * commit_ts) mod 2^128` using keeper-witnessed `commit_ts` (never bitemporal system time), continuous across erase, restore, mask, park, move, and suspend, with `as_of` fencing later commits.
 Under SHARD-v1, each shard tracks its owned places, splits keep historical moments on the giver while starting the receiver at zero, and merges sum both quantities and moments modulo `2^128`.
+
+## Purge exactness across regions
+
+Physical erasure is exact only across every region: the erase job follows every keyring it punctures into the recovery region's key bucket and records the set it confirmed, and the erase status stays pending until it has (spec/erasure.allium, `PunctureReachesEveryRegion`).
+Generation-series destruction treats a generation destroyed only in the serving region as still to destroy.
+The regional layout itself is the storage record's ([storage.md](storage.md), "Recovery region").

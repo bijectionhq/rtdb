@@ -111,6 +111,7 @@ rule TwoPhaseLeafBirthRelease {
 
 rule DestroyDisposedGenerationSeries {
     -- Physical erasure destroys the condemned generation series of a disposed database once no fork edge or pin retains it.
+    -- A generation is destroyed only once both key buckets, the serving region's and the recovery region's, hold its tombstone; one destroyed only in the serving region is destroyed again.
     when: GenerationSeriesDestroyed(state)
     requires: state.disposed and state.live_pins.is_empty and state.active_fork_edges.is_empty
 

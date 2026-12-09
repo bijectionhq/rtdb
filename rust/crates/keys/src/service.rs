@@ -61,6 +61,10 @@ pub fn qualify_key_service(
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GenerationState {
     Live,
+    /// Destroyed in the serving region, while the recovery region may still hold a readable copy: a destruction that
+    /// failed after the serving region took it. It is not destroyed until a destroy reaches every region.
+    Destroying,
+    /// Destroyed in every region.
     Destroyed,
     Absent,
 }

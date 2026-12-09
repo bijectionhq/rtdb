@@ -97,19 +97,24 @@ entity EraseStatusAnswer {
     -- The receipt lists the databases the erase reached, the issuing root first.
     -- The receipt carries the key posture, the audit digest and the count of held copies the erase made in sys.held.
     -- The held count is zero once the erase's batch is no longer retained.
+    -- Every key-home object holds a copy in the serving region and one in the cell's recovery region, and nothing else crosses regions.
+    -- An erase is purged only once every copy in every region is gone: its job covered the erase's position, and the recovery region's copy of every keyring it punctured holds the punctures.
+    -- Until then the answer is pending against the legal deadline, so a recovery region out of reach shows as an overdue pending erase, never as a receipt.
+    -- The key posture binds the keyring set whose recovery-region copies the job found holding the punctures.
     -- The pool signer seals the receipt over the digest of every other field, as it attests row-due tickets.
     -- A call not admitted under a capability is answered unsealed, and a capability call whose pool signer is not open is refused Unavailable.
     erased_at: history/Version
     covered: Boolean
+    recovery_copies_punctured: Boolean
     purged: Boolean
     surface_count: Integer
     root_first: Boolean
     target_before_deadline: Boolean
     deadline_from_ledger: Boolean
 
-    invariant PurgedOnlyOnceCovered {
-        -- Purged once the database's erase job covered the erase's position; pending, with its target and legal deadline, before.
-        purged == covered
+    invariant PurgedOnlyOnceEveryRegionCovered {
+        -- Purged once the database's erase job covered the erase's position and the recovery region holds every puncture; pending, with its target and legal deadline, before.
+        purged == (covered and recovery_copies_punctured)
     }
 
     invariant EverySurfaceOnce {
@@ -172,6 +177,18 @@ rule LedgerEntryCreateOnly {
     when: LedgerEntryRaced(erase)
     ensures:
         erase.first_entry_stands = true
+}
+
+rule PunctureReachesEveryRegion {
+    -- Before a pass swaps a keyring that punctures an erased leaf, it records the keyring under the erase and publishes the record.
+    -- The serving region takes a keyring swap before the recovery region does, and a retried swap over a serving copy that already holds the puncture writes nothing, so the record is how the erase still names a keyring whose recovery copy may lag.
+    -- Each pass brings the recovery copy of every recorded keyring to the serving copy's bytes, reading the recovery copy first and writing only over the copy it read, so it never rolls a copy back.
+    -- Once every recorded keyring's recovery copy holds what the serving copy holds, the pass records the set it confirmed; a keyring a later pass records reopens the erase until a pass confirms the larger set.
+    -- A pass that finds a recovery copy behind or out of reach leaves the erase pending and fails, so its timer runs it again and pages near the deadline.
+    -- RTDB alone writes the recovery region's copies; no storage replication copies them, since replication keeps object versions a puncture cannot reach.
+    when: RecoveryCopiesFollowed(answer)
+    ensures:
+        answer.recovery_copies_punctured = true
 }
 
 rule PurgeLeavesTombstones {

@@ -1229,10 +1229,12 @@ async fn crashing_cell() -> (Cell, Arc<std::sync::Mutex<Crash>>, Arc<std::sync::
             inner: keyhome::MemoryKeyBucket::new(name), crash: Arc::clone(&crash), crashed: Arc::clone(&crashed), last: name == "secondary",
         })
     };
-    let home = keyhome::KeyHome::open("test", bucket("primary"), bucket("secondary")).await.unwrap();
+    let (primary, secondary) = (bucket("primary"), bucket("secondary"));
+    let copies = rtdb_keys::recovery_copies::KeyringCopies::new("test", Arc::clone(&primary), Arc::clone(&secondary));
+    let home = keyhome::KeyHome::open("test", primary, secondary).await.unwrap();
     let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
     let lineages = Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms));
-    (Cell::with_keyrings(Arc::new(UnitKeyrings::new(lineages))), crash, crashed)
+    (Cell::with_keyrings(Arc::new(UnitKeyrings::new(lineages, copies))), crash, crashed)
 }
 
 /// Three rows flushed into one file and the first erased: the cell's reader, and that file's data object.
@@ -1291,6 +1293,73 @@ async fn a_pass_that_crashes_after_its_swap_leaves_no_page_without_its_successor
     let audit = ErasureAudit::over(&cell.erasure()).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(audit, EraseAudit::default(), "nothing erased reads after the rerun");
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2);
+}
+
+/// A recovery-region key-home bucket that refuses every write to one keyring while `refusing` is set, as a recovery
+/// region out of reach for that keyring's follow.
+struct RecoveryRefusing {
+    inner: keyhome::MemoryKeyBucket,
+    ring: Arc<std::sync::Mutex<Option<String>>>,
+}
+
+impl keyhome::KeyBucket for RecoveryRefusing {
+    fn name(&self) -> &str { keyhome::KeyBucket::name(&self.inner) }
+
+    fn versioning(&self) -> futures::future::BoxFuture<'_, keyhome::Result<keyhome::Versioning>> { self.inner.versioning() }
+
+    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Option<(bytes::Bytes, keyhome::Tag)>>> {
+        self.inner.get(path)
+    }
+
+    fn put<'a>(
+        &'a self, path: &'a str, bytes: bytes::Bytes, condition: Option<keyhome::Precondition>,
+    ) -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>> {
+        if self.ring.lock().unwrap().as_deref().is_some_and(|ring| path.contains(ring)) {
+            return Box::pin(async { Err(keyhome::Error::Unavailable("the recovery region is out of reach".into())) });
+        }
+        self.inner.put(path, bytes, condition)
+    }
+
+    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<()>> { self.inner.delete(path) }
+}
+
+#[tokio::test]
+async fn an_erase_whose_puncture_reached_only_the_serving_region_stays_pending_until_the_recovery_copy_holds_it() {
+    let refused = Arc::new(std::sync::Mutex::new(None));
+    let primary = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
+    let secondary = Arc::new(RecoveryRefusing { inner: keyhome::MemoryKeyBucket::new("secondary"), ring: Arc::clone(&refused) });
+    let copies = rtdb_keys::recovery_copies::KeyringCopies::new("test", primary.clone(), secondary.clone());
+    let home = keyhome::KeyHome::open("test", primary.clone(), secondary.clone()).await.unwrap();
+    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
+    let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms)), copies)));
+    let (_writer, data) = erased_from_a_small_file(&cell).await;
+    let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let ring = ring_name(&data);
+    let path = |ring: &str| format!("keys/test/keyrings/{}/{ring}", data.seal.ring().lineage.0.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+    let copy = async |bucket: &dyn keyhome::KeyBucket| bucket.get(&path(&ring)).await.unwrap().map(|(bytes, _)| bytes);
+    let evidence = async || rtdb_erasure::progress::EraseProgressRecords::new(cell.units().as_ref(), "test").evidence(DATABASE, position).await.unwrap();
+    *refused.lock().unwrap() = Some(ring.clone());
+
+    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await
+        .expect_err("the swap lands in the serving region and not in the recovery region");
+    assert_eq!(opening_pages(&cell, &data).await.iter().filter(|opens| !**opens).count(), 1, "the serving region holds the puncture");
+    assert_ne!(copy(primary.as_ref()).await, copy(&secondary.inner).await, "the recovery region still holds the keyring from before it");
+    let first = evidence().await;
+    assert!(first.keyrings.contains(&data.seal.ring()), "the pass recorded the keyring before its swap");
+    assert!(!first.recovery_settled(), "the erase is pending");
+
+    let behind = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await
+        .expect_err("a rerun finds the puncture already made and the recovery region still out of reach");
+    assert_eq!(behind.code, "rtdb.multi/erase-recovery-behind", "{behind:?}");
+    let covered = evidence().await;
+    assert!(covered.covered.contains_key(&DATABASE), "the serving region's purge is done");
+    assert!(!covered.recovery_settled(), "and the erase is still pending, never purged early");
+    assert_ne!(copy(primary.as_ref()).await, copy(&secondary.inner).await);
+
+    *refused.lock().unwrap() = None;
+    Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
+    assert_eq!(copy(primary.as_ref()).await, copy(&secondary.inner).await, "the recovery region holds the puncture");
+    assert!(evidence().await.recovery_settled(), "and only now is the erase purged");
 }
 
 fn put_ids(key: u8, ids: &[EntityId]) -> GuardedWrite {
@@ -1722,9 +1791,11 @@ async fn two_issuers_racing_on_one_leaf_leave_the_page_their_descendant_reads_ho
     let primary = Arc::new(HoldingBucket {
         inner: keyhome::MemoryKeyBucket::new("primary"), hold: Arc::clone(&hold), held: Arc::clone(&held), release: Arc::clone(&release),
     });
-    let home = keyhome::KeyHome::open("test", primary, Arc::new(keyhome::MemoryKeyBucket::new("secondary"))).await.unwrap();
+    let secondary: Arc<dyn keyhome::KeyBucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
+    let copies = rtdb_keys::recovery_copies::KeyringCopies::new("test", primary.clone(), Arc::clone(&secondary));
+    let home = keyhome::KeyHome::open("test", primary, secondary).await.unwrap();
     let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
-    let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms)))));
+    let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms)), copies)));
     cell.at(1_000);
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
@@ -1833,9 +1904,11 @@ async fn a_starved_erase() -> (Cell, Timestamp) {
     let primary = Arc::new(ContendingBucket {
         inner: keyhome::MemoryKeyBucket::new("primary"), rival: Arc::clone(&rival), rivalling: Default::default(), rivals: Default::default(),
     });
-    let home = keyhome::KeyHome::open("test", primary, Arc::new(keyhome::MemoryKeyBucket::new("secondary"))).await.unwrap();
+    let secondary: Arc<dyn keyhome::KeyBucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
+    let copies = rtdb_keys::recovery_copies::KeyringCopies::new("test", primary.clone(), Arc::clone(&secondary));
+    let home = keyhome::KeyHome::open("test", primary, secondary).await.unwrap();
     let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
-    let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms)))));
+    let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms)), copies)));
     let (writer, data) = erased_from_a_small_file(&cell).await;
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let rtdb_budget::kernel::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(position) else {

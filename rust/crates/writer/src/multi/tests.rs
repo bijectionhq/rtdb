@@ -904,10 +904,12 @@ async fn failing_keyrings() -> (Arc<UnitKeyrings>, Arc<std::sync::atomic::Atomic
     let bucket = |name: &str| -> Arc<dyn keyhome::KeyBucket> {
         Arc::new(FailingBucket { inner: keyhome::MemoryKeyBucket::new(name), failing: Arc::clone(&failing) })
     };
-    let home = keyhome::KeyHome::open("test", bucket("primary"), bucket("secondary")).await.unwrap();
+    let (primary, secondary) = (bucket("primary"), bucket("secondary"));
+    let copies = rtdb_keys::recovery_copies::KeyringCopies::new("test", Arc::clone(&primary), Arc::clone(&secondary));
+    let home = keyhome::KeyHome::open("test", primary, secondary).await.unwrap();
     let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
     let lineages = Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms));
-    (Arc::new(UnitKeyrings::new(lineages)), failing)
+    (Arc::new(UnitKeyrings::new(lineages, copies)), failing)
 }
 
 #[tokio::test]
@@ -2900,7 +2902,7 @@ async fn a_pass_that_failed_before_its_punctures_punctures_the_deleted_objects_o
     let (_writer, _root, files) = flushed(&cell).await;
     let unit = files.iter().find(|file| rtdb_unit_store::unit_name::is_unit(file)).expect("the flush sealed a data unit").clone();
     let copy = cell.copy_of(std::slice::from_ref(&unit)).await;
-    let opened = || open_leaf(&copy, Arc::new(UnitKeyrings::new(Arc::clone(keyrings.lineages()))), rtdb_unit_store::unit_store::PlaintextTier::Off);
+    let opened = || open_leaf(&copy, Arc::new(UnitKeyrings::new(Arc::clone(keyrings.lineages()), keyrings.copies().clone())), rtdb_unit_store::unit_store::PlaintextTier::Off);
     assert!(opened().read_object(&unit, ObjectRead::Whole).await.is_ok(), "the copy opens while its object is live");
     let records = rtdb_blob::key::ObjectKey::new(format!("collection/retired/{}", DATABASE.simple())).unwrap();
 
@@ -2940,7 +2942,7 @@ async fn an_orphan_pass_that_cannot_puncture_deletes_nothing_and_the_next_pass_p
     sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(orphan.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"uploaded under an ended writer epoch")).await.unwrap();
     keys.publish().await.unwrap();
     let copy = cell.copy_of(std::slice::from_ref(&orphan)).await;
-    let opened = || open_leaf(&copy, Arc::new(UnitKeyrings::new(Arc::clone(keyrings.lineages()))), rtdb_unit_store::unit_store::PlaintextTier::Off);
+    let opened = || open_leaf(&copy, Arc::new(UnitKeyrings::new(Arc::clone(keyrings.lineages()), keyrings.copies().clone())), rtdb_unit_store::unit_store::PlaintextTier::Off);
     assert!(opened().read_object(&orphan, ObjectRead::Whole).await.is_ok());
     failing.store(true, Ordering::SeqCst);
     assert!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.is_err(), "the pass fails once the key home refuses its punctures");
@@ -2971,7 +2973,7 @@ async fn deleting_an_object_that_shares_a_reachable_objects_keyring_entry_does_n
     rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref())
         .claim(DATABASE, rtdb_unit_store::collection::Claimant::WriterEpoch(0), None, orphan.clone()).await.unwrap();
     let copy = cell.copy_of(std::slice::from_ref(&unit)).await;
-    let opened = || open_leaf(&copy, Arc::new(UnitKeyrings::new(Arc::clone(cell.keyrings.lineages()))), rtdb_unit_store::unit_store::PlaintextTier::Off);
+    let opened = || open_leaf(&copy, Arc::new(UnitKeyrings::new(Arc::clone(cell.keyrings.lineages()), cell.keyrings.copies().clone())), rtdb_unit_store::unit_store::PlaintextTier::Off);
 
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
     assert!(!cell.stored(&orphan).await, "the orphan goes");
@@ -3361,7 +3363,7 @@ async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_
     node_a.forks().retained_root(None).await.unwrap();
 
     let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-    let keyrings = Arc::new(UnitKeyrings::with_clock(Arc::clone(cell.keyrings.lineages()), clock.clone()));
+    let keyrings = Arc::new(UnitKeyrings::with_clock(Arc::clone(cell.keyrings.lineages()), cell.keyrings.copies().clone(), clock.clone()));
     let config = PlaintextCacheConfig { memory_bytes: 1 << 20, spill: None, swap_encrypted: false };
     let tier = PlaintextTier::On { config, budget: rtdb_budget::memory::MemoryBudget::new(1 << 20), page_lock: Arc::new(Granted) };
     let node_b = open_leaf(&cell.leaf, keyrings, tier);

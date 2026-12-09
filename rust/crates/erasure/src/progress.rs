@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
+use rtdb_budget::kernel::{KeyringId, LineageId};
 use rtdb_fold_persisted::ledger::erase_ledger;
 use rtdb_store::ObjectRead;
 use rtdb_value::error::{Anomaly, Result};
@@ -37,6 +38,13 @@ pub enum EraseProgress {
     /// A pass whose audit passed settled the erase's store surfaces by `at_micros`, the upper bound of a
     /// keeper-witnessed time read after the audit; `None` where no witness answered.
     Settled { at_micros: Option<i64> },
+    /// A pass is about to puncture leaves of the keyring `keyring` of the fork family `lineage`: recorded and
+    /// published before its swap, so a pass that fails after the serving region took the swap and before the recovery
+    /// region did still names the keyring.
+    Keyring { lineage: [u8; 16], keyring: [u8; 16] },
+    /// A pass found the recovery region's copy of every keyring the erase recorded, the set whose
+    /// [`EraseEvidence::keyrings_digest`] is `keyrings`, holding what the serving region's copy holds.
+    RecoveryInStep { keyrings: [u8; 32] },
 }
 
 /// What the erase job recorded for one erase, read from its progress records at once.
@@ -55,12 +63,35 @@ pub struct EraseEvidence {
     /// The puncture landings recorded without a keeper witness, and those a later witness judged.
     pub landed: BTreeSet<String>,
     pub judged: BTreeSet<String>,
+    /// Every keyring a pass of the erase punctured or was about to: the key-home objects with a copy in each region.
+    pub keyrings: BTreeSet<KeyringId>,
+    /// The keyring sets, by [`Self::keyrings_digest`], whose recovery-region copies a pass found in step.
+    pub recovery_in_step: BTreeSet<[u8; 32]>,
 }
 
 impl EraseEvidence {
     /// Whether every landing recorded without a witness was judged since.
     pub fn landings_judged(&self) -> bool {
         self.landed.is_subset(&self.judged)
+    }
+
+    /// The SHA-256 digest of [`Self::keyrings`], in order: what a pass confirms the recovery region holds.
+    pub fn keyrings_digest(&self) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        hash.update(b"rtdb.erase.keyrings.v1");
+        hash.update((self.keyrings.len() as u64).to_be_bytes());
+        for ring in &self.keyrings {
+            hash.update(ring.lineage.0);
+            hash.update(ring.keyring);
+        }
+        hash.finalize().into()
+    }
+
+    /// Whether the recovery region holds no copy of a key the erase punctured: it punctured none, or a pass found the
+    /// recovery copy of every keyring recorded so far in step. A keyring a later pass records reopens it until a pass
+    /// confirms the larger set.
+    pub fn recovery_settled(&self) -> bool {
+        self.keyrings.is_empty() || self.recovery_in_step.contains(&self.keyrings_digest())
     }
 }
 
@@ -187,6 +218,8 @@ impl<'a> EraseProgressRecords<'a> {
                     out.sketch_pages = out.sketch_pages.saturating_add(sketch_pages);
                 }
                 EraseProgress::Settled { at_micros } => out.settled = out.settled.max(at_micros),
+                EraseProgress::Keyring { lineage, keyring } => { out.keyrings.insert(KeyringId { lineage: LineageId(lineage), keyring }); }
+                EraseProgress::RecoveryInStep { keyrings } => { out.recovery_in_step.insert(keyrings); }
             }
         }
         Ok(out)
@@ -233,7 +266,7 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::Landed { landing } => { landed.insert(landing); }
                 EraseProgress::Judged { landing } => { judged.insert(landing); }
                 EraseProgress::Covered { .. } | EraseProgress::Audited { .. } | EraseProgress::Swept { .. }
-                | EraseProgress::Settled { .. } => {}
+                | EraseProgress::Settled { .. } | EraseProgress::Keyring { .. } | EraseProgress::RecoveryInStep { .. } => {}
             }
         }
         Ok(landed.difference(&judged).cloned().collect())
@@ -304,6 +337,23 @@ mod tests {
     }
 
     #[test]
+    fn the_recovery_region_settles_only_once_a_pass_confirms_every_keyring_recorded() {
+        let ring = |byte: u8| KeyringId { lineage: LineageId([byte; 16]), keyring: [byte; 16] };
+        let mut evidence = EraseEvidence::default();
+        assert!(evidence.recovery_settled(), "an erase that punctured nothing holds no regional copy");
+
+        evidence.keyrings.insert(ring(1));
+        assert!(!evidence.recovery_settled(), "a punctured keyring's recovery copy is owed");
+        evidence.recovery_in_step.insert(evidence.keyrings_digest());
+        assert!(evidence.recovery_settled());
+
+        evidence.keyrings.insert(ring(2));
+        assert!(!evidence.recovery_settled(), "a keyring a later pass records reopens the recovery region");
+        evidence.recovery_in_step.insert(evidence.keyrings_digest());
+        assert!(evidence.recovery_settled());
+    }
+
+    #[test]
     fn disposal_sweeps_the_erase_ledger_and_erase_progress_prefixes_only() {
         let issuer = Uuid::from_u128(1);
         let mut expected = Vec::from(erase_ledger::prefixes("test", issuer));
@@ -325,6 +375,7 @@ mod tests {
         writer.write(issuer, 7, &EraseProgress::Landed { landing: "l1".into() }).await.unwrap();
         writer.write(issuer, 7, &EraseProgress::Landed { landing: "l2".into() }).await.unwrap();
         writer.write(issuer, 7, &EraseProgress::Judged { landing: "l1".into() }).await.unwrap();
+        writer.write(issuer, 7, &EraseProgress::Keyring { lineage: [3; 16], keyring: [4; 16] }).await.unwrap();
         keys.publish().await.unwrap();
 
         let reader = EraseProgressRecords::new(units.as_ref(), "test");
@@ -333,6 +384,15 @@ mod tests {
         assert!(reader.is_audited(issuer, 7, &object).await.unwrap());
         assert!(!reader.is_audited(issuer, 7, "absent").await.unwrap());
         assert_eq!(reader.unjudged(issuer, 7).await.unwrap(), vec!["l2".to_owned()]);
+        let evidence = reader.evidence(issuer, 7).await.unwrap();
+        assert_eq!(evidence.keyrings, BTreeSet::from([KeyringId { lineage: LineageId([3; 16]), keyring: [4; 16] }]));
+        assert!(!evidence.recovery_settled());
+
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        EraseProgressRecords::new(sealing.as_ref(), "test")
+            .write(issuer, 7, &EraseProgress::RecoveryInStep { keyrings: evidence.keyrings_digest() }).await.unwrap();
+        keys.publish().await.unwrap();
+        assert!(reader.evidence(issuer, 7).await.unwrap().recovery_settled());
     }
 
     #[tokio::test]

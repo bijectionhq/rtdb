@@ -1436,7 +1436,7 @@ mod tests {
     /// Punctures every page of `unit`'s object from another node, whose keyrings share this one's key home and clock.
     async fn puncture_elsewhere(store: &UnitStore, raw: &Raw, unit: &ObjectKey, clock: &Arc<ManualLeaseClock>) {
         let seal = UnitHeader::parse(unit, &raw.read_object(unit, ObjectRead::Whole).await.unwrap()).unwrap().seal;
-        let elsewhere = UnitKeyrings::with_clock(Arc::clone(store.keys().lineages()), clock.clone());
+        let elsewhere = UnitKeyrings::with_clock(Arc::clone(store.keys().lineages()), store.keys().copies().clone(), clock.clone());
         elsewhere.puncture_object(unit, seal).await.unwrap();
     }
 

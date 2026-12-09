@@ -103,8 +103,10 @@ impl DatabaseHandle {
     }
 
     /// The state of the erase recorded at the batch `erased`, read at `head`: purged once this database's erase job
-    /// covered its position, with the evidence the job recorded, and otherwise owed by the purge target and the legal
-    /// deadline.
+    /// covered its position and found the recovery region's copy of every keyring it punctured holding the punctures,
+    /// with the evidence the job recorded, and otherwise owed by the purge target and the legal deadline. The serving
+    /// region's punctures alone are not a purge: until every regional copy is gone the erase is pending, and overdue
+    /// past its deadline (round 28 G4).
     /// The erase's admission time and legal deadline are those its ledger entry recorded before the erase was
     /// acknowledged, never recomputed here; a batch with no ledger entry recorded no erase, and is not found.
     /// `held` is the count of `sys.held` copies the erase's batch made, where that batch is still retained.
@@ -122,7 +124,7 @@ impl DatabaseHandle {
         let (target, erase_by) = (rtdb_fold_core::erasure::purge_target(entry.t_e), entry.erase_by);
         let evidence = rtdb_erasure::progress::EraseProgressRecords::new(site.store.as_ref(), &site.domain)
             .evidence(site.database, position).await?;
-        if !evidence.covered.contains_key(&site.database) {
+        if !evidence.covered.contains_key(&site.database) || !evidence.recovery_settled() {
             return Ok(ErasureState::Pending { erased, target, erase_by });
         }
         let databases: Vec<uuid::Uuid> = std::iter::once(site.database)
@@ -200,9 +202,13 @@ fn purge_evidence(evidence: &rtdb_erasure::progress::EraseEvidence, reach: &Purg
         line(StoreSurface::Backups, objects_done.then_some(SurfaceState::Punctured), reach.backups, 0, settled),
         line(StoreSurface::Derived, Some(SurfaceState::Deleted), evidence.sketch_pages, 0, settled),
     ];
+    // The key posture binds both regions: the serving region's landings and their judgement, and the keyring set
+    // whose recovery-region copies the job found holding the punctures.
     let key_posture = digest("keys", &mut names(&evidence.landed).into_iter()
         .chain(std::iter::once(b"judged".to_vec()))
         .chain(names(&evidence.judged))
-        .chain(std::iter::once(logged.to_be_bytes().to_vec())));
+        .chain(std::iter::once(logged.to_be_bytes().to_vec()))
+        .chain(std::iter::once(b"recovery".to_vec()))
+        .chain(std::iter::once(evidence.keyrings_digest().to_vec())));
     PurgeEvidence { surfaces, key_posture, databases: reach.databases.to_vec(), held: reach.held, audit }
 }

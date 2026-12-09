@@ -4,10 +4,12 @@ use rtdb_value::timestamp::Timestamp;
 /// Where an erase a typed submit recorded stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ErasureState {
-    /// Masked at commit at `erased`; its physical purge aims at `target` and is owed by `erase_by`.
+    /// Masked at commit at `erased`; its physical purge aims at `target` and is owed by `erase_by`. It stays pending
+    /// while any region still holds a copy, the recovery region's included.
     Pending { erased: Cut, target: Timestamp, erase_by: Timestamp },
-    /// The database's erase job covered the erase at `erased`, as observed at `observed`, with what it recorded and the
-    /// target and legal bound it was owed by.
+    /// The database's erase job covered the erase at `erased` and found every regional copy of its punctured keyrings
+    /// holding the punctures, as observed at `observed`, with what it recorded and the target and legal bound it was
+    /// owed by.
     Purged { erased: Cut, observed: Timestamp, target: Timestamp, erase_by: Timestamp, evidence: PurgeEvidence },
 }
 
@@ -56,7 +58,8 @@ pub struct SurfaceLine {
 pub struct PurgeEvidence {
     /// One line per store surface.
     pub surfaces: Vec<SurfaceLine>,
-    /// The digest of the punctures' landings and their witnesses.
+    /// The digest of the punctures' landings and their witnesses, and of the keyrings whose recovery-region copies
+    /// hold the punctures.
     pub key_posture: [u8; 32],
     /// Every database of the fork family the erase reached, the issuing root first.
     pub databases: Vec<uuid::Uuid>,

@@ -544,9 +544,10 @@ impl Collector {
         let lost = rtdb_unit_store::crypt::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
         let (mut failed, mut unfinished): (Vec<(u64, Timestamp)>, Vec<(u64, Timestamp)>) = (Vec::new(), Vec::new());
+        let mut behind: Vec<(u64, Timestamp)> = Vec::new();
         let mut incidents = Vec::new();
         for (index, &position) in positions.iter().enumerate() {
-            let settled = [failed.as_slice(), unfinished.as_slice()].concat();
+            let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice()].concat();
             *owed = Some(still_owed(&settled, &positions[index..]));
             let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
             *owed = Some(still_owed(&[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]));
@@ -556,11 +557,17 @@ impl Collector {
             let record = AuditRecord { store: Arc::clone(&marking), domain: &domain, issuer, position };
             let mut content = auditor.content_audit(&subjects, clean, Some(record));
             let erased = Erased { issuer, position, subjects: &subjects };
-            let mut outcome = swap.rebuild(&erased, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content).await?;
+            let intent = swap::PunctureIntent { marking: marking.as_ref(), marks: marks.as_ref(), domain: &domain, issuer, position };
+            let mut outcome = swap.rebuild(&erased, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content, &intent).await?;
             if outcome.punctured > 0 {
                 erase_ledger::record_punctured(marking.as_ref(), &domain, issuer, position).await?;
             }
             swap.judge_punctures(marking.as_ref(), &domain, issuer, position, entry.erase_by, &mut outcome).await?;
+            if !self.follow_recovery(marking.as_ref(), &domain, issuer, position).await? {
+                tracing::error!(metric = "rtdb_erasure_recovery_behind", %issuer, position,
+                    "The recovery region's copy of a keyring this erase punctured does not hold the puncture yet; the erase stays pending");
+                behind.push((position, entry.erase_by));
+            }
             // The purge receipt sums each surface's work over these records: every pass names its own, so an erase
             // whose work a failed or unfinished audit split across passes counts every part of it.
             if outcome.patched + outcome.punctured + outcome.sketch_pages > 0 {
@@ -601,7 +608,7 @@ impl Collector {
             marks.publish().await?;
             outcomes.insert(position, outcome);
         }
-        *owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice()].concat(), &[]));
+        *owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), behind.as_slice()].concat(), &[]));
         if !incidents.is_empty() {
             return Err(ErasureIncident::failure(&incidents));
         }
@@ -616,6 +623,29 @@ impl Collector {
             return Err(Anomaly::from_code(crate::errors::ERASE_AUDIT_UNFINISHED,
                 format!("The audit after {issuer}'s erase job read its page budget before finishing the erases at {positions:?}")));
         }
+        if !behind.is_empty() {
+            let positions: Vec<u64> = behind.iter().map(|(position, _)| *position).collect();
+            return Err(Anomaly::from_code(crate::errors::ERASE_RECOVERY_BEHIND,
+                format!("The recovery region does not yet hold the punctures of {issuer}'s erases at {positions:?}")));
+        }
         Ok(outcomes)
+    }
+
+    /// Brings the recovery region's copy of every keyring the erase at `position` recorded, in any pass, to the serving
+    /// region's, and records the set once every copy holds what the serving region holds. Answers whether it did.
+    /// The serving region's punctures alone purge nothing: the erase stays pending until this holds (round 28 G4).
+    async fn follow_recovery(&self, marking: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<bool> {
+        let evidence = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), domain).evidence(issuer, position).await?;
+        if evidence.recovery_settled() {
+            return Ok(true);
+        }
+        for ring in &evidence.keyrings {
+            if self.storage.units().keys().follow_recovery(*ring).await? == rtdb_keys::recovery_copies::RecoveryCopy::Behind {
+                return Ok(false);
+            }
+        }
+        crate::progress::EraseProgressRecords::new(marking, domain)
+            .write(issuer, position, &crate::progress::EraseProgress::RecoveryInStep { keyrings: evidence.keyrings_digest() }).await?;
+        Ok(true)
     }
 }

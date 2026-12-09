@@ -77,7 +77,7 @@ impl DatabaseKeys {
         let mut generation = 1u64;
         loop {
             match self.service.state(self.name(generation)).await? {
-                GenerationState::Live | GenerationState::Destroyed => {
+                GenerationState::Live | GenerationState::Destroying | GenerationState::Destroyed => {
                     generation = generation.checked_add(1).ok_or_else(|| {
                         Anomaly::from_code(
                             crate::errors::GENERATION_OVERFLOW,
@@ -225,7 +225,7 @@ impl DatabaseKeys {
         loop {
             let name = self.name(generation);
             match self.service.state(name).await? {
-                GenerationState::Live => {
+                GenerationState::Live | GenerationState::Destroying => {
                     retirement.destroy_generation(name).await?;
                 }
                 GenerationState::Destroyed => {}

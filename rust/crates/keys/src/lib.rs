@@ -17,6 +17,7 @@ pub mod keyrings;
 pub mod lineage;
 pub mod memory;
 pub mod pool_lineage;
+pub mod recovery_copies;
 pub mod secret_vault;
 pub mod service;
 pub mod sources;

@@ -156,7 +156,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "erasure rewrites and judges punctures against the ledger deadline even on held roots": "let mut outcome = swap\\.rebuild\\(&erased, &family, writer_epoch, &members, &covered, entry\\.erase_by, &mut content\\)\\.await\\?;\\s*if outcome\\.punctured > 0 \\{\\s*erase_ledger::record_punctured\\(marking\\.as_ref\\(\\), &domain, issuer, position\\)\\.await\\?;\\s*\\}\\s*swap\\.judge_punctures\\(marking\\.as_ref\\(\\), &domain, issuer, position, entry\\.erase_by, &mut outcome\\)\\.await\\?;"
+        "erasure rewrites and judges punctures against the ledger deadline even on held roots": "let mut outcome = swap\\.rebuild\\(&erased, &family, writer_epoch, &members, &covered, entry\\.erase_by, &mut content, &intent\\)\\.await\\?;\\s*if outcome\\.punctured > 0 \\{\\s*erase_ledger::record_punctured\\(marking\\.as_ref\\(\\), &domain, issuer, position\\)\\.await\\?;\\s*\\}\\s*swap\\.judge_punctures\\(marking\\.as_ref\\(\\), &domain, issuer, position, entry\\.erase_by, &mut outcome\\)\\.await\\?;"
       }
     },
     {
@@ -164,7 +164,7 @@
         "rust/crates/erasure/src/passes/erasure/swap.rs"
       ],
       "require": {
-        "successor publication and puncture land in a keyring swap": "for edit in edits\\.into_values\\(\\) \\{\\s*outcome\\.punctured \\+= usize::from\\(edit\\.punctures\\(\\)\\);\\s*by_ring\\.entry\\(edit\\.seal\\.ring\\(\\)\\)\\.or_default\\(\\)\\.push\\(edit\\);\\s*\\}\\s*let mut swapped = Ok\\(\\(\\)\\);\\s*for \\(ring, edits\\) in by_ring \\{\\s*swapped = self\\.storage\\.units\\(\\)\\.erase\\(ring, &edits\\)\\.await;"
+        "successor publication and puncture land in a keyring swap, after the punctured keyrings are recorded": "for edit in edits\\.into_values\\(\\) \\{\\s*outcome\\.punctured \\+= usize::from\\(edit\\.punctures\\(\\)\\);\\s*by_ring\\.entry\\(edit\\.seal\\.ring\\(\\)\\)\\.or_default\\(\\)\\.push\\(edit\\);\\s*\\}\\s*intent\\.record\\(by_ring\\.iter\\(\\)\\.filter\\(\\|\\(_, edits\\)\\| edits\\.iter\\(\\)\\.any\\(ObjectErasure::punctures\\)\\)\\.map\\(\\|\\(ring, _\\)\\| \\*ring\\)\\)\\.await\\?;\\s*let mut swapped = Ok\\(\\(\\)\\);\\s*for \\(ring, edits\\) in by_ring \\{\\s*swapped = self\\.storage\\.units\\(\\)\\.erase\\(ring, &edits\\)\\.await;"
       }
     },
     {

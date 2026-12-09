@@ -4284,8 +4284,8 @@ class ShellTests(unittest.TestCase):
 
     def test_a_failed_erase_retains_prior_unresolved_current_and_later_positions(self):
         for original, replacements in (
-            ("let settled = [failed.as_slice(), unfinished.as_slice()].concat();",
-             ("let settled = failed.clone();",)),
+            ("let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice()].concat();",
+             ("let settled = failed.clone();", "let settled = [failed.as_slice(), unfinished.as_slice()].concat();")),
             ("*owed = Some(still_owed(&settled, &positions[index..]));",
              ("*owed = Some(still_owed(&settled, &positions[index + 1..]));",)),
             ("[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]",
@@ -4295,6 +4295,24 @@ class ShellTests(unittest.TestCase):
                 "page-successors", "a failing pass retains previous unresolved erases and every unprocessed position",
                 original, replacements,
             )
+
+    def test_an_erase_whose_recovery_copies_lag_stays_owed(self):
+        for original, replacements in (
+            ("behind.push((position, entry.erase_by));", ("let _ = (position, entry.erase_by);",)),
+            ("*owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), behind.as_slice()].concat(), &[]));",
+             ("*owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice()].concat(), &[]));",)),
+        ):
+            self.check_rejected_replacements(
+                "page-successors", "the final owed set retains exactly failed and unfinished audits and erases whose recovery copies lag",
+                original, replacements,
+            )
+
+    def test_a_swap_cannot_puncture_a_keyring_it_did_not_record(self):
+        record = "intent.record(by_ring.iter().filter(|(_, edits)| edits.iter().any(ObjectErasure::punctures)).map(|(ring, _)| *ring)).await?;"
+        self.check_rejected_replacements(
+            "terminal-disposal", "successor publication and puncture land in a keyring swap, after the punctured keyrings are recorded",
+            record, ("", record.replace(".await?;", ";")),
+        )
 
     def test_logkeeper_cannot_ignore_nearest_scope_order_on_a_page(self):
         if self.logkeeper_root is None:

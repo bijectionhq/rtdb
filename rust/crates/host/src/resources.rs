@@ -231,7 +231,10 @@ impl KeyHomeMedia {
         let lineages = rtdb_unit_store::crypt::pool_lineage::PoolLineageKms::open(
             self.domain.as_str(), scope.to_string(), Arc::clone(&self.primary), Arc::clone(&self.secondary), Arc::clone(&self.kms),
         ).await.map_err(key_home_error)?;
-        Ok(Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages)))
+        let copies = rtdb_keys::recovery_copies::KeyringCopies::new(
+            self.domain.as_str(), Arc::clone(&self.primary), Arc::clone(&self.secondary),
+        );
+        Ok(Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages, copies)))
     }
 
     /// The per-segment data keys `K_S` the log client seals the pool's records under, wrapped under the pool's KEK in

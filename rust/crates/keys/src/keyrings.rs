@@ -19,6 +19,8 @@ use rtdb_budget::kernel::{KeyringId, LineageId, UnitSeal};
 
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 
+use crate::recovery_copies::{KeyringCopies, RecoveryCopy};
+
 /// `error`, met while sealing or opening `object`, as a storage error.
 pub fn key_error(object: &ObjectKey, error: keyhome::Error) -> Error {
     let key = object.to_string();
@@ -53,21 +55,25 @@ struct Lease {
 pub struct UnitKeyrings {
     lineages: Arc<LineageSecrets>,
     keyrings: Keyrings,
+    /// The two regional copies of the same keyrings, over the buckets `lineages`' key home opens over.
+    copies: KeyringCopies,
     clock: Arc<dyn LeaseClock>,
     leases: parking_lot::Mutex<HashMap<(LineageId, [u8; 16]), Lease>>,
     lineages_known: parking_lot::Mutex<HashSet<LineageId>>,
 }
 
 impl UnitKeyrings {
-    pub fn new(lineages: Arc<LineageSecrets>) -> Self {
-        Self::with_clock(lineages, Arc::new(BootClock))
+    /// The keyrings of the key home `lineages` opens over, whose two buckets `copies` reads region by region.
+    pub fn new(lineages: Arc<LineageSecrets>, copies: KeyringCopies) -> Self {
+        Self::with_clock(lineages, copies, Arc::new(BootClock))
     }
 
     /// Keyrings leased on `clock`, which `lineages` should share.
-    pub fn with_clock(lineages: Arc<LineageSecrets>, clock: Arc<dyn LeaseClock>) -> Self {
+    pub fn with_clock(lineages: Arc<LineageSecrets>, copies: KeyringCopies, clock: Arc<dyn LeaseClock>) -> Self {
         Self {
             keyrings: Keyrings::new(Arc::clone(&lineages)),
             lineages,
+            copies,
             clock,
             leases: parking_lot::Mutex::default(),
             lineages_known: parking_lot::Mutex::default(),
@@ -76,6 +82,17 @@ impl UnitKeyrings {
 
     pub fn lineages(&self) -> &Arc<LineageSecrets> {
         &self.lineages
+    }
+
+    /// The regional copies of these keyrings, for another view of the same key home.
+    pub fn copies(&self) -> &KeyringCopies {
+        &self.copies
+    }
+
+    /// Brings the recovery region's copy of `ring` to the serving region's, and answers where it stands: an erase
+    /// whose punctures reached only the serving region is not purged.
+    pub async fn follow_recovery(&self, ring: KeyringId) -> Result<RecoveryCopy> {
+        self.copies.follow(ring).await
     }
 
     /// The time on the lease clock.
@@ -693,18 +710,12 @@ mod tests {
             opened: Notify::new(),
             resume: Notify::new(),
         });
-        let home = Arc::new(
-            KeyHome::open(
-                "test",
-                bucket.clone(),
-                Arc::new(MemoryKeyBucket::new("secondary")),
-            )
-            .await
-            .unwrap(),
-        );
+        let secondary: Arc<dyn KeyBucket> = Arc::new(MemoryKeyBucket::new("secondary"));
+        let copies = KeyringCopies::new("test", bucket.clone(), Arc::clone(&secondary));
+        let home = Arc::new(KeyHome::open("test", bucket.clone(), secondary).await.unwrap());
         let kms = Arc::new(MemoryKms::new(Key32::new([7; 32])));
         let lineages = Arc::new(LineageSecrets::with_clock(home, kms, clock.clone()));
-        let keyrings = Arc::new(UnitKeyrings::with_clock(lineages, clock.clone()));
+        let keyrings = Arc::new(UnitKeyrings::with_clock(lineages, copies, clock.clone()));
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([2; 16]));
         let object = ObjectKey::new("~objects/leased/0").unwrap();
         let seal = publication.assign(&object).await.unwrap().seal;
@@ -872,7 +883,7 @@ mod tests {
     async fn fresh_successors_name_a_successor_another_node_recorded_within_the_lease() {
         let clock = Arc::new(ManualLeaseClock::default());
         let reader = memory_keyrings(clock.clone()).await.unwrap();
-        let writer = Arc::new(UnitKeyrings::with_clock(Arc::clone(reader.lineages()), clock));
+        let writer = Arc::new(UnitKeyrings::with_clock(Arc::clone(reader.lineages()), reader.copies().clone(), clock));
         let publication = PublicationKeys::new(Arc::clone(&reader), LineageId([6; 16]));
         let object = ObjectKey::new("~objects/a/0").unwrap();
         let seal = publication.assign(&object).await.unwrap().seal;
