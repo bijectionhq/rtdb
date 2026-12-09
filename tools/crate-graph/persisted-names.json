@@ -873,6 +873,8 @@
    "rtdb.ordered-index/invalid-spec",
    "rtdb.ordered-index/missing-declaration",
    "rtdb.ordered-index/unknown-option",
+   "rtdb.outbound/oauth-endpoint",
+   "rtdb.outbound/tls-config",
    "rtdb.owned/change-feed-uncovered",
    "rtdb.owned/invalid-handle",
    "rtdb.owned/scan-scope",

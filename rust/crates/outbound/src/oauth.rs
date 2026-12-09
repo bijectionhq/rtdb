@@ -8,7 +8,7 @@ use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use rtdb_effects::{Monotonic, Tick};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
 use tokio::sync::{Mutex, Notify};
 use zeroize::Zeroizing;
@@ -92,10 +92,7 @@ impl TokenSource {
     ) -> Result<Self> {
         config.security.require_tls_for_password(true)?;
         if config.client_id.is_empty() || config.client_secret.is_empty() {
-            return Err(Anomaly::incorrect(
-                "rtdb/outbound-oauth",
-                "OAuth client_id and client_secret must be non-empty",
-            ));
+            return Err(Anomaly::from_code(crate::errors::OUTBOUND_OAUTH, "OAuth client_id and client_secret must be non-empty"));
         }
         Ok(Self {
             config,
@@ -188,18 +185,10 @@ impl TokenSource {
             .await?;
 
         if response.status == 401 || response.status == 403 {
-            return Err(Anomaly::new(
-                AnomalyCategory::Forbidden,
-                "rtdb/outbound-oauth-unauthorized",
-                format!("OAuth token endpoint returned HTTP {}", response.status),
-            ));
+            return Err(Anomaly::from_code(crate::errors::OUTBOUND_OAUTH_UNAUTHORIZED, format!("OAuth token endpoint returned HTTP {}", response.status)));
         }
         if !(200..300).contains(&response.status) {
-            return Err(Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb/outbound-oauth",
-                format!("OAuth token endpoint returned HTTP {}", response.status),
-            ));
+            return Err(Anomaly::from_code(crate::errors::OAUTH_ENDPOINT, format!("OAuth token endpoint returned HTTP {}", response.status)));
         }
 
         #[derive(Deserialize)]
@@ -208,19 +197,13 @@ impl TokenSource {
             expires_in: Option<u64>,
         }
         let reply: TokenReply = serde_json::from_slice(&response.body).map_err(|e| {
-            Anomaly::incorrect("rtdb/outbound-oauth", format!("Malformed OAuth token reply: {e}"))
+            Anomaly::from_code(crate::errors::OUTBOUND_OAUTH, format!("Malformed OAuth token reply: {e}"))
         })?;
         if reply.access_token.is_empty() {
-            return Err(Anomaly::incorrect(
-                "rtdb/outbound-oauth",
-                "OAuth token reply contained empty access_token",
-            ));
+            return Err(Anomaly::from_code(crate::errors::OUTBOUND_OAUTH, "OAuth token reply contained empty access_token"));
         }
         let ttl_secs = reply.expires_in.filter(|&s| s > 0).ok_or_else(|| {
-            Anomaly::incorrect(
-                "rtdb/outbound-oauth",
-                "OAuth token reply must include a positive expires_in",
-            )
+            Anomaly::from_code(crate::errors::OUTBOUND_OAUTH, "OAuth token reply must include a positive expires_in")
         })?;
         Ok(OAuthToken {
             access_token: Zeroizing::new(reply.access_token),

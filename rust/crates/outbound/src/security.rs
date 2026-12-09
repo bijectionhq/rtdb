@@ -18,10 +18,7 @@ pub struct TrustAnchors {
 impl TrustAnchors {
     pub fn new(certificates_der: Vec<Vec<u8>>) -> Result<Self> {
         if certificates_der.is_empty() {
-            return Err(Anomaly::incorrect(
-                "rtdb/outbound-tls",
-                "VerifiedTls requires at least one pinned trust anchor certificate",
-            ));
+            return Err(Anomaly::from_code(crate::errors::OUTBOUND_TLS, "VerifiedTls requires at least one pinned trust anchor certificate"));
         }
         Ok(Self { certificates_der })
     }
@@ -76,10 +73,7 @@ impl TransportSecurity {
     /// permitted ONLY over `VerifiedTls`.
     pub fn require_tls_for_password(&self, has_password: bool) -> Result<()> {
         if has_password && !self.is_verified_tls() {
-            return Err(Anomaly::incorrect(
-                "rtdb/outbound-tls",
-                "Password or secret authentication in clear requires VerifiedTls",
-            ));
+            return Err(Anomaly::from_code(crate::errors::OUTBOUND_TLS, "Password or secret authentication in clear requires VerifiedTls"));
         }
         Ok(())
     }
@@ -93,10 +87,7 @@ impl TransportSecurity {
             client_identity,
         } = self
         else {
-            return Err(Anomaly::incorrect(
-                "rtdb/outbound-tls",
-                "Cannot build rustls config for Plaintext transport",
-            ));
+            return Err(Anomaly::from_code(crate::errors::OUTBOUND_TLS, "Cannot build rustls config for Plaintext transport"));
         };
         let root_ders: Vec<CertificateDer<'static>> = anchors
             .certificates_der
@@ -105,7 +96,7 @@ impl TransportSecurity {
             .map(CertificateDer::from)
             .collect();
         let verifier = Arc::new(PeerChainVerifier::new(&root_ders).map_err(|e| {
-            Anomaly::incorrect("rtdb/outbound-tls", format!("Invalid TLS trust anchors: {e}"))
+            Anomaly::from_code(crate::errors::OUTBOUND_TLS, format!("Invalid TLS trust anchors: {e}"))
         })?);
         let provider = Arc::clone(verifier.provider());
         let server_verifier = rtdb_tls::validation::outbound_verifier(
@@ -117,7 +108,7 @@ impl TransportSecurity {
 
         let builder = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
-            .map_err(|e| Anomaly::fault("rtdb/outbound-tls", format!("TLS protocol config failed: {e}")))?
+            .map_err(|e| Anomaly::from_code(crate::errors::TLS_CONFIG, format!("TLS protocol config failed: {e}")))?
             .dangerous()
             .with_custom_certificate_verifier(server_verifier);
 
@@ -133,7 +124,7 @@ impl TransportSecurity {
                     id.private_key_pkcs8_der.as_slice().to_vec(),
                 ));
                 builder.with_client_auth_cert(chain, key).map_err(|e| {
-                    Anomaly::incorrect("rtdb/outbound-tls", format!("Invalid TLS client identity: {e}"))
+                    Anomaly::from_code(crate::errors::OUTBOUND_TLS, format!("Invalid TLS client identity: {e}"))
                 })?
             }
             None => builder.with_no_client_auth(),
@@ -141,7 +132,7 @@ impl TransportSecurity {
 
         let sni = server_name.as_deref().unwrap_or(default_host).to_owned();
         let parsed_name = ServerName::try_from(sni.clone()).map_err(|e| {
-            Anomaly::incorrect("rtdb/outbound-tls", format!("Invalid TLS server name {sni:?}: {e}"))
+            Anomaly::from_code(crate::errors::OUTBOUND_TLS, format!("Invalid TLS server name {sni:?}: {e}"))
         })?;
         Ok((Arc::new(config), parsed_name))
     }

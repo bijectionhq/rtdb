@@ -12,10 +12,7 @@ pub struct NonZeroTimeout(Duration);
 impl NonZeroTimeout {
     pub fn new(duration: Duration) -> Result<Self> {
         if duration.is_zero() {
-            return Err(Anomaly::incorrect(
-                "rtdb/outbound-timeout",
-                "Outbound timeout must be non-zero",
-            ));
+            return Err(Anomaly::from_code(crate::errors::OUTBOUND_TIMEOUT, "Outbound timeout must be non-zero"));
         }
         Ok(Self(duration))
     }

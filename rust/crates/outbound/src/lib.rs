@@ -11,6 +11,7 @@ pub mod http_client;
 pub mod oauth;
 pub mod security;
 pub mod timeout;
+pub mod errors;
 
 pub use connector::{OutboundConnector, OutboundStream};
 pub use egress::{Destination, DestinationScheme, EgressPolicy, HostRule};

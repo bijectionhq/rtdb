@@ -79,22 +79,13 @@ impl HttpClient {
             (DestinationScheme::Https, TransportSecurity::VerifiedTls { .. })
             | (DestinationScheme::Http, TransportSecurity::Plaintext) => {}
             (DestinationScheme::Https, TransportSecurity::Plaintext) => {
-                return Err(Anomaly::incorrect(
-                    "rtdb/outbound-tls",
-                    "HTTPS destination requires VerifiedTls",
-                ));
+                return Err(Anomaly::from_code(crate::errors::OUTBOUND_TLS, "HTTPS destination requires VerifiedTls"));
             }
             (DestinationScheme::Http, TransportSecurity::VerifiedTls { .. }) => {
-                return Err(Anomaly::incorrect(
-                    "rtdb/outbound-tls",
-                    "VerifiedTls requires an HTTPS destination",
-                ));
+                return Err(Anomaly::from_code(crate::errors::OUTBOUND_TLS, "VerifiedTls requires an HTTPS destination"));
             }
             (DestinationScheme::Tcp, _) => {
-                return Err(Anomaly::incorrect(
-                    "rtdb/outbound-egress",
-                    "HttpClient requires an HTTP or HTTPS destination",
-                ));
+                return Err(Anomaly::from_code(crate::errors::OUTBOUND_EGRESS, "HttpClient requires an HTTP or HTTPS destination"));
             }
         }
         let has_secret = !matches!(request.auth, HttpAuth::None);
@@ -129,10 +120,10 @@ impl HttpClient {
         let mut header_map = HeaderMap::new();
         for (name, val) in &request.headers {
             let hn = HeaderName::from_bytes(name.as_bytes()).map_err(|e| {
-                Anomaly::incorrect("rtdb/outbound-http", format!("Invalid HTTP header name {name:?}: {e}"))
+                Anomaly::from_code(crate::errors::OUTBOUND_HTTP, format!("Invalid HTTP header name {name:?}: {e}"))
             })?;
             let hv = HeaderValue::from_str(val).map_err(|e| {
-                Anomaly::incorrect("rtdb/outbound-http", format!("Invalid HTTP header value for {name:?}: {e}"))
+                Anomaly::from_code(crate::errors::OUTBOUND_HTTP, format!("Invalid HTTP header value for {name:?}: {e}"))
             })?;
             header_map.append(hn, hv);
         }
@@ -142,13 +133,13 @@ impl HttpClient {
                 let raw = Zeroizing::new(format!("{username}:{}", password.as_str()));
                 let encoded = Zeroizing::new(base64::engine::general_purpose::STANDARD.encode(raw.as_bytes()));
                 let hv = HeaderValue::from_str(&format!("Basic {}", encoded.as_str())).map_err(|e| {
-                    Anomaly::incorrect("rtdb/outbound-http", format!("Invalid Basic auth header: {e}"))
+                    Anomaly::from_code(crate::errors::OUTBOUND_HTTP, format!("Invalid Basic auth header: {e}"))
                 })?;
                 header_map.insert(http::header::AUTHORIZATION, hv);
             }
             HttpAuth::Bearer(token) => {
                 let hv = HeaderValue::from_str(&format!("Bearer {}", token.as_str())).map_err(|e| {
-                    Anomaly::incorrect("rtdb/outbound-http", format!("Invalid Bearer auth header: {e}"))
+                    Anomaly::from_code(crate::errors::OUTBOUND_HTTP, format!("Invalid Bearer auth header: {e}"))
                 })?;
                 header_map.insert(http::header::AUTHORIZATION, hv);
             }
@@ -158,7 +149,7 @@ impl HttpClient {
         }
         let req = builder
             .body(Full::new(request.body))
-            .map_err(|e| Anomaly::incorrect("rtdb/outbound-http", format!("Failed to build HTTP request: {e}")))?;
+            .map_err(|e| Anomaly::from_code(crate::errors::OUTBOUND_HTTP, format!("Failed to build HTTP request: {e}")))?;
 
         let response = timeout(deadline, sender.send_request(req))
             .await

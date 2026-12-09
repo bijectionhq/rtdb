@@ -105,7 +105,7 @@ impl EgressPolicy {
     /// Admits an HTTP or HTTPS URL (Schema Registry or OAuth token endpoint) against this policy.
     pub fn admit_url(&self, raw: &str) -> Result<Destination> {
         let parsed = Url::parse(raw).map_err(|e| {
-            Anomaly::incorrect("rtdb/outbound-egress", format!("Invalid outbound URL {raw:?}: {e}"))
+            Anomaly::from_code(crate::errors::OUTBOUND_EGRESS, format!("Invalid outbound URL {raw:?}: {e}"))
         })?;
         let scheme = match parsed.scheme() {
             "https" => DestinationScheme::Https,
@@ -240,7 +240,7 @@ fn is_v6_link_local(v6: Ipv6Addr) -> bool {
 }
 
 fn egress_denied(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("rtdb/outbound-egress", message)
+    Anomaly::from_code(crate::errors::OUTBOUND_EGRESS, message)
 }
 
 /// An admitted outbound destination (Pass F M22).

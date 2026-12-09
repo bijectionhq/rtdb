@@ -4,7 +4,7 @@ use std::{
     task::{Context, Poll},
 };
 
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf},
     net::{TcpStream, lookup_host},
@@ -149,5 +149,5 @@ impl OutboundConnector {
 }
 
 pub(crate) fn transport_error(message: impl Into<String>) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/outbound-transport", message)
+    Anomaly::from_code(crate::errors::OUTBOUND_TRANSPORT, message)
 }
