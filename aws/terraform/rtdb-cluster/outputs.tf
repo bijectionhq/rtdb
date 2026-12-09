@@ -1,11 +1,11 @@
 output "flight_endpoint" {
-  description = "TLS Arrow Flight endpoint for RTDB clients."
-  value       = "grpc+tls://${var.tls.hostname}:443"
+  description = "Default mode: the TLS Arrow Flight endpoint for RTDB clients. Null in multi mode (output `multi_ingress_endpoint`)."
+  value       = local.multi ? null : "grpc+tls://${var.tls.hostname}:443"
 }
 
 output "node_security_group_id" {
-  description = "Security group to allow as a client of Kafka or Logkeeper."
-  value       = aws_security_group.node.id
+  description = "Default mode: the nodes' security group, to allow as a Kafka client. Null in multi mode (output `multi_security_groups`)."
+  value       = one(aws_security_group.node[*].id)
 }
 
 output "data_bucket_name" {

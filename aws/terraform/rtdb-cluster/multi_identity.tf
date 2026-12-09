@@ -19,6 +19,9 @@ locals {
   multi_ca              = try(local.multi_config.ca, null)
   multi_ca_root         = try(local.multi_ca.type == "ROOT", true)
   multi_pca_template    = "arn:${data.aws_partition.current.partition}:acm-pca:::template"
+  # The issuance function signs with SHA256WITHECDSA (identity-aws), so every cell CA, the module's own or a supplied
+  # one, has an EC key and signs with it; keepers request their certificates from it with the same algorithm.
+  multi_signing_algorithm = "SHA256WITHECDSA"
 }
 
 # SHORT_LIVED_CERTIFICATE caps what this CA issues at seven days (T_cert = 24 h fits) and makes it the last CA of its
@@ -29,10 +32,9 @@ resource "aws_acmpca_certificate_authority" "multi_cell" {
   count      = local.multi_own_identity ? 1 : 0
   type       = local.multi_ca.type
   usage_mode = "SHORT_LIVED_CERTIFICATE"
-  # The issuance function signs with SHA256WITHECDSA (identity aws.rs), so the CA key is EC.
   certificate_authority_configuration {
     key_algorithm     = "EC_prime256v1"
-    signing_algorithm = "SHA256WITHECDSA"
+    signing_algorithm = local.multi_signing_algorithm
     subject {
       common_name  = "rtdb ${local.multi_config.cell} cell"
       organization = "rtdb"
@@ -47,7 +49,7 @@ resource "aws_acmpca_certificate" "multi_cell" {
   count                       = local.multi_own_identity ? 1 : 0
   certificate_authority_arn   = local.multi_ca_root ? aws_acmpca_certificate_authority.multi_cell[0].arn : local.multi_ca.parent_arn
   certificate_signing_request = aws_acmpca_certificate_authority.multi_cell[0].certificate_signing_request
-  signing_algorithm           = local.multi_ca_root ? "SHA256WITHECDSA" : local.multi_ca.parent_signing_algorithm
+  signing_algorithm           = local.multi_ca_root ? local.multi_signing_algorithm : local.multi_ca.parent_signing_algorithm
   template_arn                = local.multi_ca_root ? "${local.multi_pca_template}/RootCACertificate/V1" : "${local.multi_pca_template}/SubordinateCACertificate_PathLen0/V1"
   validity {
     type  = "YEARS"

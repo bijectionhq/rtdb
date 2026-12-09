@@ -5,7 +5,7 @@ variable "multi" {
     `mode = "multi"` and the `rtdb` image, built with the `aws` feature.
 
     - `cell`: the cell's name. Ingress serves the whole cell; its task role is `rtdb.<cell>.ingress`. The cell's
-      `control` and `keeper` roles are `rtdb.<cell>.control` and `rtdb.<cell>.keeper`.
+      `control` role is `rtdb.<cell>.control`.
     - `pools`: the cell's pools, keyed by pool name, with the node and worker sizing of each. A pool's task roles are
       `rtdb.<cell>.<pool>.node` and `rtdb.<cell>.<pool>.worker`. The issuance function maps either to the
       certificate's `{cell, pool}`, and `rtdb.<cell>.control` to the reserved pool `control`. No pool may be named
@@ -18,12 +18,14 @@ variable "multi" {
       SUBORDINATE is signed by `parent_arn`, the regional root, with `parent_signing_algorithm`.
     - `issuer`: the issuance function's package when `identity` is null: a zip whose root holds `bootstrap`, the
       `rtdb-identity-issuer` binary built for Linux arm64.
-    - `logkeeper`: the Logkeeper module's keeper list: each keeper's `id` (UUID), `zone` and `address`
-      (`host:port`), in at least three distinct zones. Nodes read only its zones (the deployment's `keepers.zones`): they choose keepers from the hints the
-      keepers publish under `hint/<cell>/`. `q_ms` is the writer silence `q`, the deployment's `keepers.quietMs`; it
-      must equal every keeper's `[segments].quiet_ms` (output `multi_logkeeper.q_ms`). `segment_expiry_secs` must
-      equal every keeper's `[segments].segment_expiry_secs` and be at least 60 · q, or the keepers refuse to start.
-      Nodes also join `log_client_security_group_id`.
+    - `logkeeper`: where the cell's keepers run. `zones` are the availability zones the Logkeeper module places
+      keepers in, at least three distinct (the deployment's `keepers.zones`). Keepers mint their identity at first
+      boot and advertise it under `hint/<cell>/`; nodes choose keepers from those hints, so no keeper roster is an
+      input. The keepers' role is the Logkeeper module's (`logkeeper-cluster` creates it and grants it its hints);
+      this module neither creates nor takes it. `q_ms` is the writer silence `q`, the deployment's
+      `keepers.quietMs`; it must equal every keeper's `[segments].quiet_ms` (output `multi_logkeeper.q_ms`).
+      `segment_expiry_secs` must equal every keeper's `[segments].segment_expiry_secs` and be at least 60 · q, or
+      the keepers refuse to start. Nodes also join `log_client_security_group_id`.
     - `control_principals`: optional IAM principal ARNs, besides ECS tasks, that may assume the cell's `control`
       role, the only writer of `route/<cell>/` (multi_registers.tf).
     - `storage`: the cell's storage domain, shared by every pool, an optional object prefix and the `domainStorage`
@@ -70,11 +72,7 @@ variable "multi" {
       filename = string
     }))
     logkeeper = object({
-      keepers = list(object({
-        id      = string
-        zone    = string
-        address = string
-      }))
+      zones = list(string)
       # Logkeeper's `Q_CELL_MS`, the keepers' default.
       q_ms = optional(number, 10000)
       # The keepers' `[segments].segment_expiry_secs`, Logkeeper's default of six hours.
@@ -168,16 +166,12 @@ variable "multi" {
 
   validation {
     condition = var.multi == null || try(
-      length(distinct([for keeper in var.multi.logkeeper.keepers : keeper.id])) == length(var.multi.logkeeper.keepers) &&
-      alltrue([for keeper in var.multi.logkeeper.keepers :
-        can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", keeper.id)) &&
-        can(regex("^[^/@,\\s]+$", keeper.zone)) &&
-        can(regex("^[^/@,\\s]+:[0-9]{1,5}$", keeper.address))
-      ]) &&
-      length(distinct([for keeper in var.multi.logkeeper.keepers : keeper.zone])) >= 3,
+      length(distinct(var.multi.logkeeper.zones)) == length(var.multi.logkeeper.zones) &&
+      length(var.multi.logkeeper.zones) >= 3 &&
+      alltrue([for zone in var.multi.logkeeper.zones : can(regex("^[a-z0-9-]{1,63}$", zone))]),
       false
     )
-    error_message = "Give logkeeper.keepers distinct lowercase UUIDs, each with a zone and a host:port address, in at least three distinct zones."
+    error_message = "Give logkeeper.zones as at least three distinct availability zone names (lowercase letters, digits or hyphens)."
   }
 
   validation {

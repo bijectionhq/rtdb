@@ -6,8 +6,11 @@ In multi mode it deploys one RTDB Multi cell instead; see <<Multi mode>>.
 Pin `image` to an immutable Linux ARM64 image by digest.
 Default mode runs the `rtdb` runtime image and needs the Kafka and S3 backends, such as the `all-backends` runtime image.
 
-Supply a DNS-enabled VPC, routed private subnets in at least two availability zones, and the security groups of the Flight clients.
-Supply a private DNS zone and a matching ACM certificate for `tls.hostname`.
+Supply a DNS-enabled VPC and routed private subnets in at least two availability zones.
+
+== Default mode
+
+Supply the security groups of the Flight clients, a private DNS zone and a matching ACM certificate for `tls.hostname`.
 The Network Load Balancer terminates TLS with HTTP/2 ALPN and forwards each Flight connection to one node in the VPC.
 The `flight_endpoint` output is the client URI.
 
@@ -19,7 +22,7 @@ Keep sessions on their Flight connection and establish a new Flight session afte
 Pass `root_password_secret` as a Secrets Manager selector for the root password.
 Terraform stores these selectors. ECS retrieves their values at task startup.
 
-== Default mode
+`client_security_group_ids`, `tls`, `bucket` and `kms_key` are default mode's alone, and so are the node and execution roles, the bucket's encryption configuration, the internal Flight load balancer, its listener and its DNS record: multi mode refuses those inputs and creates none of those resources.
 
 Set `kafka_bootstrap` to brokers reachable from the private subnets and `kafka_topic` to the primary database's source topic.
 Create the source topic and its `<topic>-replica` topic before startup.
@@ -38,10 +41,14 @@ Set `mode = "multi"` and `multi` to deploy one RTDB Multi cell (Logkeeper `docs/
 One module instance is one cell.
 
 WARNING: Applying this version over a revision 3 cell is destructive: it removes the cell's DynamoDB P4 table and the reconcile service, and it needs operator sign-off before `apply`.
-The cell's Logkeeper is a separate Logkeeper `logkeeper-cluster` instance; pass its keeper list (each keeper's `id`, `zone` and `address`, in at least three zones) in `multi.logkeeper`, set `log_client_security_group_id` to a security group the Logkeeper cluster admits as a client, or admit the `node` security group (output `multi_security_groups`) as a Logkeeper client there.
+The cell's Logkeeper is a separate Logkeeper `logkeeper-cluster` instance.
+Pass the zones it places keepers in, at least three, as `multi.logkeeper.zones`: keepers mint their identity at first boot and advertise it in the registers, so nodes need no keeper roster.
+Logkeeper owns the keepers' role: `logkeeper-cluster` creates it and grants it its hints, and this module neither creates nor takes it.
+Set `log_client_security_group_id` to a security group the Logkeeper cluster admits as a client, or admit the `node` security group (output `multi_security_groups`) as a Logkeeper client there.
 
-Pass a second AWS provider as `aws.replica`, configured for the recovery region; it must name a region other than the primary's.
-Every caller passes it, in either mode, because the module declares it as a configuration alias.
+Name the storage domain's recovery region in `recovery_region`, and pass a second AWS provider as `aws.replica`, configured for that region.
+The module refuses a provider in any other region, and a recovery region equal to the primary's.
+Every caller passes `aws.replica`, in either mode, because the module declares it as a configuration alias; default mode takes no `recovery_region`.
 
 === Processes
 
@@ -76,13 +83,17 @@ When `multi.identity` is null (the default), the module creates the cell's ident
 The function maps the caller's task role to the certificate's `{cell, pool}` and the ECS task id to its node id, and issues for 24 hours; processes renew every 8 hours over the same key.
 A pool's node and worker roles both name that pool; the `control` role names the reserved pool `control`.
 No pool may be named `control`, or `keepers`, the pool Logkeeper reserves for its keepers: the variable validation and the issuance function both refuse it.
-Keepers obtain no certificate from this function; their role, `rtdb.<cell>.keeper`, is not one it maps.
+Keepers obtain no certificate from this function; their role, the Logkeeper module's, is not one it maps.
 Ingress obtains no certificate.
 Certificates never name a role or a database, and there are no per-database credentials.
 Authorization is the receiver's: keepers check a segment's `{cell, pool}` scope and the writer key, IAM confines storage and the registers, the registers' member records say which peers are nodes, and a process acts only for its own pool.
 Every certificate also carries the URI `urn:logkeeper:role:node`, the same on all of them, only because Logkeeper's keepers refuse a certificate without a role URI.
 Every process's `--identity-url` and `--trust` default to the function URL and the CA's certificate chain.
-A supplied `multi.identity` (function URL and ARN, CA ARN, optional trust PEM) replaces both; its resource policy must then admit the `multi_task_roles` output.
+A supplied `multi.identity` (function URL and ARN, CA ARN, optional trust PEM) replaces both; its resource policy must then admit the `multi_task_roles` output, and its CA must have an EC key that signs with `SHA256WITHECDSA`.
+
+The `multi_identity` output names the issuance function, the CA's ARN, `ca_certificate`, the CA's PEM certificate and chain, and `signing_algorithm`, `SHA256WITHECDSA`.
+Pass `ca_arn`, `ca_certificate` and `signing_algorithm` to the Logkeeper module's `pki`.
+The CA is in short-lived mode, so nothing it issues lives longer than 7 days: a keeper certificate's validity must be at most 7 days, and keepers renew while running.
 
 === Registers
 
@@ -150,8 +161,8 @@ A KEK is never deleted.
 Workers read no Logkeeper log and open no custody group: they read only lineage keys, keyrings and token keys, and are denied `db/*/seg/*`, `kek/*` and `lineage/*/custody/*`.
 
 Keepers hold no keys: they store ciphertext only.
-The keeper role, `rtdb.<cell>.keeper`, for the Logkeeper module's keeper tasks, has no key-home or KMS access; it may only list, read and write its hints under `hint/<cell>/` in the registers bucket (`multi_keeper.tf`).
-Pass the `multi_logkeeper` output (the role, the registers bucket and the hints prefix) to the Logkeeper module.
+The keepers' role is the Logkeeper module's; it has no key-home or KMS access, and Logkeeper grants it only its hints under `hint/<cell>/` in the registers bucket.
+Pass the `multi_logkeeper` output (the registers bucket, the hints prefix, the zones and the segment timings) to the Logkeeper module.
 Its `q_ms` is the deployment's `keepers.quietMs` (`multi.logkeeper.q_ms`, default 10000): set every keeper's `[segments].quiet_ms` to the same value, since the two must match.
 
 === Network
@@ -167,7 +178,13 @@ This version destroys the cell's DynamoDB P4 table (`aws_dynamodb_table.multi`, 
 Get operator sign-off before applying it, and take any copy of the table you need first.
 Deletion protection on the table makes the apply fail until it is turned off outside Terraform.
 The inputs `multi.table`, `table_deletion_protection`, `reconcile`, `reconcile_domains`, `drill_names` and `logkeeper.archive_bucket` no longer exist.
-Nodes now serve through the Logkeeper adapter: `multi.logkeeper.keepers` is a list of `{id, zone, address}`, `multi.limits.q_cell_ms` moved to `multi.logkeeper.q_ms`, and `multi.limits.max_batch_bytes` and `multi.logkeeper.discovery_domain` no longer exist.
+Nodes now serve through the Logkeeper adapter: `multi.logkeeper.zones` names the keepers' zones, `multi.limits.q_cell_ms` moved to `multi.logkeeper.q_ms`, and `multi.limits.max_batch_bytes` and `multi.logkeeper.discovery_domain` no longer exist.
+
+=== Applying over a cell with a keeper roster
+
+`multi.logkeeper.keepers` (`{id, zone, address}`) is replaced by `multi.logkeeper.zones`, and the module no longer creates the keeper role `rtdb.<cell>.keeper` (`aws_iam_role.multi_keeper`) or its policy: the plan destroys both, and `multi_logkeeper` no longer has `keeper_role_arn`.
+Point the Logkeeper module at its own keeper role first.
+Multi mode now refuses `bucket`, `kms_key`, `tls` and `client_security_group_ids`, requires `recovery_region`, and destroys a multi cell's leftover default-mode node and execution roles, Flight load balancer, listener, DNS record and security groups.
 The `retire/` registers prefix and the input `multi.keeper_retire_principals` no longer exist, and the `multi_logkeeper` output no longer names a key home: keepers hold no keys.
 
 === Applying over a pre-cutover Multi cluster

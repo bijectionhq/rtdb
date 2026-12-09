@@ -4,7 +4,7 @@
 #
 # Storage (data bucket, key buckets, domain KMS key and replica) is storage.tf's: one domain per cell, shared by
 # every pool. The registers (`head/`, `name/`, `member/`, `due/`, `route/`) and their per-role grants are
-# multi_registers.tf's; the keeper role is multi_keeper.tf's. This file grants the domain's `data/` and key home to
+# multi_registers.tf's; the keepers' role is the Logkeeper module's. This file grants the domain's `data/` and key home to
 # nodes and workers (IDEAL §9: "`data/` and the key home to the domain").
 #
 # Deletes in the data bucket (SPEC R5, OD-SP14): only the node may remove objects, for disposal and the domain's
@@ -57,7 +57,7 @@
 #             lineage keys (and each lineage's `destroyed` marker), lineage KEKs, keyrings and token keys, and are denied
 #             `db/*/seg/*`, `kek/*` and `lineage/*/custody/*`.
 #   ingress   no domain storage and no keys.
-#   keeper    no keys and no key-home access (multi_keeper.tf): keepers store ciphertext only.
+#   keeper    no keys and no key-home access (the Logkeeper module's role): keepers store ciphertext only.
 # Every process opens both buckets and may unwrap in either region, so every grant names both regions' buckets and
 # keys (`multi_key_buckets`, `multi_domain_keys`).
 

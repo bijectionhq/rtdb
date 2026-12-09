@@ -1,7 +1,9 @@
 data "aws_partition" "current" {}
 
+# Default mode's object grants, bucket encryption and execution role. Multi mode creates none of them: its storage is
+# storage.tf's and its roles multi_iam.tf's.
 locals {
-  bucket_arn = "arn:${data.aws_partition.current.partition}:s3:::${var.bucket}"
+  bucket_arn = var.bucket == null ? null : "arn:${data.aws_partition.current.partition}:s3:::${var.bucket}"
   task_trust = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -10,10 +12,11 @@ locals {
       Action    = "sts:AssumeRole"
     }]
   })
-  secret_arns = distinct([for secret in values(local.secrets) : join(":", slice(split(":", secret), 0, 7))])
+  secret_arns = local.multi ? [] : distinct([for secret in values(local.secrets) : join(":", slice(split(":", secret), 0, 7))])
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "objects" {
+  count  = local.multi ? 0 : 1
   bucket = var.bucket
   rule {
     bucket_key_enabled = true
@@ -25,13 +28,15 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "objects" {
 }
 
 resource "aws_iam_role" "node" {
+  count              = local.multi ? 0 : 1
   name               = "${var.name}-node"
   assume_role_policy = local.task_trust
   tags               = var.tags
 }
 
 resource "aws_iam_role_policy" "objects" {
-  role = aws_iam_role.node.id
+  count = local.multi ? 0 : 1
+  role  = aws_iam_role.node[0].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -43,18 +48,21 @@ resource "aws_iam_role_policy" "objects" {
 }
 
 resource "aws_iam_role" "execution" {
+  count              = local.multi ? 0 : 1
   name               = "${var.name}-execution"
   assume_role_policy = local.task_trust
   tags               = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "execution" {
-  role       = aws_iam_role.execution.name
+  count      = local.multi ? 0 : 1
+  role       = aws_iam_role.execution[0].name
   policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
 resource "aws_iam_role_policy" "secrets" {
-  role = aws_iam_role.execution.id
+  count = local.multi ? 0 : 1
+  role  = aws_iam_role.execution[0].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [

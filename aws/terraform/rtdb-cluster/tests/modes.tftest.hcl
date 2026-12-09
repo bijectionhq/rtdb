@@ -81,14 +81,61 @@ run "default_requires_kafka" {
   expect_failures = [aws_ecs_task_definition.node]
 }
 
+run "default_requires_its_bucket_and_flight_endpoint" {
+  command = plan
+  variables {
+    kafka_bootstrap           = "kafka.internal:9092"
+    kafka_topic               = "rtdb"
+    tls                       = null
+    client_security_group_ids = {}
+  }
+  expect_failures = [aws_ecs_task_definition.node]
+}
+
+run "default_takes_no_recovery_region" {
+  command = plan
+  variables {
+    kafka_bootstrap = "kafka.internal:9092"
+    kafka_topic     = "rtdb"
+    recovery_region = "eu-west-1"
+  }
+  expect_failures = [var.recovery_region]
+}
+
 run "multi_rejects_kafka" {
   command = plan
   variables {
-    mode            = "multi"
-    kafka_bootstrap = "kafka.internal:9092"
-    kafka_topic     = "rtdb"
+    mode                      = "multi"
+    recovery_region           = "eu-west-1"
+    bucket                    = null
+    kms_key                   = null
+    tls                       = null
+    client_security_group_ids = {}
+    kafka_bootstrap           = "kafka.internal:9092"
+    kafka_topic               = "rtdb"
   }
   expect_failures = [aws_kms_key.domain]
+}
+
+run "multi_rejects_default_mode_inputs" {
+  command = plan
+  variables {
+    mode            = "multi"
+    recovery_region = "eu-west-1"
+  }
+  expect_failures = [aws_kms_key.domain]
+}
+
+run "multi_requires_a_recovery_region" {
+  command = plan
+  variables {
+    mode                      = "multi"
+    bucket                    = null
+    kms_key                   = null
+    tls                       = null
+    client_security_group_ids = {}
+  }
+  expect_failures = [var.recovery_region]
 }
 
 run "multi_rejects_a_replica_in_the_primary_region" {
@@ -98,7 +145,25 @@ run "multi_rejects_a_replica_in_the_primary_region" {
     aws.replica = aws
   }
   variables {
-    mode = "multi"
+    mode                      = "multi"
+    recovery_region           = "eu-north-1"
+    bucket                    = null
+    kms_key                   = null
+    tls                       = null
+    client_security_group_ids = {}
+  }
+  expect_failures = [aws_kms_replica_key.domain]
+}
+
+run "multi_rejects_a_replica_outside_the_recovery_region" {
+  command = plan
+  variables {
+    mode                      = "multi"
+    recovery_region           = "us-east-1"
+    bucket                    = null
+    kms_key                   = null
+    tls                       = null
+    client_security_group_ids = {}
   }
   expect_failures = [aws_kms_replica_key.domain]
 }
@@ -106,11 +171,26 @@ run "multi_rejects_a_replica_in_the_primary_region" {
 run "multi_provisions_domain_storage_and_no_node_task" {
   command = apply
   variables {
-    mode = "multi"
+    mode                      = "multi"
+    recovery_region           = "eu-west-1"
+    bucket                    = null
+    kms_key                   = null
+    tls                       = null
+    client_security_group_ids = {}
   }
   assert {
     condition     = length(aws_ecs_task_definition.node) == 0 && length(aws_ecs_service.node) == 0
     error_message = "Multi services come from the control-plane files, not an ECS task in this module."
+  }
+  assert {
+    condition = (
+      length(aws_lb.flight) == 0 && length(aws_lb_listener.flight) == 0 && length(aws_route53_record.flight) == 0 &&
+      length(aws_lb_target_group.flight) == 0 && length(aws_security_group.node) == 0 && length(aws_security_group.flight) == 0 &&
+      length(aws_iam_role.node) == 0 && length(aws_iam_role.execution) == 0 &&
+      length(aws_s3_bucket_server_side_encryption_configuration.objects) == 0 &&
+      output.flight_endpoint == null && output.node_security_group_id == null
+    )
+    error_message = "Multi mode creates none of default mode's Flight endpoint, roles or bucket encryption."
   }
   assert {
     condition = (
@@ -142,4 +222,93 @@ run "multi_provisions_domain_storage_and_no_node_task" {
     )
     error_message = "Each bucket must be KMS-encrypted under its region's domain key, closed to the public and policed, and the key buckets must forbid retained copies."
   }
+}
+
+run "multi_cell_places_keepers_by_zone_and_publishes_its_ca" {
+  command = apply
+  variables {
+    mode                      = "multi"
+    recovery_region           = "eu-west-1"
+    bucket                    = null
+    kms_key                   = null
+    tls                       = null
+    client_security_group_ids = {}
+    multi = {
+      cell   = "cell-a"
+      pools  = { app = {} }
+      limits = { quota_bytes = 1073741824, max_record_bytes = 1048576 }
+      identity = {
+        url          = "https://issuer.lambda-url.eu-north-1.on.aws/"
+        function_arn = "arn:aws:lambda:eu-north-1:123456789012:function:cell-a-issuer"
+        ca_arn       = "arn:aws:acm-pca:eu-north-1:123456789012:certificate-authority/11111111-1111-1111-1111-111111111111"
+        ca_trust_pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
+      }
+      logkeeper = { zones = ["eun1-az1", "eun1-az2", "eun1-az3"] }
+      storage   = { domain = "main" }
+      ingress = {
+        subnet_ids   = ["subnet-11111111", "subnet-22222222"]
+        client_cidrs = ["10.0.0.0/16"]
+      }
+      client_tls = {
+        certificate_secret = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:client-certificate-Qwerty"
+        private_key_secret = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:client-key-Qwerty"
+      }
+    }
+  }
+  assert {
+    condition = strcontains(
+      one([for variable in jsondecode(aws_ecs_task_definition.multi["app-node"].container_definitions)[0].environment : variable.value if variable.name == "RTDB_DEPLOYMENT"]),
+      "zones: [eun1-az1, eun1-az2, eun1-az3]",
+    )
+    error_message = "Nodes read keeper hints in the zones the cell names."
+  }
+  assert {
+    condition = (
+      output.multi_identity.ca_certificate == "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----" &&
+      output.multi_identity.signing_algorithm == "SHA256WITHECDSA" &&
+      output.multi_identity.ca_arn == "arn:aws:acm-pca:eu-north-1:123456789012:certificate-authority/11111111-1111-1111-1111-111111111111"
+    )
+    error_message = "The module publishes the cell CA's ARN, PEM and signing algorithm."
+  }
+  assert {
+    condition = (
+      !contains(keys(output.multi_logkeeper), "keeper_role_arn") &&
+      output.multi_logkeeper.keeper_hints_prefix == "hint/cell-a/" &&
+      output.multi_logkeeper.zones == ["eun1-az1", "eun1-az2", "eun1-az3"]
+    )
+    error_message = "The keepers' role is the Logkeeper module's; the module hands Logkeeper the hints prefix and zones."
+  }
+  assert {
+    condition     = length(aws_lb.flight) == 0 && length(aws_iam_role.node) == 0
+    error_message = "A multi cell creates no default-mode Flight endpoint or node role."
+  }
+}
+
+run "multi_refuses_fewer_than_three_keeper_zones" {
+  command = plan
+  variables {
+    mode                      = "multi"
+    recovery_region           = "eu-west-1"
+    bucket                    = null
+    kms_key                   = null
+    tls                       = null
+    client_security_group_ids = {}
+    multi = {
+      cell      = "cell-a"
+      pools     = { app = {} }
+      limits    = { quota_bytes = 1073741824, max_record_bytes = 1048576 }
+      issuer    = { filename = "issuer.zip" }
+      logkeeper = { zones = ["eun1-az1", "eun1-az2", "eun1-az2"] }
+      storage   = { domain = "main" }
+      ingress = {
+        subnet_ids   = ["subnet-11111111", "subnet-22222222"]
+        client_cidrs = ["10.0.0.0/16"]
+      }
+      client_tls = {
+        certificate_secret = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:client-certificate-Qwerty"
+        private_key_secret = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:client-key-Qwerty"
+      }
+    }
+  }
+  expect_failures = [var.multi]
 }

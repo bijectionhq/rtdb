@@ -70,7 +70,7 @@ locals {
         identity: {issued: {url: '${local.multi_identity_url}'}}
         registers: {bucket: ${local.multi_registers}}
         keepers:
-          zones: [${join(", ", distinct([for keeper in local.multi_config.logkeeper.keepers : keeper.zone]))}]
+          zones: [${join(", ", local.multi_config.logkeeper.zones)}]
           quietMs: ${local.multi_config.logkeeper.q_ms}
         domain: ${local.multi_domain}
         objects:

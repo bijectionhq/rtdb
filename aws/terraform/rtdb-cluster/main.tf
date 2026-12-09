@@ -54,8 +54,8 @@ resource "aws_ecs_task_definition" "node" {
   network_mode             = "awsvpc"
   cpu                      = 2048
   memory                   = 4096
-  task_role_arn            = aws_iam_role.node.arn
-  execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = aws_iam_role.node[0].arn
+  execution_role_arn       = aws_iam_role.execution[0].arn
   runtime_platform {
     operating_system_family = "LINUX"
     cpu_architecture        = "ARM64"
@@ -81,9 +81,10 @@ resource "aws_ecs_task_definition" "node" {
     precondition {
       condition = (
         try(length(trimspace(var.kafka_bootstrap)) > 0, false) && try(length(trimspace(var.kafka_topic)) > 0, false) &&
-        var.log_client_security_group_id == null
+        var.log_client_security_group_id == null &&
+        var.bucket != null && var.kms_key != null && var.tls != null && length(var.client_security_group_ids) > 0
       )
-      error_message = "Default mode requires Kafka bootstrap and topic, and no Logkeeper client security group."
+      error_message = "Default mode requires Kafka bootstrap and topic, the object bucket, its KMS key, the Flight TLS settings and at least one Flight client security group, and takes no Logkeeper client security group."
     }
   }
   tags = var.tags
@@ -101,11 +102,11 @@ resource "aws_ecs_service" "node" {
   deployment_maximum_percent         = 200
   network_configuration {
     subnets          = var.private_subnet_ids
-    security_groups  = [aws_security_group.node.id]
+    security_groups  = [aws_security_group.node[0].id]
     assign_public_ip = false
   }
   load_balancer {
-    target_group_arn = aws_lb_target_group.flight.arn
+    target_group_arn = aws_lb_target_group.flight[0].arn
     container_name   = "rtdb"
     container_port   = local.flight_port
   }
@@ -119,7 +120,6 @@ resource "aws_ecs_service" "node" {
   depends_on = [
     aws_lb_listener.flight,
     aws_vpc_security_group_ingress_rule.node,
-    aws_vpc_security_group_ingress_rule.write_peers,
     aws_vpc_security_group_egress_rule.node,
     aws_iam_role_policy.objects,
     aws_iam_role_policy.secrets,

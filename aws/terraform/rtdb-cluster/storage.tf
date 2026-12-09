@@ -24,8 +24,11 @@ resource "aws_kms_key" "domain" {
   policy                  = jsonencode({ Version = "2012-10-17", Statement = [local.key_admin] })
   lifecycle {
     precondition {
-      condition     = var.kafka_bootstrap == null && var.kafka_topic == null
-      error_message = "Multi mode takes no Kafka bootstrap or topic."
+      condition = (
+        var.kafka_bootstrap == null && var.kafka_topic == null &&
+        var.bucket == null && var.kms_key == null && var.tls == null && length(var.client_security_group_ids) == 0
+      )
+      error_message = "Multi mode takes no Kafka bootstrap or topic, and none of default mode's bucket, kms_key, tls or client_security_group_ids: it creates its own storage and reaches clients through its ingress."
     }
   }
   tags = var.tags
@@ -40,8 +43,8 @@ resource "aws_kms_replica_key" "domain" {
   policy                  = jsonencode({ Version = "2012-10-17", Statement = [local.key_admin] })
   lifecycle {
     precondition {
-      condition     = data.aws_region.replica.region != data.aws_region.current.region
-      error_message = "The aws.replica provider must name a region other than the primary's."
+      condition     = data.aws_region.replica.region == var.recovery_region && var.recovery_region != data.aws_region.current.region
+      error_message = "Configure the aws.replica provider for recovery_region, a region other than the primary's."
     }
   }
   tags = var.tags

@@ -30,12 +30,10 @@ variable "private_subnet_ids" {
 }
 
 variable "client_security_group_ids" {
-  description = "Map from stable client names to security group IDs allowed to connect to Flight."
+  description = "Default mode: map from stable client names to security group IDs allowed to connect to Flight. Multi mode takes none."
   type        = map(string)
-  validation {
-    condition     = length(var.client_security_group_ids) > 0
-    error_message = "Supply at least one Flight client security group."
-  }
+  default     = {}
+  nullable    = false
 }
 
 variable "mode" {
@@ -58,23 +56,43 @@ variable "node_count" {
 }
 
 variable "bucket" {
-  description = "Name of an existing, dedicated RTDB object bucket in this region. This module manages its default encryption configuration."
+  description = "Default mode: name of an existing, dedicated RTDB object bucket in this region. This module manages its default encryption configuration. Multi mode takes none: it creates its own buckets (storage.tf)."
   type        = string
+  default     = null
 }
 
 variable "kms_key" {
-  description = "ARN of the KMS key for RTDB storage encryption."
+  description = "Default mode: ARN of the KMS key for RTDB storage encryption. Multi mode takes none: it creates its own domain key (storage.tf)."
   type        = string
+  default     = null
 }
 
 variable "tls" {
-  description = "Internal Flight hostname, private DNS zone and matching ACM certificate."
+  description = "Default mode: internal Flight hostname, private DNS zone and matching ACM certificate. Multi mode takes none: clients reach a cell through its ingress (multi_network.tf)."
   type = object({
     hostname        = string
     zone_id         = string
     certificate_arn = string
   })
-  nullable = false
+  default = null
+}
+
+variable "recovery_region" {
+  description = <<-EOT
+    Multi mode: the storage domain's recovery region, where the replica key bucket and the domain key's replica live.
+    Configure the `aws.replica` provider for this region; the module refuses a provider in any other region, and a
+    recovery region equal to the primary's. Default mode takes none.
+  EOT
+  type        = string
+  default     = null
+  validation {
+    condition     = (var.mode == "multi") == (var.recovery_region != null)
+    error_message = "Multi mode requires recovery_region, and default mode takes none."
+  }
+  validation {
+    condition     = var.recovery_region == null || can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.recovery_region))
+    error_message = "Name the recovery region as an AWS region code, such as eu-west-1."
+  }
 }
 
 variable "root_password_secret" {
