@@ -262,6 +262,7 @@ rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn new	Carries a
 rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn domain	Carries a storage domain's key home media and opens its key services for assembly.
 rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn source_credentials	Carries a storage domain's key home media and opens its key services for assembly.
 rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn due_signing_keys	Carries a storage domain's key home media and opens its key services for assembly.
+rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn session_state_keys	Carries a storage domain's key home media and opens its key services for assembly.
 rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn keyrings	Carries a storage domain's key home media and opens its key services for assembly.
 rtdb-host	rust/crates/host/src/resources.rs	impl KeyHomeMedia > fn segment_keys	Carries a storage domain's key home media and opens its key services for assembly.
 rtdb-host	rust/crates/host/src/runtime.rs	impl ServerDriver > fn close_without_run	Configures or drives the shared server lifecycle and listeners.

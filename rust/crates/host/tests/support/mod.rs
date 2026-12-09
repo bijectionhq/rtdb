@@ -52,7 +52,7 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
             network, sources, observers,
         }) => {
             let KeeperBoundary { port, placement } = log;
-            let DomainMedia { storage, due_keys, credentials } = domain;
+            let DomainMedia { storage, due_keys, session_state, credentials } = domain;
             let storage = decorate_storage(storage, consultation, &process);
             let sources = sources
                 .into_iter()
@@ -66,7 +66,7 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
                 log: KeeperBoundary::new(Arc::new(FaultyKeepers::new(ArcKeeperPort(port), consultation.clone(), process.clone())), placement),
                 keeper_verifier,
                 segment_keys,
-                domain: DomainMedia { storage, due_keys, credentials },
+                domain: DomainMedia { storage, due_keys, session_state, credentials },
                 client_tls,
                 network: Arc::new(FaultyNetwork::new(network, consultation.clone(), process)) as Arc<dyn Network>,
                 sources,

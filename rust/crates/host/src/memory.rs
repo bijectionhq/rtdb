@@ -148,6 +148,7 @@ impl MemoryMedia {
                 keyrings: self.key_home.keyrings(&scope).await?,
             },
             due_keys: self.key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
+            session_state: self.key_home.session_state_keys(scope.cell.as_str(), scope.pool.as_str())?,
             credentials: Arc::new(self.key_home.source_credentials()?),
         };
         Ok(Providers::Node(NodeProviders {

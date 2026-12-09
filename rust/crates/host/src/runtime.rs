@@ -121,14 +121,15 @@ impl ServerDriver {
     /// Opens the placed application engine and binds every listener before starting any driver.
     /// Run exactly once; request shutdown through the handle and join this run before releasing dependencies.
     /// The supplied execution budget must match the cache/execution split of the process allocation ceiling.
+    /// Every frontend seals its portable session state under `session_state`, the keyring of the node's pool.
     pub async fn open_placed_application(
         config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions,
-        effects: rtdb_effects::Effects,
+        session_state: rtdb_session::portable::SessionStateKeyring, effects: rtdb_effects::Effects,
     ) -> Result<(ServerHandle, Self)> {
-        Self::open_mode(config, allocation_limit_bytes, memory, placed, None, effects).await
+        Self::open_mode(config, allocation_limit_bytes, memory, placed, session_state, None, effects).await
     }
 
-    async fn open_mode(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions, placed_tls: Option<Tls>, effects: rtdb_effects::Effects) -> Result<(ServerHandle, Self)> {
+    async fn open_mode(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions, session_state: rtdb_session::portable::SessionStateKeyring, placed_tls: Option<Tls>, effects: rtdb_effects::Effects) -> Result<(ServerHandle, Self)> {
         let options = config.node_options(allocation_limit_bytes)?;
         if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::incorrect("rtdb.server/invalid-memory-budget", "Supplied execution budget differs from the configured allocation split")); }
         let metrics = Registry::new(&config.node_id, Arc::clone(&memory), Arc::clone(effects.monotonic()))?;
@@ -187,7 +188,7 @@ impl ServerDriver {
         let mut addresses = ListenerAddresses::default();
         let mut accept_loops = Vec::new();
         let mut pgwire = Vec::new();
-        let sessions = crate::node_assembly::session_host(&node, effects.entropy().as_ref())?;
+        let sessions = rtdb_session::host::SessionHost::new(node.clone(), Arc::new(session_state));
         if let Some(settings) = &config.server {
             let timezone = config.pgwire_timezone().to_owned();
             let tls = settings.ssl.as_ref().map(|settings| crate::tls::load(settings, node.memory())).transpose()?;

@@ -215,6 +215,17 @@ impl KeyHomeMedia {
         ))
     }
 
+    /// The session-state keys of `cell`'s `pool`, kept in this key home.
+    #[cfg(feature = "hosted")]
+    pub fn session_state_keys(&self, cell: &str, pool: &str) -> Result<rtdb_unit_store::crypt::session_state::SessionStateKeys> {
+        let domain = rtdb_value::names::DomainName::try_from(self.domain.as_str().to_owned())?;
+        let cell = rtdb_value::names::CellName::try_from(cell.to_owned())?;
+        let pool = rtdb_value::names::PoolName::try_from(pool.to_owned())?;
+        Ok(rtdb_unit_store::crypt::session_state::SessionStateKeys::new(
+            &domain, &cell, &pool, Arc::clone(&self.primary), Arc::clone(&self.secondary), Arc::clone(&self.kms),
+        ))
+    }
+
     /// The keyrings of `scope`'s pool: each database's lineage secret, wrapped under the pool's KEK in this key home.
     pub async fn keyrings(&self, scope: &rtdb_identity::PoolAddress) -> Result<Arc<rtdb_unit_store::keyrings::UnitKeyrings>> {
         let lineages = rtdb_unit_store::crypt::pool_lineage::PoolLineageKms::open(

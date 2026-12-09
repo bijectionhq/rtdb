@@ -18,6 +18,7 @@ use rtdb_reclaim::CondemnedSeries;
 use rtdb_source::SourceKind;
 use rtdb_unit_store::crypt::StorageDomain;
 use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
+use rtdb_unit_store::crypt::session_state::SessionStateKeys;
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use tokio::sync::watch;
 use tokio_rustls::rustls;
@@ -157,6 +158,9 @@ pub struct DomainMedia {
     pub storage: StorageMedia,
     /// The pool's due-ticket signing keys, kept in the domain's key home.
     pub due_keys: DueSigningKeys,
+    /// The pool's session-state keys, kept in the domain's key home: every node of the pool seals portable session
+    /// state under the same key.
+    pub session_state: SessionStateKeys,
     /// The source credentials kept in the domain's key home.
     pub credentials: Arc<dyn SecretVault>,
 }

@@ -9,7 +9,7 @@ async fn open(config: NodeConfiguration) -> Result<(ServerHandle, ServerDriver)>
 
 async fn open_with_allocation(config: NodeConfiguration, limit: usize) -> Result<(ServerHandle, ServerDriver)> {
     let memory = rtdb_budget::memory::MemoryBudget::new(config.node_options(limit)?.execution_memory_bytes);
-    ServerDriver::open_placed_application(config, limit, memory, PlacedOptions::default(), rtdb_effects::system::effects()).await
+    ServerDriver::open_placed_application(config, limit, memory, PlacedOptions::default(), rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x53; 32])), rtdb_effects::system::effects()).await
 }
 
 #[tokio::test]

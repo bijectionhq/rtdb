@@ -344,6 +344,23 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     Ok((handle, driver))
 }
 
+/// The generation of the pool's session-state key every node seals under.
+const SESSION_STATE_KEY: u32 = 1;
+
+/// The pool's session-state keyring (Pass N §3.4): its key staged in the domain's key home, so every node of the pool
+/// seals and opens portable session state under the same key.
+async fn session_state_keyring(
+    keys: &rtdb_unit_store::crypt::session_state::SessionStateKeys,
+) -> Result<rtdb_session::portable::SessionStateKeyring> {
+    let key = keys.stage(SESSION_STATE_KEY).await.map_err(|error| Anomaly::new(
+        AnomalyCategory::Unavailable, "rtdb.server/key-home",
+        format!("The pool's session-state key does not open: {error}"),
+    ))?;
+    Ok(rtdb_session::portable::SessionStateKeyring::new(
+        rtdb_session::portable::SessionStateKey::new(SESSION_STATE_KEY, *key.as_bytes()),
+    ))
+}
+
 async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHandle, HostDriver)> {
     // The storage domain is opened from the configuration as given, before the node's own adjustments below.
     let storage_configuration = settings.configuration.clone();
@@ -382,12 +399,13 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         )?)),
     };
     let placed = PlacedOptions { pool_data: Some(pool_data), ..Default::default() };
+    let session_state = session_state_keyring(&domain.session_state).await?;
     let (server, server_driver) = Box::pin(ServerDriver::open_placed_application(
-        settings.configuration, settings.allocation_limit_bytes, memory, placed, effects.clone(),
+        settings.configuration, settings.allocation_limit_bytes, memory, placed, session_state, effects.clone(),
     )).await?;
     let opened = async {
         let own_log = settings.logs.pools.of(&pool)?;
-        let DomainMedia { storage, due_keys, credentials: _ } = domain;
+        let DomainMedia { storage, due_keys, session_state: _, credentials: _ } = domain;
         let node_id = rtdb_store::register::NodeId::new(settings.identity.node().to_string());
         let parent_roots = settings.logs.parent_roots.clone()
             .unwrap_or_else(|| Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()));
