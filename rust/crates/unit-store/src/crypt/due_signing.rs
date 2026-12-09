@@ -1,19 +1,20 @@
 use std::sync::Arc;
 
-use bytes::Bytes;
-use keyhome::{Error, Key32, KeyBucket, Kms, Precondition, Result};
+use keyhome::{KeyBucket, Kms, Result};
 use rtdb_trust::capability::{PoolSigner, SignerCustody};
 use rtdb_value::{error::{Anomaly, AnomalyCategory}, names::{CellName, DomainName, PoolName}};
 
-const FORMAT: &[u8] = b"RDS1";
-const CONTEXT: &[u8] = b"rtdb/keyhome/due-signing/v1\0";
+use super::pool_keys::{PoolKeyPurpose, PoolKeys};
+
+static DUE_SIGNING: PoolKeyPurpose = PoolKeyPurpose {
+    name: "due-signing",
+    format: b"RDS1",
+    context: b"rtdb/keyhome/due-signing/v1\0",
+};
 
 /// The immutable signing-key generations of one pool, wrapped under the domain KMS key.
 pub struct DueSigningKeys {
-    prefix: String,
-    primary: Arc<dyn KeyBucket>,
-    replica: Arc<dyn KeyBucket>,
-    kms: Arc<dyn Kms>,
+    keys: PoolKeys,
 }
 
 impl DueSigningKeys {
@@ -21,61 +22,18 @@ impl DueSigningKeys {
         domain: &DomainName, cell: &CellName, pool: &PoolName,
         primary: Arc<dyn KeyBucket>, replica: Arc<dyn KeyBucket>, kms: Arc<dyn Kms>,
     ) -> Self {
-        Self { prefix: format!("keys/{domain}/due-signing/v1/{cell}/{pool}"), primary, replica, kms }
+        Self { keys: PoolKeys::new(&DUE_SIGNING, domain, cell, pool, primary, replica, kms) }
     }
-
-    fn path(&self, version: u64) -> String { format!("{}/{version}", self.prefix) }
 
     /// Stages a key in both buckets before its public key can be published.
     pub async fn stage(&self, version: u64) -> Result<PoolSigner> {
-        let path = self.path(version);
-        let (wrapped, generated) = match self.primary.get(&path).await? {
-            Some((wrapped, _)) => (wrapped, None),
-            None => {
-                let key = Key32::random()?;
-                let ciphertext = self.kms.wrap(&context(&path), &key).await?;
-                let wrapped = Bytes::from([FORMAT, &ciphertext].concat());
-                match self.primary.put(&path, wrapped.clone(), Some(Precondition::Absent)).await {
-                    Ok(_) => (wrapped, Some(key)),
-                    Err(Error::Conflict) => (self.primary.get(&path).await?.ok_or_else(missing)?.0, None),
-                    Err(error) => return Err(error),
-                }
-            }
-        };
-        let key = match generated {
-            Some(key) => key,
-            None => self.unwrap(&path, &wrapped).await?,
-        };
-        self.mirror(&path, wrapped).await?;
+        let key = self.keys.stage(version).await?;
         Ok(PoolSigner::new(version, key.as_bytes()))
     }
 
     pub async fn open(&self, version: u64) -> Result<PoolSigner> {
-        let path = self.path(version);
-        let held = match self.primary.get(&path).await {
-            Err(Error::Unavailable(_)) => self.replica.get(&path).await?,
-            reply => reply?,
-        };
-        let (wrapped, _) = held.ok_or_else(missing)?;
-        let key = self.unwrap(&path, &wrapped).await?;
+        let key = self.keys.open(version).await?;
         Ok(PoolSigner::new(version, key.as_bytes()))
-    }
-
-    async fn unwrap(&self, path: &str, wrapped: &[u8]) -> Result<Key32> {
-        let ciphertext = wrapped.strip_prefix(FORMAT).filter(|bytes| !bytes.is_empty())
-            .ok_or_else(|| Error::Corrupt("The due signing key has an invalid envelope".into()))?;
-        self.kms.unwrap(&context(path), ciphertext).await
-    }
-
-    async fn mirror(&self, path: &str, wrapped: Bytes) -> Result<()> {
-        match self.replica.put(path, wrapped.clone(), Some(Precondition::Absent)).await {
-            Ok(_) => Ok(()),
-            Err(Error::Conflict) => match self.replica.get(path).await? {
-                Some((existing, _)) if existing == wrapped => Ok(()),
-                _ => Err(Error::Corrupt("The due signing key replicas disagree".into())),
-            },
-            Err(error) => Err(error),
-        }
     }
 }
 
@@ -89,18 +47,14 @@ impl SignerCustody for DueSigningKeys {
     }
 }
 
-fn unavailable(_: Error) -> Anomaly {
+fn unavailable(_: keyhome::Error) -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/grant-roots", "Pool grant trust roots are unavailable")
 }
-
-fn context(path: &str) -> Vec<u8> { [CONTEXT, path.as_bytes()].concat() }
-
-fn missing() -> Error { Error::Unavailable("The pool's due signing key is missing".into()) }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use keyhome::{MemoryKeyBucket, MemoryKms};
+    use keyhome::{Error, Key32, MemoryKeyBucket, MemoryKms, Precondition};
 
     #[tokio::test]
     async fn concurrent_due_signing_key_staging_keeps_one_wrapped_generation_in_both_buckets() {
@@ -118,10 +72,10 @@ mod tests {
         assert_eq!(b.unwrap().slot(), slot);
         assert_eq!(home().open(1).await.unwrap().slot(), slot);
         assert_ne!(home().stage(2).await.unwrap().slot().key(), slot.key());
-        let path = first.path(1);
+        let path = first.keys.path(1);
         let stored = primary.get(&path).await.unwrap().unwrap().0;
         assert_eq!(replica.get(&path).await.unwrap().unwrap().0, stored);
-        assert!(kms.unwrap(&context(&first.path(2)), &stored[FORMAT.len()..]).await.is_err());
+        assert!(kms.unwrap(&first.keys.context(&first.keys.path(2)), &stored[DUE_SIGNING.format.len()..]).await.is_err());
     }
 
     #[tokio::test]
@@ -135,8 +89,8 @@ mod tests {
             primary.clone(),
             Arc::new(MemoryKeyBucket::new("replica")), kms.clone(),
         );
-        let path = home.path(1);
-        let unframed = kms.wrap(&context(&path), &Key32::new([5; 32])).await.unwrap();
+        let path = home.keys.path(1);
+        let unframed = kms.wrap(&home.keys.context(&path), &Key32::new([5; 32])).await.unwrap();
         primary.put(&path, unframed.into(), Some(Precondition::Absent)).await.unwrap();
         assert!(matches!(home.open(1).await, Err(Error::Corrupt(_))));
     }

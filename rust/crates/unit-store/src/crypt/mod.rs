@@ -3,6 +3,7 @@
 pub mod due_signing;
 pub mod lineage;
 pub mod lineage_secrets;
+mod pool_keys;
 pub mod token_keys;
 pub mod tokens;
 
