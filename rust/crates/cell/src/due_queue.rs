@@ -323,14 +323,16 @@ pub enum Attempt<'a> {
     Claim { by: &'a NodeId },
     /// The fire completed and the item recurs: the count restarts.
     Succeeded,
-    /// The fire failed, or found its precondition not yet met: the count grows by one.
+    /// The fire failed, or found its precondition not yet met with no time it will be: the count grows by one.
     Retry,
+    /// The item waits without failing (deferred, or re-routed to the shard's next owner): the count is kept.
+    Wait,
 }
 
 impl Attempt<'_> {
     fn failures(self, prior: u8) -> u8 {
         match self {
-            Self::Claim { .. } => prior,
+            Self::Claim { .. } | Self::Wait => prior,
             Self::Succeeded => 0,
             Self::Retry => prior.saturating_add(1),
         }
@@ -339,7 +341,7 @@ impl Attempt<'_> {
     fn claim(self, from: &DueShard) -> Option<DueClaim> {
         match self {
             Self::Claim { by } => Some(DueClaim { node: by.clone(), shard: from.clone(), rearmed: false }),
-            Self::Succeeded | Self::Retry => None,
+            Self::Succeeded | Self::Retry | Self::Wait => None,
         }
     }
 }
@@ -1345,7 +1347,7 @@ mod tests {
         timers.arm(&marker, "n").await.unwrap();
         let mut work = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
         let node = NodeId::new("n");
-        for (attempt, expected) in [(Attempt::Retry, 1), (Attempt::Claim { by: &node }, 1), (Attempt::Retry, 2), (Attempt::Succeeded, 0)] {
+        for (attempt, expected) in [(Attempt::Retry, 1), (Attempt::Claim { by: &node }, 1), (Attempt::Wait, 1), (Attempt::Retry, 2), (Attempt::Succeeded, 0)] {
             let at = work.marker.at + 1_000;
             let retimed = timers.retime(&work, at, attempt).await.unwrap().unwrap();
             assert_eq!(retimed.failures, expected);

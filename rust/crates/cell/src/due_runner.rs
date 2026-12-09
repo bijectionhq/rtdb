@@ -58,7 +58,7 @@ pub use node_executor::{
     NoSourceDuePort, NodeDueExecutor, NodeDueParts, NodePoolDueWork, PoolDueWork, SegmentDuePayload,
     SourceDuePort,
 };
-pub use register_disposal::{ControlRegisterDisposal, RegisterDisposal};
+pub use register_disposal::{ControlRegisterDisposal, Disposal, RegisterDisposal};
 
 /// 32 random bytes: a witness nonce, fresh for each ask, so no keeper answer is replayed into it.
 pub(crate) fn fresh_nonce() -> [u8; 32] {
@@ -321,15 +321,24 @@ pub enum LeaseReleaseOutcome {
     StillHeld { detail: String },
 }
 
-/// Result of firing one due item.
+/// Result of firing one due item. Only `Failed` counts toward escalation (T34): an act whose precondition never comes
+/// and which must escalate as an incident (an admitted drop that never seals, Pass C §3.3) answers `Failed`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FireOutcome {
     Done,
     Superseded,
-    /// Precondition not yet satisfied (e.g. `Release::AtEnd` on a live head); recheck under backoff.
+    /// Precondition not yet satisfied, with no time it will be (e.g. `Release::AtEnd` on a live head, a pin or fork whose
+    /// time the cell's fork floor has not passed): re-checked at the escalation ceiling, and not a failure.
     NotYet,
-    /// Deferred without dropping (Amendment 7: row deadline while database is `Suspended`).
+    /// The act made its progress and asks to fire again at `at` (milliseconds), as disposal does while storage remains:
+    /// re-armed at `at`, and not a failure.
+    Later { at: Millis },
+    /// Deferred without dropping (Amendment 7: row deadline while database is `Suspended`): re-checked at the escalation
+    /// ceiling, and not a failure.
     Deferred,
+    /// The act belongs to the shard's next owner (a control replica's membership view ranks another node first during
+    /// churn): re-checked after a shard review, and not a failure.
+    Rerouted,
     /// Transient/outage failure: advances T34 backoff toward `Escalated`.
     Failed { error: String },
 }
@@ -351,7 +360,7 @@ pub trait DueExecutor: Send + Sync {
     async fn run_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome>;
     /// Retires a disposed database's cell registers, named by the `register_disposal` invitation this node's claim
     /// indexed. A node's role cannot delete them, so the node asks the control process ([`RegisterDisposal`]).
-    async fn dispose_registers(&self, claimed: &DueMarker) -> Result<()>;
+    async fn dispose_registers(&self, claimed: &DueMarker) -> Result<Disposal>;
 }
 
 /// Which due-queue shards this node owns. A shard is owned by the pool member that ranks first for its rank key; the
@@ -940,9 +949,14 @@ impl DueRunner {
                 timers.retime(&claim.work, next, Attempt::Succeeded).await?;
             }
             FireOutcome::Done | FireOutcome::Superseded => timers.settle(&claim.work, now).await?,
+            FireOutcome::Later { at } => {
+                timers.retime(&claim.work, at.max(now), Attempt::Succeeded).await?;
+            }
             FireOutcome::NotYet | FireOutcome::Deferred => {
-                let delay = self.retry_delay(u32::from(claim.failures) + 1);
-                timers.retime(&claim.work, now.saturating_add(millis(delay)), Attempt::Retry).await?;
+                timers.retime(&claim.work, now.saturating_add(millis(ceiling)), Attempt::Wait).await?;
+            }
+            FireOutcome::Rerouted => {
+                timers.retime(&claim.work, now.saturating_add(millis(SHARD_REVIEW_EVERY)), Attempt::Wait).await?;
             }
             FireOutcome::Failed { error } => {
                 let attempts = u32::from(claim.failures) + 1;
@@ -973,8 +987,10 @@ impl DueRunner {
         let purpose = match marker.kind {
             DueKind::Source => return self.sample_sources(db()?).await,
             DueKind::RegisterDisposal => {
-                self.executor.dispose_registers(claimed).await?;
-                return Ok(FireOutcome::Done);
+                return Ok(match self.executor.dispose_registers(claimed).await? {
+                    Disposal::Disposed => FireOutcome::Done,
+                    Disposal::NotOwner => FireOutcome::Rerouted,
+                });
             }
             DueKind::RowDeadline => {
                 let (db, event_id) = marker.row_deadline_subject().ok_or_else(|| malformed("row deadline"))?;
@@ -1140,6 +1156,7 @@ mod tests {
         reseats: Mutex<Vec<Db>>,
         purposes: Mutex<Vec<Db>>,
         disposals: Mutex<Vec<DueMarker>>,
+        disposal: Mutex<Disposal>,
         outcome: Mutex<FireOutcome>,
         gate: Semaphore,
     }
@@ -1156,6 +1173,7 @@ mod tests {
                 reseats: Mutex::new(Vec::new()),
                 purposes: Mutex::new(Vec::new()),
                 disposals: Mutex::new(Vec::new()),
+                disposal: Mutex::new(Disposal::Disposed),
                 outcome: Mutex::new(FireOutcome::Done),
                 gate: Semaphore::new(1),
             }
@@ -1224,9 +1242,9 @@ mod tests {
             drop(self.gate.acquire().await.expect("gate open"));
             Ok(self.outcome.lock().clone())
         }
-        async fn dispose_registers(&self, marker: &DueMarker) -> Result<()> {
+        async fn dispose_registers(&self, marker: &DueMarker) -> Result<Disposal> {
             self.disposals.lock().push(marker.clone());
-            Ok(())
+            Ok(*self.disposal.lock())
         }
     }
 
@@ -1653,5 +1671,64 @@ mod tests {
         registers.timers().settle(&claim.work, 1_000).await.unwrap();
         let chain = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
         assert_eq!(chain.iter().map(|marker| (marker.kind, marker.at)).collect::<Vec<_>>(), [(DueKind::Source, 1_000)]);
+    }
+
+    async fn fired_once(registers: &Registers, runner: &DueRunner, marker: &DueMarker) -> DueMarker {
+        let work = registers.timers().due(&marker.pool, &marker.prefix(), Millis::MAX, 64).await.unwrap().into_iter()
+            .find(|work| work.marker == *marker).unwrap();
+        runner.fire_work(&work, false).await.unwrap();
+        let mut left = registers.timers().markers_of(&marker.pool, marker.subject()).await.unwrap();
+        assert_eq!(left.len(), 1, "the item stays one chain");
+        left.pop().unwrap()
+    }
+
+    fn counted(runner: &DueRunner) -> u64 { runner.failures().totals().map(|(_, _, total)| total).sum() }
+
+    #[tokio::test]
+    async fn an_act_that_asks_to_fire_later_is_deferred_or_not_yet_waits_without_counting_a_failure() {
+        let exec = Arc::new(MockExecutor::default());
+        let (registers, runner) = runner(exec.clone());
+        let pool = Pool::new("p");
+        let db = Db(Uuid::from_u128(95));
+        let wanted = crate::wall_millis(rtdb_effects::system::wall().as_ref()) + 3_600_000;
+        *exec.outcome.lock() = FireOutcome::Later { at: wanted };
+        let mut marker = DueMarker::of_db(pool.clone(), 0, DueKind::Dispose, db);
+        registers.timers().arm(&marker, "n").await.unwrap();
+        for _ in 0..3 {
+            marker = fired_once(&registers, &runner, &marker).await;
+            assert_eq!(marker.at, wanted, "the act's requested time, not a back-off");
+        }
+        assert_eq!(counted(&runner), 0);
+
+        let ceiling = millis(DueRunnerConfig::default().escalation_ceiling);
+        for waiting in [FireOutcome::Deferred, FireOutcome::NotYet, FireOutcome::NotYet] {
+            *exec.outcome.lock() = waiting;
+            let before = crate::wall_millis(rtdb_effects::system::wall().as_ref());
+            marker = fired_once(&registers, &runner, &marker).await;
+            assert!(marker.at >= before + ceiling, "a deferred or not-yet item is re-checked at the ceiling");
+            assert_eq!(registers.timers().invitation(&marker).await.unwrap(), crate::due_queue::Invitation::Armed { claim: None });
+        }
+        assert_eq!(counted(&runner), 0);
+        *exec.outcome.lock() = FireOutcome::Failed { error: "outage".into() };
+        fired_once(&registers, &runner, &marker).await;
+        assert_eq!(counted(&runner), 1, "only a failed act counts");
+    }
+
+    #[tokio::test]
+    async fn a_register_disposal_the_control_process_routes_to_another_owner_is_re_routed_without_counting_a_failure() {
+        let exec = Arc::new(MockExecutor::default());
+        *exec.disposal.lock() = Disposal::NotOwner;
+        let (registers, runner) = runner(exec.clone());
+        let pool = Pool::new("p");
+        let db = Db(Uuid::from_u128(96));
+        let marker = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
+        registers.timers().arm(&marker, "n").await.unwrap();
+        let before = crate::wall_millis(rtdb_effects::system::wall().as_ref());
+        let rerouted = fired_once(&registers, &runner, &marker).await;
+        assert_eq!(exec.disposals.lock().len(), 1);
+        assert!(rerouted.at >= before + millis(SHARD_REVIEW_EVERY));
+        assert!(rerouted.at < before + millis(DueRunnerConfig::default().escalation_ceiling), "re-routed after a shard review, not backed off");
+        assert_eq!(counted(&runner), 0);
+        assert_eq!(registers.timers().invitation(&rerouted).await.unwrap(), crate::due_queue::Invitation::Armed { claim: None });
     }
 }

@@ -598,6 +598,29 @@ rule ArmJoinsTheItemsChain {
             chain.rearmed = true
 }
 
+value DueAttempt {
+    -- One fire's outcome and what it does to its item's failure count (T34).
+    -- done, superseded, later (the act asks to fire again at a time it names, as disposal does while storage remains), not_yet (a precondition with no time it will hold), deferred (Amendment 7), rerouted (a control replica's membership view ranks another node first for the claim's shard), failed.
+    outcome: String
+    failures_before: Integer
+    failures_after: Integer
+    escalates: Boolean
+}
+
+rule OnlyAFailedActCountsTowardEscalation {
+    -- Only a failed act counts toward escalation, so an item that is merely waiting never escalates as an incident.
+    -- A later outcome re-times the item to the time the act named and clears its count; not_yet and deferred re-time it one escalation ceiling ahead and keep the count; rerouted re-times it one shard review ahead and keeps the count, so membership churn hands the act to the shard's next owner without an incident.
+    -- An act whose precondition must eventually hold and never does is a failure, not a wait: an admitted drop whose head never seals answers failed and escalates (Pass C §3.3).
+    when: DueAttemptSettled(attempt)
+    ensures:
+        if attempt.outcome = "failed":
+            attempt.failures_after = attempt.failures_before + 1
+        if attempt.outcome = "later" or attempt.outcome = "done":
+            attempt.failures_after = 0
+        if attempt.outcome = "not_yet" or attempt.outcome = "deferred" or attempt.outcome = "rerouted":
+            attempt.failures_after = attempt.failures_before
+}
+
 entity ArmedDeadlinePage {
     -- One page of rtdb.cell.v1 ArmedDeadlines: the pool's armed row deadlines across its databases, read from the due queue's per-shard time index (wave 46 C2).
     -- A deadline is armed from its edit until it fires; once fired its slot is pending, read per database by PendingRowDues and delivered by the pool feed's row dues, and it is in no page.

@@ -864,7 +864,7 @@ struct NoControlProcess;
 
 #[async_trait::async_trait]
 impl rtdb_cell::due_runner::RegisterDisposal for NoControlProcess {
-    async fn dispose(&self, claimed: &rtdb_cell::due_queue::DueMarker) -> rtdb_value::error::Result<()> {
+    async fn dispose(&self, claimed: &rtdb_cell::due_queue::DueMarker) -> rtdb_value::error::Result<rtdb_cell::due_runner::Disposal> {
         Err(rtdb_value::error::Anomaly::from_code(rtdb_cell::errors::REGISTER_DISPOSAL_UNAVAILABLE,
             format!("No control process answers {} in this harness", claimed.key())))
     }

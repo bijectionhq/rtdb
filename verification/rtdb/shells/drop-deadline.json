@@ -102,7 +102,7 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "a node's register disposal goes to the control process through its disposal port": "async\\s+fn\\s+dispose_registers\\(&self,\\s*claimed:\\s*&crate::due_queue::DueMarker\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.disposal\\.dispose\\(claimed\\)\\.await\\s*\\}"
+        "a node's register disposal goes to the control process through its disposal port": "async\\s+fn\\s+dispose_registers\\(&self,\\s*claimed:\\s*&crate::due_queue::DueMarker\\)\\s*->\\s*Result<Disposal>\\s*\\{\\s*self\\.disposal\\.dispose\\(claimed\\)\\.await\\s*\\}"
       }
     },
     {
@@ -128,7 +128,23 @@
         "rust/crates/cell/src/due_queue.rs"
       ],
       "require": {
-        "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim": "Self::Claim \\{ by \\} => Some\\(DueClaim \\{ node: by\\.clone\\(\\), shard: from\\.clone\\(\\), rearmed: false \\}\\),\\s*Self::Succeeded \\| Self::Retry => None,[\\s\\S]*?let claim = attempt\\.claim\\(&work\\.shard\\);[\\s\\S]*?body: MarkerBody \\{ failures, claim, \\.\\.entry\\.body \\} \\}\\);"
+        "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim": "Self::Claim \\{ by \\} => Some\\(DueClaim \\{ node: by\\.clone\\(\\), shard: from\\.clone\\(\\), rearmed: false \\}\\),\\s*Self::Succeeded \\| Self::Retry \\| Self::Wait => None,[\\s\\S]*?let claim = attempt\\.claim\\(&work\\.shard\\);[\\s\\S]*?body: MarkerBody \\{ failures, claim, \\.\\.entry\\.body \\} \\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/register_disposal.rs"
+      ],
+      "require": {
+        "a control replica's not-owner refusal is a re-route to the shard's next owner, and every other refusal stays a failure": "Answer::Done => Ok\\(Disposal::Disposed\\),\\s*Answer::Refused\\(refusal\\) if refusal\\.code == crate::errors::REGISTER_DISPOSAL_NOT_OWNER\\.name => Ok\\(Disposal::NotOwner\\),\\s*Answer::Refused\\(refusal\\) => Err\\(refusal\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/node_executor.rs"
+      ],
+      "require": {
+        "a disposal asking to fire later re-fires when it asked, and an admitted drop whose head never seals is a failure that escalates": "None => Ok\\(FireOutcome::Done\\),\\s*Some\\(at\\) => Ok\\(FireOutcome::Later \\{ at \\}\\),[\\s\\S]*?Head::Hot \\{ \\.\\. \\} \\| Head::Cold\\(\\.\\.\\) => Ok\\(FireOutcome::Failed \\{"
       }
     }
   ]

@@ -988,8 +988,22 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim",
-            "Self::Succeeded | Self::Retry => None,", ("Self::Succeeded | Self::Retry => Some(DueClaim { node: NodeId::new(\"n\"), shard: from.clone() }),",),
+            "Self::Succeeded | Self::Retry | Self::Wait => None,",
+            ("Self::Succeeded | Self::Retry | Self::Wait => Some(DueClaim { node: NodeId::new(\"n\"), shard: from.clone(), rearmed: false }),",),
         )
+        self.check_rejected_replacements(
+            shell, "a control replica's not-owner refusal is a re-route to the shard's next owner, and every other refusal stays a failure",
+            "Answer::Refused(refusal) if refusal.code == crate::errors::REGISTER_DISPOSAL_NOT_OWNER.name => Ok(Disposal::NotOwner),",
+            ("Answer::Refused(refusal) if true => Ok(Disposal::NotOwner),",),
+        )
+        for original, replacement in (
+            ("Some(at) => Ok(FireOutcome::Later { at }),", "Some(_) => Ok(FireOutcome::NotYet),"),
+            ("Head::Hot { .. } | Head::Cold(..) => Ok(FireOutcome::Failed {", "Head::Hot { .. } | Head::Cold(..) => Ok(FireOutcome::NotYet), _ => Ok(FireOutcome::Failed {"),
+        ):
+            self.check_rejected_replacements(
+                shell, "a disposal asking to fire later re-fires when it asked, and an admitted drop whose head never seals is a failure that escalates",
+                original, (replacement,),
+            )
 
     def test_disposal_cannot_write_its_tombstone_before_its_record(self):
         steps = (
@@ -1326,6 +1340,16 @@ class ShellTests(unittest.TestCase):
              "            return Ok(FireOutcome::Superseded);\n        }\n\n        match probed {", "        }\n\n        match probed {"),
             ("a failing item escalates at the required non-zero ceiling",
              "if escalation_ceiling.is_zero() || initial_backoff.is_zero()", "if initial_backoff.is_zero()"),
+            ("only a failed act counts toward escalation: a timed act re-fires when it asked, a deferred or not-yet one at the ceiling, and a re-routed one after a shard review",
+             "timers.retime(&claim.work, at.max(now), Attempt::Succeeded).await?;", "timers.retime(&claim.work, now, Attempt::Retry).await?;"),
+            ("only a failed act counts toward escalation: a timed act re-fires when it asked, a deferred or not-yet one at the ceiling, and a re-routed one after a shard review",
+             "timers.retime(&claim.work, now.saturating_add(millis(ceiling)), Attempt::Wait).await?;", "timers.retime(&claim.work, now.saturating_add(millis(ceiling)), Attempt::Retry).await?;"),
+            ("only a failed act counts toward escalation: a timed act re-fires when it asked, a deferred or not-yet one at the ceiling, and a re-routed one after a shard review",
+             "timers.retime(&claim.work, now.saturating_add(millis(SHARD_REVIEW_EVERY)), Attempt::Wait).await?;", "timers.retime(&claim.work, now.saturating_add(millis(SHARD_REVIEW_EVERY)), Attempt::Retry).await?;"),
+            ("only a failed act counts toward escalation: a timed act re-fires when it asked, a deferred or not-yet one at the ceiling, and a re-routed one after a shard review",
+             "Disposal::NotOwner => FireOutcome::Rerouted,", "Disposal::NotOwner => FireOutcome::Failed { error: String::new() },"),
+            ("a waiting attempt keeps the item's failure count and records no claim",
+             "Self::Claim { .. } | Self::Wait => prior,", "Self::Claim { .. } => prior,"),
             ("reclaim due derivation invokes rtdb_reclaim::due_items directly for Erase, Collect and Dispose",
              "for item in rtdb_reclaim::due_items(evidence) {", "for item in Vec::<rtdb_reclaim::DueItem>::new() {"),
             ("the due active object invokes rtdb_reclaim::due_items directly for Erase, Collect and Dispose",

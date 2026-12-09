@@ -906,7 +906,11 @@ impl Node {
                         remaining.entries.retain(|entry| entry != purpose);
                         changed = true;
                     }
-                    FireOutcome::NotYet | FireOutcome::Deferred | FireOutcome::Failed { .. } => {}
+                    FireOutcome::NotYet
+                    | FireOutcome::Later { .. }
+                    | FireOutcome::Deferred
+                    | FireOutcome::Rerouted
+                    | FireOutcome::Failed { .. } => {}
                 }
             }
             if changed {

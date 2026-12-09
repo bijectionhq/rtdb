@@ -15,7 +15,7 @@ use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, NotFoundKind
 use uuid::Uuid;
 
 use super::{
-    DueExecutor, FireOutcome, RegisterDisposal, HeadFireState, LeaseReleaseOutcome, SourceProbeOutcome, UpstreamOutage,
+    DueExecutor, Disposal, FireOutcome, RegisterDisposal, HeadFireState, LeaseReleaseOutcome, SourceProbeOutcome, UpstreamOutage,
     row_deadlines,
 };
 use crate::agent::disposal::DisposalRunner;
@@ -366,7 +366,7 @@ impl NodeDueExecutor {
                 match LogEnded::read(self.registers.shared(), &self.cell, db.0, &head).await {
                     Ok(ended) => match self.work.dispose(ended).await? {
                         None => Ok(FireOutcome::Done),
-                        Some(_) => Ok(FireOutcome::NotYet),
+                        Some(at) => Ok(FireOutcome::Later { at }),
                     },
                     Err(error)
                         if error.is(&Kind::Incorrect(IncorrectKind::NotEnded))
@@ -377,7 +377,9 @@ impl NodeDueExecutor {
                     Err(error) => Err(error),
                 }
             }
-            Head::Hot { .. } | Head::Cold(..) => Ok(FireOutcome::NotYet),
+            Head::Hot { .. } | Head::Cold(..) => Ok(FireOutcome::Failed {
+                error: format!("{db} is armed for disposal but its drop has not sealed its head"),
+            }),
             Head::End { .. } => Ok(FireOutcome::Superseded),
         }
     }
@@ -543,7 +545,7 @@ impl DueExecutor for NodeDueExecutor {
         }
     }
 
-    async fn dispose_registers(&self, claimed: &crate::due_queue::DueMarker) -> Result<()> {
+    async fn dispose_registers(&self, claimed: &crate::due_queue::DueMarker) -> Result<Disposal> {
         self.disposal.dispose(claimed).await
     }
 }

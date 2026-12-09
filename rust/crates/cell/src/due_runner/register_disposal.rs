@@ -19,11 +19,21 @@ use crate::due_queue::DueMarker;
 use crate::peer::{Answer, Dialer, Request};
 use crate::registers::Registers;
 
+/// What a control replica answered a node's register disposal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Disposal {
+    /// The registers are disposed.
+    Disposed,
+    /// The control replica's view of the pool's membership does not rank this node first for the claim's shard, or the
+    /// invitation is no longer this node's claim: during membership churn the act belongs to the shard's next owner.
+    NotOwner,
+}
+
 /// Passive port through which a node's [`DueExecutor`](super::DueExecutor) disposes a disposed database's registers.
 #[async_trait]
 pub trait RegisterDisposal: Send + Sync {
     /// Disposes the registers `claimed` names: the armed `register_disposal` invitation this node's claim indexed.
-    async fn dispose(&self, claimed: &DueMarker) -> Result<()>;
+    async fn dispose(&self, claimed: &DueMarker) -> Result<Disposal>;
 }
 
 /// [`RegisterDisposal`] sent to a live control replica of the node's cell over the peer protocol.
@@ -43,8 +53,9 @@ impl ControlRegisterDisposal {
 #[async_trait]
 impl RegisterDisposal for ControlRegisterDisposal {
     /// Asks the live control replicas in rendezvous order for the invitation's subject, at most [`crate::rank::K`] of
-    /// them. The first control replica that answers decides: its refusal is returned as is, and the claim backs off.
-    async fn dispose(&self, claimed: &DueMarker) -> Result<()> {
+    /// them. The first control replica that answers decides: `REGISTER_DISPOSAL_NOT_OWNER` is [`Disposal::NotOwner`],
+    /// any other refusal is returned as is, and the claim backs off.
+    async fn dispose(&self, claimed: &DueMarker) -> Result<Disposal> {
         let control = Pool::new(rtdb_identity::CONTROL_POOL);
         let now = crate::wall_millis(self.wall.as_ref());
         let live: Vec<_> = self.registers.control_records().list_members(&control).await?
@@ -59,7 +70,8 @@ impl RegisterDisposal for ControlRegisterDisposal {
             match self.dialer.request(member.addr(), &request).await {
                 Ok((answer, _, peer)) if peer.scope.is_control() && peer.node.to_string() == member.node.as_str() => {
                     return match answer {
-                        Answer::Done => Ok(()),
+                        Answer::Done => Ok(Disposal::Disposed),
+                        Answer::Refused(refusal) if refusal.code == crate::errors::REGISTER_DISPOSAL_NOT_OWNER.name => Ok(Disposal::NotOwner),
                         Answer::Refused(refusal) => Err(refusal),
                         other => Err(Anomaly::from_code(crate::errors::UNEXPECTED_ANSWER,
                             format!("Unexpected answer to register disposal: {other:?}"))),
