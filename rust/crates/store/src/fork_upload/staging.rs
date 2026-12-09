@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use crate::{fork_upload::{ForkUpload, ForkUploadSettler}, register::{CasOutcome, Db, Millis, RegisterStore, Tagged, check_component, decode_envelope, encode_envelope}};
 use rtdb_blob::Tag;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 const FORMAT: u32 = 4;
 
@@ -22,7 +22,7 @@ async fn cas_at(store: &RegisterStore, key: &str, observed: Option<&Tag>, value:
 
 fn component(what: &str, value: &str) -> Result<()> {
     if value.contains('/') {
-        return Err(Anomaly::incorrect("rtdb.directory/key", format!("A {what} cannot contain '/'")));
+        return Err(Anomaly::from_code(crate::errors::KEY, format!("A {what} cannot contain '/'")));
     }
     check_component(value)
 }
@@ -231,7 +231,7 @@ impl ForkStaging {
 }
 
 pub fn staging_pending() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork-staging-pending", "Fork staging still has durable cleanup work")
+    Anomaly::from_code(crate::errors::FORK_STAGING_PENDING, "Fork staging still has durable cleanup work")
 }
 
 #[cfg(test)]

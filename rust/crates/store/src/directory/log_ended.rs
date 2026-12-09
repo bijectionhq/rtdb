@@ -116,7 +116,7 @@ impl From<LostEnd> for Ended {
 }
 
 fn not_ended(db: Uuid) -> Anomaly {
-    Anomaly::incorrect(NOT_ENDED, format!("{db} has not ended in a drop, so it is not disposed"))
+    Anomaly::from_code(crate::errors::NOT_ENDED, format!("{db} has not ended in a drop, so it is not disposed"))
 }
 
 #[cfg(test)]

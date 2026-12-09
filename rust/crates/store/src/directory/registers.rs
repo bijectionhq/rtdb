@@ -15,7 +15,7 @@ const SEAL_REGISTER_FORMAT: u32 = 2;
 
 pub fn component(what: &str, value: &str) -> Result<()> {
     if value.contains('/') {
-        return Err(Anomaly::incorrect("rtdb.directory/key", format!("A {what} cannot contain '/'")));
+        return Err(Anomaly::from_code(crate::errors::KEY, format!("A {what} cannot contain '/'")));
     }
     crate::register::check_component(value)
 }

@@ -15,7 +15,7 @@ use std::fmt;
 use std::marker::PhantomData;
 
 use bytes::Bytes;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use rtdb_blob::{
@@ -391,9 +391,8 @@ impl<T> UpdateOutcome<T> {
         match self {
             Self::Applied(tagged) => Ok(Some(tagged)),
             Self::Unchanged(existing) => Ok(existing),
-            Self::Contended => Err(Anomaly::new(
-                AnomalyCategory::Busy,
-                CONTENDED,
+            Self::Contended => Err(Anomaly::from_code(
+                crate::errors::CONTENDED,
                 format!("Register CAS contended on {key}"),
             )),
         }
@@ -410,7 +409,7 @@ struct Envelope<T> {
 /// Encodes `value` inside the versioned register envelope.
 pub fn encode_envelope<T: Serialize>(format: u32, value: &T) -> Result<Vec<u8>> {
     serde_json::to_vec(&Envelope { format, value })
-        .map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))
+        .map_err(|error| Anomaly::from_code(crate::errors::CODEC, error.to_string()))
 }
 
 /// Decodes `bytes` from the register envelope, refusing any format other than `expected`.
@@ -420,15 +419,15 @@ pub fn decode_envelope<T: DeserializeOwned>(expected: u32, bytes: &[u8]) -> Resu
         format: u32,
     }
     let header: FormatHeader = serde_json::from_slice(bytes)
-        .map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))?;
+        .map_err(|error| Anomaly::from_code(crate::errors::CODEC, error.to_string()))?;
     if header.format != expected {
-        return Err(Anomaly::incorrect(
-            "rtdb.directory/format-unsupported",
+        return Err(Anomaly::from_code(
+            crate::errors::FORMAT_UNSUPPORTED,
             format!("Register format {} is not readable here", header.format),
         ));
     }
     let envelope: Envelope<T> = serde_json::from_slice(bytes)
-        .map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))?;
+        .map_err(|error| Anomaly::from_code(crate::errors::CODEC, error.to_string()))?;
     Ok(envelope.value)
 }
 
@@ -454,7 +453,7 @@ fn check_key_bounds(key: &str) -> Result<()> {
 }
 
 fn invalid_key(key: &str) -> Anomaly {
-    Anomaly::incorrect("rtdb.directory/key", format!("Not a register key: {key:?}"))
+    Anomaly::from_code(crate::errors::KEY, format!("Not a register key: {key:?}"))
 }
 
 fn register_object_key(key: &str) -> Result<ObjectKey> {
@@ -467,8 +466,8 @@ fn register_object_key(key: &str) -> Result<ObjectKey> {
 
 fn read_error(error: Error) -> Anomaly {
     match error {
-        Error::Io { .. } => Anomaly::new(AnomalyCategory::Unavailable, "rtdb.directory/store", error.to_string()),
-        Error::Remote { .. } => Anomaly::new(AnomalyCategory::Unavailable, "rtdb.directory/s3", error.to_string()),
+        Error::Io { .. } => Anomaly::from_code(crate::errors::STORE, error.to_string()),
+        Error::Remote { .. } => Anomaly::from_code(crate::errors::S3, error.to_string()),
         _ => error.into(),
     }
 }
@@ -476,7 +475,7 @@ fn read_error(error: Error) -> Anomaly {
 fn write_error(error: Error) -> Anomaly {
     match error {
         Error::Remote { .. } | Error::Io { .. } => {
-            Anomaly::new(AnomalyCategory::Unavailable, OUTCOME_UNKNOWN, error.to_string())
+            Anomaly::from_code(crate::errors::OUTCOME_UNKNOWN, error.to_string())
         }
         _ => error.into(),
     }
@@ -549,7 +548,7 @@ impl RegisterStore {
 
     pub async fn delete_tagged(&self, key: &str, tag: &Tag) -> Result<bool> {
         self.space.delete_tagged(&register_object_key(key)?, tag).await.map_err(|error| match error {
-            Error::Closed(message) => Anomaly::unsupported("rtdb.directory/delete-version", message),
+            Error::Closed(message) => Anomaly::from_code(crate::errors::DELETE_VERSION, message),
             error => write_error(error),
         })
     }

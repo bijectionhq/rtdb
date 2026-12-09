@@ -5,6 +5,7 @@ pub mod register;
 pub mod fork_upload;
 
 mod directory_io;
+pub mod errors;
 mod object;
 
 pub use fork_upload::staging::UploadStaging;

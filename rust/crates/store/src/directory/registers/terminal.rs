@@ -95,7 +95,7 @@ impl ScopedTerminalRecord {
     fn check_retention(&self) -> Result<()> {
         let held = self.record.replay().is_some_and(|decision| decision.retain_for > 0);
         if held != self.retain_until.is_some() {
-            return Err(Anomaly::fault("rtdb/terminal-register", "The terminal decision and retention deadline disagree"));
+            return Err(Anomaly::from_code(crate::errors::TERMINAL_REGISTER, "The terminal decision and retention deadline disagree"));
         }
         Ok(())
     }
@@ -228,7 +228,7 @@ impl TerminalRegisters<'_> {
         let record = ScopedTerminalRecord { record: dropping, ..current.value };
         match self.put_terminal(cell, db, Some(&current.tag), &record).await? {
             CasOutcome::Applied(_) => {}
-            CasOutcome::Conflict => return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, crate::register::OUTCOME_UNKNOWN, "The terminal register moved under a drop; retry")),
+            CasOutcome::Conflict => return Err(Anomaly::from_code(crate::errors::OUTCOME_UNKNOWN, "The terminal register moved under a drop; retry")),
         }
         Ok(record.dropped())
     }
