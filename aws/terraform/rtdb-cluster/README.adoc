@@ -52,7 +52,7 @@ Every caller passes `aws.replica`, in either mode, because the module declares i
 
 === Processes
 
-The services run the `rtdb` image (link:../../../rust/release/README.adoc[release packaging]); every process runs `rtdb run --config` over one configuration document, the cell's `deployment` (identity, registers bucket, keepers, storage domain media, key home and client certificate) and the process's own `process` section, which the task's launcher completes with its address and zone.
+The services run the `rtdb` image (link:../../../rust/release/README.adoc[release packaging]); every process runs `rtdb run --config` over one configuration document, the cell's `deployment` (identity, registers bucket, keepers, storage domain media and key home) and the process's own `process` section, which the task's launcher completes with its address and zone.
 
 * Per pool in `multi.pools`: a node service (`<pool>-node`) and a worker service (`<pool>-worker`), each with its own task role, `rtdb.<cell>.<pool>.node` and `rtdb.<cell>.<pool>.worker`, and CPU target tracking within the pool's `min` and `max`.
 * Per cell: an ingress service, the edge, behind a public Network Load Balancer with TCP passthrough (pgwire on 5432, and Flight on 443 unless `ingress.flight` is false), scaled by CPU.
@@ -61,7 +61,11 @@ The edge is a stateless layer-4 splice (IDEAL §9).
 It reads the pool in the first SNI label of the client's TLS ClientHello and splices the TCP stream to port 6432 of a member of that pool.
 The edge holds no TLS identity and never parses a database protocol.
 It uses the regional trust anchor to authenticate nodes when it reads pool membership over the peer listener's membership ALPN.
-The node terminates client TLS using the certificate and key in `multi.client_tls`, with a SAN per pool hostname or a wildcard for the cell's hostname.
+The node terminates client TLS with its own identity: the issuance function names `<pool>.<hostname>` (`multi.ingress.dns.hostname`) in every data pool certificate, and the node renews that certificate every 8 hours while it runs, so the listener always presents a current one.
+No client certificate, key or password is stored anywhere.
+Clients trust the cell CA (`multi_identity.ca_certificate`), or the regional root when the CA is `SUBORDINATE`, and name pool `p` as `p.<hostname>`; one wildcard record, `*.<hostname>`, points every such name at the edge.
+No account authenticates on a node (`authn` has no users and no rules): a client's authority is a capability chain from one of its pool's registered roots, carried in each protocol's chain slot and admitted against the key its TLS connection proved (possession-only client authentication).
+A deployment that wants accounts supplies them in `node_configuration_secret`.
 Flight clients reuse one HTTP/2 connection per pool and name the database and serving scope on each exchange.
 If a node refuses the ClientHello, the edge tries the next pool candidate.
 pgwire clients connect with direct TLS (`sslnegotiation=direct`, libpq 17 or later); a client that opens with an `SSLRequest` is refused.
@@ -179,6 +183,13 @@ Get operator sign-off before applying it, and take any copy of the table you nee
 Deletion protection on the table makes the apply fail until it is turned off outside Terraform.
 The inputs `multi.table`, `table_deletion_protection`, `reconcile`, `reconcile_domains`, `drill_names` and `logkeeper.archive_bucket` no longer exist.
 Nodes now serve through the Logkeeper adapter: `multi.logkeeper.zones` names the keepers' zones, `multi.limits.q_cell_ms` moved to `multi.logkeeper.q_ms`, and `multi.limits.max_batch_bytes` and `multi.logkeeper.discovery_domain` no longer exist.
+
+=== Applying over a cell with a client certificate
+
+`multi.client_tls` and the root password are gone, and `multi.ingress.dns` is required: nodes present their own identity under `<pool>.<hostname>`, and the record becomes `*.<hostname>`.
+Multi mode refuses `root_password_secret`.
+Clients must trust the cell CA instead of the old client certificate's issuer and present a capability chain instead of the root password; register their issuer as a root of each pool before applying.
+Delete the old client certificate, key and password secrets afterwards.
 
 === Applying over a cell with a keeper roster
 

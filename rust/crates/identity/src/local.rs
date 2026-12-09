@@ -17,11 +17,11 @@ use rcgen::{
 };
 use rtdb_effects::WallClock;
 use rtdb_value::error::{Anomaly, Result};
-use rustls::pki_types::{CertificateDer, CertificateSigningRequestDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use rustls::pki_types::{CertificateDer, CertificateSigningRequestDer};
 use time::OffsetDateTime;
 
 use crate::{
-    Certificate, Certified, IdentityPort, NodeKey, NodeSubject, SubjectCodec, Trust, Usage,
+    Certificate, Certified, ClientDomain, IdentityPort, NodeKey, NodeSubject, SubjectCodec, Trust, Usage,
     issuance::CertificateAuthority,
 };
 
@@ -31,17 +31,41 @@ pub struct LocalAuthority {
     root: CertificateDer<'static>,
     trust: Trust,
     codec: Arc<dyn SubjectCodec>,
+    /// The domain a data pool's certificates also name their pool's client hostname under, if the cell serves clients.
+    clients: Option<ClientDomain>,
     wall: Arc<dyn WallClock>,
     lifetime: Duration,
     serial: AtomicU64,
 }
 
 impl LocalAuthority {
-    /// Builds a regional in-memory CA issuing certificates valid for `lifetime` on `wall`.
+    /// Builds a regional in-memory CA issuing certificates valid for `lifetime` on `wall`, for a cell that serves no
+    /// clients.
     pub fn new(
         wall: Arc<dyn WallClock>,
         lifetime: Duration,
         codec: impl SubjectCodec + 'static,
+    ) -> Result<Arc<Self>> {
+        Self::build(wall, lifetime, codec, None)
+    }
+
+    /// [`Self::new`] for a cell whose pools serve clients under `clients`: every certificate of a data pool `p` also
+    /// names `p.<clients>`, so a node presents its own renewed identity to its clients
+    /// ([`crate::NodeIdentity::client_listener_config`]), and clients trust [`Self::root`].
+    pub fn serving(
+        wall: Arc<dyn WallClock>,
+        lifetime: Duration,
+        codec: impl SubjectCodec + 'static,
+        clients: ClientDomain,
+    ) -> Result<Arc<Self>> {
+        Self::build(wall, lifetime, codec, Some(clients))
+    }
+
+    fn build(
+        wall: Arc<dyn WallClock>,
+        lifetime: Duration,
+        codec: impl SubjectCodec + 'static,
+        clients: Option<ClientDomain>,
     ) -> Result<Arc<Self>> {
         let key = KeyPair::generate().map_err(fault)?;
         let mut params = CertificateParams::default();
@@ -63,6 +87,7 @@ impl LocalAuthority {
             root,
             trust,
             codec,
+            clients,
             wall,
             lifetime,
             serial: AtomicU64::new(2),
@@ -75,31 +100,6 @@ impl LocalAuthority {
 
     pub fn root(&self) -> &CertificateDer<'static> {
         &self.root
-    }
-
-    /// Issues a server certificate for the DNS `names`, chained to [`Self::root`], with its private key: the public
-    /// certificate a memory cell presents to its clients, who trust the root. It is valid for as long as the root, so
-    /// no clock a test moves outlives it.
-    pub fn server_certificate(
-        &self,
-        names: Vec<String>,
-    ) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)> {
-        let key = KeyPair::generate().map_err(fault)?;
-        let mut params = CertificateParams::new(names).map_err(fault)?;
-        params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
-        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
-        params.use_authority_key_identifier_extension = true;
-        params.not_before = OffsetDateTime::UNIX_EPOCH;
-        params.not_after =
-            OffsetDateTime::from(SystemTime::UNIX_EPOCH + Duration::from_secs(1 << 36));
-        params.serial_number = Some(SerialNumber::from(
-            self.serial.fetch_add(1, Ordering::SeqCst),
-        ));
-        let leaf = params.signed_by(&key, &self.issuer).map_err(fault)?;
-        Ok((
-            vec![leaf.der().clone()],
-            PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der())),
-        ))
     }
 
     /// Returns a passive [`IdentityPort`] bound to `subject` under this authority.
@@ -126,6 +126,12 @@ impl LocalAuthority {
             .encode(subject)
             .into_iter()
             .map(|uri| Ia5String::try_from(uri).map(SanType::URI).map_err(fault))
+            .chain(
+                self.clients
+                    .as_ref()
+                    .and_then(|clients| clients.hostname(&subject.scope))
+                    .map(|host| Ia5String::try_from(host).map(SanType::DnsName).map_err(fault)),
+            )
             .collect::<Result<_>>()?;
         params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
         params.extended_key_usages = vec![
@@ -198,49 +204,119 @@ fn fault(error: rcgen::Error) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use std::{sync::Arc, time::Duration};
+    use std::{sync::Arc, time::{Duration, SystemTime}};
 
-    use rustls::{ClientConfig, ClientConnection, RootCertStore, ServerConfig, ServerConnection, pki_types::ServerName};
+    use rustls::{
+        ClientConfig, ClientConnection, RootCertStore, ServerConfig, ServerConnection,
+        pki_types::{CertificateDer, ServerName},
+    };
 
     use super::LocalAuthority;
-    use crate::UrnSubjectCodec;
+    use crate::{ClientDomain, IdentityPort, NodeIdentity, NodeSubject, PoolAddress, Policy, Renewal, UrnSubjectCodec};
 
-    #[test]
-    fn a_client_trusting_the_root_completes_a_handshake_with_a_server_certificate_for_its_name() {
-        let authority = LocalAuthority::new(
+    fn subject(pool: PoolAddress) -> NodeSubject {
+        NodeSubject { node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), scope: pool }
+    }
+
+    fn serving(lifetime: Duration) -> Arc<LocalAuthority> {
+        LocalAuthority::serving(
             rtdb_effects::system::wall(),
-            Duration::from_secs(3600),
-            UrnSubjectCodec::new("urn:rtdb:test"),
+            lifetime,
+            UrnSubjectCodec::new("urn:rtdb:test:"),
+            ClientDomain::new("cell.localhost").unwrap(),
         )
-        .unwrap();
-        let (chain, key) = authority.server_certificate(vec!["*.cell.localhost".to_owned()]).unwrap();
+        .unwrap()
+    }
+
+    /// Completes a handshake from a client trusting only `root` to `server` under `name`, and returns the leaf the
+    /// server presented.
+    fn handshake(root: &CertificateDer<'static>, server: Arc<ServerConfig>, name: &str) -> Result<CertificateDer<'static>, rustls::Error> {
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-        let server = ServerConfig::builder_with_provider(Arc::clone(&provider))
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_no_client_auth()
-            .with_single_cert(chain, key)
-            .unwrap();
         let mut roots = RootCertStore::empty();
-        roots.add(authority.root().clone()).unwrap();
+        roots.add(root.clone()).unwrap();
         let client = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .unwrap()
             .with_root_certificates(roots)
             .with_no_client_auth();
-        let name = ServerName::try_from("orders.cell.localhost").unwrap();
-        let mut client = ClientConnection::new(Arc::new(client), name).unwrap();
-        let mut server = ServerConnection::new(Arc::new(server)).unwrap();
+        let mut client = ClientConnection::new(Arc::new(client), ServerName::try_from(name.to_owned()).unwrap()).unwrap();
+        let mut server = ServerConnection::new(server).unwrap();
         for _ in 0..8 {
             let mut bytes = Vec::new();
             client.write_tls(&mut bytes).unwrap();
             server.read_tls(&mut bytes.as_slice()).unwrap();
-            server.process_new_packets().unwrap();
+            server.process_new_packets()?;
             let mut bytes = Vec::new();
             server.write_tls(&mut bytes).unwrap();
             client.read_tls(&mut bytes.as_slice()).unwrap();
-            client.process_new_packets().unwrap();
+            client.process_new_packets()?;
         }
         assert!(!client.is_handshaking() && !server.is_handshaking());
+        Ok(client.peer_certificates().unwrap()[0].clone())
+    }
+
+    #[tokio::test]
+    async fn a_data_pool_node_presents_its_own_identity_to_clients_under_the_pool_hostname() {
+        let authority = serving(Duration::from_secs(3600));
+        let identity = NodeIdentity::obtain(
+            &authority.caller(subject(PoolAddress::new("cell", "orders").unwrap())), authority.trust(), SystemTime::now(),
+        )
+        .await
+        .unwrap();
+        let listener = Arc::new(identity.client_listener_config().unwrap());
+        let presented = handshake(authority.root(), Arc::clone(&listener), "orders.cell.localhost").unwrap();
+        assert_eq!(presented, identity.chain()[0]);
+        assert!(handshake(authority.root(), listener, "billing.cell.localhost").is_err(), "the certificate names only its own pool");
+    }
+
+    #[tokio::test]
+    async fn a_control_identity_names_no_client_hostname() {
+        let authority = serving(Duration::from_secs(3600));
+        let identity = NodeIdentity::obtain(
+            &authority.caller(subject(PoolAddress::control("cell").unwrap())), authority.trust(), SystemTime::now(),
+        )
+        .await
+        .unwrap();
+        let listener = Arc::new(identity.client_listener_config().unwrap());
+        assert!(handshake(authority.root(), listener, "control.cell.localhost").is_err());
+    }
+
+    #[tokio::test]
+    async fn the_client_listener_presents_each_renewed_certificate_without_a_restart() {
+        let authority = serving(Duration::from_secs(3600));
+        let port = authority.caller(subject(PoolAddress::new("cell", "orders").unwrap()));
+        let identity = NodeIdentity::obtain(&port, authority.trust(), SystemTime::now()).await.unwrap();
+        let listener = Arc::new(identity.client_listener_config().unwrap());
+        let first = handshake(authority.root(), Arc::clone(&listener), "orders.cell.localhost").unwrap();
+        identity.install(port.renew(identity.key()).await.unwrap(), SystemTime::now()).unwrap();
+        let renewed = handshake(authority.root(), listener, "orders.cell.localhost").unwrap();
+        assert_ne!(renewed, first);
+        assert_eq!(renewed, identity.chain()[0]);
+    }
+
+    #[tokio::test]
+    async fn the_renewal_loop_keeps_the_client_listener_current_while_the_node_runs() {
+        let lifetime = Duration::from_secs(3);
+        let authority = serving(lifetime);
+        let port = Arc::new(authority.caller(subject(PoolAddress::new("cell", "orders").unwrap())));
+        let identity = NodeIdentity::obtain(port.as_ref(), authority.trust(), SystemTime::now()).await.unwrap();
+        let listener = Arc::new(identity.client_listener_config().unwrap());
+        let first = handshake(authority.root(), Arc::clone(&listener), "orders.cell.localhost").unwrap();
+        let first_expiry = identity.not_after();
+        let _renewal = Renewal::spawn(
+            identity.clone(), port as Arc<dyn IdentityPort>, Policy { expiry_lead: Duration::from_secs(1), retry: Duration::from_millis(100) },
+            rtdb_effects::system::wall(), rtdb_effects::system::monotonic(),
+        );
+        // The loop renews a third of the way through the certificate's life, well before it expires.
+        tokio::time::timeout(lifetime * 2, async {
+            while identity.not_after() <= first_expiry {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("the renewal loop renews before the certificate expires");
+        let renewed = handshake(authority.root(), listener, "orders.cell.localhost").unwrap();
+        assert_ne!(renewed, first);
+        assert_eq!(renewed, identity.chain()[0]);
     }
 }

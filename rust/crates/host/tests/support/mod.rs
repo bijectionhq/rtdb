@@ -42,13 +42,13 @@ fn decorate_storage(storage: StorageMedia, consultation: &Consultation, process:
 ///
 /// Destructures exhaustively over every role variant, with no `..`, so a new role or handle stops this compiling until
 /// it is decorated or passed through deliberately. Passed through: the effects (the scheduler's own), the identity,
-/// trust and certification (obtained before decoration), the keeper verifier, client TLS configuration and observers
+/// trust and certification (obtained before decoration), the keeper verifier and observers
 /// (no port calls), and the segment keys, due keys, source credentials, keyrings and provider retirement handle
 /// (no decorator yet).
 pub fn decorate(providers: Providers, consultation: &Consultation, process: ProcessIdentity) -> Providers {
     match providers {
         Providers::Node(NodeProviders {
-            effects, identity, certification, registers, log, keeper_verifier, segment_keys, domain, client_tls,
+            effects, identity, certification, registers, log, keeper_verifier, segment_keys, domain,
             network, sources, observers,
         }) => {
             let KeeperBoundary { port, placement } = log;
@@ -67,7 +67,6 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
                 keeper_verifier,
                 segment_keys,
                 domain: DomainMedia { storage, due_keys, session_state, credentials },
-                client_tls,
                 network: Arc::new(FaultyNetwork::new(network, consultation.clone(), process)) as Arc<dyn Network>,
                 sources,
                 observers,

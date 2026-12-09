@@ -13,7 +13,6 @@ fn local(directory: &Path) -> Deployment {
         keepers: Keepers { zones: vec!["a".into()], quiet_ms: 1000 },
         domain: "local".into(),
         keys: FileKeyHome { directory: directory.join("keys") },
-        client_tls: CertificateFiles { certificate: file("client.pem"), private_key: file("client.key") },
     })
 }
 

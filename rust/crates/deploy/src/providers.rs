@@ -18,7 +18,6 @@ use rtdb_log::keeper::Scale;
 use rtdb_net::{Network, TcpNetwork};
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::watch;
-use tokio_rustls::rustls;
 
 use crate::config::Process;
 use crate::deployment::{CertificateFiles, CloudObjects, Deployment, IdentitySource};
@@ -62,7 +61,6 @@ pub async fn node_providers(deployment: &Deployment, scale: Scale, effects: Effe
     }
     let domain = domain_media(deployment, &key_home, &identity.scope(), &effects).await?;
     let keeper_verifier = keepers::verifier(identity.trust());
-    let client_tls = client_tls(deployment.client_tls())?;
     let network: Arc<dyn Network> = Arc::new(TcpNetwork::new());
     let sources = rtdb_host::default_source_kinds();
     Ok(Providers::Node(NodeProviders {
@@ -74,7 +72,6 @@ pub async fn node_providers(deployment: &Deployment, scale: Scale, effects: Effe
         keeper_verifier,
         segment_keys,
         domain,
-        client_tls,
         network,
         sources,
         observers: Observers::logged(),
@@ -340,12 +337,6 @@ async fn cloud_objects(
 }
 
 /// The client-facing TLS configuration: the cell's public certificate, never the node identity.
-fn client_tls(files: &CertificateFiles) -> Result<Arc<rustls::ServerConfig>> {
-    let certificate = read(&files.certificate)?;
-    let key = zeroize::Zeroizing::new(read(&files.private_key)?);
-    Ok(Arc::new(rtdb_host::tls::pool_identity(&certificate, &key)?))
-}
-
 fn read(path: &Path) -> Result<Vec<u8>> {
     std::fs::read(path).map_err(|error| Anomaly::from_code(crate::errors::IO, format!("{}: {error}", path.display())))
 }

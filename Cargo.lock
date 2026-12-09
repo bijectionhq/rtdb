@@ -4475,7 +4475,6 @@ dependencies = [
  "serde_yaml",
  "tempfile",
  "tokio",
- "tokio-rustls",
  "tracing",
  "uuid",
  "zeroize",

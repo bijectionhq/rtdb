@@ -26,9 +26,10 @@ resource "aws_kms_key" "domain" {
     precondition {
       condition = (
         var.kafka_bootstrap == null && var.kafka_topic == null &&
-        var.bucket == null && var.kms_key == null && var.tls == null && length(var.client_security_group_ids) == 0
+        var.bucket == null && var.kms_key == null && var.tls == null && length(var.client_security_group_ids) == 0 &&
+        var.root_password_secret == null
       )
-      error_message = "Multi mode takes no Kafka bootstrap or topic, and none of default mode's bucket, kms_key, tls or client_security_group_ids: it creates its own storage and reaches clients through its ingress."
+      error_message = "Multi mode takes no Kafka bootstrap or topic, and none of default mode's bucket, kms_key, tls, client_security_group_ids or root_password_secret: it creates its own storage, reaches clients through its ingress and stores no password."
     }
   }
   tags = var.tags

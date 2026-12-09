@@ -30,7 +30,7 @@ use rtdb_value::error::{Anomaly, Code, Result};
 use rustls::pki_types::CertificateDer;
 
 use rtdb_effects::WallClock;
-use rtdb_identity::{Certificate, Certified, IdentityPort, NodeKey, NodeSubject, SubjectCodec, Trust, Usage,
+use rtdb_identity::{Certificate, Certified, ClientDomain, IdentityPort, NodeKey, NodeSubject, SubjectCodec, Trust, Usage,
     issuance::CertificateAuthority};
 
 pub mod issuance;
@@ -48,16 +48,34 @@ pub struct PrivateCa {
     client: aws_sdk_acmpca::Client,
     authority_arn: String,
     codec: Arc<dyn SubjectCodec>,
+    /// The domain a data pool's certificates also name their pool's client hostname under, when the cell serves
+    /// clients: a node presents its own identity to its clients.
+    clients: Option<ClientDomain>,
 }
 
 impl PrivateCa {
-    pub fn new(client: aws_sdk_acmpca::Client, authority_arn: impl Into<String>, codec: Arc<dyn SubjectCodec>) -> Self {
+    pub fn new(
+        client: aws_sdk_acmpca::Client, authority_arn: impl Into<String>, codec: Arc<dyn SubjectCodec>,
+        clients: Option<ClientDomain>,
+    ) -> Self {
         Self {
             client,
             authority_arn: authority_arn.into(),
             codec,
+            clients,
         }
     }
+}
+
+/// The names a certificate for `subject` carries: the codec's URIs, and the pool's client hostname when the cell
+/// serves clients under `clients`.
+fn alternative_names(codec: &dyn SubjectCodec, clients: Option<&ClientDomain>, subject: &NodeSubject) -> Vec<GeneralName> {
+    codec
+        .encode(subject)
+        .into_iter()
+        .map(|uri| GeneralName::builder().uniform_resource_identifier(uri).build())
+        .chain(clients.and_then(|clients| clients.hostname(&subject.scope)).map(|host| GeneralName::builder().dns_name(host).build()))
+        .collect()
 }
 
 #[async_trait]
@@ -84,10 +102,8 @@ impl CertificateAuthority for PrivateCa {
                     .build(),
             )
             .key_usage(KeyUsage::builder().digital_signature(true).build());
-        for uri in self.codec.encode(subject) {
-            extensions = extensions.subject_alternative_names(
-                GeneralName::builder().uniform_resource_identifier(uri).build(),
-            );
+        for name in alternative_names(self.codec.as_ref(), self.clients.as_ref(), subject) {
+            extensions = extensions.subject_alternative_names(name);
         }
         let passthrough = ApiPassthrough::builder()
             .extensions(extensions.build())
@@ -265,5 +281,19 @@ mod tests {
             let chain = certificate_from_parts(Some("leaf"), missing).unwrap_err();
             assert_eq!(chain.code, "rtdb.identity/private-ca-missing-chain");
         }
+    }
+
+    #[test]
+    fn a_data_pool_certificate_names_its_client_hostname_and_a_control_certificate_none() {
+        let codec = rtdb_identity::UrnSubjectCodec::rtdb();
+        let clients = ClientDomain::new("cell.example.com").unwrap();
+        let node = rtdb_value::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
+        let data = NodeSubject { node, scope: rtdb_identity::PoolAddress::new("cell", "orders").unwrap() };
+        let names = alternative_names(&codec, Some(&clients), &data);
+        assert_eq!(names.iter().filter_map(GeneralName::dns_name).collect::<Vec<_>>(), ["orders.cell.example.com"]);
+        assert_eq!(names.iter().filter_map(GeneralName::uniform_resource_identifier).count(), 3);
+        let control = NodeSubject { node, scope: rtdb_identity::PoolAddress::control("cell").unwrap() };
+        assert!(alternative_names(&codec, Some(&clients), &control).iter().all(|name| name.dns_name().is_none()));
+        assert!(alternative_names(&codec, None, &data).iter().all(|name| name.dns_name().is_none()));
     }
 }

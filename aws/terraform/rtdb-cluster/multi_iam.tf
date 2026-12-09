@@ -402,8 +402,8 @@ resource "aws_iam_role_policy_attachment" "multi_execution" {
   policy_arn = "arn:${local.multi_partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
-# Each service's execution role reads only that service's own secrets: ingress reads none, and the client TLS key and
-# root password are the nodes'.
+# Each service's execution role reads only that service's own secrets: only a node reads one, its optional engine
+# settings (`node_configuration_secret`).
 resource "aws_iam_role_policy" "multi_execution" {
   for_each = { for role, secrets in local.multi_secrets : role => secrets if length(secrets) > 0 }
   name     = "rtdb-${each.key}-secrets"

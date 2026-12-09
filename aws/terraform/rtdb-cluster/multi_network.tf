@@ -159,10 +159,11 @@ resource "aws_lb_listener" "multi_ingress" {
   tags = var.tags
 }
 
+# Clients name a pool as `<pool>.<hostname>`; one wildcard record sends every pool's name to the edge.
 resource "aws_route53_record" "multi_ingress" {
-  count   = try(local.multi_config.ingress.dns != null, false) ? 1 : 0
+  count   = local.multi_services ? 1 : 0
   zone_id = local.multi_config.ingress.dns.zone_id
-  name    = local.multi_config.ingress.dns.hostname
+  name    = "*.${local.multi_config.ingress.dns.hostname}"
   type    = "A"
   alias {
     name                   = aws_lb.multi_ingress[0].dns_name

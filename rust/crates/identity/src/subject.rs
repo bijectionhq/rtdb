@@ -85,6 +85,52 @@ impl fmt::Display for PoolAddress {
     }
 }
 
+/// The DNS domain a cell's pools serve clients under: a client names pool `p` as `p.<domain>`, the edge routes on that
+/// first label, and the pool's nodes present a certificate naming it. The cell's issuance function writes the name
+/// into every node and worker certificate of a data pool, so the identity a node holds by its tenure is also what it
+/// presents to clients, renewed with it; no client certificate or key is stored anywhere.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct ClientDomain(String);
+
+impl ClientDomain {
+    /// Room left in a 253-byte DNS name for the pool label and its dot.
+    const MAX_BYTES: usize = 253 - 64;
+
+    /// Lowercase DNS labels of letters, digits and inner hyphens, at least two of them.
+    pub fn new(domain: impl Into<String>) -> Result<Self> {
+        let domain = domain.into();
+        let label = |label: &str| {
+            (1..=63).contains(&label.len())
+                && label.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+        };
+        if domain.len() > Self::MAX_BYTES || domain.split('.').count() < 2 || !domain.split('.').all(label) {
+            return Err(Anomaly::from_code(
+                crate::errors::CLIENT_DOMAIN,
+                format!("A client domain is at most {} bytes of two or more lowercase DNS labels", Self::MAX_BYTES),
+            ));
+        }
+        Ok(Self(domain))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// The hostname clients name for `scope`'s pool, `<pool>.<domain>`. The control pool serves no clients.
+    pub fn hostname(&self, scope: &PoolAddress) -> Option<String> {
+        match &scope.pool {
+            NodePool::Control => None,
+            NodePool::Data(pool) => Some(format!("{pool}.{}", self.0)),
+        }
+    }
+}
+
+impl fmt::Display for ClientDomain {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result { self.0.fmt(formatter) }
+}
+
 /// The names a certificate carries.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NodeSubject {
@@ -213,5 +259,21 @@ mod tests {
         assert!(!a.same_pool(&PoolAddress::new("cell-b", "pool-a").unwrap()));
         assert!(PoolAddress::control("cell-a").unwrap().is_control());
         assert!(!a.is_control());
+    }
+
+    #[test]
+    fn a_client_domain_names_each_data_pool_and_never_the_control_pool() {
+        let domain = ClientDomain::new("cell-a.example.com").unwrap();
+        assert_eq!(domain.hostname(&PoolAddress::new("cell-a", "orders").unwrap()).as_deref(), Some("orders.cell-a.example.com"));
+        assert_eq!(domain.hostname(&PoolAddress::control("cell-a").unwrap()), None);
+    }
+
+    #[test]
+    fn a_client_domain_is_lowercase_dns_labels() {
+        for refused in ["", "localhost", "Cell.example", "cell..example", "-cell.example", "cell-.example", "cell.exa_mple"] {
+            assert_eq!(ClientDomain::new(refused).unwrap_err().code, crate::errors::CLIENT_DOMAIN.name, "{refused}");
+        }
+        assert!(ClientDomain::new(format!("{}.example", "a".repeat(63))).is_ok());
+        assert!(ClientDomain::new(["a".repeat(63), "b".repeat(63), "c".repeat(63)].join(".")).is_err());
     }
 }

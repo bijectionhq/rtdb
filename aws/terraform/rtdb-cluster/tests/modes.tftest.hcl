@@ -111,6 +111,7 @@ run "multi_rejects_kafka" {
     kms_key                   = null
     tls                       = null
     client_security_group_ids = {}
+    root_password_secret      = null
     kafka_bootstrap           = "kafka.internal:9092"
     kafka_topic               = "rtdb"
   }
@@ -134,6 +135,7 @@ run "multi_requires_a_recovery_region" {
     kms_key                   = null
     tls                       = null
     client_security_group_ids = {}
+    root_password_secret      = null
   }
   expect_failures = [var.recovery_region]
 }
@@ -151,6 +153,7 @@ run "multi_rejects_a_replica_in_the_primary_region" {
     kms_key                   = null
     tls                       = null
     client_security_group_ids = {}
+    root_password_secret      = null
   }
   expect_failures = [aws_kms_replica_key.domain]
 }
@@ -164,6 +167,7 @@ run "multi_rejects_a_replica_outside_the_recovery_region" {
     kms_key                   = null
     tls                       = null
     client_security_group_ids = {}
+    root_password_secret      = null
   }
   expect_failures = [aws_kms_replica_key.domain]
 }
@@ -177,6 +181,7 @@ run "multi_provisions_domain_storage_and_no_node_task" {
     kms_key                   = null
     tls                       = null
     client_security_group_ids = {}
+    root_password_secret      = null
   }
   assert {
     condition     = length(aws_ecs_task_definition.node) == 0 && length(aws_ecs_service.node) == 0
@@ -233,6 +238,7 @@ run "multi_cell_places_keepers_by_zone_and_publishes_its_ca" {
     kms_key                   = null
     tls                       = null
     client_security_group_ids = {}
+    root_password_secret      = null
     multi = {
       cell   = "cell-a"
       pools  = { app = {} }
@@ -248,10 +254,7 @@ run "multi_cell_places_keepers_by_zone_and_publishes_its_ca" {
       ingress = {
         subnet_ids   = ["subnet-11111111", "subnet-22222222"]
         client_cidrs = ["10.0.0.0/16"]
-      }
-      client_tls = {
-        certificate_secret = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:client-certificate-Qwerty"
-        private_key_secret = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:client-key-Qwerty"
+        dns          = { zone_id = "Z1111111111111", hostname = "cell-a.example.com" }
       }
     }
   }
@@ -282,6 +285,65 @@ run "multi_cell_places_keepers_by_zone_and_publishes_its_ca" {
     condition     = length(aws_lb.flight) == 0 && length(aws_iam_role.node) == 0
     error_message = "A multi cell creates no default-mode Flight endpoint or node role."
   }
+  assert {
+    condition = (
+      length(jsondecode(aws_ecs_task_definition.multi["app-node"].container_definitions)[0].secrets) == 0 &&
+      !strcontains(aws_ecs_task_definition.multi["app-node"].container_definitions, "RTDB_ROOT_PASSWORD") &&
+      !strcontains(aws_ecs_task_definition.multi["app-node"].container_definitions, "clientTls") &&
+      strcontains(aws_ecs_task_definition.multi["app-node"].container_definitions, "authn: !UserList")
+    )
+    error_message = "A node stores no client certificate, key or password: it presents its own identity and admits capability chains."
+  }
+  assert {
+    condition = (
+      aws_route53_record.multi_ingress[0].name == "*.cell-a.example.com" &&
+      output.multi_ingress_endpoint.host == "cell-a.example.com"
+    )
+    error_message = "Every pool's client name, <pool>.<hostname>, resolves to the edge."
+  }
+}
+
+run "multi_refuses_a_root_password" {
+  command = plan
+  variables {
+    mode                      = "multi"
+    recovery_region           = "eu-west-1"
+    bucket                    = null
+    kms_key                   = null
+    tls                       = null
+    client_security_group_ids = {}
+  }
+  expect_failures = [aws_kms_key.domain]
+}
+
+run "the_module_issuer_names_each_pools_client_hostname" {
+  command = plan
+  variables {
+    mode                      = "multi"
+    recovery_region           = "eu-west-1"
+    bucket                    = null
+    kms_key                   = null
+    tls                       = null
+    client_security_group_ids = {}
+    root_password_secret      = null
+    multi = {
+      cell      = "cell-a"
+      pools     = { app = {} }
+      limits    = { quota_bytes = 1073741824, max_record_bytes = 1048576 }
+      issuer    = { filename = "tests/issuer.zip" }
+      logkeeper = { zones = ["eun1-az1", "eun1-az2", "eun1-az3"] }
+      storage   = { domain = "main" }
+      ingress = {
+        subnet_ids   = ["subnet-11111111", "subnet-22222222"]
+        client_cidrs = ["10.0.0.0/16"]
+        dns          = { zone_id = "Z1111111111111", hostname = "cell-a.example.com" }
+      }
+    }
+  }
+  assert {
+    condition     = one(aws_lambda_function.multi_issuer[0].environment).variables.RTDB_ISSUER_CLIENT_DOMAIN == "cell-a.example.com"
+    error_message = "The cell's issuance function names <pool>.<hostname> in every data pool certificate."
+  }
 }
 
 run "multi_refuses_fewer_than_three_keeper_zones" {
@@ -293,6 +355,7 @@ run "multi_refuses_fewer_than_three_keeper_zones" {
     kms_key                   = null
     tls                       = null
     client_security_group_ids = {}
+    root_password_secret      = null
     multi = {
       cell      = "cell-a"
       pools     = { app = {} }
@@ -303,10 +366,7 @@ run "multi_refuses_fewer_than_three_keeper_zones" {
       ingress = {
         subnet_ids   = ["subnet-11111111", "subnet-22222222"]
         client_cidrs = ["10.0.0.0/16"]
-      }
-      client_tls = {
-        certificate_secret = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:client-certificate-Qwerty"
-        private_key_secret = "arn:aws:secretsmanager:eu-north-1:123456789012:secret:client-key-Qwerty"
+        dns          = { zone_id = "Z1111111111111", hostname = "cell-a.example.com" }
       }
     }
   }

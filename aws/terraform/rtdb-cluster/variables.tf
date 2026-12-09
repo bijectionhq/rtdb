@@ -96,8 +96,9 @@ variable "recovery_region" {
 }
 
 variable "root_password_secret" {
-  description = "ECS Secrets Manager selector for the RTDB root password. Use a bare secret ARN or pin a version."
+  description = "Default mode: ECS Secrets Manager selector for the RTDB root password. Use a bare secret ARN or pin a version. Multi mode takes none: no account authenticates on a cell's nodes, and clients carry capability chains from a pool's registered roots."
   type        = string
+  default     = null
 }
 
 variable "kafka_bootstrap" {

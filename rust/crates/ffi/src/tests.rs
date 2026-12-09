@@ -274,7 +274,6 @@ deployment:
     keepers: {{zones: [a], quietMs: 1000}}
     domain: local
     keys: {{directory: /var/lib/rtdb/keys}}
-    clientTls: {{certificate: /var/lib/rtdb/client.pem, privateKey: /var/lib/rtdb/client.key}}
 process:
   {process}
 ");

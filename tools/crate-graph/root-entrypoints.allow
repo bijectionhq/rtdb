@@ -290,7 +290,6 @@ rtdb-host	rust/crates/host/src/spec.rs	struct ProcessSpec	Assembles a process fr
 rtdb-host	rust/crates/host/src/spec.rs	struct WorkerSections	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/tls.rs	fn from_pem_identity	Loads or selects TLS material for host listeners.
 rtdb-host	rust/crates/host/src/tls.rs	fn load	Loads or selects TLS material for host listeners.
-rtdb-host	rust/crates/host/src/tls.rs	fn pool_identity	Loads or selects TLS material for host listeners.
 rtdb-host	rust/crates/host/src/tracing.rs	impl TraceExportHandle > fn close	Installs, drives or tears down the host tracing exporter.
 rtdb-host	rust/crates/host/src/tracing.rs	impl TraceExportHandle > fn recorder	Installs, drives or tears down the host tracing exporter.
 rtdb-host	rust/crates/host/src/tracing.rs	impl TraceExporter > fn open	Installs, drives or tears down the host tracing exporter.

@@ -33,9 +33,13 @@ variable "multi" {
       timings. The data bucket, key buckets and domain KMS keys are this module's storage.tf resources.
     - `node_configuration_secret`: optional node engine settings (the `engine` mapping of a node's configuration
       document); keep its `domainStorage` section equal to the one this module renders. It names no medium.
-    - `ingress`: the public NLB's subnets and client CIDRs. Ingress is a layer-4 splice and holds no TLS key.
-    - `client_tls`: the certificate and key every node presents to clients, as Secrets Manager selectors holding
-      PEM: a SAN per pool hostname, or a wildcard `*.<cell hostname>` for the cell.
+    - `ingress`: the public NLB's subnets and client CIDRs, and `dns`, the cell's client hostname and the Route53
+      zone that holds it. Clients name pool `p` as `p.<hostname>` (a wildcard record points every such name at the
+      NLB); ingress is a layer-4 splice that routes on that first label and holds no TLS key. Each node presents its
+      own identity to clients: the issuance function names `<pool>.<hostname>` in every data pool certificate, and
+      the node renews it while running, so no client certificate, key or password is stored. Clients trust the cell
+      CA (output `multi_identity.ca_certificate`, or the regional root of a SUBORDINATE CA) and carry their authority
+      as a capability chain from one of the pool's registered roots.
   EOT
   type = object({
     cell = string
@@ -91,14 +95,10 @@ variable "multi" {
       internal     = optional(bool, false)
       client_cidrs = list(string)
       flight       = optional(bool, true)
-      dns = optional(object({
+      dns = object({
         zone_id  = string
         hostname = string
-      }))
-    })
-    client_tls = object({
-      certificate_secret = string
-      private_key_secret = string
+      })
     })
     node_configuration_secret = optional(string)
     secrets_kms_key_arns      = optional(list(string), [])
@@ -200,10 +200,12 @@ variable "multi" {
 
   validation {
     condition = var.multi == null || try(
-      length(distinct(var.multi.ingress.subnet_ids)) >= 2 && length(var.multi.ingress.client_cidrs) > 0,
+      length(distinct(var.multi.ingress.subnet_ids)) >= 2 && length(var.multi.ingress.client_cidrs) > 0 &&
+      length(var.multi.ingress.dns.hostname) <= 189 &&
+      can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.multi.ingress.dns.hostname)),
       false
     )
-    error_message = "Supply ingress subnets in at least two availability zones and at least one client CIDR."
+    error_message = "Supply ingress subnets in at least two availability zones, at least one client CIDR, and the cell's client hostname as two or more lowercase DNS labels with room for a pool label."
   }
 
   validation {

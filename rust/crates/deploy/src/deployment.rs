@@ -32,9 +32,6 @@ pub struct Cloud {
     #[serde(with = "serde_yaml::with::singleton_map")]
     pub objects: CloudObjects,
     pub keys: KmsKeyHome,
-    /// The cell's client certificate, a SAN per pool hostname or a wildcard for the cell, and its PEM private key: what
-    /// a node presents to clients. Never the node identity.
-    pub client_tls: CertificateFiles,
 }
 
 /// A cell on one machine's disk: registers, objects and keys under absolute local directories, and a pre-issued
@@ -50,11 +47,11 @@ pub struct Local {
     pub keepers: Keepers,
     pub domain: String,
     pub keys: FileKeyHome,
-    /// The cell's client certificate and its private key, as [`Cloud::client_tls`].
-    pub client_tls: CertificateFiles,
 }
 
-/// How a process, or an operator, obtains its node certificate.
+/// How a process, or an operator, obtains its node certificate. A node presents that identity to its clients too
+/// (`NodeIdentity::client_listener_config`): a data pool's certificate names the pool's client hostname, so no
+/// deployment carries a separate client certificate or key.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub enum IdentitySource {
@@ -64,7 +61,7 @@ pub enum IdentitySource {
     Certificate(CertificateFiles),
 }
 
-/// A PEM certificate and its private key: PKCS#8 DER for a node identity, PEM for the client certificate.
+/// A PEM certificate and its PKCS#8 DER private key: a node identity that is never renewed.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CertificateFiles {
@@ -189,8 +186,6 @@ impl Deployment {
                     ("deployment.local.trust", &local.trust),
                     ("deployment.local.identity.certificate", &local.identity.certificate),
                     ("deployment.local.identity.privateKey", &local.identity.private_key),
-                    ("deployment.local.clientTls.certificate", &local.client_tls.certificate),
-                    ("deployment.local.clientTls.privateKey", &local.client_tls.private_key),
                 ] {
                     if !path.is_absolute() {
                         return Err(invalid(format!("{field} must be an absolute path")));
@@ -221,14 +216,6 @@ impl Deployment {
         match self {
             Self::Cloud(cloud) => &cloud.keepers,
             Self::Local(local) => &local.keepers,
-        }
-    }
-
-    /// The cell's client certificate files.
-    pub fn client_tls(&self) -> &CertificateFiles {
-        match self {
-            Self::Cloud(cloud) => &cloud.client_tls,
-            Self::Local(local) => &local.client_tls,
         }
     }
 }

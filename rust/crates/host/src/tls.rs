@@ -1,8 +1,7 @@
 use std::{fs::File, io::Read, path::Path, sync::Arc};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_tls::validation::optional_client_possession;
 use rtdb_value::error::{Anomaly, Result};
-use tokio_rustls::rustls::{self, pki_types::{CertificateDer, PrivateKeyDer}, server::{ClientHello, ResolvesServerCert}, sign::CertifiedKey};
+use tokio_rustls::rustls::{self, server::{ClientHello, ResolvesServerCert}, sign::CertifiedKey};
 use zeroize::Zeroizing;
 use crate::config::PemIdentitySettings;
 const MAX_CERTIFICATE_BYTES: usize = 1024 * 1024;
@@ -51,44 +50,13 @@ fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>> {
 }
 
 pub fn from_pem_identity(certificate: &[u8], private_key: &[u8]) -> Result<rustls::ServerConfig> {
-    pem_server(certificate, private_key, None)
-}
-
-pub fn pool_identity(certificate: &[u8], private_key: &[u8]) -> Result<rustls::ServerConfig> {
     let (chain, key) = rtdb_tls::pem::identity(certificate, private_key)?;
-    pool_identity_of(chain, key)
-}
-
-/// [`pool_identity`] over a parsed certificate chain and private key.
-pub(crate) fn pool_identity_of(chain: Vec<CertificateDer<'static>>, key: PrivateKeyDer<'static>) -> Result<rustls::ServerConfig> {
-    let provider = rustls::crypto::aws_lc_rs::default_provider();
-    let mut tls = server(chain, key, Some(optional_client_possession(&provider)))?;
-    tls.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
-    tls.send_tls13_tickets = 0;
-    Ok(tls)
-}
-
-fn pem_server(
-    certificate: &[u8], private_key: &[u8], verifier: Option<Arc<dyn rustls::server::danger::ClientCertVerifier>>,
-) -> Result<rustls::ServerConfig> {
-    let (chain, key) = rtdb_tls::pem::identity(certificate, private_key)?;
-    server(chain, key, verifier)
-}
-
-fn server(
-    chain: Vec<CertificateDer<'static>>, key: PrivateKeyDer<'static>,
-    verifier: Option<Arc<dyn rustls::server::danger::ClientCertVerifier>>,
-) -> Result<rustls::ServerConfig> {
-    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let builder = rustls::ServerConfig::builder_with_provider(provider)
+    rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
         .with_safe_default_protocol_versions()
-        .map_err(|error| invalid_identity(error.to_string()))?;
-    let builder = if let Some(verifier) = verifier {
-        builder.with_client_cert_verifier(verifier)
-    } else {
-        builder.with_no_client_auth()
-    };
-    builder.with_single_cert(chain, key).map_err(|error| invalid_identity(error.to_string()))
+        .map_err(|error| invalid_identity(error.to_string()))?
+        .with_no_client_auth()
+        .with_single_cert(chain, key)
+        .map_err(|error| invalid_identity(error.to_string()))
 }
 
 fn invalid_identity(message: String) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TLS_IDENTITY, message) }
@@ -145,10 +113,7 @@ mod grant_rotation_tests {
     use {rtdb_value::timestamp::Timestamp, rtdb_trust::capability::{AccessTarget, LabelCoverage, PoolSigner}};
 
     fn pool_tls_key() -> rcgen::KeyPair {
-        let key = rcgen::KeyPair::generate().unwrap();
-        let cert = rcgen::CertificateParams::new(vec!["pool.example".into()]).unwrap().self_signed(&key).unwrap();
-        crate::tls::pool_identity(cert.pem().as_bytes(), key.serialize_pem().as_bytes()).unwrap();
-        key
+        rcgen::KeyPair::generate().unwrap()
     }
 
     #[tokio::test]

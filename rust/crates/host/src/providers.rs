@@ -21,7 +21,6 @@ use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
 use rtdb_unit_store::crypt::session_state::SessionStateKeys;
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use tokio::sync::watch;
-use tokio_rustls::rustls;
 
 /// One process's port handles, sealed per role.
 pub enum Providers {
@@ -59,8 +58,6 @@ pub struct NodeProviders {
     pub segment_keys: Arc<dyn SegmentKeys>,
     /// The pool's storage domain media.
     pub domain: DomainMedia,
-    /// The certificate the node presents to clients for its cell's database names.
-    pub client_tls: Arc<rustls::ServerConfig>,
     /// The network transport port (`TcpNetwork` in production, `MemoryNetwork` in memory media).
     pub network: Arc<dyn Network>,
     /// The external source adapters wired into this node's writers.
@@ -70,7 +67,7 @@ pub struct NodeProviders {
 }
 
 /// A compaction worker's port handles: it holds a shared key service (never a retirement) and no keeper boundary or
-/// client TLS certificate.
+/// client listener.
 pub struct WorkerProviders {
     pub effects: Effects,
     pub identity: NodeIdentity,

@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime};
 use logkeeper_contract::{CellId, NodeId as KeeperNodeId, PoolId};
 use rtdb_blob::{RegisterSpace, StorageRoot, memory::MemoryBlobStore};
 use rtdb_effects::Effects;
-use rtdb_identity::{CONTROL_POOL, NodeIdentity, NodeSubject, PoolAddress, Policy, Renewal};
+use rtdb_identity::{CONTROL_POOL, ClientDomain, NodeIdentity, NodeSubject, PoolAddress, Policy, Renewal};
 use rtdb_identity::local::LocalAuthority;
 use rtdb_keys::memory::LocalKeyService;
 use rtdb_log::CellLimits;
@@ -20,7 +20,7 @@ use rtdb_log::memory::{KeeperPorts, KeeperSet};
 use rtdb_net::{MemoryNetwork, Network};
 use rtdb_unit_store::crypt::StorageDomain;
 use rtdb_value::error::{Anomaly, Result};
-use tokio_rustls::rustls::{self, pki_types::CertificateDer};
+use tokio_rustls::rustls::pki_types::CertificateDer;
 
 use crate::providers::{
     Certification, ControlProviders, DomainMedia, IngressProviders, Keys, NodeProviders, Observers, OpenedObjects,
@@ -45,7 +45,7 @@ const LIMITS: CellLimits = CellLimits::from_quiet_ms(1000, 1 << 30, 1 << 20);
 const CERTIFICATE_LIFETIME: Duration = Duration::from_secs(60 * 60);
 
 /// One cell's shared memory media: the register space, the storage domain's object store, the in-process keeper set,
-/// the shared memory network, the certificate authority with the cell's public certificate, and the domain's key
+/// the shared memory network, the certificate authority every node identity chains to, and the domain's key
 /// service and key home.
 pub struct MemoryMedia {
     effects: Effects,
@@ -55,7 +55,6 @@ pub struct MemoryMedia {
     ports: KeeperPorts,
     network: Arc<MemoryNetwork>,
     authority: Arc<LocalAuthority>,
-    client_tls: Arc<rustls::ServerConfig>,
     keys: LocalKeyService,
     key_home: KeyHomeMedia,
 }
@@ -66,9 +65,10 @@ impl MemoryMedia {
         let cell = CellId::new(MEMORY_CELL).ok_or_else(|| Anomaly::from_code(crate::errors::MEMORY_MEDIA, "The memory cell is not a cell name"))?;
         let (keepers, ports) = rtdb_log::memory::in_process(cell, KEEPERS, ZONES, LIMITS.quiet_ms(), Arc::clone(effects.wall()))?;
         let network = Arc::new(MemoryNetwork::new(Arc::clone(effects.wall())));
-        let authority = LocalAuthority::new(Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, LogkeeperSubjectCodec)?;
-        let (chain, key) = authority.server_certificate(vec![format!("*.{MEMORY_CELL}.localhost")])?;
-        let client_tls = Arc::new(crate::tls::pool_identity_of(chain, key)?);
+        // Every node of pool `p` presents its own identity to clients as `p.memory.localhost`.
+        let authority = LocalAuthority::serving(
+            Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, LogkeeperSubjectCodec, ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?,
+        )?;
         let mut kms_key = [0; 32];
         effects.entropy().fill_bytes(&mut kms_key)?;
         let key_home = KeyHomeMedia::new(
@@ -86,7 +86,6 @@ impl MemoryMedia {
             ports,
             network,
             authority,
-            client_tls,
             keys: LocalKeyService::new(),
             key_home,
         })
@@ -107,8 +106,8 @@ impl MemoryMedia {
         Arc::clone(&self.network)
     }
 
-    /// The root the cell's public certificate chains to, for clients to trust. The certificate names every
-    /// `<pool>.memory.localhost`.
+    /// The root every node identity chains to, for clients to trust: a node of pool `p` presents its own identity to
+    /// clients, naming `p.memory.localhost`.
     pub fn client_root(&self) -> &CertificateDer<'static> {
         self.authority.root()
     }
@@ -160,7 +159,6 @@ impl MemoryMedia {
             keeper_verifier: self.ports.verifier(),
             segment_keys: self.key_home.segment_keys().await?,
             domain,
-            client_tls: Arc::clone(&self.client_tls),
             network: Arc::clone(&self.network) as Arc<dyn Network>,
             sources: Vec::new(),
             observers: Observers::logged(),

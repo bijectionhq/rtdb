@@ -201,6 +201,23 @@ impl NodeIdentity {
         Ok(Arc::new(config))
     }
 
+    /// The listener a node presents to its clients: this identity, following its renewals, so the certificate a
+    /// client sees is the one the node holds by its tenure, and a data pool's certificate names the pool's client
+    /// hostname ([`crate::ClientDomain`]). Client authentication is optional and possession-only: a client proves the
+    /// key its capability chain is admitted against, and no certificate authority vouches for clients (Pass M §3.1).
+    /// Sessions never resume, so every connection proves its key afresh.
+    pub fn client_listener_config(&self) -> Result<ServerConfig> {
+        let provider = self.inner.trust.provider();
+        let mut config = ServerConfig::builder_with_provider(Arc::clone(provider))
+            .with_safe_default_protocol_versions()
+            .map_err(tls_error)?
+            .with_client_cert_verifier(rtdb_tls::validation::optional_client_possession(provider))
+            .with_cert_resolver(Arc::new(Resolver(self.clone())));
+        config.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
+        config.send_tls13_tickets = 0;
+        Ok(config)
+    }
+
     pub fn server_only_config(&self) -> Result<ServerConfig> {
         ServerConfig::builder_with_provider(Arc::clone(self.inner.trust.provider()))
             .with_safe_default_protocol_versions()

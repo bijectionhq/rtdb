@@ -572,6 +572,7 @@
    "rtdb.host/not-serving",
    "rtdb.host/role-mismatch",
    "rtdb.identity/ack-lost",
+   "rtdb.identity/client-domain",
    "rtdb.identity/invalid-certificate",
    "rtdb.identity/issuance",
    "rtdb.identity/issuance-refused",

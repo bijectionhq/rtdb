@@ -12,7 +12,7 @@ locals {
       Action    = "sts:AssumeRole"
     }]
   })
-  secret_arns = local.multi ? [] : distinct([for secret in values(local.secrets) : join(":", slice(split(":", secret), 0, 7))])
+  secret_arns = local.multi || var.root_password_secret == null ? [] : distinct([for secret in values(local.secrets) : join(":", slice(split(":", secret), 0, 7))])
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "objects" {

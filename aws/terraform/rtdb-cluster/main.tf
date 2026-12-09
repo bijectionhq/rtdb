@@ -82,9 +82,10 @@ resource "aws_ecs_task_definition" "node" {
       condition = (
         try(length(trimspace(var.kafka_bootstrap)) > 0, false) && try(length(trimspace(var.kafka_topic)) > 0, false) &&
         var.log_client_security_group_id == null &&
-        var.bucket != null && var.kms_key != null && var.tls != null && length(var.client_security_group_ids) > 0
+        var.bucket != null && var.kms_key != null && var.tls != null && length(var.client_security_group_ids) > 0 &&
+        var.root_password_secret != null
       )
-      error_message = "Default mode requires Kafka bootstrap and topic, the object bucket, its KMS key, the Flight TLS settings and at least one Flight client security group, and takes no Logkeeper client security group."
+      error_message = "Default mode requires Kafka bootstrap and topic, the object bucket, its KMS key, the Flight TLS settings, at least one Flight client security group and the root password secret, and takes no Logkeeper client security group."
     }
   }
   tags = var.tags

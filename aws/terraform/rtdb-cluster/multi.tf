@@ -1,7 +1,7 @@
 # Multi mode (IDEAL draft 4, the candidate for SPEC revision 4): one module instance is one cell. ECS services from
 # the one `rtdb` image, each with its own task role (OD-SP14, OD-SP16, R8):
-#   <pool>-node   per pool, a node (`rtdb run`): writers; terminates client TLS on its client port (6432) with the
-#                 cell's client certificate, then serves pgwire and Flight from loopback; peer listener for its pool's
+#   <pool>-node   per pool, a node (`rtdb run`): writers; terminates client TLS on its client port (6432) with its
+#                 own renewed identity, named `<pool>.<ingress hostname>`, then serves pgwire and Flight from loopback; peer listener for its pool's
 #                 nodes and the control role; runs its pool's timers by rank; drains on SIGTERM (OD-SP12).
 #   <pool>-worker per pool, a worker (`rtdb run`): compaction jobs from nodes. Nodes, not workers, collect the domain
 #                 (R5, OD-SP14).
@@ -61,8 +61,8 @@ locals {
   multi_memory_limit = { for key, unit in local.multi_units : key => tostring(floor(unit.size.memory * 0.75) * 1048576) }
 
   # The cell's deployment, the same for every process: its trust anchors and identity, the registers bucket, the keepers'
-  # zones and `q`, the storage domain's objects and its key home under the domain's KMS keys, and the cell's client
-  # certificate (read only by nodes).
+  # zones and `q`, and the storage domain's objects and its key home under the domain's KMS keys. A node presents its
+  # own identity to clients: its certificate names `<pool>.<ingress hostname>` (multi_identity.tf).
   multi_deployment = !local.multi_services ? "" : <<-YAML
     deployment:
       cloud:
@@ -83,7 +83,6 @@ locals {
           replicaBucket: ${aws_s3_bucket.replica_keys[0].bucket}
           kmsKeyArn: ${aws_kms_key.domain[0].arn}
           replicaKmsKeyArn: ${aws_kms_replica_key.domain[0].arn}
-        clientTls: {certificate: tls-certificate.pem, privateKey: tls-private-key.pem}
   YAML
 
   # The engine's `domainStorage` settings every storage-backed process reads (node, worker); the media are the
@@ -94,7 +93,9 @@ locals {
       jobInterval: ${local.multi_config.storage.job_interval}
   YAML
 
-  # The node binds both client listeners to loopback; the host enforces it as well.
+  # The node binds both client listeners to loopback; the host enforces it as well. No account authenticates on them:
+  # a client's authority is a capability chain from one of the pool's registered roots, admitted against the key its
+  # TLS connection proved (Pass M §3.1). There is no root user and no stored password.
   multi_node_configuration = "${local.multi_node_settings}${local.multi_domain_storage}"
   multi_node_settings      = <<-YAML
     diskCache:
@@ -106,21 +107,17 @@ locals {
     flightSql:
       host: 127.0.0.1
       port: 0
-    authn: !SingleRootUser
-      password: !Env RTDB_ROOT_PASSWORD
+    authn: !UserList
+      users: {}
+      rules: []
   YAML
 
-  # Run as `sh -ec SCRIPT rtdb`. It writes the trust anchor and the node's client TLS files to a private directory, then
-  # the configuration document: the deployment, the process section with the task's address and zone filled in, and the
+  # Run as `sh -ec SCRIPT rtdb`. It writes the trust anchor to a private directory, then the configuration document: the deployment, the process section with the task's address and zone filled in, and the
   # engine settings indented under the process section's `engine`.
   multi_launcher = <<-SH
     umask 077
     cd "$(mktemp -d /tmp/rtdb.XXXXXXXX)"
     printf '%s' "$RTDB_TRUST" > trust.pem
-    if [ -n "$${RTDB_TLS_CERTIFICATE:-}" ]; then
-      printf '%s' "$RTDB_TLS_CERTIFICATE" > tls-certificate.pem
-      printf '%s' "$RTDB_TLS_PRIVATE_KEY" > tls-private-key.pem
-    fi
     address=127.0.0.1
     zone=local
     if [ "$${RTDB_ADVERTISE:-0}" = 1 ]; then
@@ -135,7 +132,7 @@ locals {
         printf '%s\n' "$RTDB_ENGINE" | sed 's/^/      /'
       fi
     } > config.yaml
-    unset RTDB_TRUST RTDB_DEPLOYMENT RTDB_PROCESS RTDB_ENGINE RTDB_TLS_CERTIFICATE RTDB_TLS_PRIVATE_KEY
+    unset RTDB_TRUST RTDB_DEPLOYMENT RTDB_PROCESS RTDB_ENGINE
     exec /usr/local/bin/rtdb run --config "$PWD/config.yaml"
   SH
 
@@ -192,14 +189,7 @@ locals {
 
   # ECS secrets: Secrets Manager selectors or SSM parameter ARNs, resolved by each service's own execution role.
   multi_secrets = try({
-    node = merge(
-      { RTDB_ROOT_PASSWORD = var.root_password_secret },
-      local.multi_config.node_configuration_secret == null ? {} : { RTDB_ENGINE = local.multi_config.node_configuration_secret },
-      {
-        RTDB_TLS_CERTIFICATE = local.multi_config.client_tls.certificate_secret
-        RTDB_TLS_PRIVATE_KEY = local.multi_config.client_tls.private_key_secret
-      },
-    )
+    node    = local.multi_config.node_configuration_secret == null ? {} : { RTDB_ENGINE = local.multi_config.node_configuration_secret }
     worker  = {}
     ingress = {}
   }, {})

@@ -17,7 +17,6 @@ deployment:
       replicaBucket: replica
       kmsKeyArn: arn:aws:kms:eu-north-1:000000000000:key/mrk-0
       replicaKmsKeyArn: arn:aws:kms:eu-west-1:000000000000:key/mrk-0
-    clientTls: {certificate: tls-certificate.pem, privateKey: tls-private-key.pem}
 process:
   node:
     peer: 0.0.0.0:3001
@@ -38,7 +37,6 @@ deployment:
     keepers: {{zones: [a], quietMs: 1000}}
     domain: local
     keys: {{directory: /var/lib/rtdb/keys}}
-    clientTls: {{certificate: /var/lib/rtdb/client.pem, privateKey: /var/lib/rtdb/client.key}}
 process:
 {process}")
 }
@@ -71,6 +69,7 @@ fn a_document_with_a_field_no_section_names_is_refused() {
         CLOUD.replace("    domain: pool\n", "    domain: pool\n    region: eu-north-1\n"),
         CLOUD.replace("    cache: /var/lib/rtdb/cache\n", "    cache: /var/lib/rtdb/cache\n    qCellMs: 10\n"),
         format!("{CLOUD}extra: true\n"),
+        CLOUD.replace("      replicaKmsKeyArn: arn:aws:kms:eu-west-1:000000000000:key/mrk-0\n", "      replicaKmsKeyArn: arn:aws:kms:eu-west-1:000000000000:key/mrk-0\n    clientTls: {certificate: c.pem, privateKey: c.key}\n"),
     ] {
         assert_eq!(Config::decode(&document).unwrap_err().code, crate::errors::INVALID_CONFIG.name, "{document}");
     }

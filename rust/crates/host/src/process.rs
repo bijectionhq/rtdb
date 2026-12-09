@@ -218,7 +218,7 @@ struct NodeSettings {
     peer: SocketAddr,
     /// Where the node accepts client TLS from the edge (`front`): the peer listener's host at the cell's client port.
     client: SocketAddr,
-    /// The certificate the node presents to clients for its cell's database names.
+    /// What the node presents to clients: its own identity, following renewals, under its pool's client hostname.
     client_tls: Arc<tokio_rustls::rustls::ServerConfig>,
     /// The address peers use when the listener binds on all interfaces.
     advertise_host: Option<String>,
@@ -309,9 +309,11 @@ impl FlightIngress for PoolFlight {
 /// [`HostDriver`]. The node serves once its listeners are bound and its member record names its peer address.
 pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders) -> Result<(HostHandle, HostDriver)> {
     let NodeProviders {
-        effects, identity, certification, registers: store, log, keeper_verifier, segment_keys, domain, client_tls,
+        effects, identity, certification, registers: store, log, keeper_verifier, segment_keys, domain,
         network: _network, sources, observers,
     } = providers;
+    // The node presents its own identity to clients; the certification held below keeps it renewed.
+    let client_tls = Arc::new(identity.client_listener_config()?);
     let standing = certification.standing();
     let NodeSections {
         mut configuration, allocation_limit_bytes, memory, limits, scale, peer, client, advertise_host, peer_cache, cache_dir,

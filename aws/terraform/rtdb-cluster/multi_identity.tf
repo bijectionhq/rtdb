@@ -137,6 +137,8 @@ resource "aws_lambda_function" "multi_issuer" {
       RTDB_ISSUER_CELL          = local.multi_config.cell
       RTDB_ISSUER_CA_ARN        = aws_acmpca_certificate_authority.multi_cell[0].arn
       RTDB_ISSUER_SUBJECT_CODEC = "logkeeper"
+      # Every data pool certificate also names `<pool>.<hostname>`, which its nodes present to clients.
+      RTDB_ISSUER_CLIENT_DOMAIN = local.multi_config.ingress.dns.hostname
     }
   }
   logging_config {

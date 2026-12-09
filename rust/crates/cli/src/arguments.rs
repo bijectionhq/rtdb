@@ -21,8 +21,8 @@ Usage: rtdb --build-info\n\
 the deployment the same document names, cloud or local. The document is YAML:\n\
   deployment: {cloud: {trust, identity: {issued: {url}} | {certificate: {certificate, privateKey}}, registers: {bucket,\n\
     prefix}, keepers: {zones, quietMs}, domain, objects: {s3 | azure | gcs: ...}, keys: {primaryBucket, replicaBucket,\n\
-    kmsKeyArn, replicaKmsKeyArn}, clientTls: {certificate, privateKey}}}\n\
-    or {local: {directory, trust, identity: {certificate, privateKey}, keepers, domain, keys: {directory}, clientTls}}\n\
+    kmsKeyArn, replicaKmsKeyArn}}}\n\
+    or {local: {directory, trust, identity: {certificate, privateKey}, keepers, domain, keys: {directory}}}\n\
   process: {node: {peer, cache, quotaBytes, maxRecordBytes, ...}} | {worker: {listen, ...}} | {ingress: {cell, listen,\n\
     ...}} | {control: {listen, ...}}\n\
 A node's and a worker's `engine` mapping holds their serving-engine settings. A local cell's processes listen on\n\

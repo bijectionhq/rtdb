@@ -12,6 +12,14 @@ Spec: [trust.allium](../../spec/trust.allium) · Lean namespace: `RTDB.Trust` ·
 A Java keystore is converted to PEM once, offline, by `rtdb-source-import keystore`, which holds the Java keystore decoder (`rtdb_source_import::java_keystore`); the host refuses a `server.ssl.keyStore` setting `rtdb.server/java-keystore`.
 No application-specific issuer topology and no Store-writer fence grant live in RTDB.
 
+## Node identity and client TLS
+
+A process keeps one key for its life and obtains its certificate from the cell's issuance function; `rtdb_identity::Renewal`, one Active Object per process, renews it over the same key at `T_cert/3` (24-hour certificates, inside the short-lived CA's 7-day limit) and installs each renewal into every consumer that copied the chain before it counts.
+A node presents that same identity to its clients: `NodeIdentity::client_listener_config` resolves the current chain at each handshake, with optional possession-only client authentication and no session resumption.
+`ClientDomain` is the DNS domain a cell's pools serve clients under; the issuance function (`RTDB_ISSUER_CLIENT_DOMAIN`, `PrivateCa`) and `LocalAuthority::serving` name `<pool>.<domain>` in every data pool certificate, and no control certificate.
+No deployment carries a client certificate, client key or root password: clients trust the cell CA and carry a capability chain from a registered root of the pool.
+Keepers verify node certificates by chain and URN, and RTDB verifies keepers' fence replies the same way (`CaIdentityVerifier` over the cell's anchors), so neither side caches the other's key and either may renew or rotate.
+
 ## Capability chains
 
 A chain is a COSE_Sign1 link per hop under one grant root.

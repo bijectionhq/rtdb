@@ -1,7 +1,7 @@
 output "multi_ingress_endpoint" {
-  description = "Multi mode: the public ingress address, its pgwire port and, when enabled, its Flight port."
+  description = "Multi mode: the cell's client hostname, under which clients name pool `p` as `p.<host>`, its pgwire port and, when enabled, its Flight port."
   value = !local.multi_services ? null : {
-    host   = try(local.multi_config.ingress.dns.hostname, null) != null ? local.multi_config.ingress.dns.hostname : aws_lb.multi_ingress[0].dns_name
+    host   = local.multi_config.ingress.dns.hostname
     pgwire = local.multi_pgwire_port
     flight = local.multi_flight ? 443 : null
   }

@@ -78,7 +78,7 @@ Each process presents a node identity: `--trust FILE` with either `--certificate
 The certificate names `{node, cell, pool}`; the control process's certificate names the cell's reserved pool `control`.
 Renewal installs a new chain over the same key, so writers never release because of it.
 `--registers` selects the conditional register store, for example `s3://BUCKET/PREFIX` in the image.
-A node also takes its cell limits, its zone (`--zone`), a cache directory, the peer address (`--peer ADDR`) on which it accepts peer requests from its pool's nodes and the control process over mutual TLS, its client certificate and key (`--tls-certificate`, `--tls-private-key`) and client port (`--client-port`, 6432 by default), and the zone peer cache port (`--peer-cache-port`, 3003 by default).
+A node also takes its cell limits, its zone (`--zone`), a cache directory, the peer address (`--peer ADDR`) on which it accepts peer requests from its pool's nodes and the control process over mutual TLS, and its client port (`--client-port`, 6432 by default), and the zone peer cache port (`--peer-cache-port`, 3003 by default).
 `--history-window SECONDS` (7 days by default, at most 35) is the history window a create or fork uses when its request names none, and `--fork-depth N` (`D_fork`, 8 by default) bounds a fork's lineage depth.
 The node's own pgwire and Flight listeners bind loopback; clients reach them through `rtdb ingress`, a layer-4 splice that reads the TLS SNI and never terminates TLS, and the node's client port, where the node terminates client TLS.
 pgwire clients connect with direct TLS (`sslnegotiation=direct`).
@@ -90,7 +90,7 @@ It also passes `RTDB_CONFIGURATION` as `--config` and, under ECS, the task's own
 Each variable is optional, and a flag given on the command line overrides the one it derives.
 `ingress` takes `--cell`, `--registers` and the public trust anchor in `--trust FILE` to authenticate membership peers.
 The image entry point supplies `--trust` from `RTDB_TRUST` for ingress, which holds no private key and splices client TLS unchanged.
-Supply a node's client TLS certificate and key as files through `--tls-certificate` and `--tls-private-key`.
+A node presents its own identity to clients, following its renewals: a data pool's certificate also names `<pool>.<client domain>` when the issuance function runs with `RTDB_ISSUER_CLIENT_DOMAIN`, and a fixed certificate must name it itself; there is no separate client certificate or key.
 Use the Logkeeper keeper and reconcile images, at the Logkeeper revision in RTDB's `Cargo.lock`, for the log: Logkeeper places segments and extends logs by itself, so RTDB never chooses keepers.
 RTDB format 152 uses Logkeeper segment wire version `0xE8`.
 Prepare keeper volumes for WAL `LKSEGW26`, manifest `LKCUT007` and slot `LKSLOT07` before starting the pinned keeper images.

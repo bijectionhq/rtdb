@@ -16,6 +16,8 @@
 //! - `RTDB_ISSUER_CELL`: the cell this instance serves;
 //! - `RTDB_ISSUER_CA_ARN`: the cell's private CA.
 //! - `RTDB_ISSUER_SUBJECT_CODEC`: `rtdb` by default, or `logkeeper` for a cell backed by Logkeeper.
+//! - `RTDB_ISSUER_CLIENT_DOMAIN`: optional, the domain the cell's pools serve clients under. Every certificate of a
+//!   data pool `p` then also names `p.<domain>`, which its nodes present to clients; the control pool's names none.
 //!
 //! It keeps no state between invocations and reads no database fact.
 
@@ -109,6 +111,11 @@ async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
         Ok("logkeeper") => (Arc::new(LogkeeperSubjectCodec), Some(KEEPERS_POOL)),
         _ => return Err("RTDB_ISSUER_SUBJECT_CODEC must be rtdb or logkeeper".into()),
     };
-    let ca = PrivateCa::new(aws_sdk_acmpca::Client::new(&config), authority, codec);
+    let clients = match std::env::var("RTDB_ISSUER_CLIENT_DOMAIN") {
+        Ok(domain) => Some(rtdb_identity::ClientDomain::new(domain).map_err(|error| format!("RTDB_ISSUER_CLIENT_DOMAIN: {error}"))?),
+        Err(VarError::NotPresent) => None,
+        Err(VarError::NotUnicode(_)) => return Err("RTDB_ISSUER_CLIENT_DOMAIN is not a DNS domain".into()),
+    };
+    let ca = PrivateCa::new(aws_sdk_acmpca::Client::new(&config), authority, codec, clients);
     Ok((Issuance::new(AwsAttestation::new(account, cell, reserved_pool)), ca))
 }
