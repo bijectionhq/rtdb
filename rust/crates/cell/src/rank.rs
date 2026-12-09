@@ -79,9 +79,9 @@ mod tests {
                 cache: None,
                 schemas: Default::default(),
                 draining,
-                utilization: 0.0,
             },
             expires_at_millis: expires_at,
+            utilization: 0.0,
         })
     }
 
@@ -103,9 +103,7 @@ mod tests {
         let affinity = order("db", candidates.clone(), 5, None);
         assert_eq!(placement_order("db", candidates.clone(), 5, None), affinity);
         let first = candidates.iter_mut().find(|candidate| candidate.key == affinity[0].key).unwrap();
-        if let MemberRole::Node { utilization, .. } = &mut first.record.role {
-            *utilization = 1.0;
-        }
+        first.record.utilization = 1.0;
         let placed = placement_order("db", candidates, 5, None);
         assert_eq!((&placed[0].key, &placed[1].key), (&affinity[1].key, &affinity[0].key));
     }

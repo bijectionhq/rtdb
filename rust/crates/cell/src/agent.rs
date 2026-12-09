@@ -119,7 +119,6 @@ impl NodePresence {
             cache: options.cache.clone(),
             schemas: rtdb_fold_persisted::catalog::roots::host_inventory().advertised(),
             draining: false,
-            utilization: 0.0,
         };
         let draining = Arc::new(AtomicBool::new(false));
         let drain = Arc::new(NodeDisplacedDrain::new(Arc::clone(&draining)));
@@ -160,11 +159,11 @@ impl NodePresence {
     fn sync_role(&self, utilization: f64) {
         let draining = self.is_draining();
         self.agent.update_role(|role| {
-            if let MemberRole::Node { draining: d, utilization: u, .. } = role {
+            if let MemberRole::Node { draining: d, .. } = role {
                 *d = draining;
-                *u = utilization;
             }
         });
+        self.agent.update_utilization(utilization);
     }
 
     async fn publish(&self, utilization: f64) -> Result<PresenceState> {

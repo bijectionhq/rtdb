@@ -169,9 +169,9 @@ mod tests {
                 cache: None,
                 schemas: Default::default(),
                 draining: false,
-                utilization: 0.0,
             },
             expires_at_millis: now + 60_000,
+            utilization: 0.0,
         };
         let target = Candidate::of(target_record.clone());
         let registers = Registers::in_memory();

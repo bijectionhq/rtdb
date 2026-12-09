@@ -120,6 +120,7 @@ pub struct MembershipAgent {
     instance: uuid::Uuid,
     zone: String,
     role: Mutex<MemberRole>,
+    utilization: Mutex<f64>,
     config: MembershipConfig,
     records: ControlRecords,
     drain: Arc<dyn DisplacedDrain>,
@@ -144,6 +145,7 @@ impl MembershipAgent {
             instance: uuid::Uuid::new_v4(),
             zone,
             role: Mutex::new(role),
+            utilization: Mutex::new(0.0),
             config,
             records,
             drain,
@@ -155,9 +157,14 @@ impl MembershipAgent {
 
     pub fn state(&self) -> PresenceState { self.state.lock().clone() }
 
-    /// Updates mutable role fields (e.g. utilization or draining) for the next conditional rewrite.
+    /// Updates mutable role fields (e.g. draining) for the next conditional rewrite.
     pub fn update_role(&self, f: impl FnOnce(&mut MemberRole)) {
         f(&mut self.role.lock());
+    }
+
+    /// Sets the admission load the next conditional rewrite advertises.
+    pub fn update_utilization(&self, utilization: f64) {
+        *self.utilization.lock() = utilization;
     }
 
     fn build_record(&self, now_millis: i64) -> MemberRecord {
@@ -167,6 +174,7 @@ impl MembershipAgent {
             zone: self.zone.clone(),
             role: self.role.lock().clone(),
             expires_at_millis: now_millis.saturating_add(self.config.ttl.as_millis() as i64),
+            utilization: *self.utilization.lock(),
         }
     }
 
@@ -388,7 +396,6 @@ mod tests {
             cache: None,
             schemas: Default::default(),
             draining: false,
-            utilization: 0.0,
         };
         let agent = Arc::new(MembershipAgent::new(
             rtdb_effects::system::wall(),
@@ -430,6 +437,7 @@ mod tests {
             zone: "z1".into(),
             role: MemberRole::Control { addr: "10.0.0.9:1".into() },
             expires_at_millis: 1,
+            utilization: 0.0,
         };
         records.members().create(&stale_key, &stale).await.unwrap();
 
@@ -461,9 +469,9 @@ mod tests {
                 cache: None,
                 schemas: Default::default(),
                 draining: false,
-                utilization: 0.1,
             },
             expires_at_millis: 500,
+            utilization: 0.1,
         };
         monitor.install(PoolSnapshotRecord { version: 1, updated_at_millis: 100, refresh_by_millis: 500, members: vec![live.clone()] });
         assert_eq!(monitor.by_writer_key([3; 32], 200), MemberStatus::Live(live));
@@ -485,7 +493,6 @@ mod tests {
             cache: None,
             schemas: Default::default(),
             draining: false,
-            utilization: 0.0,
         };
         let agent = Arc::new(MembershipAgent::new(
             rtdb_effects::system::wall(),
@@ -624,7 +631,6 @@ mod tests {
             cache: None,
             schemas: Default::default(),
             draining: false,
-            utilization: 0.0,
         };
         let agent = Arc::new(MembershipAgent::new(
             rtdb_effects::system::wall(),
@@ -643,22 +649,14 @@ mod tests {
 
         // Second renewal updates the record so its tag changes, succeeds in the store,
         // and loses the reply as a transport error so the agent keeps `first_tag`.
-        agent.update_role(|role| {
-            if let MemberRole::Node { utilization, .. } = role {
-                *utilization = 0.25;
-            }
-        });
+        agent.update_utilization(0.25);
         drop_next_put_reply.store(true, Ordering::SeqCst);
         let after_lost_reply = agent.renew_once().await;
         assert!(matches!(after_lost_reply, PresenceState::Active { ref tag, .. } if *tag == first_tag));
 
         // Third renewal conflicts with our own newer record, reads it back, adopts its tag,
         // and stays Active without triggering Displaced or drain.
-        agent.update_role(|role| {
-            if let MemberRole::Node { utilization, .. } = role {
-                *utilization = 0.5;
-            }
-        });
+        agent.update_utilization(0.5);
         let recovered = agent.renew_once().await;
         assert!(matches!(recovered, PresenceState::Active { ref tag, .. } if *tag != first_tag));
         assert!(!drain.0.load(Ordering::SeqCst));

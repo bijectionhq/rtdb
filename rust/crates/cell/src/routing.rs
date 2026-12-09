@@ -349,9 +349,9 @@ mod tests {
                     cache: None,
                     schemas: inventory.advertised(),
                     draining: false,
-                    utilization: 0.0,
                 },
                 expires_at_millis: now + 30_000,
+                utilization: 0.0,
             }],
         });
 

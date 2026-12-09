@@ -159,7 +159,7 @@ impl ControlFamily {
             Self::DropEvidence => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "dropped", 1),
             Self::TerminalSealEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "terminal-seal", 1),
             Self::QuarantineEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "quarantine-evidence", 1),
-            Self::Member => RegisterFamily::new(ScopeKind::Pool, GrantClass::SelfOwned, WriteDiscipline::CasThenDelete, OWNER, "member", 2),
+            Self::Member => RegisterFamily::new(ScopeKind::Pool, GrantClass::SelfOwned, WriteDiscipline::CasThenDelete, OWNER, "member", 3),
             Self::MembershipSnapshot => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "membership-snapshot", 2),
             Self::DueReport => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "due-report", 1),
             Self::DueTimeIndex => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "due-time", 1),
@@ -765,7 +765,6 @@ pub enum MemberRole {
         #[serde(default)]
         schemas: rtdb_history::admission::AdvertisedSchemas,
         draining: bool,
-        utilization: f64,
     },
     Worker {
         addr: String,
@@ -783,6 +782,9 @@ pub enum MemberRole {
 }
 
 /// Self-owned member record keyed at `member/<node>` (`ControlFamily::Member`, no `alias/`).
+///
+/// `node`, `instance`, `zone` and `role` are what the member advertises, and change rarely; `expires_at_millis` and
+/// `utilization` are its lease and load, and change with every renewal.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MemberRecord {
@@ -791,6 +793,8 @@ pub struct MemberRecord {
     pub zone: String,
     pub role: MemberRole,
     pub expires_at_millis: i64,
+    /// The member's admission load in `[0, 1]`; placement weighs a node by its headroom `1 - utilization`.
+    pub utilization: f64,
 }
 
 impl MemberRecord {
@@ -847,9 +851,10 @@ impl MemberRecord {
         }
     }
 
+    /// The load placement weighs: a node's advertised utilization; a worker or control member takes no placement.
     pub fn utilization(&self) -> f64 {
         match &self.role {
-            MemberRole::Node { utilization, .. } => *utilization,
+            MemberRole::Node { .. } => self.utilization,
             MemberRole::Worker { .. } | MemberRole::Control { .. } => 0.0,
         }
     }
@@ -1985,9 +1990,9 @@ mod tests {
                 cache: Some("cache-1".into()),
                 schemas: advertised.clone(),
                 draining: false,
-                utilization: 0.2,
             },
             expires_at_millis: 100,
+            utilization: 0.2,
         };
         let worker = MemberRecord {
             node: NodeId::new("w1"),
@@ -2001,6 +2006,7 @@ mod tests {
                 draining: false,
             },
             expires_at_millis: 100,
+            utilization: 0.0,
         };
         let control = MemberRecord {
             node: NodeId::new("c1"),
@@ -2008,6 +2014,7 @@ mod tests {
             zone: "z1".into(),
             role: MemberRole::Control { addr: "10.0.0.3:1".into() },
             expires_at_millis: 100,
+            utilization: 0.0,
         };
         assert_eq!(node.writer_key(), Some([1; 32]));
         assert_eq!(worker.writer_key(), None);
@@ -2040,9 +2047,9 @@ mod tests {
                 cache: Some("cache-1".into()),
                 schemas: Default::default(),
                 draining: false,
-                utilization: 0.0,
             },
             expires_at_millis: 1_000,
+            utilization: 0.0,
         };
         let key = records.member_key(&pool, &node).unwrap();
         records.members().create(&key, &record).await.unwrap();
@@ -2070,11 +2077,20 @@ mod tests {
                 zone: "z1".into(),
                 role: MemberRole::Control { addr: format!("10.0.0.1:{index}") },
                 expires_at_millis: 1_000,
+                utilization: 0.0,
             };
             records.members().create(&records.member_key(&pool, &node).unwrap(), &record).await.unwrap();
         }
         let listed: BTreeSet<_> = records.list_members(&pool).await.unwrap().into_iter().map(|record| record.node).collect();
         assert_eq!(listed, (0..count).map(|index| NodeId::new(format!("n{index}"))).collect());
+    }
+
+    #[test]
+    fn a_member_record_with_its_load_inside_the_role_is_refused() {
+        let old = br#"{"format":2,"value":{}}"#;
+        let error = rtdb_store::register::decode_envelope::<MemberRecord>(ControlFamily::Member.declaration().format(), old)
+            .unwrap_err();
+        assert_eq!(error.code, "rtdb.directory/format-unsupported");
     }
 
     #[test]

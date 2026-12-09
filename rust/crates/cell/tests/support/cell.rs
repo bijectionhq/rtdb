@@ -812,9 +812,9 @@ pub async fn advertise(registers: &Registers, pool: &Pool, name: &str, me: KeyDi
             cache: None,
             schemas: Default::default(),
             draining: false,
-            utilization: 0.0,
         },
         expires_at_millis: wall_millis() + 3_600_000,
+        utilization: 0.0,
     };
     let records = registers.control_records();
     let key = records.member_key(pool, &node).expect("key");

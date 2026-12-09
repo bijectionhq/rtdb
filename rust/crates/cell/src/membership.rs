@@ -436,9 +436,9 @@ mod tests {
                 cache: None,
                 schemas: Default::default(),
                 draining: false,
-                utilization: 0.0,
             },
             expires_at_millis: expires_at,
+            utilization: 0.0,
         }
     }
 
@@ -530,6 +530,7 @@ mod tests {
                 draining,
             },
             expires_at_millis: 20,
+            utilization: 0.0,
         };
         let draining = view("draining", snap(10, vec![worker(true)]));
         assert!(draining.cache_peers("a", 5).is_empty());
@@ -553,9 +554,10 @@ mod tests {
                 zone: "a".into(),
                 role: MemberRole::Node {
                     writer_key: [0xaa; 32], addr: "localhost:1".into(), peer_cache: None, cache: None,
-                    schemas: advertised, draining: false, utilization: 0.0,
+                    schemas: advertised, draining: false,
                 },
                 expires_at_millis: 20,
+                utilization: 0.0,
             },
             MemberRecord {
                 node: worker,
@@ -565,6 +567,7 @@ mod tests {
                     addr: "localhost:1".into(), peer_cache: None, cache: None, schemas: Default::default(), draining: true,
                 },
                 expires_at_millis: 20,
+                utilization: 0.0,
             },
         ];
         let snapshot = view("snapshot", snap(10, members));
@@ -588,9 +591,10 @@ mod tests {
             zone: "a".into(),
             role: MemberRole::Node {
                 writer_key: [0xaa; 32], addr: "localhost:1".into(), peer_cache: None, cache: None,
-                schemas: Default::default(), draining: index < K && index % 2 == 0, utilization: 0.0,
+                schemas: Default::default(), draining: index < K && index % 2 == 0,
             },
             expires_at_millis: if index < K && index % 2 == 1 { 5 } else { 20 },
+            utilization: 0.0,
         }).collect();
         let snapshot = view("snapshot", snap(10, members));
         assert!(snapshot.rank(key, 5, None).is_empty());
@@ -616,9 +620,7 @@ mod tests {
         membership.refresh_authority(&registers, &pool).await.unwrap();
         let first = edge.ring(&pool, db)[0].key.clone();
         let target = snapshot.members.iter_mut().find(|member| member.node == first.node).unwrap();
-        if let MemberRole::Node { utilization, .. } = &mut target.role {
-            *utilization = 1.0;
-        }
+        target.utilization = 1.0;
         snapshot.version += 1;
         records.put_snapshot(&pool, Some(&version), &snapshot).await.unwrap().applied().unwrap();
         membership.refresh_authority(&registers, &pool).await.unwrap();
@@ -656,6 +658,7 @@ mod tests {
                     addr: "localhost:1".into(), peer_cache: None, cache: None, schemas: Default::default(), draining: false,
                 },
                 expires_at_millis: 20,
+                utilization: 0.0,
             },
         ];
         let snapshot = snap(10, members);

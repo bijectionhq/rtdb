@@ -40,9 +40,9 @@ impl Cluster {
                 cache: None,
                 schemas: Default::default(),
                 draining: false,
-                utilization: 0.0,
             },
             expires_at_millis: now + 600_000,
+            utilization: 0.0,
         };
         let records = self.registers.control_records();
         let key = records.member_key(&pool, &node).unwrap();
@@ -183,6 +183,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
             draining: false,
         },
         expires_at_millis: wall_millis() + 60_000,
+        utilization: 0.0,
     };
     let tag = records.members().create(&member_key, &record).await.unwrap().applied().unwrap();
     assert!(!records.admits_pool_node(&pool, wall_millis(), &peer).await);
@@ -194,7 +195,6 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
         cache: None,
         schemas: Default::default(),
         draining: false,
-        utilization: 0.0,
     };
     let tag = records.members().cas(&member_key, Some(&tag), &record).await.unwrap().applied().unwrap();
     assert!(records.admits_pool_node(&pool, wall_millis(), &peer).await);
