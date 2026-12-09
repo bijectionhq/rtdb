@@ -6,6 +6,7 @@
     "cell.pool-roots",
     "identity.cell-grant-roots",
     "identity.footprint-only-leaf",
+    "identity.genesis-assignment-root",
     "identity.spki-client",
     "ingress.store-client-security-group",
     "node.pgwire-optional",

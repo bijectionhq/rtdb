@@ -179,6 +179,16 @@ impl ControlPlane {
         Ok(self.grant_roots.current().await?.unwrap_or_else(rtdb_trust::capability::RootSet::genesis))
     }
 
+    /// Registers the deployment's assignment root as the cell's first root when the cell has published no root set,
+    /// under this process's own control-pool tenure, and wakes the data pools' nodes when it did.
+    pub async fn genesis(&self, root: &rtdb_trust::access::AssignmentRoot) -> Result<rtdb_trust::admin::Genesis> {
+        let genesis = self.grant_roots.genesis(root).await?;
+        if genesis == rtdb_trust::admin::Genesis::Registered {
+            self.push_grant_roots(1).await;
+        }
+        Ok(genesis)
+    }
+
     /// One edit of the cell's grant root set, which every pool of the cell then admits under.
     pub async fn edit_grant_root(&self, version: u64, transition: rtdb_trust::capability::RootTransition) -> Result<()> {
         self.grant_roots.apply(version, transition).await?;

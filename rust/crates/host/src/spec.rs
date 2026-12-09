@@ -133,4 +133,7 @@ pub struct ControlSections {
     pub listen: SocketAddr,
     /// The address peers use when the listener binds on all interfaces.
     pub advertise_host: Option<String>,
+    /// The cell's assignment root, which the process registers as the cell's first root when the cell has published
+    /// none; `None` for a cell whose deployment holds no assignment key.
+    pub assignment_root: Option<rtdb_trust::access::AssignmentRoot>,
 }

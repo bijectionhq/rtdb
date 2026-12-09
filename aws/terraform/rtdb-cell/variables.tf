@@ -164,8 +164,46 @@ variable "keepers" {
   }
 }
 
+variable "assignment_root" {
+  description = <<-EOT
+    The cell's KMS assignment key, by ARN: an asymmetric `SIGN_VERIFY` key (ECC_NIST_P256 or ECC_NIST_EDWARDS25519)
+    whose public half the module reads and passes to the control process, which registers it as the cell's first grant
+    root, `assignment`, under its own control-pool tenure at the cell's genesis (round 28 items 6 and 8). Genesis
+    happens once: after the cell has published its root set, the root rotates in-band under its current key, and
+    changing this input registers nothing. Null for a cell whose deployer holds no assignment key.
+  EOT
+  type = object({
+    kms_key_arn = string
+  })
+  default = null
+  validation {
+    condition     = var.assignment_root == null || can(regex("^arn:[a-z0-9-]+:kms:[a-z0-9-]+:[0-9]{12}:key/.+$", var.assignment_root.kms_key_arn))
+    error_message = "Give assignment_root.kms_key_arn as a KMS key ARN."
+  }
+}
+
+variable "control_tasks" {
+  description = <<-EOT
+    The control service: how many control replicas run (`count`), their task size, and the security groups whose
+    members may reach the control listener besides the cell's nodes (`operator_security_group_ids`), for an operator
+    running `rtdb grant-root` under the control role.
+  EOT
+  type = object({
+    count                       = optional(number, 2)
+    cpu                         = optional(number, 512)
+    memory                      = optional(number, 1024)
+    operator_security_group_ids = optional(set(string), [])
+  })
+  default  = {}
+  nullable = false
+  validation {
+    condition     = var.control_tasks.count >= 1 && floor(var.control_tasks.count) == var.control_tasks.count
+    error_message = "Run at least one control replica."
+  }
+}
+
 variable "control_principals" {
-  description = "IAM principal ARNs, besides ECS tasks, that may assume the cell's `control` role, the only writer of the cell's routes."
+  description = "IAM principal ARNs, besides the control service's tasks, that may assume the cell's `control` role: an operator who registers, widens or removes a root other than the genesis assignment root. A deployer such as Bijection lists none."
   type        = list(string)
   default     = []
   nullable    = false

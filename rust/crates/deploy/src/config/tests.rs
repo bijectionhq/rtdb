@@ -188,6 +188,21 @@ fn ingress_and_control_configs_produce_their_role_specs() {
     let control = Config::decode(&local("  control: {listen: '127.0.0.1:3005'}\n")).unwrap();
     let ProcessSpec { role: Role::Control(sections) } = control.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Control") };
     assert_eq!(sections.listen, "127.0.0.1:3005".parse().unwrap());
+    assert_eq!(sections.assignment_root, None);
+}
+
+/// RFC 8032 test 1's Ed25519 public key as base64 DER SubjectPublicKeyInfo.
+const ASSIGNMENT_KEY: &str = "MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=";
+
+#[test]
+fn a_control_config_carries_the_cells_assignment_root_key_and_refuses_one_that_is_not_spki() {
+    let control = Config::decode(&local(&format!("  control: {{listen: '127.0.0.1:3005', assignmentRoot: '{ASSIGNMENT_KEY}'}}\n"))).unwrap();
+    let ProcessSpec { role: Role::Control(sections) } = control.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Control") };
+    let root = sections.assignment_root.expect("the deployment's assignment root");
+    assert_eq!(root, AssignmentRoot::try_from(ASSIGNMENT_KEY.to_owned()).unwrap());
+    for refused in ["not-base64!", "AAAA"] {
+        assert!(Config::decode(&local(&format!("  control: {{listen: '127.0.0.1:3005', assignmentRoot: '{refused}'}}\n"))).is_err(), "{refused}");
+    }
 }
 
 #[test]

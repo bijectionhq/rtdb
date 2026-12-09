@@ -6,6 +6,7 @@ use rtdb_value::{
 };
 
 use crate::{
+    access::AssignmentRoot,
     capability::{PoolSignerSlot, RootSet, RootTransition, SignerActivation, SignerCustody},
     rotation::Rotation,
 };
@@ -54,6 +55,15 @@ pub trait SignerRegisterWrite: Send + Sync {
     fn publish(&self, successor: Successor<Option<PoolSignerSlot>, Self::Tag>) -> impl Future<Output = Result<()>> + Send;
 }
 
+/// What the genesis registration of the cell's assignment root found.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Genesis {
+    /// The cell had published no root set, and its first version now holds the assignment root.
+    Registered,
+    /// The cell had published its root set already: genesis is past and nothing changed.
+    Past,
+}
+
 /// Every edit, rotation and signer activation: read, apply the pure transition, publish conditionally.
 pub struct TrustRootAdmin<R> {
     register: R,
@@ -74,6 +84,23 @@ impl<R: RootRegisterWrite> TrustRootAdmin<R> {
         }
         let next = held.value.apply(transition);
         self.register.publish(held.successor(next)?).await
+    }
+
+    /// Registers the deployment's assignment root as the cell's first root, once: when the set has never been
+    /// published, its first version holds exactly that root. Once any version is published genesis is past, and the
+    /// set changes only by in-band rotation or an operator edit, so a later start, a changed deployment key or a
+    /// concurrent control process leaves the set as it is.
+    pub async fn genesis(&self, root: &AssignmentRoot) -> Result<Genesis> {
+        let held = self.register.current().await?;
+        if held.value.version() != 0 {
+            return Ok(Genesis::Past);
+        }
+        let next = held.value.apply(root.registration()?);
+        match self.register.publish(held.successor(next)?).await {
+            Ok(()) => Ok(Genesis::Registered),
+            Err(error) if self.register.current().await?.value.version() == 0 => Err(error),
+            Err(_) => Ok(Genesis::Past),
+        }
     }
 
     /// Applies an in-band rotation of one cell root, signed under its current rule.
@@ -150,6 +177,62 @@ mod tests {
         async fn open(&self, version: u64) -> Result<PoolSigner> {
             Ok(PoolSigner::new(version, &[self.opened; 32]))
         }
+    }
+
+    #[derive(Default)]
+    struct Roots(Mutex<(u64, RootSet)>, Mutex<Option<RootSet>>);
+
+    impl RootRegisterWrite for Roots {
+        type Tag = u64;
+
+        async fn current(&self) -> Result<Held<RootSet, u64>> {
+            let held = self.0.lock().unwrap();
+            Ok(Held::new(held.1.clone(), held.0))
+        }
+
+        async fn publish(&self, successor: Successor<RootSet, u64>) -> Result<()> {
+            let (next, previous) = successor.into_parts();
+            let mut held = self.0.lock().unwrap();
+            if let Some(racing) = self.1.lock().unwrap().take() {
+                *held = (held.0 + 1, racing);
+            }
+            if held.0 != previous {
+                return Err(Anomaly::from_code(rtdb_value::error::Code::new("rtdb.cell/grant-root-write", rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Busy)), "Register changed"));
+            }
+            *held = (previous + 1, next);
+            Ok(())
+        }
+    }
+
+    fn assignment(seed: u8) -> AssignmentRoot {
+        AssignmentRoot::new(PoolSigner::new(1, &[seed; 32]).slot().key().clone())
+    }
+
+    #[tokio::test]
+    async fn genesis_registers_the_assignment_root_once_and_never_again() {
+        let admin = TrustRootAdmin::new(Roots::default());
+        assert_eq!(admin.genesis(&assignment(1)).await.unwrap(), Genesis::Registered);
+        let first = admin.register.current().await.unwrap().value;
+        assert_eq!(first.version(), 1);
+        let id = rtdb_value::names::RootId::try_from(crate::access::ASSIGNMENT_ROOT.to_owned()).unwrap();
+        assert_eq!(first.root(&id).unwrap().rule(), &crate::capability::RootRule::Single { key: assignment(1).key().clone() });
+        assert_eq!(first.root(&id).unwrap().ceiling(), &AssignmentRoot::ceiling());
+
+        assert_eq!(admin.genesis(&assignment(1)).await.unwrap(), Genesis::Past);
+        assert_eq!(admin.genesis(&assignment(2)).await.unwrap(), Genesis::Past, "a changed deployment key rotates in-band");
+        assert_eq!(admin.register.current().await.unwrap().value, first);
+
+        admin.apply(2, RootTransition::Remove { id }).await.unwrap();
+        assert_eq!(admin.genesis(&assignment(1)).await.unwrap(), Genesis::Past, "a removed root stays removed");
+        assert!(admin.register.current().await.unwrap().value.roots().is_empty());
+    }
+
+    #[tokio::test]
+    async fn genesis_that_loses_a_race_to_another_publication_is_past() {
+        let racing = RootSet::genesis().apply(assignment(3).registration().unwrap()).unwrap();
+        let admin = TrustRootAdmin::new(Roots(Mutex::default(), Mutex::new(Some(racing.clone()))));
+        assert_eq!(admin.genesis(&assignment(1)).await.unwrap(), Genesis::Past);
+        assert_eq!(admin.register.current().await.unwrap().value, racing);
     }
 
     #[tokio::test]

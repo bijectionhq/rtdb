@@ -34,7 +34,7 @@ impl GrantRootAdmin for RootAdmin {
 /// Assembles the operator API under the control pool's identity behind one [`HostDriver`] (Pass C §3.3, I05-36;
 /// Pass O §3.1: wiring only).
 pub(crate) async fn start_control(sections: ControlSections, providers: ControlProviders) -> Result<(HostHandle, HostDriver)> {
-    let ControlSections { listen, advertise_host } = sections;
+    let ControlSections { listen, advertise_host, assignment_root } = sections;
     let ControlProviders { effects, identity, certification, registers: store, network: _network, observers: _observers } = providers;
     if !identity.scope().is_control() {
         return Err(Anomaly::from_code(rtdb_cell::errors::CONTROL_POOL, "The control process needs a certificate of the cell's control pool"));
@@ -46,6 +46,12 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     let peer_wall = Arc::clone(effects.wall());
     let dialer = Dialer::new(identity.clone(), ACT_TIMEOUT, Arc::clone(&peer_wall))?;
     let plane = ControlPlane::new(store.clone(), cell.clone(), dialer, Arc::clone(effects.monotonic()), Arc::clone(&peer_wall));
+    // Round 28 items 6 and 8: the cell's first root is the deployment's assignment key, registered under this
+    // process's own control-pool tenure before it serves; after genesis the set changes in-band or by operator edits.
+    if let Some(root) = &assignment_root {
+        let genesis = plane.genesis(root).await?;
+        tracing::info!(?genesis, "The cell's assignment root genesis");
+    }
     let registers = Registers::new(store.clone());
     let membership = Arc::clone(plane.membership());
     let membership_client = MembershipClient::new(cell.as_str(), identity.trust().clone())?;

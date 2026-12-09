@@ -7,7 +7,8 @@ use rtdb_blob::{RegisterSpace, Tag};
 use rtdb_store::{register::{CasOutcome, Cell, Pool, RegisterStore, Tagged, decode_envelope, encode_envelope}, directory::Registers};
 use crate::records::ControlFamily;
 use rtdb_trust::{
-    admin::{Held, RootRegisterWrite, SignerRegisterWrite, Successor, TrustRootAdmin},
+    access::AssignmentRoot,
+    admin::{Genesis, Held, RootRegisterWrite, SignerRegisterWrite, Successor, TrustRootAdmin},
     capability::{PoolRoots, PoolSignerSlot, RootRegisterRead, RootRotationFeed, RootSet, RootTransition, RootVersions, SignerCustody},
     rotation::Rotation,
 };
@@ -120,6 +121,11 @@ impl GrantRoots {
     /// `pool`'s activated signer slot, when it has one.
     pub async fn signer(&self, pool: &Pool) -> Result<Option<PoolSignerSlot>> {
         Ok(GrantRootRegisters::new(self.registers.objects()).signer(pool).await?.map(|held| held.value))
+    }
+
+    /// Registers the deployment's assignment root as the cell's first root, once, when the cell has published no set.
+    pub async fn genesis(&self, root: &AssignmentRoot) -> Result<Genesis> {
+        TrustRootAdmin::new(CellRegister { grants: self }).genesis(root).await
     }
 
     /// One operator edit of the cell's grant root set, as its version `version`.
@@ -350,6 +356,43 @@ mod tests {
             assert_eq!(roots.pool().as_str(), pool);
             assert_eq!(chain.verify(&roots, [6; 32], Timestamp(1)).unwrap(), leaf);
         }
+    }
+
+    #[tokio::test]
+    async fn genesis_publishes_the_assignment_root_as_the_cells_first_set_and_every_pool_admits_under_it() {
+        let grants = GrantRoots::in_memory();
+        let issuer = PoolSigner::new(1, &[5; 32]);
+        let root = AssignmentRoot::new(issuer.slot().key().clone());
+        assert!(grants.current().await.unwrap().is_none());
+        assert_eq!(grants.genesis(&root).await.unwrap(), Genesis::Registered);
+        assert_eq!(grants.genesis(&root).await.unwrap(), Genesis::Past);
+        let held = grants.current().await.unwrap().unwrap();
+        assert_eq!(held.version(), 1);
+        let id = RootId::try_from(rtdb_trust::access::ASSIGNMENT_ROOT.to_owned()).unwrap();
+        assert_eq!(held.root(&id).unwrap().ceiling(), &AssignmentRoot::ceiling());
+        for pool in ["pool-a", "pool-b"] {
+            assert_eq!(source(&grants, pool).current().await.unwrap().roots(), &held);
+        }
+        let other = AssignmentRoot::new(PoolSigner::new(1, &[6; 32]).slot().key().clone());
+        assert_eq!(grants.genesis(&other).await.unwrap(), Genesis::Past);
+        assert_eq!(grants.current().await.unwrap().unwrap(), held);
+    }
+
+    #[tokio::test]
+    async fn genesis_after_an_operator_edit_is_past() {
+        let grants = GrantRoots::in_memory();
+        grants
+            .apply(1, RootTransition::Register {
+                id: RootId::try_from("gateway".to_owned()).unwrap(),
+                ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read) },
+                rule: RootRule::Single { key: PoolSigner::new(1, &[7; 32]).slot().key().clone() },
+            })
+            .await
+            .unwrap();
+        let root = AssignmentRoot::new(PoolSigner::new(1, &[5; 32]).slot().key().clone());
+        assert_eq!(grants.genesis(&root).await.unwrap(), Genesis::Past);
+        let id = RootId::try_from(rtdb_trust::access::ASSIGNMENT_ROOT.to_owned()).unwrap();
+        assert!(grants.current().await.unwrap().unwrap().root(&id).is_none());
     }
 
     #[tokio::test]

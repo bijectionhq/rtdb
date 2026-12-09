@@ -4471,6 +4471,7 @@ dependencies = [
  "rtdb-s3",
  "rtdb-store",
  "rtdb-store-fs",
+ "rtdb-trust",
  "rtdb-unit-store",
  "rtdb-value",
  "serde",

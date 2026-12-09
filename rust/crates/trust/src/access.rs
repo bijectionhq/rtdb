@@ -1,13 +1,70 @@
-//! The access field of an assigned capability chain.
+//! The cell's assignment root and the access field of a chain under it.
 //!
-//! Every link of a chain under the pool's [`ASSIGNMENT_ROOT`] carries an [`Access`], no link narrows to a wider
+//! Every link of a chain under the cell's [`ASSIGNMENT_ROOT`] carries an [`Access`], no link narrows to a wider
 //! access than its parent's, and the leaf's access decides which verbs the chain admits, beside its rights.
 //! A chain under any other root carries no access.
+//!
+//! The deployment declares the root's key ([`AssignmentRoot`]), and the cell's control process registers it as the
+//! cell's first root at genesis (round 28 items 6 and 8): no operator and no stored credential registers it.
 
-use crate::rights::{Right, RightSet};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use rtdb_crypto::PublicKey;
+use rtdb_value::{
+    error::{Anomaly, Result},
+    names::RootId,
+};
+use serde::Deserialize;
 
-/// The id of the pool's single-key assignment root, which holds the Cell assignment key.
+use crate::{
+    capability::{Coverage, RootCeiling, RootRule, RootTransition},
+    rights::{Right, RightSet},
+};
+
+/// The id of the cell's single-key assignment root, which holds the cell's KMS assignment key.
 pub const ASSIGNMENT_ROOT: &str = "assignment";
+
+/// The cell's assignment root as its deployment declares it: the public half of the cell's KMS assignment key, given
+/// as base64 DER SubjectPublicKeyInfo (P-256 or Ed25519).
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
+#[serde(try_from = "String")]
+pub struct AssignmentRoot {
+    key: PublicKey,
+}
+
+impl AssignmentRoot {
+    pub fn new(key: PublicKey) -> Self {
+        Self { key }
+    }
+
+    pub fn key(&self) -> &PublicKey {
+        &self.key
+    }
+
+    /// Every database of the cell with every right: the access field each link of a chain carries narrows it.
+    pub fn ceiling() -> RootCeiling {
+        RootCeiling { coverage: Coverage::Cell, rights: RightSet::ALL }
+    }
+
+    /// The registration of this key as the cell's assignment root.
+    pub fn registration(&self) -> Result<RootTransition> {
+        Ok(RootTransition::Register {
+            id: RootId::try_from(ASSIGNMENT_ROOT.to_owned())?,
+            ceiling: Self::ceiling(),
+            rule: RootRule::Single { key: self.key.clone() },
+        })
+    }
+}
+
+impl TryFrom<String> for AssignmentRoot {
+    type Error = Anomaly;
+
+    fn try_from(spki: String) -> Result<Self> {
+        let der = STANDARD.decode(spki.trim()).map_err(|_| {
+            Anomaly::from_code(crate::errors::SIGNATURE, "The assignment root key is not base64 DER SubjectPublicKeyInfo")
+        })?;
+        PublicKey::from_spki(&der).map(Self::new)
+    }
+}
 
 /// Access bits: Read 1, Write 2, Shape 4, Recover 8.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -107,6 +164,22 @@ impl Access {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_assignment_root_is_base64_spki_registered_as_the_cell_wide_single_key_root() {
+        let key = crate::capability::PoolSigner::new(1, &[9; 32]).slot().key().clone();
+        let root = AssignmentRoot::try_from(STANDARD.encode(key.spki())).unwrap();
+        assert_eq!(root.key(), &key);
+        let RootTransition::Register { id, ceiling, rule } = root.registration().unwrap() else {
+            panic!("the assignment root is registered");
+        };
+        assert_eq!(id.as_str(), ASSIGNMENT_ROOT);
+        assert_eq!(ceiling, RootCeiling { coverage: Coverage::Cell, rights: RightSet::ALL });
+        assert_eq!(rule, RootRule::Single { key });
+        for refused in ["", "not base64", &STANDARD.encode([4; 65])] {
+            assert!(AssignmentRoot::try_from(refused.to_owned()).is_err(), "{refused}");
+        }
+    }
 
     #[test]
     fn access_bits_are_closed_nonempty_and_admit_their_verbs() {

@@ -19,6 +19,7 @@ use rtdb_host::spec::{ControlSections, FollowerSections, IngressSections, NodeSe
 use rtdb_log::CellLimits;
 use rtdb_log::keeper::Scale;
 use rtdb_store::register::Cell;
+use rtdb_trust::access::AssignmentRoot;
 use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
 
@@ -201,6 +202,11 @@ pub struct ControlProcess {
     pub listen: SocketAddr,
     #[serde(default)]
     pub advertise_host: Option<String>,
+    /// The public half of the cell's KMS assignment key, base64 DER SubjectPublicKeyInfo, which the process registers
+    /// as the cell's first grant root when the cell has published none (round 28 items 6 and 8). Absent for a cell
+    /// with no assignment key.
+    #[serde(default)]
+    pub assignment_root: Option<AssignmentRoot>,
 }
 
 fn enabled() -> bool { true }
@@ -440,6 +446,7 @@ impl ControlProcess {
             role: Role::Control(ControlSections {
                 listen: self.listen,
                 advertise_host: self.advertise_host.clone(),
+                assignment_root: self.assignment_root.clone(),
             }),
         }
     }

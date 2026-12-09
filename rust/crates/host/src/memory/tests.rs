@@ -172,6 +172,7 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
         role: Role::Control(ControlSections {
             listen: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
+            assignment_root: None,
         }),
     };
     let (handle, driver) = assemble(spec, providers).await.unwrap();
@@ -198,11 +199,42 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
         role: Role::Control(ControlSections {
             listen: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
+            assignment_root: None,
         }),
     };
     let refused = assemble(spec, non_control).await.err().unwrap();
     assert_eq!(refused.code, "rtdb.multi/control-pool");
     assert_eq!(refused.category(), AnomalyCategory::Forbidden);
+}
+
+#[tokio::test]
+async fn a_control_process_registers_the_deployments_assignment_root_at_genesis_and_never_again() {
+    let media = media();
+    let key = |seed| rtdb_trust::capability::PoolSigner::new(1, &[seed; 32]).slot().key().clone();
+    let grants = rtdb_cell::grant_roots::GrantRoots::new(media.registers.clone(), Cell::new(MEMORY_CELL));
+    let assignment = rtdb_value::names::RootId::try_from(rtdb_trust::access::ASSIGNMENT_ROOT.to_owned()).unwrap();
+    for seed in [3, 4] {
+        let spec = ProcessSpec {
+            role: Role::Control(ControlSections {
+                listen: "127.0.0.1:0".parse().unwrap(),
+                advertise_host: None,
+                assignment_root: Some(rtdb_trust::access::AssignmentRoot::new(key(seed))),
+            }),
+        };
+        let (handle, driver) = assemble(spec, media.control_providers().await.unwrap()).await.unwrap();
+        let mut lifecycle = handle.lifecycle();
+        let run = tokio::spawn(driver.run());
+        tokio::time::timeout(Duration::from_secs(10), lifecycle.serving()).await.unwrap().unwrap();
+        let roots = grants.current().await.unwrap().expect("genesis publishes the cell's first root set");
+        assert_eq!(roots.version(), 1, "a later start with another key leaves the set as genesis left it");
+        assert_eq!(
+            roots.root(&assignment).unwrap().rule(),
+            &rtdb_trust::capability::RootRule::Single { key: key(3) },
+        );
+        handle.shutdown();
+        assert_eq!(lifecycle.stopped().await, HostExit::Drained);
+        run.await.unwrap().unwrap();
+    }
 }
 
 #[tokio::test]
@@ -212,6 +244,7 @@ async fn assemble_refuses_mismatched_role_and_providers() {
         role: Role::Control(ControlSections {
             listen: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
+            assignment_root: None,
         }),
     };
     let ingress_spec = || ProcessSpec {

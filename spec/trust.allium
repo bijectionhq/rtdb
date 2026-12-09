@@ -290,7 +290,7 @@ rule StoreIngressAdmitsOnlyTheStoreClientGroup {
 rule GrantRootEditsRunUnderControlTenure {
     -- Grant roots are the cell's: one root set, registered once, under which every pool of the cell admits chains; no edit, read or register names a pool.
     -- The cell's grant roots are read, registered, widened and removed only at the cell control listener over `rtdb.admin.v1`, by a connection whose certificate names the cell's control pool.
-    -- The issuance function issues that certificate to whoever holds the cell's control role at the time, so authority over the cell's roots, its first root included, is that live tenure: no stored secret, password or bootstrap token grants it.
+    -- The issuance function issues that certificate to whoever holds the cell's control role at the time, so authority over the cell's roots is that live tenure: no stored secret, password or bootstrap token grants it.
     -- Each edit names the root set's next version; the control process reads the set, applies the one transition, and publishes the successor only over the version it read, so a concurrent edit is refused and never merged.
     -- After publishing, the control process wakes the live nodes of every data pool, and each node's follower reads the one cell set.
     when: GrantRootEditRequested(operator, cell, version, transition)
@@ -298,6 +298,17 @@ rule GrantRootEditsRunUnderControlTenure {
 
     ensures:
         cell.roots = cell.roots.apply(transition)
+}
+
+rule AssignmentRootIsRegisteredAtGenesis {
+    -- The cell's first root is its deployment's: the deployment names the public half of the cell's KMS assignment key, and a control process registers it as the `assignment` root, with the cell as its coverage and every right as its ceiling, under its own live control-pool tenure.
+    -- Genesis happens once, while the cell has published no root set: a later start, a concurrent control replica or a changed deployment key registers nothing, a removed root stays removed, and the root rotates in-band under its current key.
+    -- No operator, stored credential or deployer control principal takes part; an operator's control tenure registers only the cell's other roots.
+    when: ControlProcessStarted(control, cell, deployment)
+    requires: control.certificate.pool == "control" and control.certificate.cell == cell and deployment.assignment_key != null and cell.roots.version == 0
+
+    ensures:
+        cell.roots = cell.roots.apply(register("assignment", deployment.assignment_key, cell, all_rights))
 }
 
 rule GrantRootRotatesInBand {

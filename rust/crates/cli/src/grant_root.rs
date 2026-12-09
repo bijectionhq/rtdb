@@ -5,7 +5,8 @@
 //!
 //! Every action runs at the cell control listener over `rtdb.admin.v1`, under the operator's certificate of the
 //! cell's control pool: the issuance function issues it to whoever holds the cell's control role at the time, so
-//! authority over the cell's first root is that live tenure and no stored secret.
+//! authority over the cell's roots is that live tenure and no stored secret. The cell's first root, its deployment's
+//! assignment key, is registered by the control process itself at genesis, not by this verb.
 
 use rtdb_cell_api::root_admin::OperatorRootAdmin;
 use rtdb_value::error::{Anomaly, Result};

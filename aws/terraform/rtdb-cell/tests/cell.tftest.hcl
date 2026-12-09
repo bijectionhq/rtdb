@@ -25,6 +25,13 @@ mock_provider "aws" {
   mock_data "aws_caller_identity" {
     defaults = { account_id = "123456789012" }
   }
+  mock_data "aws_kms_public_key" {
+    defaults = {
+      key_usage                = "SIGN_VERIFY"
+      customer_master_key_spec = "ECC_NIST_EDWARDS25519"
+      public_key               = "MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo="
+    }
+  }
 }
 
 mock_provider "aws" {
@@ -272,4 +279,61 @@ run "the_edge_refuses_an_address_range_for_admission" {
     }
   }
   expect_failures = [var.ingress]
+}
+
+run "the_control_process_registers_the_deployments_assignment_root_at_genesis" {
+  command = apply
+  variables {
+    assignment_root = { kms_key_arn = "arn:aws:kms:eu-north-1:123456789012:key/11111111-1111-1111-1111-111111111111" }
+  }
+  assert {
+    condition = (
+      data.aws_kms_public_key.assignment[0].key_id == "arn:aws:kms:eu-north-1:123456789012:key/11111111-1111-1111-1111-111111111111" &&
+      strcontains(aws_ecs_task_definition.control.container_definitions, "assignmentRoot: 'MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo='")
+    )
+    error_message = "The control process's section carries the public half of the cell's KMS assignment key, read from KMS."
+  }
+  assert {
+    condition = (
+      aws_ecs_task_definition.control.task_role_arn == aws_iam_role.control.arn &&
+      aws_ecs_service.control.desired_count == 2 &&
+      one(aws_ecs_service.control.network_configuration).security_groups == toset([aws_security_group.role["control"].id])
+    )
+    error_message = "The control service runs its replicas under the control role, in the control security group."
+  }
+  assert {
+    condition = (
+      keys(aws_vpc_security_group_ingress_rule.control) == ["node"] &&
+      aws_vpc_security_group_ingress_rule.control["node"].referenced_security_group_id == aws_security_group.role["node"].id &&
+      aws_vpc_security_group_ingress_rule.peer["control"].referenced_security_group_id == aws_security_group.role["control"].id
+    )
+    error_message = "Nodes reach the control listener and the control replicas reach the nodes' peer listener, and nothing else is admitted."
+  }
+  assert {
+    condition     = length(jsondecode(aws_iam_role.control.assume_role_policy).Statement) == 1
+    error_message = "With no control principals, only the control service's tasks assume the control role."
+  }
+}
+
+run "a_cell_without_an_assignment_key_registers_no_root_at_genesis" {
+  command = apply
+  assert {
+    condition = (
+      length(data.aws_kms_public_key.assignment) == 0 &&
+      !strcontains(aws_ecs_task_definition.control.container_definitions, "assignmentRoot")
+    )
+    error_message = "The control process registers nothing at genesis when the deployment names no assignment key."
+  }
+}
+
+run "the_assignment_root_must_be_a_signing_key" {
+  command = plan
+  override_data {
+    target = data.aws_kms_public_key.assignment[0]
+    values = { key_usage = "ENCRYPT_DECRYPT", customer_master_key_spec = "SYMMETRIC_DEFAULT" }
+  }
+  variables {
+    assignment_root = { kms_key_arn = "arn:aws:kms:eu-north-1:123456789012:key/11111111-1111-1111-1111-111111111111" }
+  }
+  expect_failures = [data.aws_kms_public_key.assignment]
 }

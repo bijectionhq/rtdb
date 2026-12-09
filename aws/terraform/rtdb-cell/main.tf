@@ -2,6 +2,7 @@
 # names no pool anywhere:
 #   identity.tf   the cell CA and the issuance function
 #   registers.tf  the registers bucket, its policy and the control role
+#   control.tf    the control process, which registers the deployment's assignment root at the cell's genesis
 #   storage.tf    the storage domain: data bucket, key buckets, domain KMS key and its replica
 #   keepers.tf    the cell's keepers, Logkeeper's `logkeeper-cluster` module placed by zone
 #   ingress.tf    the edge: the ingress service behind the internal network load balancer
@@ -29,7 +30,7 @@ locals {
   flight      = var.ingress.flight
   domain      = var.storage.domain
   data_root   = var.storage.prefix == null || var.storage.prefix == "" ? "data/${local.domain}" : "${trimsuffix(var.storage.prefix, "/")}/data/${local.domain}"
-  role_kinds  = toset(["node", "worker", "ingress"])
+  role_kinds  = toset(["node", "worker", "ingress", "control"])
   # Every pool's node task role, `rtdb.<cell>.<pool>.node`; pool names hold no dot, so nothing else matches.
   node_pattern = "arn:${local.partition}:iam::${local.account}:role/rtdb.${var.cell}.*.node"
   task_trust = jsonencode({

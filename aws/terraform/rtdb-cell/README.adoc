@@ -6,7 +6,7 @@ It holds what every pool of the cell shares: the identity, the registers, the st
 Each pool is its own root, link:../rtdb-pool/README.adoc[`rtdb-pool`], which Control applies over this root's `pool_contract` output (`Root::StorePool` on the provider-step chain).
 This root takes no pool and lists none: adding or retiring a pool never re-plans it.
 
-Pin `image` to an immutable Linux ARM64 `rtdb` image by digest; it runs the cell's ingress.
+Pin `image` to an immutable Linux ARM64 `rtdb` image by digest; it runs the cell's ingress and control services.
 Every artifact this root deploys is named by the RTDB release manifest of its source revision (link:../../../rust/release/README.adoc#_release_manifest[release manifest]): the node image, the issuer zip, this module's revision, and the Logkeeper module and keeper image it composes.
 
 Supply a DNS-enabled VPC, routed private subnets in at least two availability zones, and a second AWS provider as `aws.replica`, configured for `recovery_region`.
@@ -28,7 +28,9 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `identity` | Optional: an existing issuance function, in this account, and the cell's CA.
 | `ca`, `issuer`, `issuer_log_retention_days` | The module's own CA and the issuance function's zip, when `identity` is null.
 | `keepers` | The composed Logkeeper keepers: `subnet_ids` (one per zone, at least three), `per_zone`, `instance_type`, `ami_id`, `image_repository_name`, `image_digest`, `q_ms`, `segment_expiry_secs`, `metrics_security_group_ids`.
-| `control_principals` | IAM principals, besides ECS tasks, that may assume `rtdb.<cell>.control`.
+| `assignment_root` | Optional: the cell's KMS assignment key by ARN (`kms_key_arn`), an asymmetric `SIGN_VERIFY` key whose public half the control process registers as the cell's first grant root at genesis.
+| `control_tasks` | The control service's replica `count`, task size, and `operator_security_group_ids` that may reach the control listener besides the nodes.
+| `control_principals` | IAM principals, besides the control service's tasks, that may assume `rtdb.<cell>.control` to administer roots other than the genesis root; a deployer such as Bijection lists none.
 | `storage` | The storage domain, an optional object prefix and the `domainStorage` timings.
 | `ingress`, `ingress_tasks` | The edge's load balancer subnets, the `store_client` security group it admits, the Flight toggle, the DNS name and zone, and its task sizing.
 | `node_configuration_secret`, `secrets_kms_key_arns` | Optional node engine settings for every pool, read by the node execution role.
@@ -47,7 +49,7 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `registers` | The registers bucket and the control role.
 | `keepers` | The keepers' zones, security group, role and timings.
 | `storage` | The data bucket, both key buckets and both domain keys.
-| `security_groups` | The node, worker and ingress security groups, shared by every pool.
+| `security_groups` | The node, worker, ingress and control security groups; every pool shares the node and worker ones.
 | `ingress_task_role_arn` | The edge's task role.
 |===
 
@@ -69,7 +71,10 @@ Pools are scoped structurally instead:
 
 Every process runs `rtdb run --config` over one configuration document: the cell's `deployment` (identity, registers bucket, keepers, storage domain media and key home), which this root renders once and every pool reuses, and the process's own `process` section, which the cell's launcher completes with the task's address and zone.
 
-This root runs the edge: an ingress service behind an internal network load balancer, with TCP passthrough (pgwire on 5432, and Flight on 443 unless `ingress.flight` is false), scaled by CPU.
+This root runs the cell's control service: `control_tasks.count` replicas of the control process (`rtdb.<cell>.control`, a certificate of the `control` pool), which host the lifecycle desk, write the cell's routes and administer its grant roots.
+Nodes reach its peer listener (3001) to relay lifecycle requests, dispose of registers and rotate roots in-band; the control replicas reach the nodes' peer listener to dispatch acts.
+
+This root also runs the edge: an ingress service behind an internal network load balancer, with TCP passthrough (pgwire on 5432, and Flight on 443 unless `ingress.flight` is false), scaled by CPU.
 The edge is a stateless layer-4 splice (IDEAL §9).
 It reads the pool in the first SNI label of the client's TLS ClientHello and splices the TCP stream to port 6432 of a member of that pool.
 It holds no TLS identity, never parses a database protocol, and reads only pool membership and the cell's routes in the registers.
@@ -78,9 +83,14 @@ No client certificate, key or password is stored anywhere.
 Clients trust the cell CA (`identity.ca_certificate`), or the regional root when the CA is `SUBORDINATE`, and carry their authority as a capability chain from one of the cell's registered grant roots (link:../../../dev/architecture/trust.md[trust]).
 A client's TLS certificate is a self-signed container for its in-memory key, proving only that key, and every leaf lives at most 5 minutes.
 Grant roots are the cell's: registered once, every pool of the cell admits their chains, and no verb names a pool.
-An operator registers one (an application gateway's key, a managed issuer or a threshold of keys) once the cell runs, as break-glass under the `control` role and no stored secret: assume `rtdb.<cell>.control`, run `rtdb grant-root show` to read the cell's root set version, then `rtdb grant-root register --version <next> --root <id> --rule <file> --ceiling <file>` with `--identity-url`, `--trust` and `--control` set to the issuance function's URL, `identity.ca_certificate` and the control process's peer address.
+
+Genesis (round 28 items 6 and 8): when `assignment_root` names the cell's KMS assignment key, the module reads its public half (`aws_kms_public_key`) and passes it, as base64 DER SubjectPublicKeyInfo, in the control process's `assignmentRoot`.
+The first control replica to start registers it as the cell's first root, `assignment`, with the cell as its coverage and every right as its ceiling, under its own live control-pool tenure and only while the cell has published no root set.
+Genesis happens once: a later start, a second replica or a changed `assignment_root` registers nothing; the root rotates in-band, signed under its current key, and a key that changes in this input without that rotation is not the cell's root.
+The deployer holds no stored credential and no RTDB control principal: Bijection lists no `control_principals`.
+
+Any other root (an application gateway's key, a managed issuer or a threshold of keys) is an operator's to register (Pass M §3.1, "Issuer mapping"), under the `control` role and no stored secret: be a principal in `control_principals`, in a security group in `control_tasks.operator_security_group_ids`, assume `rtdb.<cell>.control`, run `rtdb grant-root show` to read the cell's root set version, then `rtdb grant-root register --version <next> --root <id> --rule <file> --ceiling <file>` with `--identity-url`, `--trust` and `--control` set to the issuance function's URL, `identity.ca_certificate` and a control replica's peer address.
 `rtdb grant-root widen` raises a root's ceiling and `rtdb grant-root remove` retires it; each names the set's next version, so concurrent edits are refused, and a root's own rule rotates it in-band.
-A deployer such as Bijection holds no RTDB control principal.
 pgwire clients connect with direct TLS (`sslnegotiation=direct`).
 
 == Identity
@@ -108,7 +118,7 @@ The keepers admit the cell's node security group as their only client.
 
 The control plane's state is object-store registers in the cell's own bucket, `<name>-reg-<account>-<region>` (`registers.tf`), encrypted with SSE-S3: registers hold no user data and no keys.
 The bucket policy denies any unconditional `PutObject` under `rtdb/` and `head/`, and denies every pool's node role a compare-and-set or delete over the classes a node may read but never overwrite.
-The `control` role, `rtdb.<cell>.control`, is the only writer of the cell's routes; ECS tasks and `control_principals` may assume it, and it obtains a certificate of the `control` pool.
+The `control` role, `rtdb.<cell>.control`, is the only writer of the cell's routes; the control service's tasks and `control_principals` may assume it, and it obtains a certificate of the `control` pool.
 It creates every pool's due signing keys under `due-signing/v1/<cell>/` in both key buckets.
 
 Break-glass: a pool's first node binds it to its storage domain, and nodes of any other domain are then refused.
