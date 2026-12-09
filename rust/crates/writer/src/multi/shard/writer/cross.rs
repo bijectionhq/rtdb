@@ -88,7 +88,7 @@ impl PeerContext<'_> {
     /// `before` (V5), its writer's published head plus the frames of its stream home forwards above that head, a share
     /// folding at its slot. Where the head lies above `before`, it is read by MVCC at `before`, under the decision's
     /// time. The writer's own grant requests are not waited on: a participant's writer may be waiting on this very slot.
-    async fn state_at(&self, shard: ShardId) -> Result<(TransactState, Cut)> {
+    async fn state_at(&self, shard: ShardId, buffers: &Arc<BufferPool>) -> Result<(TransactState, Cut)> {
         let reader = self.peers.peer(shard).ok_or_else(|| not_running(shard))?;
         let complete = async {
             let mut pause = FIRST_PAUSE;
@@ -113,7 +113,7 @@ impl PeerContext<'_> {
                 continue;
             }
             let mut state = TransactState::new(head, Arc::clone(&self.memory));
-            fold_exact(&mut state, &forwarded.frames, &[], self.before, shard).await?;
+            fold_exact(&mut state, buffers, &forwarded.frames, &[], self.before, shard).await?;
             let cut = state.cut();
             let at = if cut.basis.position() <= self.before.0 {
                 cut
@@ -193,7 +193,7 @@ pub(super) async fn resolve_across(
         round.read_across(peers.before.0);
         for (shard, keys) in split {
             if !foreign.contains_key(&shard) {
-                let state = peers.state_at(shard).await?;
+                let state = peers.state_at(shard, buffers).await?;
                 foreign.insert(shard, state);
             }
             if let Some((state, at)) = foreign.get(&shard) {
@@ -394,7 +394,7 @@ impl ShardWriter {
             frames: vec![ShardFrame::record(xact_at, record)], released: Vec::new(),
         };
         match self.port.submit(batch).await {
-            Ok(Some(bound)) if committing => self.fold_own_xact(bound.through, bound.lsn, &landed),
+            Ok(Some(bound)) if committing => self.fold_own_xact(bound.through, bound.lsn, &landed).await,
             Ok(Some(bound)) => self.note_frame(bound.through, bound.lsn),
             Ok(None) => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home appended no Xact")),
             Err(error) if is_definite(&error) => {
@@ -469,10 +469,10 @@ impl ShardWriter {
     /// is the coordinator's own copy, folded at `v` before the frame at `v + 1` is noted, so its receipt row is in this
     /// writer's state when the transaction is answered. A fold that fails leaves the frame unnoted: the next catch-up
     /// reads it back from home and folds it, and the writer is uncertain until then.
-    fn fold_own_xact(&mut self, at: Version, lsn: logkeeper_contract::Lsn, record: &Record) {
+    async fn fold_own_xact(&mut self, at: Version, lsn: logkeeper_contract::Lsn, record: &Record) {
         self.pipeline.withdraw();
         let folded = match stream_record(at, record, &rtdb_history::Entry::default(), self.head(), self.shard) {
-            Ok(Some((v, share))) => self.pipeline.durable_mut().apply(v.0, share).map(drop),
+            Ok(Some((v, share))) => self.pipeline.durable_mut().apply_prefetched(&self.buffers, v.0, share).await.map(drop),
             Ok(None) => Ok(()),
             Err(error) => Err(error),
         };

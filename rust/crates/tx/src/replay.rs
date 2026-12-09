@@ -148,10 +148,6 @@ fn replay_scan_failure(error: ScanError, resume: Option<Committed>) -> ReplayErr
     }
 }
 
-/// The bytes the reads one replayed record derives its index entries from may hold: the histories of the rows it writes
-/// in typed tables, and the definition registry.
-const INDEX_READ_BYTES: u64 = 64 << 20;
-
 /// The buffers those reads go through.
 const INDEX_READ_BUFFER_BYTES: usize = 4 << 20;
 
@@ -451,7 +447,7 @@ impl Committed {
                 let stored = Sha256::digest(&bytes).into();
                 let exact = rtdb_log::segment_log::commitment::frame_evidence(&bytes)
                     .map_err(|error| ReplayError::failed(error, None))?.0;
-                state.apply(lsn, entry, charge).map_err(|error| ReplayError::failed(error, None))?;
+                state.apply(lsn, entry, charge).await.map_err(|error| ReplayError::failed(error, None))?;
                 state.read_back(stored, exact);
             }
             return Ok(state);
@@ -524,7 +520,7 @@ impl Committed {
         }
         for Retained { at, entry: (entry, charge, exact), digest } in decoded {
             state.make_resident(at, &entry).await.map_err(|error| ReplayError::failed(error, None))?;
-            state.apply(at, entry, charge).map_err(|error| ReplayError::failed(error, None))?;
+            state.apply(at, entry, charge).await.map_err(|error| ReplayError::failed(error, None))?;
             state.read_back(digest, exact);
         }
         if state.head < end {
@@ -674,8 +670,10 @@ impl Committed {
     /// holds, restricted to the places home owns once the `Place` applied, in version order. The `Place` precedes the
     /// `Adopted` on the version line, so home already folded it. A merge (`merged`: the record names the giver's
     /// root) re-admitted the giver's files ahead of this in [`Committed::make_resident`], and the giver's entry then
-    /// leaves the root of roots.
-    fn fold_adopted(&mut self, place: Version, from: ShardId, merged: bool, tail: &AdoptedTail) -> Result<()> {
+    /// leaves the root of roots. Each frame applies at the head the frame before it left, so its index reads are
+    /// prefetched there ([`TransactState::apply_prefetched`]) as [`Committed::make_resident`] does for a record of its
+    /// own, and a typed write to a table with an ordered index derives its entries.
+    async fn fold_adopted(&mut self, place: Version, from: ShardId, merged: bool, tail: &AdoptedTail) -> Result<()> {
         let mut frames = Vec::new();
         match tail {
             AdoptedTail::Reference { .. } => {
@@ -698,7 +696,7 @@ impl Committed {
             let head = self.transactions.head().clone();
             let placement = head.meta.shard_placement().clone();
             let retained = tx.retaining_places(&head, |at| placement.owner(at).shard == ShardId::HOME)?;
-            self.transactions.apply(at.0, TransactionRecord::Tx(retained))?;
+            self.transactions.apply_prefetched(&self.buffers, at.0, TransactionRecord::Tx(retained)).await?;
         }
         if merged {
             let head = self.transactions.head().clone();
@@ -885,14 +883,7 @@ impl Committed {
     /// hands them to the synchronous apply: a replica derives the entries the leader derived from the same log, and
     /// nothing derived is logged.
     async fn prepare_index_reads(&mut self, record: &TransactionRecord) -> Result<()> {
-        let keys = self.transactions.index_reads(record);
-        if keys.is_empty() {
-            return Ok(());
-        }
-        let head = self.transactions.head();
-        let reads = rtdb_fold_persisted::persisted::read_with_limit(head, &self.buffers, &keys, head.cut(), INDEX_READ_BYTES).await?;
-        self.transactions.with_index_reads(reads);
-        Ok(())
+        self.transactions.prefetch_index_reads(&self.buffers, record).await
     }
 
     fn install_restore_census(&mut self, version: Version, restored: HeadState) -> Result<()> {
@@ -957,7 +948,7 @@ impl Committed {
         Ok(version)
     }
 
-    pub fn apply(&mut self, lsn: Lsn, entry: Entry<Record>, charge: u64) -> Result<Option<Receipt>> {
+    pub async fn apply(&mut self, lsn: Lsn, entry: Entry<Record>, charge: u64) -> Result<Option<Receipt>> {
         if !replay_order::admits_entry(next(self.head)?.0, lsn.0, self.epoch.0, entry.epoch.0) {
             return Err(invalid("The log records are out of order"));
         }
@@ -1248,7 +1239,7 @@ impl Committed {
             // one.
             Record::Shard(ShardRecord::Adopted { place, from, root, tail }) => {
                 if self.sharded && !self.rooted(frame_version) {
-                    self.fold_adopted(Version(*place), *from, root.is_some(), tail)?;
+                    self.fold_adopted(Version(*place), *from, root.is_some(), tail).await?;
                 }
             }
             // The cross-shard protocol (SHARD-v2 §4): the coordinator's `Xact` is the commit point and carries every

@@ -374,7 +374,7 @@ impl Forks<'_> {
         let digest = rtdb_log::segment_log::commitment::frame_evidence(&accepted)?.0;
         let state = self.database.seat.health.ready_mut().ok_or_else(rtdb_log::no_writer)?;
         state.make_resident(at, &entry).await?;
-        state.apply(at, entry, charge)?;
+        state.apply(at, entry, charge).await?;
         state.read_back(stored, digest);
 
         if let Some(checkpoint) = base.value.checkpoint()

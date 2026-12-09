@@ -89,7 +89,7 @@ pub use read::{
 };
 pub use pinned::{PinnedCut, PinnedShard};
 pub use read_pins::{ReadPin, ReadPins};
-pub use index_read::{IndexSections, SectionSource, SectionsNotWritten, index_sections};
+pub use index_read::{IndexSections, SectionKey, SectionSource};
 pub use rtdb_fold_persisted::history::PlacementChange;
 pub use runtime::ShardRuntime;
 pub use lane::REROUTES;

@@ -1,0 +1,45 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/exact.rs"
+      ],
+      "require": {
+        "an exact read folds a transaction after prefetching its index reads at the head it applies to (SHARD-v2 ix-interface 2)": "state\\.apply_prefetched\\(buffers,\\s*frame\\.version\\.0,\\s*transaction\\)\\.await\\?;",
+        "an exact read folds a cross-shard share after prefetching its index reads": "state\\.apply_prefetched\\(buffers,\\s*v,\\s*record\\)\\.await\\?;"
+      },
+      "forbid": {
+        "no exact read applies a decided write without its index reads": "\\bstate\\.apply\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "an adopted tail's frames each apply after prefetching their index reads at the head the frame applies to": "self\\.transactions\\.apply_prefetched\\(&self\\.buffers,\\s*at\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)\\.await\\?;"
+      },
+      "forbid": {
+        "no adopted frame applies without its index reads": "self\\.transactions\\.apply\\(at\\.0,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "a decided write applies only after its index reads are prefetched": "self\\.prefetch_index_reads\\(buffers,\\s*&record\\)\\.await\\?;\\s*self\\.apply\\(position,\\s*record\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer.rs",
+        "rust/crates/writer/src/multi/shard/writer/adoption.rs",
+        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+      ],
+      "forbid": {
+        "no shard writer folds a decided write without its index reads": "durable_mut\\(\\)\\.apply\\("
+      }
+    }
+  ]
+}

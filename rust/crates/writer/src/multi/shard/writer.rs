@@ -253,7 +253,7 @@ impl ShardWriter {
                 self.adopted.insert(*place);
             }
             let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else { continue };
-            self.pipeline.durable_mut().apply(at.0, record)?;
+            self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;
         }
         for global in globals {
             self.apply_global(&global).await?;
@@ -489,7 +489,7 @@ impl ShardWriter {
             }
             self.note_frame(frame.version, frame.lsn);
             if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? {
-                self.pipeline.durable_mut().apply(at.0, record)?;
+                self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;
             }
         }
         for global in globals {

@@ -1,0 +1,188 @@
+//! A typed write to a table with an ordered index on a shard (wave 46 I1): the entries are derived where the write
+//! applies, from the history of each row it writes, and nothing derived is logged. A leader reads that history in its
+//! decision; every other path that applies a decided write (an exact read folding a frame or a cross-shard share, a
+//! replay) prefetches it at the head the write applies to ([`TransactState::apply_prefetched`]), and a pinned cut reads
+//! the entries through the one read path ([`PinnedShard::index`]).
+
+use std::collections::BTreeSet;
+
+use rtdb_format::log_record::shard::CopyKind;
+use rtdb_tx::{
+    adapter_request as adapter,
+    typed::{
+        derive::{entry_row, section_key},
+        index::ordered_prefix,
+        model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value},
+    },
+};
+
+use super::*;
+use crate::multi::shard::{SectionSource, fold_exact, port::CommittedFrame};
+
+const PRINCIPAL: [u8; 32] = [4; 32];
+
+fn parts_table() -> TableName { TableName::new("app", "parts").unwrap() }
+
+fn parts_definition() -> TableDef {
+    TableDef {
+        table: parts_table(),
+        columns: vec![ColumnDef { name: "part".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
+        indexes: vec![IndexDef { name: "by_part".to_owned(), kind: IndexKind::Ordered { columns: vec!["part".to_owned()] } }],
+        valid_time: false,
+        expires: false,
+    }
+}
+
+fn put_part(id: &[u8], part: &[u8]) -> adapter::Mutation {
+    adapter::Mutation::Put {
+        table: parts_table(),
+        row: adapter::PutRow {
+            id: id.to_vec(),
+            place: b"home".to_vec(),
+            units: Default::default(),
+            valid_from: None,
+            valid_to: None,
+            expires: None,
+            columns: [("part".to_owned(), adapter::Term::Value(Value::Binary(part.to_vec())))].into(),
+        },
+    }
+}
+
+/// A typed submission of `ops` the writer decides as any other request.
+fn typed(writer: &ShardWriter, retry: u8, ops: Vec<adapter::Mutation>) -> ShardRequest {
+    ShardRequest::Plain(GuardedWrite::adapter(PRINCIPAL, adapter::Submit {
+        database_id: rtdb_budget::kernel::log_database_id(writer.head().cut().basis.database_id()).0,
+        retry_key: vec![retry; 16],
+        guards: Vec::new(),
+        ops,
+        alternative: None,
+        within: None,
+    }))
+}
+
+/// Defines the indexed table and writes row `r1` under part `a`, then rewrites it under part `b`: the second version
+/// retracts the entry of the first, which only the first's history lets staging derive.
+async fn write_parts(writer: &mut ShardWriter) -> Version {
+    let define = typed(writer, 1, vec![adapter::Mutation::Define(parts_definition())]);
+    let first = typed(writer, 2, vec![put_part(b"r1", b"a")]);
+    let second = typed(writer, 3, vec![put_part(b"r1", b"b")]);
+    let mut last = Version(0);
+    for request in [define, first, second] {
+        let reply = writer.run(std::slice::from_ref(&request)).await;
+        last = Version(version(&reply[0]));
+    }
+    last
+}
+
+fn reads_of(database: &Database, readers: impl IntoIterator<Item = ShardReader>) -> ShardReads {
+    ShardReads {
+        readers: readers.into_iter().map(|reader| (reader.shard(), reader)).collect(),
+        placement: database.home.placement(),
+        born: std::collections::BTreeMap::new(),
+    }
+}
+
+fn buffers_of(database: &Database) -> Arc<rtdb_unit_store::cache::BufferPool> {
+    Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic()))
+}
+
+fn rows_at(sections: &rtdb_fold_persisted::index::IndexSections, part: &[u8]) -> Vec<Vec<u8>> {
+    let range = ordered_prefix(b"home", &[Value::Binary(part.to_vec())]).unwrap();
+    sections.read().scan(&range).into_iter().map(|entry| entry_row(&entry.key, 1).unwrap()).collect()
+}
+
+fn generation_of(head: &HeadState) -> u64 {
+    head.meta.definition_at(&parts_table().table_ref(), head.cut().system_time).map_or(0, |definition| definition.generation)
+}
+
+#[tokio::test]
+async fn a_typed_write_to_an_indexed_table_commits_and_its_entries_are_read_through_a_pinned_cut() {
+    let database = Database::new();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let at = write_parts(&mut home).await;
+
+    let reads = reads_of(&database, [home.reader()]);
+    let cut = reads.pin_cut_for(&BTreeSet::from([Place::Home]), at).await.unwrap();
+    let part = cut.part(ShardId::HOME).unwrap();
+    let key = section_key(&parts_definition(), "by_part", generation_of(part.head())).unwrap();
+    let source = SectionSource::new(buffers_of(&database));
+    let sections = part.index(&source, &key, &(Vec::new(), Vec::new())).await.unwrap();
+    let row = rtdb_format::place::row_key(b"home", b"r1");
+    assert_eq!(rows_at(&sections, b"b"), [row], "the row's newest version asserts its entry");
+    assert!(rows_at(&sections, b"a").is_empty(), "the version it replaced retracted its own");
+}
+
+/// The typed frames home appended, as a shard's exact read folds them.
+fn committed_frames(database: &Database) -> Vec<CommittedFrame> {
+    database.log.frames().into_iter().filter_map(|(lsn, frame)| {
+        let version = frame.version(lsn).ok()?;
+        rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections).ok().flatten()?;
+        Some(CommittedFrame { version, lsn, record: frame.record.clone(), sections: frame.sections.clone() })
+    }).collect()
+}
+
+fn empty_state(database: &Database) -> TransactState {
+    let head = HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), &database.store, PageCache::new(MemoryBudget::new(1 << 20)),
+        rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
+    TransactState::new(head, MemoryBudget::new(1 << 24))
+}
+
+fn entries_of(state: &TransactState) -> usize {
+    let head = state.head();
+    let key = section_key(&parts_definition(), "by_part", generation_of(head)).unwrap();
+    head.snapshot().live().head_sections(&key).map(rtdb_fold_persisted::index::HeadSection::len).sum()
+}
+
+#[tokio::test]
+async fn an_exact_read_folds_a_typed_write_to_an_indexed_table_with_its_entries() {
+    let database = Database::new();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let at = write_parts(&mut home).await;
+    let frames = committed_frames(&database);
+    let leader = entries_of(&TransactState::new(home.head().clone(), MemoryBudget::new(1 << 24)));
+    assert!(leader > 0, "the writer's own head holds the entries it derived");
+
+    let mut state = empty_state(&database);
+    fold_exact(&mut state, &buffers_of(&database), &frames, &[], at, ShardId::HOME).await.unwrap();
+    assert_eq!(entries_of(&state), leader, "a fold of the same frames derives the entries the leader did");
+}
+
+#[tokio::test]
+async fn an_xact_copy_applying_a_typed_write_to_an_indexed_table_derives_its_entries() {
+    let database = Database::new();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let at = write_parts(&mut home).await;
+    let mut frames = committed_frames(&database);
+    let leader = entries_of(&TransactState::new(home.head().clone(), MemoryBudget::new(1 << 24)));
+
+    // The last transaction travels as a participant's copy of a cross-shard share, at the decision's version.
+    let shared = frames.pop().unwrap();
+    let payload = rtdb_tx::transact::TransactionRecord::from_entry(&shared.sections).unwrap().unwrap().encode().unwrap().to_vec();
+    let copy = Record::Shard(ShardRecord::Copy { v: shared.version.0, kind: CopyKind::Xact { share: payload } });
+    frames.push(CommittedFrame::record(Version(shared.version.0 + 1), shared.lsn, copy));
+
+    let mut state = empty_state(&database);
+    fold_exact(&mut state, &buffers_of(&database), &frames, &[], Version(at.0 + 1), ShardId::HOME).await.unwrap();
+    assert_eq!(entries_of(&state), leader, "the copy's write derives the entries its transaction's own frame does");
+}
+
+#[tokio::test]
+async fn a_decided_typed_write_applied_without_its_index_reads_is_refused_read_set_miss() {
+    let database = Database::new();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    write_parts(&mut home).await;
+    let frames = committed_frames(&database);
+    let mut state = empty_state(&database);
+    let mut applied = 0;
+    for frame in &frames {
+        let record = rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections).unwrap().unwrap();
+        match state.apply(frame.version.0, record) {
+            Ok(_) => applied += 1,
+            Err(error) => {
+                assert_eq!(error.code, "rtdb/read-set-miss", "a write that derives entries reads the history it derives from");
+                return;
+            }
+        }
+    }
+    panic!("a typed write to an indexed table applied with no index reads ({applied} frames)");
+}

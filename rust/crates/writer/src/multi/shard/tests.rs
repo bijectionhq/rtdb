@@ -24,6 +24,7 @@ mod executor;
 mod failover;
 mod gate;
 mod group;
+mod indexed;
 mod lost_global;
 mod reads;
 mod remote;

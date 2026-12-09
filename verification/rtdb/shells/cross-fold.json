@@ -35,7 +35,7 @@
         "rust/crates/writer/src/multi/shard/exact.rs"
       ],
       "require": {
-        "an exact read places a share at its decision's version and folds it there": "Record::Shard\\(record\\s*@\\s*\\(ShardRecord::Xact\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Copy\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*=>\\s*\\{\\s*if\\s*let\\s*Some\\(\\(v,\\s*share\\)\\)\\s*=\\s*record\\.share_of\\(\\)\\s*\\{\\s*let\\s*record\\s*=\\s*rtdb_tx::log_entry::share_for\\(share,\\s*state\\.head\\(\\),\\s*own\\)\\?;\\s*state\\.apply\\(v,\\s*record\\)\\?;\\s*\\}\\s*\\}[\\s\\S]*?fn\\s*folds_at\\(frame:\\s*\\&CommittedFrame\\)\\s*\\->\\s*Version\\s*\\{\\s*match\\s*\\&frame\\.record\\s*\\{\\s*Record::Shard\\(record\\)\\s*=>\\s*record\\.share_of\\(\\)\\.map_or\\(frame\\.version,\\s*\\|\\(v,\\s*_\\)\\|\\s*Version\\(v\\)\\),\\s*_\\s*=>\\s*frame\\.version,\\s*\\}\\s*\\}"
+        "an exact read places a share at its decision's version and folds it there": "Record::Shard\\(record\\s*@\\s*\\(ShardRecord::Xact\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Copy\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*=>\\s*\\{\\s*if\\s*let\\s*Some\\(\\(v,\\s*share\\)\\)\\s*=\\s*record\\.share_of\\(\\)\\s*\\{\\s*let\\s*record\\s*=\\s*rtdb_tx::log_entry::share_for\\(share,\\s*state\\.head\\(\\),\\s*own\\)\\?;\\s*state\\.apply_prefetched\\(buffers,\\s*v,\\s*record\\)\\.await\\?;\\s*\\}\\s*\\}[\\s\\S]*?fn\\s*folds_at\\(frame:\\s*\\&CommittedFrame\\)\\s*\\->\\s*Version\\s*\\{\\s*match\\s*\\&frame\\.record\\s*\\{\\s*Record::Shard\\(record\\)\\s*=>\\s*record\\.share_of\\(\\)\\.map_or\\(frame\\.version,\\s*\\|\\(v,\\s*_\\)\\|\\s*Version\\(v\\)\\),\\s*_\\s*=>\\s*frame\\.version,\\s*\\}\\s*\\}"
       }
     },
     {

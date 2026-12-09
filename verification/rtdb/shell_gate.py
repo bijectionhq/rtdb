@@ -2770,17 +2770,51 @@ class ShellTests(unittest.TestCase):
 
     def test_a_visible_segment_without_a_section_refuses_and_never_reads_as_empty(self):
         shell = "pin-floor"
-        original = 'source.segment_section(segment).ok_or_else(|| section_missing("A segment is"))?'
-        mutants = ("source.segment_section(segment).unwrap_or_default()",
-                   "source.segment_section(segment).unwrap_or_else(|| Section::new(Vec::new()))")
+        original = "sections.section(key).map(Some).ok_or_else(|| section_missing(&key.table))"
+        mutants = ("sections.section(key).map(Some).unwrap_or_default()",
+                   "sections.section(key).map(Some).or(Ok(None)).unwrap_or(None)")
         self.check_rejected_replacements(
             shell, "a segment visible at the cut with no section refuses rtdb.index/section-missing", original, mutants)
         self.check_forbidden_replacements(
-            shell, "no empty fallback stands for a missing section", original, mutants)
+            shell, "no empty fallback stands for a missing section", original,
+            ("sections.section(key).map(Some).unwrap_or_default()", "sections.section(key).map(Some).unwrap_or_else(|| None)"))
+
+    def test_a_pinned_shard_reads_its_index_sections_through_the_one_read_path(self):
         self.check_rejected_replacements(
-            shell, "the head section of unflushed rows refuses the same",
-            'source.head_section(head, cut).ok_or_else(|| section_missing("The head section\'s rows are"))?',
-            ("source.head_section(head, cut).unwrap_or_default()",))
+            "pin-floor", "a pinned shard's index sections come from the one read path, sections_at, over its head's snapshot at the cut",
+            "sections_at(head.snapshot(), &self.storage, key, range, cut.0).await",
+            ("sections_at(head.snapshot(), &self.storage, key, range, u64::MAX).await",
+             "sections_at(head.snapshot(), &self.storage, key, &(Vec::new(), Vec::new()), cut.0).await"))
+
+    def test_a_decided_write_applies_only_after_its_index_reads_are_prefetched(self):
+        shell = "index-prefetch"
+        original = "state.apply_prefetched(buffers, frame.version.0, transaction).await?;"
+        self.check_rejected_replacements(
+            shell, "an exact read folds a transaction after prefetching its index reads at the head it applies to (SHARD-v2 ix-interface 2)",
+            original, ("state.apply(frame.version.0, transaction)?;", "let _ = (buffers, transaction);"))
+        self.check_rejected_replacements(
+            shell, "an exact read folds a cross-shard share after prefetching its index reads",
+            "state.apply_prefetched(buffers, v, record).await?;", ("state.apply(v, record)?;", "let _ = record;"))
+        self.check_forbidden_replacements(
+            shell, "no exact read applies a decided write without its index reads", original,
+            ("state.apply(frame.version.0, transaction)?;",))
+        self.check_rejected_replacements(
+            shell, "an adopted tail's frames each apply after prefetching their index reads at the head the frame applies to",
+            "self.transactions.apply_prefetched(&self.buffers, at.0, TransactionRecord::Tx(retained)).await?;",
+            ("self.transactions.apply(at.0, TransactionRecord::Tx(retained))?;", "let _ = retained;"))
+        self.check_forbidden_replacements(
+            shell, "no adopted frame applies without its index reads",
+            "self.transactions.apply_prefetched(&self.buffers, at.0, TransactionRecord::Tx(retained)).await?;",
+            ("self.transactions.apply(at.0, TransactionRecord::Tx(retained))?;",))
+        self.check_rejected_replacements(
+            shell, "a decided write applies only after its index reads are prefetched",
+            "self.prefetch_index_reads(buffers, &record).await?;\n        self.apply(position, record)",
+            ("self.apply(position, record)",
+             "let applied = self.apply(position, record);\n        self.prefetch_index_reads(buffers, &record).await?;\n        applied"))
+        self.check_forbidden_replacements(
+            shell, "no shard writer folds a decided write without its index reads",
+            "self.pipeline.durable_mut().apply_prefetched(&self.buffers, v.0, share).await.map(drop)",
+            ("self.pipeline.durable_mut().apply(v.0, share).map(drop)",))
 
     def test_a_place_range_boundary_is_always_prefix_aligned(self):
         shell = "place-aligned"
@@ -2843,7 +2877,7 @@ class ShellTests(unittest.TestCase):
             ("a later mark never clears an earlier one",
              "self.receipt_elsewhere = self.receipt_elsewhere || elsewhere;", "self.receipt_elsewhere = elsewhere;"),
             ("a replay of an Adopted tail restricts each transaction to the places home owns by the placement at the fold",
-             "self.transactions.apply(at.0, TransactionRecord::Tx(retained))?;", "self.transactions.apply(at.0, TransactionRecord::Tx(tx))?;"),
+             "self.transactions.apply_prefetched(&self.buffers, at.0, TransactionRecord::Tx(retained)).await?;", "self.transactions.apply_prefetched(&self.buffers, at.0, TransactionRecord::Tx(tx)).await?;"),
             ("a live receiver restricts each adopted transaction to the places it owns by the placement at the fold",
              "|place: Place| placement.owner(place).shard == own", "|_: Place| true"),
         ):
@@ -2916,7 +2950,7 @@ class ShellTests(unittest.TestCase):
              'if self.rooted(held) {'),
             (law2, '|at| placement.owner(at).shard == ShardId::HOME',
              '|_at| true'),
-            ("home's cut time covers every adopted frame", 'self.transactions.apply(at.0, TransactionRecord::Tx(retained))?;',
+            ("home's cut time covers every adopted frame", 'self.transactions.apply_prefetched(&self.buffers, at.0, TransactionRecord::Tx(retained)).await?;',
              'let _ = retained;'),
             ("home's cut time covers every adopted frame", '            let TransactionRecord::Tx(tx) = record;\n            let head = self.transactions.head().clone();',
              '            let TransactionRecord::Tx(tx) = record;\n            if true { continue; }\n            let head = self.transactions.head().clone();'),
@@ -3388,7 +3422,7 @@ class ShellTests(unittest.TestCase):
             ("an exact fold folds each frame at its decision's version through the read's version once, a share with its own receipt",
              "folds_at(frame) <= v && folds_at(frame) > folded", "frame.version <= v && folds_at(frame) > folded"),
             ("an exact fold folds each frame at its decision's version through the read's version once, a share with its own receipt",
-             "state.apply(v, record)?;", "state.apply(frame.version.0, record)?;"),
+             "state.apply_prefetched(buffers, v, record).await?;", "state.apply_prefetched(buffers, frame.version.0, record).await?;"),
             ("a share folds at its decision's version",
              "record.share_of().map_or(frame.version, |(v, _)| Version(v))", "record.share_of().map_or(frame.version, |_| frame.version)"),
             ("a single-shard decision with peers reads every other shard at v − 1 too",
@@ -4162,7 +4196,7 @@ class ShellTests(unittest.TestCase):
             ("an exact read places a share at its decision's version and folds it there",
              "record.share_of().map_or(frame.version, |(v, _)| Version(v))", "record.share_of().map_or(frame.version, |_| frame.version)"),
             ("an exact read places a share at its decision's version and folds it there",
-             "state.apply(v, record)?;", "state.apply(frame.version.0, record)?;"),
+             "state.apply_prefetched(buffers, v, record).await?;", "state.apply_prefetched(buffers, frame.version.0, record).await?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

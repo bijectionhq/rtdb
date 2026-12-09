@@ -18,7 +18,9 @@ use rtdb_fold_persisted::head::HeadState;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::Result, id::Place};
 
-use super::index_read::{IndexSections, SectionSource, index_sections};
+use rtdb_format::index_key::KeyRange;
+
+use super::index_read::{IndexSections, SectionKey, SectionSource};
 use super::read::{ShardReader, ShardReads, not_running};
 use super::read_pins::ReadPin;
 
@@ -46,11 +48,11 @@ impl PinnedShard {
     /// database of one shard, which has no shard runtime.
     pub fn reader(&self) -> Option<&ShardReader> { self.reader.as_ref() }
 
-    /// The index sections the part reads at the cut's version: the head section and the section of every segment visible
-    /// there, under the same pin, so neither a flush, a compaction nor a trim drops one while the cut lives. Refused
-    /// `rtdb.index/section-missing` for a visible segment `source` holds no section of (no empty fallback).
-    pub async fn index(&self, source: &dyn SectionSource) -> Result<IndexSections> {
-        index_sections(&self.head, self.version, source).await
+    /// The sections of `key` within `range` the part reads at the cut's version: the head sections and the section of
+    /// every segment visible there, under the same pin, so neither a flush, a compaction nor a trim drops one while the
+    /// cut lives. Refused `rtdb.index/section-missing` for a visible segment holding none (no empty fallback).
+    pub async fn index(&self, source: &SectionSource, key: &SectionKey, range: &KeyRange) -> Result<IndexSections> {
+        source.sections(&self.head, key, range, self.version).await
     }
 }
 

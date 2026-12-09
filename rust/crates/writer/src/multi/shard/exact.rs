@@ -7,6 +7,9 @@
 use rtdb_format::{log_record::{Record, shard::{ShardId, ShardRecord}}, schema::Schema};
 use rtdb_fold_persisted::history::{KeptFork, RestoreRecord};
 use rtdb_tx::transact::{TransactState, TransactionRecord};
+use std::sync::Arc;
+
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
 use super::port::{CommittedFrame, GlobalRecord};
@@ -27,13 +30,17 @@ pub const SHARD_EXACT_ROOT_MISSING: &str = "rtdb.shard/exact-root-missing";
 /// its live index still empty since every frame after the root was undone, and a shard whose head lies at or below the
 /// restored batch restores only its global replica. Every shard reads one restore list: home's global records.
 ///
+/// Every transaction and share folds through [`TransactState::apply_prefetched`] over `buffers`: its index reads are
+/// prefetched at the head it applies to, so a typed write to a table with an ordered index derives its entries.
+///
 /// `own` is the shard whose part this is: a cross-shard share writes its transaction's receipt row only where `own` owns
 /// the transaction's anchor ([`rtdb_tx::log_entry::share_for`]).
 ///
 /// [`DbHead::restored`]: rtdb_fold_persisted::history::DbHead::restored
 /// [`HeadState::restored_shard`]: rtdb_fold_persisted::head::HeadState::restored_shard
 pub async fn fold_exact(
-    state: &mut TransactState, frames: &[CommittedFrame], globals: &[GlobalRecord], v: Version, own: ShardId,
+    state: &mut TransactState, buffers: &Arc<BufferPool>, frames: &[CommittedFrame], globals: &[GlobalRecord], v: Version,
+    own: ShardId,
 ) -> Result<()> {
     // Home's part carries the restores in its own frames; every other part in home's global records.
     let undone: Vec<(u64, Version)> = frames.iter().map(|frame| (frame.version, &frame.sections))
@@ -65,7 +72,7 @@ pub async fn fold_exact(
         }
         // A transaction is its entry's `TxBatch` section (Pass B); any other sections are a global record's.
         if let Some(transaction) = rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections)? {
-            state.apply(frame.version.0, transaction)?;
+            state.apply_prefetched(buffers, frame.version.0, transaction).await?;
             continue;
         }
         if !frame.sections.is_empty() {
@@ -76,7 +83,7 @@ pub async fn fold_exact(
             Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
                 if let Some((v, share)) = record.share_of() {
                     let record = rtdb_tx::log_entry::share_for(share, state.head(), own)?;
-                    state.apply(v, record)?;
+                    state.apply_prefetched(buffers, v, record).await?;
                 }
             }
             Record::Shard(ShardRecord::Place { .. }) => {

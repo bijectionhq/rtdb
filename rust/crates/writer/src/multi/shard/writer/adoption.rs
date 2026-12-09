@@ -64,7 +64,7 @@ impl ShardWriter {
                     let moved: Vec<PlacedRange> = moved.iter().map(PlacedRange::from).collect();
                     let owns = |place: Place| moved.iter().any(|range| range.holds(place)) || placement.owner(place).shard == self.shard;
                     let record = TransactionRecord::Tx(tx.retaining_places(&head, owns)?);
-                    self.pipeline.durable_mut().apply(at.0, record)?;
+                    self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;
                 }
                 Record::Shard(ShardRecord::Place { .. }) => {
                     self.apply_global(&GlobalRecord::record(frame.version, frame.record.clone())).await?;
@@ -101,7 +101,7 @@ impl ShardWriter {
                     for bytes in copied {
                         let (held, record, sections) = rtdb_tx::log_entry::decode_copied(bytes)?;
                         if held.0 <= *place {
-                            self.fold_copied(held, &record, &sections)?;
+                            self.fold_copied(held, &record, &sections).await?;
                         }
                     }
                 }
@@ -114,7 +114,7 @@ impl ShardWriter {
                 continue;
             }
             let Some((at, record)) = super::stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else { continue };
-            self.pipeline.durable_mut().apply(at.0, record)?;
+            self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;
         }
         for global in globals {
             self.apply_global(&global).await?;
@@ -128,7 +128,7 @@ impl ShardWriter {
     /// Folds one frame of a copied adopted tail, the giver's `record` at `held`, restricted to the places this shard owns
     /// by the placement map it applied, as a replay of the `Adopted` folds it: a transaction at its own version, a
     /// cross-shard share at its slot's, and nothing for any other record or for one this state already holds.
-    fn fold_copied(&mut self, held: Version, record: &Record, sections: &rtdb_history::Entry) -> Result<()> {
+    async fn fold_copied(&mut self, held: Version, record: &Record, sections: &rtdb_history::Entry) -> Result<()> {
         let (at, transaction) = match (rtdb_tx::transact::TransactionRecord::from_entry(sections)?, record) {
             (Some(transaction), _) => (held, transaction),
             (None, Record::Shard(record)) => match record.share_of() {
@@ -145,7 +145,7 @@ impl ShardWriter {
         let placement = head.meta.shard_placement().clone();
         let own = self.shard;
         let retained = tx.retaining_places(&head, |place: Place| placement.owner(place).shard == own)?;
-        self.pipeline.durable_mut().apply(at.0, TransactionRecord::Tx(retained))?;
+        self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, TransactionRecord::Tx(retained)).await?;
         Ok(())
     }
 

@@ -14,6 +14,10 @@ use rtdb_source_state::register::SourceSection;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use super::*;
 
+/// The bytes the reads one applied record derives its index entries from may hold: the histories of the rows it writes
+/// in typed tables, and the definition registry.
+const INDEX_READ_BYTES: u64 = 64 << 20;
+
 /// The outcome of one resolve round.
 pub enum Resolved {
     /// Reply now: a replayed receipt, or a validation answered at the head. Nothing is written.
@@ -231,6 +235,30 @@ impl TransactState {
             keys.insert(whole_table(&crate::typed::cells::definitions()));
         }
         keys
+    }
+
+    /// Prefetches at this state's head the reads applying `record` derives its index entries from
+    /// ([`Self::index_reads`]) through `buffers` and hands them over ([`Self::with_index_reads`]). A record writing no
+    /// typed table reads nothing.
+    pub async fn prefetch_index_reads(&mut self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, record: &TransactionRecord) -> Result<()> {
+        let keys = self.index_reads(record);
+        if keys.is_empty() {
+            return Ok(());
+        }
+        let reads = rtdb_fold_persisted::persisted::read_with_limit(&self.head, buffers, &keys, self.head.cut(), INDEX_READ_BYTES).await?;
+        self.with_index_reads(reads);
+        Ok(())
+    }
+
+    /// Applies a committed `record` another writer decided (a follower's, a replay's, an adopted tail's, a cross-shard
+    /// share's) after prefetching its index reads at the head it applies to ([`Self::prefetch_index_reads`]): every
+    /// path that applies a decided write rather than staging its own goes through here, so a typed write to a table
+    /// with an ordered index derives its entries and never refuses `rtdb/read-set-miss`.
+    pub async fn apply_prefetched(
+        &mut self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, position: u64, record: TransactionRecord,
+    ) -> Result<Option<Receipt>> {
+        self.prefetch_index_reads(buffers, &record).await?;
+        self.apply(position, record)
     }
 
     /// Hands over the reads ([`Self::index_reads`]) the record applied next derives its index entries from, read at

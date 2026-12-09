@@ -682,7 +682,7 @@ impl WriterCore {
         let frames = own_tail(log.as_ref(), shard, listed.frontier, through).await?;
         let globals = super::topology::global_records(&source, listed.frontier, through).await?;
         let mut state = TransactState::new(head, Arc::clone(&self.options.memory));
-        super::fold_exact(&mut state, &frames, &globals, through, shard).await?;
+        super::fold_exact(&mut state, &self.buffers, &frames, &globals, through, shard).await?;
         let last = frames.last().map_or(listed.frontier, |frame| frame.version.max(listed.frontier));
         Ok((state.head().clone(), last))
     }

@@ -31,7 +31,7 @@
       ],
       "require": {
         "a replayed stream applies every global record below a frame before it, then the rest": "for\\s+frame\\s+in\\s+frames\\s*\\{\\s*while\\s+let\\s+Some\\(global\\)\\s*=\\s*globals\\.next_if\\(\\|global\\|\\s*global\\.version\\s*<\\s*frame\\.version\\)\\s*\\{\\s*self\\.apply_global\\(&global\\)\\.await\\?;\\s*\\}[\\s\\S]*?for\\s+global\\s+in\\s+globals\\s*\\{\\s*self\\.apply_global\\(&global\\)\\.await\\?;\\s*\\}",
-        "a copied adopted tail folds only the giver frames at or below its Place": "let\\s+\\(held,\\s*record,\\s*sections\\)\\s*=\\s*rtdb_tx::log_entry::decode_copied\\(bytes\\)\\?;\\s*if\\s+held\\.0\\s*<=\\s*\\*place\\s*\\{\\s*self\\.fold_copied\\(held,\\s*&record,\\s*&sections\\)\\?;\\s*\\}"
+        "a copied adopted tail folds only the giver frames at or below its Place": "let\\s+\\(held,\\s*record,\\s*sections\\)\\s*=\\s*rtdb_tx::log_entry::decode_copied\\(bytes\\)\\?;\\s*if\\s+held\\.0\\s*<=\\s*\\*place\\s*\\{\\s*self\\.fold_copied\\(held,\\s*&record,\\s*&sections\\)\\.await\\?;\\s*\\}"
       }
     },
     {

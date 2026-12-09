@@ -35,11 +35,18 @@
         "rust/crates/writer/src/multi/shard/index_read.rs"
       ],
       "require": {
-        "a segment visible at the cut with no section refuses rtdb.index/section-missing": "source\\.segment_section\\(segment\\)\\.ok_or_else\\(\\|\\|\\s*section_missing\\(\"A segment is\"\\)\\)\\?",
-        "the head section of unflushed rows refuses the same": "source\\.head_section\\(head,\\s*cut\\)\\.ok_or_else\\(\\|\\|\\s*section_missing\\(\"The head section's rows are\"\\)\\)\\?"
+        "a pinned shard's index sections come from the one read path, sections_at, over its head's snapshot at the cut": "sections_at\\(head\\.snapshot\\(\\),\\s*&self\\.storage,\\s*key,\\s*range,\\s*cut\\.0\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/index.rs"
+      ],
+      "require": {
+        "a segment visible at the cut with no section refuses rtdb.index/section-missing": "sections\\.section\\(key\\)\\.map\\(Some\\)\\.ok_or_else\\(\\|\\|\\s*section_missing\\(&key\\.table\\)\\)"
       },
       "forbid": {
-        "no empty fallback stands for a missing section": "(?:Section::default\\(\\)|Section::new\\(\\s*(?:Vec::new\\(\\)|vec!\\[\\]|Default::default\\(\\))\\s*\\)|unwrap_or_default\\(\\)|unwrap_or_else\\(\\|\\|\\s*Section)"
+        "no empty fallback stands for a missing section": "sections\\.section\\(key\\)[^;]*(?:unwrap_or_default|unwrap_or_else|unwrap_or\\()"
       }
     }
   ]

@@ -6,7 +6,7 @@
       ],
       "require": {
         "a copied Adopted folds only the giver frames at or below its Place": "AdoptedTail::Copied\\(copied\\)\\s*=>\\s*\\{\\s*for\\s*bytes\\s*in\\s*copied\\s*\\{\\s*let\\s*\\(held,\\s*record,\\s*sections\\)\\s*=\\s*crate::log_entry::decode_copied\\(bytes\\)\\?;\\s*if\\s*held\\s*<=\\s*place\\s*\\{\\s*frames\\.extend\\(adopted_frame\\(held,\\s*\\&record,\\s*\\&sections\\)\\?\\);",
-        "each adopted frame folds at its own version above the head, restricted to home's places": "for\\s*\\(held,\\s*at,\\s*record\\)\\s*in\\s*frames\\s*\\{\\s*if\\s*self\\.rooted\\(held\\)\\s*\\|\\|\\s*at\\.0\\s*<=\\s*self\\.transactions\\.head\\(\\)\\.cut\\(\\)\\.basis\\.position\\(\\)\\s*\\{\\s*continue;\\s*\\}[\\s\\S]*?let\\s*retained\\s*=\\s*tx\\.retaining_places\\(\\&head,\\s*\\|at\\|\\s*placement\\.owner\\(at\\)\\.shard\\s*==\\s*ShardId::HOME\\)\\?;\\s*self\\.transactions\\.apply\\(at\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)\\?;"
+        "each adopted frame folds at its own version above the head, restricted to home's places": "for\\s*\\(held,\\s*at,\\s*record\\)\\s*in\\s*frames\\s*\\{\\s*if\\s*self\\.rooted\\(held\\)\\s*\\|\\|\\s*at\\.0\\s*<=\\s*self\\.transactions\\.head\\(\\)\\.cut\\(\\)\\.basis\\.position\\(\\)\\s*\\{\\s*continue;\\s*\\}[\\s\\S]*?let\\s*retained\\s*=\\s*tx\\.retaining_places\\(\\&head,\\s*\\|at\\|\\s*placement\\.owner\\(at\\)\\.shard\\s*==\\s*ShardId::HOME\\)\\?;\\s*self\\.transactions\\.apply_prefetched\\(&self\\.buffers,\\s*at\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)\\.await\\?;"
       }
     },
     {

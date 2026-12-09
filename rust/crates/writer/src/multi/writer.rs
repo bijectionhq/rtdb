@@ -1944,7 +1944,7 @@ impl Writes<'_> {
             if at > state.head {
                 // A failed entry may have applied part of itself, so the state is no longer a prefix of the log.
                 let applied = match state.make_resident(at, &entry).await {
-                    Ok(()) => state.apply(at, entry, charge),
+                    Ok(()) => state.apply(at, entry, charge).await,
                     Err(error) => Err(error),
                 };
                 #[cfg(test)]

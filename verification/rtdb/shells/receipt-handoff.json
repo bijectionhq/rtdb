@@ -39,7 +39,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a replay of an Adopted tail restricts each transaction to the places home owns by the placement at the fold": "let\\s+placement\\s*=\\s*head\\.meta\\.shard_placement\\(\\)\\.clone\\(\\);\\s*let\\s+retained\\s*=\\s*tx\\.retaining_places\\(&head,\\s*\\|at\\|\\s*placement\\.owner\\(at\\)\\.shard\\s*==\\s*ShardId::HOME\\)\\?;\\s*self\\.transactions\\.apply\\(at\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)\\?;"
+        "a replay of an Adopted tail restricts each transaction to the places home owns by the placement at the fold": "let\\s+placement\\s*=\\s*head\\.meta\\.shard_placement\\(\\)\\.clone\\(\\);\\s*let\\s+retained\\s*=\\s*tx\\.retaining_places\\(&head,\\s*\\|at\\|\\s*placement\\.owner\\(at\\)\\.shard\\s*==\\s*ShardId::HOME\\)\\?;\\s*self\\.transactions\\.apply_prefetched\\(&self\\.buffers,\\s*at\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)\\.await\\?;"
       }
     },
     {
@@ -47,7 +47,7 @@
         "rust/crates/writer/src/multi/shard/writer/adoption.rs"
       ],
       "require": {
-        "a live receiver restricts each adopted transaction to the places it owns by the placement at the fold": "let\\s+own\\s*=\\s*self\\.shard;\\s*let\\s+retained\\s*=\\s*tx\\.retaining_places\\(&head,\\s*\\|place:\\s*Place\\|\\s*placement\\.owner\\(place\\)\\.shard\\s*==\\s*own\\)\\?;\\s*self\\.pipeline\\.durable_mut\\(\\)\\.apply\\(at\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)\\?;"
+        "a live receiver restricts each adopted transaction to the places it owns by the placement at the fold": "let\\s+own\\s*=\\s*self\\.shard;\\s*let\\s+retained\\s*=\\s*tx\\.retaining_places\\(&head,\\s*\\|place:\\s*Place\\|\\s*placement\\.owner\\(place\\)\\.shard\\s*==\\s*own\\)\\?;\\s*self\\.pipeline\\.durable_mut\\(\\)\\.apply_prefetched\\(&self\\.buffers,\\s*at\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)\\.await\\?;"
       }
     },
     {
