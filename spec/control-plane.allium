@@ -836,6 +836,18 @@ rule FeedSubscriptionCancellationWins {
         subscription.waiting_on_keeper = false
 }
 
+entity ClientFront {
+    -- Wave 46 P4: a node's client front; pgwire is optional per node, by one typed switch (`process.node.pgwire`, served or off).
+    -- A node with pgwire off runs no pgwire server and binds no pgwire listener; its front never negotiates ALPN `postgresql`, so a client offering both protocols speaks Flight SQL and one offering only pgwire is refused.
+    serves_pgwire: Boolean
+    pgwire_listener_bound: Boolean
+    negotiated_pgwire: Boolean
+
+    invariant PgwireOnlyWhenServed {
+        (not negotiated_pgwire and not pgwire_listener_bound) or serves_pgwire
+    }
+}
+
 rule RouteAndNameRegistersCreateOnlyForNodes {
     -- Route and name-binding registers remain create-only for node roles (route-hijack invariant).
     when: NodeRegisterClassChecked(class_kind)

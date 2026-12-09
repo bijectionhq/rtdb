@@ -19,21 +19,25 @@ pub const FLIGHT_ALPN: &[u8] = b"h2";
 /// How long a client may take to send its ClientHello.
 const HELLO_WITHIN: Duration = Duration::from_secs(10);
 
+/// The client protocol a connection speaks, holding the node's ingress for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Protocol { Pgwire, FlightSql }
+enum Served<P, F> { Pgwire(P), FlightSql(F) }
 
-impl Protocol {
-    /// The protocol the client's ALPN offers, pgwire first.
-    pub fn offered<'a>(alpn: impl Iterator<Item = &'a [u8]>) -> Option<Self> {
-        let offered: Vec<&[u8]> = alpn.collect();
-        if offered.contains(&PGWIRE_ALPN) { return Some(Protocol::Pgwire); }
-        offered.contains(&FLIGHT_ALPN).then_some(Protocol::FlightSql)
+impl<P, F> Served<P, F> {
+    /// The protocol the client's ALPN offers that the node serves, pgwire first. A node that serves no pgwire (its
+    /// `process.node.pgwire` is off) never chooses it, so a client offering both speaks Flight SQL.
+    fn chosen(offered: &[&[u8]], pgwire: Option<P>, flight: Option<F>) -> Option<Self> {
+        match (pgwire, flight) {
+            (Some(pgwire), _) if offered.contains(&PGWIRE_ALPN) => Some(Served::Pgwire(pgwire)),
+            (_, Some(flight)) if offered.contains(&FLIGHT_ALPN) => Some(Served::FlightSql(flight)),
+            _ => None,
+        }
     }
 
-    fn alpn(self) -> &'static [u8] {
+    fn alpn(&self) -> &'static [u8] {
         match self {
-            Protocol::Pgwire => PGWIRE_ALPN,
-            Protocol::FlightSql => FLIGHT_ALPN,
+            Served::Pgwire(_) => PGWIRE_ALPN,
+            Served::FlightSql(_) => FLIGHT_ALPN,
         }
     }
 }
@@ -88,21 +92,15 @@ impl Front {
         if hello.server_name().and_then(crate::ingress::sni_pool).as_deref() != Some(self.pool.as_str()) {
             return Err(refused("The client must name this node's pool by SNI"));
         }
-        let protocol = hello.alpn().and_then(Protocol::offered)
-            .ok_or_else(|| refused("The client offered neither ALPN postgresql nor h2"))?;
+        let offered: Vec<&[u8]> = hello.alpn().map(Iterator::collect).unwrap_or_default();
+        let served = Served::chosen(&offered, self.pgwire.as_ref(), self.flight.as_ref())
+            .ok_or_else(|| refused("The client offered no ALPN this node serves (postgresql or h2)"))?;
         let mut config = (*self.tls).clone();
-        config.alpn_protocols = vec![protocol.alpn().to_vec()];
-        match protocol {
-            Protocol::FlightSql => {
-                let flight = self.flight.as_ref().ok_or_else(|| refused("This node serves no Flight SQL"))?;
-                let stream = start.into_stream(Arc::new(config)).await.map_err(io)?;
-                flight.client(stream, remote)?;
-            }
-            Protocol::Pgwire => {
-                let pgwire = self.pgwire.as_ref().ok_or_else(|| refused("This node serves no pgwire"))?;
-                let stream = start.into_stream(Arc::new(config)).await.map_err(io)?;
-                pgwire.client(stream, remote)?;
-            }
+        config.alpn_protocols = vec![served.alpn().to_vec()];
+        let stream = start.into_stream(Arc::new(config)).await.map_err(io)?;
+        match served {
+            Served::Pgwire(pgwire) => pgwire.client(stream, remote)?,
+            Served::FlightSql(flight) => flight.client(stream, remote)?,
         }
         Ok(())
     }
@@ -116,10 +114,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn alpn_chooses_the_protocol() {
-        let offered = |alpn: &[&'static [u8]]| Protocol::offered(alpn.iter().copied());
-        assert_eq!(offered(&[b"h2", b"postgresql"]), Some(Protocol::Pgwire));
-        assert_eq!(offered(&[b"h2"]), Some(Protocol::FlightSql));
-        assert_eq!(offered(&[b"http/1.1"]), None);
+    fn alpn_chooses_a_served_protocol_pgwire_first() {
+        let chosen = |alpn: &[&'static [u8]], pgwire: bool, flight: bool| {
+            Served::chosen(alpn, pgwire.then_some("pgwire"), flight.then_some("flight"))
+        };
+        assert_eq!(chosen(&[b"h2", b"postgresql"], true, true), Some(Served::Pgwire("pgwire")));
+        assert_eq!(chosen(&[b"h2"], true, true), Some(Served::FlightSql("flight")));
+        assert_eq!(chosen(&[b"http/1.1"], true, true), None);
+        assert_eq!(chosen(&[b"h2", b"postgresql"], false, true), Some(Served::FlightSql("flight")), "pgwire off");
+        assert_eq!(chosen(&[b"postgresql"], false, true), None, "a node with pgwire off never speaks it");
     }
 }

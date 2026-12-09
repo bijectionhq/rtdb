@@ -11,6 +11,8 @@ A ledger database is never forked, restored, rewound or succeeded after a declar
 A fork filter is a set of (table, place selector, optional id range) entries in canonical sorted order (`rtdb_history::lineage::ForkFilter`); a parent row is inherited when an entry names its table, its selector admits the row's place and its id range holds the row's id.
 Entries of one table select disjoint, non-adjacent rows; raw key ranges are not accepted.
 `rtdb-edge` serves ingress and peer relay through `rtdb-cell::routing::CellRouter`, which resolves `route/` and ranks a pool's published `PoolView`; no second routing port or pool-membership monitor exists.
+A node's client front (`rtdb_edge::front`) terminates TLS for its pool's SNI name and speaks the protocol the client's ALPN offers that the node serves, pgwire (`postgresql`) before Flight SQL (`h2`).
+Whether a node serves pgwire is one typed switch, `process.node.pgwire` (`rtdb_deploy::config::Pgwire::{Served, Off}`, the `rtdb-pool` root's `pgwire` variable, wave 46 P4): off, the node runs no pgwire server and binds no pgwire listener, its engine settings name no `server` section, and a client offering both protocols speaks Flight SQL.
 
 ## Pool membership as a log
 

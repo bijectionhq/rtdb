@@ -141,6 +141,23 @@ fn a_pool_bounds_its_nodes_only_when_its_node_section_names_a_positive_maximum()
 }
 
 #[test]
+fn a_node_with_pgwire_off_runs_no_pgwire_server_and_names_no_engine_server() {
+    let configuration = |extra: &str| {
+        let config = Config::decode(&local(&LOCAL_NODE.replace("maxRecordBytes: 64", &format!("maxRecordBytes: 64{extra}"))))?;
+        let ProcessSpec { role: Role::Node(sections) } = config.spec(UNIX_EPOCH)? else { panic!("expected Role::Node") };
+        Ok::<_, Anomaly>(sections.configuration)
+    };
+    assert!(configuration("").unwrap().server.is_some(), "pgwire is served unless the node turns it off");
+    assert!(configuration(", pgwire: served").unwrap().server.is_some());
+    assert!(configuration(", pgwire: off").unwrap().server.is_none(), "no pgwire listener when off");
+    let invalid = |extra: &str| configuration(extra).err().map(|error| error.code);
+    assert_eq!(invalid(", pgwire: off, engine: {server: {host: 127.0.0.1, port: 0}}"), Some(crate::errors::INVALID_CONFIG.name));
+    assert_eq!(invalid(", pgwire: off, engine: {server: null}"), Some(crate::errors::INVALID_CONFIG.name), "one switch, not two");
+    assert_eq!(invalid(", engine: {server: null}"), Some(crate::errors::INVALID_CONFIG.name), "served pgwire takes settings");
+    assert!(Config::decode(&local(&LOCAL_NODE.replace("maxRecordBytes: 64", "maxRecordBytes: 64, pgwire: maybe"))).is_err());
+}
+
+#[test]
 fn a_worker_without_an_engine_cache_takes_its_sections_cache() {
     let config = Config::decode(&local("  worker: {listen: '127.0.0.1:3002', cache: /var/lib/rtdb/worker}\n")).unwrap();
     let Process::Worker(worker) = &config.process else { panic!("a worker") };

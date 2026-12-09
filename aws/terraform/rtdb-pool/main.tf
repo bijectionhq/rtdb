@@ -28,6 +28,10 @@ locals {
   }
   memory_limit = { for role, unit in local.units : role => tostring(floor(unit.size.memory * 0.75) * 1048576) }
 
+  # A node serving pgwire runs its pgwire server on loopback, which its client front hands `postgresql` connections to;
+  # a node with pgwire off names no `server` section and binds no pgwire listener (`process.node.pgwire`).
+  pgwire_server = var.pgwire == "served" ? "server:\n  host: 127.0.0.1\n  port: 0\n" : ""
+
   # The node binds both client listeners to loopback; the host enforces it as well. No account authenticates on them:
   # a client's authority is a capability chain from a registered root, admitted against the key its TLS connection
   # proved (Pass M §3.1). There is no root user and no stored password.
@@ -35,10 +39,7 @@ locals {
     diskCache:
       path: ${local.cache}
       maxSizeBytes: 8589934592
-    server:
-      host: 127.0.0.1
-      port: 0
-    flightSql:
+    ${local.pgwire_server}flightSql:
       host: 127.0.0.1
       port: 0
     authn: !UserList
@@ -62,6 +63,7 @@ locals {
           quotaBytes: ${var.limits.quota_bytes}
           maxRecordBytes: ${var.limits.max_record_bytes}
           maxNodes: ${local.units.node.size.max}
+          pgwire: ${var.pgwire}
           memoryLimitBytes: ${local.memory_limit.node}
     YAML
     worker = <<-YAML

@@ -14,6 +14,7 @@ Adding a pool applies a new root and retiring one destroys its root; neither tou
 | `pool` | The pool's name: lowercase letters, digits or hyphens, neither `control` nor `keepers`, short enough that `rtdb.<cell>.<pool>.worker` fits an IAM role name.
 | `image` | The `rtdb` image the pool's nodes and workers run, by digest, as the release manifest names it.
 | `limits` | A node's `quotaBytes` and `maxRecordBytes`.
+| `pgwire` | `served` (the default) or `off`: whether the pool's nodes serve pgwire beside Flight SQL, rendered as `process.node.pgwire`. Off, a node runs no pgwire server and binds no pgwire listener; a pool reached only by typed gRPC sets it off.
 | `node`, `worker` | Each service's CPU target tracking range (`min`, `max`) and task size (`cpu`, `memory`). The node service's `max` is the pool's node bound (`maxNodes`), published with its `limits` in the pool envelope (`rtdb.cell.v1` `Cell.PoolEnvelope`).
 | `tags` | Resource tags.
 |===

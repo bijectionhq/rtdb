@@ -75,6 +75,9 @@ pub struct NodeProcess {
     /// envelope; absent in a cell that bounds none.
     #[serde(default)]
     pub max_nodes: Option<std::num::NonZeroU32>,
+    /// Whether the node serves pgwire beside Flight SQL; served when absent.
+    #[serde(default)]
+    pub pgwire: Pgwire,
     /// How many hint leaves the node reads per keeper zone; Logkeeper's default when absent.
     #[serde(default)]
     pub node_buckets: Option<usize>,
@@ -101,6 +104,20 @@ pub struct NodeProcess {
     /// The serving engine's settings.
     #[serde(default)]
     pub engine: Yaml,
+}
+
+/// Whether a node serves pgwire (wave 46 P4: pgwire is optional, and off for a pool reached only by typed gRPC).
+/// `process.node.pgwire` is the one switch; the engine's `server` section only tunes a served listener.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Pgwire {
+    /// The node runs its pgwire server, under the engine's `server` settings, and its client front accepts ALPN
+    /// `postgresql`.
+    #[default]
+    Served,
+    /// The node binds no pgwire listener and runs no pgwire server; its client front speaks Flight SQL only. The engine
+    /// names no `server` section.
+    Off,
 }
 
 /// A worker: compaction jobs from its pool's nodes.
@@ -260,7 +277,17 @@ impl NodeProcess {
 
     /// The node's process spec, under `deployment`'s keepers.
     pub fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec> {
-        let configuration = NodeConfiguration::from_engine(self.engine.clone(), wall)?;
+        let mut configuration = NodeConfiguration::from_engine(self.engine.clone(), wall)?;
+        match self.pgwire {
+            Pgwire::Served if configuration.server.is_none() => {
+                return Err(invalid("A node serving pgwire takes the engine's server settings, not null; set pgwire: off"));
+            }
+            Pgwire::Served => {}
+            Pgwire::Off if self.engine.get("server").is_some() => {
+                return Err(invalid("A node with pgwire off names no engine server section"));
+            }
+            Pgwire::Off => configuration.server = None,
+        }
         let allocation_limit_bytes = self.memory_limit_bytes.unwrap_or(usize::MAX);
         let memory = configuration.execution_memory(allocation_limit_bytes)?;
         let defaults = AgentOptions::default();

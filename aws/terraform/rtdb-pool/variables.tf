@@ -62,6 +62,19 @@ variable "limits" {
   }
 }
 
+variable "pgwire" {
+  description = <<-EOT
+    Whether the pool's nodes serve pgwire beside Flight SQL: `served`, or `off` for a pool its clients reach only by
+    typed gRPC. Off, a node runs no pgwire server, binds no pgwire listener and refuses ALPN `postgresql`.
+  EOT
+  type        = string
+  default     = "served"
+  validation {
+    condition     = contains(["served", "off"], var.pgwire)
+    error_message = "Give pgwire as served or off."
+  }
+}
+
 variable "node" {
   description = "The node service's CPU target tracking range and task size."
   type = object({
