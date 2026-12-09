@@ -7,6 +7,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod errors;
+
 use std::{
     fs::File,
     io::{self, Read, Seek, SeekFrom, Write},
@@ -49,7 +51,7 @@ impl OsEntropy {
 impl Entropy for OsEntropy {
     fn fill_bytes(&self, dest: &mut [u8]) -> RtdbResult<()> {
         rtdb_crypto::symmetric::fill_random(dest)
-            .map_err(|_| Anomaly::fault("rtdb.crypt/randomness", "System randomness unavailable"))
+            .map_err(|_| Anomaly::from_code(crate::errors::RANDOMNESS, "System randomness unavailable"))
     }
 
     fn draw_u64(&self) -> RtdbResult<u64> {
