@@ -155,11 +155,7 @@ impl Call<()> {
             let now = wall.now();
             capability.check(now)?;
             if !capability.rights().contains(needed) {
-                return Err(Anomaly::new(
-                    rtdb_value::error::AnomalyCategory::Forbidden,
-                    "rtdb.auth/capability",
-                    "The capability does not grant the required right",
-                ));
+                return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "The capability does not grant the required right"));
             }
             // A feed-key interval binds to the database the request names: its birth feed key must lie inside it.
             let attachment = database.serving();
@@ -171,11 +167,7 @@ impl Call<()> {
                 }
             };
             if !covered {
-                return Err(Anomaly::new(
-                    rtdb_value::error::AnomalyCategory::Forbidden,
-                    "rtdb.auth/capability",
-                    "The capability does not cover this database",
-                ));
+                return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "The capability does not cover this database"));
             }
         }
         Ok(Call {
@@ -731,7 +723,7 @@ mod tests {
     #[async_trait::async_trait]
     impl HttpTransport for NoHttp {
         async fn request(&self, _: HttpRequest) -> rtdb_value::error::Result<HttpResponse> {
-            Err(Anomaly::fault("test/http", "Unexpected HTTP request"))
+            Err(Anomaly::from_code(rtdb_value::error::Code::new("test/http", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "Unexpected HTTP request"))
         }
     }
 
