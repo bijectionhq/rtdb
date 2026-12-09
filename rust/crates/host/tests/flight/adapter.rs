@@ -164,6 +164,45 @@ async fn capability_chain_on_anonymous_connection_is_refused_before_root_lookup(
     running.stop().await;
 }
 
+/// A Flight SQL handshake on `server` naming `tenant`, carrying `chain` and, when given, `authorization`.
+async fn chain_handshake(server: &ServerHandle, chain: &str, authorization: Option<&str>) -> Status {
+    let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap().connect().await.unwrap();
+    let mut client = arrow_flight::flight_service_client::FlightServiceClient::new(channel);
+    let mut request = Request::new(stream::iter([arrow_flight::HandshakeRequest::default()]));
+    request.metadata_mut().insert("x-xtdb-database", "tenant".parse().unwrap());
+    request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, chain.parse().unwrap());
+    if let Some(authorization) = authorization {
+        request.metadata_mut().insert("authorization", authorization.parse().unwrap());
+    }
+    client.handshake(request).await.err().expect("the chain is refused")
+}
+
+#[tokio::test]
+async fn a_flight_sql_capability_chain_is_admitted_against_the_connection_key_before_any_root_lookup() {
+    let running = Running::start_with_grpc(
+        Some("secret"), FlightTransport::default(), FlightPorts::default(),
+        Grpc { trust_roots: Some(Arc::new(NoRootLookup)), ..Grpc::default() }, &["tenant"],
+    ).await;
+    let refused = chain_handshake(&running.server, "not-a-chain", None).await;
+    assert_eq!(refused.code(), Code::Unauthenticated, "an unkeyed connection proves no key for the chain");
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_flight_sql_capability_chain_is_refused_without_trust_roots_or_beside_a_session() {
+    let running = Running::start_with_placements(Some("secret"), FlightTransport::default(), &["tenant"]).await;
+    let refused = chain_handshake(&running.server, "not-a-chain", None).await;
+    assert_eq!(refused.code(), Code::Unauthenticated);
+    assert!(refused.message().contains("trust roots"), "{refused:?}");
+
+    let session = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+    let bearer = session.headers.get("authorization").unwrap().to_str().unwrap().to_owned();
+    let resumed = chain_handshake(&running.server, "not-a-chain", Some(&bearer)).await;
+    assert_eq!(resumed.code(), Code::Unauthenticated);
+    assert!(resumed.message().contains("its own Flight SQL session"), "{resumed:?}");
+    running.stop().await;
+}
+
 #[tokio::test]
 async fn adapter_read_returns_the_surviving_cut_on_its_authenticated_placement() {
     let running = Running::start_with_data(

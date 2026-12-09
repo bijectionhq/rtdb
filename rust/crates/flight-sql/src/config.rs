@@ -75,7 +75,18 @@ impl FlightTransport {
 }
 
 /// Optional collaborator ports wired directly into a Flight SQL listener by the host root.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct FlightPorts {
     pub forwarded_peer: Option<Arc<dyn FlightPeerVerifier>>,
+    /// Admits a capability chain opening a session; absent (no trust roots), a chain is refused.
+    pub chains: Option<rtdb_session::admission::chain::ChainAdmission>,
+}
+
+impl std::fmt::Debug for FlightPorts {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("FlightPorts")
+            .field("forwarded_peer", &self.forwarded_peer)
+            .field("chains", &self.chains.is_some())
+            .finish()
+    }
 }

@@ -230,7 +230,15 @@ impl ServerDriver {
                 page_token_ttl: settings.page_token_ttl,
                 ..Default::default()
             };
-            let ports = rtdb_flight_sql::FlightPorts { forwarded_peer: flight_peer };
+            let ports = rtdb_flight_sql::FlightPorts {
+                forwarded_peer: flight_peer,
+                // A chain opening a Flight SQL session is admitted under the same trust roots as a gRPC call's.
+                #[cfg(feature = "multi")]
+                chains: config.trust_roots.clone()
+                    .map(|roots| rtdb_session::admission::chain::ChainAdmission::new(auth.clone(), roots)),
+                #[cfg(not(feature = "multi"))]
+                chains: None,
+            };
             let mode = match &placed_tls {
                 Some(tls) => {
                     if !bound.ip().is_loopback() {

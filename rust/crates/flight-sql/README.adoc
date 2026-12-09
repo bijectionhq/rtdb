@@ -67,6 +67,10 @@ Each authenticated session retains a principal and an HMAC of the complete origi
 A repeated Basic or Client header must match that MAC.
 A cookie and bearer token supplied together must name the same session.
 Every presented session revalidates its principal before work begins.
+A capability chain in `x-rtdb-capability-chain` opens its own session on a direct connection: it is admitted against the key that connection's TLS handshake proved, under the listener's trust roots, and any Basic or Client credentials beside it only decide whether the principal carries an account.
+A chain beside a session cookie, a bearer token or a forwarded peer proof is refused, a listener without trust roots refuses every chain, and a chain session's later calls must arrive on a connection that proves the same key.
+A capability is authorized against the database its session's name resolves to.
+A relayed connection is refused: the peer relay serves only gRPC writer calls.
 
 New sessions return the `arrow_flight_session_id` cookie.
 Authenticated sessions also return an `authorization: Bearer` header.

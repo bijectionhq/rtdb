@@ -16,7 +16,8 @@ use uuid::Uuid;
 use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_native_api::flight::error::{arrow, cancelled, status, unsupported};
 use rtdb_native_api::flight::wire;
-use rtdb_session::admission::login;
+use rtdb_session::admission::{ServiceAdmission, chain::ChainAdmission, login};
+use rtdb_session::connection::{Caller, CallerOwner};
 use crate::{FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport, auth::{self, Authentication}, server::ServerStatus, sessions::{FlightClientSession, SessionPlacement}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}};
 
 pub(crate) const CLOSE_SESSION: &str = "CloseSession";
@@ -28,6 +29,8 @@ pub(crate) struct Inner {
     pub node: Node,
     pub transport: FlightTransport,
     pub forwarded_peer: Option<Arc<dyn FlightPeerVerifier>>,
+    /// Capability-chain admission; absent when the listener has no trust roots, and a chain is refused.
+    chains: Option<ChainAdmission>,
     pub cancellation: CancellationToken,
     pub sessions: Registry<String, FlightClientSession>,
     pub transactions: Registry<Bytes, Transaction>,
@@ -159,9 +162,9 @@ impl Service {
         let memory = Arc::clone(node.memory());
         let clock: Arc<dyn Fn() -> rtdb_value::timestamp::Timestamp + Send + Sync> = Arc::new(move || rtdb_value::timestamp::Timestamp(clock.now().as_micros()));
         let monotonic = node.monotonic();
-        let FlightPorts { forwarded_peer } = ports;
+        let FlightPorts { forwarded_peer, chains } = ports;
         Ok(Self(Arc::new(Inner {
-            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), node, transport, forwarded_peer, cancellation, status })))
+            sessions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), transactions: Registry::new(clock.clone(), memory.clone(), Arc::clone(&monotonic)), prepared: Registry::new(clock, memory, monotonic), auth: Authentication::new(auth), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), node, transport, forwarded_peer, chains, cancellation, status })))
     }
     pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<rtdb_session::node_runtime::Database>) -> Result<(), Status> {
         rtdb_session::check_attachment(&call.session.caller.principal, database, &self.0.node, &call.cancellation)
@@ -222,8 +225,11 @@ impl Service {
         let forwarded_peer = request.metadata().get(FORWARDED_PEER_HEADER);
         let credentials = login::Credentials::parse(request.metadata().as_ref())?;
         let cookie = auth::cookie(request); let bearer = credentials.bearer();
-        if login::capability_chain(request.metadata().as_ref())?.is_some() {
-            return Err(login::unauthenticated("A capability chain authenticates only rtdb.data.v1 and rtdb.cell.v1 calls"));
+        // A capability chain opens its own session on a direct connection, admitted against the key that connection
+        // proved (Pass N §2 `Admission`, Pass M §2); the session's later calls present its bearer on the same key.
+        let chain = login::capability_chain(request.metadata().as_ref())?;
+        if chain.is_some() && (cookie.is_some() || bearer.is_some() || forwarded_peer.is_some()) {
+            return Err(login::unauthenticated("A capability chain opens its own Flight SQL session"));
         }
         if let (Some(cookie), Some(bearer)) = (cookie, bearer) { if !auth::equal(cookie.as_bytes(), bearer.as_bytes()) { return Err(login::unauthenticated("the session cookie and bearer token name different sessions")); } }
         let (session, minted, lease) = if let Some(id) = bearer.or(cookie) {
@@ -253,6 +259,11 @@ impl Service {
             }
             if session.exact_read_only() && !route.session_close {
                 return Err(Status::permission_denied("The exact-read Flight session only admits session close on Flight SQL"));
+            }
+            if let Some(capability) = session.caller.principal.capability()
+                && transport.and_then(|transport| transport.origin.proof.key()) != Some(capability.subject_key())
+            {
+                return Err(Status::permission_denied("The capability does not match the connection key"));
             }
             if let Some(raw) = credentials.raw() {
                 if session.caller.mac.is_none_or(|mac| !auth::equal(&mac, &self.0.auth.keyring.credential_mac(raw))) { return Err(login::unauthenticated("these credentials aren't the ones the session was authenticated with")); }
@@ -287,11 +298,23 @@ impl Service {
             } else {
                 (transport.and_then(|transport| transport.origin.remote).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None, false, false)
             };
-            let caller = self.0.cancellation.run_until_cancelled(self.0.auth.authenticate(&credentials, peer.as_deref())).await.ok_or_else(cancelled)??;
+            let caller = match chain {
+                Some(raw) => self.0.cancellation.run_until_cancelled(self.admit_chain(raw, &credentials, transport, peer.as_deref()))
+                    .await.ok_or_else(cancelled)??,
+                None => self.0.cancellation.run_until_cancelled(self.0.auth.authenticate(&credentials, peer.as_deref()))
+                    .await.ok_or_else(cancelled)??,
+            };
             let placement = {
                 let name = placed_name()?;
-                caller.principal.authorize_right(name, Right::Read).map_err(status)?;
-                let attachment = match verified_attachment { Some(attachment) => attachment, None => catalog.database(name).map_err(status)? };
+                let attachment = if caller.principal.capability().is_some() {
+                    // A capability covers database identities, so it is authorized against the database the name resolves.
+                    ServiceAdmission::new(self.0.node.clone())
+                        .resolve_and_check(&caller.principal, name, Right::Read, &self.0.cancellation)
+                        .map_err(status)?
+                } else {
+                    caller.principal.authorize_right(name, Right::Read).map_err(status)?;
+                    match verified_attachment { Some(attachment) => attachment, None => catalog.database(name).map_err(status)? }
+                };
                 Some(SessionPlacement::catalog(attachment.name().into(), &attachment, exact_writer))
             };
             let capacity = 1024 + placement.as_ref().map_or(0, |placement| placement.name().len());
@@ -322,6 +345,29 @@ impl Service {
             routed_delivery: isolated_watch || delivery_route.is_some_and(|header| header == "forward"),
         };
         self.publish(); Ok(call)
+    }
+    /// The caller a capability chain makes on `transport`: admitted against the key the connection proved, with an
+    /// account only when the chain's login method proves one.
+    async fn admit_chain(
+        &self,
+        raw: &[u8],
+        credentials: &login::Credentials<'_>,
+        transport: Option<&rtdb_session::admission::origin::Connection>,
+        peer: Option<&str>,
+    ) -> Result<Arc<Caller<rtdb_auth::Principal>>, Status> {
+        let chains = self.0.chains.as_ref()
+            .ok_or_else(|| login::unauthenticated("capability chains require configured trust roots"))?;
+        let origin = &transport.ok_or_else(|| login::unauthenticated("A capability chain requires a direct connection"))?.origin;
+        let bearer = chains.bearer(credentials.chain_login(peer)?).await.map_err(login::auth_error)?;
+        let principal = chains.admit(raw, origin.proof, bearer, self.0.node.clock().now()).await.map_err(login::auth_error)?;
+        if principal.capability().is_some_and(|capability| origin.proof.key() != Some(capability.subject_key())) {
+            return Err(Status::permission_denied("The capability does not match the connection key"));
+        }
+        Ok(Arc::new(Caller {
+            owner: CallerOwner::Authenticated(Uuid::new_v4()),
+            principal,
+            mac: credentials.raw().map(|raw| self.0.auth.keyring.credential_mac(raw)),
+        }))
     }
     pub async fn admit_database(&self, database: &str) -> Result<bool, Status> {
         Ok(self.0.node.catalog().database(database).is_ok())

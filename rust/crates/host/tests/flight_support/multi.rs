@@ -158,7 +158,11 @@ impl Running {
         let transport = FlightTransport { address: "127.0.0.1:0".parse().unwrap(), ..setup.transport };
         let maximum_concurrent_calls = transport.maximum_concurrent_calls;
         let clock = Arc::new(ManualClock(AtomicI64::new(0)));
-        let (server, driver) = ServerDriver::bind_with_clock(transport, setup.ports.clone(), node.clone(), auth.clone(), clock.clone()).await.unwrap();
+        let mut ports = setup.ports.clone();
+        if let Some(roots) = setup.grpc.as_ref().and_then(|grpc| grpc.trust_roots.clone()) {
+            ports.chains = Some(rtdb_session::admission::chain::ChainAdmission::new(auth.clone(), roots));
+        }
+        let (server, driver) = ServerDriver::bind_with_clock(transport, ports, node.clone(), auth.clone(), clock.clone()).await.unwrap();
         // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell` and `rtdb.admin.v1.Admin` share the Flight SQL
         // listener, routed by path, behind the shared gRPC admission.
         let driver = match setup.grpc.clone() {
