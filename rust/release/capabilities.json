@@ -11,6 +11,7 @@
     "ingress.store-client-security-group",
     "node.pgwire-optional",
     "pool.class-defaults",
+    "pool.follower-autoscaling",
     "pool.read-followers",
     "route.moved"
   ]

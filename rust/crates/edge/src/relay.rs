@@ -12,6 +12,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_cell::lifecycle::acts::LifecycleActs;
 use rtdb_cell::peer::{self, Answer, Handler, Request, Transport, Verdict};
+use tokio::io::{AsyncRead, AsyncWrite};
 use rtdb_value::coord::DatabaseId;
 
 /// What the node's end of the peer protocol asks of the node: its pool's handovers, its drain and the cell's acts.
@@ -142,6 +143,114 @@ pub struct FollowerHandler {
     pub pool_nodes: Arc<dyn PoolNodes>,
     pub flight: Option<Arc<dyn FlightIngress>>,
     pub roots_rotated: Arc<dyn Fn(u64) + Send + Sync>,
+    /// The relayed reads in flight, and whether the follower still takes new ones.
+    pub relays: Arc<FollowerRelays>,
+}
+
+/// Where a follower's relayed reads stand: while it admits, each relayed read in flight holds a [`RelayPermit`]; once it
+/// drains, it refuses new relays and the ones in flight finish.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelayAdmission {
+    Admitting { in_flight: usize },
+    Draining { in_flight: usize },
+}
+
+/// Monitor Object: a read follower's relayed reads in flight. The follower's peer end takes a [`RelayPermit`] for each
+/// relayed read it admits and holds it on the read's stream until the stream closes; its drain closes admission and
+/// waits until every permit is back ([`FollowerRelays::drained`]), so a follower scaled in stops taking relays and
+/// finishes the ones it took before it leaves.
+#[derive(Debug)]
+pub struct FollowerRelays(tokio::sync::watch::Sender<RelayAdmission>);
+
+impl FollowerRelays {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self(tokio::sync::watch::Sender::new(RelayAdmission::Admitting { in_flight: 0 })))
+    }
+
+    pub fn admission(&self) -> RelayAdmission { *self.0.borrow() }
+
+    /// A permit for one more relayed read, or `None` once the follower drains.
+    pub fn admit(self: &Arc<Self>) -> Option<RelayPermit> {
+        let mut admitted = false;
+        self.0.send_if_modified(|admission| match admission {
+            RelayAdmission::Admitting { in_flight } => {
+                *in_flight += 1;
+                admitted = true;
+                true
+            }
+            RelayAdmission::Draining { .. } => false,
+        });
+        admitted.then(|| RelayPermit(Arc::clone(self)))
+    }
+
+    /// Stops admitting relayed reads; the ones in flight go on.
+    pub fn close(&self) {
+        self.0.send_if_modified(|admission| match *admission {
+            RelayAdmission::Admitting { in_flight } => {
+                *admission = RelayAdmission::Draining { in_flight };
+                true
+            }
+            RelayAdmission::Draining { .. } => false,
+        });
+    }
+
+    /// Waits until the follower drains with no relayed read in flight.
+    pub async fn drained(&self) {
+        let mut admission = self.0.subscribe();
+        let _ = admission.wait_for(|admission| matches!(admission, RelayAdmission::Draining { in_flight: 0 })).await;
+    }
+
+    fn release(&self) {
+        self.0.send_modify(|admission| match admission {
+            RelayAdmission::Admitting { in_flight } | RelayAdmission::Draining { in_flight } => *in_flight -= 1,
+        });
+    }
+}
+
+/// One relayed read in flight on a follower; dropping it, when the read's stream closes, gives it back.
+#[derive(Debug)]
+pub struct RelayPermit(Arc<FollowerRelays>);
+
+impl Drop for RelayPermit {
+    fn drop(&mut self) { self.0.release(); }
+}
+
+/// A relayed read's stream, holding its [`RelayPermit`] for as long as the Flight server serves it.
+struct Permitted {
+    stream: Box<dyn Transport>,
+    _permit: RelayPermit,
+}
+
+impl AsyncRead for Permitted {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.stream).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for Permitted {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        std::pin::Pin::new(&mut self.stream).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.stream).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
+
+    fn poll_write_vectored(
+        mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, bufs: &[std::io::IoSlice<'_>],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        std::pin::Pin::new(&mut self.stream).poll_write_vectored(cx, bufs)
+    }
+
+    fn is_write_vectored(&self) -> bool { self.stream.is_write_vectored() }
 }
 
 /// Whether a peer is a current node of the follower's pool, by its member record.
@@ -154,11 +263,17 @@ pub trait PoolNodes: Send + Sync {
 impl Handler for FollowerHandler {
     async fn handle(&self, peer: Certified, request: Request, mut stream: Box<dyn Transport>) {
         let answer = match request {
-            // Only a current node of this pool relays a read here, under its client's own credentials.
+            // Only a current node of this pool relays a read here, under its client's own credentials, and only while
+            // the follower admits: a draining one refuses, and the node relays to the next follower or reads itself.
             Request::Adapter { proof, client_addr } => {
                 if self.pool_nodes.admits_pool_node(&peer).await && let Some(flight) = &self.flight {
+                    let Some(permit) = self.relays.admit() else {
+                        let refusal = Anomaly::from_code(crate::errors::FOLLOWER_DRAINING, "This read follower is draining; relay the read to another");
+                        let _ = peer::write_frame(&mut stream, &Answer::refused(&refusal)).await;
+                        return;
+                    };
                     if peer::write_frame(&mut stream, &Answer::AdapterReady).await.is_ok() {
-                        let _ = flight.peer(stream, proof, client_addr);
+                        let _ = flight.peer(Box::new(Permitted { stream, _permit: permit }), proof, client_addr);
                     }
                     return;
                 }
@@ -200,4 +315,52 @@ impl NodeActs for rtdb_cell::agent::Agent {
     }
 
     async fn drain(&self) { self.mover().drain().await; }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pending<F: Future>(future: &mut std::pin::Pin<Box<F>>) -> bool {
+        future.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())).is_pending()
+    }
+
+    #[tokio::test]
+    async fn a_draining_follower_admits_no_relayed_read_and_drains_once_those_in_flight_finish() {
+        let relays = FollowerRelays::new();
+        let first = relays.admit().expect("an admitting follower takes a relayed read");
+        let second = relays.admit().expect("an admitting follower takes a relayed read");
+        assert_eq!(relays.admission(), RelayAdmission::Admitting { in_flight: 2 });
+        relays.close();
+        assert!(relays.admit().is_none());
+        assert_eq!(relays.admission(), RelayAdmission::Draining { in_flight: 2 });
+        let mut drained = Box::pin(relays.drained());
+        assert!(pending(&mut drained));
+        drop(first);
+        assert!(pending(&mut drained));
+        drop(second);
+        drained.await;
+        assert_eq!(relays.admission(), RelayAdmission::Draining { in_flight: 0 });
+    }
+
+    #[tokio::test]
+    async fn an_admitting_follower_is_not_drained_even_when_idle() {
+        let relays = FollowerRelays::new();
+        drop(relays.admit());
+        let mut drained = Box::pin(relays.drained());
+        assert!(pending(&mut drained));
+        relays.close();
+        drained.await;
+    }
+
+    #[tokio::test]
+    async fn a_relayed_read_holds_its_permit_until_its_stream_closes() {
+        let relays = FollowerRelays::new();
+        let (near, _far) = tokio::io::duplex(64);
+        let permitted = Permitted { stream: Box::new(near), _permit: relays.admit().unwrap() };
+        relays.close();
+        assert_eq!(relays.admission(), RelayAdmission::Draining { in_flight: 1 });
+        drop(permitted);
+        assert_eq!(relays.admission(), RelayAdmission::Draining { in_flight: 0 });
+    }
 }

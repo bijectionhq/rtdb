@@ -16,6 +16,9 @@ pg-source = ["rtdb-host/source-postgres"]
 kafka-connect = ["rtdb-host/source-kafka"]
 source-postgres = ["rtdb-host/source-postgres"]
 source-kafka = ["rtdb-host/source-kafka"]
+# The CloudWatch metric exporter (`modules: [!CloudWatch ...]`), which an AWS pool's read followers publish their read
+# load through; the release image builds it.
+cloudwatch = ["rtdb-host/cloudwatch"]
 
 [dependencies]
 rtdb-adapter-api.workspace = true

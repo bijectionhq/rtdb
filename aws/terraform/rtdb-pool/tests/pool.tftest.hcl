@@ -106,27 +106,11 @@ run "a_pool_whose_role_name_overflows_is_refused" {
   expect_failures = [var.pool]
 }
 
-run "a_pool_runs_no_read_follower_by_default" {
+run "a_pool_runs_its_read_followers_under_the_follower_role_with_read_only_grants" {
   command = apply
-  assert {
-    condition = (
-      !contains(keys(aws_ecs_service.unit), "follower") &&
-      !contains(keys(aws_iam_role.unit), "follower") &&
-      length(aws_iam_role_policy.follower_pool) == 0
-    )
-    error_message = "No default deploys a read follower: follower reads wait for fd-linear's bounded head reads."
-  }
-}
-
-run "a_pool_asked_for_followers_runs_them_under_the_follower_role_with_read_only_grants" {
-  command = apply
-  variables {
-    follower = { count = 2 }
-  }
   assert {
     condition = (
       aws_iam_role.unit["follower"].name == "rtdb.cell-a.app.follower" &&
-      aws_ecs_service.unit["follower"].desired_count == 2 &&
       aws_ecs_task_definition.unit["follower"].execution_role_arn == var.cell.execution_roles.follower &&
       strcontains(aws_ecs_task_definition.unit["follower"].container_definitions, "follower:") &&
       !strcontains(aws_ecs_task_definition.unit["follower"].container_definitions, "role:") &&
@@ -143,19 +127,68 @@ run "a_pool_asked_for_followers_runs_them_under_the_follower_role_with_read_only
   }
   assert {
     condition = (
-      strcontains(aws_iam_role_policy.follower_pool[0].policy, "/keys/main/session-state/v1/cell-a/app/*") &&
-      !strcontains(aws_iam_role_policy.follower_pool[0].policy, "s3:PutObject")
+      strcontains(aws_iam_role_policy.follower_pool.policy, "/keys/main/session-state/v1/cell-a/app/*") &&
+      !strcontains(aws_iam_role_policy.follower_pool.policy, "s3:PutObject")
     )
     error_message = "A follower opens its pool's staged session-state key and creates none."
   }
 }
 
-run "a_negative_follower_count_is_refused" {
-  command = plan
-  variables {
-    follower = { count = -1 }
+run "a_pools_followers_scale_on_their_bounded_read_load_between_their_classs_floor_and_ceiling" {
+  command = apply
+  assert {
+    condition = (
+      aws_appautoscaling_target.unit["follower"].min_capacity == jsondecode(file("pool-classes.json")).classes.tenant.followers.min &&
+      aws_appautoscaling_target.unit["follower"].max_capacity == jsondecode(file("pool-classes.json")).classes.tenant.followers.max &&
+      aws_ecs_service.unit["follower"].desired_count == jsondecode(file("pool-classes.json")).classes.tenant.followers.min &&
+      aws_ecs_task_definition.unit["follower"].memory == tostring(jsondecode(file("pool-classes.json")).classes.tenant.followers.memory) &&
+      aws_ecs_task_definition.unit["follower"].cpu == tostring(jsondecode(file("pool-classes.json")).classes.tenant.followers.cpu)
+    )
+    error_message = "A pool's follower service runs between its class's follower floor and ceiling, at its class's task size."
   }
-  expect_failures = [var.follower]
+  assert {
+    condition = (
+      aws_appautoscaling_policy.follower_reads.policy_type == "TargetTrackingScaling" &&
+      aws_appautoscaling_policy.follower_reads.resource_id == aws_appautoscaling_target.unit["follower"].resource_id &&
+      aws_appautoscaling_policy.follower_reads.target_tracking_scaling_policy_configuration[0].target_value == jsondecode(file("pool-classes.json")).classes.tenant.followers.target * 60 &&
+      aws_appautoscaling_policy.follower_reads.target_tracking_scaling_policy_configuration[0].customized_metric_specification[0].namespace == "rtdb.metrics" &&
+      aws_appautoscaling_policy.follower_reads.target_tracking_scaling_policy_configuration[0].customized_metric_specification[0].metric_name == "rtdb.follower.bounded_reads.count" &&
+      aws_appautoscaling_policy.follower_reads.target_tracking_scaling_policy_configuration[0].customized_metric_specification[0].statistic == "Average" &&
+      toset([for dimension in aws_appautoscaling_policy.follower_reads.target_tracking_scaling_policy_configuration[0].customized_metric_specification[0].dimensions : "${dimension.name}=${dimension.value}"]) == toset(["cell=cell-a", "pool=app"])
+    )
+    error_message = "A pool's followers track the average per follower of the bounded reads relayed to them, of their cell and pool, at the class's target."
+  }
+  assert {
+    condition = (
+      !contains(keys(aws_appautoscaling_policy.unit), "follower") &&
+      contains(keys(aws_appautoscaling_policy.unit), "node") &&
+      contains(keys(aws_appautoscaling_policy.unit), "worker")
+    )
+    error_message = "Only nodes and workers track CPU; followers track their read load."
+  }
+  assert {
+    condition = (
+      strcontains(aws_ecs_task_definition.unit["follower"].container_definitions, "!CloudWatch {namespace: rtdb.metrics}") &&
+      strcontains(aws_iam_role_policy.follower_pool.policy, "cloudwatch:PutMetricData") &&
+      jsondecode(aws_iam_role_policy.follower_pool.policy).Statement[2].Condition.StringEquals["cloudwatch:namespace"] == "rtdb.metrics"
+    )
+    error_message = "A follower publishes its read load to the one namespace its service tracks, and may publish to no other."
+  }
+  assert {
+    condition     = jsondecode(aws_ecs_task_definition.unit["follower"].container_definitions)[0].stopTimeout >= 30
+    error_message = "A scaled-in follower has its stop timeout to finish its relayed reads (FOLLOWER_DRAIN_WITHIN, 20 s) and stop."
+  }
+}
+
+run "no_root_input_sets_a_follower_count" {
+  command = plan
+  assert {
+    condition = (
+      !can(regex("variable\\s+\"follower\"", file("variables.tf"))) &&
+      !strcontains(file("main.tf"), "var.follower")
+    )
+    error_message = "RTDB alone sizes a pool's followers from their read load: no root input sets their count, floor or ceiling."
+  }
 }
 
 run "a_pool_given_no_limits_or_sizing_takes_its_classs_published_defaults" {

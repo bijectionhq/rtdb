@@ -26,7 +26,7 @@ variable "cell" {
 
 variable "pool" {
   description = <<-EOT
-    The pool's name. Its task roles are `rtdb.<cell>.<pool>.node` and `rtdb.<cell>.<pool>.worker`, which the issuance
+    The pool's name. Its task roles are `rtdb.<cell>.<pool>.node`, `.worker` and `.follower`, which the issuance
     function maps to the certificate's `{cell, pool}`; its nodes present `<pool>.<client hostname>` to clients. No pool
     may be named `control`, the control plane's reserved pool, or `keepers`, Logkeeper's.
   EOT
@@ -42,7 +42,7 @@ variable "pool" {
 }
 
 variable "image" {
-  description = "Immutable Linux ARM64 `rtdb` image reference, built with the `aws` feature, that the pool's nodes and workers run. The release manifest names it."
+  description = "Immutable Linux ARM64 `rtdb` image reference, built with the `cloudwatch` feature, that the pool's nodes, workers and followers run. The release manifest names it."
   type        = string
   validation {
     condition     = can(regex("@sha256:[0-9a-f]{64}$", var.image))
@@ -54,7 +54,7 @@ variable "class" {
   description = <<-EOT
     The pool's class, a key of `pool-classes.json`: `cell` or `tenant`. Its entry, which the release manifest
     publishes as `pool_classes`, gives every limit and sizing this root is not given, so the first pool of a class
-    is sized from RTDB's published defaults.
+    is sized from RTDB's published defaults; its read followers' floor, ceiling, target and task size are its alone.
   EOT
   type        = string
   validation {
@@ -116,24 +116,6 @@ variable "worker" {
   })
   default  = {}
   nullable = false
-}
-
-variable "follower" {
-  description = <<-EOT
-    The pool's read followers: how many run, at a fixed count, and their task size. None by default, and leave it so:
-    a follower answers a head read at its own head, which may be stale, until fd-linear bounds it (README).
-  EOT
-  type = object({
-    count  = optional(number, 0)
-    cpu    = optional(number, 1024)
-    memory = optional(number, 4096)
-  })
-  default  = {}
-  nullable = false
-  validation {
-    condition     = var.follower.count >= 0 && floor(var.follower.count) == var.follower.count
-    error_message = "Give a whole, non-negative follower count."
-  }
 }
 
 variable "tags" {

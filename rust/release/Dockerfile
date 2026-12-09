@@ -20,7 +20,7 @@ COPY rust/ ./rust/
 RUN PATH="/source/rust/release/build-git:$PATH" CARGO_NET_GIT_FETCH_WITH_CLI=true GIT_TERMINAL_PROMPT=0 \
     cargo fetch --locked --target "$(rustc --print host-tuple)"
 
-ARG RTDB_FEATURES=
+ARG RTDB_FEATURES=rtdb-cli/cloudwatch
 ARG CARGO_BUILD_JOBS
 ARG RTDB_REVISION
 ARG SOURCE_DATE_EPOCH

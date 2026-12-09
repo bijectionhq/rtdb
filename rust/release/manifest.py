@@ -100,7 +100,7 @@ def check(manifest, schema=None):
     if not manifest["issuer"]["file"].startswith(f"rtdb-identity-issuer-{manifest['rtdb']['version']}-"):
         raise ValueError("the issuer artifact is another version's")
     for name, entry in manifest["pool_classes"].items():
-        if entry["node"]["min"] > entry["node"]["max"] or entry["worker"]["min"] > entry["worker"]["max"]:
+        if any(entry[service]["min"] > entry[service]["max"] for service in ("node", "worker", "followers")):
             raise ValueError(f"pool class {name} scales below where it starts")
     return manifest_digest(manifest)
 

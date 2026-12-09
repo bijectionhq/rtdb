@@ -117,7 +117,7 @@
     "pool_class": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["domain", "limits", "node", "worker"],
+      "required": ["domain", "limits", "node", "worker", "followers"],
       "properties": {
         "domain": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
         "limits": {
@@ -132,7 +132,20 @@
           }
         },
         "node": {"$ref": "#/$defs/service"},
-        "worker": {"$ref": "#/$defs/service"}
+        "worker": {"$ref": "#/$defs/service"},
+        "followers": {
+          "description": "The read follower service's target tracking floor and ceiling, its target (bounded reads per second per follower, the average of rtdb.follower.bounded_reads.count over 60), and its task size: RTDB alone sizes followers from their read load.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["min", "max", "target", "cpu", "memory"],
+          "properties": {
+            "min": {"$ref": "#/$defs/count"},
+            "max": {"$ref": "#/$defs/count"},
+            "target": {"$ref": "#/$defs/count"},
+            "cpu": {"$ref": "#/$defs/count"},
+            "memory": {"$ref": "#/$defs/count"}
+          }
+        }
       }
     },
     "capabilities": {

@@ -9,22 +9,31 @@
 #                  (OD-SP12).
 #   <pool>-worker  a worker (`rtdb run`): compaction jobs from nodes. Nodes, not workers, collect the domain (R5,
 #                  OD-SP14).
-#   <pool>-follower  a read follower (`rtdb run`, sc-follower-2), only when `follower.count` is above zero, which no
-#                  default makes it: it answers the reads its pool's nodes relay to it and writes nothing. Its task
-#                  role, `rtdb.<cell>.<pool>.follower`, is what makes the issuance function certify it as a follower
-#                  (Pass M: the certificate, never the process's configuration, names the role).
+#   <pool>-follower  read followers (`rtdb run`, sc-follower-2): each answers the bounded reads its pool's nodes relay
+#                  to it and writes nothing. Its task role, `rtdb.<cell>.<pool>.follower`, is what makes the issuance
+#                  function certify it as a follower (Pass M: the certificate, never the process's configuration, names
+#                  the role). Their count follows their own bounded read load (Bijection R13), between the class's
+#                  floor and ceiling; no input sets it. Scaled in, a follower drains on SIGTERM.
 # All join the cell's role security groups and use the cell's role execution roles; every process runs the cell's
 # launcher over the cell's deployment document and its own `process` section.
 
 locals {
   # The pool's class entry (pool-classes.json, published in the release manifest as `pool_classes`); what the root is
-  # given overrides it field by field.
+  # given overrides its limits and node and worker sizing field by field. Its followers' floor, ceiling, target and
+  # task size are the class's alone: RTDB sizes followers from their read load, and no root input sets them (R13).
   class  = jsondecode(file("${path.module}/pool-classes.json")).classes[var.class]
   limits = { for name, value in local.class.limits : name => coalesce(var.limits[name], value) }
   sizing = {
-    node   = { for name, value in local.class.node : name => coalesce(var.node[name], value) }
-    worker = { for name, value in local.class.worker : name => coalesce(var.worker[name], value) }
+    node      = { for name, value in local.class.node : name => coalesce(var.node[name], value) }
+    worker    = { for name, value in local.class.worker : name => coalesce(var.worker[name], value) }
+    followers = local.class.followers
   }
+
+  # Where a follower publishes its bounded read load (`process.follower`'s engine `modules`), and what its service's
+  # target tracking reads: the counter `rtdb.follower.bounded_reads` of its cell and pool, which the CloudWatch exporter
+  # names with its `.count` suffix, one point per follower per minute.
+  metrics_namespace = "rtdb.metrics"
+  follower_reads    = "rtdb.follower.bounded_reads.count"
 
   cell        = var.cell.cell
   peer_port   = 3001
@@ -35,19 +44,11 @@ locals {
 
   # Services, keyed by process role. Each has its own task role, `rtdb.<cell>.<pool>.<process>`, which the issuance
   # function maps to a certificate naming `{node, cell, pool}` (identity issuance.rs).
-  members = {
-    node   = { size = local.sizing.node, role_name = "rtdb.${local.cell}.${var.pool}.node" }
-    worker = { size = local.sizing.worker, role_name = "rtdb.${local.cell}.${var.pool}.worker" }
+  units = {
+    node     = { size = local.sizing.node, role_name = "rtdb.${local.cell}.${var.pool}.node" }
+    worker   = { size = local.sizing.worker, role_name = "rtdb.${local.cell}.${var.pool}.worker" }
+    follower = { size = local.sizing.followers, role_name = "rtdb.${local.cell}.${var.pool}.follower" }
   }
-  # Read followers run at a fixed count and are off unless `follower.count` asks for them (README: follower reads
-  # wait for fd-linear's bounded head reads).
-  followers = var.follower.count == 0 ? {} : {
-    follower = {
-      size      = { min = var.follower.count, max = var.follower.count, cpu = var.follower.cpu, memory = var.follower.memory }
-      role_name = "rtdb.${local.cell}.${var.pool}.follower"
-    }
-  }
-  units = merge(local.members, local.followers)
   memory_limit = { for role, unit in local.units : role => tostring(floor(unit.size.memory * 0.75) * 1048576) }
 
   # A node serving pgwire runs its pgwire server on loopback, which its client front hands `postgresql` connections to;
@@ -106,7 +107,7 @@ locals {
           advertiseHost: '@ADVERTISE_HOST@'
           zone: '@ZONE@'
           cache: ${local.cache}
-          memoryLimitBytes: ${floor(var.follower.memory * 0.75) * 1048576}
+          memoryLimitBytes: ${local.memory_limit.follower}
     YAML
   }
 
@@ -121,7 +122,7 @@ locals {
     }
     follower = {
       RTDB_ADVERTISE = "1"
-      RTDB_ENGINE    = var.cell.domain_storage
+      RTDB_ENGINE    = "modules: [!CloudWatch {namespace: ${local.metrics_namespace}}]\n${var.cell.domain_storage}"
     }
   }
 
@@ -138,7 +139,8 @@ locals {
     follower = [local.peer_port]
   }
 
-  # OD-SP12: a node drains its holdings within 80 s of SIGTERM (`DRAIN_WITHIN`), inside `stopTimeout = 90`.
+  # OD-SP12: a node drains its holdings within 80 s of SIGTERM (`DRAIN_WITHIN`), inside `stopTimeout = 90`; a follower
+  # finishes its relayed reads within 20 s (`FOLLOWER_DRAIN_WITHIN`), inside `stopTimeout = 30`.
   stop_timeout = { node = 90, worker = 30, follower = 30 }
 }
 
@@ -211,7 +213,8 @@ resource "aws_ecs_service" "unit" {
     enable   = true
     rollback = true
   }
-  # Application Auto Scaling owns the count: target tracking for nodes and workers (R8).
+  # Application Auto Scaling owns the count: target tracking on CPU for nodes and workers (R8), on their bounded read
+  # load for followers (R13).
   lifecycle {
     ignore_changes = [desired_count]
     # The class's sizing, as overridden, still runs at least one task and scales no lower than it starts.
@@ -241,7 +244,7 @@ resource "aws_appautoscaling_target" "unit" {
 }
 
 resource "aws_appautoscaling_policy" "unit" {
-  for_each           = aws_appautoscaling_target.unit
+  for_each           = { for role, target in aws_appautoscaling_target.unit : role => target if role != "follower" }
   name               = "${var.cell.name}-${var.pool}-${each.key}-cpu"
   policy_type        = "TargetTrackingScaling"
   service_namespace  = each.value.service_namespace
@@ -257,3 +260,35 @@ resource "aws_appautoscaling_policy" "unit" {
   }
 }
 
+
+# Read followers scale on their own read load (Bijection R13; the client sends no demand signal): each follower
+# publishes the bounded reads relayed to it, which are the only reads a follower serves (fd-linear), as
+# `rtdb.follower.bounded_reads.count` of its cell and pool, one point a minute; the service tracks their average per
+# follower at the class's `followers.target` bounded reads per second, between the class's floor and ceiling. A
+# linearizable read goes to the writer and never counts, so it never adds a follower.
+resource "aws_appautoscaling_policy" "follower_reads" {
+  name               = "${var.cell.name}-${var.pool}-follower-reads"
+  policy_type        = "TargetTrackingScaling"
+  service_namespace  = aws_appautoscaling_target.unit["follower"].service_namespace
+  scalable_dimension = aws_appautoscaling_target.unit["follower"].scalable_dimension
+  resource_id        = aws_appautoscaling_target.unit["follower"].resource_id
+  target_tracking_scaling_policy_configuration {
+    target_value = local.sizing.followers.target * 60
+    customized_metric_specification {
+      namespace   = local.metrics_namespace
+      metric_name = local.follower_reads
+      statistic   = "Average"
+      unit        = "Count"
+      dimensions {
+        name  = "cell"
+        value = local.cell
+      }
+      dimensions {
+        name  = "pool"
+        value = var.pool
+      }
+    }
+    scale_in_cooldown  = 300
+    scale_out_cooldown = 60
+  }
+}

@@ -56,6 +56,10 @@ class ManifestTest(unittest.TestCase):
             lambda m: m["pool_classes"]["cell"]["limits"].update(max_record_bytes=0),
             lambda m: m["pool_classes"]["cell"]["node"].update(memory="4096"),
             lambda m: m["pool_classes"]["cell"].update(sources={}),
+            lambda m: m["pool_classes"]["cell"].pop("followers"),
+            lambda m: m["pool_classes"]["tenant"]["followers"].pop("target"),
+            lambda m: m["pool_classes"]["tenant"]["followers"].update(min=0),
+            lambda m: m["pool_classes"]["tenant"]["followers"].update(count=2),
         ]:
             manifest = sample()
             mutate(manifest)
@@ -108,10 +112,14 @@ class ManifestTest(unittest.TestCase):
         classes = release.pool_classes(release.REPOSITORY)
         self.assertEqual(classes, published["classes"])
         self.assertEqual(sorted(classes), ["cell", "tenant"])
-        cited = {f"limits.{name}" for entry in classes.values() for name in entry["limits"]} | {"node", "worker", "classes"}
+        cited = {f"limits.{name}" for entry in classes.values() for name in entry["limits"]} | {"node", "worker", "followers", "classes"}
         self.assertEqual(cited, set(published["sources"]))
         manifest = sample()
         manifest["pool_classes"]["tenant"]["worker"].update(min=9, max=8)
+        with self.assertRaises(ValueError):
+            check(manifest)
+        manifest = sample()
+        manifest["pool_classes"]["cell"]["followers"].update(min=13, max=12)
         with self.assertRaises(ValueError):
             check(manifest)
 

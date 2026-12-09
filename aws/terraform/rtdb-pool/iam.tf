@@ -1,5 +1,4 @@
-# The pool's task roles (OD-SP14, OD-SP10's split by privilege): `rtdb.<cell>.<pool>.node`, `.worker` and, when the pool
-# runs read followers, `.follower`. The role name is the identity input: the issuance function maps it to the
+# The pool's task roles (OD-SP14, OD-SP10's split by privilege): `rtdb.<cell>.<pool>.node`, `.worker` and `.follower`. The role name is the identity input: the issuance function maps it to the
 # certificate's `{cell, pool}` and, for `.follower` alone, the follower role (P6, Pass M), and the cell's
 # registers bucket policy recognises every pool's node role by the pattern `rtdb.<cell>.*.node`.
 #
@@ -86,11 +85,11 @@ resource "aws_iam_role_policy" "node_pool" {
 }
 
 # The read follower's statements scoped to its own pool: it reads its pool's due signing keys and the session-state
-# key its pool's nodes staged, and creates neither.
+# key its pool's nodes staged, and creates neither; it publishes its metrics, its bounded read load among them, to the
+# one CloudWatch namespace its service's target tracking reads.
 resource "aws_iam_role_policy" "follower_pool" {
-  count = length(local.followers)
-  name  = "rtdb-follower-pool"
-  role  = aws_iam_role.unit["follower"].id
+  name   = "rtdb-follower-pool"
+  role   = aws_iam_role.unit["follower"].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -105,6 +104,13 @@ resource "aws_iam_role_policy" "follower_pool" {
         Effect   = "Allow"
         Action   = "s3:GetObject"
         Resource = [for home in var.cell.key_homes : "${home}/session-state/v1/${local.cell}/${var.pool}/*"]
+      },
+      {
+        Sid       = "PublishReadLoad"
+        Effect    = "Allow"
+        Action    = "cloudwatch:PutMetricData"
+        Resource  = "*"
+        Condition = { StringEquals = { "cloudwatch:namespace" = local.metrics_namespace } }
       },
     ]
   })

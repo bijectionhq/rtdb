@@ -7,6 +7,8 @@ pub const CLIENT_HELLO: Code = Code::new("rtdb.edge/client-hello", Kind::Incorre
 pub const CONTROL_ONLY: Code = Code::new("rtdb.edge/control-only", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 /// A read follower was sent a request only a writing node or the control process answers.
 pub const FOLLOWER_READS: Code = Code::new("rtdb.edge/follower-reads", Kind::Unsupported(UnsupportedKind::Unsupported));
+/// A draining read follower was relayed a read: it takes no new one, and the node relays it elsewhere.
+pub const FOLLOWER_DRAINING: Code = Code::new("rtdb.edge/follower-draining", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FRONT_IO: Code = Code::new("rtdb.edge/front-io", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FRONT_REFUSED: Code = Code::new("rtdb.edge/front-refused", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const HELLO_TIMEOUT: Code = Code::new("rtdb.edge/hello-timeout", Kind::Unavailable(UnavailableKind::Unavailable));

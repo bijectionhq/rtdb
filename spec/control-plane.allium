@@ -216,7 +216,7 @@ entity ReadFollowerPlacement {
     -- A relayed read is never relayed again, and a follower accepts relayed reads only from its pool's current nodes.
     -- Writes, change feeds and linearizable reads stay on the database's writer: a follower refuses them.
     -- A follower's role is its certificate's: the issuance function certifies a follower task role as a follower, a process runs as a follower exactly when its certificate names it one, a node relays only to a peer certified as a follower, and a peer certified as a follower sends no peer request.
-    -- A follower's platform role reads what a node reads and writes nothing but its own member record.
+    -- A follower's platform role reads what a node reads, writes nothing but its own member record, and publishes metrics to one namespace only.
     placed_on_drained_or_expired: Boolean
     relayed_twice: Boolean
     follower_wrote: Boolean
@@ -237,6 +237,33 @@ entity ReadFollowerPlacement {
 
     invariant FollowersOnlyRead {
         not follower_wrote and not relay_from_non_member
+    }
+}
+
+entity ReadFollowerScaling {
+    -- Bijection R13 (round 38 item 6): RTDB alone sizes a pool's read followers from the read load they observe; no client sends a demand signal and no deployment input sets their count.
+    -- Each follower counts the reads relayed to it, each bounded by its own min cut or exact position (OnlyBoundedReadsPlaced), and publishes the count as one series its pool's followers share, tagged with its cell and pool and no member.
+    -- The pool's follower count tracks that series' average per follower at its pool class's target, between the class's floor, at least one follower, and its ceiling (pool_classes followers min, max, target).
+    -- A linearizable read is never placed on a follower, so it is never counted and never adds a follower.
+    -- A follower placed by a scale-out serves once it joins its pool's membership as a follower: no node is reconfigured.
+    -- A follower scaled in drains: it stops admitting relayed reads and advertises its member record draining, so a node relays elsewhere or reads itself, and it withdraws its member record only once the reads it admitted have finished or its drain window has passed.
+    floor: Integer
+    ceiling: Integer
+    followers: Integer
+    linearizable_read_counted: Boolean
+    relay_admitted_while_draining: Boolean
+    withdrawn_with_admitted_reads_before_deadline: Boolean
+
+    invariant FollowersWithinClassBounds {
+        1 <= floor and floor <= followers and followers <= ceiling
+    }
+
+    invariant OnlyBoundedReadsCounted {
+        not linearizable_read_counted
+    }
+
+    invariant ScaledInFollowerDrains {
+        not relay_admitted_while_draining and not withdrawn_with_admitted_reads_before_deadline
     }
 }
 

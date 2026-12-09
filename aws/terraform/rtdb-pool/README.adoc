@@ -12,22 +12,21 @@ Adding a pool applies a new root and retiring one destroys its root; neither tou
 
 | `cell` | The cell root's `pool_contract` output, passed unchanged.
 | `pool` | The pool's name: lowercase letters, digits or hyphens, neither `control` nor `keepers`, short enough that `rtdb.<cell>.<pool>.follower` fits an IAM role name.
-| `image` | The `rtdb` image the pool's nodes and workers run, by digest, as the release manifest names it.
+| `image` | The `rtdb` image the pool's nodes, workers and followers run, by digest, as the release manifest names it.
 | `class` | The pool's class, a key of link:pool-classes.json[`pool-classes.json`]: `cell` or `tenant`, Bijection's store-pool classes. Its entry gives every limit and size the root is not given; see <<classes>>.
 | `limits` | A node's `quotaBytes`, `maxRecordBytes` and `maxHoldings` (`max_open_per_node`); each one not given is the class's.
 | `pgwire` | `served` (the default) or `off`: whether the pool's nodes serve pgwire beside Flight SQL, rendered as `process.node.pgwire`. Off, a node runs no pgwire server and binds no pgwire listener; a pool reached only by typed gRPC sets it off.
 | `node`, `worker` | Each service's CPU target tracking range (`min`, `max`) and task size (`cpu`, `memory`); each one not given is the class's. The node service's `max` is the pool's node bound (`maxNodes`), published with its `limits` in the pool envelope (`rtdb.cell.v1` `Cell.PoolEnvelope`).
-| `follower` | The pool's read followers: `count`, a fixed count, `0` by default, and task size (`cpu`, `memory`). Leave it at `0`; see <<followers>>.
 | `tags` | Resource tags.
 |===
 
 [[classes]]
 == Pool classes
 
-`pool-classes.json` is the one source of a pool's default limits and sizing, per class: `quota_bytes`, `max_record_bytes`, `max_open_per_node`, and the node and worker `min`, `max`, `cpu` and `memory`.
+`pool-classes.json` is the one source of a pool's default limits and sizing, per class: `quota_bytes`, `max_record_bytes`, `max_open_per_node`, the node and worker `min`, `max`, `cpu` and `memory`, and the read followers' `followers.min`, `followers.max`, `followers.target` and task `cpu` and `memory`.
 The release manifest publishes it as `pool_classes`, so the first pool of a class is sized from RTDB's published defaults before any running pool publishes its envelope, and no client invents a number.
 The file's `sources` cite where each number comes from; `cell` and `tenant` carry the same values until a design or a measured envelope tells them apart.
-A root given a limit or size replaces that field of its class's entry and keeps the rest.
+A root given a limit or a node or worker size replaces that field of its class's entry and keeps the rest; no root input sets anything of its followers (see <<followers>>).
 `max_open_per_node` follows the node's memory (its memory limit over the 8 MiB awake idle footprint), so a root that changes `node.memory` changes it too.
 
 == Outputs
@@ -39,7 +38,8 @@ A root given a limit or size replaces that field of its class's entry and keeps 
 * `<pool>-node`: a node (`rtdb run`), under the task role `rtdb.<cell>.<pool>.node`. It writes, terminates client TLS on port 6432 with its own renewed identity, named `<pool>.<client hostname>`, serves pgwire and Flight from loopback, runs its pool's timers by rank, collects the domain, and drains on SIGTERM within its 90-second stop timeout.
 * `<pool>-worker`: a worker (`rtdb run`), under `rtdb.<cell>.<pool>.worker`. It runs compaction jobs from nodes, creates and reads objects, and never deletes them.
 
-* `<pool>-follower`: read followers (`rtdb run`), under `rtdb.<cell>.<pool>.follower`, only when `follower.count` is above zero. A follower answers the reads its pool's nodes relay to it and writes nothing.
+* `<pool>-follower`: read followers (`rtdb run`), under `rtdb.<cell>.<pool>.follower`, as many as their read load needs between the class's floor and ceiling.
+A follower answers the bounded reads its pool's nodes relay to it and writes nothing.
 
 Each joins the cell's ECS cluster, the cell's security group and execution role for its process role, and runs the cell's launcher over the cell's deployment document and its own `process` section.
 The issuance function maps each task role to the certificate's `{cell, pool}`.
@@ -47,11 +47,19 @@ It certifies the follower role as a follower, and only that role's certificate n
 A follower's `process` section names no role: a process runs only as its certificate names it, so a follower certificate starts only a follower, and a node's or worker's certificate never starts one.
 
 [[followers]]
-=== Read followers are off
+=== Read followers scale on their read load
 
-No default deploys a read follower, and none should be enabled yet.
-Today a follower answers an unbounded head read at its own head, which may be stale (R10).
-Enable followers only once the fd-linear lane's bounded head reads land.
+RTDB alone sizes a pool's read followers from the read load they observe (Bijection R13); no client sends a demand signal and no root input sets their count.
+Only a read bounded by its own min cut or exact position reaches a follower (fd-linear); a linearizable read goes to the database's writer, so it never adds a follower.
+
+* *Metric.* Each follower counts the bounded reads its pool's nodes relay to it and publishes the count, per minute, through its engine's CloudWatch exporter (`modules: [!CloudWatch {namespace: rtdb.metrics}]`): namespace `rtdb.metrics`, metric `rtdb.follower.bounded_reads.count`, unit `Count`, dimensions `cell` and `pool` only, so CloudWatch averages the pool's followers' points into one series.
+* *Scaling.* The follower service's Application Auto Scaling target tracks that metric's `Average`, the bounded reads per follower per minute, at the class's `followers.target` bounded reads per second (times 60), between `followers.min` and `followers.max`.
+The floor is at least one follower: only a running follower publishes the metric.
+* *Placement.* A new follower joins its pool's membership as `MemberRole::Follower`, and the pool's nodes rank it by rendezvous with no reconfiguration.
+* *Scale-in.* ECS stops a follower with `SIGTERM`: it refuses new relayed reads (`rtdb.edge/follower-draining`, so its node relays to the next follower or reads itself), advertises its member record draining, and finishes the relayed reads in flight within 20 seconds (`FOLLOWER_DRAIN_WITHIN`), inside its 30-second stop timeout; then it withdraws its member record and stops.
+
+The follower's task role may publish metrics to the `rtdb.metrics` namespace and no other.
+
 No account authenticates on a node: a client's authority is a capability chain from one of the cell's grant roots, which every pool admits, so a pool registers no root of its own.
 
 == What a pool may do

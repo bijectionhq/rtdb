@@ -10,7 +10,15 @@
 //! it, or refused `rtdb/basis-ahead`. Its scope check reads the database's own log, never a seat. Writes, change feeds
 //! and linearizable reads (head reads and reads bound to a writer epoch) stay on the writer's node: a follower refuses
 //! them.
+//!
+//! Its pool sizes its followers from their own read load (Bijection R13): each follower counts the bounded reads
+//! relayed to it ([`BoundedReadLoad`]) and publishes the count as the pool's shared series [`FOLLOWER_BOUNDED_READS`],
+//! tagged with its cell and pool only, through its configured metric exporter; the pool's follower service tracks its
+//! average per follower between its pool class's floor and ceiling (`rtdb-pool`). Scaled in, a follower drains
+//! ([`drain`]): it takes no new relayed read, advertises itself draining, and finishes the reads in flight.
 
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -21,7 +29,7 @@ use rtdb_cell::records::{ControlRecords, MemberRole};
 use rtdb_cell::registers::Registers;
 use rtdb_cell::zone_peers;
 use rtdb_edge::front::FlightIngress;
-use rtdb_edge::relay::{FollowerHandler, PoolNodes};
+use rtdb_edge::relay::{FollowerHandler, FollowerRelays, PoolNodes};
 use rtdb_identity::Certified;
 use rtdb_store::register::{Cell, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
@@ -35,6 +43,57 @@ use crate::providers::FollowerProviders;
 use crate::spec::FollowerSections;
 use crate::{PlacedOptions, ServerDriver};
 
+/// The series a read follower publishes its bounded read load as: a counter of the reads relayed to it, each one
+/// bounded by its own min cut or exact position, published per metric step (CloudWatch `rtdb.follower.bounded_reads.count`,
+/// unit Count) and tagged `cell` and `pool` only, so the metric store averages it over the pool's followers.
+pub(crate) const FOLLOWER_BOUNDED_READS: &str = "rtdb.follower.bounded_reads";
+
+/// How long a follower's drain may take: inside its task's 30-second stop timeout (`rtdb-pool`), with time to stop after.
+pub(crate) const FOLLOWER_DRAIN_WITHIN: Duration = Duration::from_secs(20);
+
+/// The bounded reads relayed to this follower: the read load its pool's follower service scales on. Only a bounded
+/// read, which a follower can serve, has a [`ReplicaRead`](rtdb_cell::database_handle::ReplicaRead), so a
+/// linearizable read never counts.
+#[derive(Debug, Default)]
+pub(crate) struct BoundedReadLoad(AtomicU64);
+
+impl BoundedReadLoad {
+    pub(crate) fn count(&self, _read: &rtdb_cell::database_handle::ReplicaRead) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn total(&self) -> u64 { self.0.load(Ordering::Relaxed) }
+}
+
+/// Publishes `load` as [`FOLLOWER_BOUNDED_READS`] of `cell` and `pool`: a series every follower of the pool shares, so
+/// it carries no node id.
+pub(crate) fn register_bounded_read_load(
+    registry: &rtdb_metrics::Registry, cell: &Cell, pool: &Pool, load: Arc<BoundedReadLoad>,
+) -> Result<rtdb_metrics::MetricRegistration> {
+    registry.register_observed_counters(
+        vec![rtdb_metrics::ObservedSeries {
+            name: FOLLOWER_BOUNDED_READS,
+            tags: BTreeMap::from([("cell".into(), cell.as_str().to_owned()), ("pool".into(), pool.as_str().to_owned())]),
+        }],
+        Arc::new(move || vec![load.total()]),
+        rtdb_metrics::MetricScope::Shared,
+    )
+}
+
+/// A follower's drain, on `SIGTERM` (its service scaling in): it takes no new relayed read, advertises itself draining
+/// so its pool's nodes place no read on it, and waits for the relayed reads in flight to finish. Its driver bounds it
+/// by [`FOLLOWER_DRAIN_WITHIN`]; its member record is withdrawn when its membership agent stops.
+pub(crate) async fn drain(relays: &FollowerRelays, member: &MembershipAgent) {
+    relays.close();
+    member.update_role(|role| {
+        if let MemberRole::Follower { draining, .. } = role {
+            *draining = true;
+        }
+    });
+    let _ = member.renew_once().await;
+    relays.drained().await;
+}
+
 /// A follower's pool ingress: every bounded read is served here, from a followed handle; writes, change feeds and
 /// linearizable reads, which the data service sends to the writer, are refused.
 struct FollowerAdapter {
@@ -42,6 +101,7 @@ struct FollowerAdapter {
     memory: Arc<MemoryBudget>,
     /// Set once the storage domain is open, after the serving engine that routes reads here.
     reads: OnceLock<PoolReads>,
+    load: Arc<BoundedReadLoad>,
 }
 
 impl std::fmt::Debug for FollowerAdapter {
@@ -58,6 +118,7 @@ impl rtdb_data_api::AdapterIngress for FollowerAdapter {
         &self, name: &str, principal: &rtdb_auth::Principal, _: rtdb_session::admission::origin::RequestOrigin,
         read: rtdb_cell::database_handle::ReplicaRead,
     ) -> Result<rtdb_data_api::ReaderTarget> {
+        self.load.count(&read);
         let reads = self.reads.get()
             .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The follower is starting"))?;
         let db_id = reads.admit(name, principal.user_id()).await?;
@@ -123,7 +184,10 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     configuration.compactor.threads = 0;
     configuration.node_options(allocation_limit_bytes)?;
     let cache_root = configuration.disk_cache.as_ref().map(|cache| cache.path.clone());
-    let adapter = Arc::new(FollowerAdapter { pool: pool.as_str().to_owned(), memory: Arc::clone(&memory), reads: OnceLock::new() });
+    let load = Arc::new(BoundedReadLoad::default());
+    let adapter = Arc::new(FollowerAdapter {
+        pool: pool.as_str().to_owned(), memory: Arc::clone(&memory), reads: OnceLock::new(), load: Arc::clone(&load),
+    });
     let pool_data = rtdb_data_api::PoolData { ingress: adapter.clone(), heads: Arc::clone(&heads), successor: None };
     let placed = PlacedOptions { pool_data: Some(pool_data), ..Default::default() };
     let session_state = staged_session_state_keyring(&session_state).await?;
@@ -145,7 +209,10 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         heads.attach_pool_watch(pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness());
         Ok::<_, Anomaly>((own_log, opener, roots, rotations))
     }.await;
-    let (own_log, opener, roots, rotations) = match opened {
+    let opened = opened.and_then(|opened| {
+        register_bounded_read_load(server.metrics(), &cell, &pool, load).map(|registration| (opened, registration))
+    });
+    let ((own_log, opener, roots, rotations), load_registration) = match opened {
         Ok(opened) => opened,
         Err(error) => {
             server.shutdown();
@@ -189,6 +256,11 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         ControlRecords::new(store),
         Arc::new(StatelessDrain),
     ));
+    let relays = FollowerRelays::new();
+    {
+        let (relays, member) = (Arc::clone(&relays), Arc::clone(&member));
+        driver.drain_with(FOLLOWER_DRAIN_WITHIN, Box::pin(async move { drain(&relays, &member).await; }));
+    }
     {
         let cancellation = cancellation.clone();
         driver.spawn(async move {
@@ -201,13 +273,14 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         Arc::new(move |version| heads.roots_rotated(version)) as Arc<dyn Fn(u64) + Send + Sync>
     };
     let pool_nodes = Arc::new(MemberNodes { pool: pool.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()) });
-    let handler = Arc::new(FollowerHandler { pool_nodes, flight, roots_rotated });
+    let handler = Arc::new(FollowerHandler { pool_nodes, flight, roots_rotated, relays });
     driver.spawn(rtdb_cell::peer::serve(listener, identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
     {
         let server = server.clone();
         driver.stop_with(move || server.shutdown());
     }
     driver.hold(certification);
+    driver.hold(load_registration);
     {
         let monotonic = Arc::clone(effects.monotonic());
         let node_id = node.as_str().to_owned();
@@ -232,4 +305,98 @@ const MEMBERSHIP_POLL: Duration = Duration::from_millis(100);
 
 fn io(error: std::io::Error) -> Anomaly {
     Anomaly::from_code(crate::errors::MULTI_LISTENER, error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_cell::database_handle::ReadConsistency;
+    use rtdb_data_api::AdapterIngress;
+    use rtdb_observe::{CatalogMetric, CatalogMetrics};
+    use rtdb_session::admission::origin::RequestOrigin;
+
+    fn principal() -> Arc<rtdb_auth::Principal> {
+        rtdb_auth::Principal::configured(
+            rtdb_auth::AccountIdentity::Local(rtdb_auth::UserName::new("xtdb").unwrap()),
+            rtdb_auth::AccessPolicy::from_config(None),
+            &MemoryBudget::new(1 << 20),
+        )
+        .unwrap()
+    }
+
+    fn relayed() -> RequestOrigin {
+        RequestOrigin { proof: rtdb_crypto::ConnectionProof::Anonymous, remote: None, relayed: true }
+    }
+
+    fn bounded(writer_epoch: Option<u64>, at: Option<u64>, min_cut: Option<u64>) -> Option<rtdb_cell::database_handle::ReplicaRead> {
+        match ReadConsistency::of(writer_epoch, at, min_cut) {
+            ReadConsistency::Bounded(read) => Some(read),
+            ReadConsistency::Linearizable => None,
+        }
+    }
+
+    fn published(registry: &rtdb_metrics::Registry) -> Vec<(BTreeMap<String, String>, f64)> {
+        registry.metrics().unwrap().rows().iter().filter_map(|row| match row {
+            CatalogMetric::Counter { name, tags, count } if name == FOLLOWER_BOUNDED_READS => Some((tags.clone(), *count)),
+            _ => None,
+        }).collect()
+    }
+
+    #[tokio::test]
+    async fn a_follower_publishes_only_the_bounded_reads_relayed_to_it_as_its_pools_shared_series() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(13),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let memory = MemoryBudget::new(1 << 22);
+        let registry = rtdb_metrics::Registry::new("follower-1", Arc::clone(&memory), Arc::clone(det.effects().monotonic())).unwrap();
+        let load = Arc::new(BoundedReadLoad::default());
+        let _registration = register_bounded_read_load(&registry, &Cell::new("cell-a"), &Pool::new("app"), Arc::clone(&load)).unwrap();
+        let adapter = FollowerAdapter { pool: "app".into(), memory, reads: OnceLock::new(), load };
+        let principal = principal();
+
+        let shapes = [(None, None, Some(7)), (None, Some(5), None), (None, None, None), (Some(3), None, Some(7)), (Some(3), Some(5), None)];
+        let reads: Vec<_> = shapes.into_iter().filter_map(|(epoch, at, min_cut)| bounded(epoch, at, min_cut)).collect();
+        assert_eq!(reads.len(), 2, "only a read naming its own cut and no writer epoch is bounded");
+        for read in reads {
+            let _ = adapter.reader("db", &principal, relayed(), read).await;
+        }
+        for purpose in [rtdb_data_api::WriterPurpose::Serving, rtdb_data_api::WriterPurpose::Erasure] {
+            assert!(adapter.writer("db", &principal, relayed(), purpose).await.is_err());
+        }
+
+        let expected = BTreeMap::from([("cell".to_owned(), "cell-a".to_owned()), ("pool".to_owned(), "app".to_owned())]);
+        assert_eq!(published(&registry), vec![(expected, 2.0)]);
+    }
+
+    #[tokio::test]
+    async fn a_scaled_in_follower_advertises_draining_refuses_new_relays_and_finishes_those_in_flight() {
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+        let (pool, node) = (Pool::new("app"), NodeId::new("follower-1"));
+        let member = MembershipAgent::new(
+            rtdb_effects::system::wall(),
+            pool.clone(),
+            node.clone(),
+            "z1".into(),
+            MemberRole::Follower { addr: "10.0.0.7:3001".into(), cache: None, schemas: Default::default(), draining: false },
+            MembershipConfig::new(Duration::from_secs(15), MEMBER_DISPLACED_PARK).unwrap(),
+            records.clone(),
+            Arc::new(StatelessDrain),
+        );
+        member.renew_once().await;
+        let now = rtdb_effects::system::wall().now().as_millis();
+        assert!(records.read_member(&pool, &node).await.unwrap().unwrap().is_follower(now, None));
+
+        let relays = FollowerRelays::new();
+        let in_flight = relays.admit().expect("an admitting follower takes a relayed read");
+        let mut drained = Box::pin(drain(&relays, &member));
+        assert!(tokio::time::timeout(Duration::from_millis(50), &mut drained).await.is_err(), "a drain waits for the relayed read in flight");
+        assert!(relays.admit().is_none(), "a draining follower takes no new relayed read");
+        let record = records.read_member(&pool, &node).await.unwrap().unwrap();
+        assert!(record.draining() && !record.is_follower(now, None), "a draining follower is no longer placed on");
+
+        drop(in_flight);
+        drained.await;
+        assert_eq!(relays.admission(), rtdb_edge::relay::RelayAdmission::Draining { in_flight: 0 });
+    }
 }
