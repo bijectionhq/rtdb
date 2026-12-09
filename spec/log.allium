@@ -76,6 +76,20 @@ entity SeatWriter {
     next_position: history/LogPosition
 }
 
+entity LogTier {
+    -- One node's Logkeeper clients over its cell's keepers (rtdb_log::keeper::LogTier).
+    quiet_ms: Integer
+    keepers_quiet_ms: Integer
+    call_timeout_ms: Integer
+    open: Boolean
+
+    invariant HeldReadEndsWithTheKeepersAnswer {
+        -- Logkeeper holds an advance read for up to 20 s (MAX_ADVANCE_HOLD_MS) and then allows the call timeout, under its keeper transport's 30 s per call.
+        -- A tier's keeper call timeout is at most 10 s, so a held read ends with the keeper's answer, never with a transport timeout.
+        open implies call_timeout_ms <= 10000
+    }
+}
+
 ---- Rules
 
 rule SeatWriterAppendsFrame {
@@ -153,6 +167,18 @@ rule EncodeGenesisAtOffsetZero {
 
     ensures:
         frame.version.value == frame.position.value
+}
+
+rule OpenLogTier {
+    -- A tier opens only on the keepers' own q, more than zero, and a keeper call timeout of at most 10 s (MAX_CALL_TIMEOUT).
+    -- Any other configuration is refused at construction with its typed TierRefusal (Quiet, CallTimeout or Logkeeper's Config).
+    when: LogTierOpened(tier)
+    requires: tier.quiet_ms == tier.keepers_quiet_ms
+        and tier.quiet_ms > 0
+        and tier.call_timeout_ms <= 10000
+
+    ensures:
+        tier.open = true
 }
 
 ---- Invariants

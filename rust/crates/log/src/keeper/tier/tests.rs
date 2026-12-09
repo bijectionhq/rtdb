@@ -18,7 +18,7 @@ use logkeeper_testkit::{
     CountingHints, CountingPort, CountingRegisters, CountingSegmentKeys, MemoryHints, MemoryKeepers, MemorySegmentKeys,
 };
 
-use super::{LogTier, Placement, Scale, Zones};
+use super::{LogTier, MAX_CALL_TIMEOUT, Placement, Scale, TierRefusal, Zones};
 
 fn directory(hints: Arc<dyn HintStore>, zones: &Zones) -> Arc<KeeperDirectory> {
     Arc::new(KeeperDirectory::new(
@@ -57,8 +57,22 @@ fn a_tier_whose_writer_silence_is_not_the_cells_q_refuses_to_open() {
         cell.clone(), quiet_ms, LogConfig::new(Q), keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
     );
     assert!(open(1000).is_ok());
-    assert!(open(500).is_err(), "another writer silence");
-    assert!(open(0).is_err(), "a q of zero");
+    assert_eq!(open(500).err(), Some(TierRefusal::Quiet { quiet: Q, quiet_ms: 500 }), "another writer silence");
+    assert_eq!(open(0).err(), Some(TierRefusal::Quiet { quiet: Q, quiet_ms: 0 }), "a q of zero");
+}
+
+#[test]
+fn a_tier_whose_keeper_call_timeout_would_outlast_a_held_read_refuses_to_open() {
+    let keepers = MemoryKeepers::new(6, 3, 1000);
+    let (cell, pool) = (CellId::new("cell").unwrap(), PoolId::new("pool").unwrap());
+    let open = |call_timeout: Duration| LogTier::new(
+        keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), Arc::new(MemoryRegisters::new()), Placement::Static(keepers.members()),
+        cell.clone(), 1000, LogConfig { call_timeout, ..LogConfig::new(Q) }, keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+    );
+    assert_eq!(MAX_CALL_TIMEOUT, Duration::from_secs(10));
+    assert!(open(MAX_CALL_TIMEOUT).is_ok(), "the bound itself is accepted");
+    let over = MAX_CALL_TIMEOUT + Duration::from_millis(1);
+    assert_eq!(open(over).err(), Some(TierRefusal::CallTimeout { call_timeout: over }));
 }
 
 #[test]

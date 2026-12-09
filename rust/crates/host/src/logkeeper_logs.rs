@@ -174,7 +174,7 @@ impl LogkeeperLogs {
             segment_keys,
             Arc::clone(&parent_roots) as Arc<dyn RootFetch>,
         )
-        .map_err(tier_error)?
+        .map_err(|refusal| Anomaly::from_code(crate::errors::LOG_TIER_INPUT, refusal.to_string()))?
         .with_feed_key_lookup(heads)
         .with_root_time(cold_root_time);
         let tier = Arc::new(tier);

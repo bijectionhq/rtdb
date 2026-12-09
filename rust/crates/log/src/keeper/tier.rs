@@ -14,7 +14,7 @@ use std::{
 use logkeeper::{
     KeeperDirectory, KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, RegisterStore,
 };
-use logkeeper_contract::{CellId, IdentityVerifier, Member, PoolId, RootFetch, SegmentKeys, WITNESS_REUSE, Zone};
+use logkeeper_contract::{CellId, IdentityVerifier, MAX_ADVANCE_HOLD_MS, Member, PoolId, RootFetch, SegmentKeys, WITNESS_REUSE, Zone};
 
 use crate::scoped_head::{RootTime, ScopedHeadRegisters};
 
@@ -41,6 +41,41 @@ impl Scale {
         config
     }
 }
+
+/// The keeper transport's own deadline on one call (`logkeeper_net`'s `CALL_TIMEOUT`, which it does not export).
+const KEEPER_TRANSPORT_CALL: Duration = Duration::from_secs(30);
+
+/// The longest [`LogConfig::call_timeout`] a tier accepts: 10 s. Logkeeper's client gives a held advance read up to
+/// [`MAX_ADVANCE_HOLD_MS`] of hold and then `call_timeout` (`KeeperIo::call_within`), and the keeper transport ends any
+/// call after [`KEEPER_TRANSPORT_CALL`]; past this bound a held read the keeper answers late would end as a transport
+/// timeout rather than as the keeper's answer.
+pub const MAX_CALL_TIMEOUT: Duration =
+    KEEPER_TRANSPORT_CALL.saturating_sub(Duration::from_millis(MAX_ADVANCE_HOLD_MS as u64));
+
+/// Why [`LogTier::new`] refuses its configuration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TierRefusal {
+    /// `config.quiet` is not the cell's `q` of `quiet_ms`, or `q` is zero.
+    Quiet { quiet: Duration, quiet_ms: u64 },
+    /// `config.call_timeout` is over [`MAX_CALL_TIMEOUT`].
+    CallTimeout { call_timeout: Duration },
+    /// Logkeeper's own [`LogConfig::validate`] refused the configuration.
+    Config(String),
+}
+
+impl std::fmt::Display for TierRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Quiet { quiet, quiet_ms } => write!(f, "the writer silence {quiet:?} is not the cell's q of {quiet_ms} ms"),
+            Self::CallTimeout { call_timeout } => write!(
+                f, "the keeper call timeout {call_timeout:?} is over {MAX_CALL_TIMEOUT:?}: a held read and its call would outlast the keeper transport's {KEEPER_TRANSPORT_CALL:?}",
+            ),
+            Self::Config(reason) => f.write_str(reason),
+        }
+    }
+}
+
+impl std::error::Error for TierRefusal {}
 
 /// The cell's zones, where a node reads keeper hints: nothing lists them (SCALE-v1.1 S8), so a node is told them.
 /// At least one, each named, sorted and without duplicates.
@@ -102,7 +137,8 @@ pub struct LogTier {
 impl LogTier {
     /// Segments through `port` under `placement`, heads in `registers`, written under `config`, fence certificates checked
     /// under `verifier` ([`ca_verifier`] in production), segment keys in `segment_keys`, and checkpoint roots fetched
-    /// through `roots`. `config.quiet` must be the cell's `q` of `quiet_ms`, the keepers' own, and more than zero.
+    /// through `roots`. `config.quiet` must be the cell's `q` of `quiet_ms`, the keepers' own, and more than zero, and
+    /// `config.call_timeout` at most [`MAX_CALL_TIMEOUT`]; otherwise the tier is refused with its [`TierRefusal`].
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         port: Arc<dyn KeeperPort>,
@@ -114,12 +150,14 @@ impl LogTier {
         verifier: Arc<dyn IdentityVerifier>,
         segment_keys: Arc<dyn SegmentKeys>,
         roots: Arc<dyn RootFetch>,
-    ) -> io::Result<Self> {
-        let invalid = |message: String| io::Error::new(io::ErrorKind::InvalidInput, message);
+    ) -> Result<Self, TierRefusal> {
         if config.quiet.as_millis() != u128::from(quiet_ms) || quiet_ms == 0 {
-            return Err(invalid(format!("the writer silence {:?} is not the cell's q of {quiet_ms} ms", config.quiet)));
+            return Err(TierRefusal::Quiet { quiet: config.quiet, quiet_ms });
         }
-        config.validate().map_err(invalid)?;
+        if config.call_timeout > MAX_CALL_TIMEOUT {
+            return Err(TierRefusal::CallTimeout { call_timeout: config.call_timeout });
+        }
+        config.validate().map_err(TierRefusal::Config)?;
         Ok(Self {
             port, registers: Arc::new(ScopedHeadRegisters::new(registers)), placement, cell, config, verifier, segment_keys, roots,
             root_time: None, pools: Mutex::default(),
