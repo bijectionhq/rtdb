@@ -35,7 +35,7 @@ impl SchemaInventory {
 
     fn insert<S: Schema>(&mut self, lazy: bool) -> Result<()> {
         let MapEntry::Vacant(slot) = self.families.entry(S::NAME) else {
-            return Err(Anomaly::incorrect("rtdb.history/duplicate-claim", format!("Two schemas claim {}", S::NAME)));
+            return Err(Anomaly::from_code(crate::errors::DUPLICATE_CLAIM, format!("Two schemas claim {}", S::NAME)));
         };
         let ancestors = S::ANCESTORS.iter().map(|ancestor| ancestor.id).collect::<HashSet<_>>();
         if ancestors.len() != S::ANCESTORS.len() || ancestors.contains(&S::ID) {
@@ -244,7 +244,7 @@ impl Register<SchemaInventory> for AdmittedSchemas {
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("rtdb.history/invalid-admission", message)
+    Anomaly::from_code(crate::errors::INVALID_ADMISSION, message)
 }
 
 #[cfg(test)]

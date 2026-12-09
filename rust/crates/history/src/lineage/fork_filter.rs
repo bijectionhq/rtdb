@@ -19,7 +19,7 @@ impl ForkIdRange {
 
     pub fn check(&self) -> Result<()> {
         if self.end.as_ref().is_some_and(|end| end <= &self.start) {
-            return Err(Anomaly::incorrect("rtdb/fork-range", "A fork id range's end must lie above its start"));
+            return Err(Anomaly::from_code(crate::errors::FORK_RANGE, "A fork id range's end must lie above its start"));
         }
         Ok(())
     }
@@ -52,9 +52,9 @@ impl ForkFilterEntry {
 
     pub fn check(&self) -> Result<()> {
         if self.table.schema.is_empty() || self.table.table.is_empty() {
-            return Err(Anomaly::incorrect("rtdb/fork-range", "A fork filter entry must name a table"));
+            return Err(Anomaly::from_code(crate::errors::FORK_RANGE, "A fork filter entry must name a table"));
         }
-        self.selector.check().map_err(|message| Anomaly::incorrect("rtdb/fork-range", message))?;
+        self.selector.check().map_err(|message| Anomaly::from_code(crate::errors::FORK_RANGE, message))?;
         self.ids.as_ref().map_or(Ok(()), ForkIdRange::check)
     }
 
@@ -109,14 +109,14 @@ impl ForkFilter {
 
     pub fn check(&self) -> Result<()> {
         if self.entries.is_empty() {
-            return Err(Anomaly::incorrect("rtdb/fork-range", "A fork filter requires at least one entry"));
+            return Err(Anomaly::from_code(crate::errors::FORK_RANGE, "A fork filter requires at least one entry"));
         }
         for entry in &self.entries {
             entry.check()?;
         }
         for pair in self.entries.windows(2) {
             if pair[0] >= pair[1] {
-                return Err(Anomaly::incorrect("rtdb/fork-range", "Fork filter entries must be sorted and distinct"));
+                return Err(Anomaly::from_code(crate::errors::FORK_RANGE, "Fork filter entries must be sorted and distinct"));
             }
         }
         for (index, entry) in self.entries.iter().enumerate() {
@@ -127,8 +127,8 @@ impl ForkFilter {
                     !entry.selector.overlaps(&other.selector)
                 };
                 if !disjoint {
-                    return Err(Anomaly::incorrect(
-                        "rtdb/fork-range",
+                    return Err(Anomaly::from_code(
+                        crate::errors::FORK_RANGE,
                         "Fork filter entries of one table must select disjoint, non-adjacent rows",
                     ));
                 }
@@ -140,14 +140,14 @@ impl ForkFilter {
     /// Canonical bytes of a fork selection for its digest and opening: compact JSON of the sorted entries.
     pub fn split_bytes(&self) -> Result<Vec<u8>> {
         self.check()?;
-        serde_json::to_vec(self).map_err(|error| Anomaly::fault("rtdb/split-filter", error.to_string()))
+        serde_json::to_vec(self).map_err(|error| Anomaly::from_code(crate::errors::SPLIT_FILTER, error.to_string()))
     }
 
     pub fn from_split_bytes(bytes: &[u8]) -> Result<Self> {
         let filter: Self = serde_json::from_slice(bytes)
-            .map_err(|error| Anomaly::fault("rtdb/split-filter", error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(crate::errors::SPLIT_FILTER, error.to_string()))?;
         if filter.split_bytes()?.as_slice() != bytes {
-            return Err(Anomaly::fault("rtdb/split-filter", "A split filter has a noncanonical encoding"));
+            return Err(Anomaly::from_code(crate::errors::SPLIT_FILTER, "A split filter has a noncanonical encoding"));
         }
         Ok(filter)
     }

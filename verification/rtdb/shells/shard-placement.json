@@ -26,7 +26,7 @@
         "rust/crates/history/src/register.rs"
       ],
       "require": {
-        "a register at its absent state writes no snapshot, a missing snapshot restores it absent, and a recorded absent state is refused": "let\\s+Some\\(section\\)\\s*=\\s*snapshots\\.section\\(R::SNAPSHOT\\)\\s*else\\s*\\{\\s*return\\s+R::absent\\(\\)\\.ok_or_else\\([\\s\\S]*?\\);\\s*\\};\\s*let\\s+register\\s*=\\s*R::restore\\(section,\\s*context\\)\\?;\\s*if\\s+register\\.is_absent\\(\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::incorrect\\(\\\"rtdb\\.history/absent-snapshot\\\"[\\s\\S]*?fn\\s+snapshots\\(&self,\\s*context:\\s*&C\\)\\s*->\\s*Result<Vec<Section>>\\s*\\{\\s*<Self\\s+as\\s+RegisterSet<C>>::snapshot_families\\(\\)\\?;\\s*let\\s+mut\\s+sections\\s*=\\s*Vec::new\\(\\);\\s*\\$\\(if\\s+!self\\.\\$field\\.is_absent\\(\\)\\s*\\{\\s*sections\\.push\\(self\\.\\$field\\.snapshot\\(context\\)\\?\\);\\s*\\}\\)\\+\\s*Ok\\(sections\\)"
+        "a register at its absent state writes no snapshot, a missing snapshot restores it absent, and a recorded absent state is refused": "let\\s+Some\\(section\\)\\s*=\\s*snapshots\\.section\\(R::SNAPSHOT\\)\\s*else\\s*\\{\\s*return\\s+R::absent\\(\\)\\.ok_or_else\\([\\s\\S]*?\\);\\s*\\};\\s*let\\s+register\\s*=\\s*R::restore\\(section,\\s*context\\)\\?;\\s*if\\s+register\\.is_absent\\(\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::ABSENT_SNAPSHOT,[\\s\\S]*?fn\\s+snapshots\\(&self,\\s*context:\\s*&C\\)\\s*->\\s*Result<Vec<Section>>\\s*\\{\\s*<Self\\s+as\\s+RegisterSet<C>>::snapshot_families\\(\\)\\?;\\s*let\\s+mut\\s+sections\\s*=\\s*Vec::new\\(\\);\\s*\\$\\(if\\s+!self\\.\\$field\\.is_absent\\(\\)\\s*\\{\\s*sections\\.push\\(self\\.\\$field\\.snapshot\\(context\\)\\?\\);\\s*\\}\\)\\+\\s*Ok\\(sections\\)"
       }
     },
     {
@@ -43,6 +43,14 @@
       ],
       "require": {
         "a database head folds a SHARD-v1 record into its placement register only, leaving its cut": "pub\\s+fn\\s+fold_shard_record\\(&self,\\s+record:\\s+&ShardRecord,\\s+version:\\s+u64\\)\\s+->\\s+Result<Self>\\s+\\{\\s+let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s+next\\.rest\\.2\\s+=\\s+self\\.rest\\.2\\.fold_record\\(record,\\s+version\\)\\?;\\s+Ok\\(next\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/errors.rs"
+      ],
+      "require": {
+        "ABSENT_SNAPSHOT is declared rtdb.history/absent-snapshot with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+ABSENT_SNAPSHOT:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.history/absent\\-snapshot\",\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
       }
     }
   ]

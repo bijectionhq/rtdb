@@ -82,7 +82,7 @@ fn decode_section(section: proto::Section) -> Result<Section> {
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("rtdb.history/invalid-entry", message)
+    Anomaly::from_code(crate::errors::INVALID_ENTRY, message)
 }
 
 #[cfg(test)]

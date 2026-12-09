@@ -42,19 +42,19 @@ fn add_claim(claims: &mut BTreeSet<&'static str>, family: &'static str) -> Resul
     if claims.insert(family) {
         Ok(())
     } else {
-        Err(Anomaly::incorrect("rtdb.history/duplicate-claim", format!("Two registers claim {family}")))
+        Err(Anomaly::from_code(crate::errors::DUPLICATE_CLAIM, format!("Two registers claim {family}")))
     }
 }
 
 fn restore<R: Register<C>, C>(snapshots: &Entry, context: &C) -> Result<R> {
     let Some(section) = snapshots.section(R::SNAPSHOT) else {
         return R::absent().ok_or_else(|| {
-            Anomaly::incorrect("rtdb.history/missing-snapshot", format!("Missing register snapshot for {}", R::SNAPSHOT))
+            Anomaly::from_code(crate::errors::MISSING_SNAPSHOT, format!("Missing register snapshot for {}", R::SNAPSHOT))
         });
     };
     let register = R::restore(section, context)?;
     if register.is_absent() {
-        return Err(Anomaly::incorrect("rtdb.history/absent-snapshot", format!("The register snapshot {} records the absent state", R::SNAPSHOT)));
+        return Err(Anomaly::from_code(crate::errors::ABSENT_SNAPSHOT, format!("The register snapshot {} records the absent state", R::SNAPSHOT)));
     }
     Ok(register)
 }

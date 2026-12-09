@@ -35,7 +35,7 @@ impl ForkPins {
     pub fn pin_fork(&mut self, child: [u8; 16], pin: PinnedRoot) -> Result<()> {
         match self.0.get(&child) {
             Some(existing) if *existing == pin => Ok(()),
-            Some(_) => Err(Anomaly::new(AnomalyCategory::Fault, "rtdb/fork-pin", "A fork names a child another fork already pinned")),
+            Some(_) => Err(Anomaly::from_code(crate::errors::FORK_PIN, "A fork names a child another fork already pinned")),
             None => {
                 self.0.insert(child, pin);
                 Ok(())

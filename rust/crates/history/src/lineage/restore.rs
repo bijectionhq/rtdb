@@ -202,7 +202,7 @@ fn decode_scope(scope: proto::RestoreScopeChange) -> Result<RestoreScopeChange> 
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::fault("rtdb.history/invalid-restore", message)
+    Anomaly::from_code(crate::errors::INVALID_RESTORE, message)
 }
 
 #[cfg(test)]

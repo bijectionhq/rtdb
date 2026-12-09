@@ -494,7 +494,7 @@ fn database(bytes: Option<Vec<u8>>) -> Result<DatabaseId> {
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("rtdb.history/invalid-birth", message)
+    Anomaly::from_code(crate::errors::INVALID_BIRTH, message)
 }
 
 #[cfg(test)]

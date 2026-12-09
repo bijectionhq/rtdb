@@ -67,6 +67,16 @@ def check_shell(root, manifest):
     return failures
 
 
+# Owner-declared error codes a shell law binds by name (passes N and H, D12): each declaration keeps its code text and
+# its kind, so a raise site bound through the code's name is as strong as one that spelled the text and category.
+# Each row is (shell, law, declaration, mutants); every mutant must fail the law.
+OWNER_CODES = (
+    ('shard-placement', 'ABSENT_SNAPSHOT is declared rtdb.history/absent-snapshot with kind Kind::Incorrect(IncorrectKind::Invalid)',
+     'pub const ABSENT_SNAPSHOT: Code = Code::new("rtdb.history/absent-snapshot", Kind::Incorrect(IncorrectKind::Invalid));',
+     ('pub const ABSENT_SNAPSHOT: Code = Code::new("rtdb.history/absent-snapshot", Kind::Fault(FaultKind::Internal));', 'pub const ABSENT_SNAPSHOT: Code = Code::new("rtdb.history/absent-snapshot-renamed", Kind::Incorrect(IncorrectKind::Invalid));')),
+)
+
+
 class ShellTests(unittest.TestCase):
     logkeeper_root = None
 
@@ -6916,6 +6926,11 @@ class ShellTests(unittest.TestCase):
              "kernel_step::Disposal::AwaitCoverage => DisposalVerdict::Sweep,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_owner_declared_codes_keep_their_text_and_kind(self):
+        for shell, law, original, replacements in OWNER_CODES:
+            with self.subTest(shell=shell, law=law):
+                self.check_rejected_replacements(shell, law, original, replacements)
 
     def test_empty_glob_fails(self):
         with tempfile.TemporaryDirectory() as directory:
