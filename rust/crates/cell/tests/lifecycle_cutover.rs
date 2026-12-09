@@ -860,6 +860,16 @@ impl rtdb_cell::due_runner::ShardOwnership for EveryShard {
     fn owns(&self, _rank_key: &str, _now: rtdb_store::register::Millis) -> bool { true }
 }
 
+struct NoControlProcess;
+
+#[async_trait::async_trait]
+impl rtdb_cell::due_runner::RegisterDisposal for NoControlProcess {
+    async fn dispose(&self, claimed: &rtdb_cell::due_queue::DueMarker) -> rtdb_value::error::Result<()> {
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell::errors::REGISTER_DISPOSAL_UNAVAILABLE,
+            format!("No control process answers {} in this harness", claimed.key())))
+    }
+}
+
 fn due_harness() -> (
     ControlRecords,
     Arc<FakeHeads>,
@@ -890,6 +900,7 @@ fn due_harness() -> (
         log: test_pool_log(),
         sources: sources.clone(),
         work: work.clone(),
+        disposal: Arc::new(NoControlProcess),
     }));
     let runner = Arc::new(rtdb_cell::due_runner::DueRunner::new(rtdb_cell::due_runner::DueRunnerParts {
         pool: Pool::new("p1"),

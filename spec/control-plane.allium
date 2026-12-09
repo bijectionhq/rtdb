@@ -533,6 +533,33 @@ rule ClaimDueInvitation {
         successor.indexed = true
 }
 
+entity RegisterDisposalRequest {
+    -- One node's request that the control process dispose a disposed database's last registers, for one register_disposal invitation.
+    -- The node is the one its peer certificate names; the claim is the one the invitation's subject index records, if any.
+    node: String
+    invitation_armed: Boolean
+    claim_node: String?
+    claim_shard_owner: String?
+    drop_record_retained: Boolean
+    disposed: Boolean
+}
+
+rule DisposeRegistersOnlyForTheClaimingShardOwner {
+    -- A database's last registers include its cell-scope route, name index and name binding, which are create-only for node roles (RouteAndNameRegistersCreateOnlyForNodes).
+    -- Grants name a role, a scope kind and a class, never a family, a database or a due-queue shard, so no node grant reaches exactly the registers of the shards a node owns.
+    -- The node that claims a register_disposal invitation therefore asks a control replica, whose role holds those deletes, and only a control replica disposes them.
+    -- The control replica disposes only for the node holding the invitation's claim, taken from a due-queue shard that node ranks first for in the control replica's view of the pool's membership; it refuses every other request, and a refused request disposes nothing.
+    -- A request for an invitation no longer armed does nothing, and disposal waits while the drop record is retained.
+    when: RegisterDisposalRequested(request)
+    requires: request.invitation_armed
+        and request.claim_node = request.node
+        and request.claim_shard_owner = request.node
+        and not request.drop_record_retained
+
+    ensures:
+        request.disposed = true
+}
+
 rule ReportArmsInvitationsBeforeRecord {
     -- A report arms every invitation its set calls for before the report record's CAS, so the record never names an item the time index lacks.
     -- An invitation armed for a CAS that is then lost stays: it may be shared with the winning set, and its fire re-checks what is owed, so it is spurious only.

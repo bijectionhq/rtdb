@@ -813,6 +813,49 @@ class ShellTests(unittest.TestCase):
             unreadable, (unreadable.replace("true", "false"),),
         )
 
+    def test_register_disposal_goes_through_control_for_the_claiming_shard_owner(self):
+        shell = "drop-deadline"
+        armed = "Invitation::Absent => return Ok(()),"
+        self.check_rejected_replacements(
+            shell, "control checks the exact invitation and retained drop record before cleanup",
+            armed, ("Invitation::Absent => {}",),
+        )
+        retained = "if self.control_records().dropped(pool, db).await?.is_some() {"
+        self.check_rejected_replacements(
+            shell, "control checks the exact invitation and retained drop record before cleanup",
+            retained, ("if self.control_records().dropped(pool, db).await?.is_none() {",),
+        )
+        owner = "if !claim.is_some_and(|claim| claim.node == *node && owners.ranks_first(pool, node, &claim.shard.rank_key(pool), now)) {"
+        self.check_rejected_replacements(
+            shell, "control disposes only for the node holding the invitation's claim from a due shard it ranks first for",
+            owner, (owner.replace("claim.node == *node && ", ""),
+                    owner.replace("owners.ranks_first(pool, node, &claim.shard.rank_key(pool), now)", "true"),
+                    owner.replace("!claim.is_some_and", "claim.is_none_or"),
+                    "if false {"),
+        )
+        self.check_rejected_replacements(
+            shell, "a node's register disposal goes to the control process through its disposal port",
+            "self.disposal.dispose(claimed).await",
+            ("self.registers.fire_register_disposal(&self.cell, &self.pool, &claimed.key()).await",),
+        )
+        self.check_forbidden_replacements(
+            shell, "a node never disposes cell registers with its own role",
+            "self.disposal.dispose(claimed).await",
+            ("self.registers.fire_register_disposal(&self.cell, &self.pool, &claimed.key()).await",),
+        )
+        self.check_rejected_replacements(
+            shell, "the control replica judges the requester its peer certificate names against its view of the pool's membership",
+            "NodeId::new(peer.node.to_string())", ("NodeId::new(key.clone())",),
+        )
+        self.check_rejected_replacements(
+            shell, "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim",
+            "body: MarkerBody { failures, claim, ..entry.body } });", ("body: MarkerBody { failures, ..entry.body } });",),
+        )
+        self.check_rejected_replacements(
+            shell, "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim",
+            "Self::Succeeded | Self::Retry => None,", ("Self::Succeeded | Self::Retry => Some(DueClaim { node: NodeId::new(\"n\"), shard: from.clone() }),",),
+        )
+
     def test_disposal_cannot_write_its_tombstone_before_its_record(self):
         steps = (
             "Reclamation::over(&self.storage, self.time.clone()).record_disposal(plan.database).await?;\n"
@@ -1113,7 +1156,9 @@ class ShellTests(unittest.TestCase):
             ("an invitation fires only under a claim that retires its generation, and for at most half that claim",
              "self.fire_marker(&work.marker, &claim.work.marker)", "self.fire_marker(&work.marker, &work.marker)"),
             ("an invitation fires only under a claim that retires its generation, and for at most half that claim",
-             "Attempt::Claim).await? else {", "Attempt::Claim).await.ok().flatten().or(Some(Default::default())) else {"),
+             "Attempt::Claim { by: &self.node }).await? else {", "Attempt::Claim { by: &self.node }).await.ok().flatten().or(Some(Default::default())) else {"),
+            ("an invitation fires only under a claim that retires its generation, and for at most half that claim",
+             "Attempt::Claim { by: &self.node })", "Attempt::Claim { by: &NodeId::new(\"elsewhere\") })"),
             ("a node holds only the shards it ranks first for, reconciles a shard from that shard alone when it acquires it, and fires from it only while it still ranks first",
              ".filter(|(shard, _)| self.ownership.owns(&shard.rank_key(&self.pool), now))", ".filter(|(shard, _)| !shard.as_str().is_empty())"),
             ("a node holds only the shards it ranks first for, reconciles a shard from that shard alone when it acquires it, and fires from it only while it still ranks first",

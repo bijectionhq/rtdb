@@ -51,12 +51,14 @@ use crate::records::{ApplyReportOutcome, ControlRecords, DueItemState};
 use crate::registers::Registers;
 
 pub mod node_executor;
+pub mod register_disposal;
 pub(crate) mod row_deadlines;
 
 pub use node_executor::{
     NoSourceDuePort, NodeDueExecutor, NodeDueParts, NodePoolDueWork, PoolDueWork, SegmentDuePayload,
     SourceDuePort,
 };
+pub use register_disposal::{ControlRegisterDisposal, RegisterDisposal};
 
 /// 32 random bytes: a witness nonce, fresh for each ask, so no keeper answer is replayed into it.
 pub(crate) fn fresh_nonce() -> [u8; 32] {
@@ -347,8 +349,9 @@ pub trait DueExecutor: Send + Sync {
     async fn fire_row_deadline(&self, db: Db, row: &RowDeadlineDue) -> Result<()>;
     /// Runs any generic pool-level or wake-based purpose (`Erase`, `Collect`, `App`, `Dispose`, ...).
     async fn run_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome>;
-    /// Retires a disposed database's cell registers, named by its `register_disposal` marker.
-    async fn dispose_registers(&self, marker: &DueMarker) -> Result<()>;
+    /// Retires a disposed database's cell registers, named by the `register_disposal` invitation this node's claim
+    /// indexed. A node's role cannot delete them, so the node asks the control process ([`RegisterDisposal`]).
+    async fn dispose_registers(&self, claimed: &DueMarker) -> Result<()>;
 }
 
 /// Which due-queue shards this node owns. A shard is owned by the pool member that ranks first for its rank key; the
@@ -372,7 +375,19 @@ impl MemberShardOwnership {
 
 impl ShardOwnership for MemberShardOwnership {
     fn owns(&self, rank_key: &str, now: Millis) -> bool {
-        self.membership.pool(&self.pool).is_some_and(|view| view.ranks_first(&self.node, rank_key, now))
+        self.membership.ranks_first(&self.pool, &self.node, rank_key, now)
+    }
+}
+
+/// Which member of a pool ranks first for a due-queue shard's rank key, in this process's view of the pool's membership.
+/// The control process asks it before it disposes registers for a node.
+pub trait PoolShardOwners: Send + Sync {
+    fn ranks_first(&self, pool: &Pool, node: &NodeId, rank_key: &str, now: Millis) -> bool;
+}
+
+impl PoolShardOwners for Membership {
+    fn ranks_first(&self, pool: &Pool, node: &NodeId, rank_key: &str, now: Millis) -> bool {
+        self.pool(pool).is_some_and(|view| view.ranks_first(node, rank_key, now))
     }
 }
 
@@ -910,7 +925,7 @@ impl DueRunner {
         }
         let ceiling = self.config.escalation_ceiling;
         let now = crate::wall_millis(self.wall.as_ref());
-        let Some(claim) = timers.retime(work, now.saturating_add(millis(ceiling)), Attempt::Claim).await? else {
+        let Some(claim) = timers.retime(work, now.saturating_add(millis(ceiling)), Attempt::Claim { by: &self.node }).await? else {
             return Ok(());
         };
         let outcome = match tokio::time::timeout(ceiling / 2, self.fire_marker(&work.marker, &claim.work.marker)).await {

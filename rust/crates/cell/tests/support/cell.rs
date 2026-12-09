@@ -22,7 +22,7 @@ pub(crate) use rtdb_cell::databases::{MemberWorkers, WriterDatabases};
 pub(crate) use rtdb_cell::decide::{LossEvidence, Outcome};
 pub(crate) use rtdb_cell::due_runner::{
     CellDueReporter, DueRunner, DueRunnerConfig, DueRunnerParts, NoSourceDuePort, NodeDueExecutor, NodeDueParts,
-    NodePoolDueWork, ShardOwnership,
+    NodePoolDueWork, RegisterDisposal, ShardOwnership,
 };
 
 /// The fixture node owns every due-queue shard of its pool.
@@ -30,6 +30,17 @@ pub struct EveryShard;
 
 impl ShardOwnership for EveryShard {
     fn owns(&self, _rank_key: &str, _now: rtdb_store::register::Millis) -> bool { true }
+}
+
+/// The fixture runs no control process, so a register disposal it asks for stays unanswered and backs off.
+pub struct NoControlProcess;
+
+#[async_trait::async_trait]
+impl RegisterDisposal for NoControlProcess {
+    async fn dispose(&self, claimed: &rtdb_cell::due_queue::DueMarker) -> rtdb_value::error::Result<()> {
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell::errors::REGISTER_DISPOSAL_UNAVAILABLE,
+            format!("No control process answers {} in this fixture", claimed.key())))
+    }
 }
 pub(crate) use rtdb_cell::lifecycle::acts::{Created, LifecycleActs};
 pub(crate) use rtdb_cell::lifecycle::desk::IdClaim;
@@ -754,6 +765,7 @@ pub fn node(
         log: log.clone(),
         sources: Arc::new(NoSourceDuePort),
         work: pool_work,
+        disposal: Arc::new(NoControlProcess),
     }));
     let due_runner = Arc::new(DueRunner::new(DueRunnerParts {
         pool,

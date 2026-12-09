@@ -15,7 +15,7 @@ use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 use uuid::Uuid;
 
 use super::{
-    DueExecutor, FireOutcome, HeadFireState, LeaseReleaseOutcome, SourceProbeOutcome, UpstreamOutage,
+    DueExecutor, FireOutcome, RegisterDisposal, HeadFireState, LeaseReleaseOutcome, SourceProbeOutcome, UpstreamOutage,
     row_deadlines,
 };
 use crate::agent::disposal::DisposalRunner;
@@ -272,6 +272,9 @@ pub struct NodeDueParts {
     pub log: PoolLog,
     pub sources: Arc<dyn SourceDuePort>,
     pub work: Arc<dyn PoolDueWork>,
+    /// Where a claimed `register_disposal` invitation's registers are disposed: the control process
+    /// ([`super::ControlRegisterDisposal`]), whose role holds the cell-scope deletes a node's does not.
+    pub disposal: Arc<dyn RegisterDisposal>,
 }
 
 /// Passive node [`DueExecutor`] wired into [`DueRunner`](super::DueRunner).
@@ -283,6 +286,7 @@ pub struct NodeDueExecutor {
     log: PoolLog,
     sources: Arc<dyn SourceDuePort>,
     work: Arc<dyn PoolDueWork>,
+    disposal: Arc<dyn RegisterDisposal>,
 }
 
 impl NodeDueExecutor {
@@ -295,6 +299,7 @@ impl NodeDueExecutor {
             log: parts.log,
             sources: parts.sources,
             work: parts.work,
+            disposal: parts.disposal,
         }
     }
 
@@ -538,7 +543,7 @@ impl DueExecutor for NodeDueExecutor {
         }
     }
 
-    async fn dispose_registers(&self, marker: &crate::due_queue::DueMarker) -> Result<()> {
-        self.registers.fire_register_disposal(&self.cell, &self.pool, &marker.key()).await
+    async fn dispose_registers(&self, claimed: &crate::due_queue::DueMarker) -> Result<()> {
+        self.disposal.dispose(claimed).await
     }
 }

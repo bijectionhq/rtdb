@@ -12,7 +12,7 @@ use futures::{StreamExt, stream};
 use rtdb_effects::WallClock;
 use rtdb_format::census::CensusRegister;
 use rtdb_identity::Certified;
-use rtdb_store::register::{Cell, Db, Domain, Pool};
+use rtdb_store::register::{Cell, Db, Domain, NodeId, Pool};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
@@ -672,10 +672,13 @@ impl Handler for ControlHandler {
                 }
             }
             peer::Request::DisposeRegisters { key } => {
+                let (pool, node) = (Pool::new(peer.scope.pool()), NodeId::new(peer.node.to_string()));
+                let requester = crate::agent::disposal::DisposalRequester { pool: &pool, node: &node };
+                let now = crate::wall_millis(self.plane.wall.as_ref());
                 match self
                     .plane
                     .registers()
-                    .fire_register_disposal(&self.plane.control.cell, &Pool::new(peer.scope.pool()), &key)
+                    .fire_register_disposal(&self.plane.control.cell, &requester, &**self.plane.membership(), now, &key)
                     .await
                 {
                     Ok(()) => Answer::Done,

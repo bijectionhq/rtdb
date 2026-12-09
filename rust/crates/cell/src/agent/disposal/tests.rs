@@ -110,10 +110,11 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     assert_eq!(runner.dispose_until(ended).await.unwrap(), None);
     before.extend(keys(&store).await);
     let restarted = Registers::new(store.space().clone());
-    let work = restarted.timers().due(&pool, &retire.prefix(), 0, 10).await.unwrap().pop().unwrap();
-    assert_eq!(work.marker, retire);
-    restarted.fire_register_disposal(&cell, &pool, &retire.key()).await.unwrap();
-    restarted.timers().settle(&work).await.unwrap();
+    let node = rtdb_store::register::NodeId::new("n");
+    let claim = claimed(&restarted, &retire, &node).await;
+    let requester = DisposalRequester { pool: &pool, node: &node };
+    restarted.fire_register_disposal(&cell, &requester, &EveryOwner, 0, &claim.marker.key()).await.unwrap();
+    restarted.timers().settle(&claim).await.unwrap();
     let after = keys(&store).await;
     assert!(registers.control_records().quarantine(&cell, neighbour).await.unwrap().is_some());
     assert!(matches!(log.database(db.0).head().await.unwrap().value, Head::End { .. }));

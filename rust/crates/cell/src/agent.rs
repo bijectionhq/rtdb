@@ -24,7 +24,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     databases::{MemberWorkers, WriterDatabases, worker_client_tls},
-    due_runner::{DueRunner, DueRunnerConfig, DueRunnerParts, NoSourceDuePort, NodeDueExecutor, NodeDueParts, NodePoolDueWork},
+    due_runner::{ControlRegisterDisposal, DueRunner, DueRunnerConfig, DueRunnerParts, NoSourceDuePort, NodeDueExecutor, NodeDueParts, NodePoolDueWork},
     lifecycle::{
         Timing,
         acts::LifecycleActs,
@@ -50,6 +50,8 @@ use pool_acts::PoolActs;
 use residency::{JOB_BACKSTOP, LocalAttachments, Residency, ServingEnd};
 
 const DISPLACED_PARK_DEADLINE: Duration = Duration::from_secs(30);
+/// How long a node waits to reach one control replica before it tries the next.
+const CONTROL_DIAL: Duration = Duration::from_secs(2);
 
 /// Hook handed to [`MembershipAgent`] so a foreign-tag `Displaced` transition immediately stops
 /// node admission and parks every held database within the bounded deadline (Pass C §3.3, T25a).
@@ -383,6 +385,10 @@ impl Agent {
             worker_client_tls(&identity)?,
         ));
         let cell_id = rtdb_store::register::Cell::new(identity.scope().cell.to_string());
+        // A node's role cannot delete a disposed database's cell-scope registers; the control process disposes them.
+        let register_disposal = Arc::new(ControlRegisterDisposal::new(
+            registers.clone(), crate::peer::Dialer::new(identity.clone(), CONTROL_DIAL, Arc::clone(&wall))?, Arc::clone(&wall),
+        ));
         let membership_client = crate::membership::MembershipClient::new(cell_id.as_str(), identity.trust().clone())?;
         let log = logs.pools.of(&pool)?;
         let disposal = Arc::new(DisposalRunner::new(
@@ -431,6 +437,7 @@ impl Agent {
             log,
             sources: Arc::new(NoSourceDuePort),
             work: pool_work,
+            disposal: register_disposal,
         }));
         let due_runner = Arc::new(DueRunner::new(DueRunnerParts {
             pool,

@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use logkeeper_contract::Head;
 use rtdb_log::{KeeperTime, PoolLog, Verdict, WitnessedDeadline, log_error};
-use rtdb_store::{register::{Cell, Db, Domain, Millis, Pool}, directory::log_ended::LogEnded};
+use rtdb_store::{register::{Cell, Db, Domain, Millis, NodeId, Pool}, directory::log_ended::LogEnded};
 use {rtdb_effects::WallClock, rtdb_value::{coord::DatabaseId, error::Result, timestamp::Timestamp}};
 use rtdb_erasure::DisposalStep;
 
-use crate::{databases::WriterDatabases, due_queue::{DueKind, DueMarker}, registers::Registers};
+use crate::{databases::WriterDatabases, due_queue::{DueKind, DueMarker, Invitation}, due_runner::PoolShardOwners, registers::Registers};
 
 pub(crate) struct DisposalRunner {
     wall: Arc<dyn WallClock>,
@@ -210,12 +210,37 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
 
 const REGISTER_DISPOSAL_PAGE_SIZE: usize = 128;
 
+/// The node that asks the control process to dispose an invitation's registers, as its peer certificate names it.
+#[derive(Clone, Copy)]
+pub(crate) struct DisposalRequester<'a> {
+    pub pool: &'a Pool,
+    pub node: &'a NodeId,
+}
+
 impl Registers {
-    pub(crate) async fn fire_register_disposal(&self, cell: &Cell, pool: &Pool, key: &str) -> Result<()> {
+    /// The control process's side of register disposal (Pass C §3.6, T45): a node's role cannot delete the cell-scope
+    /// route, name index and name binding, so the node that claimed a `register_disposal` invitation asks the control
+    /// process, whose role can.
+    ///
+    /// The control process disposes for `requester` only while `requester` holds the claim on the invitation `key`
+    /// names, taken from a due-queue shard it ranks first for in `owners` at `now`: a node's request reaches exactly the
+    /// registers of a database whose disposal is due in a shard it owns. An invitation no longer armed was settled or
+    /// re-timed under another key, and the request does nothing.
+    pub(crate) async fn fire_register_disposal(
+        &self, cell: &Cell, requester: &DisposalRequester<'_>, owners: &dyn PoolShardOwners, now: Millis, key: &str,
+    ) -> Result<()> {
+        let DisposalRequester { pool, node } = *requester;
         let marker = DueMarker::parse(key)?;
         let db = marker.db().filter(|_| marker.kind == DueKind::RegisterDisposal && marker.pool == *pool)
             .ok_or_else(|| rtdb_value::error::Anomaly::from_code(crate::errors::REGISTER_DISPOSAL, "The invitation is outside the sender's pool"))?;
-        if !self.timers().armed(&marker).await? { return Ok(()); }
+        let claim = match self.timers().invitation(&marker).await? {
+            Invitation::Absent => return Ok(()),
+            Invitation::Armed { claim } => claim,
+        };
+        if !claim.is_some_and(|claim| claim.node == *node && owners.ranks_first(pool, node, &claim.shard.rank_key(pool), now)) {
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::REGISTER_DISPOSAL_NOT_OWNER,
+                format!("{node} holds no claim on {key} from a due shard of {pool} it owns")));
+        }
         if self.control_records().dropped(pool, db).await?.is_some() {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::REGISTER_DISPOSAL_PENDING, "The database's drop record is still retained"));
         }
@@ -298,6 +323,24 @@ fn the_retired_cell_disposal_queue_key_refuses_timer_decoding() {
     assert!(DueMarker::parse(key).is_err());
 }
 
+/// Test owners in which every node ranks first for every shard.
+#[cfg(test)]
+pub(super) struct EveryOwner;
+
+#[cfg(test)]
+impl PoolShardOwners for EveryOwner {
+    fn ranks_first(&self, _pool: &Pool, _node: &NodeId, _rank_key: &str, _now: Millis) -> bool { true }
+}
+
+/// Claims `marker`'s armed invitation for `by`, as a firing shard owner does, and returns the claim's successor.
+#[cfg(test)]
+pub(super) async fn claimed(registers: &Registers, marker: &DueMarker, by: &NodeId) -> crate::due_queue::DueWork {
+    let timers = registers.timers();
+    let work = timers.due(&marker.pool, &marker.prefix(), marker.at, 16).await.unwrap().into_iter()
+        .find(|work| work.marker == *marker).expect("the invitation is queued in its root shard");
+    timers.retime(&work, marker.at + 1_000, crate::due_queue::Attempt::Claim { by }).await.unwrap().expect("the claim wins")
+}
+
 #[cfg(test)]
 #[tokio::test]
 async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
@@ -310,6 +353,8 @@ async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
     let db = Db(uuid::Uuid::from_u128(1));
     let next = Db(uuid::Uuid::from_u128(2));
     let name = "orders";
+    let node_id = NodeId::new("n");
+    let requester = DisposalRequester { pool: &pool, node: &node_id };
     let records = node.control_records();
     records.index_name(&cell, db, &pool, name).await.unwrap();
     records.claim_route_for(&cell, name, &pool, Some(db), true).await.unwrap();
@@ -322,10 +367,14 @@ async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
         .map(|db| DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db))
         .find(|other| other.prefix() != disposal.prefix()).unwrap();
     timers.arm(&other, "node").await.unwrap();
+    let claim = claimed(&node, &disposal, &node_id).await;
+    let key = claim.marker.key();
     let drop = DropRecord { unreadable_by_micros: 10, origin: Default::default() };
     records.record_drop(&pool, db, &drop).await.unwrap();
-    assert!(node.fire_register_disposal(&cell, &pool, &disposal.key()).await.is_err());
-    assert!(node.fire_register_disposal(&cell, &Pool::new("other"), &disposal.key()).await.is_err());
+    assert!(node.fire_register_disposal(&cell, &requester, &EveryOwner, 0, &key).await.is_err());
+    let elsewhere = Pool::new("other");
+    let foreign = DisposalRequester { pool: &elsewhere, node: &node_id };
+    assert!(node.fire_register_disposal(&cell, &foreign, &EveryOwner, 0, &key).await.is_err());
     assert!(records.name(&pool, name).await.unwrap().is_some());
     records.forget_drop(&pool, db).await.unwrap();
     let stamp = records.read_route(&cell, name).await.unwrap().unwrap().value.stamp();
@@ -336,14 +385,69 @@ async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
     let replacement = records.read_route(&cell, name).await.unwrap().unwrap().tag;
 
     let control = Registers::new(space);
-    control.fire_register_disposal(&cell, &pool, &disposal.key()).await.unwrap();
-    control.fire_register_disposal(&cell, &pool, &disposal.key()).await.unwrap();
-    assert!(timers.armed(&disposal).await.unwrap());
-    timers.clear(&disposal).await.unwrap();
+    control.fire_register_disposal(&cell, &requester, &EveryOwner, 0, &key).await.unwrap();
+    control.fire_register_disposal(&cell, &requester, &EveryOwner, 0, &key).await.unwrap();
+    assert!(timers.armed(&claim.marker).await.unwrap(), "disposal leaves the claim to the firing node to settle");
+    timers.settle(&claim).await.unwrap();
     assert!(timers.armed(&other).await.unwrap());
     assert_eq!(records.read_route(&cell, name).await.unwrap().unwrap().tag, replacement);
     assert!(records.name(&pool, name).await.unwrap().is_none());
     assert!(records.named(&cell, db).await.unwrap().is_none());
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn register_disposal_refuses_a_node_that_does_not_hold_the_claim_from_a_shard_it_owns() {
+    use crate::records::{NameRecord, NamedRecord};
+
+    /// Owners in which exactly `node` ranks first, for exactly `rank_key`.
+    struct OwnerOf { node: NodeId, rank_key: String }
+
+    impl PoolShardOwners for OwnerOf {
+        fn ranks_first(&self, _pool: &Pool, node: &NodeId, rank_key: &str, _now: Millis) -> bool {
+            *node == self.node && rank_key == self.rank_key
+        }
+    }
+
+    let registers = Registers::in_memory();
+    let cell = Cell::new("c");
+    let pool = Pool::new("p");
+    let db = Db(uuid::Uuid::from_u128(1));
+    let name = "orders";
+    let records = registers.control_records();
+    records.index_name(&cell, db, &pool, name).await.unwrap();
+    records.claim_route_for(&cell, name, &pool, Some(db), true).await.unwrap();
+    records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
+    records.create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
+    let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
+    registers.timers().arm(&disposal, "node").await.unwrap();
+    let (owner, stranger) = (NodeId::new("owner"), NodeId::new("stranger"));
+    let as_owner = DisposalRequester { pool: &pool, node: &owner };
+    let as_stranger = DisposalRequester { pool: &pool, node: &stranger };
+    let not_owner = |result: Result<()>| {
+        assert_eq!(result.expect_err("refused").code, crate::errors::REGISTER_DISPOSAL_NOT_OWNER.name);
+    };
+
+    not_owner(registers.fire_register_disposal(&cell, &as_owner, &EveryOwner, 0, &disposal.key()).await);
+    let claim = claimed(&registers, &disposal, &owner).await;
+    let key = claim.marker.key();
+    let claimed_from = disposal.prefix();
+    let owns = OwnerOf { node: owner.clone(), rank_key: claimed_from.rank_key(&pool) };
+    not_owner(registers.fire_register_disposal(&cell, &as_stranger, &EveryOwner, 0, &key).await);
+    not_owner(registers.fire_register_disposal(&cell, &as_stranger, &owns, 0, &key).await);
+    let moved = OwnerOf { node: stranger.clone(), rank_key: claimed_from.rank_key(&pool) };
+    not_owner(registers.fire_register_disposal(&cell, &as_owner, &moved, 0, &key).await);
+    let elsewhere = crate::due_queue::DueShard::roots().into_iter().find(|shard| *shard != claimed_from).unwrap();
+    let other_shard = OwnerOf { node: owner.clone(), rank_key: elsewhere.rank_key(&pool) };
+    not_owner(registers.fire_register_disposal(&cell, &as_owner, &other_shard, 0, &key).await);
+    assert!(records.named(&cell, db).await.unwrap().is_some(), "a refused request disposes nothing");
+    assert!(records.name(&pool, name).await.unwrap().is_some());
+    assert!(records.read_route(&cell, name).await.unwrap().is_some());
+
+    registers.fire_register_disposal(&cell, &as_owner, &owns, 0, &key).await.unwrap();
+    assert!(records.named(&cell, db).await.unwrap().is_none());
+    assert!(records.name(&pool, name).await.unwrap().is_none());
+    assert!(records.read_route(&cell, name).await.unwrap().is_none());
 }
 
 #[cfg(test)]
