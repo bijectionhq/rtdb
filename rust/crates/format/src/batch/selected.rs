@@ -77,7 +77,7 @@ pub(super) fn column<E: EncodedEvent>(
         } else {
             format!("Value at row {row} does not belong to {logical:?}")
         };
-        Anomaly::incorrect("rtdb/column-type-mismatch", message)
+        Anomaly::from_code(rtdb_columnar::errors::COLUMN_TYPE_MISMATCH, message)
     };
     // Without room for the gather plan the caller takes its per-cell path, so a refusal yields `None`.
     enum Plan { Funded(Option<Arc<rtdb_budget::memory::MemoryReservation>>), Unfunded }
@@ -643,7 +643,7 @@ fn gather(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
                 };
                 ids.push(id);
                 offsets.push(i32::try_from(picks[position].len())
-                    .map_err(|_| Anomaly::incorrect("rtdb/union-offset-overflow", "Union child exceeds i32 offsets").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?);
+                    .map_err(|_| Anomaly::from_code(rtdb_columnar::errors::UNION_OFFSET_OVERFLOW, "Union child exceeds i32 offsets"))?);
                 picks[position].push(cell);
             }
             let mut values = Vec::with_capacity(legs.len());
@@ -683,7 +683,7 @@ fn gather(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
         }
         DataType::FixedSizeList(item, 2) if is_range(target) => {
             if cells.len() > i32::MAX as usize / 2 {
-                return Err(Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))));
+                return Err(Anomaly::from_code(rtdb_columnar::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets"));
             }
             // Range values store the endpoint integers verbatim and write them in the canonical UTC layout.
             let field = rtdb_columnar::to_field(item.name(), &range_endpoint_type())?;
@@ -738,7 +738,7 @@ fn gather(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
                         width.unwrap_or(0)
                     }
                 };
-                let overflow = || Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)));
+                let overflow = || Anomaly::from_code(rtdb_columnar::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets");
                 let offset = i32::try_from(added).map_err(|_| overflow())?;
                 length = length.checked_add(offset).ok_or_else(overflow)?;
                 if width.is_none() { offsets.push(length); }
@@ -758,7 +758,7 @@ fn gather(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
             if let DataType::Map(entries, sorted) = target.data_type() {
                 let child = child.as_struct();
                 if child.column(0).logical_null_count() != 0 {
-                    return Err(Anomaly::incorrect("rtdb/null-map-key", "Arrow map keys cannot be null"));
+                    return Err(Anomaly::from_code(rtdb_columnar::errors::NULL_MAP_KEY, "Arrow map keys cannot be null"));
                 }
                 let array = MapArray::try_new(Arc::clone(entries), OffsetBuffer::new(ScalarBuffer::from(offsets)),
                     child.clone(), valid.finish(), *sorted).map_err(rtdb_columnar::arrow_error)?;

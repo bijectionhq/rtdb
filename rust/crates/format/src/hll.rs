@@ -202,7 +202,7 @@ fn cell_hash(reader: &ColumnPresence<'_>, field: &Field, array: &dyn Array, row:
 }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect("rtdb.format/invalid-hll", error.to_string())
+    Anomaly::from_code(crate::errors::INVALID_HLL, error.to_string())
 }
 
 #[cfg(test)]

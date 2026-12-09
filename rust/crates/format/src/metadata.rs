@@ -1290,7 +1290,7 @@ fn required<'a>(fields: &'a StructFields<Value>, key: &str) -> Result<&'a Value>
 }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect("rtdb.format/invalid-trie-metadata", error.to_string())
+    Anomaly::from_code(crate::errors::INVALID_TRIE_METADATA, error.to_string())
 }
 
 #[cfg(test)]

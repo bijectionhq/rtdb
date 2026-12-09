@@ -174,7 +174,7 @@ impl BuildId {
 
     pub fn from_slice(bytes: &[u8]) -> Result<Self> {
         let raw: [u8; 16] = bytes.try_into()
-            .map_err(|_| Anomaly::incorrect("rtdb.format/invalid-build-id", "BuildId must be 16 bytes"))?;
+            .map_err(|_| Anomaly::from_code(crate::errors::INVALID_BUILD_ID, "BuildId must be 16 bytes"))?;
         Ok(Self(raw))
     }
 }
@@ -193,12 +193,12 @@ impl FromStr for BuildId {
 
     fn from_str(text: &str) -> Result<Self> {
         if text.len() != 32 || !text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
-            return Err(Anomaly::incorrect("rtdb.format/invalid-build-id", format!("Invalid BuildId hex: {text}")));
+            return Err(Anomaly::from_code(crate::errors::INVALID_BUILD_ID, format!("Invalid BuildId hex: {text}")));
         }
         let mut bytes = [0u8; 16];
         for (index, slot) in bytes.iter_mut().enumerate() {
             *slot = u8::from_str_radix(&text[2 * index..2 * index + 2], 16)
-                .map_err(|_| Anomaly::incorrect("rtdb.format/invalid-build-id", format!("Invalid BuildId hex: {text}")))?;
+                .map_err(|_| Anomaly::from_code(crate::errors::INVALID_BUILD_ID, format!("Invalid BuildId hex: {text}")))?;
         }
         Ok(Self(bytes))
     }
@@ -275,7 +275,7 @@ impl IndexDeclaration {
 
     pub fn validate_name(name: &str) -> Result<()> {
         if name.is_empty() || name.len() > 256 || !name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')) {
-            return Err(Anomaly::incorrect("rtdb.index/invalid-name", format!("Invalid index name: {name}")));
+            return Err(Anomaly::from_code(crate::errors::INVALID_NAME, format!("Invalid index name: {name}")));
         }
         Ok(())
     }

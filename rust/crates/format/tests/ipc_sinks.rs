@@ -388,7 +388,7 @@ fn inspection_must_acquire_a_guard_before_allocating_a_footer() {
     let result = inspect_file_reserved(&mut std::io::Cursor::new(bytes), |size| -> rtdb_value::error::Result<()> {
         assert!(size > 0);
         calls += 1;
-        Err(Anomaly::fault("test/reservation", "budget exhausted"))
+        Err(Anomaly::from_code(rtdb_value::error::Code::new("test/reservation", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "budget exhausted"))
     });
     assert_eq!(result.unwrap_err().code, "test/reservation");
     assert_eq!(calls, 1);

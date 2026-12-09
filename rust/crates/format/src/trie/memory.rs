@@ -17,7 +17,7 @@ pub struct TrieConfig { log_limit: usize, page_limit: usize }
 impl TrieConfig {
     pub fn new(log_limit: usize, page_limit: usize) -> Result<Self> {
         if log_limit == 0 || page_limit == 0 {
-            return Err(Anomaly::incorrect("rtdb/trie-limits", "Trie log and page limits must be positive"));
+            return Err(Anomaly::from_code(crate::errors::TRIE_LIMITS, "Trie log and page limits must be positive"));
         }
         Ok(Self { log_limit, page_limit })
     }
@@ -53,7 +53,7 @@ impl Leaf {
 
     /// Copies and orders rows in the caller's budget without consulting or populating the shared leaf cache.
     pub fn sorted_rows_in<R: IidReader + ?Sized>(&self, reader: &R, memory: &Arc<MemoryBudget>) -> Result<(Vec<u32>, Arc<MemoryReservation>)> {
-        let overflow = || Anomaly::incorrect("rtdb/trie-sort-allocation", "Trie sorting allocation exceeds addressable memory");
+        let overflow = || Anomaly::from_code(crate::errors::TRIE_SORT_ALLOCATION, "Trie sorting allocation exceeds addressable memory");
         let bytes = self.len().checked_mul(std::mem::size_of::<u32>()).and_then(|bytes| bytes.checked_add(256))
             .ok_or_else(overflow)?;
         let retained = memory.reserve(bytes)?;
@@ -136,7 +136,7 @@ impl MemoryHashTrie {
     /// Reader errors propagate.
     /// Validation stops with `rtdb/trie-root-path` at the first IID outside this root's path.
     pub fn add_range<R: IidReader + ?Sized>(&self, reader: &R, start: u32, count: u32) -> Result<Self> {
-        let end = start.checked_add(count).ok_or_else(|| Anomaly::incorrect("rtdb/trie-row-overflow", "Trie row range exceeds u32").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?;
+        let end = start.checked_add(count).ok_or_else(|| Anomaly::from_code(crate::errors::TRIE_ROW_OVERFLOW, "Trie row range exceeds u32"))?;
         self.add_rows(reader, start..end)
     }
 
@@ -157,7 +157,7 @@ impl MemoryHashTrie {
 
     fn validate_root(&self, iid: Iid) -> Result<()> {
         if !Bucketer::DEFAULT.contains(self.root.path(), iid)? {
-            return Err(Anomaly::incorrect("rtdb/trie-root-path", "Added IID lies outside the trie's root path"));
+            return Err(Anomaly::from_code(crate::errors::TRIE_ROOT_PATH, "Added IID lies outside the trie's root path"));
         }
         Ok(())
     }
@@ -233,7 +233,7 @@ fn insert_rows<R: IidReader + ?Sized>(
 fn insert_leaf<R: IidReader + ?Sized>(
     leaf: &Leaf, reader: &R, rows: impl ExactSizeIterator<Item = u32>, config: TrieConfig,
 ) -> Result<Arc<TrieNode>> {
-    let count = leaf.log.len().checked_add(rows.len()).ok_or_else(|| Anomaly::incorrect("rtdb/trie-size", "Trie pending row count overflow").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?;
+    let count = leaf.log.len().checked_add(rows.len()).ok_or_else(|| Anomaly::from_code(crate::errors::TRIE_SIZE, "Trie pending row count overflow"))?;
     let iid = |row| reader.iid(row).map(|iid| iid.0);
     if count > config.log_limit {
         let merged = merge_overflow_rows(&leaf.data, leaf.log.iter().copied(), rows, iid)?;
@@ -304,17 +304,17 @@ fn import<R: IidReader + ?Sized>(node: PersistedNode, path: Path, reader: &R) ->
         PersistedNode::Leaf(rows) => {
             for row in &rows {
                 if !Bucketer::DEFAULT.contains(&path, reader.iid(*row)?)? {
-                    return Err(Anomaly::incorrect("rtdb/trie-row-path", "Persisted row lies outside its trie path"));
+                    return Err(Anomaly::from_code(crate::errors::TRIE_ROW_PATH, "Persisted row lies outside its trie path"));
                 }
             }
             validate_persisted_order(&rows, |row| reader.iid(row).map(|iid| iid.0), || {
-                Anomaly::incorrect("rtdb/trie-row-order", "Persisted trie rows are out of IID/newest-first order")
+                Anomaly::from_code(crate::errors::TRIE_ROW_ORDER, "Persisted trie rows are out of IID/newest-first order")
             })?;
             Ok(Arc::new(TrieNode::Leaf(Leaf::new(path, rows.into(), Box::default()))))
         }
         PersistedNode::Branch(children) => {
             if children.len() != 4 || path.len() == Bucketer::DEFAULT.max_depth() {
-                return Err(Anomaly::incorrect("rtdb/trie-branch", "Persisted IID branch requires four children below maximum depth"));
+                return Err(Anomaly::from_code(crate::errors::TRIE_BRANCH, "Persisted IID branch requires four children below maximum depth"));
             }
             let mut nodes = std::array::from_fn(|_| None);
             for (bucket, child) in children.into_iter().enumerate() {

@@ -42,5 +42,5 @@ pub fn combine_hll_registers(left: &[u8], right: &[u8]) -> Result<Vec<u8>> {
 }
 
 fn invalid_hll(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect("rtdb.format/invalid-hll", error.to_string())
+    Anomaly::from_code(crate::errors::INVALID_HLL, error.to_string())
 }

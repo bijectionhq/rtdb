@@ -601,7 +601,7 @@ fn verify(bytes: &[u8], length: u32, digest: [u8; 32]) -> Result<()> {
 
 fn u32_at(bytes: &[u8], first: usize) -> u32 { u32::from_le_bytes(bytes[first..first + 4].try_into().expect("validated history layout")) }
 fn u64_at(bytes: &[u8], first: usize) -> u64 { u64::from_le_bytes(bytes[first..first + 8].try_into().expect("validated history layout")) }
-fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::fault("rtdb.format/entity-history", error.to_string()) }
+fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::ENTITY_HISTORY, error.to_string()) }
 
 #[test]
 fn history_range_reuses_authenticated_arrow_buffers() {

@@ -514,7 +514,7 @@ impl EncodedEvent for PageEvent {
 
 
 pub(crate) fn invalid(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect("rtdb.format/invalid-event-data", error.to_string())
+    Anomaly::from_code(crate::errors::INVALID_EVENT_DATA, error.to_string())
 }
 
 pub(crate) fn event_size() -> Anomaly { invalid("Event batch allocation exceeds addressable memory") }

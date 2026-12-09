@@ -31,11 +31,11 @@ impl RetainedBytes {
         Self::with_reserved_suffix(data, 0, reservation)
     }
     pub fn with_reserved_suffix(data: Vec<u8>, start: usize, reservation: Arc<MemoryReservation>) -> Result<Self> {
-        if data.capacity() > reservation.bytes() { return Err(Anomaly::fault("rtdb.tx/byte-reservation", "Encoded payload exceeds its reservation")); }
+        if data.capacity() > reservation.bytes() { return Err(Anomaly::from_code(crate::errors::BYTE_RESERVATION, "Encoded payload exceeds its reservation")); }
         Ok(Self { data: Bytes::from(data).slice(start..), _reservation: reservation })
     }
     pub fn from_retained(data: Bytes, reservation: Arc<MemoryReservation>) -> Result<Self> {
-        if data.len() > reservation.bytes() { return Err(Anomaly::fault("rtdb.tx/byte-reservation", "Encoded payload exceeds its reservation")); }
+        if data.len() > reservation.bytes() { return Err(Anomaly::from_code(crate::errors::BYTE_RESERVATION, "Encoded payload exceeds its reservation")); }
         Ok(Self { data, _reservation: reservation })
     }
 }
@@ -65,7 +65,7 @@ impl Output {
         let (capacity, reservation) = reserve_growth(&self.reservation, capacity, required)?;
         let additional = capacity - self.len();
         self.data.try_reserve_exact(additional)
-            .map_err(|error| Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)))?;
+            .map_err(|error| Anomaly::from_code(crate::errors::ALLOCATION_FAILED, error.to_string()))?;
         self.reservation = reservation;
         Ok(())
     }
@@ -171,7 +171,7 @@ impl Write for DigestOutput<'_> {
             };
             let count = (end - self.prefix.len()).min(bytes.len());
             self.prefix.try_reserve_exact(count).map_err(|error| {
-                io::Error::other(Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)))
+                io::Error::other(Anomaly::from_code(crate::errors::ALLOCATION_FAILED, error.to_string()))
             })?;
             let (prefix, rest) = bytes.split_at(count);
             self.prefix.extend_from_slice(prefix);
@@ -218,7 +218,7 @@ pub fn decode(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<Vec<FundedBat
 }
 
 fn overflow() -> Anomaly { invalid("IPC allocation bound exceeds address space") }
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.tx/invalid-ipc", message) }
+fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(rtdb_columnar::errors::INVALID_IPC, message) }
 
 #[cfg(test)]
 mod tests {

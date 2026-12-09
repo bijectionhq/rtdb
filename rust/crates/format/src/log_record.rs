@@ -64,7 +64,7 @@ fn decode<T: Message + Default>(header: &[u8], bytes: &[u8]) -> Result<T> {
 }
 
 pub(crate) fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::fault("rtdb.format/invalid-log-envelope", message)
+    Anomaly::from_code(crate::errors::INVALID_LOG_ENVELOPE, message)
 }
 
 #[cfg(test)]

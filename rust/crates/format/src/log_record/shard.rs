@@ -160,7 +160,7 @@ impl ShardRecord {
 
     /// The refusal a database of one stream gives this record, wherever it would write, replay or fold it.
     pub fn unsupported(&self) -> Anomaly {
-        Anomaly::unsupported(SHARD_RECORD_UNSUPPORTED, format!("A shard {} record is not supported at N = 1", self.name()))
+        Anomaly::from_code(crate::errors::SHARD_RECORD_UNSUPPORTED, format!("A shard {} record is not supported at N = 1", self.name()))
     }
 }
 

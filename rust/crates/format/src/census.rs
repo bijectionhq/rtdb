@@ -132,7 +132,7 @@ impl CensusRegister {
     }
 }
 
-fn invalid(message: &str) -> Anomaly { Anomaly::incorrect("rtdb.census/register", message) }
+fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::REGISTER, message) }
 
 #[cfg(test)]
 mod tests {

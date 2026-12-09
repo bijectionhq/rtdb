@@ -153,7 +153,7 @@ impl PageDirectory {
 
     pub fn verify(&self, page: usize, bytes: &[u8]) -> Result<()> {
         if self.digest(page)? != frame_digest([bytes]) {
-            return Err(Anomaly::fault("rtdb.format/frame-digest", "Arrow frame differs from its published digest"));
+            return Err(Anomaly::from_code(crate::errors::FRAME_DIGEST, "Arrow frame differs from its published digest"));
         }
         Ok(())
     }
@@ -200,7 +200,7 @@ fn allocation_bound(encoded_bytes: usize) -> Result<usize> {
 }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect("rtdb.format/page-directory", message.to_string())
+    Anomaly::from_code(crate::errors::PAGE_DIRECTORY, message.to_string())
 }
 
 #[cfg(test)]

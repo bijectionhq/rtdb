@@ -63,7 +63,7 @@ pub fn decode_time_basis(token: &str) -> Result<TimeBasis> {
 }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect("rtdb.value/invalid-basis", format!("Invalid basis: {error}"))
+    Anomaly::from_code(crate::errors::INVALID_BASIS, format!("Invalid basis: {error}"))
 }
 
 #[cfg(test)]

@@ -516,7 +516,7 @@ pub fn digest(bytes: &[u8]) -> PageDigest {
 }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::fault(COW_TREE_ERROR, message.to_string())
+    Anomaly::from_code(crate::errors::COW_TREE, message.to_string())
 }
 
 #[cfg(test)]

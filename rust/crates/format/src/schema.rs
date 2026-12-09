@@ -59,7 +59,7 @@ impl Framed {
 
     pub fn decode<T: Schema>(&self) -> Result<T> {
         if self.family != T::NAME {
-            return Err(Anomaly::incorrect("rtdb.history/wrong-family", format!(
+            return Err(Anomaly::from_code(crate::errors::WRONG_FAMILY, format!(
                 "Expected section family {}, received {}", T::NAME, self.family,
             )));
         }
@@ -76,7 +76,7 @@ impl Framed {
 pub const BEHIND_SCHEMA: &str = "rtdb.history/behind-schema";
 
 pub fn behind_schema(family: &str, schema: SchemaId) -> Anomaly {
-    Anomaly::unsupported(BEHIND_SCHEMA, format!(
+    Anomaly::from_code(crate::errors::BEHIND_SCHEMA, format!(
         "This node cannot read schema {:02x?} for {family}", schema.0,
     )).with_context("family", family.into())
       .with_context("schema", format!("{:02x?}", schema.0).into())

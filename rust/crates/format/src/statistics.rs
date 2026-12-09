@@ -224,9 +224,7 @@ fn write_column(field: &Field, array: &dyn Array, root: bool, blooms: Blooms, ma
         statistics.flavours.insert("bytes".into(), Flavour::Bytes(statistics.bloom, statistics.byte_bounds));
     }
     let index = i32::try_from(output.len()).map_err(invalid)?;
-    let index = index.checked_add(base).ok_or_else(|| Anomaly::incorrect(
-        "rtdb.format/invalid-trie-metadata", "Metadata child index overflow",
-    ))?;
+    let index = index.checked_add(base).ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_TRIE_METADATA, "Metadata child index overflow"))?;
     output.push(ColumnSummary { name: field.name().clone(), root, count, flavours: statistics.flavours });
     Ok(index)
 }
@@ -504,7 +502,7 @@ fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, blooms:
         DataType::Time32(_) | DataType::Time64(_) => "times-of-day",
         DataType::Duration(_) => "durations",
         DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 | DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64 | DataType::Float16 | DataType::Float32 | DataType::Float64 | DataType::Decimal32(_, _) | DataType::Decimal64(_, _) | DataType::Decimal128(_, _) | DataType::Decimal256(_, _) => "numbers",
-        _ => return Err(Anomaly::unsupported("rtdb.format/metadata-flavour", format!("Unsupported column metadata type: {:?}", field.data_type()))),
+        _ => return Err(Anomaly::from_code(crate::errors::METADATA_FLAVOUR, format!("Unsupported column metadata type: {:?}", field.data_type()))),
     };
     let bounds = statistics.numeric.entry(group).or_insert((f64::INFINITY, f64::NEG_INFINITY));
     let cells = numeric_cells(array);
@@ -586,7 +584,7 @@ fn numeric_cells(array: &dyn Array) -> Option<Box<dyn Fn(usize) -> f64 + '_>> {
 }
 
 fn downcast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_ref().ok_or_else(|| invalid("Metadata array and field disagree")) }
-fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.format/invalid-column-metadata", error.to_string()) }
+fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_COLUMN_METADATA, error.to_string()) }
 
 #[cfg(test)]
 mod tests {

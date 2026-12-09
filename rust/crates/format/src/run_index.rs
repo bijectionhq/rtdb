@@ -27,7 +27,7 @@ impl RunIndexRef {
     pub fn verify_prefix(&self, bytes: &[u8], length: u64) -> Result<()> {
         self.validate_length(length)?;
         if bytes.len() != self.prefix_length as usize {
-            return Err(Anomaly::fault("rtdb.format/run-index-prefix", "Run index prefix differs from its publication"));
+            return Err(Anomaly::from_code(crate::errors::RUN_INDEX_PREFIX, "Run index prefix differs from its publication"));
         }
         Ok(())
     }
@@ -260,5 +260,5 @@ fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
 fn take_u32(bytes: &mut &[u8]) -> Result<u32> { Ok(u32::from_le_bytes(take(bytes)?)) }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect("rtdb.format/run-index", error.to_string())
+    Anomaly::from_code(crate::errors::RUN_INDEX, error.to_string())
 }

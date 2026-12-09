@@ -19,7 +19,7 @@ macro_rules! named_by_artefact_id {
 named_by_artefact_id!(crate::trie::proto::ArtefactRecord);
 
 fn invalid_key(value: &str) -> Anomaly {
-    Anomaly::incorrect("rtdb.format/invalid-key", format!("Invalid storage key: {value}"))
+    Anomaly::from_code(rtdb_columnar::errors::INVALID_KEY, format!("Invalid storage key: {value}"))
 }
 
 /// The owner of a record on `trie`'s entry: the trie, or its partition group for a group-scoped record.
@@ -27,7 +27,7 @@ pub fn artefact_owner(trie: &TrieKey, record: &crate::trie::proto::ArtefactRecor
     match record.scope() {
         crate::trie::proto::ArtefactScope::Trie => Ok(ArtefactOwner::Trie(trie.clone())),
         crate::trie::proto::ArtefactScope::PartGroup => trie.part_group().map(ArtefactOwner::Group)
-            .ok_or_else(|| Anomaly::incorrect("rtdb.format/invalid-artefact-scope", format!("Trie {trie} belongs to no partition group"))),
+            .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_ARTEFACT_SCOPE, format!("Trie {trie} belongs to no partition group"))),
         crate::trie::proto::ArtefactScope::Pack => {
             if record.pack_members.len() > ArtefactPack::MAX_MEMBERS { return Err(invalid_key("artefact pack members")); }
             let members = record.pack_members.iter().map(|key| key.parse()).collect::<Result<Vec<_>>>()?;

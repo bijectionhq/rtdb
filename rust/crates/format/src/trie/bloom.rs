@@ -76,7 +76,7 @@ impl Bloom {
 }
 
 fn invalid(message: &str) -> Anomaly {
-    Anomaly::incorrect("rtdb.trie/invalid-iid-filter", message)
+    Anomaly::from_code(crate::errors::INVALID_IID_FILTER, message)
 }
 
 #[cfg(test)]

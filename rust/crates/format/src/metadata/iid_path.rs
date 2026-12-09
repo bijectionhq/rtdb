@@ -2,7 +2,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::Iid};
 
 pub fn path_range(path: &[u8]) -> Result<(Iid, Iid)> {
     if path.len() > MAX_IID_DEPTH || path.iter().any(|bucket| *bucket > 3) {
-        return Err(Anomaly::incorrect("rtdb.query/iid-path", "Trie path exceeds 64 base-four buckets"));
+        return Err(Anomaly::from_code(crate::errors::IID_PATH, "Trie path exceeds 64 base-four buckets"));
     }
     let mut lower = [0u8; 16];
     let mut upper = [u8::MAX; 16];

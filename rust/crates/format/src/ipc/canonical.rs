@@ -100,10 +100,7 @@ pub(super) fn write_pages<W: Write, P: Borrow<RecordBatch>>(
         let page = page?;
         let page: &RecordBatch = page.borrow();
         if page.schema_ref().as_ref() != schema {
-            return Err(Anomaly::incorrect(
-                "rtdb.format/arrow-schema",
-                "Arrow page schema differs from its declared stream schema",
-            ));
+            return Err(Anomaly::from_code(crate::errors::ARROW_SCHEMA, "Arrow page schema differs from its declared stream schema"));
         }
         for (field, column) in schema.fields().iter().zip(page.columns()) {
             body.column(field, &column.to_data(), column.null_count())?;
@@ -148,10 +145,7 @@ impl<W: Write> FileWriter<W> {
 
     pub(super) fn validate_batch(&self, page: &RecordBatch) -> Result<()> {
         if page.schema_ref().as_ref() != &self.schema {
-            return Err(Anomaly::incorrect(
-                "rtdb.format/arrow-schema",
-                "Arrow page schema differs from its declared stream schema",
-            ));
+            return Err(Anomaly::from_code(crate::errors::ARROW_SCHEMA, "Arrow page schema differs from its declared stream schema"));
         }
         Ok(())
     }
@@ -171,10 +165,7 @@ impl<W: Write> FileWriter<W> {
         body_length: i64,
     ) -> Result<()> {
         if schema != &self.schema {
-            return Err(Anomaly::incorrect(
-                "rtdb.format/arrow-schema",
-                "Prepared Arrow page schema differs from its file schema",
-            ));
+            return Err(Anomaly::from_code(crate::errors::ARROW_SCHEMA, "Prepared Arrow page schema differs from its file schema"));
         }
         self.sink.write_all(frame).map_err(io_error)?;
         self.record_block(metadata_length, body_length)
@@ -237,10 +228,7 @@ pub(super) fn encode_padded_record_batch(schema: &Schema, page: &RecordBatch, me
         usize::try_from(body_length).map_err(invalid)?,
     );
     if body.length > body_length || metadata.len() + 8 > metadata_end || metadata_end % 8 != 0 {
-        return Err(Anomaly::fault(
-            "rtdb.format/patched-page-outgrown",
-            "A patched page does not fit the block it replaces",
-        ));
+        return Err(Anomaly::from_code(crate::errors::PATCHED_PAGE_OUTGROWN, "A patched page does not fit the block it replaces"));
     }
     let mut block = Vec::with_capacity(metadata_end + body_end);
     block.extend_from_slice(&(-1i32).to_le_bytes());
@@ -333,10 +321,7 @@ fn validate_schema(schema: &Schema) -> Result<()> {
         decimal_field_parameters(field).map(drop)
     }
     if schema.metadata().keys().any(|key| reserved(key)) {
-        return Err(Anomaly::unsupported(
-            "rtdb.format/decimal-metadata",
-            "Decimal annotation belongs to a field",
-        ));
+        return Err(Anomaly::from_code(crate::errors::DECIMAL_METADATA, "Decimal annotation belongs to a field"));
     }
     for field in schema.fields() {
         validate(field)?;

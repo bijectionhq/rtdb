@@ -31,7 +31,7 @@ pub fn schema_declarations(
 }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect("rtdb.format/invalid-catalog", error.to_string())
+    Anomaly::from_code(crate::errors::INVALID_CATALOG, error.to_string())
 }
 
 pub mod entry;

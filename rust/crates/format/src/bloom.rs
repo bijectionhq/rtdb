@@ -313,7 +313,7 @@ fn byte_hashes(value: &Value, seed: StatsSeed) -> Result<(i32, i32)> {
         Value::Keyword(value) => value.as_str().as_bytes(),
         Value::Binary(value) | Value::FixedSizeBinary(value) => value,
         Value::Uuid(value) => value,
-        _ => return Err(Anomaly::unsupported("rtdb.format/non-byte-bloom", "Persisted column Bloom metadata supports byte-backed values")),
+        _ => return Err(Anomaly::from_code(crate::errors::NON_BYTE_BLOOM, "Persisted column Bloom metadata supports byte-backed values")),
     };
     Ok(hash_bytes(bytes, seed))
 }
@@ -334,7 +334,7 @@ pub fn from_column(field: &Field, array: &dyn Array, seed: StatsSeed) -> Result<
 }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect("rtdb.format/invalid-bloom", error.to_string())
+    Anomaly::from_code(crate::errors::INVALID_BLOOM, error.to_string())
 }
 
 #[cfg(test)]

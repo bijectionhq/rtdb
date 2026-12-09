@@ -1,0 +1,187 @@
+//! The codes this crate raises, each bound to its kind at declaration.
+
+use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, Kind, LimitKind};
+
+pub const REGISTER: Code = Code::new(
+    "rtdb.census/register",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const ARROW_SCHEMA: Code = Code::new(
+    "rtdb.format/arrow-schema",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const COL_META_FLOAT_PRECISION: Code = Code::new(
+    "rtdb.format/col-meta-float-precision",
+    Kind::Unsupported,
+);
+pub const COL_META_TYPE: Code = Code::new(
+    "rtdb.format/col-meta-type",
+    Kind::Unsupported,
+);
+pub const COL_META_UNSIGNED_INT: Code = Code::new(
+    "rtdb.format/col-meta-unsigned-int",
+    Kind::Unsupported,
+);
+pub const DECIMAL_METADATA: Code = Code::new(
+    "rtdb.format/decimal-metadata",
+    Kind::Unsupported,
+);
+pub const ENTITY_HISTORY: Code = Code::new(
+    "rtdb.format/entity-history",
+    Kind::Fault(FaultKind::Internal),
+);
+pub const FRAME_DIGEST: Code = Code::new(
+    "rtdb.format/frame-digest",
+    Kind::Fault(FaultKind::Internal),
+);
+pub const INVALID_ARTEFACT_SCOPE: Code = Code::new(
+    "rtdb.format/invalid-artefact-scope",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_BLOOM: Code = Code::new(
+    "rtdb.format/invalid-bloom",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_BUILD_ID: Code = Code::new(
+    "rtdb.format/invalid-build-id",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_CATALOG: Code = Code::new(
+    "rtdb.format/invalid-catalog",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_COLUMN_METADATA: Code = Code::new(
+    "rtdb.format/invalid-column-metadata",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_EVENT_DATA: Code = Code::new(
+    "rtdb.format/invalid-event-data",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_HLL: Code = Code::new(
+    "rtdb.format/invalid-hll",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_LOG_ENVELOPE: Code = Code::new(
+    "rtdb.format/invalid-log-envelope",
+    Kind::Fault(FaultKind::Internal),
+);
+pub const INVALID_MEMORY_TRIE: Code = Code::new(
+    "rtdb.format/invalid-memory-trie",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_TRIE_METADATA: Code = Code::new(
+    "rtdb.format/invalid-trie-metadata",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const METADATA_FLAVOUR: Code = Code::new(
+    "rtdb.format/metadata-flavour",
+    Kind::Unsupported,
+);
+pub const NON_BYTE_BLOOM: Code = Code::new(
+    "rtdb.format/non-byte-bloom",
+    Kind::Unsupported,
+);
+pub const PAGE_DIRECTORY: Code = Code::new(
+    "rtdb.format/page-directory",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const PATCHED_PAGE_OUTGROWN: Code = Code::new(
+    "rtdb.format/patched-page-outgrown",
+    Kind::Fault(FaultKind::Internal),
+);
+pub const RUN_INDEX: Code = Code::new(
+    "rtdb.format/run-index",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const RUN_INDEX_PREFIX: Code = Code::new(
+    "rtdb.format/run-index-prefix",
+    Kind::Fault(FaultKind::Internal),
+);
+pub const TERM_SEQUENCE_OVERFLOW: Code = Code::new(
+    "rtdb.format/term-sequence-overflow",
+    Kind::Fault(FaultKind::Internal),
+);
+pub const WRONG_FAMILY: Code = Code::new(
+    "rtdb.history/wrong-family",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_NAME: Code = Code::new(
+    "rtdb.index/invalid-name",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const FRAGMENT_DECODE: Code = Code::new(
+    "rtdb.query/fragment-decode",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const FRAGMENT_ENCODE: Code = Code::new(
+    "rtdb.query/fragment-encode",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const IID_PATH: Code = Code::new(
+    "rtdb.query/iid-path",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_IID_FILTER: Code = Code::new(
+    "rtdb.trie/invalid-iid-filter",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const BYTE_RESERVATION: Code = Code::new(
+    "rtdb.tx/byte-reservation",
+    Kind::Fault(FaultKind::Internal),
+);
+pub const INVALID_BASIS: Code = Code::new(
+    "rtdb.value/invalid-basis",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const ALLOCATION_FAILED: Code = Code::new(
+    "rtdb/allocation-failed",
+    Kind::Busy(BusyKind::ResourceExhausted),
+);
+pub const TRIE_BRANCH: Code = Code::new(
+    "rtdb/trie-branch",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const TRIE_DEPTH: Code = Code::new(
+    "rtdb/trie-depth",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const TRIE_LEVEL_BITS: Code = Code::new(
+    "rtdb/trie-level-bits",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const TRIE_LIMITS: Code = Code::new(
+    "rtdb/trie-limits",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const TRIE_PATH: Code = Code::new(
+    "rtdb/trie-path",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const TRIE_ROOT_PATH: Code = Code::new(
+    "rtdb/trie-root-path",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const TRIE_ROW_ORDER: Code = Code::new(
+    "rtdb/trie-row-order",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const TRIE_ROW_OVERFLOW: Code = Code::new(
+    "rtdb/trie-row-overflow",
+    Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)),
+);
+pub const TRIE_ROW_PATH: Code = Code::new(
+    "rtdb/trie-row-path",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const TRIE_SIZE: Code = Code::new(
+    "rtdb/trie-size",
+    Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)),
+);
+pub const TRIE_SORT_ALLOCATION: Code = Code::new(
+    "rtdb/trie-sort-allocation",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const BEHIND_SCHEMA: Code = Code::new(crate::schema::BEHIND_SCHEMA, Kind::Unsupported);
+pub const COW_TREE: Code = Code::new(crate::cow_page::COW_TREE_ERROR, Kind::Fault(FaultKind::Internal));
+pub const SHARD_RECORD_UNSUPPORTED: Code = Code::new(crate::log_record::shard::SHARD_RECORD_UNSUPPORTED, Kind::Unsupported);

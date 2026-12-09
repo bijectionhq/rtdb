@@ -1196,7 +1196,7 @@ fn put_columns<E: EncodedEvent>(
     memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<ArrayRef> {
     if documents.iter().any(|doc| !doc.put_within(&fields)) {
-        return Err(Anomaly::incorrect("rtdb/column-type-mismatch", "Document has a field outside its declared layout"));
+        return Err(Anomaly::from_code(rtdb_columnar::errors::COLUMN_TYPE_MISMATCH, "Document has a field outside its declared layout"));
     }
     let mut schema = Vec::with_capacity(fields.len());
     let mut columns = Vec::with_capacity(fields.len());

@@ -4,7 +4,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::Iid};
 use serde::{Deserialize, Serialize};
 
 pub(crate) fn invalid_bucket_depth() -> Anomaly {
-    Anomaly::incorrect("rtdb/trie-depth", "IID bucketing exceeds 128 bits")
+    Anomaly::from_code(crate::errors::TRIE_DEPTH, "IID bucketing exceeds 128 bits")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,7 +15,7 @@ impl Bucketer {
 
     pub fn new(level_bits: u8) -> Result<Self> {
         if matches!(level_bits, 2 | 4 | 8) { Ok(Self { level_bits }) }
-        else { Err(Anomaly::incorrect("rtdb/trie-level-bits", "Trie levels consume 2, 4, or 8 bits")) }
+        else { Err(Anomaly::from_code(crate::errors::TRIE_LEVEL_BITS, "Trie levels consume 2, 4, or 8 bits")) }
     }
 
     pub fn width(self) -> usize { 1usize << self.level_bits }
@@ -70,7 +70,7 @@ impl Bucketer {
 
     pub fn validate(self, path: &Path) -> Result<()> {
         if path.len() <= self.max_depth() && path.0.iter().all(|bucket| (*bucket as usize) < self.width()) { Ok(()) }
-        else { Err(Anomaly::incorrect("rtdb/trie-path", "Trie path contains an invalid bucket or exceeds IID length")) }
+        else { Err(Anomaly::from_code(crate::errors::TRIE_PATH, "Trie path contains an invalid bucket or exceeds IID length")) }
     }
 }
 

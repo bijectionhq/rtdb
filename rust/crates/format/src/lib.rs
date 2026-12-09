@@ -44,4 +44,5 @@ pub use batch_ipc::{FragmentBytes, decode_batches, decode_batches_observed, enco
 mod batch_ipc_contract;
 pub mod schema;
 pub mod system_column;
+pub mod errors;
 pub use system_column::{Addressability, Bound, DmlAdmissibility, EventKind, IdentityKind, Period, ProtectedKind, SystemColumn, SystemColumnClass};

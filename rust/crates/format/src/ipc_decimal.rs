@@ -20,7 +20,7 @@ impl DecimalSchema {
     }
     pub fn validate_batch(&self, batch: &arrow_array::RecordBatch) -> Result<()> {
         if batch.schema().as_ref() != self.native.as_ref() {
-            return Err(Anomaly::incorrect("rtdb.format/arrow-schema", "Arrow page schema differs from its declared stream schema"));
+            return Err(Anomaly::from_code(crate::errors::ARROW_SCHEMA, "Arrow page schema differs from its declared stream schema"));
         }
         Ok(())
     }
@@ -126,4 +126,4 @@ fn apply(bytes: &mut [u8], patches: &[(usize, i32)]) -> Result<()> {
     Ok(())
 }
 fn reserved(key: &str) -> bool { matches!(key, INTERNAL_DECIMAL_PRECISION_KEY | INTERNAL_DECIMAL_SCALE_KEY) }
-fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::unsupported("rtdb.format/decimal-metadata", message.to_string()) }
+fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::DECIMAL_METADATA, message.to_string()) }

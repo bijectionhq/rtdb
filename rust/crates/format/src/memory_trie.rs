@@ -58,7 +58,7 @@ fn decode_node(node: pb::HashTrieNode, depth: usize) -> Result<Option<PersistedN
 }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect("rtdb.format/invalid-memory-trie", error.to_string())
+    Anomaly::from_code(crate::errors::INVALID_MEMORY_TRIE, error.to_string())
 }
 
 #[cfg(test)]

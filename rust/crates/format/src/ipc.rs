@@ -30,7 +30,7 @@ use read::{block_message, ipc_body_aligned, read_block};
 const STREAM_ALIGNMENT: usize = 8;
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect("rtdb.format/invalid-arrow", error.to_string())
+    Anomaly::from_code(rtdb_columnar::errors::INVALID_ARROW, error.to_string())
 }
 
 fn read_error(error: std::io::Error) -> Anomaly {

@@ -185,7 +185,7 @@ mod tests {
     fn vector_type_context_projects_without_losing_its_transit_identity() {
         let form = TypeForm::Set(vec![TypeForm::Keyword("utf8"), TypeForm::Keyword("i64")]);
         let code = "rtdb.query-operators/incomparable-min-max-types";
-        let error = Anomaly::incorrect(code, format!("Incomparable types in min/max aggregate: #xt/type {form}"))
+        let error = Anomaly::from_code(rtdb_value::error::Code::new(code, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), format!("Incomparable types in min/max aggregate: #xt/type {form}"))
             .with_context("from-type", vector_type_data(&form).unwrap());
 
         let bytes = serde_json::to_vec(&error).unwrap();
@@ -202,7 +202,7 @@ mod tests {
             {"$transit/type":"tagged","tag":"rtdb/type","value":null},
             {"$transit/type":"tagged","tag":"further/type","value":true}
         ]);
-        let error = Anomaly::incorrect("test/legacy", "legacy context").with_context("legacy", legacy.clone());
+        let error = Anomaly::from_code(rtdb_value::error::Code::new("test/legacy", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "legacy context").with_context("legacy", legacy.clone());
         assert_eq!(serde_json::to_value(JsonAnomaly::from(&error)).unwrap()["data"]["legacy"], legacy);
     }
 
@@ -221,7 +221,7 @@ mod tests {
         let names = (0..2048).map(|index| format!("f{index}")).collect::<Vec<_>>();
         let fields = names.iter().map(|name| (TypeForm::Text(name), TypeForm::Keyword("i64"))).collect();
         let form = TypeForm::Vector(vec![TypeForm::Keyword("struct"), TypeForm::Map(fields)]);
-        let error = Anomaly::incorrect("test/limits", "typed context").with_context("from-type", vector_type_data(&form).unwrap());
+        let error = Anomaly::from_code(rtdb_value::error::Code::new("test/limits", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "typed context").with_context("from-type", vector_type_data(&form).unwrap());
         let mut writer = Limited { remaining: 4096, reached: 0 };
         let error = serde_json::to_writer(&mut writer, &JsonAnomaly::from(&error)).unwrap_err();
         assert!(error.to_string().contains("diagnostic byte limit"));

@@ -7,12 +7,12 @@ use arrow_schema::{ArrowError, DataType, Field as ArrowField, Schema as ArrowSch
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use crate::ipc::{OwnedStream, RecordSpans};
-use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
+use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, logical::LogicalType};
 
 use rtdb_columnar::{Column, ColumnBatch, FundedBatch, compact_arrow_rows, fragment_column, nested_layout, pack_evaluated_column, size_error, stable_read_layout};
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
+    Anomaly::from_code(code, message.to_string())
 }
 
 mod slice;
@@ -28,7 +28,7 @@ fn wire_field(position: usize, field: &ArrowField, logical: Option<&LogicalType>
     metadata.insert(COLUMN_KEY.into(), "arrow".into());
     metadata.insert(NAME_KEY.into(), field.name().clone());
     if let Some(logical) = logical {
-        metadata.insert(LOGICAL_KEY.into(), serde_json::to_string(logical).map_err(|error| invalid("fragment-encode", error))?);
+        metadata.insert(LOGICAL_KEY.into(), serde_json::to_string(logical).map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?);
     }
     Ok(Arc::new(field.clone().with_name(format!("c{position}")).with_metadata(metadata)))
 }
@@ -141,13 +141,13 @@ fn append_frame(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudg
 
 fn fragment_io(error: io::Error) -> Anomaly {
     error.get_ref().and_then(|cause| cause.downcast_ref::<Anomaly>()).cloned()
-        .unwrap_or_else(|| invalid("fragment-encode", error))
+        .unwrap_or_else(|| invalid(crate::errors::FRAGMENT_ENCODE, error))
 }
 
 fn fragment_arrow_error(error: ArrowError) -> Anomaly {
     match error {
         ArrowError::IoError(_, error) => fragment_io(error),
-        error => invalid("fragment-encode", error),
+        error => invalid(crate::errors::FRAGMENT_ENCODE, error),
     }
 }
 
@@ -191,14 +191,14 @@ fn encode_frame(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudg
                     (array, field, logical, None)
                 }
             }
-            _ => return Err(invalid("fragment-encode", "Fragment column lacks its packed Arrow vector")),
+            _ => return Err(invalid(crate::errors::FRAGMENT_ENCODE, "Fragment column lacks its packed Arrow vector")),
         };
         fields.push(wire_field(position, &field, logical.as_ref())?);
         arrays.push(array);
         slice_bodies.push(body);
     }
     let schema = Arc::new(ArrowSchema::new(fields));
-    let record = RecordBatch::try_new_with_options(Arc::clone(&schema), arrays, &RecordBatchOptions::new().with_row_count(Some(rows.len()))).map_err(|error| invalid("fragment-encode", error))?;
+    let record = RecordBatch::try_new_with_options(Arc::clone(&schema), arrays, &RecordBatchOptions::new().with_row_count(Some(rows.len()))).map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?;
     let options = IpcWriteOptions::try_new(IPC_ALIGNMENT, false, MetadataVersion::V5).map_err(fragment_arrow_error)?;
     if try_write_spanned_frame(&record, &options, memory, out)? { return Ok(()); }
 
@@ -206,10 +206,10 @@ fn encode_frame(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudg
     let scratch = record.columns().iter().zip(slice_bodies).try_fold(schema_bound, |bound, (array, body)| {
         let bytes = match body {
             Some(bytes) => bytes,
-            None => array.to_data().get_slice_memory_size().map_err(|error| invalid("fragment-encode", error))?,
+            None => array.to_data().get_slice_memory_size().map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?,
         };
         bytes.checked_mul(4).and_then(|bytes| bound.checked_add(bytes))
-            .ok_or_else(|| invalid("fragment-encode", "IPC allocation bound overflow"))
+            .ok_or_else(|| invalid(crate::errors::FRAGMENT_ENCODE, "IPC allocation bound overflow"))
     })?;
     let _encoding = memory.reserve(scratch)?;
     let prefix = out.bytes.len();
@@ -225,7 +225,7 @@ fn encode_frame(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudg
     }
     out.write_all(&IPC_END).map_err(fragment_io)?;
     let start = prefix + 8;
-    let bytes = u64::try_from(out.bytes.len() - start).map_err(|error| invalid("fragment-encode", error))?;
+    let bytes = u64::try_from(out.bytes.len() - start).map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?;
     out.bytes[prefix..start].copy_from_slice(&bytes.to_be_bytes());
     Ok(())
 }
@@ -234,18 +234,18 @@ fn try_write_spanned_frame(record: &RecordBatch, options: &IpcWriteOptions, memo
     out: &mut FragmentBytes,
 ) -> Result<bool> {
     let Some(spans) = RecordSpans::exact(record, IPC_ALIGNMENT, memory)? else { return Ok(false); };
-    let (metadata, body) = spans.framed_metadata().map_err(|error| invalid("fragment-encode", error))?;
+    let (metadata, body) = spans.framed_metadata().map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?;
     let mut schema = Vec::new();
     let message = crate::ipc::encode_schema_message(
         record.schema_ref(), &mut DictionaryTracker::new(false), options,
     )?;
     write_message(&mut schema, message, options).map_err(fragment_arrow_error)?;
 
-    let overflow = || invalid("fragment-encode", "Fragment byte length overflow");
+    let overflow = || invalid(crate::errors::FRAGMENT_ENCODE, "Fragment byte length overflow");
     let length = schema.len().checked_add(metadata.len())
         .and_then(|length| length.checked_add(body))
         .and_then(|length| length.checked_add(IPC_END.len())).ok_or_else(overflow)?;
-    let prefix = u64::try_from(length).map_err(|error| invalid("fragment-encode", error))?.to_be_bytes();
+    let prefix = u64::try_from(length).map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?.to_be_bytes();
     out.reserve_append(length.checked_add(prefix.len()).ok_or_else(overflow)?).map_err(fragment_io)?;
     out.write_all(&prefix).map_err(fragment_io)?;
     out.write_all(&schema).map_err(fragment_io)?;
@@ -266,12 +266,12 @@ pub fn decode_batches_observed(bytes: Buffer, memory: &Arc<MemoryBudget>, observ
 
 fn decode_fragment_frames(mut rest: Buffer, memory: &Arc<MemoryBudget>, retain: bool,
     mut observe: impl FnMut(&RecordBatch)) -> Result<Vec<ColumnBatch>> {
-    let malformed = |message: &str| invalid("fragment-decode", message);
+    let malformed = |message: &str| invalid(crate::errors::FRAGMENT_DECODE, message);
     let mut batches = Vec::new();
     while !rest.is_empty() {
         let (length, tail) = rest.as_slice().split_first_chunk::<8>()
             .ok_or_else(|| malformed("A fragment frame is truncated"))?;
-        let length = usize::try_from(u64::from_be_bytes(*length)).map_err(|error| invalid("fragment-decode", error))?;
+        let length = usize::try_from(u64::from_be_bytes(*length)).map_err(|error| invalid(crate::errors::FRAGMENT_DECODE, error))?;
         if tail.len() < length { return Err(malformed("A fragment frame is truncated")); }
         let frame = rest.slice_with_length(8, length);
         rest.advance(8 + length);
@@ -295,7 +295,7 @@ fn decode_retained_fragment(frame: Buffer, memory: &Arc<MemoryBudget>, batches: 
 }
 
 fn fragment_decode_error(error: Anomaly) -> Anomaly {
-    if error.code == "rtdb.format/invalid-arrow" { invalid("fragment-decode", error) } else { error }
+    if matches!(error.kind, Kind::Incorrect(IncorrectKind::Invalid)) { invalid(crate::errors::FRAGMENT_DECODE, error) } else { error }
 }
 
 fn decode_copied_fragment(frame: &[u8], memory: &Arc<MemoryBudget>, batches: &mut Vec<ColumnBatch>) -> Result<()> {
@@ -307,7 +307,7 @@ fn decode_copied_fragment(frame: &[u8], memory: &Arc<MemoryBudget>, batches: &mu
 }
 
 fn decode_fragment_batch(page: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<ColumnBatch> {
-    let malformed = |message: &str| invalid("fragment-decode", message);
+    let malformed = |message: &str| invalid(crate::errors::FRAGMENT_DECODE, message);
     let overflow = || malformed("Fragment column metadata exceeds addressable memory");
     let record = page.as_record_batch();
     let backing = page_backing(&page);
@@ -334,7 +334,7 @@ fn decode_fragment_batch(page: FundedBatch, memory: &Arc<MemoryBudget>) -> Resul
         metadata.remove(COLUMN_KEY);
         let name = metadata.remove(NAME_KEY).expect("The fragment column has a name");
         let logical = metadata.remove(LOGICAL_KEY).map(|logical| serde_json::from_str::<LogicalType>(&logical))
-            .transpose().map_err(|error| invalid("fragment-decode", error))?;
+            .transpose().map_err(|error| invalid(crate::errors::FRAGMENT_DECODE, error))?;
         let field = Arc::new(field.as_ref().clone().with_name(name).with_metadata(metadata));
         let backing = if nested { size_of::<Arc<MemoryReservation>>() } else { 0 };
         let bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?.checked_add(field.size())
