@@ -38,4 +38,6 @@ A read names the least cut it must see (`ReadRequest.min_cut`) and is answered a
 The follower folds the same head a writer does, visibility history included, so it serves every database.
 `rtdb-cell::followers::Followers` (Monitor Object) holds a process's followed databases, one replica per database shared by its readers, at most `AdmissionOptions::max_followed`, dropping the least recently read first.
 A replica follows the one writer segment it opened on: once a successor fences that segment, or when it opened on a parked database, it ends, and the next read follows the database afresh from its current head.
+`rtdb-cell::pool_reads::PoolReads` (Passive Object) is a pool member's reads of databases it may not write: the name's `name/` binding, the tenant's provisioned access, the birth feed key a capability must cover, and the `Followers` that serve them.
+It reads no seat: a followed reader's scope check (`ReaderScope`) holds the pool and the database's own log, and checks the caller's capability pool and, for a call bound to a writer epoch, the epoch and `Standing` the head names now, so a node and a follower process admit the same reads.
 

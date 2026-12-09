@@ -111,6 +111,11 @@ impl CellLogs {
         self.database_log(Arc::new(self.handle(OBSERVER)), db_id)
     }
 
+    /// The pool's log as a process that writes none of its databases holds it.
+    pub fn observer_pool(&self) -> rtdb_log::PoolLog {
+        rtdb_log::PoolLog::new(Arc::new(self.handle(OBSERVER)), self.verifier(), self.limits, Self::scope())
+    }
+
     pub fn keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
         rtdb_log::KeeperTime::new(&self.observer(db_id))
     }

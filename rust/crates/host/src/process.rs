@@ -255,10 +255,11 @@ impl rtdb_data_api::AdapterIngress for PoolAdapter {
 
     async fn reader(&self, name: &str, principal: &rtdb_auth::Principal) -> Result<Arc<rtdb_session::serving::Attachment>> {
         let agent = self.agent()?;
-        let db_id = agent.residency().admit_adapter_database(name, principal.user_id()).await?;
-        let feed_key = agent.residency().adapter_feed_key(db_id).await?;
+        let reads = agent.residency().reads();
+        let db_id = reads.admit(name, principal.user_id()).await?;
+        let feed_key = reads.feed_key(db_id).await?;
         Ok(Arc::new(
-            rtdb_session::serving::Attachment::new(agent.residency().adapter_reader(db_id).await?, Arc::clone(&self.memory))
+            rtdb_session::serving::Attachment::new(reads.reader(db_id).await?, Arc::clone(&self.memory))
                 .with_capability_scope(self.pool.clone(), feed_key),
         ))
     }
@@ -268,7 +269,7 @@ impl rtdb_data_api::AdapterIngress for PoolAdapter {
         purpose: rtdb_data_api::WriterPurpose,
     ) -> Result<rtdb_data_api::WriterTarget> {
         let agent = self.agent()?;
-        let db_id = agent.residency().admit_adapter_database(name, principal.user_id()).await?;
+        let db_id = agent.residency().reads().admit(name, principal.user_id()).await?;
         use rtdb_data_api::{WriterPurpose, WriterTarget};
         let origin = if origin.relayed {
             AdapterOrigin::Relay

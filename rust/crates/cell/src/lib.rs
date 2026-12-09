@@ -63,6 +63,7 @@ pub use adapter_lifecycle::{ErasureState, PurgeEvidence, StoreSurface, SurfaceLi
 mod local_catalog;
 pub use local_catalog::{LocalAttachment, LocalCatalog, LocalCatalogDriver, LocalPlacement, PlacedOpenPermit, OpenDatabases, PlacementAt, PlacementToken, Reopen};
 pub mod followers;
+pub mod pool_reads;
 pub mod peer;
 pub mod peer_protocol;
 pub(crate) mod rank;

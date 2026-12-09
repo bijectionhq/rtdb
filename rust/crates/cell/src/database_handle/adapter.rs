@@ -1,10 +1,8 @@
-use std::sync::Arc;
+use logkeeper_contract::{Head, Refusal};
+use rtdb_log::{DatabaseLog, PoolLog, log_error};
+use rtdb_store::register::{Db, Pool};
+use rtdb_writer::DatabaseOpener;
 
-use logkeeper_contract::Head;
-use rtdb_log::log_error;
-use rtdb_store::register::Db;
-
-use crate::{databases::WriterDatabases, lifecycle::seats::Seats};
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
     rtdb_tx::{adapter_request::{AdapterHandoff, AdapterReceipt, AdapterWriter, Submit, SubmitSeal}},
@@ -13,45 +11,50 @@ use {
 
 use super::DatabaseHandle;
 
-/// The scope check of an adapter reader opened on a database this node does not write: the head it reads, the
-/// `Standing` its annex commits, and the writer epoch it names.
+/// The scope check of a followed reader of a database the reading process does not write: the pool the caller's
+/// capability names, the head the database's own log reads now, the `Standing` its annex commits, and the writer epoch
+/// it names. It reads only the database's log, never a seat, so a node and a follower check alike.
 pub(super) struct ReaderScope {
-    seats: Arc<Seats>,
-    db: Db,
+    pool: Pool,
+    log: DatabaseLog,
 }
 
 impl ReaderScope {
     async fn check(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
-        if pool.is_some_and(|pool| pool != self.seats.pool().as_str()) {
+        if pool.is_some_and(|pool| pool != self.pool.as_str()) {
             return Err(Anomaly::from_code(rtdb_writer::errors::WORKLOAD_GRANT, "The workload grant names a different writer pool"));
         }
-        let observed = self.seats.observe(self.db).await?.ok_or_else(|| Anomaly::gone("The database does not exist"))?;
+        let observed = match self.log.observe_head().await {
+            Ok(observed) => observed,
+            Err(Refusal::NotFound) => return Err(Anomaly::gone("The database does not exist")),
+            Err(error) => return Err(log_error(error)),
+        };
+        rtdb_log::checked_head(&self.log, &observed.head.value)?;
         if matches!(observed.head.value, Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }) {
             return Err(Anomaly::ended());
         }
         if matches!(observed.head.value, Head::End { .. }) {
             return Err(Anomaly::gone("The database has ended"));
         }
-        let log = self.seats.pool_log().database(self.db.0);
         let control = rtdb_log::DatabaseLog::control_annex(&observed.head).map_err(log_error)?;
-        crate::standing::Standing::decode(&control)?.require_reader_scope(&log.db, observed.writer_epoch, writer_epoch)
+        crate::standing::Standing::decode(&control)?.require_reader_scope(&self.log.db, observed.writer_epoch, writer_epoch)
     }
 }
 
-/// Follows `db_id` for adapter reads from its current head, with the scope check its reads run.
+/// Follows `db_id` of `pool` for adapter reads from its current head in `log`, opened through `opener`, with the scope
+/// check its reads run.
 pub async fn open_adapter_reader(
-    seats: &Arc<Seats>, databases: &dyn WriterDatabases, db_id: rtdb_value::coord::DatabaseId,
+    pool: &Pool, log: &PoolLog, opener: &DatabaseOpener, db_id: rtdb_value::coord::DatabaseId,
 ) -> Result<DatabaseHandle> {
     let db = Db(db_id.uuid());
-    let log = seats.pool_log().database(db.0);
-    let head = log.head().await.map_err(log_error)?;
-    rtdb_log::checked_head(&log, &head.value)?;
+    let read = log.database(db.0);
+    let head = read.head().await.map_err(log_error)?;
+    rtdb_log::checked_head(&read, &head.value)?;
     let control = rtdb_log::DatabaseLog::control_annex(&head).map_err(log_error)?;
     crate::standing::Standing::decode(&control)?.require_unquarantined(db)?;
-    let opener = databases.opener();
     let buffers = opener.buffers();
-    let database = opener.reader_at_head(log, head, buffers.object_store().as_ref(), None).await?;
-    DatabaseHandle::followed(database, Some(ReaderScope { seats: Arc::clone(seats), db })).await
+    let database = opener.reader_at_head(read, head, buffers.object_store().as_ref(), None).await?;
+    DatabaseHandle::followed(database, Some(ReaderScope { pool: pool.clone(), log: log.database(db.0) })).await
 }
 
 impl DatabaseHandle {

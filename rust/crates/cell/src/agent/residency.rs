@@ -283,8 +283,8 @@ pub struct Residency {
     sources: Arc<dyn SourceRuntime>,
     attachments: Arc<dyn LocalAttachments>,
     holdings: Mutex<Tenancies>,
-    /// The databases this node follows to serve pool reads of databases it does not write.
-    followers: crate::followers::Followers,
+    /// This node's pool reads: the databases it follows to serve reads of databases it does not write.
+    reads: crate::pool_reads::PoolReads,
     rescheduled: Notify,
     admission: Admission,
     cover_failures: AtomicU64,
@@ -315,10 +315,13 @@ impl Residency {
         options: &AgentOptions,
     ) -> Self {
         let admission = Admission::new(options.admission, Arc::clone(&monotonic));
+        let reads = crate::pool_reads::PoolReads::new(crate::pool_reads::PoolReadsParts {
+            cell: seats.cell().clone(), pool: seats.pool().clone(), registers: seats.registers().clone(),
+            log: seats.pool_log().clone(), opener: databases.opener().clone(), max_followed: options.admission.max_followed,
+        });
         Self {
-            me, monotonic, acts, seats, presence, standing, databases, jobs, sources, attachments,
+            me, monotonic, acts, seats, presence, standing, databases, jobs, sources, attachments, reads,
             holdings: Default::default(),
-            followers: crate::followers::Followers::new(options.admission.max_followed),
             rescheduled: Notify::new(),
             admission,
             cover_failures: AtomicU64::new(0),
@@ -368,40 +371,11 @@ impl Residency {
         Ok(Some(InUse { residency: self.me.clone(), db_id, attachment: entered? }))
     }
 
-    pub async fn admit_adapter_database(
-        &self, name: &str, user: Option<&str>,
-    ) -> Result<DatabaseId> {
-        let db_id = self.seats.registers().control_records().name(self.seats.pool(), name).await?
-            .and_then(|name| name.value.serving()).map(|db| DatabaseId::from(db.0))
-            .ok_or_else(|| Anomaly::gone("The pool has no binding for this database"))?;
-        if self.tenant_access(Db(db_id.uuid())).await?.is_some_and(|access| !access.admits(user)) {
-            return Err(Anomaly::from_code(crate::errors::ADAPTER_ACCESS, "This principal cannot access the database"));
-        }
-        Ok(db_id)
-    }
-
-    /// The birth feed key of `db_id`, which a feed-key capability must cover to reach it.
-    pub async fn adapter_feed_key(&self, db_id: DatabaseId) -> Result<Vec<u8>> {
-        let db = Db(db_id.uuid());
-        let named = self.seats.registers().control_records().named(self.seats.cell(), db).await?
-            .ok_or_else(|| Anomaly::gone("The pool has no binding for this database"))?;
-        Ok(rtdb_log::feed_key::at_birth(&named.value.feed_key, db_id.uuid()))
-    }
-
-    /// The followed handle a pool read of `db_id` is served from: one replica per database, shared by every read of
-    /// it here, which follows the database's log for as long as reads keep it among this node's followed databases.
-    pub async fn adapter_reader(&self, db_id: DatabaseId) -> Result<Arc<DatabaseHandle>> {
-        self.followers.follow(db_id, || crate::database_handle::open_adapter_reader(&self.seats, self.databases.as_ref(), db_id)).await
-    }
+    /// This node's pool reads of databases it may not write.
+    pub fn reads(&self) -> &crate::pool_reads::PoolReads { &self.reads }
 
     async fn tenant_access(&self, db: Db) -> Result<Option<crate::records::TenantAccess>> {
-        use crate::records::{NameRecord, TenantAccess};
-        let records = self.seats.registers().control_records();
-        let Some(named) = records.binding(self.seats.cell(), db).await? else { return Ok(None); };
-        let Some(provisioned) = named.provisioned else { return Ok(None); };
-        let bound = records.name(self.seats.pool(), &named.name).await?
-            .and_then(|name| NameRecord::serving(&name.value)) == Some(db);
-        Ok(Some(if bound { provisioned.access } else { TenantAccess::Hidden }))
+        self.reads.tenant_access(db).await
     }
 
     /// Wakes `db_id` here for `kind`: node admission, then the seat (`LifecycleActs::wake`, whose seat report lands

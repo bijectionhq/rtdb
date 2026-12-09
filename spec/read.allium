@@ -231,7 +231,11 @@ entity FollowedRead {
     -- The follower folds the same head a writer does, visibility history included, so it serves every database.
     -- A replica follows the one writer segment it opened on: once a successor fences that segment, or when it opened on
     -- a parked database, it ends, and the next read follows the database afresh from its current head.
+    -- A followed read is admitted under the caller's capability scope: the capability's pool, its coverage of the
+    -- database, and, for a call bound to a writer epoch, the epoch and Standing the database's own head names now.
+    -- The check reads only the database's log, never a seat, so a process that seats no writer admits the same reads.
     min_cut: Integer
+    scope_read_a_seat: Boolean
     applied_cut: Integer
     answered_cut: Integer?
     refused_basis_ahead: Boolean
@@ -244,6 +248,10 @@ entity FollowedRead {
 
     invariant BehindRefusesBasisAhead {
         applied_cut < min_cut implies (answered_cut == null and refused_basis_ahead)
+    }
+
+    invariant ScopeWithoutSeats {
+        not scope_read_a_seat
     }
 
     invariant EveryDatabaseFollowed {
