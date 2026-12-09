@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_format::log_record::shard::ShardId;
+use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_value::id::Place;
 
 use super::rng::Rng;
@@ -46,6 +46,11 @@ impl Span {
         let width = top - u64::from(self.start);
         if width < 2 { return None; }
         Some(self.start + 1 + rng.below(width - 1) as u32)
+    }
+
+    /// The span as the `Place` record names it.
+    pub fn range(self) -> PlaceRange {
+        PlaceRange::Prefixes { start: self.start.to_be_bytes(), end: self.end.map(u32::to_be_bytes) }
     }
 }
 

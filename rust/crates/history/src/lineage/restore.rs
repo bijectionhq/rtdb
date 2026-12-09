@@ -117,7 +117,7 @@ impl TryFrom<proto::Restored> for Restored {
                 .ok_or_else(|| invalid("A kept fork requires a 16-byte child database id"))?;
             let name = kept.name.filter(|name| !name.is_empty())
                 .ok_or_else(|| invalid("A kept fork requires a non-empty name"))?;
-            Ok(KeptFork { child, name })
+            Ok::<_, Anomaly>(KeptFork { child, name })
         }).transpose()?;
         let scope_change = restored.scope_change.map(decode_scope).transpose()?;
         Ok(Self {

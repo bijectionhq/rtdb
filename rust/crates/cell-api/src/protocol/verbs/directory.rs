@@ -223,11 +223,11 @@ pub(crate) fn restorable_floors_request(request: &proto::RestorableFloorsRequest
 pub(crate) fn restorable_floors_reply(database_id: &[u8], floors: &proto::RestorableFloors) -> Result<(), Status> {
     use proto::incarnation::Opened;
     let invalid = || internal("invalid adapter restorable floors");
-    let ours = |cut: Option<&proto::Cut>| cut.filter(|cut| cut.database_id.as_ref() == database_id).ok_or_else(invalid);
-    let database = ours(floors.database_floor.as_ref())?.position;
+    let ours = |cut: Option<&proto::Cut>| cut.filter(|cut| cut.database_id.as_ref() == database_id).map(|cut| cut.position).ok_or_else(invalid);
+    let database = ours(floors.database_floor.as_ref())?;
     let (live, retired) = floors.incarnations.split_first().ok_or_else(invalid)?;
     let opened = |entry: &proto::IncarnationFloor| -> Result<Option<u64>, Status> {
-        if ours(entry.floor.as_ref())?.position > database { return Err(invalid()); }
+        if ours(entry.floor.as_ref())? > database { return Err(invalid()); }
         match entry.incarnation.as_ref().and_then(|incarnation| incarnation.opened.as_ref()) {
             Some(Opened::Birth(_)) => Ok(None),
             Some(Opened::RestoredAt(marker)) if *marker > 0 => Ok(Some(*marker)),
@@ -238,7 +238,7 @@ pub(crate) fn restorable_floors_reply(database_id: &[u8], floors: &proto::Restor
     let mut newer = opened(live)?;
     for entry in retired {
         let retirement = entry.retired.as_ref().ok_or_else(invalid)?;
-        let cap = ours(retirement.cap.as_ref())?.position;
+        let cap = ours(retirement.cap.as_ref())?;
         if newer != Some(retirement.marker) || cap >= retirement.marker { return Err(invalid()); }
         newer = opened(entry)?;
         if newer.is_some_and(|marker| marker >= retirement.marker) { return Err(invalid()); }

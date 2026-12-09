@@ -160,6 +160,10 @@ pub struct BoundedAdd {
     pub expires: Option<i64>,
 }
 
+impl BoundedAdd {
+    fn cell(&self) -> (&TableName, &[u8], &str) { (&self.table, &self.id, &self.column) }
+}
+
 /// A standing legal hold an erase copies its versions into `sys.held` under.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Hold {

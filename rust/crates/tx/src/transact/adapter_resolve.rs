@@ -342,7 +342,7 @@ fn covered(
     let time = view.cut.system_time;
     submit.defined_tables().into_iter().filter_map(|table| definitions.get(&table).map(|defined| (table, defined)))
         .flat_map(|(table, defined)| {
-            let generation = view.meta().definitions().definition_at(&table.table_ref(), time).map_or(0, |definition| definition.generation);
+            let generation = view.meta().definition_at(&table.table_ref(), time).map_or(0, |definition| definition.generation);
             defined.staged.iter().filter_map(move |index| {
                 let projection = crate::typed::derive::projection(&index.kind)?;
                 let key = SectionKey { table: table.table_ref(), identity: projection.identity(), generation };

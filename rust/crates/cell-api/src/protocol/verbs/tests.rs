@@ -1485,7 +1485,7 @@ async fn two_interests_with_different_authority_on_one_stream_each_read_under_th
     };
     assert!(matches!(refusal_of(refusal), Reason::Forbidden(_)));
     let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected a page") };
-    assert_eq!((page.after, page.through), (4, Some(cut(6))), "the page read again without it starts at the feed's position");
+    assert_eq!((page.after, page.through.as_ref()), (4, Some(&cut(6))), "the page read again without it starts at the feed's position");
     assert_eq!(interests_of(&page), [2], "the writer's interest goes on under its own authority");
 }
 
@@ -1544,7 +1544,7 @@ async fn a_renewal_keeps_the_interest_and_the_feed_position() {
     register_as(&commands, 1, at_home(), b"short");
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 1, after: 2, .. })));
     let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected a page") };
-    assert_eq!((page.after, page.through, interests_of(&page)), (2, Some(cut(4)), vec![1]));
+    assert_eq!((page.after, page.through.as_ref(), interests_of(&page)), (2, Some(&cut(4)), vec![1]));
     renew(&commands, 1, b"long");
     assert_eq!(next_outcome(&mut replies).await, Outcome::Renewed(proto::InterestRenewed { id: 1, lapses_at_micros: Some(1_000) }));
     renew(&commands, 1, b"unknown");
@@ -1561,7 +1561,7 @@ async fn a_renewal_keeps_the_interest_and_the_feed_position() {
     assert!(poll!(replies.next()).is_pending(), "the renewed interest no longer lapses at its first leaf's expiry");
     backend.head.send_replace(6);
     let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected a page") };
-    assert_eq!((page.after, page.through, interests_of(&page)), (4, Some(cut(6)), vec![1]), "the renewed interest keeps the feed's position");
+    assert_eq!((page.after, page.through.as_ref(), interests_of(&page)), (4, Some(&cut(6)), vec![1]), "the renewed interest keeps the feed's position");
     assert!(backend.reads().iter().all(|(after, _)| [2, 4, 6].contains(after)), "no read goes back before the renewal");
     backend.now.send_replace(1_000);
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Ended(proto::InterestEnded { id: 1, .. })));
@@ -1658,6 +1658,7 @@ fn adapter_grouped_fallback_rejects_empty_and_duplicate_counter_cells() {
         min: 0,
         max: 10,
         overflow: proto::Overflow::Refuse.into(),
+        expires_at_micros: None,
     };
     let valid = |adds| {
         let mut request = submit(52);
@@ -3116,7 +3117,7 @@ fn a_submit_erases_only_iff_its_lowered_branches_have_a_mutation_every_one_an_er
     assert!(!asks(Vec::new(), guarded(vec![delete()])), "an alternative that deletes, with no primary mutation");
     let add = proto::BoundedAdd {
         table: Some(items()), place: Bytes::from_static(b"public"), id: Bytes::from_static(b"a"), column: "count".into(),
-        delta: 1, min: 0, max: 10, overflow: proto::Overflow::Refuse.into(),
+        delta: 1, min: 0, max: 10, overflow: proto::Overflow::Refuse.into(), expires_at_micros: None,
     };
     let adds = Some(proto::Alternative {
         condition: Some(proto::alternative::Condition::Adds(proto::BoundedAddGroup { adds: vec![add] })), on_false: vec![erase()],

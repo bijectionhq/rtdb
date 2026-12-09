@@ -134,7 +134,8 @@ pub async fn flush_cut(
         let store = stores.publication(table);
         let mut file = write_l0(live, part, through, &store, memory, seed, &mut names).await?;
         // The table's index sections, frozen with its rows, are written beside its file and sealed with it (wave 46 I1).
-        file.sections = write_sections(frozen.sections(table).map(|(key, head)| (key, head.section())), &store, &mut names).await?;
+        let sections: Vec<_> = frozen.sections(table).map(|(key, head)| (key.clone(), head.section())).collect();
+        file.sections = write_sections(sections, &store, &mut names).await?;
         let publication = Publication {
             table_oid,
             // Planned at the catalog position of the cut's own record, which at one stream is the version `through`.
@@ -293,8 +294,8 @@ pub(crate) async fn write_l0(
 /// Writes each index section beside the file it is published with (wave 46 I1, `dev/architecture/index.md`): one opaque
 /// object each, named under the cut's fresh names and recorded in the file's descriptor under its projection identity
 /// and table generation. A section with no entry is written too: the file then provably holds none of the index's.
-pub(crate) async fn write_sections<'a>(
-    sections: impl IntoIterator<Item = (&'a SectionKey, Section)>, store: &Arc<UnitStore>, names: &mut FreshNames,
+pub(crate) async fn write_sections(
+    sections: Vec<(SectionKey, Section)>, store: &Arc<UnitStore>, names: &mut FreshNames,
 ) -> Result<Vec<publication::IndexSection>> {
     let mut written = Vec::new();
     for (key, section) in sections {

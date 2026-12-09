@@ -20,9 +20,8 @@ use std::{collections::BTreeMap, io, sync::{Arc, Mutex}};
 
 use rtdb_cell::peer::{Answer, Dialer, Request, Transport};
 use rtdb_edge::relay::{ShardPorts, ShardSession};
-use rtdb_format::log_record::shard::ShardId;
 use rtdb_identity::{Certified, PoolRole};
-use rtdb_shard_api::{CallerRole, Dial, Duplex, serve_connection};
+use rtdb_shard_api::{CallerRole, Dial, Duplex, ShardId, serve_connection};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use rtdb_writer::{WriterHandle, shard::HomeEndpoint};
 

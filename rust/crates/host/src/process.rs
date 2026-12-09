@@ -267,6 +267,7 @@ struct NodeSettings {
     history_policy: rtdb_cell::records::HistoryPolicy,
     /// The pool's limits, published with its membership headroom as its envelope.
     pool_limits: rtdb_cell::pool_envelope::PoolLimits,
+    shard_home: ShardHome,
 }
 
 #[derive(Debug)]
@@ -399,7 +400,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     let settings = NodeSettings {
         effects, identity, registers, logs: logs.lifecycle_logs(), heads, standing, configuration, allocation_limit_bytes, memory,
         peer, client, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, sources, agent, history_policy,
-        pool_limits,
+        pool_limits, shard_home,
     };
     let (handle, mut driver) = node(settings, domain).await?;
     let cancellation = driver.cancellation();
@@ -584,7 +585,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
     // SHARD-v2 R4: the shard peer front is built only where the node serves home to remote shards; a node of databases of
     // one shard, and a node whose shards all run in process, builds none and listens on nothing for it.
-    let shard_front = match shard_home {
+    let shard_front = match settings.shard_home {
         ShardHome::Local => None,
         ShardHome::Remote => Some(Arc::new(crate::shard_front::ShardFront::new())),
     };

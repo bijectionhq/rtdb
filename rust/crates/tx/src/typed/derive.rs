@@ -399,7 +399,7 @@ impl Projections for TypedProjections {
         let time = head.cut().system_time;
         let keys = definitions.values().flat_map(|defined| {
             let table = defined.def.table.table_ref();
-            let generation = head.meta.definitions().definition_at(&table, time).map_or(0, |definition| definition.generation);
+            let generation = head.meta.definition_at(&table, time).map_or(0, |definition| definition.generation);
             maintained_keys(defined, generation).map(|(.., key)| key).collect::<Vec<_>>()
         }).collect();
         Ok(Maintained { keys, derivation: Box::new(TypedDerivation { definitions }) })

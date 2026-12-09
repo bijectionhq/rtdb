@@ -1076,7 +1076,7 @@ mod tests {
         assert!(IndexHead::is_control(HistoryFloorRaised::NAME));
         let head = DbHead::genesis([1; 16]).fold_control(&raise(5, 50), 7).unwrap();
         assert_eq!(head.raised_floor(), Some(RaisedFloor { position: 5, time: Timestamp(50) }));
-        assert_eq!(head.fold_control(&raise(4, 60), 8).unwrap_err().code, crate::errors::HISTORY_FLOOR_LOWERED.name);
+        assert_eq!(head.fold_control(&raise(4, 60), 8).unwrap_err().code.name, crate::errors::HISTORY_FLOOR_LOWERED.name);
         let restored = DbHead::restore(&head.snapshots().unwrap(), &crate::catalog::roots::host_inventory()).unwrap();
         assert_eq!(restored.raised_floor(), head.raised_floor(), "a root image carries the raised floor");
     }

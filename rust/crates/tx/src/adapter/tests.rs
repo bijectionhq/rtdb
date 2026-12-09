@@ -232,7 +232,7 @@ fn added(view: &View, add: BoundedAdd) -> Row {
 #[test]
 fn an_add_onto_an_expired_unswept_row_starts_from_zero_on_a_fresh_row() {
     let row = added(&holding(counter_row(4, Some(110))), counter(1, Some(200)));
-    assert_eq!(row.columns, [("balance".to_owned(), Value::Int64(1))].into(), "nothing of the expired row survives");
+    assert_eq!(row.columns, BTreeMap::from([("balance".to_owned(), Value::Int64(1))]), "nothing of the expired row survives");
     assert_eq!(row.expires, Some(200));
     let live = added(&holding(counter_row(4, Some(130))), counter(1, Some(200)));
     assert_eq!(live.columns.get("balance"), Some(&Value::Int64(5)), "a row live at the commit continues its count");

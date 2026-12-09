@@ -1,6 +1,6 @@
 use prost::Message;
 use rtdb_cell::head_access::{PendingRowDuesError, PendingRowPosition, SealedChangesError};
-use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredDuePosition, FiredKey, FiredRow, FiredSelection, Pool, RowDeadlineTimer, RowRange};
+use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredDueGate, FiredDuePosition, FiredKey, FiredRow, FiredSelection, HeadAccess, Pool, RowDeadlineTimer, RowRange};
 use rtdb_session::feeds::ExpiredRestore;
 use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
@@ -180,17 +180,26 @@ impl BoundHeads {
         let resume = request.continuation.as_deref().map(|bytes| decode_fired_cursor(bytes, &binding)).transpose()?;
         let limit = if request.limit == 0 { 64 } else { request.limit as usize };
         let now = watch.wall.now();
-        let mut readable = std::collections::BTreeMap::new();
-        let admits = async |db: Db| -> rtdb_value::error::Result<bool> {
-            if let Some(&known) = readable.get(&db) { return Ok(known); }
-            let birth_key = self.heads.access.birth_feed_key(db.0).await?;
-            let reads = match birth_key.as_deref() {
-                Some(birth_key) => capability.rights_on(AccessTarget::FeedOf { id: *db.0.as_bytes(), birth_key }, now)?.contains(Right::Read),
-                None => false,
-            };
-            readable.insert(db, reads);
-            Ok(reads)
-        };
+        struct CapabilityGate<'a> {
+            access: &'a HeadAccess,
+            capability: &'a rtdb_trust::trust_roots::AdmittedCapability,
+            now: rtdb_effects::WallTime,
+            readable: std::collections::BTreeMap<Db, bool>,
+        }
+        #[async_trait::async_trait]
+        impl FiredDueGate for CapabilityGate<'_> {
+            async fn admits(&mut self, db: Db) -> rtdb_value::error::Result<bool> {
+                if let Some(&known) = self.readable.get(&db) { return Ok(known); }
+                let birth_key = self.access.birth_feed_key(db.0).await?;
+                let reads = match birth_key.as_deref() {
+                    Some(birth_key) => self.capability.rights_on(AccessTarget::FeedOf { id: *db.0.as_bytes(), birth_key }, self.now)?.contains(Right::Read),
+                    None => false,
+                };
+                self.readable.insert(db, reads);
+                Ok(reads)
+            }
+        }
+        let admits = CapabilityGate { access: &self.heads.access, capability, now, readable: std::collections::BTreeMap::new() };
         let page = self.heads.access.fired_row_deadlines(&request.pool, &selection, resume.as_ref(), limit, admits)
             .await.map_err(|error| refusal(&error))?;
         let mut dues = Vec::with_capacity(page.dues.len());

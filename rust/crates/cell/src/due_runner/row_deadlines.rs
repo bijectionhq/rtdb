@@ -521,9 +521,8 @@ mod tests {
         assert!(!pending_before.terminal);
         assert!(pending_before.seal.is_some());
         assert_eq!(pending_before.rows, earlier);
-        let fired_in = |pool: &Pool| heads.fired_row_deadlines_of(pool.as_str(), db, 8);
-        assert_eq!(fired_in(&to).await.unwrap().iter().map(|due| due.row.clone()).collect::<Vec<_>>(), earlier);
-        assert!(fired_in(&from).await.unwrap().is_empty(), "the pool it left can no longer claim it");
+        assert_eq!(heads.fired_row_deadlines_of(to.as_str(), db, 8).await.unwrap().iter().map(|due| due.row.clone()).collect::<Vec<_>>(), earlier);
+        assert!(heads.fired_row_deadlines_of(from.as_str(), db, 8).await.unwrap().is_empty(), "the pool it left can no longer claim it");
         assert!(registers.fired_dues().of_database(&from, db, 8).await.unwrap().is_empty(), "and forgets it");
 
         let (old_fire, new_fire) = tokio::join!(fire(&registers, &from_log, &original), fire(&registers, &to_log, &staged));
@@ -1084,12 +1083,17 @@ mod tests {
         let in_flight = FiredDue { db, timer: armed.clone() };
         registers.fired_dues().record(&pool, &in_flight).await.unwrap();
 
+        struct AdmitAll;
+        #[async_trait::async_trait]
+        impl crate::head_access::FiredDueGate for AdmitAll {
+            async fn admits(&mut self, _: Db) -> Result<bool> { Ok(true) }
+        }
         let page_all = async |purpose: &str, prefix: &[u8], limit: usize| {
             let mut keys = Vec::new();
             let mut resume = None;
             loop {
                 let selection = FiredSelection { table: &table, purpose, row_key_prefix: prefix };
-                let page = heads.fired_row_deadlines(pool.as_str(), &selection, resume.as_ref(), limit, async |_: Db| Ok::<_, Anomaly>(true))
+                let page = heads.fired_row_deadlines(pool.as_str(), &selection, resume.as_ref(), limit, AdmitAll)
                     .await.unwrap();
                 assert!(page.dues.len() <= limit);
                 keys.extend(page.dues.into_iter().map(|due| due.row.row.row_key));

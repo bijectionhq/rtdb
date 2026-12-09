@@ -93,7 +93,7 @@ impl CountRange {
 }
 
 /// What a resolve reads, fetched at one cut and charged to the batch's admission until it is applied.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ReadSet {
     cut: Cut,
     points: BTreeMap<(TableRef, Iid), Vec<StoredEvent>>,
@@ -406,7 +406,7 @@ impl ReadSet {
         for table in named {
             let mut held = Some(Vec::new());
             for write in staged {
-                let Some((_, written)) = write.tables().find(|(written, _)| **written == table) else { continue };
+                let Some(written) = write.tables().get(&table) else { continue };
                 let (Some(batch), Some(kept)) = (written.batch(), held.as_mut()) else {
                     held = None;
                     break;

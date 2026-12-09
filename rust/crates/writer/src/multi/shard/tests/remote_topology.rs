@@ -237,7 +237,7 @@ async fn a_split_repeated_over_a_restored_placement_map_is_answered_from_the_str
 
     let trimmed = MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1));
     let refused = crate::multi::shard::repeated_split_for_tests(&restored, &trimmed, giver, receiver, &named).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_fold_persisted::errors::PLACEMENT_TRIMMED.name, "a Place no record holds is never answered by a second one");
+    assert_eq!(refused.code.name, rtdb_fold_persisted::errors::PLACEMENT_TRIMMED.name, "a Place no record holds is never answered by a second one");
 }
 
 /// The Place back is made once: asked again, before or after the rest of the merge, home answers the `Place` it appended.
@@ -301,7 +301,7 @@ async fn a_merge_before_the_giver_is_complete_is_refused_and_finishes_when_asked
     let log = loopback.database.log.as_ref();
 
     let refused = merge_remote(&loopback.database.home, log, &mut home, &*loopback.shards(), &heads, giver, database_of(1), u64::MAX).await.unwrap_err();
-    assert_eq!(refused.code, crate::multi::shard::errors::GIVER_INCOMPLETE.name);
+    assert_eq!(refused.code.name, crate::multi::shard::errors::GIVER_INCOMPLETE.name);
     assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Adopted { .. })), 0);
     assert!(loopback.databases.live(database_of(1)), "nothing is disposed of while the giver is incomplete");
 

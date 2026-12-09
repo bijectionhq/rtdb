@@ -988,7 +988,7 @@ async fn root_erases(
     let digests: Vec<[u8; 32]> = units.iter().map(|unit| rtdb_tx::erased_units::UnitDigest::of(unit).0).collect();
     let ledger = EraseLedger::new(Arc::clone(&database.store), database.store.as_ref().clone(), "test".into(), root, Some(marks.clone()));
     ledger.write(database.store.as_ref(), OwedEntry {
-        position: 4, t_e: Timestamp(40), erase_by: Timestamp(80), erased: &[], versions: &[], units: &digests, scope: vec![root],
+        position: 4, t_e: Timestamp(40), erase_by: Timestamp(80), erased: &[], versions: &[], units: &digests, resolves: &[], scope: vec![root],
         source_cursor: None, inflight: rtdb_fold_core::erasure::EraseInflight::default(),
     }).await.unwrap();
     ledger.publish_and_mark(4).await.unwrap();

@@ -74,11 +74,11 @@ mod tests {
     fn a_raise_folds_only_above_the_floor_raised_last() {
         let mut retention = Retention::default();
         retention.raise_floor(RaisedFloor { position: 5, time: Timestamp(50) }).unwrap();
-        assert_eq!(retention.raise_floor(RaisedFloor { position: 5, time: Timestamp(60) }).unwrap_err().code,
+        assert_eq!(retention.raise_floor(RaisedFloor { position: 5, time: Timestamp(60) }).unwrap_err().code.name,
             crate::errors::HISTORY_FLOOR_LOWERED.name);
-        assert_eq!(retention.raise_floor(RaisedFloor { position: 4, time: Timestamp(60) }).unwrap_err().code,
+        assert_eq!(retention.raise_floor(RaisedFloor { position: 4, time: Timestamp(60) }).unwrap_err().code.name,
             crate::errors::HISTORY_FLOOR_LOWERED.name);
-        assert_eq!(retention.raise_floor(RaisedFloor { position: 6, time: Timestamp(49) }).unwrap_err().code,
+        assert_eq!(retention.raise_floor(RaisedFloor { position: 6, time: Timestamp(49) }).unwrap_err().code.name,
             crate::errors::HISTORY_FLOOR_LOWERED.name);
         assert_eq!(retention.raised, Some(RaisedFloor { position: 5, time: Timestamp(50) }), "a refused raise leaves the floor");
         retention.raise_floor(RaisedFloor { position: 9, time: Timestamp(50) }).unwrap();

@@ -10,7 +10,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_core::index::section::{Section, Sign, SignedEntry};
 use rtdb_fold_persisted::index::{Beside, SectionKey, open_section, section_object};
-use rtdb_format::event::PageEvent;
+use rtdb_format::event::{EncodedEvent as _, PageEvent};
 use rtdb_value::id::Iid;
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};

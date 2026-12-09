@@ -23,4 +23,5 @@ mod wire;
 mod tests;
 
 pub use client::{Dial, Duplex, GrpcHome, Link, remote_home};
+pub use rtdb_format::log_record::shard::ShardId;
 pub use service::{CallerRole, ShardService, serve_connection};

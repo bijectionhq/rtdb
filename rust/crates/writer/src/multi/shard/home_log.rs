@@ -103,11 +103,6 @@ pub trait HomeLog: Send + Sync {
     /// `chain` linked over the evidence of every frame at `from..=through`, in log order: the chain a `RootPublish`
     /// covering `through` carries, as today's flush links it (`chain_link` over each frame's evidence). A log that
     /// reads no frame evidence back refuses.
-    async fn restorable_floor(&self) -> Result<u64> {
-        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        super::super::flush::history_floor_in_force(&seat.log).await
-    }
-
     async fn chain(&self, chain: [u8; 32], from: Lsn, through: Lsn) -> Result<[u8; 32]> {
         let _ = (chain, from, through);
         Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "This home log reads no frame evidence back"))
@@ -180,6 +175,11 @@ impl HomeLog for SegmentHomeLog {
 
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
         StreamTail::tail(self, shard, after, Version(u64::MAX)).await
+    }
+
+    async fn restorable_floor(&self) -> Result<u64> {
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        super::super::flush::history_floor_in_force(&seat.log).await
     }
 
     async fn chain(&self, chain: [u8; 32], from: Lsn, through: Lsn) -> Result<[u8; 32]> {

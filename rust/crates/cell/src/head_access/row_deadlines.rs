@@ -58,6 +58,12 @@ struct RowDeadlineRead {
     roots: RowDeadlineRoots,
 }
 
+/// Decides whether a caller may list fired deadlines of a database.
+#[async_trait::async_trait]
+pub trait FiredDueGate: Send {
+    async fn admits(&mut self, db: Db) -> Result<bool>;
+}
+
 /// The most due-queue index entries one page of armed deadlines examines.
 pub const ARMED_DEADLINE_SCAN: usize = 1024;
 
@@ -118,7 +124,7 @@ impl HeadAccess {
     /// `admits` filters by database (the caller's capability); an entry it refuses is examined but not listed.
     pub async fn fired_row_deadlines(
         &self, pool: &str, selection: &FiredSelection<'_>, resume: Option<&FiredDuePosition>, limit: usize,
-        mut admits: impl AsyncFnMut(Db) -> Result<bool>,
+        mut admits: impl FiredDueGate,
     ) -> Result<FiredDuePage> {
         let pool = Pool::new(pool);
         let fired = self.registers.fired_dues();
@@ -134,7 +140,7 @@ impl HeadAccess {
                 after = FiredDuePosition::from_name(entry.name);
                 let Some(due) = entry.due.filter(|due| selection.admits(due)) else { continue };
                 let Some(due) = self.verified_fired(&pool, due).await? else { continue };
-                if !admits(due.db).await? { continue; }
+                if !admits.admits(due.db).await? { continue; }
                 dues.push(due);
                 if dues.len() >= limit {
                     return Ok(FiredDuePage { dues, resume: after });

@@ -174,7 +174,7 @@ fn the_reserved_shard_record_kinds_round_trip_at_their_own_tags() {
 #[test]
 fn malformed_shard_records_are_refused() {
     use shard::{AdoptedTail, LastGrant, MarkGrant, PlaceRange, ShardId, ShardRecord, XactOutcome};
-    let refused = |record: ShardRecord| Record::decode(&Record::Shard(record).encode().unwrap()).unwrap_err().code;
+    let refused = |record: ShardRecord| Record::decode(&Record::Shard(record).encode().unwrap()).unwrap_err().code.name;
     let code = "rtdb.format/invalid-log-envelope";
     assert_eq!(refused(ShardRecord::Place { places: vec![], shard: ShardId(1), epoch: 1, seat: None }), code);
     assert_eq!(refused(ShardRecord::Place {

@@ -204,7 +204,7 @@ mod tests {
             assert!(uris.iter().all(|uri| !uri.starts_with("urn:rtdb:role:")), "{role}");
         }
         let follower = issuance.subject(&caller("rtdb.cell-a.pool-1.follower")).unwrap();
-        assert_eq!((follower.role, follower.scope), (PoolRole::Follower, PoolAddress::new("cell-a", "pool-1").unwrap()));
+        assert_eq!((follower.role, &follower.scope), (PoolRole::Follower, &PoolAddress::new("cell-a", "pool-1").unwrap()));
         let uris = rtdb_identity::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::rtdb(), &follower);
         assert!(uris.contains(&"urn:rtdb:role:follower".to_owned()));
     }

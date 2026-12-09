@@ -23,7 +23,7 @@ fn cut(receipt: &Receipt) -> TimedCut { TimedCut { basis: receipt.basis, system_
 
 fn refused_below_the_floor(writer: &WriterCore, receipt: &Receipt) -> bool {
     rtdb_fold_persisted::read::read(&writer.head(), None, cut(receipt))
-        .is_err_and(|refusal| refusal.code == rtdb_value::error::HISTORY_WINDOW)
+        .is_err_and(|refusal| refusal.code.name == rtdb_value::error::HISTORY_WINDOW)
 }
 
 #[tokio::test]
@@ -79,7 +79,7 @@ async fn a_raise_is_monotone_and_a_raise_at_or_below_the_floor_logs_nothing() {
     assert!(higher.floor.position > raised.floor.position);
     assert_eq!(writer.history_floor(), receipts[3].system_time);
     let past_head = writer.head().cut().basis.position() + 1;
-    assert_eq!(writer.raise_floor(past_head).await.unwrap_err().code, "rtdb.multi/floor-past-head");
+    assert_eq!(writer.raise_floor(past_head).await.unwrap_err().code.name, "rtdb.multi/floor-past-head");
 }
 
 #[tokio::test]

@@ -73,7 +73,7 @@ impl<'a> OrderedRanges<'a> {
 
     /// The generation of `table` at the cut: the one its index sections are keyed under.
     pub fn generation(&self, table: &TableRef) -> u64 {
-        self.head.meta.definitions().definition_at(table, self.cut.system_time).map_or(0, |definition| definition.generation)
+        self.head.meta.definition_at(table, self.cut.system_time).map_or(0, |definition| definition.generation)
     }
 
     /// The keys of the entries of `key`'s index within `ranges` asserted at the cut, in key order within each range

@@ -23,7 +23,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::catalog::{CatalogTrie, PublishedObject};
 use crate::head::HeadState;
-use crate::persisted::StoredEvent;
+use rtdb_format::event::StoredEvent;
 use crate::snapshot::Snapshot;
 
 /// Which head section and which segment sections hold an index's entries: the table, the projection's identity
