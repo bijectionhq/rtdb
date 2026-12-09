@@ -374,11 +374,17 @@ pub(crate) struct FeedPort {
     origin: RequestOrigin,
     /// Through pool ingress, the pool an interest's capability must name.
     pool: Option<String>,
+    /// The directory the feed's restorable floors are read through, with the database id they name (wave 46 R6);
+    /// absent on a listener serving no directory reads, whose feeds carry no floor advance.
+    floors: Option<(Arc<rtdb_cell_api::heads::route::NodeHeads>, bytes::Bytes)>,
 }
 
 impl FeedPort {
-    pub(crate) fn new(opened: ReadCall, chains: Option<ChainAdmission>, origin: RequestOrigin, pool: Option<String>) -> Self {
-        Self { opened, chains, origin, pool }
+    pub(crate) fn new(
+        opened: ReadCall, chains: Option<ChainAdmission>, origin: RequestOrigin, pool: Option<String>,
+        floors: Option<(Arc<rtdb_cell_api::heads::route::NodeHeads>, bytes::Bytes)>,
+    ) -> Self {
+        Self { opened, chains, origin, pool, floors }
     }
 
     /// The database the feed is bound to.
@@ -452,6 +458,13 @@ impl ReadCall {
         self.attachment()
             .adapter_wait_applied(observed, &self.cancellation).await.map_err(|error| refusal_of(&error))
     }
+
+    /// Observes the writer raising the restorable floor above the position `observed`, including a raise before this
+    /// call, and answers the raised position; like an advance, it carries no authority check.
+    pub(crate) async fn wait_for_floor(&self, observed: u64) -> Outcome<u64> {
+        self.attachment()
+            .adapter_wait_floor_raised(observed, &self.cancellation).await.map_err(|error| refusal_of(&error))
+    }
 }
 
 #[async_trait::async_trait]
@@ -480,6 +493,35 @@ impl ChangeFeedPort for FeedPort {
     async fn lapse(&self, at: WallTime) {
         let wait = at.as_micros().saturating_sub(self.opened.wall.now().as_micros());
         self.opened.monotonic.sleep(Duration::from_micros(u64::try_from(wait).unwrap_or(0))).await;
+    }
+
+    async fn floor_raised(&self, observed: u64) -> Outcome<u64> { self.opened.wait_for_floor(observed).await }
+
+    async fn floors(&self) -> Outcome<Option<proto::RestorableFloors>> {
+        let Some((heads, database_id)) = &self.floors else { return Ok(None) };
+        heads.restorable_floors_unsealed(database_id).await.map(Some)
+    }
+
+    /// Each interest is admitted to the floors by its own call's principal, as `RestorableFloors` admits a caller; the
+    /// floors are sealed by an admitting capability's pool signer.
+    async fn floors_for(&self, floors: &mut proto::RestorableFloors, interests: &InterestIndex<ReadCall>) -> Vec<InterestId> {
+        let Some((heads, database_id)) = &self.floors else { return Vec::new() };
+        let mut admitted = Vec::new();
+        let mut sealer = None::<rtdb_cell_api::heads::route::FloorsSealer>;
+        for (id, call) in interests.authorities() {
+            let Ok(admission) = heads.bind(Arc::clone(&call.principal), None).floors_sealer(database_id).await else {
+                continue;
+            };
+            admitted.push(id);
+            if sealer.as_ref().is_none_or(|sealer| !sealer.signs() && admission.signs()) {
+                sealer = Some(admission);
+            }
+        }
+        if let Some(sealer) = sealer && sealer.seal(floors).is_err() {
+            return Vec::new();
+        }
+        admitted.sort_unstable();
+        admitted
     }
 }
 
@@ -890,7 +932,7 @@ mod tests {
         /// A feed of `writer`'s database opened by a call bound to no writer epoch, under configured credentials.
         async fn feed(writer: &Arc<Attachment>) -> FeedPort {
             let opened = call(None).await.bind(writer_reading(writer), Right::Read).unwrap();
-            FeedPort::new(opened, None, RequestOrigin::default(), None)
+            FeedPort::new(opened, None, RequestOrigin::default(), None, None)
         }
 
         /// The one interest a lapsed page names, and the refusal it met.
@@ -999,7 +1041,7 @@ mod tests {
             let opened = call(None).await.paused_after_capture(Arc::clone(pause));
             let opened = opened.bind(writer_reading(writer), Right::Read).unwrap();
             let interest = call(Some(epoch)).await.bind(writer_reading(writer), Right::Read).unwrap();
-            let port = FeedPort::new(opened, None, RequestOrigin::default(), None);
+            let port = FeedPort::new(opened, None, RequestOrigin::default(), None, None);
             tokio::spawn(async move {
                 let mut interests = InterestIndex::default();
                 interests.register(1, every_row(), Admission { authority: interest, scope: None, lapses_at: None }, None).unwrap();

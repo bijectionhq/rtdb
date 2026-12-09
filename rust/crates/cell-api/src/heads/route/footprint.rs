@@ -143,18 +143,20 @@ impl BoundHeads {
         let grant = self.footprint_grant().await?;
         let access = self.footprint_access(database_id, grant.as_ref()).await?;
         let Binding { pool, database, .. } = &access.binding;
-        let node = &self.heads;
-        let history = node.seal_history.get().ok_or(Reason::Unavailable(Empty {}))?;
-        let read = node.access.incarnation_floors(pool, *database, history).await;
+        let read = self.heads.floors_at(pool, *database, database_id).await;
         access.check()?;
-        let read = read.map_err(|error| super::seal_history::chain_refusal(database_id, None, error))?;
-        let mut floors = restorable_floors(database_id, &read);
-        if let Some(grant) = &grant {
-            let signer = grant.capability.pool_signer().ok_or(Reason::Unavailable(Empty {}))?;
-            crate::floor_seal::seal(&mut floors, grant.capability.cell().as_str(), grant.pool, &signer)
-                .map_err(|error| refusal(&error))?;
-        }
+        let mut floors = read?;
+        FloorsSealer::of(grant.as_ref())?.seal(&mut floors)?;
         Ok(floors)
+    }
+
+    /// Admits this call to read one database's restorable floors as `RestorableFloors` admits it, and answers what
+    /// seals them for it; refused as that read is refused.
+    pub async fn floors_sealer(&self, database_id: &Bytes) -> Reply<FloorsSealer> {
+        let grant = self.footprint_grant().await?;
+        let access = self.footprint_access(database_id, grant.as_ref()).await?;
+        access.check()?;
+        FloorsSealer::of(grant.as_ref())
     }
 
     pub(super) async fn censuses(&self, queries: Vec<proto::LogicalCensusQuery>) -> Vec<proto::LogicalCensusEntry> {
@@ -238,6 +240,47 @@ fn census_totals(group: rtdb_cell::head_access::GroupTotals) -> proto::CensusTot
         logical_key_bytes_moment: group.moments[1].to_be_bytes().to_vec().into(),
         logical_value_bytes_moment: group.moments[2].to_be_bytes().to_vec().into(),
         index_bytes_moment: group.moments[3].to_be_bytes().to_vec().into(),
+    }
+}
+
+impl NodeHeads {
+    /// The restorable floors of `database_id`, unsealed and admitted to no caller: what a change feed compares its
+    /// advances with (wave 46 R6), delivered only under an interest's own admission ([`BoundHeads::floors_sealer`]).
+    pub async fn restorable_floors_unsealed(&self, database_id: &Bytes) -> Reply<proto::RestorableFloors> {
+        let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
+        let binding = self.access.footprint_binding(database).await.map_err(|error| refusal(&error))?
+            .map_err(|_| Reason::Unauthorized(Empty {}))?;
+        self.floors_at(binding.pool.as_str(), database, database_id).await
+    }
+
+    async fn floors_at(&self, pool: &str, database: uuid::Uuid, database_id: &Bytes) -> Reply<proto::RestorableFloors> {
+        let history = self.seal_history.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let read = self.access.incarnation_floors(pool, database, history).await
+            .map_err(|error| super::seal_history::chain_refusal(database_id, None, error))?;
+        Ok(restorable_floors(database_id, &read))
+    }
+}
+
+/// What seals a database's restorable floors for one admitted call: the pool signer of its capability's pool, or
+/// nothing for a configured principal, whose deployment has no pool signer.
+pub struct FloorsSealer(Option<(String, String, Arc<rtdb_trust::capability::PoolSigner>)>);
+
+impl FloorsSealer {
+    fn of(grant: Option<&FootprintGrant<'_>>) -> Reply<Self> {
+        let Some(grant) = grant else { return Ok(Self(None)) };
+        let signer = grant.capability.pool_signer().ok_or(Reason::Unavailable(Empty {}))?;
+        Ok(Self(Some((grant.capability.cell().as_str().to_owned(), grant.pool.to_owned(), signer))))
+    }
+
+    /// Whether it seals: a capability's call.
+    pub fn signs(&self) -> bool { self.0.is_some() }
+
+    /// Seals `floors` as `RestorableFloors` seals them; a configured principal's leaves them unsealed.
+    pub fn seal(&self, floors: &mut proto::RestorableFloors) -> Reply<()> {
+        if let Some((cell, pool, signer)) = &self.0 {
+            crate::floor_seal::seal(floors, cell, pool, signer).map_err(|error| refusal(&error))?;
+        }
+        Ok(())
     }
 }
 

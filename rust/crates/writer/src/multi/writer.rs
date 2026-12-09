@@ -341,6 +341,7 @@ pub struct WriterHandle {
     snapshot: watch::Receiver<Option<Arc<DecisionSnapshot>>>,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     applied: rtdb_log::AppliedWatch,
+    restorable_floor: watch::Receiver<u64>,
     /// Whether the database is configured with more than one shard (`MultiOptions::shards`): only then does a read ask
     /// the pipeline for its shard runtime's read side.
     sharded: Arc<std::sync::atomic::AtomicBool>,
@@ -419,6 +420,13 @@ impl WriterHandle {
         applied
     }
 
+    /// Watches the restorable floor position the writer raised the head to ([`WriterCore::watch_restorable_floor`]).
+    pub fn watch_restorable_floor(&self) -> watch::Receiver<u64> {
+        let mut floor = self.restorable_floor.clone();
+        floor.mark_unchanged();
+        floor
+    }
+
     pub async fn job_root(&self) -> Option<rtdb_maintenance::jobs::JobRoot> {
         self.request(|reply| Submission::Control(Box::new(ports::WriterControl::JobRoot(reply)))).await.ok().flatten()
     }
@@ -468,6 +476,7 @@ impl WriterHandle {
         let on_progress = Arc::clone(&database.on_progress);
         let fresh = Arc::new(std::sync::Mutex::new(database.seat_status().fresh_probe()));
         let applied = database.watch_applied();
+        let restorable_floor = database.watch_restorable_floor();
         let sharded = Arc::new(std::sync::atomic::AtomicBool::new(database.options.shards.get() > 1));
         let (input, receive) = mpsc::channel(CAPACITY);
         let (control, controls) = mpsc::channel(1);
@@ -500,6 +509,7 @@ impl WriterHandle {
             snapshot,
             memory,
             applied,
+            restorable_floor,
             sharded,
         }
     }

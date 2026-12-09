@@ -4031,11 +4031,14 @@ async fn a_renewed_feed_hold_survives_floor_advancement_past_its_original_expiry
     let log = cell.logs.observer(DATABASE);
     let before = RestorableFloor::from_head(&log.head().await.unwrap()).unwrap();
     writer.apply_transaction(&put(2, 2, "between expiries")).await.unwrap();
+    let watched = writer.watch_restorable_floor();
     let epoch = writer.authority().unwrap();
     writer.flush_read().advance_history_floor(epoch).await.unwrap();
     let floor = RestorableFloor::from_head(&log.head().await.unwrap()).unwrap();
     assert!(floor.position > before.position);
     assert_eq!(floor.position, after);
+    assert!(watched.has_changed().unwrap(), "the raise wakes a change feed's floor watch");
+    assert_eq!(*watched.borrow(), floor.position);
     assert_eq!(writer.forks().hold_feed("feed", after, renewed_until).await.unwrap(), recorded);
 }
 

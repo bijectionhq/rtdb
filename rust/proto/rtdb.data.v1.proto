@@ -1246,7 +1246,35 @@ message ChangesReply {
     uint64 unregistered = 6;
     InterestRenewed renewed = 7;
     InterestEnded ended = 8;
+    // The database's restorable floors rose. The feed goes on.
+    RestorableFloorsAdvanced floors_advanced = 9;
   }
+}
+
+// The restorable floors of the feed's database rose: its own floor, or the
+// floor of a writer incarnation of its restore chain, a retired incarnation's
+// included, is higher than in the floors the feed last read. The feed reads
+// them when it opens, as its baseline (not pushed), and again each time the
+// database's writer raises the floor; it pushes one advance per rise it
+// reads, and raises between two reads coalesce into one carrying the newest
+// floors. A rise without a floor raise (a promotable fork disposed) is read
+// at the next raise. An advance is delivered under each live interest's own
+// authority, never the opener's: it names the interests whose authority
+// admits a RestorableFloors read of the database (a capability granting
+// ReadFootprint, or configured credentials reading its head), and is pushed
+// only when one does. A listener serving no directory reads carries none; a
+// client registering or reopening reads RestorableFloors for the floors in
+// force.
+message RestorableFloorsAdvanced {
+  // The feed position the advance is ordered at: every page through at
+  // precedes it and every page after at follows it.
+  uint64 at = 1;
+  // The floors as RestorableFloors answers them, sealed alike, by the pool
+  // signer of an admitting interest's capability (unsealed when every
+  // admitting interest reads under configured credentials).
+  RestorableFloors floors = 2;
+  // The ids of the live interests it is delivered under, ascending.
+  repeated uint64 interests = 3;
 }
 
 

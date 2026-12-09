@@ -479,7 +479,11 @@ impl DataService {
             Placed::Peer(peer) => return self.relay_changes(admitted, peer, metadata, first, commands).await,
         };
         let pool = self.ingress().map(|ingress| ingress.pool().to_owned());
-        let port = FeedPort::new(call, self.0.chains.clone(), admitted.origin(), pool);
+        let floors = match &self.0.routes {
+            DataRoutes::Pool(routes) => Some((Arc::clone(&routes.heads), open.database_id.clone())),
+            DataRoutes::Catalog => None,
+        };
+        let port = FeedPort::new(call, self.0.chains.clone(), admitted.origin(), pool, floors);
         let bound = port.database_id();
         let reading = port.database().clone();
         let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));

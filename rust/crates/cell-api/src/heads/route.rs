@@ -22,6 +22,7 @@ use super::basis_bytes;
 mod pool_envelope;
 mod pool_watch;
 mod footprint;
+pub use footprint::FloorsSealer;
 mod row_deadlines;
 mod seal_history;
 mod sealed_changes;

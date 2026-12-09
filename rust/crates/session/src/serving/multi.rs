@@ -805,6 +805,20 @@ impl Attachment {
             }
         }).await.unwrap_or_else(|| Err(Anomaly::from_code(crate::errors::OPERATION_CANCELLED, "Operation was cancelled")))
     }
+
+    /// Waits until this database's writer raises the restorable floor above `observed`, including a raise before the
+    /// call, and answers the raised floor position. A followed database's floor is raised by its writer elsewhere, so a
+    /// wait here never ends; a writer that stops is refused as the writer is.
+    pub async fn adapter_wait_floor_raised(&self, observed: u64, cancellation: &CancellationToken) -> Result<u64> {
+        cancellation.run_until_cancelled(async {
+            let Some(mut floor) = self.handle.watch_restorable_floor() else { return std::future::pending().await };
+            loop {
+                let raised = *floor.borrow_and_update();
+                if raised > observed { return Ok(raised); }
+                floor.changed().await.map_err(|_| rtdb_log::no_writer())?;
+            }
+        }).await.unwrap_or_else(|| Err(Anomaly::from_code(crate::errors::OPERATION_CANCELLED, "Operation was cancelled")))
+    }
 }
 
 /// The byte-table adapter's exchange with this attachment's database: the writer an exchange binds, and submits and

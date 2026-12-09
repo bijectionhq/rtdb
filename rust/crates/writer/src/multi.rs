@@ -284,6 +284,9 @@ pub(crate) struct WriterCore {
     /// The erase ledgers of this database's lineage chain as last read, which every head it hands out reads under.
     erasure_reader: Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader>,
     applied: tokio::sync::watch::Sender<u64>,
+    /// The highest restorable floor position this writer raised its head to, which a change feed waits on (wave 46
+    /// R6): every floor raise of an awake database is this writer's.
+    restorable_floor: tokio::sync::watch::Sender<u64>,
     on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
     /// The stage-1 shard runtime, while the seated writer runs more than one shard (SHARD-v1 §0); `None` at N = 1.
     sharded: Option<Box<shard::Sharded>>,
@@ -337,6 +340,7 @@ impl WriterCore {
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),
             erasure_reader,
             applied: tokio::sync::watch::channel(0).0,
+            restorable_floor: tokio::sync::watch::channel(0).0,
             on_progress: Arc::new(std::sync::Mutex::new(None)),
             sharded: None,
             read_pins: Arc::default(),
@@ -609,6 +613,23 @@ impl WriterCore {
     /// Watches the log position this database has applied, and the log past it.
     pub fn watch_applied(&self) -> AppliedWatch {
         self.db_log.watch_applied(self.applied.subscribe())
+    }
+
+    /// Watches the restorable floor position this writer raised its head to: it changes on every raise, never on a
+    /// head that kept its floor.
+    pub fn watch_restorable_floor(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.restorable_floor.subscribe()
+    }
+
+    /// Records the floor `head` carries after this writer raised it.
+    pub(crate) fn raised_restorable_floor(&self, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>) {
+        if let Ok(floor) = rtdb_log::restorable_floor::RestorableFloor::from_head(head) {
+            self.restorable_floor.send_if_modified(|seen| {
+                let raised = floor.position > *seen;
+                if raised { *seen = floor.position; }
+                raised
+            });
+        }
     }
 
     /// Lets the placement schedule its writer visit on apply or flush pressure without a watch task.

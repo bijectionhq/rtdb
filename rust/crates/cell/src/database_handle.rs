@@ -217,6 +217,12 @@ impl DatabaseHandle {
         }
     }
 
+    /// Watches the restorable floor position the writer raises the head to; a followed database, whose floor its
+    /// writer raises elsewhere, has none to watch here.
+    pub fn watch_restorable_floor(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
+        self.follower.is_none().then(|| self.writes.watch_restorable_floor())
+    }
+
     pub fn retained_log_bytes(&self) -> u64 {
         self.writes.status().retained_log_bytes
     }

@@ -783,6 +783,7 @@ impl FlushRead<'_> {
         }
         let floor = self.database.fork_history().project_floor(through, window, None).await?;
         let head = log.raise_restorable_floor(observed, floor).await.map_err(rtdb_log::write_error)?;
+        self.database.raised_restorable_floor(&head);
         Ok(head)
     }
 

@@ -272,6 +272,9 @@ entity TypedChangeFeed {
     -- for it. A refused renewal leaves the interest under its current authority. An interest whose authority lapses
     -- (its leaf's expiry) without a renewal is ended InterestEnded{Unauthorized} at that time, alone: the feed and its
     -- other interests go on.
+    -- The feed publishes restorable-floor advances (wave 46 R6): it reads the database's restorable floors (history.allium IncarnationFloor) when it opens, as its baseline, and again each time the database's writer raises the floor; when any floor rose over the floors it last read, the database's own or a writer incarnation's of its restore chain (a retired ancestor's included), it pushes one RestorableFloorsAdvanced at its position, so a reader arms its compaction from the event and never polls or guesses with a time window.
+    -- An advance is delivered under each live interest's own authority, never the opener's: it names the interests whose authority admits a RestorableFloors read of the database, is sealed as that read is by an admitting capability's pool signer, and is pushed only when one admits.
+    -- Each rise the feed reads is pushed at most once; raises between two reads coalesce into one advance carrying the newest floors, and floors a new promotable fork lowers are no advance.
     position: Integer
     live_interests: Integer
     charged_bytes: Integer
@@ -279,6 +282,12 @@ entity TypedChangeFeed {
     pages_read_with_no_interest: Integer
     checks_of_the_opener_after_open: Integer
     live_interests_past_their_lapse: Integer
+    -- The floors the feed last read and now reads, one comparable floor per key; the interests an advance names, and how many of them its authority does not admit to the floors.
+    floors_last_read: Map<String, Integer>
+    floors_read: Map<String, Integer>
+    pushed_advance: Boolean
+    advance_interests: Integer
+    advance_interests_not_admitted: Integer
 
     invariant ChargedWithinTheFeedMemory {
         charged_bytes >= 0 and charged_bytes <= memory_limit_bytes
@@ -294,6 +303,15 @@ entity TypedChangeFeed {
 
     invariant NoInterestOutlivesItsAuthority {
         live_interests_past_their_lapse == 0
+    }
+
+    invariant AnAdvanceIsPushedOnlyForARise {
+        pushed_advance implies
+            exists key in floors_read.keys: (floors_last_read.contains_key(key) and floors_read[key] > floors_last_read[key])
+    }
+
+    invariant AnAdvanceTravelsOnlyUnderAnInterestsOwnAuthority {
+        pushed_advance implies (advance_interests > 0 and advance_interests_not_admitted == 0)
     }
 }
 

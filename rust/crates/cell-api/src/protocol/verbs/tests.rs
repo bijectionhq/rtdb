@@ -1065,6 +1065,8 @@ fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
 struct Grant {
     every_place: bool,
     lapses_at: Option<i64>,
+    /// The chain admits a `RestorableFloors` read of the database too.
+    reads_floors: bool,
 }
 
 /// A change feed's port over a scripted head and scripted chains. `head` is the applied position; a page after `after`
@@ -1082,6 +1084,9 @@ struct FeedBackend {
     reads: Arc<Mutex<Vec<(u64, usize)>>>,
     restored: Option<(u64, u64)>,
     refused: Option<proto::refusal::Reason>,
+    /// The floor position the writer raised the head to, and the floors a read answers (none: the feed carries none).
+    floor: Arc<tokio::sync::watch::Sender<u64>>,
+    floors: Arc<Mutex<Option<proto::RestorableFloors>>>,
 }
 
 impl FeedBackend {
@@ -1094,7 +1099,15 @@ impl FeedBackend {
             reads: Default::default(),
             restored: None,
             refused: None,
+            floor: Arc::new(tokio::sync::watch::channel(0).0),
+            floors: Default::default(),
         }
+    }
+
+    /// Raises the floor to `floor` with `floors` the read that follows answers.
+    fn raise(&self, floor: u64, floors: proto::RestorableFloors) {
+        *self.floors.lock().unwrap() = Some(floors);
+        self.floor.send_replace(floor);
     }
 
     fn reads(&self) -> Vec<(u64, usize)> { self.reads.lock().unwrap().clone() }
@@ -1166,6 +1179,53 @@ impl verbs::ChangeFeedPort for FeedBackend {
         let mut now = self.now.subscribe();
         let _ = now.wait_for(|now| *now >= at.as_micros()).await;
     }
+
+    async fn floor_raised(&self, observed: u64) -> Outcome<u64> {
+        let mut floor = self.floor.subscribe();
+        floor.wait_for(|floor| *floor > observed).await.map(|floor| *floor)
+            .map_err(|_| proto::refusal::Reason::Unavailable(proto::Empty {}))
+    }
+
+    async fn floors(&self) -> Outcome<Option<proto::RestorableFloors>> { Ok(self.floors.lock().unwrap().clone()) }
+
+    /// The interests whose chain reads the floors; sealed with the marker `sealed`.
+    async fn floors_for(
+        &self, floors: &mut proto::RestorableFloors, interests: &crate::protocol::interests::InterestIndex<Vec<u8>>,
+    ) -> Vec<u64> {
+        let grants = self.grants.lock().unwrap();
+        let mut admitted = interests.authorities()
+            .filter(|(_, chain)| grants.get(*chain).is_some_and(|grant| grant.reads_floors))
+            .map(|(id, _)| id).collect::<Vec<_>>();
+        admitted.sort_unstable();
+        if !admitted.is_empty() { floors.seal = Bytes::from_static(b"sealed"); }
+        admitted
+    }
+}
+
+/// The floors of a database restored in place once, at 7 keeping through 5: the live incarnation the restore opened
+/// at `live`, and the birth incarnation it retired at `retired`, under the database's own floor `database`.
+fn restored_floors(database: u64, live: u64, retired: u64) -> proto::RestorableFloors {
+    use proto::incarnation::Opened;
+    proto::RestorableFloors {
+        head_version: database + 1,
+        database_floor: Some(cut(database)),
+        incarnations: vec![
+            proto::IncarnationFloor {
+                incarnation: Some(proto::Incarnation { opened: Some(Opened::RestoredAt(7)) }), retired: None, floor: Some(cut(live)),
+            },
+            proto::IncarnationFloor {
+                incarnation: Some(proto::Incarnation { opened: Some(Opened::Birth(proto::Empty {})) }),
+                retired: Some(proto::Retirement { marker: 7, cap: Some(cut(5)) }),
+                floor: Some(cut(retired)),
+            },
+        ],
+        targets: vec![],
+        seal: Bytes::new(),
+    }
+}
+
+fn sealed(floors: proto::RestorableFloors) -> proto::RestorableFloors {
+    proto::RestorableFloors { seal: Bytes::from_static(b"sealed"), ..floors }
 }
 
 type FeedCommands = futures::channel::mpsc::UnboundedSender<Result<proto::ChangesCommand, Status>>;
@@ -1403,8 +1463,8 @@ async fn two_interests_with_different_authority_on_one_stream_each_read_under_th
     use proto::{changes_reply::Outcome, refusal::Reason};
 
     let backend = FeedBackend::at(0);
-    backend.grant(b"reader", Grant { every_place: false, lapses_at: None });
-    backend.grant(b"writer", Grant { every_place: true, lapses_at: None });
+    backend.grant(b"reader", Grant { every_place: false, lapses_at: None, reads_floors: false });
+    backend.grant(b"writer", Grant { every_place: true, lapses_at: None, reads_floors: false });
     let (commands, mut replies) = open_feed(&backend, feed_open(0), 1 << 20);
     register_as(&commands, 1, at_home(), b"reader");
     register_as(&commands, 2, every_item(), b"writer");
@@ -1434,7 +1494,7 @@ async fn an_every_place_interest_is_admitted_by_its_own_chain_under_a_narrower_f
     use proto::changes_reply::Outcome;
 
     let backend = FeedBackend::at(0);
-    backend.grant(b"writer", Grant { every_place: true, lapses_at: None });
+    backend.grant(b"writer", Grant { every_place: true, lapses_at: None, reads_floors: false });
     let (commands, mut replies) = open_feed(&backend, feed_open(0), 1 << 20);
     register(&commands, 1, at_home());
     register_as(&commands, 2, every_item(), b"writer");
@@ -1452,8 +1512,8 @@ async fn an_interest_whose_authority_lapses_unrenewed_is_ended_alone() {
     use proto::{changes_reply::Outcome, refusal::Reason};
 
     let backend = FeedBackend::at(0);
-    backend.grant(b"short", Grant { every_place: false, lapses_at: Some(100) });
-    backend.grant(b"long", Grant { every_place: false, lapses_at: Some(1_000) });
+    backend.grant(b"short", Grant { every_place: false, lapses_at: Some(100), reads_floors: false });
+    backend.grant(b"long", Grant { every_place: false, lapses_at: Some(1_000), reads_floors: false });
     let (commands, mut replies) = open_feed(&backend, feed_open(0), 1 << 20);
     register_as(&commands, 1, at_home(), b"short");
     register_as(&commands, 2, at_home(), b"long");
@@ -1478,8 +1538,8 @@ async fn a_renewal_keeps_the_interest_and_the_feed_position() {
     use proto::{changes_reply::Outcome, refusal::Reason};
 
     let backend = FeedBackend::at(4);
-    backend.grant(b"short", Grant { every_place: false, lapses_at: Some(100) });
-    backend.grant(b"long", Grant { every_place: false, lapses_at: Some(1_000) });
+    backend.grant(b"short", Grant { every_place: false, lapses_at: Some(100), reads_floors: false });
+    backend.grant(b"long", Grant { every_place: false, lapses_at: Some(1_000), reads_floors: false });
     let (commands, mut replies) = open_feed(&backend, feed_open(2), 1 << 20);
     register_as(&commands, 1, at_home(), b"short");
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 1, after: 2, .. })));
@@ -3085,4 +3145,75 @@ fn an_armed_deadline_page_names_its_pool_table_and_an_ordered_window_and_at_most
         assert_eq!(directory::armed_deadlines(&invalid).unwrap_err().code(), tonic::Code::InvalidArgument);
     }
     assert!(directory::armed_deadlines(&proto::ArmedDeadlinesRequest { limit: 129, ..request }).is_err());
+}
+
+#[tokio::test]
+async fn a_raise_of_a_retired_ancestor_incarnations_floor_reaches_the_descendants_feed_once_under_each_interests_own_authority() {
+    use proto::changes_reply::Outcome;
+
+    let backend = FeedBackend::at(9);
+    backend.grant(b"custody", Grant { reads_floors: true, ..Grant::default() });
+    backend.grant(b"reader", Grant::default());
+    *backend.floors.lock().unwrap() = Some(restored_floors(2, 2, 2));
+    let (commands, mut replies) = open_feed(&backend, feed_open(9), 1 << 20);
+    register_as(&commands, 1, at_home(), b"reader");
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
+    register_as(&commands, 2, at_home(), b"custody");
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
+    assert!(poll!(replies.next()).is_pending(), "the baseline floors are not pushed");
+
+    // The raise to 4 lifts the floor of birth, the incarnation the restore at 7 retired, inside its kept history: it
+    // reaches the feed of the live incarnation the restore opened, under the one interest whose authority reads floors.
+    let raised = restored_floors(4, 4, 4);
+    assert_eq!(raised.incarnations[1].floor, Some(cut(4)));
+    backend.raise(4, raised.clone());
+    assert_eq!(
+        next_outcome(&mut replies).await,
+        Outcome::FloorsAdvanced(proto::RestorableFloorsAdvanced { at: 9, floors: Some(sealed(raised)), interests: vec![2] }),
+    );
+    assert!(poll!(replies.next()).is_pending(), "one advance, pushed once");
+
+    // A read finding every floor lowered (a promotable fork born at 3) is no advance.
+    backend.raise(5, restored_floors(4, 3, 3));
+    assert!(poll!(replies.next()).is_pending());
+
+    // The next raise lifts them again, the retired ancestor's to its restore's cap.
+    let capped = restored_floors(6, 6, 5);
+    backend.raise(6, capped.clone());
+    assert_eq!(
+        next_outcome(&mut replies).await,
+        Outcome::FloorsAdvanced(proto::RestorableFloorsAdvanced { at: 9, floors: Some(sealed(capped)), interests: vec![2] }),
+    );
+}
+
+#[tokio::test]
+async fn a_floor_advance_no_interests_authority_admits_is_not_pushed_whatever_the_opener() {
+    let backend = FeedBackend::at(3);
+    *backend.floors.lock().unwrap() = Some(restored_floors(2, 2, 2));
+    let (commands, mut replies) = open_feed(&backend, feed_open(3), 1 << 20);
+    register(&commands, 1, at_home());
+    assert!(matches!(next_outcome(&mut replies).await, proto::changes_reply::Outcome::Registered(_)));
+    backend.raise(4, restored_floors(4, 4, 4));
+    assert!(poll!(replies.next()).is_pending());
+}
+
+#[tokio::test]
+async fn a_feed_on_a_listener_serving_no_floors_waits_on_no_raise() {
+    let backend = FeedBackend::at(3);
+    backend.grant(b"custody", Grant { reads_floors: true, ..Grant::default() });
+    let (commands, mut replies) = open_feed(&backend, feed_open(3), 1 << 20);
+    register_as(&commands, 1, at_home(), b"custody");
+    assert!(matches!(next_outcome(&mut replies).await, proto::changes_reply::Outcome::Registered(_)));
+    backend.raise(4, restored_floors(4, 4, 4));
+    assert!(poll!(replies.next()).is_pending());
+}
+
+#[test]
+fn floors_rise_when_the_database_or_a_listed_incarnation_rises_and_never_when_a_fork_lowers_them() {
+    let base = restored_floors(4, 4, 4);
+    assert!(!verbs::floors_rose(&base, &base));
+    assert!(verbs::floors_rose(&base, &restored_floors(5, 5, 5)));
+    assert!(!verbs::floors_rose(&base, &restored_floors(4, 3, 3)), "a new promotable fork lowers them");
+    assert!(verbs::floors_rose(&restored_floors(4, 3, 3), &base), "its disposal lifts the incarnations, not the database");
+    assert!(verbs::floors_rose(&restored_floors(4, 4, 3), &base), "the retired ancestor alone");
 }

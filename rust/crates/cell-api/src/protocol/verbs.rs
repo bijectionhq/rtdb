@@ -290,6 +290,29 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
 
     /// Resolves at wall time `at`, when a live interest's authority lapses; at once for a time already past.
     async fn lapse(&self, at: WallTime);
+
+    /// Observes the database's writer raising its restorable floor above the position `observed`, including a raise
+    /// before the call, and answers the raised position.
+    async fn floor_raised(&self, observed: u64) -> Outcome<u64>;
+
+    /// The database's restorable floors as `RestorableFloors` reads them, unsealed and admitted to no one: what the feed
+    /// compares its advances with. `None` when the feed carries none (its listener serves no directory reads).
+    async fn floors(&self) -> Outcome<Option<proto::RestorableFloors>>;
+
+    /// Seals `floors` for the live interests whose own authority admits a `RestorableFloors` read of the database, and
+    /// answers their ids, ascending: an advance is delivered under each interest's own authority, never the opener's.
+    /// No interest admitting, it answers none and leaves `floors` unsealed.
+    async fn floors_for(&self, floors: &mut proto::RestorableFloors, interests: &InterestIndex<Self::Authority>) -> Vec<InterestId>;
+}
+
+/// Whether `next` raised any floor of `previous`: the database's own, or that of a writer incarnation both list.
+/// A new incarnation is never a raise (it opens at the floor in force), nor is a floor a new fork lowered.
+pub(crate) fn floors_rose(previous: &proto::RestorableFloors, next: &proto::RestorableFloors) -> bool {
+    let position = |cut: Option<&proto::Cut>| cut.map_or(0, |cut| cut.position);
+    position(next.database_floor.as_ref()) > position(previous.database_floor.as_ref())
+        || next.incarnations.iter().any(|entry| previous.incarnations.iter()
+            .find(|before| before.incarnation == entry.incarnation)
+            .is_some_and(|before| position(entry.floor.as_ref()) > position(before.floor.as_ref())))
 }
 
 /// One live typed change feed: the Active Object of one Changes stream, bound to `bound` and opened by `open`. It
@@ -304,6 +327,12 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
 /// whose authority lapses unrenewed, or fails its check around a page read, is ended alone with `InterestEnded`, and the
 /// page is read again without it. A feed with no interest reads nothing. A refusal or a restore marker ends the feed; a
 /// malformed command ends it with an `InvalidRequest` status.
+///
+/// The feed reads the database's restorable floors when it opens, as its baseline, and again each time the writer
+/// raises the floor; when any floor rose over the floors it last read (the database's own, or a writer incarnation's,
+/// a retired ancestor's included), it pushes one `RestorableFloorsAdvanced` at its position, sealed and delivered under
+/// the live interests whose own authority admits a `RestorableFloors` read, naming them; none admitting, nothing is
+/// pushed. Raises between two reads coalesce into one advance carrying the newest floors.
 pub fn change_feed<P: ChangeFeedPort>(
     bound: DatabaseId,
     open: proto::ChangesOpen,
@@ -317,6 +346,7 @@ pub fn change_feed<P: ChangeFeedPort>(
         Command(Option<Result<proto::ChangesCommand, Status>>),
         Lapsed(WallTime),
         Advanced(Outcome<()>),
+        FloorRaised(Outcome<u64>),
         Read,
     }
     data::change_open(&open)?;
@@ -337,6 +367,15 @@ pub fn change_feed<P: ChangeFeedPort>(
         let mut commands = Box::pin(commands);
         let mut interests = InterestIndex::<P::Authority>::default();
         let mut position = open.after;
+        // The floors the feed last read, the baseline each advance is compared with; `None` when it carries none.
+        let mut floors = match port.floors().await {
+            Ok(floors) => floors,
+            Err(reason) => {
+                yield reply(refused(reason));
+                return;
+            }
+        };
+        let mut floor_seen = floors.as_ref().and_then(|floors| floors.database_floor.as_ref()).map_or(0, |cut| cut.position);
         // Whether a page read is owed: after a registration or an advance, until a read moves the position no further.
         let mut owed = false;
         loop {
@@ -348,6 +387,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                 command = commands.next() => Step::Command(command),
                 () = port.lapse(lapse.unwrap_or(WallTime::MAX)), if lapse.is_some() => Step::Lapsed(lapse.unwrap_or(WallTime::MAX)),
                 () = std::future::ready(()), if reading && owed => Step::Read,
+                raised = port.floor_raised(floor_seen), if floors.is_some() => Step::FloorRaised(raised),
                 advanced = port.advanced(position), if reading && !owed => Step::Advanced(advanced),
             };
             match step {
@@ -389,7 +429,28 @@ pub fn change_feed<P: ChangeFeedPort>(
                     }
                 }
                 Step::Advanced(Ok(())) => owed = true,
-                Step::Advanced(Err(reason)) => {
+                Step::FloorRaised(Ok(raised)) => {
+                    floor_seen = raised;
+                    match port.floors().await {
+                        Ok(Some(mut next)) => {
+                            directory::restorable_floors_reply(&open.database_id, &next)?;
+                            let rose = floors.as_ref().is_some_and(|previous| floors_rose(previous, &next));
+                            floors = Some(next.clone());
+                            let delivered = if rose { port.floors_for(&mut next, &interests).await } else { Vec::new() };
+                            if !delivered.is_empty() {
+                                yield reply(Reply::FloorsAdvanced(proto::RestorableFloorsAdvanced {
+                                    at: position, floors: Some(next), interests: delivered,
+                                }));
+                            }
+                        }
+                        Ok(None) => floors = None,
+                        Err(reason) => {
+                            yield reply(refused(reason));
+                            break;
+                        }
+                    }
+                }
+                Step::FloorRaised(Err(reason)) | Step::Advanced(Err(reason)) => {
                     yield reply(refused(reason));
                     break;
                 }
