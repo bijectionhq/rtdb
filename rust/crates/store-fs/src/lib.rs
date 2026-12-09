@@ -2,6 +2,7 @@
 
 pub mod blob_store;
 pub mod durability;
+pub mod errors;
 
 pub use blob_store::{FsBlobStore, FsConfig};
 pub use durability::{AppleSync, probe_full_sync, sync_directory, sync_file};

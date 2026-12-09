@@ -24,8 +24,8 @@ impl AppleSync {
             None | Some("") => Ok(Self::Full),
             Some(value) if value.eq_ignore_ascii_case("full") => Ok(Self::Full),
             Some(value) if value.eq_ignore_ascii_case("fsync") => Ok(Self::Fsync),
-            Some(_) => Err(rtdb_value::error::Anomaly::incorrect(
-                "rtdb.storage/apple-sync",
+            Some(_) => Err(rtdb_value::error::Anomaly::from_code(
+                crate::errors::APPLE_SYNC,
                 "The Apple sync policy must be 'full' or 'fsync'",
             )),
         }
