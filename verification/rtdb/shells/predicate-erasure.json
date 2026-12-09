@@ -62,7 +62,7 @@
         "rust/crates/fold-core/src/erasure/predicate.rs"
       ],
       "require": {
-        "empty ranges refuse predicates including the adapter constructor": "if\\s+ranges\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::incorrect\\(INVALID_TYPED_RANGE,",
+        "empty ranges refuse predicates including the adapter constructor": "if\\s+ranges\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::INVALID_TYPED_RANGE,",
         "adapter ranges use the predicate constructor after expansion": "Self::new\\(typed\\)",
         "predicate matches any range over the same typed encoding": "pub\\s+fn\\s+matches\\(\\&self,\\s+id:\\s+\\&EntityId\\)\\s+\\->\\s+bool\\s+\\{\\s+self\\.ranges\\.iter\\(\\)\\.any\\(\\|range\\|\\s+range\\.contains\\(id\\)\\)\\s+\\}",
         "predicate handle matching preserves typed range selection": "pub\\s+fn\\s+matches_handle\\(\\&self,\\s+handle:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+bool\\s+\\{\\s+self\\.ranges\\.iter\\(\\)\\.any\\(\\|range\\|\\s+range\\.contains_handle\\(handle\\)\\)\\s+\\}"
@@ -164,6 +164,14 @@
       ],
       "require": {
         "the actor resolves each missed erase at its recorded in-flight bound": "let erasure = db\\.erasure\\(\\);\\s+let \\(current, witnesses\\) = erasure\\.erase_inflight\\(\\);\\s+let mut bounds = BTreeMap::new\\(\\);\\s+for position in positions \\{\\s+bounds\\.insert\\(position, erasure\\.recorded_inflight\\(position\\)\\.await\\?\\);\\s+\\}\\s+Ok\\(\\(current, bounds, witnesses\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-core/src/errors.rs"
+      ],
+      "require": {
+        "INVALID_TYPED_RANGE is declared INVALID_TYPED_RANGE with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+INVALID_TYPED_RANGE:\\s*Code\\s*=\\s*Code::new\\(\\s*rtdb_value::id::INVALID_TYPED_RANGE,\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
       }
     }
   ]

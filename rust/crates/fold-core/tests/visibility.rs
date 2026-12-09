@@ -464,7 +464,7 @@ fn point_system_coverage_consumes_the_whole_event_when_visiting_a_gap_fails() {
     let across = EventHeader { system_from: Timestamp(9), valid_time: span(0, 6), ..middle };
     let error = resolver.visit_winners(&across, |_, first| {
         assert_eq!(first.valid_time, span(0, 2));
-        Err(rtdb_value::error::Anomaly::fault("test/visit", "Stop after the first gap"))
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_value::error::Code::new("test/visit", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "Stop after the first gap"))
     }).unwrap_err();
     assert_eq!(error.code, "test/visit");
     let older = EventHeader { system_from: Timestamp(8), valid_time: span(4, 6), ..middle };

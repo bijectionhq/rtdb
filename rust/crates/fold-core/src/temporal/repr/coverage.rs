@@ -57,8 +57,7 @@ impl Coverage {
         let reservation = self.memory.reserve(bytes)?;
         let mut spans = Vec::new();
         spans.try_reserve_exact(capacity).map_err(|error| {
-            Anomaly::incorrect("rtdb/allocation-failed", error.to_string())
-                .with_kind(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted))
+            Anomaly::from_code(crate::errors::ALLOCATION_FAILED, error.to_string())
         })?;
         spans.extend_from_slice(&self.spans);
         self.spans = spans;

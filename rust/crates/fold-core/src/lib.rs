@@ -31,3 +31,4 @@ pub mod temporal;
 pub use owned_changes::{OwnedChange, OWNED_CHANGE_PAGE_GROUPS, change_feed_uncovered};
 
 pub mod ancestry;
+pub mod errors;

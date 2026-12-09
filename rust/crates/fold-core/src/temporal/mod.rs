@@ -36,7 +36,7 @@ struct PolygonParts { valid_times: Vec<Timestamp>, system_time_ceilings: Vec<Tim
 impl Polygon {
     pub fn new(valid_times: Vec<Timestamp>, system_time_ceilings: Vec<Timestamp>) -> Result<Self> {
         if valid_times.len() != system_time_ceilings.len() + 1 && !(valid_times.is_empty() && system_time_ceilings.is_empty()) {
-            return Err(Anomaly::incorrect("rtdb.fold-core/invalid-polygon", "A polygon needs one more valid-time bound than system-time ceilings"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_POLYGON, "A polygon needs one more valid-time bound than system-time ceilings"));
         }
         Ok(Self { valid_times, system_time_ceilings })
     }
@@ -191,7 +191,7 @@ impl<C> CalculatorState<C> {
                 header.system_from <= entity.last_system_from
             };
             if header.iid < entity.iid || (same_entity && !ordered) {
-                return Err(Anomaly::incorrect("rtdb.fold-core/unsorted-events", "Temporal resolution requires IID ascending and system-time descending")
+                return Err(Anomaly::from_code(crate::errors::UNSORTED_EVENTS, "Temporal resolution requires IID ascending and system-time descending")
                     .with_context("iid", header.iid.to_string().into()));
             }
             erased = same_entity && entity.erased;
@@ -228,8 +228,8 @@ impl<C> CalculatorState<C> {
 
 fn validate_basis_cap(bounds: TemporalBounds, basis: Basis) -> Result<()> {
     if bounds.system_time.upper() != basis.cap() {
-        return Err(Anomaly::incorrect(
-            "rtdb/invalid-temporal-basis",
+        return Err(Anomaly::from_code(
+            crate::errors::INVALID_TEMPORAL_BASIS,
             "The system window must share the basis cap",
         ));
     }
@@ -290,8 +290,8 @@ impl AdmittedCeiling {
         let reservation = memory.reserve(bytes)?;
         let mut valid = Vec::new();
         let mut system = Vec::new();
-        valid.try_reserve_exact(valid_capacity).map_err(|error| Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)))?;
-        system.try_reserve_exact(capacity).map_err(|error| Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)))?;
+        valid.try_reserve_exact(valid_capacity).map_err(|error| Anomaly::from_code(crate::errors::ALLOCATION_FAILED, error.to_string()))?;
+        system.try_reserve_exact(capacity).map_err(|error| Anomaly::from_code(crate::errors::ALLOCATION_FAILED, error.to_string()))?;
         valid.extend_from_slice(valid_times);
         system.extend_from_slice(system_time_ceilings);
         Ok(Some(Self { ceiling: Ceiling { valid_times: valid, system_time_ceilings: system }, capacity, _reservation: reservation }))
@@ -299,7 +299,7 @@ impl AdmittedCeiling {
 }
 
 fn ceiling_size() -> Anomaly {
-    Anomaly::incorrect("rtdb.temporal/ceiling-size", "Temporal ceiling capacity exceeds addressable memory").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)))
+    Anomaly::from_code(crate::errors::CEILING_SIZE, "Temporal ceiling capacity exceeds addressable memory")
 }
 
 /// Resolves events in order and retains the current ceiling's storage on the supplied budget.
@@ -355,7 +355,7 @@ impl Resolver {
                 spare => {
                     self.spare = spare;
                     AdmittedCeiling::replacement(INITIAL_VALID_TIMES, INITIAL_SYSTEM_TIME_CEILINGS, 0, interval, &self.memory)?
-                        .ok_or_else(|| Anomaly::fault("rtdb/temporal-ceiling", "A pending event has an empty interval"))?
+                        .ok_or_else(|| Anomaly::from_code(crate::errors::TEMPORAL_CEILING, "A pending event has an empty interval"))?
                 }
             };
             ceiling.ceiling.apply_event(system_from, interval);
@@ -403,13 +403,13 @@ impl<R> ResolvedRows<R> {
 
     fn push(&mut self, memory: &Arc<MemoryBudget>, row: impl FnOnce() -> ResolvedRow<R>) -> Result<()> {
         if self.rows.len() == self.capacity {
-            let overflow = || Anomaly::incorrect("rtdb.temporal/history-row-size", "Resolved history capacity exceeds addressable memory").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)));
+            let overflow = || Anomaly::from_code(crate::errors::HISTORY_ROW_SIZE, "Resolved history capacity exceeds addressable memory");
             let capacity = self.capacity.checked_mul(2).ok_or_else(overflow)?.max(1);
             let bytes = capacity.checked_mul(std::mem::size_of::<ResolvedRow<R>>())
                 .and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?;
             let reservation = memory.reserve(bytes)?;
             self.rows.try_reserve_exact(capacity - self.rows.len())
-                .map_err(|error| Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)))?;
+                .map_err(|error| Anomaly::from_code(crate::errors::ALLOCATION_FAILED, error.to_string()))?;
             self.capacity = capacity;
             self._reservation = Some(reservation);
         }
@@ -515,8 +515,8 @@ impl HistoryResolver {
         self.visit_winners(header, |image, fragment| match image {
             ResolvedImage::Value => emit(fragment.valid_time, fragment.system_time),
             ResolvedImage::Absent => Ok(()),
-            ResolvedImage::Erased => Err(Anomaly::incorrect(
-                "rtdb.temporal/erased-assertion", "A selected assertion was erased",
+            ResolvedImage::Erased => Err(Anomaly::from_code(
+                crate::errors::ERASED_ASSERTION, "A selected assertion was erased",
             )),
         })
     }

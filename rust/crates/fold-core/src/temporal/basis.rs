@@ -19,8 +19,8 @@ enum Horizon {
 impl Basis {
     pub fn new(cut: Timestamp, seen: Timestamp, cap: Timestamp) -> Result<Self> {
         if cut > seen || seen == Timestamp::MAX || cap > cut.next()? {
-            return Err(Anomaly::incorrect(
-                "rtdb/invalid-temporal-basis",
+            return Err(Anomaly::from_code(
+                crate::errors::INVALID_TEMPORAL_BASIS,
                 "The temporal basis requires an addressable cut and admission head, with the cap at or below the cut successor",
             ));
         }
@@ -33,8 +33,8 @@ impl Basis {
     /// Selects the empty prefix and retains any applied batch visible at admission.
     pub fn at_genesis(seen: Option<Timestamp>) -> Result<Self> {
         if seen == Some(Timestamp::MAX) {
-            return Err(Anomaly::incorrect(
-                "rtdb/invalid-temporal-basis",
+            return Err(Anomaly::from_code(
+                crate::errors::INVALID_TEMPORAL_BASIS,
                 "The admission head must be an addressable batch time",
             ));
         }

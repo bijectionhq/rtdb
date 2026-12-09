@@ -336,7 +336,7 @@ fn visitor_failure_consumes_the_event_it_was_given() {
     let ceiling = 7 * std::mem::size_of::<Timestamp>() + 256;
     let root = MemoryBudget::new(ceiling);
     let mut calculator = AdmittedPolygonCalculator::new(None, Arc::clone(&root));
-    let failure = Anomaly::incorrect("test/visitor", "Cannot emit ranges");
+    let failure = Anomaly::from_code(rtdb_value::error::Code::new("test/visitor", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "Cannot emit ranges");
     assert_eq!(calculator.visit(&event(1, 200, 10, 20, EventOp::Delete), |_| Err::<(), _>(failure.clone())).unwrap_err(), failure);
     calculator.visit(&event(1, 199, 10, 20, EventOp::Put), |view| {
         assert_eq!(view.ranges().collect::<Vec<_>>(), [(Timestamp(10), Timestamp(20), Timestamp(200))]);

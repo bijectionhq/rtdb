@@ -75,8 +75,8 @@ impl PointCell {
                     system_time: Interval::new(header.system_from, Timestamp::MAX)?,
                 }),
                 EventOp::Redacted => {
-                    return Err(Anomaly::incorrect(
-                        "rtdb.temporal/erased-assertion",
+                    return Err(Anomaly::from_code(
+                        crate::errors::ERASED_ASSERTION,
                         "A selected assertion was erased",
                     ));
                 }

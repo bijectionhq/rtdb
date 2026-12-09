@@ -135,9 +135,8 @@ impl OwnedChange {
 
 
 pub fn change_feed_uncovered() -> Anomaly {
-    Anomaly::new(
-        rtdb_value::error::AnomalyCategory::Unavailable,
-        "rtdb.owned/change-feed-uncovered",
+    Anomaly::from_code(
+        crate::errors::CHANGE_FEED_UNCOVERED,
         "The held cut does not cover this owned change feed",
     )
 }

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::{
     error::{Anomaly, Result},
-    id::{EntityId, INVALID_TYPED_RANGE, Iid, TypedRange},
+    id::{EntityId, Iid, TypedRange},
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
@@ -20,10 +20,10 @@ pub struct ErasePredicate {
 }
 
 impl ErasePredicate {
-    /// Refuses [`INVALID_TYPED_RANGE`] for no ranges, which name no entity.
+    /// Refuses [`rtdb_value::id::INVALID_TYPED_RANGE`] for no ranges, which name no entity.
     pub fn new(ranges: Vec<TypedRange>) -> Result<Self> {
         if ranges.is_empty() {
-            return Err(Anomaly::incorrect(INVALID_TYPED_RANGE, "An erase predicate holds at least one range"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_TYPED_RANGE, "An erase predicate holds at least one range"));
         }
         Ok(Self { ranges })
     }
@@ -213,8 +213,8 @@ mod tests {
 
     #[test]
     fn a_predicate_with_no_range_or_an_inverted_one_is_refused() {
-        assert_eq!(ErasePredicate::new(Vec::new()).unwrap_err().code, INVALID_TYPED_RANGE);
-        assert_eq!(ErasePredicate::over_keys([(b"t".to_vec(), Some(b"s".to_vec()))]).unwrap_err().code, INVALID_TYPED_RANGE);
+        assert_eq!(ErasePredicate::new(Vec::new()).unwrap_err().code, rtdb_value::id::INVALID_TYPED_RANGE);
+        assert_eq!(ErasePredicate::over_keys([(b"t".to_vec(), Some(b"s".to_vec()))]).unwrap_err().code, rtdb_value::id::INVALID_TYPED_RANGE);
     }
 
     #[test]

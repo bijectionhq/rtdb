@@ -1,0 +1,24 @@
+//! The error codes this crate raises, each bound to its kind where it is declared.
+
+use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, Kind, LimitKind, UnavailableKind};
+
+pub const ALLOCATION_FAILED: Code = Code::new("rtdb/allocation-failed", Kind::Busy(BusyKind::ResourceExhausted));
+pub const CEILING_SIZE: Code =
+    Code::new("rtdb.temporal/ceiling-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
+pub const CHANGE_FEED_UNCOVERED: Code =
+    Code::new("rtdb.owned/change-feed-uncovered", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const ERASED_ASSERTION: Code = Code::new("rtdb.temporal/erased-assertion", Kind::Incorrect(IncorrectKind::Invalid));
+pub const ERASED_SINCE_BASIS: Code = Code::new(crate::erasure::ERASED_SINCE_BASIS, Kind::Busy(BusyKind::Busy));
+pub const HISTORY_ROW_SIZE: Code =
+    Code::new("rtdb.temporal/history-row-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
+pub const INVALID_ERASE_INFLIGHT: Code =
+    Code::new("rtdb/invalid-erase-inflight", Kind::Incorrect(IncorrectKind::Invalid));
+pub const INVALID_POLYGON: Code = Code::new("rtdb.fold-core/invalid-polygon", Kind::Incorrect(IncorrectKind::Invalid));
+pub const INVALID_TEMPORAL_BASIS: Code =
+    Code::new("rtdb/invalid-temporal-basis", Kind::Incorrect(IncorrectKind::Invalid));
+pub const INVALID_TYPED_RANGE: Code =
+    Code::new(rtdb_value::id::INVALID_TYPED_RANGE, Kind::Incorrect(IncorrectKind::Invalid));
+pub const RECORDED_ERASE_INFLIGHT: Code =
+    Code::new("rtdb.fold-core/recorded-erase-inflight", Kind::Fault(FaultKind::Internal));
+pub const TEMPORAL_CEILING: Code = Code::new("rtdb/temporal-ceiling", Kind::Fault(FaultKind::Internal));
+pub const UNSORTED_EVENTS: Code = Code::new("rtdb.fold-core/unsorted-events", Kind::Incorrect(IncorrectKind::Invalid));

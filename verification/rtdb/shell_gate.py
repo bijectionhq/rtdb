@@ -71,6 +71,9 @@ def check_shell(root, manifest):
 # its kind, so a raise site bound through the code's name is as strong as one that spelled the text and category.
 # Each row is (shell, law, declaration, mutants); every mutant must fail the law.
 OWNER_CODES = (
+    ('predicate-erasure', 'INVALID_TYPED_RANGE is declared INVALID_TYPED_RANGE with kind Kind::Incorrect(IncorrectKind::Invalid)',
+     'pub const INVALID_TYPED_RANGE: Code =\n    Code::new(rtdb_value::id::INVALID_TYPED_RANGE, Kind::Incorrect(IncorrectKind::Invalid));',
+     ('pub const INVALID_TYPED_RANGE: Code =\n    Code::new(rtdb_value::id::INVALID_TYPED_RANGE, Kind::Fault(FaultKind::Internal));', 'pub const INVALID_TYPED_RANGE: Code =\n    Code::new("rtdb/renamed", Kind::Incorrect(IncorrectKind::Invalid));')),
     ('terminal-successor', 'FORK_PARENT_CONFLICT is declared rtdb/fork-parent-conflict with kind Kind::Fault(FaultKind::Internal)',
      'pub const FORK_PARENT_CONFLICT: Code = Code::new("rtdb/fork-parent-conflict", Kind::Fault(FaultKind::Internal));',
      ('pub const FORK_PARENT_CONFLICT: Code = Code::new("rtdb/fork-parent-conflict", Kind::Unsupported);', 'pub const FORK_PARENT_CONFLICT: Code = Code::new("rtdb/fork-parent-conflict-renamed", Kind::Fault(FaultKind::Internal));')),

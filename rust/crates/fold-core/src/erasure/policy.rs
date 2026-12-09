@@ -36,8 +36,6 @@ pub const VALID_TIME_GRAIN_MICROS: i64 = 35 * 86_400_000_000;
 /// Retryable: a re-opened read holds every erase acknowledged so far.
 pub const ERASED_SINCE_BASIS: &str = "rtdb/erased-since-basis";
 
-pub const INVALID_ERASE_INFLIGHT: &str = "rtdb/invalid-erase-inflight";
-
 /// Deployment-wide erasure policy fixed per storage root.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ErasurePolicy {
@@ -77,25 +75,25 @@ impl EraseInflight {
     pub const MIN: Duration = Duration::from_secs(60);
     pub const MAX: Duration = Duration::from_secs(24 * 60 * 60);
 
-    /// Refuses [`INVALID_ERASE_INFLIGHT`] outside [`Self::MIN`]..=[`Self::MAX`], and where `inflight` and `rewrite`
+    /// Refuses [`crate::errors::INVALID_ERASE_INFLIGHT`] outside [`Self::MIN`]..=[`Self::MAX`], and where `inflight` and `rewrite`
     /// together pass [`LEGAL_ERASURE_BOUND`].
     pub fn new(inflight: Duration, rewrite: Duration) -> Result<Self> {
         if !(Self::MIN..=Self::MAX).contains(&inflight) {
-            return Err(Anomaly::incorrect(INVALID_ERASE_INFLIGHT,
+            return Err(Anomaly::from_code(crate::errors::INVALID_ERASE_INFLIGHT,
                 format!("T_INFLIGHT is {inflight:?}; it lies between {:?} and {:?}", Self::MIN, Self::MAX)));
         }
         if inflight.checked_add(rewrite).is_none_or(|total| total > LEGAL_ERASURE_BOUND) {
-            return Err(Anomaly::incorrect(INVALID_ERASE_INFLIGHT, format!(
+            return Err(Anomaly::from_code(crate::errors::INVALID_ERASE_INFLIGHT, format!(
                 "T_INFLIGHT {inflight:?} and the rewrite bound {rewrite:?} together pass the legal erasure bound {LEGAL_ERASURE_BOUND:?}")));
         }
         Ok(Self(inflight))
     }
 
     /// The bound an erase recorded when it was admitted, read back: it held then, whatever the cell's bound is now.
-    /// Refuses [`INVALID_ERASE_INFLIGHT`] outside [`Self::MIN`]..=[`Self::MAX`].
+    /// Refuses [`crate::errors::RECORDED_ERASE_INFLIGHT`] outside [`Self::MIN`]..=[`Self::MAX`].
     pub fn recorded(inflight: Duration) -> Result<Self> {
         if !(Self::MIN..=Self::MAX).contains(&inflight) {
-            return Err(Anomaly::fault(INVALID_ERASE_INFLIGHT, format!("An erase recorded T_INFLIGHT {inflight:?}, outside its bounds")));
+            return Err(Anomaly::from_code(crate::errors::RECORDED_ERASE_INFLIGHT, format!("An erase recorded T_INFLIGHT {inflight:?}, outside its bounds")));
         }
         Ok(Self(inflight))
     }
@@ -112,7 +110,7 @@ impl EraseInflight {
 /// `deadline`, the earliest in-flight deadline of an erase the work's masks miss.
 pub fn require_within(deadline: Timestamp, witnessed_lower: Timestamp) -> Result<()> {
     if witnessed_lower <= deadline { return Ok(()); }
-    Err(Anomaly::new(AnomalyCategory::Busy, ERASED_SINCE_BASIS, format!(
+    Err(Anomaly::from_code(crate::errors::ERASED_SINCE_BASIS, format!(
         "This work's basis predates an acknowledged erase whose in-flight deadline {} has passed: re-open it", deadline.0)))
 }
 
@@ -152,16 +150,16 @@ mod tests {
         assert_eq!(EraseInflight::default().duration(), HOUR);
         assert!(EraseInflight::new(Duration::from_secs(60), ERASE_REWRITE_BOUND).is_ok());
         assert!(EraseInflight::new(24 * HOUR, ERASE_REWRITE_BOUND).is_ok());
-        assert_eq!(EraseInflight::new(Duration::from_secs(59), ERASE_REWRITE_BOUND).unwrap_err().code, INVALID_ERASE_INFLIGHT);
-        assert_eq!(EraseInflight::new(24 * HOUR + Duration::from_secs(1), ERASE_REWRITE_BOUND).unwrap_err().code, INVALID_ERASE_INFLIGHT);
+        assert_eq!(EraseInflight::new(Duration::from_secs(59), ERASE_REWRITE_BOUND).unwrap_err().code, crate::errors::INVALID_ERASE_INFLIGHT.name);
+        assert_eq!(EraseInflight::new(24 * HOUR + Duration::from_secs(1), ERASE_REWRITE_BOUND).unwrap_err().code, crate::errors::INVALID_ERASE_INFLIGHT.name);
     }
 
     #[test]
     fn a_config_whose_in_flight_and_rewrite_bounds_pass_the_legal_bound_is_refused() {
         let rewrite = LEGAL_ERASURE_BOUND - 12 * HOUR;
         assert!(EraseInflight::new(12 * HOUR, rewrite).is_ok());
-        assert_eq!(EraseInflight::new(12 * HOUR + Duration::from_secs(1), rewrite).unwrap_err().code, INVALID_ERASE_INFLIGHT);
-        assert_eq!(EraseInflight::new(HOUR, Duration::MAX).unwrap_err().code, INVALID_ERASE_INFLIGHT);
+        assert_eq!(EraseInflight::new(12 * HOUR + Duration::from_secs(1), rewrite).unwrap_err().code, crate::errors::INVALID_ERASE_INFLIGHT.name);
+        assert_eq!(EraseInflight::new(HOUR, Duration::MAX).unwrap_err().code, crate::errors::INVALID_ERASE_INFLIGHT.name);
     }
 
     #[test]

@@ -84,8 +84,8 @@ impl TermFence {
         if term.0 < 0
             || matches!(position, TermPosition::Expecting(next) if term.0 == 0 || next.0 <= 0)
         {
-            return Err(Anomaly::fault(
-                "rtdb.replication/invalid-term-boundary",
+            return Err(Anomaly::from_code(
+                rtdb_value::error::Code::new("rtdb.replication/invalid-term-boundary", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)),
                 "Invalid sequence in replica boundary",
             ));
         }
@@ -115,8 +115,8 @@ impl TermFence {
     pub fn claim_term(&self) -> Result<Term> {
         match self.highest_term.0.checked_add(1) {
             Some(next) => Ok(Term(next)),
-            None => Err(Anomaly::fault(
-                "rtdb.replication/term-overflow",
+            None => Err(Anomaly::from_code(
+                rtdb_value::error::Code::new("rtdb.replication/term-overflow", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)),
                 "Leader term exhausted",
             )),
         }
@@ -174,8 +174,8 @@ impl TermFence {
             (previous_term, self.position, Verdict::Fenced)
         } else if let Some(sequence) = sequence {
             if sequence.0 <= 0 {
-                return Err(Anomaly::fault(
-                    "rtdb.replication/invalid-term-sequence",
+                return Err(Anomaly::from_code(
+                    rtdb_value::error::Code::new("rtdb.replication/invalid-term-sequence", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)),
                     "Replica sequence zero is reserved for claims",
                 ));
             }
