@@ -34,7 +34,7 @@ pub const LOG_EXHAUSTED: Code = Code::new("rtdb/log-exhausted", Kind::Fault(Faul
 pub const LOG_FORMAT: Code = Code::new("rtdb/log-format", Kind::Fault(FaultKind::Internal));
 pub const LOG_FULL: Code = Code::new("rtdb/log-full", Kind::Busy(BusyKind::Busy));
 pub const LOG_RECORD_COMPRESSION: Code = Code::new("rtdb/log-record-compression", Kind::Fault(FaultKind::Internal));
-pub const LOG_REGRESSED: Code = Code::new("rtdb/log-regressed", Kind::Fault(FaultKind::Internal));
+pub const LOG_REGRESSED: Code = Code::new("rtdb/log-regressed", Kind::Fault(FaultKind::Regressed));
 pub const LOG_SCOPE: Code = Code::new("rtdb/log-scope", Kind::Fault(FaultKind::Internal));
 pub const LOG_UNAVAILABLE: Code = Code::new("rtdb/log-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 /// The code of a write whose outcome Logkeeper could not settle: it may or may not have taken effect.
@@ -74,6 +74,5 @@ pub const UNPROVEN_LOSS: Code = Code::new("rtdb/unproven-loss", Kind::Incorrect(
 pub const UNWITNESSED: Code = Code::new("rtdb.clock/unwitnessed", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const VERSION_UNMAPPED: Code = Code::new("rtdb/version-unmapped", Kind::Fault(FaultKind::Internal));
 /// The code of an append a keeper answered as equivocation: an incident, since two processes hold one writer key.
-pub const WRITER_EQUIVOCATED: Code = Code::new("rtdb/writer-equivocated", Kind::Fault(FaultKind::Internal));
-pub const WRITER_EQUIVOCATED_INTERRUPTED: Code = Code::new("rtdb/writer-equivocated", Kind::Interrupted(InterruptedKind::Cancelled));
+pub const WRITER_EQUIVOCATED: Code = Code::new("rtdb/writer-equivocated", Kind::Interrupted(InterruptedKind::Equivocated));
 pub const WRITER_FENCED: Code = Code::new("rtdb/writer-fenced", Kind::Conflict(ConflictKind::Fenced));

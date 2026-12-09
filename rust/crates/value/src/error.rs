@@ -205,6 +205,10 @@ pub enum UnavailableKind {
     PeerIo,
     TerminalUnsealed,
     ReadRestartsExhausted,
+    /// A unit's key is not held yet: the reader decides whether an erase explains the absence.
+    KeyMissing,
+    /// A register compare-and-set may or may not have landed; the register is read again before it is retried.
+    OutcomeUnknown,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -213,6 +217,8 @@ pub enum InterruptedKind {
     Cancelled,
     DeadlineExceeded,
     CompletionUnknown,
+    /// A keeper answered the writer's append as equivocation: two processes may hold one writer key, an incident.
+    Equivocated,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -220,6 +226,10 @@ pub enum InterruptedKind {
 pub enum FaultKind {
     Internal,
     CorruptObject,
+    /// A unit's key is gone, punctured or missing: the reader decides whether an erase explains the loss.
+    KeyLost,
+    /// The log's history moved backwards under the writer's.
+    Regressed,
 }
 
 /// The only payload-bearing anomaly kind, carrying Foundation routing values only.
@@ -365,8 +375,13 @@ impl Kind {
             Self::Unavailable(UnavailableKind::Stopping | UnavailableKind::PeerIo | UnavailableKind::TerminalUnsealed) => {
                 Retry::Now
             }
-            Self::Unavailable(UnavailableKind::Unavailable | UnavailableKind::ReadRestartsExhausted) => Retry::Later,
-            Self::Interrupted(InterruptedKind::Cancelled) => Retry::Never,
+            Self::Unavailable(
+                UnavailableKind::Unavailable
+                | UnavailableKind::ReadRestartsExhausted
+                | UnavailableKind::KeyMissing
+                | UnavailableKind::OutcomeUnknown,
+            ) => Retry::Later,
+            Self::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Equivocated) => Retry::Never,
             Self::Interrupted(InterruptedKind::DeadlineExceeded) => Retry::Later,
             Self::Interrupted(InterruptedKind::CompletionUnknown) => Retry::ResolveFirst,
             Self::Route(RouteRefusal::Gone { .. }) => Retry::Never,
@@ -387,7 +402,7 @@ impl Kind {
             | Self::Forbidden(_)
             | Self::Conflict(_)
             | Self::Busy(_)
-            | Self::Interrupted(InterruptedKind::Cancelled | InterruptedKind::DeadlineExceeded)
+            | Self::Interrupted(InterruptedKind::Cancelled | InterruptedKind::DeadlineExceeded | InterruptedKind::Equivocated)
             | Self::Route(_) => OutcomeEffect::NotApplied,
         }
     }
@@ -770,6 +785,17 @@ mod tests {
             assert_eq!(serde_json::from_value::<Kind>(json).unwrap(), leaf);
         }
         assert_eq!(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)).limit(), Some(LimitKind::RowDeadlines));
+        for leaf in [FaultKind::KeyLost, FaultKind::Regressed] {
+            let fault = Kind::Fault(leaf);
+            assert_eq!((fault.category(), fault.retry(), fault.effect()), (AnomalyCategory::Fault, Retry::Never, OutcomeEffect::MayHaveApplied));
+        }
+        for (leaf, was) in [
+            (Kind::Unavailable(UnavailableKind::KeyMissing), Kind::Unavailable(UnavailableKind::Unavailable)),
+            (Kind::Unavailable(UnavailableKind::OutcomeUnknown), Kind::Unavailable(UnavailableKind::Unavailable)),
+            (Kind::Interrupted(InterruptedKind::Equivocated), Kind::Interrupted(InterruptedKind::Cancelled)),
+        ] {
+            assert_eq!((leaf.category(), leaf.retry(), leaf.effect()), (was.category(), was.retry(), was.effect()), "{leaf:?}");
+        }
         let fenced = Kind::Conflict(ConflictKind::Fenced);
         assert_eq!((fenced.retry(), fenced.effect()), (Retry::Now, OutcomeEffect::NotApplied), "the current writer takes a fenced request");
     }

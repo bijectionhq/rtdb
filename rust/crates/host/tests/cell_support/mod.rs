@@ -655,7 +655,7 @@ pub struct HeadCases {
 }
 
 fn register_error(error: Anomaly) -> RegisterError {
-    if error.code == rtdb_store::register::OUTCOME_UNKNOWN {
+    if error.is(&rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::OutcomeUnknown)) {
         RegisterError::Ambiguous
     } else if error.category() == AnomalyCategory::Busy {
         RegisterError::Busy

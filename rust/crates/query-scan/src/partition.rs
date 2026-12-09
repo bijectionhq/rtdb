@@ -628,7 +628,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     /// Loads page `index`; a file page whose key is lost reads as absent where the read law explains it.
     pub async fn load(&mut self, index: usize, wire: Option<CacheLease>) -> Result<()> {
         match self.load_page(index, wire).await {
-            Err(error) if error.code == rtdb_fold_persisted::history::UNIT_UNREADABLE => {
+            Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => {
                 let page = &self.pages.entries[index];
                 let PageSource::File { .. } = page.source else { return Err(error) };
                 let Some(temporal) = page.summary.temporal else { return Err(error) };

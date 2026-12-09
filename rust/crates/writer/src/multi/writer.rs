@@ -28,7 +28,7 @@ use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use {
-    rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
+    rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
     rtdb_budget::memory::MemoryReservation,
     rtdb_keys::claims::ClaimVerifier,
 };
@@ -255,7 +255,7 @@ impl WriterCore {
         )
         .await;
         let planned = match self.writes().decide_one(request, scope, &claims).await {
-            Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE.name => {
+            Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => {
                 self.erasure_work().follow_successors().await?;
                 // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
                 self.erasure_work().refresh_ledgers_now().await?;
@@ -1919,7 +1919,7 @@ impl Writes<'_> {
             AttemptError::SegmentLog(error) => super::segment_log_error(error),
             AttemptError::Local(error) | AttemptError::BeforeAppend(error) => error,
         };
-        if definite && anomaly.code == WRITER_QUARANTINED {
+        if definite && anomaly.is(&Kind::Conflict(ConflictKind::Quarantined)) {
             self.withdraw_writer();
             return anomaly;
         }

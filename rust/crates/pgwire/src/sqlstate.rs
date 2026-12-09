@@ -94,14 +94,16 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             UnavailableKind::Unavailable
             | UnavailableKind::Stopping
             | UnavailableKind::PeerIo
-            | UnavailableKind::TerminalUnsealed => SqlState("XX000"),
+            | UnavailableKind::TerminalUnsealed
+            | UnavailableKind::KeyMissing
+            | UnavailableKind::OutcomeUnknown => SqlState("XX000"),
         },
         Kind::Interrupted(leaf) => match leaf {
-            InterruptedKind::Cancelled => SqlState("57014"),
+            InterruptedKind::Cancelled | InterruptedKind::Equivocated => SqlState("57014"),
             InterruptedKind::DeadlineExceeded => SqlState("57014"),
             InterruptedKind::CompletionUnknown => SqlState("40003"),
         },
-        Kind::Fault(FaultKind::Internal | FaultKind::CorruptObject) => SqlState("XX000"),
+        Kind::Fault(FaultKind::Internal | FaultKind::CorruptObject | FaultKind::KeyLost | FaultKind::Regressed) => SqlState("XX000"),
         Kind::Route(route) => match route {
             RouteRefusal::Gone { .. } => SqlState("3D000"),
             RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter => SqlState("57P01"),
@@ -119,6 +121,8 @@ pub const fn is_uncaught(kind: &Kind) -> bool {
                     | UnavailableKind::Stopping
                     | UnavailableKind::PeerIo
                     | UnavailableKind::TerminalUnsealed
+                    | UnavailableKind::KeyMissing
+                    | UnavailableKind::OutcomeUnknown
             )
             | Kind::Busy(BusyKind::Busy | BusyKind::Overloaded(_) | BusyKind::ResourceExhausted | BusyKind::BasisAhead)
             | Kind::NotFound(

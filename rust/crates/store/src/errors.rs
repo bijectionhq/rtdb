@@ -12,7 +12,7 @@ pub const FORMAT_UNSUPPORTED: Code =
 pub const KEY: Code = Code::new("rtdb.directory/key", Kind::Incorrect(IncorrectKind::Invalid));
 pub const NOT_ENDED: Code = Code::new(crate::directory::log_ended::NOT_ENDED, Kind::Incorrect(IncorrectKind::Invalid));
 pub const OUTCOME_UNKNOWN: Code =
-    Code::new(crate::register::OUTCOME_UNKNOWN, Kind::Unavailable(UnavailableKind::Unavailable));
+    Code::new(crate::register::OUTCOME_UNKNOWN, Kind::Unavailable(UnavailableKind::OutcomeUnknown));
 pub const S3: Code = Code::new("rtdb.directory/s3", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const STORE: Code = Code::new("rtdb.directory/store", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const TERMINAL_REGISTER: Code = Code::new("rtdb/terminal-register", Kind::Fault(FaultKind::Internal));

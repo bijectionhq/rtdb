@@ -4,8 +4,8 @@ use bytes::Bytes;
 use rtdb_effects::Monotonic;
 use logkeeper::{Condition, HintStore, RegisterError, RegisterStore, Tag};
 use logkeeper_contract::BoxFuture;
-use rtdb_store::register::{CasOutcome, OUTCOME_UNKNOWN};
-use rtdb_value::error::{Anomaly, AnomalyCategory};
+use rtdb_store::register::CasOutcome;
+use rtdb_value::error::{Anomaly, AnomalyCategory, Kind, UnavailableKind};
 
 /// The register-store adapter for Logkeeper heads and keeper hints.
 pub struct LogRegisters {
@@ -23,7 +23,7 @@ fn keeper_tag(tag: rtdb_blob::Tag) -> std::result::Result<Tag, RegisterError> {
 }
 
 fn register_error(error: Anomaly) -> RegisterError {
-    if error.code == OUTCOME_UNKNOWN {
+    if error.is(&Kind::Unavailable(UnavailableKind::OutcomeUnknown)) {
         RegisterError::Ambiguous
     } else if error.category() == AnomalyCategory::Busy {
         RegisterError::Busy

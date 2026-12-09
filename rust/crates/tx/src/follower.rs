@@ -142,7 +142,7 @@ impl Follower {
             }
             Err(ReplayError::Failed { error, resume }) => {
                 self.committed = resume.map(|boxed| *boxed);
-                if error.code == rtdb_log::errors::WRITER_EQUIVOCATED.name {
+                if error.is(&rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::Equivocated)) {
                     self.regressed = Some(error.clone());
                 }
                 Err(error)

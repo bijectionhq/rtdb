@@ -296,7 +296,8 @@ async fn follow_successors(store: &UnitStore, units: &UnitStore, keys: Vec<Objec
                     let replacement = match read_metadata_patch(store, &successor).await {
                         // A birth snapshot can still route original objects through the edge after its old patches have retired.
                         Err(error) if historical && (error.is(&rtdb_blob::error::MISSING_OBJECT.kind)
-                            || [rtdb_blob::error::UNIT_UNREADABLE.name, rtdb_blob::error::UNIT_KEY_MISSING.name].contains(&error.code.as_str())) => continue,
+                            || error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost))
+                            || error.is(&rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::KeyMissing))) => continue,
                         result => result?,
                     };
                     for name in replacement.file.object_names() {

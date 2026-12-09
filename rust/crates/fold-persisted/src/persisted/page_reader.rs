@@ -477,7 +477,7 @@ pub async fn erased_pages_of(
 ) -> Result<ErasedPages> {
     use rtdb_fold_core::erasure::Slot;
     let Some(iids) = subjects.reach(table) else { return Ok(ErasedPages::default()) };
-    let unreadable = |error: &rtdb_value::error::Anomaly| error.code == rtdb_blob::error::UNIT_UNREADABLE.name;
+    let unreadable = |error: &rtdb_value::error::Anomaly| error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost));
     let (mut file, pages) = if routed {
         let RoutedPages { file, pages, indexed, .. } =
             route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |lower, upper| lower <= upper && iids.range(lower..=upper).next().is_some()).await?;

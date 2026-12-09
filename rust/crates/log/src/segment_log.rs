@@ -855,7 +855,7 @@ pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
         SegmentLogError::NotFound => crate::errors::UNKNOWN_DATABASE,
         SegmentLogError::Unavailable => crate::errors::LOG_UNAVAILABLE,
         SegmentLogError::Corrupted => crate::errors::LOG_CORRUPTED,
-        SegmentLogError::Equivocated { .. } => crate::errors::WRITER_EQUIVOCATED_INTERRUPTED,
+        SegmentLogError::Equivocated { .. } => crate::errors::WRITER_EQUIVOCATED,
     };
     Anomaly::from_code(code, error.to_string())
 }

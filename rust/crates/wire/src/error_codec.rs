@@ -96,6 +96,11 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         }
         Kind::Fault(FaultKind::Internal) => ErrorKind::FaultInternal,
         Kind::Fault(FaultKind::CorruptObject) => ErrorKind::FaultCorruptObject,
+        Kind::Fault(FaultKind::KeyLost) => ErrorKind::FaultKeyLost,
+        Kind::Fault(FaultKind::Regressed) => ErrorKind::FaultRegressed,
+        Kind::Interrupted(InterruptedKind::Equivocated) => ErrorKind::InterruptedEquivocated,
+        Kind::Unavailable(UnavailableKind::KeyMissing) => ErrorKind::UnavailableKeyMissing,
+        Kind::Unavailable(UnavailableKind::OutcomeUnknown) => ErrorKind::UnavailableOutcomeUnknown,
         Kind::Route(NativeRoute::Gone { .. }) => ErrorKind::RouteGone,
         Kind::Route(NativeRoute::NotHere { .. }) => ErrorKind::RouteNotHere,
         Kind::Route(NativeRoute::WriterClosing) => ErrorKind::RouteWriterClosing,
@@ -330,6 +335,11 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
             Kind::Interrupted(InterruptedKind::CompletionUnknown)
         }
         ErrorKind::FaultCorruptObject => Kind::Fault(FaultKind::CorruptObject),
+        ErrorKind::FaultKeyLost => Kind::Fault(FaultKind::KeyLost),
+        ErrorKind::FaultRegressed => Kind::Fault(FaultKind::Regressed),
+        ErrorKind::InterruptedEquivocated => Kind::Interrupted(InterruptedKind::Equivocated),
+        ErrorKind::UnavailableKeyMissing => Kind::Unavailable(UnavailableKind::KeyMissing),
+        ErrorKind::UnavailableOutcomeUnknown => Kind::Unavailable(UnavailableKind::OutcomeUnknown),
         ErrorKind::RouteGone => {
             let rescope = wire
                 .route
@@ -465,6 +475,11 @@ mod tests {
             (Kind::Conflict(ConflictKind::ForkAttachSelected), ErrorKind::ConflictForkAttachSelected),
             (Kind::Conflict(ConflictKind::ForkDiscardSelected), ErrorKind::ConflictForkDiscardSelected),
             (Kind::Conflict(ConflictKind::SourceStale), ErrorKind::ConflictSourceStale),
+            (Kind::Fault(FaultKind::KeyLost), ErrorKind::FaultKeyLost),
+            (Kind::Fault(FaultKind::Regressed), ErrorKind::FaultRegressed),
+            (Kind::Interrupted(InterruptedKind::Equivocated), ErrorKind::InterruptedEquivocated),
+            (Kind::Unavailable(UnavailableKind::KeyMissing), ErrorKind::UnavailableKeyMissing),
+            (Kind::Unavailable(UnavailableKind::OutcomeUnknown), ErrorKind::UnavailableOutcomeUnknown),
             (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::RowDeadlines)), ErrorKind::IncorrectLimitExceeded),
         ];
         let mut seen = std::collections::BTreeSet::new();
