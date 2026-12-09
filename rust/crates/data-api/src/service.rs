@@ -352,25 +352,12 @@ impl DataService {
         let mut replies = Box::pin(verbs::read(
             bound,
             move |request| async move {
-                reading.bound_scope().await?;
-                let read = match reading.read(request).await {
-                    Ok(read) => read,
-                    Err(reason) => {
-                        reading.bound_scope().await?;
-                        return Err(reason);
-                    }
-                };
+                let read = reading.checked_read(request).await?;
                 let view = read.delivery;
-                let chunks = read.chunks.then(move |chunk| {
-                    let reading = Arc::clone(&reading);
-                    let view = Arc::clone(&view);
-                    let published_delivery = Arc::clone(&published_delivery);
-                    async move {
-                        let snapshot = reading.monotonic.now();
-                        reading.bound_scope_after_snapshot(snapshot).await?;
-                        let page = chunk?;
-                        *published_delivery.lock().unwrap() = Some(view);
-                        Ok(page)
+                // Only a page that passed its final scope check publishes the view that fences its delivery.
+                let chunks = read.chunks.inspect(move |page| {
+                    if page.is_ok() {
+                        *published_delivery.lock().unwrap() = Some(Arc::clone(&view));
                     }
                 });
                 Ok(Box::pin(chunks) as ReadStream)

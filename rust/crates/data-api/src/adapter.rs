@@ -5,6 +5,8 @@
 //! attachment, the one that serves the adapter's lifecycle verbs (feed holds, erase status) and its erasures.
 
 use std::collections::BTreeMap;
+
+use futures::StreamExt;
 use std::fmt::Debug;
 use std::sync::Arc;
 
@@ -203,8 +205,8 @@ pub(crate) struct AdapterRead {
 impl ReadCall {
     /// Every query answered over its table read whole at one admitted cut, the head or an exact position within the
     /// history window, with the plaintext view of the read as its delivery fence. The lineage's erase ledgers apply
-    /// as they do to every read.
-    pub(crate) async fn read(&self, request: ReadRequest) -> Outcome<AdapterRead> {
+    /// as they do to every read. Unchecked: a read is served only through [`ReadCall::checked_read`].
+    async fn read(&self, request: ReadRequest) -> Outcome<AdapterRead> {
         use rtdb_session::feeds::AdapterReadEvidence;
 
         let database = self.database_id();
@@ -254,6 +256,30 @@ impl ReadCall {
         };
         let chunks: ReadStream = Box::pin(futures::stream::iter([Ok(page)]));
         Ok(AdapterRead { chunks, delivery: view })
+    }
+
+    /// The read's pages, checked against the call's scope before the read and, for each captured page, again after
+    /// its snapshot: a page whose scope a successor fenced or a suspension narrowed after its capture is refused, never
+    /// delivered.
+    pub(crate) async fn checked_read(self: Arc<Self>, request: ReadRequest) -> Outcome<AdapterRead> {
+        let reading = self;
+        reading.bound_scope().await?;
+        let read = match reading.read(request).await {
+            Ok(read) => read,
+            Err(reason) => {
+                reading.bound_scope().await?;
+                return Err(reason);
+            }
+        };
+        let chunks = read.chunks.then(move |chunk| {
+            let reading = Arc::clone(&reading);
+            async move {
+                let snapshot = reading.monotonic.now();
+                reading.bound_scope_after_snapshot(snapshot).await?;
+                chunk
+            }
+        });
+        Ok(AdapterRead { chunks: Box::pin(chunks), delivery: read.delivery })
     }
 
     /// Each selected table's row changes after the cursor, read at the head under the table's definition there,

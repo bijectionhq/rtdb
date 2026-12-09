@@ -5963,8 +5963,17 @@ class ShellTests(unittest.TestCase):
     def test_suspension_checks_bound_calls_but_allows_erases_and_tallies(self):
         for law, original, replacement in (
             ("reads check the writer scope after capturing each chunk",
-             "let snapshot = reading.monotonic.now();\n                        reading.bound_scope_after_snapshot(snapshot).await?;",
+             "let snapshot = reading.monotonic.now();\n                reading.bound_scope_after_snapshot(snapshot).await?;",
              "reading.bound_scope().await?;"),
+            ("reads check the writer scope after capturing each chunk",
+             "\n    async fn read(&self, request: ReadRequest) -> Outcome<AdapterRead> {",
+             "\n    pub(crate) async fn read(&self, request: ReadRequest) -> Outcome<AdapterRead> {"),
+            ("a read publishes its delivery view only for a page that passed its checked read",
+             "let read = reading.checked_read(request).await?;",
+             "let read = reading.read(request).await?;"),
+            ("a read publishes its delivery view only for a page that passed its checked read",
+             "                    if page.is_ok() {\n",
+             "                    if true {\n"),
             ("changes check the writer scope before polling and after capturing the page",
              "let snapshot = self.monotonic.now();\n        self.bound_scope_after_snapshot(snapshot).await?;",
              ""),
