@@ -13,7 +13,7 @@ package rtdb.data.v1;
 //   /rtdb.data.v1.Data/Changes          bidi: ChangesCommand -> ChangesReply,
 //                                       one typed change feed over a
 //                                       persistent interest index
-//   /rtdb.data.v1.Data/SealedChanges, PendingRowDues, Hold, Unhold,
+//   /rtdb.data.v1.Data/SealedChanges, SealedRead, PendingRowDues, Hold, Unhold,
 //     Handoff, EraseStatus, RetainedFootprint, LogicalCensus
 //                                       unary: the same-named Request -> Reply
 //   /rtdb.data.v1.Data/Capabilities     unary: Empty -> Capabilities
@@ -1209,6 +1209,39 @@ message SealedChangesReply {
   }
 }
 
+// SealedRead. Unary, served on a node of the database's pool without a
+// database route or writer epoch, beside SealedChanges and under the same
+// authority. Answers typed queries at one exact cut of a terminally sealed
+// database, a range split's sealed parent included, while its retention hold
+// is live, including after a drop during the hold: the snapshot a reader
+// pinned before a split finishes on the parent. The page is Read's, answered
+// at the named cut, with the cut's frame digest and its Exact writer seal
+// with inline genesis (genesis anchor alone at position zero). Custody and
+// erase masking apply as they do to every read. A query naming no place and
+// no family selects every place, which only a writer epoch reads, and is
+// refused Unauthorized. Refuses CutRetired below the pinned restorable floor,
+// BasisRetired{HOLD_EXPIRED} outside the hold, BasisRetired{DISPOSED} once
+// disposed, CutUnsealable above terminal, and Undone inside a restore's
+// undone span.
+
+message SealedReadRequest {
+  bytes database_id = 1;
+  // The exact cut (pinned floor <= at <= terminal).
+  uint64 at = 2;
+  // 1 to 64 queries, all answered at at.
+  repeated Query queries = 3;
+  // Require the physical work of the read.
+  bool preparation_estimate = 4;
+}
+
+message SealedReadReply {
+  bytes database_id = 100;
+  oneof outcome {
+    ReadPage page = 1;
+    Refusal refusal = 2;
+  }
+}
+
 // The database was restored in place: the batches in (cap, at) read as never
 // written, and the log goes on after at. Both are commit positions in the
 // requested database, which keeps its id.
@@ -1994,6 +2027,7 @@ service Data {
   rpc Submit(stream SubmitRequest) returns (stream SubmitReply);
   rpc Changes(stream ChangesCommand) returns (stream ChangesReply);
   rpc SealedChanges(SealedChangesRequest) returns (SealedChangesReply);
+  rpc SealedRead(SealedReadRequest) returns (SealedReadReply);
   rpc PendingRowDues(PendingRowDuesRequest) returns (PendingRowDuesReply);
   rpc Hold(HoldRequest) returns (HoldReply);
   rpc Unhold(UnholdRequest) returns (UnholdReply);

@@ -96,6 +96,11 @@ impl SealedDatabase {
 
     pub fn pinned_floor(&self) -> RestorableFloor { self.pinned_floor }
 
+    /// The SHA-256 of the stored frame committed at `position` of the sealed history.
+    pub async fn frame_digest(&self, position: u64) -> Result<[u8; 32]> {
+        self.handle.adapter_frame_digest(position).await
+    }
+
     /// Exact writer batch seal holding `position` (inline genesis), checked against `self.log`.
     pub async fn exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
         if position == 0 { return Ok(None); }
@@ -277,8 +282,9 @@ impl HeadAccess {
         Ok(SealedHold { head, terminal, pinned_floor })
     }
 
-    /// Opens a terminally sealed database within its retention hold for read-only changes inspection,
-    /// refreshing all lineage erase and custody revocation masks afresh.
+    /// Opens a terminally sealed database within its retention hold, read-only, for changes inspection and typed
+    /// snapshot reads from its pinned floor through its terminal cut, refreshing all lineage erase and custody
+    /// revocation masks afresh.
     pub async fn open_sealed_changes(
         &self, reader: &SealedChangesReader, pool: &str, database: Uuid,
     ) -> std::result::Result<SealedDatabase, SealedChangesError> {

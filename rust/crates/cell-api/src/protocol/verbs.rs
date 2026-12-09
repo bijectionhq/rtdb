@@ -739,6 +739,23 @@ fn sealed_changes_reply(
     Ok(proto::SealedChangesReply { database_id, outcome: Some(outcome) })
 }
 
+pub async fn sealed_read(
+    backend: &BoundHeads, request: proto::SealedReadRequest,
+) -> Result<proto::SealedReadReply, Status> {
+    use proto::sealed_read_reply::Outcome;
+    directory::sealed_read(&request)?;
+    let database_id = request.database_id.clone();
+    let (at, queries) = (request.at, request.queries.len());
+    let outcome = match backend.sealed_read(request).await {
+        Ok(page) => {
+            directory::sealed_read_page(&page, &database_id, at, queries)?;
+            Outcome::Page(page)
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::SealedRead, reason, true)),
+    };
+    Ok(proto::SealedReadReply { database_id, outcome: Some(outcome) })
+}
+
 pub async fn fork_filter_opening(
     backend: &BoundHeads, request: proto::ForkFilterOpeningRequest,
 ) -> Result<proto::ForkFilterOpeningReply, Status> {

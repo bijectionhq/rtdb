@@ -24,6 +24,7 @@ mod footprint;
 mod row_deadlines;
 mod seal_history;
 mod sealed_changes;
+mod sealed_read;
 
 /// How many databases of one read are answered at once.
 const IN_FLIGHT: usize = 32;
@@ -143,6 +144,10 @@ impl BoundHeads {
 
     pub async fn sealed_changes(&self, request: proto::SealedChangesRequest) -> Reply<crate::protocol::RowChangeResponse> {
         self.sealed_changes_read(request).await
+    }
+
+    pub async fn sealed_read(&self, request: proto::SealedReadRequest) -> Reply<proto::ReadPage> {
+        self.sealed_snapshot_read(request).await
     }
 
     pub async fn fork_filter_opening(&self, request: proto::ForkFilterOpeningRequest) -> Reply<proto::ForkFilterOpening> {

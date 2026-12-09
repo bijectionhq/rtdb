@@ -282,6 +282,7 @@ rule AHoldSurvivesARangeSplitOnlyOnTheParent {
     -- A range split is a terminal seal of the parent over ordered filtered fork children, and it never waits for a hold (round-30 J8).
     -- The sealed parent is read-only: it folds nothing after its seal, so its restorable floor stays where the seal left it (SealedHold.pinned_floor), whatever its holds' untils, and it renews or releases no hold.
     -- It stays readable at cuts from that floor through its terminal cut for its terminal retention hold (retain_for; a split asks the full 35-day history window), then is disposed.
+    -- Readable means both changes inspection (SealedChanges) and typed snapshot reads at an exact cut (SealedRead, read.allium SealedSnapshotRead), each refused below the pinned floor, above the terminal cut and outside the hold.
     -- So a reader that pinned the parent before the split finishes reading on the sealed parent, and no child carries the hold: new reads, and new holds, open on the children at cuts of the children.
     when: RangeSplit(parent, hold)
     requires: hold.database == parent

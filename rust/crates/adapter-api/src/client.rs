@@ -25,6 +25,7 @@ pub mod data_paths {
     pub const SUBMIT: &str = "/rtdb.data.v1.Data/Submit";
     pub const CHANGES: &str = "/rtdb.data.v1.Data/Changes";
     pub const SEALED_CHANGES: &str = "/rtdb.data.v1.Data/SealedChanges";
+    pub const SEALED_READ: &str = "/rtdb.data.v1.Data/SealedRead";
     pub const PENDING_ROW_DUES: &str = "/rtdb.data.v1.Data/PendingRowDues";
     pub const HOLD: &str = "/rtdb.data.v1.Data/Hold";
     pub const UNHOLD: &str = "/rtdb.data.v1.Data/Unhold";
@@ -163,6 +164,10 @@ where
     }
 
     unary!(sealed_changes, data_paths::SEALED_CHANGES, data::SealedChangesRequest, data::SealedChangesReply);
+    unary!(
+        /// Typed queries at an exact cut of a terminally sealed database, a split's sealed parent included, within its hold.
+        sealed_read, data_paths::SEALED_READ, data::SealedReadRequest, data::SealedReadReply
+    );
     unary!(
         /// The pending row dues of one database: replaces Flight's `pending_row_dues` exchange.
         pending_row_dues, data_paths::PENDING_ROW_DUES, data::PendingRowDuesRequest, data::PendingRowDuesReply
@@ -303,6 +308,7 @@ mod tests {
         client.read(data::ReadRequest::default()).await.unwrap_err();
         client.submit(futures::stream::iter([data::SubmitRequest::default()])).await.unwrap_err();
         client.sealed_changes(data::SealedChangesRequest::default()).await.unwrap_err();
+        client.sealed_read(data::SealedReadRequest::default()).await.unwrap_err();
         client.pending_row_dues(data::PendingRowDuesRequest::default()).await.unwrap_err();
         client.hold(data::HoldRequest::default()).await.unwrap_err();
         client.unhold(data::UnholdRequest::default()).await.unwrap_err();
@@ -312,7 +318,7 @@ mod tests {
         client.logical_census(data::LogicalCensusRequest::default()).await.unwrap_err();
         client.capabilities(data::Empty::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
-            data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT, data_paths::SEALED_CHANGES,
+            data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT, data_paths::SEALED_CHANGES, data_paths::SEALED_READ,
             data_paths::PENDING_ROW_DUES, data_paths::HOLD, data_paths::UNHOLD, data_paths::HANDOFF,
             data_paths::ERASE_STATUS, data_paths::RETAINED_FOOTPRINT, data_paths::LOGICAL_CENSUS, data_paths::CAPABILITIES,
         ]);

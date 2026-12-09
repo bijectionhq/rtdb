@@ -7,6 +7,7 @@ pub enum Verb {
     Read,
     Changes,
     SealedChanges,
+    SealedRead,
     PendingRowDues,
     Hold,
     Unhold,

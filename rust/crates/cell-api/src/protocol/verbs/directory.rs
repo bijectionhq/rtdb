@@ -64,6 +64,44 @@ pub(crate) fn sealed_changes(request: &proto::SealedChangesRequest) -> Result<()
     interests(&request.interests)
 }
 
+/// A sealed read names its database and 1 to 64 queries.
+pub(crate) fn sealed_read(request: &proto::SealedReadRequest) -> Result<(), Status> {
+    database(&request.database_id)?;
+    require(!request.queries.is_empty(), "a sealed read names at least one query")?;
+    require_limit(
+        request.queries.len() <= rtdb_tx::typed::model::MAX_QUERIES,
+        proto::refusal::LimitKind::BatchSize,
+        rtdb_tx::typed::model::MAX_QUERIES as u64,
+        "a read names at most 64 queries",
+    )?;
+    for query in &request.queries {
+        table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref()))?;
+        require(query.shape.is_some(), "a query names its shape")?;
+    }
+    Ok(())
+}
+
+/// A sealed read's page is a read page at exactly the named cut, whose evidence anchors its frame: the frame digest and
+/// Exact seal at a positive cut, the genesis alone at position zero.
+pub(crate) fn sealed_read_page(page: &proto::ReadPage, database_id: &[u8], at: u64, queries: usize) -> Result<(), Status> {
+    use proto::read_cut_evidence::Anchor;
+    let invalid = || internal("invalid adapter sealed read page");
+    super::data::read_page(page, queries)?;
+    let cut = page.cut.as_ref().ok_or_else(invalid)?;
+    if cut.database_id.as_ref() != database_id || cut.position != at || !page.complete {
+        return Err(invalid());
+    }
+    let evidence = page.evidence.as_ref().ok_or_else(invalid)?;
+    match (&evidence.anchor, at) {
+        (Some(Anchor::Genesis(_)), 0) if evidence.sealed.is_none() => Ok(()),
+        (Some(Anchor::Record(record)), 1..) if record.frame_digest.len() == 32 => {
+            sealed(evidence.sealed.as_ref(), at)?;
+            seal_kind(evidence.sealed.as_ref(), proto::SealKind::Exact)
+        }
+        _ => Err(invalid()),
+    }
+}
+
 /// A sealed page is a typed change page whose positive cut carries its Exact seal.
 pub(crate) fn sealed_change_page(
     page: &proto::RowChangePage, request: &proto::SealedChangesRequest, interests: &InterestIndex,

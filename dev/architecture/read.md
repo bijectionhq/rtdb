@@ -27,6 +27,7 @@ The typed change feed (`rtdb.data.v1.Changes`) is one bidirectional stream per c
 Its Active Object (`rtdb_cell_api::protocol::verbs::change_feed`) holds a persistent interest index (`rtdb_cell_api::protocol::interests::InterestIndex`): the client registers and unregisters one interest at a time, each charged to the feed's memory (at most 64 MiB), and never resends the set.
 After a registration or an applied advance the feed reads each interested table's touches after its own position under the table's definition at the head, only at the key ranges of its interests' explicit places (`InterestIndex::table_read`; the whole table only when an interest on it follows every place or a place family), finds the interests reading each touched row by table and place through the index, matches their filters, and pushes one page by batch, each event naming its interest's id.
 A `SealedChanges` read builds the same index from its 1 to 64 interests.
+A `SealedRead` answers 1 to 64 typed queries at one exact cut of a terminally sealed database (a split's sealed parent) within its retention hold, from its pinned floor through its terminal cut; it opens the sealed head as `SealedChanges` does and builds its page with the live read's `rtdb_cell_api::adapter::typed_read_page`.
 `erase_status` answers whether the erase a typed submit recorded is purged: once the database's erase job covered its position, and otherwise pending with its legal deadline.
 Under SHARD-v1, multi-shard reads open only at one complete version and verify each shard reader's current epoch.
 

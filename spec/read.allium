@@ -144,6 +144,37 @@ entity TypedRead {
     }
 }
 
+entity SealedSnapshotRead {
+    -- A typed read (rtdb.data.v1 SealedRead) at one exact cut of a terminally sealed database, a range split's sealed parent included (round-30 J8b).
+    -- It answers the queries a live read answers, over the sealed parent's frozen head, so a Capture snapshot epoch taken before a split finishes on the parent.
+    -- It is served only while the parent's terminal retention hold is live, at a cut from its pinned restorable floor through its terminal cut, and outside an undone restore span.
+    -- Its page carries the cut's frame digest and Exact writer seal, and binds no writer epoch, so it never reads every place.
+    at: Integer
+    pinned_floor: Integer
+    terminal: Integer
+    hold_live: Boolean
+    query_count: Integer
+    every_place_queries: Integer
+    exact_evidence: Boolean
+    answered: Boolean
+
+    invariant AnsweredOnlyWithinTheHoldFromTheFloor {
+        answered implies (hold_live and pinned_floor <= at and at <= terminal)
+    }
+
+    invariant AnsweredWithExactEvidence {
+        (answered and at > 0) implies exact_evidence
+    }
+
+    invariant NeverEveryPlace {
+        answered implies every_place_queries == 0
+    }
+
+    invariant BoundedSealedQueries {
+        answered implies (query_count >= 1 and query_count <= 64)
+    }
+}
+
 entity TypedFeedPage {
     -- One page of the typed change feed: the row changes in (after, through], by batch, of each interest that reads
     -- them, each event naming its interest's id.

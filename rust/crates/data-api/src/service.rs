@@ -104,7 +104,7 @@ impl AdmittedRoutes for DataService {
         match path {
             data_paths::SUBMIT | data_paths::CHANGES | data_paths::ERASE_STATUS | data_paths::HOLD | data_paths::UNHOLD
             | data_paths::HANDOFF => Some(Route::Writer),
-            data_paths::READ | data_paths::SEALED_CHANGES | data_paths::PENDING_ROW_DUES
+            data_paths::READ | data_paths::SEALED_CHANGES | data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES
             | data_paths::RETAINED_FOOTPRINT | data_paths::LOGICAL_CENSUS | data_paths::CAPABILITIES => Some(Route::Ordinary),
             _ => None,
         }
@@ -687,6 +687,14 @@ impl DataService {
         Ok(Response::new(run(&admitted, verbs::sealed_changes(&backend, body), RefusalEffect::NotApplied).await??))
     }
 
+    async fn sealed_read(&self, request: Request<proto::SealedReadRequest>) -> Result<Response<proto::SealedReadReply>, Status> {
+        let admitted = Admitted::of(&request)?;
+        read_right(&admitted)?;
+        let body = request.into_inner();
+        let backend = self.heads(&admitted, None)?;
+        Ok(Response::new(run(&admitted, verbs::sealed_read(&backend, body), RefusalEffect::NotApplied).await??))
+    }
+
     async fn pending_row_dues(&self, request: Request<proto::PendingRowDuesRequest>) -> Result<Response<proto::PendingRowDuesReply>, Status> {
         let admitted = Admitted::of(&request)?;
         read_right(&admitted)?;
@@ -811,6 +819,9 @@ impl Service<http::Request<Body>> for DataService {
             data_paths::SEALED_CHANGES => {
                 unary!(service, request, sealed_changes, proto::SealedChangesRequest, proto::SealedChangesReply)
             }
+            data_paths::SEALED_READ => {
+                unary!(service, request, sealed_read, proto::SealedReadRequest, proto::SealedReadReply)
+            }
             data_paths::PENDING_ROW_DUES => {
                 unary!(service, request, pending_row_dues, proto::PendingRowDuesRequest, proto::PendingRowDuesReply)
             }
@@ -845,7 +856,7 @@ mod tests {
             assert_eq!(DataService::route(path), Some(Route::Writer), "{path}");
         }
         for path in [
-            data_paths::READ, data_paths::SEALED_CHANGES, data_paths::PENDING_ROW_DUES,
+            data_paths::READ, data_paths::SEALED_CHANGES, data_paths::SEALED_READ, data_paths::PENDING_ROW_DUES,
             data_paths::RETAINED_FOOTPRINT, data_paths::LOGICAL_CENSUS, data_paths::CAPABILITIES,
         ] {
             assert_eq!(DataService::route(path), Some(Route::Ordinary), "{path}");

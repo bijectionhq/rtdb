@@ -688,3 +688,121 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     assert_exact_seal(&at_cap, cap_pos);
     assert_eq!(events(&at_cap).last(), Some(&(cap_pos, b"k".to_vec(), "put")));
 }
+
+fn count_at(db: Db, at: u64) -> proto::SealedReadRequest {
+    proto::SealedReadRequest {
+        database_id: Bytes::copy_from_slice(db.0.as_bytes()),
+        at,
+        queries: vec![proto::Query {
+            predicate: Some(proto::Predicate {
+                table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
+                places: vec![Bytes::from_static(PLACE)],
+                valid: Some(proto::ValidSelect { select: Some(proto::valid_select::Select::All(Empty {})) }),
+                ..Default::default()
+            }),
+            shape: Some(proto::query::Shape::Count(Empty {})),
+        }],
+        preparation_estimate: false,
+    }
+}
+
+fn counted(page: &proto::ReadPage) -> u64 {
+    match page.answers[0].answer {
+        Some(proto::answer::Answer::Count(count)) => count,
+        ref other => panic!("expected a count, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_within_its_hold_only() {
+    use rtdb_store::directory::registers::terminal::TerminalCause;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let registers = Registers::in_memory();
+    let logs = Arc::new(CellLogs(cell.logs().clone()));
+    let pool = Pool::new("pool");
+    let route = NodeHeads::new(HeadAccess::new(registers.clone(), Arc::clone(&logs) as Arc<dyn PoolLogs>, None, Cell::new("cell")));
+    route.attach_sealed_changes_reader(SealedChangesReader::new(pool.clone(), cell.storage().clone()));
+
+    let db = Db(Uuid::from_u128(41));
+    register_database(&registers, "orders", db).await;
+    cell.create(db.0).await;
+    let writer = cell.writer(db.0, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
+    let submit = |retry: u8, ops| adapter::Submit {
+        database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None,
+    };
+    clock.store(105, Ordering::SeqCst);
+    let below = writer.adapter_submit(epoch, [4; 32], submit(1, vec![define(), put(b"a", b"1", b"unit-a")]),
+        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
+    clock.store(110, Ordering::SeqCst);
+    let floor_pos = writer.adapter_submit(epoch, [4; 32], submit(2, vec![put(b"b", b"2", b"unit-b")]),
+        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
+    clock.store(120, Ordering::SeqCst);
+    let second = writer.adapter_submit(epoch, [4; 32], submit(3, vec![put(b"c", b"3", b"unit-c")]),
+        adapter::SubmitSeal::ReceiptOnly, None).await.unwrap().0.basis.position();
+    writer.park().await.unwrap();
+    drop(writer);
+
+    let log = logs.of(&pool).unwrap().database(db.0);
+    let observed = log.observe_head().await.unwrap();
+    let parked = log.raise_restorable_floor(observed, RestorableFloor { position: floor_pos, time_micros: Some(110) }).await.unwrap();
+    let through = parked.value.recorded();
+    let children = vec![(Db(Uuid::from_u128(42)), [1; 32]), (Db(Uuid::from_u128(43)), [2; 32])];
+    let successors = children.iter().map(|(child, digest)| (log.sibling(child.0).db, *digest)).collect();
+    log.seal(parked.version, Next::End(Ending::Split { successors, expected_end: through })).await.unwrap();
+    let retain_until = Timestamp(1_000_000_000);
+    registers.shared().terminals().put_terminal(&Cell::new("cell"), db, None, &ScopedTerminalRecord {
+        pool: pool.clone(),
+        name: "orders".into(),
+        record: TerminalRecord::Sealed(TerminalDecision {
+            cause: TerminalCause::Split { children, source: None },
+            expected: TerminalCut { position: through.0, time_micros: Some(120) },
+            capture_digest: [9; 32],
+            retain_for: 35 * 86_400,
+        }),
+        retain_until: Some(retain_until),
+    }).await.unwrap();
+    cell.logs().set_time(500_000_000);
+
+    let authorized = route.bind(reader(&["orders"]).await, None);
+    let at_floor = authorized.sealed_read(count_at(db, floor_pos)).await.unwrap();
+    assert_eq!(at_floor.cut.as_ref().unwrap().position, floor_pos);
+    assert_eq!(counted(&at_floor), 2, "the snapshot at the floor holds the rows written through it");
+    let evidence = at_floor.evidence.as_ref().unwrap();
+    assert!(matches!(evidence.anchor, Some(proto::read_cut_evidence::Anchor::Record(_))));
+    let sealed = evidence.sealed.as_ref().unwrap();
+    assert_eq!(sealed.kind, i32::from(proto::SealKind::Exact));
+    let (genesis, seal) = decode(sealed, None).unwrap();
+    let seal = seal.unwrap();
+    VerifiedSeal::verify(&genesis, &seal).unwrap();
+    assert!(seal.holds(Lsn(floor_pos)));
+
+    let at_terminal = authorized.sealed_read(count_at(db, through.0)).await.unwrap();
+    assert!(through.0 >= second);
+    assert_eq!(counted(&at_terminal), 3);
+
+    let below_floor = Reason::CutRetired(proto::refusal::CutRetired {
+        cut: Some(proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: below, time_micros: None }),
+    });
+    assert_eq!(authorized.sealed_read(count_at(db, below)).await.err(), Some(below_floor));
+    assert!(matches!(authorized.sealed_read(count_at(db, through.0 + 1)).await.err(), Some(Reason::CutUnsealable(_))));
+    let mut every_place = count_at(db, floor_pos);
+    every_place.queries[0].predicate.as_mut().unwrap().places.clear();
+    assert_eq!(authorized.sealed_read(every_place).await.err(), Some(Reason::Unauthorized(Empty {})));
+    assert_eq!(
+        route.bind(reader(&["other"]).await, None).sealed_read(count_at(db, floor_pos)).await.err(),
+        Some(Reason::Unauthorized(Empty {}))
+    );
+
+    cell.logs().set_time(retain_until.0);
+    assert_eq!(
+        authorized.sealed_read(count_at(db, floor_pos)).await.err(),
+        Some(Reason::BasisRetired(BasisRetired { cause: RetiredCause::HoldExpired.into(), floor: None, guard_index: None }))
+    );
+}
