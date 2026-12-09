@@ -88,12 +88,12 @@ impl DbHead {
         } = &**index;
         let fork_depth = fork_depth.checked_add(1).ok_or_else(fork_depth_overflow)?;
         if head.basis.position() > at {
-            return Err(Anomaly::fault("rtdb/fork-past-pin", "The pinned root's fold metadata runs past the pinned position"));
+            return Err(Anomaly::from_code(crate::errors::FORK_PAST_PIN, "The pinned root's fold metadata runs past the pinned position"));
         }
         if let Some(cut) = cut
             && (cut.basis.database_id() != parent_id || cut.basis.position() > at || cut.system_time > head.system_time)
         {
-            return Err(Anomaly::incorrect("rtdb/fork-past-root", "A fork's cut must be the parent's, at or below its basis root"));
+            return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "A fork's cut must be the parent's, at or below its basis root"));
         }
         // A cut at the root's own head caps nothing.
         let cap = cut.filter(|cut| cut.system_time < head.system_time)
@@ -147,7 +147,7 @@ impl DbHead {
 }
 
 pub fn fork_depth_overflow() -> Anomaly {
-    Anomaly::fault("rtdb/fork-depth", "Fork depth exceeds its encoded range")
+    Anomaly::from_code(crate::errors::FORK_DEPTH, "Fork depth exceeds its encoded range")
 }
 
 #[cfg(test)]

@@ -215,7 +215,7 @@ impl RootObject {
         let mut rest = bytes;
         match take_u8(&mut rest)? {
             OBJECT_FORMAT => {}
-            format => return Err(Anomaly::unsupported("rtdb/root-format", format!("Root object format {format} is not known to this node"))),
+            format => return Err(Anomaly::from_code(crate::errors::ROOT_FORMAT, format!("Root object format {format} is not known to this node"))),
         }
         if rest.remaining() < 4 {
             return Err(malformed("a root object is truncated"));
@@ -727,7 +727,7 @@ pub async fn root_objects(store: &UnitStore, db: Uuid) -> Result<Vec<(ObjectKey,
 fn require_format(bytes: &mut &[u8]) -> Result<()> {
     match take_u8(bytes)? {
         FORMAT => Ok(()),
-        format => Err(Anomaly::unsupported("rtdb/root-format", format!("Root format {format} is not known to this node"))),
+        format => Err(Anomaly::from_code(crate::errors::ROOT_FORMAT, format!("Root format {format} is not known to this node"))),
     }
 }
 
@@ -742,7 +742,7 @@ fn take_u8(bytes: &mut &[u8]) -> Result<u8> {
 /// storage's; a tier's cap is the control plane's.
 pub fn birth_window(window: Duration) -> Result<Duration> {
     if window.is_zero() || window > MAX_HISTORY_WINDOW {
-        return Err(Anomaly::incorrect("rtdb.multi/history-window",
+        return Err(Anomaly::from_code(crate::errors::HISTORY_WINDOW,
             "A database is born with a history window of more than zero and at most 35 days"));
     }
     Ok(window)
@@ -757,11 +757,11 @@ fn decoded_window(micros: u64) -> Result<Duration> {
 }
 
 fn unwritten_root() -> Anomaly {
-    Anomaly::unsupported("rtdb/reroot-root", "A database root must cover committed frames")
+    Anomaly::from_code(crate::errors::REROOT_ROOT, "A database root must cover committed frames")
 }
 
 pub fn malformed(detail: &str) -> Anomaly {
-    Anomaly::fault("rtdb/root-malformed", format!("Malformed root: {detail}"))
+    Anomaly::from_code(crate::errors::ROOT_MALFORMED, format!("Malformed root: {detail}"))
 }
 
 /// Writes a database's birth root, a fork child's `ForkRoot` on its `Fork` basis or an empty database's root on
@@ -778,7 +778,7 @@ pub fn malformed(detail: &str) -> Anomaly {
 /// A repeat with the same bytes is a completed retry.
 pub async fn put_birth_root(store: &UnitStore, child: Uuid, cold: &ColdImage) -> Result<()> {
     let root @ (ColdRoot::Fork(_) | ColdRoot::Empty { .. }) = cold.decode()? else {
-        return Err(Anomaly::incorrect("rtdb/birth-root", "Only a birth root, a fork child's or an empty database's, is written before its head"));
+        return Err(Anomaly::from_code(crate::errors::BIRTH_ROOT, "Only a birth root, a fork child's or an empty database's, is written before its head"));
     };
     record_birth(store, child, &root).await?;
     if let ColdRoot::Fork(fork) = &root && fork.shared.is_some() && fork.catalog_owner() == child {
@@ -838,7 +838,7 @@ async fn record_birth(store: &UnitStore, database: Uuid, root: &ColdRoot) -> Res
         ColdRoot::Empty { lost: Some(lost), .. } => *lost,
         ColdRoot::Fork(fork) => fork.parent,
         ColdRoot::Root(_) => {
-            return Err(Anomaly::incorrect("rtdb/birth-record", "A database is born only on an empty root or a fork root"));
+            return Err(Anomaly::from_code(crate::errors::BIRTH_ROOT, "A database is born only on an empty root or a fork root"));
         }
     };
     rtdb_unit_store::crypt::lineage_secrets::write_birth(store, database, parent).await

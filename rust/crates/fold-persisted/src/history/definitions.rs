@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis};
 
 use rtdb_value::coord::TimedCut as Cut;
 
@@ -86,7 +86,7 @@ impl Definitions {
             evict_superseded(history, floor);
         }
         if history.len() >= limit {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/definition-history-full",
+            return Err(Anomaly::from_code(crate::errors::DEFINITION_HISTORY_FULL,
                 "Every definition the table's history holds can still be read at or after its history floor")
                 .with_context("table", table.to_string().into()));
         }

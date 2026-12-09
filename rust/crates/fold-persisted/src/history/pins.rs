@@ -66,7 +66,7 @@ impl Retention {
     pub(crate) fn apply_pin(&mut self, name: String, pin: HeldPin, witnessed_lo: Option<Timestamp>, limit: usize) -> Result<()> {
         let most = i64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap_or(i64::MAX);
         if pin.expires <= pin.time || pin.expires.0.saturating_sub(pin.time.0) > most {
-            return Err(Anomaly::incorrect(PIN_OUT_OF_WINDOW, "A pin expires after its time and within the maximum history window of it")
+            return Err(Anomaly::from_code(crate::errors::PIN_OUT_OF_WINDOW, "A pin expires after its time and within the maximum history window of it")
                 .with_context("latest-until", pin.time.0.saturating_add(most).into()));
         }
         self.expire_pins(witnessed_lo);
@@ -78,7 +78,7 @@ impl Retention {
             Some(held) if held.time == pin.time && held.after == pin.after => {
                 self.pins.insert(name, HeldPin { expires: held.expires.max(pin.expires), at: held.at.or(pin.at), ..pin });
             }
-            Some(_) => return Err(Anomaly::incorrect(PIN_CONFLICT, "A pin of that name holds another time")
+            Some(_) => return Err(Anomaly::from_code(crate::errors::PIN_CONFLICT, "A pin of that name holds another time")
                 .with_context("pin", name.into())),
             None => { self.pins.insert(name, pin); }
         }

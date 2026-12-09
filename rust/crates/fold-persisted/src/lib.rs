@@ -7,6 +7,7 @@ pub mod derived;
 pub mod catalog;
 pub mod census;
 pub mod cow_tree;
+pub mod errors;
 pub mod exact_mirror;
 pub mod head;
 pub mod history;

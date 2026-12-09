@@ -507,7 +507,7 @@ pub async fn reachable(store: &dyn PageReader, root: &RootRef) -> Result<Vec<Roo
 }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::fault(COW_TREE_ERROR, message.to_string())
+    Anomaly::from_code(crate::errors::COW_TREE_ERROR, message.to_string())
 }
 
 /// An in-memory single-object [`AllocatedPageStore`] packing every `CowTree` page sequentially into one buffer
@@ -630,7 +630,6 @@ mod tests {
 
     use super::*;
     use rtdb_format::cow_page::page_children;
-    use rtdb_value::error::AnomalyCategory;
     use uuid::Uuid;
 
     #[derive(Default)]
@@ -648,7 +647,7 @@ mod tests {
                 .get(&page.address)
                 .cloned()
                 .ok_or_else(|| {
-                    Anomaly::new(AnomalyCategory::NotFound, "test/missing", "Page missing")
+                    Anomaly::from_code(rtdb_value::error::Code::new("test/missing", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound)), "Page missing")
                 })
         }
     }

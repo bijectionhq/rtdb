@@ -6,7 +6,7 @@ use rtdb_value::coord::TimedCut as Cut;
 use crate::meta::{Visibility};
 use crate::snapshot::ReadBasis;
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, BusyKind, Kind, Result}, coord::Cut as Basis}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_budget::memory::MemoryBudget};
 
 use super::{ReadKey, ReadSet, batch_time, prefetch, projected_basis};
 
@@ -36,7 +36,7 @@ pub async fn source_cut(
 ) -> Result<Cut> {
     let current = head.cut();
     if projected.database_id() != current.basis.database_id() {
-        return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another read scope"));
+        return Err(Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The basis belongs to another read scope"));
     }
     let at = |position: u64| async move {
         let basis = Basis::new(current.basis.database_id(), position);
@@ -53,8 +53,7 @@ pub async fn source_cut(
 }
 
 pub fn basis_ahead() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Busy, "rtdb/basis-ahead", "The requested basis has not applied")
-        .with_kind(Kind::Busy(BusyKind::BasisAhead))
+    Anomaly::from_code(crate::errors::BASIS_AHEAD, "The requested basis has not applied")
 }
 
 pub fn visible_to_labels(visibility: Option<&Visibility>, event: &StoredEvent, labels: &LabelScope) -> bool {

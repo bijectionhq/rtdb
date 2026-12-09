@@ -287,7 +287,7 @@ impl AdmittedShards {
     fn capture(&self, reads: Vec<(ShardId, Read)>, storage: Arc<BufferPool>) -> Result<DatabaseCapture> {
         let basis = match reads.first() {
             Some((_, read)) => temporal_basis_for_read(read)?,
-            None => return Err(Anomaly::fault("rtdb.shard/no-part", "A read across shards holds no part")),
+            None => return Err(Anomaly::from_code(crate::errors::NO_PART, "A read across shards holds no part")),
         };
         DatabaseCapture::from_sharded(self.cut, basis, None, &self.placement, reads, storage)
     }
@@ -429,7 +429,7 @@ impl DatabaseCapture {
             })
             .collect();
         let partitions = NonEmpty::try_from_vec(parts).ok_or_else(|| {
-            Anomaly::fault("rtdb.shard/no-part", "A sharded capture holds no partition")
+            Anomaly::from_code(crate::errors::NO_PART, "A sharded capture holds no partition")
         })?;
         Ok(Self { cut, basis, cap, partitions, storage })
     }
@@ -535,8 +535,8 @@ pub fn basis_for_window(basis: TemporalBasis, exclusive_cap: Timestamp) -> Resul
     match (basis.cut(), basis.seen()) {
         (Some(cut), Some(seen)) => TemporalBasis::new(cut, seen, exclusive_cap),
         (None, _) if exclusive_cap == Timestamp::MIN => Ok(basis),
-        _ => Err(Anomaly::incorrect(
-            "rtdb.read/basis-window",
+        _ => Err(Anomaly::from_code(
+            crate::errors::BASIS_WINDOW,
             "The read window must start from its captured prefix",
         )),
     }

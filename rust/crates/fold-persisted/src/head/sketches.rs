@@ -18,7 +18,7 @@ impl OutputSketches for PublishedSketches {
         let trie = CatalogTrie::published(descriptor)?;
         let key = trie.metadata_key(slug)?;
         let length = trie.metadata_file_size
-            .ok_or_else(|| Anomaly::fault("rtdb.catalog/absorbed-sketches", "An erase-absorbing output records no meta file length"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::ABSORBED_SKETCHES, "An erase-absorbing output records no meta file length"))?;
         // Refuses as resource-exhausted, to be retried: skipping the read would fold a stats page the writer's differs from.
         let funded = reads.prepay(sketch_read_bound(length)?)?;
         let bytes = match trie.metadata_object() {
@@ -36,5 +36,5 @@ impl OutputSketches for PublishedSketches {
 /// statistics and directory, which `MetadataFile::read_reserved` bounds by a multiple of them.
 fn sketch_read_bound(length: u64) -> Result<usize> {
     usize::try_from(length).ok().and_then(|length| length.checked_mul(8)).and_then(|bytes| bytes.checked_add(1 << 20))
-        .ok_or_else(|| Anomaly::incorrect("rtdb.catalog/absorbed-sketches", "An output's meta file exceeds addressable memory"))
+        .ok_or_else(|| Anomaly::from_code(crate::errors::SKETCH_READ_BOUND, "An output's meta file exceeds addressable memory"))
 }

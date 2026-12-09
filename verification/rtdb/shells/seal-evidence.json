@@ -72,7 +72,7 @@
       ],
       "require": {
         "recovery checks a certified direct predecessor before walking the tail above a root": "while\\s+let\\s+Predecessor::Segment\\s+\\{\\s+\\.\\.\\s+\\}\\s+=\\s+\\&above\\.genesis\\.predecessor\\s+\\&\\&\\s+let\\s+Ok\\(Some\\(older\\)\\)\\s+=\\s+reads\\.predecessor\\(\\&above\\)\\.await\\s+\\&\\&\\s+above\\.genesis\\.continuation_of\\(\\&older\\.genesis,\\s+None,\\s+Some\\(verifier\\)\\)\\.is_ok\\(\\)\\s+\\&\\&\\s+!matches!\\(reads\\.read\\(\\&older,\\s+older\\.genesis\\.base,\\s+1\\)\\.await,\\s+Err\\(Refusal::Punctured\\s+\\|\\s+Refusal::NotFound\\)\\)\\s+\\{\\s+tail\\.push\\(older\\.clone\\(\\)\\);",
-        "recovery requires the shared check before following a predecessor without a root": "segment\\.genesis\\.continuation_of\\(\\&older\\.genesis,\\s+None,\\s+Some\\(verifier\\)\\)\\.map_err\\(\\|reason\\|\\s+\\{\\s+Anomaly::fault\\(\"rtdb/predecessor\\-unsigned\",\\s+\"The\\s+segment's\\s+recorded\\s+predecessor\\s+evidence\\s+failed\\s+verification\"\\)\\s+\\.with_context\\(\"reason\",\\s+format!\\(\"\\{reason:\\?\\}\"\\)\\.into\\(\\)\\)\\s+\\}\\)\\?;\\s+tail\\.push\\(older\\.clone\\(\\)\\);\\s+segment\\s+=\\s+older;"
+        "recovery requires the shared check before following a predecessor without a root": "segment\\.genesis\\.continuation_of\\(\\&older\\.genesis,\\s+None,\\s+Some\\(verifier\\)\\)\\.map_err\\(\\|reason\\|\\s+\\{\\s+Anomaly::from_code\\(crate::errors::PREDECESSOR_UNSIGNED,\\s+\"The\\s+segment's\\s+recorded\\s+predecessor\\s+evidence\\s+failed\\s+verification\"\\)\\s+\\.with_context\\(\"reason\",\\s+format!\\(\"\\{reason:\\?\\}\"\\)\\.into\\(\\)\\)\\s+\\}\\)\\?;\\s+tail\\.push\\(older\\.clone\\(\\)\\);\\s+segment\\s+=\\s+older;"
       }
     },
     {
@@ -294,6 +294,14 @@
       ],
       "require": {
         "a new terminal order dispatches through LifecycleDesk": "LifecycleRequest::SealTerminal\\s*\\{\\s*name,\\s*db,\\s*evidence,\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{\\s*if\\s+evidence\\.database\\s*!=\\s*\\*db[\\s\\S]*?LifecycleAct::SealTerminal\\s*\\{\\s*name:\\s*name\\.clone\\(\\),\\s*db:\\s*\\*db,\\s*evidence:\\s*evidence\\.clone\\(\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/errors.rs"
+      ],
+      "require": {
+        "PREDECESSOR_UNSIGNED is declared rtdb/predecessor-unsigned with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+PREDECESSOR_UNSIGNED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/predecessor\\-unsigned\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);"
       }
     }
   ]

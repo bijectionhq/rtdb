@@ -49,7 +49,7 @@ impl RowTimeline {
 
     pub fn advance(&mut self, time: Timestamp) -> Result<()> {
         if time < self.at || time == Timestamp::MAX {
-            return Err(Anomaly::fault("rtdb.census/timeline-order", "A census timeline must advance in committed time order"));
+            return Err(Anomaly::from_code(crate::errors::TIMELINE_ORDER, "A census timeline must advance in committed time order"));
         }
         if self.next_change().is_some_and(|change| change <= time) {
             self.current = self.value_at(time);

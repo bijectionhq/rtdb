@@ -251,7 +251,7 @@ enum SnapshotPage {
 
 fn snapshot_key(catalog_id: DatabaseId, names: &ObjectNameKey, digest: &Digest) -> Result<ObjectKey> {
     ObjectKey::new(format!("catalog/{}/census-{}", hex(&catalog_id.0), hex(&names.name(digest))))
-        .map_err(|error| Anomaly::fault("rtdb.catalog/page-key", error.to_string()))
+        .map_err(|error| Anomaly::from_code(crate::errors::PAGE_KEY, error.to_string()))
 }
 
 fn pack_snapshot(pages: &mut BTreeMap<Digest, Bytes>, depth: usize, rows: Vec<(RowId, Row)>) -> Result<Digest> {

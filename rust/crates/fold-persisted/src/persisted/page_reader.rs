@@ -17,8 +17,8 @@ use crate::catalog::CatalogTrie;
 use rtdb_format::metadata::iid_path::path_range;
 use crate::live::IndexBatch;
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
+    Anomaly::from_code(code, message.to_string())
 }
 
 /// One persisted object and its funded page layout for the life of a read.
@@ -52,7 +52,7 @@ impl PageReader {
 
     pub fn for_trie(storage: &Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie) -> Result<Self> {
         let mut reader = Self::new(storage, trie.data_key(slug)?);
-        reader.published_size = Some(u64::try_from(trie.data_file_size).map_err(|error| invalid("file-size", error))?);
+        reader.published_size = Some(u64::try_from(trie.data_file_size).map_err(|error| invalid(crate::errors::FILE_SIZE, error))?);
         Ok(reader)
     }
 
@@ -65,13 +65,13 @@ impl PageReader {
             query_charge = Some(Arc::clone(&opening));
             Ok(opening)
         })? else {
-            if required { return Err(invalid("page-directory", "Published trie lacks its page directory")); }
+            if required { return Err(invalid(crate::errors::PAGE_DIRECTORY, "Published trie lacks its page directory")); }
             return Ok(self);
         };
         if metadata.nodes().iter().any(|node| {
             matches!(node, MetadataNode::Leaf { data_page_index, .. } if *data_page_index >= decoder.page_count())
         }) {
-            return Err(invalid("page-directory", "Trie metadata names a page outside its directory"));
+            return Err(invalid(crate::errors::PAGE_DIRECTORY, "Trie metadata names a page outside its directory"));
         }
         let file_size = directory.file_size();
         self.check_directory_length(file_size)?;
@@ -105,7 +105,7 @@ impl PageReader {
 
     fn check_directory_length(&self, file_size: u64) -> Result<()> {
         if self.published_size.is_some_and(|published| published != file_size) {
-            return Err(invalid("page-directory", "Page directory differs from the published data length"));
+            return Err(invalid(crate::errors::PAGE_DIRECTORY, "Page directory differs from the published data length"));
         }
         Ok(())
     }
@@ -194,7 +194,7 @@ impl PageReader {
         let reader = &opened.layout.decoder;
         let wire = self.read_page(page, memory).await?;
         if !wire.as_slice().starts_with(expected_metadata) {
-            return Err(invalid("page-metadata", "Arrow page header changed after row admission"));
+            return Err(invalid(crate::errors::PAGE_METADATA, "Arrow page header changed after row admission"));
         }
         if let Some(projected) = decode_projected_page(reader, page, &wire, PageProjection::Iid, memory)? {
             return Ok(projected);
@@ -220,14 +220,14 @@ impl PageReader {
             Some(size) => size,
             None => self.storage.scan_length(&self.key).await?,
         };
-        let tail = file_size.checked_sub(10).ok_or_else(|| invalid("file-size", "Arrow file is shorter than its footer"))?;
+        let tail = file_size.checked_sub(10).ok_or_else(|| invalid(crate::errors::FILE_SIZE, "Arrow file is shorter than its footer"))?;
         let trailer = self.read_range(tail..file_size, memory).await?;
         let length = arrow_footer_length(trailer.as_slice())?;
-        let footer = tail.checked_sub(length as u64).ok_or_else(|| invalid("file-size", "Arrow footer exceeds its file"))?;
+        let footer = tail.checked_sub(length as u64).ok_or_else(|| invalid(crate::errors::FILE_SIZE, "Arrow footer exceeds its file"))?;
         let bytes = self.read_range(footer..tail, memory).await?;
         let length = bytes.as_slice().len();
         let bound = length.checked_mul(16).and_then(|bytes| bytes.checked_add(65_536))
-            .ok_or_else(|| invalid("file-layout-size", "Arrow footer allocation exceeds addressable memory"))?;
+            .ok_or_else(|| invalid(crate::errors::FILE_LAYOUT_SIZE, "Arrow footer allocation exceeds addressable memory"))?;
         let opening = memory.reserve(bound)?;
         let mut decoder = PageDecoder::from_footer(bytes.as_slice(), footer, None)?;
         let mut dictionaries = Vec::new();
@@ -244,11 +244,11 @@ impl PageReader {
     }
 }
 
-pub fn point_cancelled() -> Anomaly { Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "rtdb.query/cancelled", "Primary point read cancelled") }
+pub fn point_cancelled() -> Anomaly { Anomaly::from_code(crate::errors::QUERY_CANCELLED, "Primary point read cancelled") }
 
 pub fn arrow_footer_length(trailer: &[u8]) -> Result<usize> {
-    let trailer = trailer.try_into().map_err(|_| invalid("file-size", "Arrow footer trailer is truncated"))?;
-    arrow_ipc::reader::read_footer_length(trailer).map_err(|error| invalid("file-size", error))
+    let trailer = trailer.try_into().map_err(|_| invalid(crate::errors::FILE_SIZE, "Arrow footer trailer is truncated"))?;
+    arrow_ipc::reader::read_footer_length(trailer).map_err(|error| invalid(crate::errors::FILE_SIZE, error))
 }
 
 fn decode_projected_page(
@@ -262,7 +262,7 @@ fn decode_projected_page(
         let columns = batch.columns().iter().map(|array| {
             Ok(Arc::clone(FundedColumn::admit_transport(Arc::clone(array), Arc::clone(&charge), None)?.array()))
         }).collect::<Result<Vec<_>>>()?;
-        batch = arrow_array::RecordBatch::try_new(batch.schema(), columns).map_err(|error| invalid("page-size", error))?;
+        batch = arrow_array::RecordBatch::try_new(batch.schema(), columns).map_err(|error| invalid(crate::errors::PAGE_SIZE, error))?;
     }
     Ok(Some((batch, charge)))
 }
@@ -477,7 +477,7 @@ pub async fn erased_pages_of(
 ) -> Result<ErasedPages> {
     use rtdb_fold_core::erasure::Slot;
     let Some(iids) = subjects.reach(table) else { return Ok(ErasedPages::default()) };
-    let unreadable = |error: &rtdb_value::error::Anomaly| error.code == "rtdb/unit-unreadable";
+    let unreadable = |error: &rtdb_value::error::Anomaly| error.code == rtdb_blob::error::UNIT_UNREADABLE.name;
     let (mut file, pages) = if routed {
         let RoutedPages { file, pages, indexed, .. } =
             route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |lower, upper| lower <= upper && iids.range(lower..=upper).next().is_some()).await?;
@@ -710,7 +710,7 @@ impl CachedLayout {
         }
         match self.builder_bound.get_or_init(|| self.add_builder_bound(0).ok()) {
             Some(builder) => bound.checked_add(*builder)
-                .ok_or_else(|| invalid("page-size", "Arrow schema allocation bound overflow")),
+                .ok_or_else(|| invalid(crate::errors::PAGE_SIZE, "Arrow schema allocation bound overflow")),
             // Preserve field error order relative to overflow for this page's starting bound.
             None => self.add_builder_bound(bound),
         }
@@ -723,9 +723,9 @@ impl CachedLayout {
                 .retained_bytes()?
                 .checked_mul(4)
                 .and_then(|bytes| bytes.checked_add(4096))
-                .ok_or_else(|| invalid("page-size", "Arrow schema allocation bound overflow"))?;
+                .ok_or_else(|| invalid(crate::errors::PAGE_SIZE, "Arrow schema allocation bound overflow"))?;
             bound.checked_add(schema_bytes)
-                .ok_or_else(|| invalid("page-size", "Arrow schema allocation bound overflow"))
+                .ok_or_else(|| invalid(crate::errors::PAGE_SIZE, "Arrow schema allocation bound overflow"))
         })
     }
 }

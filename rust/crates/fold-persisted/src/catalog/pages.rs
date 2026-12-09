@@ -86,19 +86,19 @@ fn is_top(name: &ObjectName) -> bool { name.seq & TOP_PAGE_SEQ == TOP_PAGE_SEQ }
 /// The object key a leaf, table or fold-metadata page is stored under; a top page's is [`root_key`].
 pub fn page_key(name: &ObjectName) -> Result<ObjectKey> {
     if is_top(name) {
-        return Err(Anomaly::incorrect("rtdb.catalog/page-key", "A top page is stored under its digest"));
+        return Err(Anomaly::from_code(crate::errors::TOP_PAGE_KEY, "A top page is stored under its digest"));
     }
     ObjectKey::new(format!("catalog/{}/{:016x}", hex(&name.database_id.0), name.seq))
-        .map_err(|error| Anomaly::fault("rtdb.catalog/page-key", error.to_string()))
+        .map_err(|error| Anomaly::from_code(crate::errors::PAGE_KEY, error.to_string()))
 }
 
 /// The object key the top page `root` names is stored under, in the lineage `names` keys.
 pub fn root_key(root: &ObjectRef, names: &ObjectNameKey) -> Result<ObjectKey> {
     if !is_top(&root.name) {
-        return Err(Anomaly::incorrect("rtdb.catalog/root-name", "A catalog root is named in the top-page subspace"));
+        return Err(Anomaly::from_code(crate::errors::ROOT_NAME, "A catalog root is named in the top-page subspace"));
     }
     ObjectKey::new(format!("catalog/{}/{:016x}-{}", hex(&root.name.database_id.0), root.name.seq, hex(&names.name(&root.digest))))
-        .map_err(|error| Anomaly::fault("rtdb.catalog/page-key", error.to_string()))
+        .map_err(|error| Anomaly::from_code(crate::errors::PAGE_KEY, error.to_string()))
 }
 
 fn stored_key(page: PageRef, names: &ObjectNameKey) -> Result<ObjectKey> {
@@ -493,7 +493,7 @@ impl BoundedCatalog {
     /// empty list is refused.
     pub fn with_places(&self, places: Option<Vec<PlaceRange>>) -> Result<Self> {
         if places.as_ref().is_some_and(Vec::is_empty) {
-            return Err(Anomaly::incorrect("rtdb.catalog/shard-places", "A shard's catalog owns some place"));
+            return Err(Anomaly::from_code(crate::errors::SHARD_PLACES, "A shard's catalog owns some place"));
         }
         let mut next = self.clone();
         next.root.places = places;
@@ -507,7 +507,7 @@ impl BoundedCatalog {
     /// Home's catalog listing `roots` as the other shards' newest roots: each of a shard other than home, owning some
     /// place, named at its covered position, at most one per shard; they are kept in shard order.
     pub fn with_shard_roots(&self, mut roots: Vec<ShardRoot>) -> Result<Self> {
-        let refuse = |message: &str| -> Result<Self> { Err(Anomaly::incorrect("rtdb.catalog/shard-roots", message.to_owned())) };
+        let refuse = |message: &str| -> Result<Self> { Err(Anomaly::from_code(crate::errors::SHARD_ROOTS, message.to_owned())) };
         roots.sort_by_key(|root| root.shard);
         if roots.windows(2).any(|pair| pair[0].shard == pair[1].shard) {
             return refuse("The root of roots lists one shard twice");
@@ -731,7 +731,7 @@ impl BoundedCatalog {
     async fn reading_absorbed_sketches(&self, record: &PublishRecord, table: &TableRef, reader: &dyn OutputSketches) -> Result<Self> {
         let outputs: Vec<ObjectName> = record.publication().outputs.iter().map(|output| output.name).collect();
         let slug = &self.schema.entry(table)
-            .ok_or_else(|| Anomaly::fault("rtdb.catalog/absorbed-sketches", "A published table has no registry entry"))?.slug;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::ABSORBED_SKETCHES, "A published table has no registry entry"))?.slug;
         let mut sketches = BTreeMap::<String, Vec<u8>>::new();
         for descriptor in &record.wire().outputs {
             for (name, sketch) in reader.read(self.store.objects.as_ref(), &self.cache.reads, slug, descriptor).await?.into_iter().flatten() {
@@ -1019,7 +1019,7 @@ fn delta_top(pages: &BTreeMap<ObjectName, &Bytes>, page: PageRef) -> Result<Opti
 }
 
 fn encode<T: Serialize>(value: &T) -> Result<Bytes> {
-    bincode::serialize(value).map(Bytes::from).map_err(|error| Anomaly::fault("rtdb.catalog/page-encode", error.to_string()))
+    bincode::serialize(value).map(Bytes::from).map_err(|error| Anomaly::from_code(crate::errors::PAGE_ENCODE, error.to_string()))
 }
 
 fn decode<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T> {
@@ -1028,7 +1028,7 @@ fn decode<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T> {
 
 /// A top page's bytes: its positional fields, then its tail only where the tail records something.
 fn encode_top(page: &TopPage) -> Result<Bytes> {
-    let fault = |error: bincode::Error| Anomaly::fault("rtdb.catalog/page-encode", error.to_string());
+    let fault = |error: bincode::Error| Anomaly::from_code(crate::errors::PAGE_ENCODE, error.to_string());
     let mut bytes = bincode::serialize(page).map_err(fault)?;
     if !page.tail.is_empty() {
         bincode::serialize_into(&mut bytes, &page.tail).map_err(fault)?;
@@ -1057,10 +1057,10 @@ fn decode_top(bytes: &[u8]) -> Result<TopPage> {
 
 /// A schema page's bytes: the page, then its placements only where it places a table.
 fn encode_schema(page: &SchemaPage) -> Result<Bytes> {
-    let mut bytes = bincode::serialize(page).map_err(|error| Anomaly::fault("rtdb.catalog/page-encode", error.to_string()))?;
+    let mut bytes = bincode::serialize(page).map_err(|error| Anomaly::from_code(crate::errors::PAGE_ENCODE, error.to_string()))?;
     if !page.placements.is_empty() {
         bincode::serialize_into(&mut bytes, &page.placements)
-            .map_err(|error| Anomaly::fault("rtdb.catalog/page-encode", error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(crate::errors::PAGE_ENCODE, error.to_string()))?;
     }
     Ok(Bytes::from(bytes))
 }
@@ -1081,7 +1081,7 @@ fn decode_schema(bytes: &[u8]) -> Result<SchemaPage> {
 fn sha256(bytes: &[u8]) -> Digest { Sha256::digest(bytes).into() }
 
 fn corrupt(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::fault("rtdb.catalog/corrupt-page", message.to_string()).with_kind(rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::CorruptObject))
+    Anomaly::from_code(crate::errors::CORRUPT_PAGE, message.to_string())
 }
 
 #[cfg(test)]

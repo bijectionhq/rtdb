@@ -22,7 +22,7 @@ impl DerivedKinds {
         for plugin in plugins {
             let id = plugin.descriptor().id;
             if id == DESCRIPTOR.id || by_kind.insert(id.clone(), plugin).is_some() {
-                return Err(Anomaly::incorrect("rtdb.node/invalid-options", format!("Derived kind {id} is registered twice")));
+                return Err(Anomaly::from_code(crate::errors::INVALID_OPTIONS, format!("Derived kind {id} is registered twice")));
             }
         }
         Ok(Self { plugins: Arc::new(by_kind), intrinsic: EntityHistoryBuilder, repairs: Arc::default() })

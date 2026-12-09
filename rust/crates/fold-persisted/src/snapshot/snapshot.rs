@@ -117,7 +117,7 @@ impl Snapshot {
     /// Refuses a placed table, whose rows' iids take their place from a locality value the `_id` does not name.
     pub fn id_iids(&self, table: &TableRef) -> Result<TableIids> {
         if !self.placement(table).is_home() {
-            return Err(Anomaly::incorrect("rtdb.index/placed-not-id-keyed", "A placed table's rows are not keyed by their _id alone"));
+            return Err(Anomaly::from_code(crate::errors::PLACED_NOT_ID_KEYED, "A placed table's rows are not keyed by their _id alone"));
         }
         Ok(self.iids(table))
     }
@@ -268,7 +268,7 @@ impl Snapshot {
     pub fn system_time_cap(&self) -> Option<Timestamp> { self.visible.system_time_cap }
     /// Bounds a clone's owned overlay map, table names and segment references; immutable index buffers stay shared.
     pub fn clone_allocation_bound(&self) -> Result<usize> {
-        let overflow = || Anomaly::incorrect("rtdb.index/snapshot-size", "Snapshot clone metadata exceeds addressable memory").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)));
+        let overflow = || Anomaly::from_code(crate::errors::SNAPSHOT_SIZE, "Snapshot clone metadata exceeds addressable memory");
         self.visible.layered.iter().try_fold(std::mem::size_of::<Self>(), |bytes, (table, segments)| {
             bytes.checked_add(table.schema.len()).and_then(|bytes| bytes.checked_add(table.table.len()))
                 .and_then(|bytes| segments.len().checked_mul(std::mem::size_of::<Arc<LiveTable>>()).and_then(|segments| bytes.checked_add(segments)))
@@ -301,7 +301,7 @@ impl Snapshot {
             return Err(super::history_window(self.visible.read_floor));
         }
         if cap.is_some_and(|cap| self.visible.basis.is_none_or(|basis| cap > basis.system_time)) {
-            return Err(Anomaly::incorrect("rtdb.index/future-read-basis", "Query basis exceeds the captured partition head"));
+            return Err(Anomaly::from_code(crate::errors::FUTURE_READ_BASIS, "Query basis exceeds the captured partition head"));
         }
         if self.visible.system_time_cap != cap {
             self.mutate_visible(|visible| { visible.system_time_cap = cap; Ok(()) })?;
@@ -392,10 +392,10 @@ impl Snapshot {
     /// events. A flush transfers those events into the catalog's cumulative count.
     pub fn relation_event_frontier(&self, table: &TableRef) -> Result<i64> {
         let durable = self.visible.table_catalog.metadata(table).map_or(0, |metadata| metadata.row_count);
-        if durable < 0 { return Err(Anomaly::fault("rtdb.index/relation-frontier", "Invalid durable relation event frontier")); }
+        if durable < 0 { return Err(Anomaly::from_code(crate::errors::RELATION_FRONTIER, "Invalid durable relation event frontier")); }
         self.iter_segments(table).try_fold(durable, |count, segment| {
             count.checked_add(i64::from(segment.row_count())).ok_or_else(|| {
-                Anomaly::fault("rtdb.index/relation-frontier", "Relation event frontier overflow")
+                Anomaly::from_code(crate::errors::RELATION_FRONTIER, "Relation event frontier overflow")
             })
         })
     }
@@ -457,10 +457,10 @@ impl Snapshot {
         let mut next = self.clone();
         next.mutate_visible(|visible| {
             if !visible.layered.is_empty() {
-                return Err(Anomaly::incorrect("rtdb.index/overlay-order", "A committed write applies under no staged overlay"));
+                return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "A committed write applies under no staged overlay"));
             }
             if write.predecessor() != visible.basis {
-                return Err(Anomaly::incorrect("rtdb.index/overlay-order", "A committed write does not follow the snapshot basis"));
+                return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "A committed write does not follow the snapshot basis"));
             }
             visible.durable = Arc::new(visible.durable.apply(write)?);
             if write.registers_tables(&visible.table_catalog) {
@@ -516,7 +516,7 @@ impl Snapshot {
         next.mutate_visible(|visible| {
             for write in staged {
                 if write.predecessor() != visible.basis {
-                    return Err(Anomaly::incorrect("rtdb.index/overlay-order", "Staged overlay does not follow the snapshot basis"));
+                    return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "Staged overlay does not follow the snapshot basis"));
                 }
                 for (table, segment) in write.staged_segments()? {
                     visible.layered.entry(table.clone()).or_default().push(Arc::clone(segment));
@@ -573,7 +573,7 @@ fn schema_sources_bound<'a>(
     database: &str,
     sources: impl Iterator<Item = (&'a TableRef, &'a StructFields<LogicalType>)>,
 ) -> Result<usize> {
-    let overflow = || Anomaly::incorrect("rtdb.index/schema-size", "Schema allocation bound exceeds addressable memory").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)));
+    let overflow = || Anomaly::from_code(crate::errors::SCHEMA_SIZE, "Schema allocation bound exceeds addressable memory");
     let mut bytes = 4096usize;
     for (table, types) in sources {
         bytes = bytes.checked_add(database.len()).and_then(|n| n.checked_add(table.schema.len()))

@@ -103,8 +103,8 @@ impl InstallRefusal {
 
     pub fn anomaly(self, detail: impl std::fmt::Display) -> Anomaly {
         match self {
-            Self::Refused => Anomaly::fault(Self::REFUSED, format!("The published root cannot be installed: {detail}")),
-            Self::BehindSchema => Anomaly::unsupported(Self::BEHIND_SCHEMA, format!("This node cannot read the root's schema: {detail}")),
+            Self::Refused => Anomaly::from_code(crate::errors::INSTALL_REFUSED, format!("The published root cannot be installed: {detail}")),
+            Self::BehindSchema => Anomaly::from_code(crate::errors::BEHIND_SCHEMA, format!("This node cannot read the root's schema: {detail}")),
         }
     }
 }
@@ -204,7 +204,7 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: T
     let cut = match (pin.exact, pin.cap) {
         (Some((position, time)), _) => {
             if time < catalog.fold().read_floor() {
-                return Err(Anomaly::incorrect("rtdb/basis-retired", "The fork's exact cut is below the parent's history floor"));
+                return Err(Anomaly::from_code(crate::errors::BASIS_RETIRED, "The fork's exact cut is below the parent's history floor"));
             }
             Some(Cut { basis: Basis::new(*parent.as_bytes(), position), system_time: time })
         }
@@ -281,9 +281,9 @@ async fn capped_cut(
     catalog: &BoundedCatalog, parent_meta: &DbHead, parent: [u8; 16], at: u64, time: Timestamp, catalogs: &Catalogs,
 ) -> Result<Cut> {
     if time < catalog.fold().read_floor() {
-        return Err(Anomaly::incorrect("rtdb/basis-retired", "The fork's cap is below the parent's history floor"));
+        return Err(Anomaly::from_code(crate::errors::BASIS_RETIRED, "The fork's cap is below the parent's history floor"));
     }
-    let tx_id = i64::try_from(at).map(TxId).map_err(|_| Anomaly::incorrect("rtdb/fork-position", "The fork position exceeds the transaction id range"))?;
+    let tx_id = i64::try_from(at).map(TxId).map_err(|_| Anomaly::from_code(crate::errors::FORK_POSITION, "The fork position exceeds the transaction id range"))?;
     let head = HeadState::from_parts(catalog.clone(), Arc::new(parent_meta.clone()),
         LiveIndex::new(Some(TransactionKey { tx_id, system_time: parent_meta.head().system_time }), TrieConfig::default()),
         catalogs.lineage_keys.clone())?;
@@ -329,7 +329,7 @@ pub async fn write_root(
     }
     let root = delta
         .root()
-        .ok_or_else(|| Anomaly::fault("rtdb.replication/invalid-flush", "A catalog delta always ends with its top page"))?;
+        .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_FLUSH, "A catalog delta always ends with its top page"))?;
     Ok((root, sealed))
 }
 

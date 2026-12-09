@@ -431,7 +431,7 @@ async fn the_writer_refuses_at_publish_a_job_an_ancestor_erase_overtook_after_it
     parent.transact(erase(6, 2)).await.unwrap();
     let before = child.applied_head().await.unwrap().cut();
     let refused = child.publish_job(built, request.ledger.clone()).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_fold_persisted::ledger::erase_ledger::OVERTAKEN, "the publish itself reads the ledgers again");
+    assert_eq!(refused.code, rtdb_fold_persisted::errors::PUBLISH_LEDGER_OVERTAKEN.name, "the publish itself reads the ledgers again");
     assert_eq!(child.applied_head().await.unwrap().cut(), before, "the overtaken publish is never appended");
 }
 

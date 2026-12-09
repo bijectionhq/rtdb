@@ -216,7 +216,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         let held = self.placement(&table);
         if held == class { return Ok(()); }
         if !held.is_home() || class.is_home() {
-            return Err(Anomaly::incorrect(PLACEMENT_IMMUTABLE, format!("Table {table} keeps the placement class it was declared with")));
+            return Err(Anomaly::from_code(crate::errors::PLACEMENT_IMMUTABLE, format!("Table {table} keeps the placement class it was declared with")));
         }
         self.tables.entry(table).or_default().placement = class;
         Ok(())
@@ -614,10 +614,10 @@ pub fn row_iid(
     let locality = if column == "_id" {
         id.clone()
     } else {
-        let missing = || Anomaly::incorrect(PLACEMENT_LOCALITY, format!("A write to {table} needs its locality column {column}"));
+        let missing = || Anomaly::from_code(crate::errors::PLACEMENT_LOCALITY, format!("A write to {table} needs its locality column {column}"));
         let value = document.and_then(|document| document.get(column))
             .filter(|value| !matches!(value, Value::Null | Value::Undefined)).ok_or_else(missing)?;
-        value.owned_entity_id().map_err(|_| Anomaly::incorrect(PLACEMENT_LOCALITY,
+        value.owned_entity_id().map_err(|_| Anomaly::from_code(crate::errors::PLACEMENT_LOCALITY,
             format!("The locality column {column} of {table} holds a value no id takes")))?
     };
     Ok(keys.table(table).at(keys.place_of(class, &locality), id))
@@ -626,7 +626,7 @@ pub fn row_iid(
 #[cfg(test)]
 fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_keys::memory::lineage_keys().table(table).of(id) }
 
-fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.index/invalid-live-index", message.to_string()) }
+fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_LIVE_INDEX, message.to_string()) }
 
 #[cfg(test)]
 #[test]

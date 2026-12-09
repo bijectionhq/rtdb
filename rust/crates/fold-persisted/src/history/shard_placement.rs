@@ -136,7 +136,7 @@ impl ShardPlacement {
     /// database's log, so home is never prepared.
     pub(crate) fn prepare(&mut self, shard: ShardId, database: [u8; 16], at: u64) -> Result<()> {
         if shard == ShardId::HOME {
-            return Err(Anomaly::incorrect(PLACEMENT_INVALID, "Home's stream is its own database's log"));
+            return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "Home's stream is its own database's log"));
         }
         self.prepared.insert(shard.0, OwnStream { database, since: at });
         Ok(())
@@ -146,10 +146,10 @@ impl ShardPlacement {
     /// back to home's log, as a shard that merged back into home leaves it.
     pub(crate) fn stream(&mut self, shard: ShardId, database: [u8; 16], at: u64) -> Result<()> {
         if shard == ShardId::HOME {
-            return Err(Anomaly::incorrect(PLACEMENT_INVALID, "Home's stream is its own database's log"));
+            return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "Home's stream is its own database's log"));
         }
         if self.streams.get(&shard.0).is_some_and(|current| at <= current.since) {
-            return Err(Anomaly::fault("rtdb/transaction-order", "A Stream folds above the shard's last one"));
+            return Err(Anomaly::from_code(crate::errors::TRANSACTION_ORDER, "A Stream folds above the shard's last one"));
         }
         self.prepared.remove(&shard.0);
         if database == [0; 16] {
@@ -207,9 +207,9 @@ impl ShardPlacement {
     /// A refusal leaves the map as it was.
     pub(crate) fn place(&mut self, places: &[PlacedRange], shard: ShardId, epoch: u64, at: u64) -> Result<()> {
         if at <= self.version {
-            return Err(Anomaly::fault("rtdb/transaction-order", "A Place folds above the placement map's version"));
+            return Err(Anomaly::from_code(crate::errors::TRANSACTION_ORDER, "A Place folds above the placement map's version"));
         }
-        let invalid = |message: &str| Anomaly::incorrect(PLACEMENT_INVALID, message.to_owned());
+        let invalid = |message: &str| Anomaly::from_code(crate::errors::PLACEMENT_INVALID, message.to_owned());
         if shard != ShardId::HOME && self.epochs.get(&shard.0).is_some_and(|current| epoch < *current) {
             return Err(invalid("A Place names an epoch below the shard's current one"));
         }
@@ -268,7 +268,7 @@ impl Register<crate::history::IndexHead> for ShardPlacement {
     const SNAPSHOT: &'static str = SHARD_PLACEMENT_SNAPSHOT_NAME;
 
     fn fold(&self, section: &Section, _: &crate::history::IndexHead) -> Result<Self> {
-        Err(Anomaly::incorrect("rtdb.history/invalid-fold", format!("The placement map claims no section family {}", section.family())))
+        Err(Anomaly::from_code(crate::errors::INVALID_FOLD, format!("The placement map claims no section family {}", section.family())))
     }
 
     fn snapshot(&self, _: &crate::history::IndexHead) -> Result<Section> { Ok(Framed::encode(self)?.into_untyped()) }
@@ -355,7 +355,7 @@ impl Schema for ShardPlacement {
 }
 
 fn invalid_snapshot(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("rtdb.shard/invalid-placement-snapshot", message)
+    Anomaly::from_code(crate::errors::INVALID_PLACEMENT_SNAPSHOT, message)
 }
 
 /// Removes `[start, end)` from `ranges`, keeping the parts of each overlapped range outside it.

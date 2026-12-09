@@ -84,7 +84,7 @@ impl CountRange {
 
     fn group<'c>(&self, cells: &'c StructFields<Value>) -> Result<Option<&'c [u8]>> {
         let Self::LargestGroup { column, prefix_bytes, .. } = self else { return Ok(None); };
-        let invalid = || Anomaly::incorrect("rtdb/constraint-key", "A qualifying row needs a binary group key of the declared width");
+        let invalid = || Anomaly::from_code(crate::errors::CONSTRAINT_KEY, "A qualifying row needs a binary group key of the declared width");
         let key = binary_cell(cells.get(column)).ok_or_else(invalid)?;
         let width = prefix_bytes.map_or(key.len(), |width| width as usize);
         key.get(..width).map(Some).ok_or_else(invalid)
@@ -145,7 +145,7 @@ impl ReadSet {
     /// Adds a later round's reads, fetched at the same cut.
     pub fn merge(&mut self, other: ReadSet) -> Result<()> {
         if other.cut != self.cut {
-            return Err(Anomaly::fault("rtdb/read-set-cut", "A read round was fetched at a different cut"));
+            return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "A read round was fetched at a different cut"));
         }
         self.points.extend(other.points);
         self.ranges.extend(other.ranges);
@@ -184,7 +184,7 @@ impl ReadSet {
         }
         for ((table, range), count) in other.counts {
             if matches!(range, CountRange::LargestGroup { .. }) && self.counts.contains_key(&(table.clone(), range.clone())) {
-                return Err(Anomaly::unsupported("rtdb.shard/cross-shard",
+                return Err(Anomaly::from_code(crate::errors::CROSS_SHARD,
                     "The size of the largest group of a count constraint spanning shards cannot be summed shard by shard"));
             }
             let summed = self.counts.entry((table, range)).or_default();
@@ -242,7 +242,7 @@ impl ReadSet {
     }
 }
 
-fn miss() -> Anomaly { Anomaly::fault("rtdb/read-set-miss", "The resolve read a key its read set does not hold") }
+fn miss() -> Anomaly { Anomaly::from_code(crate::errors::READ_SET_MISS, "The resolve read a key its read set does not hold") }
 
 /// Fetches `keys` at `at`, charging every retained event to `admission`.
 /// A read set the admission cannot grow to hold refuses `Overloaded{UnpublishedBytes}` before any effect.
@@ -438,7 +438,7 @@ pub struct TableWork {
 /// The [`TableWork`] of a [`ReadKey::Range`] over `table` at `at`, read off `head`, which has to hold `table` resident.
 pub fn range_work(head: &impl ReadBasis, table: &TableRef, at: Cut) -> Result<Option<TableWork>> {
     if !head.unresident([table]).is_empty() {
-        return Err(Anomaly::fault("rtdb/range-work-unresident", "A range's work is read off a head that holds its table"));
+        return Err(Anomaly::from_code(crate::errors::RANGE_WORK_UNRESIDENT, "A range's work is read off a head that holds its table"));
     }
     let (snapshot, _, at_head) = view_at(head, at)?;
     let files = files_at(&snapshot, at_head, table, None);
@@ -478,7 +478,7 @@ impl KeySeek<'_> {
     }
 
     /// The typed key and entity a put with `id` nominates in this range, if any. An id outside it that is not bytes
-    /// refuses [`UNORDERED_ID`]: a byte range does not order it.
+    /// refuses [`crate::errors::UNORDERED_ID`]: a byte range does not order it.
     fn nominee(&self, table: &TableRef, id: &Value, iid: Iid) -> Result<Option<(Vec<u8>, Iid)>> {
         let id = id.owned_entity_id()?;
         if self.range.contains(&id) { return Ok(Some((id.handle_bytes(), iid))); }
@@ -547,7 +547,7 @@ pub async fn seek_ranges(
         head.check_not_undone(at.basis.position())?;
     }
     if !head.unresident([table]).is_empty() {
-        return Err(Anomaly::fault("rtdb/range-seek-unresident", "A range is sought on a head that holds its table"));
+        return Err(Anomaly::from_code(crate::errors::RANGE_SEEK_UNRESIDENT, "A range is sought on a head that holds its table"));
     }
     let reader = Reader::new(head, storage, at, Arc::clone(admission.reservation_mut().budget()))?;
     let mut charge = Charge { admission, bytes: 0 };
@@ -557,7 +557,7 @@ pub async fn seek_ranges(
 /// The snapshot a read at `cut` sees, the cut's position, and whether the cut is the head's.
 fn view_at(head: &impl ReadBasis, cut: Cut) -> Result<(Snapshot, i64, bool)> {
     let position = i64::try_from(cut.basis.position())
-        .map_err(|_| Anomaly::unsupported("rtdb/query-basis", "SQL does not support this log position"))?;
+        .map_err(|_| Anomaly::from_code(crate::errors::QUERY_BASIS, "SQL does not support this log position"))?;
     let at_head = head.snapshot().tx_basis().is_none_or(|basis| position >= basis.tx_id.0);
     let snapshot = if at_head { head.snapshot().clone() } else { head.snapshot().clone().with_system_time_cap(Some(cut.system_time))? };
     Ok((snapshot, position, at_head))
@@ -1214,7 +1214,7 @@ impl<'a> Reader<'a> {
         let live = head.snapshot().live();
         let flushed = match live.flushed() {
             Some(key) => u64::try_from(key.tx_id.0).map_err(|error| {
-                Anomaly::fault("rtdb/query-flushed-position", error.to_string())
+                Anomaly::from_code(crate::errors::QUERY_FLUSHED_POSITION, error.to_string())
             })?,
             None => 0,
         };
@@ -1269,11 +1269,9 @@ fn visible_at(events: &[StoredEvent], valid_at: Timestamp) -> Option<&StructFiel
     }
 }
 
-/// The refusal of a bounded key range over `table`, which holds an entity whose `_id` has no byte order.
-pub const UNORDERED_ID: &str = "rtdb/unordered-id";
 
 fn unordered_id(table: &TableRef) -> Anomaly {
-    Anomaly::unsupported(UNORDERED_ID,
+    Anomaly::from_code(crate::errors::UNORDERED_ID,
         format!("The table {table} holds an entity whose id is not bytes or a string, so a key range over it has no order"))
 }
 
@@ -1350,7 +1348,7 @@ mod tests {
         assert_eq!(seek.nominee(&table, &Value::Binary(b"c".to_vec()), Iid::MIN).unwrap(), Some((binary(b"c").handle_bytes(), Iid::MIN)));
         assert_eq!(seek.nominee(&table, &Value::Binary(b"d".to_vec()), Iid::MIN).unwrap(), None);
         assert_eq!(seek.nominee(&table, &Value::Utf8("c".into()), Iid::MIN).unwrap(), None, "a string is not a binary id");
-        assert_eq!(seek.nominee(&table, &Value::I64(3), Iid::MIN).unwrap_err().code, UNORDERED_ID);
+        assert_eq!(seek.nominee(&table, &Value::I64(3), Iid::MIN).unwrap_err().code, crate::errors::UNORDERED_ID.name);
 
         let everything = TypedRange::new(Vec::new(), None).unwrap();
         let whole = KeySeek { range: &everything, ..seek };

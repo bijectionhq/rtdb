@@ -4,7 +4,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::temporal::time_map::{BATCH_T, batch_iid, batches_table};
 use rtdb_format::event::StoredOperation;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::TimeUnit, position::TransactionKey, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::TimeUnit, position::TransactionKey, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::snapshot::{ReadBasis, Snapshot};
@@ -33,13 +33,13 @@ async fn with_batches<H: ReadBasis>(head: &H) -> Result<H> {
 /// [`batch_time`] over a head [`with_batches`] has made resident. The lookup decodes one `rtdb$batches` data page, so
 /// it may take what one scan through `storage` may.
 async fn resident_batch_time(head: &impl ReadBasis, storage: &Arc<BufferPool>, position: u64) -> Result<Timestamp> {
-    resident_recorded_time(head, storage, position).await?.ok_or_else(|| Anomaly::new(
-        AnomalyCategory::NotFound, "rtdb/basis-unretained", "The requested cut is no longer retained",
+    resident_recorded_time(head, storage, position).await?.ok_or_else(|| Anomaly::from_code(
+        crate::errors::BASIS_UNRETAINED, "The requested cut is no longer retained",
     ))
 }
 
 async fn resident_recorded_time(head: &impl ReadBasis, storage: &Arc<BufferPool>, position: u64) -> Result<Option<Timestamp>> {
-    let bytes = u64::try_from(storage.scan_byte_limit()).map_err(|_| Anomaly::fault("rtdb/scan-limit", "The scan byte limit exceeds u64"))?;
+    let bytes = u64::try_from(storage.scan_byte_limit()).map_err(|_| Anomaly::from_code(crate::errors::SCAN_LIMIT, "The scan byte limit exceeds u64"))?;
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: bytes, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
     let reads = prefetch(head, storage, &BTreeSet::from([ReadKey::BatchTime { pos: position }]), head.cut(), &mut admission).await?;
     reads.batch_time(position)

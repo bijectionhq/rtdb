@@ -15,7 +15,7 @@
 //! counts; keyed, it neither holds nor confirms the erased value, as the iids of erased rows do not.
 
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value},
     rtdb_keys::lineage::LineageKeys,
 };
 use serde::{Deserialize, Serialize};
@@ -78,7 +78,7 @@ impl GroupCount {
     /// The count of `steps`, refusing steps out of ascending time order or a zero step.
     pub fn from_steps(steps: Vec<(Timestamp, i64)>) -> Result<Self> {
         if !steps.windows(2).all(|pair| pair[0].0 < pair[1].0) || steps.iter().any(|(_, step)| *step == 0) {
-            return Err(Anomaly::fault("rtdb/group-count-row", "A group count's steps are out of order or zero"));
+            return Err(Anomaly::from_code(crate::errors::GROUP_COUNT_ROW, "A group count's steps are out of order or zero"));
         }
         Ok(Self(steps))
     }
@@ -98,7 +98,7 @@ impl GroupCount {
             if running < 0 { return Err(negative()); }
         }
         if merged.len() > MAX_GROUP_COUNT_STEPS {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/group-count-full", "The group's count holds too many future steps"));
+            return Err(Anomaly::from_code(crate::errors::GROUP_COUNT_FULL, "The group's count holds too many future steps"));
         }
         Ok(Self(merged.into_iter().collect()))
     }
@@ -117,7 +117,7 @@ impl GroupCount {
     /// The count a row holds; no cells, as for a deleted row, count nothing.
     pub fn from_cells(cells: Option<&StructFields<Value>>) -> Result<Self> {
         let Some(cells) = cells else { return Ok(Self::default()); };
-        let invalid = || Anomaly::fault("rtdb/group-count-row", "A group count row is malformed");
+        let invalid = || Anomaly::from_code(crate::errors::GROUP_COUNT_ROW, "A group count row is malformed");
         let Some(Value::Binary(steps)) = cells.get(STEPS_COLUMN) else { return Err(invalid()); };
         if steps.len() % 16 != 0 { return Err(invalid()); }
         let steps = steps.chunks_exact(16).map(|pair| {
@@ -129,7 +129,7 @@ impl GroupCount {
 }
 
 fn negative() -> Anomaly {
-    Anomaly::fault("rtdb/group-count", "A grouped count would fall below zero")
+    Anomaly::from_code(crate::errors::GROUP_COUNT, "A grouped count would fall below zero")
 }
 
 impl Definitions {

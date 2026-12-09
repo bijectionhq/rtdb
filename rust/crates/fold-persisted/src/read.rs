@@ -69,7 +69,7 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: Cut) -> Result<Re
         None => (snapshot.with_system_time_cap(Some(cut.system_time))?, Arc::clone(&root.meta)),
         Some(suffix) => {
             if cut != root.cut() {
-                return Err(Anomaly::fault("rtdb.index/suffix-cut", "A read over a suffix reads at the top of its root"));
+                return Err(Anomaly::from_code(crate::errors::SUFFIX_CUT, "A read over a suffix reads at the top of its root"));
             }
             (snapshot.with_staged(suffix.writes)?, Arc::clone(suffix.meta))
         }
@@ -100,9 +100,8 @@ pub async fn check_erasure_pending(head: &HeadState, cut: Cut, tables: &[TableRe
         if head.catalog().tries(table).await?.tainted().any(|tainted| tainted)
             || live.try_fold(false, |held, segment| Ok::<_, Anomaly>(held || segment.holds_erase()?))?
         {
-            return Err(Anomaly::new(
-                rtdb_value::error::AnomalyCategory::Busy,
-                rtdb_fold_core::erasure::ERASED_SINCE_BASIS,
+            return Err(Anomaly::from_code(
+                crate::errors::ERASED_SINCE_BASIS,
                 format!("Table {table} was erased after the read's cut by an erase whose ledger entry the read does not hold yet"),
             ));
         }
@@ -129,7 +128,7 @@ pub fn with_own_writes(base: &Read, buffer: &TransactionBuffer<Snapshot>) -> Res
 /// a claim on it is scoped at the version every part reads at. Refuses a `cut` of another database or below `part`'s.
 pub fn part_at(part: &Read, cut: Cut) -> Result<Read> {
     if cut.basis.database_id() != part.cut.basis.database_id() || cut.basis.position() < part.cut.basis.position() {
-        return Err(Anomaly::fault("rtdb.shard/part-cut", "A shard's part is read at its read's version, at or above its own"));
+        return Err(Anomaly::from_code(crate::errors::PART_CUT, "A shard's part is read at its read's version, at or above its own"));
     }
     Ok(Read { head: part.head.clone(), cut })
 }
@@ -216,7 +215,7 @@ pub async fn explain_missing_page_remasked(snapshot: &Snapshot, table: &TableRef
 }
 
 fn missing_page(table: &TableRef) -> Anomaly {
-    Anomaly::fault(UNIT_UNREADABLE, format!("A page of {table} lost its key and its erases do not mask every version it may hold"))
+    Anomaly::from_code(rtdb_blob::error::UNIT_UNREADABLE, format!("A page of {table} lost its key and its erases do not mask every version it may hold"))
 }
 
 /// Refuses `rtdb/history-window` for a cut below `floor`, the oldest system time from which the files still hold

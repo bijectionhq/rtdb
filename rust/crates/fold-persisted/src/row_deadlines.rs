@@ -451,7 +451,7 @@ fn strictly_after(mut key: Vec<u8>) -> Vec<u8> {
     key
 }
 
-fn invalid(message: &str) -> Anomaly { Anomaly::fault("rtdb.fold/row-deadline-index", message) }
+fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::ROW_DEADLINE_INDEX, message) }
 
 #[cfg(test)]
 mod tests {

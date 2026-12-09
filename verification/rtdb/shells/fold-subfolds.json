@@ -103,7 +103,7 @@
         "rust/crates/fold-persisted/src/history/retention.rs"
       ],
       "require": {
-        "the folded history window is bounded before changing it": "if\\s+Duration::from_micros\\(micros\\)\\s+>\\s+MAX_HISTORY_WINDOW\\s+\\{\\s+return\\s+Err\\(Anomaly::incorrect\\(\"rtdb\\.multi/history\\-window\",\\s+\"A\\s+database's\\s+history\\s+window\\s+is\\s+at\\s+most\\s+35\\s+days\"\\)\\);\\s+\\}\\s+self\\.window_micros\\s+=\\s+micros;"
+        "the folded history window is bounded before changing it": "if\\s+Duration::from_micros\\(micros\\)\\s+>\\s+MAX_HISTORY_WINDOW\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::HISTORY_WINDOW,\\s+\"A\\s+database's\\s+history\\s+window\\s+is\\s+at\\s+most\\s+35\\s+days\"\\)\\);\\s+\\}\\s+self\\.window_micros\\s+=\\s+micros;"
       }
     },
     {
@@ -120,6 +120,14 @@
       ],
       "require": {
         "the publication decision checks its prospective horizon against the writer’s current bound": "check_bounds\\(record, self\\.compaction_horizon, self\\.last_restore\\)\\?;\\s*Ok\\(self\\.catalog\\.decide\\(at, record\\)\\)[\\s\\S]*?publication\\.horizon\\.is_some_and\\(\\|horizon\\| horizon > compaction_horizon\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/errors.rs"
+      ],
+      "require": {
+        "HISTORY_WINDOW is declared rtdb.multi/history-window with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+HISTORY_WINDOW:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/history\\-window\",\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
       }
     }
   ]

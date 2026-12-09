@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 pub(crate) type Map<K, V> = imbl::OrdMap<K, V>;
 
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, IncorrectKind, Kind, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Version, coord::Cut as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Version, coord::Cut as Basis},
     rtdb_budget::kernel::{Cut as KernelCut, EraseBy, ForkEdge as KernelEdge, DatabaseId, LineageId},
 };
 use {rtdb_fold_core::ancestry::Ancestor, rtdb_source_state::{Cursor, EraseRef, Frontier, PendingRelease, Position, SourcePhase, UpstreamId}};
@@ -54,10 +54,10 @@ pub struct CountRange {
 impl CountRange {
     pub fn check(&self, index: &IndexDefinition) -> Result<()> {
         if self.lower.as_ref().zip(self.upper.as_ref()).is_some_and(|(lower, upper)| lower > upper) {
-            return Err(Anomaly::incorrect("rtdb/invalid-range", "Index lower bound exceeds its upper bound"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_RANGE, "Index lower bound exceeds its upper bound"));
         }
         if index.is_compound() && (self.lower.is_some() || self.upper.is_some()) {
-            return Err(Anomaly::unsupported("rtdb/compound-index-range", "A compound index count needs an unbounded range"));
+            return Err(Anomaly::from_code(crate::errors::COMPOUND_INDEX_RANGE, "A compound index count needs an unbounded range"));
         }
         Ok(())
     }
@@ -89,7 +89,7 @@ impl GroupedCount {
         if !self.equals.iter().all(|(column, expected)| binary_cell(cells.get(column)) == Some(expected.as_slice())) {
             return Ok(None);
         }
-        let invalid = || Anomaly::incorrect("rtdb/constraint-key", "A qualifying row needs a binary group key of the declared width");
+        let invalid = || Anomaly::from_code(crate::errors::CONSTRAINT_KEY, "A qualifying row needs a binary group key of the declared width");
         let key = binary_cell(cells.get(&self.column)).ok_or_else(invalid)?;
         let width = self.prefix_bytes.map_or(key.len(), |width| width as usize);
         key.get(..width).map(Some).ok_or_else(invalid)
@@ -449,7 +449,7 @@ impl DbHead {
     pub fn advance_at(&self, cut: Cut, commit_ts: Timestamp) -> Result<Self> {
         self.require_database_id(cut.basis)?;
         if cut.basis <= self.index.cut.basis || cut.system_time < self.index.cut.system_time {
-            return Err(Anomaly::fault("rtdb/transaction-order", "The applied transaction cut must advance position and system time"));
+            return Err(Anomaly::from_code(crate::errors::TRANSACTION_ORDER, "The applied transaction cut must advance position and system time"));
         }
         let mut next = self.clone();
         next.census_fold_mut().advance_at(cut.system_time, commit_ts)?;
@@ -513,7 +513,7 @@ impl DbHead {
 
     pub(crate) fn require_database_id(&self, basis: Basis) -> Result<()> {
         if basis.database_id() != self.index.cut.basis.database_id() {
-            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
+            return Err(Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The basis belongs to another database id"));
         }
         Ok(())
     }
@@ -522,8 +522,7 @@ impl DbHead {
     pub fn require_applied(&self, basis: Basis) -> Result<()> {
         self.require_database_id(basis)?;
         if basis > self.index.cut.basis {
-            return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-basis", "The database has no transaction at this basis")
-                .with_kind(Kind::Incorrect(IncorrectKind::UnknownBasis)));
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_BASIS, "The database has no transaction at this basis"));
         }
         Ok(())
     }
@@ -666,7 +665,7 @@ pub(crate) fn require_limits(limits: &HeadLimits, definitions: &Definitions, ret
         ("pins", retention.pins.len() > limits.pins),
     ];
     match full.into_iter().find(|(_, full)| *full) {
-        Some((map, _)) => Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/fold-meta-full", format!("The database's {map} budget is full"))
+        Some((map, _)) => Err(Anomaly::from_code(crate::errors::FOLD_META_FULL, format!("The database's {map} budget is full"))
             .with_context("map", map.into())),
         None => Ok(()),
     }
@@ -674,7 +673,7 @@ pub(crate) fn require_limits(limits: &HeadLimits, definitions: &Definitions, ret
 
 /// A hold that names a row reached a fold with no catalog to key it by: no transaction's write carried it.
 pub(crate) fn unaddressed() -> Anomaly {
-    Anomaly::fault("rtdb.fold/unaddressed-effect", "A hold names a row no write keyed")
+    Anomaly::from_code(crate::errors::UNADDRESSED_EFFECT, "A hold names a row no write keyed")
 }
 
 #[cfg(test)]

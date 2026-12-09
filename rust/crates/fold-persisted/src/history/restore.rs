@@ -13,7 +13,7 @@ use crate::read::FeedBound;
 use rtdb_history::lineage::RestoreMark;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 
@@ -94,7 +94,7 @@ impl DbHead {
         let head = self.index.cut;
         let (cap, at) = (restore.cap, restore.at);
         if at <= head.basis.position() || restore.position > head.basis.position() || cap >= head.system_time {
-            return Err(Anomaly::incorrect("rtdb/restore-past-head", "A restore goes back to a batch below the head it restores"));
+            return Err(Anomaly::from_code(crate::errors::RESTORE_PAST_HEAD, "A restore goes back to a batch below the head it restores"));
         }
         let mut next = self.clone();
         let index = next.index_mut();
@@ -158,7 +158,7 @@ impl Lineage {
         if restore.previous_marker.is_some_and(|prev| prev == 0 || prev >= at)
             || self.last_restore_marker().is_some_and(|last| restore.previous_marker != Some(last))
         {
-            return Err(Anomaly::incorrect("rtdb/restore-chain", "A restore must name its predecessor restore marker"));
+            return Err(Anomaly::from_code(crate::errors::RESTORE_CHAIN, "A restore must name its predecessor restore marker"));
         }
         if let Some(kept) = &restore.kept {
             self.fork_pins.pin_fork(kept.child, PinnedRoot { at: restore.through, root: restore.root })?;
@@ -227,7 +227,7 @@ impl Lineage {
     /// consumer rebuilds from the restore's time, which the refusal carries.
     pub fn check_feed_resume(&self, after: u64) -> Result<()> {
         match self.restores.iter().rev().find(|restore| restore.position < after && after < restore.at) {
-            Some(restore) => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/feed-restored",
+            Some(restore) => Err(Anomaly::from_code(crate::errors::FEED_RESTORED,
                 "The database was restored to a time before this position; rebuild from the restore's time")
                 .with_context("cap", restore.cap.0.into())
                 .with_context("position", restore.position.into())

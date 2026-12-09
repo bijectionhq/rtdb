@@ -49,7 +49,7 @@ impl DerivedBuilder for EntityHistoryBuilder {
         let mut writer = HistoryWriter::new(Vec::new(), owner.owner_digest, &owner.memory)?;
         for (page, batch) in &owner.pages {
             if cancellation.is_cancelled() {
-                return Err(rtdb_value::error::Anomaly::interrupted("rtdb.derived/cancelled", "Entity history build cancelled"));
+                return Err(rtdb_value::error::Anomaly::from_code(crate::errors::CANCELLED, "Entity history build cancelled"));
             }
             writer.append(*page, &EventBatch::new(batch.as_record_batch().clone())?)?;
         }

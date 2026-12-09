@@ -627,14 +627,14 @@ impl TrieCatalog {
 }
 
 fn object_key(key: String) -> Result<ObjectKey> {
-    ObjectKey::new(key).map_err(|error| Anomaly::fault("rtdb.index/trie-object-key", error.to_string()))
+    ObjectKey::new(key).map_err(|error| Anomaly::from_code(crate::errors::TRIE_OBJECT_KEY, error.to_string()))
 }
 
 fn same_artefact(record: &trie_pb::ArtefactRecord, kind: &str, id: &ArtefactId, definition_version: i64) -> bool {
     record.kind() == kind && record.names(id) && record.definition_version() == definition_version
 }
 
-fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.index/invalid-trie-catalog", message.to_string()) }
+fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TRIE_CATALOG, message.to_string()) }
 
 #[cfg(test)]
 mod published_tests {

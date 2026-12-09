@@ -19,7 +19,7 @@ pub fn explain_missing_key(erased: bool) -> Result<Absence> {
 }
 
 pub fn unit_unreadable() -> Anomaly {
-    Anomaly::fault(UNIT_UNREADABLE, "A unit's key is missing and no erase explains it")
+    Anomaly::from_code(rtdb_blob::error::UNIT_UNREADABLE, "A unit's key is missing and no erase explains it")
 }
 
 #[cfg(test)]

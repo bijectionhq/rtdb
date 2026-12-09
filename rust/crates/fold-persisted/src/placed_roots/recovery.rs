@@ -68,7 +68,7 @@ async fn walk_through(
         match (&segment.genesis.predecessor, covering) {
             (predecessor, Some(image)) => {
                 if names(predecessor, image).is_some_and(|named| !named) {
-                    return Err(Anomaly::fault("rtdb/root-mismatch", "The root object is not the root the genesis continues"));
+                    return Err(Anomaly::from_code(crate::errors::ROOT_MISMATCH, "The root object is not the root the genesis continues"));
                 }
                 // The segments below the one this walk stops at are covered by the root but still in the head
                 // chain. Each an earlier writer has not dropped (its K_S live, so its genesis and records still read)
@@ -89,9 +89,9 @@ async fn walk_through(
             }
             (Predecessor::Segment { .. }, None) => {
                 let older = reads.predecessor(&segment).await.map_err(log_anomaly)?
-                    .ok_or_else(|| Anomaly::fault("rtdb/genesis-missing", "A segment's predecessor has no genesis"))?;
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::GENESIS_MISSING, "A segment's predecessor has no genesis"))?;
                 segment.genesis.continuation_of(&older.genesis, None, Some(verifier)).map_err(|reason| {
-                    Anomaly::fault("rtdb/predecessor-unsigned", "The segment's recorded predecessor evidence failed verification")
+                    Anomaly::from_code(crate::errors::PREDECESSOR_UNSIGNED, "The segment's recorded predecessor evidence failed verification")
                         .with_context("reason", format!("{reason:?}").into())
                 })?;
                 tail.push(older.clone());
@@ -100,7 +100,7 @@ async fn walk_through(
             // A database's birth root carries its window, so only its root object, written before its first append,
             // can stand for it.
             (Predecessor::Root { .. } | Predecessor::Checkpoint(_) | Predecessor::Empty, None) => {
-                return Err(Anomaly::fault("rtdb/root-missing", "The root a genesis continues has no root object"));
+                return Err(Anomaly::from_code(crate::errors::ROOT_MISSING, "The root a genesis continues has no root object"));
             }
         }
     };

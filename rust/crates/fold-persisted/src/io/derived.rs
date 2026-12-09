@@ -65,9 +65,9 @@ pub fn rebuilt_derived_files(catalog: &dyn DerivedCatalog, table: &TableRef, tri
 pub fn derived_extends(catalog: &dyn DerivedCatalog, table: &TableRef, tries: &[TrieKey]) -> Result<Vec<ObjectName>> {
     tries.iter().map(|key| match catalog.derived_input(table, key) {
         Some(DerivedInput::Published(data)) => Ok(data),
-        Some(DerivedInput::Keyed) => Err(Anomaly::incorrect("rtdb.index/derived-over-keyed-trie",
+        Some(DerivedInput::Keyed) => Err(Anomaly::from_code(crate::errors::DERIVED_OVER_KEYED_TRIE,
             format!("Trie {key} of {table} was not published with object names, so no derived file can extend it"))),
-        None => Err(Anomaly::incorrect("rtdb.index/derived-over-unknown-trie", format!("Trie {key} is not in {table}'s catalog"))),
+        None => Err(Anomaly::from_code(crate::errors::DERIVED_OVER_UNKNOWN_TRIE, format!("Trie {key} is not in {table}'s catalog"))),
     }).collect()
 }
 

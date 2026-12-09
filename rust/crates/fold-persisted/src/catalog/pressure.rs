@@ -63,7 +63,7 @@ pub struct UnpublishedBudget {
 impl UnpublishedBudget {
     pub fn new(limits: Limits) -> Result<Arc<Self>> {
         let limit = usize::try_from(limits.unpublished_bytes)
-            .map_err(|_| Anomaly::incorrect("rtdb.index/unpublished-limit", "The unpublished byte limit exceeds addressable memory"))?;
+            .map_err(|_| Anomaly::from_code(crate::errors::UNPUBLISHED_LIMIT, "The unpublished byte limit exceeds addressable memory"))?;
         Ok(Arc::new(Self { limits, budget: MemoryBudget::new(limit), live: Mutex::new(0) }))
     }
 
@@ -90,7 +90,7 @@ impl UnpublishedBudget {
     fn reserve(&self, bytes: u64) -> Result<MemoryReservation> {
         let bytes = usize::try_from(bytes).map_err(|_| WritePressure::UnpublishedBytes.into_anomaly())?;
         let reservation = self.budget.try_reserve(bytes).ok_or_else(|| WritePressure::UnpublishedBytes.into_anomaly())?;
-        Arc::try_unwrap(reservation).map_err(|_| Anomaly::fault("rtdb.index/admission", "A fresh reservation is shared"))
+        Arc::try_unwrap(reservation).map_err(|_| Anomaly::from_code(crate::errors::ADMISSION, "A fresh reservation is shared"))
     }
 
     fn grow(&self, reservation: &mut MemoryReservation, to: u64) -> Result<()> {
@@ -128,7 +128,7 @@ impl Admission {
     /// An admission for a serving or writer read, reserving its prefetched rows from `scope`, such as the node budget.
     pub fn read(scope: &Arc<MemoryBudget>) -> Result<Self> {
         let reservation = Arc::try_unwrap(scope.reserve(0)?)
-            .map_err(|_| Anomaly::fault("rtdb.index/admission", "A fresh reservation is shared"))?;
+            .map_err(|_| Anomaly::from_code(crate::errors::ADMISSION, "A fresh reservation is shared"))?;
         Ok(Self { scope: Scope::Read, reservation, charged: 0 })
     }
 
@@ -146,7 +146,7 @@ impl Admission {
             match &self.scope {
                 Scope::Unpublished(budget) => budget.grow(&mut self.reservation, charged)?,
                 Scope::Read => self.reservation.grow_to(usize::try_from(charged)
-                    .map_err(|_| Anomaly::incorrect("rtdb.index/read-admission", "A read's charge exceeds addressable memory"))?)?,
+                    .map_err(|_| Anomaly::from_code(crate::errors::READ_ADMISSION, "A read's charge exceeds addressable memory"))?)?,
             }
         }
         self.charged = charged;

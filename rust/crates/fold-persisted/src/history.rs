@@ -251,11 +251,10 @@ impl IndexHead {
     /// Checks that `basis` names an applied version of this database.
     pub fn require_applied(&self, basis: Cut) -> Result<()> {
         if basis.database_id() != self.cut.basis.database_id() {
-            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
+            return Err(Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The basis belongs to another database id"));
         }
         if basis > self.cut.basis {
-            return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::NotFound, "rtdb/unknown-basis", "The database has no transaction at this basis")
-                .with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::UnknownBasis)));
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_BASIS, "The database has no transaction at this basis"));
         }
         Ok(())
     }
@@ -400,7 +399,7 @@ impl IndexHead {
         if restore.at <= previous.basis.position() || restore.position > previous.basis.position()
             || restore.cap >= previous.system_time
         {
-            return Err(Anomaly::incorrect("rtdb/restore-past-head", "A restore goes back to a batch below the head it restores"));
+            return Err(Anomaly::from_code(crate::errors::RESTORE_PAST_HEAD, "A restore goes back to a batch below the head it restores"));
         }
         let cap = restore.cap;
         self.lineage.restore(restore)?;
@@ -702,7 +701,7 @@ impl<R: RegisterSet<IndexHead>> HeadReader<R> {
                     return Ok((index.cut, Arc::clone(index)));
                 }
                 if state.closed {
-                    return Err(Anomaly::fault("rtdb.history/watch-closed", "The database head publisher closed"));
+                    return Err(Anomaly::from_code(crate::errors::WATCH_CLOSED, "The database head publisher closed"));
                 }
             }
             changed.await;
@@ -715,7 +714,7 @@ impl<R: RegisterSet<IndexHead>> Clone for HeadReader<R> {
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("rtdb.history/invalid-fold", message)
+    Anomaly::from_code(crate::errors::INVALID_FOLD, message)
 }
 
 #[cfg(test)]

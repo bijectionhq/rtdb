@@ -17,7 +17,7 @@ impl<'a> Addresses<'a> {
     /// The oid of `table`, which the catalog must already hold.
     pub fn oid(&self, table: &TableRef) -> Result<u32> {
         self.registered(table).ok_or_else(|| {
-            Anomaly::fault("rtdb.fold/unregistered-address", "Fold metadata addresses a table the catalog holds no oid for")
+            Anomaly::from_code(crate::errors::UNREGISTERED_ADDRESS, "Fold metadata addresses a table the catalog holds no oid for")
                 .with_context("table", table.to_string().into())
         })
     }

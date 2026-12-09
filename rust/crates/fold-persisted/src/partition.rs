@@ -359,7 +359,7 @@ fn register_tables(catalog: &Arc<TableCatalog>, write: &StagedWrite) -> Result<A
     write.register_tables(catalog).map(Arc::new)
 }
 
-fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.index/invalid-partition-transition", message.to_string()) }
+fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_PARTITION_TRANSITION, message.to_string()) }
 
 #[cfg(test)]
 mod tests {

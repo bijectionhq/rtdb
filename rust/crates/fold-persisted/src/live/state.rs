@@ -1123,7 +1123,7 @@ pub fn document_type_bytes(name: &str, ty: &LogicalType, previous: Option<&Logic
         .and_then(|bytes| bytes.checked_mul(8)).ok_or_else(|| invalid("Declared schema size overflow"))
 }
 
-fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.index/invalid-live-index", message.to_string()) }
+fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_LIVE_INDEX, message.to_string()) }
 
 #[cfg(test)]
 mod tests {

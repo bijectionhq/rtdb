@@ -1,6 +1,6 @@
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use crate::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand};
-use rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Cut as Basis};
+use rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, timestamp::Timestamp, coord::Cut as Basis};
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use rtdb_value::id::{EntityId, TableRef};
@@ -82,7 +82,7 @@ impl DbHead {
                 let scope_count = self.index.retention.scoped.values()
                     .filter(|prior| prior.hold.owner == hold.owner && now < prior.hold.expires_at).count();
                 if live_count >= MAX_DATABASE_HOLDS || scope_count >= MAX_SCOPE_HOLDS {
-                    return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/scoped-hold-quota", "The projected retention quota is full"));
+                    return Err(Anomaly::from_code(crate::errors::SCOPED_HOLD_QUOTA, "The projected retention quota is full"));
                 }
                 self.check_scoped_publication(&scoped_hold_address(hold, addresses)?, publication)
             }
@@ -147,7 +147,7 @@ impl Retention {
 }
 
 fn unavailable() -> Anomaly {
-    Anomaly::new(AnomalyCategory::NotFound, "rtdb/scoped-hold", "The projected hold is unavailable")
+    Anomaly::from_code(crate::errors::SCOPED_HOLD, "The projected hold is unavailable")
 }
 
 #[cfg(test)]

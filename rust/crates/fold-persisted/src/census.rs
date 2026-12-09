@@ -31,7 +31,7 @@ impl Totals {
 
     fn checked(self, other: Self, combine: fn(u64, u64) -> Option<u64>) -> Result<Self> {
         let apply = |left, right| combine(left, right).ok_or_else(|| {
-            Anomaly::fault("rtdb.census/totals-out-of-range", "A census counter is outside the unsigned 64-bit range")
+            Anomaly::from_code(crate::errors::TOTALS_OUT_OF_RANGE, "A census counter is outside the unsigned 64-bit range")
         });
         Ok(Self {
             live_keys: apply(self.live_keys, other.live_keys)?,
@@ -264,7 +264,7 @@ impl Aggregate {
 }
 
 pub(crate) fn register_mismatch() -> Anomaly {
-    Anomaly::fault("rtdb.census/register-mismatch", "The census counters do not match the register declaration")
+    Anomaly::from_code(crate::errors::REGISTER_MISMATCH, "The census counters do not match the register declaration")
 }
 
 pub fn includes(table: &TableRef) -> bool {
@@ -283,7 +283,7 @@ pub fn index_bytes(
     key_bytes: u64,
 ) -> Result<u64> {
     let Some(definition) = definition else { return Ok(0); };
-    let invalid = || Anomaly::fault("rtdb.census/invalid-row", "A live census row has no measurable key or value");
+    let invalid = || Anomaly::from_code(crate::errors::INVALID_ROW, "A live census row has no measurable key or value");
     let add = |total: &mut u64, bytes: u64| -> Result<()> {
         *total = total.checked_add(bytes).ok_or_else(invalid)?;
         Ok(())
@@ -327,7 +327,7 @@ pub fn measure(
     definition: Option<&crate::meta::BranchTable>,
     mut cells: StructFields<Value>,
 ) -> Result<(Vec<u8>, RowSize)> {
-    let invalid = || Anomaly::fault("rtdb.census/invalid-row", "A live census row has no measurable key or value");
+    let invalid = || Anomaly::from_code(crate::errors::INVALID_ROW, "A live census row has no measurable key or value");
     let id = match cells.get("_id").ok_or_else(invalid)? {
         Value::Binary(key) | Value::FixedSizeBinary(key) => EntityId::Binary(key.clone()),
         value => value.owned_entity_id()?,

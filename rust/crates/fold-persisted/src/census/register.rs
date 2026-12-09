@@ -101,7 +101,7 @@ impl Register<IndexHead> for CensusHostRegister {
                 next.edit(section.decode()?, cut.basis.position(), cut.system_time)?;
             }
             CensusSnapshot::NAME => next.persisted = section.decode::<CensusSnapshot>()?.entries,
-            family => return Err(Anomaly::incorrect("rtdb.history/invalid-fold", format!("The census register does not claim {family}"))),
+            family => return Err(Anomaly::from_code(crate::errors::INVALID_FOLD, format!("The census register does not claim {family}"))),
         }
         Ok(next)
     }
@@ -210,7 +210,7 @@ pub(super) fn aggregate_from_proto(aggregate: proto::CensusAggregate) -> Result<
 fn register_mismatch() -> Anomaly { super::register_mismatch() }
 
 pub(super) fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("rtdb.census/invalid-snapshot", message)
+    Anomaly::from_code(crate::errors::INVALID_SNAPSHOT, message)
 }
 
 #[cfg(test)]

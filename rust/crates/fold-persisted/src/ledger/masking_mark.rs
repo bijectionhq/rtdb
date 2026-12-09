@@ -1,7 +1,7 @@
 //! Masking marks track acknowledged erase positions per database.
 
 use rtdb_store::{register::{Db, RegisterStore, Tagged}, directory::registers::{cas, component, read}};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
 /// `masking-mark/<domain>/<db>`: the newest position of a database's erase ledger, which a descendant reads
@@ -56,7 +56,7 @@ impl<'a> MaskingMarkRegisters<'a> {
             if observed.as_ref().is_some_and(|observed| observed.value == joined) { return Ok(()) }
             if cas(self.store, &key, observed.as_ref().map(|observed| &observed.tag), &joined).await?.applied().is_some() { return Ok(()) }
         }
-        Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.directory/masking-mark-contended",
+        Err(Anomaly::from_code(crate::errors::MASKING_MARK_CONTENDED,
             format!("{key} kept changing under its advance")))
     }
 }

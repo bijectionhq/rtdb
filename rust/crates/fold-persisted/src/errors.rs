@@ -1,0 +1,160 @@
+//! The error codes this crate raises, each bound to its kind where it is declared.
+
+use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, InterruptedKind, Kind, LimitKind, NotFoundKind, UnavailableKind};
+
+pub const ABSORBED_SKETCHES: Code = Code::new("rtdb.catalog/absorbed-sketches", Kind::Fault(FaultKind::Internal));
+pub const ADMISSION: Code = Code::new("rtdb.index/admission", Kind::Fault(FaultKind::Internal));
+pub const BASIS_AHEAD: Code = Code::new("rtdb/basis-ahead", Kind::Busy(BusyKind::BasisAhead));
+pub const BASIS_RETIRED: Code = Code::new("rtdb/basis-retired", Kind::NotFound(NotFoundKind::NotFound));
+pub const BASIS_UNRETAINED: Code = Code::new("rtdb/basis-unretained", Kind::NotFound(NotFoundKind::NotFound));
+pub const BASIS_WINDOW: Code = Code::new("rtdb.read/basis-window", Kind::Incorrect(IncorrectKind::Invalid));
+pub const BEHIND_SCHEMA: Code = Code::new(rtdb_format::BEHIND_SCHEMA, Kind::Unsupported);
+pub const BIRTH_ROOT: Code = Code::new("rtdb/birth-root", Kind::Incorrect(IncorrectKind::Invalid));
+pub const CANCELLED: Code = Code::new("rtdb.derived/cancelled", Kind::Interrupted(InterruptedKind::Cancelled));
+pub const COMPOUND_INDEX_RANGE: Code = Code::new("rtdb/compound-index-range", Kind::Unsupported);
+pub const CONSTRAINT_KEY: Code = Code::new("rtdb/constraint-key", Kind::Incorrect(IncorrectKind::Invalid));
+pub const CORRUPT_PAGE: Code = Code::new("rtdb.catalog/corrupt-page", Kind::Fault(FaultKind::CorruptObject));
+pub const COW_TREE_ERROR: Code = Code::new(rtdb_format::cow_page::COW_TREE_ERROR, Kind::Fault(FaultKind::Internal));
+pub const CROSS_SHARD: Code = Code::new("rtdb.shard/cross-shard", Kind::Unsupported);
+pub const CUT_REGRESSED: Code = Code::new("rtdb.census/cut-regressed", Kind::Fault(FaultKind::Internal));
+pub const DEFINITION_HISTORY_FULL: Code = Code::new("rtdb/definition-history-full", Kind::Busy(BusyKind::Busy));
+pub const DELTA: Code = Code::new("rtdb.catalog/delta", Kind::Fault(FaultKind::Internal));
+pub const DELTA_BASE: Code = Code::new("rtdb.catalog/delta-base", Kind::Incorrect(IncorrectKind::Invalid));
+pub const DERIVED_OVER_KEYED_TRIE: Code =
+    Code::new("rtdb.index/derived-over-keyed-trie", Kind::Incorrect(IncorrectKind::Invalid));
+pub const DERIVED_OVER_UNKNOWN_TRIE: Code =
+    Code::new("rtdb.index/derived-over-unknown-trie", Kind::Incorrect(IncorrectKind::Invalid));
+pub const ERASED_SINCE_BASIS: Code = Code::new(rtdb_fold_core::erasure::ERASED_SINCE_BASIS, Kind::Busy(BusyKind::Busy));
+pub const ERASE_LEDGER: Code = Code::new("rtdb.multi/erase-ledger", Kind::Fault(FaultKind::Internal));
+pub const EVENT_ROW: Code = Code::new("rtdb.index/event-row", Kind::Incorrect(IncorrectKind::Invalid));
+pub const FEED_RESTORED: Code = Code::new("rtdb/feed-restored", Kind::Conflict(ConflictKind::Conflict));
+pub const FILE_LAYOUT_SIZE: Code = Code::new("rtdb.query/file-layout-size", Kind::Incorrect(IncorrectKind::Invalid));
+pub const FILE_SIZE: Code = Code::new("rtdb.query/file-size", Kind::Incorrect(IncorrectKind::Invalid));
+pub const FOLD_INVALID_SECTION: Code = Code::new("rtdb.fold/invalid-section", Kind::Fault(FaultKind::Internal));
+pub const FOLD_INVALID_SNAPSHOT: Code =
+    Code::new("rtdb.fold/invalid-snapshot", Kind::Incorrect(IncorrectKind::Invalid));
+pub const FOLD_META_FULL: Code = Code::new("rtdb/fold-meta-full", Kind::Busy(BusyKind::Busy));
+pub const FOREIGN_BASIS: Code = Code::new("rtdb/foreign-basis", Kind::Incorrect(IncorrectKind::Invalid));
+pub const FORK_DEPTH: Code = Code::new("rtdb/fork-depth", Kind::Fault(FaultKind::Internal));
+pub const FORK_PAST_PIN: Code = Code::new("rtdb/fork-past-pin", Kind::Fault(FaultKind::Internal));
+pub const FORK_PAST_ROOT: Code = Code::new("rtdb/fork-past-root", Kind::Incorrect(IncorrectKind::Invalid));
+pub const FORK_POSITION: Code = Code::new("rtdb/fork-position", Kind::Incorrect(IncorrectKind::Invalid));
+pub const FUTURE_READ_BASIS: Code = Code::new("rtdb.index/future-read-basis", Kind::Incorrect(IncorrectKind::Invalid));
+pub const GENESIS_MISSING: Code = Code::new("rtdb/genesis-missing", Kind::Fault(FaultKind::Internal));
+pub const GROUP_COUNT: Code = Code::new("rtdb/group-count", Kind::Fault(FaultKind::Internal));
+pub const GROUP_COUNT_FULL: Code = Code::new("rtdb/group-count-full", Kind::Busy(BusyKind::Busy));
+pub const GROUP_COUNT_ROW: Code = Code::new("rtdb/group-count-row", Kind::Fault(FaultKind::Internal));
+pub const HEAD_INSTALL: Code = Code::new("rtdb.index/head-install", Kind::Fault(FaultKind::Internal));
+pub const HEAD_STEP: Code = Code::new("rtdb.index/head-step", Kind::Fault(FaultKind::Internal));
+pub const HISTORY_WINDOW: Code = Code::new("rtdb.multi/history-window", Kind::Incorrect(IncorrectKind::Invalid));
+pub const HORIZON_ABOVE_HOLDS: Code = Code::new("rtdb/horizon-above-holds", Kind::Incorrect(IncorrectKind::Invalid));
+pub const INSTALL_REFUSED: Code =
+    Code::new(crate::catalog::roots::InstallRefusal::REFUSED, Kind::Fault(FaultKind::Internal));
+pub const INVALID_FLUSH: Code = Code::new("rtdb.replication/invalid-flush", Kind::Fault(FaultKind::Internal));
+pub const INVALID_FOLD: Code = Code::new("rtdb.history/invalid-fold", Kind::Incorrect(IncorrectKind::Invalid));
+pub const INVALID_LIVE_INDEX: Code =
+    Code::new("rtdb.index/invalid-live-index", Kind::Incorrect(IncorrectKind::Invalid));
+pub const INVALID_OPTIONS: Code = Code::new("rtdb.node/invalid-options", Kind::Incorrect(IncorrectKind::Invalid));
+pub const INVALID_PARTITION_TRANSITION: Code =
+    Code::new("rtdb.index/invalid-partition-transition", Kind::Incorrect(IncorrectKind::Invalid));
+pub const INVALID_PLACEMENT_SNAPSHOT: Code =
+    Code::new("rtdb.shard/invalid-placement-snapshot", Kind::Incorrect(IncorrectKind::Invalid));
+pub const INVALID_PUBLICATION: Code =
+    Code::new("rtdb.format/invalid-publication", Kind::Incorrect(IncorrectKind::Invalid));
+pub const INVALID_RANGE: Code = Code::new("rtdb/invalid-range", Kind::Incorrect(IncorrectKind::Invalid));
+pub const INVALID_ROW: Code = Code::new("rtdb.census/invalid-row", Kind::Fault(FaultKind::Internal));
+pub const INVALID_SECTION: Code = Code::new("rtdb.fold-persisted/invalid-section", Kind::Fault(FaultKind::Internal));
+pub const INVALID_SNAPSHOT: Code = Code::new("rtdb.census/invalid-snapshot", Kind::Incorrect(IncorrectKind::Invalid));
+pub const INVALID_TABLE_CATALOG: Code =
+    Code::new("rtdb.index/invalid-table-catalog", Kind::Incorrect(IncorrectKind::Invalid));
+pub const INVALID_TRIE_CATALOG: Code =
+    Code::new("rtdb.index/invalid-trie-catalog", Kind::Incorrect(IncorrectKind::Invalid));
+pub const MASKING_MARK_CONTENDED: Code = Code::new("rtdb.directory/masking-mark-contended", Kind::Busy(BusyKind::Busy));
+pub const MISSING_SNAPSHOT: Code = Code::new("rtdb.census/missing-snapshot", Kind::Fault(FaultKind::Internal));
+pub const MOMENT_REGRESSED: Code = Code::new("rtdb.census/moment-regressed", Kind::Fault(FaultKind::Internal));
+pub const NO_PART: Code = Code::new("rtdb.shard/no-part", Kind::Fault(FaultKind::Internal));
+pub const OVERLAY_ORDER: Code = Code::new("rtdb.index/overlay-order", Kind::Incorrect(IncorrectKind::Invalid));
+pub const PAGE_DIRECTORY: Code = Code::new("rtdb.query/page-directory", Kind::Incorrect(IncorrectKind::Invalid));
+pub const PAGE_ENCODE: Code = Code::new("rtdb.catalog/page-encode", Kind::Fault(FaultKind::Internal));
+pub const PAGE_KEY: Code = Code::new("rtdb.catalog/page-key", Kind::Fault(FaultKind::Internal));
+pub const PAGE_METADATA: Code = Code::new("rtdb.query/page-metadata", Kind::Incorrect(IncorrectKind::Invalid));
+pub const PAGE_SIZE: Code = Code::new("rtdb.query/page-size", Kind::Incorrect(IncorrectKind::Invalid));
+pub const PART_CUT: Code = Code::new("rtdb.shard/part-cut", Kind::Fault(FaultKind::Internal));
+pub const PIN_CONFLICT: Code = Code::new(rtdb_value::error::PIN_CONFLICT, Kind::Incorrect(IncorrectKind::Invalid));
+pub const PIN_OUT_OF_WINDOW: Code =
+    Code::new(rtdb_value::error::PIN_OUT_OF_WINDOW, Kind::Incorrect(IncorrectKind::Invalid));
+pub const PLACED_NOT_ID_KEYED: Code =
+    Code::new("rtdb.index/placed-not-id-keyed", Kind::Incorrect(IncorrectKind::Invalid));
+pub const PLACEMENT_IMMUTABLE: Code =
+    Code::new(rtdb_value::id::PLACEMENT_IMMUTABLE, Kind::Incorrect(IncorrectKind::Invalid));
+pub const PLACEMENT_INVALID: Code = Code::new(crate::history::PLACEMENT_INVALID, Kind::Incorrect(IncorrectKind::Invalid));
+pub const PLACEMENT_LOCALITY: Code =
+    Code::new(rtdb_value::id::PLACEMENT_LOCALITY, Kind::Incorrect(IncorrectKind::Invalid));
+pub const PREDECESSOR_UNSIGNED: Code = Code::new("rtdb/predecessor-unsigned", Kind::Fault(FaultKind::Internal));
+pub const PUBLISH_BEFORE_RESTORE: Code =
+    Code::new("rtdb/publish-before-restore", Kind::Incorrect(IncorrectKind::Invalid));
+/// A writer refuses a job's output once a ledger of its chain holds an entry newer than the job was planned against.
+pub const PUBLISH_LEDGER_OVERTAKEN: Code =
+    Code::new("rtdb/publish-ledger-overtaken", Kind::Conflict(ConflictKind::Conflict));
+pub const PURGE_RETENTION: Code = Code::new("rtdb.store/purge-retention", Kind::Conflict(ConflictKind::Conflict));
+pub const QUERY_BASIS: Code = Code::new("rtdb/query-basis", Kind::Unsupported);
+pub const QUERY_CANCELLED: Code = Code::new("rtdb.query/cancelled", Kind::Interrupted(InterruptedKind::Cancelled));
+pub const QUERY_FLUSHED_POSITION: Code = Code::new("rtdb/query-flushed-position", Kind::Fault(FaultKind::Internal));
+pub const RANGE_SEEK_UNRESIDENT: Code = Code::new("rtdb/range-seek-unresident", Kind::Fault(FaultKind::Internal));
+pub const RANGE_WORK_UNRESIDENT: Code = Code::new("rtdb/range-work-unresident", Kind::Fault(FaultKind::Internal));
+pub const READMIT: Code = Code::new("rtdb.shard/readmit", Kind::Fault(FaultKind::Internal));
+pub const READ_ADMISSION: Code = Code::new("rtdb.index/read-admission", Kind::Incorrect(IncorrectKind::Invalid));
+pub const READ_SET_CUT: Code = Code::new("rtdb/read-set-cut", Kind::Fault(FaultKind::Internal));
+pub const READ_SET_MISS: Code = Code::new("rtdb/read-set-miss", Kind::Fault(FaultKind::Internal));
+pub const REGISTER_MISMATCH: Code = Code::new("rtdb.census/register-mismatch", Kind::Fault(FaultKind::Internal));
+pub const REGISTER_VERSION: Code = Code::new("rtdb.census/register-version", Kind::Incorrect(IncorrectKind::Invalid));
+pub const RELATION_FRONTIER: Code = Code::new("rtdb.index/relation-frontier", Kind::Fault(FaultKind::Internal));
+pub const REROOT_ROOT: Code = Code::new("rtdb/reroot-root", Kind::Unsupported);
+pub const RESERVED_FIELD: Code = Code::new("rtdb/reserved-field", Kind::Incorrect(IncorrectKind::Invalid));
+pub const RESTORE_CATALOG: Code = Code::new("rtdb/restore-catalog", Kind::Fault(FaultKind::Internal));
+pub const RESTORE_CHAIN: Code = Code::new("rtdb/restore-chain", Kind::Incorrect(IncorrectKind::Invalid));
+pub const RESTORE_PAST_HEAD: Code = Code::new("rtdb/restore-past-head", Kind::Incorrect(IncorrectKind::Invalid));
+pub const RESTORE_UNFLUSHED: Code = Code::new("rtdb/restore-unflushed", Kind::Incorrect(IncorrectKind::Invalid));
+pub const ROOT_CUT: Code = Code::new("rtdb.catalog/root-cut", Kind::Incorrect(IncorrectKind::Invalid));
+pub const ROOT_FETCH_UNAVAILABLE: Code =
+    Code::new("rtdb/root-fetch-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const ROOT_FORMAT: Code = Code::new("rtdb/root-format", Kind::Unsupported);
+pub const ROOT_MALFORMED: Code = Code::new("rtdb/root-malformed", Kind::Fault(FaultKind::Internal));
+pub const ROOT_MISMATCH: Code = Code::new("rtdb/root-mismatch", Kind::Fault(FaultKind::Internal));
+pub const ROOT_MISSING: Code = Code::new("rtdb/root-missing", Kind::Fault(FaultKind::Internal));
+pub const ROOT_NAME: Code = Code::new("rtdb.catalog/root-name", Kind::Incorrect(IncorrectKind::Invalid));
+pub const ROW_DEADLINE_INDEX: Code = Code::new("rtdb.fold/row-deadline-index", Kind::Fault(FaultKind::Internal));
+pub const RTDB_HISTORY_WINDOW: Code = Code::new("rtdb/history-window", Kind::Incorrect(IncorrectKind::Invalid));
+pub const SCAN_LIMIT: Code = Code::new("rtdb/scan-limit", Kind::Fault(FaultKind::Internal));
+pub const SCHEMA_KEY: Code = Code::new("rtdb/schema-key", Kind::Incorrect(IncorrectKind::Invalid));
+pub const SCHEMA_KEY_CHANGE: Code = Code::new("rtdb/schema-key-change", Kind::Incorrect(IncorrectKind::Invalid));
+pub const SCHEMA_SIZE: Code =
+    Code::new("rtdb.index/schema-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
+pub const SCHEMA_TYPE: Code = Code::new("rtdb/schema-type", Kind::Incorrect(IncorrectKind::Invalid));
+pub const SCHEMA_TYPE_CHANGE: Code = Code::new("rtdb/schema-type-change", Kind::Incorrect(IncorrectKind::Invalid));
+pub const SCOPED_HOLD: Code = Code::new("rtdb/scoped-hold", Kind::NotFound(NotFoundKind::NotFound));
+pub const SCOPED_HOLD_QUOTA: Code = Code::new("rtdb/scoped-hold-quota", Kind::Busy(BusyKind::Busy));
+pub const SHARD_PLACES: Code = Code::new("rtdb.catalog/shard-places", Kind::Incorrect(IncorrectKind::Invalid));
+pub const SHARD_ROOTS: Code = Code::new("rtdb.catalog/shard-roots", Kind::Incorrect(IncorrectKind::Invalid));
+pub const SKETCH_READ_BOUND: Code =
+    Code::new("rtdb.catalog/sketch-read-bound", Kind::Incorrect(IncorrectKind::Invalid));
+pub const SKETCH_UNREADABLE: Code = Code::new("rtdb.catalog/sketch-unreadable", Kind::Fault(FaultKind::Internal));
+pub const SKETCH_UNSEALED: Code = Code::new("rtdb.catalog/sketch-unsealed", Kind::Fault(FaultKind::Internal));
+pub const SNAPSHOT_MISMATCH: Code = Code::new("rtdb.census/snapshot-mismatch", Kind::Fault(FaultKind::Internal));
+pub const SNAPSHOT_SIZE: Code =
+    Code::new("rtdb.index/snapshot-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
+pub const SUFFIX_CUT: Code = Code::new("rtdb.index/suffix-cut", Kind::Fault(FaultKind::Internal));
+pub const TIMELINE_ORDER: Code = Code::new("rtdb.census/timeline-order", Kind::Fault(FaultKind::Internal));
+pub const TOP_PAGE_KEY: Code = Code::new("rtdb.catalog/top-page-key", Kind::Incorrect(IncorrectKind::Invalid));
+pub const TOTALS_OUT_OF_RANGE: Code = Code::new("rtdb.census/totals-out-of-range", Kind::Fault(FaultKind::Internal));
+pub const TRANSACTION_ORDER: Code = Code::new("rtdb/transaction-order", Kind::Fault(FaultKind::Internal));
+pub const TRIE_OBJECT_KEY: Code = Code::new("rtdb.index/trie-object-key", Kind::Fault(FaultKind::Internal));
+pub const UNADDRESSED_EFFECT: Code = Code::new("rtdb.fold/unaddressed-effect", Kind::Fault(FaultKind::Internal));
+pub const UNDECLARED_COLUMN: Code = Code::new("rtdb/undeclared-column", Kind::Incorrect(IncorrectKind::Invalid));
+pub const UNKNOWN_BASIS: Code = Code::new("rtdb/unknown-basis", Kind::Incorrect(IncorrectKind::UnknownBasis));
+/// The refusal of a bounded key range over a table holding an entity whose `_id` has no byte order.
+pub const UNORDERED_ID: Code = Code::new("rtdb/unordered-id", Kind::Unsupported);
+pub const UNPUBLISHED_LIMIT: Code = Code::new("rtdb.index/unpublished-limit", Kind::Incorrect(IncorrectKind::Invalid));
+pub const UNREGISTERED_ADDRESS: Code = Code::new("rtdb.fold/unregistered-address", Kind::Fault(FaultKind::Internal));
+pub const UNREGISTERED_TABLE: Code = Code::new("rtdb.catalog/unregistered-table", Kind::Fault(FaultKind::Internal));
+pub const WATCH_CLOSED: Code = Code::new("rtdb.history/watch-closed", Kind::Fault(FaultKind::Internal));

@@ -71,6 +71,12 @@ def check_shell(root, manifest):
 # its kind, so a raise site bound through the code's name is as strong as one that spelled the text and category.
 # Each row is (shell, law, declaration, mutants); every mutant must fail the law.
 OWNER_CODES = (
+    ('seal-evidence', 'PREDECESSOR_UNSIGNED is declared rtdb/predecessor-unsigned with kind Kind::Fault(FaultKind::Internal)',
+     'pub const PREDECESSOR_UNSIGNED: Code = Code::new("rtdb/predecessor-unsigned", Kind::Fault(FaultKind::Internal));',
+     ('pub const PREDECESSOR_UNSIGNED: Code = Code::new("rtdb/predecessor-unsigned", Kind::Unsupported);', 'pub const PREDECESSOR_UNSIGNED: Code = Code::new("rtdb/predecessor-unsigned-renamed", Kind::Fault(FaultKind::Internal));')),
+    ('fold-subfolds', 'HISTORY_WINDOW is declared rtdb.multi/history-window with kind Kind::Incorrect(IncorrectKind::Invalid)',
+     'pub const HISTORY_WINDOW: Code = Code::new("rtdb.multi/history-window", Kind::Incorrect(IncorrectKind::Invalid));',
+     ('pub const HISTORY_WINDOW: Code = Code::new("rtdb.multi/history-window", Kind::Fault(FaultKind::Internal));', 'pub const HISTORY_WINDOW: Code = Code::new("rtdb.multi/history-window-renamed", Kind::Incorrect(IncorrectKind::Invalid));')),
     ('terminal-retention', 'DISPOSAL_RETAINED is declared rtdb.multi/disposal-retained with kind Kind::Busy(BusyKind::Busy)',
      'pub const DISPOSAL_RETAINED: Code = Code::new("rtdb.multi/disposal-retained", Kind::Busy(BusyKind::Busy));',
      ('pub const DISPOSAL_RETAINED: Code = Code::new("rtdb.multi/disposal-retained", Kind::Fault(FaultKind::Internal));', 'pub const DISPOSAL_RETAINED: Code = Code::new("rtdb.multi/disposal-retained-renamed", Kind::Busy(BusyKind::Busy));')),

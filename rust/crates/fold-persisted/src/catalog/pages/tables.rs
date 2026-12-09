@@ -68,7 +68,7 @@ impl TopTables {
     pub(super) fn top(&self, schema: &TableCatalog) -> Result<Vec<TopTable>> {
         self.0.iter().map(|(table, slot)| Ok(TopTable {
             oid: schema.entry(table).map(|entry| entry.oid)
-                .ok_or_else(|| Anomaly::fault("rtdb.catalog/unregistered-table", format!("The catalog table {table} has no oid")))?,
+                .ok_or_else(|| Anomaly::from_code(crate::errors::UNREGISTERED_TABLE, format!("The catalog table {table} has no oid")))?,
             flushed: slot.scalars.flushed.0, last_write: slot.scalars.last_write.0,
             last_erase: slot.scalars.last_erase.map(|pos| pos.0), floor: slot.scalars.floor.0,
             retired: slot.scalars.retired.map(|retirement| (retirement.at.0, retirement.as_of)),
@@ -87,9 +87,9 @@ impl TopTables {
     pub(super) fn write_pages(&self, fresh: impl Fn(&PageRef) -> bool, pages: &mut Vec<(ObjectName, Bytes)>) -> Result<()> {
         for slot in self.0.values() {
             if !fresh(&slot.page) { continue; }
-            let body = slot.body.as_ref().ok_or_else(|| Anomaly::fault("rtdb.catalog/delta", "A changed table's leaves are not resident"))?;
+            let body = slot.body.as_ref().ok_or_else(|| Anomaly::from_code(crate::errors::DELTA, "A changed table's leaves are not resident"))?;
             for (prefix, page) in body.leaves.iter().filter(|(_, page)| fresh(page)) {
-                let leaf = body.cat.leaves.get(prefix).ok_or_else(|| Anomaly::fault("rtdb.catalog/delta", "A leaf page has no leaf"))?;
+                let leaf = body.cat.leaves.get(prefix).ok_or_else(|| Anomaly::from_code(crate::errors::DELTA, "A leaf page has no leaf"))?;
                 pages.push((page.name, encode(&LeafPage::of(leaf))?));
             }
             pages.push((slot.page.name, encode(&TablePage::of(&body.leaves))?));

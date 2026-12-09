@@ -52,26 +52,26 @@ impl TableSchema {
     /// A redeclaration keeps the key, may add columns, and leaves every existing column's type unchanged.
     pub fn declare(&self, fields: &StructFields<LogicalType>) -> Result<Self> {
         let key = match fields.get("_id") {
-            None => return Err(Anomaly::incorrect("rtdb/schema-key", "A declared schema names a non-null _id field")),
+            None => return Err(Anomaly::from_code(crate::errors::SCHEMA_KEY, "A declared schema names a non-null _id field")),
             Some(LogicalType::Scalar(key @ (ScalarType::Utf8 | ScalarType::Keyword | ScalarType::I64 | ScalarType::Uuid))) => key.clone(),
-            Some(_) => return Err(Anomaly::incorrect("rtdb/schema-key",
+            Some(_) => return Err(Anomaly::from_code(crate::errors::SCHEMA_KEY,
                 "The declared _id must be a non-null Utf8, keyword, Int64 or UUID field")),
         };
         let mut columns = match self {
             Self::Open(_) => StructFields::new(),
             Self::Declared(prior) if prior.key != key => {
-                return Err(Anomaly::incorrect("rtdb/schema-key-change", "A redeclaration keeps the table's _id type"));
+                return Err(Anomaly::from_code(crate::errors::SCHEMA_KEY_CHANGE, "A redeclaration keeps the table's _id type"));
             }
             Self::Declared(prior) => prior.columns.clone(),
         };
         for (name, ty) in fields {
             if name == "_id" { continue; }
             if TEMPORAL_COLUMNS.contains(&name.as_str()) {
-                return Err(Anomaly::incorrect("rtdb/reserved-field", format!("RTDB maintains the temporal column {name}")));
+                return Err(Anomaly::from_code(crate::errors::RESERVED_FIELD, format!("RTDB maintains the temporal column {name}")));
             }
             match columns.get(name) {
                 Some(prior) if prior != ty => {
-                    return Err(Anomaly::incorrect("rtdb/schema-type-change", format!("A redeclaration keeps the type of column {name}")));
+                    return Err(Anomaly::from_code(crate::errors::SCHEMA_TYPE_CHANGE, format!("A redeclaration keeps the type of column {name}")));
                 }
                 Some(_) => {}
                 None => { columns.insert(name.clone(), ty.clone()); }
@@ -98,7 +98,7 @@ impl TableSchema {
     pub fn admit_key(&self, id: &EntityId) -> Result<()> {
         match self {
             Self::Declared(schema) if id.as_value().logical_type() != LogicalType::Scalar(schema.key.clone()) => {
-                Err(Anomaly::incorrect("rtdb/schema-type", "The row ID does not have the table's declared _id type"))
+                Err(Anomaly::from_code(crate::errors::SCHEMA_TYPE, "The row ID does not have the table's declared _id type"))
             }
             _ => Ok(()),
         }
@@ -139,11 +139,11 @@ impl TableSchema {
 }
 
 fn undeclared(name: &str) -> Anomaly {
-    Anomaly::incorrect("rtdb/undeclared-column", format!("Column {name} is not declared by the table's schema"))
+    Anomaly::from_code(crate::errors::UNDECLARED_COLUMN, format!("Column {name} is not declared by the table's schema"))
 }
 
 fn schema_type(name: &str) -> Anomaly {
-    Anomaly::incorrect("rtdb/schema-type", format!("Invalid type for declared column {name}"))
+    Anomaly::from_code(crate::errors::SCHEMA_TYPE, format!("Invalid type for declared column {name}"))
 }
 
 #[cfg(test)]

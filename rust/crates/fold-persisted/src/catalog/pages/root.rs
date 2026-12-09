@@ -449,10 +449,10 @@ impl BoundedCatalog {
     /// names each by the digest storing it gives.
     pub fn write_delta(&self, since: &BoundedCatalog, through: rtdb_value::coord::Lsn) -> Result<CatalogDelta> {
         if since.root.database_id != self.root.database_id || since.root.next_page > self.root.next_page {
-            return Err(Anomaly::incorrect("rtdb.catalog/delta-base", "A catalog delta must start from an earlier image of the same catalog"));
+            return Err(Anomaly::from_code(crate::errors::DELTA_BASE, "A catalog delta must start from an earlier image of the same catalog"));
         }
         if through.0 & TOP_PAGE_SEQ != 0 {
-            return Err(Anomaly::incorrect("rtdb.catalog/root-cut", "A catalog root's cut exceeds the top-page name space"));
+            return Err(Anomaly::from_code(crate::errors::ROOT_CUT, "A catalog root's cut exceeds the top-page name space"));
         }
         let fresh = |page: &PageRef| page.name.database_id == self.root.database_id && page.name.seq & !LEAF_PAGE_SEQ >= since.root.next_page;
         let mut pages = Vec::new();

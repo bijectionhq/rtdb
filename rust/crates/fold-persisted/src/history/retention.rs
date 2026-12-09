@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::meta::{DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW, Map};
 
@@ -30,7 +30,7 @@ impl Retention {
     pub fn check_store_purge_retention(&self) -> Result<()> {
         // Scoped holds use projected bases with a different version line.
         if !self.scoped.is_empty() {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.store/purge-retention",
+            return Err(Anomaly::from_code(crate::errors::PURGE_RETENTION,
                 "A scoped hold still retains history"));
         }
         Ok(())
@@ -38,7 +38,7 @@ impl Retention {
 
     pub(crate) fn set_window(&mut self, micros: u64) -> Result<()> {
         if Duration::from_micros(micros) > MAX_HISTORY_WINDOW {
-            return Err(Anomaly::incorrect("rtdb.multi/history-window", "A database's history window is at most 35 days"));
+            return Err(Anomaly::from_code(crate::errors::HISTORY_WINDOW, "A database's history window is at most 35 days"));
         }
         self.window_micros = micros;
         Ok(())

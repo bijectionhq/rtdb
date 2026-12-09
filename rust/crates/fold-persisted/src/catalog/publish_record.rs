@@ -449,11 +449,11 @@ fn missing(field: &str) -> Anomaly {
 }
 
 fn invalid_publication(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("rtdb.format/invalid-publication", message)
+    Anomaly::from_code(crate::errors::INVALID_PUBLICATION, message)
 }
 
 fn invalid_descriptor(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::fault("rtdb.format/publication-descriptor", error.to_string())
+    Anomaly::from_code(rtdb_unit_store::errors::PUBLICATION_DESCRIPTOR, error.to_string())
 }
 
 #[cfg(test)]

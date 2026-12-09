@@ -120,9 +120,9 @@ impl HeadState {
     pub async fn shard_root_head(&self, root: &crate::catalog::ShardRoot) -> Result<Self> {
         let catalog = self.catalog().install_listed(root.root).await?;
         let meta = catalog.head_image()?
-            .ok_or_else(|| Anomaly::fault("rtdb.index/head-install", "A shard's root records no head"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::HEAD_INSTALL, "A shard's root records no head"))?;
         let tx_id = i64::try_from(root.frontier.0).map(TxId)
-            .map_err(|_| Anomaly::fault("rtdb.index/head-install", "A shard root's frontier exceeds the transaction id range"))?;
+            .map_err(|_| Anomaly::from_code(crate::errors::HEAD_INSTALL, "A shard root's frontier exceeds the transaction id range"))?;
         let flushed = TransactionKey { tx_id, system_time: meta.head().system_time };
         Self::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(flushed), TrieConfig::default()), self.snapshot().lineage_keys().clone())
     }
@@ -131,7 +131,7 @@ impl HeadState {
     pub async fn install(root: ObjectRef, store: &Arc<UnitStore>, cache: Arc<PageCache>, live: LiveIndex, lineage_keys: LineageKeys) -> Result<Self> {
         let catalog = BoundedCatalog::install(root, store.clone(), lineage_keys.object_names().clone(), cache).await?;
         let meta = catalog.head_image()?
-            .ok_or_else(|| Anomaly::fault("rtdb.index/head-install", "The catalog root records no head"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::HEAD_INSTALL, "The catalog root records no head"))?;
         let view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
         let snapshot = Snapshot::new(Arc::new(view), Arc::clone(catalog.table_catalog()), Arc::new(live), lineage_keys);
         Ok(Self::new(snapshot, Arc::new(catalog), Arc::new(meta)))
@@ -275,10 +275,10 @@ impl HeadState {
     /// planned before the restore. The head's live index must be empty, every row flushed into the files the cap reaches.
     pub fn restored(&self, restore: RestoreRecord) -> Result<Self> {
         if self.live().row_count() != 0 {
-            return Err(Anomaly::incorrect("rtdb/restore-unflushed", "A restore folds only over a head with every row flushed"));
+            return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED, "A restore folds only over a head with every row flushed"));
         }
         let catalog = Arc::new(self.catalog().step(Version(restore.at), &CatalogEvent::Advance)
-            .map_err(|CatalogRefusal(decision)| Anomaly::fault("rtdb/restore-catalog",
+            .map_err(|CatalogRefusal(decision)| Anomaly::from_code(crate::errors::RESTORE_CATALOG,
                 format!("The catalog refused to advance to a restore: {decision:?}")))?);
         let meta = Arc::new(self.meta.restored(restore)?);
         let mut view = TrieCatalog::default().with_cataloged_retirements(self.catalog().retired_tables());
@@ -364,10 +364,10 @@ impl HeadState {
     ) -> Result<crate::census::CensusFold> {
         let own = shard.unwrap_or(rtdb_format::log_record::shard::ShardId::HOME);
         let entry = persisted.iter().find(|entry| entry.shard == own)
-            .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The restore record carries no persisted census for this shard"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::MISSING_SNAPSHOT, "The restore record carries no persisted census for this shard"))?;
         let census = self.read_census_snapshot(entry.digest).await?;
         if census.aggregate().register() != self.meta.census_register() || census.time() != restore.cap {
-            return Err(Anomaly::fault("rtdb.census/snapshot-mismatch", "The persisted restore census disagrees with the restored cut or register"));
+            return Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "The persisted restore census disagrees with the restored cut or register"));
         }
         Ok(census)
     }
@@ -378,14 +378,14 @@ impl HeadState {
         shard: Option<rtdb_format::log_record::shard::ShardId>,
     ) -> Result<crate::census::CensusFold> {
         if self.meta.census_register().version() != previous || declaration.version() <= previous {
-            return Err(Anomaly::incorrect("rtdb.census/register-version", "A census edit must advance the active register version"));
+            return Err(Anomaly::from_code(crate::errors::REGISTER_VERSION, "A census edit must advance the active register version"));
         }
         let own = shard.unwrap_or(rtdb_format::log_record::shard::ShardId::HOME);
         let entry = persisted.iter().find(|entry| entry.shard == own)
-            .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The census register edit carries no persisted census for this shard"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::MISSING_SNAPSHOT, "The census register edit carries no persisted census for this shard"))?;
         let census = self.read_census_snapshot(entry.digest).await?;
         if census.aggregate().register() != declaration || census.time() != self.meta.census_fold().time() {
-            return Err(Anomaly::fault("rtdb.census/snapshot-mismatch", "The persisted register census disagrees with the cut or declaration"));
+            return Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "The persisted register census disagrees with the cut or declaration"));
         }
         Ok(census)
     }
@@ -403,13 +403,13 @@ impl HeadState {
         &self, persisted: &[crate::sections::PersistedCensus], shard: rtdb_format::log_record::shard::ShardId,
     ) -> Result<crate::census::CensusFold> {
         let entry = persisted.iter().find(|entry| entry.shard == shard)
-            .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The lineage mask carries no persisted census for this shard"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::MISSING_SNAPSHOT, "The lineage mask carries no persisted census for this shard"))?;
         let census = self.read_census_snapshot(entry.digest).await?;
         let before = self.meta.census_fold();
         if census.aggregate().register() != before.aggregate().register() || census.time() != before.time()
             || census.moment_time() < before.moment_time()
         {
-            return Err(Anomaly::fault("rtdb.census/snapshot-mismatch", "The lineage mask census disagrees with the cut or register"));
+            return Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "The lineage mask census disagrees with the cut or register"));
         }
         Ok(census)
     }
@@ -439,7 +439,7 @@ impl HeadState {
         shard: Option<rtdb_format::log_record::shard::ShardId>,
     ) -> Result<crate::census::CensusFold> {
         if self.meta.census_register().version() != previous || declaration.version() <= previous {
-            return Err(Anomaly::incorrect("rtdb.census/register-version", "A census edit must advance the active register version"));
+            return Err(Anomaly::from_code(crate::errors::REGISTER_VERSION, "A census edit must advance the active register version"));
         }
         let cut = Cut { system_time: self.meta.census_fold().time(), ..self.cut() };
         let census = crate::persisted::rebuild_census(self, buffers, memory, cut, declaration).await?;
@@ -484,7 +484,7 @@ impl HeadState {
             catalog = match catalog.readmit(at, table, given.catalog()) {
                 Ok(next) => next,
                 Err(CatalogRefusal(crate::catalog::Decision::Empty | crate::catalog::Decision::AlreadyApplied)) => continue,
-                Err(CatalogRefusal(decision)) => return Err(Anomaly::fault("rtdb.shard/readmit",
+                Err(CatalogRefusal(decision)) => return Err(Anomaly::from_code(crate::errors::READMIT,
                     format!("The catalog refused to re-admit a merged shard's files: {decision:?}"))),
             };
         }
@@ -527,7 +527,7 @@ impl HeadState {
     /// The live index is keyed by version and a tail is a version range, so `hi` is the transaction the cut ends at.
     pub fn step(&self, at: Version, event: &CatalogEvent) -> Result<HeadState> {
         let catalog = self.with_staged_allocations()?.step(at, event)
-            .map_err(|refusal| Anomaly::fault("rtdb.index/head-step", format!("The catalog refused an event: {:?}", refusal.0)))?;
+            .map_err(|refusal| Anomaly::from_code(crate::errors::HEAD_STEP, format!("The catalog refused an event: {:?}", refusal.0)))?;
         self.with_catalog_event(catalog, event)
     }
 
@@ -542,7 +542,7 @@ impl HeadState {
     /// Writer and follower fold the same frozen rows, so their stats pages agree.
     fn with_tail_statistics(&self, catalog: BoundedCatalog, table: &TableRef, lo: Version, hi: Version) -> Result<BoundedCatalog> {
         let tx = |at: Version| i64::try_from(at.0).map(TxId)
-            .map_err(|_| Anomaly::fault("rtdb.index/head-step", "A publication tail exceeds the transaction id range"));
+            .map_err(|_| Anomaly::from_code(crate::errors::HEAD_STEP, "A publication tail exceeds the transaction id range"));
         let tail = self.live().tail_tables(table, tx(lo)?, tx(hi)?);
         if tail.is_empty() { return Ok(catalog); }
         let seed = self.snapshot().lineage_keys().stats_seed();
@@ -575,7 +575,7 @@ impl HeadState {
         let before = self.snapshot().trie_catalog_ref();
         let published = match event {
             CatalogEvent::Publish(record) => Some(catalog.published_table(record).map_err(|refusal|
-                Anomaly::fault("rtdb.index/head-step", format!("The catalog folded a publication it cannot resolve: {:?}", refusal.0)))?.clone()),
+                Anomaly::from_code(crate::errors::HEAD_STEP, format!("The catalog folded a publication it cannot resolve: {:?}", refusal.0)))?.clone()),
             _ => None,
         };
         let view = match (event, &published) {
@@ -608,7 +608,7 @@ impl HeadState {
             CatalogEvent::DropSketches(tables) => {
                 let mut registry = catalog.table_catalog().as_ref().clone();
                 for dropped in tables {
-                    let table = registry.table_of(dropped.oid).cloned().ok_or_else(|| Anomaly::fault("rtdb.index/head-step",
+                    let table = registry.table_of(dropped.oid).cloned().ok_or_else(|| Anomaly::from_code(crate::errors::HEAD_STEP,
                         format!("A sketch drop names the unregistered table oid {}", dropped.oid)))?;
                     registry = registry.with_sketches_dropped(&table, catalog.at(), Timestamp(dropped.through));
                 }
@@ -618,7 +618,7 @@ impl HeadState {
         };
         let catalog = match (event, &published) {
             (CatalogEvent::Publish(record), Some(table)) if record.publication().absorbs_erase.is_some() => {
-                let absorbed = catalog.absorbed_sketches(record).ok_or_else(|| Anomaly::fault("rtdb.index/head-step",
+                let absorbed = catalog.absorbed_sketches(record).ok_or_else(|| Anomaly::from_code(crate::errors::HEAD_STEP,
                     "An erase-absorbing publication was folded before its outputs' column sketches were read"))?;
                 let registry = catalog.table_catalog().with_sketches_joined(table, absorbed.sketches())?;
                 if registry == **catalog.table_catalog() { catalog } else { catalog.with_table_catalog(Arc::new(registry)) }
@@ -662,7 +662,7 @@ impl rtdb_fold_core::erasure::EraseHead for HeadState {
 
 fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Version) -> Result<Option<LiveIndex>> {
     let tx_id = i64::try_from(hi.0).map(TxId)
-        .map_err(|_| Anomaly::fault("rtdb.index/head-step", "A publication tail exceeds the transaction id range"))?;
+        .map_err(|_| Anomaly::from_code(crate::errors::HEAD_STEP, "A publication tail exceeds the transaction id range"))?;
     if live.flushed().is_some_and(|flushed| flushed.tx_id >= tx_id)
         || !live.tables_through(tx_id).iter().all(|table| catalog.flushed(table).is_some_and(|flushed| flushed >= hi))
     {

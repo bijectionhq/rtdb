@@ -117,10 +117,10 @@ impl CensusFold {
 
     pub fn advance_at(&mut self, at: Timestamp, moment_time: Timestamp) -> Result<()> {
         if at < self.time {
-            return Err(rtdb_value::error::Anomaly::fault("rtdb.census/cut-regressed", "The census fold lies above the requested cut"));
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::CUT_REGRESSED, "The census fold lies above the requested cut"));
         }
         if moment_time < self.moment_time {
-            return Err(rtdb_value::error::Anomaly::fault("rtdb.census/moment-regressed", "The census fold lies above the requested commit time"));
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::MOMENT_REGRESSED, "The census fold lies above the requested commit time"));
         }
         self.moment_time = moment_time;
         self.advance_timeline(at)
@@ -132,7 +132,7 @@ impl CensusFold {
 
     fn advance_timeline(&mut self, at: Timestamp) -> Result<()> {
         if at < self.time {
-            return Err(rtdb_value::error::Anomaly::fault("rtdb.census/cut-regressed", "The census fold lies above the requested cut"));
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::CUT_REGRESSED, "The census fold lies above the requested cut"));
         }
         let moment_time = self.moment_time;
         loop {

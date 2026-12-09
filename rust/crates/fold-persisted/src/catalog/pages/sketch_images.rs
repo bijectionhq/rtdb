@@ -158,7 +158,7 @@ impl SketchImages {
     /// The top page's entry for each page, every one of which must be stored.
     pub(super) fn top(&self) -> Result<Vec<TopSketch>> {
         self.0.iter().map(|(oid, image)| {
-            let page = image.page().ok_or_else(|| Anomaly::fault("rtdb.catalog/sketch-unsealed",
+            let page = image.page().ok_or_else(|| Anomaly::from_code(crate::errors::SKETCH_UNSEALED,
                 format!("Table oid {oid}'s sketch page is not stored yet, so its root has no digest for it")))?;
             Ok(TopSketch { oid: *oid, page: WireRef::of(page) })
         }).collect()
@@ -170,7 +170,7 @@ impl SketchImages {
         let mut next = self.clone();
         for (oid, image) in self.0.iter() {
             let SketchImage::Unsealed { name, bytes } = image else { continue };
-            let bytes = bytes.clone().ok_or_else(|| Anomaly::fault("rtdb.catalog/sketch-unreadable",
+            let bytes = bytes.clone().ok_or_else(|| Anomaly::from_code(crate::errors::SKETCH_UNREADABLE,
                 format!("Table oid {oid}'s sketch page changed since it was punctured, and this replica cannot encode it")))?;
             let digest = store.put_unit(&UnitName::new(page_key(name)?)?, ObjectForm::Opaque, bytes.clone()).await?.sha256;
             next.0.insert(*oid, SketchImage::Held { page: PageRef { name: *name, digest }, bytes });

@@ -100,7 +100,7 @@ pub(crate) mod outcome {
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::fault("rtdb.fold-persisted/invalid-section", message)
+    Anomaly::from_code(crate::errors::INVALID_SECTION, message)
 }
 
 #[cfg(test)]

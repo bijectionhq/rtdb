@@ -415,7 +415,7 @@ pub(crate) fn persisted_from_proto(entries: Vec<proto::PersistedCensusEntry>) ->
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::fault("rtdb.fold/invalid-section", message)
+    Anomaly::from_code(crate::errors::FOLD_INVALID_SECTION, message)
 }
 
 #[cfg(test)]

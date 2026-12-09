@@ -78,11 +78,11 @@ impl PublicationView<'_> {
 fn check_bounds(record: &PublishRecord, compaction_horizon: Timestamp, last_restore: Option<Version>) -> Result<()> {
     let publication = record.publication();
     if publication.horizon.is_some_and(|horizon| horizon > compaction_horizon) {
-        return Err(Anomaly::incorrect("rtdb/horizon-above-holds",
+        return Err(Anomaly::from_code(crate::errors::HORIZON_ABOVE_HOLDS,
             "The publication drops versions a hold or the history floor still keeps"));
     }
     if !publication.inputs.is_empty() && last_restore.is_some_and(|at| publication.base.0 < at.0) {
-        return Err(Anomaly::incorrect("rtdb/publish-before-restore",
+        return Err(Anomaly::from_code(crate::errors::PUBLISH_BEFORE_RESTORE,
             "The job was planned before a restore, so it read the restored files uncapped"));
     }
     Ok(())

@@ -11,7 +11,7 @@ pub use event_masks::{hides_stored_event, masked_stored_event};
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 
 pub(crate) fn history_window(floor: Timestamp) -> Anomaly {
-    Anomaly::incorrect(rtdb_value::error::HISTORY_WINDOW,
+    Anomaly::from_code(crate::errors::RTDB_HISTORY_WINDOW,
         format!("The read's system time is before the database's retained history; the earliest readable system time is {} microseconds since the epoch", floor.0))
         .with_context("earliest-system-time", floor.0.into())
 }

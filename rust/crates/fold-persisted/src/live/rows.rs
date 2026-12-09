@@ -205,7 +205,7 @@ impl IndexBatch {
     pub fn system_times(&self) -> Option<(Timestamp, Timestamp)> { self.system_times }
 
     pub fn header(&self, row: usize) -> Result<EventHeader> {
-        self.headers.0.get(row).copied().ok_or_else(|| Anomaly::incorrect("rtdb.index/event-row", "Event row exceeds batch length"))
+        self.headers.0.get(row).copied().ok_or_else(|| Anomaly::from_code(crate::errors::EVENT_ROW, "Event row exceeds batch length"))
     }
     pub fn retained_bytes(&self) -> u64 {
         (self.funded.retained_bytes() as u64).saturating_add(self.headers.1.bytes() as u64)
@@ -474,5 +474,5 @@ fn row_column_types(documents: &[StructFields<LogicalType>]) -> Option<StructFie
 }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect("rtdb.index/invalid-live-index", message.to_string())
+    Anomaly::from_code(crate::errors::INVALID_LIVE_INDEX, message.to_string())
 }

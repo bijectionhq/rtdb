@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::catalog::entry::{TableEntry, FIRST_TABLE_OID, sort_relation_names};
 use rtdb_format::derived::IndexDeclaration;
-use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{PLACEMENT_IMMUTABLE, PlacementClass, TableRef}};
+use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{PlacementClass, TableRef}};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,12 +179,12 @@ impl TableCatalog {
         self.placements.iter().filter_map(|(table, class)| Some((self.entries.get(table)?.oid, class.clone()))).collect()
     }
 
-    /// This registry with `table` placed by `class`. Refuses [`PLACEMENT_IMMUTABLE`] where the table holds another class;
+    /// This registry with `table` placed by `class`. Refuses [`rtdb_value::id::PLACEMENT_IMMUTABLE`] where the table holds another class;
     /// the writer refused that change before it staged the write, so a fold meeting it is reading another history.
     pub fn with_placement(&self, table: &TableRef, class: &PlacementClass) -> Result<Self> {
         if class.is_home() || self.placements.get(table) == Some(class) { return Ok(self.clone()); }
         if self.placements.contains_key(table) {
-            return Err(Anomaly::incorrect(PLACEMENT_IMMUTABLE, format!("Table {table} is already placed by another class")));
+            return Err(Anomaly::from_code(crate::errors::PLACEMENT_IMMUTABLE, format!("Table {table} is already placed by another class")));
         }
         let mut next = self.clone();
         next.placements.insert(table.clone(), class.clone());
@@ -492,7 +492,7 @@ impl TableCatalog {
     }
 }
 
-fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.index/invalid-table-catalog", message.to_string()) }
+fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TABLE_CATALOG, message.to_string()) }
 
 #[cfg(test)]
 mod tests {

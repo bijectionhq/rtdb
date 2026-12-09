@@ -33,12 +33,9 @@ pub const LEDGER_PAGE_SUBJECTS: usize = 4096;
 /// What one erased iid costs a database's read of its chain's ledgers: the iid, its mark and the map's node share.
 pub const SUBJECT_BYTES: u64 = 64;
 
-/// The code a writer refuses a job's output with once a ledger of its chain holds an entry newer than the job was
-/// planned against.
-pub const OVERTAKEN: &str = "rtdb/publish-ledger-overtaken";
 
 pub fn overtaken_refusal() -> Anomaly {
-    Anomaly::new(rtdb_value::error::AnomalyCategory::Conflict, OVERTAKEN,
+    Anomaly::from_code(crate::errors::PUBLISH_LEDGER_OVERTAKEN,
         "An erase ledger of the lineage chain holds an entry newer than the job was planned against; it is planned again")
 }
 
@@ -301,7 +298,7 @@ pub fn page_key(domain: &str, issuer: Uuid, position: u64, table: usize, page: u
 }
 
 fn corrupt(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::fault("rtdb.multi/erase-ledger", error.to_string())
+    Anomaly::from_code(crate::errors::ERASE_LEDGER, error.to_string())
 }
 
 /// The positions of `issuer`'s entries in `domain`, ascending.
@@ -481,7 +478,7 @@ impl EraseLedger {
         if let Some(marks) = &self.marks {
             marks.advance(self.database, MaskingMark { erase: Some(position) }).await?;
             return marks.read(self.database).await?.erase.filter(|&at| at >= position).ok_or_else(|| {
-                Anomaly::fault("rtdb.multi/erase-ledger", "The masking mark omitted the published erase")
+                Anomaly::from_code(crate::errors::ERASE_LEDGER, "The masking mark omitted the published erase")
             });
         }
         Ok(position)

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use rtdb_unit_store::cache::BufferPool;
 use crate::snapshot::ReadBasis;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use super::batch_time;
 
@@ -25,12 +25,12 @@ pub struct RestorableRange {
 }
 
 pub fn basis_retired() -> Anomaly {
-    Anomaly::new(AnomalyCategory::NotFound, "rtdb/basis-retired", "No retained root covers the requested position")
+    Anomaly::from_code(crate::errors::BASIS_RETIRED, "No retained root covers the requested position")
 }
 
 /// A fork or restore cut below `floor`, the oldest system time the database's files still hold every version from.
 pub fn before_history(floor: Timestamp) -> Anomaly {
-    Anomaly::incorrect("rtdb/history-window",
+    Anomaly::from_code(crate::errors::RTDB_HISTORY_WINDOW,
         format!("The cut is before the database's retained history; the earliest system time it can be cut at is {} microseconds since the epoch", floor.0))
         .with_context("earliest-system-time", floor.0.into())
 }

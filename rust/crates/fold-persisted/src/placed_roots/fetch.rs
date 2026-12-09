@@ -17,7 +17,7 @@ use logkeeper_contract::{DbRef, Digest32, FetchedRoot, Head, HeadReads, Identity
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::lru::Lru;
 use rtdb_store::ObjectRead;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use super::{ColdImage, RootObject};
@@ -142,9 +142,8 @@ impl ParentRoots {
                 }
                 Ok(None) => {}
                 Err(error) => {
-                    return RootFetchOutcome::Unavailable(Anomaly::new(
-                        AnomalyCategory::Unavailable,
-                        "rtdb/root-fetch-unavailable",
+                    return RootFetchOutcome::Unavailable(Anomaly::from_code(
+                        crate::errors::ROOT_FETCH_UNAVAILABLE,
                         format!("A parent head read failed: {error:?}"),
                     ));
                 }

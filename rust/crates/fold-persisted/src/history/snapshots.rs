@@ -839,7 +839,7 @@ pub(super) fn required<T>(value: Option<T>, what: &str) -> Result<T> {
 pub(super) fn malformed(error: prost::DecodeError) -> Anomaly { invalid(error.to_string()) }
 
 pub(super) fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("rtdb.fold/invalid-snapshot", message)
+    Anomaly::from_code(crate::errors::FOLD_INVALID_SNAPSHOT, message)
 }
 
 #[cfg(test)]
