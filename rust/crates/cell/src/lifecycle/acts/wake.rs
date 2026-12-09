@@ -9,7 +9,7 @@
 
 use logkeeper_contract::KeyDigest;
 use rtdb_store::register::Db;
-use rtdb_value::error::{Anomaly, ConflictKind, Kind, NOT_HELD, Result};
+use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 
 use super::{LifecycleActs, SealOp, SealOutcome};
 use crate::decide::{self, Outcome, Place, Wake};
@@ -118,7 +118,7 @@ impl LifecycleActs {
             let outcome = match self.heads.apply_seal(db, seat).await {
                 Ok(outcome) => outcome,
                 Err(error) if error.is(&Kind::Conflict(ConflictKind::HeadMoved)) => continue,
-                Err(error) if error.code == NOT_HELD => match place {
+                Err(error) if error.is_not_here() => match place {
                     // The writer is alive (S1): its keepers refused the fence.
                     Place::Writer(writer) => return Ok(Outcome::Redirect { writer }),
                     _ => continue,

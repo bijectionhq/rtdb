@@ -13,7 +13,7 @@ pub const IMMUTABLE_OBJECT_CONFLICT: Code =
 pub const PERMISSION_DENIED: Code =
     Code::new("rtdb.storage/permission-denied", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const IO: Code = Code::new("rtdb.storage/io", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const CLOSED: Code = Code::new("rtdb.storage/closed", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const CLOSED: Code = Code::new("rtdb.storage/closed", Kind::Unavailable(UnavailableKind::Stopping));
 pub const UNSUPPORTED: Code = Code::new("rtdb.storage/unsupported", Kind::Unsupported);
 pub const PROBE_REFUSED: Code = Code::new("rtdb.storage/probe-refused", Kind::Unsupported);
 pub const FOREIGN_UPLOAD_TOKEN: Code =

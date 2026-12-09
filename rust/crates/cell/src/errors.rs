@@ -1,6 +1,6 @@
 //! The error codes `rtdb-cell` raises, each bound to its `Kind` at declaration (Pass N §3.2).
 
-use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind};
+use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, NotFoundKind, RouteRefusal, UnavailableKind};
 
 pub const ACCESS_DENIED: Code = Code::new("rtdb.auth/access-denied", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const ACT_ANSWER: Code = Code::new("rtdb.multi/act-answer", Kind::Fault(FaultKind::Internal));
@@ -23,7 +23,7 @@ pub const CONFIGURATION: Code = Code::new("rtdb.multi/configuration", Kind::Inco
 pub const CONTROL_CERTIFICATE: Code = Code::new("rtdb.multi/control-certificate", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const CONTROL_POOL: Code = Code::new("rtdb.multi/control-pool", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const DATABASE_ID: Code = Code::new("rtdb.multi/database_id", Kind::Incorrect(IncorrectKind::Invalid));
-pub const DATABASE_NOT_HELD: Code = Code::new("rtdb.node/database-not-held", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const DATABASE_NOT_HELD: Code = Code::new("rtdb.node/database-not-held", Kind::Route(RouteRefusal::NotHere { redirect: None }));
 pub const DB_EXISTS: Code = Code::new("rtdb.cell/db-exists", Kind::Conflict(ConflictKind::Conflict));
 pub const DUE_CONFIG: Code = Code::new("rtdb.multi/due-config", Kind::Incorrect(IncorrectKind::Invalid));
 pub const DUE_EXECUTOR: Code = Code::new("rtdb.cell/due-executor", Kind::Fault(FaultKind::Internal));

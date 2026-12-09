@@ -160,6 +160,7 @@ guarantee DefiniteOutcome {
     -- Every write or control outcome is a typed value stating whether it NOT_APPLIED or MAY_HAVE_APPLIED, with no meaning carried in free-form strings.
     -- A refusal's typed answer is chosen by its Kind leaf alone: a taken name, a fenced or stale writer epoch, a quarantine, a settled fork, a retry key conflict or expiry, an unknown table, a hold or window refusal, a retired or unsealable cut, incomplete history, a target outside the caller's scope or a ledger class.
     -- A refusal on authority answers Unauthorized, and a target outside the caller's scope answers Forbidden.
+    -- A node that does not hold the database refuses NotHere, and a node whose storage is stopping refuses Stopping: another node may take the call at once.
     -- An anomaly's code and message are diagnostic, and its context only fills the typed answer's payload: neither chooses a decision.
     for s in SystemState:
         s.every_outcome_states_apply_status

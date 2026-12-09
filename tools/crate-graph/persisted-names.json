@@ -885,7 +885,6 @@
    "rtdb.node/preparation-size",
    "rtdb.node/prepared-session-statement",
    "rtdb.node/present-reservation",
-   "rtdb.node/replica-behind",
    "rtdb.node/role-allocation",
    "rtdb.node/role-schema",
    "rtdb.node/session-allocation",
@@ -942,7 +941,6 @@
    "rtdb.pgwire/dml-in-read-only-server",
    "rtdb.pgwire/dml-in-read-only-tx",
    "rtdb.pgwire/handoff-principal-mismatch",
-   "rtdb.pgwire/ingestion-stopped",
    "rtdb.pgwire/installation",
    "rtdb.pgwire/invalid-arg-representation",
    "rtdb.pgwire/invalid-auth-spec",
@@ -10061,6 +10059,13 @@
     "serde.variant LimitKind::caller-label-bytes"
    ],
    "reason": "an-leaves: refusals chosen by Kind leaf; producer-less codes (drop-caller-label, erase-family-forbidden, idempotency-key-expired, invalid-predicate, not-erasable) and their leaves deleted; row-deadline limit split to rtdb.adapter/row-deadline-limit; rtdb.multi/unauthorized for a lifecycle refusal on authority"
+  },
+  {
+   "names": [
+    "error.code rtdb.node/replica-behind",
+    "error.code rtdb.pgwire/ingestion-stopped"
+   ],
+   "reason": "an-leaves: pgwire's re-route field reads the kind (NotHere, Stopping); rtdb.node/replica-behind and rtdb.pgwire/ingestion-stopped had no producer"
   }
  ]
 }

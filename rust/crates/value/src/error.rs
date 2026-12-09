@@ -29,8 +29,6 @@ pub const WRITER_QUARANTINED: &str = "rtdb/writer-quarantined";
 /// A terminal decision is waiting for evidence of its cut.
 pub const TERMINAL_UNSEALED: &str = "rtdb/terminal-unsealed";
 
-pub const REPLICA_BEHIND: &str = "rtdb.node/replica-behind";
-
 /// The code a placed node refuses a command with when it no longer holds the command's database.
 pub const NOT_HELD: &str = "rtdb.node/database-not-held";
 
@@ -572,6 +570,11 @@ impl Anomaly {
         matches!(self.kind, Kind::Route(RouteRefusal::Gone { .. }))
     }
 
+    /// This node does not hold the database the call names; another node may take the call.
+    pub fn is_not_here(&self) -> bool {
+        matches!(self.kind, Kind::Route(RouteRefusal::NotHere { .. }))
+    }
+
     /// The overload dimension that refused this call, if it is an overload refusal.
     pub fn overload(&self) -> Option<Overload> {
         match self.kind {
@@ -774,6 +777,10 @@ mod tests {
         let gone = Anomaly::gone("ended");
         assert!(gone.is_gone());
         assert_eq!(gone.code, "rtdb/gone");
+        let not_held = Anomaly::from_code(Code::new(NOT_HELD, Kind::Route(RouteRefusal::NotHere { redirect: None })), "moved on");
+        assert!(not_held.is_not_here() && !not_held.is_gone());
+        assert_eq!(not_held.retry(), Retry::Now);
+        assert!(!Anomaly::new(AnomalyCategory::Unavailable, NOT_HELD, "").is_not_here(), "the code text names no route");
         assert!(!Anomaly::new(AnomalyCategory::Busy, GONE, "").is_gone());
         assert!(!Anomaly::new(AnomalyCategory::NotFound, GONE, "").is_gone(), "the code text names no route");
     }

@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use rtdb_effects::WallClock;
 use rtdb_identity::NodeIdentity;
 use rtdb_store::register::Pool;
-use rtdb_value::error::{Anomaly, NOT_HELD, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::decide::Place;
 use crate::lifecycle::acts::LifecycleActs;
@@ -67,7 +67,7 @@ impl ActDispatcher for PoolActs {
         let (acts, presence) = self.local(pool)?;
         match acts.act(act.clone()).await {
             Ok(outcome) => Ok(outcome),
-            Err(error) if error.code == NOT_HELD && act.follows_pool_writer() => {
+            Err(error) if error.is_not_here() && act.follows_pool_writer() => {
                 let db = act.db();
                 let mut last_error = error;
                 for _ in 0..3 {
@@ -83,7 +83,7 @@ impl ActDispatcher for PoolActs {
                     }
                     match reply {
                         Answer::Acted(outcome) => return Ok(outcome),
-                        Answer::Refused(refusal) if refusal.code == NOT_HELD => last_error = refusal,
+                        Answer::Refused(refusal) if refusal.is_not_here() => last_error = refusal,
                         Answer::Refused(refusal) => return Err(refusal),
                         _ => {
                             return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "A node answered a lifecycle act with something else"));
@@ -100,7 +100,7 @@ impl ActDispatcher for PoolActs {
         let (acts, presence) = self.local(pool)?;
         match acts.read(read.clone()).await {
             Ok(answer) => Ok(answer),
-            Err(error) if error.code == NOT_HELD => {
+            Err(error) if error.is_not_here() => {
                 let Some(db) = read.db().copied() else {
                     return Err(error);
                 };

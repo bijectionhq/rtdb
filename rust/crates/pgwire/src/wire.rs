@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_pg_codec::{EncodedValue, Format};
 use rtdb_pg_codec::PgType;
-use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
+use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result, RouteRefusal, UnavailableKind};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use rtdb_cell::database_handle::delivery::{DeliveryGrant, DeliveryHandoff};
 use crate::error::{Failure, Step, cancelled, delivery, network, protocol};
@@ -37,7 +37,8 @@ fn grant_failure(error: Anomaly) -> Failure {
 }
 
 pub(crate) const STARTUP_LIMIT: usize = 10_000;
-/// ErrorResponse field carrying a placement interruption code in every detail format.
+/// ErrorResponse field carrying, in every detail format, the code of a refusal another node may take: this node does not
+/// hold the database, or it is stopping.
 pub const ANOMALY_CODE_FIELD: u8 = b'y';
 
 pub(crate) struct Frame { pub tag: u8, pub body: Vec<u8>, pub charge: Arc<MemoryReservation> }
@@ -167,9 +168,7 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
         let mut fields = vec![(b'S', severity), (b'V', severity), (b'C', crate::error::frame_state(error)), (b'M', error.message.as_deref().unwrap_or(""))];
         if let Some(detail) = &detail { fields.push((b'D', detail)); }
         if let Some(hint) = &hint { fields.push((b'H', hint)); }
-        if matches!(error.code.as_str(), rtdb_value::error::NOT_HELD | "rtdb.pgwire/ingestion-stopped" | "rtdb.storage/closed")
-            || (self.gateway && error.code == rtdb_value::error::REPLICA_BEHIND)
-        {
+        if matches!(error.kind, Kind::Route(RouteRefusal::NotHere { .. }) | Kind::Unavailable(UnavailableKind::Stopping)) {
             fields.push((ANOMALY_CODE_FIELD, &error.code));
         }
         if matches!(error.kind, Kind::Conflict(ConflictKind::PreparedQueryOutOfDate)) { fields.push((b'R', "RevalidateCachedQuery")); }
@@ -266,15 +265,25 @@ mod tests {
 
     #[tokio::test]
     async fn placement_error_codes_are_independent_of_the_detail_format() {
-        for code in [rtdb_value::error::NOT_HELD, rtdb_value::error::REPLICA_BEHIND, "rtdb.pgwire/ingestion-stopped", "rtdb.storage/closed"] {
-            let error = Anomaly::from_code(rtdb_value::error::Code::new(code, rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::Cancelled)), "writer stopped");
-            for fallback in [PgType::Json, PgType::JsonLd, PgType::Transit] {
+        let field = |error: &Anomaly, fallback| {
+            let error = error.clone();
+            async move {
                 let mut writer = Writer::new(Vec::new(), MemoryBudget::new(1 << 20)).through_gateway(true);
                 writer.error(&error, fallback, false).await.unwrap();
                 let bytes = writer.into_inner();
-                assert!(bytes[5..].split(|byte| *byte == 0)
-                    .any(|field| field.strip_prefix(&[ANOMALY_CODE_FIELD]) == Some(code.as_bytes())));
+                bytes[5..].split(|byte| *byte == 0).find_map(|field| field.strip_prefix(&[ANOMALY_CODE_FIELD]).map(<[u8]>::to_vec))
             }
+        };
+        for (code, kind) in [
+            (rtdb_value::error::NOT_HELD, Kind::Route(RouteRefusal::NotHere { redirect: None })),
+            ("rtdb.storage/closed", Kind::Unavailable(UnavailableKind::Stopping)),
+        ] {
+            let error = Anomaly::from_code(rtdb_value::error::Code::new(code, kind.clone()), "writer stopped");
+            for fallback in [PgType::Json, PgType::JsonLd, PgType::Transit] {
+                assert_eq!(field(&error, fallback).await.as_deref(), Some(code.as_bytes()), "{kind:?}");
+            }
+            let same_text = Anomaly::from_code(rtdb_value::error::Code::new(code, Kind::Unavailable(UnavailableKind::Unavailable)), "");
+            assert_eq!(field(&same_text, PgType::Json).await, None, "the code text selects nothing");
         }
     }
 

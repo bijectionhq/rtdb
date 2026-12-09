@@ -210,7 +210,7 @@
         "rust/crates/cell/src/errors.rs"
       ],
       "require": {
-        "DATABASE_NOT_HELD is declared rtdb.node/database-not-held with kind Kind::Unavailable(UnavailableKind::Unavailable)": "pub\\s+const\\s+DATABASE_NOT_HELD:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.node/database\\-not\\-held\",\\s*Kind::Unavailable\\(UnavailableKind::Unavailable\\),?\\s*\\);",
+        "DATABASE_NOT_HELD is declared rtdb.node/database-not-held with kind Kind::Route(RouteRefusal::NotHere { redirect: None })": "pub\\s+const\\s+DATABASE_NOT_HELD:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.node/database\\-not\\-held\",\\s*Kind::Route\\(RouteRefusal::NotHere\\s*\\{\\s*redirect:\\s*None\\s*\\}\\),?\\s*\\);",
         "TERMINAL_SUCCESSOR_UNRECORDED is declared rtdb.multi/terminal-successor-unrecorded with kind Kind::Unavailable(UnavailableKind::Unavailable)": "pub\\s+const\\s+TERMINAL_SUCCESSOR_UNRECORDED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/terminal\\-successor\\-unrecorded\",\\s*Kind::Unavailable\\(UnavailableKind::Unavailable\\),?\\s*\\);"
       }
     }
