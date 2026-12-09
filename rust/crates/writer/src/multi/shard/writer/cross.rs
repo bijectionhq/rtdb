@@ -37,14 +37,14 @@ use rtdb_value::coord::TimedCut as Cut;
 use rtdb_tx::transact::{Decision, Effect, Receipt, GuardedWrite, TransactState, TransactionRecord};
 use crate::speculation::SpeculativeHead;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version, coord::Cut as Basis, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, coord::Version, coord::Cut as Basis, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
 use super::super::super::writer::{FEATURES, resolve_rounds};
 use super::super::claims::SHARD_CROSS_SHARD;
 use super::super::exact::fold_exact;
 use super::super::port::{AppendTerms, Ask, FrameBatch, Granted, ShardFrame, ShardPort, XactAsk, is_definite, is_stale, late, moved, stale};
-use super::super::read::{READ_PATIENCE, SHARD_INCOMPLETE, ShardReader};
+use super::super::read::{READ_PATIENCE, ShardReader};
 use super::super::xacts::XactEnd;
 use super::entry::{Kind, Ready};
 use super::{READMISSIONS, ShardWriter, home_only, row_places, stream_record};
@@ -99,7 +99,7 @@ impl PeerContext<'_> {
             Ok::<(), Anomaly>(())
         };
         tokio::time::timeout(READ_PATIENCE, complete).await.map_err(|_| {
-            Anomaly::new(AnomalyCategory::Busy, SHARD_INCOMPLETE, "A shard a cross-shard decision reads was not complete below its version in time")
+            Anomaly::from_code(crate::errors::INCOMPLETE, "A shard a cross-shard decision reads was not complete below its version in time")
                 .with_context("shard", shard.0.into())
                 .with_context("version", self.before.0.into())
         })??;
@@ -118,12 +118,12 @@ impl PeerContext<'_> {
             let at = if cut.basis.position() <= self.before.0 {
                 cut
             } else {
-                let time = self.time.ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A decision reading a later head has its granted time"))?;
+                let time = self.time.ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decision reading a later head has its granted time"))?;
                 Cut { basis: Basis::new(cut.basis.database_id(), self.before.0), system_time: Timestamp(time.0.saturating_sub(1)) }
             };
             return Ok((state, at));
         }
-        Err(Anomaly::new(AnomalyCategory::Busy, SHARD_INCOMPLETE, "A shard's head kept moving while a cross-shard decision read it")
+        Err(Anomaly::from_code(crate::errors::INCOMPLETE, "A shard's head kept moving while a cross-shard decision read it")
             .with_context("shard", shard.0.into()))
     }
 }
@@ -138,7 +138,7 @@ pub(super) fn peer_context<'a>(
 }
 
 fn not_running(shard: ShardId) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Busy, SHARD_INCOMPLETE, "No writer of a shard a cross-shard decision reads runs here")
+    Anomaly::from_code(crate::errors::INCOMPLETE, "No writer of a shard a cross-shard decision reads runs here")
         .with_context("shard", shard.0.into())
 }
 
@@ -281,7 +281,7 @@ impl ShardWriter {
                         participants.insert(ShardId::HOME);
                     }
                     if misses > MISSES_BEFORE_ALL {
-                        return Err(Anomaly::fault("rtdb/transaction-order", "A cross-shard transaction granted every shard wrote on another"));
+                        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A cross-shard transaction granted every shard wrote on another"));
                     }
                 }
                 Err(error) => {
@@ -304,7 +304,7 @@ impl ShardWriter {
     /// terminal, and its bytes fit this shard's `U`. Its rows on other shards are the transaction's, not misroutes.
     fn admit_cross(&self, request: &GuardedWrite) -> Result<Admission> {
         if request.validates_only() {
-            return Err(Anomaly::unsupported(super::super::port::SHARD_UNSUPPORTED, "A shard writer runs no validation; it answers at a read"));
+            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "A shard writer runs no validation; it answers at a read"));
         }
         let placement = self.head().meta.shard_placement();
         let owner = placement.owner(request.anchor);
@@ -312,7 +312,7 @@ impl ShardWriter {
             return Err(moved(placement.version(), owner.shard));
         }
         if home_only(request) {
-            return Err(Anomaly::unsupported(SHARD_CROSS_SHARD,
+            return Err(Anomaly::from_code(crate::multi::shard::errors::SHARD_CROSS_SHARD,
                 "A definition, custody change or other operation only home runs is a global record, never a cross-shard transaction"));
         }
         // SHARD-v2 §6 lifts SHARD-v1's A3: a timed write is admitted across shards, its window judged once at the
@@ -349,14 +349,14 @@ impl ShardWriter {
         let grant = match granted.grants.first().copied() {
             Some(grant) => grant,
             // No grant names no transaction: home granted nothing to decide.
-            None => return Err(Anomaly::fault("rtdb/transaction-order", "A grant answers every ask")),
+            None => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant answers every ask")),
         };
         if let Err(error) = self.check_grant(&grant) {
             return Err(self.refuse_granted(&granted, transaction, participants, error).await);
         }
         let v = grant.version;
         let Some(xact_at) = grant.terminal else {
-            let error = Anomaly::fault("rtdb/transaction-order", "A cross-shard grant is framed");
+            let error = Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A cross-shard grant is framed");
             return Err(self.refuse_granted(&granted, transaction, participants, error).await);
         };
 
@@ -396,7 +396,7 @@ impl ShardWriter {
         match self.port.submit(batch).await {
             Ok(Some(bound)) if committing => self.fold_own_xact(bound.through, bound.lsn, &landed),
             Ok(Some(bound)) => self.note_frame(bound.through, bound.lsn),
-            Ok(None) => return Err(Anomaly::fault("rtdb/transaction-order", "Home appended no Xact")),
+            Ok(None) => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home appended no Xact")),
             Err(error) if is_definite(&error) => {
                 // Refused: nothing of it landed. A committed one refused is appended as a `Refuse`, so the transaction
                 // ends now rather than at the coordinator's fence; a fenced coordinator's transaction its fence voided
@@ -422,7 +422,7 @@ impl ShardWriter {
                         self.fold_own_share().await;
                         Ok(Attempted::Committed(receipt))
                     }
-                    (XactEnd::Commit, _) => Err(Anomaly::fault("rtdb/transaction-order", "A transaction this coordinator refused committed")),
+                    (XactEnd::Commit, _) => Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A transaction this coordinator refused committed")),
                     (XactEnd::Refuse | XactEnd::Void, Ok(Attempted::Committed(_))) => {
                         Err(stale("The cross-shard transaction's Xact did not land before its coordinator's fence"))
                     }
@@ -525,7 +525,7 @@ impl ShardWriter {
         let entry = match decided {
             Ok(Decision::Append { position, entry }) => {
                 if position != grant.version.0 {
-                    return Err(Anomaly::fault("rtdb/transaction-order", "A decision appends at the version it was granted"));
+                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decision appends at the version it was granted"));
                 }
                 entry
             }
@@ -534,12 +534,12 @@ impl ShardWriter {
                 return Ok(Decided::Answered(Err(rtdb_tx::decide::window_pending(retry_after))));
             }
             Ok(Decision::NeedReads(_)) => {
-                return Err(Anomaly::fault("rtdb/transaction-order", "A decision asked for reads after its read rounds ended"));
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decision asked for reads after its read rounds ended"));
             }
             Err(error) => return Ok(Decided::Answered(Err(error))),
         };
         let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry)? else {
-            return Err(Anomaly::fault("rtdb/transaction-order", "A decided append holds a transaction"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decided append holds a transaction"));
         };
         // A refused decision aborts (§6.3 step 4): its `Xact` is a `Refuse` and every participant copies the refusal, so
         // no share, not even its receipt row, lands. The refusal is the answer.

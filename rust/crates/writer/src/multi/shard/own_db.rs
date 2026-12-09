@@ -30,14 +30,11 @@ use rtdb_fold_persisted::catalog::ShardRoot;
 use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, RootRef, publication, put_birth_root, recovery::{Won, walk}};
 use rtdb_log::{DatabaseLog, seat::Seat, WitnessedTime, log_anomaly, write_anomaly};
 use rtdb_log::segment_log::{DropCoveredError, FreshHead, SeatedLog, SegmentLog, commitment::RecordProtection, log_error, segment_log_error};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::WriterEpoch};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::WriterEpoch};
 use uuid::Uuid;
 
 use super::home_log::{HomeLog, SegmentHomeLog};
 use super::own_log::ShardDatabases;
-
-/// The code of a shard database that has ended other than by its disposal.
-const DATABASE_ENDED: &str = "rtdb/database-ended";
 
 /// How many times a disposal reads the head again after it moved or reported another end.
 const DISPOSE_ATTEMPTS: usize = 4;
@@ -109,7 +106,7 @@ impl LogShardDatabases {
 }
 
 fn ended() -> Anomaly {
-    Anomaly::new(AnomalyCategory::NotFound, DATABASE_ENDED, "The shard's database has ended")
+    Anomaly::from_code(rtdb_log::errors::DATABASE_ENDED, "The shard's database has ended")
 }
 
 #[async_trait::async_trait]
@@ -156,7 +153,7 @@ impl ShardDatabases for LogShardDatabases {
                 Err(error) => return Err(write_anomaly(error)),
             }
         }
-        Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/head-moved", "The shard database's head kept moving while it was disposed of"))
+        Err(Anomaly::from_code(crate::multi::shard::errors::DISPOSE_HEAD_MOVED, "The shard database's head kept moving while it was disposed of"))
     }
 
     /// A read-only seat on the segment the head names, above the fenced segments down to its newest root object: it
@@ -167,7 +164,7 @@ impl ShardDatabases for LogShardDatabases {
         let segment = match &current.value {
             Head::Hot { .. } => current.value.segment().ok_or_else(rtdb_log::no_writer)?,
             Head::End { .. } => return Err(ended()),
-            Head::Cold(..) => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/log-unavailable",
+            Head::Cold(..) => return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
                 "The shard's database has no writer's segment to read")),
         };
         let (_, tail) = walk(&log, self.store.as_ref(), &segment).await?;

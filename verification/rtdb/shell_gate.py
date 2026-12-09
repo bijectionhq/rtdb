@@ -1911,9 +1911,9 @@ class ShellTests(unittest.TestCase):
             ("a lost submission releases nothing: it is resolved by a reopen or left outstanding",
              "Err(_) => return Err(error),", "Err(_) => { self.release_granted(); return Err(error) }"),
             ("only a stale, late or home-only-anchor refusal is definite",
-             "    is_stale(error)\n        || error.code == SHARD_LATE", "    true\n        || error.code == SHARD_LATE"),
+             "    is_stale(error)\n        || error.code == crate::multi::shard::errors::SHARD_LATE.name", "    true\n        || error.code == crate::multi::shard::errors::SHARD_LATE.name"),
             ("only a stale, late or home-only-anchor refusal is definite",
-             "        || error.code == SHARD_HOME_ONLY_ANCHOR_ELSEWHERE\n", ""),
+             "        || error.code == crate::multi::shard::errors::SHARD_HOME_ONLY_ANCHOR_ELSEWHERE.name\n", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1922,7 +1922,7 @@ class ShellTests(unittest.TestCase):
         original = "        let head = self.pipeline.durable().head();\n        let max_l0 = request.tables()"
         self.check_forbidden_replacements(
             "write-kinds", law, original,
-            ("        if request.window.before.is_some() {\n            return Err(Anomaly::unsupported(SHARD_CROSS_SHARD, \"timed\"));\n        }\n" + original,))
+            ("        if request.window.before.is_some() {\n            return Err(Anomaly::from_code(crate::multi::shard::errors::SHARD_CROSS_SHARD, \"timed\"));\n        }\n" + original,))
 
     def test_every_write_kind_runs_on_its_shard_writer_at_n_above_one(self):
         # RTDB.Multi.WriteKinds laws and Controls.
@@ -1939,7 +1939,7 @@ class ShellTests(unittest.TestCase):
             (window, "let window_now = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };",
              "let window_now = if request.window.not_before.is_some() { grant.commit_ts } else { floor };"),
             ("an appended decision lies at exactly its granted version",
-             "if position != grant.version.0 {\n                        return Err(Anomaly::fault(\"rtdb/transaction-order\", \"A decision appends at the version it was granted\"));\n                    }\n                    frames.push",
+             "if position != grant.version.0 {\n                        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, \"A decision appends at the version it was granted\"));\n                    }\n                    frames.push",
              "frames.push"),
             ("a write not yet in its window releases its version and writes no frame",
              "Ok(Decision::NotYet { retry_after }) => {\n                    released.push(grant.version);",
@@ -1952,8 +1952,8 @@ class ShellTests(unittest.TestCase):
             ("a granted serving write's grant must outlive its admission", "if now >= *expiry", "if now > *expiry"),
             ("a cross-shard decision reads every other shard at the version below its own",
              "before: Version(version.0.saturating_sub(1))", "before: version"),
-            (cross, "if home_only(request) {\n            return Err(Anomaly::unsupported(SHARD_CROSS_SHARD,",
-             "if false {\n            return Err(Anomaly::unsupported(SHARD_CROSS_SHARD,"),
+            (cross, "if home_only(request) {\n            return Err(Anomaly::from_code(crate::multi::shard::errors::SHARD_CROSS_SHARD,",
+             "if false {\n            return Err(Anomaly::from_code(crate::multi::shard::errors::SHARD_CROSS_SHARD,"),
             ("a cross-shard decision judges its window as a shard's does",
              "let floor = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };",
              "let floor = floor;"),
@@ -2044,14 +2044,14 @@ class ShellTests(unittest.TestCase):
                            "            // Home's own writer: its log is home's, appended by home alone, so a lost append of its stream is final only\n"
                            "            // once a later append of home's commits. Home appends a Mark, as `recover_lost` does, and every version\n"
                            "            // the writer was granted and did not land, below it, is a hole: it leaves the outstanding set.\n"
-                           "            let home = self.this.upgrade().ok_or_else(|| Anomaly::fault(\"rtdb/transaction-order\", \"Home stopped while its writer reopened\"))?;\n"
+                           "            let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, \"Home stopped while its writer reopened\"))?;\n"
                            "            let marker = home.settle_log_end().await?;\n"
                            "            let unlanded: Vec<Version> = self.lock().outstanding.get(&ShardId::HOME)\n"
                            "                .map(|outstanding| outstanding.range(..=marker.through).copied().collect()).unwrap_or_default();\n"
                            "            home.release(ShardId::HOME, &unlanded);\n"
                            "            epoch\n"
                            "        } else {\n"
-                           "            let home = self.this.upgrade().ok_or_else(|| Anomaly::fault(\"rtdb/transaction-order\", \"Home stopped while a shard reopened\"))?;\n"
+                           "            let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, \"Home stopped while a shard reopened\"))?;\n"
                            "            // From the fence's commit no frame of the old epoch is appended, so the log's end is final for it.\n"
                            "            home.fence(shard).await?\n"
                            "        };\n")
@@ -2547,7 +2547,7 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             (law0, 'pub const REROUTES: usize = 2;',
              'pub const REROUTES: usize = usize::MAX;'),
-            (law1, 'if error.code == SHARD_MOVED && hops < REROUTES =>',
+            (law1, 'if error.code == crate::multi::shard::errors::SHARD_MOVED.name && hops < REROUTES =>',
              'if hops < REROUTES =>'),
             (law1, 'moved.push(Job { request, hops: hops + 1, reply }),',
              'moved.push(Job { request, hops, reply }),'),
@@ -2575,8 +2575,8 @@ class ShellTests(unittest.TestCase):
              'let _ = home_writer;'),
             (law12, 'let shards: Vec<ShardId> = self.own_ports.keys().copied().collect();',
              'let shards: Vec<ShardId> = self.own_ports.keys().copied().take(1).collect();'),
-            (law17, 'if shards.get() == 1 {\n            return Err(Anomaly::unsupported(SHARD_UNSUPPORTED,',
-             'if shards.get() == 0 {\n            return Err(Anomaly::unsupported(SHARD_UNSUPPORTED,'),
+            (law17, 'if shards.get() == 1 {\n            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,',
+             'if shards.get() == 0 {\n            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,'),
             (law18, 'let last = match home_stream {',
              'let last = match None::<Version> {'),
             (law19, 'let submission = if database.sharded.is_some() {',
@@ -2613,7 +2613,7 @@ class ShellTests(unittest.TestCase):
              'let queue = self.routes.open(shard);'),
             (law7, '            while let Ok(job) = queue.try_recv() {\n                self.routes.dispatch(job);',
              '            while let Ok(job) = queue.try_recv() {\n                drop(job);'),
-            (law8, 'Err(Anomaly::fault("rtdb/transaction-order", "A shard writer answers every request"))',
+            (law8, 'Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A shard writer answers every request"))',
              'Ok(Receipt::default())'),
             (law9, '                sharded.resume();\n',
              ''),
@@ -3227,7 +3227,7 @@ class ShellTests(unittest.TestCase):
         unrefused = "return Err(error);"
         take = "if let Err(error) = self.take_granted(&granted).await {\n            "
         check = "if let Err(error) = self.check_grant(&grant) {\n            "
-        framed = "let error = Anomaly::fault(\"rtdb/transaction-order\", \"A cross-shard grant is framed\");\n            "
+        framed = "let error = Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, \"A cross-shard grant is framed\");\n            "
         helper = "let refuse = xact_record(v, transaction, self.shard, XactOutcome::"
         tail = "&[], participants);\n        let batch = FrameBatch { terms: Default::default(), shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,\n            frames: vec![ShardFrame::record(xact_at, refuse)]"
         for original, replacement in (
@@ -3238,7 +3238,7 @@ class ShellTests(unittest.TestCase):
             # The helper appends a refusal, once, through the port.
             (helper + "Refuse, " + tail, helper + "Commit, " + tail),
             ("match self.port.submit(batch).await {\n            Ok(Some(_)) => {}", "match self.port.submit(batch).await.map(|_| None::<()>) {\n            Ok(Some(_)) => {}"),
-            ("        cause\n    }", "        Anomaly::fault(\"rtdb/transaction-order\", \"refused\")\n    }"),
+            ("        cause\n    }", "        Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, \"refused\")\n    }"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -3613,7 +3613,7 @@ class ShellTests(unittest.TestCase):
     def test_an_exact_read_takes_each_shard_root_complete_against_its_frontier(self):
         shell = "shard-image"
         HOME_IMAGE_CHECK = ("            if !catalog.image_complete(beacon) {\n"
-                            "                return Err(Anomaly::new(AnomalyCategory::Busy, \"rtdb/shard-image-incomplete\", \"Home's image is incomplete at its root's frontier\"));\n"
+                            "                return Err(Anomaly::from_code(crate::multi::shard::errors::SHARD_IMAGE_INCOMPLETE, \"Home's image is incomplete at its root's frontier\"));\n"
                             "            }\n")
         HOME_ROOT_WRITTEN = "            let (root, image) = write_root(&catalog, &since, through, &publication.store).await?;"
         for law, original, replacement in (
@@ -3642,8 +3642,8 @@ class ShellTests(unittest.TestCase):
              "if !catalog.image_complete(beacon) {", "if !catalog.image_complete(Version(through.0)) {"),
             # RTDB.Repr.ShardFlush.flushHome: Busy before the root is written, so a refused group appends nothing.
             ("home's flush judges its image against the beacon, Busy when incomplete, before its root is written",
-             "AnomalyCategory::Busy, \"rtdb/shard-image-incomplete\", \"Home's",
-             "AnomalyCategory::Unavailable, \"rtdb/shard-image-incomplete\", \"Home's"),
+             "crate::multi::shard::errors::SHARD_IMAGE_INCOMPLETE, \"Home's",
+             "rtdb_log::errors::LOG_UNAVAILABLE, \"Home's"),
             ("home's flush judges its image against the beacon, Busy when incomplete, before its root is written",
              HOME_IMAGE_CHECK + HOME_ROOT_WRITTEN, HOME_ROOT_WRITTEN + "\n" + HOME_IMAGE_CHECK),
         ):
@@ -3653,7 +3653,7 @@ class ShellTests(unittest.TestCase):
         shell = "shard-image"
         law = "a shard's image is judged against its root's frontier, Busy when incomplete, before its root is written and its writer rebased"
         check = ("        if !catalog.image_complete(frontier) {\n"
-                 "            return Err(Anomaly::new(AnomalyCategory::Busy, \"rtdb/shard-image-incomplete\", \"The shard's image is incomplete at its root's frontier\"));\n"
+                 "            return Err(Anomaly::from_code(crate::multi::shard::errors::SHARD_IMAGE_INCOMPLETE, \"The shard's image is incomplete at its root's frontier\"));\n"
                  "        }\n")
         written = ("        let since = self.since(shard, &catalog);\n"
                    "        let publication = self.publications.publication();\n"
@@ -3662,7 +3662,7 @@ class ShellTests(unittest.TestCase):
             ("if !catalog.image_complete(frontier) {", "if !catalog.image_complete(Version(through.0)) {"),
             ("if !catalog.image_complete(frontier) {", "if false && !catalog.image_complete(frontier) {"),
             (check + written, written + "\n" + check),
-            ("AnomalyCategory::Busy, \"rtdb/shard-image-incomplete\", \"The shard's", "AnomalyCategory::Unavailable, \"rtdb/shard-image-incomplete\", \"The shard's"),
+            ("crate::multi::shard::errors::SHARD_IMAGE_INCOMPLETE, \"The shard's", "rtdb_log::errors::LOG_UNAVAILABLE, \"The shard's"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

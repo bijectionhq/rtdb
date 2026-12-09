@@ -61,7 +61,7 @@ impl ShardFactory {
         &self, shard: ShardId, epoch: u64, durable: TransactState, unpublished: Arc<UnpublishedBudget>, globals_through: Version,
     ) -> Result<ShardWriterParts> {
         if shard == ShardId::HOME || shard.0 >= self.shards.get() {
-            return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, format!(
+            return Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, format!(
                 "Shard {} is not one of the {} shards the database is configured with, other than home", shard.0, self.shards,
             )));
         }
@@ -88,7 +88,7 @@ impl WriterCore {
     pub fn shard_runtime(&mut self) -> Result<ShardRuntime> {
         let shards = self.options.shards;
         if shards.get() == 1 {
-            return Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "A database of one shard runs today's writer and no shard runtime"));
+            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "A database of one shard runs today's writer and no shard runtime"));
         }
         let Role::Writer(epoch) = self.role() else { return Err(rtdb_log::no_writer()) };
         let (head, stream) = (self.state().head, self.state().stream);

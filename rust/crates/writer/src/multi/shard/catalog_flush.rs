@@ -35,7 +35,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 use rtdb_unit_store::keyrings::PublicationKeys;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, coord::{Lsn, Version}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::{Lsn, Version}, timestamp::Timestamp};
 
 use crate::flush_cut::{PublicationStores, flush_cut};
 use super::super::flush::{CATALOG_CODEC, Publications};
@@ -141,7 +141,7 @@ impl CatalogFlush {
         let Some(hi) = live.latest_completed_tx().filter(|_| !live.last_writes().is_empty() || !live.batch_times().is_empty()) else {
             return Ok(Written { records: Vec::new(), keys: Vec::new(), hi: None });
         };
-        let through = Version(u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?);
+        let through = Version(u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?);
         let (erased, mark) = self.erased.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         // No version an entry read before the flush erases reaches its files; the mark is held until a root covers them.
         let frozen = live.freeze(hi)?.masking_erased(&erased, &self.memory)?;
@@ -173,7 +173,7 @@ impl CatalogFlush {
         let shard = writer.shard();
         let places: Vec<PlaceRange> = writer.places().iter().map(super::topology::place_range).collect();
         if places.is_empty() {
-            return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, "A shard that owns no place has no root to publish"));
+            return Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, "A shard that owns no place has no root to publish"));
         }
         let head = writer.head().clone();
         // Derived from the database's id, so a shard's next flush, over a catalog already under its id, keeps it.
@@ -207,7 +207,7 @@ impl CatalogFlush {
         // As home's flush: a root whose image leaves a table's last write unflushed, or flushed past the root's frontier,
         // is not published, since the union of exact reads across shard roots assumes every root's image complete.
         if !catalog.image_complete(frontier) {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/shard-image-incomplete", "The shard's image is incomplete at its root's frontier"));
+            return Err(Anomaly::from_code(crate::multi::shard::errors::SHARD_IMAGE_INCOMPLETE, "The shard's image is incomplete at its root's frontier"));
         }
         let since = self.since(shard, &catalog);
         let publication = self.publications.publication();
@@ -241,7 +241,7 @@ impl CatalogFlush {
         let count = written.records.len() + dropping + 2;
         let records = written.records.clone();
         let chain = (*self.chain.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
-            .ok_or_else(|| Anomaly::fault("rtdb/flush-chain", "The log was trimmed with no published root"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The log was trimmed with no published root"))?;
         // Home seals the chain into the `RootPublish` once the records before it are durable (`append_exclusive`).
         let home = Arc::clone(&self.home);
         let (bound, (published, root), sealed) = self.home.append_exclusive(count, Some(chain), |slots: Vec<(Version, logkeeper_contract::Lsn)>| async move {
@@ -262,7 +262,7 @@ impl CatalogFlush {
             // root is written. The group's versions are holes, and nothing of it is appended, if it is not.
             let catalog = folded.catalog().with_head_image(meta.as_ref())?;
             if !catalog.image_complete(beacon) {
-                return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/shard-image-incomplete", "Home's image is incomplete at its root's frontier"));
+                return Err(Anomaly::from_code(crate::multi::shard::errors::SHARD_IMAGE_INCOMPLETE, "Home's image is incomplete at its root's frontier"));
             }
             let (root, image) = write_root(&catalog, &since, through, &publication.store).await?;
             publication.keys.publish().await?;
@@ -290,7 +290,7 @@ impl CatalogFlush {
             Ok((appended, (published, (root, image))))
         }).await?;
         let (root, image) = root;
-        let sealed = sealed.ok_or_else(|| Anomaly::fault("rtdb/flush-chain", "Home's root group sealed no chain"))?;
+        let sealed = sealed.ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH_CHAIN, "Home's root group sealed no chain"))?;
         *self.chain.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((sealed, bound.lsn));
         // Noted first: the rebase publishes the head its fresh reads see, which the `RootPublish` moved.
         writer.note_frame(bound.through, bound.lsn);
@@ -317,7 +317,7 @@ impl CatalogFlush {
     /// writer's catalog takes the list, and home flushes and publishes on its own stream.
     pub async fn publish_roots(&self, home_writer: &mut ShardWriter, roots: Vec<ShardRoot>) -> Result<ShardRoot> {
         if home_writer.shard() != ShardId::HOME {
-            return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, "Home's catalog holds the root of roots"));
+            return Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, "Home's catalog holds the root of roots"));
         }
         let catalog = home_writer.head().catalog().with_shard_roots(roots)?;
         home_writer.rebase_catalog(catalog)?;

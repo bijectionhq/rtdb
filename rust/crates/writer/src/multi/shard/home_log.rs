@@ -91,7 +91,7 @@ pub trait HomeLog: Send + Sync {
     /// reads no frame back refuses.
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
         let _ = (shard, after);
-        Err(Anomaly::unsupported(super::SHARD_UNSUPPORTED, "This home log reads no stream back"))
+        Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "This home log reads no stream back"))
     }
 
     /// `chain` linked over the evidence of every frame at `from..=through`, in log order: the chain a `RootPublish`
@@ -99,7 +99,7 @@ pub trait HomeLog: Send + Sync {
     /// reads no frame evidence back refuses.
     async fn chain(&self, chain: [u8; 32], from: Lsn, through: Lsn) -> Result<[u8; 32]> {
         let _ = (chain, from, through);
-        Err(Anomaly::unsupported(super::SHARD_UNSUPPORTED, "This home log reads no frame evidence back"))
+        Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "This home log reads no frame evidence back"))
     }
 }
 
@@ -199,7 +199,7 @@ impl HomeLog for SegmentHomeLog {
             at = next(at)?;
         }
         let last = Lsn(at.0.checked_sub(1).filter(|_| at > first)
-            .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "Home appends no empty group"))?);
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home appends no empty group"))?);
         let upper = match self.db_log.append_witnessed(records).await {
             Ok((head, witnessed)) if head == last => {
                 self.set_next(at);
@@ -211,7 +211,7 @@ impl HomeLog for SegmentHomeLog {
             }
             Ok((head, _)) => {
                 self.set_next(next(head)?);
-                return Err(Anomaly::fault("rtdb/transaction-order", "The log acknowledged another head than home's group"));
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The log acknowledged another head than home's group"));
             }
             Err(error) => {
                 // A committed prefix may remain: the next group starts after whatever the log now holds.
@@ -350,7 +350,7 @@ impl HomeLog for MemoryHomeLog {
                 digest.update(word.to_be_bytes());
             }
             appended.push((at, frame));
-            at = Lsn(at.0.checked_add(1).ok_or_else(|| Anomaly::fault("rtdb/log-position", "The log position space is exhausted"))?);
+            at = Lsn(at.0.checked_add(1).ok_or_else(|| Anomaly::from_code(crate::multi::shard::errors::LOG_POSITION, "The log position space is exhausted"))?);
         }
         state.seal = digest.finalize().into();
         state.next = at;

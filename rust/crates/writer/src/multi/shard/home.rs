@@ -49,7 +49,7 @@ use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::history::{PlaceOwner, PlacedRange, ShardPlacement};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::Place, coord::Version, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::Place, coord::Version, timestamp::Timestamp};
 use tokio::sync::{Notify, oneshot, watch};
 
 use super::super::sequencer::{GlobalGate, GrantRequest, Predecessor, Seat, Sequencer, Slots};
@@ -139,10 +139,10 @@ struct HomeState {
 pub const HOME_SLOT_HELD: &str = "rtdb.shard/home-slot-held";
 
 /// Whether `error` is [`HOME_SLOT_HELD`].
-fn is_home_slot_held(error: &Anomaly) -> bool { error.code == HOME_SLOT_HELD }
+fn is_home_slot_held(error: &Anomaly) -> bool { error.code == crate::multi::shard::errors::HOME_SLOT_HELD.name }
 
 fn home_slot_held() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Busy, HOME_SLOT_HELD, "A restore or placement change waits for the ending of the open slot that holds home")
+    Anomaly::from_code(crate::multi::shard::errors::HOME_SLOT_HELD, "A restore or placement change waits for the ending of the open slot that holds home")
 }
 
 impl HomeState {
@@ -287,7 +287,7 @@ impl PendingGlobal {
 
     /// Appends the record at its version and ships it to every shard with their next grant.
     pub async fn commit(mut self) -> Result<Bound> {
-        let record = self.record.take().ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A global record commits once"))?;
+        let record = self.record.take().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A global record commits once"))?;
         let sections = std::mem::take(&mut self.sections);
         if self.gate {
             self.home.decided_below(self.version).await?;
@@ -298,7 +298,7 @@ impl PendingGlobal {
             frames: vec![super::port::ShardFrame { version: self.version, record, sections }], released: Vec::new(),
         };
         self.home.submit(batch).await?
-            .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A global record's submission appends it"))
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A global record's submission appends it"))
     }
 }
 
@@ -357,7 +357,7 @@ impl HomeResume {
         for (lsn, frame) in frames {
             let version = frame.version(*lsn)?;
             if !matches!(frame.coordinates.stream, FrameStream::Home) {
-                return Err(Anomaly::fault("rtdb/transaction-order", "Home's log holds home's stream alone: another shard's frame lies in it"));
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home's log holds home's stream alone: another shard's frame lies in it"));
             }
             resume.last = resume.last.max(version);
             resume.stream = Some(resume.stream.map_or(version, |head| head.max(version)));
@@ -535,7 +535,7 @@ impl Home {
     /// refused (V9); [`HomeResume::home_epoch`] is the highest the log names.
     pub fn resuming(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, meta: DbHead, resume: HomeResume) -> Result<Arc<Self>> {
         if home_epoch.0 < resume.home_epoch {
-            return Err(Anomaly::fault("rtdb/transaction-order", format!(
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, format!(
                 "Home resumes under home epoch {}, below the home epoch {} its log names", home_epoch.0, resume.home_epoch,
             )));
         }
@@ -665,7 +665,7 @@ impl Home {
                 return Ok(());
             }
             if committed.changed().await.is_err() {
-                return Err(Anomaly::fault("rtdb/transaction-order", "Home stopped while a global record waited for a gate window"));
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a global record waited for a gate window"));
             }
         }
     }
@@ -678,7 +678,7 @@ impl Home {
             match self.begin_record(record.clone(), sections.clone(), gate, after_slot) {
                 Err(error) if is_home_slot_held(&error) => {
                     if committed.changed().await.is_err() {
-                        return Err(Anomaly::fault("rtdb/transaction-order", "Home stopped while a restore or placement waited on a slot"));
+                        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a restore or placement waited on a slot"));
                     }
                 }
                 begun => return begun,
@@ -764,10 +764,10 @@ impl Home {
             let state = self.lock();
             let placement = state.meta.shard_placement();
             let epoch = placement.epoch(shard).filter(|_| shard != ShardId::HOME)
-                .ok_or_else(|| Anomaly::incorrect(rtdb_fold_persisted::history::PLACEMENT_INVALID, "Only a placed shard other than home is fenced"))?;
+                .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_INVALID, "Only a placed shard other than home is fenced"))?;
             (placement.ranges_of(shard), epoch)
         };
-        let next = epoch.checked_add(1).ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A shard's epoch is exhausted"))?;
+        let next = epoch.checked_add(1).ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A shard's epoch is exhausted"))?;
         let places = places.iter().map(place_range).collect();
         // Not held behind a slot: a slot its dead coordinator never settled is voided by this very fence
         // ([`Self::install_end`]), and the fence moves no place, only the epoch.
@@ -797,7 +797,7 @@ impl Home {
                     }
                 }
                 // A log that reads no stream back loses no append's outcome to read: what home holds is the log.
-                Err(error) if error.code == super::SHARD_UNSUPPORTED => {}
+                Err(error) if error.code == crate::errors::SHARD_UNSUPPORTED.name => {}
                 Err(error) => return Err(error),
             }
         }
@@ -853,7 +853,7 @@ impl Home {
                     }
                 }
                 // A log that reads no stream back holds only what its appends answered: the lost one did not land.
-                Err(error) if error.code == super::SHARD_UNSUPPORTED => state.xacts.not_landed(shard, v),
+                Err(error) if error.code == crate::errors::SHARD_UNSUPPORTED.name => state.xacts.not_landed(shard, v),
                 Err(error) => tracing::warn!(%error, shard = shard.0, "Home could not read back a participant's lost copy"),
             }
         }
@@ -866,7 +866,7 @@ impl Home {
             match read {
                 Ok(frames) => state.recovered_global(version, frames.into_iter().find(|frame| frame.version == version)),
                 // A log that reads no stream back holds only what its appends answered: the lost one did not land.
-                Err(error) if error.code == super::SHARD_UNSUPPORTED => state.recovered_global(version, None),
+                Err(error) if error.code == crate::errors::SHARD_UNSUPPORTED.name => state.recovered_global(version, None),
                 Err(error) => tracing::warn!(%error, version = version.0, "Home could not read back its own lost global record"),
             }
         }
@@ -903,10 +903,10 @@ impl Home {
         Fut: Future<Output = Result<(Vec<rtdb_history::Entry>, T)>>,
     {
         if count == 0 {
-            return Err(Anomaly::fault("rtdb/transaction-order", "Home appends no empty group"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home appends no empty group"));
         }
         if count > GROUP_FRAMES {
-            return Err(Anomaly::fault("rtdb/transaction-order", "Home's exclusive group holds more frames than a group may"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home's exclusive group holds more frames than a group may"));
         }
         let (versions, first) = loop {
             let mut idle = std::pin::pin!(self.idle.notified());
@@ -956,7 +956,7 @@ impl Home {
                     Err(error) => Err(error),
                 }
             }
-            Ok(_) => Err(Anomaly::fault("rtdb/transaction-order", "Home's exclusive group builds one record per slot")),
+            Ok(_) => Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home's exclusive group builds one record per slot")),
             Err(error) => {
                 // Nothing was appended: every version is a hole.
                 self.release(ShardId::HOME, &versions);
@@ -1025,7 +1025,7 @@ impl Home {
         };
         let at = self.log.next().0 + logged.len() as u64;
         if publish.through.0.checked_add(1) != Some(at) || from.0 > at {
-            return Err(Anomaly::fault("rtdb/flush-chain", "Home's RootPublish covers another record than the one before it"));
+            return Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, "Home's RootPublish covers another record than the one before it"));
         }
         self.log.append(logged).await?;
         let sealed = self.log.chain(seed, from, Lsn(publish.through.0)).await?;
@@ -1511,7 +1511,7 @@ pub(super) fn coordinates(batch: &FrameBatch, version: Version, at: Lsn) -> Resu
         None => FrameStream::Home,
         Some(shard) => FrameStream::Shard { shard, epoch: batch.epoch, home_epoch: batch.home_epoch.0 },
     };
-    let offset = i64::try_from(i128::from(version.0) - i128::from(at.0)).map_err(|_| Anomaly::fault("rtdb/stream-misaligned",
+    let offset = i64::try_from(i128::from(version.0) - i128::from(at.0)).map_err(|_| Anomaly::from_code(rtdb_log::errors::STREAM_MISALIGNED,
         format!("A frame at version {} lies too far from its log position {}", version.0, at.0)))?;
     Ok(FrameCoordinates { stream, offset, ordinal: 0 })
 }
@@ -1619,7 +1619,7 @@ impl Home {
             }
             // V6: wait for the gate's global records to commit or be released; X4: for the transaction's copy to land.
             if committed.changed().await.is_err() {
-                return Err(Anomaly::fault("rtdb/transaction-order", "Home stopped while a grant waited on a global record"));
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a grant waited on a global record"));
             }
         }
     }
@@ -1723,7 +1723,7 @@ impl Home {
                 continue;
             }
             if committed.changed().await.is_err() {
-                return Err(Anomaly::fault("rtdb/transaction-order", "Home stopped while a cross-shard grant waited"));
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a cross-shard grant waited"));
             }
         }
     }
@@ -1773,7 +1773,7 @@ impl Home {
                 return Ok(());
             }
             if committed.changed().await.is_err() {
-                return Err(Anomaly::fault("rtdb/transaction-order", "Home stopped while a global record waited on a cross-shard transaction"));
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a global record waited on a cross-shard transaction"));
             }
         }
     }
@@ -1783,12 +1783,12 @@ impl Home {
 impl ShardPort for Home {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> {
         self.grant_for(ask, false).await?
-            .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A grant through home's log answers every ask"))
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant through home's log answers every ask"))
     }
 
     async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> {
         self.grant_xact_for(ask, false).await?
-            .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A grant through home's log answers every ask"))
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant through home's log answers every ask"))
     }
 
     async fn xact_ready(&self, v: Version) -> Result<()> {
@@ -1798,7 +1798,7 @@ impl ShardPort for Home {
                 return ready;
             }
             if committed.changed().await.is_err() {
-                return Err(Anomaly::fault("rtdb/transaction-order", "Home stopped while a coordinator waited on its participants"));
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a coordinator waited on its participants"));
             }
         }
     }
@@ -1810,7 +1810,7 @@ impl ShardPort for Home {
                 return Ok(end);
             }
             if committed.changed().await.is_err() {
-                return Err(Anomaly::fault("rtdb/transaction-order", "Home stopped while a cross-shard transaction waited on its end"));
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a cross-shard transaction waited on its end"));
             }
         }
     }
@@ -1828,7 +1828,7 @@ impl ShardPort for Home {
         if lead {
             self.lead().await;
         }
-        answer.await.map_err(|_| Anomaly::fault("rtdb/transaction-order", "Home dropped a submission it queued"))?
+        answer.await.map_err(|_| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home dropped a submission it queued"))?
     }
 
     async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
@@ -1887,14 +1887,14 @@ impl ShardPort for Home {
             // Home's own writer: its log is home's, appended by home alone, so a lost append of its stream is final only
             // once a later append of home's commits. Home appends a Mark, as `recover_lost` does, and every version
             // the writer was granted and did not land, below it, is a hole: it leaves the outstanding set.
-            let home = self.this.upgrade().ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "Home stopped while its writer reopened"))?;
+            let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while its writer reopened"))?;
             let marker = home.settle_log_end().await?;
             let unlanded: Vec<Version> = self.lock().outstanding.get(&ShardId::HOME)
                 .map(|outstanding| outstanding.range(..=marker.through).copied().collect()).unwrap_or_default();
             home.release(ShardId::HOME, &unlanded);
             epoch
         } else {
-            let home = self.this.upgrade().ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "Home stopped while a shard reopened"))?;
+            let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a shard reopened"))?;
             // From the fence's commit no frame of the old epoch is appended, so the log's end is final for it.
             home.fence(shard).await?
         };

@@ -622,10 +622,10 @@ async fn a_claim_basis_above_the_deciding_shard_s_head_is_exact_below_the_decisi
     for position in [basis + 1, basis + 1_000, u64::MAX] {
         claims.hold([1; 16], position, claimed);
         let code = refusal(writers[1].transact(&[claimed_put(format!("future-{position}").as_bytes(), ONE, on_one)]).await.remove(0));
-        assert_eq!(code, "rtdb/unknown-basis", "basis {position}");
+        assert_eq!(code, rtdb_fold_persisted::errors::UNKNOWN_BASIS.name, "basis {position}");
     }
     claims.hold([9; 16], basis, claimed);
-    assert_eq!(refusal(writers[1].transact(&[claimed_put(b"foreign", ONE, on_one)]).await.remove(0)), "rtdb/unknown-basis");
+    assert_eq!(refusal(writers[1].transact(&[claimed_put(b"foreign", ONE, on_one)]).await.remove(0)), rtdb_fold_persisted::errors::UNKNOWN_BASIS.name);
 
     // Home's head, an applied version below the decision's: the claim holds.
     claims.hold([1; 16], basis, claimed);
@@ -647,7 +647,7 @@ async fn a_claim_basis_above_the_deciding_shard_s_head_is_exact_below_the_decisi
     for position in [head + 1, u64::MAX] {
         claims.hold([1; 16], position, claimed);
         let code = refusal(writers[0].transact(&[claimed_put(format!("one-{position}").as_bytes(), Place::Home, 1)]).await.remove(0));
-        assert_eq!(code, "rtdb/unknown-basis", "N = 1, basis {position}");
+        assert_eq!(code, rtdb_fold_persisted::errors::UNKNOWN_BASIS.name, "N = 1, basis {position}");
     }
 }
 
@@ -766,7 +766,7 @@ async fn a_cross_shard_write_with_a_not_before_waits_for_the_keepers_witnessed_l
     let write = || GuardedWrite { window, ..put(b"windowed", Place::Home, &ids) };
 
     let early = writers[0].transact(&[write()]).await.remove(0);
-    assert_eq!(early.expect_err("not yet: no receipt").code, "rtdb/window-pending");
+    assert_eq!(early.expect_err("not yet: no receipt").code, rtdb_tx::errors::WINDOW_PENDING.name);
     assert!(cross_frames(&database).iter().all(|(_, _, record)| !matches!(record, ShardRecord::Copy { kind: CopyKind::Xact { .. }, .. })),
         "no share of it was applied on either shard");
 
@@ -840,7 +840,7 @@ async fn a_coordinator_whose_grant_cannot_be_taken_refuses_its_transaction_and_r
     let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
     let error = writers[1].transact(&[put(b"poisoned", ONE, &ids)]).await.remove(0)
         .expect_err("a grant that cannot be taken answers its fault");
-    assert_eq!(error.code, "rtdb.census/missing-snapshot", "{error:?}");
+    assert_eq!(error.code, rtdb_fold_persisted::errors::MISSING_SNAPSHOT.name, "{error:?}");
     let v = first_xact(&database);
     assert!(cross_frames(&database).iter().any(|(stream, at, record)| *stream == 1 && *at == Version(v + 1)
         && matches!(record, ShardRecord::Xact { v: decided, outcome: XactOutcome::Refuse, .. } if *decided == v)),

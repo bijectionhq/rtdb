@@ -30,7 +30,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
 use super::super::home_log::HomeLog;
 use super::super::port::{CommittedFrame, FrameBatch};
@@ -101,10 +101,10 @@ impl OwnStreams {
 }
 
 /// Whether `error` is home's [`SHARD_LEASE_DUE`].
-pub(super) fn is_lease_due(error: &Anomaly) -> bool { error.code == SHARD_LEASE_DUE }
+pub(super) fn is_lease_due(error: &Anomaly) -> bool { error.code == crate::multi::shard::errors::SHARD_LEASE_DUE.name }
 
 fn lease_due() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Busy, SHARD_LEASE_DUE, "The grant waits for home to renew its version lease")
+    Anomaly::from_code(crate::multi::shard::errors::SHARD_LEASE_DUE, "The grant waits for home to renew its version lease")
 }
 
 /// The next lease: a window above the highest of the current lease, every version taken and every version or time a
@@ -187,7 +187,7 @@ impl Home {
                 self.start_renewal(&mut state);
             }
             if committed.changed().await.is_err() {
-                return Err(Anomaly::fault("rtdb/transaction-order", "Home stopped while it renewed its version lease"));
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while it renewed its version lease"));
             }
         }
     }

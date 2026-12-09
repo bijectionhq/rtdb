@@ -18,7 +18,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicU64, Ord
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
 use rtdb_value::coord::WriterEpoch;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version};
+use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 use tokio::sync::watch;
 
 use super::port::ShardPort;
@@ -259,7 +259,7 @@ impl ShardReader {
             Ok::<(), Anomaly>(())
         };
         let Ok(polled) = tokio::time::timeout(self.patience, poll).await else {
-            return Err(Anomaly::new(AnomalyCategory::Busy, SHARD_INCOMPLETE,
+            return Err(Anomaly::from_code(crate::errors::INCOMPLETE,
                 "A shard was not complete through the read's version in time")
                 .with_context("shard", self.shard.0.into())
                 .with_context("version", through.0.into()));
@@ -304,7 +304,7 @@ impl ShardReader {
             }
         };
         let Ok(head) = tokio::time::timeout(self.patience, caught_up).await else {
-            return Err(Anomaly::new(AnomalyCategory::Busy, SHARD_FRESH_BEHIND,
+            return Err(Anomaly::from_code(crate::multi::shard::errors::SHARD_FRESH_BEHIND,
                 "The shard's writer did not apply every frame its stream holds within the read's patience")
                 .with_context("shard", self.shard.0.into()));
         };
@@ -328,7 +328,7 @@ impl ShardReader {
 /// [`ShardReader::fresh`] itself, so at N = 1 nothing more is asked.
 pub async fn fresh_across(readers: &[ShardReader], basis: Option<Version>) -> Result<Version> {
     match readers {
-        [] => Err(Anomaly::incorrect("rtdb.shard/read-empty", "A read touches at least one shard")),
+        [] => Err(Anomaly::from_code(crate::multi::shard::errors::READ_EMPTY, "A read touches at least one shard")),
         [reader] => reader.fresh(basis).await,
         readers => {
             let heads = futures::future::try_join_all(readers.iter().map(|reader| reader.fresh(None))).await?;
@@ -413,7 +413,7 @@ impl ShardReads {
 }
 
 fn not_running(shard: ShardId) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Busy, SHARD_INCOMPLETE, "No writer of a shard the read touches serves here")
+    Anomaly::from_code(crate::errors::INCOMPLETE, "No writer of a shard the read touches serves here")
         .with_context("shard", shard.0.into())
 }
 

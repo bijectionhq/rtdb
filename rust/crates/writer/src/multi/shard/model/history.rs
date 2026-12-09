@@ -76,8 +76,8 @@ impl LogRecord {
     /// epochs otherwise, and the version as a signed offset from the log position: a frame appended after a later
     /// version of another stream lands above its own.
     pub fn header_for(lsn: Lsn, version: Version, body: &Body) -> Result<Vec<u8>> {
-        let offset = i64::try_from(i128::from(version.0) - i128::from(lsn.0)).map_err(|_| Anomaly::fault(
-            "rtdb.shard-testkit/version-unmapped", format!("version {} cannot be carried at log position {}", version.0, lsn.0),
+        let offset = i64::try_from(i128::from(version.0) - i128::from(lsn.0)).map_err(|_| Anomaly::from_code(
+            crate::multi::shard::errors::testkit::VERSION_UNMAPPED, format!("version {} cannot be carried at log position {}", version.0, lsn.0),
         ))?;
         let (time, stream) = match body {
             Body::Seal { .. } | Body::Place { .. } => (ContinuingTime::Untimed, FrameStream::Home),

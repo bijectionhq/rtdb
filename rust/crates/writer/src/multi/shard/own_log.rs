@@ -26,10 +26,7 @@ use super::home::{admit_terms, coordinates};
 use super::home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog};
 use super::port::{Bound, CommittedFrame, FrameBatch, Forwarded, GrantAsk, Granted, Registration, Reopened, ShardPort, StreamRound, XactAsk, stale};
 use super::xacts::XactEnd;
-use super::{FailedOver, GIVER_INCOMPLETE, Home, Merged, ShardWriter, StreamTail, give_back, retire, successor_node};
-
-/// The code of an append through a seat a later writer took over: nothing of it was appended.
-const FENCED: &str = "rtdb/writer-fenced";
+use super::{FailedOver, Home, Merged, ShardWriter, StreamTail, give_back, retire, successor_node};
 
 /// Creates, takes over and disposes of the shards' own Logkeeper databases (SHARD-v1 §9 stage 2).
 #[async_trait::async_trait]
@@ -161,7 +158,7 @@ impl OwnLogPort {
                     Ok((frames, _)) => home.landed_own(self.shard, &frames, &[]),
                     // A fenced seat appended nothing, and a successor's port appends what home owes the shard: the
                     // mail goes back to home, in order.
-                    Err(error) if error.code == FENCED => {
+                    Err(error) if error.code == rtdb_log::errors::WRITER_FENCED.name => {
                         home.remail(self.shard, std::iter::once(batch).chain(mail).collect());
                         return Err(error);
                     }
@@ -214,7 +211,7 @@ impl OwnLogPort {
             tokio::select! {
                 answer = wait(Arc::clone(&home)) => return answer,
                 changed = pushed.changed() => if changed.is_err() {
-                    return Err(Anomaly::fault("rtdb/transaction-order", "Home stopped while a shard waited on it"));
+                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a shard waited on it"));
                 },
             }
         }
@@ -344,10 +341,10 @@ impl ShardPort for OwnLogPort {
 pub(super) async fn stream_to_own(home: &Arc<Home>, shard: ShardId, databases: Arc<dyn ShardDatabases>, database: Uuid) -> Result<OwnLogPort> {
     use rtdb_format::log_record::{Record, shard::ShardRecord};
     if shard == ShardId::HOME {
-        return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, "Home's stream is its own database's log"));
+        return Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, "Home's stream is its own database's log"));
     }
     if home.placement().stream_of(shard).is_some() {
-        return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, "The shard's stream already lives in its own database"));
+        return Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, "The shard's stream already lives in its own database"));
     }
     home.begin_global(Record::Shard(ShardRecord::Prepare { shard, database }))?.commit().await?;
     let log = databases.create(database).await?;
@@ -365,7 +362,7 @@ pub async fn fail_over_own(
 ) -> Result<(FailedOver, OwnLogPort)> {
     let owned = home.placement().stream_of(shard).map(|own| own.database());
     if owned != Some(database) {
-        return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, "The shard's stream does not live in that database"));
+        return Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, "The shard's stream does not live in that database"));
     }
     let log = databases.take_over(database).await?;
     let floor = home.lost_floor(shard);
@@ -399,7 +396,7 @@ pub fn copied_within(frames: &[CommittedFrame], unpublished: u64) -> Result<rtdb
     let rtdb_format::log_record::shard::AdoptedTail::Copied(copies) = &tail else { return Ok(tail) };
     let bytes: u64 = copies.iter().map(|copy| copy.len() as u64).sum();
     if bytes > unpublished {
-        return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, SHARD_TAIL_OVER_U, format!(
+        return Err(Anomaly::from_code(crate::multi::shard::errors::SHARD_TAIL_OVER_U, format!(
             "The copied tail holds {bytes} bytes, past the giver's {unpublished}; flush the giver and hand off again")));
     }
     Ok(tail)
@@ -416,13 +413,13 @@ pub async fn adopt_own(
     receiver: &mut ShardWriter, frontier: Version, unpublished: u64,
 ) -> Result<Option<Bound>> {
     if receiver.shard() != handoff.receiver {
-        return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, "Only the shard a Place gave places to adopts its tail"));
+        return Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, "Only the shard a Place gave places to adopts its tail"));
     }
     if receiver.adopted(handoff.place) {
         return Ok(None);
     }
     if !home.complete_through(handoff.giver, handoff.place) {
-        return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, GIVER_INCOMPLETE,
+        return Err(Anomaly::from_code(crate::multi::shard::errors::GIVER_INCOMPLETE,
             "The giver holds a version below the Place it has not written; adopt once it is complete"));
     }
     let frames = own_tail(giver_log, handoff.giver, frontier, handoff.place).await?;
@@ -460,13 +457,13 @@ pub async fn merge_own_into_home(
     use rtdb_format::log_record::{Record, shard::ShardRecord};
     let shard = giver.shard();
     let own = home.placement().stream_of(shard)
-        .ok_or_else(|| Anomaly::incorrect(super::TOPOLOGY_INVALID, "The giver's stream lives in home's log"))?;
+        .ok_or_else(|| Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, "The giver's stream lives in home's log"))?;
     if own.database() != port.database() || home_writer.shard() != ShardId::HOME {
-        return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, "A merge moves a shard's own stream into home's"));
+        return Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, "A merge moves a shard's own stream into home's"));
     }
     let handoff = give_back(home, &mut giver, home_writer).await?;
     if !home.complete_through(shard, handoff.place) {
-        return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, GIVER_INCOMPLETE,
+        return Err(Anomaly::from_code(crate::multi::shard::errors::GIVER_INCOMPLETE,
             "The giver holds a version below the Place it has not written; merge once it is complete"));
     }
     let adopted = if home_writer.adopted(handoff.place) {
@@ -504,7 +501,7 @@ pub async fn dispose_prepared(home: &Home, databases: &dyn ShardDatabases) -> Re
         }
         match databases.dispose(database).await {
             Ok(()) => disposed.push(database),
-            Err(error) if error.code == "rtdb/unknown-database" || error.code == "rtdb/database-ended" => {}
+            Err(error) if error.code == rtdb_log::errors::UNKNOWN_DATABASE.name || error.code == rtdb_log::errors::DATABASE_ENDED.name => {}
             Err(error) => return Err(error),
         }
     }
@@ -559,7 +556,7 @@ impl ShardDatabases for MemoryShardDatabases {
     async fn create(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
         let mut databases = self.databases.lock().unwrap_or_else(|error| error.into_inner());
         if databases.contains_key(&database) {
-            return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Conflict, "rtdb/database-exists",
+            return Err(Anomaly::from_code(rtdb_log::errors::DATABASE_EXISTS,
                 "A shard database is created once"));
         }
         let created = Arc::new(MemoryShardDatabase {

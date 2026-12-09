@@ -210,12 +210,12 @@ pub fn fixture_dir() -> PathBuf {
 pub fn load(workload: &str) -> Result<Json> {
     let path = fixture_dir().join(format!("{workload}.json"));
     let text = std::fs::read_to_string(&path)
-        .map_err(|error| Anomaly::fault("rtdb.shard-testkit/fixture-missing", format!("{}: {error}", path.display())))?;
-    serde_json::from_str(&text).map_err(|error| Anomaly::fault("rtdb.shard-testkit/fixture-malformed", format!("{}: {error}", path.display())))
+        .map_err(|error| Anomaly::from_code(crate::multi::shard::errors::testkit::FIXTURE_MISSING, format!("{}: {error}", path.display())))?;
+    serde_json::from_str(&text).map_err(|error| Anomaly::from_code(crate::multi::shard::errors::testkit::FIXTURE_MALFORMED, format!("{}: {error}", path.display())))
 }
 
 fn json_error(error: serde_json::Error) -> Anomaly {
-    Anomaly::fault("rtdb.shard-testkit/json", error.to_string())
+    Anomaly::from_code(crate::multi::shard::errors::testkit::JSON, error.to_string())
 }
 
 const CELL_LIMITS: rtdb_log::CellLimits = rtdb_log::CellLimits::from_quiet_ms(100, 64 << 20, 1 << 20);
@@ -523,7 +523,7 @@ pub async fn capture_stable(workload: &Workload) -> Result<Json> {
     for _ in 0..RUNS {
         runs.push(capture(workload).await?);
     }
-    stabilise(&runs).map_err(|error| Anomaly::fault("rtdb.shard-testkit/unstable", format!("{}: {error}", workload.name)))
+    stabilise(&runs).map_err(|error| Anomaly::from_code(crate::multi::shard::errors::testkit::UNSTABLE, format!("{}: {error}", workload.name)))
 }
 
 fn field<'a>(value: &'a Json, name: &str) -> &'a Json {

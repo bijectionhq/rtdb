@@ -15,7 +15,7 @@ use super::{Home, ShardWriter, TOPOLOGY_INVALID};
 pub fn parks_as_one(home: &Home, home_writer: &ShardWriter) -> Result<()> {
     let placement = home.placement();
     if placement.shards().any(|shard| !placement.ranges_of(shard).is_empty()) || !home_writer.head().catalog().shard_roots().is_empty() {
-        return Err(Anomaly::incorrect(TOPOLOGY_INVALID, "A database parks as one shard: every other shard merges into home first"));
+        return Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, "A database parks as one shard: every other shard merges into home first"));
     }
     Ok(())
 }

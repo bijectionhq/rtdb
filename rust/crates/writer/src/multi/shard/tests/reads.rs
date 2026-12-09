@@ -159,7 +159,7 @@ async fn a_fresh_read_at_a_basis_above_the_head_answers_there_once_the_shard_is_
     assert_eq!(b.reader().fresh(Some(Version(ten))).await.unwrap(), Version(ten));
     // A version no grant has reached yet may still be granted to B: the read gives up after its patience.
     let error = b.reader().with_patience(PENDING).fresh(Some(Version(ten + 100))).await.unwrap_err();
-    assert_eq!(error.code, SHARD_INCOMPLETE);
+    assert_eq!(error.code, crate::errors::INCOMPLETE.name);
 }
 
 #[tokio::test]

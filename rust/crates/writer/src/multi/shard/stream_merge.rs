@@ -74,13 +74,13 @@ pub fn merge_streams(reads: &[StreamRead], marks: &Marks, after: Version) -> Res
     let mut frames = Vec::new();
     for read in reads {
         if read.frames.windows(2).any(|pair| pair[0].version >= pair[1].version) {
-            return Err(Anomaly::fault("rtdb/transaction-order", format!("Stream {} is out of version order", read.shard.0)));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, format!("Stream {} is out of version order", read.shard.0)));
         }
         frames.extend(read.frames.iter().filter(|frame| after < frame.version && frame.version <= frontier).map(|frame| (read.shard, frame.clone())));
     }
     frames.sort_by_key(|(_, frame)| frame.version);
     if frames.windows(2).any(|pair| pair[0].1.version == pair[1].1.version) {
-        return Err(Anomaly::fault("rtdb/transaction-order", "Two streams hold one version"));
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Two streams hold one version"));
     }
     Ok(FollowerMerge { frontier, frames })
 }
@@ -139,7 +139,7 @@ impl super::super::WriterCore {
             .filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty()).collect();
         for shard in shards {
             let own = placement.stream_of(shard)
-                .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A placed shard's stream lives in a database of its own"))?;
+                .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A placed shard's stream lives in a database of its own"))?;
             let reader = databases.reader(own.database()).await?;
             let frames = super::own_tail(reader.as_ref(), shard, after, everything).await?;
             reads.push(StreamRead { shard, frames, fenced_through: fenced.get(&shard).copied().unwrap_or(Version(0)) });

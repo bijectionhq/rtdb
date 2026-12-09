@@ -33,14 +33,14 @@ use rtdb_fold_persisted::{
 };
 use rtdb_format::{log_record::shard::{PlaceRange, ShardId}, schema::Framed};
 use rtdb_tx::transact::{Receipt, GuardedWrite, TransactState};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::{DatabaseId, Lsn, Version}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Lsn, Version}, timestamp::Timestamp};
 
 use super::super::{Parked, WriterCore, flush::Publications};
 use super::lane::{Job, Lane, Queue, Reply, Routes};
 use super::runtime::ShardFactory;
 use super::{
-    Bound, CatalogFlush, FailedOver, Handoff, Home, HomeLog, Merged, OwnLogPort, SHARD_UNSUPPORTED, SegmentHomeLog, ShardDatabases, ShardFlush,
-    ShardPort, ShardReads, ShardRequest, ShardWriter, ShardWriterParts, TOPOLOGY_INVALID, UnpublishedGate, adopt_own, child_catalog,
+    Bound, CatalogFlush, FailedOver, Handoff, Home, HomeLog, Merged, OwnLogPort, SegmentHomeLog, ShardDatabases, ShardFlush,
+    ShardPort, ShardReads, ShardRequest, ShardWriter, ShardWriterParts, UnpublishedGate, adopt_own, child_catalog,
     dispose_prepared, fail_over_own, merge_own_into_home, own_tail, parks_as_one, restore, roots_for_fork, split,
 };
 
@@ -97,7 +97,7 @@ pub struct Sharded {
     trimmed: BTreeMap<ShardId, Lsn>,
 }
 
-fn invalid(message: &str) -> Anomaly { Anomaly::incorrect(TOPOLOGY_INVALID, message.to_owned()) }
+fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, message.to_owned()) }
 
 impl Sharded {
     async fn commit_census_snapshots(
@@ -280,7 +280,7 @@ impl Sharded {
         let (reply, answer) = oneshot::channel();
         self.dispatch(ShardRequest::Plain(request.clone()), Reply::Receipt(reply));
         let reply = answer.await
-            .unwrap_or_else(|_| Err(Anomaly::fault("rtdb/transaction-order", "A shard writer answers every request")));
+            .unwrap_or_else(|_| Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A shard writer answers every request")));
         self.rest().await?;
         self.enforce_flush().await?;
         reply
@@ -653,9 +653,9 @@ impl WriterCore {
         &self, home: &rtdb_fold_persisted::head::HeadState, end: Lsn, shard: ShardId, through: Version,
     ) -> Result<(rtdb_fold_persisted::head::HeadState, Version)> {
         let stream = home.meta.shard_placement().stream_of(shard)
-            .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A placed shard's stream lives in a database of its own"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A placed shard's stream lives in a database of its own"))?;
         let listed = home.catalog().shard_roots().iter().find(|root| root.shard == shard && root.frontier <= through)
-            .ok_or_else(|| Anomaly::fault(super::SHARD_EXACT_ROOT_MISSING, "The cut has no root for a placed shard"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::multi::shard::errors::SHARD_EXACT_ROOT_MISSING, "The cut has no root for a placed shard"))?;
         let head = home.shard_root_head(listed).await?;
         let databases = self.shard_databases()?;
         let log = databases.reader(stream.database()).await?;
@@ -675,7 +675,7 @@ impl WriterCore {
     /// plus its stream's suffix. A shard that owns no place runs no writer. Refused at N = 1 as `shard_runtime` refuses it.
     pub async fn start_shards(&mut self) -> Result<()> {
         if self.sharded.is_some() {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, TOPOLOGY_INVALID, "The shard runtime is running already"));
+            return Err(Anomaly::from_code(crate::multi::shard::errors::RUNTIME_RUNNING, "The shard runtime is running already"));
         }
         let home_head = self.state().transactions.head().clone();
         let databases: Arc<dyn ShardDatabases> = self.shard_databases()?;
@@ -787,7 +787,7 @@ impl WriterCore {
 
     fn sharded_or_refuse(&mut self) -> Result<&mut Sharded> {
         self.sharded.as_deref_mut()
-            .ok_or_else(|| Anomaly::unsupported(SHARD_UNSUPPORTED, "The database runs one shard: no shard runtime is running"))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "The database runs one shard: no shard runtime is running"))
     }
 
     /// Answers `request` through the shard writer that owns its anchor place ([`Sharded::transact`]).
@@ -800,7 +800,7 @@ impl WriterCore {
     pub(crate) fn shard_dispatch(&mut self, request: ShardRequest, reply: Reply) {
         match self.sharded.as_deref_mut() {
             Some(sharded) => sharded.dispatch(request, reply),
-            None => reply.send(Err(Anomaly::unsupported(SHARD_UNSUPPORTED,
+            None => reply.send(Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
                 "The database runs one shard: no shard runtime is running"))),
         }
     }
@@ -808,7 +808,7 @@ impl WriterCore {
     /// Home's writer epoch, under which home appends for every shard: the epoch a grant names at N > 1.
     fn home_writer_epoch(&self) -> Result<u64> {
         self.sharded.as_deref().map(|sharded| sharded.home().home_epoch().0)
-            .ok_or_else(|| Anomaly::unsupported(SHARD_UNSUPPORTED, "The database runs one shard: no shard runtime is running"))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "The database runs one shard: no shard runtime is running"))
     }
 
     /// A granted serving write's grant at N > 1: it names home's writer epoch, the suspension register admits it, and
@@ -821,7 +821,7 @@ impl WriterCore {
         self.home_writer_epoch()?;
         self.require_scope_admitting(epoch, None, kind).await?;
         if self.keeper_time().await?.upper() >= expiry {
-            return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
+            return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT,
                 "The workload grant expired before the writer decision"));
         }
         Ok(())
@@ -936,7 +936,7 @@ impl WriterCore {
             }
             root = self.sharded_or_refuse()?.flush_all().await?;
         }
-        Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/root-overtaken",
+        Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
             "Erase ledger entries kept landing while the shards' roots were written; the roots are cut again later"))
     }
 
@@ -1014,7 +1014,7 @@ impl WriterCore {
     pub async fn park_shards(&mut self) -> Result<Parked> {
         let writer_epoch = self.seat.epoch.ok_or_else(rtdb_log::no_writer)?;
         let mut sharded = self.sharded.take()
-            .ok_or_else(|| Anomaly::unsupported(SHARD_UNSUPPORTED, "The database runs one shard: no shard runtime is running"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "The database runs one shard: no shard runtime is running"))?;
         sharded.merge_for_park().await?;
         drop(sharded);
         self.refresh().await?;

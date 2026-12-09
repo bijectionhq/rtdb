@@ -66,7 +66,7 @@ impl Opened {
 impl ClaimVerifier for Opened {
     fn verify(&self, claim: &Claim) -> Result<ClaimEvidence> {
         self.0.iter().find(|(known, _)| known == claim).map(|(_, verdict)| verdict.clone())
-            .unwrap_or_else(|| Err(Anomaly::incorrect("rtdb/invalid-claim", "Invalid query claim")))
+            .unwrap_or_else(|| Err(Anomaly::from_code(crate::multi::shard::errors::INVALID_CLAIM, "Invalid query claim")))
     }
 }
 
@@ -128,6 +128,6 @@ fn owns_every_prefix(placement: &ShardPlacement, shard: ShardId) -> bool {
 }
 
 fn cross_shard() -> Anomaly {
-    Anomaly::unsupported(SHARD_CROSS_SHARD,
+    Anomaly::from_code(crate::multi::shard::errors::SHARD_CROSS_SHARD,
         "The claim reaches places another shard owns; a shard writer verifies claims within its own places only")
 }

@@ -37,6 +37,7 @@ mod home;
 mod home_log;
 mod lane;
 mod marks;
+mod errors;
 mod own_db;
 mod own_log;
 mod park;

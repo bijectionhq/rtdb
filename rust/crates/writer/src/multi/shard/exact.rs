@@ -106,7 +106,7 @@ async fn fold_global(state: &mut TransactState, global: &GlobalRecord, own: Shar
                 let rtdb_history::lineage::Restored { cap, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
                 let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = global.sections
                     .section(<rtdb_fold_persisted::sections::CensusSnapshot as Schema>::NAME)
-                    .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The restore entry carries no persisted census snapshot"))?
+                    .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The restore entry carries no persisted census snapshot"))?
                     .decode()?;
                 let restore = RestoreRecord {
                     position: position.0, cap: Timestamp(cap), at: global.version.0, through: at.0, root,
@@ -122,7 +122,7 @@ async fn fold_global(state: &mut TransactState, global: &GlobalRecord, own: Shar
                 let edit: rtdb_fold_persisted::sections::CensusRegisterEdit = section.decode()?;
                 let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = global.sections
                     .section(<rtdb_fold_persisted::sections::CensusSnapshot as Schema>::NAME)
-                    .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The census register edit carries no persisted census snapshot"))?
+                    .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The census register edit carries no persisted census snapshot"))?
                     .decode()?;
                 let head = state.head();
                 let census = head.load_edited_census(edit.previous, &edit.declaration, &snapshot.entries, Some(own)).await?;
@@ -132,7 +132,7 @@ async fn fold_global(state: &mut TransactState, global: &GlobalRecord, own: Shar
                 let mask: rtdb_fold_persisted::sections::LineageMask = section.decode()?;
                 let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = global.sections
                     .section(<rtdb_fold_persisted::sections::CensusSnapshot as Schema>::NAME)
-                    .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The lineage mask carries no persisted census snapshot"))?
+                    .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The lineage mask carries no persisted census snapshot"))?
                     .decode()?;
                 let erases: Vec<([u8; 16], u64)> = mask.erases.iter().map(|(id, pos)| (id.0, pos.0)).collect();
                 let head = state.head();

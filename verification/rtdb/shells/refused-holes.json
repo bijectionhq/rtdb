@@ -26,7 +26,7 @@
         "rust/crates/writer/src/multi/shard/port.rs"
       ],
       "require": {
-        "only a stale, late or home-only-anchor refusal is definite": "pub\\s*fn\\s*is_definite\\(error:\\s*\\&Anomaly\\)\\s*\\->\\s*bool\\s*\\{\\s*is_stale\\(error\\)\\s*\\|\\|\\s*error\\.code\\s*==\\s*SHARD_LATE\\s*\\|\\|\\s*error\\.code\\s*==\\s*SHARD_HOME_ONLY_ANCHOR_ELSEWHERE\\s*\\}"
+        "only a stale, late or home-only-anchor refusal is definite": "pub\\s*fn\\s*is_definite\\(error:\\s*\\&Anomaly\\)\\s*\\->\\s*bool\\s*\\{\\s*is_stale\\(error\\)\\s*\\|\\|\\s*error\\.code\\s*==\\s*crate::multi::shard::errors::SHARD_LATE\\.name\\s*\\|\\|\\s*error\\.code\\s*==\\s*crate::multi::shard::errors::SHARD_HOME_ONLY_ANCHOR_ELSEWHERE\\.name\\s*\\}"
       }
     },
     {

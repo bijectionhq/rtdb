@@ -8,7 +8,7 @@ use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::{system_time::TimeReq, transact::{Frame, GrantedTime}};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
 /// The code of the definite refusal home gives a grant or a frame whose `(shard, epoch)` or home epoch is no longer
 /// current (V9), or a frame whose version is not above the last one appended for its own stream (V1). Nothing it names
@@ -34,42 +34,42 @@ pub const SHARD_MISROUTED: &str = "rtdb.shard/misrouted";
 pub const SHARD_HOME_ONLY_ANCHOR_ELSEWHERE: &str = "rtdb.shard/home-only-anchor-elsewhere";
 
 pub(super) fn stale(message: &str) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, SHARD_STALE, message.to_owned())
+    Anomaly::from_code(crate::errors::SHARD_STALE, message.to_owned())
 }
 
 pub(super) fn moved(placement: u64, owner: ShardId) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, SHARD_MOVED, "The place belongs to another shard")
+    Anomaly::from_code(crate::multi::shard::errors::SHARD_MOVED, "The place belongs to another shard")
         .with_context("placement", placement.into())
         .with_context("shard", owner.0.into())
 }
 
 pub(super) fn misrouted(placement: u64, owner: ShardId) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, SHARD_MISROUTED, "A row of the request lies at a place another shard owns")
+    Anomaly::from_code(crate::multi::shard::errors::SHARD_MISROUTED, "A row of the request lies at a place another shard owns")
         .with_context("placement", placement.into())
         .with_context("shard", owner.0.into())
 }
 
 pub(super) fn home_only_anchor_elsewhere(placement: u64, owner: ShardId) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE,
+    Anomaly::from_code(crate::multi::shard::errors::SHARD_HOME_ONLY_ANCHOR_ELSEWHERE,
         "A write only home runs is anchored at a place another shard owns")
         .with_context("placement", placement.into())
         .with_context("shard", owner.0.into())
 }
 
 pub(crate) fn late() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, SHARD_LATE, "The batch missed its admission deadline")
+    Anomaly::from_code(crate::multi::shard::errors::SHARD_LATE, "The batch missed its admission deadline")
 }
 
 /// Whether `error` is home's definite [`SHARD_STALE`] refusal.
-pub fn is_stale(error: &Anomaly) -> bool { error.code == SHARD_STALE }
+pub fn is_stale(error: &Anomaly) -> bool { error.code == crate::errors::SHARD_STALE.name }
 
 /// Whether `error` is a refusal of a submission that appended none of it, now or later, and released its versions:
 /// home's [`SHARD_STALE`] or home's [`SHARD_LATE`] refusal of a decision the
 /// keepers' witness shows late at its append. Any other failure of a submission leaves its outcome unknown.
 pub fn is_definite(error: &Anomaly) -> bool {
     is_stale(error)
-        || error.code == SHARD_LATE
-        || error.code == SHARD_HOME_ONLY_ANCHOR_ELSEWHERE
+        || error.code == crate::multi::shard::errors::SHARD_LATE.name
+        || error.code == crate::multi::shard::errors::SHARD_HOME_ONLY_ANCHOR_ELSEWHERE.name
 }
 
 /// One arrived transaction's ask (SHARD-v1 §3 step 2).
@@ -333,7 +333,7 @@ pub trait ShardPort: Send + Sync {
     /// port that cannot reopen a stream refuses [`SHARD_UNSUPPORTED`], and the writer stays as the failure left it.
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         let _ = (shard, epoch, home_epoch, after, owed);
-        Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "This port reopens no shard stream"))
+        Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "This port reopens no shard stream"))
     }
 
     /// Grants a cross-shard transaction `(v, v + 1)` and opens it at `v` (SHARD-v2 §4 X1): home holds each predicted
@@ -342,19 +342,19 @@ pub trait ShardPort: Send + Sync {
     /// as any grant does.
     async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> {
         let _ = ask;
-        Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "This port runs no cross-shard transaction"))
+        Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "This port runs no cross-shard transaction"))
     }
 
     /// Waits until every participant acknowledged its hold of `v` (X1, X2), or refuses [`SHARD_STALE`] once the
     /// transaction is voided. The coordinator bounds the wait by `slot_window_max` (X8).
     async fn xact_ready(&self, v: Version) -> Result<()> {
         let _ = v;
-        Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "This port runs no cross-shard transaction"))
+        Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "This port runs no cross-shard transaction"))
     }
 
     /// Waits for the definite end of the transaction at `v` (X7): its coordinator's `Xact`, or the installed end.
     async fn xact_end(&self, v: Version) -> Result<super::XactEnd> {
         let _ = v;
-        Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "This port runs no cross-shard transaction"))
+        Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "This port runs no cross-shard transaction"))
     }
 }

@@ -62,7 +62,7 @@ use entry::{Kind, Ready};
 
 use super::read::{ShardProgress, ShardReader};
 use super::port::{
-    AppendTerms, Ask, FrameBatch, GlobalRecord, GrantAsk, Granted, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, is_definite, is_stale,
+    AppendTerms, Ask, FrameBatch, GlobalRecord, GrantAsk, Granted, ShardFrame, ShardGrant, ShardPort, is_definite, is_stale,
     home_only_anchor_elsewhere, misrouted, moved, stale,
 };
 
@@ -199,7 +199,7 @@ impl ShardWriter {
     ) -> Result<Vec<rtdb_format::event::StoredEvent>> {
         let head = self.head();
         let rows = rtdb_keys::lineage::RowIids::new(head.snapshot().lineage_keys().table(table), head.snapshot().placement(table).clone());
-        let iid = rows.of(id, locality).ok_or_else(|| Anomaly::incorrect(rtdb_value::id::PLACEMENT_LOCALITY,
+        let iid = rows.of(id, locality).ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,
             "A point read of a table placed by a column names the row's locality value"))?;
         let place = if rows.class().is_home() {
             Place::Home
@@ -410,8 +410,8 @@ impl ShardWriter {
                 .position(|receipt| receipt.basis.position() == version.0 && receipt.key == ready.transact.key)
                 .map(|found| receipts.swap_remove(found))
                 .ok_or_else(|| terminal_error.clone()
-                    .unwrap_or_else(|| Anomaly::fault("rtdb/missing-receipt", "The committed transaction did not produce a receipt")))),
-            None => Err(Anomaly::fault("rtdb/transaction-order", "Every request of a batch is planned")),
+                    .unwrap_or_else(|| Anomaly::from_code(crate::errors::MISSING_RECEIPT, "The committed transaction did not produce a receipt")))),
+            None => Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Every request of a batch is planned")),
         }).collect()
     }
 
@@ -446,7 +446,7 @@ impl ShardWriter {
         let granted = self.port.grant(ask).await?;
         self.take_granted(&granted).await?;
         let grant = granted.grants.first().copied()
-            .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A grant answers every ask"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant answers every ask"))?;
         self.check_grant(&grant)?;
         let batch = FrameBatch { terms: Default::default(),
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
@@ -461,7 +461,7 @@ impl ShardWriter {
                 self.settle_live();
                 Ok(())
             }
-            Ok(None) => Err(Anomaly::fault("rtdb/transaction-order", "Home appended no control frame")),
+            Ok(None) => Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home appended no control frame")),
             Err(error) if is_definite(&error) => Err(error),
             Err(error) => match self.reopen_lost(before).await {
                 Ok(_) if self.last_frame.is_some_and(|(last, _)| last >= grant.version) => {
@@ -553,7 +553,7 @@ impl ShardWriter {
         planned: &mut [Option<Planned>],
     ) -> Result<(Vec<ShardFrame>, Vec<Version>)> {
         if granted.grants.len() != admitted.len() {
-            return Err(Anomaly::fault("rtdb/transaction-order", "A grant answers every ask"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant answers every ask"));
         }
         self.take_granted(&granted).await?;
         let buffers = Arc::clone(&self.buffers);
@@ -583,7 +583,7 @@ impl ShardWriter {
             // A claim this writer cannot read is refused before the decision, definitely, as every other cross-shard
             // refusal is (SHARD-v1 §13 A3): its versions are released and no receipt is written.
             if self.peers.is_none()
-                && let Some(error) = request.claims().find_map(|claim| claims.verify(claim).err().filter(|error| error.code == SHARD_CROSS_SHARD))
+                && let Some(error) = request.claims().find_map(|claim| claims.verify(claim).err().filter(|error| error.code == crate::multi::shard::errors::SHARD_CROSS_SHARD.name))
             {
                 released.push(grant.version);
                 released.extend(grant.terminal);
@@ -605,7 +605,7 @@ impl ShardWriter {
             planned[index] = Some(match decided {
                 Ok(Decision::Append { position, entry }) => {
                     if position != grant.version.0 {
-                        return Err(Anomaly::fault("rtdb/transaction-order", "A decision appends at the version it was granted"));
+                        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decision appends at the version it was granted"));
                     }
                     frames.push(ShardFrame::sections(grant.version, entry));
                     released.extend(grant.terminal);
@@ -622,7 +622,7 @@ impl ShardWriter {
                     Planned::Reply(Err(rtdb_tx::decide::window_pending(retry_after)))
                 }
                 Ok(Decision::NeedReads(_)) => {
-                    return Err(Anomaly::fault("rtdb/transaction-order", "A decision asked for reads after its read rounds ended"));
+                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decision asked for reads after its read rounds ended"));
                 }
                 Err(error) => {
                     released.push(grant.version);
@@ -637,7 +637,7 @@ impl ShardWriter {
     /// Admission (§3 step 2): the request is this shard's to run, and its bytes fit the shard's own `U`.
     fn admit(&self, request: &GuardedWrite) -> Result<Admission> {
         if request.validates_only() {
-            return Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "A shard writer runs no validation; it answers at a read"));
+            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "A shard writer runs no validation; it answers at a read"));
         }
         self.route(request)?;
         let head = self.pipeline.durable().head();
@@ -716,7 +716,7 @@ impl ShardWriter {
                     let edit: rtdb_fold_persisted::sections::CensusRegisterEdit = section.decode()?;
                     let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = global.sections
                         .section(<rtdb_fold_persisted::sections::CensusSnapshot as Schema>::NAME)
-                        .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The census register edit carries no persisted census snapshot"))?
+                        .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The census register edit carries no persisted census snapshot"))?
                         .decode()?;
                     let durable = self.pipeline.durable();
                     let census = durable.head().load_edited_census(edit.previous, &edit.declaration, &snapshot.entries, Some(self.shard)).await?;
@@ -726,7 +726,7 @@ impl ShardWriter {
                     let mask: rtdb_fold_persisted::sections::LineageMask = section.decode()?;
                     let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = global.sections
                         .section(<rtdb_fold_persisted::sections::CensusSnapshot as Schema>::NAME)
-                        .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The lineage mask carries no persisted census snapshot"))?
+                        .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The lineage mask carries no persisted census snapshot"))?
                         .decode()?;
                     let erases: Vec<([u8; 16], u64)> = mask.erases.iter().map(|(id, pos)| (id.0, pos.0)).collect();
                     let head = self.pipeline.durable().head();

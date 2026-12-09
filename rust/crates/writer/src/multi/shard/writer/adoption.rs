@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rtdb_format::{log_record::{Record, shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord}}, schema::Schema};
 use rtdb_fold_persisted::{catalog::BoundedCatalog, head::HeadState, history::PlacedRange};
 use rtdb_tx::{system_time::TimeReq, transact::{TransactState, TransactionRecord}};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::Place, coord::Version, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::Place, coord::Version, timestamp::Timestamp};
 
 use super::{ShardWriter, holds_transaction};
 use super::super::port::{Ask, Bound, CommittedFrame, FrameBatch, GlobalRecord, GrantAsk, ShardFrame};
@@ -38,7 +38,7 @@ impl ShardWriter {
     ) -> Result<()> {
         let applied = self.applied_through();
         if frames.iter().any(|frame| frame.version <= applied && holds_transaction(&frame.sections)) {
-            return Err(Anomaly::new(AnomalyCategory::Busy, SHARD_TAIL_BELOW_HEAD,
+            return Err(Anomaly::from_code(crate::multi::shard::errors::SHARD_TAIL_BELOW_HEAD,
                 "The adopted tail holds a transaction at or below this shard's head; flush the giver and merge again"));
         }
         self.pipeline.withdraw();
@@ -168,7 +168,7 @@ impl ShardWriter {
         let granted = self.port.grant(ask).await?;
         self.take_granted(&granted).await?;
         let grant = granted.grants.first().copied()
-            .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A grant answers every ask"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant answers every ask"))?;
         self.check_grant(&grant)?;
         let record = Record::Shard(ShardRecord::Adopted { place: place.0, from, root, tail });
         let batch = FrameBatch { terms: Default::default(),
@@ -225,7 +225,7 @@ impl ShardWriter {
         let rtdb_history::lineage::Restored { cap, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
         let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = sections
             .section(<rtdb_fold_persisted::sections::CensusSnapshot as Schema>::NAME)
-            .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The restore entry carries no persisted census snapshot"))?
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The restore entry carries no persisted census snapshot"))?
             .decode()?;
         let restore = rtdb_fold_persisted::history::Restore {
             position: position.0, cap: Timestamp(cap), at: version.0, through: at.0, root,

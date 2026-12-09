@@ -102,10 +102,10 @@ impl XactLedger {
         participants: BTreeSet<ShardId>, mut acked: BTreeSet<ShardId>,
     ) -> Result<()> {
         if !participants.contains(&coordinator) || participants.len() < 2 {
-            return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, "A cross-shard transaction names its coordinator and another participant"));
+            return Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, "A cross-shard transaction names its coordinator and another participant"));
         }
         if self.open.contains_key(&v) {
-            return Err(Anomaly::fault("rtdb/transaction-order", "A cross-shard transaction opens once"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A cross-shard transaction opens once"));
         }
         acked.insert(coordinator);
         acked.retain(|shard| participants.contains(shard));
@@ -188,7 +188,7 @@ impl XactLedger {
     /// The copy `owed` appends: the participant's share of a commit (empty where it writes nothing), a `Refuse` copy
     /// of a refusal, or a `Void` copy of a voided transaction.
     pub(super) fn record(&self, owed: Owed) -> Result<Record> {
-        let open = self.open.get(&owed.v).ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A copy owed for a transaction that is not open"))?;
+        let open = self.open.get(&owed.v).ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A copy owed for a transaction that is not open"))?;
         let kind = match open.end {
             Some(XactEnd::Commit) => CopyKind::Xact { share: open.writes.get(&owed.shard).cloned().unwrap_or_default() },
             Some(XactEnd::Refuse) => CopyKind::Refuse,
@@ -458,7 +458,7 @@ mod tests {
         assert_eq!(ledger.owed_entries(&BTreeSet::from([Version(10)]), true), listed, "a full Mark lists every open transaction");
 
         let committed = xact(10, XactOutcome::Commit, &[(0, &[9]), (1, &[8])]);
-        assert_eq!(ledger.admit(ShardId(1), 3, Version(11), &committed).unwrap_err().code, super::super::SHARD_STALE,
+        assert_eq!(ledger.admit(ShardId(1), 3, Version(11), &committed).unwrap_err().code, crate::errors::SHARD_STALE.name,
             "a committed Xact waits for every hold's acknowledgement");
         assert!(ledger.ack(ShardId(0), Version(10)));
         assert!(!ledger.ack(ShardId(0), Version(10)), "an acknowledgement is new once");

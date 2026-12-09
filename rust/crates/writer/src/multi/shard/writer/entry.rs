@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 
 use rtdb_tx::transact::GuardedWrite;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use super::ShardWriter;
 
@@ -47,7 +47,7 @@ impl Kind {
     /// A granted serving write's grant must outlive its decision.
     pub(super) fn check_grant(&self, now: Timestamp) -> Result<()> {
         match self {
-            Self::Granted { expiry } if now >= *expiry => Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
+            Self::Granted { expiry } if now >= *expiry => Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT,
                 "The workload grant expired before the writer decision")),
             _ => Ok(()),
         }

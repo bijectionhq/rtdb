@@ -53,7 +53,8 @@ use rtdb_tx::transact::{
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use crate::multi::shard::errors::testkit;
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::id::{EntityId, Place, PlacementClass, TableRef};
 use rtdb_value::ordered::StructFields;
 use rtdb_value::coord::Version;
@@ -61,8 +62,8 @@ use rtdb_value::timestamp::Timestamp;
 use rtdb_value::value::Value;
 use crate::multi::shard::LoggedFrame;
 use crate::multi::shard::{
-    Bound, FrameBatch, Forwarded, GIVER_INCOMPLETE, GrantAsk, Granted, Handoff, Home, HomeLog, MemoryHomeLog, MemoryShardDatabases,
-    OwnLogPort, SHARD_MOVED, ShardDatabases, ShardPort, ShardReader, ShardWriter, ShardWriterParts, StreamRound, adopt_own,
+    Bound, FrameBatch, Forwarded, GrantAsk, Granted, Handoff, Home, HomeLog, MemoryHomeLog, MemoryShardDatabases,
+    OwnLogPort, ShardDatabases, ShardPort, ShardReader, ShardWriter, ShardWriterParts, StreamRound, adopt_own,
     fail_over_own, fresh_across, in_memory_home, is_stale, merge_own_into_home, reseat_in_memory_home, split,
 };
 
@@ -90,13 +91,11 @@ const KEY_TAG: &[u8] = b"shardtk\0";
 /// The key of home's declaration of the placed table, which names no workload transaction.
 const DECLARE_KEY: &[u8; 16] = b"shardtk-declare!";
 /// The code of the error a [`Link`] answers a submission it lost, or whose acknowledgement it lost.
-pub const LOST: &str = "rtdb.shard-testkit/lost";
+pub const LOST: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.shard-testkit/lost", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
 /// The id of the own database of a shard: this base plus the shard's number.
 const SHARD_DATABASES: u128 = 0x5ea7_0000_0000_4000_8000_0001_0000_0000;
 /// The bytes of a giver's tail a receiver copies at most, `U` (the runtime's writers' budget).
 const UNPUBLISHED: u64 = 16 << 20;
-/// The code of an append through a seat a later writer took over (`own_log`'s `FENCED`).
-const WRITER_FENCED: &str = "rtdb/writer-fenced";
 
 /// The undeclared table the toggles write, and the table placed by `customer` the puts write.
 fn settings() -> Table { tables().swap_remove(0) }
@@ -304,12 +303,12 @@ struct NoClaims;
 
 impl ClaimVerifier for NoClaims {
     fn verify(&self, _: &Claim) -> Result<ClaimEvidence> {
-        Err(Anomaly::incorrect("rtdb.shard-testkit/claim", "The runtime workload verifies no claims"))
+        Err(Anomaly::from_code(testkit::CLAIM, "The runtime workload verifies no claims"))
     }
 }
 
 fn lost() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, LOST, "The link lost the submission or its acknowledgement")
+    Anomaly::from_code(LOST, "The link lost the submission or its acknowledgement")
 }
 
 #[async_trait::async_trait]
@@ -532,9 +531,9 @@ impl Runtime {
         let durable = TransactState::new(runtime.seed_head.clone(), MemoryBudget::new(1 << 24));
         let mut writer = ShardWriter::open(runtime.parts(ShardId::HOME, HOME_EPOCH.0, durable, Version(0), &link)).await?;
         let declared = writer.transact(&[declare_orders()]).await.pop()
-            .unwrap_or_else(|| Err(Anomaly::fault("rtdb.shard-testkit/declare", "The declaration was not answered")))?;
+            .unwrap_or_else(|| Err(Anomaly::from_code(testkit::DECLARE, "The declaration was not answered")))?;
         if !matches!(declared.outcome, Outcome::Then) {
-            return Err(Anomaly::fault("rtdb.shard-testkit/declare", format!("The declaration answered {:?}", declared.outcome)));
+            return Err(Anomaly::from_code(testkit::DECLARE, format!("The declaration answered {:?}", declared.outcome)));
         }
         runtime.seed_head = writer.head().clone();
         runtime.seed_globals = Version(declared.basis.position());
@@ -573,7 +572,7 @@ impl Runtime {
         let port: Arc<dyn ShardPort> = if shard == ShardId::HOME {
             Arc::clone(&self.home) as Arc<dyn ShardPort>
         } else {
-            Arc::clone(self.ports.get(&shard).ok_or_else(|| Anomaly::fault("rtdb.shard-testkit/port", format!("shard {} has no database of its own", shard.0)))?)
+            Arc::clone(self.ports.get(&shard).ok_or_else(|| Anomaly::from_code(testkit::PORT, format!("shard {} has no database of its own", shard.0)))?)
                 as Arc<dyn ShardPort>
         };
         self.links += 1;
@@ -634,8 +633,8 @@ impl Runtime {
         frames.sort_by_key(|(step, version, _)| (*step, *version));
         frames.into_iter().enumerate().map(|(index, (step, version, frame))| {
             let at = Lsn(index as u64 + 1);
-            let offset = i64::try_from(i128::from(version.0) - i128::from(at.0)).map_err(|_| Anomaly::fault(
-                "rtdb.shard-testkit/version-unmapped", format!("version {} cannot be carried at position {}", version.0, at.0),
+            let offset = i64::try_from(i128::from(version.0) - i128::from(at.0)).map_err(|_| Anomaly::from_code(
+                crate::multi::shard::errors::testkit::VERSION_UNMAPPED, format!("version {} cannot be carried at position {}", version.0, at.0),
             ))?;
             let coordinates = FrameCoordinates { offset, ..frame.coordinates };
             frame_record(at, coordinates, &frame.record, &frame.sections, &self.history.seals, &self.txns, step)
@@ -697,7 +696,7 @@ impl Runtime {
                 None => self.problem(format!("transaction {} on shard {} answered {:?}", id.0, shard.0, receipt.outcome)),
             },
             // Refused for good by a fenced or moved writer, or lost on the way: the client retries where home routes it.
-            Err(error) if is_stale(&error) || error.code == SHARD_MOVED || error.code == LOST => self.route(id),
+            Err(error) if is_stale(&error) || error.code == crate::multi::shard::errors::SHARD_MOVED.name || error.code == LOST.name => self.route(id),
             Err(error) => self.problem(format!("transaction {} on shard {} failed: {error}", id.0, shard.0)),
         }
     }
@@ -1021,7 +1020,7 @@ impl Runtime {
                         pending.handoff.place.0));
                     self.slots.insert(shard, Slot { writer: pending.writer, link: pending.link, status: Status::Live, own_stream: false });
                 }
-                Err(error) if error.code == GIVER_INCOMPLETE => self.pending.push(pending),
+                Err(error) if error.code == crate::multi::shard::errors::GIVER_INCOMPLETE.name => self.pending.push(pending),
                 Err(error) => self.problem(format!("shard {} did not adopt: {error}", pending.handoff.receiver.0)),
             }
         }
@@ -1089,7 +1088,7 @@ impl Runtime {
                 Some(results) => self.history.acks.push(Ack { txn: write.txn, version: Version(receipt.basis.position()), results, step: at }),
                 None => self.problem(format!("the zombie of shard {} answered {:?}", shard.0, receipt.outcome)),
             },
-            Some(Err(error)) if is_stale(&error) || error.code == SHARD_MOVED || error.code == WRITER_FENCED => {}
+            Some(Err(error)) if is_stale(&error) || error.code == crate::multi::shard::errors::SHARD_MOVED.name || error.code == rtdb_log::errors::WRITER_FENCED.name => {}
             Some(Err(error)) => self.problem(format!("the zombie of shard {} failed otherwise than Stale: {error}", shard.0)),
             None => {}
         }

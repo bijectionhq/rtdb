@@ -35,7 +35,7 @@ pub const GIVER_INCOMPLETE: &str = "rtdb.shard/giver-incomplete";
 /// The top of the four-byte prefix space, the exclusive end of a range that reaches it.
 const TOP: u64 = 1 << 32;
 
-fn invalid(message: &str) -> Anomaly { Anomaly::incorrect(TOPOLOGY_INVALID, message.to_owned()) }
+fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, message.to_owned()) }
 
 /// Reads one stream's committed frames from a log that holds it: home's log holds home's stream alone, and a shard's own
 /// database holds that shard's (SHARD-v2 §2).

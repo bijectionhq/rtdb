@@ -14,9 +14,9 @@ use std::sync::Arc;
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, ShardRoot}, history::ShardPlacement};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version};
+use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
-use super::{Bound, Home, ShardFlush, ShardWriter, TOPOLOGY_INVALID};
+use super::{Bound, Home, ShardFlush, ShardWriter};
 
 /// The code of the refusal of a fork at a version some shard's newest root does not reach, where no writer of that
 /// shard was given to flush it.
@@ -37,7 +37,7 @@ pub fn shards_to_flush(placement: &ShardPlacement, listed: &[ShardRoot], c: Vers
 pub async fn roots_for_fork(
     placement: &ShardPlacement, flush: &dyn ShardFlush, writers: &mut [ShardWriter], listed: &[ShardRoot], c: Version,
 ) -> Result<Vec<ShardRoot>> {
-    let unflushed = || Anomaly::new(AnomalyCategory::Busy, FORK_UNFLUSHED,
+    let unflushed = || Anomaly::from_code(crate::multi::shard::errors::FORK_UNFLUSHED,
         "A shard's newest root does not reach the fork's version; flush it and fork again");
     let lagging = shards_to_flush(placement, listed, c);
     let mut roots = Vec::new();
@@ -73,7 +73,7 @@ pub fn child_catalog(parent: &BoundedCatalog, roots: Vec<ShardRoot>) -> Result<B
 /// version.
 pub async fn restore(home: &Arc<Home>, flush: &dyn ShardFlush, writers: &mut [ShardWriter], sections: rtdb_history::Entry) -> Result<Bound> {
     let Some(cap) = super::home::restored_cap(&sections)? else {
-        return Err(Anomaly::incorrect(TOPOLOGY_INVALID, "A restore of shards is home's Restored entry"));
+        return Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, "A restore of shards is home's Restored entry"));
     };
     let pending = home.begin_global_after_slot(sections).await?;
     for writer in writers.iter_mut() {

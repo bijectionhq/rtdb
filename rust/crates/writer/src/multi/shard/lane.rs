@@ -17,12 +17,12 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::transact::Receipt;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::{Notify, mpsc, oneshot};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 use super::writer::{BATCH, ShardRequest, home_only};
-use super::{Home, PeerReads, SHARD_MOVED, ShardReader, ShardWriter, UnpublishedGate};
+use super::{Home, PeerReads, ShardReader, ShardWriter, UnpublishedGate};
 
 /// How many times a request a writer answered `Moved` is routed again: once for the move it raced, once more for a
 /// second move landing meanwhile.
@@ -105,7 +105,7 @@ impl Routes {
             None => Some(job),
         };
         if let Some(job) = unrouted {
-            job.reply.send(Err(Anomaly::new(AnomalyCategory::Busy, SHARD_MOVED,
+            job.reply.send(Err(Anomaly::from_code(crate::multi::shard::errors::SHARD_MOVED_UNROUTED,
                 format!("Shard {} owns the request's place, and no writer of it runs here", shard.0))));
         }
     }
@@ -146,7 +146,7 @@ impl Lane {
     /// requests not yet taken.
     pub(crate) async fn rest(self) -> Result<(ShardWriter, Queue)> {
         self.stop.cancel();
-        self.task.await.map_err(|error| Anomaly::fault("rtdb/shard-writer-task", format!("A shard writer's task ended early: {error}")))
+        self.task.await.map_err(|error| Anomaly::from_code(crate::multi::shard::errors::SHARD_WRITER_TASK, format!("A shard writer's task ended early: {error}")))
     }
 }
 
@@ -195,7 +195,7 @@ async fn drive(
         let mut moved = Vec::new();
         for ((request, (hops, reply)), result) in requests.into_iter().zip(waiting).zip(replies) {
             match result {
-                Err(error) if error.code == SHARD_MOVED && hops < REROUTES => moved.push(Job { request, hops: hops + 1, reply }),
+                Err(error) if error.code == crate::multi::shard::errors::SHARD_MOVED.name && hops < REROUTES => moved.push(Job { request, hops: hops + 1, reply }),
                 result => reply.send(result),
             }
         }

@@ -65,7 +65,7 @@ async fn a_split_into_stage_2_adopts_the_giver_s_tail_into_the_receiver_s_own_lo
         let mut fresh = ShardWriter::new(parts_on(&database, receiver, handoff.epoch, Arc::clone(&port) as Arc<dyn ShardPort>)).unwrap();
         let giver_log = giver_port.log();
         let refused = adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut fresh, Version(0), 1).await.unwrap_err();
-        assert_eq!(refused.code, SHARD_TAIL_OVER_U, "a copied tail past U is refused");
+        assert_eq!(refused.code, crate::multi::shard::errors::SHARD_TAIL_OVER_U.name, "a copied tail past U is refused");
         assert!(!fresh.adopted(handoff.place) && fresh.applied_through() == Version(0), "nothing was adopted");
 
         let adopted = adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut fresh, Version(0), 16 << 20)
@@ -209,7 +209,7 @@ impl HomeLog for LosingSeat {
                 if lands {
                     self.seat.append(frames).await?;
                 }
-                Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, rtdb_log::errors::LOG_UNKNOWN.name, "The append's answer was lost"))
+                Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "The append's answer was lost"))
             }
             None => self.seat.append(frames).await,
         }

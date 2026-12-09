@@ -24,14 +24,14 @@ impl HomeLog for LosesPlace {
             if self.lands {
                 self.inner.append(frames).await?;
             }
-            return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb/test-lost", "The append's answer was lost"));
+            return Err(Anomaly::from_code(super::TEST_LOST_APPEND, "The append's answer was lost"));
         }
         self.inner.append(frames).await
     }
 
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
         if !self.readable.load(Ordering::SeqCst) {
-            return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb/test-unreadable", "The log cannot be read yet"));
+            return Err(Anomaly::from_code(super::TEST_UNREADABLE, "The log cannot be read yet"));
         }
         self.inner.stream_end(shard, after).await
     }
@@ -47,7 +47,7 @@ async fn lost_place(lands: bool) -> (Database, Arc<AtomicBool>) {
     let database = Database::over(home, inner);
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let lost = database.home.place(vec![tail_of_one()], ShardId(2), 1).await.unwrap_err();
-    assert_eq!(lost.code, "rtdb/test-lost");
+    assert_eq!(lost.code, super::TEST_LOST_APPEND.name);
     (database, readable)
 }
 
@@ -105,7 +105,7 @@ impl HomeLog for LosesNext {
             if self.lands {
                 self.inner.append(frames).await?;
             }
-            return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb/test-lost", "The append's answer was lost"));
+            return Err(Anomaly::from_code(super::TEST_LOST_APPEND, "The append's answer was lost"));
         }
         self.inner.append(frames).await
     }
@@ -131,7 +131,7 @@ async fn home_s_writer_reopens_after_a_lost_append(lands: bool) {
 
     armed.store(true, Ordering::SeqCst);
     let lost = submit_one(&database.home, ShardId::HOME, HOME_EPOCH.0, first).await.unwrap_err();
-    assert_eq!(lost.code, "rtdb/test-lost");
+    assert_eq!(lost.code, super::TEST_LOST_APPEND.name);
 
     let reopened = ShardPort::reopen(database.home.as_ref(), ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH, Version(0), vec![second]).await.unwrap();
     assert_eq!(reopened.landed.iter().any(|frame| frame.version == first), lands, "a frame that landed is read, one that did not never is");
