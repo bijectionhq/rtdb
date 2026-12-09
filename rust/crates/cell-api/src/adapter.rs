@@ -1,5 +1,5 @@
-//! The typed change feed's projection of a database's touches, shared by the live feed and the sealed feed, and the
-//! refusals and seals the adapter routes share.
+//! The typed change feed's projection of a database's touches, shared by the live feed and the sealed feed; the typed
+//! read's page, shared by the live read and the sealed read; and the refusals and seals the adapter routes share.
 //!
 //! A page reads the touches after the cursor of each table an interest reads, under the table's definition: only the
 //! key ranges of the interests' places, unless an interest on the table follows every place or a place family. It finds
@@ -8,7 +8,9 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_session::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
+use rtdb_session::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterOrigin, AdapterRows, AdapterWork, TypedAnswer};
+use rtdb_value::id::TableRef;
+use tonic::Status;
 use rtdb_tx::typed::model::{Defined, Row, TableName};
 use rtdb_value::labels::LabelScope;
 
@@ -220,6 +222,107 @@ pub fn frame_sealed_exactly(
     let exact = exact.ok_or_else(unavailable)?;
     let frame = crate::protocol::seal_evidence::frame_evidence(&exact.frame).map_err(|_| unavailable())?;
     Ok((sealed_exactly(Some(exact.witness), cut)?, frame))
+}
+
+/// The cut a typed read answered at, as its page names it: its time is absent at the empty prefix.
+pub fn read_cut(database: DatabaseId, read: &AdapterRows) -> proto::Cut {
+    let position = read.cut.basis.position();
+    proto::Cut { database_id: database.to_wire(), position, time_micros: (position > 0).then_some(read.cut.system_time.0) }
+}
+
+/// A typed read's one page at `cut`: each query's answer in request order, the definition of each table the queries
+/// name, the cut's `evidence` and, when `estimate` asks for it, the read's physical work over `tables`. The live read
+/// and the sealed read build their page here, so the two answer alike.
+pub fn typed_read_page(
+    cut: proto::Cut, read: &AdapterRows, tables: &[TableRef], evidence: Option<proto::ReadCutEvidence>, estimate: bool,
+) -> Outcome<proto::ReadPage> {
+    let answers = read.answers.iter().map(answer_to_wire).collect::<Result<Vec<_>, _>>()
+        .map_err(|_| Reason::Unavailable(proto::Empty {}))?;
+    let preparation = estimate.then(|| preparation(tables, &read.work));
+    let mut defined = std::collections::BTreeSet::new();
+    let definitions = read.answers.iter()
+        .filter(|answer| defined.insert(answer.def.table.clone()))
+        .map(|answer| typed_wire::definition_to_wire(&answer.def))
+        .collect();
+    Ok(proto::ReadPage {
+        cut: Some(cut),
+        answers,
+        complete: true,
+        evidence,
+        preparation,
+        register_version: read.register.version(),
+        register_digest: bytes::Bytes::copy_from_slice(&read.register.digest()),
+        definitions,
+    })
+}
+
+/// One query's answer on the wire: its rows as one Arrow stream under the table's definition, each with its origin
+/// and, ranked, its score.
+fn answer_to_wire(answer: &TypedAnswer) -> Result<proto::Answer, Status> {
+    use proto::answer::{Answer as Wire, Groups, Rows};
+    use rtdb_tx::typed::query::Answer;
+
+    let extra = |origin: &AdapterOrigin, score| typed_rows::ReadExtra { origin: origin.position, origin_database: origin.database, score };
+    let wire = match &answer.answer {
+        Answer::Rows { rows, resume } => {
+            let (rows, extras): (Vec<_>, Vec<_>) = rows.iter().map(|(row, origin)| (row.clone(), extra(origin, None))).unzip();
+            Wire::Rows(Rows {
+                arrow_ipc: typed_rows::encode(&answer.def, &rows, Some(&extras))?,
+                resume: resume.as_ref().map(typed_wire::keyset_to_wire),
+            })
+        }
+        Answer::Count(count) => Wire::Count(*count),
+        Answer::Groups(groups) => Wire::Groups(Groups { groups: groups.iter().map(typed_wire::group_to_wire).collect() }),
+        Answer::Ranked(ranked) => {
+            let (rows, extras): (Vec<_>, Vec<_>) =
+                ranked.iter().map(|((row, origin), score)| (row.clone(), extra(origin, Some(score.0)))).unzip();
+            Wire::Ranked(Rows { arrow_ipc: typed_rows::encode(&answer.def, &rows, Some(&extras))?, resume: None })
+        }
+    };
+    Ok(proto::Answer { answer: Some(wire) })
+}
+
+/// The physical work of a read: what its seeks at the queried places decoded, exactly. A read seeks only the places its
+/// queries name, so no figure counts a row at another place, and each query may return at most the versions its seeks
+/// decoded. Both the scan and the ordered figure are that seek: no read scans a table whole.
+fn preparation(queried: &[TableRef], work: &BTreeMap<TableRef, AdapterWork>) -> proto::PhysicalReadEstimate {
+    use proto::{physical_read_estimate::{Compared, Estimate}, work_bound::Bound};
+
+    let unavailable = proto::PhysicalReadEstimate { estimate: Some(Estimate::Unavailable(proto::Empty {})) };
+    let pages = work.values().fold(0u64, |total, work| total.saturating_add(work.ordered_pages));
+    let decoded = work.values().fold(0u64, |total, work| total.saturating_add(work.ordered_versions));
+    let mut rows = 0u64;
+    for table in queried {
+        let Some(work) = work.get(table) else { return unavailable };
+        rows = rows.saturating_add(work.ordered_versions);
+    }
+    let bound = |bound| Some(proto::WorkBound { bound: Some(bound) });
+    let stored = |none_stored: bool| if none_stored { bound(Bound::Exact(0)) } else { bound(Bound::Unknown(proto::Empty {})) };
+    let memory = rtdb_session::feeds::ADAPTER_READ_BYTES;
+    let retained = |versions: u64| bound(if versions == 0 { Bound::Exact(0) } else { Bound::UpperBound(memory) });
+    let sought = proto::PhysicalWork {
+        blocks: bound(Bound::Exact(pages)),
+        versions: bound(Bound::Exact(decoded)),
+        object_requests: stored(pages == 0),
+        object_bytes: stored(pages == 0),
+        local_bytes: stored(pages == 0),
+        peer_bytes: stored(pages == 0),
+        decoded_bytes: stored(decoded == 0),
+        retained_bytes: retained(decoded),
+    };
+    let compared = Compared { scan: Some(sought.clone()), ordered: Some(sought), row_upper_bound: rows, memory_bytes: memory };
+    proto::PhysicalReadEstimate { estimate: Some(Estimate::Compared(compared)) }
+}
+
+/// The frame identity of a cut: its frame's digest, or genesis at position zero, with the writer's seal of a tip at or
+/// above it.
+pub fn cut_evidence(frame_digest: Option<[u8; 32]>, sealed: Option<proto::SealEvidence>) -> proto::ReadCutEvidence {
+    use proto::read_cut_evidence::{Anchor, Record};
+    let anchor = match frame_digest {
+        Some(digest) => Anchor::Record(Record { frame_digest: bytes::Bytes::copy_from_slice(&digest) }),
+        None => Anchor::Genesis(proto::Empty {}),
+    };
+    proto::ReadCutEvidence { anchor: Some(anchor), sealed }
 }
 
 #[cfg(test)]

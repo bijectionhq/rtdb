@@ -4,19 +4,21 @@
 //! A read call binds a catalog attachment or, through pool ingress, a pool reader; a writer call binds only a catalog
 //! attachment, the one that serves the adapter's lifecycle verbs (feed holds, erase status) and its erasures.
 
-use std::collections::BTreeMap;
 
 use futures::StreamExt;
 use std::fmt::Debug;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_cell_api::adapter::{TypedChangeSource, TypedChangesRead, frame_sealed_exactly, project_typed_changes, sealed_exactly};
+use rtdb_cell_api::adapter::{
+    TypedChangeSource, TypedChangesRead, cut_evidence, frame_sealed_exactly, project_typed_changes, read_cut, sealed_exactly,
+    typed_read_page,
+};
 use rtdb_cell_api::protocol::{
     ChangeFeedPort, DataSubmitError, verbs, DatabaseId, EraseStatus, FeedHoldRequest, FeedRead, Outcome, ReadStream,
     RowChangeResponse, SubmitResult, WriterBinding, anomaly_refusal, lower_data_submit,
     proto::{self, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
-    receipt_submit, typed_rows, typed_wire,
+    receipt_submit, typed_wire,
 };
 use rtdb_cell::database_handle::MinCut;
 use rtdb_value::coord::WriterEpoch;
@@ -24,7 +26,7 @@ use sha2::{Digest, Sha256};
 use rtdb_auth::{Coverage, Principal, Right};
 use rtdb_cell::handoff::HandToSuccessor;
 use rtdb_effects::WallClock;
-use rtdb_session::feeds::{AdapterOrigin, AdapterReadDelivery, AdapterWork, TypedAnswer};
+use rtdb_session::feeds::AdapterReadDelivery;
 use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::{AdapterLifecyclePort, Attachment};
 use rtdb_value::error::{Anomaly, Kind, NotFoundKind};
@@ -270,38 +272,16 @@ impl ReadCall {
             None => self.attachment().adapter_read(queries, request.at, read_evidence, &self.cancellation).await,
         };
         let (read, view) = read.map_err(|error| read_cut_refusal(database, request.at, &error))?;
-        let position = read.cut.basis.position();
-        let cut = proto::Cut {
-            database_id: database.to_wire(),
-            position,
-            time_micros: (position > 0).then_some(read.cut.system_time.0),
-        };
-        let answers = read.answers.iter().map(answer_to_wire).collect::<Result<Vec<_>, _>>()
-            .map_err(|_| Reason::Unavailable(proto::Empty {}))?;
+        let cut = read_cut(database, &read);
         let evidence = match read_evidence {
             AdapterReadEvidence::Exact => {
-                let seal = if position == 0 { None } else { Some(sealed_exactly(read.exact_seal, &cut)?) };
+                let seal = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
                 Some(cut_evidence(read.frame_digest, seal))
             }
             AdapterReadEvidence::Digest => Some(cut_evidence(read.frame_digest, tip_evidence(self.attachment(), &self.cancellation).await)),
             AdapterReadEvidence::None => None,
         };
-        let preparation = request.preparation_estimate.then(|| preparation(&tables, &read.work));
-        let mut defined = std::collections::BTreeSet::new();
-        let definitions = read.answers.iter()
-            .filter(|answer| defined.insert(answer.def.table.clone()))
-            .map(|answer| typed_wire::definition_to_wire(&answer.def))
-            .collect();
-        let page = proto::ReadPage {
-            cut: Some(cut),
-            answers,
-            complete: true,
-            evidence,
-            preparation,
-            register_version: read.register.version(),
-            register_digest: bytes::Bytes::copy_from_slice(&read.register.digest()),
-            definitions,
-        };
+        let page = typed_read_page(cut, &read, &tables, evidence, request.preparation_estimate)?;
         let chunks: ReadStream = Box::pin(futures::stream::iter([Ok(page)]));
         Ok(AdapterRead { chunks, delivery: view })
     }
@@ -605,75 +585,6 @@ fn feed_pin_name(principal: &Principal, hold_id: u64) -> String {
     name.update(b"\0");
     name.update(hold_id.to_be_bytes());
     name.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-/// One query's answer on the wire: its rows as one Arrow stream under the table's definition, each with its origin
-/// and, ranked, its score.
-fn answer_to_wire(answer: &TypedAnswer) -> Result<proto::Answer, Status> {
-    use proto::answer::{Answer as Wire, Groups, Rows};
-    use rtdb_tx::typed::query::Answer;
-
-    let extra = |origin: &AdapterOrigin, score| typed_rows::ReadExtra { origin: origin.position, origin_database: origin.database, score };
-    let wire = match &answer.answer {
-        Answer::Rows { rows, resume } => {
-            let (rows, extras): (Vec<_>, Vec<_>) = rows.iter().map(|(row, origin)| (row.clone(), extra(origin, None))).unzip();
-            Wire::Rows(Rows {
-                arrow_ipc: typed_rows::encode(&answer.def, &rows, Some(&extras))?,
-                resume: resume.as_ref().map(typed_wire::keyset_to_wire),
-            })
-        }
-        Answer::Count(count) => Wire::Count(*count),
-        Answer::Groups(groups) => Wire::Groups(Groups { groups: groups.iter().map(typed_wire::group_to_wire).collect() }),
-        Answer::Ranked(ranked) => {
-            let (rows, extras): (Vec<_>, Vec<_>) =
-                ranked.iter().map(|((row, origin), score)| (row.clone(), extra(origin, Some(score.0)))).unzip();
-            Wire::Ranked(Rows { arrow_ipc: typed_rows::encode(&answer.def, &rows, Some(&extras))?, resume: None })
-        }
-    };
-    Ok(proto::Answer { answer: Some(wire) })
-}
-
-/// The physical work of a read: what its seeks at the queried places decoded, exactly. A read seeks only the places its
-/// queries name, so no figure counts a row at another place, and each query may return at most the versions its seeks
-/// decoded. Both the scan and the ordered figure are that seek: no read scans a table whole.
-fn preparation(queried: &[rtdb_value::id::TableRef], work: &BTreeMap<rtdb_value::id::TableRef, AdapterWork>) -> proto::PhysicalReadEstimate {
-    use proto::{physical_read_estimate::{Compared, Estimate}, work_bound::Bound};
-
-    let unavailable = proto::PhysicalReadEstimate { estimate: Some(Estimate::Unavailable(proto::Empty {})) };
-    let pages = work.values().fold(0u64, |total, work| total.saturating_add(work.ordered_pages));
-    let decoded = work.values().fold(0u64, |total, work| total.saturating_add(work.ordered_versions));
-    let mut rows = 0u64;
-    for table in queried {
-        let Some(work) = work.get(table) else { return unavailable };
-        rows = rows.saturating_add(work.ordered_versions);
-    }
-    let bound = |bound| Some(proto::WorkBound { bound: Some(bound) });
-    let stored = |none_stored: bool| if none_stored { bound(Bound::Exact(0)) } else { bound(Bound::Unknown(proto::Empty {})) };
-    let memory = rtdb_session::feeds::ADAPTER_READ_BYTES;
-    let retained = |versions: u64| bound(if versions == 0 { Bound::Exact(0) } else { Bound::UpperBound(memory) });
-    let sought = proto::PhysicalWork {
-        blocks: bound(Bound::Exact(pages)),
-        versions: bound(Bound::Exact(decoded)),
-        object_requests: stored(pages == 0),
-        object_bytes: stored(pages == 0),
-        local_bytes: stored(pages == 0),
-        peer_bytes: stored(pages == 0),
-        decoded_bytes: stored(decoded == 0),
-        retained_bytes: retained(decoded),
-    };
-    let compared = Compared { scan: Some(sought.clone()), ordered: Some(sought), row_upper_bound: rows, memory_bytes: memory };
-    proto::PhysicalReadEstimate { estimate: Some(Estimate::Compared(compared)) }
-}
-
-/// The frame identity of a cut: its frame's digest, or genesis at position zero, with the writer's seal of a tip at or
-/// above it.
-fn cut_evidence(frame_digest: Option<[u8; 32]>, sealed: Option<proto::SealEvidence>) -> proto::ReadCutEvidence {
-    use proto::read_cut_evidence::{Anchor, Record};
-    let anchor = match frame_digest {
-        Some(digest) => Anchor::Record(Record { frame_digest: bytes::Bytes::copy_from_slice(&digest) }),
-        None => Anchor::Genesis(proto::Empty {}),
-    };
-    proto::ReadCutEvidence { anchor: Some(anchor), sealed }
 }
 
 /// The writer's seal of its committed tip, taken after the reply's cut was decided, so its batch end is at or above
