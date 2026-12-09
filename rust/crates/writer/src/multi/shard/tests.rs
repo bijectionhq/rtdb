@@ -1223,3 +1223,36 @@ async fn a_shard_s_write_with_a_not_before_waits_for_the_keepers_witnessed_lower
     assert!(admitted[0].is_ok(), "once the witnessed lower bound reaches not_before it commits: {:?}", admitted[0]);
     assert_eq!(one.head().meta.witnessed_lo(), None, "a shard writer other than home folds no witness into its fold metadata");
 }
+
+/// SHARD-v2 §3 (audit of the Mark's last grants): a released grant lowers the next Mark's listing, and its frame can
+/// never land, so a reader that passes it by is sound: home admits a frame only at a version still outstanding.
+#[tokio::test]
+async fn a_released_grant_lowers_the_next_mark_and_its_frame_is_refused_for_good() {
+    use crate::multi::shard::MarkVector;
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    database.home.set_mark_backstop(std::time::Duration::from_millis(20));
+    let port = database.port(ShardId(1)).await;
+    let batch = |frames: Vec<ShardFrame>, released: Vec<Version>| FrameBatch {
+        terms: Default::default(), shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, frames, released,
+    };
+    let first = port.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
+    port.submit(batch(vec![ShardFrame::record(first, Record::Beacon)], Vec::new())).await.unwrap().unwrap();
+    let second = port.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
+    database.home.mark_through(second).await.unwrap();
+    let listed = |database: &Database| MarkVector::of_placement(&database.home.placement()).unwrap().last_grant.get(&ShardId(1)).copied();
+    assert_eq!(listed(&database), Some(second), "granted and unwritten: listed at the grant");
+
+    assert_eq!(port.submit(batch(Vec::new(), vec![second])).await.unwrap(), None);
+    let attached = database.home.attach();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while database.home.unaccounted() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    }).await.expect("the backstop lists the release");
+    drop(attached);
+    assert_eq!(listed(&database), Some(first), "released: the next Mark lists the last frame");
+
+    let late = port.submit(batch(vec![ShardFrame::record(second, Record::Beacon)], Vec::new())).await.unwrap_err();
+    assert!(is_stale(&late), "a frame at a released version is refused, so no reader that passed it is wrong");
+}

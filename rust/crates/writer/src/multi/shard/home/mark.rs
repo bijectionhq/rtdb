@@ -49,6 +49,8 @@ struct Composed {
     /// The transactions whose owed participants it listed.
     xacts: BTreeSet<Version>,
     full: bool,
+    /// Whether the Mark leaves home listed as owing a copy (the vector then holds an `owed` entry for home).
+    home_owed: bool,
 }
 
 /// Home's ledger of the Marks it wrote (SHARD-v2 §3), under home's lock.
@@ -64,6 +66,9 @@ pub(super) struct MarkLedger {
     /// The `w` of the newest durable Mark.
     durable_w: Version,
     inflight: Option<Composed>,
+    /// Whether the vector the newest landed Mark left stands lists home as owing a copy: home's own stream decides home's
+    /// completeness, so the Mark that follows the copy lists home at version 0 and the vector owes nothing (see `compose`).
+    home_owed: bool,
     /// The live registrations of followers and feeds, by id, and when each expires.
     attached: BTreeMap<u64, Instant>,
     next_attached: u64,
@@ -87,15 +92,32 @@ impl MarkLedger {
         let full = self.since_full.is_none_or(|since| since + 1 >= MARK_FULL_EVERY);
         let entries = xacts.owed_entries(&self.listed_xacts, full);
         let listing: BTreeSet<Version> = entries.iter().map(|(v, _)| *v).collect();
+        let lists_home = entries.iter().any(|(_, grant)| grant.shard == ShardId::HOME);
         let mut grants: Vec<MarkGrant> = entries.into_iter().map(|(_, grant)| grant).collect();
         for (&shard, &version) in &vector {
             if full || self.listed.get(&shard) != Some(&version) {
                 grants.push(MarkGrant { shard, version: version.0, owed: None });
             }
         }
+        // A shard no grant of which is left, since the Mark before (each was released, and its stream holds no frame),
+        // owes nothing: the vector it was listed in would otherwise hold a reader back until the next full Mark. Release
+        // is definite (see [`last_grants`]), so the listing falls to version 0, which no reader waits on.
+        if !full {
+            grants.extend(self.listed.keys().filter(|shard| !vector.contains_key(shard))
+                .map(|&shard| MarkGrant { shard, version: 0, owed: None }));
+        }
+        // Home's own stream decides home's completeness: its frames, its Mark and its copies. A vector that lists home
+        // as owing a copy that has landed since would hold a reader that starts at a trimmed root until home writes a
+        // frame that is no Mark, so the Mark after the copy retracts the entry: home at version 0 owes nothing. A full
+        // Mark replaces the vector and needs no retraction.
+        let retract = !full && self.home_owed && !xacts.lists_owed(ShardId::HOME);
+        if retract {
+            grants.push(MarkGrant { shard: ShardId::HOME, version: 0, owed: None });
+        }
+        let home_owed = lists_home || (!full && self.home_owed && !retract);
         let mut seen = if full { BTreeSet::new() } else { self.listed_xacts.clone() };
         seen.extend(listing);
-        self.inflight = Some(Composed { w, listed: vector, xacts: seen, full });
+        self.inflight = Some(Composed { w, listed: vector, xacts: seen, full, home_owed });
         if full { LastGrant::Full(grants) } else { LastGrant::Delta(grants) }
     }
 
@@ -104,8 +126,9 @@ impl MarkLedger {
     pub(super) fn landed(&mut self, w: Version) {
         self.durable_w = self.durable_w.max(w);
         if self.inflight.as_ref().is_some_and(|inflight| inflight.w == w)
-            && let Some(Composed { listed, xacts, full, .. }) = self.inflight.take()
+            && let Some(Composed { listed, xacts, full, home_owed, .. }) = self.inflight.take()
         {
+            self.home_owed = home_owed;
             self.listed = listed;
             self.listed_xacts = xacts;
             self.since_full = Some(if full { 0 } else { self.since_full.map_or(0, |since| since + 1) });
@@ -116,12 +139,14 @@ impl MarkLedger {
     fn failed(&mut self) {
         self.inflight = None;
         self.since_full = None;
+        self.home_owed = false;
     }
 
     /// Whether a grant is unaccounted for: the vector differs from the one the newest Mark listed, or a transaction's
     /// participants were not listed yet.
     fn unaccounted(&self, vector: &BTreeMap<ShardId, Version>, xacts: &XactLedger) -> bool {
         *vector != self.listed || !xacts.owed_entries(&self.listed_xacts, false).is_empty()
+            || (self.home_owed && !xacts.lists_owed(ShardId::HOME))
     }
 
     /// The registrations still live at `now`.
@@ -134,6 +159,20 @@ impl MarkLedger {
 /// The last version granted to each shard other than home that is not a hole (SHARD-v2 §3): the last it holds a frame
 /// at, or was granted and has neither written nor released. Home's own stream is read in order from its log, so home
 /// is listed only where it owes the copy of a transaction.
+///
+/// **Releases lower a listing, and may.** A later Mark may list a lower last grant than an earlier one once a grant was
+/// released, so the vector is not monotone. That is sound because a released version can never land: every way a
+/// version leaves `outstanding` without a frame is final for it, and `admit_batch` admits a frame only at a version still
+/// in `outstanding` and above its stream's last (V1), so a slow writer's, a zombie's or a re-sent frame at a released
+/// version is refused stale whatever the reply it lost.
+///   - A refused batch releases its versions at once: nothing of it was appended or ever will be.
+///   - A version a writer declares unwritten (`FrameBatch::released`) is released when its batch is admitted, under
+///     the shard's current epoch; the writer is the stream's one appender.
+///   - A lost append keeps its versions listed (the stream's head moves to them) until the shard's log end is fixed by
+///     a takeover or a fence, and only then are they resolved: landed, or holes.
+///   - A fence (`Place` bumping the epoch) drops what the old epoch was granted: nothing of it lands after the fence (V9).
+/// A reader at `v` takes the earliest Mark with `w ≥ v`, so a lowered listing is read only by a reader the release
+/// precedes, and across a failover V9′'s registration round bars an old home's grants.
 fn last_grants(state: &HomeState) -> BTreeMap<ShardId, Version> {
     let mut vector: BTreeMap<ShardId, Version> = BTreeMap::new();
     for (&shard, &head) in &state.streams {

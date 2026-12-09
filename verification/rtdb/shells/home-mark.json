@@ -202,6 +202,54 @@
       "require": {
         "a reseated home decides a transaction its log holds no Xact for by its coordinator's stream, never by voiding it": "if\\s+coordinator\\s*!=\\s*ShardId::HOME\\s*&&\\s*!self\\.lock\\(\\)\\.own\\.readers\\.contains_key\\(&coordinator\\)\\s*\\{\\s*continue;\\s*\\}\\s*self\\.install_end\\(coordinator,\\s*u64::MAX\\)\\.await\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/mark.rs"
+      ],
+      "require": {
+        "home's own stream decides home's completeness: the Mark after home's copy retracts home's owed entry": "let\\s+retract\\s*=\\s*!full\\s*&&\\s*self\\.home_owed\\s*&&\\s*!xacts\\.lists_owed\\(ShardId::HOME\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/mark.rs"
+      ],
+      "require": {
+        "the backstop owes the Mark that retracts home's owed entry": "\\|\\|\\s*\\(self\\.home_owed\\s*&&\\s*!xacts\\.lists_owed\\(ShardId::HOME\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/mark.rs"
+      ],
+      "require": {
+        "a delta lists a shard no grant of which is left at version 0, so a stale entry never outlives its release": "self\\.listed\\.keys\\(\\)\\.filter\\(\\|shard\\|\\s*!vector\\.contains_key\\(shard\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/mark.rs"
+      ],
+      "require": {
+        "a Mark lists a shard's granted and unwritten versions (outstanding), which only a release or a fence drops": "if\\s+let\\s+Some\\(&last\\)\\s*=\\s*outstanding\\.last\\(\\)\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "a released grant's frame can never land: a frame is admitted only at a version still outstanding to its shard": "if\\s+!outstanding\\.is_some_and\\(\\|outstanding\\|\\s*outstanding\\.contains\\(&frame\\.version\\)\\)\\s*\\{\\s*return\\s+Err\\(stale\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/xacts.rs"
+      ],
+      "require": {
+        "a Mark owes a predicted participant until its copy lands, the coordinator excepted": "open\\.coordinator\\s*!=\\s*shard\\s*&&\\s*open\\.participants\\.contains\\(&shard\\)\\s*&&\\s*!open\\.copied\\.contains\\(&shard\\)"
+      }
     }
   ]
 }

@@ -133,6 +133,12 @@ impl XactLedger {
         }).collect()
     }
 
+    /// Whether a Mark lists `shard` as a predicted participant of an open transaction: it is no coordinator of it and
+    /// its copy has not landed ([`Self::owed_entries`]).
+    pub(super) fn lists_owed(&self, shard: ShardId) -> bool {
+        self.open.values().any(|open| open.coordinator != shard && open.participants.contains(&shard) && !open.copied.contains(&shard))
+    }
+
     /// The coordinators of the transactions the ledger has not decided.
     pub(super) fn undecided_coordinators(&self) -> BTreeSet<ShardId> {
         self.open.values().filter(|open| open.end.is_none()).map(|open| open.coordinator).collect()

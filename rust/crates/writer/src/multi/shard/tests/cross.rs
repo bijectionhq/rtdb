@@ -298,3 +298,37 @@ async fn a_lost_copy_that_did_not_land_is_appended_again_without_a_reseat() {
     assert_eq!(copies, 1, "home holds exactly one copy");
     assert!(database.log.frames().iter().any(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Mark { .. }))), "home settled its log's end with a Mark");
 }
+
+/// SHARD-v2 §3: home's own stream decides home's completeness. A Mark lists home as owing its copy of a transaction;
+/// once the copy landed and home went idle, the next Mark retracts the entry, so a follower that starts from a trimmed
+/// root, which keeps no frame of home's that is no Mark, is complete without home writing another frame.
+#[tokio::test]
+async fn a_follower_from_a_trimmed_root_is_complete_once_the_mark_after_home_s_copy_retracts_its_entry() {
+    use std::collections::BTreeMap;
+    use crate::multi::shard::{MarkVector, Marks};
+
+    let (database, grant) = opened().await;
+    let v = grant.version;
+    database.home.set_mark_backstop(Duration::from_millis(20));
+    database.home.xact_ready(v).await.unwrap();
+    database.home.mark_through(v).await.unwrap();
+    let owing = MarkVector::of_placement(&database.home.placement()).expect("a Mark is durable");
+    assert_eq!(owing.last_grant.get(&ShardId::HOME), Some(&v), "the Mark lists home at v while its copy is owed");
+
+    commit(&database, grant).await.unwrap().unwrap();
+    copied(&database, v).await;
+    assert!(database.home.unaccounted(), "the copy landed: the listing of home is stale until a Mark retracts it");
+    let attached = database.home.attach();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while database.home.unaccounted() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }).await.expect("the backstop writes the Mark that retracts home's entry");
+    drop(attached);
+
+    let trimmed: BTreeMap<ShardId, Version> = BTreeMap::from([(ShardId::HOME, Version(0))]);
+    let retracted = MarkVector::of_placement(&database.home.placement()).unwrap();
+    assert_eq!(retracted.last_grant.get(&ShardId::HOME), Some(&Version(0)), "home owes nothing any more");
+    assert_eq!(Marks::newest(Some(retracted)).complete_through(v, &trimmed), Some(true));
+    assert_eq!(Marks::newest(Some(owing)).complete_through(v, &trimmed), Some(false), "the stale vector holds a reader back");
+}

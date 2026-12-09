@@ -2961,6 +2961,19 @@ class ShellTests(unittest.TestCase):
              ".skip(newest_full.unwrap_or(0))", ".skip(0)"),
             ("a reseated home decides a transaction its log holds no Xact for by its coordinator's stream, never by voiding it",
              "self.install_end(coordinator, u64::MAX).await?;", "let _ = coordinator;"),
+            ("home's own stream decides home's completeness: the Mark after home's copy retracts home's owed entry",
+             "let retract = !full && self.home_owed && !xacts.lists_owed(ShardId::HOME);", "let retract = false;"),
+            ("the backstop owes the Mark that retracts home's owed entry",
+             "\n            || (self.home_owed && !xacts.lists_owed(ShardId::HOME))", ""),
+            ("a delta lists a shard no grant of which is left at version 0, so a stale entry never outlives its release",
+             "self.listed.keys().filter(|shard| !vector.contains_key(shard))", "self.listed.keys().filter(|shard| false)"),
+            ("a Mark lists a shard's granted and unwritten versions (outstanding), which only a release or a fence drops",
+             "if let Some(&last) = outstanding.last() {", "if let Some(&last) = None::<&Version> {"),
+            ("a released grant's frame can never land: a frame is admitted only at a version still outstanding to its shard",
+             "if !outstanding.is_some_and(|outstanding| outstanding.contains(&frame.version)) {", "if false {"),
+            ("a Mark owes a predicted participant until its copy lands, the coordinator excepted",
+             "open.coordinator != shard && open.participants.contains(&shard) && !open.copied.contains(&shard))",
+             "open.coordinator != shard && open.participants.contains(&shard))"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
