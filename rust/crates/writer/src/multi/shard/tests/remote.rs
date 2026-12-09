@@ -8,7 +8,7 @@ use rtdb_format::log_record::shard::{CopyKind, Share, XactOutcome};
 use uuid::Uuid;
 
 use super::*;
-use crate::multi::shard::{CallKey, DropReplies, HomeEndpoint, HomeSide, LossyHome, RemoteShardPort, Resending};
+use crate::multi::shard::{CallKey, DropReplies, HomeEndpoint, HomeSide, LossyHome, RemoteShardPort, Report, Resending};
 
 const TRANSACTION: [u8; 32] = [9; 32];
 
@@ -129,13 +129,18 @@ async fn a_cross_shard_transaction_commits_over_the_remote_port() {
 async fn a_lost_reply_to_a_grant_is_answered_again_and_takes_no_second_version() {
     let remote = staged_remote(2).await;
     let port = &remote.ports[&ShardId(1)];
-    remote.plan.drop_next("grant", 1);
+    remote.plan.drop_next("grant_batch", 1);
     let granted = port.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap();
-    assert_eq!(remote.plan.calls("grant"), 2, "the call was repeated once");
-    // The port's first keyed call is number one: its key answers the grant the port was handed, whoever asks.
-    let again = remote.endpoint.grant(CallKey { id: 1, after: 1 }, ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap();
+    assert_eq!(remote.plan.calls("grant_batch"), 2, "the call was repeated once");
+    // The key the port used, whatever number it counted to: it answers the grant the port was handed, whoever asks.
+    let keys = remote.plan.keys();
+    assert_eq!(keys.len(), 2, "the call and its repeat");
+    assert_eq!(keys[0], keys[1], "a repeat carries the key of the call");
+    let key = keys[0];
+    let again = remote.endpoint.grant(key, ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap();
     assert_eq!(again.as_ref(), Some(&granted), "the same key answers the same grant");
-    let next = remote.endpoint.grant(CallKey { id: 2, after: 2 }, ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().unwrap();
+    let fresh = CallKey { id: key.id + 1, after: key.id + 1 };
+    let next = remote.endpoint.grant(fresh, ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().unwrap();
     assert!(next.grants[0].version > granted.grants[0].version, "a new key is a new grant");
 }
 
@@ -219,8 +224,9 @@ async fn a_registration_whose_reply_was_lost_expires() {
     assert_eq!(remote.plan.calls("register"), 2);
     let leaked = kept.id - 1;
     assert_ne!(leaked, kept.id);
-    tokio::time::sleep(crate::multi::shard::ATTACH_TTL + std::time::Duration::from_millis(100)).await;
-    let renewed = port.register(Some(leaked)).await.unwrap();
+    // The lease clock is ticked past the TTL, not slept: only liveness reads it.
+    let later = std::time::Instant::now() + crate::multi::shard::ATTACH_TTL + std::time::Duration::from_millis(100);
+    let renewed = remote.endpoint.home().register_at(Some(leaked), later);
     assert_ne!(renewed.id, leaked, "the lost registration expired: its renewal is a new registration");
 }
 
@@ -240,6 +246,52 @@ async fn a_follower_port_marks_and_registers_and_owns_no_stream() {
 async fn a_database_of_one_shard_makes_no_remote_call() {
     let remote = staged_remote(1).await;
     assert!(remote.ports.is_empty());
-    assert_eq!(remote.plan.calls("grant"), 0);
+    assert_eq!(remote.plan.calls("grant_batch"), 0);
     assert!(remote.database.home.placement().own_streams().next().is_none());
+}
+
+/// A grant is one call: the reports, the hold acknowledgement and the mail ride in it, so a grant makes none of the calls
+/// they used to be.
+#[tokio::test]
+async fn a_grant_is_one_call_to_home_with_its_reports_and_mail() {
+    let remote = staged_remote(2).await;
+    let port = &remote.ports[&ShardId(1)];
+    let granted = port.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap();
+    assert!(!granted.grants.is_empty());
+    for separate in ["owed", "ack_holds", "mail", "landed", "refused", "release", "lost", "remail", "lost_mail"] {
+        assert_eq!(remote.plan.calls(separate), 0, "a grant makes no separate {separate} call");
+    }
+    assert!(remote.plan.calls("grant_batch") >= 1);
+}
+
+/// A batch repeated under its key, after home came to owe the shard mail, answers the grant it made: the version is not
+/// orphaned by the mail that arrived since.
+#[tokio::test]
+async fn a_batch_repeated_under_its_key_answers_the_grant_it_made_not_the_mail_owed_since() {
+    let remote = staged_remote(3).await;
+    let (coordinator, participant) = (ShardId(1), ShardId(2));
+    let key = CallKey { id: 70, after: 70 };
+    let first = remote.endpoint.grant_batch(key, ask(participant, 1, HOME_EPOCH), Vec::new()).await.unwrap();
+    let granted = first.granted.clone().expect("home owes the participant nothing yet");
+    // A transaction over the participant makes home owe it a hold.
+    let participants = BTreeSet::from([ShardId::HOME, coordinator, participant]);
+    remote.ports[&coordinator].grant_xact(xact_ask(coordinator, participants)).await.unwrap();
+    let again = remote.endpoint.grant_batch(key, ask(participant, 1, HOME_EPOCH), Vec::new()).await.unwrap();
+    assert_eq!(again.granted, Some(granted), "the same key answers the same grant");
+    assert!(again.mail.is_empty() && again.lost_floor.is_none());
+}
+
+/// A report carried by a batch is applied once however often the batch is repeated: a landed report repeated finds its
+/// mail settled.
+#[tokio::test]
+async fn a_report_carried_by_a_repeated_batch_is_applied_once() {
+    let remote = staged_remote(2).await;
+    let shard = ShardId(1);
+    let released = Report::Release(Vec::new());
+    for id in [80, 81] {
+        let key = CallKey { id, after: id };
+        let answer = remote.endpoint.grant_batch(key, ask(shard, 1, HOME_EPOCH), vec![released.clone(), released.clone()]).await.unwrap();
+        assert!(answer.lost_floor.is_none());
+    }
+    assert!(remote.endpoint.mail(shard).await.unwrap().is_empty());
 }

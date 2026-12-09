@@ -17,7 +17,7 @@ use std::{
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}};
 use rtdb_wire::{error_codec::encode_anomaly, shard::v1 as pb};
-use rtdb_writer::shard::{CallKey, HomeEndpoint, HomeSide, peer_lost};
+use rtdb_writer::shard::{CallKey, HomeEndpoint, HomeSide, Report, peer_lost};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tonic::{
     Request, Response, Status,
@@ -110,6 +110,25 @@ async fn grant(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::GrantReques
     role.owns(ask.shard.0)?;
     let granted = endpoint.grant(key(q.key.as_ref())?, ask).await?;
     Ok(pb::GrantReply { granted: granted.as_ref().map(codec::granted).transpose()?, error: None })
+}
+
+async fn grant_batch(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::GrantBatchRequest) -> Result<pb::GrantBatchReply> {
+    let ask = codec::grant_ask_from(q.ask.as_ref().ok_or_else(|| malformed("ask"))?)?;
+    role.owns(ask.shard.0)?;
+    let reports = codec::reports_from(&q.reports)?;
+    // A report is the shard's own: one that names a batch of another shard is refused before home applies any.
+    for report in &reports {
+        let named = match report {
+            Report::Refused(batch) => std::slice::from_ref(batch),
+            Report::Remail(batches) | Report::LostMail(batches) => batches.as_slice(),
+            Report::Landed { .. } | Report::Release(_) | Report::Lost(_) => &[][..],
+        };
+        for batch in named {
+            role.owns(batch.shard.0)?;
+        }
+    }
+    let answer = endpoint.grant_batch(key(q.key.as_ref())?, ask, reports).await?;
+    codec::batch_granted(&answer)
 }
 
 async fn grant_xact(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::XactGrantRequest) -> Result<pb::GrantReply> {
@@ -311,6 +330,7 @@ impl Service<http::Request<Body>> for ShardService {
         }
         match path.as_str() {
             paths::GRANT => call!(grant, role),
+            paths::GRANT_BATCH => call!(grant_batch, role),
             paths::GRANT_XACT => call!(grant_xact, role),
             paths::XACT_READY => call!(xact_ready),
             paths::XACT_END => call!(xact_end),

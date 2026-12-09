@@ -13,6 +13,9 @@
         "a landed copy settles the mail it names": "landed\\.contains\\(&frame\\.version\\)",
         "a lost grant is repeated with the same key": "resending\\(self\\.attempts, \\|\\| self\\.inner\\.grant\\(key, ask\\.clone\\(\\)\\)\\)",
         "a lost cross-shard grant is repeated with the same key": "resending\\(self\\.attempts, \\|\\| self\\.inner\\.grant_xact\\(key, ask\\.clone\\(\\)\\)\\)",
+        "a batch grant answers the grant already made under its key before anything else": "let remembered = self\\.remembered\\(ask\\.shard, key\\);\\s*grant_batch_over\\(self, key, ask, reports, remembered\\)",
+        "a batch grant makes its grant under its key": "granted: home\\.grant\\(key, ask\\)\\.await\\?",
+        "a lost batch grant is repeated with the same key": "resending\\(self\\.attempts, \\|\\| self\\.inner\\.grant_batch\\(key, ask\\.clone\\(\\), reports\\.clone\\(\\)\\)\\)",
         "only a lost call is repeated": "Err\\(error\\) if is_peer_lost\\(&error\\) && tried < attempts"
       }
     },
@@ -21,10 +24,27 @@
         "rust/crates/writer/src/multi/shard/own_log.rs"
       ],
       "require": {
-        "a port keys each grant under its own call number": "self\\.keyed\\(\\|key\\| home\\.grant\\(key, ask\\.clone\\(\\)\\)\\)",
+        "a port keys each batch grant under its own call number": "self\\.keyed\\(\\|key\\| home\\.grant_batch\\(key, ask\\.clone\\(\\), reports\\)\\)",
         "a port keys each cross-shard grant under its own call number": "self\\.keyed\\(\\|key\\| home\\.grant_xact\\(key, ask\\.clone\\(\\)\\)\\)",
         "a keyed call names the oldest call still in flight": "after: flying\\.first\\(\\)\\.copied\\(\\)\\.unwrap_or\\(id\\)",
         "what home was not told goes first at the port's next call": "async fn deliver\\(&self\\) -> Result<\\(\\)> \\{\\s*self\\.flush\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/client.rs"
+      ],
+      "require": {
+        "the client sends a batch grant with its call key": "pb::GrantBatchRequest \\{ key: call_of\\(key\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/service.rs"
+      ],
+      "require": {
+        "the service hands a batch grant its call key": "endpoint\\.grant_batch\\(key\\(q\\.key\\.as_ref\\(\\)\\)\\?, ask, reports\\)",
+        "a batch's reports must name the caller's own shard": "for batch in named \\{\\s*role\\.owns\\(batch\\.shard\\.0\\)\\?;"
       }
     },
     {

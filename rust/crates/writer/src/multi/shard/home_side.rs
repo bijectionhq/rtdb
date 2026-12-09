@@ -61,6 +61,73 @@ pub struct Owing {
     pub lost_floor: Option<Version>,
 }
 
+/// A notice for home that must reach it, in order, before a shard's port goes on: what landed, what was refused or
+/// released, what was lost. Home's handlers are idempotent, so a notice sent twice, as a lost reply makes it, does no
+/// harm; one not sent yet is sent first by the port's next call, or with its next grant ([`HomeSide::grant_batch`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Report {
+    Landed { frames: Vec<CommittedFrame>, released: Vec<Version> },
+    Refused(FrameBatch),
+    Release(Vec<Version>),
+    Lost(Vec<Version>),
+    Remail(Vec<FrameBatch>),
+    LostMail(Vec<FrameBatch>),
+}
+
+impl Report {
+    /// Tells `home` of `shard`'s report, by the call that carries it alone.
+    pub async fn send<H: HomeSide + ?Sized>(self, home: &H, shard: ShardId) -> Result<()> {
+        match self {
+            Self::Landed { frames, released } => home.landed(shard, frames, released).await,
+            Self::Refused(batch) => home.refused(batch).await,
+            Self::Release(versions) => home.release(shard, versions).await,
+            Self::Lost(versions) => home.lost(shard, versions).await,
+            Self::Remail(batches) => home.remail(shard, batches).await,
+            Self::LostMail(batches) => home.lost_mail(shard, batches).await,
+        }
+    }
+}
+
+/// What one [`HomeSide::grant_batch`] answers: the grant, or what the port delivers first. At most one of `granted`,
+/// `mail` and `lost_floor` is set; none means home owes nothing and granted nothing, and the port asks again.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BatchGranted {
+    pub granted: Option<Granted>,
+    /// The frames home owes the shard, in order, when it granted nothing for them.
+    pub mail: Vec<FrameBatch>,
+    /// The lowest lost append of the shard's own log, which the port resolves before it asks again.
+    pub lost_floor: Option<Version>,
+}
+
+/// The one call per shard batch (SHARD-v2 R4, group commit d44b2468a1): `reports` are applied in order, the shard's holds
+/// acknowledged, and then, unless home owes the shard something its port delivers first, the grant is made under `key`.
+/// What each step does is idempotent, and the grant is memoed under its key, so a repeated call, as a lost reply makes
+/// it, answers what the first did: `remembered` is the grant the endpoint already made for this key, which is answered
+/// before anything else is looked at, so that mail owed since cannot orphan a grant whose reply was lost.
+pub async fn grant_batch_over<H: HomeSide + ?Sized>(
+    home: &H, key: CallKey, ask: GrantAsk, reports: Vec<Report>, remembered: Option<Granted>,
+) -> Result<BatchGranted> {
+    let shard = ask.shard;
+    for report in reports {
+        report.send(home, shard).await?;
+    }
+    home.ack_holds(shard).await?;
+    if let Some(granted) = remembered {
+        return Ok(BatchGranted { granted: Some(granted), ..BatchGranted::default() });
+    }
+    let owing = home.owed(shard).await?;
+    if owing.lost_floor.is_some() {
+        return Ok(BatchGranted { lost_floor: owing.lost_floor, ..BatchGranted::default() });
+    }
+    if owing.owes {
+        let mail = home.mail(shard).await?;
+        if !mail.is_empty() {
+            return Ok(BatchGranted { mail, ..BatchGranted::default() });
+        }
+    }
+    Ok(BatchGranted { granted: home.grant(key, ask).await?, ..BatchGranted::default() })
+}
+
 /// The error of a call whose reply never arrived, or whose request was refused by the transport before home saw it. The
 /// call may or may not have run; repeating it with its key is safe.
 pub fn peer_lost(message: impl Into<String>) -> Anomaly {
@@ -76,6 +143,11 @@ pub fn is_peer_lost(error: &Anomaly) -> bool { matches!(error.kind, Kind::Unavai
 pub trait HomeSide: Send + Sync {
     /// A batch grant, or `None` when home first owes the shard something its port delivers and asks again.
     async fn grant(&self, key: CallKey, ask: GrantAsk) -> Result<Option<Granted>>;
+    /// A shard batch's whole exchange with home in one call: `reports`, the hold acknowledgement, and the grant, answered
+    /// with the mail home owes when it grants nothing ([`grant_batch_over`]). Keyed like [`HomeSide::grant`].
+    async fn grant_batch(&self, key: CallKey, ask: GrantAsk, reports: Vec<Report>) -> Result<BatchGranted> {
+        grant_batch_over(self, key, ask, reports, None).await
+    }
     /// A cross-shard transaction's framed grant `(v, v + 1)` (X1).
     async fn grant_xact(&self, key: CallKey, ask: XactAsk) -> Result<Option<Granted>>;
     async fn xact_ready(&self, v: Version) -> Result<()>;
@@ -257,6 +329,12 @@ impl HomeEndpoint {
         Arc::clone(memo.entry(key.id).or_default())
     }
 
+    /// The grant already made under `key` for `shard`, if the endpoint holds it.
+    fn remembered(&self, shard: ShardId, key: CallKey) -> Option<Granted> {
+        let ledger = self.ledger();
+        ledger.grants.get(&shard)?.get(&key.id)?.get().cloned().flatten()
+    }
+
     /// Takes from `pending` the batches of `settled` that are still pending, in `settled`'s order.
     fn pending_of(&self, shard: ShardId, settled: Vec<FrameBatch>) -> Vec<FrameBatch> {
         let mut ledger = self.ledger();
@@ -277,6 +355,11 @@ impl HomeSide for HomeEndpoint {
     async fn grant(&self, key: CallKey, ask: GrantAsk) -> Result<Option<Granted>> {
         let cell = self.cell(ask.shard, key);
         cell.get_or_try_init(|| self.local.grant(key, ask)).await.cloned()
+    }
+
+    async fn grant_batch(&self, key: CallKey, ask: GrantAsk, reports: Vec<Report>) -> Result<BatchGranted> {
+        let remembered = self.remembered(ask.shard, key);
+        grant_batch_over(self, key, ask, reports, remembered).await
     }
 
     async fn grant_xact(&self, key: CallKey, ask: XactAsk) -> Result<Option<Granted>> {
@@ -414,6 +497,9 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     async fn grant(&self, key: CallKey, ask: GrantAsk) -> Result<Option<Granted>> {
         resending(self.attempts, || self.inner.grant(key, ask.clone())).await
     }
+    async fn grant_batch(&self, key: CallKey, ask: GrantAsk, reports: Vec<Report>) -> Result<BatchGranted> {
+        resending(self.attempts, || self.inner.grant_batch(key, ask.clone(), reports.clone())).await
+    }
     async fn grant_xact(&self, key: CallKey, ask: XactAsk) -> Result<Option<Granted>> {
         resending(self.attempts, || self.inner.grant_xact(key, ask.clone())).await
     }
@@ -508,6 +594,7 @@ impl ShardPort for RemoteShardPort {
 pub struct DropReplies {
     plan: Mutex<BTreeMap<&'static str, usize>>,
     calls: Mutex<BTreeMap<&'static str, usize>>,
+    keys: Mutex<Vec<CallKey>>,
 }
 
 impl DropReplies {
@@ -522,6 +609,11 @@ impl DropReplies {
     pub fn calls(&self, method: &'static str) -> usize {
         self.calls.lock().unwrap_or_else(|error| error.into_inner()).get(method).copied().unwrap_or(0)
     }
+
+    /// The keys of the keyed calls that reached the endpoint, in order, repeats included.
+    pub fn keys(&self) -> Vec<CallKey> { self.keys.lock().unwrap_or_else(|error| error.into_inner()).clone() }
+
+    fn saw(&self, key: CallKey) { self.keys.lock().unwrap_or_else(|error| error.into_inner()).push(key); }
 
     fn reply_lost(&self, method: &'static str) -> bool {
         *self.calls.lock().unwrap_or_else(|error| error.into_inner()).entry(method).or_default() += 1;
@@ -559,8 +651,16 @@ macro_rules! lossy {
 
 #[async_trait::async_trait]
 impl HomeSide for LossyHome {
-    async fn grant(&self, key: CallKey, ask: GrantAsk) -> Result<Option<Granted>> { lossy!(self, "grant", self.inner.grant(key, ask)) }
+    async fn grant(&self, key: CallKey, ask: GrantAsk) -> Result<Option<Granted>> {
+        self.plan.saw(key);
+        lossy!(self, "grant", self.inner.grant(key, ask))
+    }
+    async fn grant_batch(&self, key: CallKey, ask: GrantAsk, reports: Vec<Report>) -> Result<BatchGranted> {
+        self.plan.saw(key);
+        lossy!(self, "grant_batch", self.inner.grant_batch(key, ask, reports))
+    }
     async fn grant_xact(&self, key: CallKey, ask: XactAsk) -> Result<Option<Granted>> {
+        self.plan.saw(key);
         lossy!(self, "grant_xact", self.inner.grant_xact(key, ask))
     }
     async fn xact_ready(&self, v: Version) -> Result<()> { lossy!(self, "xact_ready", self.inner.xact_ready(v)) }

@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use super::home::{admit_terms, coordinates};
 use super::home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog};
-use super::home_side::{CallKey, HomeSide, LocalHome, is_peer_lost};
+use super::home_side::{BatchGranted, CallKey, HomeSide, LocalHome, Report, is_peer_lost};
 use super::port::{Bound, CommittedFrame, FrameBatch, Forwarded, GrantAsk, Granted, Registration, Reopened, ShardPort, StreamRound, XactAsk, stale};
 use super::xacts::XactEnd;
 use super::{FailedOver, Home, Merged, ShardWriter, StreamTail, give_back, retire, successor_node};
@@ -62,19 +62,6 @@ pub trait ShardDatabases: Send + Sync {
 /// The code of a copied adopted tail past `U` (SHARD-v1 §8 merge step 2 in stage 2): the giver flushes first, so its tail
 /// above its root is short, and the handoff is tried again.
 pub const SHARD_TAIL_OVER_U: &str = "rtdb.shard/tail-over-u";
-
-/// A notice for home that must reach it, in order, before the port goes on: what landed, what was refused or released,
-/// what was lost. Home's handlers are idempotent, so a notice sent twice, as a lost reply makes it, does no harm; one
-/// not sent yet is sent first by the port's next call.
-#[derive(Clone)]
-enum Report {
-    Landed { frames: Vec<CommittedFrame>, released: Vec<Version> },
-    Refused(FrameBatch),
-    Release(Vec<Version>),
-    Lost(Vec<Version>),
-    Remail(Vec<FrameBatch>),
-    LostMail(Vec<FrameBatch>),
-}
 
 /// The port of a shard writing its own log (stage 2).
 pub struct OwnLogPort {
@@ -174,18 +161,24 @@ impl OwnLogPort {
         let _flushing = self.flushing.lock().await;
         while let Some(report) = self.queued() {
             let home = self.home();
-            let shard = self.shard;
-            match report {
-                Report::Landed { frames, released } => home.landed(shard, frames, released).await?,
-                Report::Refused(batch) => home.refused(batch).await?,
-                Report::Release(versions) => home.release(shard, versions).await?,
-                Report::Lost(versions) => home.lost(shard, versions).await?,
-                Report::Remail(batches) => home.remail(shard, batches).await?,
-                Report::LostMail(batches) => home.lost_mail(shard, batches).await?,
-            }
+            report.send(&*home, self.shard).await?;
             locked(&self.outbox).pop_front();
         }
         Ok(())
+    }
+
+    /// One [`HomeSide::grant_batch`] under a fresh key, carrying the reports queued so far; those it carried are sent
+    /// once it answers, and stay queued if it fails.
+    async fn granting(&self, home: &Arc<dyn HomeSide>, ask: &GrantAsk) -> Result<BatchGranted> {
+        let _flushing = self.flushing.lock().await;
+        let reports: Vec<Report> = locked(&self.outbox).iter().cloned().collect();
+        let carried = reports.len();
+        let answer = self.keyed(|key| home.grant_batch(key, ask.clone(), reports)).await?;
+        let mut outbox = locked(&self.outbox);
+        for _ in 0..carried {
+            outbox.pop_front();
+        }
+        Ok(answer)
     }
 
     /// Resolves every lost append to the shard's own log, then appends the frames home owes the shard, in order (§6.8,
@@ -201,7 +194,7 @@ impl OwnLogPort {
         }
         let _appending = self.appending.lock().await;
         self.recover_held(&home).await?;
-        self.deliver_held(&home).await
+        self.deliver_held(&home, None).await
     }
 
     /// Resolves every lost append to the shard's own log, without the writer's reopen (SHARD-v1 §3,
@@ -231,11 +224,17 @@ impl OwnLogPort {
     /// port resolves it at once ([`OwnLogPort::recover_lost`]), so what did not land is owed again, and delivers what
     /// home owes then; a second loss in one call fails it, and the port's next call resolves it. A call to home that
     /// is lost leaves the mail pending at home, which hands it again once the port's reports reached it.
-    async fn deliver_held(&self, home: &Arc<dyn HomeSide>) -> Result<()> {
+    async fn deliver_held(&self, home: &Arc<dyn HomeSide>, mut first: Option<Vec<FrameBatch>>) -> Result<()> {
         let mut recovered = false;
         loop {
-            self.flush().await?;
-            let mail = home.mail(self.shard).await?;
+            // `first` is the mail a batched grant brought with its answer, after the reports it carried.
+            let mail = match first.take() {
+                Some(mail) => mail,
+                None => {
+                    self.flush().await?;
+                    home.mail(self.shard).await?
+                }
+            };
             if mail.is_empty() {
                 return Ok(());
             }
@@ -313,12 +312,22 @@ impl OwnLogPort {
 
 #[async_trait::async_trait]
 impl ShardPort for OwnLogPort {
+    /// One call to home per ask: the reports not yet sent, the hold acknowledgement and the grant travel together, and
+    /// what home owes the shard instead of a grant comes back with the answer ([`HomeSide::grant_batch`]).
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> {
         loop {
-            self.deliver().await?;
             let home = self.home();
-            if let Some(granted) = self.keyed(|key| home.grant(key, ask.clone())).await? {
+            let BatchGranted { granted, mail, lost_floor } = self.granting(&home, &ask).await?;
+            if let Some(granted) = granted {
                 return Ok(granted);
+            }
+            if lost_floor.is_some() {
+                let _appending = self.appending.lock().await;
+                self.recover_held(&home).await?;
+            }
+            if !mail.is_empty() {
+                let _appending = self.appending.lock().await;
+                self.deliver_held(&home, Some(mail)).await?;
             }
         }
     }
@@ -354,7 +363,7 @@ impl ShardPort for OwnLogPort {
         // SHARD-v2 §7: a frame the old home granted lies below the new home's beacon, which the stream's version order
         // then refuses it after: it lands before what home owes the shard, or not at all.
         if batch.home_epoch >= home.home_epoch().await? {
-            self.deliver_held(&home).await?;
+            self.deliver_held(&home, None).await?;
         }
         let shard = batch.shard;
         let versions: Vec<Version> = batch.frames.iter().map(|frame| frame.version).chain(batch.released.iter().copied()).collect();

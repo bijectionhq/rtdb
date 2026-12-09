@@ -317,15 +317,20 @@ impl Home {
     /// `held`, the id of one this caller holds, is renewed by it, which costs a map entry and no append; with `None`, or
     /// an id home does not hold (it expired, or home was reseated), a new registration is taken and its id answered.
     /// This is what [`ShardPort::register`](super::super::ShardPort::register) answers in process and over the wire.
-    pub(super) fn register_lease(self: &Arc<Self>, held: Option<u64>) -> Registration {
+    pub(super) fn register_lease(self: &Arc<Self>, held: Option<u64>) -> Registration { self.register_at(held, Instant::now()) }
+
+    /// [`Self::register_lease`] as of `now`: the lease clock is an argument, so a test ticks it without sleeping. Only
+    /// liveness reads it (which registrations still cost home a backstop Mark); no safety decision does.
+    pub fn register_at(self: &Arc<Self>, held: Option<u64>, now: Instant) -> Registration {
         let id = {
             let mut state = self.lock();
+            state.marks.live(now);
             let renewed = held.filter(|id| state.marks.attached.contains_key(id));
             let id = renewed.unwrap_or_else(|| {
                 state.marks.next_attached += 1;
                 state.marks.next_attached
             });
-            state.marks.attached.insert(id, Instant::now() + ATTACH_TTL);
+            state.marks.attached.insert(id, now + ATTACH_TTL);
             id
         };
         self.start_backstop();

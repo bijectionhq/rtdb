@@ -10,7 +10,7 @@ import "rtdb.error.v1.proto";
 //
 // Every call goes from a shard to home. Home's mail (the copies and holds it owes a participant) is pulled by Mail, so
 // no shard listens. Each call is safe under a lost reply:
-//   - Grant and GrantXact carry a Call key, and home answers a repeated key with the grant it made;
+//   - Grant, GrantBatch and GrantXact carry a Call key, and home answers a repeated key with the grant it made;
 //   - Mail hands again every batch no report settled, and a repeated report finds its batch settled;
 //   - the remaining calls are reads, set insertions keyed by version, or monotone raises.
 // A refusal home gives travels in the reply's error field with its code, so a definite refusal is never mistaken for
@@ -277,6 +277,48 @@ message ReopenedRequest {
   repeated uint64 owed = 6;
 }
 
+message Versions {
+  repeated uint64 versions = 1;
+}
+
+message Batches {
+  repeated FrameBatch batches = 1;
+}
+
+message LandedReport {
+  repeated CommittedFrame frames = 1;
+  repeated uint64 released = 2;
+}
+
+// A notice the shard owes home, carried by GrantBatch in the order the shard queued it. Each is idempotent at home.
+message Report {
+  oneof body {
+    LandedReport landed = 1;
+    FrameBatch refused = 2;
+    Versions release = 3;
+    Versions lost = 4;
+    Batches remail = 5;
+    Batches lost_mail = 6;
+  }
+}
+
+// One call per shard batch: the reports the shard owes, the hold acknowledgement and the grant. Keyed like Grant: home
+// answers a repeated key with the grant it made, before it looks at anything else. When home owes the shard its mail
+// first, granted is absent and mail carries it (the unsettled batches Mail would hand); lost_floor names the lowest lost
+// append of the shard's own log, which the shard resolves before it asks again.
+message GrantBatchRequest {
+  Call key = 1;
+  GrantAsk ask = 2;
+  repeated Report reports = 3;
+}
+
+message GrantBatchReply {
+  Granted granted = 1;
+  repeated FrameBatch mail = 2;
+  optional uint64 lost_floor = 3;
+  rtdb.error.v1.Error error = 15;
+}
+
 message Empty {}
 
 message CensusFenceReply {
@@ -295,6 +337,7 @@ message PushedAfterRequest {
 
 service ShardPort {
   rpc Grant(GrantRequest) returns (GrantReply);
+  rpc GrantBatch(GrantBatchRequest) returns (GrantBatchReply);
   rpc GrantXact(XactGrantRequest) returns (GrantReply);
   rpc XactReady(VersionRequest) returns (Done);
   rpc XactEnd(VersionRequest) returns (XactEndReply);

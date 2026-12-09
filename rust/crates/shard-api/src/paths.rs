@@ -2,6 +2,7 @@
 
 pub const SERVICE: &str = "rtdb.shard.v1.ShardPort";
 pub const GRANT: &str = "/rtdb.shard.v1.ShardPort/Grant";
+pub const GRANT_BATCH: &str = "/rtdb.shard.v1.ShardPort/GrantBatch";
 pub const GRANT_XACT: &str = "/rtdb.shard.v1.ShardPort/GrantXact";
 pub const XACT_READY: &str = "/rtdb.shard.v1.ShardPort/XactReady";
 pub const XACT_END: &str = "/rtdb.shard.v1.ShardPort/XactEnd";

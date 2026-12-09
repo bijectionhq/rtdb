@@ -264,7 +264,7 @@
         "rust/crates/writer/src/multi/shard/home/mark.rs"
       ],
       "require": {
-        "every call that names a registration extends its lease by ATTACH_TTL and appends nothing": "state\\.marks\\.attached\\.insert\\(id,\\s*Instant::now\\(\\)\\s*\\+\\s*ATTACH_TTL\\);"
+        "every call that names a registration extends its lease by ATTACH_TTL and appends nothing": "state\\.marks\\.attached\\.insert\\(id,\\s*now\\s*\\+\\s*ATTACH_TTL\\);"
       }
     },
     {

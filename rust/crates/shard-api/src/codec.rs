@@ -10,7 +10,7 @@ use rtdb_tx::system_time::{TimeReq, TimeRefusal};
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_wire::shard::v1 as pb;
 use rtdb_writer::shard::{
-    AppendTerms, Ask, CommittedFrame, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, Owing, Registration, ShardFrame,
+    AppendTerms, Ask, BatchGranted, Report, CommittedFrame, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, Owing, Registration, ShardFrame,
     ShardGrant, StreamRound, XactAsk, XactEnd,
 };
 
@@ -205,6 +205,51 @@ pub fn batch_from(wire: &pb::FrameBatch) -> Result<FrameBatch> {
 pub fn batches(batches: &[FrameBatch]) -> Result<Vec<pb::FrameBatch>> { batches.iter().map(batch).collect() }
 
 pub fn batches_from(batches: &[pb::FrameBatch]) -> Result<Vec<FrameBatch>> { batches.iter().map(batch_from).collect() }
+
+pub fn report(report: &Report) -> Result<pb::Report> {
+    use pb::report::Body;
+    let body = match report {
+        Report::Landed { frames, released } => {
+            Body::Landed(pb::LandedReport { frames: committed_all(frames)?, released: versions(released) })
+        }
+        Report::Refused(batch_) => Body::Refused(batch(batch_)?),
+        Report::Release(list) => Body::Release(pb::Versions { versions: versions(list) }),
+        Report::Lost(list) => Body::Lost(pb::Versions { versions: versions(list) }),
+        Report::Remail(list) => Body::Remail(pb::Batches { batches: batches(list)? }),
+        Report::LostMail(list) => Body::LostMail(pb::Batches { batches: batches(list)? }),
+    };
+    Ok(pb::Report { body: Some(body) })
+}
+
+pub fn report_from(wire: &pb::Report) -> Result<Report> {
+    use pb::report::Body;
+    Ok(match wire.body.as_ref().ok_or_else(|| malformed("report"))? {
+        Body::Landed(landed) => Report::Landed { frames: committed_all_from(&landed.frames)?, released: versions_from(&landed.released) },
+        Body::Refused(refused) => Report::Refused(batch_from(refused)?),
+        Body::Release(list) => Report::Release(versions_from(&list.versions)),
+        Body::Lost(list) => Report::Lost(versions_from(&list.versions)),
+        Body::Remail(list) => Report::Remail(batches_from(&list.batches)?),
+        Body::LostMail(list) => Report::LostMail(batches_from(&list.batches)?),
+    })
+}
+
+pub fn reports(list: &[Report]) -> Result<Vec<pb::Report>> { list.iter().map(report).collect() }
+
+pub fn reports_from(list: &[pb::Report]) -> Result<Vec<Report>> { list.iter().map(report_from).collect() }
+
+pub fn batch_granted(answer: &BatchGranted) -> Result<pb::GrantBatchReply> {
+    Ok(pb::GrantBatchReply {
+        granted: answer.granted.as_ref().map(granted).transpose()?, mail: batches(&answer.mail)?,
+        lost_floor: answer.lost_floor.map(|floor| floor.0), error: None,
+    })
+}
+
+pub fn batch_granted_from(wire: &pb::GrantBatchReply) -> Result<BatchGranted> {
+    Ok(BatchGranted {
+        granted: wire.granted.as_ref().map(granted_from).transpose()?, mail: batches_from(&wire.mail)?,
+        lost_floor: wire.lost_floor.map(Version),
+    })
+}
 
 pub fn round(round: StreamRound) -> pb::StreamRoundReply { pb::StreamRoundReply { head: round.head.map(|head| head.0), error: None } }
 
