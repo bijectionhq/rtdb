@@ -1,0 +1,105 @@
+import copy
+import json
+import unittest
+
+import manifest as release
+from manifest import CAPABILITIES_LABEL, LOGKEEPER_LABEL, REVISION_LABEL, canonical, check, manifest_digest
+
+REVISION = "a" * 40
+LOGKEEPER = "b" * 40
+CAPABILITIES = {"api": "rtdb.adapter.v1", "features": ["cell.pool-roots", "route.moved"]}
+
+
+def node_config(**labels):
+    base = {REVISION_LABEL: REVISION, LOGKEEPER_LABEL: LOGKEEPER, CAPABILITIES_LABEL: json.dumps(CAPABILITIES)}
+    return {"os": "linux", "architecture": "arm64", "config": {"Labels": {**base, **labels}}}
+
+
+def sample():
+    return {
+        "schema_version": 1,
+        "rtdb": {"revision": REVISION, "version": "0.1.0"},
+        "node_image": {"reference": "registry.example/rtdb@sha256:" + "c" * 64, "digest": "sha256:" + "c" * 64,
+                       "platform": "linux/arm64", "capabilities": CAPABILITIES},
+        "issuer": {"file": "rtdb-identity-issuer-0.1.0-linux-arm64.zip", "sha256": "d" * 64},
+        "modules": {"source": "git::https://github.com/bijectionhq/rtdb.git", "revision": REVISION,
+                    "cell": {"path": "aws/terraform/rtdb-cell", "tree": "e" * 40},
+                    "pool": {"path": "aws/terraform/rtdb-pool", "tree": "f" * 40}},
+        "logkeeper": {"revision": LOGKEEPER,
+                      "module": {"source": "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster", "ref": LOGKEEPER},
+                      "keeper_image": {"digest": "sha256:" + "9" * 64}},
+    }
+
+
+class ManifestTest(unittest.TestCase):
+    def test_a_manifest_is_addressed_by_the_digest_of_its_canonical_bytes(self):
+        manifest = sample()
+        reordered = json.loads(json.dumps(manifest, indent=2, sort_keys=False))
+        self.assertEqual(check(manifest), manifest_digest(reordered))
+        self.assertTrue(check(manifest).startswith("sha256:"))
+        self.assertNotIn(b" ", canonical(manifest))
+
+    def test_the_schema_refuses_a_missing_unknown_or_malformed_entry(self):
+        for mutate in [
+            lambda m: m.pop("issuer"),
+            lambda m: m.update(extra=1),
+            lambda m: m["node_image"].update(platform="linux/amd64"),
+            lambda m: m["node_image"]["capabilities"].update(api="rtdb.data.v1"),
+            lambda m: m["node_image"]["capabilities"]["features"].append("Not A Feature"),
+            lambda m: m["logkeeper"]["keeper_image"].update(digest="latest"),
+            lambda m: m["modules"]["cell"].update(path="aws/terraform/rtdb-cluster"),
+            lambda m: m.update(schema_version=2),
+        ]:
+            manifest = sample()
+            mutate(manifest)
+            with self.assertRaises(ValueError):
+                check(manifest)
+
+    def test_every_entry_comes_from_one_source_revision(self):
+        for mutate in [
+            lambda m: m["modules"].update(revision="1" * 40),
+            lambda m: m["logkeeper"]["module"].update(ref="2" * 40),
+            lambda m: m["node_image"].update(digest="sha256:" + "3" * 64),
+            lambda m: m["issuer"].update(file="rtdb-identity-issuer-0.2.0-linux-arm64.zip"),
+            lambda m: m["node_image"]["capabilities"].update(features=["route.moved", "cell.pool-roots"]),
+        ]:
+            manifest = sample()
+            mutate(manifest)
+            with self.assertRaises(ValueError):
+                check(manifest)
+
+    def test_the_node_image_must_carry_its_revisions_capabilities_label(self):
+        reference = "registry.example/rtdb@sha256:" + "c" * 64
+        image = release.node_image(reference, node_config(), REVISION, LOGKEEPER, CAPABILITIES)
+        self.assertEqual(image["capabilities"], CAPABILITIES)
+        for config in [
+            node_config(**{CAPABILITIES_LABEL: json.dumps({"api": "rtdb.adapter.v1", "features": []})}),
+            node_config(**{CAPABILITIES_LABEL: "not json"}),
+            node_config(**{REVISION_LABEL: "1" * 40}),
+            node_config(**{LOGKEEPER_LABEL: "1" * 40}),
+            {**node_config(), "architecture": "amd64"},
+        ]:
+            with self.assertRaises(ValueError):
+                release.node_image(reference, config, REVISION, LOGKEEPER, CAPABILITIES)
+        with self.assertRaises(ValueError):
+            release.node_image("registry.example/rtdb:latest", node_config(), REVISION, LOGKEEPER, CAPABILITIES)
+
+    def test_the_keeper_image_must_be_built_from_the_locked_logkeeper_revision(self):
+        index = {"linux/arm64": {"os": "linux", "architecture": "arm64", "config": {"Labels": {REVISION_LABEL: LOGKEEPER}}}}
+        self.assertEqual(release.keeper_image("sha256:" + "9" * 64, index, LOGKEEPER), {"digest": "sha256:" + "9" * 64})
+        with self.assertRaises(ValueError):
+            release.keeper_image("sha256:" + "9" * 64, index, "1" * 40)
+
+    def test_the_checked_in_capabilities_are_well_formed(self):
+        capabilities = release.declared_capabilities(release.CAPABILITIES)
+        self.assertEqual(capabilities["api"], "rtdb.adapter.v1")
+        self.assertIn("ingress.store-client-security-group", capabilities["features"])
+        self.assertIn("cell.pool-agnostic-policy", capabilities["features"])
+
+    def test_the_cell_module_composes_the_locked_logkeeper_revision(self):
+        self.assertEqual(release.composed_logkeeper_ref(release.REPOSITORY),
+                         release.locked_logkeeper_revision(release.REPOSITORY / "Cargo.lock"))
+
+
+if __name__ == "__main__":
+    unittest.main()

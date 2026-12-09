@@ -69,6 +69,50 @@ The zip holds one file at its root, `bootstrap`, the `rtdb-identity-issuer` bina
 The `issuer` job of `.github/workflows/rtdb.yml` builds it on every run; a `v<version>` tag's `release` job attaches it to that version's GitHub release once every other job of the commit has passed.
 Download the release's zip, check it against its `.sha256`, and pass its path as `issuer.filename` to `aws/terraform/rtdb-cell`.
 
+== Capabilities label
+
+`capabilities.json` declares what this source revision implements for a Store client: `{"api": "rtdb.adapter.v1", "features": [...]}`, the features sorted, unique and named `<area>.<feature>` in lowercase letters, digits and hyphens.
+`build.py` stamps it, canonical (keys sorted, no insignificant whitespace), as the node image's `io.rtdb.capabilities` label, records it in the image's `build.json` and `package.json`, and refuses an image whose label differs from the file at the archived revision.
+The commit that lands or removes a capability edits `capabilities.json` in the same commit; a consumer checks that its required features are a subset of the label.
+
+[cols="1,3"]
+|===
+| Feature | What it attests
+
+| `cell.pool-roots` | The cell deploys as one `aws/terraform/rtdb-cell` root and one `aws/terraform/rtdb-pool` root per pool, applied over the cell's `pool_contract`.
+| `cell.pool-agnostic-policy` | No cell-wide bucket policy, role policy or resource policy enumerates pools, so the cell's policies keep one size whatever the pool count.
+| `ingress.store-client-security-group` | The cell's internal ingress admits the one `store_client` security group and no address range.
+| `route.moved` | A database addressed at a pool it left is refused `Moved{pool, route_generation}`.
+|===
+
+== Release manifest
+
+Each RTDB source revision has one release manifest, addressed by its digest: `sha256:<hex>` of its canonical JSON bytes (keys sorted, no insignificant whitespace, UTF-8).
+Its schema is link:release-manifest.schema.json[`release-manifest.schema.json`] (`schema_version` 1).
+It names:
+
+* `rtdb`: the source revision and the release version;
+* `node_image`: the `rtdb` node image for `linux/arm64`, by `repository@sha256` reference and digest, with its capabilities label;
+* `issuer`: the `rtdb-identity-issuer-<version>-linux-arm64.zip` artifact and its SHA-256;
+* `modules`: the module source, the revision, and the git tree of `aws/terraform/rtdb-cell` and `aws/terraform/rtdb-pool` at it;
+* `logkeeper`: the Logkeeper revision `Cargo.lock` pins, the `logkeeper-cluster` module `rtdb-cell` composes at that same ref, and the keeper image digest built from it.
+
+`manifest.py` assembles it from a clean checkout of the revision, and checks that every entry comes from that one revision: the node image's `org.opencontainers.image.revision` and `io.rtdb.logkeeper-revision` labels, its `io.rtdb.capabilities` label against `capabilities.json`, the issuer's name against the version and its `.sha256`, the composed Logkeeper module's `ref` against `Cargo.lock`, and the keeper image's revision label against the same.
+It writes `rtdb-release-manifest-<hex>.json` and prints the digest; assembling it publishes nothing.
+
+[source,shell]
+----
+python3 rust/release/manifest.py --version 0.1.0 \
+  --node-image "$NODE_IMAGE" --node-image-config node-image.json \
+  --issuer dist/rtdb-identity-issuer-0.1.0-linux-arm64.zip \
+  --keeper-image-digest "$KEEPER_DIGEST" --keeper-image-config keeper-image.json \
+  --output build/release/manifest
+----
+
+Each `--…-config` is `docker buildx imagetools inspect REF --format '{{json .Image}}'` of that image.
+The `release-manifest` job of `.github/workflows/rtdb.yml`, dispatched on a `v<version>` tag with `node_image` and `keeper_image`, runs the same after the tag's `release` job has attached the issuer, and attaches the manifest to that release.
+A consumer pins the manifest's digest, accepts the manifest, checks that each component it deploys matches its digest, and checks that the capabilities label covers its required features; nothing else.
+
 == Multi configuration
 
 Run `/usr/local/bin/rtdb run --config FILE`; the configuration document's `deployment` section names the cloud the process runs on and its `process` section names the role (node, worker, ingress or control) with that role's settings; `rtdb --help` lists every command and flag.

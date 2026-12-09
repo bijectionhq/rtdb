@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Assemble and check the release manifest of one RTDB source revision, addressed by its digest (round 28 G5).
+
+The manifest names, for one clean source revision: the node image with its `io.rtdb.capabilities` label, the identity
+issuer artifact, the Terraform module revision (`aws/terraform/rtdb-cell`, `aws/terraform/rtdb-pool`), and the
+Logkeeper module and keeper image that `rtdb-cell` composes. Its schema is `release-manifest.schema.json`; its digest
+is the SHA-256 of its canonical JSON bytes. Assembling it publishes nothing.
+"""
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from build import declared_capabilities, locked_logkeeper_revision
+from release_support import REPOSITORY, digest, git
+
+SCHEMA = HERE / "release-manifest.schema.json"
+CAPABILITIES = HERE / "capabilities.json"
+CAPABILITIES_LABEL = "io.rtdb.capabilities"
+REVISION_LABEL = "org.opencontainers.image.revision"
+LOGKEEPER_LABEL = "io.rtdb.logkeeper-revision"
+PLATFORM = "linux/arm64"
+RTDB_MODULES = "git::https://github.com/bijectionhq/rtdb.git"
+MODULES = {"cell": "aws/terraform/rtdb-cell", "pool": "aws/terraform/rtdb-pool"}
+LOGKEEPER_MODULE = "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster"
+
+
+def canonical(value):
+    """The bytes a manifest's digest covers: keys sorted, no insignificant whitespace, UTF-8."""
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+
+
+def manifest_digest(manifest):
+    return "sha256:" + hashlib.sha256(canonical(manifest)).hexdigest()
+
+
+def conforms(value, schema, root, path="$"):
+    """Check `value` against the subset of JSON Schema the manifest schema uses; raise ValueError on the first breach."""
+    if "$ref" in schema:
+        name = schema["$ref"].removeprefix("#/$defs/")
+        return conforms(value, root["$defs"][name], root, path)
+    if "const" in schema and value != schema["const"]:
+        raise ValueError(f"{path} must be {schema['const']!r}")
+    if "enum" in schema and value not in schema["enum"]:
+        raise ValueError(f"{path} must be one of {schema['enum']}")
+    kind = schema.get("type")
+    if kind == "object":
+        if not isinstance(value, dict):
+            raise ValueError(f"{path} must be an object")
+        missing = [key for key in schema.get("required", []) if key not in value]
+        if missing:
+            raise ValueError(f"{path} lacks {missing}")
+        properties = schema.get("properties", {})
+        if schema.get("additionalProperties") is False and set(value) - set(properties):
+            raise ValueError(f"{path} has unknown {sorted(set(value) - set(properties))}")
+        for key, item in value.items():
+            conforms(item, properties[key], root, f"{path}.{key}")
+    elif kind == "array":
+        if not isinstance(value, list):
+            raise ValueError(f"{path} must be an array")
+        if schema.get("uniqueItems") and len({json.dumps(item, sort_keys=True) for item in value}) != len(value):
+            raise ValueError(f"{path} repeats an item")
+        for index, item in enumerate(value):
+            conforms(item, schema.get("items", {}), root, f"{path}[{index}]")
+    elif kind == "string":
+        if not isinstance(value, str):
+            raise ValueError(f"{path} must be a string")
+    if "pattern" in schema and not re.search(schema["pattern"], value):
+        raise ValueError(f"{path} does not match {schema['pattern']}")
+
+
+def check(manifest, schema=None):
+    """Check a manifest against the checked-in schema and its cross-entry rules; return its digest."""
+    schema = schema if schema is not None else json.loads(SCHEMA.read_text())
+    conforms(manifest, schema, schema)
+    revision = manifest["rtdb"]["revision"]
+    if manifest["modules"]["revision"] != revision:
+        raise ValueError("the modules come from another source revision than the manifest")
+    if (manifest["modules"]["cell"]["path"], manifest["modules"]["pool"]["path"]) != (MODULES["cell"], MODULES["pool"]):
+        raise ValueError("the manifest names the wrong module directories")
+    if manifest["logkeeper"]["module"]["ref"] != manifest["logkeeper"]["revision"]:
+        raise ValueError("the composed Logkeeper module is not at the locked Logkeeper revision")
+    if manifest["node_image"]["reference"].rsplit("@", 1)[1] != manifest["node_image"]["digest"]:
+        raise ValueError("the node image reference and digest differ")
+    if manifest["node_image"]["capabilities"]["features"] != sorted(manifest["node_image"]["capabilities"]["features"]):
+        raise ValueError("capability features must be sorted")
+    if not manifest["issuer"]["file"].startswith(f"rtdb-identity-issuer-{manifest['rtdb']['version']}-"):
+        raise ValueError("the issuer artifact is another version's")
+    return manifest_digest(manifest)
+
+
+def composed_logkeeper_ref(repository):
+    """The Logkeeper module revision `rtdb-cell` composes, from its one `source` line in keepers.tf."""
+    text = (repository / MODULES["cell"] / "keepers.tf").read_text()
+    sources = re.findall(r'^\s*source\s*=\s*"([^"]+)"', text, re.MULTILINE)
+    if len(sources) != 1:
+        raise ValueError("rtdb-cell must compose exactly one Logkeeper module")
+    match = re.fullmatch(re.escape(LOGKEEPER_MODULE) + r"\?ref=([0-9a-f]{40})", sources[0])
+    if match is None:
+        raise ValueError("rtdb-cell must compose logkeeper-cluster at a full commit ref")
+    return match[1]
+
+
+def image_labels(inspection, platform=PLATFORM):
+    """The OCI labels of an image config, as `docker buildx imagetools inspect --format '{{json .Image}}'` prints it:
+    one config, or a map from platform to config for a multi-platform index."""
+    config = inspection
+    if platform in inspection:
+        config = inspection[platform]
+    if config.get("os") is not None and f"{config['os']}/{config['architecture']}" != platform:
+        raise ValueError(f"the image is not {platform}")
+    labels = config.get("config", config.get("Config", {})).get("Labels")
+    if not isinstance(labels, dict):
+        raise ValueError("the image config carries no labels")
+    return labels
+
+
+def node_image(reference, inspection, revision, logkeeper, capabilities):
+    match = re.fullmatch(r"[^\s@]+@(sha256:[0-9a-f]{64})", reference)
+    if match is None:
+        raise ValueError("pin the node image by repository@sha256 digest")
+    labels = image_labels(inspection)
+    if labels.get(REVISION_LABEL) != revision:
+        raise ValueError("the node image was built from another source revision")
+    if labels.get(LOGKEEPER_LABEL) != logkeeper:
+        raise ValueError("the node image links another Logkeeper revision than Cargo.lock")
+    try:
+        attested = json.loads(labels.get(CAPABILITIES_LABEL))
+    except (TypeError, ValueError):
+        attested = None
+    if attested != capabilities:
+        raise ValueError("the node image's capabilities label differs from capabilities.json at its revision")
+    return {"reference": reference, "digest": match[1], "platform": PLATFORM, "capabilities": capabilities}
+
+
+def keeper_image(image_digest, inspection, logkeeper):
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", image_digest):
+        raise ValueError("give the keeper image as sha256:<digest>")
+    if image_labels(inspection).get(REVISION_LABEL) != logkeeper:
+        raise ValueError("the keeper image was built from another Logkeeper revision than Cargo.lock")
+    return {"digest": image_digest}
+
+
+def issuer(path, version):
+    path = Path(path)
+    if path.name != f"rtdb-identity-issuer-{version}-linux-arm64.zip":
+        raise ValueError("the issuer artifact is not this version's")
+    sha256 = digest(path)
+    recorded = path.with_name(path.name + ".sha256")
+    if recorded.is_file() and recorded.read_text().split()[0] != sha256:
+        raise ValueError("the issuer artifact differs from its recorded .sha256")
+    return {"file": path.name, "sha256": sha256}
+
+
+def assemble(repository, version, node_reference, node_inspection, issuer_path, keeper_digest, keeper_inspection):
+    if git(repository, "status", "--porcelain", "--untracked-files=all"):
+        raise ValueError("a release manifest requires a clean source checkout")
+    revision = git(repository, "rev-parse", "HEAD")
+    logkeeper = locked_logkeeper_revision(repository / "Cargo.lock")
+    if composed_logkeeper_ref(repository) != logkeeper:
+        raise ValueError("rtdb-cell composes another Logkeeper revision than Cargo.lock pins")
+    capabilities = declared_capabilities(repository / "rust/release/capabilities.json")
+    manifest = {
+        "schema_version": 1,
+        "rtdb": {"revision": revision, "version": version},
+        "node_image": node_image(node_reference, node_inspection, revision, logkeeper, capabilities),
+        "issuer": issuer(issuer_path, version),
+        "modules": {"source": RTDB_MODULES, "revision": revision, **{
+            name: {"path": path, "tree": git(repository, "rev-parse", f"{revision}:{path}")} for name, path in MODULES.items()
+        }},
+        "logkeeper": {
+            "revision": logkeeper,
+            "module": {"source": LOGKEEPER_MODULE, "ref": logkeeper},
+            "keeper_image": keeper_image(keeper_digest, keeper_inspection, logkeeper),
+        },
+    }
+    check(manifest)
+    return manifest
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", required=True, help="The release version, as in the issuer artifact's name")
+    parser.add_argument("--node-image", required=True, help="The pushed node image, repository@sha256:<digest>")
+    parser.add_argument("--node-image-config", type=Path, required=True,
+                        help="`docker buildx imagetools inspect --format '{{json .Image}}'` of --node-image")
+    parser.add_argument("--issuer", type=Path, required=True, help="The rtdb-identity-issuer zip, beside its .sha256")
+    parser.add_argument("--keeper-image-digest", required=True, help="The Logkeeper keeper image index digest, sha256:<digest>")
+    parser.add_argument("--keeper-image-config", type=Path, required=True,
+                        help="`docker buildx imagetools inspect --format '{{json .Image}}'` of the keeper image")
+    parser.add_argument("--output", type=Path, required=True, help="A directory that does not exist yet")
+    args = parser.parse_args()
+    manifest = assemble(
+        REPOSITORY, args.version, args.node_image, json.loads(args.node_image_config.read_text()), args.issuer,
+        args.keeper_image_digest, json.loads(args.keeper_image_config.read_text()),
+    )
+    address = manifest_digest(manifest)
+    args.output.mkdir(parents=True, exist_ok=False)
+    (args.output / f"rtdb-release-manifest-{address.removeprefix('sha256:')}.json").write_bytes(canonical(manifest))
+    print(address)
+
+
+if __name__ == "__main__":
+    main()

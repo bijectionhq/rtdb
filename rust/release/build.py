@@ -17,6 +17,17 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from release_support import REPOSITORY, Commands, digest, git, image_record, owned_cancellation, verify_native_build_info, write_json
 
+
+def declared_capabilities(path):
+    """A source revision's declared capabilities (capabilities.json): `{api, features}`, features sorted and unique."""
+    capabilities = json.loads(Path(path).read_text())
+    features = capabilities.get("features") if isinstance(capabilities, dict) else None
+    if (set(capabilities) != {"api", "features"} or capabilities["api"] != "rtdb.adapter.v1" or not isinstance(features, list)
+            or features != sorted(set(features))
+            or not all(isinstance(feature, str) and re.fullmatch(r"[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+", feature) for feature in features)):
+        raise ValueError("capabilities.json must be {api: rtdb.adapter.v1, features: sorted unique dotted names}")
+    return capabilities
+
 # The pinned reference revision the JVM selections in `matrix.json` package.
 REFERENCE = "c84f9334eb060ceb92d28ecdd4a06e6b625932fd"
 
@@ -136,15 +147,16 @@ def verify_hosted_protocol(image, compiled):
     fields = compiled.get("hosted_configuration_fields")
     if not isinstance(fields, dict) or json.loads(labels.get("io.rtdb.hosted-config-fields", "null")) != fields:
         raise ValueError("packaged multi image configuration fields differ from its executable")
-    capabilities = compiled.get("capabilities")
-    attestation = labels.get("io.rtdb.capabilities")
-    if capabilities is not None or attestation is not None:
-        try:
-            if capabilities is not None and json.loads(attestation) == capabilities:
-                return
-        except (TypeError, ValueError):
-            pass
-        raise ValueError("packaged multi image capabilities differ from its executable")
+
+
+def verify_capabilities(image, declared):
+    """The image's `io.rtdb.capabilities` label attests what its source revision declares in capabilities.json."""
+    try:
+        attested = json.loads(image.get("Config", {}).get("Labels", {}).get("io.rtdb.capabilities"))
+    except (TypeError, ValueError):
+        attested = None
+    if attested != declared:
+        raise ValueError("packaged multi image capabilities label differs from its revision's capabilities.json")
 
 
 def extract_artifacts(commands, image, engine, output):
@@ -250,7 +262,7 @@ def build(args):
     if git(REPOSITORY, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("release driver requires a clean implementation checkout")
     driver_inputs = capture_driver_inputs(REPOSITORY, [Path(__file__).resolve(), HERE / "matrix.json", HERE / "Dockerfile", HERE / "build-git/git", HERE / "multi-entrypoint.sh",
-        HERE / "release_support.py"])
+        HERE / "release_support.py", HERE / "capabilities.json"])
     input_digests = {item["path"]: item["sha256"] for item in driver_inputs["files"]}
     matrix = json.loads((HERE / "matrix.json").read_bytes())
     jvm = selected_jvm_variant(matrix, args.variant, args.platform) if args.engine == "jvm" else None
@@ -281,6 +293,7 @@ def build(args):
             if args.engine == "rust":
                 metadata["tzdb"] = retain_tzdb(source_directory, getattr(args, "tzdb", None))
                 metadata["logkeeper_revision"] = locked_logkeeper_revision(source_directory / "Cargo.lock")
+                metadata["capabilities"] = declared_capabilities(source_directory / "rust/release/capabilities.json")
             if jvm is not None:
                 metadata.update(capabilities=jvm["capabilities"], gradle_task=jvm["gradle_task"], docker_variant=jvm["docker_variant"])
             write_json(source_directory / "release-input.json", metadata)
@@ -301,7 +314,8 @@ def build(args):
                     command += ["--build-arg", "CARGO_BUILD_JOBS=" + build_jobs]
                 fields = json.loads((source_directory / "rust/crates/host/src/config/hosted-fields.json").read_text())
                 command += ["--target", "multi",
-                            "--label", "io.rtdb.hosted-config-fields=" + json.dumps(fields, separators=(",", ":"))]
+                            "--label", "io.rtdb.hosted-config-fields=" + json.dumps(fields, separators=(",", ":")),
+                            "--label", "io.rtdb.capabilities=" + json.dumps(metadata["capabilities"], sort_keys=True, separators=(",", ":"))]
             else:
                 variant = jvm["docker_variant"]
                 commands.run("reference-shadow-jar", [repository / "gradlew", "-p", repository, "--no-daemon", "--console=plain", "-PfullJdk", jvm["gradle_task"]])
@@ -338,6 +352,7 @@ def build(args):
                     metadata,
                 )
                 verify_hosted_protocol(image, compiled)
+                verify_capabilities(image, metadata["capabilities"])
             archive = output / f"rtdb-{args.engine}-{args.variant}-{expected_arch}.docker.tar"
             commands.run("save-server-image", ["docker", "image", "save", "--output", str(archive), image["Id"]])
             if git(repository, "rev-parse", "HEAD") != revision or git(repository, "status", "--porcelain", "--untracked-files=all"):

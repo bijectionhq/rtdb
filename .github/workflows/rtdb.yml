@@ -9,7 +9,18 @@ on:
     # A `v<version>` tag publishes the release artifacts (job `release`).
     tags: ['v*']
   pull_request:
+  # Dispatched on a `v<version>` tag with the node and keeper images, it assembles that release's manifest (job
+  # `release-manifest`).
   workflow_dispatch:
+    inputs:
+      node_image:
+        description: The pushed rtdb node image of this tag, repository@sha256:<digest>
+        required: false
+        type: string
+      keeper_image:
+        description: The Logkeeper keeper image at RTDB's locked Logkeeper revision, repository@sha256:<index digest>
+        required: false
+        type: string
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -120,7 +131,7 @@ jobs:
   # Attaches the tagged release's artifacts to its GitHub release, once every check of that commit has passed.
   release:
     name: Publish release artifacts
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [gate, workspace, simulation, binary, issuer, proofs]
     runs-on: ubuntu-latest
     permissions:
@@ -137,6 +148,50 @@ jobs:
           gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
             gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes "RTDB $GITHUB_REF_NAME"
           gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" dist/*
+
+  # One release manifest per source revision (round 28 G5), addressed by the SHA-256 of its canonical bytes: it names the
+  # node image with its `io.rtdb.capabilities` label, the issuer artifact the tag's `release` job attached, the module
+  # revision (`aws/terraform/rtdb-cell`, `aws/terraform/rtdb-pool`) and the Logkeeper module and keeper image the cell
+  # module composes. Schema: rust/release/release-manifest.schema.json. The runner must be able to read both images'
+  # registries. Every intermediate file stays outside the checkout, which `manifest.py` requires clean.
+  release-manifest:
+    name: Release manifest
+    if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v') && inputs.node_image != '' && inputs.keeper_image != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - name: Assemble the manifest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NODE_IMAGE: ${{ inputs.node_image }}
+          KEEPER_IMAGE: ${{ inputs.keeper_image }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          work="$RUNNER_TEMP/release-manifest"
+          mkdir -p "$work/dist"
+          issuer="rtdb-identity-issuer-${version}-linux-arm64.zip"
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir "$work/dist" --pattern "$issuer" --pattern "$issuer.sha256"
+          (cd "$work/dist" && sha256sum --check "$issuer.sha256")
+          docker buildx imagetools inspect "$NODE_IMAGE" --format '{{json .Image}}' > "$work/node-image.json"
+          docker buildx imagetools inspect "$KEEPER_IMAGE" --format '{{json .Image}}' > "$work/keeper-image.json"
+          python3 -I -B rust/release/manifest.py --version "$version" \
+            --node-image "$NODE_IMAGE" --node-image-config "$work/node-image.json" \
+            --issuer "$work/dist/$issuer" \
+            --keeper-image-digest "${KEEPER_IMAGE##*@}" --keeper-image-config "$work/keeper-image.json" \
+            --output "$work/manifest" | tee "$work/manifest.digest"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rtdb-release-manifest
+          path: ${{ runner.temp }}/release-manifest/manifest/
+          if-no-files-found: error
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "$RUNNER_TEMP"/release-manifest/manifest/*.json
 
   proofs:
     name: Proof build

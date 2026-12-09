@@ -1,0 +1,9 @@
+{
+  "api": "rtdb.adapter.v1",
+  "features": [
+    "cell.pool-agnostic-policy",
+    "cell.pool-roots",
+    "ingress.store-client-security-group",
+    "route.moved"
+  ]
+}

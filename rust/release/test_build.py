@@ -121,18 +121,26 @@ class ReleaseSelectionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release.verify_hosted_protocol(image, {**compiled, "hosted_configuration_fields": fields})
 
-    def test_multi_image_attests_only_compiled_hosted_features(self):
-        hosted = {"api": "rtdb.data.v1", "features": ["adapter.changes_many"]}
-        fields = {"query": {"spillLimitBytes": True}}
-        compiled = {"hosted_protocol": 231, "hosted_configuration_fields": fields, "capabilities": hosted}
-        labels = {"io.rtdb.hosted-protocol": "231", "io.rtdb.hosted-config-fields": json.dumps(fields),
-                  "io.rtdb.capabilities": json.dumps(hosted)}
+    def test_multi_image_attests_its_revisions_declared_capabilities(self):
+        declared = {"api": "rtdb.adapter.v1", "features": ["cell.pool-roots", "route.moved"]}
+        labels = {"io.rtdb.capabilities": json.dumps(declared, sort_keys=True, separators=(",", ":"))}
         image = {"Config": {"Labels": labels}}
-        release.verify_hosted_protocol(image, compiled)
-        for attestation in [None, "not json", json.dumps({"api": "rtdb.data.v1", "features": []})]:
+        release.verify_capabilities(image, declared)
+        for attestation in [None, "not json", json.dumps({"api": "rtdb.adapter.v1", "features": []})]:
             labels["io.rtdb.capabilities"] = attestation
             with self.assertRaises(ValueError):
-                release.verify_hosted_protocol(image, compiled)
+                release.verify_capabilities(image, declared)
+
+    def test_declared_capabilities_are_sorted_unique_dotted_features_of_the_adapter_api(self):
+        self.assertEqual(release.declared_capabilities(HERE / "capabilities.json")["api"], "rtdb.adapter.v1")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "capabilities.json"
+            for wrong in [{"api": "rtdb.data.v1", "features": []}, {"api": "rtdb.adapter.v1", "features": ["b.x", "a.x"]},
+                          {"api": "rtdb.adapter.v1", "features": ["a.x", "a.x"]}, {"api": "rtdb.adapter.v1", "features": ["Moved"]},
+                          {"api": "rtdb.adapter.v1", "features": [], "extra": 1}]:
+                path.write_text(json.dumps(wrong))
+                with self.assertRaises(ValueError):
+                    release.declared_capabilities(path)
 
     def test_base_images_require_content_digests(self):
         pinned = "registry.example/runtime:bookworm@sha256:" + "a" * 64

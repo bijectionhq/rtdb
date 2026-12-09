@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bijectionhq/rtdb/rust/release/release-manifest.schema.json",
+  "title": "RTDB release manifest",
+  "description": "One RTDB source revision's release (round 28 G5). A consumer pins it by digest: sha256 of its canonical JSON bytes (keys sorted, no insignificant whitespace, UTF-8), written `sha256:<hex>`. It names the node image with its capabilities label, the identity issuer artifact, the module revision, and the Logkeeper module and keeper image the cell module composes. rust/release/manifest.py assembles and checks it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "rtdb", "node_image", "issuer", "modules", "logkeeper"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "rtdb": {
+      "description": "The one source revision every other entry was built from.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["revision", "version"],
+      "properties": {
+        "revision": {"$ref": "#/$defs/revision"},
+        "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"}
+      }
+    },
+    "node_image": {
+      "description": "The `rtdb` image every cell and pool process runs, for Linux ARM64.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reference", "digest", "platform", "capabilities"],
+      "properties": {
+        "reference": {"type": "string", "pattern": "^[^\\s@]+@sha256:[0-9a-f]{64}$"},
+        "digest": {"$ref": "#/$defs/digest"},
+        "platform": {"const": "linux/arm64"},
+        "capabilities": {"$ref": "#/$defs/capabilities"}
+      }
+    },
+    "issuer": {
+      "description": "The cell's issuance function package, rtdb-cell `issuer.filename`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "sha256"],
+      "properties": {
+        "file": {"type": "string", "pattern": "^rtdb-identity-issuer-[0-9A-Za-z.+-]+-linux-arm64\\.zip$"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "modules": {
+      "description": "The Terraform modules at the source revision: the cell root and the pool root, with each directory's git tree.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "revision", "cell", "pool"],
+      "properties": {
+        "source": {"const": "git::https://github.com/bijectionhq/rtdb.git"},
+        "revision": {"$ref": "#/$defs/revision"},
+        "cell": {"$ref": "#/$defs/module"},
+        "pool": {"$ref": "#/$defs/module"}
+      }
+    },
+    "logkeeper": {
+      "description": "What the cell module composes: the Logkeeper revision RTDB's Cargo.lock pins, the logkeeper-cluster module at that revision, and the keeper image built from it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["revision", "module", "keeper_image"],
+      "properties": {
+        "revision": {"$ref": "#/$defs/revision"},
+        "module": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source", "ref"],
+          "properties": {
+            "source": {"const": "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster"},
+            "ref": {"$ref": "#/$defs/revision"}
+          }
+        },
+        "keeper_image": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["digest"],
+          "properties": {
+            "digest": {"$ref": "#/$defs/digest"}
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "revision": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "module": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "tree"],
+      "properties": {
+        "path": {"enum": ["aws/terraform/rtdb-cell", "aws/terraform/rtdb-pool"]},
+        "tree": {"$ref": "#/$defs/revision"}
+      }
+    },
+    "capabilities": {
+      "description": "The node image's `io.rtdb.capabilities` label, equal to rust/release/capabilities.json at the source revision: the adapter API and the named features this revision implements.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["api", "features"],
+      "properties": {
+        "api": {"const": "rtdb.adapter.v1"},
+        "features": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"}
+        }
+      }
+    }
+  }
+}
