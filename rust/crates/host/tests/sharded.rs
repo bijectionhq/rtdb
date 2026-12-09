@@ -12,7 +12,7 @@ use rtdb_cell::database_handle::read_selector::ReadSelector;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_query::{CatalogSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
-use rtdb_session::connection::AutonomousTxOptions;
+use rtdb_session::session::AutonomousTxOptions;
 use rtdb_session::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::node_runtime::NodeServices;
 use rtdb_session::serving::Attachment;
@@ -409,7 +409,7 @@ async fn session_dml_spanning_four_shards_commits_as_one_cross_shard_transaction
     session_dml_spanning_shards(4).await;
 }
 
-use rtdb_session::connection::Session;
+use rtdb_session::session::Session;
 
 /// Declares `orders` placed by `customer` and splits its database into `shards` shards (none at one shard), and returns a
 /// session opened after the split and a customer placed on each shard, home's first.

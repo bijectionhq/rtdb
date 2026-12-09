@@ -13,7 +13,7 @@ use rtdb_cell::database_handle::read_selector::ReadSelector;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
-use crate::connection::{REOPEN_WAIT, Session, SessionPlacement};
+use crate::{connection::{REOPEN_WAIT, SessionPlacement}, session::Session};
 
 mod config;
 mod database;

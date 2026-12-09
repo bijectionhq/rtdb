@@ -27,7 +27,8 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::Place, timestamp
 use tokio_util::sync::CancellationToken;
 
 use super::placed_route::operation_places_in;
-use crate::connection::{ClaimedWrite, FirstAttempt, OpenWrite, QueryBasis, ResolveAttempt, RetryKey, complete_write};
+use crate::connection::{ClaimedWrite, FirstAttempt, OpenWrite, ResolveAttempt, RetryKey, complete_write};
+use crate::session::QueryBasis;
 use crate::node_runtime::Database;
 use crate::serving::Attachment;
 use crate::{QueryCapture, TransactionCapture};

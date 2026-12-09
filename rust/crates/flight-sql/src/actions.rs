@@ -4,7 +4,7 @@ use arrow_flight::{Action, Result as ActionResult, sql::{Any, ActionBeginTransac
 use arrow_schema::{DataType, Field, Schema};
 use bytes::Bytes;
 use prost::Message;
-use rtdb_session::connection::LastSubmittedTx;
+use rtdb_session::session::LastSubmittedTx;
 use tonic::{Response, Status};
 use uuid::Uuid;
 use rtdb_native_api::flight::error::{arrow, cancelled, invalid, status, unsupported};

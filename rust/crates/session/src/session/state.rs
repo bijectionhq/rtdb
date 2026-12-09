@@ -10,7 +10,7 @@ use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, TxOp}}
 use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey, TxBasis}, timestamp::Timestamp, value::Value};
-use crate::{QueryCapture, node_runtime::Database, connection::{OpenWrite, SessionPlacement, AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, TransactionSettings, TransactionStatus}};
+use crate::{QueryCapture, node_runtime::Database, connection::{OpenWrite, SessionPlacement}, session::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

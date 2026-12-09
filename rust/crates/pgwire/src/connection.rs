@@ -4,7 +4,7 @@ use std::sync::Arc;
 use rtdb_auth::{Authenticator, Method, MethodOutcome, PlainMethod};
 use rtdb_crypto::ConnectionProof;
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_session::connection::Session;
+use rtdb_session::session::Session;
 use rtdb_session::node_runtime::Node;
 use rtdb_pg_codec::PgType;
 use rtdb_value::error::{Anomaly, Code, ForbiddenKind, Kind, NotFoundKind, Result};

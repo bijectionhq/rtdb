@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_columnar::read_value;
 use rtdb_session::node_runtime::{Node, NodeServices};
-use rtdb_session::connection::Session;
+use rtdb_session::session::Session;
 use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;

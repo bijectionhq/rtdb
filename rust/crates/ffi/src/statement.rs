@@ -3,7 +3,7 @@ use tokio::sync::Mutex;
 use arrow_schema::SchemaRef;
 use rtdb_columnar::{DeclaredBatch, DeclaredSchema, FundedBatch};
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_session::{connection::{ControlExecutionOptions, ControlResult, Session, control_schema}, PreparedSql};
+use rtdb_session::{connection::{ControlExecutionOptions, ControlResult, control_schema}, session::Session, PreparedSql};
 use rtdb_plan::ControlStatement;
 use rtdb_query::{QueryCursor};
 use rtdb_session::connection::ControlArguments;
@@ -55,8 +55,8 @@ impl SessionHandle {
         self.cancellation.cancel();
         let _ = self.typed_txn.lock().finish();
         let mut session = self.state.blocking_lock();
-        let teardown = if session.state().status() != rtdb_session::connection::TransactionStatus::Idle
-            && session.state().status() != rtdb_session::connection::TransactionStatus::Closed
+        let teardown = if session.state().status() != rtdb_session::session::TransactionStatus::Idle
+            && session.state().status() != rtdb_session::session::TransactionStatus::Closed
         {
             session.state_mut().rollback()
         } else {

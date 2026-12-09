@@ -1049,7 +1049,6 @@
    "rtdb.session/database-closed",
    "rtdb.session/database-not-granted",
    "rtdb.session/discard-in-tx",
-   "rtdb.session/image-requires-idle",
    "rtdb.session/invalid-client-key",
    "rtdb.session/invalid-clock",
    "rtdb.session/invalid-copy-format",
@@ -9747,6 +9746,12 @@
     "proto.rpc rtdb.v1.Rtdb.OpenExactRead"
    ],
    "reason": "Pass N \u00a73.3 (nx-native): rtdb.v1 moved to the gRPC service rtdb.v1.Rtdb; the never-served exact-read scope RPCs, FollowerProgress and the string-feature CapabilitiesResponse/Limits are deleted (wire-only messages, no stored data)"
+  },
+  {
+   "names": [
+    "error.code rtdb.session/image-requires-idle"
+   ],
+   "reason": "nx-sessionstate: the unused designed rtdb_session::session::Session (image/restore) is replaced by the working session moved from connection; no frontend captured an image"
   }
  ]
 }

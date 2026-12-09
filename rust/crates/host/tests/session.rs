@@ -8,7 +8,7 @@ use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_format::basis::encode_tx_basis;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_plan::AccessMode;
-use rtdb_session::connection::{AccessSettings, OptionUpdate, ReadOnlySettings, ReadWriteSettings, Session, TransactionSettings, TransactionStatus};
+use rtdb_session::session::{AccessSettings, OptionUpdate, ReadOnlySettings, ReadWriteSettings, Session, TransactionSettings, TransactionStatus};
 use rtdb_session::node_runtime::NodeServices;
 use rtdb_tx::TxOp;
 use rtdb_tx::transaction_api::TransactionAuthorization;

@@ -3,7 +3,7 @@ use std::future::Future;
 use rtdb_tx::values::TxOp;
 use rtdb_value::error::Result;
 
-use crate::{QueryCapture, node_runtime::Database, connection::{FirstAttempt, PlacedWrite, QueryBasis, ClaimedWrite}};
+use crate::{QueryCapture, node_runtime::Database, connection::{FirstAttempt, PlacedWrite, ClaimedWrite}, session::QueryBasis};
 
 /// The staged write of a session and whether the client has read from it.
 pub struct OpenWrite {

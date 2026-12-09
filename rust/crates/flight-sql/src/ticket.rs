@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_session::connection::{CallerOwner, QueryBasis};
+use rtdb_session::{connection::CallerOwner, session::QueryBasis};
 use rtdb_session::portable::{PortableBinding, Sealed, SessionStateKeyring};
 use rtdb_value::{error::{Anomaly, Code, IncorrectKind, Kind}, instant_text::Instant, position::TimeBasis, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};

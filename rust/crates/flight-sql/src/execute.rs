@@ -4,7 +4,7 @@ use arrow_flight::FlightData;
 use arrow_schema::Schema;
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_session::{connection::{ControlExecutionOptions, ControlKind, ControlResult, Session, SessionControl}, PreparedSql};
+use rtdb_session::{connection::{ControlExecutionOptions, ControlKind, ControlResult, SessionControl}, session::Session, PreparedSql};
 use rtdb_session::{ResultCursor, StatementRead};
 use rtdb_session::UploadedSqlArguments;
 use rtdb_value::{error::Anomaly, logical::LogicalType};

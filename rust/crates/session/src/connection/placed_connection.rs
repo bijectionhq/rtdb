@@ -16,7 +16,7 @@ use {
 use tokio_util::sync::CancellationToken;
 
 use rtdb_auth::{Principal, Right};
-use crate::{LogQueryCapture, connection::{OpenWrite, PlacedSession, QueryBasis, Session}, QueryCapture, serving::ServingAttachment};
+use crate::{LogQueryCapture, connection::{OpenWrite, PlacedSession}, session::{QueryBasis, Session}, QueryCapture, serving::ServingAttachment};
 use crate::node_runtime::{Database, Node};
 
 /// The node's placement, clocks, and query and transaction ports used by a placed session.

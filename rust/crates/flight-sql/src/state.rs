@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::node_runtime::{Database, registry::Leased};
-use rtdb_session::connection::Session;
+use rtdb_session::session::Session;
 use rtdb_session::PreparedSql;
 use tokio_util::sync::CancellationToken;
 use tonic::Status;

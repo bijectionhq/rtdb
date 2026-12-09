@@ -33,9 +33,9 @@ pub struct RtdbCommitResult {
     pub reserved: u32,
 }
 
-impl From<rtdb_session::connection::CommitResult> for RtdbCommitResult {
-    fn from(result: rtdb_session::connection::CommitResult) -> Self {
-        use rtdb_session::connection::CommitResult;
+impl From<rtdb_session::session::CommitResult> for RtdbCommitResult {
+    fn from(result: rtdb_session::session::CommitResult) -> Self {
+        use rtdb_session::session::CommitResult;
 
         match result {
             CommitResult::NoTransaction => Self::default(),
@@ -488,7 +488,7 @@ unsafe extern "C" fn session_configure(
     error: *mut u64,
 ) -> i32 {
     use rtdb_plan::AccessMode;
-    use rtdb_session::connection::{
+    use rtdb_session::session::{
         AccessSettings, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings, TransactionStatus,
     };
     use rtdb_session::txn::TxnCharacteristics;
@@ -697,13 +697,13 @@ unsafe extern "C" fn session_action(handle: u64, operation: u64, action: u32, er
                             }
                             5 | 6 => {
                                 let mode = if action == 5 {
-                                    rtdb_session::connection::CommitMode::Sync
+                                    rtdb_session::session::CommitMode::Sync
                                 } else {
-                                    rtdb_session::connection::CommitMode::Async
+                                    rtdb_session::session::CommitMode::Async
                                 };
                                 let result = state.state_mut().commit_tx(Some(mode)).await?;
                                 let _ = session_handle.typed_txn.lock().finish();
-                                if let rtdb_session::connection::CommitResult::Executed(result) = result {
+                                if let rtdb_session::session::CommitResult::Executed(result) = result {
                                     if let Some(error) = result.error() {
                                         return Err(error.clone());
                                     }
@@ -727,7 +727,7 @@ unsafe extern "C" fn session_action(handle: u64, operation: u64, action: u32, er
 unsafe extern "C" fn session_commit_result(
     handle: u64, operation: u64, asynchronous: u32, out: *mut RtdbCommitResult, error: *mut u64,
 ) -> i32 {
-    use rtdb_session::connection::CommitMode;
+    use rtdb_session::session::CommitMode;
 
     unsafe {
         call(error, || {

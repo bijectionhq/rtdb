@@ -26,7 +26,7 @@ use rtdb_sql::DeferredStatementSyntax;
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, id::TableRef, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::{BoundSqlArguments, QueryCapture, node_runtime::Database, connection::{Session, QueryBasis}, PreparedSql, SharedPlans, StatementOptions};
+use crate::{BoundSqlArguments, QueryCapture, node_runtime::Database, session::{Session, QueryBasis}, PreparedSql, SharedPlans, StatementOptions};
 use rtdb_query_scan::ReaderScope;
 
 /// A captured statement basis shared by preparation and execution.
