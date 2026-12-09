@@ -4,6 +4,7 @@ use crate::catalog::CatalogTrie;
 use crate::snapshot::Snapshot;
 use super::{StoredEvent, StoredOperation};
 use crate::snapshot::{ReadBasis, hides_stored_event, masked_stored_event};
+use super::visible;
 use crate::catalog::Admission;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_unit_store::cache::BufferPool;
@@ -304,7 +305,7 @@ pub async fn prefetch(
                 }
                 let ranges = bounds.iter().map(|(lo, hi)| byte_range(lo, hi)).collect::<Result<Vec<_>>>()?;
                 let seeks: Vec<_> = ranges.iter().map(|range| KeySeek { range, reverse: false, wanted: None }).collect();
-                let sought = reader.seek(table, &seeks, &|_: &[StoredEvent]| true, &mut |event| charge.event(event)).await?;
+                let sought = reader.seek(table, &seeks, &|_: &[StoredEvent]| true, SeekVersions::Retained, &mut |event| charge.event(event)).await?;
                 for ((lo, hi), entries) in bounds.into_iter().zip(sought.entries) {
                     let entries = entries.into_iter().map(|(id, events)| (id_bytes(id), events)).collect();
                     set.seeks.insert((table.clone(), lo.to_vec(), hi.to_vec()), entries);
@@ -538,7 +539,9 @@ pub struct RangeSeek {
 /// The live segments are read whole; of each file only the pages whose `_id` byte bounds meet a range nominate keys, in
 /// the order of those bounds, where the range lies within one type of byte ids, and every page otherwise. A nominated key resolves, its history read from the pages whose IID bounds may hold it,
 /// once no page left unread can hold a key before it; a seek stops once `wanted` of its resolved histories `count`.
-/// Every event of a resolved history is charged to `admission`.
+/// A resolved history holds the versions a read at `at` sees (`visible::VisibleHistory`): a version a newer one
+/// already read supersedes in every valid instant, or a newer erase ends, is neither held nor charged, so a key's cost
+/// follows its visible timeline, not how often it was written. Every version held is charged to `admission`.
 pub async fn seek_ranges(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
     counts: &(dyn Fn(&[StoredEvent]) -> bool + Send + Sync), admission: &mut Admission,
@@ -551,7 +554,7 @@ pub async fn seek_ranges(
     }
     let reader = Reader::new(head, storage, at, Arc::clone(admission.reservation_mut().budget()))?;
     let mut charge = Charge { admission, bytes: 0 };
-    reader.seek(table, seeks, counts, &mut |event| charge.event(event)).await
+    reader.seek(table, seeks, counts, SeekVersions::Visible, &mut |event| charge.event(event)).await
 }
 
 /// The snapshot a read at `cut` sees, the cut's position, and whether the cut is the head's.
@@ -1032,7 +1035,7 @@ impl<'a> Reader<'a> {
 
     async fn seek(
         &self, table: &TableRef, seeks: &[KeySeek<'_>], counts: &(dyn Fn(&[StoredEvent]) -> bool + Send + Sync),
-        charge: &mut ChargeEvent<'_>,
+        versions: SeekVersions, charge: &mut ChargeEvent<'_>,
     ) -> Result<RangeSeek> {
         let mut work = OrderedWork::default();
         if seeks.is_empty() { return Ok(RangeSeek { entries: Vec::new(), work }); }
@@ -1117,7 +1120,7 @@ impl<'a> Reader<'a> {
                 let mut iids = batch.iter().map(|(_, iid)| *iid).collect::<Vec<_>>();
                 iids.sort();
                 iids.dedup();
-                let mut histories = self.seek_histories(table, &tries, &mut keyed, &iids, &mut decoded, charge).await?;
+                let mut histories = self.seek_histories(table, &tries, &mut keyed, &iids, &mut decoded, versions, charge).await?;
                 for (key, iid) in batch {
                     if !resolved.insert(iid) { continue; }
                     let events = std::mem::take(&mut histories[iids.binary_search(&iid).expect("each nominee's history was read")]);
@@ -1133,28 +1136,29 @@ impl<'a> Reader<'a> {
     }
 
     /// The history of each of the sorted `iids`, newest first: from the live segments, and of each file from the pages
-    /// whose IID bounds may hold one of them. Every page decoded is recorded in `decoded` with its row count.
+    /// whose IID bounds may hold one of them, each version `versions` keeps charged to `charge`. Every page decoded is
+    /// recorded in `decoded` with its row count.
+    /// Each source offers a key's versions newest first, so a key the live index settles is read from the files without
+    /// holding or charging the versions it supersedes.
     async fn seek_histories(
         &self, table: &TableRef, tries: &[&CatalogTrie], keyed: &mut [super::page_reader::KeyedTrie], iids: &[Iid],
-        decoded: &mut BTreeMap<(usize, usize), u64>, charge: &mut ChargeEvent<'_>,
+        decoded: &mut BTreeMap<(usize, usize), u64>, versions: SeekVersions, charge: &mut ChargeEvent<'_>,
     ) -> Result<Vec<Vec<StoredEvent>>> {
         let erased = self.snapshot.lineage_erasures();
         let selected = EventSelection::Selected(iids);
-        let mut histories = vec![Vec::new(); iids.len()];
-        let mut keep = |event: StoredEvent, histories: &mut Vec<Vec<StoredEvent>>| -> Result<()> {
-            let Ok(index) = iids.binary_search(&event.iid) else { return Ok(()) };
-            // A version an erase by unit named exactly is kept as its tombstone, so that what it overlaid stays overlaid.
-            let Some(event) = masked_stored_event(erased, table, event) else { return Ok(()) };
-            if !self.admits(&event) { return Ok(()); }
-            charge(&event)?;
-            histories[index].push(event);
-            Ok(())
-        };
+        let mut histories = iids.iter().map(|_| SoughtHistory::of(versions)).collect::<Vec<_>>();
+        // A version an erase by unit named exactly is kept as its tombstone, so that what it overlaid stays overlaid.
+        let admitted = |event: StoredEvent| masked_stored_event(erased, table, event).filter(|event| self.admits(event));
         for segment in self.snapshot.iter_segments(table) {
-            for &iid in iids {
-                for located in segment.iid_sources(iid, &self.memory)? {
-                    let (_, row) = located?;
-                    keep(row.batch.view().read_event_with_put_columns(row.row, None)?, &mut histories)?;
+            for (index, &iid) in iids.iter().enumerate() {
+                let mut located = segment.iid_sources(iid, &self.memory)?.collect::<Result<Vec<_>>>()?;
+                located.sort_by(|(left, _), (right, _)| {
+                    visible::recency(right.system_from, right.position).cmp(&visible::recency(left.system_from, left.position))
+                });
+                for (header, row) in located {
+                    if !histories[index].wants(&header) { continue; }
+                    let Some(event) = admitted(row.batch.view().read_event_with_put_columns(row.row, None)?) else { continue };
+                    histories[index].offer(event, charge)?;
                 }
             }
         }
@@ -1166,13 +1170,19 @@ impl<'a> Reader<'a> {
             for page in pages {
                 let events = keyed.events(page, &self.memory, None).await?;
                 decoded.insert((trie, page), events.len() as u64);
+                let mut held = Vec::new();
                 for event in events {
-                    if !tries[trie].hides(&event.header()) { keep(event, &mut histories)?; }
+                    if tries[trie].hides(&event.header()) { continue; }
+                    let Ok(index) = iids.binary_search(&event.iid) else { continue };
+                    if let Some(event) = admitted(event) { held.push((index, event)); }
                 }
+                held.sort_by(|(_, left), (_, right)| {
+                    visible::recency(right.system_from, right.position).cmp(&visible::recency(left.system_from, left.position))
+                });
+                for (index, event) in held { histories[index].offer(event, charge)?; }
             }
         }
-        for events in &mut histories { newest_first(events); }
-        Ok(histories)
+        Ok(histories.into_iter().map(SoughtHistory::into_events).collect())
     }
 
     /// Counts without retaining rows: one pass nominates the entities with a matching version, a point read per entity decides it.
@@ -1253,8 +1263,62 @@ fn grow(reservation: &mut Arc<MemoryReservation>, bytes: usize) -> Result<()> {
 }
 
 fn newest_first(events: &mut [StoredEvent]) {
-    let order = |event: &StoredEvent| (event.system_from, event.position.map(|position| (position.transaction.0, position.ordinal)));
+    let order = |event: &StoredEvent| visible::recency(event.system_from, event.position);
     events.sort_by(|left, right| order(right).cmp(&order(left)));
+}
+
+/// Which versions of each key a seek resolves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SeekVersions {
+    /// Every version retained at the cut: a resolve's read set, which judges its claims, changes and erasures over
+    /// superseded versions too.
+    Retained,
+    /// The versions a read at the cut sees ([`visible::VisibleHistory`]).
+    Visible,
+}
+
+/// One key's history as a seek gathers it.
+enum SoughtHistory {
+    Retained(Vec<StoredEvent>),
+    Visible(visible::VisibleHistory),
+}
+
+impl SoughtHistory {
+    fn of(versions: SeekVersions) -> Self {
+        match versions {
+            SeekVersions::Retained => Self::Retained(Vec::new()),
+            SeekVersions::Visible => Self::Visible(visible::VisibleHistory::default()),
+        }
+    }
+
+    fn wants(&self, header: &rtdb_value::time::EventHeader) -> bool {
+        match self {
+            Self::Retained(_) => true,
+            Self::Visible(history) => history.wants(header),
+        }
+    }
+
+    /// Keeps `event`, charged to `charge`, where this history wants it.
+    fn offer(&mut self, event: StoredEvent, charge: &mut ChargeEvent<'_>) -> Result<()> {
+        if !self.wants(&event.header()) { return Ok(()); }
+        charge(&event)?;
+        match self {
+            Self::Retained(events) => events.push(event),
+            Self::Visible(history) => history.insert(event),
+        }
+        Ok(())
+    }
+
+    /// The history newest first.
+    fn into_events(self) -> Vec<StoredEvent> {
+        match self {
+            Self::Retained(mut events) => {
+                newest_first(&mut events);
+                events
+            }
+            Self::Visible(history) => history.into_events(),
+        }
+    }
 }
 
 /// The document an entity's newest-first `events` show at `valid_at`; an erasure ends the history below it, while a

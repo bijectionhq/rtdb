@@ -103,6 +103,15 @@ entity TypedRead {
     place_seek_answer_digest: String
     every_place_queries: Integer
     bound_to_current_writer_epoch: Boolean
+    -- Each key sought resolves to the versions visible at the cut: newest first, down to and including the first version
+    -- after which it and the newer ones cover every valid instant, or down to the newest erase.
+    -- Every older version is superseded at the cut in each valid instant, or erased, so it changes no answer.
+    -- A version a newer one already read settles out is neither decoded from the live index nor held nor charged to
+    -- the read's budget, so a key written many times costs its visible timeline, one version for a table without valid
+    -- time, not its retained history.
+    settled_versions_charged: Integer
+    visible_answer_digest: String
+    retained_answer_digest: String
 
     invariant BoundedQueries {
         -- A read with no query reads the cut alone.
@@ -112,6 +121,16 @@ entity TypedRead {
     invariant IndexSeekAnswersAsPlaceSeek {
         -- Seeking an ordered index changes what a read decodes, never what it answers.
         index_seek_answer_digest == place_seek_answer_digest
+    }
+
+    invariant VisibleVersionsAnswerAsRetainedHistory {
+        -- Holding only the visible versions changes what a read charges, never what it answers.
+        visible_answer_digest == retained_answer_digest
+    }
+
+    invariant SettledVersionsUncharged {
+        -- No version is charged once a newer version read before it has settled its key.
+        settled_versions_charged == 0
     }
 
     invariant ExpiredAndErasedReadAbsent {

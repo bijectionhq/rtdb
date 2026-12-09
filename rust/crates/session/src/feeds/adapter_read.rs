@@ -14,6 +14,10 @@
 //!
 //! The lineage's erase ledgers apply as they do to every read: an erased version reads as absent. A row whose
 //! `_expires` has passed at the cut reads as absent.
+//!
+//! Each sought key resolves to the versions visible at the cut alone (`rtdb_fold_persisted::persisted::seek_ranges`), so
+//! a point read of a key written many times costs its visible valid-time timeline, one version for a table without
+//! valid time, not its retained history.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -208,12 +212,13 @@ pub(crate) async fn read_typed_at(
                     StoredOperation::Erase => break,
                 };
                 let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
-                if let Some(stored) = stored {
+                let shown = cells::uncovered(&covered, lo, hi);
+                if let Some(stored) = stored && !shown.is_empty() {
                     let origin = match written(stored) {
                         Some(basis) => AdapterOrigin { database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position() },
                         None => AdapterOrigin { database: None, position: captured.written_at(event.system_from).await? },
                     };
-                    for (from, to) in cells::uncovered(&covered, lo, hi) {
+                    for (from, to) in shown {
                         let row = cells::row(defined, &id, Interval::from_micros(from, to)?, stored)?;
                         if row.expires.is_none_or(|expires| expires > now) {
                             table_rows.push((row, origin));

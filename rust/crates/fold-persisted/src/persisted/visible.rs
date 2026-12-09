@@ -1,0 +1,214 @@
+//! The versions of one key a read at a cut sees, gathered from a seek's sources in whatever order they offer them.
+//!
+//! Newest first, a key's history at the cut is seen down to and including the first version after which no valid
+//! instant is left that it and the newer versions do not cover, or down to its newest erase.
+//! Every older version is superseded at the cut in each valid instant, or erased, so no answer at the cut reads it: a
+//! read that keeps only these versions answers as one that keeps the whole retained history, and its cost per key
+//! follows the key's visible timeline, not the number of times the key was written.
+
+use rtdb_format::event::{StoredEvent, StoredOperation};
+use rtdb_value::time::{EventHeader, EventPosition, Interval};
+use rtdb_value::timestamp::Timestamp;
+
+/// The order of versions within one key's history: by system time, then by the position that wrote them.
+pub(super) fn recency(system_from: Timestamp, position: Option<EventPosition>) -> (Timestamp, Option<(i64, u64)>) {
+    (system_from, position.map(|position| (position.transaction.0, position.ordinal)))
+}
+
+fn header_recency(header: &EventHeader) -> (Timestamp, Option<(i64, u64)>) {
+    recency(header.system_from, header.position)
+}
+
+fn event_recency(event: &StoredEvent) -> (Timestamp, Option<(i64, u64)>) {
+    recency(event.system_from, event.position)
+}
+
+/// One key's versions a read at its cut sees, newest first. Once it holds the version that settles the key, an older
+/// version is not wanted: it is neither decoded from the live index nor charged.
+#[derive(Debug, Default)]
+pub(super) struct VisibleHistory {
+    events: Vec<StoredEvent>,
+    settled: bool,
+}
+
+impl VisibleHistory {
+    /// Whether a version with `header` could still be seen at the cut: any version while the history is unsettled, and
+    /// after, only one newer than the version that settled it.
+    pub(super) fn wants(&self, header: &EventHeader) -> bool {
+        !self.settled || self.events.last().is_none_or(|last| header_recency(header) > event_recency(last))
+    }
+
+    /// Places `event`, which [`Self::wants`], among the held versions, and drops every version it leaves superseded.
+    pub(super) fn insert(&mut self, event: StoredEvent) {
+        let order = event_recency(&event);
+        let at = self.events.partition_point(|held| event_recency(held) >= order);
+        self.events.insert(at, event);
+        self.settle();
+    }
+
+    pub(super) fn into_events(self) -> Vec<StoredEvent> {
+        self.events
+    }
+
+    /// Truncates the held versions after the first that settles the key: an erase, or the version whose valid time,
+    /// with the newer versions', covers every valid instant.
+    fn settle(&mut self) {
+        let mut covered = Vec::<(Timestamp, Timestamp)>::new();
+        for (index, event) in self.events.iter().enumerate() {
+            let settles = match event.operation {
+                StoredOperation::Erase => true,
+                StoredOperation::Put(_) | StoredOperation::Delete | StoredOperation::Redacted => {
+                    cover(&mut covered, event.valid_time);
+                    covered == [(Interval::ALL.lower(), Interval::ALL.upper())]
+                }
+            };
+            if settles {
+                self.events.truncate(index + 1);
+                self.settled = true;
+                return;
+            }
+        }
+        self.settled = false;
+    }
+}
+
+/// Merges `valid` into the disjoint, ascending intervals `covered`.
+fn cover(covered: &mut Vec<(Timestamp, Timestamp)>, valid: Interval) {
+    if valid.is_empty() { return; }
+    covered.push((valid.lower(), valid.upper()));
+    covered.sort_unstable();
+    let mut merged: Vec<(Timestamp, Timestamp)> = Vec::with_capacity(covered.len());
+    for &(start, end) in covered.iter() {
+        match merged.last_mut() {
+            Some(last) if start <= last.1 => last.1 = last.1.max(end),
+            _ => merged.push((start, end)),
+        }
+    }
+    *covered = merged;
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_value::{id::Iid, position::TxId};
+
+    use super::*;
+
+    fn event(system_from: i64, valid: (i64, i64), operation: StoredOperation) -> StoredEvent {
+        StoredEvent {
+            position: Some(EventPosition { transaction: TxId(system_from), ordinal: 0 }), origin: None, entity_key: None,
+            iid: Iid::MIN, system_from: Timestamp(system_from), commit_position: 0,
+            valid_time: Interval::from_micros(valid.0, valid.1).unwrap(), operation, recency: None,
+        }
+    }
+
+    fn put(system_from: i64, valid: (i64, i64)) -> StoredEvent {
+        event(system_from, valid, StoredOperation::Put(Default::default()))
+    }
+
+    const ALWAYS: (i64, i64) = (i64::MIN, i64::MAX);
+
+    /// What the seek returned before: every version, newest first.
+    fn retained(mut events: Vec<StoredEvent>) -> Vec<StoredEvent> {
+        events.sort_by(|left, right| event_recency(right).cmp(&event_recency(left)));
+        events
+    }
+
+    fn visible(offered: impl IntoIterator<Item = StoredEvent>) -> Vec<StoredEvent> {
+        let mut history = VisibleHistory::default();
+        for event in offered {
+            if history.wants(&event.header()) { history.insert(event); }
+        }
+        history.into_events()
+    }
+
+    fn times(events: &[StoredEvent]) -> Vec<i64> {
+        events.iter().map(|event| event.system_from.0).collect()
+    }
+
+    /// The rows the adapter answers from a newest-first history: each put's valid slices no newer version covers,
+    /// nothing below an erase, and the put visible at the cut's own instant.
+    fn answered(events: &[StoredEvent], now: i64) -> (Vec<(i64, i64, i64)>, Option<i64>) {
+        let mut covered = Vec::new();
+        let mut rows = Vec::new();
+        for event in events {
+            if let StoredOperation::Erase = event.operation { break; }
+            let mut from = event.valid_time.lower();
+            for &(start, end) in &covered {
+                if end <= from { continue; }
+                if start >= event.valid_time.upper() { break; }
+                if start > from && matches!(event.operation, StoredOperation::Put(_)) { rows.push((event.system_from.0, from.0, start.0)); }
+                from = from.max(end);
+            }
+            if from < event.valid_time.upper() && matches!(event.operation, StoredOperation::Put(_)) {
+                rows.push((event.system_from.0, from.0, event.valid_time.upper().0));
+            }
+            cover(&mut covered, event.valid_time);
+        }
+        let at = events.iter().take_while(|event| !matches!(event.operation, StoredOperation::Erase))
+            .find(|event| event.valid_time.contains(Timestamp(now)))
+            .and_then(|event| matches!(event.operation, StoredOperation::Put(_)).then_some(event.system_from.0));
+        (rows, at)
+    }
+
+    fn histories() -> Vec<Vec<StoredEvent>> {
+        let counter = (1..=500).map(|time| put(time, ALWAYS)).collect::<Vec<_>>();
+        vec![
+            counter,
+            vec![put(10, ALWAYS), event(20, ALWAYS, StoredOperation::Delete), put(30, ALWAYS)],
+            vec![put(10, ALWAYS), put(20, ALWAYS), event(30, ALWAYS, StoredOperation::Delete)],
+            vec![put(10, ALWAYS), event(20, ALWAYS, StoredOperation::Erase), put(30, ALWAYS), put(40, ALWAYS)],
+            vec![put(10, ALWAYS), put(20, ALWAYS), event(30, ALWAYS, StoredOperation::Erase)],
+            vec![put(10, ALWAYS), event(20, ALWAYS, StoredOperation::Redacted), put(30, (100, 200))],
+            vec![put(10, (0, i64::MAX)), put(20, (50, i64::MAX)), put(30, (60, 70)), put(40, (i64::MIN, 0))],
+            vec![put(10, ALWAYS), put(20, (5, 15)), event(30, (7, 9), StoredOperation::Delete), put(40, (100, i64::MAX))],
+            vec![put(10, (0, 10)), put(20, (20, 30))],
+            vec![put(10, ALWAYS), put(20, (5, 5))],
+        ]
+    }
+
+    #[test]
+    fn a_hot_key_holds_only_its_newest_version() {
+        let counter = (1..=500).map(|time| put(time, ALWAYS));
+        assert_eq!(times(&visible(counter.clone())), vec![500], "offered oldest first");
+        assert_eq!(times(&visible(counter.rev())), vec![500], "offered newest first");
+    }
+
+    #[test]
+    fn a_settled_history_wants_no_older_version() {
+        let mut history = VisibleHistory::default();
+        history.insert(put(20, ALWAYS));
+        assert!(!history.wants(&put(10, ALWAYS).header()));
+        assert!(history.wants(&put(30, (0, 1)).header()), "a newer version may change what is seen");
+        let mut erased = VisibleHistory::default();
+        erased.insert(event(20, (0, 1), StoredOperation::Erase));
+        assert!(!erased.wants(&put(10, ALWAYS).header()), "an erase ends the history");
+        let mut open = VisibleHistory::default();
+        open.insert(put(20, (0, 10)));
+        assert!(open.wants(&put(10, ALWAYS).header()), "an older version still shows outside the newer one's valid time");
+    }
+
+    #[test]
+    fn deletes_erasures_and_valid_time_answer_as_the_retained_history_in_any_offer_order() {
+        for history in histories() {
+            let whole = retained(history.clone());
+            let expected = (answered(&whole, 65), answered(&whole, -1), answered(&whole, 150));
+            let orders = [history.clone(), history.iter().rev().cloned().collect(), {
+                let mut interleaved = history.clone();
+                interleaved.rotate_left(history.len() / 2);
+                interleaved
+            }];
+            for offered in orders {
+                let kept = visible(offered);
+                assert_eq!((answered(&kept, 65), answered(&kept, -1), answered(&kept, 150)), expected, "{:?}", times(&whole));
+                assert!(times(&kept).iter().zip(times(&whole)).all(|(kept, whole)| *kept == whole), "a newest-first prefix");
+            }
+        }
+    }
+
+    #[test]
+    fn an_erase_is_kept_as_the_last_version_so_reads_still_mask_by_it() {
+        let kept = visible(vec![put(10, ALWAYS), event(20, (0, 1), StoredOperation::Erase), put(30, (0, 5))]);
+        assert_eq!(times(&kept), vec![30, 20]);
+        assert!(matches!(kept[1].operation, StoredOperation::Erase));
+    }
+}

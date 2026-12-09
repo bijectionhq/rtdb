@@ -1602,3 +1602,75 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
         (edit_counter as u128) * (1_100_000 - 950_000),
     );
 }
+
+/// A seek at the head holds each key's versions visible there, and answers as the same seek over its retained history:
+/// for a counter added to across flushed files and the live index, a deleted row, a row erased by unit and then put
+/// again, a row erased whole, and a row put once.
+#[tokio::test]
+async fn a_seek_at_the_head_holds_the_visible_versions_and_answers_as_the_retained_history() {
+    use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
+    use rtdb_fold_persisted::persisted::{KeySeek, ReadKey, seek_ranges};
+    use rtdb_tx::typed::{cells, model::Defined};
+    use rtdb_value::id::TypedRange;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = define_rows(&cell, &mut writer).await;
+    async fn apply(cell: &Cell, writer: &mut WriterCore, epoch: u64, retry: &mut u8, ops: Vec<adapter::Mutation>) {
+        *retry += 1;
+        let request = submission(cell, writer, *retry, vec![], ops);
+        let applied = submit(writer, epoch, request).await;
+        assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "{applied:?}");
+    }
+    let retry = &mut 0u8;
+    apply(&cell, &mut writer, epoch, retry, vec![put_value(b"kept", b"once"), put_value(b"gone", b"first"), put_unit(b"back", b"first", UNIT)]).await;
+    apply(&cell, &mut writer, epoch, retry, vec![put_unit(b"erased", b"only", UNIT)]).await;
+    for flush in 0..3 {
+        for _ in 0..8 {
+            apply(&cell, &mut writer, epoch, retry, vec![add(b"hot", 1, 0, 1_000, Overflow::Refuse)]).await;
+        }
+        if flush == 1 {
+            apply(&cell, &mut writer, epoch, retry, vec![delete(b"gone"), put_unit(b"back", b"second", UNIT)]).await;
+        }
+        writer.flush_writer().flush().await.unwrap().expect("the adds are persisted");
+    }
+    apply(&cell, &mut writer, epoch, retry, vec![erase_unit(UNIT)]).await;
+    apply(&cell, &mut writer, epoch, retry, vec![put_value(b"back", b"after the erase")]).await;
+    for _ in 0..8 {
+        apply(&cell, &mut writer, epoch, retry, vec![add(b"hot", 1, 0, 1_000, Overflow::Refuse)]).await;
+    }
+
+    let table = adapter_table().table_ref();
+    let head = writer.head();
+    let budget = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap();
+    let mut admission = budget.admit(0, 0).unwrap();
+    let seek = ReadKey::Seek { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
+    let retained = rtdb_fold_persisted::persisted::prefetch(&head, &writer.buffers, &BTreeSet::from([seek]), head.cut(), &mut admission)
+        .await.unwrap();
+    let retained = retained.seek(&table, &[], &[]).unwrap().to_vec();
+    let whole = TypedRange::between(&EntityId::Binary(Vec::new()), None).unwrap();
+    let mut admission = budget.admit(0, 0).unwrap();
+    let visible = seek_ranges(
+        &head, &writer.buffers, &table, head.cut(), &[KeySeek { range: &whole, reverse: false, wanted: None }],
+        &|_: &[rtdb_format::event::StoredEvent]| true, &mut admission,
+    ).await.unwrap();
+    let visible = visible.entries.into_iter().flatten().map(|(id, events)| match id {
+        EntityId::Binary(key) => (key, events),
+        other => panic!("an adapter row has a binary key, not {other:?}"),
+    }).collect::<Vec<_>>();
+
+    let defined = Defined::fresh(adapter_definition());
+    let answer = |key: &[u8], events: &[rtdb_format::event::StoredEvent]| cells::visible_rows(&defined, key, events.iter()).unwrap();
+    assert_eq!(visible.iter().map(|(key, _)| key).collect::<Vec<_>>(), retained.iter().map(|(key, _)| key).collect::<Vec<_>>());
+    for ((key, held), (_, history)) in visible.iter().zip(&retained) {
+        assert_eq!(answer(key, held), answer(key, history), "{key:?}");
+        assert!(held.len() <= history.len() && held.iter().zip(history).all(|(held, kept)| held == kept), "{key:?}: a newest-first prefix");
+    }
+    let held = |id: &[u8]| visible.iter().find(|(key, _)| *key == adapter_key(id)).map(|(_, events)| events.len());
+    let history = |id: &[u8]| retained.iter().find(|(key, _)| *key == adapter_key(id)).map(|(_, events)| events.len());
+    assert_eq!(held(b"hot"), Some(1), "a counter holds its newest version alone");
+    assert!(history(b"hot").is_some_and(|versions| versions > 1), "its retained history holds the adds not yet compacted away");
+    assert_eq!(counter_of(&writer, b"hot").await, Some(32));
+    assert_eq!(held(b"back"), Some(1), "a put after the erase is the newest version");
+}

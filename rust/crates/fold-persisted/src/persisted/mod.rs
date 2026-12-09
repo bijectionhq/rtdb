@@ -2,6 +2,7 @@ mod batch_times;
 pub mod history;
 mod page_reader;
 mod read_set;
+mod visible;
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
 
