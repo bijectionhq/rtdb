@@ -1035,13 +1035,11 @@
    "rtdb.server/private-input",
    "rtdb.server/task",
    "rtdb.session/await-tx-timeout",
-   "rtdb.session/cancelled",
    "rtdb.session/characteristics-fixed",
    "rtdb.session/commit-cancelled",
    "rtdb.session/commit-completion-unknown",
    "rtdb.session/commit-deadline-exceeded",
    "rtdb.session/commit-in-autocommit",
-   "rtdb.session/completion-unknown",
    "rtdb.session/connection-cancelled",
    "rtdb.session/copy-out-frontend",
    "rtdb.session/database-closed",
@@ -9762,6 +9760,13 @@
     "error.code rtdb.adapter/subscribe"
    ],
    "reason": "nx-adapter-2: the HeadsBackend trait's default subscribe (no subscription source) is deleted with the trait; BoundHeads, its one implementation, always has a source"
+  },
+  {
+   "names": [
+    "error.code rtdb.session/cancelled",
+    "error.code rtdb.session/completion-unknown"
+   ],
+   "reason": "nx-sessionstate-2: a session commit's undecided endings come from the Submitting loop as rtdb.session/commit-cancelled and rtdb.session/commit-completion-unknown (Pass N 3.1 N-6a)"
   }
  ]
 }

@@ -16,7 +16,16 @@ use {
 use tokio_util::sync::CancellationToken;
 
 use rtdb_auth::{Principal, Right};
-use crate::{LogQueryCapture, connection::{OpenWrite, PlacedSession}, session::{QueryBasis, Session}, QueryCapture, serving::ServingAttachment};
+use crate::{LogQueryCapture, connection::{OpenWrite, PlacedSession, SubmitClocks}, session::{QueryBasis, Session}, QueryCapture, serving::ServingAttachment};
+use crate::txn::{ClientKey, SubmissionKey, Submitting};
+
+/// What a commit submits under: its transaction's client key, if it declared one, and the statement timeout bounding
+/// its resubmissions.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct CommitKey {
+    pub(crate) key: Option<ClientKey>,
+    pub(crate) statement_timeout: Option<Duration>,
+}
 use crate::node_runtime::{Database, Node};
 
 /// The node's placement, clocks, and query and transaction ports used by a placed session.
@@ -176,14 +185,19 @@ impl Node {
     }
 
     /// Has `database`'s writer decide `operations`, resolved at one linearizable read of it, or as `open` resolved them
-    /// ([`crate::connection::submit_placed_write`]).
+    /// ([`crate::connection::submit_placed_write`]), under the transaction's client `key` or, without one, a key minted
+    /// for this call, resubmitting within `min(statement_timeout, not_after)` (Pass N §3.1).
     #[allow(clippy::too_many_arguments)]
-    async fn submit(&self, database: &str, operations: Vec<TxOp>, mut options: SubmitOptions, open: Option<OpenWrite>, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    async fn submit(&self, database: &str, operations: Vec<TxOp>, mut options: SubmitOptions, open: Option<OpenWrite>, commit: CommitKey, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.admit(database, Right::Write, principal, cancellation).await?;
         let database = self.writable_database(database, placement)?;
         options.user = principal.user_id().map(str::to_owned);
         options.default_tz = rtdb_lang::normalize_timezone(&options.default_tz)?;
-        let result = crate::connection::submit_placed_write(&database, operations, options, open, || self.now(), cancellation).await?;
+        let now = self.now();
+        let submitting = Submitting::new(SubmissionKey::for_commit(commit.key, now, commit.statement_timeout), now, commit.statement_timeout);
+        let monotonic = self.monotonic();
+        let clocks = SubmitClocks { wall: self.clock().as_ref(), monotonic: monotonic.as_ref() };
+        let result = crate::connection::submit_placed_write(&database, operations, options, open, submitting, clocks, || self.now(), cancellation).await?;
         Ok(SubmittedTx { tx_id: result.tx_key().tx_id, placed_receipt: None, settled: Some(result) })
     }
 
@@ -339,17 +353,17 @@ impl SessionPlacement {
         if token.is_some() { self.node.attached_database(database, Some(&self.placement()))?; }
         Ok(())
     }
-    pub(crate) async fn submit_scheduled(&self, database: &str, operations: Vec<TxOp>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.node.submit(database, operations, options, None, self.identity.as_ref(), Some(&self.placement()), cancellation).await
+    pub(crate) async fn submit_scheduled(&self, database: &str, operations: Vec<TxOp>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+        self.node.submit(database, operations, options, None, commit, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
-    pub(crate) async fn submit_scheduled_async(&self, database: &str, operations: Vec<TxOp>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.node.submit(database, operations, options, None, self.identity.as_ref(), Some(&self.placement()), cancellation).await
+    pub(crate) async fn submit_scheduled_async(&self, database: &str, operations: Vec<TxOp>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+        self.node.submit(database, operations, options, None, commit, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
     pub(crate) async fn open_transaction(&self, database: &str, options: SubmitOptions, cancellation: &CancellationToken) -> Result<OpenWrite> {
         self.node.open_write(database, options, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
-    pub(crate) async fn commit_transaction(&self, database: &str, open: OpenWrite, operations: Vec<TxOp>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.node.submit(database, operations, options, Some(open), self.identity.as_ref(), Some(&self.placement()), cancellation).await
+    pub(crate) async fn commit_transaction(&self, database: &str, open: OpenWrite, operations: Vec<TxOp>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+        self.node.submit(database, operations, options, Some(open), commit, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
     pub(crate) async fn await_submission(&self, _database: &str, submitted: &SubmittedTx, _cancellation: &CancellationToken) -> Result<(TransactionResult, Option<String>)> {
         let result = submitted.settled.clone()

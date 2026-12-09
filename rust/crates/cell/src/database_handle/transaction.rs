@@ -127,10 +127,12 @@ impl ResolvedEffects {
         self.2
     }
 
-    pub fn guarded(self, key: Vec<u8>, claim: Claim, fingerprint: [u8; 32], memory: &Arc<MemoryBudget>) -> Result<OrderedTransaction> {
+    /// The request deciding these effects under `key`, whose ledger entry the writer keeps until `not_after` and
+    /// refuses at or past it (Pass E's `RetryKey` with its `not_after`), guarded by `claim`.
+    pub fn guarded(self, key: Vec<u8>, not_after: Timestamp, claim: Claim, fingerprint: [u8; 32], memory: &Arc<MemoryBudget>) -> Result<OrderedTransaction> {
         let then = Effects { catalog: self.0, rows: self.1 };
         let mut request = GuardedWrite {
-            key, require: Vec::new(), window: Window::default(), guards: vec![Guard::Unchanged(claim)], then,
+            key, require: Vec::new(), window: Window { not_after: Some(not_after), ..Window::default() }, guards: vec![Guard::Unchanged(claim)], then,
             otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: Some(fingerprint), request_memory: None, anchor: self.2,
         };
         let bytes = request.canonical_request()?.as_bytes().len();

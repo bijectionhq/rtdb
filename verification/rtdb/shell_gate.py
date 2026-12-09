@@ -3677,6 +3677,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_session_write_is_sent_under_its_one_key_with_its_not_after_and_claim(self):
+        shell = "funded-clock-range"
+        for law, original, replacement in (
+            ("each session attempt guards its resolved operations with its claim",
+             "guarded(key.clone(), submitting.not_after(), resolved.claim,",
+             "guarded(Vec::new(), submitting.not_after(), resolved.claim,"),
+            ("each session attempt guards its resolved operations with its claim",
+             "submitting.not_after(), resolved.claim, fingerprint, memory)?;",
+             "Timestamp::MAX, resolved.claim, fingerprint, memory)?;"),
+            ("each session attempt guards its resolved operations with its claim",
+             "match submit(writer, submitting, request, clocks, cancellation).await?",
+             "match submit(writer, &mut Submitting::new(SubmissionKey::for_commit(None, Timestamp::MIN, None), Timestamp::MIN, None), request, clocks, cancellation).await?"),
+            ("the cell guards the supplied resolved effects with the admitted claim",
+             "window: Window { not_after: Some(not_after), ..Window::default() },",
+             "window: Window::default(),"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_placed_claim_cannot_skip_exact_validation(self):
         check = "Self::Unchanged(claim) => claim_unchanged(rows, &claims.verify(claim)?, time),"
         self.check_rejected_replacements(

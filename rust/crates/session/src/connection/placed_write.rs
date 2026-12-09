@@ -27,7 +27,8 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::Place, timestamp
 use tokio_util::sync::CancellationToken;
 
 use super::placed_route::operation_places_in;
-use crate::connection::{ClaimedWrite, FirstAttempt, OpenWrite, ResolveAttempt, RetryKey, complete_write};
+use crate::connection::{ClaimedWrite, FirstAttempt, OpenWrite, ResolveAttempt, SubmitClocks, complete_write};
+use crate::txn::Submitting;
 use crate::session::QueryBasis;
 use crate::node_runtime::Database;
 use crate::serving::Attachment;
@@ -117,18 +118,20 @@ impl PlacedWrite {
 }
 
 /// Resolves `operations` against a linearizable read of `database`, or takes `open`'s resolution of them, and has its
-/// writer decide them, again at a fresh read while the database changed in between and its client read nothing inside
-/// the transaction.
-/// Each attempt is keyed from the write's retry key and fingerprinted by the operations its client sent, so a client
-/// resending them under the same idempotency key is answered the outcome of the attempt the writer decided rather
-/// than applying them twice, and different operations under that key are refused.
+/// writer decide them under `submitting`'s one key, again at a fresh read while the database changed in between and its
+/// client read nothing inside the transaction.
+/// Every send carries the transaction's key and its `not_after` and is fingerprinted by the operations its client sent,
+/// so a client resending them under the same key is answered the outcome the writer decided rather than applying them
+/// twice, and different operations under that key are refused.
+#[allow(clippy::too_many_arguments)]
 pub async fn submit_placed_write(
     database: &Arc<Database>, operations: Vec<TxOp>, options: SubmitOptions, open: Option<OpenWrite>,
-    now: impl Fn() -> Timestamp + Send + Sync, cancellation: &CancellationToken,
+    mut submitting: Submitting, clocks: SubmitClocks<'_>, now: impl Fn() -> Timestamp + Send + Sync,
+    cancellation: &CancellationToken,
 ) -> Result<TransactionResult> {
     let driver = database.serving();
     let writer = driver.write();
-    let retry = RetryKey::from_options(&options)?;
+    let user = options.user.clone();
     let intent = WriteIntent::new(operations, SubmitOptions { user_metadata: None, ..options });
     let memory = &database.memory;
     let fingerprint = intent.fingerprint(memory)?;
@@ -143,7 +146,7 @@ pub async fn submit_placed_write(
         None => FirstAttempt::None,
     };
     let mut fresh = FreshRead { database, driver, intent: &intent, now: &now, cancellation };
-    complete_write(&writer, &retry, fingerprint, first, &mut fresh, memory, cancellation).await
+    complete_write(&writer, &mut submitting, user.as_deref(), fingerprint, first, &mut fresh, clocks, memory, cancellation).await
 }
 
 struct FreshRead<'a, F> {

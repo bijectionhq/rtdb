@@ -7,22 +7,24 @@
 //!   `READ ONLY` is refused with `IncorrectKind::TransactionCharacteristicsFixed` (`25001`).
 //! - [`SessionSettings`] holds typed settings with no reserved GUC names and never carries a
 //!   capability chain or retry key.
-//! - [`Submitting`] is a call-local passive transient owned by `commit(&mut self)` that resubmits
+//! - [`Submitting`] is a call-local passive transient owned by the commit call that resubmits
 //!   under one stable [`SubmissionKey`] within `min(statement_deadline, not_after)` and ends in
-//!   `Interrupted::{Cancelled, DeadlineExceeded, CompletionUnknown}` with `last_reply` diagnostics.
+//!   `Interrupted::{Cancelled, DeadlineExceeded, CompletionUnknown}`, the last non-deciding reply's
+//!   `retry_after` kept as a diagnostic.
 
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::time::Duration;
 
-use rtdb_effects::WallClock;
+use rtdb_effects::{Monotonic, WallClock};
 use rtdb_value::{
     error::{
-        Anomaly, BusyKind, Code, ConflictKind, IncorrectKind, InterruptedKind, Kind, Result,
+        Anomaly, Code, ConflictKind, IncorrectKind, InterruptedKind, Kind, Result,
     },
     instant_text::Instant,
     timestamp::Timestamp,
 };
+use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 pub const LATE_KEY: Code = Code::new(
@@ -234,7 +236,14 @@ impl TryFrom<rtdb_wire::session::v1::TxnCharacteristics> for TxnCharacteristics 
     }
 }
 
-/// Key carried by one call-local [`Submitting`] transient (matches Pass E's `RetryKey`).
+/// The resubmission window of a keyless write's minted key when its session sets no statement timeout.
+pub const MINTED_KEY_WINDOW: Duration = Duration::from_secs(60);
+
+/// The longest pause between two sends of one submission.
+const MAX_BACKOFF: Duration = Duration::from_millis(500);
+
+/// The key of one submission (Pass E's `RetryKey`): the transaction's client key, or a key the session mints at
+/// commit for a keyless write, which lives only in that commit call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SubmissionKey {
     Client(ClientKey),
@@ -242,6 +251,21 @@ pub enum SubmissionKey {
 }
 
 impl SubmissionKey {
+    /// The key a write commits under: its transaction's client key, or, without one, a random 128-bit `Session` key
+    /// minted at commit start `now` whose `not_after` is `now` plus the resubmission budget (the statement timeout, or
+    /// [`MINTED_KEY_WINDOW`] without one), under the writer's cap.
+    pub fn for_commit(client: Option<ClientKey>, now: Timestamp, statement_timeout: Option<Duration>) -> Self {
+        match client {
+            Some(key) => Self::Client(key),
+            None => {
+                let window = statement_timeout.filter(|timeout| !timeout.is_zero()).unwrap_or(MINTED_KEY_WINDOW)
+                    .min(rtdb_tx::ledger::DEFAULT_MAX_RETRY_WINDOW);
+                let micros = i64::try_from(window.as_micros()).unwrap_or(i64::MAX);
+                Self::Session { nonce: uuid::Uuid::new_v4().into_bytes(), not_after: Timestamp(now.0.saturating_add(micros)) }
+            }
+        }
+    }
+
     pub fn nonce_bytes(&self) -> &[u8] {
         match self {
             Self::Client(key) => &key.nonce,
@@ -255,6 +279,25 @@ impl SubmissionKey {
             Self::Session { not_after, .. } => *not_after,
         }
     }
+
+    /// Whether the writer may already hold a decision under this key from an earlier commit call: only a client key
+    /// outlives one call.
+    pub fn resumable(&self) -> bool {
+        matches!(self, Self::Client(_))
+    }
+
+    /// The bytes the writer's ledger keys this submission by, scoped to the submitting principal's `user` and to the
+    /// key's kind, so a client nonce never names a minted key.
+    pub fn wire_key(&self, user: Option<&str>) -> Vec<u8> {
+        let mut hash = Sha256::new();
+        hash.update(b"rtdb.session/retry-key/v2\0");
+        hash.update([match self { Self::Client(_) => 0u8, Self::Session { .. } => 1u8 }]);
+        for part in [user.unwrap_or_default().as_bytes(), self.nonce_bytes()] {
+            hash.update((part.len() as u64).to_be_bytes());
+            hash.update(part);
+        }
+        hash.finalize().to_vec()
+    }
 }
 
 /// Whether a send's fate is currently unknown (`InDoubt`) or proved not in flight (`Clean`).
@@ -264,170 +307,115 @@ pub enum Standing {
     InDoubt,
 }
 
-/// Outcome of one writer attempt observed by [`Submitting::run`].
-pub enum SubmitReply<R> {
-    /// Writer returned a durable receipt or decided domain refusal.
-    Decided(R),
-    /// Non-deciding reply issued after ledger lookup under the same key (proves nothing in flight).
-    NotYet {
-        kind: Kind,
-        retry_after: Option<Duration>,
-        reason: String,
-    },
-    /// Claim conflict on a transaction (`Read` fails 40001; `Unread` re-resolves under the same key).
-    ClaimConflict,
-    /// Send fate is unknown (writer link lost or post-send timeout).
-    InDoubt(Anomaly),
-    /// Definite non-retryable refusal from the writer.
-    Refused(Anomaly),
-}
-
-/// Call-local passive transient owned by `commit(&mut self)` on the frontend's task (Pass N §3.1, N-6).
+/// Call-local passive transient owned by the commit call on the frontend's task (Pass N §3.1, N-6).
 ///
-/// Resubmits under one stable [`SubmissionKey`] within `min(statement_deadline, not_after)` without
-/// spawning background tasks or persisting retry keys into `TxnState` or `SessionImage`.
+/// Its owner sends one request at a time under the one [`SubmissionKey`]: [`Self::admit`] before each send,
+/// [`Self::send`] around it, and [`Self::not_decided`] or [`Self::in_doubt`] after a reply that decided nothing. Every
+/// wait stays within `budget_end = min(statement deadline, not_after)`; no task, timer or queue outlives the call, and
+/// the key never reaches `TxnState`, the image or a reply. The loop ends undecided in one `Interrupted` leaf:
+/// `Cancelled` or `DeadlineExceeded` from `Clean`, `CompletionUnknown` with a send outstanding.
 pub struct Submitting {
-    pub key: SubmissionKey,
-    pub not_after: Timestamp,
-    pub budget_end: Timestamp,
-    pub standing: Standing,
-    pub has_read: bool,
+    key: SubmissionKey,
+    budget_end: Timestamp,
+    standing: Standing,
+    backoff: Duration,
     last_non_deciding: Option<(Kind, Option<Duration>)>,
 }
 
 impl Submitting {
-    /// Constructs a call-local submission with budget `min(statement_deadline, not_after)`.
-    pub fn new(
-        key: SubmissionKey,
-        now: Timestamp,
-        statement_timeout: Option<Duration>,
-        has_read: bool,
-    ) -> Self {
+    /// A submission starting at `now`, with budget `min(now + statement_timeout, not_after)`.
+    pub fn new(key: SubmissionKey, now: Timestamp, statement_timeout: Option<Duration>) -> Self {
         let not_after = key.not_after();
-        let budget_end = match statement_timeout {
+        let budget_end = match statement_timeout.filter(|timeout| !timeout.is_zero()) {
             Some(timeout) => {
                 let micros = i64::try_from(timeout.as_micros()).unwrap_or(i64::MAX);
                 Timestamp(now.0.saturating_add(micros).min(not_after.0))
             }
             None => not_after,
         };
-        Self {
-            key,
-            not_after,
-            budget_end,
-            standing: Standing::Clean,
-            has_read,
-            last_non_deciding: None,
-        }
+        Self { key, budget_end, standing: Standing::Clean, backoff: Duration::from_millis(10), last_non_deciding: None }
+    }
+
+    pub fn key(&self) -> &SubmissionKey {
+        &self.key
+    }
+
+    pub fn not_after(&self) -> Timestamp {
+        self.key.not_after()
+    }
+
+    pub fn budget_end(&self) -> Timestamp {
+        self.budget_end
     }
 
     pub fn standing(&self) -> Standing {
         self.standing
     }
 
-    /// Runs the resubmission loop until a decision, definite refusal, cancellation, or budget lapse.
-    pub async fn run<R, SendFn, SendFut, SleepFn, SleepFut>(
-        &mut self,
-        clock: &dyn WallClock,
-        cancellation: &CancellationToken,
-        mut send: SendFn,
-        mut sleep: SleepFn,
-    ) -> Result<R>
-    where
-        SendFn: FnMut(&SubmissionKey, bool) -> SendFut,
-        SendFut: Future<Output = SubmitReply<R>>,
-        SleepFn: FnMut(Duration) -> SleepFut,
-        SleepFut: Future<Output = ()>,
-    {
-        let mut backoff = Duration::from_millis(10);
-        let mut needs_resolve = false;
-        loop {
-            if cancellation.is_cancelled() {
-                return Err(self.finish_cancelled());
+    /// Admits the next send: refused once the call is cancelled or its budget has lapsed.
+    pub fn admit(&self, wall: &dyn WallClock, cancellation: &CancellationToken) -> Result<()> {
+        if cancellation.is_cancelled() {
+            return Err(self.finish_cancelled());
+        }
+        if Timestamp(wall.now().as_micros()) >= self.budget_end {
+            return Err(self.finish_budget_lapsed());
+        }
+        Ok(())
+    }
+
+    /// Awaits one send; a cancellation while it is outstanding leaves its fate unknown.
+    pub async fn send<T>(&mut self, cancellation: &CancellationToken, send: impl Future<Output = T>) -> Result<T> {
+        tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => {
+                self.standing = Standing::InDoubt;
+                Err(self.finish_cancelled())
             }
-            let now = Timestamp(clock.now().as_micros());
-            if now >= self.budget_end {
-                return Err(self.finish_budget_lapsed());
-            }
-            let reply = tokio::select! {
-                biased;
-                _ = cancellation.cancelled() => {
-                    // Send was already polled/outstanding: standing becomes InDoubt.
-                    self.standing = Standing::InDoubt;
-                    return Err(self.finish_cancelled());
-                }
-                reply = send(&self.key, needs_resolve) => reply,
-            };
-            needs_resolve = false;
-            match reply {
-                SubmitReply::Decided(receipt) => return Ok(receipt),
-                SubmitReply::Refused(error) => return Err(error),
-                SubmitReply::ClaimConflict => {
-                    // Non-deciding reply for the same key proves nothing is in flight.
-                    self.standing = Standing::Clean;
-                    if self.has_read {
-                        return Err(Anomaly::from_code(
-                            SERIALIZATION_FAILURE,
-                            "The database changed after the transaction read it",
-                        ));
-                    }
-                    needs_resolve = true;
-                }
-                SubmitReply::NotYet {
-                    kind,
-                    retry_after,
-                    ..
-                } => {
-                    // Non-deciding reply after ledger lookup returns standing to Clean.
-                    self.standing = Standing::Clean;
-                    self.last_non_deciding = Some((kind, retry_after));
-                    let wait = retry_after.map_or(backoff, |floor| backoff.max(floor));
-                    if !self.wait_within_budget(clock, cancellation, wait, &mut sleep).await? {
-                        return Err(self.finish_budget_lapsed());
-                    }
-                    backoff = (backoff * 2).min(Duration::from_millis(500));
-                }
-                SubmitReply::InDoubt(error) => {
-                    self.standing = Standing::InDoubt;
-                    self.last_non_deciding = Some((error.kind.clone(), error.retry_after()));
-                    let wait = error
-                        .retry_after()
-                        .map_or(backoff, |floor| backoff.max(floor));
-                    if !self.wait_within_budget(clock, cancellation, wait, &mut sleep).await? {
-                        return Err(self.finish_budget_lapsed());
-                    }
-                    backoff = (backoff * 2).min(Duration::from_millis(500));
-                }
-            }
+            reply = send => Ok(reply),
         }
     }
 
-    async fn wait_within_budget<SleepFn, SleepFut>(
-        &self,
-        clock: &dyn WallClock,
-        cancellation: &CancellationToken,
-        wait: Duration,
-        sleep: &mut SleepFn,
-    ) -> Result<bool>
-    where
-        SleepFn: FnMut(Duration) -> SleepFut,
-        SleepFut: Future<Output = ()>,
-    {
-        let now = clock.now();
-        let remaining_micros = self.budget_end.0.saturating_sub(now.as_micros());
-        if remaining_micros <= 0 {
-            return Ok(false);
-        }
-        let remaining = Duration::from_micros(remaining_micros as u64);
-        // A wait that would cross the budget is not started (Pass N §3.1, Pass E:121).
-        if wait >= remaining {
-            return Ok(false);
+    /// A claim conflict on an unread transaction: a non-deciding reply under the key, so nothing is in flight.
+    pub fn claim_conflict(&mut self) {
+        self.standing = Standing::Clean;
+    }
+
+    /// A reply that decided nothing under the key, issued after the writer's ledger lookup (overload, lost seat, window
+    /// pending): nothing is in flight. Waits before the next send, or ends when that wait would cross the budget.
+    pub async fn not_decided(
+        &mut self, reply: &Anomaly, wall: &dyn WallClock, monotonic: &dyn Monotonic, cancellation: &CancellationToken,
+    ) -> Result<()> {
+        self.standing = Standing::Clean;
+        self.pause(reply, wall, monotonic, cancellation).await
+    }
+
+    /// A send whose fate is unknown (a lost writer link): the next send carries the same key, so the writer answers it
+    /// from whatever it decided. Waits before it, or ends `CompletionUnknown` when that wait would cross the budget.
+    pub async fn in_doubt(
+        &mut self, reply: &Anomaly, wall: &dyn WallClock, monotonic: &dyn Monotonic, cancellation: &CancellationToken,
+    ) -> Result<()> {
+        self.standing = Standing::InDoubt;
+        self.pause(reply, wall, monotonic, cancellation).await
+    }
+
+    /// Waits the backoff, floored by the reply's diagnosed `retry_after`; a wait that would cross the budget is not
+    /// started (Pass N §3.1, Pass E:121).
+    async fn pause(
+        &mut self, reply: &Anomaly, wall: &dyn WallClock, monotonic: &dyn Monotonic, cancellation: &CancellationToken,
+    ) -> Result<()> {
+        self.last_non_deciding = Some((reply.kind.clone(), reply.retry_after()));
+        let wait = reply.retry_after().map_or(self.backoff, |floor| self.backoff.max(floor));
+        let remaining = self.budget_end.0.saturating_sub(wall.now().as_micros());
+        if remaining <= 0 || wait >= Duration::from_micros(remaining as u64) {
+            return Err(self.finish_budget_lapsed());
         }
         tokio::select! {
             biased;
-            _ = cancellation.cancelled() => Err(self.finish_cancelled()),
-            _ = sleep(wait) => Ok(true),
+            _ = cancellation.cancelled() => return Err(self.finish_cancelled()),
+            _ = monotonic.sleep(wait) => {}
         }
+        self.backoff = self.backoff.saturating_mul(2).min(MAX_BACKOFF);
+        Ok(())
     }
 
     fn finish_cancelled(&self) -> Anomaly {
@@ -469,37 +457,23 @@ impl Submitting {
     }
 }
 
-/// Helper converting a writer's `NotYet` busy error into a [`SubmitReply::NotYet`].
-pub fn not_yet_reply<R>(error: Anomaly) -> SubmitReply<R> {
-    SubmitReply::NotYet {
-        kind: error.kind.clone(),
-        retry_after: error.retry_after(),
-        reason: error.message.unwrap_or(error.code),
-    }
-}
-
-/// Helper classifying whether an anomaly is a non-deciding `Busy` reply.
-pub fn is_non_deciding_busy(error: &Anomaly) -> bool {
-    matches!(error.kind, Kind::Busy(BusyKind::Busy | BusyKind::Overloaded(_)))
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
 
-    use rtdb_effects::WallTime;
-    use rtdb_value::error::OutcomeEffect;
+    use rtdb_effects::{Pause, Tick, WallTime};
+    use rtdb_value::error::{BusyKind, OutcomeEffect, Overload};
 
     use super::*;
 
+    /// A wall clock whose sleeps advance it, so a submission's waits run instantly against its budget.
     struct SteppingClock(AtomicI64);
     impl SteppingClock {
         fn new(start: i64) -> Self {
             Self(AtomicI64::new(start))
         }
         fn advance(&self, delta: Duration) {
-            self.0
-                .fetch_add(delta.as_micros() as i64, Ordering::SeqCst);
+            self.0.fetch_add(delta.as_micros() as i64, Ordering::SeqCst);
         }
     }
     impl WallClock for SteppingClock {
@@ -507,129 +481,125 @@ mod tests {
             WallTime::from_micros(self.0.load(Ordering::SeqCst))
         }
     }
+    impl Monotonic for SteppingClock {
+        fn now(&self) -> Tick { Tick::from_tokio(tokio::time::Instant::now()) }
+        fn sleep_until(&self, _: Tick) -> Pause<'_> { Box::pin(async {}) }
+        fn yield_now(&self) -> Pause<'_> { Box::pin(async {}) }
+        fn cooperate(&self) -> Pause<'_> { Box::pin(async {}) }
+        fn sleep(&self, duration: Duration) -> Pause<'_> {
+            self.advance(duration);
+            Box::pin(async {})
+        }
+    }
+
+    fn overloaded(retry_after: Duration) -> Anomaly {
+        Anomaly::from_code(Code::new("rtdb.test/overloaded", Kind::Busy(BusyKind::Overloaded(Overload::Connections))), "overloaded")
+            .with_retry_after(retry_after)
+    }
+
+    fn link_lost() -> Anomaly {
+        Anomaly::from_code(COMMIT_COMPLETION_UNKNOWN, "link lost")
+    }
+
+    #[test]
+    fn a_client_key_is_kept_and_a_keyless_commit_mints_a_session_key_within_its_budget() {
+        let client = ClientKey::new(b"order-7".to_vec(), Timestamp(9_000_000)).unwrap();
+        assert_eq!(SubmissionKey::for_commit(Some(client.clone()), Timestamp(1), None), SubmissionKey::Client(client));
+        let minted = SubmissionKey::for_commit(None, Timestamp(1_000_000), Some(Duration::from_secs(5)));
+        assert!(matches!(minted, SubmissionKey::Session { not_after: Timestamp(6_000_000), .. }));
+        assert!(!minted.resumable());
+        let unbounded = SubmissionKey::for_commit(None, Timestamp(0), None);
+        assert_eq!(unbounded.not_after(), Timestamp(MINTED_KEY_WINDOW.as_micros() as i64));
+        assert_ne!(SubmissionKey::for_commit(None, Timestamp(0), None).nonce_bytes(), unbounded.nonce_bytes());
+    }
+
+    #[test]
+    fn a_wire_key_is_stable_per_principal_nonce_and_kind() {
+        let key = |nonce: &[u8]| SubmissionKey::Client(ClientKey::new(nonce.to_vec(), Timestamp(9)).unwrap());
+        assert_eq!(key(b"order-7").wire_key(Some("alice")), key(b"order-7").wire_key(Some("alice")));
+        assert_ne!(key(b"order-7").wire_key(Some("alice")), key(b"order-7").wire_key(Some("bob")));
+        assert_ne!(key(b"order-7").wire_key(Some("alice")), key(b"order-8").wire_key(Some("alice")));
+        let nonce = [7u8; 16];
+        let session = SubmissionKey::Session { nonce, not_after: Timestamp(9) };
+        assert_ne!(session.wire_key(Some("alice")), key(&nonce).wire_key(Some("alice")));
+        assert_eq!(session.wire_key(None).len(), 32);
+    }
+
+    #[test]
+    fn the_budget_is_the_earlier_of_the_statement_deadline_and_not_after() {
+        let key = SubmissionKey::Session { nonce: [1; 16], not_after: Timestamp(5_000_000) };
+        assert_eq!(Submitting::new(key.clone(), Timestamp(1_000_000), Some(Duration::from_secs(1))).budget_end(), Timestamp(2_000_000));
+        assert_eq!(Submitting::new(key.clone(), Timestamp(1_000_000), Some(Duration::from_secs(10))).budget_end(), Timestamp(5_000_000));
+        assert_eq!(Submitting::new(key, Timestamp(1_000_000), None).budget_end(), Timestamp(5_000_000));
+    }
 
     #[tokio::test]
     async fn submitting_ends_deadline_exceeded_from_clean_and_preserves_retry_after() {
         let clock = SteppingClock::new(1_000_000);
-        let key = SubmissionKey::Client(
-            ClientKey::new(b"k1".to_vec(), Timestamp(1_050_000)).unwrap(),
-        );
-        let mut sub = Submitting::new(key, Timestamp(clock.now().as_micros()), Some(Duration::from_secs(10)), false);
+        let key = SubmissionKey::Client(ClientKey::new(b"k1".to_vec(), Timestamp(1_050_000)).unwrap());
+        let mut sub = Submitting::new(key, Timestamp(1_000_000), Some(Duration::from_secs(10)));
         let cancel = CancellationToken::new();
-        let err = sub
-            .run(
-                &clock,
-                &cancel,
-                |_, _| async {
-                    SubmitReply::<()>::NotYet {
-                        kind: Kind::Busy(BusyKind::Overloaded(rtdb_value::error::Overload::Connections)),
-                        retry_after: Some(Duration::from_millis(80)),
-                        reason: "window pending".into(),
-                    }
-                },
-                |wait| {
-                    clock.advance(wait);
-                    async {}
-                },
-            )
-            .await
-            .unwrap_err();
-        assert_eq!(err.kind, Kind::Interrupted(InterruptedKind::DeadlineExceeded)
-        );
-        assert_eq!(err.effect(), OutcomeEffect::NotApplied);
-        assert_eq!(err.retry_after(), Some(Duration::from_millis(80)));
+        let ended = loop {
+            if let Err(error) = sub.admit(&clock, &cancel) { break error; }
+            if let Err(error) = sub.not_decided(&overloaded(Duration::from_millis(80)), &clock, &clock, &cancel).await { break error; }
+        };
+        assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::DeadlineExceeded));
+        assert_eq!(ended.effect(), OutcomeEffect::NotApplied);
+        assert_eq!(ended.retry_after(), Some(Duration::from_millis(80)));
     }
 
     #[tokio::test]
     async fn submitting_ends_completion_unknown_when_in_doubt_at_budget_lapse() {
         let clock = SteppingClock::new(1_000_000);
-        let key = SubmissionKey::Session {
-            nonce: [7u8; 16],
-            not_after: Timestamp(1_020_000),
-        };
-        let mut sub = Submitting::new(key, Timestamp(clock.now().as_micros()), None, false);
+        let key = SubmissionKey::Session { nonce: [7u8; 16], not_after: Timestamp(1_020_000) };
+        let mut sub = Submitting::new(key, Timestamp(1_000_000), None);
         let cancel = CancellationToken::new();
-        let err = sub
-            .run(
-                &clock,
-                &cancel,
-                |_, _| async {
-                    clock.advance(Duration::from_millis(25));
-                    SubmitReply::<()>::InDoubt(Anomaly::from_code(
-                        COMMIT_COMPLETION_UNKNOWN,
-                        "link lost",
-                    ))
-                },
-                |_| async {},
-            )
-            .await
-            .unwrap_err();
-        assert_eq!(err.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown)
-        );
-        assert_eq!(err.effect(), OutcomeEffect::MayHaveApplied);
+        let ended = loop {
+            if let Err(error) = sub.admit(&clock, &cancel) { break error; }
+            clock.advance(Duration::from_millis(25));
+            if let Err(error) = sub.in_doubt(&link_lost(), &clock, &clock, &cancel).await { break error; }
+        };
+        assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
+        assert_eq!(ended.effect(), OutcomeEffect::MayHaveApplied);
     }
 
     #[tokio::test]
     async fn submitting_returns_to_clean_on_non_deciding_reply_after_in_doubt() {
         let clock = SteppingClock::new(0);
-        let key = SubmissionKey::Session {
-            nonce: [9u8; 16],
-            not_after: Timestamp(1_000_000),
-        };
-        let mut sub = Submitting::new(key, Timestamp(clock.now().as_micros()), None, false);
+        let key = SubmissionKey::Session { nonce: [9u8; 16], not_after: Timestamp(1_000_000) };
+        let mut sub = Submitting::new(key, Timestamp(0), None);
         let cancel = CancellationToken::new();
-        let mut step = 0u8;
-        let err = sub
-            .run(
-                &clock,
-                &cancel,
-                |_, _| {
-                    step += 1;
-                    async move {
-                        if step == 1 {
-                            SubmitReply::<()>::InDoubt(Anomaly::from_code(
-                                COMMIT_COMPLETION_UNKNOWN,
-                                "transient drop",
-                            ))
-                        } else {
-                            // Proves nothing is in flight; next wait crosses budget -> DeadlineExceeded, not CompletionUnknown.
-                            SubmitReply::<()>::NotYet {
-                                kind: Kind::Busy(BusyKind::Overloaded(rtdb_value::error::Overload::Connections)),
-                                retry_after: Some(Duration::from_secs(5)),
-                                reason: "overloaded".into(),
-                            }
-                        }
-                    }
-                },
-                |wait| {
-                    clock.advance(wait);
-                    async {}
-                },
-            )
-            .await
-            .unwrap_err();
+        sub.in_doubt(&link_lost(), &clock, &clock, &cancel).await.unwrap();
+        assert_eq!(sub.standing(), Standing::InDoubt);
+        let ended = sub.not_decided(&overloaded(Duration::from_secs(5)), &clock, &clock, &cancel).await.unwrap_err();
         assert_eq!(sub.standing(), Standing::Clean);
-        assert_eq!(err.kind, Kind::Interrupted(InterruptedKind::DeadlineExceeded)
-        );
-        assert_eq!(err.effect(), OutcomeEffect::NotApplied);
+        assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::DeadlineExceeded));
+        assert_eq!(ended.effect(), OutcomeEffect::NotApplied);
     }
 
     #[tokio::test]
     async fn submitting_returns_cancelled_when_cancelled_before_send() {
         let clock = SteppingClock::new(0);
-        let key = SubmissionKey::Session {
-            nonce: [1u8; 16],
-            not_after: Timestamp(1_000_000),
-        };
-        let mut sub = Submitting::new(key, Timestamp(clock.now().as_micros()), None, false);
+        let key = SubmissionKey::Session { nonce: [1u8; 16], not_after: Timestamp(1_000_000) };
+        let sub = Submitting::new(key, Timestamp(0), None);
         let cancel = CancellationToken::new();
         cancel.cancel();
-        let err = sub
-            .run(&clock, &cancel, |_, _| async { SubmitReply::Decided(()) }, |_| async {})
-            .await
-            .unwrap_err();
-        assert_eq!(err.kind, Kind::Interrupted(InterruptedKind::Cancelled)
-        );
-        assert_eq!(err.effect(), OutcomeEffect::NotApplied);
+        let ended = sub.admit(&clock, &cancel).unwrap_err();
+        assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::Cancelled));
+        assert_eq!(ended.effect(), OutcomeEffect::NotApplied);
+    }
+
+    #[tokio::test]
+    async fn a_cancel_while_a_send_is_outstanding_is_completion_unknown() {
+        let key = SubmissionKey::Session { nonce: [2u8; 16], not_after: Timestamp(1_000_000) };
+        let mut sub = Submitting::new(key, Timestamp(0), None);
+        let cancel = CancellationToken::new();
+        let outstanding = async {
+            cancel.cancel();
+            std::future::pending::<()>().await
+        };
+        let ended = sub.send(&cancel, outstanding).await.unwrap_err();
+        assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
+        assert_eq!(sub.standing(), Standing::InDoubt);
     }
 }

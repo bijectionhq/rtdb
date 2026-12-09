@@ -12,7 +12,7 @@ use rtdb_columnar::read_value;
 use rtdb_format::basis::decode_tx_basis;
 use rtdb_observe::{ExecutionError, ExecutionObserver, ExecutionTimer};
 use rtdb_query::QueryCursor;
-use rtdb_session::session::{AccessSettings, AutonomousTxOptions, CommitMode, LastSubmittedTx, OptionUpdate, ReadOnlySettings, ReadWriteSettings, Session, TransactionSettings, TransactionStatus};
+use rtdb_session::session::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, ReadOnlySettings, ReadWriteSettings, Session, TransactionSettings, TransactionStatus};
 use rtdb_tx::SqlArguments;
 use rtdb_value::{instant_text::Instant, logical::{LogicalType, ScalarType}, value::Value};
 use rtdb_session::node_runtime::NodeServices;
@@ -212,6 +212,58 @@ async fn a_retry_key_is_held_by_the_writing_transaction_and_fixed_from_its_first
     assert_eq!(tx.key().unwrap().nonce, b"order-1");
     state.rollback_tx().unwrap();
     assert!(matches!(state.txn(), TxnState::Idle));
+    drop(session);
+    placed.stop().await;
+}
+
+fn keyed_until(nonce: &[u8], not_after: Timestamp) -> TransactionSettings {
+    let key = ClientKey::new(nonce.to_vec(), not_after).unwrap();
+    TransactionSettings { access: Some(AccessSettings::ReadWrite(ReadWriteSettings { key: Some(key), ..ReadWriteSettings::default() })), ..Default::default() }
+}
+
+/// Ten minutes past the placed node's clock start, within the writer's retry window.
+fn in_ten_minutes() -> Timestamp { Timestamp(1_000_000 + 600_000_000) }
+
+async fn commit_keyed(session: &mut Session, nonce: &[u8], not_after: Timestamp, operation: TxOp) -> rtdb_tx::transaction_result::TransactionResult {
+    let state = session.state_mut();
+    state.begin_with(keyed_until(nonce, not_after)).unwrap();
+    state.execute_operation(operation).await.unwrap();
+    match state.commit_tx(None).await.unwrap() {
+        CommitResult::Executed(result) => result,
+        other => panic!("a keyed commit is executed: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_keyed_commit_resent_under_its_key_is_answered_its_decision_and_another_body_is_refused() {
+    let (placed, mut session) = opened().await;
+    let not_after = in_ten_minutes();
+    let first = commit_keyed(&mut session, b"order-9", not_after, insert()).await;
+    assert!(first.committed());
+    let again = commit_keyed(&mut session, b"order-9", not_after, insert()).await;
+    assert!(again.committed());
+    assert_eq!(again.tx_key(), first.tx_key(), "the resend reaches the writer under the same key and is answered its decision");
+    let other = commit_keyed(&mut session, b"order-9", not_after, TxOp::sql("INSERT INTO docs (_id, value) VALUES (2, 2)".into(), None)).await;
+    assert!(!other.committed());
+    assert_eq!(other.error().unwrap().code, "rtdb/idempotency-conflict");
+    assert_eq!(other.tx_key(), first.tx_key(), "the refusal names the decided transaction");
+    assert_eq!(ids(&mut session, "docs").await, [Value::I64(1)]);
+    let fresh = commit_keyed(&mut session, b"order-10", not_after, TxOp::sql("INSERT INTO docs (_id, value) VALUES (3, 3)".into(), None)).await;
+    assert!(fresh.committed());
+    assert_ne!(fresh.tx_key(), first.tx_key());
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn a_key_past_the_writer_s_window_is_refused_and_applies_nothing() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    state.begin_with(keyed(b"order-11")).unwrap();
+    state.execute_operation(insert()).await.unwrap();
+    let refused = state.commit_tx(None).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb/key-window-too-long");
+    assert!(matches!(session.state().txn(), TxnState::Idle));
     drop(session);
     placed.stop().await;
 }

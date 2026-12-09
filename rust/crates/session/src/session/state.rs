@@ -11,7 +11,7 @@ use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey, TxBasis}, timestamp::Timestamp, value::Value};
 use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY};
-use crate::{QueryCapture, node_runtime::Database, connection::{OpenWrite, SessionPlacement}, session::{ReadWriteSettings, AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, TransactionSettings, TransactionStatus}};
+use crate::{QueryCapture, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement}, session::{ReadWriteSettings, AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -615,7 +615,7 @@ impl SessionState {
         self.require_live_clock()?;
         if self.auto_commit && !self.txn.is_open() {
             let options = SubmitOptions { default_tz: self.timezone.to_string(), ..SubmitOptions::default() };
-            let result = self.submit_to(self.database.to_string(), vec![operation], options, CommitMode::Sync, None).await?;
+            let result = self.submit_to(self.database.to_string(), vec![operation], options, CommitMode::Sync, None, None).await?;
             let CommitResult::Executed(result) = result else { return Err(Anomaly::fault("rtdb.node/commit-mode", "Synchronous submission returned no transaction result")); };
             if let Some(error) = result.error() { return Err(error.clone()); }
             return Ok(Some(result));
@@ -675,7 +675,8 @@ impl SessionState {
         };
         open.read_basis(timezone)
     }
-    async fn submit_to(&mut self, database: String, operations: Vec<TxOp>, mut options: SubmitOptions, mode: CommitMode, open: Option<OpenWrite>) -> Result<CommitResult> {
+    /// Submits `operations` to `database`'s writer under the transaction's client `key`, or a key minted for the call.
+    async fn submit_to(&mut self, database: String, operations: Vec<TxOp>, mut options: SubmitOptions, mode: CommitMode, open: Option<OpenWrite>, key: Option<ClientKey>) -> Result<CommitResult> {
         let observer = self.service.execution_observer();
         let _sample = rtdb_observe::ExecutionSample::new(observer.clone(), match mode { CommitMode::Async => rtdb_observe::ExecutionTimer::TxSubmit, CommitMode::Sync => rtdb_observe::ExecutionTimer::TxExecute });
         self.revalidate().await?;
@@ -684,10 +685,11 @@ impl SessionState {
         self.service.check_submission_basis(&database, self.await_token.as_deref(), &self.cancellation).await?;
         options.user = self.service.user().map(str::to_owned);
         if options.default_tz.is_empty() { options.default_tz = self.timezone.to_string(); }
+        let commit = CommitKey { key, statement_timeout: None };
         let submitted = match (open, mode) {
-            (Some(open), _) => self.service.commit_transaction(&database, open, operations, options, &self.cancellation).await,
-            (None, CommitMode::Async) => self.service.submit_scheduled_async(&database, operations, options, &self.cancellation).await,
-            (None, CommitMode::Sync) => self.service.submit_scheduled(&database, operations, options, &self.cancellation).await,
+            (Some(open), _) => self.service.commit_transaction(&database, open, operations, options, commit, &self.cancellation).await,
+            (None, CommitMode::Async) => self.service.submit_scheduled_async(&database, operations, options, commit, &self.cancellation).await,
+            (None, CommitMode::Sync) => self.service.submit_scheduled(&database, operations, options, commit, &self.cancellation).await,
         }.inspect_err(|_| {
             if let Some(observer) = &observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); }
         })?;
@@ -731,7 +733,7 @@ impl SessionState {
         let timezone = rtdb_lang::normalize_timezone(options.default_timezone.as_deref().unwrap_or(&self.timezone))?;
         let database = options.database.unwrap_or_else(|| self.database.to_string());
         rtdb_budget::future::boxed_with(self, |this| this.submit_to(database, operations,
-            SubmitOptions { default_tz: timezone, system_time: options.system_time, user: None, user_metadata: options.user_metadata }, mode, None)).await
+            SubmitOptions { default_tz: timezone, system_time: options.system_time, user: None, user_metadata: options.user_metadata }, mode, None, None)).await
     }
     pub async fn submit_tx(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions) -> Result<SubmittedTx> {
         match self.autonomous(operations, options, CommitMode::Async).await? {
@@ -759,7 +761,7 @@ impl SessionState {
         )?;
         let options = SubmitOptions { user_metadata: Some(metadata), default_tz: self.timezone.to_string(), ..SubmitOptions::default() };
         let result = self.submit_to(
-            self.database.to_string(), Vec::new(), options, CommitMode::Sync, None,
+            self.database.to_string(), Vec::new(), options, CommitMode::Sync, None, None,
         ).await?;
         match result {
             CommitResult::Executed(TransactionResult::Committed { tx_key }) => Ok(tx_key),
@@ -771,7 +773,7 @@ impl SessionState {
     pub async fn commit_tx(&mut self, mode: Option<CommitMode>) -> Result<CommitResult> {
         self.revalidate().await?;
         self.require_usable_transaction()?;
-        let WriteTxn { key: _, buffer, options, open, zones } = match std::mem::take(&mut self.txn) {
+        let WriteTxn { key, buffer, options, open, zones } = match std::mem::take(&mut self.txn) {
             TxnState::Idle => return Ok(CommitResult::NoTransaction),
             TxnState::Reading(ReadTxn { zones, .. }) | TxnState::Failed(FailedTxn { zones }) => {
                 self.replace_timezone(zones.session);
@@ -785,7 +787,7 @@ impl SessionState {
         let result = self.submit_to(self.database.to_string(), operations, SubmitOptions {
             default_tz: zones.timezone.to_string(), system_time: options.system_time,
             user: None, user_metadata: options.user_metadata,
-        }, mode, open).await;
+        }, mode, open, key).await;
         drop(reservations);
         result
     }

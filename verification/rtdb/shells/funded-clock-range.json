@@ -80,7 +80,7 @@
         "rust/crates/session/src/connection/write_retry.rs"
       ],
       "require": {
-        "each session attempt guards its resolved operations with its claim": "let\\s+resolved\\s+=\\s+match\\s+std::mem::replace\\(&mut first,\\s+FirstAttempt::None\\)\\s+\\{[\\s\\S]*?FirstAttempt::None\\s+=>\\s+match\\s+fresh\\.resolve\\(\\)\\.await\\s+\\{\\s+Ok\\(resolved\\)\\s+=>\\s+resolved,[\\s\\S]*?let\\s+request\\s+=\\s+resolved\\.ops\\.guarded\\(key\\.clone\\(\\),\\s+resolved\\.claim,\\s+fingerprint,\\s+memory\\)\\?;\\s+match\\s+send\\(writer,\\s+request,\\s+cancellation\\)\\.await\\?"
+        "each session attempt guards its resolved operations with its claim": "let\\s+resolved\\s+=\\s+match\\s+std::mem::replace\\(&mut first,\\s+FirstAttempt::None\\)\\s+\\{[\\s\\S]*?FirstAttempt::None\\s+=>\\s+match\\s+fresh\\.resolve\\(\\)\\.await\\s+\\{\\s+Ok\\(resolved\\)\\s+=>\\s+resolved,[\\s\\S]*?let\\s+request\\s+=\\s+resolved\\.ops\\.guarded\\(key\\.clone\\(\\),\\s+submitting\\.not_after\\(\\),\\s+resolved\\.claim,\\s+fingerprint,\\s+memory\\)\\?;\\s+match\\s+submit\\(writer,\\s+submitting,\\s+request,\\s+clocks,\\s+cancellation\\)\\.await\\?"
       }
     },
     {
@@ -88,7 +88,7 @@
         "rust/crates/cell/src/database_handle/transaction.rs"
       ],
       "require": {
-        "the cell guards the supplied resolved effects with the admitted claim": "pub fn guarded\\(self, key: Vec<u8>, claim: Claim,[\\s\\S]*?let\\s+then\\s*=\\s*Effects\\s*\\{\\s*catalog:\\s*self\\.0,\\s*rows:\\s*self\\.1\\s*\\};[\\s\\S]*?guards:\\s+vec!\\[Guard::Unchanged\\(claim\\)\\],\\s+then,"
+        "the cell guards the supplied resolved effects with the admitted claim": "pub fn guarded\\(self, key: Vec<u8>, not_after: Timestamp, claim: Claim,[\\s\\S]*?let\\s+then\\s*=\\s*Effects\\s*\\{\\s*catalog:\\s*self\\.0,\\s*rows:\\s*self\\.1\\s*\\};[\\s\\S]*?window:\\s*Window\\s*\\{\\s*not_after:\\s*Some\\(not_after\\),\\s*\\.\\.Window::default\\(\\)\\s*\\},\\s*guards:\\s+vec!\\[Guard::Unchanged\\(claim\\)\\],\\s+then,"
       }
     },
     {
