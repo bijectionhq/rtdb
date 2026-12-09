@@ -2,6 +2,7 @@
 //! Behavioural spec: dev/doc/fts.allium.
 
 mod stop_words;
+pub mod errors;
 
 use std::borrow::Cow;
 use std::fmt::Write;
@@ -101,10 +102,7 @@ impl Analyzer {
     pub fn require(name: &str) -> rtdb_value::error::Result<Self> {
         Self::parse(name).ok_or_else(|| {
             let names = Self::names().collect::<Vec<_>>().join(", ");
-            rtdb_value::error::Anomaly::incorrect(
-                "rtdb.search/unknown-analyzer",
-                format!("Unknown search analyzer '{name}'; expected one of {names}"),
-            )
+            rtdb_value::error::Anomaly::from_code(crate::errors::UNKNOWN_ANALYZER, format!("Unknown search analyzer '{name}'; expected one of {names}"))
         })
     }
 
