@@ -629,13 +629,15 @@ fn materialize<'v, V: Predecessor>(
             append(&mut overlay, &mut writes, write)?;
         }
     }
+    // A deadline is armed only on a row present at the commit: live at its time in the batch's own overlay, so a row the
+    // batch puts or adds to counts and one it removes, or one expired then, does not (NoDeadlineOutlivesItsRow).
     for edit in row_deadlines.iter().filter(|edit| edit.armed.is_some()) {
         let key = &edit.address.key;
         let present = match TableName::new(&key.table.schema, &key.table.table) {
             Some(table) => overlay.row(&table, &key.bytes)?.is_some(),
             None => false,
         };
-        if !present { return Err(Refusal::RowDeadline { mutation: edit.mutation_ordinal as usize }); }
+        if !present { return Err(Refusal::RowAbsent { mutation: edit.mutation_ordinal as usize }); }
     }
     Ok(BatchOutcome::Writes { branch, writes, adds, row_deadlines, erasures })
 }

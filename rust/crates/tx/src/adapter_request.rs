@@ -442,6 +442,10 @@ pub enum Refusal {
     /// Operation `mutation` of the selected arm writes a row already expired at the batch's commit time: a put whose
     /// `_expires` or an add whose resulting expiry is at or before it. Inside `Condition::Adds` the same case is false.
     Expired { mutation: usize },
+    /// The selected arm's row-deadline edit `mutation` arms a deadline (a set or a move) on a row absent at the batch's
+    /// commit time ([`Row::live_at`](crate::typed::model::Row::live_at)): never put, removed by the batch, or expired.
+    /// A row the batch itself puts or adds to counts as present. No deadline outlives its row, so none is armed without one.
+    RowAbsent { mutation: usize },
     /// A guard, mutation or condition names a table no definition holds.
     UnknownTable,
     /// A guard's predicate, a put's row or a definition does not fit its table.

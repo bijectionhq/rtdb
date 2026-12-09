@@ -553,3 +553,43 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
 fn decide_with(view: &impl Predecessor, submit: &Submit) -> Result<Resolution, Refusal> {
     SubmitJudge::judge_at(view, PRINCIPAL, submit, Timestamp(120), |_| Ok(Timestamp(120)))
 }
+
+fn arm(id: &[u8], at_micros: i64) -> Mutation {
+    Mutation::RowDeadline(RowDeadlineEdit {
+        address: crate::adapter_request::RowDeadlineAddress {
+            key: crate::adapter_request::Key { table: table().table_ref(), bytes: row_key(b"home", id).into() },
+            role: "expiry".to_owned(),
+        },
+        edit: rtdb_log::deadline::row::Edit::Set { at_micros },
+    })
+}
+
+#[test]
+fn arming_a_deadline_on_a_row_absent_at_the_commit_refuses_row_absent() {
+    assert_eq!(decide(&defined(), &submit(vec![arm(b"a", 500)])).unwrap_err(), Refusal::RowAbsent { mutation: 0 });
+    let mut view = defined();
+    let current = row(b"a", "ada", &[]);
+    view.rows.insert((table(), current.key()), vec![current]);
+    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec() };
+    assert_eq!(decide(&view, &submit(vec![delete.clone(), arm(b"a", 500)])).unwrap_err(), Refusal::RowAbsent { mutation: 1 });
+    assert_eq!(decide(&view, &submit(vec![arm(b"a", 500), delete])).unwrap_err(), Refusal::RowAbsent { mutation: 0 },
+        "a row the batch removes is absent at its commit, whatever the order");
+    let BatchOutcome::Writes { row_deadlines, .. } = outcome(&view, &submit(vec![arm(b"a", 500)])) else { panic!("writes") };
+    assert!(row_deadlines[0].armed.is_some(), "a row present at the commit takes a deadline");
+}
+
+#[test]
+fn arming_a_deadline_on_a_row_the_same_submit_creates_is_accepted() {
+    let BatchOutcome::Writes { row_deadlines, .. } = outcome(&defined(), &submit(vec![put(b"a", "ada"), arm(b"a", 500)])) else { panic!("writes") };
+    assert_eq!(row_deadlines.len(), 1);
+    let add = Mutation::Add(counter(1, Some(900)));
+    let BatchOutcome::Writes { row_deadlines, .. } = outcome(&with_lifetime(), &submit(vec![add, arm(b"c", 500)])) else { panic!("writes") };
+    assert!(row_deadlines[0].armed.is_some(), "a row an add creates is present");
+}
+
+#[test]
+fn arming_a_deadline_on_a_row_expired_at_the_commit_refuses_row_absent() {
+    assert_eq!(decide(&holding(counter_row(1, Some(120))), &submit(vec![arm(b"c", 500)])).unwrap_err(), Refusal::RowAbsent { mutation: 0 });
+    assert!(matches!(decide(&holding(counter_row(1, Some(121))), &submit(vec![arm(b"c", 500)])), Ok(Resolution::Append(_))),
+        "live strictly before its expiry");
+}

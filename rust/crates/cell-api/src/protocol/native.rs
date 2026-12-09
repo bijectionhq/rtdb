@@ -160,6 +160,7 @@ fn submit_refusal(database: DatabaseId, refusal: tx::Refusal) -> proto::refusal:
             }),
         tx::Refusal::Expired { mutation } => Reason::Expired(refusal::Expired { mutation_index: index(mutation) }),
         tx::Refusal::RowDeadline { .. } => Reason::InvalidRequest(Empty {}),
+        tx::Refusal::RowAbsent { mutation } => Reason::RowAbsent(refusal::RowAbsent { mutation_index: index(mutation) }),
         tx::Refusal::UnknownTable => Reason::UnknownTable(Empty {}),
         tx::Refusal::InvalidMutation { mutation } => index(mutation)
             .map_or(Reason::InvalidRequest(Empty {}), |mutation_index| {

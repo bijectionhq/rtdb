@@ -4847,6 +4847,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_no_deadline_is_armed_on_an_absent_row(self):
+        shell = "row-lifetime"
+        for law, original, replacement in (
+            ("a deadline is armed only on a row live at the commit in the batch's own overlay",
+             "if !present { return Err(Refusal::RowAbsent { mutation: edit.mutation_ordinal as usize }); }", ""),
+            ("a deadline is armed only on a row live at the commit in the batch's own overlay",
+             "Some(table) => overlay.row(&table, &key.bytes)?.is_some(),", "Some(table) => overlay.stored(&table, &key.bytes)?.is_some(),"),
+            ("a deadline is armed only on a row live at the commit in the batch's own overlay",
+             "            None => false,\n        };\n        if !present", "            None => true,\n        };\n        if !present"),
+            ("the batch's overlay answers a row only live at the commit's time",
+             "Ok(self.stored(table, key)?.filter(|row| row.live_at(self.view.time)))", "self.stored(table, key)"),
+            ("an absent row is refused on the wire as RowAbsent naming the edit",
+             "tx::Refusal::RowAbsent { mutation } => Reason::RowAbsent(refusal::RowAbsent { mutation_index: index(mutation) }),",
+             "tx::Refusal::RowAbsent { .. } => Reason::InvalidRequest(Empty {}),"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_shard_decides_a_typed_write_at_its_granted_time_and_refuses_an_expired_one_everywhere(self):
         shell = "shard-expiry"
         judged = ("a typed submission is judged at the time its grant assigned, so an expired row is absent at the granted time "

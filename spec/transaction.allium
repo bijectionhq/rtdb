@@ -286,6 +286,8 @@ entity TypedSubmit {
     writes_expired_row: Boolean
     -- The judge's rows, at the batch's commit time: those a guard matched, an add started from, or a condition read.
     judged_expired_rows: Integer
+    -- A row-deadline edit of the selected arm arms a deadline (a set or a move) on a row absent at the batch's commit.
+    arms_deadline_on_absent_row: Boolean
     -- The submission counts more guards or mutations, or charges more bytes, than its envelope admits.
     exceeds_envelope: Boolean
     applied: Boolean
@@ -368,6 +370,18 @@ rule RefuseWriteExpiredAtItsCommit {
     -- Commit time only rises, so the same write is refused again; Submit.within bounds a late write to its window.
     when: TypedSubmitJudged(submit)
     requires: submit.writes_expired_row
+    ensures:
+        submit.applied = false
+}
+
+rule RefuseDeadlineOnAbsentRow {
+    -- A set or a move arms a row deadline only on a row present at the batch's commit time: live then in the batch's
+    -- own overlay (Row::live_at), so a row the batch puts or adds to counts, and one never put, one the batch removes
+    -- in any order, or one expired at the commit does not.
+    -- Otherwise the batch is refused RowAbsent naming the edit (rtdb.data.v1 Refusal.row_absent = 71, rtdb.error.v1
+    -- ERROR_KIND_CONFLICT_ROW_ABSENT = 120): nothing is applied, and the same batch is refused again.
+    when: TypedSubmitJudged(submit)
+    requires: submit.arms_deadline_on_absent_row
     ensures:
         submit.applied = false
 }

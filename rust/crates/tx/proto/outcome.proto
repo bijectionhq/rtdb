@@ -350,6 +350,7 @@ message AdapterRefusal {
     Empty evidence_unavailable = 18;
     Erased erased = 19;
     uint64 expired = 20;
+    uint64 row_absent = 21;
   }
 }
 

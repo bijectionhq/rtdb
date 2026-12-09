@@ -9,7 +9,7 @@ use crate::protocol::proto::{
     Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
     refusal::{
         Erased, Expired, Fenced, Gone, GoneCause, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
-        OverloadDimension, Overloaded, Reason, Suspended, Undone, Unsupported,
+        OverloadDimension, Overloaded, Reason, RowAbsent, Suspended, Undone, Unsupported,
         WriterEpochStale,
     },
 };
@@ -89,6 +89,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::ForkDiscardSelected) => Reason::ForkDiscardSelected(Empty {}),
         Kind::Conflict(ConflictKind::Erased { ref unit }) => Reason::Erased(Erased { mutation_index: None, unit: unit.clone().into() }),
         Kind::Conflict(ConflictKind::Expired) => Reason::Expired(Expired { mutation_index: None }),
+        Kind::Conflict(ConflictKind::RowAbsent) => Reason::RowAbsent(RowAbsent { mutation_index: None }),
         Kind::NotFound(NotFoundKind::Table) => Reason::UnknownTable(Empty {}),
         Kind::NotFound(NotFoundKind::KeyExpired) => Reason::KeyExpired(Empty {}),
         Kind::NotFound(NotFoundKind::IncompleteHistory) => Reason::IncompleteHistory(Empty {}),
@@ -390,6 +391,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::ForkDiscardSelected), Reason::ForkDiscardSelected(Empty {})),
             (Kind::Conflict(ConflictKind::Erased { unit: b"subject".to_vec() }), Reason::Erased(Erased { mutation_index: None, unit: b"subject".to_vec().into() })),
             (Kind::Conflict(ConflictKind::Expired), Reason::Expired(Expired { mutation_index: None })),
+            (Kind::Conflict(ConflictKind::RowAbsent), Reason::RowAbsent(RowAbsent { mutation_index: None })),
             (Kind::NotFound(NotFoundKind::Table), Reason::UnknownTable(Empty {})),
             (Kind::Incorrect(IncorrectKind::InvalidPredicate), Reason::InvalidPredicate(Empty {})),
             (Kind::Forbidden(ForbiddenKind::LedgerClass), Reason::LedgerClass(Empty {})),

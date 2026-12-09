@@ -1910,6 +1910,12 @@ message Refusal {
     optional uint32 mutation_index = 1;
   }
 
+  // The row-deadline edit at mutation_index arms a deadline on a row absent at the batch's commit time: never put,
+  // removed by the batch, or expired. A row the same batch puts or adds to counts as present.
+  message RowAbsent {
+    optional uint32 mutation_index = 1;
+  }
+
   enum RetiredCause {
     RETIRED_CAUSE_UNSPECIFIED = 0;
     RETIRED_CAUSE_FLOOR = 1;
@@ -2226,6 +2232,7 @@ message Refusal {
     Moved moved = 68;
     Erased erased = 69;
     Expired expired = 70;
+    RowAbsent row_absent = 71;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

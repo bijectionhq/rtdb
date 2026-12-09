@@ -228,6 +228,9 @@ pub enum ConflictKind {
     Erased { unit: Vec<u8> },
     /// The write lands a row already expired at its commit time; commit time only rises, so it is refused again.
     Expired,
+    /// The batch arms a row deadline on a row absent at its commit time (never put, removed, or expired): no deadline
+    /// outlives its row, so none is armed without one.
+    RowAbsent,
     /// Home refused a shard's call: the shard's or home's epoch is no longer current, and nothing of it was applied
     /// (SHARD-v1 §4).
     ShardStale,
@@ -440,6 +443,7 @@ impl Kind {
                 | ConflictKind::StandingState
                 | ConflictKind::Erased { .. }
                 | ConflictKind::Expired
+                | ConflictKind::RowAbsent
                 | ConflictKind::ShardStale
                 | ConflictKind::ShardLate
                 | ConflictKind::ShardAnchorElsewhere,
@@ -574,6 +578,7 @@ impl Kind {
             Self::Conflict(ConflictKind::StandingState) => "rtdb.error/conflict-standing-state",
             Self::Conflict(ConflictKind::Erased { .. }) => "rtdb.error/conflict-erased",
             Self::Conflict(ConflictKind::Expired) => "rtdb.error/conflict-expired",
+            Self::Conflict(ConflictKind::RowAbsent) => "rtdb.error/conflict-row-absent",
             Self::Conflict(ConflictKind::ShardStale) => "rtdb.error/conflict-shard-stale",
             Self::Conflict(ConflictKind::ShardLate) => "rtdb.error/conflict-shard-late",
             Self::Conflict(ConflictKind::ShardAnchorElsewhere) => "rtdb.error/conflict-shard-anchor-elsewhere",
@@ -1073,6 +1078,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::StandingState), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::Erased { unit: b"u".to_vec() }), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::Expired), Kind::Conflict(ConflictKind::Conflict)),
+            (Kind::Conflict(ConflictKind::RowAbsent), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::ShardStale), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::ShardLate), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::ShardAnchorElsewhere), Kind::Conflict(ConflictKind::Conflict)),

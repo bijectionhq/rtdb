@@ -112,6 +112,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::LedgerClass(_)
         | Reason::Erased(_)
         | Reason::Expired(_)
+        | Reason::RowAbsent(_)
         | Reason::InvalidRequest(_) => RefusalEffect::NotApplied,
     }
 }
@@ -180,6 +181,7 @@ pub fn status_code(reason: &Reason) -> Code {
         | Reason::IncompatibleDefinition(_)
         | Reason::Erased(_)
         | Reason::Expired(_)
+        | Reason::RowAbsent(_)
         | Reason::OutsideWindow(_) => Code::FailedPrecondition,
     }
 }
