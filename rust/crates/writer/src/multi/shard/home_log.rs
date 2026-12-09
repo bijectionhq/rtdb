@@ -94,9 +94,20 @@ pub trait HomeLog: Send + Sync {
         Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "This home log reads no stream back"))
     }
 
+    /// The restorable floor in force on this log's database, which a root published now records as its
+    /// `writer_history_floor` (as `flush::history_floor_in_force` reads it for a database of one shard). A log with no
+    /// head annex to read it from is one no restore can reinstate a cut of, so none is in force: the floor is its first
+    /// position.
+    async fn restorable_floor(&self) -> Result<u64> { Ok(0) }
+
     /// `chain` linked over the evidence of every frame at `from..=through`, in log order: the chain a `RootPublish`
     /// covering `through` carries, as today's flush links it (`chain_link` over each frame's evidence). A log that
     /// reads no frame evidence back refuses.
+    async fn restorable_floor(&self) -> Result<u64> {
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        super::super::flush::history_floor_in_force(&seat.log).await
+    }
+
     async fn chain(&self, chain: [u8; 32], from: Lsn, through: Lsn) -> Result<[u8; 32]> {
         let _ = (chain, from, through);
         Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "This home log reads no frame evidence back"))

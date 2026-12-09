@@ -916,6 +916,10 @@ impl Home {
         }
     }
 
+    /// The restorable floor in force on home's own database, which the root home publishes records
+    /// (`RootPublish::writer_history_floor`).
+    pub async fn restorable_floor(&self) -> Result<u64> { self.log.restorable_floor().await }
+
     /// Appends `count` records of home's own stream as one group with the log to itself (SHARD-v1 §8 "Flush"): once no
     /// append runs and no global record home began is in flight, home takes `count` versions, which take no time, and
     /// the log positions they will land at, consecutive from the log's next; `build` makes the records from those

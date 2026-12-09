@@ -2533,6 +2533,59 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
     assert_eq!(shard.catalog().database_id(), root.root.name.database_id);
 }
 
+#[tokio::test]
+async fn a_shard_flush_root_records_the_restorable_floor_in_force_on_its_database_once_it_advances() {
+    use crate::multi::shard::{CatalogFlush, ShardFlush, ShardWriter};
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_tx::replay::Committed;
+    use rtdb_value::{id::Place, coord::Version};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    let databases: Arc<dyn crate::multi::shard::ShardDatabases> = writer.shard_databases().unwrap();
+    let mut runtime = writer.shard_runtime().unwrap();
+    runtime.home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
+    let empty = rtdb_fold_persisted::catalog::roots::empty(writer.options.database, &writer.catalogs);
+    let durable = rtdb_tx::transact::TransactState::new(empty, Arc::clone(&writer.options.memory));
+    let unpublished = rtdb_fold_persisted::catalog::UnpublishedBudget::new(writer.options.limits).unwrap();
+    let port = own_shard_port(&runtime.home, databases, ShardId(1)).await;
+    let parts = runtime.writer_parts(ShardId(1), 1, durable, unpublished, Version(0)).unwrap();
+    let mut one = ShardWriter::open(crate::multi::shard::ShardWriterParts { port: port as Arc<dyn crate::multi::shard::ShardPort>, ..parts }).await.unwrap();
+    let written = one.transact(&[shard_delete(b"a", Place::At([0x50, 0, 0, 0]))]).await.remove(0).unwrap().basis.position();
+    let home_written = runtime.home_writer.transact(&[shard_delete(b"b", Place::Home)]).await.remove(0).unwrap().basis.position();
+
+    let flush = CatalogFlush::new(writer.options.database, Arc::clone(&runtime.home), writer.flush_read().publications().unwrap(),
+        Arc::clone(&writer.options.memory), writer.flush_read().chain_from());
+    // The files are masked under the ledgers as the database read them, and held unrooted at that mark.
+    let mark = rtdb_fold_core::erasure::LedgerMark(vec![([7; 16], Some(4))]);
+    flush.erasures(rtdb_fold_core::erasure::LineageErasures::none(), Some(mark.clone()));
+    let root = flush.flush(&mut one, Version(written)).await.unwrap();
+    assert_eq!(flush.take_unrooted(), Some(mark), "a flush that wrote files holds the mark it masked them under");
+    assert_eq!(flush.take_unrooted(), None);
+    assert_eq!((root.shard, root.frontier), (ShardId(1), Version(written)));
+    assert_eq!(root.root.name.database_id, rtdb_fold_persisted::catalog::catalog_id(writer.options.database, ShardId(1)),
+        "a shard's root is named under its own catalog id");
+    assert_eq!(one.head().catalog().places(), Some(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }][..]));
+    assert!(one.head().live().last_writes().is_empty(), "the shard's rows are in its files");
+
+    use rtdb_log::restorable_floor::RestorableFloor;
+    let raised = RestorableFloor { position: home_written, time_micros: None };
+    handle.raise_restorable_floor(handle.observe_head().await.unwrap(), raised).await.unwrap();
+    let in_force = RestorableFloor::from_head(&handle.observe_head().await.unwrap().head).unwrap().position;
+    assert!(in_force >= home_written && in_force > 0, "the floor advanced");
+
+    flush.publish_roots(&mut runtime.home_writer, vec![root]).await.unwrap();
+    let retention = writer.options.adapter_receipt_retention;
+    let Ok(reopened) = Committed::read_head(&writer.db_log, &writer.catalogs, retention, None).await else {
+        panic!("home's log replays from scratch");
+    };
+    let (_, newest) = reopened.root_publishes.as_ref().unwrap();
+    assert_eq!(newest.root_publish.writer_history_floor, in_force, "the root records the floor in force on its database");
+}
+
 /// The union of exact reads across shard roots assumes every root's image complete: a shard's flush refuses to publish a
 /// root whose catalog leaves a table's last write unflushed, as home's flush does.
 #[tokio::test]

@@ -119,6 +119,28 @@
       "require": {
         "root retirement excludes the restore basis at the floor": "let\\s+below_restorable\\s+=\\s+\\|info:\\s+\\&RootObjectInfo\\|\\s+\\->\\s+bool\\s+\\{\\s+if\\s+info\\.is_birth_or_empty\\s+\\{\\s+return\\s+true;\\s+\\}\\s+info\\.through\\s+<=\\s+input\\.restorable_position\\s+\\&\\&\\s+effective_time_floor\\.is_none_or\\(\\|floor\\|\\s+info\\.system_time_through\\.is_some_and\\(\\|t\\|\\s+t\\s+<=\\s+floor\\)\\)\\s+\\};\\s+let\\s+restorable_anchor_index\\s+=\\s+newest_index\\.and_then\\(\\|newest\\|\\s+\\{\\s+ordered\\[\\.\\.=newest\\]\\.iter\\(\\)\\.enumerate\\(\\)\\.rev\\(\\)\\.find_map\\(\\|\\(idx,\\s+info\\)\\|\\s+\\{\\s+let\\s+valid_root\\s+=\\s+info\\.is_birth_or_empty\\s+\\|\\|\\s+is_published\\(info\\)\\s+\\|\\|\\s+\\(idx\\s+<\\s+oldest_published_index\\s+\\&\\&\\s+!input\\.claimed_keys\\.contains\\(\\&info\\.key\\)\\);\\s+\\(valid_root\\s+\\&\\&\\s+below_restorable\\(info\\)\\)\\.then_some\\(idx\\)\\s+\\}\\)\\s+\\}\\);[\\s\\S]*?\\}\\s+else\\s+if\\s+!own_roots_withheld\\s+\\&\\&\\s+restorable_anchor_index\\s+==\\s+Some\\(idx\\)\\s+\\{\\s+RemovalDecision::Keep\\(KeepReason::RestorableFloor\\)\\s+\\}\\s+else\\s+if\\s+!own_roots_withheld\\s+\\&\\&\\s+!below_restorable\\(info\\)\\s+\\{"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/catalog_flush.rs"
+      ],
+      "require": {
+        "home's published root records the restorable floor in force on home's own database (SHARD-v2 R1)": "let\\s+history_floor\\s+=\\s+self\\.home\\.restorable_floor\\(\\)\\.await\\?;[\\s\\S]*?writer_history_floor:\\s+history_floor,"
+      },
+      "forbid": {
+        "no shard root records a literal 0 as its history floor": "writer_history_floor:\\s*0\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/own_db.rs"
+      ],
+      "require": {
+        "a shard database's trim root records the restorable floor in force on that shard's own database (SHARD-v2 R1)": "let\\s+history_floor\\s+=\\s+super::super::flush::history_floor_in_force\\(&seat\\.log\\)\\.await\\?;[\\s\\S]*?writer_history_floor:\\s+history_floor,"
+      },
+      "forbid": {
+        "no shard database root records a literal 0 as its history floor": "writer_history_floor:\\s*0\\b"
+      }
     }
   ]
 }

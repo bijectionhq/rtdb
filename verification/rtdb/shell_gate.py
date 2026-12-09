@@ -2768,6 +2768,24 @@ class ShellTests(unittest.TestCase):
             ("let time = cut.system_time;",
              "let time = if cut.basis.position() <= at.0 { cut.system_time } else { rtdb_value::timestamp::Timestamp::MIN };"))
 
+    def test_a_shard_root_records_the_restorable_floor_of_its_own_database(self):
+        shell = "restorable-floor"
+        home = "writer_history_floor: history_floor,"
+        self.check_rejected_replacements(
+            shell, "home's published root records the restorable floor in force on home's own database (SHARD-v2 R1)",
+            "let history_floor = self.home.restorable_floor().await?;",
+            ("let history_floor = 0u64;",))
+        self.check_forbidden_replacements(
+            shell, "no shard root records a literal 0 as its history floor", "reader_lease_floor: Timestamp::MIN, " + home,
+            ("reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,",))
+        self.check_rejected_replacements(
+            shell, "a shard database's trim root records the restorable floor in force on that shard's own database (SHARD-v2 R1)",
+            "let history_floor = super::super::flush::history_floor_in_force(&seat.log).await?;",
+            ("let history_floor = 0u64;",))
+        self.check_forbidden_replacements(
+            shell, "no shard database root records a literal 0 as its history floor", "reader_lease_floor: Timestamp::MIN, " + home,
+            ("reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,",))
+
     def test_a_visible_segment_without_a_section_refuses_and_never_reads_as_empty(self):
         shell = "pin-floor"
         original = "sections.section(key).map(Some).ok_or_else(|| section_missing(&key.table))"

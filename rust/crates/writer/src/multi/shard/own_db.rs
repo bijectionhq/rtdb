@@ -192,10 +192,12 @@ impl ShardDatabases for LogShardDatabases {
             FreshHead::Held { last_masking, .. } => last_masking.min(through),
             FreshHead::Fenced | FreshHead::Uncommitted => return Err(rtdb_log::no_writer()),
         };
+        // The restorable floor in force on this shard's own database, which the root it publishes records.
+        let history_floor = super::super::flush::history_floor_in_force(&seat.log).await?;
         let covered = RootRef {
             root_publish: RootPublish {
                 frontier: root.frontier, through: root.through, root: root.root.digest, codec: super::super::flush::CATALOG_CODEC,
-                chain: [0; 32], fold: [0; 32], t_through: Timestamp::MIN, reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+                chain: [0; 32], fold: [0; 32], t_through: Timestamp::MIN, reader_lease_floor: Timestamp::MIN, writer_history_floor: history_floor,
             },
             through, last_masking, depth: 0,
         };
