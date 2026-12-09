@@ -80,21 +80,21 @@ impl BoundHeads {
                     .map(|_| grant.capability.clone())
                     .ok_or_else(unauthorized)
             };
-            // A chain names no pool: it covers the database in whichever pool of the cell binds it. A database another
-            // pool binds is redirected only when it moved out of this one.
+            // A chain names no pool: it covers the database in whichever pool of the cell binds it. A covered database
+            // another pool binds, whether it moved there or was born there, is redirected to the route's pool and
+            // generation (round 28 G3: the route says where a database lives).
             match node.access.footprint_binding(database).await.map_err(|error| refusal(&error))? {
-                Ok(binding) if binding.pool == grant.pool => {
+                Ok(binding) if binding.pool.as_str() == grant.pool => {
                     let key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
                     let capability = admit(&key)?;
-                    (binding, Some((capability, Arc::clone(&grant.wall))))
+                    (binding.into(), Some((capability, Arc::clone(&grant.wall))))
                 }
                 Ok(binding) => {
                     let key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
                     admit(&key)?;
-                    let Some((_, route)) = node.access.moved_from(grant.pool, database).await.map_err(|error| refusal(&error))? else {
-                        return Err(unauthorized());
-                    };
-                    return Err(crate::heads::name_gone(NameGone::Moved { pool: route.pool, route_generation: route.generation }));
+                    return Err(crate::heads::name_gone(NameGone::Moved {
+                        pool: binding.pool, route_generation: binding.route_generation,
+                    }));
                 }
                 Err(_) => {
                     let Some((key, route)) = node.access.moved_from(grant.pool, database).await.map_err(|error| refusal(&error))? else {

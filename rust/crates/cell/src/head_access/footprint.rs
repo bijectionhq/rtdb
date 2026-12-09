@@ -102,9 +102,12 @@ async fn root_bytes(store: &UnitStore, database: Uuid, position: Lsn, image: &Co
 }
 
 impl HeadAccess {
-    pub async fn footprint_binding(&self, database: Uuid) -> Result<std::result::Result<Binding, BindingRefusal>> {
-        Ok(head_evidence::binding_for(&self.registers, &self.cell, Db(database), |_| true, |_| true)
-            .await?.map(|binding| Binding { database: binding.db.0, pool: binding.pool.to_string(), feed_key: binding.feed_key }))
+    /// Where `database` is bound in the cell, with the route generation that placed it there, for a capability's
+    /// footprint and census reads: a chain names no pool, so the caller compares the route's pool with its own.
+    pub async fn footprint_binding(
+        &self, database: Uuid,
+    ) -> Result<std::result::Result<head_evidence::Binding, BindingRefusal>> {
+        head_evidence::binding_for(&self.registers, &self.cell, Db(database), |_| true, |_| true).await
     }
 
     pub async fn retained_footprint(

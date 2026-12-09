@@ -2283,11 +2283,21 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         let census = backend.logical_census(vec![census_query(moved)]).await.unwrap();
         assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(expected_unauth_refusal.clone())));
     }
-    // A cell-wide credential on the source pool learns nothing of a database born in another pool that never left this one.
+    // A credential covering a database born in another pool is sent to the route's pool and generation; one that does
+    // not cover it learns nothing.
+    let born_moved_refusal = proto::Refusal::new(
+        Reason::Moved(proto::refusal::Moved { pool: "dest".into(), route_generation: rtdb_cell::records::RouteGeneration::FIRST.0 }),
+        crate::protocol::RefusalEffect::NotApplied,
+    );
     let cell_backend = route.bind(covered_by_cell, None);
     let fp = cell_backend.retained_footprint(vec![query(born_in_dest)]).await.unwrap();
-    assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(expected_unauth_refusal.clone())));
+    assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(born_moved_refusal.clone())));
     let census = cell_backend.logical_census(vec![census_query(born_in_dest)]).await.unwrap();
+    assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(born_moved_refusal)));
+    let uncovered_backend = route.bind(uncovered_by_db, None);
+    let fp = uncovered_backend.retained_footprint(vec![query(born_in_dest)]).await.unwrap();
+    assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(expected_unauth_refusal.clone())));
+    let census = uncovered_backend.logical_census(vec![census_query(born_in_dest)]).await.unwrap();
     assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(expected_unauth_refusal)));
 }
 
