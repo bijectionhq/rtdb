@@ -44,6 +44,8 @@ RTDB is deployed as critical infrastructure.
 
 * When you change an interface, grep for every consumer across the entire workspace, not just the crate you edited.
 * Make hard cutovers: leave no shims, compatibility aliases, or dead fallback branches.
+* No workarounds, no hacks, no quick wins.
+  Always aim for the endgame: the best design in the abstract, even when it carries higher complexity.
 
 ## Allium specs
 
