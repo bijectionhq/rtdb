@@ -113,7 +113,8 @@ impl HeadAccess {
         use FootprintUnknown::*;
 
         let db = Db(database);
-        let pool = self.logs.of(&Pool::new(pool))?;
+        let here = Pool::new(pool);
+        let pool = self.logs.of(&here)?;
         let log = pool.database(database);
         let quarantine = self.registers.control_records();
         let quarantined = || async {
@@ -121,7 +122,7 @@ impl HeadAccess {
         };
         let observed = head_evidence::observe(&pool, db).await?;
         let head = &observed.head;
-        if let Some(error) = super::logical_census::ended_or_moved(&head.value) { return Err(error); }
+        self.ended_or_moved(&here, db, &head.value).await?;
         let mut floor = RestorableFloor::from_head(head).map_err(keeper_refusal)?;
         if floor.position == 0 {
             if let Some(birth) = observed.fork_birth(&log.db).map_err(keeper_refusal)? {

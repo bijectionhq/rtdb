@@ -168,7 +168,8 @@ pub enum NameGone {
     Unknown,
     Dropped,
     Rebound([u8; 16]),
-    Moved(String),
+    /// The database left the addressed pool: the route's pool and generation (round 28 G3).
+    Moved { pool: rtdb_store::register::Pool, route_generation: crate::records::RouteGeneration },
     Lost { predecessor: [u8; 16], successor: [u8; 16], position: u64, time_micros: Option<i64> },
 }
 
@@ -182,7 +183,6 @@ pub fn name_gone(subject: Option<(Db, &NamedRecord)>, state: Option<NameRecord>)
                 position: loss.surviving.position, time_micros: loss.surviving.time_micros,
             },
         (Some((db, _)), Some(NameRecord::Bound { db: other, .. })) if other != db => NameGone::Rebound(*other.0.as_bytes()),
-        (_, Some(NameRecord::Moved { pool, .. })) => NameGone::Moved(pool.to_string()),
         _ => NameGone::Dropped,
     }
 }
@@ -216,6 +216,10 @@ pub(crate) async fn binding_for(
     };
     let pool = route.value.pool;
     let state = registers.control_records().name(&pool, &named.name).await?.map(|observed| observed.value);
+    if matches!(state, Some(NameRecord::Moved { .. })) {
+        // The route still names a pool whose name already says Moved: a route repair is pending.
+        return Err(Anomaly::from_code(crate::errors::MOVE_IN_FLIGHT, format!("{}'s route does not name its pool yet; retry", named.name)));
+    }
     if state.as_ref().and_then(NameRecord::serving) != Some(db) {
         return Ok(Err(BindingRefusal::Gone(name_gone(Some((db, &named)), state))));
     }
@@ -236,7 +240,8 @@ pub enum ConfirmedKind {
         evidence: Option<ParkedEvidence>,
         restorable_floor: FloorEvidence,
     },
-    Moved(String),
+    /// The database left the pool read: the route's pool and generation.
+    Moved { pool: rtdb_store::register::Pool, route_generation: crate::records::RouteGeneration },
     Retired,
 }
 
@@ -300,7 +305,14 @@ pub async fn read(
             evidence: parked(registers, cell, &log, db, &observed).await?,
             restorable_floor: floor().await?,
         },
-        Head::End { cause: logkeeper_contract::EndCause::Moved { to: (pool, _) }, .. } => ConfirmedKind::Moved(pool.as_str().to_owned()),
+        Head::End { cause: logkeeper_contract::EndCause::Moved { .. }, .. } => {
+            match registers.control_records().departure(cell, pool, db).await? {
+                crate::records::Departure::Moved(route) => {
+                    ConfirmedKind::Moved { pool: route.pool, route_generation: route.generation }
+                }
+                crate::records::Departure::Gone => ConfirmedKind::Retired,
+            }
+        }
         Head::End { .. } => ConfirmedKind::Retired,
     };
     Ok(ConfirmedHead {
@@ -312,11 +324,10 @@ pub async fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_store::register::Pool;
     use crate::records::{LossRecord, SurvivingCut};
 
     #[test]
-    fn gone_tells_a_drop_a_loss_a_rebind_and_a_move_apart() {
+    fn gone_tells_a_drop_a_loss_and_a_rebind_apart() {
         let (db, successor, other) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)), Db(uuid::Uuid::from_u128(3)));
         let surviving = SurvivingCut { position: 7, time_micros: Some(70) };
         let lost = NamedRecord { loss: Some(LossRecord { successor, surviving, stage: LossStage::Decided }), ..NamedRecord::new("n") };
@@ -337,6 +348,6 @@ mod tests {
         assert_eq!(name_gone(Some((db, &pending)), Some(NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()),
             "a pending loss the name never reached proves nothing");
         assert_eq!(name_gone(Some((db, &pending)), Some(NameRecord::Dropped { db })), NameGone::Dropped);
-        assert_eq!(name_gone(None, Some(NameRecord::Moved { db, pool: Pool::new("b") })), NameGone::Moved("b".into()));
+
     }
 }

@@ -2120,31 +2120,28 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
         &address(moved), cold.version, Next::End(Ending::Moved { to: (dest_pool_id, address(moved).db), checkpoint: None }),
     ).await.unwrap();
 
-    let expected_gone_refusal = proto::Refusal::new(
-        Reason::Gone(Gone {
-            cause: GoneCause::Moved.into(),
-            current_scope: None,
-            rescope: Some(Rescope { pool: Some("dest".into()), database_id: None, surviving_prefix: None }),
-        }),
+    // The route, not the source head, names where the database lives: rebind it to the destination pool first.
+    let prior_route = fixture.registers.control_records().read_route(&cell, "moved").await.unwrap().unwrap();
+    fixture.registers.control_records().put_route(&cell, "moved", Some(&prior_route.tag), &dest_pool).await.unwrap();
+    fixture.registers.control_records().put_name(&dest_pool, "moved", None, &NameRecord::bound(moved)).await.unwrap();
+
+    let expected_moved_refusal = proto::Refusal::new(
+        Reason::Moved(proto::refusal::Moved { pool: "dest".into(), route_generation: prior_route.value.generation.0 + 1 }),
         crate::protocol::RefusalEffect::NotApplied,
     );
-    assert_eq!(expected_gone_refusal.effect(), Effect::NotApplied);
+    assert_eq!(expected_moved_refusal.effect(), Effect::NotApplied);
     let expected_unauth_refusal = proto::Refusal::new(
         Reason::Unauthorized(Empty {}),
         crate::protocol::RefusalEffect::NotApplied,
     );
 
-    // Before route rebind: heads with End(Moved) returns Gone(Moved) with destination for covered user, Unauthorized for uncovered.
+    // Heads with End(Moved) return Moved with the route's pool and generation for a covered user, Unauthorized for uncovered.
     let route = fixture.heads.clone();
     let covered_heads = route.bind(reader(&["moved"]).await, None).heads(vec![query(moved)]).await.unwrap();
-    assert_eq!(covered_heads[0].head, Some(Kind::Refusal(expected_gone_refusal.clone())));
+    assert_eq!(covered_heads[0].head, Some(Kind::Refusal(expected_moved_refusal.clone())));
     let uncovered_heads = route.bind(reader(&["other"]).await, None).heads(vec![query(moved)]).await.unwrap();
     assert_eq!(uncovered_heads[0].head, Some(Kind::Refusal(expected_unauth_refusal.clone())));
 
-    // Rebind the directory to destination pool before the source reads the head.
-    let prior_route = fixture.registers.control_records().read_route(&cell, "moved").await.unwrap().unwrap();
-    fixture.registers.control_records().put_route(&cell, "moved", Some(&prior_route.tag), &dest_pool).await.unwrap();
-    fixture.registers.control_records().put_name(&dest_pool, "moved", None, &NameRecord::bound(moved)).await.unwrap();
 
     let key = NodeKey::generate().unwrap();
     let roots = GrantRoots::new(store);
@@ -2202,9 +2199,9 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     for principal in [&covered_by_db, &covered_by_feed, &covered_by_pool] {
         let backend = route.bind(Arc::clone(principal), None);
         let fp = backend.retained_footprint(vec![query(moved)]).await.unwrap();
-        assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(expected_gone_refusal.clone())));
+        assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(expected_moved_refusal.clone())));
         let census = backend.logical_census(vec![census_query(moved)]).await.unwrap();
-        assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(expected_gone_refusal.clone())));
+        assert_eq!(census[0].outcome, Some(CensusOutcome::Refusal(expected_moved_refusal.clone())));
     }
     for principal in [&uncovered_by_db, &uncovered_by_feed] {
         let backend = route.bind(Arc::clone(principal), None);

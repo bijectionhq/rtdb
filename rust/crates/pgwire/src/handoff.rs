@@ -66,7 +66,7 @@ pub fn open_handoff(
     let handoff = sealed.open(keyring, &handoff_binding())?;
     if handoff.database_id != expected_database_id {
         return Err(Anomaly::route(
-            RouteRefusal::Gone { rescope: Some("handoff-database-mismatch".into()) },
+            RouteRefusal::Gone,
             "Gateway handoff belongs to a different database identity",
         ));
     }

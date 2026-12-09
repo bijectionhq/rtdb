@@ -858,7 +858,7 @@ async fn a_pool_move_ends_the_database_in_its_old_pool_and_its_successor_adopts_
     let (Head::Hot { segment: s1, writer, .. }, version) = first.head_version(db).await.unwrap() else { panic!("the write woke it") };
     assert_eq!((writer, version), (first.writer_key(), HeadVersion(2)));
 
-    first.move_to(db, "orders", &second).await.unwrap();
+    let route = first.move_to(db, "orders", &second).await.unwrap();
     let (ended, version) = first.head_version(db).await.unwrap();
     let Head::End { end, root: Some(_), cause: EndCause::Moved { to: (pool, successor) }, .. } = ended else {
         panic!("the move ended the database in its old pool: {ended:?}")
@@ -878,8 +878,9 @@ async fn a_pool_move_ends_the_database_in_its_old_pool_and_its_successor_adopts_
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "moved"), (2, "after the move")]));
 
     assert!(
-        matches!(first.wake(db).await.unwrap(), Verdict::Gone { rescope: Some(pool) } if pool == OTHER_POOL),
-        "the old pool no longer serves it",
+        matches!(first.wake(db).await.unwrap(), Verdict::Moved { pool, route_generation }
+            if pool.as_str() == OTHER_POOL && route_generation == route.generation),
+        "the old pool answers Moved with the route's pool and generation",
     );
     second.acts().adopt(db, &DatabaseName::parse("orders").unwrap(), first.pool()).await.unwrap();
     assert_eq!(second.head_version(db).await.unwrap().1, HeadVersion(6), "a second adoption changes nothing");
@@ -1861,7 +1862,7 @@ async fn fresh_reads_never_go_backwards_across_a_failover() {
 // Setup: one cell, one node.
 // Actions and assertions:
 // 1. Create P, write (1,"inherited"), fork child C at P's head, write (2,"parent only") to P.
-// 2. Drop P: its head is `End`, a second drop answers `Gone`, a wake of P answers `Gone` with no rescope, and
+// 2. Drop P: its head is `End`, a second drop answers `Gone`, a wake of P answers `Gone`, and
 //    P's segment's K_S is retired.
 // 3. One Dispose pass: P's root registry and the uploads C does not read are gone, and the pass does not settle, since
 //    C still reaches the pages it inherited. C reads (1,"inherited"), then wakes and writes (3,"child").
@@ -1882,7 +1883,7 @@ async fn a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_rea
     assert!(matches!(node.head_version(parent).await.unwrap().0, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty()),
         "a drop ends the database terminally, with no memo");
     assert!(node.registers().control_records().name(&node.pool(), "parent").await.unwrap().and_then(|n| n.value.serving()).is_none(), "the dropped name binds nothing");
-    assert_eq!(node.wake(parent).await.unwrap(), Verdict::Gone { rescope: None }, "a read of the ended database is refused");
+    assert_eq!(node.wake(parent).await.unwrap(), Verdict::Gone, "a read of the ended database is refused");
     assert!(retired(&cell, parent, segment).await, "the parent's K_S is retired");
     let dropped = uploads(&cell).await;
 

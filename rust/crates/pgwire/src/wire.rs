@@ -40,6 +40,10 @@ pub(crate) const STARTUP_LIMIT: usize = 10_000;
 /// ErrorResponse field carrying, in every detail format, the code of a refusal another node may take: this node does not
 /// hold the database, or it is stopping.
 pub const ANOMALY_CODE_FIELD: u8 = b'y';
+/// ErrorResponse fields of a `Moved` refusal, in every detail format: the pool that holds the database now and RTDB's
+/// route generation for that placement (decimal). A client re-pins to the pool's host name and reconnects.
+pub const MOVED_POOL_FIELD: u8 = b'j';
+pub const MOVED_ROUTE_GENERATION_FIELD: u8 = b'k';
 
 pub(crate) struct Frame { pub tag: u8, pub body: Vec<u8>, pub charge: Arc<MemoryReservation> }
 pub(crate) struct Reader<R> { input: R, memory: Arc<MemoryBudget> }
@@ -165,11 +169,17 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
         let detail = rtdb_pg_codec::encode_error(error, fallback).ok().and_then(|bytes| String::from_utf8(bytes).ok());
         let hint = error.retry_after().map(|delay| format!("retry after {} ms", delay.as_millis()));
         let severity = if fatal { "FATAL" } else { "ERROR" };
+        let generation = error.moved_to().map(|(_, generation)| generation.to_string());
         let mut fields = vec![(b'S', severity), (b'V', severity), (b'C', crate::error::frame_state(error)), (b'M', error.message.as_deref().unwrap_or(""))];
         if let Some(detail) = &detail { fields.push((b'D', detail)); }
         if let Some(hint) = &hint { fields.push((b'H', hint)); }
         if matches!(error.kind, Kind::Route(RouteRefusal::NotHere { .. }) | Kind::Unavailable(UnavailableKind::Stopping)) {
             fields.push((ANOMALY_CODE_FIELD, &error.code));
+        }
+        if let (Some((pool, _)), Some(generation)) = (error.moved_to(), &generation) {
+            fields.push((ANOMALY_CODE_FIELD, &error.code));
+            fields.push((MOVED_POOL_FIELD, pool));
+            fields.push((MOVED_ROUTE_GENERATION_FIELD, generation));
         }
         if matches!(error.kind, Kind::Conflict(ConflictKind::PreparedQueryOutOfDate)) { fields.push((b'R', "RevalidateCachedQuery")); }
         self.fields(b'E', &fields).await
@@ -285,6 +295,18 @@ mod tests {
             let same_text = Anomaly::from_code(rtdb_value::error::Code::new(code, Kind::Unavailable(UnavailableKind::Unavailable)), "");
             assert_eq!(field(&same_text, PgType::Json).await, None, "the code text selects nothing");
         }
+    }
+
+    #[tokio::test]
+    async fn a_moved_refusal_names_its_pool_and_route_generation_in_typed_fields() {
+        let mut writer = Writer::new(Vec::new(), MemoryBudget::new(1 << 20)).through_gateway(true);
+        writer.error(&Anomaly::moved("pool-b", 9), PgType::Transit, true).await.unwrap();
+        let bytes = writer.into_inner();
+        let fields: Vec<Vec<u8>> = bytes[5..].split(|byte| *byte == 0).map(<[u8]>::to_vec).collect();
+        assert!(fields.contains(&b"C08004".to_vec()));
+        assert!(fields.contains(&[&[ANOMALY_CODE_FIELD][..], rtdb_value::error::MOVED.as_bytes()].concat()));
+        assert!(fields.contains(&[&[MOVED_POOL_FIELD][..], b"pool-b"].concat()));
+        assert!(fields.contains(&[&[MOVED_ROUTE_GENERATION_FIELD][..], b"9"].concat()));
     }
 
     #[tokio::test]

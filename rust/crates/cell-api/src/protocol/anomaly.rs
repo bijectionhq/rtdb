@@ -8,8 +8,8 @@ use rtdb_value::error::{
 use crate::protocol::proto::{
     Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
     refusal::{
-        Fenced, Gone, GoneCause, HeadMoved, LimitExceeded, LimitKind, NameTaken, OutOfWindow,
-        OverloadDimension, Overloaded, Reason, Rescope, Suspended, Undone, Unsupported,
+        Fenced, Gone, GoneCause, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
+        OverloadDimension, Overloaded, Reason, Suspended, Undone, Unsupported,
         WriterEpochStale,
     },
 };
@@ -45,19 +45,17 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             dimension: dimension.into(),
         }));
     }
+    if let Some((pool, route_generation)) = error.moved_to() {
+        return Some(Reason::Moved(Moved { pool: pool.to_owned(), route_generation }));
+    }
     if error.is_gone() {
         let cause = match error.context.get("cause").and_then(|cause| cause.as_str()) {
             Some("ended") => GoneCause::Ended,
-            Some("moved") => GoneCause::Moved,
             _ => GoneCause::Unspecified,
         };
-        let rescope = (cause == GoneCause::Moved)
-            .then(|| error.context.get("pool").and_then(|pool| pool.as_str()))
-            .flatten()
-            .map(|pool| Rescope { pool: Some(pool.to_owned()), database_id: None, surviving_prefix: None });
         return Some(Reason::Gone(Gone {
             cause: cause.into(),
-            rescope,
+            rescope: None,
             current_scope: serving_scope(error),
         }));
     }
@@ -312,16 +310,14 @@ mod tests {
             Some(crate::protocol::gone(GoneCause::Unspecified))
         );
         assert_eq!(
-            anomaly_refusal(
-                &Anomaly::gone("moved")
-                    .with_context("cause", "moved".into())
-                    .with_context("pool", "b".into())
-            ),
-            Some(Reason::Gone(Gone {
-                cause: GoneCause::Moved.into(),
-                rescope: Some(Rescope { pool: Some("b".into()), database_id: None, surviving_prefix: None }),
-                current_scope: None,
-            }))
+            anomaly_refusal(&Anomaly::moved("b", 2)),
+            Some(Reason::Moved(Moved { pool: "b".into(), route_generation: 2 })),
+            "a moved database is refused Moved with the route's pool and generation, never Gone"
+        );
+        assert_eq!(
+            anomaly_refusal(&Anomaly::gone("moved").with_context("pool", "b".into())),
+            Some(crate::protocol::gone(GoneCause::Unspecified)),
+            "context names no pool"
         );
         assert_eq!(
             anomaly_refusal(

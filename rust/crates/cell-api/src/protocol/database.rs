@@ -26,7 +26,6 @@ impl DatabaseId {
             current_scope: None,
             cause: GoneCause::Rebound.into(),
             rescope: Some(Rescope {
-                pool: None,
                 database_id: Some(self.to_wire()),
                 surviving_prefix: None,
             }),
@@ -57,7 +56,6 @@ mod tests {
                 current_scope: None,
                 cause: GoneCause::Rebound.into(),
                 rescope: Some(Rescope {
-                    pool: None,
                     database_id: Some(Bytes::from_static(&[2; 16])),
                     surviving_prefix: None,
                 }),

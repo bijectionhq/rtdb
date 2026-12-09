@@ -77,6 +77,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::EpochExhausted(_)
         | Reason::Overloaded(_)
         | Reason::Gone(_)
+        | Reason::Moved(_)
         | Reason::NotWriter(_)
         | Reason::Redirect(_)
         | Reason::NotResident(_)
@@ -126,6 +127,7 @@ pub fn status_code(reason: &Reason) -> Code {
         Reason::Unsupported(_) => Code::Unimplemented,
         Reason::Overloaded(_) => Code::ResourceExhausted,
         Reason::Gone(_)
+        | Reason::Moved(_)
         | Reason::UnknownTable(_)
         | Reason::CutRetired(_)
         | Reason::CutUnsealable(_) => Code::NotFound,

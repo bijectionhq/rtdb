@@ -3,7 +3,7 @@ pub mod collaborators;
 use bytes::Bytes;
 use rtdb_cell::head_evidence::{ConfirmedHead, ConfirmedKind, FloorEvidence, NameGone, ParkedEvidence};
 
-use crate::protocol::{Outcome, gone, proto::{self, head_evidence::Head as Kind, refusal::{Gone, GoneCause, Reason, Rescope}}};
+use crate::protocol::{Outcome, gone, proto::{self, head_evidence::Head as Kind, refusal::{Gone, GoneCause, Moved, Reason, Rescope}}};
 use crate::protocol::seal_evidence::{birth_evidence, fence_backed, fork_birth, last_restore_evidence, seal_evidence};
 
 pub fn confirmed(database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead) -> Outcome<proto::HeadEvidence> {
@@ -22,7 +22,7 @@ pub fn confirmed(database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead
                 }),
             }), restorable_floor)
         }
-        ConfirmedKind::Moved(pool) => return Err(name_gone(NameGone::Moved(pool))),
+        ConfirmedKind::Moved { pool, route_generation } => return Err(name_gone(NameGone::Moved { pool, route_generation })),
         ConfirmedKind::Retired => return Err(Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut) })),
     };
     let scope = proto::ServingScope::placed(
@@ -75,24 +75,34 @@ pub fn basis_bytes(basis: &logkeeper_contract::RootBasis) -> Bytes {
 }
 
 pub fn name_gone(state: NameGone) -> Reason {
-    let (cause, pool, database_id, surviving_prefix) = match state {
+    let (cause, database_id, surviving_prefix) = match state {
         NameGone::Unknown => return gone(GoneCause::Unspecified),
         NameGone::Dropped => return gone(GoneCause::Dropped),
-        NameGone::Moved(pool) => (GoneCause::Moved, Some(pool), None, None),
-        NameGone::Rebound(db) => (GoneCause::Rebound, None, Some(Bytes::copy_from_slice(&db)), None),
-        NameGone::Lost { predecessor, successor, position, time_micros } => (GoneCause::Lost, None,
+        NameGone::Moved { pool, route_generation } => {
+            return Reason::Moved(Moved { pool: pool.to_string(), route_generation: route_generation.0 });
+        }
+        NameGone::Rebound(db) => (GoneCause::Rebound, Some(Bytes::copy_from_slice(&db)), None),
+        NameGone::Lost { predecessor, successor, position, time_micros } => (GoneCause::Lost,
             Some(Bytes::copy_from_slice(&successor)),
             Some(proto::Cut { database_id: Bytes::copy_from_slice(&predecessor), position, time_micros })),
     };
     Reason::Gone(Gone {
         cause: cause.into(), current_scope: None,
-        rescope: Some(Rescope { pool, database_id, surviving_prefix }),
+        rescope: Some(Rescope { database_id, surviving_prefix }),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_moved_database_is_refused_moved_with_its_pool_and_route_generation() {
+        let moved = name_gone(NameGone::Moved {
+            pool: rtdb_store::register::Pool::new("p3"), route_generation: rtdb_cell::records::RouteGeneration(4),
+        });
+        assert_eq!(moved, Reason::Moved(Moved { pool: "p3".into(), route_generation: 4 }));
+    }
 
     #[test]
     fn lost_head_reply_carries_the_predecessors_surviving_prefix() {

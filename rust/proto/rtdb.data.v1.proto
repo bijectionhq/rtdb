@@ -1696,8 +1696,9 @@ message Refusal {
 
   // Where the name or database is served now (Gone), when RTDB knows.
   message Rescope {
-    // The pool the database moved to: re-resolve the name there.
-    optional string pool = 1;
+    // A database that left its pool is refused Moved, which names the pool.
+    reserved 1;
+    reserved "pool";
     // The database the name binds now: a declared loss's successor, or another
     // database bound to the name. State kept for the requested database does
     // not carry over to it.
@@ -1712,7 +1713,9 @@ message Refusal {
   enum GoneCause {
     GONE_CAUSE_UNSPECIFIED = 0;
     GONE_CAUSE_DROPPED = 1;
-    GONE_CAUSE_MOVED = 2;
+    // A database that left its pool is refused Moved.
+    reserved 2;
+    reserved "GONE_CAUSE_MOVED";
     GONE_CAUSE_LOST = 3;
     // The name binds another database than the request's database_id.
     GONE_CAUSE_REBOUND = 4;
@@ -1723,6 +1726,16 @@ message Refusal {
     Rescope rescope = 2;
     // The current serving scope when a resume retired the requested epoch.
     ServingScope current_scope = 3;
+  }
+  // DEFINITE (NOT_APPLIED): the database left the addressed pool. pool holds
+  // it now, at RTDB's route generation route_generation, read from the cell's
+  // route register, the only authority for a database's pool. Re-pin to pool
+  // (its host name `<pool>.<store suffix>`) and retry there. Keep a pool hint
+  // stamped with the highest route_generation seen: a lower one never replaces
+  // it. Flight status detail `rtdb/moved`. Ends a Submit session.
+  message Moved {
+    string pool = 1;
+    uint64 route_generation = 2;
   }
   // The request named a different writer epoch from the current scope.
   // DEFINITE: nothing was applied or served under the mismatched epoch.
@@ -1891,9 +1904,10 @@ message Refusal {
     Empty epoch_exhausted = 26;
     Overloaded overloaded = 27;
     // The database is no longer served under the requested name and id: it was
-    // dropped, moved pools, declared lost, or the name binds another database
-    // (SPEC §9.2), or a resume retired the requested writer epoch. Flight status detail
-    // `rtdb/gone`. Ends a Submit session.
+    // dropped, declared lost, or the name binds another database (SPEC §9.2),
+    // or a resume retired the requested writer epoch. Flight status detail
+    // `rtdb/gone`. Ends a Submit session. A database that moved pools is
+    // refused Moved instead.
     Gone gone = 28;
     // This node holds no writer epoch for the database. Nothing was applied;
     // the caller resolves the writer and retries. Ends a Submit session.
@@ -1952,6 +1966,7 @@ message Refusal {
     // DATABASE_CLASS_LEDGER. RTDB never re-creates a ledger
     // database's state from an earlier cut; nothing was applied.
     Empty ledger_class = 67;
+    Moved moved = 68;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

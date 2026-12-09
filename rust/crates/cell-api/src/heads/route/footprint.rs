@@ -93,17 +93,17 @@ impl BoundHeads {
                 Ok(binding) => {
                     let key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
                     admit(&key)?;
-                    let Some(_) = node.access.moved_from(grant.pool, database).await.map_err(|error| refusal(&error))? else {
+                    let Some((_, route)) = node.access.moved_from(grant.pool, database).await.map_err(|error| refusal(&error))? else {
                         return Err(unauthorized());
                     };
-                    return Err(crate::heads::name_gone(NameGone::Moved(binding.pool)));
+                    return Err(crate::heads::name_gone(NameGone::Moved { pool: route.pool, route_generation: route.generation }));
                 }
                 Err(_) => {
-                    let Some((key, destination)) = node.access.moved_from(grant.pool, database).await.map_err(|error| refusal(&error))? else {
+                    let Some((key, route)) = node.access.moved_from(grant.pool, database).await.map_err(|error| refusal(&error))? else {
                         return Err(unauthorized());
                     };
                     admit(&key)?;
-                    return Err(crate::heads::name_gone(NameGone::Moved(destination)));
+                    return Err(crate::heads::name_gone(NameGone::Moved { pool: route.pool, route_generation: route.generation }));
                 }
             }
         } else {

@@ -37,7 +37,8 @@ pub fn grpc_code(kind: &Kind) -> Code {
     match kind {
         Kind::Incorrect(_) => Code::InvalidArgument,
         Kind::Unsupported => Code::Unimplemented,
-        Kind::NotFound(_) | Kind::Route(RouteRefusal::Gone { .. }) => Code::NotFound,
+        // A moved database is not in the addressed pool; the rtdb-error-bin detail names the pool that holds it.
+        Kind::NotFound(_) | Kind::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. }) => Code::NotFound,
         Kind::Forbidden(ForbiddenKind::AuthenticationFailed | ForbiddenKind::NoMatchingRule) => {
             Code::Unauthenticated
         }

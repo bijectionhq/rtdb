@@ -31,6 +31,10 @@ A route record carries its claim's `incarnation` and a `RouteGeneration`: 1 when
 A client stamps its hint with the generation and replaces it only with a higher one, so a lazy correction never regresses.
 A pool move's receipt (`LifecycleOutcome::PoolMoved`, answered to the operator as `Routed`) stamps the generation of the route that names the destination, as does a route repair.
 A route is forgotten only at the stamp (incarnation and generation) its disposer observed, so a stale disposal never removes a newer claim or placement.
+A request for a database at a pool it left is refused `Moved { pool, generation }`, a `RouteRefusal` leaf (`rtdb/moved`).
+Every refusing site (a wake's `Outcome::Elsewhere`, a directory read, census or footprint of an `End{Moved}` head, a restore chain, a serving scope) resolves it through `ControlRecords::departure`: the route's pool and generation once that pool binds the database, `Gone` when it ended after leaving, and `rtdb.multi/move-in-flight` (Unavailable) while the route still names the pool it left.
+The source's head and name name only the next pool of a chain of moves, so no refusal reads them for the destination.
+The surfaces render it typed: `rtdb.data.v1` `Refusal.moved`, `rtdb.error.v1` `ERROR_KIND_ROUTE_MOVED` with `RouteRefusal.moved` (gRPC `NOT_FOUND`, also Flight SQL), and pgwire SQLSTATE `08004` with the pool and generation in ErrorResponse fields `j` and `k`.
 
 ## Suspension, row deadlines, pool feed, and shards
 

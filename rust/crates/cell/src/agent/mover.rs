@@ -73,7 +73,8 @@ impl Mover {
                 }
                 Ok(AdapterWriter::Peer(Box::new(stream)))
             }
-            Verdict::Gone { .. } => Err(Anomaly::gone("The database no longer serves in this pool")),
+            Verdict::Gone => Err(Anomaly::gone("The database no longer serves in this pool")),
+            Verdict::Moved { pool, route_generation } => Err(Anomaly::moved(pool.as_str(), route_generation.0)),
             _ => Err(not_held()),
         }
     }

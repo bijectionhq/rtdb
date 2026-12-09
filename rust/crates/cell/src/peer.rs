@@ -127,8 +127,10 @@ pub enum Verdict {
     Redirect { to: Option<NodeRef> },
     /// Refused before any effect: try the next candidate.
     Overloaded { dim: String },
-    /// The log ended, or no longer admits this pool: re-resolve the name, in the pool `rescope` names if given.
-    Gone { rescope: Option<String> },
+    /// The log ended, or its name binds another database: re-resolve the name.
+    Gone,
+    /// The database left this pool: `pool` holds it now, at RTDB's route generation `route_generation`.
+    Moved { pool: rtdb_store::register::Pool, route_generation: crate::records::RouteGeneration },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

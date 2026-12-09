@@ -387,7 +387,7 @@ impl Residency {
         if matches!(kind, WakeKind::Demand | WakeKind::Erasure)
             && matches!(self.tenant_access(db).await?, Some(crate::records::TenantAccess::Hidden))
         {
-            return Ok(Verdict::Gone { rescope: None });
+            return Ok(Verdict::Gone);
         }
         if self.presence.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
         if let Some(verdict) = self.held_verdict(db_id).await { return verdict; }
@@ -463,8 +463,17 @@ impl Residency {
         match outcome {
             Ok(Outcome::Writing { .. }) => self.writing_verdict(db).await,
             Ok(Outcome::Redirect { writer }) => Ok(Verdict::Redirect { to: self.presence.node_of(writer).await }),
-            Ok(Outcome::Elsewhere { pool }) => Ok(Verdict::Gone { rescope: Some(pool.to_string()) }),
-            Ok(Outcome::Gone) => Ok(Verdict::Gone { rescope: None }),
+            // The source's head names only the next pool of a chain of moves; the route names where it lives now.
+            Ok(Outcome::Elsewhere { .. }) => {
+                let records = self.seats.registers().control_records();
+                Ok(match records.departure(self.seats.cell(), self.seats.pool(), db).await? {
+                    crate::records::Departure::Moved(route) => {
+                        Verdict::Moved { pool: route.pool, route_generation: route.generation }
+                    }
+                    crate::records::Departure::Gone => Verdict::Gone,
+                })
+            }
+            Ok(Outcome::Gone) => Ok(Verdict::Gone),
             Ok(_) => Ok(Verdict::Redirect { to: None }),
             Err(error) if error.code == rtdb_format::BEHIND_SCHEMA => Ok(Verdict::Redirect { to: None }),
             Err(error) => Err(error),

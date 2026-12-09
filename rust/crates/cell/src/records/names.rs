@@ -106,6 +106,40 @@ impl ControlRecords {
     }
 }
 
+/// Where a database that left a pool lives now, read from the cell's route (round 28 G3): never from the source's
+/// head or name, which name only the next pool of a chain of moves.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Departure {
+    /// The route names the pool that binds the database, at its route generation.
+    Moved(RouteRecord),
+    /// The database ended after it left, or its name binds another database now.
+    Gone,
+}
+
+impl Departure {
+    /// The refusal a request for the departed database answers: `Moved{pool, generation}` or `Gone`.
+    pub fn refusal(self) -> Anomaly {
+        match self {
+            Self::Moved(route) => Anomaly::moved(route.pool.as_str(), route.generation.0),
+            Self::Gone => Anomaly::gone("The database ended after it left this pool"),
+        }
+    }
+}
+
+impl ControlRecords {
+    /// Where `db`, which no longer lives in `here`, lives now. A route that still names `here` is a move between its
+    /// source's end and its route write: refused `MOVE_IN_FLIGHT`, retried shortly.
+    pub async fn departure(&self, cell: &Cell, here: &Pool, db: Db) -> Result<Departure> {
+        let Some(named) = self.binding(cell, db).await? else { return Ok(Departure::Gone) };
+        let Some(route) = self.read_route(cell, &named.name).await? else { return Ok(Departure::Gone) };
+        if route.value.pool == *here {
+            return Err(Anomaly::from_code(crate::errors::MOVE_IN_FLIGHT, format!("{db} is moving out of {here}; retry")));
+        }
+        let bound = self.name(&route.value.pool, &named.name).await?.and_then(|observed| observed.value.serving());
+        Ok(if bound == Some(db) { Departure::Moved(route.value) } else { Departure::Gone })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -180,5 +214,30 @@ mod tests {
         records.mark_name_moved(&from, "orders", &to).await.unwrap();
         records.mark_name_moved(&from, "orders", &to).await.unwrap();
         assert_eq!(records.name(&from, "orders").await.unwrap().unwrap().value, NameRecord::Moved { db, pool: to });
+    }
+
+    #[tokio::test]
+    async fn a_departed_database_is_refused_moved_with_the_route_pool_and_generation_never_the_source_head() {
+        let (records, cell, from) = records();
+        let (middle, to) = (Pool::new("p2"), Pool::new("p3"));
+        let db = Db(Uuid::from_u128(9));
+        records.create_named(&cell, db, &crate::records::NamedRecord::new("orders")).await.unwrap();
+        records.bind_name(&cell, &from, "orders", db, RouteClaim::Claim).await.unwrap();
+
+        let in_flight = records.departure(&cell, &from, db).await.unwrap_err();
+        assert_eq!(in_flight.code, crate::errors::MOVE_IN_FLIGHT.name, "the route still names the pool the database left");
+
+        records.bind_name(&cell, &middle, "orders", db, RouteClaim::Keep).await.unwrap();
+        records.move_route(&cell, "orders", &from, &middle, db).await.unwrap();
+        records.bind_name(&cell, &to, "orders", db, RouteClaim::Keep).await.unwrap();
+        let routed = records.move_route(&cell, "orders", &middle, &to, db).await.unwrap();
+        let departure = records.departure(&cell, &from, db).await.unwrap();
+        assert_eq!(departure, Departure::Moved(routed.clone()), "a stale pool two moves behind learns the current pool");
+        let refusal = departure.refusal();
+        assert_eq!(refusal.moved_to(), Some(("p3", 3)));
+        assert_eq!(routed.generation, crate::records::RouteGeneration(3));
+
+        records.drop_name(&to, "orders", db).await.unwrap();
+        assert_eq!(records.departure(&cell, &from, db).await.unwrap(), Departure::Gone, "a database that ended after it left is gone");
     }
 }

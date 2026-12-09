@@ -140,7 +140,8 @@ pub struct Binding {
 
 pub enum ServingEpoch {
     Current(u64),
-    Moved(String),
+    /// The database left the pool read: the route's pool and generation.
+    Moved { pool: Pool, route_generation: crate::records::RouteGeneration },
     Retired,
     Absent,
     Ended,
@@ -214,8 +215,15 @@ impl HeadAccess {
         log.check_head(&head.value).map_err(keeper_refusal)?;
         let terminal = match &head.value {
             Head::Hot { .. } | Head::Cold(..) => return Err(SealedChangesError::NotSealed),
-            Head::End { cause: EndCause::Moved { to }, .. } => {
-                return Err(SealedChangesError::Gone(NameGone::Moved(to.0.as_str().to_owned())));
+            Head::End { cause: EndCause::Moved { .. }, .. } => {
+                return Err(SealedChangesError::Gone(
+                    match self.registers.control_records().departure(&self.cell, &reader.pool, db).await? {
+                        crate::records::Departure::Moved(route) => {
+                            NameGone::Moved { pool: route.pool, route_generation: route.generation }
+                        }
+                        crate::records::Departure::Gone => NameGone::Dropped,
+                    },
+                ));
             }
             Head::End { cause: EndCause::Lost { .. }, .. } => {
                 return Err(SealedChangesError::Gone(NameGone::Dropped));
@@ -299,7 +307,14 @@ impl HeadAccess {
         };
         Ok(match head.value {
             Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => ServingEpoch::Ended,
-            Head::End { cause: logkeeper_contract::EndCause::Moved { to: (pool, _) }, .. } => ServingEpoch::Moved(pool.as_str().to_owned()),
+            Head::End { cause: logkeeper_contract::EndCause::Moved { .. }, .. } => {
+                match self.registers.control_records().departure(&self.cell, &Pool::new(pool), Db(database)).await? {
+                    crate::records::Departure::Moved(route) => {
+                        ServingEpoch::Moved { pool: route.pool, route_generation: route.generation }
+                    }
+                    crate::records::Departure::Gone => ServingEpoch::Retired,
+                }
+            }
             Head::End { .. } => ServingEpoch::Retired,
             _ => ServingEpoch::Current(epoch),
         })
@@ -325,7 +340,9 @@ impl HeadAccess {
     /// Confirms whether `database` previously stood in `source_pool` and moved to another pool.
     /// Returns its birth feed key and destination pool only when `database` is visible and either
     /// `source_pool`'s name register or head register records a move of `database` out of `source_pool`.
-    pub async fn moved_from(&self, source_pool: &str, database: Uuid) -> Result<Option<(Vec<u8>, String)>> {
+    /// The birth feed key and current route of `database` when it left `source_pool` for a pool its route names now
+    /// (round 28 G3: the route, never the source's head or name, says where it lives).
+    pub async fn moved_from(&self, source_pool: &str, database: Uuid) -> Result<Option<(Vec<u8>, crate::records::RouteRecord)>> {
         let db = Db(database);
         let Some(named) = self.registers.control_records().binding(&self.cell, db).await? else {
             return Ok(None);
@@ -335,24 +352,24 @@ impl HeadAccess {
         }
         let birth_key = rtdb_log::feed_key::at_birth(&named.feed_key, database);
         let source = Pool::new(source_pool);
-        if let Some(observed) = self.registers.control_records().name(&source, &named.name).await?
-            && let NameRecord::Moved { db: moved, pool } = observed.value
-            && moved == db
-        {
-            return Ok(Some((birth_key, pool.to_string())));
+        let left = match self.registers.control_records().name(&source, &named.name).await? {
+            Some(observed) if matches!(observed.value, NameRecord::Moved { db: moved, .. } if moved == db) => true,
+            _ => match self.logs.of(&source) {
+                Ok(pool_log) => match pool_log.database(database).head().await {
+                    Ok(head) => matches!(head.value, Head::End { cause: EndCause::Moved { .. }, .. }),
+                    Err(Refusal::NotFound) => false,
+                    Err(error) => return Err(keeper_refusal(error)),
+                },
+                Err(_) => false,
+            },
+        };
+        if !left {
+            return Ok(None);
         }
-        if let Ok(pool_log) = self.logs.of(&source) {
-            match pool_log.database(database).head().await {
-                Ok(head) => {
-                    if let Head::End { cause: EndCause::Moved { to: (dest, _) }, .. } = head.value {
-                        return Ok(Some((birth_key, dest.as_str().to_owned())));
-                    }
-                }
-                Err(Refusal::NotFound) => {}
-                Err(error) => return Err(keeper_refusal(error)),
-            }
-        }
-        Ok(None)
+        Ok(match self.registers.control_records().departure(&self.cell, &source, db).await? {
+            crate::records::Departure::Moved(route) => Some((birth_key, route)),
+            crate::records::Departure::Gone => None,
+        })
     }
 
     pub fn seal_history_read(&self, pool: &str, database: Uuid) -> Result<SealHistoryRead> {
@@ -368,14 +385,19 @@ impl HeadAccess {
         if let Some(epoch) = writer_epoch {
             let observed = head_evidence::observe(&pool_log, db).await?;
             match &observed.head.value {
-                Head::End { cause: EndCause::Moved { to: (dest, _) }, .. } => {
-                    return Err(HistoryError::Moved(dest.as_str().to_owned()));
+                Head::End { cause: EndCause::Moved { .. }, end, .. } => {
+                    return Err(match self.registers.control_records().departure(&self.cell, &Pool::new(pool), db).await? {
+                        crate::records::Departure::Moved(route) => {
+                            HistoryError::Moved { pool: route.pool, route_generation: route.generation }
+                        }
+                        crate::records::Departure::Gone => HistoryError::Retired(end.0),
+                    });
                 }
                 Head::End { end, .. } => return Err(HistoryError::Retired(end.0)),
                 _ => head_evidence::require_scope(&self.registers, &self.cell, &pool_log, db, &observed, epoch).await?,
             }
         }
-        history.restore_chain(&pool_log.database(database), &self.registers, from_marker, limit).await
+        history.restore_chain(&pool_log.database(database), &self.registers, (&self.cell, &Pool::new(pool)), from_marker, limit).await
     }
 }
 

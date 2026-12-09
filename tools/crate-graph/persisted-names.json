@@ -773,6 +773,7 @@
    "rtdb.multi/move",
    "rtdb.multi/move-conflict",
    "rtdb.multi/move-domain",
+   "rtdb.multi/move-in-flight",
    "rtdb.multi/move-segment",
    "rtdb.multi/move-to",
    "rtdb.multi/move-unbound",
@@ -1555,6 +1556,7 @@
    "rtdb/memory-budget-exceeded",
    "rtdb/missing-receipt",
    "rtdb/mixed-visibility-labels",
+   "rtdb/moved",
    "rtdb/multi-attachment",
    "rtdb/multi-replay",
    "rtdb/name-taken",
@@ -2844,6 +2846,8 @@
    "rtdb.data.v1.Refusal.LimitExceeded.kind=1",
    "rtdb.data.v1.Refusal.LimitExceeded.limit=2",
    "rtdb.data.v1.Refusal.LogRegressed.head=1",
+   "rtdb.data.v1.Refusal.Moved.pool=1",
+   "rtdb.data.v1.Refusal.Moved.route_generation=2",
    "rtdb.data.v1.Refusal.NameTaken.name=1",
    "rtdb.data.v1.Refusal.NotAfterPredecessor.predecessor_micros=1",
    "rtdb.data.v1.Refusal.NotForkedAt.fork_cut=1",
@@ -2855,7 +2859,6 @@
    "rtdb.data.v1.Refusal.Redirect.addr=2",
    "rtdb.data.v1.Refusal.Redirect.node=1",
    "rtdb.data.v1.Refusal.Rescope.database_id=2",
-   "rtdb.data.v1.Refusal.Rescope.pool=1",
    "rtdb.data.v1.Refusal.Rescope.surviving_prefix=3",
    "rtdb.data.v1.Refusal.RetryUnverifiable.position=1",
    "rtdb.data.v1.Refusal.SealUnavailable.cut=1",
@@ -2904,6 +2907,7 @@
    "rtdb.data.v1.Refusal.ledger_class=67",
    "rtdb.data.v1.Refusal.limit_exceeded=58",
    "rtdb.data.v1.Refusal.log_regressed=5",
+   "rtdb.data.v1.Refusal.moved=68",
    "rtdb.data.v1.Refusal.name_taken=38",
    "rtdb.data.v1.Refusal.no_decision=39",
    "rtdb.data.v1.Refusal.not_after_predecessor=8",
@@ -3093,7 +3097,10 @@
    "rtdb.error.v1.ErrorDiagnostics.effect=2",
    "rtdb.error.v1.ErrorDiagnostics.limit=3",
    "rtdb.error.v1.ErrorDiagnostics.retry_after=1",
-   "rtdb.error.v1.RouteRefusal.gone_rescope=1",
+   "rtdb.error.v1.Moved.pool=1",
+   "rtdb.error.v1.Moved.route_generation=2",
+   "rtdb.error.v1.RouteRefusal.gone=5",
+   "rtdb.error.v1.RouteRefusal.moved=6",
    "rtdb.error.v1.RouteRefusal.no_writer=4",
    "rtdb.error.v1.RouteRefusal.not_here_redirect=2",
    "rtdb.error.v1.RouteRefusal.writer_closing=3",
@@ -4611,6 +4618,7 @@
    "rtdb.data.v1.Refusal.InvalidMutation",
    "rtdb.data.v1.Refusal.LimitExceeded",
    "rtdb.data.v1.Refusal.LogRegressed",
+   "rtdb.data.v1.Refusal.Moved",
    "rtdb.data.v1.Refusal.NameTaken",
    "rtdb.data.v1.Refusal.NotAfterPredecessor",
    "rtdb.data.v1.Refusal.NotForkedAt",
@@ -4673,6 +4681,7 @@
    "rtdb.data.v1.WorkBound",
    "rtdb.error.v1.Error",
    "rtdb.error.v1.ErrorDiagnostics",
+   "rtdb.error.v1.Moved",
    "rtdb.error.v1.RouteRefusal",
    "rtdb.fold.AncestorEntry",
    "rtdb.fold.BasisEntry",
@@ -5147,7 +5156,6 @@
    "rtdb.data.v1.Refusal.GoneCause.GONE_CAUSE_DROPPED=1",
    "rtdb.data.v1.Refusal.GoneCause.GONE_CAUSE_ENDED=5",
    "rtdb.data.v1.Refusal.GoneCause.GONE_CAUSE_LOST=3",
-   "rtdb.data.v1.Refusal.GoneCause.GONE_CAUSE_MOVED=2",
    "rtdb.data.v1.Refusal.GoneCause.GONE_CAUSE_REBOUND=4",
    "rtdb.data.v1.Refusal.GoneCause.GONE_CAUSE_UNSPECIFIED=0",
    "rtdb.data.v1.Refusal.LimitKind.LIMIT_KIND_BATCH_SIZE=8",
@@ -5258,6 +5266,7 @@
    "rtdb.error.v1.ErrorKind.ERROR_KIND_NOT_FOUND_MISSING_OBJECT=17",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_NOT_FOUND_TABLE=16",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_ROUTE_GONE=46",
+   "rtdb.error.v1.ErrorKind.ERROR_KIND_ROUTE_MOVED=73",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_ROUTE_NOT_HERE=47",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_ROUTE_NO_WRITER=49",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_ROUTE_WRITER_CLOSING=48",
@@ -6619,6 +6628,7 @@
    "RootRule::single",
    "RootRule::threshold",
    "RouteRefusal::gone",
+   "RouteRefusal::moved",
    "RouteRefusal::no-writer",
    "RouteRefusal::not-here",
    "RouteRefusal::writer-closing",
@@ -7112,6 +7122,7 @@
    "Value::Vector",
    "Verdict::Accept",
    "Verdict::Gone",
+   "Verdict::Moved",
    "Verdict::Overloaded",
    "Verdict::Redirect",
    "VerticalReference::cartesian_axis",
@@ -10101,6 +10112,12 @@
     "proto.message rtdb.cell.v1.FrameEvidence"
    ],
    "reason": "sc-group-2 (Bijection audit 7 S6): FrameEvidence moves from rtdb.cell.v1 to rtdb.data.v1 so Applied.frame carries a submit's own frame inclusion proof; no stored data, wire hard cutover"
+  },
+  {
+   "names": [
+    "proto.value rtdb.error.v1.ErrorKind.ERROR_KIND_ROUTE_MOVED=68"
+   ],
+   "reason": "pk-route: ERROR_KIND_ROUTE_MOVED renumbered 68 -> 73 on rebase over an-leaves' kinds 68-72; 68 never shipped"
   }
  ]
 }

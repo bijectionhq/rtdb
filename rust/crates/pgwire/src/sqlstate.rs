@@ -105,7 +105,9 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
         },
         Kind::Fault(FaultKind::Internal | FaultKind::CorruptObject | FaultKind::KeyLost | FaultKind::Regressed) => SqlState("XX000"),
         Kind::Route(route) => match route {
-            RouteRefusal::Gone { .. } => SqlState("3D000"),
+            RouteRefusal::Gone => SqlState("3D000"),
+            // The connection reached a pool that no longer holds the database: the ErrorResponse names the pool.
+            RouteRefusal::Moved { .. } => SqlState("08004"),
             RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter => SqlState("57P01"),
         },
     }
@@ -159,7 +161,8 @@ mod tests {
         assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration))), SqlState("53400"));
         assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program))), SqlState("54000"));
         assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::NumericValueOutOfRange)), SqlState("22003"));
-        assert_eq!(sqlstate(&Kind::Route(RouteRefusal::Gone { rescope: None })), SqlState("3D000"));
+        assert_eq!(sqlstate(&Kind::Route(RouteRefusal::Gone)), SqlState("3D000"));
+        assert_eq!(sqlstate(&Kind::Route(RouteRefusal::Moved { pool: "b".into(), generation: 2 })), SqlState("08004"));
         assert_eq!(sqlstate(&Kind::Route(RouteRefusal::NotHere { redirect: None })), SqlState("57P01"));
         assert_eq!(sqlstate(&Kind::Route(RouteRefusal::WriterClosing)), SqlState("57P01"));
     }

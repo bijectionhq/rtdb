@@ -41,12 +41,13 @@ impl HeadAccess {
         &self, pool: &str, database: Uuid, expected: u64, inventory: Option<&FootprintInventory>,
     ) -> Result<Census> {
         let db = Db(database);
-        let pool = self.logs.of(&Pool::new(pool))?;
+        let here = Pool::new(pool);
+        let pool = self.logs.of(&here)?;
         let log = pool.database(database);
         let observed = head_evidence::observe(&pool, db).await?;
         let version = observed.head.version.0;
-        if version != expected { return self.changed_census_head(&pool, db, observed, inventory).await; }
-        if let Some(error) = ended_or_moved(&observed.head.value) { return Err(error); }
+        if version != expected { return self.changed_census_head(&here, &pool, db, observed, inventory).await; }
+        self.ended_or_moved(&here, db, &observed.head.value).await?;
         let suspensions = self.registers.control_records();
         let retired = || async {
             Ok::<_, Anomaly>(suspensions.suspension(&self.cell, db).await?
@@ -79,8 +80,8 @@ impl HeadAccess {
             (Ok((register, None)), false) => (register, None, read_time),
         };
         let current = head_evidence::observe(&pool, db).await?;
-        if current.head.version.0 != version { return self.changed_census_head(&pool, db, current, inventory).await; }
-        if let Some(error) = ended_or_moved(&current.head.value) { return Err(error); }
+        if current.head.version.0 != version { return self.changed_census_head(&here, &pool, db, current, inventory).await; }
+        self.ended_or_moved(&here, db, &current.head.value).await?;
         if retired().await? {
             return Err(Anomaly::gone(format!("A resume retired head version {version}")));
         }
@@ -93,11 +94,11 @@ impl HeadAccess {
     }
 
     async fn changed_census_head(
-        &self, pool: &rtdb_log::PoolLog, db: Db, mut observed: HeadObservation, inventory: Option<&FootprintInventory>,
+        &self, here: &Pool, pool: &rtdb_log::PoolLog, db: Db, mut observed: HeadObservation, inventory: Option<&FootprintInventory>,
     ) -> Result<Census> {
         let suspensions = self.registers.control_records();
         for _ in 0..3 {
-            if let Some(error) = ended_or_moved(&observed.head.value) { return Err(error); }
+            self.ended_or_moved(here, db, &observed.head.value).await?;
             let version = observed.head.version.0;
             let cut = recorded_cut(&observed);
             let held = suspensions.suspension(&self.cell, db).await?
@@ -112,15 +113,17 @@ impl HeadAccess {
     }
 }
 
-pub(super) fn ended_or_moved(head: &Head) -> Option<Anomaly> {
-    match head {
-        Head::End { cause: EndCause::Moved { to: (pool, _) }, .. } => Some(
-            Anomaly::gone("The database moved to another pool")
-                .with_context("cause", "moved".into())
-                .with_context("pool", pool.as_str().into()),
-        ),
-        Head::End { .. } => Some(Anomaly::ended()),
-        Head::Cold(_) | Head::Hot { .. } => None,
+impl HeadAccess {
+    /// Refuses a read of `db` in `here` whose head ended: `Moved{pool, generation}` from the route when it moved pools,
+    /// `Gone` otherwise.
+    pub(super) async fn ended_or_moved(&self, here: &Pool, db: Db, head: &Head) -> Result<()> {
+        match head {
+            Head::End { cause: EndCause::Moved { .. }, .. } => {
+                Err(self.registers.control_records().departure(&self.cell, here, db).await?.refusal())
+            }
+            Head::End { .. } => Err(Anomaly::ended()),
+            Head::Cold(_) | Head::Hot { .. } => Ok(()),
+        }
     }
 }
 

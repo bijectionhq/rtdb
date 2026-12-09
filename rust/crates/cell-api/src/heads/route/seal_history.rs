@@ -60,7 +60,7 @@ impl BoundHeads {
                     cap: Some(proto::Cut { database_id: request.database_id, position: mark.position, time_micros }),
                 })
             }
-            HistoryError::Moved(pool) => crate::heads::name_gone(NameGone::Moved(pool)),
+            HistoryError::Moved { pool, route_generation } => crate::heads::name_gone(NameGone::Moved { pool, route_generation }),
             HistoryError::Unsealable => Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(through.clone()) }),
             HistoryError::Discontinuous => Reason::IncompleteHistory(Empty {}),
             HistoryError::Read(error) => refusal(&error),
@@ -86,7 +86,7 @@ impl BoundHeads {
             .restore_chain(&pool, db, self.writer_epoch, history, request.from_marker, PAGE_RESTORES)
             .await
             .map_err(|error| match error {
-                HistoryError::Moved(dest) => crate::heads::name_gone(NameGone::Moved(dest)),
+                HistoryError::Moved { pool, route_generation } => crate::heads::name_gone(NameGone::Moved { pool, route_generation }),
                 HistoryError::Retired(position) => Reason::CutRetired(proto::refusal::CutRetired {
                     cut: Some(proto::Cut { database_id: request.database_id.clone(), position, time_micros: None }),
                 }),

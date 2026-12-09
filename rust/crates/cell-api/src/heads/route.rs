@@ -246,10 +246,10 @@ impl BoundHeads {
             }
             if watch.confirm_interval(&self.heads, &self.principal, db).await.is_ok() {
                 (db, watch.serving_pool().to_owned())
-            } else if let Some((birth_key, dest_pool)) = self.heads.access.moved_from(capability.pool().as_str(), db).await.map_err(|error| refusal(&error))? {
+            } else if let Some((birth_key, route)) = self.heads.access.moved_from(capability.pool().as_str(), db).await.map_err(|error| refusal(&error))? {
                 let target = AccessTarget::Database { id: *db.as_bytes(), birth_key: &birth_key, labels: &LabelCoverage::All };
                 if capability.rights_on(target, watch.wall.now()).is_ok_and(|rights| rights.contains(Right::Read)) {
-                    return Err(super::name_gone(NameGone::Moved(dest_pool)));
+                    return Err(super::name_gone(NameGone::Moved { pool: route.pool, route_generation: route.generation }));
                 }
                 return Err(Reason::Unauthorized(Empty {}));
             } else {
@@ -261,7 +261,7 @@ impl BoundHeads {
         };
         let epoch = match self.heads.access.serving_epoch(&pool, db).await.map_err(|error| refusal(&error))? {
             ServingEpoch::Current(epoch) => epoch,
-            ServingEpoch::Moved(pool) => return Err(super::name_gone(NameGone::Moved(pool))),
+            ServingEpoch::Moved { pool, route_generation } => return Err(super::name_gone(NameGone::Moved { pool, route_generation })),
             ServingEpoch::Ended => return Err(gone(GoneCause::Ended)),
             ServingEpoch::Absent | ServingEpoch::Retired => return Err(gone(GoneCause::Unspecified)),
         };

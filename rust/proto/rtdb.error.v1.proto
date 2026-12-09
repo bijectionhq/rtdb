@@ -104,6 +104,8 @@ enum ErrorKind {
   ERROR_KIND_INTERRUPTED_EQUIVOCATED = 70;
   ERROR_KIND_UNAVAILABLE_KEY_MISSING = 71;
   ERROR_KIND_UNAVAILABLE_OUTCOME_UNKNOWN = 72;
+  // The database left the addressed pool; RouteRefusal.moved names where it is now.
+  ERROR_KIND_ROUTE_MOVED = 73;
 }
 
 // The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is
@@ -125,13 +127,25 @@ enum OverloadDimension {
   OVERLOAD_DIMENSION_CHANGE_FEED_BYTES = 13;
 }
 
+// Where a database that left the addressed pool lives now, from the cell's route register, the only authority for
+// a database's pool. A client's pool hint stamped with a lower route_generation is replaced by this one; a higher
+// one is kept, so a lazy correction never regresses.
+message Moved {
+  string pool = 1;
+  uint64 route_generation = 2;
+}
+
 // Structured payload carried only when Error.kind is a Route leaf.
 message RouteRefusal {
+  // A gone database names no pool: a database that left the addressed pool is refused Moved.
+  reserved 1;
+  reserved "gone_rescope";
   oneof refusal {
-    string gone_rescope = 1;
     string not_here_redirect = 2;
     google.protobuf.Empty writer_closing = 3;
     google.protobuf.Empty no_writer = 4;
+    google.protobuf.Empty gone = 5;
+    Moved moved = 6;
   }
 }
 

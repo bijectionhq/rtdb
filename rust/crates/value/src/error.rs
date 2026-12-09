@@ -8,6 +8,10 @@ pub type Result<T> = std::result::Result<T, Anomaly>;
 /// re-resolves the name (Logkeeper endgame SPEC §9.2 `Gone`).
 pub const GONE: &str = "rtdb/gone";
 
+/// The code of the refusal that says the database left the addressed pool: the typed `Moved` payload names the pool
+/// that holds it now and RTDB's route generation for that placement (round 28 G3). The caller re-pins and retries.
+pub const MOVED: &str = "rtdb/moved";
+
 /// The database's head cut does not match the caller's expected head.
 pub const HEAD_MOVED: &str = "rtdb/head-moved";
 
@@ -236,7 +240,12 @@ pub enum FaultKind {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RouteRefusal {
-    Gone { rescope: Option<String> },
+    /// The database ended, or the name no longer binds it: re-resolve the name.
+    Gone,
+    /// The database left the addressed pool: `pool` holds it now, at RTDB's route generation `generation`, read from
+    /// the cell's `route/` register, the only authority for a database's pool. A pool hint stamped with a lower
+    /// generation is replaced by this one; a higher one is kept.
+    Moved { pool: String, generation: u64 },
     NotHere { redirect: Option<String> },
     WriterClosing,
     NoWriter,
@@ -245,7 +254,8 @@ pub enum RouteRefusal {
 impl RouteRefusal {
     pub fn code(&self) -> &'static str {
         match self {
-            Self::Gone { .. } => GONE,
+            Self::Gone => GONE,
+            Self::Moved { .. } => MOVED,
             Self::NotHere { .. } => NOT_HELD,
             Self::WriterClosing => "rtdb.session/writer-closing",
             Self::NoWriter => "rtdb/no-writer",
@@ -337,7 +347,7 @@ impl Kind {
             Self::Unavailable(_) => AnomalyCategory::Unavailable,
             Self::Interrupted(_) => AnomalyCategory::Interrupted,
             Self::Fault(_) => AnomalyCategory::Fault,
-            Self::Route(RouteRefusal::Gone { .. }) => AnomalyCategory::NotFound,
+            Self::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. }) => AnomalyCategory::NotFound,
             Self::Route(RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter) => {
                 AnomalyCategory::Unavailable
             }
@@ -384,10 +394,11 @@ impl Kind {
             Self::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Equivocated) => Retry::Never,
             Self::Interrupted(InterruptedKind::DeadlineExceeded) => Retry::Later,
             Self::Interrupted(InterruptedKind::CompletionUnknown) => Retry::ResolveFirst,
-            Self::Route(RouteRefusal::Gone { .. }) => Retry::Never,
-            Self::Route(RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter) => {
-                Retry::Now
-            }
+            Self::Route(RouteRefusal::Gone) => Retry::Never,
+            // The pool the refusal names takes the request.
+            Self::Route(
+                RouteRefusal::Moved { .. } | RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter,
+            ) => Retry::Now,
         }
     }
 
@@ -526,7 +537,22 @@ impl Anomaly {
 
     /// The named database or database id no longer exists here; the caller re-resolves the name.
     pub fn gone(message: impl Into<String>) -> Self {
-        Self::route(RouteRefusal::Gone { rescope: None }, message)
+        Self::route(RouteRefusal::Gone, message)
+    }
+
+    /// The database left the addressed pool: `pool` holds it now, at route generation `generation`.
+    pub fn moved(pool: impl Into<String>, generation: u64) -> Self {
+        let pool = pool.into();
+        let message = format!("The database moved to pool {pool} (route generation {generation})");
+        Self::route(RouteRefusal::Moved { pool, generation }, message)
+    }
+
+    /// The pool and route generation of a `Moved` refusal.
+    pub fn moved_to(&self) -> Option<(&str, u64)> {
+        match &self.kind {
+            Kind::Route(RouteRefusal::Moved { pool, generation }) => Some((pool, *generation)),
+            _ => None,
+        }
     }
 
     /// The database `database` is suspended under `writer_epoch`, fenced at `fence` (position and recorded time) once
@@ -587,7 +613,7 @@ impl Anomaly {
     }
 
     pub fn is_gone(&self) -> bool {
-        matches!(self.kind, Kind::Route(RouteRefusal::Gone { .. }))
+        matches!(self.kind, Kind::Route(RouteRefusal::Gone))
     }
 
     /// This node does not hold the database the call names; another node may take the call.
@@ -749,11 +775,21 @@ mod tests {
         assert_eq!(not_here.retry(), Retry::Now);
         assert_eq!(not_here.effect(), OutcomeEffect::NotApplied);
 
-        let gone = Anomaly::route(RouteRefusal::Gone { rescope: Some("pool-b".into()) }, "gone");
+        let gone = Anomaly::route(RouteRefusal::Gone, "gone");
         assert!(gone.is_gone());
         assert_eq!(gone.category(), AnomalyCategory::NotFound);
         assert_eq!(gone.retry(), Retry::Never);
         assert_eq!(gone.effect(), OutcomeEffect::NotApplied);
+
+        let moved = Anomaly::moved("pool-b", 3);
+        assert!(!moved.is_gone(), "a moved database is not gone");
+        assert_eq!(moved.code, MOVED);
+        assert_eq!(moved.moved_to(), Some(("pool-b", 3)));
+        assert_eq!(moved.category(), AnomalyCategory::NotFound);
+        assert_eq!(moved.retry(), Retry::Now, "the named pool takes the request");
+        assert_eq!(moved.effect(), OutcomeEffect::NotApplied);
+        let json = serde_json::to_value(&moved.kind).unwrap();
+        assert_eq!(serde_json::from_value::<Kind>(json).unwrap(), moved.kind);
     }
 
     #[test]

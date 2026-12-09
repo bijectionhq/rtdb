@@ -92,6 +92,7 @@ fn all_reasons() -> Vec<Reason> {
             rescope: None,
             current_scope: None,
         }),
+        Reason::Moved(refusal::Moved { pool: "p2".into(), route_generation: 2 }),
         Reason::NotWriter(Empty {}),
         Reason::Redirect(refusal::Redirect {
             node: Some("n1".into()),

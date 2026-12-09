@@ -543,13 +543,18 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let before_aggregate = before_aggregate.clone();
     let before_totals = assert_docs(before, &parked, 2);
 
+    let records = registers.control_records();
+    records.create_named(&Cell::new("cell"), db, &crate::records::NamedRecord::new("orders")).await.unwrap();
+    records.bind_name(&Cell::new("cell"), &from, "orders", db, crate::records::RouteClaim::Claim).await.unwrap();
     assert!(matches!(source.move_out(db, to.clone()).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
-    let moved = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap_err();
-    assert_eq!(moved.code, rtdb_value::error::GONE);
-    assert_eq!(moved.context.get("cause").and_then(|cause| cause.as_str()), Some("moved"));
-    assert_eq!(moved.context.get("pool").and_then(|pool| pool.as_str()), Some(to.as_str()));
+    let in_flight = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap_err();
+    assert_eq!(in_flight.code, crate::errors::MOVE_IN_FLIGHT.name, "the route does not name the destination yet");
 
     assert!(matches!(destination.adopt(db, &DatabaseName::parse("orders").unwrap(), from.clone()).await.unwrap(), LifecycleOutcome::Moved { .. }));
+    let route = records.move_route(&Cell::new("cell"), "orders", &from, &to, db).await.unwrap();
+    let moved = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap_err();
+    assert_eq!(moved.code, rtdb_value::error::MOVED);
+    assert_eq!(moved.moved_to(), Some((to.as_str(), route.generation.0)), "the stale pool names the route's pool and generation");
     let adopted = to_db.head().await.unwrap();
     assert!(matches!(adopted.value, Head::Cold(..)));
     assert!(adopted.version > parked.version);

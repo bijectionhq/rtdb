@@ -31,7 +31,7 @@ use crate::standing::{SuspensionCut, SuspensionId};
 
 mod names;
 pub mod suspension;
-pub use names::RouteClaim;
+pub use names::{Departure, RouteClaim};
 pub use suspension::{
     HeldSuspension, Resume, ResumeStep, ScopeRef, SuspendStep, Suspension, SuspensionRecord,
     WriterAdmission,

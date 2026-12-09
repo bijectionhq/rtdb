@@ -20,7 +20,8 @@ pub enum HistoryStart {
 pub enum HistoryError {
     Retired(u64),
     Undone(rtdb_history::lineage::RestoreMark),
-    Moved(String),
+    /// The database left the pool read: the route's pool and generation (round 28 G3).
+    Moved { pool: rtdb_store::register::Pool, route_generation: crate::records::RouteGeneration },
     Unsealable,
     Discontinuous,
     Read(Anomaly),
@@ -80,13 +81,21 @@ impl SealHistory {
     }
 
     pub async fn restore_chain(
-        &self, log: &DatabaseLog, registers: &crate::registers::Registers, from_marker: Option<u64>, max: usize,
+        &self, log: &DatabaseLog, registers: &crate::registers::Registers, here: (&rtdb_store::register::Cell, &rtdb_store::register::Pool),
+        from_marker: Option<u64>, max: usize,
     ) -> Result<RestoreChainPage, HistoryError> {
         let observed = log.observe_head().await.map_err(log_error)?;
         log.check_head(&observed.head.value).map_err(log_error)?;
         match &observed.head.value {
-            logkeeper_contract::Head::End { cause: logkeeper_contract::EndCause::Moved { to: (pool, _) }, .. } => {
-                return Err(HistoryError::Moved(pool.as_str().to_owned()));
+            logkeeper_contract::Head::End { cause: logkeeper_contract::EndCause::Moved { .. }, end, .. } => {
+                let (cell, pool) = here;
+                let db = rtdb_store::register::Db(rtdb_log::log_address::database(&log.db));
+                return Err(match registers.control_records().departure(cell, pool, db).await.map_err(HistoryError::Read)? {
+                    crate::records::Departure::Moved(route) => {
+                        HistoryError::Moved { pool: route.pool, route_generation: route.generation }
+                    }
+                    crate::records::Departure::Gone => HistoryError::Retired(end.0),
+                });
             }
             logkeeper_contract::Head::End { end, .. } => return Err(HistoryError::Retired(end.0)),
             _ => {}

@@ -120,6 +120,7 @@ impl SubmitSession {
                 | Reason::LogRegressed(_)
                 | Reason::HistoryTruncated(_)
                 | Reason::Gone(_)
+                | Reason::Moved(_)
                 | Reason::NotWriter(_)
                 | Reason::Redirect(_)), ..
         }));

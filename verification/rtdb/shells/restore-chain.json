@@ -19,7 +19,7 @@
         "rust/crates/cell/src/head_access.rs"
       ],
       "require": {
-        "a restore chain read enforces the head evidence scope": "pub\\s*async\\s*fn\\s*restore_chain\\([\\s\\S]*?_\\s*=>\\s*head_evidence::require_scope\\(\\&self\\.registers,\\s*\\&self\\.cell,\\s*\\&pool_log,\\s*db,\\s*\\&observed,\\s*epoch\\)\\.await\\?,[\\s\\S]*?history\\.restore_chain\\(\\&pool_log\\.database\\(database\\),\\s*\\&self\\.registers,\\s*from_marker,\\s*limit\\)\\.await"
+        "a restore chain read enforces the head evidence scope": "pub\\s*async\\s*fn\\s*restore_chain\\([\\s\\S]*?_\\s*=>\\s*head_evidence::require_scope\\(\\&self\\.registers,\\s*\\&self\\.cell,\\s*\\&pool_log,\\s*db,\\s*\\&observed,\\s*epoch\\)\\.await\\?,[\\s\\S]*?history\\.restore_chain\\(\\&pool_log\\.database\\(database\\),\\s*\\&self\\.registers,\\s*\\(\\&self\\.cell,\\s*\\&Pool::new\\(pool\\)\\),\\s*from_marker,\\s*limit\\)\\.await"
       }
     }
   ]

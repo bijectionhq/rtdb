@@ -12,7 +12,7 @@ use rtdb_value::error::{
 use crate::error::v1::{
     Error, ErrorDiagnostics, ErrorKind, LimitKind as WireLimit, OutcomeEffect as WireEffect,
     OverloadDimension as WireOverload,
-    RouteRefusal as WireRoute, route_refusal::Refusal as WireRouteOneof,
+    Moved as WireMoved, RouteRefusal as WireRoute, route_refusal::Refusal as WireRouteOneof,
 };
 
 pub fn wire_kind(kind: &Kind) -> ErrorKind {
@@ -101,7 +101,8 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Interrupted(InterruptedKind::Equivocated) => ErrorKind::InterruptedEquivocated,
         Kind::Unavailable(UnavailableKind::KeyMissing) => ErrorKind::UnavailableKeyMissing,
         Kind::Unavailable(UnavailableKind::OutcomeUnknown) => ErrorKind::UnavailableOutcomeUnknown,
-        Kind::Route(NativeRoute::Gone { .. }) => ErrorKind::RouteGone,
+        Kind::Route(NativeRoute::Gone) => ErrorKind::RouteGone,
+        Kind::Route(NativeRoute::Moved { .. }) => ErrorKind::RouteMoved,
         Kind::Route(NativeRoute::NotHere { .. }) => ErrorKind::RouteNotHere,
         Kind::Route(NativeRoute::WriterClosing) => ErrorKind::RouteWriterClosing,
         Kind::Route(NativeRoute::NoWriter) => ErrorKind::RouteNoWriter,
@@ -151,9 +152,11 @@ fn wire_route(kind: &Kind) -> Option<WireRoute> {
         return None;
     };
     let refusal = match route {
-        NativeRoute::Gone { rescope } => {
-            WireRouteOneof::GoneRescope(rescope.clone().unwrap_or_default())
-        }
+        NativeRoute::Gone => WireRouteOneof::Gone(()),
+        NativeRoute::Moved { pool, generation } => WireRouteOneof::Moved(WireMoved {
+            pool: pool.clone(),
+            route_generation: *generation,
+        }),
         NativeRoute::NotHere { redirect } => {
             WireRouteOneof::NotHereRedirect(redirect.clone().unwrap_or_default())
         }
@@ -340,16 +343,15 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::InterruptedEquivocated => Kind::Interrupted(InterruptedKind::Equivocated),
         ErrorKind::UnavailableKeyMissing => Kind::Unavailable(UnavailableKind::KeyMissing),
         ErrorKind::UnavailableOutcomeUnknown => Kind::Unavailable(UnavailableKind::OutcomeUnknown),
-        ErrorKind::RouteGone => {
-            let rescope = wire
-                .route
-                .as_ref()
-                .and_then(|r| match &r.refusal {
-                    Some(WireRouteOneof::GoneRescope(s)) if !s.is_empty() => Some(s.clone()),
-                    _ => None,
-                });
-            Kind::Route(NativeRoute::Gone { rescope })
-        }
+        ErrorKind::RouteGone => Kind::Route(NativeRoute::Gone),
+        // A Moved kind without its pool is malformed, read like an unknown kind.
+        ErrorKind::RouteMoved => match wire.route.as_ref().and_then(|r| r.refusal.as_ref()) {
+            Some(WireRouteOneof::Moved(moved)) => Kind::Route(NativeRoute::Moved {
+                pool: moved.pool.clone(),
+                generation: moved.route_generation,
+            }),
+            _ => Kind::Fault(FaultKind::Internal),
+        },
         ErrorKind::RouteNotHere => {
             let redirect = wire
                 .route
@@ -434,12 +436,8 @@ mod tests {
                 },
                 "database resides elsewhere",
             ),
-            Anomaly::route(
-                NativeRoute::Gone {
-                    rescope: Some("db-id-2".into()),
-                },
-                "name rebound",
-            ),
+            Anomaly::route(NativeRoute::Gone, "name rebound"),
+            Anomaly::moved("pool-b", 4),
             Anomaly::route(NativeRoute::WriterClosing, "writer closing"),
             Anomaly::overloaded(Overload::Pins, "the database's holds are full"),
         ];
@@ -453,6 +451,19 @@ mod tests {
             assert_eq!(actual.retry_after(), expected.retry_after());
             assert_eq!(actual.limit(), expected.limit());
         }
+    }
+
+    #[test]
+    fn a_moved_refusal_carries_its_pool_and_route_generation_and_is_malformed_without_them() {
+        let wire = encode_anomaly(&Anomaly::moved("pool-b", 7));
+        assert_eq!(wire.kind, ErrorKind::RouteMoved as i32);
+        assert_eq!(
+            wire.route.as_ref().and_then(|route| route.refusal.clone()),
+            Some(WireRouteOneof::Moved(WireMoved { pool: "pool-b".into(), route_generation: 7 })),
+        );
+        assert_eq!(decode_anomaly(&wire).moved_to(), Some(("pool-b", 7)));
+        let bare = Error { route: None, ..wire };
+        assert_eq!(decode_anomaly(&bare).kind, Kind::Fault(FaultKind::Internal));
     }
 
     #[test]

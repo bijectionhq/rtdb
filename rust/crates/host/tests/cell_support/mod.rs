@@ -795,9 +795,10 @@ impl Node {
     }
 
     /// Moves `db`, bound to `name` in this node's pool, to `to`'s pool: this node ends it here with `to`'s pool as its
-    /// successor (`move_out`), `to` adopts the `End` and binds `name` there (`adopt`), and this node marks the
-    /// old name moved, as the control plane's move drives the two pools.
-    pub async fn move_to(&self, db: Db, name: &str, to: &Node) -> Result<()> {
+    /// successor (`move_out`), `to` adopts the `End` and binds `name` there (`adopt`), the route moves to `to`'s pool
+    /// (`move_route`), and this node marks the old name moved, as the control plane's move drives the two pools.
+    /// Answers the route that names `to`'s pool.
+    pub async fn move_to(&self, db: Db, name: &str, to: &Node) -> Result<rtdb_cell::records::RouteRecord> {
         let db_name = DatabaseName::parse(name)?;
         match self.acts().move_out(db, to.pool()).await? {
             LifecycleOutcome::Moved { to_pool, .. } if to_pool == to.pool() => {}
@@ -807,7 +808,9 @@ impl Node {
             LifecycleOutcome::Moved { .. } => {}
             other => return Err(Anomaly::from_code(MOVE, format!("adopt answered {other:?}"))),
         }
-        self.acts().mark_moved(db, &db_name, to.pool()).await.map(drop)
+        let route = self.acts().records().move_route(self.acts().cell(), name, &self.pool(), &to.pool(), db).await?;
+        self.acts().mark_moved(db, &db_name, to.pool()).await?;
+        Ok(route)
     }
 
     /// Drops `segment` under `coverage` through this node's log (IDEAL §0.1): K_S first, then the keepers' bytes.
