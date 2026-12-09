@@ -115,7 +115,9 @@ entity EraseStatusAnswer {
     -- The backups line counts the pins live at the read that hold history from before the erase.
     -- The log line is punctured only once every database the erase reached carries the puncture in its log.
     -- The objects and backups lines are punctured only once every landing the job recorded has been judged.
-    -- The receipt lists the databases the erase reached, the issuing root first.
+    -- The receipt lists the databases the erase reached, the issuing root first, and for an erase by unit every member of
+    -- its fork family that resolved it (rule FamilyEraseCompletesInTwoPhases).
+    -- A pending answer to an erase by unit states whether the erase is masked across the family (family_masked).
     -- The receipt carries the key posture, the audit digest and the count of held copies the erase made in sys.held.
     -- The held count is zero once the erase's batch is no longer retained.
     -- Every key-home object holds a copy in the serving region and one in the cell's recovery region, and nothing else crosses regions.
@@ -211,12 +213,57 @@ rule ErasedUnitsStayClosed {
     -- Before deciding a write, every database whose chain holds another ledger reads that ledger's masking mark
     -- afresh, and the ledger itself where the mark moved, so a decision begun after the acknowledgement holds the
     -- closure.
-    -- A write a family member decided before the mark was raised is concurrent with the erase.
+    -- A member also holds the closure for its own history: before deciding a write it resolves every family erase it
+    -- has not resolved yet (rule EveryMemberResolvesTheFamilyErase), so a write it decides after its resolution is
+    -- refused, and one decided before is ordered before the resolution in its log and erased by it.
+    -- Once the erase is masked across the family, no write carrying the unit commits in any member, and no read of any
+    -- member returns a version carrying it.
     when: WriteCarryingUnitDecided(write)
     requires: write.carries_closed_unit
     ensures:
         write.refused_erased = true
         write.landed = false
+}
+
+rule EveryMemberResolvesTheFamilyErase {
+    -- An erase by unit names only the versions it reached in the root's own history; every other live member of the
+    -- family, a fork taken before or after it, a later fork from any cut, a restore incarnation and a parked member
+    -- alike, owes the erase a resolution of its own history.
+    -- A member owes the resolution from the moment it reads the root's entry until its own erase ledger holds an entry
+    -- naming that erase (the root and the root's position) as resolved; an ancestor's resolution is no resolution of the
+    -- member's own history, while it masks the versions the member inherits from that ancestor.
+    -- The resolution is one decision in the member's own log, at its head: it seeks the member's own unit index by the
+    -- erased units' digests, erases exactly the versions carrying one of them, as an erase by unit does, and ends their
+    -- unit index entries; it records no change, so it conflicts with no guard.
+    -- Its entry names the versions it erased, the units, and the erase it resolves, and is written and marked before the
+    -- member serves further; its legal deadline runs from the resolution, and the member's erase job purges it as any
+    -- entry it owes, with its own progress and receipt.
+    -- Every write the member decided before the resolution, staged, pipelined or grouped, precedes it in the log and is
+    -- erased by it; every write decided after reads the closure and is refused.
+    -- The member resolves before deciding a write, before serving a fresh read, when its writer opens, which wakes a
+    -- parked member, and before each erase job pass.
+    -- A fresh read of a member that cannot resolve, having no writer, is refused Busy until it does.
+    -- A suspended member admits the resolution, which is an erasure.
+    when: FamilyEraseRead(member)
+    requires: member.unresolved_family_erase
+    ensures:
+        member.resolution_logged = true
+        member.resolution_entry_written = true
+}
+
+rule FamilyEraseCompletesInTwoPhases {
+    -- The root's erase answers pending until it is masked across the family: every live, undisposed member resolved it,
+    -- so the closure holds in every member's log; the pending answer says so in family_masked.
+    -- From then on no write carrying the unit commits anywhere in the family and no read returns it.
+    -- It answers purged, with its receipt, only once its own purge and each member's purge of its resolution are
+    -- complete: every member's erase job covered its resolution and the recovery region holds every puncture it made.
+    -- Until then, or past the legal deadline, it stays pending, so an unresolved or unpurged member shows as an
+    -- overdue pending erase, never as a receipt.
+    -- The receipt lists every member among the databases the erase reached, and the log line counts each member's
+    -- punctures of its resolution.
+    when: FamilyEraseStatusRead(answer)
+    ensures:
+        answer.purged = (answer.root_purged and answer.every_member_purged)
 }
 
 rule LedgerCarriesExactVersions {

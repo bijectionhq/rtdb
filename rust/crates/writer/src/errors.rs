@@ -17,6 +17,9 @@ pub const CUT_UNSEALABLE: Code = Code::new(rtdb_value::error::CUT_UNSEALABLE, Ki
 pub const DERIVED_WAITING_FULL: Code = Code::new("rtdb/derived-waiting-full", Kind::Busy(BusyKind::Busy));
 pub const ERASURE_DEADLINE_UNKNOWN: Code =
     Code::new("rtdb.multi/erasure-deadline-unknown", Kind::Fault(FaultKind::Internal));
+/// A read of a fork family member that has not yet resolved an erase by unit its family's root issued, and has no
+/// writer to resolve it: retried once its writer resolves.
+pub const FAMILY_ERASE_UNRESOLVED: Code = Code::new("rtdb.multi/family-erase-unresolved", Kind::Busy(BusyKind::Busy));
 pub const FENCED: Code = Code::new(rtdb_value::error::ADAPTER_FENCED, Kind::Conflict(ConflictKind::Fenced));
 pub const FLOOR_RAISE_SHARDED: Code = Code::new("rtdb.shard/floor-raise", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const FLOOR_PAST_HEAD: Code = Code::new("rtdb.multi/floor-past-head", Kind::Incorrect(IncorrectKind::Invalid));

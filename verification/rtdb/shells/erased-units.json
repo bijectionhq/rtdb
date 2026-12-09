@@ -35,7 +35,8 @@
       ],
       "require": {
         "a submit's erases close their units before any of its rows are lowered": "let\\s+mut\\s+ops\\s*=\\s*Vec::with_capacity\\(writes\\.len\\(\\)\\s*\\+\\s*1\\);\\s*if\\s*!closed\\.is_empty\\(\\)\\s*\\{\\s*ops\\.push\\(LoweredOp::CloseUnits\\(closed\\.clone\\(\\)\\)\\);\\s*\\}",
-        "a typed submit reads the marker of every unit it puts in its first round": "for\\s+unit\\s+in\\s+submit\\.put_units\\(\\)\\s*\\{\\s*keys\\.insert\\(point\\(lineage_keys,\\s*&erased_units::marker_table\\(\\),\\s*&erased_units::marker_id\\(&unit\\)\\)\\);\\s*\\}"
+        "a typed submit reads the marker of every unit it puts in its first round": "for\\s+unit\\s+in\\s+submit\\.put_units\\(\\)\\s*\\{\\s*keys\\.insert\\(point\\(lineage_keys,\\s*&erased_units::marker_table\\(\\),\\s*&erased_units::marker_id\\(&unit\\)\\)\\);\\s*\\}",
+        "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)": "fn\\s+digest_versions\\([\\s\\S]*?units\\.iter\\(\\)\\.map\\(index::digest_entries\\)\\.collect\\(\\);\\s*carrying_versions\\(view,\\s*definitions,\\s*&ranges,\\s*\\|row\\|\\s*row\\.units\\.iter\\(\\)\\.any\\(\\|unit\\|\\s*units\\.contains\\(&erased_units::UnitDigest::of\\(unit\\)\\.0\\)\\)\\)"
       }
     },
     {
@@ -71,7 +72,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "an erase by unit is a global record of the visible class, so no shard is granted above it before it committed (SHARD-v2 A13, \u00a75 V6')": "effect_masks\\(effect\\)\\s*\\|\\|\\s*matches!\\(effect,\\s*Effect::Place\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\|\\|\\s*!crate::erased_units::closed_by\\(tx\\.effects\\(\\)\\)\\.is_empty\\(\\)\\)"
+        "an erase by unit is a global record of the visible class, so no shard is granted above it before it committed (SHARD-v2 A13, §5 V6')": "effect_masks\\(effect\\)\\s*\\|\\|\\s*matches!\\(effect,\\s*Effect::Place\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\|\\|\\s*!crate::erased_units::closed_by\\(tx\\.effects\\(\\)\\)\\.is_empty\\(\\)\\)"
       }
     },
     {
@@ -123,9 +124,10 @@
         "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
       ],
       "require": {
-        "an erase ledger entry names each unit its erase closed by digest alone (R5b)": "pub\\s+units:\\s*Vec<\\[u8;\\s*32\\]>,\\s*\\}[\\s\\S]*?Entry\\s*\\{\\s*tables,\\s*t_e,\\s*erase_by,\\s*scope,\\s*source_cursor,\\s*inflight_micros,\\s*units\\s*\\}",
-        "a family member's read of its chain's ledgers closes every unit their entries name (R5b)": "erased\\.add\\(&subjects\\);\\s*erased\\.close_units\\(entry\\.units\\.iter\\(\\)\\.copied\\(\\)\\);\\s*erased\\.record_inflight_until",
-        "a remask past a moved ancestor's mark closes the units its new entries name (R5b)": "delta\\.add\\(&subjects\\);\\s*delta\\.close_units\\(entry\\.units\\.iter\\(\\)\\.copied\\(\\)\\);"
+        "an erase ledger entry names each unit its erase closed by digest alone (R5b)": "pub\\s+units:\\s*Vec<\\[u8;\\s*32\\]>,[\\s\\S]*?Entry\\s*\\{\\s*tables,\\s*t_e,\\s*erase_by,\\s*scope,\\s*source_cursor,\\s*inflight_micros,\\s*units,\\s*resolves\\s*\\}",
+        "a family member's read of its chain's ledgers closes every unit their entries name (R5b)": "entry\\.read_into\\(&mut\\s+erased,\\s*\\*db,\\s*position,\\s*&subjects\\);\\s*erased\\.record_inflight_until",
+        "a remask past a moved ancestor's mark closes the units its new entries name (R5b)": "entry\\.read_into\\(&mut\\s+delta,\\s*db,\\s*position,\\s*&subjects\\);",
+        "an entry read masks its versions, closes its units, and owes or resolves its family erase (R5c)": "pub\\s+fn\\s+read_into\\(&self,\\s*erased:\\s*&mut\\s+LineageErasures,\\s*issuer:\\s*Uuid,\\s*position:\\s*u64,\\s*subjects:\\s*&ErasedSubjects\\)\\s*\\{\\s*erased\\.add\\(subjects\\);\\s*erased\\.close_units\\(self\\.units\\.iter\\(\\)\\.copied\\(\\)\\);\\s*if\\s+self\\.resolves\\.is_empty\\(\\)\\s*\\{\\s*erased\\.issue_family\\(\\*issuer\\.as_bytes\\(\\),\\s*position,\\s*self\\.units\\.iter\\(\\)\\.copied\\(\\)\\);\\s*\\}\\s*for\\s+\\(family,\\s*at\\)\\s+in\\s+&self\\.resolves\\s*\\{\\s*erased\\.resolve\\(\\*family,\\s*\\*at\\);\\s*\\}\\s*\\}"
       }
     },
     {
@@ -133,8 +135,9 @@
         "rust/crates/fold-core/src/erasure/mask.rs"
       ],
       "require": {
-        "a descendant's lineage erasures hold every closure of each ledger it merges (R5b)": "pub\\s+fn\\s+extend\\(&mut\\s+self,\\s*other:\\s*&Self\\)\\s*\\{\\s*self\\.closed\\.extend\\(other\\.closed\\.iter\\(\\)\\.copied\\(\\)\\);",
-        "a unit is closed exactly when an erase of the chain named its digest (R5b)": "pub\\s+fn\\s+closes\\(&self,\\s*unit:\\s*&\\[u8;\\s*32\\]\\)\\s*->\\s*bool\\s*\\{\\s*self\\.closed\\.contains\\(unit\\)\\s*\\}"
+        "a descendant's lineage erasures hold every closure of each ledger it merges (R5b)": "pub\\s+fn\\s+extend\\(&mut\\s+self,\\s*other:\\s*&Self\\)\\s*\\{\\s*self\\.merge\\(other\\);[\\s\\S]*?fn\\s+merge\\(&mut\\s+self,\\s*other:\\s*&Self\\)\\s*\\{\\s*self\\.closed\\.extend\\(other\\.closed\\.iter\\(\\)\\.copied\\(\\)\\);[\\s\\S]*?pub\\s+fn\\s+extend_inherited\\(&mut\\s+self,\\s*other:\\s*&Self\\)\\s*\\{\\s*self\\.merge\\(other\\);",
+        "a unit is closed exactly when an erase of the chain named its digest (R5b)": "pub\\s+fn\\s+closes\\(&self,\\s*unit:\\s*&\\[u8;\\s*32\\]\\)\\s*->\\s*bool\\s*\\{\\s*self\\.closed\\.contains\\(unit\\)\\s*\\}",
+        "a family erase is owed until the reading database's own ledger resolves it, and an ancestor's resolution is not its own (R5c)": "pub\\s+fn\\s+unresolved\\(&self\\)\\s*->\\s*Vec<FamilyErase>\\s*\\{\\s*self\\.family\\.iter\\(\\)\\.filter\\(\\|\\(erase,\\s*_\\)\\|\\s*!self\\.resolved\\.contains\\(\\*erase\\)\\)[\\s\\S]*?pub\\s+fn\\s+extend\\(&mut\\s+self,\\s*other:\\s*&Self\\)\\s*\\{\\s*self\\.merge\\(other\\);\\s*self\\.resolved\\.extend\\(other\\.resolved\\.iter\\(\\)\\.copied\\(\\)\\);\\s*\\}[\\s\\S]*?pub\\s+fn\\s+extend_inherited\\(&mut\\s+self,\\s*other:\\s*&Self\\)\\s*\\{\\s*self\\.merge\\(other\\);\\s*for\\s+\\(erase,\\s*units\\)\\s+in\\s+&other\\.family\\s*\\{\\s*self\\.family\\.entry\\(\\*erase\\)\\.or_default\\(\\)\\.extend\\(units\\.iter\\(\\)\\.copied\\(\\)\\);\\s*\\}"
       }
     },
     {
@@ -159,7 +162,8 @@
       ],
       "require": {
         "the owed ledger entry carries the units the erase closed (R5b)": "versions:\\s*owed\\.versions\\(\\),\\s*units:\\s*owed\\.units\\(\\),",
-        "a family member reads every other chain ledger's masking mark afresh before it decides a write (R5b)": "pub\\(crate\\)\\s+async\\s+fn\\s+hold_family_closure\\(&mut\\s+self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{[\\s\\S]*?self\\.refresh_ledgers_now\\(\\)\\.await\\s*\\}"
+        "a family member reads every other chain ledger's masking mark afresh before it decides a write (R5b)": "pub\\(crate\\)\\s+async\\s+fn\\s+hold_family_closure\\(&mut\\s+self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{[\\s\\S]*?self\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*self\\.resolve_family_erasures\\(\\)\\.await\\s*\\}",
+        "a member resolves every unresolved family erase in its own log and writes its entry before it decides (R5c)": "pub\\(crate\\)\\s+async\\s+fn\\s+resolve_family_erasures\\(&mut\\s+self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+self\\.database\\.write_state\\.writer\\.is_none\\(\\)\\s*\\|\\|\\s*self\\.database\\.erasure_reader\\.current\\(\\)\\.unresolved\\(\\)\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}\\s*self\\.finish_owed_erasure\\(\\)\\.await\\?;[\\s\\S]*?for\\s+erase\\s+in\\s+self\\.database\\.erasure_reader\\.current\\(\\)\\.unresolved\\(\\)\\s*\\{\\s*let\\s+resolution\\s*=\\s*rtdb_tx::request::FamilyResolution\\s*\\{\\s*erase\\s*\\};\\s*let\\s+receipt\\s*=\\s*Box::pin\\(self\\.database\\.writes\\(\\)\\.apply_resolution\\(&resolution\\)\\)\\.await\\?;\\s*self\\.database\\.erasure\\(\\)\\.ensure_owed_ledger_entry\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*\\}\\s*self\\.refresh_ledgers_now\\(\\)\\.await\\?;"
       }
     },
     {
@@ -180,6 +184,14 @@
         "a shard writer's pipeline decides under the family closure it is built over, at home and at every other shard (R5b)": "let\\s+erasures\\s*=\\s*family\\.current\\(\\);\\s*pipeline\\.set_lineage_erasures\\(Arc::clone\\(&erasures\\)\\);\\s*Ok\\(Self\\s*\\{",
         "a shard writer re-reads the family closure before a decision and sets its pipeline's lineage erasures to what it read (R5b)": "let\\s+erasures\\s*=\\s*self\\.family\\.hold\\(ancestors\\)\\.await\\?;\\s*if\\s*!Arc::ptr_eq\\(&erasures,\\s*&self\\.erasures\\)\\s*\\{\\s*self\\.pipeline\\.set_lineage_erasures\\(Arc::clone\\(&erasures\\)\\);\\s*self\\.erasures\\s*=\\s*erasures;\\s*\\}",
         "a shard writer's batch holds the family closure afresh before any attempt, and a failed hold answers every request (R5b)": "if\\s+let\\s+Err\\(error\\)\\s*=\\s*self\\.hold_family\\(\\)\\.await\\s*\\{\\s*return\\s+requests\\.iter\\(\\)\\.map\\(\\|_\\|\\s*Err\\(error\\.clone\\(\\)\\)\\)\\.collect\\(\\);\\s*\\}\\s*let\\s+mut\\s+readmissions\\s*=\\s*0;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/fresh.rs"
+      ],
+      "require": {
+        "a fresh read is served only once the database resolved every family erase its chain holds (R5c)": "erasure\\.refresh_ledgers\\(\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*erasure\\.resolve_family_erasures\\(\\)\\.await\\?;\\s*erasure\\.require_family_resolved\\(\\)\\?;\\s*Ok\\(cut\\.position\\(\\)\\)"
       }
     },
     {
@@ -206,6 +218,14 @@
         "home's writer and every other shard's writer read the family closure over the database's erasure reader (R5b)": "let\\s+family\\s*=\\s*FamilyClosure::over\\(\\s*Arc::clone\\(&self\\.erasure_reader\\),\\s*Arc::clone\\(&self\\.options\\.domain_objects\\),\\s*self\\.options\\.database,\\s*self\\.options\\.erase_ledger_bytes,\\s*\\);",
         "the shard factory hands every writer it builds the database's family closure (R5b)": "family:\\s*Arc::clone\\(&self\\.family\\),",
         "home's own writer is built over the database's family closure (R5b)": "family:\\s*Arc::clone\\(&family\\),\\s*\\}\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/database_handle/adapter.rs"
+      ],
+      "require": {
+        "a root's erase by unit is purged only once every live family member purged its resolution (R5c)": "let\\s+Some\\(members\\)\\s*=\\s*family_purged\\(&site,\\s*&family\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s+Ok\\(ErasureState::Pending\\s*\\{\\s*erased,\\s*target,\\s*erase_by,\\s*family_masked\\s*\\}\\);\\s*\\};[\\s\\S]*?async\\s+fn\\s+family_purged\\([\\s\\S]*?let\\s+Some\\(at\\)\\s*=\\s*\\*resolved\\s+else\\s*\\{\\s*return\\s+Ok\\(None\\)\\s*\\};[\\s\\S]*?if\\s+!evidence\\.covered\\.contains_key\\(member\\)\\s*\\|\\|\\s*!evidence\\.recovery_settled\\(\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}"
       }
     }
   ]

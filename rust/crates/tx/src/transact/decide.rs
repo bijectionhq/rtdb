@@ -7,6 +7,7 @@ use super::db_writer::Effect;
 use super::state::{Input, Rows, View};
 use super::*;
 
+pub(crate) mod resolve;
 pub(crate) mod source;
 
 pub(crate) enum Decision {

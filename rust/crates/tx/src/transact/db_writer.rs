@@ -354,6 +354,10 @@ pub enum Effect {
     DeletePlaced { table: TableRef, id: EntityId, iid: Iid, valid: Interval },
     /// Recomputes census secondary-index bytes for surviving pre-existing rows of `table` after an index declaration or drop.
     CensusIndex { table: TableRef, rows: Vec<(Iid, Vec<(Interval, u64)>)> },
+    /// A fork family member's resolution of the erase by unit `issuer` issued at `position`, closing `units`: the
+    /// record's [`Self::EraseVersions`] name the versions of the member's own history carrying one of them. It stages
+    /// no event, and owes the member's own ledger entry, which records the resolution.
+    FamilyErase { issuer: [u8; 16], position: u64, units: Vec<[u8; 32]> },
 }
 
 impl Effect {
@@ -363,12 +367,12 @@ impl Effect {
             Self::Delete { table, id, .. } | Self::Erase { table, id } | Self::DeletePlaced { table, id, .. }
             | Self::EraseVersions { table, id, .. } => Some((table, id.clone())),
             Self::EraseIid { .. }
-            | Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } => None,
+            | Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } => None,
         }
     }
 
     pub(crate) fn is_erase(&self) -> bool {
-        matches!(self, Self::Erase { .. } | Self::EraseIid { .. } | Self::EraseVersions { .. })
+        matches!(self, Self::Erase { .. } | Self::EraseIid { .. } | Self::EraseVersions { .. } | Self::FamilyErase { .. })
     }
 
     /// The table a row or placement class this effect writes lives in.
@@ -376,7 +380,7 @@ impl Effect {
         match self {
             Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } | Self::EraseIid { table, .. }
             | Self::DeletePlaced { table, .. } | Self::EraseVersions { table, .. } | Self::Place { table, .. } => Some(table),
-            Self::CountGroup { .. } | Self::CensusIndex { .. } => None,
+            Self::CountGroup { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } => None,
         }
     }
 
@@ -483,7 +487,7 @@ fn stage_over(
                 buffer.erase_iid(table, *iid)?;
                 meta = meta.record_erase()?;
             }
-            Effect::EraseVersions { .. } => meta = meta.record_erase()?,
+            Effect::EraseVersions { .. } | Effect::FamilyErase { .. } => meta = meta.record_erase()?,
             Effect::CountGroup { group, count } => {
                 let table = group_counts_table();
                 if !std::mem::replace(&mut counts_declared, true) { buffer.declare_table(table.clone(), GROUP_COUNT_COLUMNS.map(str::to_owned))?; }

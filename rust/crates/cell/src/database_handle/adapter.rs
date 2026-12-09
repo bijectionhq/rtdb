@@ -128,12 +128,16 @@ impl DatabaseHandle {
         };
         let erased = Cut { basis: erased, system_time: entry.t_e };
         let (target, erase_by) = (rtdb_fold_core::erasure::purge_target(entry.t_e), entry.erase_by);
+        // An erase by unit this database issued reaches every other live member of its fork family through that
+        // member's own resolution: the family has masked it once every one resolved it in its own log.
+        let family = if !entry.units.is_empty() && entry.resolves.is_empty() { rtdb_fold_persisted::ledger::erase_ledger::family_resolutions(site.store.as_ref(), &site.domain, site.database, position).await? } else { Vec::new() };
+        let family_masked = family.iter().all(|(_, resolved)| resolved.is_some());
         let evidence = rtdb_erasure::progress::EraseProgressRecords::new(site.store.as_ref(), &site.domain)
             .evidence(site.database, position).await?;
         if !evidence.covered.contains_key(&site.database) || !evidence.recovery_settled() {
-            return Ok(ErasureState::Pending { erased, target, erase_by });
+            return Ok(ErasureState::Pending { erased, target, erase_by, family_masked });
         }
-        let databases: Vec<uuid::Uuid> = std::iter::once(site.database)
+        let mut databases: Vec<uuid::Uuid> = std::iter::once(site.database)
             .chain(evidence.covered.keys().copied().filter(|db| *db != site.database))
             .collect();
         let mut logged = 0u64;
@@ -143,9 +147,33 @@ impl DatabaseHandle {
                 logged += 1;
             }
         }
+        // The erase is purged only once every member's resolution is purged in turn, its log puncture logged, and every
+        // such member is a database the receipt names.
+        let Some(members) = family_purged(&site, &family).await? else {
+            return Ok(ErasureState::Pending { erased, target, erase_by, family_masked });
+        };
+        logged += members.iter().filter(|(_, logged)| *logged).count() as u64;
+        for (member, _) in members {
+            if !databases.contains(&member) { databases.push(member); }
+        }
         let reach = PurgeReach { issuer: site.database, position, databases: &databases, logged, held, backups: head.pins_before(erased.system_time), observed };
         Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence: purge_evidence(&evidence, &reach) })
     }
+}
+
+/// Each member of `family`, with whether its log carries the puncture of its resolution, once every one resolved the
+/// erase and its own erase job purged that resolution in every region; `None` while one has not.
+async fn family_purged(site: &rtdb_writer::EraseSite, family: &[(uuid::Uuid, Option<u64>)]) -> Result<Option<Vec<(uuid::Uuid, bool)>>> {
+    let store = site.store.as_ref();
+    let mut members = Vec::new();
+    for (member, resolved) in family {
+        let Some(at) = *resolved else { return Ok(None) };
+        let evidence = rtdb_erasure::progress::EraseProgressRecords::new(store, &site.domain).evidence(*member, at).await?;
+        if !evidence.covered.contains_key(member) || !evidence.recovery_settled() { return Ok(None); }
+        let logged = !rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(store, &site.domain, *member, *member).await?.contains(at);
+        members.push((*member, logged));
+    }
+    Ok(Some(members))
 }
 
 /// What the status read found beside the erase job's records.

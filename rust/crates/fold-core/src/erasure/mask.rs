@@ -10,6 +10,11 @@
 //!
 //! An erase by unit also closes its units for the whole fork family: the units every erase the chain's ledgers hold
 //! closed, by digest, refuse every later write of a row carrying one, in every database that reads those ledgers.
+//!
+//! The issuer's entry names only the versions its own history holds. Every other database of the family owes the erase
+//! a resolution of its own ([`FamilyErase`]): an erase of its own ledger that names the versions of its own history
+//! carrying one of the units and records which family erase it resolves. Until its ledger holds that resolution, the
+//! family erase is [`LineageErasures::unresolved`] for it.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -76,10 +81,25 @@ impl ErasedSubjects {
     }
 }
 
+/// One erase by unit of a fork family, as another database of the family issued it: its issuer, its position in the
+/// issuer's log, and the digests of the units it closed. Each database of the family whose own history may hold a
+/// version carrying one of them owes it a resolution.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct FamilyErase {
+    pub issuer: [u8; 16],
+    pub position: u64,
+    pub units: BTreeSet<[u8; 32]>,
+}
+
 /// Every erased `(table, iid)` of a lineage chain, with the latest admission time of an erase that named it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LineageErasures {
     tables: BTreeMap<TableRef, ErasedIids>,
+    /// The erases by unit another database of the chain issued, by issuer and position, each with its units: what the
+    /// reading database owes a resolution of its own history.
+    family: BTreeMap<([u8; 16], u64), BTreeSet<[u8; 32]>>,
+    /// The family erases, by issuer and position, that the reading database's own ledger resolved.
+    resolved: BTreeSet<([u8; 16], u64)>,
     /// The units the chain's erases by unit closed, each by its domain-separated digest
     /// (`rtdb_tx::erased_units::UnitDigest`): no database reading these erasures lands a row carrying one.
     closed: BTreeSet<[u8; 32]>,
@@ -212,6 +232,25 @@ impl LineageErasures {
     /// Whether an erase of the chain closed the unit whose digest is `unit`.
     pub fn closes(&self, unit: &[u8; 32]) -> bool { self.closed.contains(unit) }
 
+    /// Records the erase by unit `issuer` issued at `position`, closing `units`: an entry of a ledger read as the
+    /// issuer's, not as a resolution of another's. Records nothing for an erase that closed no unit.
+    pub fn issue_family(&mut self, issuer: [u8; 16], position: u64, units: impl IntoIterator<Item = [u8; 32]>) {
+        let units: BTreeSet<[u8; 32]> = units.into_iter().collect();
+        if !units.is_empty() { self.family.entry((issuer, position)).or_default().extend(units); }
+    }
+
+    /// Records that the ledger read resolved the family erase `issuer` issued at `position`.
+    pub fn resolve(&mut self, issuer: [u8; 16], position: u64) { self.resolved.insert((issuer, position)); }
+
+    /// The erases by unit another database of the chain issued that the reading database's own ledger has not
+    /// resolved yet, oldest issuer position first within each issuer: each still owes the versions of its own history
+    /// carrying one of its units their masking and purge.
+    pub fn unresolved(&self) -> Vec<FamilyErase> {
+        self.family.iter().filter(|(erase, _)| !self.resolved.contains(*erase))
+            .map(|((issuer, position), units)| FamilyErase { issuer: *issuer, position: *position, units: units.clone() })
+            .collect()
+    }
+
     /// Masks exactly the version of `iid` in `table` at `version`, erased by an erase admitted at `t_e`; the earliest
     /// such erase is kept.
     pub fn erase_version(&mut self, table: &TableRef, iid: Iid, version: EraseMark, t_e: Timestamp) {
@@ -225,8 +264,14 @@ impl LineageErasures {
         *latest = (*latest).max(mark);
     }
 
-    /// Adds every erase `other` holds.
+    /// Adds every erase `other`, the reading database's own ledger, holds, and every family erase it resolved.
     pub fn extend(&mut self, other: &Self) {
+        self.merge(other);
+        self.resolved.extend(other.resolved.iter().copied());
+    }
+
+    /// Adds every mask, closure and in-flight deadline `other` holds.
+    fn merge(&mut self, other: &Self) {
         self.closed.extend(other.closed.iter().copied());
         for (t_e, until) in &other.inflight_until {
             self.record_inflight_until(*t_e, *until);
@@ -245,8 +290,11 @@ impl LineageErasures {
     }
 
     /// Adds every erase `other`, another database's ledger, holds, as erases this database's own log never folds.
+    /// Its erases by unit are family erases the reading database owes a resolution, and what it resolved itself is no
+    /// resolution of the reading database's own history.
     pub fn extend_inherited(&mut self, other: &Self) {
-        self.extend(other);
+        self.merge(other);
+        for (erase, units) in &other.family { self.family.entry(*erase).or_default().extend(units.iter().copied()); }
         for (table, iids) in &other.tables {
             let whole = iids.erased.values().map(|mark| mark.time);
             let Some(latest) = whole.chain(iids.exact().map(|(_, _, t_e)| t_e)).max() else { continue };
@@ -422,6 +470,39 @@ mod tests {
         let mut own = LineageErasures::default();
         own.extend(&root);
         assert!(own.closes(&gone), "the issuer's own ledger closes it too");
+    }
+
+    #[test]
+    fn a_family_erase_is_owed_by_every_other_member_until_its_own_ledger_resolves_it() {
+        let root = [1; 16];
+        let (gone, other) = ([7; 32], [8; 32]);
+        let mut issued = LineageErasures::default();
+        issued.close_units([gone]);
+        issued.issue_family(root, 5, [gone]);
+        issued.issue_family(root, 6, []);
+        let mut own = LineageErasures::default();
+        own.extend(&issued);
+        assert!(own.unresolved().is_empty(), "the issuer owes no resolution of its own erase");
+
+        let mut fork = LineageErasures::default();
+        fork.extend_inherited(&issued);
+        assert_eq!(fork.unresolved(), vec![FamilyErase { issuer: root, position: 5, units: BTreeSet::from([gone]) }],
+            "an erase that closed no unit owes nothing");
+        assert!(fork.closes(&gone) && !fork.closes(&other));
+
+        let mut parent = LineageErasures::default();
+        parent.close_units([gone]);
+        parent.resolve(root, 5);
+        let mut grandchild = LineageErasures::default();
+        grandchild.extend_inherited(&issued);
+        grandchild.extend_inherited(&parent);
+        assert_eq!(grandchild.unresolved().len(), 1, "an ancestor's resolution covers only the ancestor's own history");
+
+        let mut resolution = LineageErasures::default();
+        resolution.close_units([gone]);
+        resolution.resolve(root, 5);
+        fork.extend(&resolution);
+        assert!(fork.unresolved().is_empty(), "the member's own resolution settles what it owed");
     }
 
     #[test]

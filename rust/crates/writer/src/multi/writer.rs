@@ -43,7 +43,7 @@ use crate::acknowledged::{self, Acknowledged};
 use rtdb_log::segment_log::{AppendFailure, Claim, retained_charge};
 
 use rtdb_tx::log_entry::RecordLog;
-use rtdb_tx::request::{Request, RequestKind, SourceRetry, SourceStep};
+use rtdb_tx::request::{FamilyResolution, Request, RequestKind, SourceRetry, SourceStep};
 use crate::speculation::{DecisionSnapshot, SnapshotMark, SpeculationDecision, SpeculativeHead};
 
 use super::flush::UploadedCut;
@@ -2056,6 +2056,51 @@ impl Writes<'_> {
         }
     }
 
+    /// Decides and commits this database's resolution of a family erase (`spec/erasure.allium`
+    /// `EveryMemberResolvesTheFamilyErase`), answering the receipt of the one it committed before where it did. It holds
+    /// no family closure first: holding the closure is what resolves.
+    pub(super) async fn apply_resolution(&mut self, resolution: &FamilyResolution) -> Result<Receipt> {
+        let result = Box::pin(self.apply_resolution_once(resolution)).await;
+        if result.is_err() {
+            Box::pin(self.recover_after_failure()).await;
+        }
+        result
+    }
+
+    async fn apply_resolution_once(&mut self, resolution: &FamilyResolution) -> Result<Receipt> {
+        let mut admission = self.database.write_view().admit_resolution()?;
+        let authority = self.database.authority()?;
+        let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
+        let witnessed = writer.keeper_time.bounded().await?;
+        let commit_ts = self.database.commit_time_at(witnessed.upper()).await?;
+        let stream = self.database.state().stream;
+        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
+        let grant = writer.grant_witnessed(stream, &witnessed)?;
+        let kernel = Request::Resolve(resolution.clone());
+        let (head, reads) = writer.pipeline.read_keys_for(&kernel, None)?;
+        let frame = grant.frame().with_commit_ts(commit_ts.max(writer.pipeline.meta().census_fold().moment_time()));
+        let claims = VerifiedClaims::default();
+        let context = rtdb_tx::decide::DecisionContext::for_kernel(frame, witnessed.lower(), Timestamp::MIN, &claims);
+        let decision = resolve_prefetched(
+            &mut writer.pipeline,
+            head,
+            &self.database.buffers,
+            reads,
+            &mut admission,
+            |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
+        ).await?;
+        writer.took(stream, grant, &decision)?;
+        let (key, _) = resolution.retry();
+        match plan(decision, authority, stream)?.holding(admission) {
+            Planned::Answer(receipt) => Ok(receipt),
+            Planned::Append(write) => {
+                let position = stream.version(write.at)?.0;
+                let (_, receipts) = self.commit_one(authority, write).await?;
+                receipt_for(receipts, position, &key.key)
+            }
+        }
+    }
+
     /// Decides `request` alone on the speculative head, from the reads its caller `prefetched` at a snapshot when it
     /// has them ([`first_reads`]).
     pub(super) async fn decide_one(
@@ -2497,6 +2542,13 @@ impl WriteView<'_> {
         self.database.require_admitted(transact_kind(request))?;
         self.require_available_for_admission()?;
         self.reserve_unpublished(request.tables().iter(), request.admission_bytes()?)
+    }
+
+    /// A family erase resolution is an erasure: a suspended database admits it.
+    fn admit_resolution(&self) -> Result<Admission> {
+        self.database.require_admitted(RequestKind::Erasure)?;
+        self.require_available_for_admission()?;
+        self.reserve_unpublished(std::iter::empty(), 0)
     }
 
     fn admit_source(&self, step: &SourceStep) -> Result<Admission> {

@@ -94,7 +94,43 @@ impl ErasureWork<'_> {
         if self.database.erasure_reader.read_mark().is_some_and(|mark| mark.0.iter().all(|(database, _)| *database == own)) {
             return Ok(());
         }
-        self.refresh_ledgers_now().await
+        self.refresh_ledgers_now().await?;
+        self.resolve_family_erasures().await
+    }
+
+    /// Resolves every erase by unit another database of this database's fork family issued that its own ledger has not
+    /// resolved yet (`spec/erasure.allium` `EveryMemberResolvesTheFamilyErase`): one resolution per family erase,
+    /// committed in this database's log, erasing exactly the versions of its own history that carry one of the erase's
+    /// units, then its own ledger entry written and its masking mark raised past it. A write this database decided
+    /// before the resolution is ordered before it in its log, so the resolution erases what it landed; one decided
+    /// after it is refused by the closure. Without a writer, nothing: the next writer resolves before it decides or
+    /// serves a fresh read.
+    pub(crate) async fn resolve_family_erasures(&mut self) -> Result<()> {
+        if self.database.write_state.writer.is_none() || self.database.erasure_reader.current().unresolved().is_empty() {
+            return Ok(());
+        }
+        self.finish_owed_erasure().await?;
+        let resolved = async {
+            for erase in self.database.erasure_reader.current().unresolved() {
+                let resolution = rtdb_tx::request::FamilyResolution { erase };
+                let receipt = Box::pin(self.database.writes().apply_resolution(&resolution)).await?;
+                self.database.erasure().ensure_owed_ledger_entry(receipt.basis.position()).await?;
+            }
+            self.refresh_ledgers_now().await?;
+            self.database.publish_exact_mirror();
+            Ok(())
+        }.await;
+        self.database.erasure().report_due().await;
+        resolved
+    }
+
+    /// Refuses a read of this database while its chain holds a family erase its own ledger has not resolved and it has
+    /// no writer to resolve it: the versions of its own history carrying the erase's units are not masked yet, and no
+    /// read shows them. The refusal is retryable, and a writer resolves before it serves.
+    pub(crate) fn require_family_resolved(&self) -> Result<()> {
+        if self.database.erasure_reader.current().unresolved().is_empty() { return Ok(()); }
+        Err(Anomaly::from_code(crate::errors::FAMILY_ERASE_UNRESOLVED,
+            "This database has not yet resolved an erase by unit its fork family's root issued"))
     }
 
     async fn refresh_ledgers_reading(&mut self, ancestor_marks: rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks) -> Result<()> {
@@ -125,6 +161,7 @@ impl ErasureWork<'_> {
                 self.database.forks().release_forks(writer_epoch).await?;
                 // An idle database flushes nothing, so only this names a published rewrite or moves its pages along.
                 self.database.flush_writer().publish_catalog(writer_epoch).await?;
+                self.resolve_family_erasures().await?;
                 self.database.apply_lineage_masks().await?;
                 Ok(())
             }.await;
@@ -208,7 +245,8 @@ impl ErasureView<'_> {
         let source_cursor = self.database.state().transactions.head().meta.source_cursor().cloned();
         let publication = self.database.flush_read().publications()?.publication();
         ledger.write(publication.store.as_ref(), rtdb_fold_persisted::ledger::erase_ledger::OwedEntry {
-            position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), units: owed.units(), scope,
+            position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), units: owed.units(),
+            resolves: owed.resolves(), scope,
             source_cursor, inflight: self.database.options.erase_inflight,
         }).await
     }

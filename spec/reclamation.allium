@@ -131,6 +131,17 @@ rule DestroyDisposedGenerationSeries {
         state.generation_series_destroyed = true
 }
 
+rule ErasureReclaimResolvesFamilyErasesFirst {
+    -- Before an erase job pass masks and purges the entries a database owes, the database resolves every erase by unit
+    -- its fork family issued that it has not resolved (erasure rule EveryMemberResolvesTheFamilyErase), so the pass
+    -- also purges the database's own versions carrying the erased units.
+    -- A parked member resolves when its writer next opens, before it decides or serves; its resolution's purge is then
+    -- driven by its own ledger entry, as any other erase it owes.
+    when: ErasureReclaimDue(state)
+    ensures:
+        state.family_erases_resolved = true
+}
+
 rule UpdateCensusAtCommitTime {
     -- Amendment 1: every census moment advances by delta_S * commit_ts (keeper-witnessed commit time, never bitemporal system_time);
     -- across SHARD-v1 splits, historical moments stay on the giver and start at 0 on the receiver; merges sum both quantities and moments.

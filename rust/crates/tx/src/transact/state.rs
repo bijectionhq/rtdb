@@ -227,7 +227,8 @@ impl TransactState {
                 Effect::Delete { id, .. } | Effect::Erase { id, .. } => snapshot.row_iid(table, id, None).ok(),
                 Effect::EraseIid { iid, .. } | Effect::DeletePlaced { iid, .. } => Some(*iid),
                 // An erase by unit stages no event: the erase ledger masks the entries of the versions it names.
-                Effect::EraseVersions { .. } | Effect::Place { .. } | Effect::CountGroup { .. } | Effect::CensusIndex { .. } => None,
+                Effect::EraseVersions { .. } | Effect::Place { .. } | Effect::CountGroup { .. } | Effect::CensusIndex { .. }
+                | Effect::FamilyErase { .. } => None,
             };
             keys.extend(iid.map(|iid| ReadKey::Point { table: table.clone(), iid }));
         }
@@ -509,6 +510,12 @@ fn taints(
     taints.extend(exact);
     let units = crate::erased_units::closed_by(effects).into_iter().map(|digest| digest.0).collect();
     let owed = OwedNotice::with_units(owed, at, t_e, units);
+    // A fork family member's resolution owes its own entry, naming the family erase it resolves and its units.
+    let resolved = effects.iter().filter_map(|effect| match effect {
+        Effect::FamilyErase { issuer, position, units } => Some(((*issuer, *position), units.clone())),
+        _ => None,
+    }).collect();
+    let owed = OwedNotice::with_resolution(owed, at, t_e, resolved);
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
 }
 

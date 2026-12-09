@@ -5,8 +5,11 @@ use rtdb_value::timestamp::Timestamp;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ErasureState {
     /// Masked at commit at `erased`; its physical purge aims at `target` and is owed by `erase_by`. It stays pending
-    /// while any region still holds a copy, the recovery region's included.
-    Pending { erased: Cut, target: Timestamp, erase_by: Timestamp },
+    /// while any region still holds a copy, the recovery region's included, and while any member of the issuer's fork
+    /// family has not purged its own resolution of an erase by unit. `family_masked` holds once every live member
+    /// resolved it in its own log: from then no write carrying an erased unit commits, and no read returns one,
+    /// anywhere in the family.
+    Pending { erased: Cut, target: Timestamp, erase_by: Timestamp, family_masked: bool },
     /// The database's erase job covered the erase at `erased` and found every regional copy of its punctured keyrings
     /// holding the punctures, as observed at `observed`, with what it recorded and the target and legal bound it was
     /// owed by.

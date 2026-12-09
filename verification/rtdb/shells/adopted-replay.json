@@ -21,7 +21,7 @@
       ],
       "require": {
         "retaining_places keeps the transaction's metadata and every placement class": "Effect::Place\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*true,[\\s\\S]*?Ok\\(Self\\s*\\{\\s*effects,\\s*receipt_elsewhere,\\s*appended:\\s*None,\\s*\\.\\.self\\.clone\\(\\)\\s*\\}\\)",
-        "retaining_places keeps a group-count effect iff Home is owned": "Effect::CountGroup\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*owns\\(Place::Home\\),",
+        "retaining_places keeps a group-count effect iff Home is owned": "Effect::CountGroup\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Effect::FamilyErase\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*owns\\(Place::Home\\),",
         "retaining_places keeps a put iff its row's place is owned": "Effect::Put\\s*\\{\\s*table,\\s*cells,\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{[^}]*owns\\(row_place\\(keys,\\s*table,\\s*&class\\(table\\),\\s*&id,\\s*Some\\(cells\\)\\)\\?\\)\\s*\\}",
         "retaining_places keeps a delete or erase iff its row's place is owned": "Effect::Delete\\s*\\{\\s*table,\\s*id,\\s*\\.\\.\\s*\\}\\s*\\|\\s*Effect::Erase\\s*\\{\\s*table,\\s*id\\s*\\}\\s*\\|\\s*Effect::EraseVersions\\s*\\{\\s*table,\\s*id,\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{\\s*owns\\(row_place\\(keys,\\s*table,\\s*&class\\(table\\),\\s*id,\\s*None\\)\\?\\)\\s*\\}",
         "a Place effect declares its table's class for the effects after it": "let\\s+keep\\s*=\\s*match\\s+effect\\s*\\{[\\s\\S]*?if\\s+keep\\s*\\{\\s*effects\\.push\\(effect\\.clone\\(\\)\\);\\s*\\}\\s*if\\s+let\\s+Effect::Place\\s*\\{\\s*table,\\s*placement\\s*\\}\\s*=\\s*effect\\s*\\{\\s*declared\\.insert\\(table\\.clone\\(\\),\\s*placement\\.clone\\(\\)\\);",

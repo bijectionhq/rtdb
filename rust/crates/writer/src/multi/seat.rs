@@ -263,6 +263,8 @@ impl SeatLifecycle<'_> {
         self.database.seat.admission.suspension =
             grant.to_admission(rtdb_store::register::Db(self.database.options.database), head_version);
         let opened = self.open_writer(won).await?;
+        // A woken fork family member resolves every family erase its chain holds before it serves or decides.
+        self.database.erasure_work().hold_family_closure().await?;
         if let Some(reporter) = self.database.options.due_reporter.clone() {
             let (mut position, set) = self.database.erasure().due_report(false, crate::due::Disposition::Serving).await?;
             position.head_version = head_version;

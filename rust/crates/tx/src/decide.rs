@@ -126,7 +126,7 @@ pub fn read_keys(
     match request {
         Request::Write(write) => Ok(state::read_keys_for_write(&head.meta, head.snapshot(), write, authority)),
         Request::Source(step) => Ok(state::source_read_keys(head, step, &step.retry()?)),
-        Request::Publication(_) => Ok(BTreeSet::new()),
+        Request::Publication(_) | Request::Resolve(_) => Ok(BTreeSet::new()),
     }
 }
 
@@ -190,6 +190,10 @@ pub(crate) fn dispatch(
         Request::Source(step) => {
             let retry = step.retry()?;
             decide_source(view, step, &retry, context.frame, context.now)
+                .map(DispatchOutcome::Transaction)
+        }
+        Request::Resolve(resolution) => {
+            crate::transact::decide::resolve::decide_resolution(view, resolution, context.frame, context.now)
                 .map(DispatchOutcome::Transaction)
         }
         Request::Publication(publication) => {

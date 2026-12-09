@@ -1995,3 +1995,142 @@ async fn an_erase_of_a_unit_no_row_carries_yet_closes_it_for_a_fork_taken_before
     assert_eq!(entry.units, vec![rtdb_tx::erased_units::UnitDigest::of(b"unit/unwritten").0], "the entry names the unit by digest alone");
     assert!(put_refused(&cell, &mut fork, epoch, 1, b"late", b"unit/unwritten").await);
 }
+
+/// The position of the newest entry of `database`'s erase ledger.
+async fn newest_erase(writer: &WriterCore, database: Uuid) -> u64 {
+    *rtdb_fold_persisted::ledger::erase_ledger::listed(writer.store.as_ref(), &writer.options.domain, database).await.unwrap().last().unwrap()
+}
+
+/// The position of `member`'s entry resolving the erase `issuer` issued at `position`, where it holds one.
+async fn resolution_of(writer: &WriterCore, member: Uuid, issuer: Uuid, position: u64) -> Option<u64> {
+    rtdb_fold_persisted::ledger::erase_ledger::resolution(writer.store.as_ref(), &writer.options.domain, member, issuer, position).await.unwrap()
+}
+
+/// R5c: a fork's own row carrying the unit, written before the root's erase, is masked at every cut once the fork
+/// holds the closure, by the fork's own resolution, whose entry names the root's erase and the unit's digest; a row of
+/// an unrelated unit is untouched.
+#[tokio::test]
+async fn a_forks_own_row_carrying_the_unit_is_masked_at_every_cut_by_its_own_resolution() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let (mut fork, fork_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    assert!(!put_refused(&cell, &mut fork, fork_epoch, 1, b"own", UNIT).await);
+    assert!(!put_refused(&cell, &mut fork, fork_epoch, 2, b"kept", b"unit/other").await);
+    let written = fork.head().cut();
+    assert!(adapter_rows(&fork).await.iter().any(|(id, _)| id == b"own"));
+
+    let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+    assert_eq!(resolution_of(&fork, CHILD, DATABASE, position).await, None, "the fork has not held the closure yet");
+
+    fork.erasure_work().hold_family_closure().await.unwrap();
+    let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("holding the closure resolves the erase");
+    let entry = rtdb_fold_persisted::ledger::erase_ledger::entry(fork.store.as_ref(), &fork.options.domain, CHILD, resolved).await.unwrap();
+    assert_eq!(entry.resolves, vec![(*DATABASE.as_bytes(), position)]);
+    assert_eq!(entry.units, vec![rtdb_tx::erased_units::UnitDigest::of(UNIT).0]);
+    for rows in [adapter_rows(&fork).await, adapter_rows_at(&fork, written).await] {
+        assert!(!rows.iter().any(|(id, _)| id == b"own"), "the fork's own version carrying the unit reads as erased");
+        assert!(rows.iter().any(|(id, _)| id == b"kept"), "an unrelated unit's row is untouched");
+    }
+    assert!(put_refused(&cell, &mut fork, fork_epoch, 3, b"late", UNIT).await);
+    fork.erasure_work().hold_family_closure().await.unwrap();
+    assert_eq!(newest_erase(&fork, CHILD).await, resolved, "a member resolves each family erase once");
+}
+
+/// R5c: a fork taken later from a cut of a member before the root's erase inherits the member's own row carrying the
+/// unit; the member's resolution masks it there, and the later fork resolves its own history in turn.
+#[tokio::test]
+async fn a_later_fork_from_an_earlier_cut_masks_the_row_its_parent_wrote_and_resolves_its_own() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let (mut member, member_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    assert!(!put_refused(&cell, &mut member, member_epoch, 1, b"inherited", UNIT).await);
+    let cut = member.head().cut().system_time;
+
+    let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+    member.erasure_work().hold_family_closure().await.unwrap();
+    let (mut later, later_epoch) = forked_writer(&cell, &mut member, OTHER, ForkFrom::AsOf(cut)).await;
+    later.erasure_work().hold_family_closure().await.unwrap();
+    assert!(!adapter_rows(&later).await.iter().any(|(id, _)| id == b"inherited"), "the parent's resolution masks the inherited row");
+    assert!(resolution_of(&later, OTHER, DATABASE, position).await.is_some(), "the later fork resolves its own history");
+    assert!(put_refused(&cell, &mut later, later_epoch, 1, b"late", UNIT).await);
+    assert!(!put_refused(&cell, &mut later, later_epoch, 2, b"free", b"unit/other").await);
+}
+
+/// R5c: a restore of the root to a cut before its erase keeps the versions the erase named masked in the restored
+/// incarnation, and an unrelated unit's row stays.
+#[tokio::test]
+async fn a_restore_chain_incarnation_keeps_the_erased_versions_masked() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    let rows = submission(&cell, &root, 1, vec![], vec![put_unit(b"gone", b"value", UNIT), put_unit(b"kept", b"value", b"unit/other")]);
+    let earlier = submit(&mut root, epoch, rows).await;
+    let erase = submission(&cell, &root, 2, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+
+    root.forks().restore_to(earlier.system_time, None).await.unwrap();
+    root.erasure_work().hold_family_closure().await.unwrap();
+    let rows = adapter_rows(&root).await;
+    assert!(!rows.iter().any(|(id, _)| id == b"gone"), "the restored incarnation reads the erased version as erased");
+    assert!(rows.iter().any(|(id, _)| id == b"kept"));
+    assert!(put_refused(&cell, &mut root, epoch, 3, b"late", UNIT).await);
+}
+
+/// R5c: a member parked when the root erases resolves the erase when it wakes, before it decides any write, and its
+/// own row carrying the unit reads as erased from then on.
+#[tokio::test]
+async fn a_parked_member_resolves_the_family_erase_when_it_wakes() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let (mut fork, fork_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    assert!(!put_refused(&cell, &mut fork, fork_epoch, 1, b"own", UNIT).await);
+    fork.flush_writer().park().await.unwrap();
+    drop(fork);
+
+    let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+    assert_eq!(resolution_of(&root, CHILD, DATABASE, position).await, None, "a parked member resolves nothing");
+
+    let mut woken = cell.writer(CHILD, 2).await;
+    let epoch = woken.writes().adapter_writer().await.unwrap().epoch;
+    assert!(!put_refused(&cell, &mut woken, epoch, 2, b"free", b"unit/other").await);
+    assert!(resolution_of(&woken, CHILD, DATABASE, position).await.is_some(), "the woken member resolved before it decided");
+    assert!(!adapter_rows(&woken).await.iter().any(|(id, _)| id == b"own"));
+}
+
+/// R5c: the root's erase by unit is masked across its family only once every live member resolved it, a parked one
+/// included: until then the family's resolutions name the member unresolved, and the erase answers pending.
+#[tokio::test]
+async fn the_roots_erase_is_masked_across_the_family_only_once_every_member_resolved_it() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let (mut first, _) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    let (mut second, _) = forked_writer(&cell, &mut root, OTHER, ForkFrom::Head).await;
+    let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+    let family = || rtdb_fold_persisted::ledger::erase_ledger::family_resolutions(root.store.as_ref(), &root.options.domain, DATABASE, position);
+
+    let unresolved = family().await.unwrap();
+    assert_eq!(unresolved.len(), 2);
+    assert!(unresolved.iter().all(|(_, resolved)| resolved.is_none()));
+    first.erasure_work().hold_family_closure().await.unwrap();
+    let partial = family().await.unwrap();
+    assert!(partial.iter().any(|(member, resolved)| *member == CHILD && resolved.is_some()));
+    assert!(partial.iter().any(|(member, resolved)| *member == OTHER && resolved.is_none()), "one member unresolved keeps the family unmasked");
+    second.erasure_work().hold_family_closure().await.unwrap();
+    assert!(family().await.unwrap().iter().all(|(_, resolved)| resolved.is_some()));
+}

@@ -82,7 +82,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "a placed delete never masks": "fn\\s+effect_masks\\(effect:\\s+&Effect\\)\\s+->\\s+bool\\s+\\{\\s+match\\s+effect\\s+\\{\\s+Effect::Erase\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::EraseIid\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::EraseVersions\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+true,\\s+Effect::Put\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::Delete\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::CountGroup\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::Place\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::DeletePlaced\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::CensusIndex\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+false,"
+        "a placed delete never masks": "fn\\s+effect_masks\\(effect:\\s+&Effect\\)\\s+->\\s+bool\\s+\\{\\s+match\\s+effect\\s+\\{\\s+Effect::Erase\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::EraseIid\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::EraseVersions\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::FamilyErase\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+true,\\s+Effect::Put\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::Delete\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::CountGroup\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::Place\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::DeletePlaced\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::CensusIndex\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+false,"
       }
     },
     {

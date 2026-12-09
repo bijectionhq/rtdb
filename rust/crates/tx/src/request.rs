@@ -40,6 +40,43 @@ pub enum Request {
     Write(Box<GuardedWrite>),
     Source(SourceStep),
     Publication(PublicationRequest),
+    /// A fork family member's resolution of an erase by unit another database of its family issued: its writer's own,
+    /// never a client's.
+    Resolve(FamilyResolution),
+}
+
+/// A fork family member's resolution of `erase` (`spec/erasure.allium` `EveryMemberResolvesTheFamilyErase`): an erase of
+/// the versions of the member's own history that carry one of the erase's units, which owes the member's own ledger
+/// entry recording the resolution. Its receipt key names the erase, so a member resolves each erase once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FamilyResolution {
+    pub erase: rtdb_fold_core::erasure::FamilyErase,
+}
+
+impl FamilyResolution {
+    /// Its receipt key, `family-erase\0`, the issuer and the position, under the resolution namespace, and the digest of
+    /// its canonical request.
+    pub fn retry(&self) -> (TxKey, [u8; 32]) {
+        let key = [b"family-erase\0".as_slice(), &self.erase.issuer, &self.erase.position.to_be_bytes()].concat();
+        let mut digest = Sha256::new();
+        digest.update(b"rtdb/family-erase/v1\0");
+        digest.update(self.admission());
+        (TxKey { namespace: Some(resolution_namespace()), key }, digest.finalize().into())
+    }
+
+    /// Its canonical `rtdb.tx.ResolutionAdmission` message.
+    pub(crate) fn admission(&self) -> Vec<u8> {
+        crate::family::proto::ResolutionAdmission {
+            issuer: Some(self.erase.issuer.to_vec()),
+            position: Some(self.erase.position),
+            units: self.erase.units.iter().map(|unit| unit.to_vec()).collect(),
+        }.encode_to_vec()
+    }
+}
+
+/// The receipt namespace of every family erase resolution, which no client's namespace digests to.
+pub(crate) fn resolution_namespace() -> [u8; 32] {
+    Sha256::digest(b"rtdb/v1/family-erase-receipt\0").into()
 }
 
 impl Request {
@@ -48,6 +85,7 @@ impl Request {
             Self::Write(_) => RequestKind::Write,
             Self::Source(_) => RequestKind::Source,
             Self::Publication(_) => RequestKind::Publication,
+            Self::Resolve(_) => RequestKind::Erasure,
         }
     }
 
@@ -55,7 +93,7 @@ impl Request {
         match self {
             Self::Write(write) => write.tables(),
             Self::Source(step) => step.tables().cloned().collect(),
-            Self::Publication(_) => BTreeSet::new(),
+            Self::Publication(_) | Self::Resolve(_) => BTreeSet::new(),
         }
     }
 
@@ -63,7 +101,7 @@ impl Request {
         match self {
             Self::Write(write) => write.admission_bytes(),
             Self::Source(step) => step.admission_bytes(),
-            Self::Publication(_) => Ok(0),
+            Self::Publication(_) | Self::Resolve(_) => Ok(0),
         }
     }
 }

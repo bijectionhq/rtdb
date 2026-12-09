@@ -287,6 +287,12 @@ impl<'a> Candidate<'a> {
         self.fold_tallies()
     }
 
+    /// Records that this decision is a fork family member's resolution of `erase`: the record owes the member's own
+    /// ledger entry naming the erase it resolves, with the versions its `EraseVersions` name.
+    pub(super) fn resolve_family(&mut self, erase: &rtdb_fold_core::erasure::FamilyErase) {
+        self.effects.push(Effect::FamilyErase { issuer: erase.issuer, position: erase.position, units: erase.units.iter().copied().collect() });
+    }
+
     /// Marks `unit` closed at this decision: every later decision, and every later put of this one, that lands a row
     /// carrying it is refused `Erased` ([`erased_units`]).
     fn close_unit(&mut self, unit: &[u8]) -> Result<()> {

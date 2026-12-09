@@ -74,6 +74,9 @@ impl ResolvedTransact {
         if self.receipt_namespace == Some(crate::request::receipt_namespace()) {
             return super::decide::source::validate_admission(self);
         }
+        if self.receipt_namespace == Some(crate::request::resolution_namespace()) {
+            return super::decide::resolve::validate_admission(self);
+        }
         if let Some(request) = &self.request {
             // The request's key alone: `RequestKey` names `GuardedWrite.key`'s field and skips every other.
             let key = proto::RequestKey::decode(request.payload()).ok().and_then(|fields| fields.key).ok_or_else(invalid_record)?;
@@ -287,6 +290,9 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
         Effect::DeletePlaced { table, id, iid: placed, valid } => Kind::DeletePlaced(message::DeletePlaced {
             table: Some(table_ref(table)), id: Some(entity_id(id)), iid: iid(placed), valid: Some(interval(*valid)),
         }),
+        Effect::FamilyErase { issuer, position, units } => Kind::FamilyErase(message::FamilyErase {
+            issuer: Some(issuer.to_vec()), position: Some(*position), units: units.iter().map(|unit| unit.to_vec()).collect(),
+        }),
         Effect::CensusIndex { table, rows } => Kind::CensusIndex(message::CensusIndex {
             table: Some(table_ref(table)),
             rows: rows.iter().map(|(row, slices)| proto::CensusRow {
@@ -328,6 +334,11 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
             })).collect::<Result<_>>()?,
         },
         Kind::Place(place) => Effect::Place { table: table_of(place.table)?, placement: placement_of(place.placement)? },
+        Kind::FamilyErase(family) => Effect::FamilyErase {
+            issuer: array(required(family.issuer, "a family erase's issuer")?, "family erase issuer")?,
+            position: required(family.position, "a family erase's position")?,
+            units: family.units.into_iter().map(|unit| array(unit, "family erase unit")).collect::<Result<_>>()?,
+        },
         Kind::DeletePlaced(delete) => Effect::DeletePlaced {
             table: table_of(delete.table)?, id: entity_id_of(delete.id)?, iid: iid_of(delete.iid)?, valid: interval_of(delete.valid)?,
         },
@@ -387,6 +398,7 @@ mod tests {
             Effect::Place { table: table.clone(), placement: PlacementClass::Group { name: "g".into(), column: "tenant".into() } },
             Effect::DeletePlaced { table: table.clone(), id: EntityId::Binary(vec![1]), iid: Iid([8; 16]), valid: Interval::ALL },
             Effect::CensusIndex { table, rows: vec![(Iid([9; 16]), vec![(valid, 24)])] },
+            Effect::FamilyErase { issuer: [3; 16], position: 11, units: vec![[0xaa; 32], [0xbb; 32]] },
         ]
     }
 

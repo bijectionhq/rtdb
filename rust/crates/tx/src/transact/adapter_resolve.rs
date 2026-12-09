@@ -579,9 +579,27 @@ fn expiring_rows(view: &View<'_>, defined: &Defined, predicate: &Predicate, afte
 /// Every stored version, in every typed table, that carries one of `units` and that no erase already hides, over the
 /// rows each table's unit index names for them: the exact versions an erase by unit masks.
 fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, units: &BTreeSet<Vec<u8>>) -> Result<Vec<UnitVersion>> {
+    let ranges: Vec<KeyRange> = units.iter().map(|unit| index::unit_entries(unit)).collect();
+    carrying_versions(view, definitions, &ranges, |row| row.in_units(units))
+}
+
+/// Every stored version, in every typed table, that carries a unit whose digest is one of `units` and that no erase
+/// already hides: what a fork family member's resolution of a family erase names, holding the units' digests alone.
+/// The versions its ancestors' histories hold are hidden already, by the entries of the erases that named them, so
+/// only those of its own history are found.
+fn digest_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, units: &BTreeSet<[u8; 32]>) -> Result<Vec<UnitVersion>> {
+    let ranges: Vec<KeyRange> = units.iter().map(index::digest_entries).collect();
+    carrying_versions(view, definitions, &ranges, |row| row.units.iter().any(|unit| units.contains(&erased_units::UnitDigest::of(unit).0)))
+}
+
+/// Every stored version, in every typed table, of the rows the `units` index entries in `ranges` name, that `carries`
+/// and that no erase already hides.
+fn carrying_versions(
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, ranges: &[KeyRange], carries: impl Fn(&typed::Row) -> bool,
+) -> Result<Vec<UnitVersion>> {
     let carrying = all_read(definitions.values().map(|defined| {
         let def = &defined.def;
-        let entries = seeks(view, &Index::Units.of(&def.table), units.iter().map(|unit| index::unit_entries(unit)))?;
+        let entries = seeks(view, &Index::Units.of(&def.table), ranges.iter().cloned())?;
         let keys: BTreeSet<Vec<u8>> = entries.into_iter().flatten().filter_map(|(entry, _)| index::unit_row(entry)).collect();
         Ok((defined, keys))
     }))?;
@@ -597,7 +615,7 @@ fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, un
             for event in unerased_puts(unmasked(view, &table, events)) {
                 let StoredOperation::Put(stored) = &event.operation else { continue };
                 let row = cells::row(defined, id, event.valid_time, stored)?;
-                if row.in_units(units) {
+                if carries(&row) {
                     let version = VersionAt { system_from: event.system_from, ordinal: event.header().ordinal() };
                     let origin = cells::written_position(stored).unwrap_or(0);
                     found.push(UnitVersion { table: defined.def.table.clone(), version, row, origin });
@@ -606,6 +624,34 @@ fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, un
         }
     }
     Ok(found)
+}
+
+/// A fork family member's resolution of the family erase closing `units`, as lowered operations: an erase of exactly
+/// the versions of its own history that carry one of them, row by row, each as a tombstone over its own valid-time
+/// slice, and the end of each such row's `units` entries of those units. It closes no unit by marker: the issuer's
+/// ledger entry closed them for the whole family, and the member's own entry names them again.
+pub(super) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8; 32]>) -> Result<Vec<LoweredOp>> {
+    let definitions = definitions(view)?;
+    let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
+    for found in digest_versions(view, &definitions, units)? {
+        let (versions, carried) = rows.entry((found.table.clone(), found.row.key())).or_default();
+        versions.insert(found.version);
+        carried.extend(found.row.units.iter().filter(|unit| units.contains(&erased_units::UnitDigest::of(unit).0)).cloned());
+    }
+    let mut ops = Vec::with_capacity(rows.len() * 2);
+    for ((table, key), (versions, carried)) in rows {
+        ops.push(LoweredOp::EraseVersions {
+            table: table.table_ref(), id: entity_id(&key),
+            versions: versions.into_iter().map(|version| EraseMark { time: version.system_from, ordinal: version.ordinal }).collect(),
+            permit_digest: None,
+        });
+        for unit in carried {
+            ops.push(LoweredOp::Row(RowEffect::Erase {
+                table: Index::Units.of(&table), ids: vec![entity_id(&index::units_key(&unit, &key))], permit_digest: None,
+            }));
+        }
+    }
+    Ok(ops)
 }
 
 /// The put versions of one entity's `events`, newest first, above its newest erase marker: an erase of the whole entity

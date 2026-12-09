@@ -612,8 +612,8 @@ impl WriteCall {
             time_micros: Some(erased.system_time.0),
         };
         Ok(match state {
-            rtdb_cell::ErasureState::Pending { erased, target, erase_by } => {
-                EraseStatus::Pending { erased: cut(erased), target_micros: target.0, erase_by_micros: erase_by.0 }
+            rtdb_cell::ErasureState::Pending { erased, target, erase_by, family_masked } => {
+                EraseStatus::Pending { erased: cut(erased), target_micros: target.0, erase_by_micros: erase_by.0, family_masked }
             }
             rtdb_cell::ErasureState::Purged { erased, observed, target, erase_by, evidence } => {
                 let mut receipt = purge_receipt(request.erasure.clone(), cut(erased), observed, target, erase_by, evidence);

@@ -1,0 +1,89 @@
+//! A fork family member's resolution of an erase by unit another database of its family issued
+//! (`spec/erasure.allium` `EveryMemberResolvesTheFamilyErase`): its writer's own decision, which erases exactly the
+//! versions of the member's own history carrying one of the erase's units and owes the member's own ledger entry.
+
+use prost::Message as _;
+
+use crate::{family::proto, request::{FamilyResolution, resolution_namespace}};
+
+use super::*;
+
+/// A resolution's canonical request is this tag, then its `rtdb.tx.ResolutionAdmission` message. 0xff names wire type
+/// 7, which no protobuf key takes, so no client's canonical request begins with it.
+const ADMISSION_DOMAIN: &[u8] = b"\xffrtdb.family-erase.v1\0";
+
+/// The checks a follower makes of a resolution's record: its canonical request names the erase its `FamilyErase`
+/// effect resolves, under the resolution namespace and the receipt key of that erase, and it carries nothing a client
+/// write carries.
+pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<()> {
+    let payload = tx.request.as_ref()
+        .and_then(|request| request.as_bytes().strip_prefix(ADMISSION_DOMAIN))
+        .ok_or_else(invalid_record)?;
+    let admitted = proto::ResolutionAdmission::decode(payload).map_err(|_| invalid_record())?;
+    let resolved: Vec<_> = tx.effects.iter().filter_map(|effect| match effect {
+        Effect::FamilyErase { issuer, position, units } => Some((issuer.to_vec(), *position, units.iter().map(|unit| unit.to_vec()).collect::<Vec<_>>())),
+        _ => None,
+    }).collect();
+    let named = (admitted.issuer.unwrap_or_default(), admitted.position.unwrap_or_default(), admitted.units);
+    if resolved != [named]
+        || tx.receipt_namespace != Some(resolution_namespace())
+        || tx.adapter_frame.is_some()
+        || tx.admitted_at > tx.receipt.system_time
+        || !tx.metadata.is_empty()
+    {
+        return Err(invalid_record());
+    }
+    Ok(())
+}
+
+pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, frame: Frame, now: Timestamp) -> Result<Decision> {
+    if let Some(receipt) = retry_receipt(view, resolution)? {
+        return Ok(Decision::Answer(receipt));
+    }
+    let (key, fingerprint) = resolution.retry();
+    let position = frame.position.0;
+    let time = frame.time.ok_or_else(invalid_record)?.map_err(crate::system_time::time_refusal)?;
+    let commit_ts = frame.commit_ts.ok_or_else(invalid_record)?;
+    let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: time };
+    let mut candidate = Candidate::new(view, cut, None)?;
+    let ops = super::super::adapter_resolve::resolution_ops(view, &resolution.erase.units)?;
+    candidate.execute_adapter(&ops, &key.key)?;
+    candidate.resolve_family(&resolution.erase);
+    let Decided { metadata, effects } = candidate.into_decided();
+    let receipt = Receipt {
+        key: key.key.clone(),
+        basis: cut.basis,
+        system_time: cut.system_time,
+        outcome: Outcome::Then,
+        replayed: false,
+        erasure: Some(rtdb_fold_core::erasure::legal_erase_by(cut.system_time)),
+        adapter: None,
+        not_after: None,
+    };
+    let request = CanonicalRequest([ADMISSION_DOMAIN, &resolution.admission()].concat());
+    let tx = ResolvedTransact {
+        fingerprint,
+        receipt,
+        metadata,
+        effects,
+        receipt_namespace: key.namespace,
+        admitted_at: now,
+        commit_ts,
+        request: Some(request),
+        adapter_frame: None,
+        receipt_elsewhere: false,
+        appended: None,
+    };
+    Ok(Decision::Append { position, tx, cut })
+}
+
+/// The receipt of the member's resolution of the same erase, where it committed one: a resolution decides once.
+pub(in crate::transact) fn retry_receipt(view: &View<'_>, resolution: &FamilyResolution) -> Result<Option<Receipt>> {
+    let (key, fingerprint) = resolution.retry();
+    let Some(stored) = view.receipt(key.namespace, &key.key)? else { return Ok(None) };
+    stored.require_comparable_body()?;
+    if stored.fingerprint != fingerprint {
+        return Err(crate::ledger::conflicting_key_with(&stored.receipt));
+    }
+    Ok(Some(replay(&stored.receipt)))
+}

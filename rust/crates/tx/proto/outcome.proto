@@ -258,6 +258,14 @@ message Effect {
     optional TableRef table = 1;
     repeated CensusRow rows = 2;
   }
+  // A fork family member's resolution of an erase by unit another database of its family issued: the issuer, its
+  // position in the issuer's log and the digests of the units it closed. The record's `erase_versions` name the
+  // versions of the member's own history that carry one of them.
+  message FamilyErase {
+    optional bytes issuer = 1;
+    optional uint64 position = 2;
+    repeated bytes units = 3;
+  }
   oneof kind {
     Put put = 1;
     Delete delete = 2;
@@ -268,6 +276,7 @@ message Effect {
     Place place = 7;
     DeletePlaced delete_placed = 8;
     CensusIndex census_index = 9;
+    FamilyErase family_erase = 10;
   }
 }
 
@@ -1129,6 +1138,13 @@ message SubmitFrame {
 message SourceAdmission {
   optional bytes key = 1;
   optional bytes fingerprint = 2;
+}
+
+// A family erase resolution's canonical request: the family erase it resolves.
+message ResolutionAdmission {
+  optional bytes issuer = 1;
+  optional uint64 position = 2;
+  repeated bytes units = 3;
 }
 
 message UpstreamId {

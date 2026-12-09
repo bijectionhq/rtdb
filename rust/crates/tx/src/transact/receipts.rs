@@ -176,6 +176,11 @@ impl TransactState {
         lookup_view(set, self.head(), |view| super::decide::source::retry_receipt(view, retry))
     }
 
+    /// The durable receipt of a family erase resolution, where the member resolved the erase already.
+    pub fn resolution_retry(&self, set: &ReadSet, resolution: &crate::request::FamilyResolution) -> Result<Lookup<Option<Receipt>>> {
+        lookup_view(set, self.head(), |view| super::decide::resolve::retry_receipt(view, resolution))
+    }
+
     /// The receipt read key for any closed kernel request that records a receipt in `rtdb$receipts`.
     pub fn receipt_read_key_for(
         request: &crate::request::Request,
@@ -193,6 +198,10 @@ impl TransactState {
                 let key = retry.key();
                 Some(Self::receipt_read_key(&key.key, key.namespace))
             }
+            Request::Resolve(resolution) => {
+                let (key, _) = resolution.retry();
+                Some(Self::receipt_read_key(&key.key, key.namespace))
+            }
             Request::Publication(_) => None,
         })
     }
@@ -208,6 +217,7 @@ impl TransactState {
         match request {
             Request::Write(write) => self.retry_receipt(set, write, namespace),
             Request::Source(step) => self.source_retry(set, &step.retry()?),
+            Request::Resolve(resolution) => self.resolution_retry(set, resolution),
             Request::Publication(_) => Ok(Lookup::Found(None)),
         }
     }

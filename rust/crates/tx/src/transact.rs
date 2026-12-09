@@ -525,7 +525,7 @@ impl ResolvedTransact {
                     place.copy_from_slice(&iid.0[..4]);
                     Place::At(place)
                 }),
-                Effect::CountGroup { .. } => owns(Place::Home),
+                Effect::CountGroup { .. } | Effect::FamilyErase { .. } => owns(Place::Home),
                 Effect::CensusIndex { table, rows } => {
                     if class(table).is_home() {
                         if owns(Place::Home) {
@@ -587,7 +587,7 @@ impl ResolvedTransact {
             Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => Some(Ok((table.clone(), id.clone()))),
             Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
             | Effect::CountGroup { .. } | Effect::Place { .. }
-            | Effect::CensusIndex { .. } => None,
+            | Effect::CensusIndex { .. } | Effect::FamilyErase { .. } => None,
         }).collect()
     }
 
@@ -595,7 +595,7 @@ impl ResolvedTransact {
     pub fn has_non_row_writes(&self) -> bool {
         !self.metadata.is_empty()
             || self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
-                | Effect::Place { .. }))
+                | Effect::FamilyErase { .. } | Effect::Place { .. }))
     }
 
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }

@@ -378,7 +378,7 @@ pub fn share_for(
 /// the head reads the definitions in force at its own system time, and a hold or source step changes no row.
 fn effect_masks(effect: &Effect) -> bool {
     match effect {
-        Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. } => true,
+        Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::FamilyErase { .. } => true,
         Effect::Put { .. } | Effect::Delete { .. } | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::DeletePlaced { .. }
         | Effect::CensusIndex { .. } => false,
     }
@@ -389,7 +389,7 @@ fn effect_masks(effect: &Effect) -> bool {
 /// A size or group tally follows the row effects of its record, an erase's included, and commits nothing of its own.
 pub(crate) fn effect_commits_beyond_erasure(effect: &Effect) -> bool {
     match effect {
-        Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
+        Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::FamilyErase { .. }
         | Effect::CountGroup { .. } => false,
         Effect::Put { .. } | Effect::Delete { .. } => true,
         Effect::Place { .. } | Effect::DeletePlaced { .. } | Effect::CensusIndex { .. } => true,

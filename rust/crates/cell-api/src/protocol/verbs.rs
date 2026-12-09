@@ -697,8 +697,8 @@ where
     let database_id = request.database_id.clone();
     let outcome = match bound.admit(&request.database_id) {
         Ok(()) => match status(request).await {
-            Ok(EraseStatus::Pending { erased, target_micros, erase_by_micros }) => {
-                Outcome::Pending(proto::ErasePending { erased: Some(erased), erase_by_micros, target_micros })
+            Ok(EraseStatus::Pending { erased, target_micros, erase_by_micros, family_masked }) => {
+                Outcome::Pending(proto::ErasePending { erased: Some(erased), erase_by_micros, target_micros, family_masked })
             }
             Ok(EraseStatus::Purged(receipt)) => Outcome::Purged(receipt),
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::EraseStatus, reason, false)),
