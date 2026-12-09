@@ -28,7 +28,7 @@ pub(crate) fn census_register(declaration: Option<&proto::CensusRegister>) -> Re
                 .groups
                 .iter()
                 .map(|group| {
-                    let invalid = |message: &str| Anomaly::incorrect("rtdb.census/register", message.to_owned());
+                    let invalid = |message: &str| Anomaly::from_code(rtdb_format::errors::REGISTER, message.to_owned());
                     let table = group.table.as_ref().ok_or_else(|| invalid("A census group must name a table"))?;
                     let selector = selector(group.selector.as_ref()).map_err(invalid)?;
                     Ok(CensusGroup { name: group.name.clone(), table: TableRef::new(&table.schema, &table.name), selector })
@@ -39,7 +39,7 @@ pub(crate) fn census_register(declaration: Option<&proto::CensusRegister>) -> Re
                 .iter()
                 .map(|counter| {
                     let table = counter.table.as_ref().ok_or_else(|| {
-                        Anomaly::incorrect("rtdb.census/register", "A census counter must name a table")
+                        Anomaly::from_code(rtdb_format::errors::REGISTER, "A census counter must name a table")
                     })?;
                     Ok(CensusCounter {
                         name: counter.name.clone(),
@@ -60,7 +60,7 @@ pub(crate) fn fork_filter(entries: &[proto::ForkFilterEntry]) -> Result<rtdb_his
     use rtdb_history::lineage::{ForkFilter, ForkFilterEntry, ForkIdRange};
     use rtdb_value::id::TableRef;
 
-    let invalid = |message: &str| Anomaly::incorrect("rtdb/fork-range", message.to_owned());
+    let invalid = |message: &str| Anomaly::from_code(rtdb_history::errors::FORK_RANGE, message.to_owned());
     let entries = entries
         .iter()
         .map(|entry| {
@@ -374,10 +374,10 @@ impl rtdb_native_api::deployment::DeploymentLifecycle for PoolLifecycle {
 /// The `Deployment` a create answers: the database it created, which is the request's id when it named one.
 fn deployment(request: admin::CreateDeploymentRequest, created: proto::Created) -> Result<admin::Deployment> {
     if request.database_id.as_deref().is_some_and(|id| id != created.database_id.as_ref()) {
-        return Err(Anomaly::fault("rtdb.multi/database-id", "The pool created another database than the id asked"));
+        return Err(Anomaly::from_code(crate::errors::CREATED_DATABASE_ID, "The pool created another database than the id asked"));
     }
-    let scope = created.scope.ok_or_else(|| Anomaly::fault("rtdb.multi/create-scope", "The created deployment has no serving scope"))?;
-    let reference = scope.r#ref.ok_or_else(|| Anomaly::fault("rtdb.multi/create-scope", "The created deployment has no scope reference"))?;
+    let scope = created.scope.ok_or_else(|| Anomaly::from_code(crate::errors::CREATE_SCOPE, "The created deployment has no serving scope"))?;
+    let reference = scope.r#ref.ok_or_else(|| Anomaly::from_code(crate::errors::CREATE_SCOPE, "The created deployment has no scope reference"))?;
     Ok(admin::Deployment {
         deployment: request.deployment,
         basis: None,
@@ -398,15 +398,16 @@ fn erasure_proof(deployment: String, dropped: &proto::Dropped) -> admin::Erasure
 /// The anomaly an admin call answers for the control process's refusal.
 fn admin_refusal(reason: &Reason) -> Anomaly {
     match reason {
-        Reason::NameTaken(taken) => Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken", format!("{} binds another database", taken.name))
+        Reason::NameTaken(taken) => Anomaly::from_code(crate::errors::NAME_TAKEN, format!("{} binds another database", taken.name))
             .with_context("name", taken.name.clone().into()),
-        Reason::KeyConflict(_) => Anomaly::new(AnomalyCategory::Conflict, RETRY_KEY_REUSED, "The database id was asked for another deployment"),
-        Reason::Gone(_) => Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/deployment-gone", "The deployment, or the database its id names, no longer exists"),
-        Reason::Forbidden(_) => Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/deployment-forbidden", "The database id is another deployment's, or the deployment is in a pool this node may not administer"),
-        Reason::Unsupported(unsupported) => Anomaly::incorrect(unsupported.feature.clone(), format!("The pool refused {}", unsupported.feature)),
-        Reason::LimitExceeded(limit) => Anomaly::incorrect("rtdb.multi/limit-exceeded", format!("The pool refused limit {:?}", limit.kind())),
-        Reason::InvalidRequest(_) => Anomaly::incorrect("rtdb.multi/invalid-request", "The pool refused an invalid request"),
-        _ => Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/admin-unavailable", "The pool did not decide the request; retry"),
+        Reason::KeyConflict(_) => Anomaly::from_code(crate::errors::RETRY_KEY_REUSED, "The database id was asked for another deployment"),
+        Reason::Gone(_) => Anomaly::from_code(crate::errors::DEPLOYMENT_GONE, "The deployment, or the database its id names, no longer exists"),
+        Reason::Forbidden(_) => Anomaly::from_code(crate::errors::DEPLOYMENT_FORBIDDEN, "The database id is another deployment's, or the deployment is in a pool this node may not administer"),
+        Reason::Unsupported(unsupported) => Anomaly::from_code(crate::errors::POOL_UNSUPPORTED, format!("The pool refused {}", unsupported.feature))
+            .with_context("feature", unsupported.feature.clone().into()),
+        Reason::LimitExceeded(limit) => Anomaly::from_code(crate::errors::LIMIT_EXCEEDED, format!("The pool refused limit {:?}", limit.kind())),
+        Reason::InvalidRequest(_) => Anomaly::from_code(crate::errors::INVALID_REQUEST, "The pool refused an invalid request"),
+        _ => Anomaly::from_code(crate::errors::ADMIN_UNAVAILABLE, "The pool did not decide the request; retry"),
     }
 }
 
@@ -450,7 +451,7 @@ pub fn refusal(error: &Anomaly) -> Reason {
 
 fn fork_evidence<'a>(cut: Option<&'a proto::Cut>, evidence: Option<&proto::SealEvidence>) -> Result<(&'a proto::Cut, Vec<u8>)> {
     use crate::protocol::seal_evidence;
-    let invalid = || Anomaly::incorrect("rtdb.multi/fork-evidence", "A fork requires an exact parent cut and an Exact seal with inline genesis");
+    let invalid = || Anomaly::from_code(rtdb_cell::errors::FORK_EVIDENCE, "A fork requires an exact parent cut and an Exact seal with inline genesis");
     let cut = cut.filter(|cut| cut.position > 0 && cut.time_micros.is_some()).ok_or_else(invalid)?;
     let evidence = evidence.filter(|evidence| evidence.kind == proto::SealKind::Exact as i32).ok_or_else(invalid)?;
     let (genesis, seal) = seal_evidence::decode(evidence, None).map_err(|_| invalid())?;
@@ -478,7 +479,7 @@ pub(super) fn placed_ref(scope: Option<&proto::ServingScope>) -> Option<&proto::
 pub fn custody_seal(sealed: Option<&[u8]>) -> Result<Option<proto::SealEvidence>> {
     let Some(sealed) = sealed else { return Ok(None) };
     let seal = rtdb_log::writer_seal::WriterSeal::decode(sealed)
-        .ok_or_else(|| Anomaly::fault("rtdb.multi/custody-seal", "A node's exact seal does not decode"))?;
+        .ok_or_else(|| Anomaly::from_code(crate::errors::CUSTODY_SEAL, "A node's exact seal does not decode"))?;
     Ok(Some(crate::protocol::seal_evidence::seal_evidence(&seal.genesis, seal.seal.as_ref(), proto::SealKind::Exact)))
 }
 

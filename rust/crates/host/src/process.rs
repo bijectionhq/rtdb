@@ -611,4 +611,4 @@ pub(crate) async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, t
     Ok(Some(advertised))
 }
 
-fn peer_cache_io(error: std::io::Error) -> Anomaly { Anomaly::from_code(crate::errors::PEER_CACHE, error.to_string()) }
+fn peer_cache_io(error: std::io::Error) -> Anomaly { Anomaly::from_code(rtdb_cell::errors::PEER_CACHE, error.to_string()) }

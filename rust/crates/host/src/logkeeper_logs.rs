@@ -104,7 +104,7 @@ impl LogkeeperLogs {
         let cell = CellId::new(identity.scope().cell)
             .ok_or_else(|| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
         let own = PoolId::new(identity.scope().pool)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::POOL, "The node certificate names no valid pool"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_cell::errors::POOL, "The node certificate names no valid pool"))?;
         // The tier takes its root fetch at construction (API-v1), and the root fetch reads a parent's head through the
         // tier: it reaches the tier through a cell set once the tier is built.
         let built: Arc<OnceLock<Weak<LogTier>>> = Arc::new(OnceLock::new());
@@ -194,7 +194,7 @@ impl PoolLogs for LogkeeperLogs {
     /// writes.
     fn of(&self, pool: &Pool) -> Result<PoolLog> {
         let pool = PoolId::new(pool.as_str()).ok_or_else(||
-            Anomaly::from_code(crate::errors::POOL, format!("{pool} is not a pool name")))?;
+            Anomaly::from_code(rtdb_cell::errors::POOL, format!("{pool} is not a pool name")))?;
         let log = self.tier.log(&pool).map_err(tier_error)?;
         Ok(PoolLog::new(log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool })
             .with_scoped_heads(self.tier.scoped_heads()))

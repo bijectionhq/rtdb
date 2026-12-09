@@ -105,7 +105,7 @@ impl LifecycleApi {
             .await?
         {
             LifecycleReadAnswer::ForkTime { lo_micros, .. } => Ok(lo_micros),
-            _ => Err(Anomaly::fault("rtdb.multi/read-answer", "Expected ForkTime answer")),
+            _ => Err(Anomaly::from_code(rtdb_cell::errors::READ_ANSWER, "Expected ForkTime answer")),
         }
     }
 
@@ -356,7 +356,7 @@ impl LifecycleApi {
                 let spec = req
                     .source
                     .as_ref()
-                    .ok_or_else(|| refusal(&Anomaly::incorrect("rtdb.multi/source-spec", "A bind_source names its source")))?;
+                    .ok_or_else(|| refusal(&Anomaly::from_code(crate::errors::SOURCE_SPEC, "A bind_source names its source")))?;
                 let source = declaration(spec).map_err(|e| refusal(&e))?;
                 let cursor = req.cursor.as_ref().map(source_cursor).transpose().map_err(|e| refusal(&e))?;
                 let (now, key) = self.receipt_key(caller, &req.retry_key);
@@ -531,7 +531,7 @@ impl LifecycleApi {
                 let record = recorded
                     .as_ref()
                     .or(submitted_drop)
-                    .ok_or_else(|| Anomaly::fault("rtdb.multi/drop-record", "A confirmed drop has no deadline record"))?;
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::DROP_RECORD, "A confirmed drop has no deadline record"))?;
                 Done::Dropped(proto::Dropped {
                     database_id: wire(*database),
                     unreadable_by_micros: record.unreadable_by_micros,
@@ -541,7 +541,7 @@ impl LifecycleApi {
             LifecycleOutcome::Restored { database, kept, receipt, .. } => {
                 let receipt = receipt
                     .as_ref()
-                    .ok_or_else(|| Anomaly::fault("rtdb.multi/restore-receipt", "A restore answered no receipt"))?;
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_RECEIPT, "A restore answered no receipt"))?;
                 let (restored, cut_evidence, marker_evidence) = match &receipt.restored {
                     Some(cut) => (
                         Some(proto::ChangesRestored {
@@ -614,11 +614,15 @@ impl LifecycleApi {
                 })
             }
             LifecycleOutcome::Refused { code, message } => {
-                return Ok(Err(refusal(&Anomaly::new(
-                    rtdb_value::error::AnomalyCategory::Conflict,
-                    code.clone(),
-                    message.clone(),
-                ))));
+                // A recorded refusal is rebuilt as the value it was recorded from: its code is data, not raised here.
+                let recorded = Anomaly {
+                    kind: rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict),
+                    code: code.clone(),
+                    message: Some(message.clone()),
+                    context: Default::default(),
+                    diagnostics: Default::default(),
+                };
+                return Ok(Err(refusal(&recorded)));
             }
             _ => return Ok(Err(unavailable())),
         }))
@@ -780,7 +784,7 @@ pub(super) fn database_class(class: i32) -> Result<DatabaseClass> {
     match proto::DatabaseClass::try_from(class) {
         Ok(proto::DatabaseClass::Data) => Ok(DatabaseClass::Data),
         Ok(proto::DatabaseClass::Ledger) => Ok(DatabaseClass::Ledger),
-        Err(_) => Err(Anomaly::incorrect("rtdb.multi/database-class", "A create names a known database class")),
+        Err(_) => Err(Anomaly::from_code(crate::errors::DATABASE_CLASS, "A create names a known database class")),
     }
 }
 
@@ -789,10 +793,7 @@ fn fork_filter(request: &proto::ForkRequest) -> Result<Option<rtdb_history::line
         return Ok(None);
     }
     if request.filter.len() > rtdb_cell::lifecycle::MAX_FORK_FILTER_ENTRIES {
-        return Err(Anomaly::incorrect(
-            "rtdb/fork-range",
-            format!("A fork filter admits at most {} entries", rtdb_cell::lifecycle::MAX_FORK_FILTER_ENTRIES),
-        ));
+        return Err(Anomaly::from_code(rtdb_history::errors::FORK_RANGE, format!("A fork filter admits at most {} entries", rtdb_cell::lifecycle::MAX_FORK_FILTER_ENTRIES)));
     }
     let filter = super::fork_filter(&request.filter)?;
     rtdb_cell::lifecycle::admit_fork_filter(&filter)?;
@@ -805,7 +806,7 @@ fn restore_target(request: &proto::RestoreRequest) -> Result<TerminalCut> {
         .to
         .as_ref()
         .filter(|to| to.database_id == scope.database_id)
-        .ok_or_else(|| Anomaly::incorrect("rtdb.multi/restore-cut", "Restore requires a cut of the scoped database"))?;
+        .ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_CUT, "Restore requires a cut of the scoped database"))?;
     Ok(TerminalCut { position: to.position, time_micros: to.time_micros })
 }
 
@@ -815,18 +816,18 @@ fn resume_target(request: &proto::ResumeRequest) -> Result<TerminalCut> {
         .expected_head
         .as_ref()
         .filter(|cut| cut.database_id == scope.database_id)
-        .ok_or_else(|| Anomaly::incorrect("rtdb.multi/resume-head", "Resume requires the expected head of the scoped database"))?;
+        .ok_or_else(|| Anomaly::from_code(crate::errors::RESUME_HEAD, "Resume requires the expected head of the scoped database"))?;
     Ok(TerminalCut { position: expected.position, time_micros: expected.time_micros })
 }
 
 fn database_id(bytes: &[u8]) -> Result<Db> {
     uuid::Uuid::from_slice(bytes)
         .map(Db)
-        .map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))
+        .map_err(|_| Anomaly::from_code(crate::errors::DATABASE_ID, "A database id is 16 bytes"))
 }
 
 fn missing_scope() -> Anomaly {
-    Anomaly::incorrect("rtdb.multi/serving-scope", "A scoped request names its database and writer epoch")
+    Anomaly::from_code(crate::errors::SERVING_SCOPE, "A scoped request names its database and writer epoch")
 }
 
 fn scope_ref(scope: Option<&proto::ScopeRef>) -> Result<ScopeRef> {
@@ -854,7 +855,7 @@ fn terminal_split(children: &[(Db, [u8; 32])], source: Option<TerminalSource>) -
 
 fn terminal_evidence(db: Db, request: &proto::SealTerminalRequest) -> Result<TerminalSealEvidenceRecord> {
     use proto::seal_terminal_request::Cause;
-    let incorrect = |message: &str| Anomaly::incorrect("rtdb.multi/seal-terminal", message.to_owned());
+    let incorrect = |message: &str| Anomaly::from_code(rtdb_cell::errors::SEAL_TERMINAL, message.to_owned());
     let expected = request
         .expected_head
         .as_ref()
@@ -942,7 +943,7 @@ fn chosen_id(bytes: &[u8]) -> Result<Db> {
         .ok()
         .filter(|id| !id.is_nil())
         .map(Db)
-        .ok_or_else(|| Anomaly::incorrect("rtdb.multi/database-id", "A deployment's database id is 16 nonzero bytes"))
+        .ok_or_else(|| Anomaly::from_code(crate::errors::DATABASE_ID, "A deployment's database id is 16 nonzero bytes"))
 }
 
 fn wire(db: Db) -> Bytes {
@@ -968,7 +969,7 @@ fn declaration(spec: &proto::SourceSpec) -> Result<SourceDeclaration> {
         rtdb_source_state::DecodeEnvironment::default()
     } else {
         let env: rtdb_source_state::DecodeEnvironment = serde_json::from_slice(&spec.decode_env)
-            .map_err(|error| Anomaly::incorrect("rtdb.multi/source-spec", format!("Invalid decode_env: {error}")))?;
+            .map_err(|error| Anomaly::from_code(crate::errors::SOURCE_SPEC, format!("Invalid decode_env: {error}")))?;
         env.validate()?;
         env
     };
@@ -976,16 +977,13 @@ fn declaration(spec: &proto::SourceSpec) -> Result<SourceDeclaration> {
         rtdb_source_state::MapperSpec::mirror(Vec::new())
     } else {
         serde_json::from_slice(&spec.mapper)
-            .map_err(|error| Anomaly::incorrect("rtdb.multi/source-spec", format!("Invalid mapper: {error}")))?
+            .map_err(|error| Anomaly::from_code(crate::errors::SOURCE_SPEC, format!("Invalid mapper: {error}")))?
     };
     let refusal_policy = match spec.refusal_policy.as_str() {
         "" | "halt" => rtdb_source_state::RefusalPolicy::Halt,
         "quarantine" => rtdb_source_state::RefusalPolicy::Quarantine,
         other => {
-            return Err(Anomaly::incorrect(
-                "rtdb.multi/source-spec",
-                format!("Unknown refusal_policy '{other}' (expected 'halt' or 'quarantine')"),
-            ));
+            return Err(Anomaly::from_code(crate::errors::SOURCE_SPEC, format!("Unknown refusal_policy '{other}' (expected 'halt' or 'quarantine')")));
         }
     };
     Ok(SourceDeclaration { kind, settings: spec.settings.to_vec(), credential, decode_env, mapper, refusal_policy })
@@ -995,7 +993,7 @@ fn source_cursor(cursor: &proto::SourceCursor) -> Result<rtdb_source_state::Curs
     use proto::source_cursor::Upstream;
     use rtdb_source_state::{Cursor, Lane, LaneCursor, Mark, UpstreamId};
     let upstream = match cursor.upstream.as_ref().ok_or_else(|| {
-        Anomaly::incorrect("rtdb.multi/source-cursor", "An explicit cursor names its upstream")
+        Anomaly::from_code(crate::errors::SOURCE_CURSOR, "An explicit cursor names its upstream")
     })? {
         Upstream::Pg(pg) => UpstreamId::postgres(pg.system_id.clone(), pg.database.clone())?,
         Upstream::Kafka(kafka) => UpstreamId::kafka(kafka.cluster_id.clone(), kafka.topic.clone())?,
@@ -1014,10 +1012,7 @@ fn source_cursor(cursor: &proto::SourceCursor) -> Result<rtdb_source_state::Curs
             }),
         };
         if lanes.insert(lane, lane_cursor).is_some() {
-            return Err(Anomaly::incorrect(
-                "rtdb.multi/source-cursor",
-                format!("Duplicate lane {lane} in source cursor"),
-            ));
+            return Err(Anomaly::from_code(crate::errors::SOURCE_CURSOR, format!("Duplicate lane {lane} in source cursor")));
         }
     }
     Ok(Cursor::new(upstream, lanes))

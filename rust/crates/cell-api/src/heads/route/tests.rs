@@ -25,6 +25,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::*;
+const HTTP_2: rtdb_value::error::Code = rtdb_value::error::Code::new("test/http", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
 
 const Q: Duration = Duration::from_millis(1000);
 
@@ -185,7 +186,7 @@ struct NoHttp;
 
 #[async_trait::async_trait]
 impl HttpTransport for NoHttp {
-    async fn request(&self, _: HttpRequest) -> Result<HttpResponse> { Err(Anomaly::fault("test/http", "Unexpected HTTP request")) }
+    async fn request(&self, _: HttpRequest) -> Result<HttpResponse> { Err(Anomaly::from_code(HTTP_2, "Unexpected HTTP request")) }
 }
 
 /// A principal that may read the databases named in `grants` and no others.
@@ -307,7 +308,6 @@ impl Fixture {
     async fn read(&self, principal: Arc<Principal>, queries: &[proto::HeadQuery]) -> Vec<proto::HeadEvidence> {
         Arc::clone(&self.heads).bind(principal, None).heads(queries.to_vec()).await.unwrap()
     }
-
 
 }
 

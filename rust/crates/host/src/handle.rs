@@ -127,7 +127,7 @@ async fn create(node: &NodeParts, name: &str) -> Result<DatabaseId> {
     let request = admin::CreateDeploymentRequest { deployment: name.to_owned(), database_id: None };
     match node.lifecycle.create_deployment(request).await {
         Ok(deployment) => uuid::Uuid::from_slice(&deployment.database_id).map(DatabaseId::from)
-            .map_err(|_| Anomaly::from_code(crate::errors::DATABASE_ID, "The pool answered a malformed database id")),
+            .map_err(|_| Anomaly::from_code(rtdb_cell_api::errors::CREATED_DATABASE_ID, "The pool answered a malformed database id")),
         Err(error) if error.code == "rtdb/name-taken" => bound(&node.registers, node.agent.pool(), name).await?
             .ok_or_else(|| not_served(name, "another pool binds the name")),
         Err(error) => Err(error),

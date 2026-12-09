@@ -6,6 +6,7 @@ use crate::protocol::{
     proto::{self, Cut, refusal},
     verbs::{directory, lifecycle},
 };
+const ROW_DEADLINE_EDIT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.adapter/row-deadline-edit", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
 
 fn all_verbs() -> Vec<Verb> {
     vec![
@@ -300,7 +301,7 @@ fn external_and_anomaly_statuses_always_decode_to_a_typed_refusal() {
     }
 
     // Anomaly metadata carried in an external status is decoded into the exact typed Reason.
-    let limit = Anomaly::incorrect("rtdb.adapter/row-deadline-edit", "at capacity")
+    let limit = Anomaly::from_code(ROW_DEADLINE_EDIT, "at capacity")
         .with_context("kind", "limit".into());
     let raw_anomaly = rtdb_native_api::flight::error::status(limit);
     let wrapped_anomaly = status_from_external(raw_anomaly, RefusalEffect::NotApplied);

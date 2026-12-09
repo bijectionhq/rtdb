@@ -4,6 +4,7 @@
 //! (lifecycle, grant roots, the watch session and pool feed, heads, seals-after, fork-filter opening, serving scope,
 //! deployments), driven through `rtdb-cell` ports (Pass N §3.3, I09-52).
 
+pub mod errors;
 pub mod adapter;
 pub mod admin;
 pub mod decode;

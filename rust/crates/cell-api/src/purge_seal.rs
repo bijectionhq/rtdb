@@ -123,7 +123,7 @@ pub fn seal(receipt: &mut proto::PurgeReceipt, cell: &str, pool: &str, signer: &
 pub fn verify(receipt: &proto::PurgeReceipt, slot: &PoolSignerSlot) -> Result<PurgeSeal> {
     let statement = Signed::<PurgeSeal>::from_bytes(&receipt.seal)?.verify(slot.key())?;
     if statement.activation != slot.version() || statement.receipt != receipt_digest(receipt) {
-        return Err(Anomaly::incorrect("rtdb.adapter/purge-seal", "The purge receipt's seal does not bind its content"));
+        return Err(Anomaly::from_code(crate::errors::PURGE_SEAL, "The purge receipt's seal does not bind its content"));
     }
     Ok(statement)
 }

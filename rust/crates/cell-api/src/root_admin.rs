@@ -32,7 +32,6 @@ use tonic::{
 use tonic_prost::ProstCodec;
 use tower::Service;
 
-
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
 #[derive(Clone)]
@@ -170,11 +169,7 @@ pub async fn serve_root_admin(
         .serve_with_incoming_shutdown(incoming, cancellation.cancelled_owned())
         .await
         .map_err(|error| {
-            rtdb_value::error::Anomaly::new(
-                rtdb_value::error::AnomalyCategory::Unavailable,
-                "rtdb.cell-api/root-admin",
-                error.to_string(),
-            )
+            rtdb_value::error::Anomaly::from_code(crate::errors::ROOT_ADMIN, error.to_string())
         })
 }
 

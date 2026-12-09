@@ -78,7 +78,7 @@ impl NodeHeads {
 
     async fn resolve(&self, principal: &Principal, database_id: &[u8], expected_name: Option<&str>) -> Result<Reply<Binding>> {
         let db = uuid::Uuid::from_slice(database_id)
-            .map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?;
+            .map_err(|_| Anomaly::from_code(crate::errors::DATABASE_ID, "A database id is 16 bytes"))?;
         Ok(self.access.binding(db, principal.user_id(), |name| match expected_name {
             Some(expected) => expected == name,
             None => principal.authorize_right(name, Right::Read).is_ok(),
@@ -231,11 +231,9 @@ impl BoundHeads {
 
     pub async fn subscribe(&self, request: proto::SubscribeRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>) -> Result<crate::protocol::Subscription> {
         if self.writer_epoch.is_some() {
-            return Err(Anomaly::incorrect("rtdb.adapter/subscription-epoch", "Subscriptions bind a feed grant"));
+            return Err(Anomaly::from_code(crate::errors::SUBSCRIPTION_EPOCH, "Subscriptions bind a feed grant"));
         }
-        let watch = self.heads.pool_watch.get().ok_or_else(|| Anomaly::new(
-            rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.adapter/subscription-feed", "The pool change feed is unavailable",
-        ))?;
+        let watch = self.heads.pool_watch.get().ok_or_else(|| Anomaly::from_code(crate::errors::SUBSCRIPTION_FEED, "The pool change feed is unavailable"))?;
         watch.subscribe(Arc::clone(&self.heads), Arc::clone(&self.principal), request, memory).await
     }
 

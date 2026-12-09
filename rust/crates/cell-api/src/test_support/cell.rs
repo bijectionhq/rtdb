@@ -51,9 +51,12 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, WriterHandle};
 use tokio_util::sync::CancellationToken;
 
+const CREATE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.testkit/create", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
+const TEST: rtdb_value::error::Code = rtdb_value::error::Code::new("test", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
+
 fn pool_id(pool: &Pool) -> Result<PoolId> {
     PoolId::new(pool.as_str())
-        .ok_or_else(|| Anomaly::incorrect("rtdb.multi/pool", format!("{pool} is not a pool name")))
+        .ok_or_else(|| Anomaly::from_code(rtdb_cell::errors::POOL, format!("{pool} is not a pool name")))
 }
 
 pub fn key(n: u8) -> KeyDigest {
@@ -619,7 +622,7 @@ impl PoolLogs for Pools {
         self.logs
             .get(pool)
             .cloned()
-            .ok_or_else(|| Anomaly::incorrect("test", format!("no log for {pool}")))
+            .ok_or_else(|| Anomaly::from_code(TEST, format!("no log for {pool}")))
     }
 }
 
@@ -662,7 +665,7 @@ impl Node {
         };
         match self.acts.create(db, &name, created).await? {
             LifecycleOutcome::Created { database, .. } => Ok(database),
-            other => Err(Anomaly::fault("rtdb.testkit/create", format!("unexpected outcome {other:?}"))),
+            other => Err(Anomaly::from_code(CREATE, format!("unexpected outcome {other:?}"))),
         }
     }
 

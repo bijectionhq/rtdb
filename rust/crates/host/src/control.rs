@@ -33,7 +33,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     let ControlSections { listen, advertise_host } = sections;
     let ControlProviders { effects, identity, certification, registers: store, network: _network, observers: _observers } = providers;
     if !identity.scope().is_control() {
-        return Err(Anomaly::from_code(crate::errors::CONTROL_POOL, "The control process needs a certificate of the cell's control pool"));
+        return Err(Anomaly::from_code(rtdb_cell::errors::CONTROL_POOL, "The control process needs a certificate of the cell's control pool"));
     }
     let listener = TcpListener::bind(listen).await.map_err(io)?;
     let bound = listener.local_addr().map_err(io)?;

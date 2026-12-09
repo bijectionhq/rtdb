@@ -3,7 +3,6 @@ use std::collections::VecDeque;
 use prost::Message;
 use crate::protocol::Subscription;
 use rtdb_log::feed_key::MAX_FEED_KEY;
-use rtdb_value::error::AnomalyCategory;
 
 use super::*;
 
@@ -249,10 +248,10 @@ impl Subscriber {
     }
 }
 
-fn invalid(message: &str) -> Anomaly { Anomaly::incorrect("rtdb.adapter/subscription-cursor", message) }
-fn denied(message: &str) -> Anomaly { Anomaly::new(AnomalyCategory::Forbidden, "rtdb.auth/workload-grant", message) }
+fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::SUBSCRIPTION_CURSOR, message) }
+fn denied(message: &str) -> Anomaly { Anomaly::from_code(rtdb_trust::errors::WORKLOAD_GRANT, message) }
 fn feed_unavailable(message: &str) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.adapter/subscription-feed", message)
+    Anomaly::from_code(crate::errors::SUBSCRIPTION_FEED, message)
 }
 
 #[cfg(test)]

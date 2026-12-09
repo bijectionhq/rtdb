@@ -245,7 +245,7 @@ impl ServerDriver {
             let mode = match &placed_tls {
                 Some(tls) => {
                     if !bound.ip().is_loopback() {
-                        return Err(Anomaly::from_code(crate::errors::DEVELOPMENT_TLS, "Development Flight TLS requires a loopback address"));
+                        return Err(Anomaly::from_code(rtdb_flight_sql::errors::DEVELOPMENT_TLS, "Development Flight TLS requires a loopback address"));
                     }
                     let mut tls = tls.as_ref().clone();
                     tls.alpn_protocols = vec![b"h2".to_vec()];

@@ -166,10 +166,23 @@ mod tests {
     use rtdb_value::error::AnomalyCategory;
 
     use super::*;
+    const DROP_CALLER_LABEL: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.multi/drop-caller-label", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
+    const ERASE_FAMILY: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/erase-family", rtdb_value::error::Kind::Unsupported);
+    const ERASE_FAMILY_FORBIDDEN_2: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/erase-family-forbidden", rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied));
+    const FRAME_UNAVAILABLE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.adapter/frame-unavailable", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
+    const HEAD_MOVED_2: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/head-moved", rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict));
+    const IDEMPOTENCY_KEY: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/idempotency-key", rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict));
+    const IDEMPOTENCY_KEY_EXPIRED: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/idempotency-key-expired", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
+    const NO_WRITER: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/no-writer", rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::NoWriter));
+    const PIN_CONFLICT_2: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/pin-conflict", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
+    const PIN_OUT_OF_WINDOW_2: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/pin-out-of-window", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
+    const PIPELINE_FULL: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/pipeline-full", rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Busy));
+    const ROW_DEADLINE_EDIT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.adapter/row-deadline-edit", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
+    const WRITER_QUARANTINED_2: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/writer-quarantined", rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict));
 
     #[test]
     fn quarantine_has_its_own_definite_refusal() {
-        let error = Anomaly::new(AnomalyCategory::Conflict, WRITER_QUARANTINED, "quarantined");
+        let error = Anomaly::from_code(WRITER_QUARANTINED_2, "quarantined");
         assert_eq!(anomaly_refusal(&error), Some(Reason::WriterQuarantined(Empty {})));
     }
 
@@ -191,21 +204,17 @@ mod tests {
 
     #[test]
     fn adapter_refusals_preserve_retry_conflict_and_missing_cut_evidence() {
-        let conflict = Anomaly::new(AnomalyCategory::Conflict, "rtdb/idempotency-key", "");
+        let conflict = Anomaly::from_code(IDEMPOTENCY_KEY, "");
         assert_eq!(
             anomaly_refusal(&conflict),
             Some(Reason::KeyConflict(Empty {}))
         );
         assert_eq!(
-            anomaly_refusal(&Anomaly::new(AnomalyCategory::NotFound, KEY_EXPIRED, "")),
+            anomaly_refusal(&Anomaly::from_code(IDEMPOTENCY_KEY_EXPIRED, "")),
             Some(Reason::KeyExpired(Empty {}))
         );
 
-        let missing = Anomaly::new(
-            AnomalyCategory::NotFound,
-            "rtdb.adapter/frame-unavailable",
-            "",
-        );
+        let missing = Anomaly::from_code(FRAME_UNAVAILABLE, "");
         assert_eq!(
             anomaly_refusal(&missing),
             Some(Reason::IncompleteHistory(Empty {}))
@@ -248,7 +257,7 @@ mod tests {
             head_version: 2,
             held: None,
         })));
-        assert_eq!(anomaly_refusal(&Anomaly::new(AnomalyCategory::Conflict, HEAD_MOVED, "raw log refusal")), None);
+        assert_eq!(anomaly_refusal(&Anomaly::from_code(HEAD_MOVED_2, "raw log refusal")), None);
     }
 
     #[test]
@@ -275,7 +284,13 @@ mod tests {
                 }))
             );
             assert_eq!(
-                anomaly_refusal(&Anomaly::new(AnomalyCategory::Busy, overload.code(), "busy, not an overload")),
+                anomaly_refusal(&Anomaly {
+                    kind: Kind::Busy(rtdb_value::error::BusyKind::Busy),
+                    code: overload.code().into(),
+                    message: Some("busy, not an overload".into()),
+                    context: Default::default(),
+                    diagnostics: Default::default(),
+                }),
                 None
             );
             let name = dimension
@@ -307,7 +322,7 @@ mod tests {
         );
         assert_eq!(
             anomaly_refusal(
-                &Anomaly::unsupported("rtdb/erase-family", "later")
+                &Anomaly::from_code(ERASE_FAMILY, "later")
                     .with_context("feature", "erase.family".into())
             ),
             Some(Reason::Unsupported(Unsupported {
@@ -315,31 +330,26 @@ mod tests {
             }))
         );
         assert_eq!(
-            anomaly_refusal(&Anomaly::new(AnomalyCategory::Forbidden, ERASE_FAMILY_FORBIDDEN, "")),
+            anomaly_refusal(&Anomaly::from_code(ERASE_FAMILY_FORBIDDEN_2, "")),
             Some(Reason::Forbidden(Empty {}))
         );
         assert_eq!(
-            anomaly_refusal(&Anomaly::incorrect(PIN_OUT_OF_WINDOW, "")),
+            anomaly_refusal(&Anomaly::from_code(PIN_OUT_OF_WINDOW_2, "")),
             Some(Reason::OutOfWindow(OutOfWindow {
                 latest_until_micros: None
             }))
         );
         assert_eq!(
-            anomaly_refusal(&Anomaly::incorrect(PIN_CONFLICT, "")),
+            anomaly_refusal(&Anomaly::from_code(PIN_CONFLICT_2, "")),
             Some(Reason::HoldConflict(Empty {}))
         );
-        let no_writer = Anomaly::new(AnomalyCategory::Unavailable, "rtdb/no-writer", "elsewhere")
-            .with_kind(Kind::Route(RouteRefusal::NoWriter));
+        let no_writer = Anomaly::from_code(NO_WRITER, "elsewhere");
         assert_eq!(
             anomaly_refusal(&no_writer),
             Some(Reason::NotWriter(Empty {}))
         );
         assert_eq!(
-            anomaly_refusal(&Anomaly::new(
-                AnomalyCategory::Busy,
-                "rtdb/pipeline-full",
-                ""
-            )),
+            anomaly_refusal(&Anomaly::from_code(PIPELINE_FULL, "")),
             None
         );
     }
@@ -347,21 +357,21 @@ mod tests {
     #[test]
     fn limit_anomalies_produce_typed_limit_exceeded_instead_of_unsupported_strings() {
         assert_eq!(
-            anomaly_refusal(&Anomaly::incorrect("rtdb.multi/drop-caller-label", "too long")),
+            anomaly_refusal(&Anomaly::from_code(DROP_CALLER_LABEL, "too long")),
             Some(Reason::LimitExceeded(LimitExceeded {
                 kind: LimitKind::CallerLabelBytes.into(),
                 limit: Some(256),
             }))
         );
         assert_eq!(
-            anomaly_refusal(&Anomaly::incorrect("rtdb.adapter/row-deadline-edit", "limit").with_context("kind", "limit".into())),
+            anomaly_refusal(&Anomaly::from_code(ROW_DEADLINE_EDIT, "limit").with_context("kind", "limit".into())),
             Some(Reason::LimitExceeded(LimitExceeded {
                 kind: LimitKind::RowDeadlines.into(),
                 limit: Some(8),
             }))
         );
         assert_eq!(
-            anomaly_refusal(&Anomaly::incorrect("rtdb.adapter/row-deadline-edit", "stale")),
+            anomaly_refusal(&Anomaly::from_code(ROW_DEADLINE_EDIT, "stale")),
             Some(Reason::InvalidRequest(Empty {}))
         );
     }
