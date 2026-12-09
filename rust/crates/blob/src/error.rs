@@ -1,7 +1,46 @@
 use std::{path::PathBuf, sync::Arc};
 
+use rtdb_value::error::{
+    BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, LimitKind, NotFoundKind, UnavailableKind,
+};
+
+
+pub const INVALID_KEY: Code = Code::new("rtdb.storage/invalid-key", Kind::Incorrect(IncorrectKind::Invalid));
+pub const MISSING_OBJECT: Code = Code::new("rtdb.storage/missing-object", Kind::NotFound(NotFoundKind::MissingObject));
+pub const INVALID_RANGE: Code = Code::new("rtdb.storage/invalid-range", Kind::Fault(FaultKind::CorruptObject));
+pub const IMMUTABLE_OBJECT_CONFLICT: Code =
+    Code::new("rtdb.storage/immutable-object-conflict", Kind::Conflict(ConflictKind::Conflict));
+pub const PERMISSION_DENIED: Code =
+    Code::new("rtdb.storage/permission-denied", Kind::Forbidden(ForbiddenKind::PermissionDenied));
+pub const IO: Code = Code::new("rtdb.storage/io", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const CLOSED: Code = Code::new("rtdb.storage/closed", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const UNSUPPORTED: Code = Code::new("rtdb.storage/unsupported", Kind::Unsupported);
+pub const PROBE_REFUSED: Code = Code::new("rtdb.storage/probe-refused", Kind::Unsupported);
+pub const FOREIGN_UPLOAD_TOKEN: Code =
+    Code::new("rtdb.storage/foreign-upload-token", Kind::Incorrect(IncorrectKind::Invalid));
+pub const MEMORY_LIMIT: Code = Code::new("rtdb.storage/memory-limit", Kind::Busy(BusyKind::ResourceExhausted));
+pub const MESSAGE_TOO_LARGE: Code = Code::new(
+    "rtdb.storage/message-too-large",
+    Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration)),
+);
+pub const IO_LANE_FULL: Code = Code::new("rtdb.storage/io-lane-full", Kind::Busy(BusyKind::Busy));
+pub const READ_QUEUE_FULL: Code = Code::new("rtdb.storage/read-queue-full", Kind::Busy(BusyKind::Busy));
+pub const READ_TRANSFER_LIMIT: Code = Code::new("rtdb.storage/read-transfer-limit", Kind::Busy(BusyKind::Busy));
+pub const TASK: Code = Code::new("rtdb.storage/task", Kind::Fault(FaultKind::Internal));
+pub const REMOTE: Code = Code::new("rtdb.storage/remote", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const CORRUPT_UNIT: Code = Code::new("rtdb.storage/corrupt-unit", Kind::Fault(FaultKind::CorruptObject));
+pub const MALFORMED_UNIT: Code = Code::new("rtdb.storage/malformed-unit", Kind::Incorrect(IncorrectKind::Invalid));
+pub const UNIT_UNREADABLE: Code = Code::new("rtdb/unit-unreadable", Kind::Fault(FaultKind::Internal));
+pub const UNIT_KEY_MISSING: Code = Code::new("rtdb/unit-key-missing", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const FOREIGN_KEYRING: Code = Code::new("rtdb/foreign-keyring", Kind::Fault(FaultKind::Internal));
+pub const UNSEALED_KEY_FAMILY: Code = Code::new("rtdb/unsealed-key-family", Kind::Fault(FaultKind::Internal));
+pub const UNTAGGED_UPLOAD: Code = Code::new("rtdb/untagged-upload", Kind::Fault(FaultKind::Internal));
 /// The code of [`Error::SuccessorMoved`].
-pub const SUCCESSOR_MOVED: &str = "rtdb.storage/successor-moved";
+pub const SUCCESSOR_MOVED: Code = Code::new("rtdb.storage/successor-moved", Kind::Conflict(ConflictKind::Conflict));
+pub const ERASED_UNDER_VIEW: Code =
+    Code::new("rtdb/erased-under-view", Kind::Forbidden(ForbiddenKind::PermissionDenied));
+pub const READ_LEASE_EXPIRED: Code =
+    Code::new("rtdb.storage/read-lease-expired", Kind::Conflict(ConflictKind::ReadExpired));
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -100,49 +139,38 @@ impl Error {
 
 impl From<Error> for rtdb_value::error::Anomaly {
     fn from(error: Error) -> Self {
-        use rtdb_value::error::{
-            Anomaly, AnomalyCategory as Category, BusyKind, ConflictKind, FaultKind, IncorrectKind, Kind, LimitKind,
-            NotFoundKind,
-        };
+        use rtdb_value::error::Anomaly;
         let message = error.to_string();
-        let kind = match &error {
-            Error::MemoryLimit { .. } => Some(Kind::Busy(BusyKind::ResourceExhausted)),
-            Error::MessageTooLarge { .. } => Some(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration))),
-            Error::MissingObject(_) => Some(Kind::NotFound(NotFoundKind::MissingObject)),
-            Error::InvalidRange { .. } | Error::CorruptUnit { .. } => Some(Kind::Fault(FaultKind::CorruptObject)),
-            Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked } => Some(Kind::Conflict(ConflictKind::ReadExpired)),
-            _ => None,
-        };
-        let (category, code, context) = match error {
-            Error::InvalidKey(key) => (Category::Incorrect, "rtdb.storage/invalid-key", serde_json::json!({"key": key})),
-            Error::MissingObject(key) => (Category::NotFound, "rtdb.storage/missing-object", serde_json::json!({"key": key})),
-            Error::InvalidRange { key, start, end, length } => (Category::Incorrect, "rtdb.storage/invalid-range", serde_json::json!({"key": key, "start": start, "end": end, "length": length})),
-            Error::ConflictingObject(key) => (Category::Conflict, "rtdb.storage/immutable-object-conflict", serde_json::json!({"key": key})),
-            Error::Io { path, source } if source.kind() == std::io::ErrorKind::PermissionDenied => (Category::Forbidden, "rtdb.storage/permission-denied", serde_json::json!({"path": path})),
-            Error::Io { path, .. } => (Category::Unavailable, "rtdb.storage/io", serde_json::json!({"path": path})),
-            Error::Closed(_) => (Category::Unavailable, "rtdb.storage/closed", serde_json::json!({})),
-            Error::Unsupported(_) => (Category::Unsupported, "rtdb.storage/unsupported", serde_json::json!({})),
-            Error::ProbeRefused { provider, reason } => (Category::Unsupported, "rtdb.storage/probe-refused", serde_json::json!({"provider": provider, "reason": reason})),
-            Error::ForeignUploadToken { token_namespace, store_namespace } => (Category::Incorrect, "rtdb.storage/foreign-upload-token", serde_json::json!({"token-namespace": token_namespace, "store-namespace": store_namespace})),
-            Error::MemoryLimit { requested, limit, retained } => (Category::Busy, "rtdb.storage/memory-limit", serde_json::json!({"requested": requested, "limit": limit, "retained": retained})),
-            Error::MessageTooLarge { size, maximum } => (Category::Incorrect, "rtdb.storage/message-too-large", serde_json::json!({"size": size, "maximum": maximum})),
-            Error::IoLaneFull => (Category::Busy, "rtdb.storage/io-lane-full", serde_json::json!({})),
-            Error::ReadQueueFull => (Category::Busy, "rtdb.storage/read-queue-full", serde_json::json!({})),
-            Error::ReadTransferLimit { bytes, limit } => (Category::Busy, "rtdb.storage/read-transfer-limit", serde_json::json!({"bytes": bytes, "limit": limit})),
-            Error::Task(_) | Error::ImmutableLength { .. } => (Category::Fault, "rtdb.storage/task", serde_json::json!({})),
-            Error::Remote { key, .. } => (Category::Unavailable, "rtdb.storage/remote", serde_json::json!({"key": key})),
-            Error::PermissionDenied { key, .. } => (Category::Forbidden, "rtdb.storage/permission-denied", serde_json::json!({"key": key})),
-            Error::CorruptUnit { key, .. } => (Category::Fault, "rtdb.storage/corrupt-unit", serde_json::json!({"key": key})),
-            Error::MalformedUnit { key, .. } => (Category::Incorrect, "rtdb.storage/malformed-unit", serde_json::json!({"key": key})),
-            Error::KeyPunctured { key } => (Category::Fault, "rtdb/unit-unreadable", serde_json::json!({"key": key})),
-            Error::UnitKeyMissing { key } => (Category::Unavailable, "rtdb/unit-key-missing", serde_json::json!({"key": key})),
-            Error::ForeignKeyring { key } => (Category::Fault, "rtdb/foreign-keyring", serde_json::json!({"key": key})),
-            Error::UnsealedKeyFamily { key } => (Category::Fault, "rtdb/unsealed-key-family", serde_json::json!({"key": key})),
-            Error::UntaggedUpload { key } => (Category::Fault, "rtdb/untagged-upload", serde_json::json!({"key": key})),
-            Error::SuccessorMoved { key, page } => (Category::Conflict, SUCCESSOR_MOVED, serde_json::json!({"key": key, "page": page})),
-            Error::ErasedUnderView => (Category::Forbidden, "rtdb/erased-under-view", serde_json::json!({})),
-            Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked } => (Category::Unavailable, "rtdb.storage/read-lease-expired", serde_json::json!({})),
-            Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider } => (Category::Unavailable, "rtdb.storage/closed", serde_json::json!({})),
+        let (code, context) = match error {
+            Error::InvalidKey(key) => (INVALID_KEY, serde_json::json!({"key": key})),
+            Error::MissingObject(key) => (MISSING_OBJECT, serde_json::json!({"key": key})),
+            Error::InvalidRange { key, start, end, length } => (INVALID_RANGE, serde_json::json!({"key": key, "start": start, "end": end, "length": length})),
+            Error::ConflictingObject(key) => (IMMUTABLE_OBJECT_CONFLICT, serde_json::json!({"key": key})),
+            Error::Io { path, source } if source.kind() == std::io::ErrorKind::PermissionDenied => (PERMISSION_DENIED, serde_json::json!({"path": path})),
+            Error::Io { path, .. } => (IO, serde_json::json!({"path": path})),
+            Error::Closed(_) => (CLOSED, serde_json::json!({})),
+            Error::Unsupported(_) => (UNSUPPORTED, serde_json::json!({})),
+            Error::ProbeRefused { provider, reason } => (PROBE_REFUSED, serde_json::json!({"provider": provider, "reason": reason})),
+            Error::ForeignUploadToken { token_namespace, store_namespace } => (FOREIGN_UPLOAD_TOKEN, serde_json::json!({"token-namespace": token_namespace, "store-namespace": store_namespace})),
+            Error::MemoryLimit { requested, limit, retained } => (MEMORY_LIMIT, serde_json::json!({"requested": requested, "limit": limit, "retained": retained})),
+            Error::MessageTooLarge { size, maximum } => (MESSAGE_TOO_LARGE, serde_json::json!({"size": size, "maximum": maximum})),
+            Error::IoLaneFull => (IO_LANE_FULL, serde_json::json!({})),
+            Error::ReadQueueFull => (READ_QUEUE_FULL, serde_json::json!({})),
+            Error::ReadTransferLimit { bytes, limit } => (READ_TRANSFER_LIMIT, serde_json::json!({"bytes": bytes, "limit": limit})),
+            Error::Task(_) | Error::ImmutableLength { .. } => (TASK, serde_json::json!({})),
+            Error::Remote { key, .. } => (REMOTE, serde_json::json!({"key": key})),
+            Error::PermissionDenied { key, .. } => (PERMISSION_DENIED, serde_json::json!({"key": key})),
+            Error::CorruptUnit { key, .. } => (CORRUPT_UNIT, serde_json::json!({"key": key})),
+            Error::MalformedUnit { key, .. } => (MALFORMED_UNIT, serde_json::json!({"key": key})),
+            Error::KeyPunctured { key } => (UNIT_UNREADABLE, serde_json::json!({"key": key})),
+            Error::UnitKeyMissing { key } => (UNIT_KEY_MISSING, serde_json::json!({"key": key})),
+            Error::ForeignKeyring { key } => (FOREIGN_KEYRING, serde_json::json!({"key": key})),
+            Error::UnsealedKeyFamily { key } => (UNSEALED_KEY_FAMILY, serde_json::json!({"key": key})),
+            Error::UntaggedUpload { key } => (UNTAGGED_UPLOAD, serde_json::json!({"key": key})),
+            Error::SuccessorMoved { key, page } => (SUCCESSOR_MOVED, serde_json::json!({"key": key, "page": page})),
+            Error::ErasedUnderView => (ERASED_UNDER_VIEW, serde_json::json!({})),
+            Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked } => (READ_LEASE_EXPIRED, serde_json::json!({})),
+            Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider } => (CLOSED, serde_json::json!({})),
             Error::MultipartAbort { upload, abort } => {
                 let mut anomaly = Anomaly::from(*upload);
                 anomaly.message = Some(message);
@@ -150,10 +178,7 @@ impl From<Error> for rtdb_value::error::Anomaly {
                 return anomaly;
             }
         };
-        let mut anomaly = Anomaly::new(category, code, message);
-        if let Some(kind) = kind {
-            anomaly = anomaly.with_kind(kind);
-        }
+        let mut anomaly = Anomaly::from_code(code, message);
         if let serde_json::Value::Object(context) = context {
             anomaly.context.extend(context);
         }

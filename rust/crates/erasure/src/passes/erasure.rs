@@ -505,7 +505,7 @@ impl Collector {
                 None => true,
             };
             if paged {
-                let incident = if error.code == SUCCESSOR_MOVED {
+                let incident = if error.code == SUCCESSOR_MOVED.name {
                     ErasureIncident::PassContended { issuer, position, erase_by, rebuilds: swap::MOVED_REBUILDS }
                 } else {
                     ErasureIncident::PassFailedNearDeadline { issuer, position, erase_by, code: error.code.clone() }

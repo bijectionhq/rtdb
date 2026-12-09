@@ -71,6 +71,9 @@ def check_shell(root, manifest):
 # its kind, so a raise site bound through the code's name is as strong as one that spelled the text and category.
 # Each row is (shell, law, declaration, mutants); every mutant must fail the law.
 OWNER_CODES = (
+    ('page-successors', 'SUCCESSOR_MOVED is declared rtdb.storage/successor-moved with kind Kind::Conflict(ConflictKind::Conflict)',
+     'pub const SUCCESSOR_MOVED: Code = Code::new("rtdb.storage/successor-moved", Kind::Conflict(ConflictKind::Conflict));',
+     ('pub const SUCCESSOR_MOVED: Code = Code::new("rtdb.storage/successor-moved", Kind::Fault(FaultKind::Internal));', 'pub const SUCCESSOR_MOVED: Code = Code::new("rtdb.storage/successor-moved-renamed", Kind::Conflict(ConflictKind::Conflict));')),
     ('shard-placement', 'ABSENT_SNAPSHOT is declared rtdb.history/absent-snapshot with kind Kind::Incorrect(IncorrectKind::Invalid)',
      'pub const ABSENT_SNAPSHOT: Code = Code::new("rtdb.history/absent-snapshot", Kind::Incorrect(IncorrectKind::Invalid));',
      ('pub const ABSENT_SNAPSHOT: Code = Code::new("rtdb.history/absent-snapshot", Kind::Fault(FaultKind::Internal));', 'pub const ABSENT_SNAPSHOT: Code = Code::new("rtdb.history/absent-snapshot-renamed", Kind::Incorrect(IncorrectKind::Invalid));')),

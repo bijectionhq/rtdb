@@ -1854,7 +1854,7 @@ async fn a_pass_that_keeps_losing_its_swap_within_the_margin_of_the_deadline_rai
     cell.set_keeper_interval(paging_from, paging_from + 1);
     let before = cell.storage.incidents().pass_contended();
     let refused = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_blob::error::SUCCESSOR_MOVED, "{refused:?}");
+    assert_eq!(refused.code, rtdb_blob::error::SUCCESSOR_MOVED.name, "{refused:?}");
     assert!(cell.storage.incidents().pass_contended() > before, "a starved pass within the margin pages");
 }
 
@@ -1865,7 +1865,7 @@ async fn a_pass_that_keeps_losing_its_swap_clear_of_the_margin_fails_without_an_
     cell.set_keeper_interval(paging_from - 2, paging_from - 1);
     let before = cell.storage.incidents().pass_contended();
     let refused = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_blob::error::SUCCESSOR_MOVED, "{refused:?}");
+    assert_eq!(refused.code, rtdb_blob::error::SUCCESSOR_MOVED.name, "{refused:?}");
     assert_eq!(cell.storage.incidents().pass_contended(), before, "a starved pass clear of the margin waits for its timer's retry");
 }
 

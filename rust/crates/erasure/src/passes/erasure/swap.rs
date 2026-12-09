@@ -62,7 +62,7 @@ impl<'a> EraseSwap<'a> {
         let mut rebuilds = 0;
         Ok(loop {
             match self.erase(erased, family, writer_epoch, members, covered, erase_by, content).await {
-                Err(moved) if moved.code == SUCCESSOR_MOVED && rebuilds < MOVED_REBUILDS => rebuilds += 1,
+                Err(moved) if moved.code == SUCCESSOR_MOVED.name && rebuilds < MOVED_REBUILDS => rebuilds += 1,
                 done => break done?,
             }
         })
@@ -296,7 +296,7 @@ impl<'a> EraseSwap<'a> {
 pub(super) async fn successors_over(units: &UnitStore, object: &ObjectKey, seal: UnitSeal, page: u32, follows: &[[u8; 16]]) -> Result<BTreeSet<Successor>> {
     let over: BTreeSet<Successor> = units.keys().fresh_successors(object, seal, page).await?.into_iter().collect();
     if over.iter().any(|successor| follows.contains(&successor.scope)) {
-        return Err(Anomaly::new(AnomalyCategory::Conflict, SUCCESSOR_MOVED,
+        return Err(Anomaly::from_code(SUCCESSOR_MOVED,
             format!("Page {page} of {object} gained a successor its reader follows since the erase read it")));
     }
     Ok(over)

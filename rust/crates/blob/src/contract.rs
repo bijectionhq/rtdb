@@ -72,7 +72,7 @@ mod tests {
         CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed,
         TraceOutcome,
     };
-    use rtdb_value::error::{Anomaly, AnomalyCategory};
+    use rtdb_value::error::Anomaly;
 
     use super::*;
     use crate::{faulty::Faulty, memory::MemoryBlobStore};
@@ -108,9 +108,8 @@ mod tests {
                 operation: Some("head".into()),
                 detail: None,
                 occurrence: Occurrence::At(0),
-                fault: CallFault::Refuse(Anomaly::new(
-                    AnomalyCategory::Unavailable,
-                    "rtdb.test/blob-head-outage",
+                fault: CallFault::Refuse(Anomaly::from_code(
+                    rtdb_value::error::Code::new("rtdb.test/blob-head-outage", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable)),
                     "injected head failure",
                 )),
             });
