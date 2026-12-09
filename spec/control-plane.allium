@@ -537,7 +537,7 @@ entity DueShardTenure {
     firing: Boolean
 
     invariant FiresOnlyWhileRankingFirst {
-        -- A tenure asks whether its node still ranks first before every batch it fires, and ends when it does not.
+        -- A tenure asks whether its node still ranks first before every batch and again before every fire in it, and ends when it does not; a fire already claimed runs to its end under its claim.
         firing implies (ranks_first and reconciled)
     }
 }

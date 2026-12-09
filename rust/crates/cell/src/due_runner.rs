@@ -8,7 +8,8 @@
 //!   nothing owed),
 //! - the due-queue shards this node owns, and only those (audit 7 S8): it reconciles a shard when it
 //!   acquires it, by paging that shard's own summary and queue, never by relisting the pool, and it
-//!   stops firing a shard as soon as it no longer ranks first for it,
+//!   asks whether it still ranks first for a shard before each fire from it, ending the shard's tenure
+//!   when it does not (a fire already claimed runs to its end under its claim),
 //! - firing each invitation under a claim (one CAS retiring its generation), so a shard hand-off
 //!   neither loses nor double-fires a due, with bounded wake concurrency and T34 backoff ->
 //!   `Escalated` at a required non-zero ceiling,
@@ -827,8 +828,8 @@ impl DueRunner {
 
     /// One tenure of an owned shard. Acquisition reconciles this shard alone: [`DueRegisters::rebuild`] publishes what its
     /// summary announced and pages its queue; nothing else in the pool is listed. The tenure ends when the node no longer
-    /// ranks first for the shard (asked before every batch), when a review stops it, or at cancellation. Whatever it has
-    /// not fired is still queued, so the next owner fires it.
+    /// ranks first for the shard (asked before every batch and again before every fire in it), when a review stops it, or
+    /// at cancellation. Whatever it has not fired is still queued, so the next owner fires it.
     ///
     /// [`DueRegisters::rebuild`]: crate::due_queue::DueRegisters::rebuild
     async fn run_shard(self: Arc<Self>, shard: DueShard, mut split: bool, stop: CancellationToken) {
@@ -865,8 +866,13 @@ impl DueRunner {
                             false
                         });
                     }
+                    let mut ranks_first = true;
                     for work in ready {
                         if stop.is_cancelled() {
+                            break;
+                        }
+                        if !self.ownership.owns(&rank_key, crate::wall_millis(self.wall.as_ref())) {
+                            ranks_first = false;
                             break;
                         }
                         if let Err(error) = self.fire_work(&work, split).await {
@@ -875,6 +881,9 @@ impl DueRunner {
                     }
                     if let Err(error) = timers.refresh_summary(&self.pool, &shard, None).await {
                         tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not refresh a due shard's summary");
+                    }
+                    if !ranks_first {
+                        break;
                     }
                 }
                 event = invitations.recv() => match event {
@@ -1838,5 +1847,35 @@ mod tests {
         registers.timers().clear(&claimed).await.unwrap();
         tokio::time::timeout(ceiling * 2, &mut firing).await.expect("the act stops at its next renewal").unwrap();
         assert!(registers.timers().markers_of(&pool, &db.to_string()).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_tenure_that_loses_its_shard_mid_batch_fires_nothing_more_from_it() {
+        let exec = Arc::new(MockExecutor::default());
+        let owner = Arc::new(Owner(Mutex::new(true)));
+        let (registers, runner) = runner_with(exec.clone(), DueRunnerConfig::default(), owner.clone());
+        let runner = Arc::new(runner);
+        let pool = Pool::new("p");
+        let first = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, Db(Uuid::from_u128(99)));
+        let second = (100..).map(|id| DueMarker::of_db(pool.clone(), 0, DueKind::Collect, Db(Uuid::from_u128(id))))
+            .find(|other| other.prefix() == first.prefix()).unwrap();
+        registers.timers().arm(&first, "n").await.unwrap();
+        registers.timers().arm(&second, "n").await.unwrap();
+
+        let gate = exec.gate.acquire().await.unwrap();
+        let tenure = tokio::spawn(Arc::clone(&runner).run_shard(first.prefix(), false, CancellationToken::new()));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while exec.purposes.lock().is_empty() { tokio::time::sleep(Duration::from_millis(5)).await; }
+        }).await.expect("the batch's first item fires");
+        *owner.0.lock() = false;
+        drop(gate);
+        tokio::time::timeout(Duration::from_secs(5), tenure).await.expect("the tenure ends once it no longer ranks first").unwrap();
+
+        let fired = exec.purposes.lock().clone();
+        assert_eq!(fired.len(), 1, "the rest of the batch is left to the shard's next owner");
+        let unfired = if fired[0] == first.db().unwrap() { &second } else { &first };
+        let left = registers.timers().markers_of(&pool, unfired.subject()).await.unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(registers.timers().invitation(&left[0]).await.unwrap(), crate::due_queue::Invitation::Armed { claim: None });
     }
 }
