@@ -1,8 +1,8 @@
 //! Tonic gRPC root-admin transport on admitted mTLS control connections.
 //!
-//! Serves `rtdb.admin.v1` grant-root administration (`ReadGrantRoots`, `RegisterGrantRoot`, `WidenGrantRoot`,
-//! `RemoveGrantRoot`) over native tonic HTTP/2 without `arrow-flight`, and opens the operator's channel to it
-//! ([`operator_client`]) under a certificate of the cell's control pool.
+//! Serves `rtdb.admin.v1` administration of the cell's grant root set (`ReadGrantRoots`, `RegisterGrantRoot`,
+//! `WidenGrantRoot`, `RemoveGrantRoot`) over native tonic HTTP/2 without `arrow-flight`, and opens the operator's
+//! channel to it ([`OperatorRootAdmin`]) under a certificate of the cell's control pool.
 
 use std::{
     convert::Infallible,
@@ -172,7 +172,7 @@ impl AsyncWrite for OperatorConnection {
     }
 }
 
-/// The operator's grant-root administration of one cell (Pass M §3.2 `TrustRootAdmin`, reached over `rtdb.admin.v1`):
+/// The operator's administration of one cell's grant root set (Pass M §3.2 `TrustRootAdmin`, reached over `rtdb.admin.v1`):
 /// one HTTP/2 connection to the control process, over the TLS channel a [`rtdb_cell::peer::Dialer`] opens under its
 /// control-pool certificate (`Dialer::dial_operator_http2`). The control listener hands that connection to
 /// [`serve_root_admin`] only for a certificate of its own cell's control pool. Refusals come back as the control
@@ -199,33 +199,31 @@ impl OperatorRootAdmin {
         Ok(Self { client: rtdb_adapter_api::RootAdminClient::new(channel) })
     }
 
-    /// `pool`'s published root set: its version is the one the next edit names plus one.
-    pub async fn read(&mut self, pool: &str) -> rtdb_value::error::Result<proto::GrantRootSet> {
-        let request = proto::ReadGrantRootsRequest { pool: pool.to_owned() };
-        self.client.read_grant_roots(request).await.map(Response::into_inner).map_err(refusal)
+    /// The cell's published root set: its version is the one the next edit names plus one.
+    pub async fn read(&mut self) -> rtdb_value::error::Result<proto::GrantRootSet> {
+        self.client.read_grant_roots(proto::ReadGrantRootsRequest {}).await.map(Response::into_inner).map_err(refusal)
     }
 
-    /// Registers `root_id` under `rule` (JSON) with the ceiling `maximum_scope` (JSON) as `pool`'s root set `version`.
+    /// Registers `root_id` under `rule` (JSON) with the ceiling `maximum_scope` (JSON) as the cell's root set `version`.
     pub async fn register(
-        &mut self, pool: &str, version: u64, root_id: &str, rule: Vec<u8>, maximum_scope: Vec<u8>,
+        &mut self, version: u64, root_id: &str, rule: Vec<u8>, maximum_scope: Vec<u8>,
     ) -> rtdb_value::error::Result<proto::GrantRootsEdited> {
-        let request = proto::RegisterGrantRootRequest {
-            pool: pool.to_owned(), version, root_id: root_id.to_owned(), rule, maximum_scope,
-        };
+        let request = proto::RegisterGrantRootRequest { version, root_id: root_id.to_owned(), rule, maximum_scope };
         self.client.register_grant_root(request).await.map(Response::into_inner).map_err(refusal)
     }
 
-    /// Widens `root_id`'s ceiling to `maximum_scope` (JSON), strictly wider, as `pool`'s root set `version`.
+    /// Widens `root_id`'s ceiling to `maximum_scope` (JSON), strictly wider, as the cell's root set `version`.
     pub async fn widen(
-        &mut self, pool: &str, version: u64, root_id: &str, maximum_scope: Vec<u8>,
+        &mut self, version: u64, root_id: &str, maximum_scope: Vec<u8>,
     ) -> rtdb_value::error::Result<proto::GrantRootsEdited> {
-        let request = proto::WidenGrantRootRequest { pool: pool.to_owned(), version, root_id: root_id.to_owned(), maximum_scope };
+        let request = proto::WidenGrantRootRequest { version, root_id: root_id.to_owned(), maximum_scope };
         self.client.widen_grant_root(request).await.map(Response::into_inner).map_err(refusal)
     }
 
-    /// Removes `root_id` as `pool`'s root set `version`: every chain from it stops admitting once nodes observe it.
-    pub async fn remove(&mut self, pool: &str, version: u64, root_id: &str) -> rtdb_value::error::Result<proto::GrantRootsEdited> {
-        let request = proto::RemoveGrantRootRequest { pool: pool.to_owned(), version, root_id: root_id.to_owned() };
+    /// Removes `root_id` as the cell's root set `version`: every chain from it stops admitting in every pool once its
+    /// nodes observe it.
+    pub async fn remove(&mut self, version: u64, root_id: &str) -> rtdb_value::error::Result<proto::GrantRootsEdited> {
+        let request = proto::RemoveGrantRootRequest { version, root_id: root_id.to_owned() };
         self.client.remove_grant_root(request).await.map(Response::into_inner).map_err(refusal)
     }
 }
@@ -268,13 +266,11 @@ mod tests {
 
     #[tonic::async_trait]
     impl GrantRootAdmin for Grants {
-        async fn current(&self, pool: &str) -> rtdb_value::error::Result<RootSet> {
-            assert_eq!(pool, "pool");
+        async fn current(&self) -> rtdb_value::error::Result<RootSet> {
             Ok(self.0.lock().unwrap().clone())
         }
 
-        async fn edit(&self, pool: &str, version: u64, transition: RootTransition) -> rtdb_value::error::Result<()> {
-            assert_eq!(pool, "pool");
+        async fn edit(&self, version: u64, transition: RootTransition) -> rtdb_value::error::Result<()> {
             let mut roots = self.0.lock().unwrap();
             assert_eq!(roots.version() + 1, version);
             *roots = roots.apply(transition)?;
@@ -302,13 +298,13 @@ mod tests {
             .unwrap();
         let mut client = ClientGrpc::new(channel);
         let signed = PoolSigner::new(1, &[3; 32]).slot().rule();
-        let (pool, root_id) = ("pool".to_owned(), "custodian".to_owned());
+        let root_id = "custodian".to_owned();
         let narrow = RootCeiling {
             coverage: Coverage::Database { id: [1; 16], birth_key: vec![1], labels: LabelCoverage::All },
             rights: RightSet::only(Right::Read),
         };
         let wide = RootCeiling {
-            coverage: Coverage::Pool,
+            coverage: Coverage::Cell,
             rights: RightSet::only(Right::Read).with(Right::Write),
         };
 
@@ -316,7 +312,6 @@ mod tests {
         let reg: Response<proto::GrantRootsEdited> = client
             .unary(
                 Request::new(proto::RegisterGrantRootRequest {
-                    pool: pool.clone(),
                     root_id: root_id.clone(),
                     version: 1,
                     rule: serde_json::to_vec(&signed).unwrap(),
@@ -327,19 +322,19 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(reg.into_inner(), proto::GrantRootsEdited { pool: pool.clone(), version: 1 });
+        assert_eq!(reg.into_inner(), proto::GrantRootsEdited { version: 1 });
 
         client.ready().await.unwrap();
         let read: Response<proto::GrantRootSet> = client
             .unary(
-                Request::new(proto::ReadGrantRootsRequest { pool: pool.clone() }),
+                Request::new(proto::ReadGrantRootsRequest {}),
                 http::uri::PathAndQuery::from_static(admin_paths::READ_GRANT_ROOTS),
                 ProstCodec::default(),
             )
             .await
             .unwrap();
         let read = read.into_inner();
-        assert_eq!((read.pool.as_str(), read.version), ("pool", 1));
+        assert_eq!(read.version, 1);
         assert_eq!(read.roots.iter().map(|root| root.root_id.as_str()).collect::<Vec<_>>(), [root_id.as_str()]);
         assert_eq!(serde_json::from_slice::<RootCeiling>(&read.roots[0].maximum_scope).unwrap(), narrow);
 
@@ -347,7 +342,6 @@ mod tests {
         let widen: Response<proto::GrantRootsEdited> = client
             .unary(
                 Request::new(proto::WidenGrantRootRequest {
-                    pool: pool.clone(),
                     root_id: root_id.clone(),
                     version: 2,
                     maximum_scope: serde_json::to_vec(&wide).unwrap(),
@@ -357,18 +351,18 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(widen.into_inner(), proto::GrantRootsEdited { pool: pool.clone(), version: 2 });
+        assert_eq!(widen.into_inner(), proto::GrantRootsEdited { version: 2 });
 
         client.ready().await.unwrap();
         let remove: Response<proto::GrantRootsEdited> = client
             .unary(
-                Request::new(proto::RemoveGrantRootRequest { pool: pool.clone(), root_id, version: 3 }),
+                Request::new(proto::RemoveGrantRootRequest { root_id, version: 3 }),
                 http::uri::PathAndQuery::from_static(admin_paths::REMOVE_GRANT_ROOT),
                 ProstCodec::default(),
             )
             .await
             .unwrap();
-        assert_eq!(remove.into_inner(), proto::GrantRootsEdited { pool: pool.clone(), version: 3 });
+        assert_eq!(remove.into_inner(), proto::GrantRootsEdited { version: 3 });
 
         assert!(backend.0.lock().unwrap().roots().is_empty());
         drop(client);

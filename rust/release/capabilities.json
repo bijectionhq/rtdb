@@ -3,6 +3,8 @@
   "features": [
     "cell.pool-agnostic-policy",
     "cell.pool-roots",
+    "identity.cell-grant-roots",
+    "identity.spki-client",
     "ingress.store-client-security-group",
     "route.moved"
   ]

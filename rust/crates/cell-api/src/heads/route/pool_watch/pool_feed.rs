@@ -171,7 +171,7 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, position: Option<&FeedP
         cell: node.access.cell().into(),
         pool: pool.to_owned(),
         intervals: intervals.to_vec(),
-        root_set_version: watch.roots.version(),
+        root_set_version: watch.roots.versions().cell,
         feed_position: encoded.into(),
     };
     let pos_bytes = position.encoded_len();

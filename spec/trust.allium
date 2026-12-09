@@ -126,7 +126,8 @@ value CapabilityLink {
     rights: Set<Right>
     access: Set<Access>?
     signer_keys: Set<String>
-    -- Signed as nine CBOR elements, with access appended as a tenth element only when present.
+    -- Signed as eight CBOR elements, with access appended as a ninth element only when present.
+    -- A link names its cell and no pool: a chain under a cell root is the same authority in every pool of the cell.
     -- signer_keys are the keys whose COSE_Sign1 signatures the link carries, one per signature.
 }
 
@@ -139,7 +140,7 @@ value RootRule {
 
 rule RootRuleIsValidAtConstruction {
     -- A single rule names one key; a threshold rule names 2 to 32 distinct keys, held in ascending SubjectPublicKeyInfo order, and 1 <= k <= n.
-    -- One key is the single rule, so no threshold rule names exactly one; the pool signer's rule is always single.
+    -- One key is the single rule, so no threshold rule names exactly one; a pool signer's rule is always single.
     when: RootRuleBuilt(rule)
     requires: (rule.kind == "single" and rule.keys.count == 1 and rule.k == 1)
         or (rule.kind == "threshold" and rule.keys.count >= 2 and rule.keys.count <= 32 and rule.k >= 1 and rule.k <= rule.keys.count)
@@ -174,10 +175,10 @@ rule ParentDigestIsTheCanonicalContent {
         link.admitted = true
 }
 
-rule AssignmentRootCoversThePool {
-    -- The pool's `assignment` root holds the Cell assignment key (P-256 or Ed25519), and its maximum scope is the pool.
+rule AssignmentRootCoversTheCell {
+    -- The cell's `assignment` root holds the Cell assignment key (P-256 or Ed25519), and its maximum scope is the cell.
     when: RootRegistered(root)
-    requires: root.id == "assignment" and root.ceiling.coverage == "pool"
+    requires: root.id == "assignment" and root.ceiling.coverage == "cell"
 
     ensures:
         root.registered = true
@@ -198,7 +199,7 @@ rule AccessAdmitsItsVerbs {
     -- An assigned leaf's access narrows its rights per verb.
     -- Read admits reads and feeds, Write admits appends under the writer epoch and handoff, Shape admits feeds of the assigned interval, forks and the terminal seal that splits a range, and Recover admits lifecycle Create, Fork, Restore and Drop.
     -- Drop under Recover replaces every static lifecycle principal a pool member held for disposal: a retired branch or Child, a Copy's abandoned copy and a managed placement's database.
-    -- Lifecycle verbs need the leaf's coverage to be the pool; every other lifecycle verb is refused to an assigned chain.
+    -- Lifecycle verbs need the leaf's coverage to be the cell; every other lifecycle verb is refused to an assigned chain.
     when: AssignedCallRequested(leaf, verb)
     requires: (verb == "read" and leaf.access.contains(read))
         or (verb == "feed" and (leaf.access.contains(read) or leaf.access.contains(shape)))
@@ -222,8 +223,20 @@ rule FeedKeyIntervalBindsItsDatabase {
 
 rule ConfirmationIsTheKeyDigest {
     -- A leaf binds its subject key: SHA-256 of the DER SubjectPublicKeyInfo of the TLS client certificate's key, never a certificate thumbprint.
+    -- The client certificate is the process's own self-signed container for an in-memory key; no CA issues a client identity, and the certificate confers nothing but proof of that key.
+    -- A chain presented on a connection that proved another key, or no key, is refused.
     when: ChainAdmitted(leaf, connection)
     requires: leaf.subject_key == connection.spki_sha256
+
+    ensures:
+        leaf.bound = true
+}
+
+rule LeafLivesAtMostFiveMinutes {
+    -- Authority reaches a client only as cell root, then delegations bound to the live tenure, then a per-use leaf.
+    -- A chain is admitted only while its leaf expires at most MAX_LEAF (5 minutes) after the admitting node's clock, so no leaf outlives the use it was cut for by more than that, whatever it claims.
+    when: ChainAdmitted(leaf, connection)
+    requires: leaf.expires_at > connection.node.now and leaf.expires_at <= connection.node.now + 5.minutes
 
     ensures:
         leaf.bound = true
@@ -243,7 +256,7 @@ rule ListenerKeyMaterialIsPem {
 rule NodePresentsItsOwnIdentityToClients {
     -- A node's client listener presents the node's own identity certificate, the one it holds by its tenure in the pool, and follows every renewal of it without a restart.
     -- When the cell serves clients under a client domain, the issuance function names `<pool>.<domain>` in every certificate of a data pool, beside the node, cell and pool URIs; a control certificate names no client hostname.
-    -- No deployment stores a client certificate, a client key or a root password: clients trust the cell CA and carry a capability chain from one of the pool's registered roots, admitted against the key their connection proved.
+    -- No deployment stores a client certificate, a client key or a root password: clients trust the cell CA and carry a capability chain from one of the cell's registered roots, admitted against the key their connection proved.
     -- Client authentication on that listener is optional and possession-only, and no session resumes, so every connection proves its key afresh.
     when: ClientListenerOpened(node, identity)
     requires: identity.certificate == node.identity.certificate
@@ -264,22 +277,43 @@ rule StoreIngressAdmitsOnlyTheStoreClientGroup {
 }
 
 rule GrantRootEditsRunUnderControlTenure {
-    -- A pool's grant roots are read, registered, widened and removed only at the cell control listener over `rtdb.admin.v1`, by a connection whose certificate names the cell's control pool.
-    -- The issuance function issues that certificate to whoever holds the cell's control role at the time, so authority over a pool's roots, its first root included, is that live tenure: no stored secret, password or bootstrap token grants it.
+    -- Grant roots are the cell's: one root set, registered once, under which every pool of the cell admits chains; no edit, read or register names a pool.
+    -- The cell's grant roots are read, registered, widened and removed only at the cell control listener over `rtdb.admin.v1`, by a connection whose certificate names the cell's control pool.
+    -- The issuance function issues that certificate to whoever holds the cell's control role at the time, so authority over the cell's roots, its first root included, is that live tenure: no stored secret, password or bootstrap token grants it.
     -- Each edit names the root set's next version; the control process reads the set, applies the one transition, and publishes the successor only over the version it read, so a concurrent edit is refused and never merged.
-    when: GrantRootEditRequested(operator, pool, version, transition)
-    requires: operator.certificate.pool == "control" and operator.certificate.cell == pool.cell and version == pool.roots.version + 1
+    -- After publishing, the control process wakes the live nodes of every data pool, and each node's follower reads the one cell set.
+    when: GrantRootEditRequested(operator, cell, version, transition)
+    requires: operator.certificate.pool == "control" and operator.certificate.cell == cell and version == cell.roots.version + 1
 
     ensures:
-        pool.roots = pool.roots.apply(transition)
+        cell.roots = cell.roots.apply(transition)
+}
+
+rule GrantRootRotatesInBand {
+    -- A root's own rule rotates it: a rotation statement names the cell, the root and the version it replaces, signed under the current rule, so no operator edit is needed.
+    -- A node of any data pool forwards it to the control process, which applies it to the cell set under the same version discipline as an edit.
+    when: GrantRootRotationRequested(cell, root, rotation)
+    requires: rotation.cell == cell and rotation.signed_by(root.rule) and cell.roots.contains(root)
+
+    ensures:
+        cell.roots = cell.roots.rotate(root, rotation)
+}
+
+rule PoolSignerIsThePoolsOwn {
+    -- Each pool's signer is the pool's own key, held in the pool's own register beside the cell set; its chains name it by pool and admit only in that pool.
+    when: ChainAdmitted(chain, connection)
+    requires: chain.root.kind != "pool_signer" or chain.root.pool == connection.node.pool
+
+    ensures:
+        chain.admitted = true
 }
 
 rule ChainNeedsNoLoginRule {
     -- A capability chain is authority, not a login: on pgwire (`rtdb.capability_chain`) and Flight SQL (`x-rtdb-capability-chain`) it is admitted under the node's trust roots against the key the connection proved, whether or not `authn` has a rule matching the connection.
     -- With no matching rule, or a rule that only names an account, the principal is key-only; a matched rule whose method proves an account makes that account the chain's bearer, and a matched rule whose method fails refuses the connection.
-    -- A node whose `authn` has no users and no rules therefore admits exactly the chains of its pool's registered roots and nothing else.
+    -- A node whose `authn` has no users and no rules therefore admits exactly the chains of its cell's registered roots and its own pool's signer, and nothing else.
     when: ChainLoginRequested(connection, chain, rule)
-    requires: connection.proved_key != null and chain.leaf.subject_key == connection.proved_key and chain.root in connection.node.pool.roots
+    requires: connection.proved_key != null and chain.leaf.subject_key == connection.proved_key and (chain.root in connection.node.cell.roots or chain.root == connection.node.pool.signer)
 
     ensures:
         connection.principal.authority = "capability"

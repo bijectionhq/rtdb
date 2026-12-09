@@ -15,7 +15,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_crypto::{ConnectionProof, KeyDigest};
 use rtdb_effects::{WallClock, WallTime};
 use rtdb_trust::{
-    capability::{Chain, RootRef},
+    capability::{Chain, RootRef, RootVersions},
     trust_roots::{AdmittedCapability, TrustRootFreshness},
 };
 use rtdb_value::{
@@ -44,7 +44,9 @@ const DOMAIN_CONFIGURED: &[u8] = b"rtdb.auth/receipt-namespace/configured/v1\0";
 
 #[async_trait]
 pub trait TrustRootLookup: std::fmt::Debug + Send + Sync {
-    async fn roots_for(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<TrustRootFreshness>>;
+    /// The serving pool's roots once they reach `versions`, for a chain of `cell`: a chain names no pool, so a node
+    /// admits it under the cell's grant roots and its own pool signer.
+    async fn roots_for(&self, cell: &str, versions: RootVersions) -> Result<Arc<TrustRootFreshness>>;
 }
 
 #[derive(Clone)]
@@ -598,7 +600,7 @@ impl Authenticator {
     ) -> Result<Arc<Principal>> {
         let proved_key = proof.key().ok_or_else(invalid_capability)?;
         let chain = decode_chain(raw)?;
-        let roots = lookup.roots_for(chain.cell().as_str(), chain.pool().as_str(), chain.root_version()).await?;
+        let roots = lookup.roots_for(chain.cell().as_str(), RootVersions::naming(chain.root(), chain.root_version())).await?;
         let admitted = roots.admit(&chain, proved_key, now)?;
         self.build_capability_principal(bearer, admitted)
     }
@@ -879,7 +881,7 @@ impl Authority {
                 Coverage::Database { id, birth_key, labels } => {
                     capability_receipt_namespace(capability.root(), capability.subject_key(), *id, birth_key, labels)
                 }
-                Coverage::Pool => {
+                Coverage::Cell => {
                     capability_receipt_namespace(capability.root(), capability.subject_key(), [0; 16], &[], &LabelCoverage::All)
                 }
                 Coverage::KeyRanges { ranges } => {
@@ -970,7 +972,7 @@ fn configured_receipt_namespace(
 
 fn hash_root_ref(hash: &mut Sha256, root: &RootRef) {
     match root {
-        RootRef::PoolSigner => hash.update([0u8]),
+        RootRef::PoolSigner { .. } => hash.update([0u8]),
         RootRef::Operator(id) => {
             hash.update([1u8]);
             hash.update((id.as_str().len() as u64).to_be_bytes());
@@ -1039,7 +1041,7 @@ impl Principal {
                     ChainBearer::KeyOnly => 0,
                 };
                 let coverage_bytes = match capability.coverage() {
-                    Coverage::Pool => 0,
+                    Coverage::Cell => 0,
                     Coverage::KeyRanges { ranges } => ranges.iter().fold(0usize, |bytes, range| {
                         bytes
                             .saturating_add(range.start().len())
@@ -1144,7 +1146,7 @@ impl Principal {
             Authority::Configured { policy, .. } => policy.labels_on(database),
             Authority::Capability { capability, .. } => match capability.coverage() {
                 Coverage::Database { labels, .. } => labels,
-                Coverage::Pool | Coverage::KeyRanges { .. } => &LabelCoverage::All,
+                Coverage::Cell | Coverage::KeyRanges { .. } => &LabelCoverage::All,
             },
         }
     }
@@ -1223,8 +1225,8 @@ mod tests {
     use rtdb_crypto::{PublicKey, signed::Signed};
     use rtdb_effects::Monotonic;
     use rtdb_trust::{
-        admin::{Held, RootRegisterWrite, Successor, TrustRootAdmin},
-        capability::{DUE_TICKET_MICROS, Leaf, PoolSigner, RootCeiling, RootRule, RootTransition, SignerCustody},
+        admin::{Held, RootRegisterWrite, SignerRegisterWrite, Successor, TrustRootAdmin},
+        capability::{DUE_TICKET_MICROS, Leaf, PoolRoots, PoolSigner, PoolSignerSlot, RootCeiling, RootRule, RootSet, RootTransition, SignerCustody},
     };
     use rtdb_value::names::{CellName, PoolName, RootId};
 
@@ -1246,15 +1248,33 @@ mod tests {
         }
     }
 
-    struct MemRegister(Arc<Mutex<rtdb_trust::capability::RootSet>>);
+    #[derive(Clone, Default)]
+    struct MemRegister(Arc<Mutex<(RootSet, Option<PoolSignerSlot>)>>);
+    impl MemRegister {
+        fn observed(&self) -> PoolRoots {
+            let (roots, signer) = self.0.lock().unwrap().clone();
+            PoolRoots::new(PoolName::try_from("pool".to_owned()).unwrap(), roots, signer)
+        }
+    }
     impl RootRegisterWrite for MemRegister {
         type Tag = ();
-        async fn current(&self) -> Result<Held<()>> {
-            Ok(Held::new(self.0.lock().unwrap().clone(), ()))
+        async fn current(&self) -> Result<Held<RootSet, ()>> {
+            Ok(Held::new(self.0.lock().unwrap().0.clone(), ()))
         }
-        async fn publish(&self, successor: Successor<()>) -> Result<()> {
+        async fn publish(&self, successor: Successor<RootSet, ()>) -> Result<()> {
             let (next, ()) = successor.into_parts();
-            *self.0.lock().unwrap() = next;
+            self.0.lock().unwrap().0 = next;
+            Ok(())
+        }
+    }
+    impl SignerRegisterWrite for MemRegister {
+        type Tag = ();
+        async fn current(&self) -> Result<Held<Option<PoolSignerSlot>, ()>> {
+            Ok(Held::new(self.0.lock().unwrap().1.clone(), ()))
+        }
+        async fn publish(&self, successor: Successor<Option<PoolSignerSlot>, ()>) -> Result<()> {
+            let (next, ()) = successor.into_parts();
+            self.0.lock().unwrap().1 = next;
             Ok(())
         }
     }
@@ -1373,11 +1393,11 @@ mod tests {
     #[tokio::test]
     async fn capability_admission_refuses_anonymous_and_preserves_receipt_namespace_across_reissue_and_rotation() {
         let monotonic: Arc<dyn Monotonic> = Arc::new(TestMonotonic);
-        let shared = Arc::new(Mutex::new(rtdb_trust::capability::RootSet::genesis()));
-        let admin = TrustRootAdmin::new(MemRegister(Arc::clone(&shared)));
+        let shared = MemRegister::default();
+        let admin = TrustRootAdmin::new(shared.clone());
         admin.activate_signer(1, &SeedCustody(1)).await.unwrap();
         let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-        roots.install(shared.lock().unwrap().clone(), monotonic.now());
+        roots.install(shared.observed(), monotonic.now());
 
         let cell = CellName::try_from("cell".to_owned()).unwrap();
         let pool = PoolName::try_from("pool".to_owned()).unwrap();
@@ -1443,7 +1463,7 @@ mod tests {
         assert_eq!(first.receipt_namespace(), with_account.receipt_namespace());
 
         admin.activate_signer(2, &SeedCustody(2)).await.unwrap();
-        roots.install(shared.lock().unwrap().clone(), monotonic.now());
+        roots.install(shared.observed(), monotonic.now());
         let chain_v2 = PoolSigner::new(2, &[2; 32])
             .issue(&cell, &pool, db, birth_key.clone(), key, Timestamp(25))
             .unwrap();
@@ -1470,7 +1490,7 @@ mod tests {
         let coverage = Coverage::Database { id: db, birth_key: birth_key.clone(), labels: LabelCoverage::All };
         admin
             .apply(
-                3,
+                1,
                 RootTransition::Register {
                     id: op_id.clone(),
                     ceiling: RootCeiling { coverage: coverage.clone(), rights: RightSet::only(Right::Read) },
@@ -1479,12 +1499,11 @@ mod tests {
             )
             .await
             .unwrap();
-        roots.install(shared.lock().unwrap().clone(), monotonic.now());
+        roots.install(shared.observed(), monotonic.now());
         let leaf = Leaf {
             cell: cell.clone(),
-            pool: pool.clone(),
             root: RootRef::Operator(op_id),
-            root_version: 3,
+            root_version: 1,
             parent_digest: [0; 32],
             subject_key: key,
             coverage,
@@ -1493,7 +1512,7 @@ mod tests {
             access: None,
         };
         let signed = Signed::sign(&leaf, &op_signer).unwrap();
-        let op_chain = Chain::single_leaf(cell, pool, leaf.root.clone(), 3, signed).unwrap();
+        let op_chain = Chain::single_leaf(cell, leaf.root.clone(), 1, signed).unwrap();
         let op_principal = authenticator
             .admit_capability_chain(
                 &op_chain.encode_cbor(),

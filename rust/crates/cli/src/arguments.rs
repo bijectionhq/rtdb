@@ -14,10 +14,10 @@ Usage: rtdb --build-info\n\
        rtdb admin OPERATOR --control ADDR --request JSON\n\
        rtdb move OPERATOR --node ADDR --db-id UUID [--to NODE-ID]\n\
        rtdb drain OPERATOR --node ADDR\n\
-       rtdb grant-root show OPERATOR --control ADDR --pool POOL\n\
-       rtdb grant-root register OPERATOR --control ADDR --pool POOL --version N --root ID --rule FILE --ceiling FILE\n\
-       rtdb grant-root widen OPERATOR --control ADDR --pool POOL --version N --root ID --ceiling FILE\n\
-       rtdb grant-root remove OPERATOR --control ADDR --pool POOL --version N --root ID\n\
+       rtdb grant-root show OPERATOR --control ADDR\n\
+       rtdb grant-root register OPERATOR --control ADDR --version N --root ID --rule FILE --ceiling FILE\n\
+       rtdb grant-root widen OPERATOR --control ADDR --version N --root ID --ceiling FILE\n\
+       rtdb grant-root remove OPERATOR --control ADDR --version N --root ID\n\
        rtdb source-credential --config FILE --name NAME --credential-file FILE\n\
        rtdb due-signing-key --config FILE --cell CELL --pool POOL --version N\n\
        rtdb iam-policy cell|pool\n\n\
@@ -40,8 +40,8 @@ An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P}
 (tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed),\n\
 route, set_history_window (window_secs, bounded by the pool's HistoryPolicy)\n\
 resolve, restore_points or pool_signer (pool); see `admin::Request`.\n\
-grant-root administers the roots whose capability chains POOL's nodes admit; a node's authn names no account, so a\n\
-client's authority is a chain from one of them. `show` prints the pool's root set; each edit names VERSION, the set's\n\
+grant-root administers the cell's roots, whose capability chains every pool of the cell admits; a node's authn names no\n\
+account, so a client's authority is a chain from one of them. `show` prints the cell's root set; each edit names VERSION, the set's\n\
 next version (shown version + 1), and is refused if another edit landed first. RULE is the JSON signature rule\n\
 {\"kind\":\"single\",\"key\":K} or {\"kind\":\"threshold\",\"k\":k,\"keys\":[K...]}, and CEILING the JSON\n\
 {\"coverage\":C,\"rights\":[...]} bounding every chain the root signs; `widen` takes a strictly wider ceiling and\n\
@@ -49,7 +49,7 @@ next version (shown version + 1), and is refused if another edit landed first. R
 source-credential stores the file's credential in the key home of the document's storage domain as NAME, the name a\n\
 source binding's credential reference gives; it replaces what NAME held. It runs where the operator holds the key home's\n\
 write role, never over the wire: a source's credential never travels in a lifecycle request.\n\
-due-signing-key provisions or rotates the pool's wrapped due-ticket signing key at the next grant-root set version.\n\
+due-signing-key provisions or rotates the pool's wrapped due-ticket signing key at the pool signer's next version.\n\
 Run it with the operator's register and due-signing key-home grants.\n\
 A node terminates client TLS on its client port (default 6432, on the IP of its peer listener) with the cell's client\n\
 certificate. The edge holds no certificate: it reads the SNI of each client's ClientHello and splices the TCP stream to\n\
@@ -67,10 +67,10 @@ impl Arguments {
             "admin" => (&["control", "request"], true),
             "move" => (&["node", "db-id", "to"], true),
             "drain" => (&["node"], true),
-            "grant-root show" => (&["control", "pool"], true),
-            "grant-root register" => (&["control", "pool", "version", "root", "rule", "ceiling"], true),
-            "grant-root widen" => (&["control", "pool", "version", "root", "ceiling"], true),
-            "grant-root remove" => (&["control", "pool", "version", "root"], true),
+            "grant-root show" => (&["control"], true),
+            "grant-root register" => (&["control", "version", "root", "rule", "ceiling"], true),
+            "grant-root widen" => (&["control", "version", "root", "ceiling"], true),
+            "grant-root remove" => (&["control", "version", "root"], true),
             "source-credential" => (&["config", "name", "credential-file"], false),
             "due-signing-key" => (&["config", "cell", "pool", "version"], false),
             _ => return Err(usage(format!("Unknown command {command}"))),
@@ -165,16 +165,26 @@ mod tests {
     #[test]
     fn a_grant_root_action_takes_only_its_own_flags() {
         let register = parsed("grant-root register", &[
-            "--trust", "/t.pem", "--identity-url", "https://issuer", "--control", "c:1", "--pool", "orders", "--version", "4",
+            "--trust", "/t.pem", "--identity-url", "https://issuer", "--control", "c:1", "--version", "4",
             "--root", "gateway", "--rule", "/rule.json", "--ceiling", "/ceiling.json",
         ]).unwrap();
         assert_eq!(register.required_number::<u64>("version").unwrap(), 4);
         assert_eq!(register.required("root").unwrap(), "gateway");
         assert!(register.operator().is_ok());
-        assert!(parsed("grant-root remove", &["--control", "c:1", "--pool", "orders", "--version", "5", "--root", "gateway"]).is_ok());
+        assert!(parsed("grant-root remove", &["--control", "c:1", "--version", "5", "--root", "gateway"]).is_ok());
         assert!(parsed("grant-root remove", &["--rule", "/rule.json"]).is_err(), "a removal names no rule");
         assert!(parsed("grant-root widen", &["--rule", "/rule.json"]).is_err(), "a widening keeps the root's rule");
         assert!(parsed("grant-root show", &["--version", "1"]).is_err(), "a read names no version");
         assert!(parsed("grant-root rotate", &[]).is_err());
+    }
+
+    #[test]
+    fn no_grant_root_action_names_a_pool() {
+        for action in crate::grant_root::ACTIONS {
+            assert!(
+                parsed(&format!("grant-root {action}"), &["--control", "c:1", "--pool", "orders"]).is_err(),
+                "grant-root {action} is the cell's, so --pool is refused",
+            );
+        }
     }
 }

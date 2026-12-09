@@ -5,7 +5,7 @@ use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
 use super::{READ_TIMEOUT, ROOT_SET_REFRESH, TrustRootFreshness};
-use crate::capability::{RootRegisterRead, RootRotationFeed, SignerCustody};
+use crate::capability::{RootRegisterRead, RootRotationFeed, RootVersions, SignerCustody};
 
 pub struct TrustRootFollower<R, C> {
     cached: Arc<TrustRootFreshness>,
@@ -42,7 +42,7 @@ impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
     pub async fn follow(self, rotations: impl RootRotationFeed, cancellation: CancellationToken) {
         let step = ROOT_SET_REFRESH / 2;
         let mut next_backstop = self.monotonic.now();
-        let mut cursor = 0;
+        let mut cursor = RootVersions::default();
         loop {
             tokio::select! {
                 _ = cancellation.cancelled() => return,
@@ -72,8 +72,8 @@ impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
                     None
                 }
             };
-            if let Some((_, version)) = rotation {
-                self.cached.observe_rotation(version);
+            if let Some(versions) = rotation {
+                self.cached.observe_rotation(versions);
             }
             let read = {
                 let deadline = self.monotonic.now().saturating_add(READ_TIMEOUT);
@@ -85,9 +85,9 @@ impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
             };
             match read {
                 Ok(Ok(())) => {
-                    if let Some((next, version)) = rotation.filter(|(_, version)| self.cached.version() >= *version) {
-                        cursor = next;
-                        tracing::debug!(version, "trust_root_rotation_observed");
+                    if let Some(versions) = rotation.filter(|versions| self.cached.versions().reach(*versions)) {
+                        cursor = versions;
+                        tracing::debug!(cell = versions.cell, signer = versions.signer, "trust_root_rotation_observed");
                     }
                     let open = {
                         let deadline = self.monotonic.now().saturating_add(READ_TIMEOUT);
@@ -98,7 +98,7 @@ impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
                         }
                     };
                     match open {
-                        Ok(Ok(())) => tracing::debug!(version = self.cached.version(), "trust_root_refresh"),
+                        Ok(Ok(())) => tracing::debug!(cell = self.cached.versions().cell, "trust_root_refresh"),
                         Ok(Err(error)) => tracing::debug!(code = %error.code, "trust_root_signer_unavailable"),
                         Err(()) => tracing::debug!(code = "timeout", "trust_root_signer_unavailable"),
                     }
@@ -125,19 +125,19 @@ mod tests {
     use tokio::sync::Semaphore;
 
     use super::*;
-    use crate::capability::{AccessTarget, LabelCoverage, PoolSigner, RootSet, RootTransition, SignerActivation};
+    use crate::capability::{AccessTarget, LabelCoverage, PoolRoots, PoolSigner, RootSet};
     use crate::rights::Right;
 
-    struct Register(RootSet);
+    struct Register(PoolRoots);
 
     impl RootRegisterRead for Register {
-        async fn current(&self) -> Result<RootSet> { Ok(self.0.clone()) }
+        async fn current(&self) -> Result<PoolRoots> { Ok(self.0.clone()) }
     }
 
     struct Rotations;
 
     impl RootRotationFeed for Rotations {
-        async fn after(&self, _: u64) -> Result<Option<(u64, u64)>> { Ok(None) }
+        async fn after(&self, _: RootVersions) -> Result<Option<RootVersions>> { Ok(None) }
     }
 
     struct Custody {
@@ -163,11 +163,9 @@ mod tests {
         det.block_on(async move {
             let signer = PoolSigner::new(1, &[1; 32]);
             let allow_open = Arc::new(Semaphore::new(0));
-            let current = RootSet::genesis()
-                .apply(RootTransition::ActivateSigner(SignerActivation::new(signer.slot())))
-                .unwrap();
             let cell = CellName::try_from("cell".to_owned()).unwrap();
             let pool = PoolName::try_from("pool".to_owned()).unwrap();
+            let current = PoolRoots::new(pool.clone(), RootSet::genesis(), Some(signer.slot()));
             let (database, birth_key, subject_key, now) = ([2; 16], vec![0], [3; 32], WallTime::from_micros(1));
             let chain = signer.issue(&cell, &pool, database, birth_key.clone(), subject_key, Timestamp(now.as_micros())).unwrap();
             let custody = Custody { allow_open: Arc::clone(&allow_open), signer: Mutex::new(Some(signer)) };
@@ -176,7 +174,7 @@ mod tests {
             let cancellation = CancellationToken::new();
             let task = tokio::spawn(follower.follow(Rotations, cancellation.clone()));
 
-            monitor.for_version(1).await.unwrap();
+            monitor.for_version(RootVersions { cell: 0, signer: 1 }).await.unwrap();
             let admitted = monitor.admit(&chain, subject_key, now).unwrap();
             let target = AccessTarget::Database { id: database, birth_key: &birth_key, labels: &LabelCoverage::All };
             assert!(admitted.rights_on(target, now).unwrap().contains(Right::Read));

@@ -1,6 +1,6 @@
 use rtdb_effects::WallClock;
 use rtdb_trust::trust_roots::AdmittedCapability;
-use rtdb_cell::{grant_roots::RemoteFootprintRoots, head_access::{
+use rtdb_cell::{head_access::{
     Census, CensusAt, CensusContents, FootprintBound, FootprintInventory, FootprintUnknown,
 }, head_evidence::NameGone};
 use rtdb_trust::{capability::{AccessTarget, LabelCoverage}, rights::Right};
@@ -11,10 +11,6 @@ use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, 
 impl NodeHeads {
     pub fn attach_footprint_inventory(&self, inventory: FootprintInventory) {
         let _ = self.footprint_inventory.set(inventory);
-    }
-
-    pub fn attach_remote_footprint_roots(&self, roots: RemoteFootprintRoots) {
-        let _ = self.remote_footprint_roots.set(roots);
     }
 }
 
@@ -84,6 +80,8 @@ impl BoundHeads {
                     .map(|_| grant.capability.clone())
                     .ok_or_else(unauthorized)
             };
+            // A chain names no pool: it covers the database in whichever pool of the cell binds it. A database another
+            // pool binds is redirected only when it moved out of this one.
             match node.access.footprint_binding(database).await.map_err(|error| refusal(&error))? {
                 Ok(binding) if binding.pool == grant.pool => {
                     let key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);

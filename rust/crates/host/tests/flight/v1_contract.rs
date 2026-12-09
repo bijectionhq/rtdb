@@ -1954,8 +1954,8 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
     use rtdb_trust::{
         admin::{Held, RootRegisterWrite, Successor, TrustRootAdmin},
         capability::{
-            Chain, Coverage, DUE_TICKET_MICROS, Leaf, PoolSigner, RootCeiling, RootRef, RootRule,
-            RootSet, RootTransition,
+            Chain, Coverage, DUE_TICKET_MICROS, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule,
+            RootSet, RootTransition, RootVersions,
         },
         trust_roots::TrustRootFreshness,
     };
@@ -1968,10 +1968,10 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
     struct MemRegister(Arc<Mutex<RootSet>>);
     impl RootRegisterWrite for MemRegister {
         type Tag = ();
-        async fn current(&self) -> Result<Held<()>> {
+        async fn current(&self) -> Result<Held<RootSet, ()>> {
             Ok(Held::new(self.0.lock().unwrap().clone(), ()))
         }
-        async fn publish(&self, successor: Successor<()>) -> Result<()> {
+        async fn publish(&self, successor: Successor<RootSet, ()>) -> Result<()> {
             let (next, ()) = successor.into_parts();
             *self.0.lock().unwrap() = next;
             Ok(())
@@ -2005,15 +2005,13 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
         .await
         .unwrap();
     let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-    roots.install(shared.lock().unwrap().clone(), monotonic.now());
-
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let pool = PoolName::try_from("pool".to_owned()).unwrap();
+    roots.install(PoolRoots::new(pool, shared.lock().unwrap().clone(), None), monotonic.now());
     let key: KeyDigest = [9u8; 32];
     let now = running.node.now();
     let leaf = Leaf {
         cell: cell.clone(),
-        pool: pool.clone(),
         root: RootRef::Operator(op_id),
         root_version: 1,
         parent_digest: [0; 32],
@@ -2024,7 +2022,7 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
         access: None,
     };
     let signed = Signed::sign(&leaf, &op_signer).unwrap();
-    let chain = Chain::single_leaf(cell, pool, leaf.root.clone(), 1, signed).unwrap();
+    let chain = Chain::single_leaf(cell, leaf.root.clone(), 1, signed).unwrap();
     let admitted_cap = roots.admit(&chain, key, WallTime::from_micros(now.0)).unwrap();
     let principal = Principal::keyed(admitted_cap, running.node.memory()).unwrap();
     let caller = Caller { owner: CallerOwner::Anonymous, principal, mac: None };
@@ -2052,7 +2050,7 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
         admitted.changes(change, running.node.memory()),
         async {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-            roots.roots_rotated(2);
+            roots.roots_rotated(RootVersions { cell: 2, signer: 0 });
             let mut client = Client::connect(&running.server, None).await;
             client.update("INSERT INTO items (_id, label) VALUES (1, 'public')", None).await;
         },

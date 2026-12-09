@@ -2,81 +2,97 @@ use std::future::Future;
 
 use rtdb_value::{
     error::{Anomaly, Result},
-    names::{CellName, PoolName},
+    names::CellName,
 };
 
 use crate::{
-    capability::{RootSet, RootTransition, SignerActivation, SignerCustody},
+    capability::{PoolSignerSlot, RootSet, RootTransition, SignerActivation, SignerCustody},
     rotation::Rotation,
 };
 
-pub struct Held<Tag> {
-    roots: RootSet,
+/// A register's value as read, with the tag its conditional publish names.
+pub struct Held<V, Tag> {
+    value: V,
     tag: Tag,
 }
 
-impl<Tag> Held<Tag> {
-    pub fn new(roots: RootSet, tag: Tag) -> Self {
-        Self { roots, tag }
+impl<V, Tag> Held<V, Tag> {
+    pub fn new(value: V, tag: Tag) -> Self {
+        Self { value, tag }
     }
 
-    fn successor(self, next: Result<RootSet>) -> Result<Successor<Tag>> {
-        Ok(Successor { roots: next?, tag: self.tag })
+    fn successor(self, next: Result<V>) -> Result<Successor<V, Tag>> {
+        Ok(Successor { value: next?, tag: self.tag })
     }
 }
 
-pub struct Successor<Tag> {
-    roots: RootSet,
+/// A value only a transition of the held value produces, to publish under the tag it was read at.
+pub struct Successor<V, Tag> {
+    value: V,
     tag: Tag,
 }
 
-impl<Tag> Successor<Tag> {
-    pub fn into_parts(self) -> (RootSet, Tag) {
-        (self.roots, self.tag)
+impl<V, Tag> Successor<V, Tag> {
+    pub fn into_parts(self) -> (V, Tag) {
+        (self.value, self.tag)
     }
 }
 
+/// The write half of the cell's grant root register.
 pub trait RootRegisterWrite: Send + Sync {
     type Tag: Send;
 
-    fn current(&self) -> impl Future<Output = Result<Held<Self::Tag>>> + Send;
-    fn publish(&self, successor: Successor<Self::Tag>) -> impl Future<Output = Result<()>> + Send;
+    fn current(&self) -> impl Future<Output = Result<Held<RootSet, Self::Tag>>> + Send;
+    fn publish(&self, successor: Successor<RootSet, Self::Tag>) -> impl Future<Output = Result<()>> + Send;
 }
 
+/// The write half of one pool's signer register.
+pub trait SignerRegisterWrite: Send + Sync {
+    type Tag: Send;
+
+    fn current(&self) -> impl Future<Output = Result<Held<Option<PoolSignerSlot>, Self::Tag>>> + Send;
+    fn publish(&self, successor: Successor<Option<PoolSignerSlot>, Self::Tag>) -> impl Future<Output = Result<()>> + Send;
+}
+
+/// Every edit, rotation and signer activation: read, apply the pure transition, publish conditionally.
 pub struct TrustRootAdmin<R> {
     register: R,
 }
 
-impl<R: RootRegisterWrite> TrustRootAdmin<R> {
+impl<R> TrustRootAdmin<R> {
     pub fn new(register: R) -> Self {
         Self { register }
     }
+}
 
+impl<R: RootRegisterWrite> TrustRootAdmin<R> {
+    /// Applies an operator edit of the cell's grant root set as its version `expected_version`.
     pub async fn apply(&self, expected_version: u64, transition: RootTransition) -> Result<()> {
         let held = self.register.current().await?;
-        if held.roots.version().checked_add(1) != Some(expected_version) {
+        if held.value.version().checked_add(1) != Some(expected_version) {
             return Err(invalid_transition());
         }
-        let next = held.roots.apply(transition);
+        let next = held.value.apply(transition);
         self.register.publish(held.successor(next)?).await
     }
 
-    pub async fn rotate(&self, cell: &CellName, pool: &PoolName, rotation: Rotation) -> Result<()> {
+    /// Applies an in-band rotation of one cell root, signed under its current rule.
+    pub async fn rotate(&self, cell: &CellName, rotation: Rotation) -> Result<()> {
         let held = self.register.current().await?;
-        let next = held.roots.apply(RootTransition::Rotate {
-            cell: cell.clone(),
-            pool: pool.clone(),
-            rotation,
-        });
+        let next = held.value.apply(RootTransition::Rotate { cell: cell.clone(), rotation });
         self.register.publish(held.successor(next)?).await
     }
+}
 
+impl<R: SignerRegisterWrite> TrustRootAdmin<R> {
+    /// Activates the pool signer key `custody` stages and re-opens as activation `version`; repeating the activation
+    /// that is installed is a no-op.
     pub async fn activate_signer(&self, version: u64, custody: &impl SignerCustody) -> Result<()> {
         let held = self.register.current().await?;
-        if held.roots.pool_signer().is_some_and(|slot| slot.version() == version) {
+        if held.value.as_ref().is_some_and(|slot| slot.version() == version) {
             return Ok(());
         }
-        if held.roots.version().checked_add(1) != Some(version) {
+        if held.value.as_ref().map_or(0, PoolSignerSlot::version).checked_add(1) != Some(version) {
             return Err(invalid_transition());
         }
         let staged = custody.stage(version).await?.slot();
@@ -84,7 +100,7 @@ impl<R: RootRegisterWrite> TrustRootAdmin<R> {
         if staged != opened || opened.version() != version {
             return Err(Anomaly::from_code(crate::errors::GRANT_ROOTS, "The staged signing key changed when opened from custody"));
         }
-        let next = held.roots.apply(RootTransition::ActivateSigner(SignerActivation::new(opened)));
+        let next = SignerActivation::new(opened).after(held.value.as_ref()).map(Some);
         self.register.publish(held.successor(next)?).await
     }
 }
@@ -100,23 +116,23 @@ mod tests {
     use std::sync::Mutex;
 
     #[derive(Default)]
-    struct Register(Mutex<RootSet>);
+    struct Register(Mutex<(u64, Option<PoolSignerSlot>)>);
 
-    impl RootRegisterWrite for Register {
+    impl SignerRegisterWrite for Register {
         type Tag = u64;
 
-        async fn current(&self) -> Result<Held<u64>> {
-            let roots = self.0.lock().unwrap();
-            Ok(Held::new(roots.clone(), roots.version()))
+        async fn current(&self) -> Result<Held<Option<PoolSignerSlot>, u64>> {
+            let held = self.0.lock().unwrap();
+            Ok(Held::new(held.1.clone(), held.0))
         }
 
-        async fn publish(&self, successor: Successor<u64>) -> Result<()> {
+        async fn publish(&self, successor: Successor<Option<PoolSignerSlot>, u64>) -> Result<()> {
             let (next, previous) = successor.into_parts();
-            let mut roots = self.0.lock().unwrap();
-            if roots.version() != previous {
+            let mut held = self.0.lock().unwrap();
+            if held.0 != previous {
                 return Err(Anomaly::from_code(rtdb_value::error::Code::new("rtdb.cell/grant-root-write", rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Busy)), "Register changed"));
             }
-            *roots = next;
+            *held = (previous + 1, next);
             Ok(())
         }
     }
@@ -141,14 +157,14 @@ mod tests {
         let admin = TrustRootAdmin::new(Register::default());
         let disagree = Custody { staged: 1, opened: 2 };
         assert!(admin.activate_signer(1, &disagree).await.is_err());
-        assert_eq!(admin.register.current().await.unwrap().roots.version(), 0);
+        assert!(admin.register.current().await.unwrap().value.is_none());
 
         let matching = Custody { staged: 2, opened: 2 };
         admin.activate_signer(1, &matching).await.unwrap();
         admin.activate_signer(1, &matching).await.unwrap();
+        assert!(admin.activate_signer(3, &matching).await.is_err());
+        assert!(admin.activate_signer(2, &matching).await.is_err(), "a reactivation takes a new key");
         let held = admin.register.current().await.unwrap();
-        assert_eq!(held.roots.version(), 1);
-        assert_eq!(held.roots.pool_signer(), Some(&PoolSigner::new(1, &[2; 32]).slot()));
-        assert!(held.roots.roots().is_empty());
+        assert_eq!(held.value, Some(PoolSigner::new(1, &[2; 32]).slot()));
     }
 }

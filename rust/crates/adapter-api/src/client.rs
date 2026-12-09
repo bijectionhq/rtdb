@@ -253,7 +253,7 @@ where
 client!(
     /// The client of `rtdb.admin.v1.Admin`'s grant-root administration, served only on the cell control listener to
     /// a connection that presents a certificate of the cell's control pool: how an operator registers, widens and
-    /// removes the roots whose chains a pool admits (Pass M §3.2 `TrustRootAdmin`).
+    /// removes the cell's roots, whose chains every pool of the cell admits (Pass M §3.2 `TrustRootAdmin`).
     RootAdminClient
 );
 

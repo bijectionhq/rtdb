@@ -27,12 +27,14 @@ use crate::{
     rotation::Rotation,
 };
 
+/// The read half of the registers one pool's nodes admit under: the cell's grant roots and the pool's own signer.
 pub trait RootRegisterRead: Send + Sync {
-    fn current(&self) -> impl Future<Output = Result<RootSet>> + Send;
+    fn current(&self) -> impl Future<Output = Result<PoolRoots>> + Send;
 }
 
+/// The versions the registers hold, when they are past `position`.
 pub trait RootRotationFeed: Send + Sync {
-    fn after(&self, position: u64) -> impl Future<Output = Result<Option<(u64, u64)>>> + Send;
+    fn after(&self, position: RootVersions) -> impl Future<Output = Result<Option<RootVersions>>> + Send;
 }
 
 pub trait SignerCustody: Send + Sync {
@@ -41,6 +43,8 @@ pub trait SignerCustody: Send + Sync {
 }
 
 pub const DUE_TICKET_MICROS: i64 = 30_000_000;
+/// The longest a chain's leaf may live past the instant it is admitted: a leaf is minted per use.
+pub const MAX_LEAF_MICROS: i64 = 300_000_000;
 pub const MAX_DELEGATIONS: usize = 7;
 pub const MAX_LINKS: usize = MAX_DELEGATIONS + 1;
 pub const MAX_COVERAGE_RANGES: usize = 16;
@@ -93,7 +97,8 @@ impl LabelCoverage {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Coverage {
-    Pool,
+    /// Every database of the cell, in whichever of its pools serves it, and every pool-wide target.
+    Cell,
     KeyRanges { ranges: Vec<KeyRange> },
     Database { id: [u8; 16], birth_key: Vec<u8>, labels: LabelCoverage },
 }
@@ -101,7 +106,7 @@ pub enum Coverage {
 impl Coverage {
     pub fn valid(&self) -> bool {
         match self {
-            Self::Pool => true,
+            Self::Cell => true,
             Self::KeyRanges { ranges } => (1..=MAX_COVERAGE_RANGES).contains(&ranges.len()),
             Self::Database { id, birth_key, labels } => {
                 *id != [0; 16]
@@ -114,7 +119,7 @@ impl Coverage {
 
     pub fn contains(&self, narrower: &Self) -> bool {
         match (self, narrower) {
-            (Self::Pool, _) => true,
+            (Self::Cell, _) => true,
             (Self::KeyRanges { ranges }, Self::KeyRanges { ranges: inner }) => {
                 inner.iter().all(|range| ranges.iter().any(|outer| outer.covers(range)))
             }
@@ -131,17 +136,17 @@ impl Coverage {
 
     pub fn admits(&self, target: AccessTarget<'_>) -> bool {
         match target {
-            AccessTarget::Pool => matches!(self, Self::Pool),
+            AccessTarget::Pool => matches!(self, Self::Cell),
             AccessTarget::PublicRoots => true,
             AccessTarget::Feed(requested) => match self {
-                Self::Pool => true,
+                Self::Cell => true,
                 Self::KeyRanges { ranges } => {
                     requested.iter().all(|range| ranges.iter().any(|outer| outer.covers(range)))
                 }
                 Self::Database { .. } => false,
             },
             AccessTarget::Database { id, birth_key, labels } => match self {
-                Self::Pool => true,
+                Self::Cell => true,
                 Self::KeyRanges { ranges } => ranges.iter().any(|range| range.contains(birth_key)),
                 Self::Database { id: cid, birth_key: ck, labels: cl } => {
                     *cid == id && ck.as_slice() == birth_key && cl.contains(labels)
@@ -156,6 +161,7 @@ impl Coverage {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AccessTarget<'a> {
+    /// A pool-wide act at the pool that serves it.
     Pool,
     PublicRoots,
     Feed(&'a [KeyRange]),
@@ -388,8 +394,9 @@ impl PoolSignerSlot {
         &self.key
     }
 
+    /// Every database of the cell: the signer's chains still admit only in its own pool, at its own databases.
     pub fn ceiling(&self) -> RootCeiling {
-        RootCeiling { coverage: Coverage::Pool, rights: PoolSigner::RIGHTS }
+        RootCeiling { coverage: Coverage::Cell, rights: PoolSigner::RIGHTS }
     }
 
     pub fn rule(&self) -> RootRule {
@@ -404,10 +411,13 @@ impl PoolSignerSlot {
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RootRef {
-    PoolSigner,
+    /// The named pool's own signer: its chains admit only in that pool.
+    PoolSigner { pool: PoolName },
+    /// A root of the cell's grant root set: its chains admit in every pool of the cell.
     Operator(RootId),
 }
 
+/// A pool signer key staged in custody and re-opened from it, which only `TrustRootAdmin` constructs.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SignerActivation(PoolSignerSlot);
 
@@ -415,22 +425,40 @@ impl SignerActivation {
     pub(crate) fn new(slot: PoolSignerSlot) -> Self {
         Self(slot)
     }
+
+    /// The slot this activation installs after `prior`: the next activation version, under a key `prior` does not hold.
+    pub fn after(self, prior: Option<&PoolSignerSlot>) -> Result<PoolSignerSlot> {
+        let Self(slot) = self;
+        let expected = prior.map_or(Some(1), |prior| prior.version.checked_add(1));
+        if Some(slot.version) != expected || !slot.valid() || prior.is_some_and(|prior| prior.key == slot.key) {
+            return Err(invalid_transition());
+        }
+        Ok(slot)
+    }
 }
 
+impl PoolSignerSlot {
+    /// A slot as its pool's register holds it: valid, or refused.
+    pub fn checked(self) -> Result<Self> {
+        if self.valid() { Ok(self) } else { Err(invalid_transition()) }
+    }
+}
+
+/// One edit of the cell's grant root set.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RootTransition {
     Register { id: RootId, ceiling: RootCeiling, rule: RootRule },
     Widen { id: RootId, ceiling: RootCeiling },
     Remove { id: RootId },
-    Rotate { cell: CellName, pool: PoolName, rotation: Rotation },
-    ActivateSigner(SignerActivation),
+    Rotate { cell: CellName, rotation: Rotation },
 }
 
+/// The cell's grant root set: every root a chain of any pool of the cell may name, registered once for the cell and
+/// rotated in-band. A pool's own signer is not in it.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "RootSetWire", into = "RootSetWire")]
 pub struct RootSet {
     version: u64,
-    pool_signer: Option<PoolSignerSlot>,
     roots: BTreeMap<RootId, Root>,
 }
 
@@ -438,7 +466,6 @@ pub struct RootSet {
 #[serde(deny_unknown_fields)]
 struct RootSetWire {
     version: u64,
-    pool_signer: Option<PoolSignerSlot>,
     roots: BTreeMap<RootId, Root>,
 }
 
@@ -446,7 +473,7 @@ impl TryFrom<RootSetWire> for RootSet {
     type Error = Anomaly;
 
     fn try_from(wire: RootSetWire) -> Result<Self> {
-        let set = Self { version: wire.version, pool_signer: wire.pool_signer, roots: wire.roots };
+        let set = Self { version: wire.version, roots: wire.roots };
         if !set.valid() {
             return Err(invalid_transition());
         }
@@ -456,7 +483,7 @@ impl TryFrom<RootSetWire> for RootSet {
 
 impl From<RootSet> for RootSetWire {
     fn from(set: RootSet) -> Self {
-        Self { version: set.version, pool_signer: set.pool_signer, roots: set.roots }
+        Self { version: set.version, roots: set.roots }
     }
 }
 
@@ -469,10 +496,6 @@ impl RootSet {
         self.version
     }
 
-    pub fn pool_signer(&self) -> Option<&PoolSignerSlot> {
-        self.pool_signer.as_ref()
-    }
-
     pub fn root(&self, id: &RootId) -> Option<&Root> {
         self.roots.get(id)
     }
@@ -482,14 +505,12 @@ impl RootSet {
     }
 
     pub fn valid(&self) -> bool {
-        let signer_valid = self.pool_signer.as_ref().is_none_or(|slot| slot.valid() && slot.version <= self.version);
-        signer_valid
-            && self.roots.len() <= MAX_ROOTS
+        self.roots.len() <= MAX_ROOTS
             && self.roots.iter().all(|(id, root)| {
                 root.version > 0
                     && root.version <= self.version
                     && root.ceiling.valid()
-                    && (id.as_str() != ASSIGNMENT_ROOT || root.ceiling.coverage == Coverage::Pool)
+                    && (id.as_str() != ASSIGNMENT_ROOT || root.ceiling.coverage == Coverage::Cell)
             })
     }
 
@@ -515,14 +536,14 @@ impl RootSet {
             RootTransition::Remove { id } => {
                 next.roots.remove(&id).ok_or_else(invalid_transition)?;
             }
-            RootTransition::Rotate { cell, pool, rotation } => {
+            RootTransition::Rotate { cell, rotation } => {
                 if rotation.version != version {
                     return Err(invalid_transition());
                 }
                 let current = self.roots.get(&rotation.root_id).ok_or_else(invalid_transition)?;
                 if rotation.ceiling != current.ceiling
                     || rotation.rule == current.rule
-                    || !rotation.authorized_by(&current.rule, &cell, &pool)
+                    || !rotation.authorized_by(&current.rule, &cell)
                 {
                     return Err(invalid_transition());
                 }
@@ -531,34 +552,92 @@ impl RootSet {
                     Root { version, ceiling: rotation.ceiling, rule: rotation.rule },
                 );
             }
-            RootTransition::ActivateSigner(SignerActivation(slot)) => {
-                if slot.version != version
-                    || !slot.valid()
-                    || self.pool_signer.as_ref().is_some_and(|prior| prior.key == slot.key)
-                {
-                    return Err(invalid_transition());
-                }
-                next.pool_signer = Some(slot);
-            }
         }
         if !next.valid() {
             return Err(invalid_transition());
         }
         Ok(next)
     }
+}
 
+/// The versions of what one pool's nodes admit under: the cell's grant root set and the pool signer's activation.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
+pub struct RootVersions {
+    pub cell: u64,
+    pub signer: u64,
+}
+
+impl RootVersions {
+    /// Whether these versions are at or past `required` in both parts.
+    pub fn reach(self, required: Self) -> bool {
+        self.cell >= required.cell && self.signer >= required.signer
+    }
+
+    /// The least versions that reach both `self` and `other`.
+    pub fn join(self, other: Self) -> Self {
+        Self { cell: self.cell.max(other.cell), signer: self.signer.max(other.signer) }
+    }
+
+    /// The least versions at which `root`'s definition at `version` can be observed.
+    pub fn naming(root: &RootRef, version: u64) -> Self {
+        match root {
+            RootRef::PoolSigner { .. } => Self { cell: 0, signer: version },
+            RootRef::Operator(_) => Self { cell: version, signer: 0 },
+        }
+    }
+}
+
+/// What one pool's nodes admit chains under: the cell's grant root set, shared by every pool, and the pool's own
+/// signer slot, which only this pool trusts.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PoolRoots {
+    pool: PoolName,
+    roots: RootSet,
+    signer: Option<PoolSignerSlot>,
+}
+
+impl PoolRoots {
+    pub fn new(pool: PoolName, roots: RootSet, signer: Option<PoolSignerSlot>) -> Self {
+        Self { pool, roots, signer }
+    }
+
+    pub fn pool(&self) -> &PoolName {
+        &self.pool
+    }
+
+    /// The cell's grant root set.
+    pub fn roots(&self) -> &RootSet {
+        &self.roots
+    }
+
+    pub fn pool_signer(&self) -> Option<&PoolSignerSlot> {
+        self.signer.as_ref()
+    }
+
+    pub fn versions(&self) -> RootVersions {
+        RootVersions { cell: self.roots.version, signer: self.signer.as_ref().map_or(0, PoolSignerSlot::version) }
+    }
+
+    /// The version, ceiling and rule of `root` here: a cell root in every pool, a pool signer only in its own pool.
     fn resolve(&self, root: &RootRef) -> Option<(u64, RootCeiling, RootRule)> {
         match root {
-            RootRef::PoolSigner => self.pool_signer.as_ref().map(|slot| (slot.version, slot.ceiling(), slot.rule())),
-            RootRef::Operator(id) => self.roots.get(id).map(|root| (root.version, root.ceiling.clone(), root.rule.clone())),
+            RootRef::PoolSigner { pool } if *pool == self.pool => {
+                self.signer.as_ref().map(|slot| (slot.version, slot.ceiling(), slot.rule()))
+            }
+            RootRef::PoolSigner { .. } => None,
+            RootRef::Operator(id) => self.roots.roots.get(id).map(|root| (root.version, root.ceiling.clone(), root.rule.clone())),
         }
+    }
+
+    /// Whether `root`'s definition here is still the one installed at `version`.
+    pub fn holds(&self, root: &RootRef, version: u64) -> bool {
+        self.resolve(root).is_some_and(|(installed, _, _)| installed == version)
     }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Delegation {
     pub cell: CellName,
-    pub pool: PoolName,
     pub root: RootRef,
     pub root_version: u64,
     pub parent_digest: [u8; 32],
@@ -571,13 +650,13 @@ pub struct Delegation {
 }
 
 impl Signable for Delegation {
-    const DOMAIN: &'static str = "rtdb.trust/capability-delegation/v1";
+    const DOMAIN: &'static str = "rtdb.trust/capability-delegation/v2";
     const MAX_PAYLOAD_BYTES: usize = 8 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
         let mut encoder = Encoder::new(Vec::new());
         encoder.array(link_len(self.access)).expect("Vec write");
-        encoder.str(self.cell.as_str()).and_then(|e| e.str(self.pool.as_str())).expect("Vec write");
+        encoder.str(self.cell.as_str()).expect("Vec write");
         encode_root_ref(&mut encoder, &self.root).expect("Vec write");
         encoder.u64(self.root_version)
             .and_then(|e| e.bytes(&self.parent_digest))
@@ -593,7 +672,6 @@ impl Signable for Delegation {
         let mut decoder = Decoder::new(bytes);
         let len = decoder.array().ok()??;
         let cell = CellName::try_from(decoder.str().ok()?.to_owned()).ok()?;
-        let pool = PoolName::try_from(decoder.str().ok()?.to_owned()).ok()?;
         let root = decode_root_ref(&mut decoder)?;
         let root_version = decoder.u64().ok()?;
         let parent_digest = decoder.bytes().ok()?.try_into().ok()?;
@@ -605,14 +683,13 @@ impl Signable for Delegation {
         if decoder.position() != bytes.len() || root_version == 0 || !coverage.valid() || rights.is_empty() || expires_at.0 <= 0 {
             return None;
         }
-        Some(Self { cell, pool, root, root_version, parent_digest, delegate, coverage, rights, expires_at, access })
+        Some(Self { cell, root, root_version, parent_digest, delegate, coverage, rights, expires_at, access })
     }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Leaf {
     pub cell: CellName,
-    pub pool: PoolName,
     pub root: RootRef,
     pub root_version: u64,
     pub parent_digest: [u8; 32],
@@ -625,13 +702,13 @@ pub struct Leaf {
 }
 
 impl Signable for Leaf {
-    const DOMAIN: &'static str = "rtdb.trust/capability-leaf/v1";
+    const DOMAIN: &'static str = "rtdb.trust/capability-leaf/v2";
     const MAX_PAYLOAD_BYTES: usize = 8 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
         let mut encoder = Encoder::new(Vec::new());
         encoder.array(link_len(self.access)).expect("Vec write");
-        encoder.str(self.cell.as_str()).and_then(|e| e.str(self.pool.as_str())).expect("Vec write");
+        encoder.str(self.cell.as_str()).expect("Vec write");
         encode_root_ref(&mut encoder, &self.root).expect("Vec write");
         encoder.u64(self.root_version)
             .and_then(|e| e.bytes(&self.parent_digest))
@@ -647,7 +724,6 @@ impl Signable for Leaf {
         let mut decoder = Decoder::new(bytes);
         let len = decoder.array().ok()??;
         let cell = CellName::try_from(decoder.str().ok()?.to_owned()).ok()?;
-        let pool = PoolName::try_from(decoder.str().ok()?.to_owned()).ok()?;
         let root = decode_root_ref(&mut decoder)?;
         let root_version = decoder.u64().ok()?;
         let parent_digest = decoder.bytes().ok()?.try_into().ok()?;
@@ -659,14 +735,15 @@ impl Signable for Leaf {
         if decoder.position() != bytes.len() || root_version == 0 || !coverage.valid() || rights.is_empty() || expires_at.0 <= 0 {
             return None;
         }
-        Some(Self { cell, pool, root, root_version, parent_digest, subject_key, coverage, rights, expires_at, access })
+        Some(Self { cell, root, root_version, parent_digest, subject_key, coverage, rights, expires_at, access })
     }
 }
 
+/// A capability chain under one root of its cell. It names no pool: a chain under a cell root admits in every pool of
+/// the cell, and one under a pool signer only in the pool its root names.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Chain {
     cell: CellName,
-    pool: PoolName,
     root: RootRef,
     root_version: u64,
     links: Links,
@@ -691,26 +768,25 @@ struct Parent {
 impl Chain {
     /// A one-link chain: the root signs the leaf.
     pub fn single_leaf(
-        cell: CellName, pool: PoolName, root: RootRef, root_version: u64, leaf: impl Into<RootSigned<Leaf>>,
+        cell: CellName, root: RootRef, root_version: u64, leaf: impl Into<RootSigned<Leaf>>,
     ) -> Result<Self> {
-        Self::build(cell, pool, root, root_version, Links::Leaf(leaf.into()))
+        Self::build(cell, root, root_version, Links::Leaf(leaf.into()))
     }
 
     /// A delegated chain: the root signs `first`, and each delegate signs the next of `rest` and then the leaf.
     pub fn delegated(
         cell: CellName,
-        pool: PoolName,
         root: RootRef,
         root_version: u64,
         first: impl Into<RootSigned<Delegation>>,
         rest: Vec<Signed<Delegation>>,
         leaf: Signed<Leaf>,
     ) -> Result<Self> {
-        Self::build(cell, pool, root, root_version, Links::Delegated { first: first.into(), rest, leaf })
+        Self::build(cell, root, root_version, Links::Delegated { first: first.into(), rest, leaf })
     }
 
-    fn build(cell: CellName, pool: PoolName, root: RootRef, root_version: u64, links: Links) -> Result<Self> {
-        let chain = Self { cell, pool, root, root_version, links };
+    fn build(cell: CellName, root: RootRef, root_version: u64, links: Links) -> Result<Self> {
+        let chain = Self { cell, root, root_version, links };
         if !chain.well_formed() {
             return Err(invalid_capability());
         }
@@ -719,10 +795,6 @@ impl Chain {
 
     pub fn cell(&self) -> &CellName {
         &self.cell
-    }
-
-    pub fn pool(&self) -> &PoolName {
-        &self.pool
     }
 
     pub fn root(&self) -> &RootRef {
@@ -749,13 +821,13 @@ impl Chain {
         matches!(root, RootRef::Operator(id) if id.as_str() == ASSIGNMENT_ROOT)
     }
 
-    /// The chain's CBOR: [cell, pool, root, root_version, [delegation links...], leaf link].
+    /// The chain's CBOR: [cell, root, root_version, [delegation links...], leaf link].
     /// A link the root signs is its one COSE_Sign1's bytes, or under a threshold root an array of two or more in
     /// ascending byte order; a link a delegate signs is its one COSE_Sign1's bytes.
     pub fn encode_cbor(&self) -> Vec<u8> {
         let mut encoder = Encoder::new(Vec::new());
-        encoder.array(6).expect("Vec write");
-        encoder.str(self.cell.as_str()).and_then(|e| e.str(self.pool.as_str())).expect("Vec write");
+        encoder.array(5).expect("Vec write");
+        encoder.str(self.cell.as_str()).expect("Vec write");
         encode_root_ref(&mut encoder, &self.root).expect("Vec write");
         encoder.u64(self.root_version).expect("Vec write");
         encoder.array(self.delegation_count() as u64).expect("Vec write");
@@ -778,11 +850,10 @@ impl Chain {
         }
         let parsed = (|| -> Option<Self> {
             let mut decoder = Decoder::new(bytes);
-            if decoder.array().ok()? != Some(6) {
+            if decoder.array().ok()? != Some(5) {
                 return None;
             }
             let cell = CellName::try_from(decoder.str().ok()?.to_owned()).ok()?;
-            let pool = PoolName::try_from(decoder.str().ok()?.to_owned()).ok()?;
             let root = decode_root_ref(&mut decoder)?;
             let root_version = decoder.u64().ok()?;
             let delegation_count = usize::try_from(decoder.array().ok()??).ok()?;
@@ -803,7 +874,7 @@ impl Chain {
             if decoder.position() != bytes.len() {
                 return None;
             }
-            Self::build(cell, pool, root, root_version, links).ok()
+            Self::build(cell, root, root_version, links).ok()
         })()
         .ok_or_else(invalid_capability)?;
         if parsed.encode_cbor().as_slice() != bytes {
@@ -835,7 +906,9 @@ impl Chain {
         hash.finalize().into()
     }
 
-    pub fn verify(&self, roots: &RootSet, proved_key: KeyDigest, now: Timestamp) -> Result<Leaf> {
+    /// The leaf this chain grants the holder of `proved_key` at `now`, under the roots of the pool admitting it.
+    /// The leaf must expire within [`MAX_LEAF_MICROS`] of `now`, and a pool signer's within [`DUE_TICKET_MICROS`].
+    pub fn verify(&self, roots: &PoolRoots, proved_key: KeyDigest, now: Timestamp) -> Result<Leaf> {
         if !self.well_formed() {
             return Err(invalid_capability());
         }
@@ -860,7 +933,6 @@ impl Chain {
         };
 
         if leaf.cell != self.cell
-            || leaf.pool != self.pool
             || leaf.root != self.root
             || leaf.root_version != self.root_version
             || leaf.parent_digest != parent.digest
@@ -869,12 +941,13 @@ impl Chain {
             || !leaf.rights.is_subset_of(parent.ceiling.rights)
             || leaf.expires_at.0 > parent.expiry
             || leaf.expires_at.0 <= now.0
+            || leaf.expires_at.0.saturating_sub(now.0) > MAX_LEAF_MICROS
             || !access_narrows(assigned, parent.access, leaf.access)
         {
             return Err(invalid_capability());
         }
 
-        if matches!(self.root, RootRef::PoolSigner)
+        if matches!(self.root, RootRef::PoolSigner { .. })
             && (self.delegation_count() != 0
                 || !matches!(leaf.coverage, Coverage::Database { .. })
                 || leaf.expires_at.0.saturating_sub(now.0) > DUE_TICKET_MICROS)
@@ -890,7 +963,6 @@ impl Chain {
         &self, link: Delegation, parent: &mut Parent, assigned: bool, now: Timestamp,
     ) -> Result<PublicKey> {
         if link.cell != self.cell
-            || link.pool != self.pool
             || link.root != self.root
             || link.root_version != self.root_version
             || link.parent_digest != parent.digest
@@ -1021,10 +1093,10 @@ impl PoolSigner {
         now: Timestamp,
     ) -> Result<Chain> {
         let expires_at = Timestamp(now.0.checked_add(DUE_TICKET_MICROS).ok_or_else(invalid_capability)?);
+        let root = RootRef::PoolSigner { pool: pool.clone() };
         let leaf = Leaf {
             cell: cell.clone(),
-            pool: pool.clone(),
-            root: RootRef::PoolSigner,
+            root: root.clone(),
             root_version: self.version,
             parent_digest: [0; 32],
             subject_key,
@@ -1034,7 +1106,7 @@ impl PoolSigner {
             access: None,
         };
         let signed = Signed::sign(&leaf, self)?;
-        Chain::single_leaf(cell.clone(), pool.clone(), RootRef::PoolSigner, self.version, signed)
+        Chain::single_leaf(cell.clone(), root, self.version, signed)
     }
 }
 
@@ -1056,9 +1128,9 @@ impl Signer for PoolSigner {
     }
 }
 
-/// A signed link's CBOR array length: nine elements, and a tenth, the access bits, only when present.
+/// A signed link's CBOR array length: eight elements, and a ninth, the access bits, only when present.
 fn link_len(access: Option<Access>) -> u64 {
-    if access.is_some() { 10 } else { 9 }
+    if access.is_some() { 9 } else { 8 }
 }
 
 fn encode_access(
@@ -1071,11 +1143,11 @@ fn encode_access(
     Ok(())
 }
 
-/// The access a link of `len` elements carries: none at nine, a nonzero closed bit set at ten.
+/// The access a link of `len` elements carries: none at eight, a nonzero closed bit set at nine.
 fn decode_access(decoder: &mut Decoder<'_>, len: u64) -> Option<Option<Access>> {
     match len {
-        9 => Some(None),
-        10 => Access::from_bits(decoder.u8().ok()?).map(Some),
+        8 => Some(None),
+        9 => Access::from_bits(decoder.u8().ok()?).map(Some),
         _ => None,
     }
 }
@@ -1085,8 +1157,8 @@ pub(crate) fn encode_root_ref(
     root: &RootRef,
 ) -> std::result::Result<(), encode::Error<Infallible>> {
     match root {
-        RootRef::PoolSigner => {
-            encoder.array(1)?.u8(0)?;
+        RootRef::PoolSigner { pool } => {
+            encoder.array(2)?.u8(0)?.str(pool.as_str())?;
         }
         RootRef::Operator(id) => {
             encoder.array(2)?.u8(1)?.str(id.as_str())?;
@@ -1098,7 +1170,7 @@ pub(crate) fn encode_root_ref(
 pub(crate) fn decode_root_ref(decoder: &mut Decoder<'_>) -> Option<RootRef> {
     let count = decoder.array().ok()??;
     match (decoder.u8().ok()?, count) {
-        (0, 1) => Some(RootRef::PoolSigner),
+        (0, 2) => Some(RootRef::PoolSigner { pool: PoolName::try_from(decoder.str().ok()?.to_owned()).ok()? }),
         (1, 2) => Some(RootRef::Operator(RootId::try_from(decoder.str().ok()?.to_owned()).ok()?)),
         _ => None,
     }
@@ -1167,7 +1239,7 @@ pub(crate) fn encode_coverage(
     coverage: &Coverage,
 ) -> std::result::Result<(), encode::Error<Infallible>> {
     match coverage {
-        Coverage::Pool => {
+        Coverage::Cell => {
             encoder.array(1)?.u8(0)?;
         }
         Coverage::KeyRanges { ranges } => {
@@ -1194,7 +1266,7 @@ pub(crate) fn encode_coverage(
 pub(crate) fn decode_coverage(decoder: &mut Decoder<'_>) -> Option<Coverage> {
     let count = decoder.array().ok()??;
     match (decoder.u8().ok()?, count) {
-        (0, 1) => Some(Coverage::Pool),
+        (0, 1) => Some(Coverage::Cell),
         (1, 2) => {
             let len = usize::try_from(decoder.array().ok()??).ok()?;
             if !(1..=MAX_COVERAGE_RANGES).contains(&len) {

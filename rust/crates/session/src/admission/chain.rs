@@ -79,7 +79,7 @@ mod tests {
 
     #[async_trait::async_trait]
     impl TrustRootLookup for Unreachable {
-        async fn roots_for(&self, _: &str, _: &str, _: u64) -> Result<Arc<TrustRootFreshness>> {
+        async fn roots_for(&self, _: &str, _: rtdb_trust::capability::RootVersions) -> Result<Arc<TrustRootFreshness>> {
             panic!("a chain on an anonymous connection never reads the trust roots")
         }
     }

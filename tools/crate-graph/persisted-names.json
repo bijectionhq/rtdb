@@ -2054,18 +2054,13 @@
    "rtdb.admin.v1.GrantRoot.root_id=1",
    "rtdb.admin.v1.GrantRoot.rule=3",
    "rtdb.admin.v1.GrantRoot.version=2",
-   "rtdb.admin.v1.GrantRootSet.pool=1",
    "rtdb.admin.v1.GrantRootSet.roots=3",
    "rtdb.admin.v1.GrantRootSet.version=2",
-   "rtdb.admin.v1.GrantRootsEdited.pool=1",
    "rtdb.admin.v1.GrantRootsEdited.version=2",
-   "rtdb.admin.v1.ReadGrantRootsRequest.pool=1",
    "rtdb.admin.v1.RegisterGrantRootRequest.maximum_scope=5",
-   "rtdb.admin.v1.RegisterGrantRootRequest.pool=1",
    "rtdb.admin.v1.RegisterGrantRootRequest.root_id=3",
    "rtdb.admin.v1.RegisterGrantRootRequest.rule=4",
    "rtdb.admin.v1.RegisterGrantRootRequest.version=2",
-   "rtdb.admin.v1.RemoveGrantRootRequest.pool=1",
    "rtdb.admin.v1.RemoveGrantRootRequest.root_id=3",
    "rtdb.admin.v1.RemoveGrantRootRequest.version=2",
    "rtdb.admin.v1.ScopeRef.database_id=1",
@@ -2074,7 +2069,6 @@
    "rtdb.admin.v1.ServingScope.pool=2",
    "rtdb.admin.v1.ServingScope.ref=1",
    "rtdb.admin.v1.WidenGrantRootRequest.maximum_scope=4",
-   "rtdb.admin.v1.WidenGrantRootRequest.pool=1",
    "rtdb.admin.v1.WidenGrantRootRequest.root_id=3",
    "rtdb.admin.v1.WidenGrantRootRequest.version=2",
    "rtdb.cell.v1.ArmedDeadline.address=2",
@@ -5678,7 +5672,6 @@
    "Answer::AdapterReady",
    "Answer::Admin",
    "Answer::Done",
-   "Answer::FootprintRoot",
    "Answer::Read",
    "Answer::Refused",
    "Answer::Verdict",
@@ -5906,9 +5899,9 @@
    "CopyFormat::ArrowStream",
    "CopyFormat::TransitJson",
    "CopyFormat::TransitMsgpack",
+   "Coverage::cell",
    "Coverage::database",
    "Coverage::key_ranges",
-   "Coverage::pool",
    "Cut::Snapshot",
    "Cut::Visible",
    "DatabaseClass::data",
@@ -6630,7 +6623,6 @@
    "Request::Drain",
    "Request::Move",
    "Request::Read",
-   "Request::ReadFootprintRoot",
    "Request::RootsRotated",
    "Request::SealHandoff",
    "Request::Takeover",
@@ -10166,6 +10158,14 @@
     "proto.value rtdb.error.v1.ErrorKind.ERROR_KIND_ROUTE_MOVED=68"
    ],
    "reason": "pk-route: ERROR_KIND_ROUTE_MOVED renumbered 68 -> 73 on rebase over an-leaves' kinds 68-72; 68 never shipped"
+  },
+  {
+   "names": [
+    "serde.variant Answer::FootprintRoot",
+    "serde.variant Coverage::pool",
+    "serde.variant Request::ReadFootprintRoot"
+   ],
+   "reason": "pk-identity: grant roots are the cell's (RECONCILED-28 item 6). Coverage::pool becomes Coverage::cell (grant-roots register family bumped to schema 5, CBOR tag unchanged); the peer ReadFootprintRoot/FootprintRoot exchange is gone because every pool holds the same cell root set; admin.v1 grant-root pool fields reserved."
   }
  ]
 }

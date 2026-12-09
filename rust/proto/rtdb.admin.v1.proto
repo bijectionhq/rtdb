@@ -16,10 +16,11 @@ service Admin {
   // ErasureProof for 24 hours; after that, a deleted deployment is refused NOT_FOUND. Only a principal the host's
   // deployment administration grant admits may delete, even a deployment it created.
   rpc DeleteDeployment(DeleteDeploymentRequest) returns (ErasureProof);
-  // Root reads and edits run at the cell control listener over HTTP/2 with a control-pool client certificate, which
-  // the cell's issuance function issues to a holder of the cell's control role: no stored secret authorizes them.
-  // Each edit names the next version of the pool's root set, so an operator reads it first and a concurrent edit is
-  // refused.
+  // The cell's grant root set: one set every pool of the cell admits capability chains under. Reads and edits run at
+  // the cell control listener over HTTP/2 with a control-pool client certificate, which the cell's issuance function
+  // issues to a holder of the cell's control role: no stored secret authorizes them. Each edit names the next version
+  // of the cell's set, so an operator reads it first and a concurrent edit is refused. A root's own key rotates it
+  // in-band instead, and a pool's signer is the pool's own and never in the set.
   rpc ReadGrantRoots(ReadGrantRootsRequest) returns (GrantRootSet);
   rpc RegisterGrantRoot(RegisterGrantRootRequest) returns (GrantRootsEdited);
   rpc RemoveGrantRoot(RemoveGrantRootRequest) returns (GrantRootsEdited);
@@ -61,14 +62,16 @@ message ErasureProof {
 }
 
 message ReadGrantRootsRequest {
-  string pool = 1;
+  reserved 1;
+  reserved "pool";
 }
 
-// A pool's published grant root set; version 0 with no roots when the pool has published none.
+// The cell's published grant root set; version 0 with no roots when the cell has published none.
 message GrantRootSet {
-  string pool = 1;
+  reserved 1;
+  reserved "pool";
   uint64 version = 2;
-  // The pool signer, once activated, as root "pool-signer", then each registered root in root id order.
+  // Each registered root in root id order.
   repeated GrantRoot roots = 3;
 }
 
@@ -82,8 +85,9 @@ message GrantRoot {
 }
 
 message RegisterGrantRootRequest {
-  string pool = 1;
-  // The next version of this pool's root set.
+  reserved 1;
+  reserved "pool";
+  // The next version of the cell's root set.
   uint64 version = 2;
   string root_id = 3;
   // UTF-8 JSON signature rule and scope, as rtdb.cell.v1 GrantRoot reads them:
@@ -93,13 +97,15 @@ message RegisterGrantRootRequest {
 }
 
 message RemoveGrantRootRequest {
-  string pool = 1;
+  reserved 1;
+  reserved "pool";
   uint64 version = 2;
   string root_id = 3;
 }
 
 message WidenGrantRootRequest {
-  string pool = 1;
+  reserved 1;
+  reserved "pool";
   uint64 version = 2;
   string root_id = 3;
   // UTF-8 JSON scope that strictly contains the current maximum scope.
@@ -107,6 +113,7 @@ message WidenGrantRootRequest {
 }
 
 message GrantRootsEdited {
-  string pool = 1;
+  reserved 1;
+  reserved "pool";
   uint64 version = 2;
 }

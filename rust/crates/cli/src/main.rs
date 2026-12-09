@@ -200,7 +200,7 @@ async fn due_signing_key(arguments: &Arguments, effects: &rtdb_effects::Effects)
         return Err(usage("The configuration names a different storage domain than the pool".into()));
     }
     let keys = providers::key_home(&config.deployment).await?.due_signing_keys(&scope.cell, &scope.pool)?;
-    rtdb_cell::grant_roots::GrantRoots::new(space).activate_signer(&pool, version, &keys).await
+    rtdb_cell::grant_roots::GrantRoots::new(space, rtdb_cell::peer::own_cell(&scope)).activate_signer(&pool, version, &keys).await
 }
 
 /// `--ready-file`, an absolute path, for a local cell's process only.

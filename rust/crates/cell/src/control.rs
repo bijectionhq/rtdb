@@ -139,7 +139,7 @@ impl ControlPlane {
         _monotonic: Arc<dyn rtdb_effects::Monotonic>,
         wall: Arc<dyn WallClock>,
     ) -> Arc<Self> {
-        let grant_roots = crate::grant_roots::GrantRoots::new(registers.clone());
+        let grant_roots = crate::grant_roots::GrantRoots::new(registers.clone(), cell.clone());
         let registers = Registers::new(registers);
         let edge = Arc::new(CellRouter::new(registers.clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
         let dispatcher = Arc::new(ControlDispatcher { edge: Arc::clone(&edge), dialer: dialer.clone() });
@@ -174,16 +174,15 @@ impl ControlPlane {
         (now, ReceiptKey { issued_at_millis: now, principal: "operator".into(), key: Uuid::new_v4().to_string() })
     }
 
-    /// `pool`'s published grant root set, [`rtdb_trust::capability::RootSet::genesis`] when it has published none.
-    pub async fn grant_root_set(&self, pool: &str) -> Result<rtdb_trust::capability::RootSet> {
-        let pool = peer::data_pool(pool)?;
-        Ok(self.grant_roots.current(&pool).await?.unwrap_or_else(rtdb_trust::capability::RootSet::genesis))
+    /// The cell's published grant root set, [`rtdb_trust::capability::RootSet::genesis`] when it has published none.
+    pub async fn grant_root_set(&self) -> Result<rtdb_trust::capability::RootSet> {
+        Ok(self.grant_roots.current().await?.unwrap_or_else(rtdb_trust::capability::RootSet::genesis))
     }
 
-    pub async fn edit_grant_root(&self, pool: &str, version: u64, transition: rtdb_trust::capability::RootTransition) -> Result<()> {
-        let pool = peer::data_pool(pool)?;
-        self.grant_roots.apply(&pool, version, transition).await?;
-        self.push_grant_roots(&pool, version).await;
+    /// One edit of the cell's grant root set, which every pool of the cell then admits under.
+    pub async fn edit_grant_root(&self, version: u64, transition: rtdb_trust::capability::RootTransition) -> Result<()> {
+        self.grant_roots.apply(version, transition).await?;
+        self.push_grant_roots(version).await;
         Ok(())
     }
 
@@ -191,11 +190,10 @@ impl ControlPlane {
     pub async fn handle(&self, request: Request) -> Result<Reply> {
         let caller = self.admin_caller();
         match request {
-            Request::RotateGrantRoot { pool, rotation } => {
-                peer::data_pool(pool.as_str())?;
+            Request::RotateGrantRoot { rotation } => {
                 let version = rotation.version;
-                self.grant_roots.rotate(&self.control.cell, &pool, rotation).await?;
-                self.push_grant_roots(&pool, version).await;
+                self.grant_roots.rotate(rotation).await?;
+                self.push_grant_roots(version).await;
                 Ok(Reply::Done)
             }
             Request::Create { name, pool, window_secs } => {
@@ -580,11 +578,10 @@ impl ControlPlane {
             }
             Request::PoolSigner { name, pool } => {
                 let pool = peer::data_pool(pool.as_str())?;
-                let roots = self.grant_roots.current(&pool).await?;
-                let slot = roots.as_ref().and_then(|roots| roots.pool_signer()).ok_or_else(|| {
+                let slot = self.grant_roots.signer(&pool).await?.ok_or_else(|| {
                     Anomaly::from_code(crate::errors::POOL_SIGNER, "The pool has published no pool signer")
                 })?;
-                let pool_signer = crate::admin::PublishedPoolSigner::new(self.control.cell.as_str(), pool.as_str(), slot);
+                let pool_signer = crate::admin::PublishedPoolSigner::new(self.control.cell.as_str(), pool.as_str(), &slot);
                 Ok(Reply::PoolSigner { name, pool_signer })
             }
             Request::RestorePoints { name } => {
@@ -607,13 +604,16 @@ impl ControlPlane {
         }
     }
 
-    async fn push_grant_roots(&self, pool: &Pool, version: u64) {
-        let membership = self.edge.membership();
-        let Some(view) = membership.pool(pool) else { return };
-        let request = peer::Request::RootsRotated { pool: pool.clone(), version };
-        let addresses: Vec<_> = view
-            .live_nodes(crate::wall_millis(self.wall.as_ref()))
-            .map(|node| node.record.addr().to_owned())
+    /// Wakes every live node of every pool of the cell: each admits chains under the cell's grant roots.
+    async fn push_grant_roots(&self, version: u64) {
+        let now = crate::wall_millis(self.wall.as_ref());
+        let request = peer::Request::RootsRotated { version };
+        let addresses: Vec<_> = self
+            .edge
+            .membership()
+            .pools()
+            .iter()
+            .flat_map(|view| view.live_nodes(now).map(|node| node.record.addr().to_owned()).collect::<Vec<_>>())
             .collect();
         let request = &request;
         stream::iter(addresses)
@@ -664,13 +664,6 @@ impl Handler for ControlHandler {
 
     async fn handle(&self, peer: Certified, request: peer::Request, mut stream: Box<dyn Transport>) {
         let answer = match request {
-            peer::Request::ReadFootprintRoot { pool } => {
-                let roots = crate::grant_roots::GrantRootRegisters::new(self.plane.registers().shared().objects());
-                match roots.current(&pool).await {
-                    Ok(held) => Answer::FootprintRoot(held.map(|held| held.value)),
-                    Err(error) => Answer::refused(&error),
-                }
-            }
             peer::Request::DisposeRegisters { key } => {
                 let (pool, node) = (Pool::new(peer.scope.pool()), NodeId::new(peer.node.to_string()));
                 let requester = crate::agent::disposal::DisposalRequester { pool: &pool, node: &node };

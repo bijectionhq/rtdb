@@ -101,14 +101,16 @@ pub enum ControlFamily {
     Quarantine,
     /// Cell-scoped mutable suspension state (`Suspending | Suspended | Resuming | Resumed`).
     Suspension,
-    /// Pool-scoped grant trust roots snapshot.
+    /// The cell's grant root set: one register every pool admits chains under, written only by the control process.
     GrantRoots,
+    /// A pool's activated signer slot, which only that pool trusts.
+    PoolSigner,
     /// Pool-scoped lifecycle request retry receipt.
     LifecycleRetry,
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::Route,
         Self::Name,
         Self::NameBinding,
@@ -134,6 +136,7 @@ impl ControlFamily {
         Self::Quarantine,
         Self::Suspension,
         Self::GrantRoots,
+        Self::PoolSigner,
         Self::LifecycleRetry,
     ];
 
@@ -180,7 +183,8 @@ impl ControlFamily {
             Self::NameIndex => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-index", 1),
             Self::Quarantine => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "quarantine", 1),
             Self::Suspension => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "suspension", 2),
-            Self::GrantRoots => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "grant-roots", 4),
+            Self::GrantRoots => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "grant-roots", 5),
+            Self::PoolSigner => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "pool-signer", 1),
             Self::LifecycleRetry => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "lifecycle-retry", 5),
         }
     }

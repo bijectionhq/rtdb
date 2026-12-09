@@ -509,7 +509,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     let pool_name = rtdb_value::names::PoolName::try_from("pool".to_owned()).unwrap();
     let due_keys = || DueSigningKeys::new(&domain, &cell_name, &pool_name, due_key_bucket.clone(), due_replica_bucket.clone(), kms.clone());
     let signer = due_keys().stage(1).await.unwrap();
-    GrantRoots::new(directory).activate_signer(&pool, 1, &due_keys()).await.unwrap();
+    GrantRoots::new(directory, rtdb_store::register::Cell::new("cell")).activate_signer(&pool, 1, &due_keys()).await.unwrap();
 
     let db = Db(Uuid::from_u128(31));
     register_database(&registers, "orders", db).await;
@@ -543,15 +543,15 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
         log.compare_row_deadline_roots(before, fired).await.unwrap();
     }
 
-    let source = GrantSource::new(registers.shared().clone(), pool.clone());
+    let source = GrantSource::new(registers.shared().clone(), rtdb_store::register::Cell::new("cell"), pool.clone());
     let effects = rtdb_effects::system::effects();
     let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), source, due_keys());
     let roots = follower.freshness();
-    let rotations = rtdb_cell::grant_roots::GrantRotations::new(registers.shared().clone(), pool.clone());
+    let rotations = rtdb_cell::grant_roots::GrantRotations::new(registers.shared().clone(), rtdb_store::register::Cell::new("cell"), pool.clone());
     let cancellation = tokio_util::sync::CancellationToken::new();
     drop(tokio::spawn(follower.follow(rotations, cancellation.clone())));
     let _stop_follower = cancellation.drop_guard();
-    roots.for_version(1).await.unwrap();
+    roots.for_version(rtdb_trust::capability::RootVersions { cell: 0, signer: 1 }).await.unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(1), async {
         while roots.signer().is_none() {
             tokio::task::yield_now().await;

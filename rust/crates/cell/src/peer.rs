@@ -66,6 +66,11 @@ pub fn own_pool(scope: &PoolAddress) -> Result<rtdb_store::register::Pool> {
     data_pool(scope.pool())
 }
 
+/// The cell this process's certificate names, whose grant roots every pool of it admits chains under.
+pub fn own_cell(scope: &PoolAddress) -> rtdb_store::register::Cell {
+    rtdb_store::register::Cell::new(scope.cell.as_str())
+}
+
 pub fn advertised(bound: SocketAddr, host: Option<&str>) -> Result<String> {
     let invalid = || Anomaly::from_code(crate::errors::ADVERTISE, "A wildcard listener needs a routable advertised IP or DNS name");
     match host {
@@ -106,12 +111,11 @@ pub enum Request {
     Read(crate::lifecycle::desk::LifecycleRead),
     /// An operator: one admin request to the control process (`control`).
     Admin(crate::admin::Request),
-    /// The control process wakes a node's pool feed consumer after publishing the version.
-    RootsRotated { pool: rtdb_store::register::Pool, version: u64 },
+    /// The control process wakes a node's trust-root follower after publishing the cell's grant root set `version`.
+    RootsRotated { version: u64 },
     DisposeRegisters { key: String },
     /// One adapter exchange relayed by a same-pool node with the proved key from its client TLS session.
     Adapter { proof: rtdb_crypto::ConnectionProof, client_addr: Option<std::net::SocketAddr> },
-    ReadFootprintRoot { pool: rtdb_store::register::Pool },
 }
 
 /// A node another process can dial: its id and, when known, its peer address.
@@ -142,7 +146,6 @@ pub enum Answer {
     Admin(crate::admin::Reply),
     AdapterReady,
     Refused(Anomaly),
-    FootprintRoot(Option<rtdb_trust::capability::RootSet>),
 }
 
 impl Answer {
@@ -157,12 +160,10 @@ impl Answer {
 pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
     match request {
         Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Adapter { .. } => !own.is_control() && peer.scope.same_pool(own),
-        Request::DisposeRegisters { .. } | Request::ReadFootprintRoot { .. } =>
-            own.is_control() && data_pool(peer.scope.pool()).is_ok(),
-        Request::RootsRotated { pool, version } =>
-            !own.is_control() && peer.scope.is_control() && own.pool() == pool.as_str() && *version > 0,
-        Request::Admin(crate::admin::Request::RotateGrantRoot { pool, .. }) =>
-            own.is_control() && (peer.scope.is_control() || peer.scope.pool() == pool.as_str()),
+        Request::DisposeRegisters { .. } => own.is_control() && data_pool(peer.scope.pool()).is_ok(),
+        Request::RootsRotated { version } => !own.is_control() && peer.scope.is_control() && *version > 0,
+        Request::Admin(crate::admin::Request::RotateGrantRoot { .. }) =>
+            own.is_control() && (peer.scope.is_control() || data_pool(peer.scope.pool()).is_ok()),
         // Control dispatches any lifecycle act or read; a pool node forwards only pool-hosted acts
         // (never control-only operator repairs) and reads to the holding writer of its own pool.
         Request::Act(act) => !own.is_control()
@@ -472,13 +473,33 @@ mod tests {
     }
 
     #[test]
-    fn footprint_root_read_goes_from_any_data_pool_to_control() {
-        let request = Request::ReadFootprintRoot { pool: rtdb_store::register::Pool::new("pool-b") };
+    fn cell_grant_roots_wake_every_data_pool_and_rotate_from_any() {
+        let rotated = Request::RootsRotated { version: 2 };
+        for pool in ["pool-a", "pool-b"] {
+            let node = PoolAddress::new("cell-a", pool).unwrap();
+            assert!(admits(&node, &certified(CONTROL_POOL), &rotated), "{pool}");
+            assert!(!admits(&node, &certified("pool-a"), &rotated), "{pool}");
+        }
         let control = certified(CONTROL_POOL).scope;
-        let data = certified("pool-a");
-        assert!(admits(&control, &data, &request));
-        assert!(!admits(&data.scope, &data, &request));
-        assert!(!admits(&control, &certified(KEEPERS_POOL), &request));
+        assert!(!admits(&control, &certified(CONTROL_POOL), &rotated));
+
+        let rotation = Request::Admin(crate::admin::Request::RotateGrantRoot {
+            rotation: rtdb_trust::rotation::Rotation {
+                root_id: rtdb_value::names::RootId::try_from("assignment".to_owned()).unwrap(),
+                version: 2,
+                ceiling: rtdb_trust::capability::RootCeiling {
+                    coverage: rtdb_trust::capability::Coverage::Cell,
+                    rights: rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read),
+                },
+                rule: rtdb_trust::capability::PoolSigner::new(1, &[1; 32]).slot().rule(),
+                signatures: Vec::new(),
+            },
+        });
+        for peer in [CONTROL_POOL, "pool-a", "pool-b"] {
+            assert!(admits(&control, &certified(peer), &rotation), "{peer}");
+        }
+        assert!(!admits(&control, &certified(KEEPERS_POOL), &rotation));
+        assert!(!admits(&PoolAddress::new("cell-a", "pool-a").unwrap(), &certified(CONTROL_POOL), &rotation));
     }
 
     #[test]

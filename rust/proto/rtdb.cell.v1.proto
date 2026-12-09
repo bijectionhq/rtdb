@@ -230,7 +230,8 @@ message GrantRootsRequest {
 
 message GrantRoot {
   string root_id = 1;
-  // The pool version that installed this root's current definition.
+  // The cell root set version that installed this root's current definition; for "pool-signer", the signer's
+  // activation.
   uint64 version = 2;
   // UTF-8 JSON signature rule and scope. The rule is {"kind":"single","key":K}
   // or {"kind":"threshold","k":k,"keys":[K...]}: a threshold rule names 2 to 32
@@ -240,7 +241,9 @@ message GrantRoot {
   bytes maximum_scope = 4;
 }
 
+// The cell's grant roots every pool admits chains under, with this pool's own signer first as root "pool-signer".
 message GrantRootSet {
+  // The cell root set version.
   uint64 version = 1;
   repeated GrantRoot roots = 2;
 }

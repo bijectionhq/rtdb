@@ -105,7 +105,7 @@ struct NoRootLookup;
 #[async_trait::async_trait]
 impl rtdb_auth::TrustRootLookup for NoRootLookup {
     async fn roots_for(
-        &self, _: &str, _: &str, _: u64,
+        &self, _: &str, _: rtdb_trust::capability::RootVersions,
     ) -> rtdb_value::error::Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
         panic!("a capability chain on an anonymous connection must be refused before looking up trust roots")
     }

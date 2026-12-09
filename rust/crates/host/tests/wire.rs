@@ -2505,18 +2505,30 @@ struct FixedRoots(Arc<rtdb_trust::trust_roots::TrustRootFreshness>);
 
 #[async_trait::async_trait]
 impl rtdb_auth::TrustRootLookup for FixedRoots {
-    async fn roots_for(&self, _: &str, _: &str, _: u64) -> Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
+    async fn roots_for(&self, _: &str, _: rtdb_trust::capability::RootVersions) -> Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
         Ok(Arc::clone(&self.0))
     }
 }
 
-/// A TLS pgwire startup that carries `rtdb.capability_chain` over a connection whose client certificate proved the
-/// chain's leaf key, against a node whose `authn` is a user list with no users and no rules (a multi cell's nodes).
-async fn chain_startup(registered_seed: u8, present_key: bool) -> Vec<(u8, Vec<u8>)> {
+/// The self-signed key container a chain startup's client presents.
+#[derive(Clone, Copy, PartialEq)]
+enum ClientKey {
+    /// The key the chain's leaf binds by SPKI digest.
+    Bound,
+    /// Another self-signed key the leaf does not bind.
+    Other,
+    /// No client certificate.
+    Absent,
+}
+
+/// A TLS pgwire startup that carries `rtdb.capability_chain`, whose leaf lives `leaf_micros` past the node's clock,
+/// over a connection presenting `client`, against a node whose `authn` is a user list with no users and no rules (a
+/// multi cell's nodes). The leaf names no pool: the root is the cell's.
+async fn chain_startup(registered_seed: u8, client: ClientKey, leaf_micros: i64) -> Vec<(u8, Vec<u8>)> {
     use tokio_rustls::rustls::{self, pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, pem::PemObject}};
     use rtdb_crypto::{ConnectionProof, PublicKey, signed::Signed};
     use rtdb_trust::{
-        capability::{Chain, Coverage, DUE_TICKET_MICROS, Leaf, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition},
+        capability::{Chain, Coverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition},
         trust_roots::TrustRootFreshness,
     };
     use rtdb_value::{names::{CellName, PoolName, RootId}, timestamp::Timestamp};
@@ -2530,7 +2542,7 @@ async fn chain_startup(registered_seed: u8, present_key: bool) -> Vec<(u8, Vec<u
     let issuer = PoolSigner::new(1, &[0x31; 32]);
     let registered = PoolSigner::new(1, &[registered_seed; 32]);
     let root = RootId::try_from("client-issuer".to_owned()).unwrap();
-    let ceiling = RootCeiling { coverage: Coverage::Pool, rights: RightSet::only(Right::Read).with(Right::Write) };
+    let ceiling = RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read).with(Right::Write) };
     let set = RootSet::genesis().apply(RootTransition::Register {
         id: root.clone(),
         ceiling,
@@ -2539,33 +2551,40 @@ async fn chain_startup(registered_seed: u8, present_key: bool) -> Vec<(u8, Vec<u
     let authentication = AuthConfig::UserList { users: Default::default(), rules: Vec::new(), grants: Default::default() };
     let monotonic = rtdb_effects::system::monotonic();
     let freshness = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-    freshness.install(set, monotonic.now());
+    freshness.install(PoolRoots::new(PoolName::try_from("pool".to_owned()).unwrap(), set, None), monotonic.now());
     let running = Running::start_with_roots(
         ServerConfig { transport: rtdb_pgwire::ListenerTransport::Tls(Arc::new(tls)), ..Default::default() },
         authentication, Some(Arc::new(FixedRoots(freshness))), |_| {},
     ).await;
 
-    let client_key = rcgen::KeyPair::generate().unwrap();
-    let client_certificate = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap().self_signed(&client_key).unwrap();
-    let ConnectionProof::Keyed(holder) = ConnectionProof::from_x509_der(client_certificate.der()).unwrap() else { panic!("a certificate proves a key") };
+    let self_signed = || {
+        let key = rcgen::KeyPair::generate().unwrap();
+        let certificate = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap().self_signed(&key).unwrap();
+        (key, certificate)
+    };
+    let (bound_key, bound_certificate) = self_signed();
+    let ConnectionProof::Keyed(holder) = ConnectionProof::from_x509_der(bound_certificate.der()).unwrap() else { panic!("a certificate proves a key") };
+    let (client_key, client_certificate) = match client {
+        ClientKey::Other => self_signed(),
+        ClientKey::Bound | ClientKey::Absent => (bound_key, bound_certificate),
+    };
     let leaf = Leaf {
         cell: CellName::try_from("cell".to_owned()).unwrap(),
-        pool: PoolName::try_from("pool".to_owned()).unwrap(),
         root: RootRef::Operator(root),
         root_version: 1,
         parent_digest: [0; 32],
         subject_key: holder,
-        coverage: Coverage::Pool,
+        coverage: Coverage::Cell,
         rights: RightSet::only(Right::Read),
-        expires_at: Timestamp(running.node.now().0 + DUE_TICKET_MICROS),
+        expires_at: Timestamp(running.node.now().0 + leaf_micros),
         access: None,
     };
     let signed = Signed::sign(&leaf, &issuer).unwrap();
-    let chain = Chain::single_leaf(leaf.cell.clone(), leaf.pool.clone(), leaf.root.clone(), 1, signed).unwrap();
+    let chain = Chain::single_leaf(leaf.cell.clone(), leaf.root.clone(), 1, signed).unwrap();
 
     let builder = rustls::ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap()
         .dangerous().with_custom_certificate_verifier(Arc::new(PinnedCertificate(certificate)));
-    let client = if present_key {
+    let client = if client != ClientKey::Absent {
         let der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(client_key.serialize_der()));
         builder.with_client_auth_cert(vec![client_certificate.der().clone()], der).unwrap()
     } else {
@@ -2616,21 +2635,35 @@ async fn chain_startup(registered_seed: u8, present_key: bool) -> Vec<(u8, Vec<u
     frames
 }
 
+const MINUTE_MICROS: i64 = 60_000_000;
+
 #[tokio::test]
 async fn a_chain_from_a_registered_root_logs_in_on_a_node_with_no_authn_rules() {
-    let frames = chain_startup(0x31, true).await;
+    let frames = chain_startup(0x31, ClientKey::Bound, MINUTE_MICROS).await;
     assert!(!frames.iter().any(|frame| frame.0 == b'E'), "{:?}", frames.iter().map(|frame| String::from_utf8_lossy(&frame.1).into_owned()).collect::<Vec<_>>());
     assert_eq!(rows(&frames[frames.len() - 4..]), vec![vec![Some(b"42".to_vec())]]);
 }
 
 #[tokio::test]
 async fn a_chain_on_a_connection_that_proved_no_key_is_refused() {
-    let frames = chain_startup(0x31, false).await;
+    let frames = chain_startup(0x31, ClientKey::Absent, MINUTE_MICROS).await;
     assert_eq!(frames.last().unwrap().0, b'E');
 }
 
 #[tokio::test]
 async fn a_chain_from_an_unregistered_root_is_refused() {
-    let frames = chain_startup(0x32, true).await;
+    let frames = chain_startup(0x32, ClientKey::Bound, MINUTE_MICROS).await;
+    assert_eq!(frames.last().unwrap().0, b'E');
+}
+
+#[tokio::test]
+async fn a_chain_presented_under_another_self_signed_key_is_refused() {
+    let frames = chain_startup(0x31, ClientKey::Other, MINUTE_MICROS).await;
+    assert_eq!(frames.last().unwrap().0, b'E');
+}
+
+#[tokio::test]
+async fn a_chain_whose_leaf_lives_past_five_minutes_is_refused() {
+    let frames = chain_startup(0x31, ClientKey::Bound, 6 * MINUTE_MICROS).await;
     assert_eq!(frames.last().unwrap().0, b'E');
 }

@@ -459,14 +459,11 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
             },
             parent_roots,
         )?;
-        let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.shared().clone(), pool.clone());
+        let cell = rtdb_store::register::Cell::new(own_log.scope.cell.as_str());
+        let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.shared().clone(), cell.clone(), pool.clone());
         let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
-        let rotations = rtdb_cell::grant_roots::GrantRotations::new(settings.registers.shared().clone(), pool.clone());
+        let rotations = rtdb_cell::grant_roots::GrantRotations::new(settings.registers.shared().clone(), cell, pool.clone());
         settings.heads.attach_pool_watch(pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness());
-        let control_dialer = rtdb_cell::peer::Dialer::new(settings.identity.clone(), Duration::from_secs(2), Arc::clone(effects.wall()))?;
-        settings.heads.attach_remote_footprint_roots(rtdb_cell::grant_roots::RemoteFootprintRoots::new(
-            settings.registers.clone(), control_dialer, Arc::clone(effects.wall()),
-        ));
         settings.heads.attach_seal_history(rtdb_cell::seal_history::SealHistory::new(opener.buffers().object_store().clone(), opener.domain_name().into()));
         settings.heads.attach_footprint_inventory(rtdb_cell::head_access::FootprintInventory::new(opener.clone()));
         settings.heads.attach_fork_filter_reader(rtdb_cell::head_access::ForkFilterReader::new(pool.clone(), opener.clone()));

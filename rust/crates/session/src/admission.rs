@@ -87,7 +87,7 @@ fn authorize_principal(
             return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "The capability does not grant the required right"));
         }
         match capability.coverage() {
-            Coverage::Pool => Ok(()),
+            Coverage::Cell => Ok(()),
             Coverage::Database { id, .. } if *id == database.database_id() => Ok(()),
             Coverage::Database { .. } | Coverage::KeyRanges { .. } => Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "The capability does not cover this database")),
         }

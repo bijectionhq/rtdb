@@ -1,10 +1,12 @@
 use minicbor::{Decoder, Encoder};
 use rtdb_crypto::signed::{Signable, Signed};
-use rtdb_value::names::{CellName, PoolName, RootId};
+use rtdb_value::names::{CellName, RootId};
 use serde::{Deserialize, Serialize};
 
 use crate::capability::{RootCeiling, RootRule, RootSigned, decode_ceiling, decode_rule, encode_ceiling, encode_rule};
 
+/// An in-band rotation of one root of the cell's grant root set, signed under the root's current rule: every pool of
+/// the cell adopts it.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rotation {
@@ -18,13 +20,12 @@ pub struct Rotation {
 }
 
 impl Rotation {
-    pub fn statement(&self, cell: &CellName, pool: &PoolName) -> Option<RotationStatement> {
+    pub fn statement(&self, cell: &CellName) -> Option<RotationStatement> {
         if self.version == 0 || !self.ceiling.valid() {
             return None;
         }
         Some(RotationStatement {
             cell: cell.clone(),
-            pool: pool.clone(),
             root_id: self.root_id.clone(),
             version: self.version,
             ceiling: self.ceiling.clone(),
@@ -32,8 +33,8 @@ impl Rotation {
         })
     }
 
-    pub(crate) fn authorized_by(&self, rule: &RootRule, cell: &CellName, pool: &PoolName) -> bool {
-        let Some(expected) = self.statement(cell, pool) else {
+    pub(crate) fn authorized_by(&self, rule: &RootRule, cell: &CellName) -> bool {
+        let Some(expected) = self.statement(cell) else {
             return false;
         };
         let Ok(signatures) = self
@@ -54,7 +55,6 @@ impl Rotation {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RotationStatement {
     cell: CellName,
-    pool: PoolName,
     root_id: RootId,
     version: u64,
     ceiling: RootCeiling,
@@ -62,16 +62,15 @@ pub struct RotationStatement {
 }
 
 impl Signable for RotationStatement {
-    const DOMAIN: &'static str = "rtdb.trust/root-rotation/v1";
+    const DOMAIN: &'static str = "rtdb.trust/root-rotation/v2";
     const MAX_PAYLOAD_BYTES: usize = 16 * 1024;
 
     fn encode_cbor(&self) -> Vec<u8> {
         let mut bytes = Encoder::new(Vec::new());
         bytes
-            .array(6)
+            .array(5)
             .and_then(|e| {
                 e.str(self.cell.as_str())?
-                    .str(self.pool.as_str())?
                     .str(self.root_id.as_str())?
                     .u64(self.version)
             })
@@ -83,11 +82,10 @@ impl Signable for RotationStatement {
 
     fn decode_cbor(bytes: &[u8]) -> Option<Self> {
         let mut decoder = Decoder::new(bytes);
-        if decoder.array().ok()? != Some(6) {
+        if decoder.array().ok()? != Some(5) {
             return None;
         }
         let cell = CellName::try_from(decoder.str().ok()?.to_owned()).ok()?;
-        let pool = PoolName::try_from(decoder.str().ok()?.to_owned()).ok()?;
         let root_id = RootId::try_from(decoder.str().ok()?.to_owned()).ok()?;
         let version = decoder.u64().ok()?;
         let ceiling = decode_ceiling(&mut decoder)?;
@@ -95,6 +93,6 @@ impl Signable for RotationStatement {
         if decoder.position() != bytes.len() || version == 0 || !ceiling.valid() {
             return None;
         }
-        Some(Self { cell, pool, root_id, version, ceiling, rule })
+        Some(Self { cell, root_id, version, ceiling, rule })
     }
 }

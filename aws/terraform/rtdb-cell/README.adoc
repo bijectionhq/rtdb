@@ -75,7 +75,12 @@ It reads the pool in the first SNI label of the client's TLS ClientHello and spl
 It holds no TLS identity, never parses a database protocol, and reads only pool membership and the cell's routes in the registers.
 The node terminates client TLS with its own identity: the issuance function names `<pool>.<hostname>` in every data pool certificate, and the node renews it every 8 hours while it runs.
 No client certificate, key or password is stored anywhere.
-Clients trust the cell CA (`identity.ca_certificate`), or the regional root when the CA is `SUBORDINATE`, and carry their authority as a capability chain from a registered grant root (link:../../../dev/architecture/trust.md[trust]).
+Clients trust the cell CA (`identity.ca_certificate`), or the regional root when the CA is `SUBORDINATE`, and carry their authority as a capability chain from one of the cell's registered grant roots (link:../../../dev/architecture/trust.md[trust]).
+A client's TLS certificate is a self-signed container for its in-memory key, proving only that key, and every leaf lives at most 5 minutes.
+Grant roots are the cell's: registered once, every pool of the cell admits their chains, and no verb names a pool.
+An operator registers one (an application gateway's key, a managed issuer or a threshold of keys) once the cell runs, as break-glass under the `control` role and no stored secret: assume `rtdb.<cell>.control`, run `rtdb grant-root show` to read the cell's root set version, then `rtdb grant-root register --version <next> --root <id> --rule <file> --ceiling <file>` with `--identity-url`, `--trust` and `--control` set to the issuance function's URL, `identity.ca_certificate` and the control process's peer address.
+`rtdb grant-root widen` raises a root's ceiling and `rtdb grant-root remove` retires it; each names the set's next version, so concurrent edits are refused, and a root's own rule rotates it in-band.
+A deployer such as Bijection holds no RTDB control principal.
 pgwire clients connect with direct TLS (`sslnegotiation=direct`).
 
 == Identity

@@ -128,17 +128,17 @@ mod grant_rotation_tests {
         let effects = rtdb_effects::system::effects();
         let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
         let pool = Pool::new("pool");
-        GrantRoots::new(store.clone()).activate_signer(&pool, 1, &home()).await.unwrap();
+        GrantRoots::new(store.clone(), rtdb_store::register::Cell::new("cell")).activate_signer(&pool, 1, &home()).await.unwrap();
         let registers = Registers::new(store);
         let cancellation = tokio_util::sync::CancellationToken::new();
         let _cancel_tasks = cancellation.clone().drop_guard();
         let monotonic = Arc::clone(effects.monotonic());
         let node = || async {
-            let follower = TrustRootFollower::new(Arc::clone(&monotonic), GrantSource::new(registers.shared().clone(), pool.clone()), home());
+            let follower = TrustRootFollower::new(Arc::clone(&monotonic), GrantSource::new(registers.shared().clone(), rtdb_store::register::Cell::new("cell"), pool.clone()), home());
             let monitor = follower.freshness();
-            let rotations = GrantRotations::new(registers.shared().clone(), pool.clone());
+            let rotations = GrantRotations::new(registers.shared().clone(), rtdb_store::register::Cell::new("cell"), pool.clone());
             drop(tokio::spawn(follower.follow(rotations, cancellation.clone())));
-            monitor.for_version(1).await.unwrap();
+            monitor.for_version(rtdb_trust::capability::RootVersions { cell: 0, signer: 1 }).await.unwrap();
             tokio::time::timeout(std::time::Duration::from_secs(1), async {
                 while monitor.signer().is_none() {
                     tokio::task::yield_now().await;

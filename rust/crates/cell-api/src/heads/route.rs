@@ -36,7 +36,6 @@ pub struct NodeHeads {
     fork_filter_reader: OnceLock<ForkFilterReader>,
     sealed_changes_reader: OnceLock<SealedChangesReader>,
     footprint_inventory: OnceLock<rtdb_cell::head_access::FootprintInventory>,
-    remote_footprint_roots: OnceLock<rtdb_cell::grant_roots::RemoteFootprintRoots>,
 }
 
 impl NodeHeads {
@@ -48,7 +47,6 @@ impl NodeHeads {
             fork_filter_reader: OnceLock::new(),
             sealed_changes_reader: OnceLock::new(),
             footprint_inventory: OnceLock::new(),
-            remote_footprint_roots: OnceLock::new(),
         })
     }
 
@@ -179,7 +177,7 @@ impl BoundHeads {
             return Err(Reason::Forbidden(Empty {}));
         }
         let held = capability.observed_roots(now).map_err(|error| refusal(&error))?;
-        let mut roots = Vec::with_capacity(held.roots().len() + usize::from(held.pool_signer().is_some()));
+        let mut roots = Vec::with_capacity(held.roots().roots().len() + usize::from(held.pool_signer().is_some()));
         if let Some(slot) = held.pool_signer() {
             roots.push(proto::GrantRoot {
                 root_id: rtdb_native_api::grant_roots::POOL_SIGNER_ROOT.into(),
@@ -188,7 +186,7 @@ impl BoundHeads {
                 maximum_scope: serde_json::to_vec(&slot.ceiling()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
             });
         }
-        for (root_id, root) in held.roots() {
+        for (root_id, root) in held.roots().roots() {
             roots.push(proto::GrantRoot {
                 root_id: root_id.as_str().to_owned(),
                 version: root.version(),
@@ -196,7 +194,7 @@ impl BoundHeads {
                 maximum_scope: serde_json::to_vec(root.ceiling()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
             });
         }
-        Ok(proto::GrantRootSet { version: held.version(), roots })
+        Ok(proto::GrantRootSet { version: held.roots().version(), roots })
     }
 
     pub async fn feed_position(&self, request: proto::FeedPositionRequest) -> Reply<proto::PoolWatchPosition> {
@@ -311,24 +309,18 @@ impl BoundHeads {
     }
 }
 
+/// A node admits every chain of its cell under its own pool's roots: the cell's grant roots are the same in every
+/// pool, and a pool signer's chain admits only in the pool that signer serves.
 #[async_trait::async_trait]
 impl TrustRootLookup for NodeHeads {
-    async fn roots_for(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
+    async fn roots_for(
+        &self, cell: &str, versions: rtdb_trust::capability::RootVersions,
+    ) -> Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
         if cell != self.access.cell() {
             return Err(rtdb_trust::trust_roots::unavailable());
         }
         let watch = self.pool_watch.get().ok_or_else(rtdb_trust::trust_roots::unavailable)?;
-        if watch.serving_pool() == pool {
-            watch.roots.for_version(version).await
-        } else {
-            let source = self.remote_footprint_roots.get().ok_or_else(rtdb_trust::trust_roots::unavailable)?;
-            let started = watch.monotonic.now();
-            let root_set = source.read(pool).await?
-                .ok_or_else(rtdb_trust::trust_roots::unavailable)?;
-            let roots = Arc::new(rtdb_trust::trust_roots::TrustRootFreshness::new(Arc::clone(&watch.monotonic)));
-            roots.install(root_set, started);
-            Ok(roots)
-        }
+        watch.roots.for_version(versions).await
     }
 }
 
@@ -350,9 +342,10 @@ impl NodeHeads {
 mod tests;
 
 impl NodeHeads {
+    /// The control process published the cell's grant root set `version`.
     pub fn roots_rotated(&self, version: u64) {
         if let Some(watch) = self.pool_watch.get() {
-            watch.roots.roots_rotated(version);
+            watch.roots.roots_rotated(rtdb_trust::capability::RootVersions { cell: version, signer: 0 });
         }
     }
 }

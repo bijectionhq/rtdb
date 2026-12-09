@@ -172,7 +172,7 @@ impl Call<()> {
             // A feed-key interval binds to the database the request names: its birth feed key must lie inside it.
             let attachment = database.serving();
             let covered = match capability.coverage() {
-                Coverage::Pool => true,
+                Coverage::Cell => true,
                 Coverage::Database { id, .. } => *id == attachment.database_id(),
                 Coverage::KeyRanges { ranges } => {
                     attachment.feed_key().is_some_and(|key| ranges.iter().any(|range| range.contains(key)))

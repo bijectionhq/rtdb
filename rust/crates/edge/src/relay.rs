@@ -95,7 +95,7 @@ impl Handler for NodeHandler {
                 Answer::Done
             }
             Request::Act(_) | Request::Read(_) => Answer::refused(&Anomaly::from_code(crate::errors::CONTROL_ONLY, "Only the control process dispatches lifecycle acts and reads")),
-            Request::Admin(_) | Request::DisposeRegisters { .. } | Request::ReadFootprintRoot { .. } => Answer::refused(&Anomaly::from_code(crate::errors::NOT_CONTROL, "This request goes to a control process")),
+            Request::Admin(_) | Request::DisposeRegisters { .. } => Answer::refused(&Anomaly::from_code(crate::errors::NOT_CONTROL, "This request goes to a control process")),
         };
         let _ = peer::write_frame(&mut stream, &answer).await;
     }

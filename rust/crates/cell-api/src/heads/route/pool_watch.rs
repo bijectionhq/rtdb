@@ -169,7 +169,7 @@ impl PoolWatch {
             cell: node.access.cell().into(),
             pool: self.pool.clone(),
             intervals: request.intervals,
-            root_set_version: self.roots.version(),
+            root_set_version: self.roots.versions().cell,
             feed_position: encoded.into(),
         };
         capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
@@ -273,7 +273,7 @@ impl PoolWatch {
             cell: cell.into(),
             pool: self.pool.clone(),
             intervals: vec![selection.clone()],
-            root_set_version: self.roots.version(),
+            root_set_version: self.roots.versions().cell,
             feed_position: encoded,
         };
         let changes = page.changes.by_database.into_values().map(|c| c.value).collect();
@@ -401,7 +401,7 @@ impl PoolWatch {
                 cell: node.access.cell().into(),
                 pool: self.pool.clone(),
                 intervals: request.intervals,
-                root_set_version: self.roots.version(),
+                root_set_version: self.roots.versions().cell,
                 feed_position: encoded.into(),
             };
             capability.check(self.wall.now()).map_err(|error| refusal(&error))?;

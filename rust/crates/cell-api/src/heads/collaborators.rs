@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use rtdb_cell::grant_roots::RemoteFootprintRoots;
 use rtdb_cell::head_access::{FootprintInventory, ForkFilterReader, HeadAccess, SealedChangesReader};
 use rtdb_cell::seal_history::SealHistory;
 
@@ -14,7 +13,6 @@ pub struct CellHeadsCollaborators {
     pub fork_filter_reader: Option<ForkFilterReader>,
     pub sealed_changes_reader: Option<SealedChangesReader>,
     pub footprint_inventory: Option<FootprintInventory>,
-    pub remote_footprint_roots: Option<RemoteFootprintRoots>,
 }
 
 /// Passive heads route owned by `rtdb-cell-api` with all collaborators constructor-injected.
@@ -24,7 +22,6 @@ pub struct NodeHeads {
     fork_filter_reader: Option<ForkFilterReader>,
     sealed_changes_reader: Option<SealedChangesReader>,
     footprint_inventory: Option<FootprintInventory>,
-    remote_footprint_roots: Option<RemoteFootprintRoots>,
 }
 
 impl NodeHeads {
@@ -35,7 +32,6 @@ impl NodeHeads {
             fork_filter_reader: collaborators.fork_filter_reader,
             sealed_changes_reader: collaborators.sealed_changes_reader,
             footprint_inventory: collaborators.footprint_inventory,
-            remote_footprint_roots: collaborators.remote_footprint_roots,
         })
     }
 
@@ -58,10 +54,6 @@ impl NodeHeads {
     pub fn footprint_inventory(&self) -> Option<&FootprintInventory> {
         self.footprint_inventory.as_ref()
     }
-
-    pub fn remote_footprint_roots(&self) -> Option<&RemoteFootprintRoots> {
-        self.remote_footprint_roots.as_ref()
-    }
 }
 
 impl std::fmt::Debug for NodeHeads {
@@ -72,7 +64,6 @@ impl std::fmt::Debug for NodeHeads {
             .field("has_fork_filter_reader", &self.fork_filter_reader.is_some())
             .field("has_sealed_changes_reader", &self.sealed_changes_reader.is_some())
             .field("has_footprint_inventory", &self.footprint_inventory.is_some())
-            .field("has_remote_footprint_roots", &self.remote_footprint_roots.is_some())
             .finish()
     }
 }
