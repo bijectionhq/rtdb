@@ -32,17 +32,16 @@ use rtdb_fold_persisted::{
     sections::{CensusRegisterEdit, CensusSnapshot, LineageMask, PersistedCensus, Punctured},
 };
 use rtdb_format::{log_record::shard::{PlaceRange, ShardId}, schema::Framed};
-use rtdb_tx::{replay::{Committed, ReplayError}, transact::{Receipt, GuardedWrite, TransactState}};
+use rtdb_tx::transact::{Receipt, GuardedWrite, TransactState};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::{DatabaseId, Lsn, Version}, timestamp::Timestamp};
 
 use super::super::{Parked, WriterCore, flush::Publications};
 use super::lane::{Job, Lane, Queue, Reply, Routes};
 use super::runtime::ShardFactory;
 use super::{
-    Bound, CatalogFlush, FailedOver, Handoff, Home, Merged, OwnLogPort, SHARD_UNSUPPORTED, SegmentHomeLog, ShardDatabases, ShardFlush,
+    Bound, CatalogFlush, FailedOver, Handoff, Home, HomeLog, Merged, OwnLogPort, SHARD_UNSUPPORTED, SegmentHomeLog, ShardDatabases, ShardFlush,
     ShardPort, ShardReads, ShardRequest, ShardWriter, ShardWriterParts, TOPOLOGY_INVALID, UnpublishedGate, adopt_own, child_catalog,
-    dispose_prepared, fail_over_own, merge_for_park, merge_own_into_home, restore, roots_for_fork, split,
-    tail_across,
+    dispose_prepared, fail_over_own, merge_own_into_home, own_tail, parks_as_one, restore, roots_for_fork, split,
 };
 
 /// Chooses the splits a database of shards makes (SHARD-v1 §9 step 1). Stage 1 runs it only when asked
@@ -99,12 +98,6 @@ pub struct Sharded {
 }
 
 fn invalid(message: &str) -> Anomaly { Anomaly::incorrect(TOPOLOGY_INVALID, message.to_owned()) }
-
-fn replay_failure(error: ReplayError) -> Anomaly {
-    match error {
-        ReplayError::Regressed(error) | ReplayError::Failed { error, .. } => error,
-    }
-}
 
 impl Sharded {
     async fn commit_census_snapshots(
@@ -192,12 +185,6 @@ impl Sharded {
         }
     }
 
-    /// The parts of a new writer of `shard` under `epoch` over `durable`, sending its frames through home's port behind
-    /// the shard's own `U` account.
-    fn parts(&self, shard: ShardId, epoch: u64, durable: TransactState, globals_through: Version) -> Result<ShardWriterParts> {
-        self.parts_over(shard, epoch, durable, globals_through, Arc::clone(&self.home) as Arc<dyn ShardPort>)
-    }
-
     /// The parts of a new writer of `shard`, whose stream lives in its own database, sending its frames through `port`
     /// behind the account of its own log: the shard flushes once its own frames above its root exceed `U`, as at N = 1,
     /// and never waits on another shard's flush, since no other stream shares its log.
@@ -260,11 +247,13 @@ impl Sharded {
         let durable = TransactState::new(base, Arc::clone(&self.memory));
         let parts = self.own_parts(receiver, handoff.epoch, durable, frontier, &port)?;
         let mut writer = ShardWriter::new(parts)?;
-        // A giver writing its own log hands over its tail read across home's log and its own.
-        let giver_log = self.own_ports.get(&giver).map(|own| own.log())
-            .zip(self.home.placement().stream_of(giver).map(|own| Version(own.since)));
-        let giver_log = giver_log.as_ref().map(|(log, since)| (log.as_ref(), *since));
-        adopt_own(&self.home, self.log.as_ref(), giver_log, &handoff, &mut writer, frontier, self.limits.unpublished_bytes).await?;
+        // The giver hands over its tail read from the log its stream lives in: its own database's, or home's where home gives.
+        let giver_log: Arc<dyn HomeLog> = match self.own_ports.get(&giver) {
+            Some(own) => own.log(),
+            None if giver == ShardId::HOME => Arc::clone(&self.log) as Arc<dyn HomeLog>,
+            None => return Err(invalid("No database of its own holds the giver's stream")),
+        };
+        adopt_own(&self.home, self.log.as_ref(), giver_log.as_ref(), &handoff, &mut writer, frontier, self.limits.unpublished_bytes).await?;
         self.writers.insert(receiver, writer);
         self.own_ports.insert(receiver, port);
         self.born.insert(receiver, handoff.place);
@@ -441,7 +430,7 @@ impl Sharded {
     }
 
     /// Merges `shard` into home (SHARD-v1 §8) and publishes the root of roots without it. A merge refused partway ends
-    /// the giver's writer here; its places' committed frames stay in home's log, and a failover reopens it.
+    /// the giver's writer here; its committed frames stay in its own database, and a failover reopens it.
     pub async fn merge(&mut self, shard: ShardId) -> Result<Merged> {
         if shard == ShardId::HOME {
             return Err(invalid("Home never merges into another shard"));
@@ -453,10 +442,10 @@ impl Sharded {
         self.gates().remove(&shard);
         self.trimmed.remove(&shard);
         let home_writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        // The giver's stream goes back to home's log, its tail copied, and its database is disposed of.
-        let port = self.own_ports.remove(&shard).ok_or_else(|| invalid("The shard's stream lives in home's log"))?;
+        // The giver's places fold into home's by `Place`, its tail copied, and its database is disposed of.
+        let port = self.own_ports.remove(&shard).ok_or_else(|| invalid("No database of its own holds the shard's stream"))?;
         let unpublished = self.limits.unpublished_bytes;
-        let merged = merge_own_into_home(&self.home, self.log.as_ref(), &port, self.own.as_ref(), giver, home_writer, root, unpublished).await?;
+        let merged = merge_own_into_home(&self.home, &port, self.own.as_ref(), giver, home_writer, root, unpublished).await?;
         self.publish().await?;
         Ok(merged)
     }
@@ -475,7 +464,7 @@ impl Sharded {
         let (failed_over, port) = fail_over_own(&self.home, databases, database, shard, nodes, failed).await?;
         let port = Arc::new(port);
         let old = self.writers.remove(&shard);
-        self.own_ports.remove(&shard).ok_or_else(|| invalid("The shard's stream lives in home's log"))?;
+        self.own_ports.remove(&shard).ok_or_else(|| invalid("No database of its own holds the shard's stream"))?;
         if let Some(old) = old {
             let globals_through = old.globals_through();
             let parts = self.own_parts(shard, failed_over.epoch, old.end(), globals_through, &port)?;
@@ -487,18 +476,13 @@ impl Sharded {
     }
 
     /// Merges every shard into home so the database parks as one shard (SHARD-v1 §8 "Park"), and publishes home's
-    /// root listing none. Home's writer is all that runs afterwards. A shard writing its own log merges first, its
-    /// stream back into home's log and its database disposed of.
+    /// root listing none. Home's writer is all that runs afterwards. Each shard whose tail above its root is unflushed
+    /// flushes first, so the tail home copies is short, and home's root of roots lists that root before the merge's
+    /// `Adopted` names it (§8 step 2); each shard's own database then folds into home's by its `Place` and is disposed
+    /// of ([`merge_own_into_home`]).
     pub async fn merge_for_park(&mut self) -> Result<Vec<Merged>> {
         self.rest().await?;
-        let mut merged_own = Vec::new();
-        for shard in self.own_ports.keys().copied().collect::<Vec<_>>() {
-            merged_own.push(self.merge(shard).await?);
-        }
-        let shards: Vec<ShardId> = self.writers.keys().copied().filter(|shard| *shard != ShardId::HOME).collect();
-        // A giver whose frames above its root home's head has passed cannot hand them back as its tail; it flushes
-        // first, while it still owns its places, and home's root of roots lists that root before the merge's
-        // `Adopted` names it (SHARD-v1 §8 step 2). A shard that owns no place has no root, and is merged as it stands.
+        let shards: Vec<ShardId> = self.own_ports.keys().copied().collect();
         let unflushed: Vec<ShardId> = shards.iter().copied().filter(|shard| self.writers.get(shard).is_some_and(|writer| {
             !writer.places().is_empty() && writer.head().catalog().frontier() < writer.applied_through()
         })).collect();
@@ -508,14 +492,13 @@ impl Sharded {
         if !unflushed.is_empty() {
             self.publish().await?;
         }
-        let givers: Vec<ShardWriter> = shards.iter().filter_map(|shard| self.writers.remove(shard)).collect();
-        let roots: Vec<ShardRoot> = std::mem::take(&mut self.roots).into_values().collect();
-        self.born.clear();
-        let home_writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        let merged = merge_for_park(&self.home, self.log.as_ref(), &self.flush, home_writer, givers, &roots).await?;
-        self.publish().await?;
-        merged_own.extend(merged);
-        Ok(merged_own)
+        let mut merged = Vec::with_capacity(shards.len());
+        for shard in shards {
+            merged.push(self.merge(shard).await?);
+        }
+        let home_writer = self.writers.get(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        parks_as_one(&self.home, home_writer)?;
+        Ok(merged)
     }
 
     /// Every placed shard's root a fork at `c` lists (SHARD-v1 §8 "Fork at c"), flushing the shards whose newest root
@@ -645,24 +628,7 @@ impl WriterCore {
         let mut shard_heads = vec![home.clone()];
         let through = state.stream.version(state.head)?;
         for shard in placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()) {
-            let head = if let Some(stream) = placement.stream_of(shard) {
-                let listed = home.catalog().shard_roots().iter().find(|root| root.shard == shard && root.frontier <= through)
-                    .ok_or_else(|| Anomaly::fault(super::SHARD_EXACT_ROOT_MISSING, "The recorded cut has no root for a placed shard"))?;
-                let head = home.shard_root_head(listed).await?;
-                let databases = self.shard_databases()?;
-                let log = databases.reader(stream.database()).await?;
-                let epoch = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?.epoch;
-                let source = SegmentHomeLog::new(self.db_log.clone(), epoch, state.head)?;
-                let frames = tail_across(&source, log.as_ref(), shard, Version(stream.since), listed.frontier, through).await?;
-                let globals = super::topology::global_records(&source, listed.frontier, through).await?;
-                let mut shard_state = TransactState::new(head, Arc::clone(&self.options.memory));
-                super::fold_exact(&mut shard_state, &frames, &globals, through, shard).await?;
-                shard_state.head().clone()
-            } else {
-                Committed::open_shard(&self.db_log, &self.catalogs, self.options.adapter_receipt_retention, state.head, home, shard)
-                    .await.map_err(replay_failure)?.transactions.head().clone()
-            };
-            shard_heads.push(head);
+            shard_heads.push(self.shard_head_through(home, state.head, shard, through).await?.0);
         }
         let time = time.unwrap_or_else(|| shard_heads.iter().map(|head| head.meta.census_fold().time()).max().unwrap_or(Timestamp::MIN));
         let moment_time = shard_heads.iter().map(|head| head.meta.census_fold().moment_time()).max().unwrap_or(Timestamp::MIN);
@@ -676,6 +642,31 @@ impl WriterCore {
             aggregate.merge(&totals)?;
         }
         Ok((aggregate, moment_time))
+    }
+
+    /// `shard`'s state at the cut `through` of home's log, which ends at `end`, `home` being home's head there
+    /// (SHARD-v2 §2): its newest root listed at or below `through`, plus the frames of its own database through `through`,
+    /// read through a reader seat on it ([`ShardDatabases::reader`]), with home's global records over the same versions
+    /// ([`fold_exact`](super::fold_exact)). Also the last version of its own stream the cut holds, its root's frontier
+    /// where it holds none above it: by V5 the shard is complete through it.
+    pub(crate) async fn shard_head_through(
+        &self, home: &rtdb_fold_persisted::head::HeadState, end: Lsn, shard: ShardId, through: Version,
+    ) -> Result<(rtdb_fold_persisted::head::HeadState, Version)> {
+        let stream = home.meta.shard_placement().stream_of(shard)
+            .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A placed shard's stream lives in a database of its own"))?;
+        let listed = home.catalog().shard_roots().iter().find(|root| root.shard == shard && root.frontier <= through)
+            .ok_or_else(|| Anomaly::fault(super::SHARD_EXACT_ROOT_MISSING, "The cut has no root for a placed shard"))?;
+        let head = home.shard_root_head(listed).await?;
+        let databases = self.shard_databases()?;
+        let log = databases.reader(stream.database()).await?;
+        // Home's log read through a seat that appends nothing.
+        let source = SegmentHomeLog::new(self.db_log.clone(), rtdb_value::coord::WriterEpoch(0), end)?;
+        let frames = own_tail(log.as_ref(), shard, listed.frontier, through).await?;
+        let globals = super::topology::global_records(&source, listed.frontier, through).await?;
+        let mut state = TransactState::new(head, Arc::clone(&self.options.memory));
+        super::fold_exact(&mut state, &frames, &globals, through, shard).await?;
+        let last = frames.last().map_or(listed.frontier, |frame| frame.version.max(listed.frontier));
+        Ok((state.head().clone(), last))
     }
 
     /// Builds the shard runtime of this seated writer (SHARD-v1 §0, SHARD-v2 §2): [`WriterCore::shard_runtime`] hands the
@@ -754,7 +745,7 @@ impl WriterCore {
             let image = Arc::clone(head.catalog());
             let frontier = listed.as_ref().map_or(Version(0), |root| root.frontier);
             let log = databases.take_over(database).await?;
-            let frames = tail_across(sharded.log.as_ref(), log.as_ref(), shard, since, frontier, Version(u64::MAX)).await?;
+            let frames = own_tail(log.as_ref(), shard, frontier, Version(u64::MAX)).await?;
             let globals = super::topology::global_records(sharded.log.as_ref(), frontier, globals_through).await?;
             let port = Arc::new(OwnLogPort::new(shard, Arc::clone(&home), Arc::clone(&databases), database, log));
             let durable = TransactState::new(head, Arc::clone(&self.options.memory));

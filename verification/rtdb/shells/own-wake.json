@@ -5,7 +5,7 @@
         "rust/crates/writer/src/multi/shard/sharded.rs"
       ],
       "require": {
-        "the wake takes each shard database over, then reads its stream by version above the listed root's frontier, with home's global records over the same versions": "let\\s+frontier\\s*=\\s*listed\\.as_ref\\(\\)\\.map_or\\(Version\\(0\\),\\s*\\|root\\|\\s*root\\.frontier\\);\\s*let\\s+log\\s*=\\s*databases\\.take_over\\(database\\)\\.await\\?;\\s*let\\s+frames\\s*=\\s*tail_across\\(sharded\\.log\\.as_ref\\(\\),\\s*log\\.as_ref\\(\\),\\s*shard,\\s*since,\\s*frontier,\\s*Version\\(u64::MAX\\)\\)\\.await\\?;\\s*let\\s+globals\\s*=\\s*super::topology::global_records\\(sharded\\.log\\.as_ref\\(\\),\\s*frontier,\\s*globals_through\\)\\.await\\?;",
+        "the wake takes each shard database over, then reads its stream by version above the listed root's frontier, with home's global records over the same versions": "let\\s+frontier\\s*=\\s*listed\\.as_ref\\(\\)\\.map_or\\(Version\\(0\\),\\s*\\|root\\|\\s*root\\.frontier\\);\\s*let\\s+log\\s*=\\s*databases\\.take_over\\(database\\)\\.await\\?;\\s*let\\s+frames\\s*=\\s*own_tail\\(log\\.as_ref\\(\\),\\s*shard,\\s*frontier,\\s*Version\\(u64::MAX\\)\\)\\.await\\?;\\s*let\\s+globals\\s*=\\s*super::topology::global_records\\(sharded\\.log\\.as_ref\\(\\),\\s*frontier,\\s*globals_through\\)\\.await\\?;",
         "the woken writer replays its stream with the global records, and home learns the replayed head": "writer\\.replay_stream\\(&frames,\\s*globals,\\s*globals_through\\)\\.await\\?;\\s*home\\.raise_time\\(writer\\.head\\(\\)\\.cut\\(\\)\\.system_time\\);\\s*home\\.raise_commit_ts\\(writer\\.head\\(\\)\\.meta\\.census_fold\\(\\)\\.moment_time\\(\\)\\);\\s*home\\.resumed_own\\(shard,\\s*writer\\.stream_through\\(\\)\\);",
         "a woken root above Stream is the own log's and one at or below it is home's log's": "if\\s+let\\s+Some\\(root\\)\\s*=\\s*listed\\.as_ref\\(\\)\\.filter\\(\\|root\\|\\s*root\\.frontier\\s*>\\s*since\\)\\s*\\{\\s*sharded\\.gate_of\\(shard\\)\\.rooted\\(root\\);\\s*\\}",
         "the wake ends with home's beacon": "home\\.beacon\\(\\)\\.await\\s*\\}",
@@ -22,7 +22,7 @@
         "rust/crates/writer/src/multi/shard/own_log.rs"
       ],
       "require": {
-        "the tail across reads home's log through Stream and the own log above it, by version": "let\\s+mut\\s+frames\\s*=\\s*if\\s+after\\s*<\\s*since\\s*\\{\\s*home_log\\.tail\\(shard,\\s*after,\\s*through\\.min\\(since\\)\\)\\.await\\?\\s*\\}\\s*else\\s*\\{\\s*Vec::new\\(\\)\\s*\\};\\s*if\\s+through\\s*>\\s*since\\s*\\{\\s*frames\\.extend\\(own_log\\.stream_end\\(shard,\\s*after\\.max\\(since\\)\\)\\.await\\?\\.into_iter\\(\\)\\.filter\\(\\|frame\\|\\s*frame\\.version\\s*<=\\s*through\\)\\);\\s*\\}\\s*Ok\\(frames\\)"
+        "an own tail reads the stream's frames above a version through another, by version": "log\\.stream_end\\(shard,\\s*after\\)\\.await\\?\\.into_iter\\(\\)\\.filter\\(\\|frame\\|\\s*frame\\.version\\s*<=\\s*through\\)\\.collect\\(\\)"
       }
     },
     {

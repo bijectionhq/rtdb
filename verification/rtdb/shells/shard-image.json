@@ -39,15 +39,6 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/exact.rs"
-      ],
-      "require": {
-        "plan_exact plans every shard's part from its read root and its stream above that root's frontier": "shards\\.iter\\(\\)\\.map\\(\\|\\&shard\\|\\s+\\{\\s*if\\s+shard\\s+==\\s+ShardId::HOME\\s+\\{\\s*if\\s+home_frontier\\s+>\\s+v\\s+\\{\\s*return\\s+Err\\(missing\\(shard,\\s+v\\)\\);\\s*\\}\\s*return\\s+Ok\\(ExactShard\\s+\\{\\s+shard,\\s+root:\\s+None,\\s+frontier:\\s+home_frontier,\\s+suffix:\\s+suffix\\(shard,\\s+home_frontier\\)\\s+\\}\\);\\s*\\}\\s*let\\s+root\\s+=\\s+exact_read_root\\(candidates\\.iter\\(\\)\\.filter\\(\\|root\\|\\s+root\\.shard\\s+==\\s+shard\\),\\s+v\\)\\.ok_or_else\\(\\|\\|\\s+missing\\(shard,\\s+v\\)\\)\\?;\\s*Ok\\(ExactShard\\s+\\{\\s+shard,\\s+root:\\s+Some\\(root\\.clone\\(\\)\\),\\s+frontier:\\s+root\\.frontier,\\s+suffix:\\s+suffix\\(shard,\\s+root\\.frontier\\)\\s+\\}\\)",
-        "a part's suffix is its streams' frames in (frontier, v]": "\\.flat_map\\(\\|stream\\|\\s+stream\\.frames_in\\(frontier,\\s+v\\)\\.iter\\(\\)\\.copied\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {

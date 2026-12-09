@@ -20,7 +20,6 @@ use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, coor
 use super::*;
 
 mod cross;
-mod exact;
 mod executor;
 mod lost_global;
 mod reads;
@@ -50,7 +49,7 @@ async fn a_witnessed_floor_below_the_last_grant_never_runs_granted_time_backward
     let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(seen.load(Ordering::SeqCst)))));
     let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
         DbHead::genesis([1; 16]));
-    let database = Database { home, log, store: rtdb_unit_store::memory::writer() };
+    let database = Database::over(home, log);
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let unfloored = Ask { floor: Timestamp::MIN, time: TimeReq::Observed(Timestamp::MIN.0), global: false };
     let unfloored_ask = |shard: ShardId, epoch: u64| GrantAsk { asks: vec![unfloored], ..ask(shard, epoch, HOME_EPOCH) };
@@ -80,16 +79,55 @@ async fn a_witnessed_floor_below_the_last_grant_never_runs_granted_time_backward
     assert!(time(&slot) > time(&third), "nor through a cross-shard slot's grant");
 }
 
+/// A database of N shards over in-memory logs (SHARD-v2 §2): home's log holds home's stream alone, and each shard other
+/// than home writes its own in-memory database, born when its writer first asks for its port.
 struct Database {
     home: Arc<Home>,
+    /// Home's log.
     log: Arc<MemoryHomeLog>,
     store: Arc<UnitStore>,
+    /// The shards' own databases.
+    databases: Arc<MemoryShardDatabases>,
+    /// The port of each shard other than home that wrote already.
+    ports: std::sync::Mutex<std::collections::BTreeMap<ShardId, Arc<OwnLogPort>>>,
 }
+
+/// The id of the own database of `shard` in a [`Database`].
+fn shard_database(shard: ShardId) -> uuid::Uuid { uuid::Uuid::from_u128(0x7_0000 + u128::from(shard.0)) }
 
 impl Database {
     fn new() -> Self {
         let (home, log) = in_memory_home(HOME_EPOCH, DbHead::genesis([1; 16]));
-        Self { home, log, store: rtdb_unit_store::memory::writer() }
+        Self::over(home, log)
+    }
+
+    /// A database whose home is `home` over `log`, with no shard database yet.
+    fn over(home: Arc<Home>, log: Arc<MemoryHomeLog>) -> Self {
+        Self {
+            home, log, store: rtdb_unit_store::memory::writer(), databases: Arc::new(MemoryShardDatabases::new()),
+            ports: std::sync::Mutex::new(std::collections::BTreeMap::new()),
+        }
+    }
+
+    /// The port of `shard`: home's own for home, and for any other shard its port over its own in-memory database, which
+    /// home creates on the first call (`Prepare`, a version lease, `Stream`) once `shard` is placed.
+    async fn port(&self, shard: ShardId) -> Arc<dyn ShardPort> {
+        if shard == ShardId::HOME {
+            return Arc::clone(&self.home) as Arc<dyn ShardPort>;
+        }
+        if let Some(port) = self.ports.lock().unwrap_or_else(|error| error.into_inner()).get(&shard) {
+            return Arc::clone(port) as Arc<dyn ShardPort>;
+        }
+        let port = Arc::new(super::own_log::stream_to_own(
+            &self.home, shard, Arc::clone(&self.databases) as Arc<dyn ShardDatabases>, shard_database(shard),
+        ).await.unwrap());
+        self.ports.lock().unwrap_or_else(|error| error.into_inner()).insert(shard, Arc::clone(&port));
+        port as Arc<dyn ShardPort>
+    }
+
+    /// Every frame `shard`'s own database holds, at its log position; empty before the shard's first port.
+    fn own_frames(&self, shard: ShardId) -> Vec<(logkeeper_contract::Lsn, LoggedFrame)> {
+        self.databases.frames(shard_database(shard)).unwrap_or_default()
     }
 
     /// A database whose home log's keepers witness every append at `witness`.
@@ -97,7 +135,7 @@ impl Database {
         let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(witness))));
         let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
             DbHead::genesis([1; 16]));
-        Self { home, log, store: rtdb_unit_store::memory::writer() }
+        Self::over(home, log)
     }
 
     /// Persists an empty census fold at `cap` for every shard in `shards` so test-constructed global records validate.
@@ -111,14 +149,17 @@ impl Database {
         shards.iter().map(|&shard| PersistedCensus { shard, digest }).collect()
     }
 
-    /// A writer for `shard` under `epoch`, over an empty head, caught up on what home forwards it.
+    /// A writer for `shard` under `epoch`, over an empty head, caught up on what home forwards it, appending through
+    /// [`Database::port`].
     async fn writer(&self, shard: ShardId, epoch: u64) -> ShardWriter {
-        self.writer_on(shard, epoch, Arc::clone(&self.home) as Arc<dyn ShardPort>).await
+        let port = self.port(shard).await;
+        self.writer_on(shard, epoch, port).await
     }
 
     /// A writer for `shard` under `epoch` whose ordering time comes from home's witness (as in production).
     async fn writer_witnessed(&self, shard: ShardId, epoch: u64) -> ShardWriter {
-        self.writer_with_clock(shard, epoch, Arc::clone(&self.home) as Arc<dyn ShardPort>, Arc::new(NoClaims), Timestamp::MIN).await
+        let port = self.port(shard).await;
+        self.writer_with_clock(shard, epoch, port, Arc::new(NoClaims), Timestamp::MIN).await
     }
 
     /// A writer for `shard` under `epoch` over an empty head, reaching home through `port`.

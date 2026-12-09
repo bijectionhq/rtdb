@@ -79,7 +79,7 @@ impl super::super::WriterCore {
     /// The assigned follower's merge of this database's streams across the logs they live in (SHARD-v1 §4, V5, §9
     /// "Moving a shard to stage 2"), from above `after`: home's stream and every stream still in home's log read from
     /// home's log, and each stream that moved to its own database read across home's log through its `Stream` and its
-    /// own log above ([`super::tail_across`]), through a reader seat on it ([`super::ShardDatabases::reader`]). Each
+    /// own log, through a reader seat on it ([`super::ShardDatabases::reader`]). Each
     /// stream is proven complete by its own frames or by a `Place` that bumped its epoch ([`fences`]); a version lease's
     /// void counts as such a fence through the new home's beacon, a frame of every moved stream above the old lease, so
     /// it needs no record of its own. In stage 1 every stream is read from home's log, and at N = 1 home's alone.
@@ -109,13 +109,10 @@ impl super::super::WriterCore {
         let shards: Vec<ShardId> = placement.shards()
             .filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty()).collect();
         for shard in shards {
-            let frames = match placement.stream_of(shard) {
-                Some(own) => {
-                    let reader = databases.reader(own.database()).await?;
-                    super::tail_across(&log, reader.as_ref(), shard, Version(own.since), after, everything).await?
-                }
-                None => log.tail(shard, after, everything).await?,
-            };
+            let own = placement.stream_of(shard)
+                .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A placed shard's stream lives in a database of its own"))?;
+            let reader = databases.reader(own.database()).await?;
+            let frames = super::own_tail(reader.as_ref(), shard, after, everything).await?;
             reads.push(StreamRead { shard, frames, fenced_through: fenced.get(&shard).copied().unwrap_or(Version(0)) });
         }
         merge_streams(&reads, after)

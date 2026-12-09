@@ -22,7 +22,7 @@
         "home takes a lease only once its record committed in home's log": "if\\s*let\\s*ShardRecord::VersionLease\\s*\\{\\s*through_version,\\s*through_micros\\s*\\}\\s*=\\s*stage_2\\s*\\{\\s*self\\.own\\.leased\\(Version\\(\\*through_version\\),\\s*Timestamp\\(\\*through_micros\\)\\);",
         "a home over a lease takes every own-log shard as unknown through it": "let\\s*unknown_through\\s*=\\s*match\\s*lease\\s*\\{\\s*Some\\(lease\\)\\s*=>\\s*meta\\.shard_placement\\(\\)\\.own_streams\\(\\)\\.map\\(\\|\\(shard,\\s*_\\)\\|\\s*\\(shard,\\s*Version\\(lease\\.through_version\\)\\)\\)\\.collect\\(\\),",
         "a batch is admitted only above the last version of its stream": "if\\s*previous\\.is_some_and\\(\\|previous\\|\\s*frame\\.version\\s*<=\\s*previous\\)\\s*\\{\\s*return\\s*Err\\(stale\\(\"The\\s*frame's\\s*version\\s*is\\s*not\\s*above\\s*the\\s*last\\s*one\\s*appended\\s*for\\s*its\\s*stream\"\\)\\);",
-        "home's log admits no frame of a moved shard above its Stream": "Some\\(own\\)\\s*if\\s*batch\\.frames\\.iter\\(\\)\\.any\\(\\|frame\\|\\s*frame\\.version\\.0\\s*>\\s*own\\.since\\)\\s*=>\\s*\\{\\s*Err\\(stale\\(\"The\\s*shard's\\s*stream\\s*lives\\s*in\\s*its\\s*own\\s*database\\s*above\\s*this\\s*version\"\\)\\)"
+        "home's log admits no frame of a shard other than home": "if\\s*batch\\.shard\\s*!=\\s*ShardId::HOME\\s*\\{\\s*return\\s*Err\\(stale\\(\\\"A\\s*shard\\s*other\\s*than\\s*home\\s*appends\\s*to\\s*its\\s*own\\s*database,\\s*never\\s*to\\s*home's\\s*log\\\"\\)\\);\\s*\\}"
       }
     }
   ]

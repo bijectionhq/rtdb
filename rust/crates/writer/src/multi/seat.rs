@@ -54,9 +54,6 @@ pub(super) struct WriterState {
     pub(super) assigned_follower: std::sync::Weak<()>,
     /// The cold root a read-only seat opened from, used when handing a [`rtdb_tx::follower::Follower`] to a `Replica`.
     pub(super) opening_root: Option<ColdRoot>,
-    /// The assigned follower's replay of each shard other than home (SHARD-v1 §4), folded from home's multiplexed log
-    /// beside home's own and advanced with it; empty at one shard.
-    pub(super) follower_shards: std::collections::BTreeMap<rtdb_format::log_record::shard::ShardId, rtdb_tx::replay::Committed>,
     /// What the writer this database opens admits under its suspension register ([`super::suspension`]).
     pub(super) admission: AdmissionState,
     /// Control-plane grant handed at `open_writer_with_grant` and narrowed via `restrict` (Pass C §3.4).
@@ -81,7 +78,6 @@ impl WriterState {
             fresh: None,
             assigned_follower: std::sync::Weak::new(),
             opening_root: None,
-            follower_shards: std::collections::BTreeMap::new(),
             admission: AdmissionState::default(),
             grant: super::SeatGrant::default(),
             equivocation: None,
@@ -220,7 +216,7 @@ impl SeatLifecycle<'_> {
             None => root.decode()?,
         };
         database.seat.opening_root = Some(root.clone());
-        // A root of roots, or a placement naming a shard's own database, opens home's multiplexed log (`from_cold`).
+        // A root of roots, or a placement naming a shard's own database, opens home's log with its versions read from its headers (`from_cold`).
         let state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
         database.install_committed(state);
         database.seat_lifecycle().read_fresh(rtdb_log::FreshProbe::new(log));

@@ -1653,7 +1653,7 @@ class ShellTests(unittest.TestCase):
             ("the runtime's home resumes above the newest stream head at its head's time, and not at one shard",
              "HomeResume::after(last, Some(durable.head().cut().system_time))", "HomeResume::after(last, None)"),
             ("the runtime's home resumes above the newest stream head at its head's time, and not at one shard",
-             "let last = match streams.values().copied().max() {", "let last = match streams.values().copied().min() {"),
+             "let last = match home_stream {", "let last = match None::<Version> {"),
             ("a home resumed below the home epoch its log names is refused",
              "if home_epoch.0 < resume.home_epoch {", "if false {"),
             ("a reseated home runs above the old home's epoch and every epoch the log names",
@@ -1662,8 +1662,10 @@ class ShellTests(unittest.TestCase):
              "home_epoch == home && if shard == ShardId::HOME {", "if shard == ShardId::HOME {"),
             ("of_frames folds home's Place records in version order",
              "        home_frames.sort_by_key(|(version, ..)| *version);\n", ""),
-            ("of_frames takes the highest version, time and home epoch its log names",
-             "resume.home_epoch = resume.home_epoch.max(home_epoch);", "resume.home_epoch = home_epoch;"),
+            ("of_frames takes the highest version and time its log names",
+             "resume.last = resume.last.max(version);", "resume.last = version;"),
+            ("home's log holds home's stream alone, and a frame of another stream is refused",
+             "if !matches!(frame.coordinates.stream, FrameStream::Home) {", "if false {"),
             ("a resumed home's time covers every adopted frame, a copied tail's included",
              "self.observe(&copied_record, &copied_sections)?;", "let _ = (copied_record, copied_sections);"),
             ("a resumed home's time covers every adopted frame, a copied tail's included",
@@ -2182,8 +2184,8 @@ class ShellTests(unittest.TestCase):
              'if false {\n        return Ok(Place::Home);'),
             (law17, 'frames.iter().filter(|frame| frame.version > applied)',
              'frames.iter().filter(|frame| frame.version >= applied)'),
-            (law17, 'log.tail(handoff.giver, frontier, handoff.place)',
-             'log.tail(handoff.giver, Version(0), handoff.place)'),
+            (law17, 'own_tail(giver_log, handoff.giver, frontier, handoff.place)',
+             'own_tail(giver_log, handoff.giver, Version(0), handoff.place)'),
             (law18, 'moved.iter().any(|range| range.holds(place)) || placement.owner(place).shard == self.shard',
              'moved.iter().any(|range| range.holds(place))'),
             (law19, 'i64::try_from(root.frontier.0)',
@@ -2342,10 +2344,10 @@ class ShellTests(unittest.TestCase):
         law8 = 'the receiver is under its own catalog id and the moved places'
         law9 = "the receiver adopts the giver's tail from the frontier"
         law10 = 'the receiver flushes, the giver flushes again, and home publishes the root of roots'
-        law11 = "a park takes every writer other than home's and every listed root"
-        law12 = "a park's givers are every shard other than home"
+        law11 = "a park merges each shard that writes its own database, and checks the database parks as one shard"
+        law12 = "a park's givers are every shard that writes its own database"
         law17 = 'a database of one shard builds no runtime'
-        law18 = 'home resumes after the newest version replay found on any stream'
+        law18 = 'home resumes after the newest version replay found on its stream'
         law19 = 'run routes to the shard writers only while a runtime runs'
         for law, original, replacement in (
             (law0, 'pub const REROUTES: usize = 2;',
@@ -2374,14 +2376,14 @@ class ShellTests(unittest.TestCase):
              '&handoff, &mut writer, handoff.place, self.limits.unpublished_bytes).await?;'),
             (law10, '        if giver != ShardId::HOME {\n            self.flush_shard(giver).await?;\n        }\n        self.publish().await?;\n        Ok(handoff)',
              '        self.publish().await?;\n        Ok(handoff)'),
-            (law11, 'std::mem::take(&mut self.roots).into_values().collect();',
-             'self.roots.values().cloned().collect();'),
-            (law12, 'let shards: Vec<ShardId> = self.writers.keys().copied().filter(|shard| *shard != ShardId::HOME).collect();\n        // A giver whose frames',
-             'let shards: Vec<ShardId> = self.writers.keys().copied().filter(|shard| *shard == ShardId(1)).collect();\n        // A giver whose frames'),
+            (law11, 'parks_as_one(&self.home, home_writer)?;',
+             'let _ = home_writer;'),
+            (law12, 'let shards: Vec<ShardId> = self.own_ports.keys().copied().collect();',
+             'let shards: Vec<ShardId> = self.own_ports.keys().copied().take(1).collect();'),
             (law17, 'if shards.get() == 1 {\n            return Err(Anomaly::unsupported(SHARD_UNSUPPORTED,',
              'if shards.get() == 0 {\n            return Err(Anomaly::unsupported(SHARD_UNSUPPORTED,'),
-            (law18, 'streams.values().copied().max()',
-             'streams.get(&ShardId::HOME).copied()'),
+            (law18, 'let last = match home_stream {',
+             'let last = match None::<Version> {'),
             (law19, 'let submission = if database.sharded.is_some() {',
              'let submission = if true {'),
         ):
@@ -2452,9 +2454,10 @@ class ShellTests(unittest.TestCase):
         published = ("        let root = self.flush.publish_roots(home_writer, roots).await?;\n"
                      "        self.gate_of(ShardId::HOME).rooted_at(root.through);\n        self.trim_own().await;\n")
         for law, original, replacement in (
-            (wake, "tail_across(sharded.log.as_ref(), log.as_ref(), shard, since, frontier, Version(u64::MAX))",
-             "tail_across(sharded.log.as_ref(), log.as_ref(), shard, since, "
-             "listed.as_ref().map_or(Version(0), |root| Version(root.through.0)), Version(u64::MAX))"),
+            (wake, "own_tail(log.as_ref(), shard, frontier, Version(u64::MAX))",
+             "own_tail(log.as_ref(), shard, listed.as_ref().map_or(Version(0), |root| Version(root.through.0)), Version(u64::MAX))"),
+            ("an own tail reads the stream's frames above a version through another, by version",
+             "frame.version <= through).collect()", "frame.version >= through).collect()"),
             (wake, "let log = databases.take_over(database).await?;", "let log = databases.open(database).await?;"),
             ("the woken writer replays its stream with the global records, and home learns the replayed head",
              "            home.resumed_own(shard, writer.stream_through());\n", ""),
@@ -2884,14 +2887,14 @@ class ShellTests(unittest.TestCase):
             ("a home over a lease takes every own-log shard as unknown through it",
              "(shard, Version(lease.through_version))", "(shard, Version(0))"),
             ("a batch is admitted only above the last version of its stream", "frame.version <= previous", "frame.version < previous"),
-            ("home's log admits no frame of a moved shard above its Stream",
-             "frame.version.0 > own.since", "false && frame.version.0 > own.since"),
+            ("home's log admits no frame of a shard other than home",
+             "if batch.shard != ShardId::HOME {", "if false {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_the_copied_adopted_tail_and_the_merge_back(self):
         shell = "copied-tail"
-        merge = "the merge back copies the frames it applies, read across home's log through Stream and its own log above, up to the Place"
+        merge = "the merge back copies the frames it applies, read from its own log, up to the Place"
         for law, original, replacement in (
             ("a copied Adopted folds only the giver frames at or below its Place, as a referenced one",
              "if held <= place {", "if true {"),
@@ -2907,8 +2910,8 @@ class ShellTests(unittest.TestCase):
             ("a unit test pins that decode_copied inverts copied_frame on records, beacons and sections entries",
              "assert_eq!(decode_copied(&bytes).unwrap(), (version, record, sections));",
              "let _ = decode_copied(&bytes);"),
-            (merge, "Version(own.since), giver.head().catalog().frontier()",
-             "giver.head().catalog().frontier(), giver.head().catalog().frontier()"),
+            (merge, "giver.head().catalog().frontier(), handoff.place",
+             "Version(0), handoff.place"),
             ("the giver's database is disposed of only after its Adopted and Stream nil are durable",
              "    home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;\n"
              "    databases.dispose(port.database()).await?;",
@@ -3008,7 +3011,7 @@ class ShellTests(unittest.TestCase):
             (marks, caught, "let floor = (self.clock)();"),
             ("every idle lane covers its stream once per IDLE_MARK", "cover(&mut writer).await;\n                continue;", "continue;"),
             ("a follower folds every shard through the same log prefix its stream heads are read from",
-             "retention, end, Some(previous)", "retention, previous.head, Some(previous)"),
+             "self.shard_head_through(&home, end, shard, through)", "self.shard_head_through(&home, end, shard, Version(0))"),
             ("a follower part is complete through its own fold or its stream's last version, and a read across shards through the lowest",
              "map(FollowerPart::complete_through).min()", "map(FollowerPart::complete_through).max()"),
         ):
@@ -3094,14 +3097,15 @@ class ShellTests(unittest.TestCase):
              "let owner = placement.owner(request.anchor);\n        if false {"),
             ("a receiver adopts once, and only once the giver is complete through the Place",
              adopt_guard, adopt_guard.replace("if !home.complete_through(handoff.giver, handoff.place) {", "if false {")),
-            ("the receiver takes the giver's frames in (frontier, Place] with home's global records and references them",
-             "global_records(log, frontier.max(applied), handoff.place).await?", "Vec::new()"),
+            ("the receiver takes the giver's frames in (frontier, Place] with home's global records and copies them",
+             "global_records(home_log, frontier.max(applied), handoff.place).await?", "Vec::new()"),
+            ("a merge takes the tail only once the giver is complete through the Place",
+             "if !home.complete_through(shard, handoff.place) {", "if false {"),
             ("a tail holding a transaction at or below the head is refused before anything is applied",
              "frame.version <= applied && holds_transaction(&frame.sections)", "false"),
             ("Adopted is appended once per Place",
              "        if self.adopted(place) {\n            return Ok(None);\n        }\n        let floor",
              "        let floor"),
-            ("the reference spans the Place and every frame of the tail", "first.min(place.0)", "first"),
             ("a shard ends only once it owns no place", " || !giver.places().is_empty()", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -3351,8 +3355,6 @@ class ShellTests(unittest.TestCase):
              "AnomalyCategory::Unavailable, \"rtdb/shard-image-incomplete\", \"Home's"),
             ("home's flush judges its image against the beacon, Busy when incomplete, before its root is written",
              HOME_IMAGE_CHECK + HOME_ROOT_WRITTEN, HOME_ROOT_WRITTEN + "\n" + HOME_IMAGE_CHECK),
-            ("plan_exact plans every shard's part from its read root and its stream above that root's frontier",
-             "shards.iter().map(|&shard| {", "shards.iter().skip(1).map(|&shard| {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

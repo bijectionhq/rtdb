@@ -35,14 +35,6 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/topology.rs"
-      ],
-      "require": {
-        "adopt takes the giver's frames above its root through the Place, and drops what the receiver's head holds": "let\\s+frames\\s*=\\s*log\\.tail\\(handoff\\.giver,\\s*frontier,\\s*handoff\\.place\\)\\.await\\?;\\s*let\\s+applied\\s*=\\s*receiver\\.applied_through\\(\\);\\s*let\\s+unapplied:\\s*Vec<CommittedFrame>\\s*=\\s*frames\\.iter\\(\\)\\.filter\\(\\|frame\\|\\s*frame\\.version\\s*>\\s*applied\\)\\.cloned\\(\\)\\.collect\\(\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/multi/shard/writer/adoption.rs"
       ],
       "require": {
@@ -55,6 +47,14 @@
       ],
       "require": {
         "a shard root's head opens its cut at the root's frontier": "let\\s+tx_id\\s*=\\s*i64::try_from\\(root\\.frontier\\.0\\)\\.map\\(TxId\\)[\\s\\S]{0,200}?let\\s+flushed\\s*=\\s*TransactionKey\\s*\\{\\s*tx_id,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/own_log.rs"
+      ],
+      "require": {
+        "adopt takes the giver's frames above its root through the Place, and drops what the receiver's head holds": "let\\s+frames\\s*=\\s*own_tail\\(giver_log,\\s*handoff\\.giver,\\s*frontier,\\s*handoff\\.place\\)\\.await\\?;\\s*let\\s+tail\\s*=\\s*copied_within\\(\\&frames,\\s*unpublished\\)\\?;\\s*let\\s+applied\\s*=\\s*receiver\\.applied_through\\(\\);\\s*let\\s+unapplied:\\s*Vec<CommittedFrame>\\s*=\\s*frames\\.iter\\(\\)\\.filter\\(\\|frame\\|\\s*frame\\.version\\s*>\\s*applied\\)\\.cloned\\(\\)\\.collect\\(\\);"
       }
     }
   ]

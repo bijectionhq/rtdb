@@ -1,19 +1,16 @@
-//! Home in stage 1 (SHARD-v1 §0, §3, V6, V9): the sequencer for every shard, the global records, the placement map,
-//! and the one appender of home's log.
+//! Home (SHARD-v1 §0, §3, V6, V9, SHARD-v2 §2): the sequencer for every shard, the global records, the placement map,
+//! and the one appender of home's log, which holds home's own stream alone.
 //!
 //! Home is a Monitor Object: its state sits behind one lock that no `await` holds, and an append runs outside it. The
-//! submission that finds no append running leads one: it takes every queued submission, of every shard, checks each
-//! batch's epochs, and appends every accepted frame as one group, then answers each batch (group commit). Later
-//! submissions queue behind it and the leader drains them too.
+//! submission that finds no append running leads one: it takes every queued submission, checks each batch's epochs, and
+//! appends every accepted frame as one group, then answers each batch (group commit). Later submissions queue behind
+//! it and the leader drains them too.
 //!
-//! Home's log carries the shard streams in arrival order (§0, stage 1): versions strictly increase along each stream
-//! (V1), not along the log. A frame is appended when its `(shard, epoch)` and home epoch are current (V9) and its
-//! version lies above the last one appended for its stream; otherwise its batch is refused
-//! [`SHARD_STALE`](super::SHARD_STALE) and appends nothing. Arrival order across streams is free, so a slow shard's
-//! frame is never refused for another shard's later version, and a single-shard transaction never aborts (§3). A
-//! frame granted early and appended late lands above its version, so its header carries a negative offset (§11 F2).
-//! Within one group the frames are appended in version order, which keeps each stream's order and puts a fencing
-//! `Place` after every frame of the epoch it fences.
+//! Every other shard writes its own Logkeeper database ([`super::OwnLogPort`]): a batch of a shard other than home that
+//! reaches home's log is refused [`SHARD_STALE`](super::SHARD_STALE) and appends nothing (V10). A frame is appended
+//! when home's epoch is current (V9) and its version lies above the last one appended for home's stream (V1); otherwise
+//! its batch is refused and appends nothing. A frame granted early and appended late lands above its version, so its
+//! header carries a negative offset (§11 F2). Within one group the frames are appended in version order.
 //!
 //! Home's own stream has two submitters: home's writer and the global records home begins itself. Home's writer
 //! speculates past an uncommitted global record (V6), so its batch above one waits in home until that record is
@@ -31,9 +28,9 @@
 //! submission whose outcome its shard did not learn keeps its versions outstanding until the shard's next frame lands
 //! above them, or a fence.
 //!
-//! Stage 2 (`home/own.rs`): a shard whose stream lives in its own database appends its own frames; home admits each of
-//! its batches before the append and records what landed, grants it versions and times only below a version lease
-//! durable in home's log (V7), and delivers to its writer the frames it would append on its behalf in stage 1.
+//! `home/own.rs`: a shard's own frames are appended by its own writer; home admits each of its batches before the
+//! append and records what landed, grants it versions and times only below a version lease durable in home's log (V7),
+//! and delivers to its writer the frames home owes it.
 
 use std::{collections::{BTreeMap, BTreeSet}, future::Future, num::NonZeroU32, sync::{Arc, Mutex, Weak}};
 
@@ -294,19 +291,19 @@ impl Drop for PendingGlobal {
 /// global records of home's stream that a shard may not have applied yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HomeResume {
-    /// The highest version the log holds, of any stream.
+    /// The highest version the log holds.
     pub last: Version,
-    /// The highest system time a transaction of the log took, of any stream: every later grant's time lies above it.
+    /// The highest system time a transaction of the log took: every later grant's time lies above it.
     pub last_time: Option<Timestamp>,
     /// The highest keeper-witnessed commit timestamp a transaction of the log recorded.
     pub last_commit_ts: Timestamp,
-    /// The last version each stream holds; a stream it does not name holds none.
-    pub streams: BTreeMap<ShardId, Version>,
+    /// The last version home's stream holds; `None` for a stream that holds none.
+    pub stream: Option<Version>,
     /// The committed global records of home's stream, in version order, which home ships to every shard whose
     /// `globals_through` lies below them.
     pub globals: Vec<GlobalRecord>,
-    /// The highest home epoch a shard frame of the log names, 0 for none: a resuming home runs under a later one, or
-    /// this one where the same seat resumes.
+    /// The highest home epoch the log names, 0 for none: a resuming home runs under a later one, or this one where the
+    /// same seat resumes.
     pub home_epoch: u64,
     /// The cross-shard transactions the log leaves open, each decided and its endings owed (SHARD-v1 §6.6).
     pub(super) slots: SlotLedger,
@@ -316,33 +313,30 @@ impl HomeResume {
     /// A home over a log that holds nothing above `last`, whose last transaction took `last_time`.
     pub fn after(last: Version, last_time: Option<Timestamp>) -> Self {
         Self {
-            last, last_time, last_commit_ts: Timestamp::MIN, streams: BTreeMap::new(), globals: Vec::new(), home_epoch: 0,
+            last, last_time, last_commit_ts: Timestamp::MIN, stream: None, globals: Vec::new(), home_epoch: 0,
             slots: SlotLedger::default(),
         }
     }
 
     /// Where a home over `frames`, every frame of its log at its log position, resumes, and the placement map their
-    /// `Place` records leave over `meta`, applied in version order.
+    /// `Place` records leave over `meta`, applied in version order. Home's log holds home's stream alone (SHARD-v2 §2): a
+    /// frame of another stream is refused.
     pub fn of_frames(frames: &[(Lsn, LoggedFrame)], meta: DbHead) -> Result<(Self, DbHead)> {
         let mut resume = Self::after(Version(0), None);
         let mut home_frames = Vec::new();
         let mut cross = Vec::new();
         for (lsn, frame) in frames {
             let version = frame.version(*lsn)?;
-            resume.last = resume.last.max(version);
-            let shard = super::stream_shard(frame.coordinates.stream);
-            if let FrameStream::Shard { home_epoch, .. } = frame.coordinates.stream {
-                resume.home_epoch = resume.home_epoch.max(home_epoch);
+            if !matches!(frame.coordinates.stream, FrameStream::Home) {
+                return Err(Anomaly::fault("rtdb/transaction-order", "Home's log holds home's stream alone: another shard's frame lies in it"));
             }
-            let head = resume.streams.entry(shard).or_insert(version);
-            *head = (*head).max(version);
+            resume.last = resume.last.max(version);
+            resume.stream = Some(resume.stream.map_or(version, |head| head.max(version)));
             resume.observe(&frame.record, &frame.sections)?;
             if let Record::Shard(ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. }) = &frame.record {
-                cross.push((version, shard, frame.record.clone()));
+                cross.push((version, ShardId::HOME, frame.record.clone()));
             }
-            if shard == ShardId::HOME {
-                home_frames.push((version, frame.record.clone(), frame.sections.clone()));
-            }
+            home_frames.push((version, frame.record.clone(), frame.sections.clone()));
         }
         home_frames.sort_by_key(|(version, ..)| *version);
         let mut meta = meta;
@@ -470,7 +464,7 @@ impl Home {
     }
 
     fn open(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, meta: DbHead, resume: HomeResume) -> Arc<Self> {
-        let HomeResume { last, last_time, last_commit_ts, streams, globals, slots, .. } = resume;
+        let HomeResume { last, last_time, last_commit_ts, stream: home_stream, globals, slots, .. } = resume;
         // V7: a home over a log that holds a version lease resumes above both its bounds, since a shard writing its own
         // log may hold any version and time below them, and takes no such shard as complete through the old lease
         // until its stream holds a frame above it. It writes a lease of its own before granting any such shard.
@@ -498,7 +492,7 @@ impl Home {
                 content: last,
                 markers: BTreeSet::new(),
                 last_markers: BTreeMap::new(),
-                streams,
+                streams: home_stream.map(|version| (ShardId::HOME, version)).into_iter().collect(),
                 outstanding: BTreeMap::new(),
                 armed: BTreeSet::new(),
                 begun: BTreeSet::new(),
@@ -967,8 +961,8 @@ impl Home {
         let mut mailed = false;
         for behalf in state.slots.take_waiting() {
             match self.behalf_batch(state, behalf) {
-                // Stage 2: the participant's log is its own, which only its writer appends; its port delivers it.
-                Ok(Some(batch)) if state.meta.shard_placement().stream_of(batch.shard).is_some() => {
+                // A participant other than home writes its own log, which only its writer appends; its port delivers it.
+                Ok(Some(batch)) if batch.shard != ShardId::HOME => {
                     state.own.mail.entry(batch.shard).or_default().push(batch);
                     mailed = true;
                 }
@@ -1167,7 +1161,6 @@ impl Home {
                 };
                 let verdict = fence_verdict
                     .and_then(|()| Self::admit_batch(&state, group_meta.as_ref().unwrap_or(&state.meta), &batch))
-                    .and_then(|()| Self::in_home_log(group_meta.as_ref().unwrap_or(&state.meta), &batch))
                     .and_then(|()| admit_terms(&batch, lower))
                     // The cross-shard records (SHARD-v1 §6): a writer appends only its coordinator's `Settle`.
                     .and_then(|()| if on_behalf {
@@ -1361,17 +1354,6 @@ impl Home {
     fn resume_deferred(&self, resumed: bool) {
         if resumed {
             self.lock().requeue_deferred();
-        }
-    }
-
-    /// Stage 2: home's log holds no frame of a shard's stream above the `Stream` record that moved it to its own
-    /// database (SHARD-v1 §9); its writer appends those there ([`super::OwnLogPort`]).
-    fn in_home_log(meta: &DbHead, batch: &FrameBatch) -> Result<()> {
-        match meta.shard_placement().stream_of(batch.shard) {
-            Some(own) if batch.frames.iter().any(|frame| frame.version.0 > own.since) => {
-                Err(stale("The shard's stream lives in its own database above this version"))
-            }
-            _ => Ok(()),
         }
     }
 
@@ -1699,6 +1681,9 @@ impl ShardPort for Home {
     }
 
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
+        if batch.shard != ShardId::HOME {
+            return Err(stale("A shard other than home appends to its own database, never to home's log"));
+        }
         let (reply, answer) = oneshot::channel();
         let lead = {
             let mut state = self.lock();

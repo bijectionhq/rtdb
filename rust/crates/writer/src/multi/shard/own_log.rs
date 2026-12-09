@@ -1,13 +1,12 @@
-//! Stage 2's shard port (SHARD-v1 §0, §9, V7, §6.8): a shard whose stream lives in its own Logkeeper database appends
-//! its frames there itself, and asks home only to sequence and to admit them.
+//! The port of a shard other than home (SHARD-v2 §2, SHARD-v1 §0, §9, V7, §6.8): a shard's stream lives in its own
+//! Logkeeper database, which it appends its frames to itself, and it asks home only to sequence and to admit them.
 //!
-//! [`OwnLogPort`] is the [`ShardPort`] of such a shard. It asks home for grants as a stage-1 port does, but appends each
+//! [`OwnLogPort`] is the [`ShardPort`] of such a shard. It asks home for grants, and appends each
 //! batch to the shard's own log after home admitted it ([`Home::admit_own`]: epochs, grants, stream order) and reports
 //! what landed ([`Home::landed_own`]), so home stays the sequencer and the authority of completeness (V5). Before any
 //! append, grant or catch-up it appends the frames home owes the shard, in version order: a cross-shard participant's
-//! `Slot` and its ending, and a new home's beacon (V7). Those are the frames home appends on the participant's behalf
-//! in stage 1; here the participant's own log takes them, at the versions home chose, and their landing is the
-//! durability ack of §6.3 step 5.
+//! `Slot` and its ending, and a new home's beacon (V7). The participant's own log takes them, at the versions home
+//! chose, and their landing is the durability ack of §6.3 step 5.
 //!
 //! [`ShardDatabases`] creates, takes over and disposes of a shard's own database: born empty (`RootBasis::Empty`), a
 //! sibling of home's under the same keepers. Taking one over seats a new writer and fences every earlier one, so an
@@ -331,23 +330,8 @@ impl ShardPort for OwnLogPort {
     }
 }
 
-/// Test fixture: moves `shard`'s stream, which a test built on home's log, into its own database `database`: home appends
-/// `Prepare`, creates the database born empty, takes a version lease (V7), and appends `Stream`, above whose version
-/// the shard's frames go to the new log only. Answers the shard's port over it, which its writer reopens on.
-///
-/// The caller rests the shard's writer first, so no submission of it through home's log is in flight; one that comes
-/// after `Stream` is refused [`SHARD_STALE`](super::SHARD_STALE) and appends nothing. A crash between `Prepare` and
-/// `Stream` leaves a prepared database no stream names, which the next home disposes of.
-#[cfg(test)]
-pub(crate) async fn move_to_own(home: &Arc<Home>, shard: ShardId, databases: Arc<dyn ShardDatabases>, database: Uuid) -> Result<OwnLogPort> {
-    if shard == ShardId::HOME || home.placement().epoch(shard).is_none() {
-        return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, "Only a placed shard other than home moves to its own database"));
-    }
-    stream_to_own(home, shard, databases, database).await
-}
-
-/// Home's side of a move to stage 2 for `shard`, placed already or the receiver of a split still to come (SHARD-v1 §9
-/// split step 1): `Prepare`, the database created born empty, a version lease (V7), and `Stream`. Answers its port.
+/// Home's side of the birth of `shard`'s database, the receiver of a split (SHARD-v1 §9 split step 1, SHARD-v2 §2):
+/// `Prepare`, the database created born empty, a version lease (V7), and `Stream`. Answers its port.
 pub(super) async fn stream_to_own(home: &Arc<Home>, shard: ShardId, databases: Arc<dyn ShardDatabases>, database: Uuid) -> Result<OwnLogPort> {
     use rtdb_format::log_record::{Record, shard::ShardRecord};
     if shard == ShardId::HOME {
@@ -409,14 +393,14 @@ pub fn copied_within(frames: &[CommittedFrame], unpublished: u64) -> Result<rtdb
     Ok(tail)
 }
 
-/// The receiving side of a split into a new stage-2 shard (SHARD-v1 §9 steps 2 and 5, stage 2): once the giver is
-/// complete through the `Place`, `receiver`, whose port appends to its own log, takes over the giver's frames above
-/// `frontier` through the `Place`, read from the log they lie in ([`tail_across`] where the giver writes its own log),
-/// with home's global records over the same versions, and appends `Adopted` to its own log carrying them copied, at
-/// most `unpublished` bytes of them ([`copied_within`]): the receiver's log is not the giver's, so no reference into
-/// it would read. Idempotent, keyed by the `Place`'s version, as stage 1's [`super::adopt`] is.
+/// The receiving side of a split (SHARD-v1 §9 steps 2 and 5, SHARD-v2 §2): once the giver is complete through the
+/// `Place`, `receiver`, whose port appends to its own log, takes over the giver's frames above `frontier` through the
+/// `Place`, read from `giver_log`, the log the giver's stream lives in (its own database's, or home's where home gives),
+/// with home's global records over the same versions read from `home_log`, and appends `Adopted` to its own log
+/// carrying them copied, at most `unpublished` bytes of them ([`copied_within`]): the receiver's log is not the
+/// giver's, so no reference into it would read. Idempotent, keyed by the `Place`'s version.
 pub async fn adopt_own(
-    home: &Home, home_log: &dyn StreamTail, giver_log: Option<(&dyn HomeLog, Version)>, handoff: &super::Handoff,
+    home: &Home, home_log: &dyn StreamTail, giver_log: &dyn HomeLog, handoff: &super::Handoff,
     receiver: &mut ShardWriter, frontier: Version, unpublished: u64,
 ) -> Result<Option<Bound>> {
     if receiver.shard() != handoff.receiver {
@@ -429,10 +413,7 @@ pub async fn adopt_own(
         return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, GIVER_INCOMPLETE,
             "The giver holds a version below the Place it has not written; adopt once it is complete"));
     }
-    let frames = match giver_log {
-        Some((own, since)) => tail_across(home_log, own, handoff.giver, since, frontier, handoff.place).await?,
-        None => home_log.tail(handoff.giver, frontier, handoff.place).await?,
-    };
+    let frames = own_tail(giver_log, handoff.giver, frontier, handoff.place).await?;
     let tail = copied_within(&frames, unpublished)?;
     let applied = receiver.applied_through();
     let unapplied: Vec<CommittedFrame> = frames.iter().filter(|frame| frame.version > applied).cloned().collect();
@@ -447,27 +428,21 @@ pub async fn adopt_own(
     receiver.append_adopted(handoff.place, handoff.giver, None, tail).await
 }
 
-/// `shard`'s committed frames in `(after, through]` across the two logs its stream has lived in: home's log through
-/// its `Stream` at `since`, and its own log above it.
-pub async fn tail_across(
-    home_log: &dyn StreamTail, own_log: &dyn HomeLog, shard: ShardId, since: Version, after: Version, through: Version,
-) -> Result<Vec<CommittedFrame>> {
-    let mut frames = if after < since { home_log.tail(shard, after, through.min(since)).await? } else { Vec::new() };
-    if through > since {
-        frames.extend(own_log.stream_end(shard, after.max(since)).await?.into_iter().filter(|frame| frame.version <= through));
-    }
-    Ok(frames)
+/// `shard`'s committed frames in `(after, through]`, read from `log`, the log its stream lives in: its own database's,
+/// or home's for home (SHARD-v2 §2: no log holds another shard's stream).
+pub async fn own_tail(log: &dyn HomeLog, shard: ShardId, after: Version, through: Version) -> Result<Vec<CommittedFrame>> {
+    Ok(log.stream_end(shard, after).await?.into_iter().filter(|frame| frame.version <= through).collect())
 }
 
-/// Merges `giver`, a shard whose stream lives in its own database, into home (SHARD-v1 §8 in stage 2), which moves its
-/// stream back to home's log: home appends `Place{R_B -> H}`; once the giver is complete through it, home's writer
-/// takes over the giver's tail above its root, read across both logs, as a copied `Adopted`, and re-admits the giver's
-/// files; the giver ends, home appends `Stream{shard -> nil}`, and the giver's database is disposed of (TERM-v1).
+/// Merges `giver`, a shard whose stream lives in its own database, into home (SHARD-v1 §8, SHARD-v2 §2): home appends
+/// `Place{R_B -> H}`; once the giver is complete through it, home's writer takes over the giver's tail above its root,
+/// read from the giver's own log, as a copied `Adopted`, and re-admits the giver's files by `Place` with no copy of
+/// them; the giver ends, home appends `Stream{shard -> nil}`, and the giver's database is disposed of (TERM-v1).
 ///
 /// The giver flushes first where its tail is long: a copied tail carries at most `unpublished` bytes, `U`, past which it
-/// is refused [`SHARD_TAIL_OVER_U`] before anything is adopted, and a tail transaction at or below home's head is refused [`SHARD_TAIL_BELOW_HEAD`](super::SHARD_TAIL_BELOW_HEAD) as stage 1 refuses it.
+/// is refused [`SHARD_TAIL_OVER_U`] before anything is adopted, and a tail transaction at or below home's head is refused [`SHARD_TAIL_BELOW_HEAD`](super::SHARD_TAIL_BELOW_HEAD).
 pub async fn merge_own_into_home(
-    home: &Arc<Home>, home_log: &dyn StreamTail, port: &OwnLogPort, databases: &dyn ShardDatabases, mut giver: ShardWriter,
+    home: &Arc<Home>, port: &OwnLogPort, databases: &dyn ShardDatabases, mut giver: ShardWriter,
     home_writer: &mut ShardWriter, giver_root: Option<rtdb_fold_persisted::catalog::ShardRoot>, unpublished: u64,
 ) -> Result<Merged> {
     use rtdb_format::log_record::{Record, shard::ShardRecord};
@@ -475,7 +450,7 @@ pub async fn merge_own_into_home(
     let own = home.placement().stream_of(shard)
         .ok_or_else(|| Anomaly::incorrect(super::TOPOLOGY_INVALID, "The giver's stream lives in home's log"))?;
     if own.database() != port.database() || home_writer.shard() != ShardId::HOME {
-        return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, "A stage-2 merge moves a shard's own stream into home's"));
+        return Err(Anomaly::incorrect(super::TOPOLOGY_INVALID, "A merge moves a shard's own stream into home's"));
     }
     let handoff = give_back(home, &mut giver, home_writer).await?;
     if !home.complete_through(shard, handoff.place) {
@@ -485,7 +460,7 @@ pub async fn merge_own_into_home(
     let adopted = if home_writer.adopted(handoff.place) {
         None
     } else {
-        let frames = tail_across(home_log, port.log().as_ref(), shard, Version(own.since), giver.head().catalog().frontier(), handoff.place).await?;
+        let frames = own_tail(port.log().as_ref(), shard, giver.head().catalog().frontier(), handoff.place).await?;
         let tail = copied_within(&frames, unpublished)?;
         let before = home_writer.head().meta.census_fold().clone();
         home_writer.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await?;

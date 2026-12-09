@@ -29,7 +29,7 @@
         "rust/crates/writer/src/multi.rs"
       ],
       "require": {
-        "a follower folds every shard through the same log prefix its stream heads are read from": "let\\s*\\(end,\\s*home\\)\\s*=\\s*\\(state\\.head,\\s*state\\.transactions\\.head\\(\\)\\.clone\\(\\)\\);\\s*//[\\s\\S]*?let\\s*streamed:\\s*std::collections::BTreeMap<u32,\\s*Version>\\s*=\\s*state\\.streams\\.heads\\(\\)\\.collect\\(\\);[\\s\\S]*?Some\\(previous\\)\\s*=>\\s*Committed::read_through\\(\\&self\\.db_log,\\s*\\&self\\.catalogs,\\s*retention,\\s*end,\\s*Some\\(previous\\)\\)\\.await,\\s*None\\s*=>\\s*Committed::open_shard\\(\\&self\\.db_log,\\s*\\&self\\.catalogs,\\s*retention,\\s*end,\\s*\\&home,\\s*shard\\)\\.await,[\\s\\S]*?Ok\\(_\\)\\s*=>\\s*Committed::open_shard\\(\\&self\\.db_log,\\s*\\&self\\.catalogs,\\s*retention,\\s*end,\\s*\\&home,\\s*shard\\)\\.await"
+        "a follower folds every shard through the same log prefix its stream heads are read from": "let\\s*\\(end,\\s*home\\)\\s*=\\s*\\(state\\.head,\\s*state\\.transactions\\.head\\(\\)\\.clone\\(\\)\\);\\s*let\\s*through\\s*=\\s*state\\.stream\\.version\\(end\\)\\?;[\\s\\S]*?self\\.shard_head_through\\(\\&home,\\s*end,\\s*shard,\\s*through\\)\\.await\\?;"
       }
     },
     {

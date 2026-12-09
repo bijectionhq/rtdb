@@ -1,14 +1,16 @@
-//! The stage-1 shard runtime (SHARD-v1 §0, §3, V6, V9): N shard writers inside one database, in one process, behind a
-//! port that can go over the network later.
+//! The shard runtime (SHARD-v1 §0, §3, V6, V9, SHARD-v2 §2): N shard writers in one process, each over its own Logkeeper
+//! database, behind a port that can go over the network later.
 //!
 //! - [`Home`] is shard 0. It owns `HOME` and every global record, grants versions and times to every shard, keeps the
-//!   placement map, and is the one appender of home's log ([`HomeLog`]). It forwards each shard its own committed
-//!   frames and the global records, so no shard writer tails the whole log.
+//!   placement map, and is the one appender of home's log ([`HomeLog`]), which holds home's own stream alone. It
+//!   forwards each shard the global records, so no shard writer tails the whole log.
 //! - A [`ShardWriter`] owns a set of places, its own live index and its own `U`, and runs today's pipeline at the
-//!   versions and times home grants it, through a [`ShardPort`].
+//!   versions and times home grants it, through a [`ShardPort`]. Every shard other than home appends to its own
+//!   database ([`OwnLogPort`]); home never appends another shard's frame.
 //! - The topology moves places between shards with home's `Place` and the receiver's `Adopted`: a [`split`] gives
-//!   places to a new shard, a merge ([`merge_into_home`]) gives them back, and a park merges every shard into home
-//!   first ([`merge_for_park`]). A fork is taken from every shard's root and born at one shard ([`roots_for_fork`],
+//!   places to a new shard whose database it creates, a merge ([`merge_own_into_home`]) folds a shard's database into
+//!   home's by its `Place` and disposes of it, and a park merges every shard into home first
+//!   ([`Sharded::merge_for_park`]). A fork is taken from every shard's root and born at one shard ([`roots_for_fork`],
 //!   [`child_catalog`]), and a restore is home's global `Restored` ([`restore`]).
 //! - Each shard, home included, flushes once its own frames above its root exceed `U` ([`UnpublishedGate`]); no log is
 //!   shared, so no shard's traffic enters another's count (SHARD-v2 §2, V10).
@@ -21,7 +23,8 @@
 //!   shard writer runs as its own task, the pipeline routes each transaction to the queue of the writer that owns its
 //!   anchor place, and a flush, a park, a split, a merge, a failover, a fork or a restore runs over the writers at rest.
 //!
-//! At N = 1 nothing here runs: the database's writer grants itself in process through the same `Sequencer`
+//! A shard's grant waits on home, never on the pipeline or on another shard's task, so nothing here waits on itself. At
+//! N = 1 nothing here runs: the database's writer grants itself in process through the same `Sequencer`
 //! (`writer/src/multi/sequencer.rs`) with no gate, writes no `Place`, and its log holds one stream.
 
 mod catalog_flush;
@@ -51,11 +54,9 @@ mod tests;
 use std::sync::Arc;
 
 pub use home::{Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, PendingGlobal, SHARD_LEASE_DUE};
-#[cfg(test)]
-pub(crate) use own_log::move_to_own;
 pub use own_log::{
     MemoryShardDatabases, OwnLogPort, SHARD_TAIL_OVER_U, ShardDatabases, adopt_own, copied, copied_within, dispose_prepared, fail_over_own,
-    merge_own_into_home, tail_across,
+    merge_own_into_home, own_tail,
 };
 pub use own_db::LogShardDatabases;
 pub use home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
@@ -68,7 +69,7 @@ pub use slots::SlotEnd;
 pub use stream_merge::{FollowerMerge, StreamRead, fences, merge_streams};
 pub use catalog_flush::CatalogFlush;
 pub use claims::{ClaimOpener, SHARD_CROSS_SHARD, TokenClaims};
-pub use exact::{ExactShard, SHARD_EXACT_ROOT_MISSING, exact_suffix, fold_exact, plan_exact};
+pub use exact::{SHARD_EXACT_ROOT_MISSING, fold_exact};
 pub use flush::{ShardFlush, Unpublished, UnpublishedGate};
 pub use fork::{FORK_UNFLUSHED, child_catalog, restore, roots_for_fork, shards_to_flush};
 pub use read::{
@@ -79,10 +80,9 @@ pub use runtime::ShardRuntime;
 pub use lane::REROUTES;
 pub(crate) use lane::Reply as ShardReply;
 pub use sharded::{PlacementPolicy, ProposedSplit, Sharded};
-pub use park::merge_for_park;
+pub use park::parks_as_one;
 pub use topology::{
-    FailedOver, GIVER_INCOMPLETE, Handoff, Merged, StreamTail, TOPOLOGY_INVALID, adopt, fail_over, give_back, merge_into_home, retire,
-    split, stream_shard, successor_node, take_back,
+    FailedOver, GIVER_INCOMPLETE, Handoff, Merged, StreamTail, TOPOLOGY_INVALID, give_back, retire, split, stream_shard, successor_node,
 };
 pub use writer::{PeerReads, SHARD_TAIL_BELOW_HEAD, ShardRequest, ShardWriter, ShardWriterParts};
 
@@ -93,17 +93,17 @@ use rtdb_log::frame_header::FrameCoordinates;
 use rtdb_value::{error::Result, coord::Version};
 
 /// Home over a log held in memory, for an in-process database of N shards that never split before: its stream offset
-/// is 0, its log starts at position 1, and its placement map starts from `meta`'s. The N-shard model builds on it.
+/// is 0, its log starts at position 1, and its placement map starts from `meta`'s. The N-shard tests build on it.
 pub fn in_memory_home(home_epoch: WriterEpoch, meta: DbHead) -> (Arc<Home>, Arc<MemoryHomeLog>) {
     let log = Arc::new(MemoryHomeLog::starting_at(Lsn(1)));
     let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, FrameCoordinates::default(), home_epoch, Version(0), meta);
     (home, log)
 }
 
-/// Home reseated over `log`, the log `previous` appended in memory, after `previous` died (SHARD-v1 §9 "Home dies",
-/// stage 1): under the next home epoch, so every grant and frame of the old home is refused (V9), resuming above the
-/// maximum `(v, t)` the log holds, each stream after its last version, with the placement map its `Place` records leave
-/// over `meta` and the global records of its stream (V6).
+/// Home reseated over `log`, the log `previous` appended in memory, after `previous` died (SHARD-v1 §9 "Home dies"):
+/// under the next home epoch, so every grant and frame of the old home is refused (V9), resuming above the maximum
+/// `(v, t)` the log holds, with the placement map its `Place` records leave over `meta` and the global records of its
+/// stream (V6).
 pub fn reseat_in_memory_home(previous: &Home, log: &Arc<MemoryHomeLog>, meta: DbHead) -> Result<Arc<Home>> {
     let (resume, meta) = HomeResume::of_frames(&log.frames(), meta)?;
     let epoch = WriterEpoch(previous.home_epoch().0.max(resume.home_epoch).saturating_add(1));

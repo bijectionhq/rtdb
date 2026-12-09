@@ -1,8 +1,9 @@
-//! The stage-1 shard runtime of a database whose node is configured with more than one shard (SHARD-v1 §0, §3):
-//! [`WriterCore::shard_runtime`] hands the seated writer's log to [`Home`], which appends for every shard from then
-//! on. A database of one shard (`MultiOptions::shards` = 1, the default) builds none and runs today's writer.
+//! The shard runtime of a database whose node is configured with more than one shard (SHARD-v1 §0, §3, SHARD-v2 §2):
+//! [`WriterCore::shard_runtime`] hands the seated writer's log to [`Home`], which appends home's own stream to it from
+//! then on; every other shard writes its own database. A database of one shard (`MultiOptions::shards` = 1, the
+//! default) builds none and runs today's writer.
 
-use std::{collections::BTreeMap, num::NonZeroU32, sync::Arc};
+use std::{num::NonZeroU32, sync::Arc};
 
 use rtdb_fold_persisted::catalog::UnpublishedBudget;
 use rtdb_format::log_record::shard::ShardId;
@@ -76,14 +77,14 @@ impl ShardFactory {
 }
 
 impl WriterCore {
-    /// Hands this seated writer's log to the stage-1 shard runtime (SHARD-v1 §0, stage 1): home appends every shard's
-    /// frames from its acknowledged head on, its own shard writer takes over its state, and this database's own pipeline
-    /// appends nothing more. Its replay reads the log as home's multiplexed log from then on, folding home's stream.
-    /// Called while no group is in flight. A database configured with one shard is refused
+    /// Hands this seated writer's log to the shard runtime (SHARD-v1 §0, SHARD-v2 §2): home appends its own stream to it
+    /// from its acknowledged head on, its own shard writer takes over its state, and this database's own pipeline
+    /// appends nothing more. Called while no group is in flight. A database configured with one shard is refused
     /// [`SHARD_UNSUPPORTED`]: at N = 1 the writer stays today's.
     ///
-    /// A log replayed as home's multiplexed log already (the wake of a database that ran shards) resumes each stream
-    /// after the last version replay found on it, and home's sequencer after the newest of them.
+    /// A log replayed with home's versions already (the wake of a database that ran shards) resumes home's stream after
+    /// the last version replay found on it. A log that holds the frame of a stream other than home's is refused: no
+    /// shard other than home appends to home's log.
     pub fn shard_runtime(&mut self) -> Result<ShardRuntime> {
         let shards = self.options.shards;
         if shards.get() == 1 {
@@ -91,13 +92,16 @@ impl WriterCore {
         }
         let Role::Writer(epoch) = self.role() else { return Err(rtdb_log::no_writer()) };
         let (head, stream) = (self.state().head, self.state().stream);
-        let streams: BTreeMap<ShardId, Version> = if self.state().multiplexed() {
+        let home_stream = if self.state().multiplexed() {
             // A stream's ordinal is its shard's number, home's 0 (`FrameStream::ordinal`).
-            self.state().streams.heads().map(|(ordinal, version)| (ShardId(ordinal), version)).collect()
+            if self.state().streams.heads().any(|(ordinal, _)| ordinal != ShardId::HOME.0) {
+                return Err(Anomaly::fault("rtdb/transaction-order", "Home's log holds home's stream alone: another shard's frame lies in it"));
+            }
+            self.state().streams.heads().map(|(_, version)| version).max()
         } else {
-            BTreeMap::new()
+            None
         };
-        let last = match streams.values().copied().max() {
+        let last = match home_stream {
             Some(last) => last,
             None => stream.version(head)?,
         };
@@ -105,7 +109,7 @@ impl WriterCore {
         let meta = durable.head().meta.as_ref().clone();
         // Home's own state holds the newest time of its stream; a shard opened later reports its own
         // (`Home::raise_time`), so home resumes above the log's maximum `(v, t)` (SHARD-v1 §5).
-        let resume = HomeResume { streams, ..HomeResume::after(last, Some(durable.head().cut().system_time)) };
+        let resume = HomeResume { stream: home_stream, ..HomeResume::after(last, Some(durable.head().cut().system_time)) };
         let log = Arc::new(SegmentHomeLog::new(self.db_log.clone(), epoch, head)?
             .with_census_fence_reader(self.options.census_fence_reader.clone()));
         // Home's epoch is the writer epoch it was seated under: a reseated writer's is the next.

@@ -520,8 +520,6 @@ impl WriterCore {
         }
         self.refresh().await?;
         self.seat.assigned_follower = Arc::downgrade(owner);
-        // A follower assigned afresh replays each shard afresh.
-        self.seat.follower_shards.clear();
         Ok(())
     }
 
@@ -564,46 +562,31 @@ impl WriterCore {
     }
 
     /// The assigned follower's head of every shard (SHARD-v1 §4), home's first: at one shard home's alone;
-    /// across shards, beside home's, each shard home's placement gives places, folded from its
-    /// root and its own stream's frames in home's multiplexed log through the follower's prefix. Each shard's replay
-    /// is kept and advanced with home's; one a trim restarted as home's opens from its root again.
+    /// across shards, beside home's, each shard home's placement gives places, folded from its root and its own
+    /// database's frames through the follower's prefix ([`WriterCore::shard_head_through`]).
     ///
     /// Beside each head, the last version of that shard's own stream the follower read through its prefix, a marker
-    /// frame's included (`ShardWriter::mark_idle`), 0 for a stream it holds no frame of: by V5 the shard is complete
-    /// through it, which the follower proves from the log alone. Beside the heads, the last real version below each
-    /// recent marker's: no version a client sees is a marker's (SHARD-v1 §13 A7), so the follower answers at that.
+    /// frame's included (`ShardWriter::mark_idle`), its root's frontier for a stream it holds no frame of above it: by
+    /// V5 the shard is complete through it, which the follower proves from the logs alone. Beside the heads, the last
+    /// real version below each recent marker's: no version a client sees is a marker's (SHARD-v1 §13 A7), so the
+    /// follower answers at that.
     pub async fn follower_shard_heads(
         &mut self, owner: &Arc<()>,
     ) -> Result<(Vec<(rtdb_format::log_record::shard::ShardId, HeadState, Version)>, rtdb_tx::replay::MarkerMap)> {
         use rtdb_format::log_record::shard::ShardId;
-        use rtdb_tx::replay::FoldScope;
         let state = self.follower_state(owner)?;
         let (end, home) = (state.head, state.transactions.head().clone());
-        // Home's replay reads every frame of the multiplexed log, so it knows each stream's last version; a stream's
-        // ordinal is its shard's number.
-        let streamed: std::collections::BTreeMap<u32, Version> = state.streams.heads().collect();
+        let through = state.stream.version(end)?;
+        // Home's replay reads every frame of home's log, so it knows its stream's last version.
+        let home_streamed = state.streams.heads().find(|(ordinal, _)| *ordinal == ShardId::HOME.0).map_or(Version(0), |(_, version)| version);
         let markers = state.streams.marker_map();
-        let streamed = |shard: ShardId| streamed.get(&shard.0).copied().unwrap_or(Version(0));
         let placement = home.meta.shard_placement().clone();
         let shards: Vec<ShardId> = placement.shards()
             .filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty()).collect();
-        let mut kept = std::mem::take(&mut self.seat.follower_shards);
-        let mut heads = vec![(ShardId::HOME, self.erasure().masked(&home), streamed(ShardId::HOME))];
-        let retention = self.options.adapter_receipt_retention;
+        let mut heads = vec![(ShardId::HOME, self.erasure().masked(&home), home_streamed)];
         for shard in shards {
-            let replayed = match kept.remove(&shard).filter(|previous| previous.head <= end) {
-                Some(previous) => Committed::read_through(&self.db_log, &self.catalogs, retention, end, Some(previous)).await,
-                None => Committed::open_shard(&self.db_log, &self.catalogs, retention, end, &home, shard).await,
-            };
-            let replayed = match replayed {
-                Ok(replayed) if replayed.scope() == FoldScope::Shard(shard) => replayed,
-                // A trim past the kept replay reopened it as home's: the shard opens from its root again.
-                Ok(_) => Committed::open_shard(&self.db_log, &self.catalogs, retention, end, &home, shard).await
-                    .map_err(follower_replay_failure)?,
-                Err(error) => return Err(follower_replay_failure(error)),
-            };
-            heads.push((shard, self.erasure().masked(replayed.transactions.head()), streamed(shard)));
-            self.seat.follower_shards.insert(shard, replayed);
+            let (head, streamed) = self.shard_head_through(&home, end, shard, through).await?;
+            heads.push((shard, self.erasure().masked(&head), streamed));
         }
         Ok((heads, markers))
     }
@@ -747,12 +730,6 @@ pub(super) fn fresh_nonce() -> [u8; 32] {
     nonce[..16].copy_from_slice(Uuid::new_v4().as_bytes());
     nonce[16..].copy_from_slice(Uuid::new_v4().as_bytes());
     nonce
-}
-
-fn follower_replay_failure(error: rtdb_tx::replay::ReplayError) -> Anomaly {
-    match error {
-        rtdb_tx::replay::ReplayError::Regressed(error) | rtdb_tx::replay::ReplayError::Failed { error, .. } => error,
-    }
 }
 
 fn follower_unavailable() -> Anomaly {
