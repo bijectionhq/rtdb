@@ -9,7 +9,8 @@ use std::{fmt, future::Future};
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    BatchSeal, Fresh, Lsn, Record as KeeperRecord, Refusal, SegmentRef, TimeWitness, Unknown, UnknownCause, WriteError,
+    BatchSeal, Fresh, Lsn, Record as KeeperRecord, Refusal, SegmentRef, TimeWitness, Unknown, UnknownCause,
+    WriteError, WriteResult,
 };
 use rtdb_value::{coord::WriterEpoch, error::{Anomaly, AnomalyCategory, FaultKind, Kind, Result}};
 use uuid::Uuid;
@@ -596,9 +597,9 @@ impl SegmentLog {
         }
     }
 
-    /// The one append path: `append(records)`, each at its position, the first after the acknowledged head.
-    /// A group is split only at the log's record and byte limits. An error may leave a committed prefix: the
-    /// caller reads the head, then resends the identical remainder or withdraws.
+    /// The one append path with nothing in flight: [`Self::send`], waiting for room while the seat is full, then the
+    /// batch's outcome. An error may leave a committed prefix: the caller reads the head, then resends the identical
+    /// remainder or withdraws.
     pub async fn append(&self, records: Vec<(Lsn, KeeperRecord)>) -> SegmentLogResult<Lsn> {
         self.append_witnessed(records).await.map(|(head, _)| head)
     }
@@ -608,7 +609,36 @@ impl SegmentLog {
     pub async fn append_witnessed(
         &self, records: Vec<(Lsn, KeeperRecord)>,
     ) -> SegmentLogResult<(Lsn, Option<TimeWitness>)> {
-        let mut witnessed: Option<TimeWitness> = None;
+        loop {
+            match self.send(records.clone()).await? {
+                Claim::Sent(pending) => return pending.await.map_err(AppendFailure::into_error),
+                Claim::Busy => self.ready().await,
+            }
+        }
+    }
+
+    /// Resolves once [`Self::send`] would claim: the seat's capability is free and has room (`Seat::ready`). A caller
+    /// with batches in flight awaits the oldest of them instead.
+    pub async fn ready(&self) {
+        if let Some(seat) = &self.seat {
+            seat.writer.ready().await;
+        }
+    }
+
+    /// Logkeeper API-v1 §5.4: claims `records`, each at its position, the first after every batch claimed before, and
+    /// sends them without waiting for their outcome, so several batches may be in flight. A batch is split only at the
+    /// log's record and byte limits, each group one Logkeeper append; the [`SegmentPending`] resolves once every group
+    /// returned, in position order.
+    ///
+    /// [`Claim::Busy`] claims nothing: the seat is rolling or full. A refusal of the first group claims nothing and is
+    /// returned here. Once a group is claimed, the batch is the caller's: a later group waits for room in the seat's
+    /// pipeline, a later group refused `Expired` (or one the seat cannot take while a roll or withdrawal waits) is sent
+    /// by the pending batch only after every earlier group returned, through the seat's rolling [`Seat::append`]
+    /// ([`SegmentPending::holds`] says so: the caller sends nothing behind it until it returns), and any other refusal
+    /// of a later group leaves the batch partly sent, so its outcome is unknown.
+    ///
+    /// [`Seat::append`]: crate::seat::Seat::append
+    pub async fn send(&self, records: Vec<(Lsn, KeeperRecord)>) -> SegmentLogResult<Claim> {
         let seat = self.seated_on()?;
         let first = records.first().ok_or(SegmentLogError::Unavailable)?.0;
         for (index, (lsn, record)) in records.iter().enumerate() {
@@ -619,38 +649,184 @@ impl SegmentLog {
                 return Err(SegmentLogError::TooLarge { max: APPEND_BYTES });
             }
         }
-        let mut records = records.into_iter().peekable();
-        let mut head = Lsn(0);
-        while let Some(&(at, _)) = records.peek() {
-            let mut bytes = 0;
-            let mut group = Vec::new();
-            while let Some((_, record)) = records.peek() {
-                if group.len() == APPEND_RECORDS || bytes + record.bytes.len() > APPEND_BYTES {
-                    break;
+        let last = Lsn(first.0 + records.len() as u64 - 1);
+        let mut groups = groups(records).into_iter();
+        let mut sent = Vec::new();
+        let mut deferred = Vec::new();
+        let mut refused = None;
+        while let Some((at, group)) = groups.next() {
+            let outcome = loop {
+                let outcome = seat.writer.send(at, group.clone());
+                // A later group waits for room in the pipeline, never for the capability: a roll or a withdrawal
+                // waiting for it waits for this batch's own earlier groups too.
+                if matches!(outcome, Err(WriteError::Definite(Refusal::Busy))) && !sent.is_empty() && seat.writer.room().await {
+                    continue;
                 }
-                bytes += record.bytes.len();
-                group.push(records.next().expect("peeked record").1);
+                break outcome;
+            };
+            match outcome {
+                Ok(pending) => sent.push(pending),
+                Err(WriteError::Definite(Refusal::Busy)) if sent.is_empty() => return Ok(Claim::Busy),
+                Err(WriteError::Definite(Refusal::Expired | Refusal::Busy)) => {
+                    deferred.push((at, group));
+                    deferred.extend(groups.by_ref());
+                }
+                Err(error) if sent.is_empty() => return Err(write_error(error)),
+                Err(error) => refused = Some(error),
             }
-            let expected = Lsn(at.0 + (group.len() as u64 - 1));
-            let appended = seat.writer.append(at, group).await.map_err(write_error)?;
-            seat.witnessed.committed(at, appended.end);
-            seat.witnessed.witnessed(appended.end, appended.witnessed.clone());
-            witnessed = Some(match witnessed.take() {
-                None => appended.witnessed,
-                Some(mut across) => {
-                    across.lo = across.lo.min(appended.witnessed.lo);
-                    across.hi = across.hi.max(appended.witnessed.hi);
-                    across.acks.extend(appended.witnessed.acks);
-                    across
-                }
-            });
-            head = appended.end;
-            if head != expected {
-                return Err(SegmentLogError::Unavailable);
+            if refused.is_some() || !deferred.is_empty() {
+                break;
             }
         }
-        Ok((head, witnessed))
+        let holds = !deferred.is_empty();
+        let (writer, witnessed) = (Arc::clone(&seat.writer), Arc::clone(&seat.witnessed));
+        let outcome = async move {
+            let mut landed = Landed::default();
+            for pending in sent {
+                let expected = pending.last();
+                let at = pending.at();
+                landed.group(&witnessed, at, expected, pending.await)?;
+            }
+            if let Some(error) = refused {
+                return Err(AppendFailure::Unknown(write_error(error)));
+            }
+            for (at, group) in deferred {
+                let expected = Lsn(at.0 + group.len() as u64 - 1);
+                landed.group(&witnessed, at, expected, writer.append(at, group).await)?;
+            }
+            landed.into_head()
+        };
+        Ok(Claim::Sent(SegmentPending { last, holds, outcome: Box::pin(outcome) }))
     }
+}
+
+/// [`SegmentLog::send`]'s answer: the batch is in flight, or nothing was claimed while the seat is rolling or full.
+#[must_use]
+pub enum Claim {
+    Sent(SegmentPending),
+    Busy,
+}
+
+/// One batch in flight on the seat (Logkeeper API-v1 §5.4): its outcome resolves after every batch sent before it,
+/// and is committed only if every one of them was. Dropping it does not withdraw the batch.
+#[must_use = "dropping a SegmentPending does not withdraw its batch; await it to learn its outcome"]
+pub struct SegmentPending {
+    last: Lsn,
+    holds: bool,
+    outcome: std::pin::Pin<Box<dyn Future<Output = std::result::Result<(Lsn, Option<TimeWitness>), AppendFailure>> + Send>>,
+}
+
+impl SegmentPending {
+    /// The batch's last position.
+    pub fn last(&self) -> Lsn { self.last }
+
+    /// Whether the rest of the batch is sent only after a roll in place, once every earlier group returned: nothing
+    /// may be sent behind it until it returns, since the roll waits for every append in flight.
+    pub fn holds(&self) -> bool { self.holds }
+}
+
+impl Future for SegmentPending {
+    type Output = std::result::Result<(Lsn, Option<TimeWitness>), AppendFailure>;
+
+    fn poll(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<Self::Output> {
+        self.outcome.as_mut().poll(cx)
+    }
+}
+
+impl fmt::Debug for SegmentPending {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("SegmentPending").field("last", &self.last).field("holds", &self.holds).finish_non_exhaustive()
+    }
+}
+
+/// How a sent batch failed (Logkeeper API-v1 §5.2, §5.4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AppendFailure {
+    /// No member holds any of the batch: its positions may be claimed again, from its first, once the writer takes
+    /// them (after a failure nothing of which was sent, the writer's claim position rewound there).
+    Definite(SegmentLogError),
+    /// Some of the batch may be held, or part of it committed: only the writer's reseal settles it, at the recovered
+    /// end. An equivocation is always this.
+    Unknown(SegmentLogError),
+}
+
+impl AppendFailure {
+    fn of(error: WriteError) -> Self {
+        match error {
+            WriteError::Definite(Refusal::Equivocated { held, sent }) => {
+                Self::Unknown(SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent })
+            }
+            WriteError::Definite(refusal) => Self::Definite(log_error(refusal)),
+            error @ WriteError::Unknown(_) => Self::Unknown(write_error(error)),
+        }
+    }
+
+    pub fn into_error(self) -> SegmentLogError {
+        match self {
+            Self::Definite(error) | Self::Unknown(error) => error,
+        }
+    }
+}
+
+/// The groups of one batch that returned so far, in position order.
+#[derive(Default)]
+struct Landed {
+    head: Option<Lsn>,
+    witnessed: Option<TimeWitness>,
+}
+
+impl Landed {
+    /// Takes one group's outcome: a failure after an earlier group committed leaves the batch partly committed, which
+    /// is unknown, never definite.
+    fn group(
+        &mut self, time: &crate::WitnessedTime, at: Lsn, expected: Lsn, outcome: WriteResult<logkeeper_contract::Appended>,
+    ) -> std::result::Result<(), AppendFailure> {
+        let appended = match outcome {
+            Ok(appended) => appended,
+            Err(error) if self.head.is_none() => return Err(AppendFailure::of(error)),
+            Err(error) => return Err(AppendFailure::Unknown(write_error(error))),
+        };
+        time.committed(at, appended.end);
+        time.witnessed(appended.end, appended.witnessed.clone());
+        self.witnessed = Some(match self.witnessed.take() {
+            None => appended.witnessed,
+            Some(mut across) => {
+                across.lo = across.lo.min(appended.witnessed.lo);
+                across.hi = across.hi.max(appended.witnessed.hi);
+                across.acks.extend(appended.witnessed.acks);
+                across
+            }
+        });
+        self.head = Some(appended.end);
+        if appended.end != expected {
+            return Err(AppendFailure::Unknown(SegmentLogError::Unavailable));
+        }
+        Ok(())
+    }
+
+    fn into_head(self) -> std::result::Result<(Lsn, Option<TimeWitness>), AppendFailure> {
+        let head = self.head.ok_or(AppendFailure::Unknown(SegmentLogError::Unavailable))?;
+        Ok((head, self.witnessed))
+    }
+}
+
+/// `records`, consecutive from the first, split at the log's record and byte limits.
+fn groups(records: Vec<(Lsn, KeeperRecord)>) -> Vec<(Lsn, Vec<KeeperRecord>)> {
+    let mut groups: Vec<(Lsn, Vec<KeeperRecord>)> = Vec::new();
+    let mut bytes = 0;
+    for (lsn, record) in records {
+        match groups.last_mut() {
+            Some((_, group)) if group.len() < APPEND_RECORDS && bytes + record.bytes.len() <= APPEND_BYTES => {
+                bytes += record.bytes.len();
+                group.push(record);
+            }
+            _ => {
+                bytes = record.bytes.len();
+                groups.push((lsn, vec![record]));
+            }
+        }
+    }
+    groups
 }
 
 /// A seated read's refusal as the log reports it: a fenced segment is a successor's promise above `epoch`.

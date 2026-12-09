@@ -120,6 +120,12 @@ rule GroupCommitQueuedWrites {
     -- A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so each decision reads the head every earlier decision of its group staged, and a later write's guards see an earlier write's effects.
     -- A write whose order fails at its decision (a typed submit's bound epoch, a grant's scope or expiry) is refused before it is decided and takes no position; the rest of its group is unaffected.
     -- The decided writes append as one batch at consecutive positions; each keeps its own receipt, matched by position and retry key.
+    -- Several batches of a burst are in flight at once (Logkeeper API-v1 §5.4, the tier's pipeline_depth): each claims its positions when it is sent, in position order, and is published when it lands, oldest first.
+    -- A send the seat refuses Busy claims nothing and is sent again, first, once a batch in flight returned or the seat is ready.
+    -- A batch that reserves row deadlines on the head goes alone, with nothing in flight, and nothing is sent behind it until it lands; so does a batch whose rest the seat sends only after a roll in place.
+    -- Outcomes return in position order and the committed batches form a prefix: when a batch fails, every later batch in flight fails behind it.
+    -- If every failed batch failed definitely (nothing of it was sent), they are sent again as prepared, once per burst, from the first one's position, where the log rewound its claims.
+    -- Otherwise a write behind a definite failure is withdrawn, a write behind an unknown one is unknown, never refused, and the writer recovers once, resealing at the end the log settled every batch at, and appends again after it.
     -- A typed submit's Exact seal is the original seal of the batch holding its frame (seal.previous_last < position <= seal.last), so a frame need not end its batch.
     -- Its reply carries its own frame's inclusion proof under that seal (`Applied.frame`): the frame opens at log position seal.previous_last + 1 + its batch index, and its header carries the submit's version and commit time, so each submit of a group proves its own frame, not its neighbours'.
     -- The reply's seal and frame are the Exact evidence a read at the submit's cut returns, live or from the seal archive after the segment drops, and an Exact retry returns the same.

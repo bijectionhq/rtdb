@@ -40,7 +40,7 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "the settle that forgets ended fires follows the append": "let row_deadlines = self\\.reserve_row_deadlines\\(&writes, &records\\)\\.await\\?;\\s+let \\(head, witnessed\\) = self\\.db_log\\.append_witnessed\\(records\\)\\.await\\.map_err\\(AttemptError::SegmentLog\\)\\?;[\\s\\S]*?if let Some\\(reserved\\) = row_deadlines \\{\\s+reserved\\.settle\\(\\)\\.await\\.map_err\\(AttemptError::Local\\)\\?;"
+        "the settle that forgets ended fires follows the append": "let row_deadlines = self\\.reserve_row_deadlines\\(&writes, &records\\)\\.await\\?;(?s:.*?)let \\(head, witnessed\\) = match pending\\.await \\{(?s:.*?)if let Some\\(reserved\\) = row_deadlines \\{\\s+reserved\\.settle\\(\\)\\.await\\.map_err\\(\\|error\\| AppendFailed::Unknown\\(AttemptError::Local\\(error\\)\\)\\)\\?;"
       }
     },
     {

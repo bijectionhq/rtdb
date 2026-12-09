@@ -195,6 +195,14 @@ impl LogBudget {
         }
         Ok(())
     }
+
+    /// Counts `bytes` a batch sent and not yet acknowledged as retained, so a batch prepared behind it is admitted
+    /// against the log as it will be once every batch in flight lands.
+    fn charged(&mut self, bytes: u64) {
+        if let Some(retained) = &mut self.retained_bytes {
+            *retained = retained.saturating_add(bytes);
+        }
+    }
 }
 
 struct Speculation {

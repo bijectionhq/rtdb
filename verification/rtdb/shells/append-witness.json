@@ -5,7 +5,7 @@
         "rust/crates/log/src/segment_log.rs"
       ],
       "require": {
-        "the placed append updates the witness at the acknowledged end and checks that end": "let\\s+expected\\s+=\\s+Lsn\\(at\\.0\\s+\\+\\s+\\(group\\.len\\(\\)\\s+as\\s+u64\\s+\\-\\s+1\\)\\);\\s*let\\s+appended\\s+=\\s+seat\\.writer\\.append\\(at,\\s*group\\)\\.await\\.map_err\\(write_error\\)\\?;\\s*seat\\.witnessed\\.committed\\(at,\\s*appended\\.end\\);\\s*seat\\.witnessed\\.witnessed\\(appended\\.end,\\s*appended\\.witnessed\\.clone\\(\\)\\);[\\s\\S]*?head\\s+=\\s+appended\\.end;\\s*if\\s+head\\s+!=\\s+expected\\s*\\{\\s*return\\s+Err\\(SegmentLogError::Unavailable\\);\\s*\\}"
+        "the placed append updates the witness at the acknowledged end and checks that end": "let expected = pending\\.last\\(\\);\\s*let at = pending\\.at\\(\\);\\s*landed\\.group\\(&witnessed, at, expected, pending\\.await\\)\\?;(?s:.*?)let expected = Lsn\\(at\\.0 \\+ group\\.len\\(\\) as u64 - 1\\);\\s*landed\\.group\\(&witnessed, at, expected, writer\\.append\\(at, group\\)\\.await\\)\\?;(?s:.*?)fn group\\((?s:.*?)time\\.committed\\(at,\\s*appended\\.end\\);\\s*time\\.witnessed\\(appended\\.end,\\s*appended\\.witnessed\\.clone\\(\\)\\);(?s:.*?)self\\.head\\s*=\\s*Some\\(appended\\.end\\);\\s*if\\s+appended\\.end\\s*!=\\s*expected\\s*\\{\\s*return\\s+Err\\(AppendFailure::Unknown\\(SegmentLogError::Unavailable\\)\\);\\s*\\}"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "the append upper bound comes from the keepers or fails closed": "let\\s+\\(head,\\s*witnessed\\)\\s+=\\s+self\\.db_log\\.append_witnessed\\(records\\)\\.await\\.map_err\\(AttemptError::SegmentLog\\)\\?;\\s*let\\s+upper\\s+=\\s+witnessed\\.map_or\\(Timestamp::MAX,\\s*\\|witness\\|\\s*Timestamp\\(witness\\.hi\\)\\);"
+        "the append upper bound comes from the keepers or fails closed": "let\\s+\\(head,\\s*witnessed\\)\\s+=\\s+match\\s+pending\\.await\\s*\\{\\s*Ok\\(landed\\)\\s*=>\\s*landed,(?s:.*?)\\};\\s*let\\s+Prepared\\s*\\{[^}]*\\}\\s*=\\s*batch;\\s*let\\s+upper\\s+=\\s+witnessed\\.map_or\\(Timestamp::MAX,\\s*\\|witness\\|\\s*Timestamp\\(witness\\.hi\\)\\);"
       }
     }
   ]

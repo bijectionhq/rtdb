@@ -10,12 +10,12 @@ use std::{
 };
 
 use logkeeper_contract::{
-    Appended, BatchSeal, Checkpoint, D_SEG, Digest32, DurablePoint, EndCause, Head, HeadVersion, Lsn, Next, ReadResult,
-    Record, Refusal, RootBasis, Sealed, SegmentId, SegmentReads, SegmentRef, WriteError, WriteResult, Writer,
+    Appended, BatchSeal, Checkpoint, D_SEG, Digest32, DurablePoint, EndCause, Head, HeadVersion, Lsn, Next, Pending,
+    ReadResult, Record, Refusal, RootBasis, Sealed, SegmentId, SegmentReads, SegmentRef, WriteError, WriteResult, Writer,
 };
 use rtdb_history::lineage::{ForkOrigin, ForkedBirth, LossStart};
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
-use tokio::{sync::RwLock, time::Instant};
+use tokio::{sync::{OwnedRwLockReadGuard, RwLock}, time::Instant};
 
 use crate::{DatabaseLog, roll_lead};
 
@@ -33,10 +33,14 @@ const CLOCK_RATE_DRIFT_PPM: u64 = logkeeper_contract::WITNESS_DRIFT_PPM;
 /// capability here. Only [`Seat::roll`] swaps it, in place, and only [`Seat::withdraw`] takes it out, once.
 /// After that every call refuses `Fenced`, as Logkeeper's own handle does once fenced: nothing was sent.
 ///
+/// Several appends may be in flight at once (Logkeeper API-v1 §5.4): each [`Seat::send`] claims its positions and
+/// returns at once, and its [`Pending`] shares the capability until its outcome returns, so a roll or a withdrawal still
+/// waits for every append in flight.
+///
 /// A fenced reseal never rolls in place. Fenced means another writer may hold authority, so the writer tears down and
 /// re-wakes through the fenced path; only a roll whose segment is unfenced ([`Seat::unfenced`]) keeps the seat.
 pub struct Seat {
-    held: RwLock<Option<Box<dyn Writer>>>,
+    held: Arc<RwLock<Option<Box<dyn Writer>>>>,
     /// Replaced whole, and by a roll only while it holds `held` for writing.
     stand: Mutex<Arc<Stand>>,
     lifetime: Duration,
@@ -141,7 +145,7 @@ impl Seat {
         runtime_now: impl Fn() -> std::time::Instant + Send + Sync + 'static,
     ) -> Self {
         Self {
-            held: RwLock::new(writer),
+            held: Arc::new(RwLock::new(writer)),
             stand: Mutex::new(Arc::new(Stand::seated(segment, tail, runtime_now()))),
             lifetime: D_SEG,
             archive_limit: None,
@@ -204,40 +208,88 @@ impl Seat {
         Ok((recorded_epoch, owns_head))
     }
 
-    /// When an append would outgrow the archive, the seat rolls before sending it.
-    /// An `Expired` batch holds nowhere (API-v1 §5.2), so the seat rolls in place and sends it again at `at`.
-    /// Every other outcome is the caller's: an `Unknown` is settled by
-    /// the recovered end and the caller's keyed retry, never sent again here.
+    /// API-v1 §5.4: claims `[at, at + records.len())` on the capability and sends the batch without waiting for it, so
+    /// several appends of this seat may be in flight; their outcomes return in position order. The [`Pending`] shares
+    /// the capability until its outcome returns, and observes that outcome on the stand it was sent on.
+    ///
+    /// Every refusal claims nothing:
+    /// - `Busy` while a roll or a withdrawal holds the capability, or while its pipeline is full ([`Self::ready`] waits
+    ///   for room; a caller holding appends in flight awaits those instead, since a roll waits for them);
+    /// - `Expired` when the batch would outgrow the archive, or the segment's roll is due: [`Self::append`] rolls in
+    ///   place and sends it again, once nothing is in flight;
+    /// - `Fenced` once the capability was withdrawn, and every other pre-send refusal of `Writer::send`.
+    pub fn send(&self, at: Lsn, records: Vec<Record>) -> WriteResult<Pending> {
+        let held = Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;
+        self.send_on(held, at, records)
+    }
+
+    /// Resolves once [`Self::send`] would not refuse `Busy`: no roll or withdrawal holds the capability and its pipeline
+    /// has room. A withdrawn seat is ready at once; its sends refuse `Fenced`.
+    pub async fn ready(&self) {
+        let held = self.held.read().await;
+        if let Some(writer) = held.as_ref() {
+            writer.ready().await;
+        }
+    }
+
+    /// Waits for room in the capability's pipeline without waiting for the capability itself: false, at once, while a
+    /// roll or a withdrawal holds it. A caller holding appends in flight waits here, never in [`Self::ready`].
+    pub async fn room(&self) -> bool {
+        let Ok(held) = Arc::clone(&self.held).try_read_owned() else { return false };
+        if let Some(writer) = held.as_ref() {
+            writer.ready().await;
+        }
+        true
+    }
+
+    /// One append with nothing of the caller's in flight: [`Self::send`] once the capability is free and has room, then
+    /// its outcome. When the batch would outgrow the archive or the segment's roll is due, the seat rolls in place and
+    /// sends it again at `at`: an `Expired` batch holds nowhere (API-v1 §5.2). Every other outcome is the caller's: an
+    /// `Unknown` is settled by the recovered end and the caller's keyed retry, never sent again here.
     pub async fn append(&self, at: Lsn, records: Vec<Record>) -> WriteResult<Appended> {
-        let expired = match self.held.read().await.as_ref() {
-            None => return Err(WriteError::Definite(Refusal::Fenced)),
-            Some(writer) if self.archive_limit.is_some_and(|limit| {
-                at.0.saturating_sub(writer.segment().genesis.base.0).saturating_add(records.len() as u64) > limit
-            }) => writer.segment().id,
-            Some(writer) => match self.append_on(writer.as_ref(), at, records.clone()).await {
-                Err(WriteError::Definite(Refusal::Expired)) => writer.segment().id,
-                outcome => return outcome,
-            },
+        let expired = {
+            let held = Arc::clone(&self.held).read_owned().await;
+            let Some(writer) = held.as_ref() else { return Err(WriteError::Definite(Refusal::Fenced)) };
+            writer.ready().await;
+            let segment = writer.segment().id;
+            match self.send_on(held, at, records.clone()) {
+                Err(WriteError::Definite(Refusal::Expired)) => segment,
+                outcome => return outcome?.await,
+            }
         };
         if self.roll(expired, None).await.is_err() {
             return Err(WriteError::Definite(Refusal::Expired));
         }
-        match self.held.read().await.as_ref() {
-            Some(writer) => self.append_on(writer.as_ref(), at, records).await,
-            None => Err(WriteError::Definite(Refusal::Fenced)),
+        let held = Arc::clone(&self.held).read_owned().await;
+        if let Some(writer) = held.as_ref() {
+            writer.ready().await;
         }
+        self.send_on(held, at, records)?.await
     }
 
-    async fn append_on(&self, writer: &dyn Writer, at: Lsn, records: Vec<Record>) -> WriteResult<Appended> {
+    /// Sends on the capability `held` shares; the [`Pending`] keeps it shared until the outcome returns.
+    fn send_on(&self, held: OwnedRwLockReadGuard<Option<Box<dyn Writer>>>, at: Lsn, records: Vec<Record>) -> WriteResult<Pending> {
+        let writer = held.as_ref().ok_or(WriteError::Definite(Refusal::Fenced))?;
+        if self.archive_limit.is_some_and(|limit| {
+            at.0.saturating_sub(writer.segment().genesis.base.0).saturating_add(records.len() as u64) > limit
+        }) {
+            return Err(WriteError::Definite(Refusal::Expired));
+        }
+        let stand = self.stand();
         let sent = (self.runtime_now)();
         let nonempty = !records.is_empty();
-        let appended = self.observed(writer.append(at, records).await)?;
-        if nonempty {
-            let stand = self.stand();
-            let mut last = lock(&stand.acknowledged_send);
-            *last = (*last).max(Some(sent));
-        }
-        Ok(appended)
+        let pending = observed(&stand, writer.send(at, records))?;
+        let (first, through) = (pending.at(), pending.last());
+        Ok(Pending::new(first, through, Box::pin(async move {
+            let appended = observed(&stand, pending.await);
+            drop(held);
+            let appended = appended?;
+            if nonempty {
+                let mut last = lock(&stand.acknowledged_send);
+                *last = (*last).max(Some(sent));
+            }
+            Ok(appended)
+        })))
     }
 
     pub async fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
@@ -260,14 +312,10 @@ impl Seat {
         self.observed(seal.map_err(WriteError::Definite)).map_err(definite)
     }
 
-    /// `outcome` of a call on the capability, marking the stand's segment when it was answered `Fenced` or
-    /// `Equivocated`, or left `Unknown`. Called while the call's read of `held` is still held, so no roll has replaced the
-    /// stand since.
+    /// `outcome` of a call on the capability, observed on the current stand ([`observed`]). Called while the call's read
+    /// of `held` is still held, so no roll has replaced the stand since.
     fn observed<T>(&self, outcome: WriteResult<T>) -> WriteResult<T> {
-        if matches!(outcome, Err(WriteError::Definite(Refusal::Fenced | Refusal::HeadMoved { .. } | Refusal::Equivocated { .. }) | WriteError::Unknown(_))) {
-            self.stand().mark_fenced();
-        }
-        outcome
+        observed(&self.stand(), outcome)
     }
 
     /// Whether the seat may roll in place: no call on its segment was answered `Fenced` or left `Unknown`, and the
@@ -426,6 +474,16 @@ async fn verify_loss_link(log: &DatabaseLog, lost: DatabaseId, start: LossStart)
         return Err(loss_undeclared(log.database()));
     }
     Ok(())
+}
+
+/// `outcome` of a call on the capability `stand` names, marking its segment when the call was answered `Fenced` or
+/// `Equivocated`, or left `Unknown`: an append in flight observes its outcome on the stand it was sent on, whatever a roll
+/// published since.
+fn observed<T>(stand: &Stand, outcome: WriteResult<T>) -> WriteResult<T> {
+    if matches!(outcome, Err(WriteError::Definite(Refusal::Fenced | Refusal::HeadMoved { .. } | Refusal::Equivocated { .. }) | WriteError::Unknown(_))) {
+        stand.mark_fenced();
+    }
+    outcome
 }
 
 /// The refusal a read-only call's outcome carries; such a call is never `Unknown`.
@@ -616,6 +674,61 @@ mod tests {
             monotonic.sleep(Duration::from_millis(610)).await;
             assert!(writer.needs_reseal(), "within the 200 ms roll lead of its 800 ms lifetime");
         });
+    }
+
+    #[tokio::test]
+    async fn several_appends_in_flight_land_in_order_and_a_withdrawal_waits_for_them() {
+        let (_world, _log, writer) = hot_writer().await;
+        let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
+        let base = writer.segment().genesis.base;
+        let first = writer.send(base, record()).expect("the first claim");
+        let second = writer.send(Lsn(base.0 + 1), record()).expect("a second claim with the first in flight");
+        assert_eq!((first.at(), second.at(), second.last()), (base, Lsn(base.0 + 1), Lsn(base.0 + 1)));
+        assert!(tokio::time::timeout(Duration::ZERO, writer.withdraw()).await.is_err(),
+            "the capability is shared with every append in flight");
+        assert_eq!(first.await.map(|appended| appended.end), Ok(base));
+        assert_eq!(second.await.map(|appended| appended.end), Ok(Lsn(base.0 + 1)));
+        assert!(writer.withdraw().await.is_some(), "a withdrawal goes ahead once every outcome returned");
+    }
+
+    async fn faulted_writer() -> (Arc<logkeeper_testkit::FaultLog<MemoryLog>>, Box<dyn Writer>) {
+        let world = MemoryLog::world(Duration::from_millis(100));
+        let (cell, pool) = (CellId::new("cell").unwrap(), PoolId::new("pool").unwrap());
+        let log = MemoryLog::handle(&world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots));
+        let faults = Arc::new(logkeeper_testkit::FaultLog::new(log));
+        let db = logkeeper_contract::DbRef { cell, pool, db: DbId(7) };
+        let born = faults.birth(&db, logkeeper_contract::Birth::empty(db.db, bytes::Bytes::from_static(b"root"))).await.unwrap();
+        match faults.seal(&db, born.version, Next::Hot { checkpoint: None }).await.unwrap() {
+            Sealed::Hot { writer, .. } => (faults, writer),
+            Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_definite_failure_fails_every_later_append_in_flight_and_the_position_rewinds_to_it() {
+        let (faults, writer) = faulted_writer().await;
+        let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
+        let base = writer.segment().genesis.base;
+        faults.inject(logkeeper_testkit::LogCall::Append, WriteError::Definite(Refusal::Unreachable));
+        let failed = writer.send(base, record()).expect("claimed");
+        let behind = writer.send(Lsn(base.0 + 1), record()).expect("claimed behind it");
+        assert_eq!(failed.await, Err(WriteError::Definite(Refusal::Unreachable)));
+        assert!(matches!(behind.await, Err(WriteError::Definite(_))), "a later append fails definitely behind a definite failure");
+        assert!(!writer.needs_reseal(), "nothing was sent, so the capability stands");
+        assert_eq!(writer.append(base, record()).await.map(|appended| appended.end), Ok(base),
+            "sent again from the rewound position");
+    }
+
+    #[tokio::test]
+    async fn an_unknown_outcome_makes_every_later_append_in_flight_unknown() {
+        let (faults, writer) = faulted_writer().await;
+        let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
+        let base = writer.segment().genesis.base;
+        faults.inject(logkeeper_testkit::LogCall::Append, WriteError::unknown(logkeeper_contract::UnknownCause::Keepers));
+        let unknown = writer.send(base, record()).expect("claimed");
+        let behind = writer.send(Lsn(base.0 + 1), record()).expect("claimed behind it");
+        assert!(matches!(unknown.await, Err(WriteError::Unknown(_))));
+        assert!(matches!(behind.await, Err(WriteError::Unknown(_))), "a later append is unknown behind an unknown one");
     }
 
     #[tokio::test]

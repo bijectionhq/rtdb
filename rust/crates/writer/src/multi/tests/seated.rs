@@ -3166,3 +3166,85 @@ async fn an_unbounded_read_at_two_shards_reads_every_shard_at_one_version() {
     assert_eq!(one.fresh(&one.every_shard(), None).await.unwrap_err().code, crate::multi::shard::SHARD_INCOMPLETE,
         "an unbounded read or the merged feed over a stopped placed shard is refused Busy, never answered short");
 }
+
+/// A woken writer whose log appends fail on demand.
+async fn faulted(cell: &Cell) -> (Arc<FaultLog<MemoryLog>>, WriterCore) {
+    let log = Mem::new();
+    let (_, cold) = born(cell, &log).await;
+    let faults = Arc::new(FaultLog::new(log.handle(cell, KEY)));
+    let faulty = DatabaseLog::open(Arc::clone(&faults), log.world().identities(), rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
+    let writer = wake(cell, &faulty, cold).await;
+    (faults, writer)
+}
+
+#[tokio::test]
+async fn a_segment_log_keeps_several_batches_in_flight_and_a_definite_failure_fails_those_behind_it_and_rewinds() {
+    use rtdb_log::segment_log::{AppendFailure, Claim};
+    let cell = Cell::new();
+    let (faults, writer) = faulted(&cell).await;
+    let next = Lsn(writer.state().head.0 + 1);
+    let record = |at: u64| (Lsn(at), KeeperRecord::plain(bytes::Bytes::from_static(b"x"), [0; 32]));
+    let send = |at: u64| writer.db_log.send(vec![record(at)]);
+
+    let Ok(Claim::Sent(first)) = send(next.0).await else { panic!("the first batch is claimed") };
+    let Ok(Claim::Sent(second)) = send(next.0 + 1).await else { panic!("a second batch is claimed with the first in flight") };
+    assert_eq!(first.await.unwrap().0, next);
+    assert_eq!(second.await.unwrap().0, Lsn(next.0 + 1), "outcomes return in position order");
+
+    faults.inject(LogCall::Append, WriteError::Definite(Refusal::Unreachable));
+    let Ok(Claim::Sent(failed)) = send(next.0 + 2).await else { panic!("claimed") };
+    let Ok(Claim::Sent(behind)) = send(next.0 + 3).await else { panic!("claimed behind it") };
+    assert!(matches!(failed.await, Err(AppendFailure::Definite(_))));
+    assert!(matches!(behind.await, Err(AppendFailure::Definite(_))), "a batch behind a definite failure fails definitely");
+    let Ok(Claim::Sent(again)) = send(next.0 + 2).await else { panic!("the rewound position is claimed again") };
+    assert_eq!(again.await.unwrap().0, Lsn(next.0 + 2));
+
+    faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Keepers));
+    let Ok(Claim::Sent(unknown)) = send(next.0 + 3).await else { panic!("claimed") };
+    let Ok(Claim::Sent(behind)) = send(next.0 + 4).await else { panic!("claimed behind it") };
+    assert!(matches!(unknown.await, Err(AppendFailure::Unknown(_))));
+    assert!(matches!(behind.await, Err(AppendFailure::Unknown(_))), "unknown on one batch is unknown for every batch behind it");
+}
+
+#[tokio::test]
+async fn a_burst_batch_refused_before_anything_was_sent_is_sent_again_at_its_positions_and_every_write_commits() {
+    let cell = Cell::new();
+    let (faults, writer) = faulted(&cell).await;
+    let head = writer.state().head;
+    let handle = crate::WriterHandle::new(writer);
+
+    faults.inject(LogCall::Append, WriteError::Definite(Refusal::Unreachable));
+    let (first, second) = tokio::join!(handle.transact(put(1, 1, "first")), handle.transact(put(2, 2, "second")));
+    let (first, second) = (first.unwrap(), second.unwrap());
+    assert_eq!(faults.pending(LogCall::Append), 0, "the refusal was taken");
+    let mut positions = vec![first.basis.position(), second.basis.position()];
+    positions.sort_unstable();
+    assert_eq!(positions, vec![head.0 + 1, head.0 + 2], "the resend keeps the positions the batch claimed");
+}
+
+#[tokio::test]
+async fn a_burst_batch_refused_again_after_its_one_resend_fails_its_writes_and_the_writer_writes_on() {
+    let cell = Cell::new();
+    let (faults, writer) = faulted(&cell).await;
+    let head = writer.state().head;
+    let handle = crate::WriterHandle::new(writer);
+
+    faults.inject(LogCall::Append, WriteError::Definite(Refusal::Unreachable));
+    faults.inject(LogCall::Append, WriteError::Definite(Refusal::Unreachable));
+    assert!(handle.transact(put(1, 1, "refused")).await.is_err(), "a burst sends a failed batch again once");
+    assert_eq!(faults.pending(LogCall::Append), 0);
+    let after = handle.transact(put(2, 2, "after")).await.unwrap();
+    assert_eq!(after.basis.position(), head.0 + 1, "the refused batch took no position");
+}
+
+#[tokio::test]
+async fn an_unknown_burst_outcome_is_unknown_to_its_write_and_the_writer_recovers_before_writing_on() {
+    let cell = Cell::new();
+    let (faults, writer) = faulted(&cell).await;
+    let handle = crate::WriterHandle::new(writer);
+
+    faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Keepers));
+    let unknown = handle.transact(put(1, 1, "unknown")).await.unwrap_err();
+    assert_ne!(unknown.code, crate::errors::SPECULATIVE_WRITE_WITHDRAWN.name, "an unknown outcome is never withdrawn: {unknown:?}");
+    handle.transact(put(2, 2, "after")).await.unwrap();
+}

@@ -45,6 +45,13 @@ impl DeadlineEdits {
     }
 }
 
+/// Whether `write` edits row deadlines (or its frame cannot say), so its batch may reserve a row-deadline append on the
+/// head: such a write is a batch alone, sent with nothing in flight, and nothing is sent behind it until it lands and
+/// settles its reservation.
+pub(super) fn reserves(write: &Append) -> bool {
+    !matches!(DeadlineEdits::from_sections(&write.entry.sections), Ok(None))
+}
+
 impl Authority {
     /// Reserves the append of the row-deadline edits `writes` carry, arming their new deadlines first. Answers the log
     /// to settle the append on, and the fired slots the edits end (claimed, re-armed or cleared with their row), which

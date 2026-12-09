@@ -513,7 +513,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "fired-row-dues", "the settle that forgets ended fires follows the append",
-            "reserved.settle().await.map_err(AttemptError::Local)?;", ("",),
+            "reserved.settle().await.map_err(|error| AppendFailed::Unknown(AttemptError::Local(error)))?;", ("",),
         )
 
     def test_the_fired_index_forgets_only_what_is_no_longer_pending(self):
@@ -2195,6 +2195,56 @@ class ShellTests(unittest.TestCase):
              ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_burst_keeps_several_batches_in_flight_and_settles_a_failure_behind_it_once(self):
+        shell = "group-commit"
+        for law, original, replacement in (
+            ("several batches are in flight: each is sent as soon as it is prepared, and the oldest lands and is published first",
+             'let InFlight { waiters, writer_epoch, .. } = flight.pop_front().expect("the batch that landed");',
+             'let InFlight { waiters, writer_epoch, .. } = flight.pop_back().expect("the batch that landed");'),
+            ("several batches are in flight: each is sent as soon as it is prepared, and the oldest lands and is published first",
+             "Sending::Sent(sent) => flight.push_back(InFlight {", "Sending::Sent(sent) => flight.push_front(InFlight {"),
+            ("a send the seat refuses Busy claims nothing and is sent again first, in position order",
+             "Sending::Busy(batch) => {\n                    unclaimed.push_front((waiters, batch));",
+             "Sending::Busy(batch) => {\n                    unclaimed.push_back((waiters, batch));"),
+            ("nothing is sent behind a batch that holds, and a row-deadline batch goes alone with nothing in flight",
+             "!flight.back().is_some_and(|batch| batch.sent.holds)", "!flight.back().is_some_and(|_| false)"),
+            ("nothing is sent behind a batch that holds, and a row-deadline batch goes alone with nothing in flight",
+             "if row_deadlines::reserves(&front.write) && !flight.is_empty() {", "if false {"),
+            ("a batch holds the pipeline while the seat rolls under it or it settles a row-deadline reservation",
+             "let holds = pending.holds() || batch.row_deadlines.is_some();", "let holds = pending.holds();"),
+            ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
+             "matches!(failed, AppendFailed::Definite { .. })", "matches!(failed, _)"),
+            ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
+             "if !resent && stopped.is_none() && failures", "if stopped.is_none() && failures"),
+            ("a write behind an unknown failure is answered unknown, never withdrawn",
+             "AppendFailed::Unknown(AttemptError::SegmentLog(error)) => interrupted(super::segment_log_error(error)),",
+             "AppendFailed::Unknown(AttemptError::SegmentLog(_)) => withdrawn(),"),
+            ("unknown on any group, or a failure after a group committed, is unknown for the whole batch",
+             "            Err(error) => return Err(AppendFailure::Unknown(write_error(error))),",
+             "            Err(error) => return Err(AppendFailure::of(error)),"),
+            ("unknown on any group, or a failure after a group committed, is unknown for the whole batch",
+             "return Err(AppendFailure::Unknown(write_error(error)));\n            }\n            for (at, group) in deferred {",
+             "return Err(AppendFailure::of(error));\n            }\n            for (at, group) in deferred {"),
+            ("only a definite refusal other than equivocation leaves a batch to be sent again",
+             "Self::Unknown(SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent })",
+             "Self::Definite(SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent })"),
+            ("a later group the seat cannot take now is sent only after every earlier group returned, through the rolling append, and holds the pipeline",
+             "let holds = !deferred.is_empty();", "let holds = false;"),
+            ("a later group waits for room in the seat's pipeline, never for the capability",
+             "&& !sent.is_empty() && seat.writer.room().await {", "&& !sent.is_empty() && { seat.writer.ready().await; true } {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_rejected_replacements(
+            "seat-roll", "an append in flight shares the capability until its outcome returns, so a roll or withdrawal waits for it",
+            "let appended = observed(&stand, pending.await);\n            drop(held);",
+            ("drop(held);\n            let appended = observed(&stand, pending.await);",),
+        )
+        self.check_rejected_replacements(
+            "seat-roll", "an append in flight shares the capability until its outcome returns, so a roll or withdrawal waits for it",
+            "Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;\n        self.send_on(held, at, records)",
+            ("Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;\n        drop(held);\n        self.send(at, records)",),
+        )
 
     def test_group_commit_of_queued_writes_at_home_and_at_a_shard_writer(self):
         shell = "group-commit"
@@ -6625,7 +6675,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_seat_append_cannot_retry_an_unknown_outcome(self):
-        expired = "Err(WriteError::Definite(Refusal::Expired)) => writer.segment().id,"
+        expired = "Err(WriteError::Definite(Refusal::Expired)) => segment,"
         self.check_rejected_replacements(
             "seat-roll", "only a definite expiry gets a single resend at the same position",
             expired, (expired.replace(" =>", " | Err(WriteError::Unknown(_)) =>"),),
