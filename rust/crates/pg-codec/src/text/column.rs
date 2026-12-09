@@ -228,7 +228,7 @@ pub fn read_source_text_column<'a>(
         1700 => scalar_column(name, count, cell, memory, parse_decimal,
             |value| ScalarType::Decimal { precision: value.precision, scale: value.scale, bit_width: value.bit_width },
             |value| value.unscaled.len(), |field, rows| {
-                let decimal_width = |_| Anomaly::incorrect("rtdb/decimal-width", "Decimal coefficient must fill its declared signed width").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)));
+                let decimal_width = |_| Anomaly::from_code(rtdb_columnar::errors::DECIMAL_WIDTH, "Decimal coefficient must fill its declared signed width");
                 if matches!(field.data_type(), DataType::Decimal128(_, _)) {
                     let values = rows.into_iter().map(|value| value.map(|value| {
                         value.unscaled.as_slice().try_into().map(i128::from_be_bytes).map_err(decimal_width)
@@ -269,7 +269,7 @@ fn text_lengths<'a>(count: usize, cell: &mut impl FnMut(usize) -> Result<Option<
 }
 
 fn text_allocation_overflow() -> Anomaly {
-    Anomaly::fault("rtdb.pg-codec/protocol-error", "PostgreSQL Arrow batch allocation overflow")
+    Anomaly::from_code(crate::errors::PROTOCOL_ERROR, "PostgreSQL Arrow batch allocation overflow")
 }
 
 fn column_scratch(count: usize, row_bytes: usize, payload: usize, payload_factor: usize) -> Result<usize> {
@@ -459,7 +459,7 @@ fn scalar_column<'a, P>(
                 for (leg, value) in rows {
                     ids.push(leg as i8);
                     offsets.push(i32::try_from(children[leg].len()).map_err(|_| {
-                        Anomaly::incorrect("rtdb/union-offset-overflow", "Union child exceeds i32 offsets").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)))
+                        Anomaly::from_code(rtdb_columnar::errors::UNION_OFFSET_OVERFLOW, "Union child exceeds i32 offsets")
                     })?);
                     children[leg].push(value);
                 }

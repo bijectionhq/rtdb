@@ -7,9 +7,9 @@ fn output(ty: PgType, format: Format, value: &Value) -> Vec<u8> { encode_value(t
 
 #[test]
 fn nullable_error_messages_keep_their_presence_and_json_ld_errors_carry_no_xtdb_tags() {
-    use rtdb_value::error::{Anomaly, AnomalyCategory};
+    use rtdb_value::error::{Anomaly, Code, FaultKind, Kind};
     for message in [None, Some(String::new()), Some("detail".into())] {
-        let error = Anomaly::new_nullable(AnomalyCategory::Fault, "test/error", message.clone());
+        let error = Anomaly { message: message.clone(), ..Anomaly::from_code(Code::new("test/error", Kind::Fault(FaultKind::Internal)), "") };
         let json: serde_json::Value = serde_json::from_slice(&rtdb_pg_codec::encode_error(&error, PgType::Json).unwrap()).unwrap();
         assert_eq!(json.get("message"), message.as_ref().map(|message| serde_json::Value::String(message.clone())).as_ref());
         let ld: serde_json::Value = serde_json::from_slice(&rtdb_pg_codec::encode_error(&error, PgType::JsonLd).unwrap()).unwrap();

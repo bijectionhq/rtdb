@@ -173,10 +173,7 @@ pub(super) fn write_scalar(
 
 pub(super) fn range_bounds(cell: ArrowCell<'_>) -> Result<Option<(i64, i64)>> {
     let invalid = || {
-        Anomaly::incorrect(
-            "rtdb/timestamp-range",
-            "Timestamp range requires two non-null timestamps",
-        )
+        Anomaly::from_code(rtdb_columnar::errors::TIMESTAMP_RANGE, "Timestamp range requires two non-null timestamps")
     };
     let Some(mut bounds) = cell.sequence() else {
         return Ok(None);

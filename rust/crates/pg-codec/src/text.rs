@@ -70,7 +70,7 @@ fn read_value_array(element: u32, text: &str) -> Result<Value> {
 }
 
 fn unsupported_text_type(oid: u32) -> Anomaly {
-    Anomaly::unsupported("rtdb.pg-codec/unsupported-text-type", format!("Pinned PgType has no text reader for OID {oid}"))
+    Anomaly::from_code(crate::errors::UNSUPPORTED_TEXT_TYPE, format!("Pinned PgType has no text reader for OID {oid}"))
 }
 
 fn parse_boolean(text: &str) -> Result<bool> { Ok(match text.trim().to_ascii_lowercase().as_str() { "tr" | "yes" | "tru" | "true" | "on" | "ye" | "t" | "y" | "1" => true, "f" | "fa" | "fal" | "fals" | "false" | "no" | "n" | "off" | "0" => false, _ => return Err(invalid("Invalid PostgreSQL boolean")) }) }
@@ -275,7 +275,7 @@ fn json_tag(kind: &str, raw: &str, read_set: impl FnOnce() -> Result<Value>) -> 
         "xt:duration" => read_text(11112, &string()?)?, "xt:interval" => read_text(1186, &string()?)?,
         "xt:keyword" => Value::Keyword(rtdb_value::id::Keyword::from_name(string()?)), "xt:uuid" => read_text(2950, &string()?)?,
         "xt:set" => { let Value::List(values) = read_set()? else { return Err(invalid("JSON-LD set requires an array")); }; Value::Set(unique(values.into_values())) },
-        _ => return Err(Anomaly::unsupported("rtdb.pg-codec/unsupported-json-ld-value", format!("JSON-LD {kind} cannot be imported as a native document value"))),
+        _ => return Err(Anomaly::from_code(crate::errors::UNSUPPORTED_JSON_LD_VALUE, format!("JSON-LD {kind} cannot be imported as a native document value"))),
     })
 }
 fn json_number(text: &str) -> Result<Value> {
@@ -296,4 +296,4 @@ pub(super) fn parse_uuid(text: &str) -> Result<[u8; 16]> {
     Ok(*uuid::Uuid::parse_str(text).map_err(invalid)?.as_bytes())
 }
 
-fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.pg-codec/invalid-column-value", error.to_string()) }
+fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_COLUMN_VALUE, error.to_string()) }

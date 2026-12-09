@@ -391,19 +391,11 @@ fn display_key(value: &Value) -> Result<String> { match value { Value::Utf8(valu
 fn is_absent(value: &Value) -> bool { matches!(value, Value::Null | Value::Undefined) }
 
 fn time_text(value: i128, force_seconds: bool) -> Result<String> {
-    rtdb_value::temporal_text::time_text(value, force_seconds).map_err(translate_output_error)
+    rtdb_value::temporal_text::time_text(value, force_seconds)
 }
 
 fn timestamp_text(value: i64, unit: TimeUnit, timezone: Option<&str>, dialect: TextDialect) -> Result<String> {
-    rtdb_value::temporal_text::timestamp_with_dialect(value, unit, timezone, dialect).map_err(translate_output_error)
-}
-
-fn translate_output_error(error: Anomaly) -> Anomaly {
-    match error.code.as_str() {
-        "rtdb.format/temporal-text" => invalid(error.message.as_deref().unwrap_or(&error.code)),
-        "rtdb.format/transit-value-depth" => size_error(),
-        _ => error,
-    }
+    rtdb_value::temporal_text::timestamp_with_dialect(value, unit, timezone, dialect)
 }
 
 /// An anomaly's plain JSON projection, whatever the JSON fallback format: an error carries no JSON-LD tags.

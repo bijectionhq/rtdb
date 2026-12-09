@@ -73,3 +73,20 @@ pub(crate) fn numeric_overflow(message: impl Into<String>) -> Anomaly {
 pub(crate) fn temporal_overflow(message: impl Into<String>) -> Anomaly {
     Anomaly::from_code(TEMPORAL_OVERFLOW, message)
 }
+
+pub const INVALID_COLUMN_VALUE: Code = Code::new(
+    "rtdb.pg-codec/invalid-column-value",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const PROTOCOL_ERROR: Code = Code::new(
+    "rtdb.pg-codec/protocol-error",
+    Kind::Fault(FaultKind::Internal),
+);
+pub const UNSUPPORTED_JSON_LD_VALUE: Code = Code::new(
+    "rtdb.pg-codec/unsupported-json-ld-value",
+    Kind::Unsupported,
+);
+pub const UNSUPPORTED_TEXT_TYPE: Code = Code::new(
+    "rtdb.pg-codec/unsupported-text-type",
+    Kind::Unsupported,
+);
