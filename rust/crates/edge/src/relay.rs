@@ -139,7 +139,7 @@ impl Handler for FollowerHandler {
             | Request::Act(_) | Request::Read(_) => {
                 Answer::refused(&Anomaly::from_code(crate::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
-            Request::Admin(_) | Request::DisposeRegisters { .. } | Request::ReadFootprintRoot { .. } => {
+            Request::Admin(_) | Request::DisposeRegisters { .. } => {
                 Answer::refused(&Anomaly::from_code(crate::errors::NOT_CONTROL, "This request goes to a control process"))
             }
         };
