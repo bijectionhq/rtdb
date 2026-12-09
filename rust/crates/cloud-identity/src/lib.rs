@@ -8,6 +8,7 @@ mod aws;
 mod azure;
 mod gcp;
 mod refresh;
+pub mod errors;
 
 pub use aws::{AwsDefaultChainSource, AwsTokenFileSource, StaticAwsCredentials};
 pub use azure::{

@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use google_cloud_auth::credentials::{Builder, CacheableResource, Credentials};
 use rtdb_effects::{WallClock, WallTime};
 use rtdb_gcs::credential_port::{GcsCredential, GcsCredentialPort};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::refresh::Refreshing;
 
@@ -26,11 +26,7 @@ impl GcpAdcSource {
 
     pub fn default_adc(wall: Arc<dyn WallClock>) -> Result<Self> {
         let credentials = Builder::default().build().map_err(|error| {
-            Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb.cloud-identity/gcp-credentials",
-                format!("Failed to initialize GCP Application Default Credentials: {error}"),
-            )
+            Anomaly::from_code(crate::errors::GCP_CREDENTIALS, format!("Failed to initialize GCP Application Default Credentials: {error}"))
         })?;
         Ok(Self::from_credentials(credentials, wall))
     }
@@ -46,19 +42,11 @@ impl GcsCredentialPort for GcpAdcSource {
                     .headers(http::Extensions::new())
                     .await
                     .map_err(|error| {
-                        Anomaly::new(
-                            AnomalyCategory::Unavailable,
-                            "rtdb.cloud-identity/gcp-credentials",
-                            format!("GCP ADC header fetch failed: {error}"),
-                        )
+                        Anomaly::from_code(crate::errors::GCP_CREDENTIALS, format!("GCP ADC header fetch failed: {error}"))
                     })? {
                     CacheableResource::New { data, .. } => data,
                     CacheableResource::NotModified => {
-                        return Err(Anomaly::new(
-                            AnomalyCategory::Unavailable,
-                            "rtdb.cloud-identity/gcp-credentials",
-                            "GCP ADC omitted headers without cache tag",
-                        ));
+                        return Err(Anomaly::from_code(crate::errors::GCP_CREDENTIALS, "GCP ADC omitted headers without cache tag"));
                     }
                 };
                 let bearer = headers
@@ -66,11 +54,7 @@ impl GcsCredentialPort for GcpAdcSource {
                     .and_then(|v| v.to_str().ok())
                     .and_then(|v| v.strip_prefix("Bearer "))
                     .ok_or_else(|| {
-                        Anomaly::new(
-                            AnomalyCategory::Unavailable,
-                            "rtdb.cloud-identity/gcp-credentials",
-                            "GCP ADC did not return a Bearer token",
-                        )
+                        Anomaly::from_code(crate::errors::GCP_CREDENTIALS, "GCP ADC did not return a Bearer token")
                     })?
                     .to_owned();
                 let user_project = headers
@@ -140,18 +124,11 @@ impl GcsCredentialPort for GcpTokenFileSource {
         self.cache
             .get_or_refresh(|| async {
                 let raw = tokio::fs::read_to_string(&self.path).await.map_err(|error| {
-                    Anomaly::new(
-                        AnomalyCategory::Unavailable,
-                        "rtdb.cloud-identity/token-file",
-                        format!("Failed to read GCP token file {}: {error}", self.path.display()),
-                    )
+                    Anomaly::from_code(crate::errors::TOKEN_FILE_UNREADABLE, format!("Failed to read GCP token file {}: {error}", self.path.display()))
                 })?;
                 let token = raw.trim();
                 if token.is_empty() {
-                    return Err(Anomaly::incorrect(
-                        "rtdb.cloud-identity/token-file",
-                        "GCP token file is empty",
-                    ));
+                    return Err(Anomaly::from_code(crate::errors::TOKEN_FILE, "GCP token file is empty"));
                 }
                 let expires_at = Some(self.wall.now().saturating_add(self.ttl));
                 Ok((

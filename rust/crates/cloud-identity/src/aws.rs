@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use aws_credential_types::provider::{ProvideCredentials, SharedCredentialsProvider};
 use rtdb_effects::{WallClock, WallTime};
 use rtdb_s3::credential_port::{S3Credential, S3CredentialPort};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
 
 use crate::refresh::Refreshing;
@@ -26,11 +26,7 @@ impl AwsDefaultChainSource {
     pub async fn from_env_chain(wall: Arc<dyn WallClock>) -> Result<Self> {
         let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
         let provider = config.credentials_provider().ok_or_else(|| {
-            Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb.cloud-identity/aws-credentials",
-                "AWS default credential chain yielded no provider",
-            )
+            Anomaly::from_code(crate::errors::AWS_CREDENTIALS, "AWS default credential chain yielded no provider")
         })?;
         Ok(Self::from_provider(provider, wall))
     }
@@ -42,11 +38,7 @@ impl S3CredentialPort for AwsDefaultChainSource {
         self.cache
             .get_or_refresh(|| async {
                 let creds = self.provider.provide_credentials().await.map_err(|error| {
-                    Anomaly::new(
-                        AnomalyCategory::Unavailable,
-                        "rtdb.cloud-identity/aws-credentials",
-                        format!("AWS credential provider failed: {error}"),
-                    )
+                    Anomaly::from_code(crate::errors::AWS_CREDENTIALS, format!("AWS credential provider failed: {error}"))
                 })?;
                 let expires_at = creds.expiry().map(WallTime::from_system_time);
                 Ok((
@@ -120,23 +112,13 @@ impl S3CredentialPort for AwsTokenFileSource {
         self.cache
             .get_or_refresh(|| async {
                 let raw = tokio::fs::read_to_string(&self.path).await.map_err(|error| {
-                    Anomaly::new(
-                        AnomalyCategory::Unavailable,
-                        "rtdb.cloud-identity/token-file",
-                        format!("Failed to read AWS token file {}: {error}", self.path.display()),
-                    )
+                    Anomaly::from_code(crate::errors::TOKEN_FILE_UNREADABLE, format!("Failed to read AWS token file {}: {error}", self.path.display()))
                 })?;
                 let payload: AwsTokenFilePayload = serde_json::from_str(&raw).map_err(|error| {
-                    Anomaly::incorrect(
-                        "rtdb.cloud-identity/token-file",
-                        format!("Invalid AWS token file JSON: {error}"),
-                    )
+                    Anomaly::from_code(crate::errors::TOKEN_FILE, format!("Invalid AWS token file JSON: {error}"))
                 })?;
                 if payload.access_key_id.is_empty() || payload.secret_access_key.is_empty() {
-                    return Err(Anomaly::incorrect(
-                        "rtdb.cloud-identity/token-file",
-                        "AWS token file must contain non-empty access_key_id and secret_access_key",
-                    ));
+                    return Err(Anomaly::from_code(crate::errors::TOKEN_FILE, "AWS token file must contain non-empty access_key_id and secret_access_key"));
                 }
                 let expires_at = payload
                     .expires_at_unix_secs

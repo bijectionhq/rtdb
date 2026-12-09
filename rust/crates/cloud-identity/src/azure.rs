@@ -8,7 +8,7 @@ use azure_identity::{
 };
 use rtdb_azure::credential_port::{AzureAuth, AzureCredential, AzureCredentialPort};
 use rtdb_effects::{WallClock, WallTime};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::refresh::Refreshing;
 
@@ -28,10 +28,7 @@ impl AzureManagedIdentitySource {
             ..Default::default()
         });
         let credential = ManagedIdentityCredential::new(options).map_err(|error| {
-            Anomaly::incorrect(
-                "rtdb.cloud-identity/azure-credentials",
-                format!("Failed to initialize Azure managed identity credential: {error}"),
-            )
+            Anomaly::from_code(crate::errors::AZURE_CREDENTIALS, format!("Failed to initialize Azure managed identity credential: {error}"))
         })?;
         Ok(Self { credential, cache: Refreshing::new(wall, REFRESH_MARGIN) })
     }
@@ -64,10 +61,7 @@ impl AzureWorkloadFederationSource {
             ..Default::default()
         };
         let credential = WorkloadIdentityCredential::new(Some(options)).map_err(|error| {
-            Anomaly::incorrect(
-                "rtdb.cloud-identity/azure-credentials",
-                format!("Failed to initialize Azure workload identity credential: {error}"),
-            )
+            Anomaly::from_code(crate::errors::AZURE_CREDENTIALS, format!("Failed to initialize Azure workload identity credential: {error}"))
         })?;
         Ok(Self { credential, cache: Refreshing::new(wall, REFRESH_MARGIN) })
     }
@@ -90,11 +84,7 @@ async fn fetch_azure_token(
                 .get_token(&[AZURE_STORAGE_SCOPE], None)
                 .await
                 .map_err(|error| {
-                    Anomaly::new(
-                        AnomalyCategory::Unavailable,
-                        "rtdb.cloud-identity/azure-credentials",
-                        format!("Azure token acquisition failed: {error}"),
-                    )
+                    Anomaly::from_code(crate::errors::AZURE_TOKEN, format!("Azure token acquisition failed: {error}"))
                 })?;
             let expires_at = Some(WallTime::from_micros(
                 token.expires_on.unix_timestamp().saturating_mul(1_000_000),
@@ -167,18 +157,11 @@ impl AzureCredentialPort for AzureTokenFileSource {
         self.cache
             .get_or_refresh(|| async {
                 let raw = tokio::fs::read_to_string(&self.path).await.map_err(|error| {
-                    Anomaly::new(
-                        AnomalyCategory::Unavailable,
-                        "rtdb.cloud-identity/token-file",
-                        format!("Failed to read Azure token file {}: {error}", self.path.display()),
-                    )
+                    Anomaly::from_code(crate::errors::TOKEN_FILE_UNREADABLE, format!("Failed to read Azure token file {}: {error}", self.path.display()))
                 })?;
                 let token = raw.trim();
                 if token.is_empty() {
-                    return Err(Anomaly::incorrect(
-                        "rtdb.cloud-identity/token-file",
-                        "Azure token file is empty",
-                    ));
+                    return Err(Anomaly::from_code(crate::errors::TOKEN_FILE, "Azure token file is empty"));
                 }
                 let expires_at = Some(self.wall.now().saturating_add(self.ttl));
                 Ok((
