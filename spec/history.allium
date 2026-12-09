@@ -112,6 +112,44 @@ entity ReplayCursor {
     decision: advance | already_applied | refuse_gap | refuse_digest
 }
 
+entity FeedHold {
+    -- A hold (rtdb.data.v1 Hold, a client's Pin { after }): one named history pin on the one database it names, logged as its own control record, never as part of a submit.
+    -- It pins that database's history from the system time of its batch at after, so an exact read at after, or at any later position through the head, is never refused CutRetired while it holds.
+    -- Taking it refuses BasisRetired when after is below the restorable floor or past the head: a client that reads at cut c and then holds { after: c } learns from the hold's answer whether c was still held, and its recorded cut is the hold's own record, after c.
+    -- It holds until the folded keeper-witnessed lower bound on now reaches until, never by a node's clock; a repeat at the same after renews to a later until, and the same hold id at another after refuses HoldConflict.
+    database: DatabaseId
+    after: LogPosition
+    -- The pin is live and its database is not disposed.
+    holds: Boolean
+    readable_at_after: Boolean
+    -- The hold is present on a fork child of its database, a split child among them.
+    child_holds: Boolean
+    -- The database is terminally sealed, by a successor fork or a split.
+    terminal: Boolean
+    renewable: Boolean
+    -- The hold keeps its terminally sealed database from disposal.
+    defers_disposal: Boolean
+
+    invariant AHeldCursorStaysReadable {
+        holds implies readable_at_after
+    }
+
+    invariant AHoldNeverPassesToAForkChild {
+        -- A fork child starts with no history pins (DbHead::fork_child): pins are the parent's, by its database id.
+        not child_holds
+    }
+
+    invariant ATerminalDatabaseTakesNoHold {
+        -- A terminal seal accepts no pin: a new hold, a renewal and an unhold are refused Terminal.
+        terminal implies not renewable
+    }
+
+    invariant AHoldNeverDefersDisposal {
+        -- A terminally sealed database is disposed when its terminal retention hold (retain_for) ends, or at once with none; its pins do not extend it.
+        not defers_disposal
+    }
+}
+
 ---- Rules
 
 rule SelectRecoveryBase {
@@ -237,6 +275,17 @@ rule CensusCountsTheIndexHeadsLiveRows {
 
     ensures:
         fold.census_counted = declaration
+}
+
+rule AHoldSurvivesARangeSplitOnlyOnTheParent {
+    -- A range split is a terminal seal of the parent over ordered filtered fork children.
+    -- The parent keeps the holds it folded and serves reads of its history at their cuts until the earlier of each hold's until and the parent's disposal; it renews or releases none of them.
+    -- No child carries a hold: a consumer that needs history past the split holds the child it now reads, at a cut of the child.
+    when: RangeSplit(parent, hold)
+    requires: hold.database == parent
+    ensures:
+        hold.child_holds = false
+        hold.renewable = false
 }
 
 rule ControlEntryFoldsAtTheHead {

@@ -17,3 +17,12 @@ Recovery selects the newest complete published root image at or above `restorabl
 In-place restores chain via `RestoreLink` back to genesis or `restorable_floor`; cuts strictly inside `(cap, marker)` are refused with typed `Undone{marker, cap}`.
 Under SHARD-v1, home-scope aligned replays switch to multiplexed on encountering another stream or stage-2 record, and every genesis frame is sealed at aligned offset 0 so `version == position` at birth.
 A fork filter's canonical form is the compact JSON of its sorted (table, place selector, optional id range) entries, committed in the signed birth as `SHA-256("rtdb/fork-filter/v3\0" || salt_f || canonical_filter)`; the domain moved to v3 when byte-range filters were removed.
+
+## Feed holds
+
+A feed hold (`rtdb.data.v1` `Hold`, a client's `Pin { after }`) is a named history pin (`HeldPin`) in the retention register of the one database it names, logged as its own control record (`HistoryPin`), never inside a submit.
+It pins history from the system time of that database's batch at `after`, so an exact read at `after` or any later position through the head is not refused `CutRetired` while it holds; taking it below the restorable floor or past the head refuses `BasisRetired`, and its recorded cut is its own record's, after `after`.
+It expires once the folded keeper-witnessed lower bound reaches `until`, never by a node's clock.
+A fork child starts with no pins (`DbHead::fork_child`), so a range split (a terminal seal over filtered fork children) carries no hold to a child.
+The terminally sealed parent keeps its folded holds and serves reads of its history at their cuts until the earlier of each hold's expiry and the parent's disposal, which follows its terminal retention hold alone; it takes, renews and releases no pin.
+A consumer that reads past a split holds the child it now reads, at a cut of the child.

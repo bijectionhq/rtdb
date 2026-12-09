@@ -254,6 +254,20 @@ mod tests {
     }
 
     #[test]
+    fn a_fork_child_holds_none_of_its_parents_feed_holds() -> Result<()> {
+        let hold = crate::sections::HistoryPin {
+            name: "feed".into(), time: 200, expires: 10_000, after: Some(Version(2)), original_at: None,
+        };
+        let parent = parent()?.fold_control(&crate::history::control_section(&hold), 3)?;
+        assert!(parent.pin("feed").is_some_and(|held| held.after == Some(2)));
+        let child = DbHead::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), HeadLimits::default())?;
+        assert_eq!(child.pin("feed"), None);
+        assert_eq!(child.pins().count(), 0);
+        assert_eq!(child.oldest_pin(), None, "nothing holds the child's floor for the parent's hold");
+        Ok(())
+    }
+
+    #[test]
     fn materialization_closes_the_active_edge_and_a_later_fork_starts_from_depth_one() -> Result<()> {
         let mut meta = parent()?;
         for depth in 1..=12 {
