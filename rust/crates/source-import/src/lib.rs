@@ -11,6 +11,7 @@ pub mod date_format;
 pub mod java_keystore;
 pub mod keystore;
 pub mod properties;
+pub mod errors;
 
 use rtdb_source::{KafkaCredential, PgCredential};
 use rtdb_source_state::{DecodeEnvironment, MapperSpec, RefusalPolicy, SourceKindId};

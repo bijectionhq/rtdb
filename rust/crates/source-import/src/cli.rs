@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use rtdb_source_import::java_keystore::StoreFormat;
 use rtdb_source_import::keystore::{export_keystore_identity_pem, export_truststore_pem};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
 
 pub(crate) const USAGE: &str = "\
@@ -276,14 +276,43 @@ fn set_password_once(
     Ok(())
 }
 
-pub(crate) fn run_keystore(command: &KeystoreCommand) -> Result<()> {
+/// Why a keystore export failed: a usage error the operator fixes on the command line, or a failure of the export.
+#[derive(Debug)]
+pub(crate) enum KeystoreFailure {
+    Usage(Anomaly),
+    Failed(Anomaly),
+}
+
+impl KeystoreFailure {
+    pub(crate) fn anomaly(&self) -> &Anomaly {
+        match self {
+            Self::Usage(anomaly) | Self::Failed(anomaly) => anomaly,
+        }
+    }
+
+    /// The process exit code: 2 for a usage error, 1 for a failed export.
+    pub(crate) fn exit_code(&self) -> u8 {
+        match self {
+            Self::Usage(_) => 2,
+            Self::Failed(_) => 1,
+        }
+    }
+}
+
+impl From<Anomaly> for KeystoreFailure {
+    fn from(anomaly: Anomaly) -> Self {
+        Self::Failed(anomaly)
+    }
+}
+
+pub(crate) fn run_keystore(command: &KeystoreCommand) -> std::result::Result<(), KeystoreFailure> {
     run_keystore_with_env(command, |var| env::var(var))
 }
 
 fn run_keystore_with_env(
     command: &KeystoreCommand,
     lookup_env: impl Fn(&str) -> std::result::Result<String, env::VarError>,
-) -> Result<()> {
+) -> std::result::Result<(), KeystoreFailure> {
     let bytes = fs::read(&command.input).map_err(|error| {
         io_error(format!(
             "Failed to read keystore {}: {error}",
@@ -333,18 +362,15 @@ fn run_keystore_with_env(
 fn resolve_password(
     source: &PasswordSource,
     lookup_env: impl Fn(&str) -> std::result::Result<String, env::VarError>,
-) -> Result<Zeroizing<String>> {
+) -> std::result::Result<Zeroizing<String>, KeystoreFailure> {
     match source {
         PasswordSource::Literal(secret) => Ok(secret.clone()),
         PasswordSource::Env(var) => match lookup_env(var) {
             Ok(secret) => Ok(Zeroizing::new(secret)),
             Err(env::VarError::NotPresent) => {
-                Err(usage(format!("Environment variable {var} is not set")))
+                Err(KeystoreFailure::Usage(usage(format!("Environment variable {var} is not set"))))
             }
-            Err(env::VarError::NotUnicode(_)) => Err(Anomaly::incorrect(
-                "rtdb.source-import/invalid-keystore",
-                format!("Environment variable {var} is not valid UTF-8"),
-            )),
+            Err(env::VarError::NotUnicode(_)) => Err(Anomaly::from_code(rtdb_source_import::errors::INVALID_KEYSTORE, format!("Environment variable {var} is not valid UTF-8")).into()),
         },
         PasswordSource::File(path) => {
             let raw_bytes = Zeroizing::new(fs::read(path).map_err(|error| {
@@ -354,10 +380,7 @@ fn resolve_password(
                 ))
             })?);
             let raw = std::str::from_utf8(&raw_bytes).map_err(|_| {
-                Anomaly::incorrect(
-                    "rtdb.source-import/invalid-keystore",
-                    format!("Password file {} is not valid UTF-8", path.display()),
-                )
+                Anomaly::from_code(rtdb_source_import::errors::INVALID_KEYSTORE, format!("Password file {} is not valid UTF-8", path.display()))
             })?;
             let trimmed = raw
                 .strip_suffix('\n')
@@ -434,11 +457,11 @@ fn write_public_file(path: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 pub(crate) fn usage(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("rtdb.source-import/usage", message.into())
+    Anomaly::from_code(rtdb_source_import::errors::USAGE, message.into())
 }
 
 fn io_error(message: impl Into<String>) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.source-import/io", message.into())
+    Anomaly::from_code(rtdb_source_import::errors::IO, message.into())
 }
 
 #[cfg(test)]
@@ -580,7 +603,9 @@ mod tests {
 
         let non_utf8 = dir.path().join("bad.pass");
         fs::write(&non_utf8, [0xff, 0xfe, b's', b'e', b'c']).unwrap();
-        let error = resolve_password(&PasswordSource::File(non_utf8), |_| unreachable!()).unwrap_err();
+        let KeystoreFailure::Failed(error) = resolve_password(&PasswordSource::File(non_utf8), |_| unreachable!()).unwrap_err() else {
+            panic!("a non-UTF-8 password file is a failed export, not a usage error");
+        };
         assert_eq!(error.code, "rtdb.source-import/invalid-keystore");
         assert!(!error.message.as_deref().unwrap_or("").contains("sec"));
 
@@ -588,6 +613,7 @@ mod tests {
             Err(env::VarError::NotPresent)
         })
         .unwrap_err();
-        assert_eq!(missing.code, "rtdb.source-import/usage");
+        assert_eq!(missing.exit_code(), 2);
+        assert_eq!(missing.anomaly().code, "rtdb.source-import/usage");
     }
 }

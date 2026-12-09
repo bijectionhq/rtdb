@@ -62,17 +62,11 @@ pub fn export_keystore_identity_pem(
                 .iter()
                 .find(|entry| entry.alias() == Some(target_utf16.as_slice()))
                 .ok_or_else(|| {
-                    Anomaly::incorrect(
-                        "rtdb.source-import/invalid-keystore",
-                        format!("Keystore contains no private-key identity with alias {target:?}"),
-                    )
+                    Anomaly::from_code(crate::errors::INVALID_KEYSTORE, format!("Keystore contains no private-key identity with alias {target:?}"))
                 })?
         }
         None => store.identities().first().ok_or_else(|| {
-            Anomaly::incorrect(
-                "rtdb.source-import/invalid-keystore",
-                "Keystore contains no private-key identity",
-            )
+            Anomaly::from_code(crate::errors::INVALID_KEYSTORE, "Keystore contains no private-key identity")
         })?,
     };
     let mut certificate_chain_pem = Vec::new();
@@ -100,10 +94,7 @@ pub fn export_truststore_pem(
     let store = decode_store(bytes, format, StoreUse::Trust, store_password, None)?;
     let trusted = store.trusted_certificates();
     if trusted.is_empty() {
-        return Err(Anomaly::incorrect(
-            "rtdb.source-import/invalid-keystore",
-            "Truststore contains no trusted certificates",
-        ));
+        return Err(Anomaly::from_code(crate::errors::INVALID_KEYSTORE, "Truststore contains no trusted certificates"));
     }
     let mut certificates_pem = Vec::new();
     for certificate in trusted {

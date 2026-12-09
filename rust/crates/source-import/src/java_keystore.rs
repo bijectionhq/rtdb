@@ -57,8 +57,8 @@ impl KeystoreError {
 impl From<KeystoreError> for Anomaly {
     fn from(error: KeystoreError) -> Self {
         match error {
-            KeystoreError::InvalidKeystore(message) => Anomaly::incorrect("rtdb.source-import/invalid-keystore", message),
-            KeystoreError::UnsupportedIdentifier(message) => Anomaly::unsupported("rtdb.source-import/unsupported-identifier", message),
+            KeystoreError::InvalidKeystore(message) => Anomaly::from_code(crate::errors::INVALID_KEYSTORE, message),
+            KeystoreError::UnsupportedIdentifier(message) => Anomaly::from_code(crate::errors::UNSUPPORTED_IDENTIFIER, message),
             KeystoreError::Other(anomaly) => anomaly,
         }
     }
@@ -332,7 +332,7 @@ impl<'a> Input<'a> {
         self.take(length)
     }
 }
-fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.source-import/invalid-keystore", error.to_string()) }
+fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_KEYSTORE, error.to_string()) }
 
 #[cfg(test)]
 mod tests {

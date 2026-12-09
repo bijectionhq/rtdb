@@ -50,10 +50,10 @@ fn main() -> ExitCode {
         }
         Command::Keystore(keystore_cmd) => match run_keystore(&keystore_cmd) {
             Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                let code = if error.code == "rtdb.source-import/usage" { 2 } else { 1 };
+            Err(failure) => {
+                let error = failure.anomaly();
                 eprintln!("{}: {}", error.code, error.message.as_deref().unwrap_or(""));
-                ExitCode::from(code)
+                ExitCode::from(failure.exit_code())
             }
         },
     }
