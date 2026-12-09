@@ -15,9 +15,9 @@ use std::collections::BTreeMap;
 
 use rtdb_fold_core::{
     erasure::{LineageErasures, Slot},
-    index::{projection::{FlatRouting, Kind, Projection, RowImage, VersionId}, section::SignedEntry},
+    index::{projection::{FlatRouting, Kind, Projection, RowImage, VersionId}, section::{Section, SignedEntry}},
 };
-use rtdb_fold_persisted::{index::{IndexDelta, SectionKey}, live::StagedWrite};
+use rtdb_fold_persisted::{index::{IndexDelta, SectionDerivation, SectionKey}, live::StagedWrite};
 use rtdb_format::{event::{StoredEvent, StoredOperation}, index_key::FieldValue};
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -275,11 +275,35 @@ pub fn registry_definitions(events: Vec<StoredEvent>) -> Result<BTreeMap<TableNa
 /// The entries of one segment's rows alone (`events`, each committed at its own position and system time, applied in
 /// commit order), as a filtered fork's birth file holds them: every put asserts its version and every later event of
 /// its row retracts what it leaves with no visible valid time.
-pub fn derive_rows(
-    defined: &Defined, table: &TableRef, generation: u64, mut events: Vec<StoredEvent>,
+pub fn derive_rows(defined: &Defined, generation: u64, events: Vec<StoredEvent>) -> Result<BTreeMap<SectionKey, Vec<SignedEntry>>> {
+    let indexes: Vec<(Projection, SectionKey)> = section_keys(&defined.def, generation).map(|(_, projection, key)| (projection, key)).collect();
+    derive_events(defined, generation, &indexes, events, |_| true)
+}
+
+/// The entries the events of one file (`file`) wrote for the index `projection` keyed `key`, given each of their rows'
+/// retained history (`histories`, newest first, the file's own events included): every event of a row applies in commit
+/// order over the versions before it, and only those the file holds emit their entries, so the file's section is
+/// derived again exactly as the writer derived it at apply (round-27 E1 repair, `dev/architecture/index.md`).
+pub fn derive_file(
+    defined: &Defined, key: &SectionKey, projection: Projection, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>,
+) -> Result<Vec<SignedEntry>> {
+    let held: std::collections::BTreeSet<(Iid, i64, u64)> = file.iter()
+        .map(|event| (event.iid, event.system_from.0, event.header().ordinal())).collect();
+    let events: Vec<StoredEvent> = histories.values().flatten().cloned().collect();
+    let indexes = [(projection, key.clone())];
+    let mut derived = derive_events(defined, key.generation, &indexes, events, |event| {
+        held.contains(&(event.iid, event.system_from.0, event.header().ordinal()))
+    })?;
+    Ok(derived.remove(key).unwrap_or_default())
+}
+
+/// The entries `events` (in any order; applied in commit order per row) derive for `indexes`, emitting those of the
+/// events `emit` admits.
+fn derive_events(
+    defined: &Defined, generation: u64, indexes: &[(Projection, SectionKey)], mut events: Vec<StoredEvent>,
+    emit: impl Fn(&StoredEvent) -> bool,
 ) -> Result<BTreeMap<SectionKey, Vec<SignedEntry>>> {
     events.sort_by_key(|event| (event.system_from, event.header().ordinal()));
-    let indexes: Vec<(Projection, SectionKey)> = section_keys(&defined.def, generation).map(|(_, projection, key)| (projection, key)).collect();
     let mut delta: BTreeMap<SectionKey, Vec<SignedEntry>> = indexes.iter().map(|(_, key)| (key.clone(), Vec::new())).collect();
     if indexes.is_empty() { return Ok(delta); }
     let mut rows: BTreeMap<Iid, Vec<Asserted>> = BTreeMap::new();
@@ -304,13 +328,15 @@ pub fn derive_rows(
             }
             _ => None,
         };
-        for (projection, key) in &indexes {
-            let entries = delta.entry(key.clone()).or_default();
-            for version in &ended {
-                entries.extend(projection.delta((at, time), Some(&version.image), None, &FlatRouting));
-            }
-            if let Some(put) = &put {
-                entries.extend(projection.delta((at, time), None, Some(put), &FlatRouting));
+        if emit(&event) {
+            for (projection, key) in indexes {
+                let entries = delta.entry(key.clone()).or_default();
+                for version in &ended {
+                    entries.extend(projection.delta((at, time), Some(&version.image), None, &FlatRouting));
+                }
+                if let Some(put) = &put {
+                    entries.extend(projection.delta((at, time), None, Some(put), &FlatRouting));
+                }
             }
         }
         if let Some(put) = put {
@@ -318,6 +344,22 @@ pub fn derive_rows(
         }
     }
     Ok(delta)
+}
+
+/// The typed store's [`SectionDerivation`] over the tables `definitions` defines at the read: what derives a file's
+/// section of one of their ordered indexes again where its stored one is missing or damaged.
+pub struct TypedDerivation<'a> {
+    pub definitions: &'a BTreeMap<TableName, Defined>,
+}
+
+impl SectionDerivation for TypedDerivation<'_> {
+    fn derive(&self, key: &SectionKey, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>) -> Result<Section> {
+        let missing = || rtdb_fold_persisted::index::section_missing(&key.table);
+        let name = TableName::new(&key.table.schema, &key.table.table).ok_or_else(missing)?;
+        let defined = self.definitions.get(&name).ok_or_else(missing)?;
+        let (_, projection, _) = section_keys(&defined.def, key.generation).find(|(.., held)| held == key).ok_or_else(missing)?;
+        derive_file(defined, key, projection, file, histories).map(Section::new)
+    }
 }
 
 #[cfg(test)]
@@ -369,10 +411,9 @@ mod tests {
     #[test]
     fn a_row_s_versions_assert_their_entries_and_each_retracts_the_one_it_ends() {
         let defined = parts();
-        let table = defined.def.table.table_ref();
         let (first, second) = (row(b"r", b"a"), row(b"r", b"b"));
         let events = vec![put(1, 2, &second), put(1, 1, &first), put(2, 3, &row(b"s", b"a")), event(2, 4, StoredOperation::Delete)];
-        let derived = derive_rows(&defined, &table, 0, events).unwrap();
+        let derived = derive_rows(&defined, 0, events).unwrap();
         let (key, entries) = derived.into_iter().next().unwrap();
         assert_eq!(key, section_key(&defined.def, "by_part", 0).unwrap());
         let sections = [Section::new(entries)];
@@ -381,6 +422,29 @@ mod tests {
         assert_eq!(hits(&sections, 2, b"b"), [second.key()]);
         assert_eq!(hits(&sections, 3, b"a"), [row(b"s", b"a").key()]);
         assert!(hits(&sections, 4, b"a").is_empty(), "a delete retracts the entry of the version it ends");
+    }
+
+    #[test]
+    fn a_file_s_section_derived_again_from_its_rows_and_their_histories_equals_the_one_written_at_apply() {
+        let defined = parts();
+        let key = section_key(&defined.def, "by_part", 0).unwrap();
+        let (first, second, other) = (row(b"r", b"a"), row(b"r", b"b"), row(b"s", b"a"));
+        let older = vec![put(1, 1, &first), put(2, 3, &other)];
+        let newer = vec![put(1, 2, &second), event(2, 4, StoredOperation::Delete)];
+        let written = derive_rows(&defined, 0, [older.clone(), newer.clone()].concat()).unwrap().remove(&key).unwrap();
+        let mut histories: BTreeMap<Iid, Vec<StoredEvent>> = BTreeMap::new();
+        for event in [older.clone(), newer.clone()].concat() { histories.entry(event.iid).or_default().insert(0, event); }
+        let definitions = BTreeMap::from([(defined.def.table.clone(), defined.clone())]);
+        let derivation = TypedDerivation { definitions: &definitions };
+        let parts = [derivation.derive(&key, &older, &histories).unwrap(), derivation.derive(&key, &newer, &histories).unwrap()];
+        assert_eq!(Section::new(parts.iter().flat_map(|part| part.entries().to_vec()).collect()), Section::new(written.clone()));
+        assert!(parts[1].entries().iter().any(|entry| entry.sign == rtdb_fold_core::index::section::Sign::Minus),
+            "the newer file retracts the versions its events end, though they lie in the older file");
+        for cut in 1..=4 {
+            assert_eq!(hits(&parts, cut, b"a"), hits(&[Section::new(written.clone())], cut, b"a"));
+        }
+        let unknown = SectionKey { identity: [9; 32], ..key };
+        assert!(derivation.derive(&unknown, &older, &histories).is_err(), "a key naming no index of the table derives nothing");
     }
 
     #[test]

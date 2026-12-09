@@ -8,10 +8,12 @@
 //!
 //! A read at a cut ([`sections_at`]) takes every live segment's head section and the section of every live file of the
 //! table, under the lineage's erase ledgers. Coverage is exact: a live file that holds a row written at or after the
-//! index's generation and has no section for it refuses `rtdb.index/section-missing`, never an empty set.
+//! index's generation and whose section is missing or damaged has it derived again ([`SectionDerivation`]) from the
+//! file's rows and the versions they retract, and the answer is the same; there is no decline.
 
 use std::{collections::BTreeMap, sync::Arc};
 
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_core::index::{projection::VersionId, section::{EraseMask, IndexRead, Section, Sign, SignedEntry}};
 use rtdb_format::index_key::KeyRange;
@@ -20,6 +22,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Times
 use sha2::{Digest as _, Sha256};
 
 use crate::catalog::{CatalogTrie, PublishedObject};
+use crate::persisted::StoredEvent;
 use crate::snapshot::Snapshot;
 
 /// Which head section and which segment sections hold an index's entries: the table, the projection's identity
@@ -100,21 +103,96 @@ impl IndexSections {
     pub fn cut(&self) -> u64 { self.cut }
 }
 
-/// The refusal of a read that finds a live file holding rows of an index's generation with no section of it.
+/// The refusal of a read with no [`Repair`] that finds a live file holding rows of an index's generation with no section
+/// of it.
 pub fn section_missing(table: &TableRef) -> Anomaly {
     Anomaly::from_code(rtdb_fold_core::errors::SECTION_MISSING, format!("A file of {table} visible at the cut has no index section"))
 }
 
+/// How an index's entries are derived from rows: what derives a file's section again where its stored one is missing
+/// or damaged (round-27 E1 repair), and a staged generation's sections for the files written before it (E4 backfill).
+/// The owner of the projections (the typed store) implements it, so this crate reads rows and never interprets them.
+pub trait SectionDerivation: Send + Sync {
+    /// The entries of `key` the events of one file (`file`, as every read takes them) wrote, given each of their rows'
+    /// retained history (`histories`, newest first, the file's own events included): each event retracts what it ends of
+    /// the versions before it and a put asserts its own, at the event's position and system time, exactly as the
+    /// writer derived them at apply. A key that names no index of the table refuses `rtdb.index/section-missing`.
+    fn derive(&self, key: &SectionKey, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>) -> Result<Section>;
+}
+
+/// Where a file stands for one index: its rows all predate the index's generation (it holds none of its entries), its
+/// section is written beside it, or it has none.
+#[derive(Clone, Copy, Debug)]
+pub enum Beside<'a> {
+    Predates,
+    Held(&'a PublishedObject),
+    Missing,
+}
+
+/// Where `trie` stands for `key`'s index.
+pub fn section_object<'a>(trie: &'a CatalogTrie, key: &SectionKey) -> Beside<'a> {
+    let sections = trie.index_sections();
+    if sections.last_written.is_none_or(|last| last < key.generation) {
+        return Beside::Predates;
+    }
+    sections.section(key).map_or(Beside::Missing, Beside::Held)
+}
+
+/// Whether `bytes` match the digest and length `object` records.
+fn matches_digest(bytes: &[u8], object: &PublishedObject) -> bool {
+    object.expected.as_ref().is_none_or(|expected| {
+        expected.length.is_none_or(|length| length == bytes.len() as u64) && <[u8; 32]>::from(Sha256::digest(bytes)) == expected.sha256
+    })
+}
+
+/// The section `bytes` hold, read as `object` of `table`'s index: refused `rtdb.index/corrupt-section` where they do not
+/// match the digest the descriptor records. Entries written above `cap`, a fork ancestor's cap, are left out as the
+/// ancestor's events above it are.
+pub fn open_section(bytes: &[u8], object: &PublishedObject, table: &TableRef, cap: Option<Timestamp>) -> Result<Section> {
+    if !matches_digest(bytes, object) {
+        return Err(Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, format!("An index section of {table} does not match its digest")));
+    }
+    Ok(capped(Section::decode(bytes)?, cap))
+}
+
+fn capped(section: Section, cap: Option<Timestamp>) -> Section {
+    match cap {
+        Some(cap) => section.retaining(|entry| entry.time <= cap.0),
+        None => section,
+    }
+}
+
+/// What derives a file's section again where its stored one is missing or damaged: the projections' owner and the memory
+/// the rows it reads are charged to.
+#[derive(Clone, Copy)]
+pub struct Repair<'a> {
+    pub memory: &'a Arc<MemoryBudget>,
+    pub derivation: &'a dyn SectionDerivation,
+}
+
 /// The sections of `key` a read at log position `cut` reads within `range`: each live segment's head section of
-/// `snapshot`, and the section of each live file of the table `snapshot` holds resident, read through `storage`. A file
-/// whose rows all predate the index's generation holds none of its entries and is passed over; any other with no section
-/// of `key` refuses `rtdb.index/section-missing`. Every entry the lineage's erase ledgers hide is masked.
-pub async fn sections_at(
-    snapshot: &Snapshot, storage: &Arc<BufferPool>, key: &SectionKey, range: &KeyRange, cut: u64,
+/// `snapshot`, and the section of each live file of the table `snapshot` holds resident ([`file_section`]), each missing
+/// or damaged one derived again through `repair`. A file whose rows all predate the index's generation holds none of its
+/// entries and is passed over. Every entry the lineage's erase ledgers hide is masked.
+pub async fn repaired_sections_at(
+    snapshot: &Snapshot, storage: &Arc<BufferPool>, key: &SectionKey, range: &KeyRange, cut: u64, repair: Repair<'_>,
+) -> Result<IndexSections> {
+    read_sections(snapshot, storage, key, range, cut, Some(repair)).await
+}
+
+/// [`repaired_sections_at`] for a reader that holds no [`SectionDerivation`] (a pinned shard cut until SHARD-v2 hands it
+/// one): a visible file whose section is missing refuses `rtdb.index/section-missing`, and a damaged one
+/// `rtdb.index/corrupt-section`.
+pub async fn sections_at(snapshot: &Snapshot, storage: &Arc<BufferPool>, key: &SectionKey, range: &KeyRange, cut: u64) -> Result<IndexSections> {
+    read_sections(snapshot, storage, key, range, cut, None).await
+}
+
+async fn read_sections(
+    snapshot: &Snapshot, storage: &Arc<BufferPool>, key: &SectionKey, range: &KeyRange, cut: u64, repair: Option<Repair<'_>>,
 ) -> Result<IndexSections> {
     let mut sections: Vec<Section> = snapshot.live().head_sections(key).map(|head| head.within(range)).collect();
     for trie in snapshot.trie_entries(&key.table) {
-        let Some(section) = file_section(storage, trie, key).await? else { continue };
+        let Some(section) = file_section(snapshot, storage, trie, key, repair).await? else { continue };
         sections.push(section.within(range));
     }
     let erased = snapshot.lineage_erasures();
@@ -125,37 +203,38 @@ pub async fn sections_at(
     Ok(IndexSections::new(sections, mask, cut))
 }
 
-/// The section object of `key` written beside `trie`; `None` for a file whose rows all predate the key's generation, which
-/// holds none of its entries. Any other file without one refuses `rtdb.index/section-missing`.
-pub fn section_object<'a>(trie: &'a CatalogTrie, key: &SectionKey) -> Result<Option<&'a PublishedObject>> {
-    let sections = trie.index_sections();
-    if sections.last_written.is_none_or(|last| last < key.generation) {
-        return Ok(None);
+/// The section of `key` `trie` holds in `snapshot`, `None` for a file whose rows all predate the key's generation: the
+/// one written beside it, read through `storage`, or, where it is missing, does not match its digest or does not decode,
+/// the one `repair` derives again from the file's rows ([`derive_section`]). Both hold the same entries at every cut a
+/// reader takes, so the repair changes no answer. Without a repair, a missing section refuses
+/// `rtdb.index/section-missing` and a damaged one `rtdb.index/corrupt-section`.
+pub async fn file_section(
+    snapshot: &Snapshot, storage: &Arc<BufferPool>, trie: &CatalogTrie, key: &SectionKey, repair: Option<Repair<'_>>,
+) -> Result<Option<Section>> {
+    let object = match section_object(trie, key) {
+        Beside::Predates => return Ok(None),
+        Beside::Held(object) => Some(object),
+        Beside::Missing => None,
+    };
+    if let Some(object) = object {
+        let lease = storage.get(&object.key).await?;
+        match (open_section(lease.as_slice(), object, &key.table, trie.fork_cap), repair) {
+            (Ok(section), _) => return Ok(Some(section)),
+            (Err(damaged), None) => return Err(damaged),
+            (Err(_), Some(_)) => {}
+        }
     }
-    sections.section(key).map(Some).ok_or_else(|| section_missing(&key.table))
+    let Some(repair) = repair else { return Err(section_missing(&key.table)) };
+    derive_section(snapshot, storage, repair, trie, key).await.map(Some)
 }
 
-/// The section `bytes` hold, read as `object` of `table`'s index: refused `rtdb.index/corrupt-section` where they do not
-/// match the digest the descriptor records. Entries written above `cap`, a fork ancestor's cap, are left out as the
-/// ancestor's events above it are.
-pub fn open_section(bytes: &[u8], object: &PublishedObject, table: &TableRef, cap: Option<Timestamp>) -> Result<Section> {
-    if let Some(expected) = &object.expected
-        && (expected.length.is_some_and(|length| length != bytes.len() as u64) || <[u8; 32]>::from(Sha256::digest(bytes)) != expected.sha256)
-    {
-        return Err(Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, format!("An index section of {table} does not match its digest")));
-    }
-    let section = Section::decode(bytes)?;
-    Ok(match cap {
-        Some(cap) => section.retaining(|entry| entry.time <= cap.0),
-        None => section,
-    })
-}
-
-/// The section of `key` written beside `trie` ([`section_object`], [`open_section`]), read through `storage`.
-pub async fn file_section(storage: &Arc<BufferPool>, trie: &CatalogTrie, key: &SectionKey) -> Result<Option<Section>> {
-    let Some(object) = section_object(trie, key)? else { return Ok(None) };
-    let lease = storage.get(&object.key).await?;
-    open_section(lease.as_slice(), object, &key.table, trie.fork_cap).map(Some)
+/// The section of `key` derived again from `trie`'s rows and the versions they retract in `snapshot`
+/// ([`crate::persisted::file_rows`]), as the writer derived it at apply.
+pub async fn derive_section(
+    snapshot: &Snapshot, storage: &Arc<BufferPool>, repair: Repair<'_>, trie: &CatalogTrie, key: &SectionKey,
+) -> Result<Section> {
+    let rows = crate::persisted::file_rows(snapshot, storage, repair.memory, &key.table, trie).await?;
+    repair.derivation.derive(key, &rows.events, &rows.histories)
 }
 
 #[cfg(test)]

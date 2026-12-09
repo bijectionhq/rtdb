@@ -99,6 +99,9 @@ pub(crate) struct MergeOutput {
     schema: OutputSchema,
     pages: MergePages,
     pub(crate) leaves: Vec<layout::Leaf>,
+    /// The events this output holds, where the merge splits rows over several outputs and carries index sections, so
+    /// each entry goes with the output holding the event that wrote it ([`crate::key_tables`]).
+    pub(crate) written: Option<crate::key_tables::Written>,
 }
 
 enum MergePages {
@@ -570,6 +573,9 @@ impl SegmentCompactor {
         let plan = MergePlan { tasks, source_precedence };
         loop {
             let mut initial = MergeOutput::pending(spill.clone(), initial_recency, &job.part, initial_schema.clone());
+            if job.recency_mode == RecencyMode::Partition && job.carries_sections() {
+                initial.written = Some(crate::key_tables::Written::new(&self.memory)?);
+            }
             if !retain {
                 initial.start_spill(&self.memory, cancellation)?;
             }
@@ -669,6 +675,9 @@ impl SegmentCompactor {
                         let index = outputs.len();
                         let schema = outputs[0].schema.clone().with_recency_layout(Some(date));
                         let mut output = MergeOutput::pending(outputs[0].spill.clone(), Some(date), &job.part, schema);
+                        if outputs[0].written.is_some() {
+                            output.written = Some(crate::key_tables::Written::new(&self.memory)?);
+                        }
                         output.start_spill(&self.memory, cancellation)?;
                         outputs.push(output);
                         index
@@ -685,6 +694,9 @@ impl SegmentCompactor {
                         Some(preserved_recency(event.recency, source.key.recency(), ceiling)?)
                     }
                 };
+                if let Some(written) = &mut outputs[target].written {
+                    written.insert(&event)?;
+                }
                 buckets.entry(target).or_default().push(event);
             }
             drop(step);
@@ -723,7 +735,7 @@ fn preserved_recency(stored: Option<Timestamp>, source: Option<CivilDate>, ceili
 
 impl MergeOutput {
     fn pending(spill: Arc<SpillRegion>, recency: Option<CivilDate>, part: &[u8], schema: OutputSchema) -> Self {
-        Self { spill, part: part.to_vec(), recency, schema, pages: MergePages::Retained(RetainedPages::default()), leaves: Vec::new() }
+        Self { spill, part: part.to_vec(), recency, schema, pages: MergePages::Retained(RetainedPages::default()), leaves: Vec::new(), written: None }
     }
 
     fn start_spill(&mut self, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<()> {

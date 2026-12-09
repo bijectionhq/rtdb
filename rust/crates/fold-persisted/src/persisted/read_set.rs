@@ -976,6 +976,52 @@ pub async fn filtered_fork_rows(
     Ok(rows)
 }
 
+/// What one file's index sections are derived again from (round-27 E1 repair, `dev/architecture/index.md`): every event
+/// the file holds, as every read takes it (under its fork cap and the lineage's erase masks), and each of their rows'
+/// whole retained history in the snapshot, newest first, which holds the versions the file's events retract.
+pub struct FileRows {
+    pub events: Vec<StoredEvent>,
+    pub histories: BTreeMap<Iid, Vec<StoredEvent>>,
+    _charge: Arc<MemoryReservation>,
+}
+
+/// Reads [`FileRows`] for `trie`, a live file of `table` in `snapshot`, charging every held event to `memory`.
+pub async fn file_rows(
+    snapshot: &Snapshot, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, table: &TableRef, trie: &CatalogTrie,
+) -> Result<FileRows> {
+    let reader = Reader::whole(snapshot.clone(), storage, Arc::clone(memory));
+    let mut charge = memory.reserve(4096)?;
+    let mut held = 4096_usize;
+    let Some(entry) = reader.snapshot.table_entry(table) else {
+        return Ok(FileRows { events: Vec::new(), histories: BTreeMap::new(), _charge: charge });
+    };
+    let erased = reader.snapshot.lineage_erasures();
+    let mut events = Vec::new();
+    let mut visible = |event: StoredEvent| {
+        if trie.hides(&event.header()) { return Ok(()); }
+        let Some(event) = masked_stored_event(erased, table, event) else { return Ok(()) };
+        held = held.saturating_add(event_bytes(&event)?);
+        grow(&mut charge, held)?;
+        events.push(event);
+        Ok(())
+    };
+    super::page_reader::trie_events_in(
+        storage, &reader.memory, &reader.cancellation, &entry.slug, trie, EventSelection::Span(Iid::MIN, Iid::MAX), None, &mut visible,
+    ).await?;
+    let iids: Vec<Iid> = events.iter().map(|event| event.iid).collect::<BTreeSet<_>>().into_iter().collect();
+    let mut histories: BTreeMap<Iid, Vec<StoredEvent>> = BTreeMap::new();
+    if !iids.is_empty() {
+        reader.visit_selected(table, EventSelection::Selected(&iids), None, &mut |event| {
+            held = held.saturating_add(event_bytes(&event)?);
+            grow(&mut charge, held)?;
+            histories.entry(event.iid).or_default().push(event);
+            Ok(())
+        }).await?;
+    }
+    for history in histories.values_mut() { newest_first(history); }
+    Ok(FileRows { events, histories, _charge: charge })
+}
+
 /// An inclusive IID span or a sorted list of the identities nominated for a key range.
 #[derive(Clone, Copy)]
 #[doc(hidden)]
@@ -1023,6 +1069,12 @@ impl<'a> Reader<'a> {
         let mut reader = Self::new(head, storage, head.cut(), memory)?;
         reader.at_head = false;
         Ok(reader)
+    }
+
+    /// A reader of every version `snapshot` holds, historical files included.
+    fn whole(snapshot: Snapshot, storage: &'a Arc<BufferPool>, memory: Arc<MemoryBudget>) -> Self {
+        let cut = Cut { basis: rtdb_value::coord::Cut::new([0; 16], u64::MAX), system_time: Timestamp::MAX };
+        Self { snapshot, storage, memory, cancellation: CancellationToken::new(), cut, position: i64::MAX, at_head: false }
     }
 
     fn admits(&self, event: &StoredEvent) -> bool {

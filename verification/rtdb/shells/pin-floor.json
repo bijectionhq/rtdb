@@ -43,10 +43,12 @@
         "rust/crates/fold-persisted/src/index.rs"
       ],
       "require": {
-        "a segment visible at the cut with no section refuses rtdb.index/section-missing": "sections\\.section\\(key\\)\\.map\\(Some\\)\\.ok_or_else\\(\\|\\|\\s*section_missing\\(&key\\.table\\)\\)"
+        "a segment visible at the cut with no section is missing, never passed over as predating it": "sections\\.section\\(key\\)\\.map_or\\(Beside::Missing,\\s*Beside::Held\\)",
+        "a segment visible at the cut with no section refuses rtdb.index/section-missing": "let Some\\(repair\\) = repair else \\{ return Err\\(section_missing\\(&key\\.table\\)\\) \\};",
+        "a missing or damaged section is derived again from the file's rows, never read as empty": "derive_section\\(snapshot,\\s*storage,\\s*repair,\\s*trie,\\s*key\\)\\.await\\.map\\(Some\\)"
       },
       "forbid": {
-        "no empty fallback stands for a missing section": "sections\\.section\\(key\\)[^;]*(?:unwrap_or_default|unwrap_or_else|unwrap_or\\()"
+        "no empty fallback stands for a missing section": "Beside::Missing\\s*=>\\s*(?:return\\s+)?Ok\\(None\\)|sections\\.section\\(key\\)[^;]*(?:unwrap_or_default|unwrap_or_else|unwrap_or\\()"
       }
     }
   ]

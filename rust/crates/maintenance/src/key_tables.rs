@@ -4,11 +4,14 @@ use rtdb_columnar::object_keys::TrieKey;
 use rtdb_columnar::page_layout::ObjectForm;
 use {rtdb_value::{error::Result, id::StatsSeed}, rtdb_budget::kernel::{ObjectRef, Publication}};
 use tokio_util::sync::CancellationToken;
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
-use rtdb_fold_core::index::section::Section;
-use rtdb_fold_persisted::index::{SectionKey, open_section, section_object};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_fold_core::index::section::{Section, Sign, SignedEntry};
+use rtdb_fold_persisted::index::{Beside, SectionKey, open_section, section_object};
+use rtdb_format::event::PageEvent;
+use rtdb_value::id::Iid;
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::unit_name::UnitName;
 
@@ -31,8 +34,10 @@ impl SegmentCompactor {
         let mut outputs = outputs.into_iter();
         let initial = outputs.next();
         let mut files = Vec::new();
+        let mut written = Vec::new();
         let mut names = FreshNames::new();
-        for output in outputs.chain(initial) {
+        for mut output in outputs.chain(initial) {
+            written.push(output.written.take());
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }
@@ -66,7 +71,7 @@ impl SegmentCompactor {
                 ..Default::default()
             });
         }
-        self.carry_sections(job, &mut files, &mut names).await?;
+        self.carry_sections(job, &mut files, &written, &mut names).await?;
         let publication = Publication {
             table_oid: entry.oid,
             base: rtdb_value::coord::Lsn(job.base.0),
@@ -82,28 +87,40 @@ impl SegmentCompactor {
 
     /// Carries the inputs' index sections into the outputs (wave 46 I1, `dev/architecture/index.md`): each index's
     /// sections are merged into one, netting the assertion and retraction of every version settled at or before the
-    /// job's horizon ([`Section::merge`]), carried by the last output, and every other output carries an empty section of
-    /// it, so each output provably holds its entries and the live files' sections still sum to the index at every
-    /// retained cut. An input that should hold a section and has none refuses `rtdb.index/section-missing`.
-    async fn carry_sections(&self, job: &CompactionJob, files: &mut [publication::File], names: &mut FreshNames) -> Result<()> {
-        let Some((last, others)) = files.split_last_mut() else { return Ok(()) };
+    /// job's horizon ([`Section::merge`]), and each entry goes with the output holding the event that wrote it
+    /// ([`carrier`]), so every output's section holds exactly the entries its own rows wrote and the live files' sections
+    /// still sum to the index at every retained cut. Where an input's section of an index is missing or damaged, no output
+    /// carries one of that index: every read derives each output's again from its rows (`rtdb_fold_persisted::index::
+    /// file_section`), and the answer is the same.
+    async fn carry_sections(
+        &self, job: &CompactionJob, files: &mut [publication::File], written: &[Option<Written>], names: &mut FreshNames,
+    ) -> Result<()> {
+        if files.is_empty() { return Ok(()); }
         let keys: BTreeSet<SectionKey> = job.inputs.iter()
             .flat_map(|input| input.trie().index_sections().sections.iter().map(|((identity, generation), _)| SectionKey {
                 table: job.table.clone(), identity: *identity, generation: *generation,
             }))
             .collect();
         let horizon = job.horizon.map_or(i64::MIN, |horizon| horizon.0);
-        for key in keys {
+        'keys: for key in keys {
             let mut sections = Vec::with_capacity(job.inputs.len());
             for input in &job.inputs {
-                let Some(object) = section_object(input.trie(), &key)? else { continue };
+                let object = match section_object(input.trie(), &key) {
+                    Beside::Predates => continue,
+                    Beside::Missing => continue 'keys,
+                    Beside::Held(object) => object,
+                };
                 let bytes = self.store.read_object(&object.key, ObjectRead::Whole).await?;
-                sections.push(open_section(&bytes, object, &key.table, input.cap())?);
+                let Ok(section) = open_section(&bytes, object, &key.table, input.cap()) else { continue 'keys };
+                sections.push(section);
             }
             let merged = Section::merge(sections, horizon)?;
-            last.sections.push(self.put_section(names, &key, &merged).await?);
-            for other in others.iter_mut() {
-                other.sections.push(self.put_section(names, &key, &Section::default()).await?);
+            let mut parts = vec![Vec::new(); files.len()];
+            for entry in merged.entries() {
+                parts[carrier(entry, written)].push(entry.clone());
+            }
+            for (file, part) in files.iter_mut().zip(parts) {
+                file.sections.push(self.put_section(names, &key, &Section::new(part)).await?);
             }
         }
         Ok(())
@@ -124,5 +141,98 @@ impl SegmentCompactor {
                 version: None,
             }),
         })
+    }
+}
+
+/// The events one merge output holds, by iid, system time and ordinal: tracked where a merge splits rows over several
+/// outputs and carries index sections, so each entry goes with the output holding the event that wrote it.
+pub(crate) struct Written {
+    events: BTreeSet<(Iid, i64, u64)>,
+    charge: Arc<MemoryReservation>,
+}
+
+/// The bytes one tracked event is charged.
+const WRITTEN_EVENT_BYTES: usize = 64;
+
+impl Written {
+    pub(crate) fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Ok(Self { events: BTreeSet::new(), charge: memory.reserve(4096)? })
+    }
+
+    pub(crate) fn insert(&mut self, event: &PageEvent) -> Result<()> {
+        if !self.events.insert((event.iid, event.system_from.0, event.header().ordinal())) { return Ok(()); }
+        let bytes = self.events.len().saturating_mul(WRITTEN_EVENT_BYTES);
+        let charge = Arc::get_mut(&mut self.charge).ok_or_else(|| crate::invalid("A merge output's written events are shared"))?;
+        if bytes > charge.bytes() { charge.grow_to(bytes.max(charge.bytes().saturating_mul(2)))?; }
+        Ok(())
+    }
+
+    /// The ordinal of this output's first event of `iid` at system time `time`.
+    fn first_at(&self, iid: Iid, time: i64) -> Option<u64> {
+        self.events.range((iid, time, 0)..=(iid, time, u64::MAX)).next().map(|(.., ordinal)| *ordinal)
+    }
+
+    /// This output's newest event of `iid`.
+    fn newest(&self, iid: Iid) -> Option<(i64, u64)> {
+        self.events.range((iid, i64::MIN, 0)..=(iid, i64::MAX, u64::MAX)).next_back().map(|(_, time, ordinal)| (*time, *ordinal))
+    }
+}
+
+/// Which of a merge's outputs (`written`, in publication order; `None` where the merge writes one output and tracks
+/// nothing) carries `entry`: the output holding the event that wrote it. An assertion was written by its own version; a
+/// retraction by the first event (lowest ordinal) of its row at its system time. An entry whose writing event the merge
+/// did not keep (one an erase in the same row hid, whose version every read masks) goes with the row's newest kept
+/// event, and with the last output, the current one, where the merge kept none of the row.
+pub(crate) fn carrier(entry: &SignedEntry, written: &[Option<Written>]) -> usize {
+    let last = written.len().saturating_sub(1);
+    if written.len() <= 1 { return last; }
+    let iid = Iid(entry.version.iid);
+    let version = (entry.version.system_from, entry.version.ordinal);
+    let writer = match entry.sign {
+        Sign::Plus => held(written, |output| output.events.contains(&(iid, version.0, version.1)).then_some(version)).next(),
+        Sign::Minus => held(written, |output| output.first_at(iid, entry.time).map(|ordinal| (entry.time, ordinal)))
+            .min_by_key(|(order, _)| *order),
+    };
+    writer.or_else(|| held(written, |output| output.newest(iid)).max_by_key(|(order, _)| *order))
+        .map_or(last, |(_, index)| index)
+}
+
+/// Each tracked output's index with what `find` reads of it.
+fn held<'a>(
+    written: &'a [Option<Written>], find: impl Fn(&Written) -> Option<(i64, u64)> + 'a,
+) -> impl Iterator<Item = ((i64, u64), usize)> + 'a {
+    written.iter().enumerate().filter_map(move |(index, output)| output.as_ref().and_then(&find).map(|order| (order, index)))
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_fold_core::index::{projection::VersionId, section::Summary};
+
+    use super::*;
+
+    fn written(events: &[(u8, i64, u64)]) -> Option<Written> {
+        let memory = MemoryBudget::new(1 << 20);
+        Some(Written {
+            events: events.iter().map(|(iid, time, ordinal)| (Iid([*iid; 16]), *time, *ordinal)).collect(),
+            charge: memory.reserve(0).unwrap(),
+        })
+    }
+
+    fn entry(iid: u8, version: i64, time: i64, sign: Sign) -> SignedEntry {
+        SignedEntry {
+            key: vec![iid], version: VersionId { iid: [iid; 16], system_from: version, ordinal: 0 }, at: 1, time, sign,
+            payload: Vec::new(), summary: Summary { rows: 1, length: 0, sums: Vec::new() },
+        }
+    }
+
+    #[test]
+    fn each_entry_goes_with_the_output_holding_the_event_that_wrote_it() {
+        let outputs = [written(&[(1, 10, 0)]), written(&[(1, 20, 0), (2, 30, 0)])];
+        assert_eq!(carrier(&entry(1, 10, 10, Sign::Plus), &outputs), 0, "an assertion goes with its version");
+        assert_eq!(carrier(&entry(1, 10, 20, Sign::Minus), &outputs), 1, "a retraction goes with the event that ended it");
+        assert_eq!(carrier(&entry(1, 20, 20, Sign::Plus), &outputs), 1);
+        assert_eq!(carrier(&entry(2, 5, 5, Sign::Plus), &outputs), 1, "an entry whose event was not kept goes with its row's newest");
+        assert_eq!(carrier(&entry(3, 5, 5, Sign::Plus), &outputs), 1, "a row the merge kept none of goes with the last output");
+        assert_eq!(carrier(&entry(1, 10, 20, Sign::Minus), &[None]), 0, "one output carries everything");
     }
 }

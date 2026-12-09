@@ -1,8 +1,8 @@
 use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
-use rtdb_fold_persisted::{HeadState, index::sections_at, persisted::{KeySeek, range_work}};
-pub use rtdb_fold_persisted::index::SectionKey;
+use rtdb_fold_persisted::{HeadState, index::{Repair, repaired_sections_at}, persisted::{KeySeek, range_work}};
+pub use rtdb_fold_persisted::index::{SectionDerivation, SectionKey};
 use rtdb_format::index_key::KeyRange;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {
@@ -78,12 +78,17 @@ impl<'a> OrderedRanges<'a> {
 
     /// The keys of the entries of `key`'s index within `ranges` asserted at the cut, in key order within each range
     /// (wave 46 I1, `dev/architecture/index.md`): every live segment's head section and the section beside every live
-    /// file of the table, read through the one read path ([`sections_at`]), with every version the lineage's erase
-    /// ledgers hide masked. Coverage is exact: a visible file with no section refuses `rtdb.index/section-missing`.
-    pub async fn index_entries(&self, key: &SectionKey, ranges: &[KeyRange]) -> Result<Vec<Vec<u8>>> {
+    /// file of the table, read through the one read path ([`repaired_sections_at`]), with every version the lineage's
+    /// erase ledgers hide masked. Coverage is exact: a visible file whose section is missing or damaged has it derived
+    /// again through `derivation`, charged to `budget`, and the answer is the same.
+    pub async fn index_entries(
+        &self, key: &SectionKey, ranges: &[KeyRange], derivation: &dyn SectionDerivation, budget: &mut ReadBudget,
+    ) -> Result<Vec<Vec<u8>>> {
         let Some(lo) = ranges.iter().map(|(lo, _)| lo.clone()).min() else { return Ok(Vec::new()) };
         let hi = if ranges.iter().any(|(_, hi)| hi.is_empty()) { Vec::new() } else { ranges.iter().map(|(_, hi)| hi.clone()).max().unwrap_or_default() };
-        let sections = sections_at(self.head.snapshot(), self.storage.engine_files(), key, &(lo, hi), self.cut.basis.position()).await?;
+        let memory = Arc::clone(budget.0.reservation_mut().budget());
+        let repair = Repair { memory: &memory, derivation };
+        let sections = repaired_sections_at(self.head.snapshot(), self.storage.engine_files(), key, &(lo, hi), self.cut.basis.position(), repair).await?;
         let read = sections.read();
         Ok(ranges.iter().flat_map(|range| read.scan(range)).map(|entry| entry.key.clone()).collect())
     }

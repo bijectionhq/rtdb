@@ -40,13 +40,18 @@ The writer derives them at apply from the row it writes and the before-image it 
 - Applying a write adds its entries to the active live segment's `HeadSection`; freezing a segment freezes its head sections with its rows, and erase masking applies to both.
 - A flush writes each frozen head section beside the file it publishes for the table (`publication.File.sections`, `PAGE_FORMAT` 26), sealed, referenced and retired with the file.
   A filtered fork's birth file carries the sections derived from its rows alone (`derive_rows`).
-  A merge carries its inputs' sections into its outputs, merged with `Section::merge` and netted at or below the job's horizon, on the last output, with an empty section of each index on the others.
-- `sections_at(snapshot, storage, key, range, cut)` is the one read path: every live segment's head section and the section beside every live file of the table, under the lineage's erase ledgers.
-  A file whose rows all predate the key's generation holds none of its entries and is passed over; any other with no section refuses `rtdb.index/section-missing`, one whose bytes do not match the descriptor's digest `rtdb.index/corrupt-section`.
-  The typed adapter read (`OrderedRanges::index_entries`) reads ordered-index entries through it; the SHARD-v2 `SectionSource` seam is to delegate to it (`status/ix-model.md`, shard needs).
+  A merge carries its inputs' sections into its outputs, merged with `Section::merge` and netted at or below the job's horizon, and splits them by output: each entry goes with the output holding the event that wrote it (an assertion with its own version, a retraction with its row's first event at its system time), so every file's section holds exactly the entries its own rows wrote.
+  An entry whose writing event the merge dropped (a version an erase in its row hid, which every read masks) goes with its row's newest kept event, or with the current output where the merge kept none of the row.
+  Where an input's section of an index is missing or damaged, no output carries one of that index, and reads derive each output's again.
+- A file's section is a pure function of the file's rows and their rows' retained history (`SectionDerivation`, implemented by the typed store as `TypedDerivation` over `derive_file`): each event applies in commit order over the versions before it, and only the file's own events emit, at their own position and system time.
+  `persisted::file_rows` reads the file's events (under its fork cap and the erase masks) and each written row's history; `derive_section` derives the section from them.
+- `repaired_sections_at(snapshot, storage, key, range, cut, repair)` is the one read path: every live segment's head section and the section beside every live file of the table, under the lineage's erase ledgers.
+  A file whose rows all predate the key's generation holds none of its entries and is passed over; a file whose section is missing, does not match its digest or does not decode has it derived again through the `Repair` it is given, so the answer is the same and there is no decline.
+  `sections_at` is the same read for a reader holding no derivation: a missing section refuses `rtdb.index/section-missing` and a damaged one `rtdb.index/corrupt-section`.
+  The typed adapter read (`OrderedRanges::index_entries`) reads ordered-index entries through `repaired_sections_at`; the SHARD-v2 `SectionSource` reads through `sections_at` until it is handed a `Repair` (`status/ix-model.md`, shard needs).
 
 ## Status
 
 The model and the typed store's ordered indexes are cut over: the logged `table$ix$name` tables, `IndexWrite`, and the `SEEKABLE` marker are gone, and an evolving definition that adds or changes an ordered index is refused until a staged generation backfills it.
-Compaction re-derivation of a missing section, staged defines, erasure rewrites of sections with their `PurgeReceipt` surfaces, and the cutover of the SQL side-index plug-ins follow stages 5 to 8 of the lane plan (`status/ix-model.md`).
+Staged defines, erasure rewrites of sections with their `PurgeReceipt` surfaces, and the cutover of the SQL side-index plug-ins follow stages 6 to 8 of the lane plan (`status/ix-model.md`).
 Until those land, the SQL side indexes keep their per-owner records, and an erased version's entries stay in section objects, masked at every read, until the page patch rewrites them.

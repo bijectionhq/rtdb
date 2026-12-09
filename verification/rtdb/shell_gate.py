@@ -2882,14 +2882,24 @@ class ShellTests(unittest.TestCase):
 
     def test_a_visible_segment_without_a_section_refuses_and_never_reads_as_empty(self):
         shell = "pin-floor"
-        original = "sections.section(key).map(Some).ok_or_else(|| section_missing(&key.table))"
-        mutants = ("sections.section(key).map(Some).unwrap_or_default()",
-                   "sections.section(key).map(Some).or(Ok(None)).unwrap_or(None)")
+        marked = "sections.section(key).map_or(Beside::Missing, Beside::Held)"
         self.check_rejected_replacements(
-            shell, "a segment visible at the cut with no section refuses rtdb.index/section-missing", original, mutants)
+            shell, "a segment visible at the cut with no section is missing, never passed over as predating it", marked,
+            ("sections.section(key).map_or(Beside::Predates, Beside::Held)",))
+        refused = "let Some(repair) = repair else { return Err(section_missing(&key.table)) };"
+        self.check_rejected_replacements(
+            shell, "a segment visible at the cut with no section refuses rtdb.index/section-missing", refused,
+            ("let Some(repair) = repair else { return Ok(None) };",))
+        derived = "derive_section(snapshot, storage, repair, trie, key).await.map(Some)"
+        self.check_rejected_replacements(
+            shell, "a missing or damaged section is derived again from the file's rows, never read as empty", derived,
+            ("Ok(Some(Section::default()))",))
         self.check_forbidden_replacements(
-            shell, "no empty fallback stands for a missing section", original,
-            ("sections.section(key).map(Some).unwrap_or_default()", "sections.section(key).map(Some).unwrap_or_else(|| None)"))
+            shell, "no empty fallback stands for a missing section", "Beside::Missing => None,",
+            ("Beside::Missing => return Ok(None),",))
+        self.check_forbidden_replacements(
+            shell, "no empty fallback stands for a missing section", marked,
+            ("sections.section(key).map(Beside::Held).unwrap_or_else(|| Beside::Predates)",))
 
     def test_a_pinned_shard_reads_its_index_sections_through_the_one_read_path(self):
         self.check_rejected_replacements(

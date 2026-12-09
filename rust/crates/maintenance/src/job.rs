@@ -111,6 +111,11 @@ impl CompactionJob {
 
     pub fn horizon(&self) -> Option<Timestamp> { self.horizon }
 
+    /// Whether any input carries an index section, so the merge carries sections beside its outputs.
+    pub fn carries_sections(&self) -> bool {
+        self.inputs.iter().any(|input| !input.trie().index_sections().sections.is_empty())
+    }
+
     /// Whether this job rewrites one historical file under the horizon.
     pub fn is_horizon_rewrite(&self) -> bool {
         self.horizon.is_some() && self.absorbs_erase.is_none() && self.inputs.len() == 1

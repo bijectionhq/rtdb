@@ -9,7 +9,8 @@
 //! instead, at every place at once, then reads by point the rows they name at its places.
 //! Otherwise a query whose filter pins the leading columns of a declared ordered index by equality or membership
 //! ([`index::read_seek`]) reads that index's entries asserted at the cut at its places (its head and file sections, the
-//! one read path, `rtdb_fold_persisted::index::sections_at`), then reads the rows they name by point. An entry names
+//! one read path, `rtdb_fold_persisted::index::repaired_sections_at`, which derives a missing or damaged file section
+//! again from the file's rows), then reads the rows they name by point. An entry names
 //! exactly a version visible at the cut, and every query applies its whole filter, so an answer is the one the place
 //! seek gives.
 //!
@@ -182,7 +183,10 @@ pub(crate) async fn read_typed_at(
         // A table read whole holds every row an entry could name.
         for ((index_table, _), (key, ranges)) in entry_ranges.into_iter().filter(|_| !every) {
             let entries: Vec<Vec<u8>> = match &key {
-                EntryKey::Ordered { section, .. } => captured.index_entries(section, &ranges.into_iter().collect::<Vec<_>>()).await?,
+                EntryKey::Ordered { section, .. } => {
+                    let derivation = rtdb_tx::typed::derive::TypedDerivation { definitions: &definitions };
+                    captured.index_entries(section, &ranges.into_iter().collect::<Vec<_>>(), &derivation, &mut admission).await?
+                }
                 EntryKey::Units { .. } => {
                     let Some(indexed) = &indexed else { continue };
                     let found = seek_ranges(indexed, &index_table, ranges.into_iter().collect(), &mut admission).await?;
