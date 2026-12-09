@@ -15,6 +15,7 @@ mod replay_coverage;
 pub mod section;
 #[allow(dead_code)]
 mod seek;
+pub mod errors;
 
 use rtdb_value::error::Anomaly;
 
@@ -30,5 +31,5 @@ pub use section::{
 };
 
 pub(crate) fn format_error(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::fault("rtdb.ordered-index/format", error.to_string())
+    Anomaly::from_code(crate::errors::FORMAT, error.to_string())
 }

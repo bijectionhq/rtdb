@@ -20,7 +20,7 @@ use rtdb_format::{
     event::EventRef,
 };
 use rtdb_value::{
-    error::{Anomaly, FaultKind, Kind, Result},
+    error::{Anomaly, Result},
     id::{Iid, TableRef},
     time::{EventOp, TemporalBounds},
 };
@@ -139,18 +139,12 @@ pub async fn build_packed_ordered_section(
     let mut keys: Vec<Vec<u8>> = Vec::new();
     for (_page_no, owned) in pages {
         if cancellation.is_cancelled() {
-            return Err(Anomaly::interrupted(
-                "rtdb.ordered-index/cancelled",
-                "Ordered index build cancelled",
-            ));
+            return Err(Anomaly::from_code(crate::errors::CANCELLED, "Ordered index build cancelled"));
         }
         let events = EventBatch::new(owned.as_record_batch().clone())?;
         for row_idx in 0..events.len() {
             if row_idx % 256 == 0 && cancellation.is_cancelled() {
-                return Err(Anomaly::interrupted(
-                    "rtdb.ordered-index/cancelled",
-                    "Ordered index build cancelled",
-                ));
+                return Err(Anomaly::from_code(crate::errors::CANCELLED, "Ordered index build cancelled"));
             }
             let event = events.borrow_event(row_idx)?;
             let header = event.header();
@@ -235,8 +229,7 @@ pub fn lower_bound_entry(entries: &[OrderedSectionEntry], lead_target: AtomRef<'
 }
 
 fn corrupt(message: &str) -> Anomaly {
-    Anomaly::fault("rtdb.ordered-index/corrupt-file", message)
-        .with_kind(Kind::Fault(FaultKind::CorruptObject))
+    Anomaly::from_code(crate::errors::CORRUPT_FILE, message)
 }
 
 #[cfg(test)]

@@ -65,32 +65,20 @@ impl IndexSpec for OrderedSpecCodec {
                 .iter()
                 .any(|col| SystemColumn::is_reserved_name(col) && col != "_id")
         {
-            return Err(Anomaly::incorrect(
-                "rtdb.ordered-index/invalid-columns",
-                "An ordered index requires 1 to 16 distinct stored columns",
-            ));
+            return Err(Anomaly::from_code(crate::errors::INVALID_COLUMNS, "An ordered index requires 1 to 16 distinct stored columns"));
         }
         if !partition_columns.is_empty() {
-            return Err(Anomaly::incorrect(
-                "rtdb.ordered-index/invalid-partition",
-                "An ordered index does not support partition columns",
-            ));
+            return Err(Anomaly::from_code(crate::errors::INVALID_PARTITION, "An ordered index does not support partition columns"));
         }
         if let Some((unknown, _)) = options.iter().next() {
-            return Err(Anomaly::incorrect(
-                "rtdb.ordered-index/unknown-option",
-                format!("Unknown ordered index option: {unknown}"),
-            ));
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_OPTION, format!("Unknown ordered index option: {unknown}")));
         }
         Ok(vec![1])
     }
 
     fn render(&self, spec: &[u8]) -> Result<BTreeMap<String, String>> {
         if spec != [1] {
-            return Err(Anomaly::incorrect(
-                "rtdb.ordered-index/invalid-spec",
-                "Malformed ordered index specification",
-            ));
+            return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Malformed ordered index specification"));
         }
         Ok(BTreeMap::new())
     }
@@ -147,10 +135,7 @@ impl OrderedClaimPayload {
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let invalid = || {
-            Anomaly::incorrect(
-                "rtdb.ordered-index/invalid-claim",
-                "Malformed ordered-index claim payload",
-            )
+            Anomaly::from_code(crate::errors::INVALID_CLAIM, "Malformed ordered-index claim payload")
         };
         let (&tag, rest) = bytes.split_first().ok_or_else(invalid)?;
         match tag {
@@ -400,10 +385,7 @@ impl IndexReader for OrderedReader {
 
         for (object, receipt) in owners {
             if partition.cancellation.is_cancelled() {
-                return Err(Anomaly::interrupted(
-                    "rtdb.ordered-index/cancelled",
-                    "Ordered index read cancelled",
-                ));
+                return Err(Anomaly::from_code(crate::errors::CANCELLED, "Ordered index read cancelled"));
             }
             let Some(root) = &receipt.root else {
                 continue;
@@ -452,10 +434,7 @@ impl IndexReader for OrderedReader {
             for (batch, start) in segment.batches_from(0) {
                 for offset in start..batch.len() {
                     if offset % 128 == 0 && partition.cancellation.is_cancelled() {
-                        return Err(Anomaly::interrupted(
-                            "rtdb.ordered-index/cancelled",
-                            "Ordered index read cancelled",
-                        ));
+                        return Err(Anomaly::from_code(crate::errors::CANCELLED, "Ordered index read cancelled"));
                     }
                     let event = batch.view().borrow_event(offset)?;
                     let header = event.header();
@@ -541,10 +520,7 @@ impl DerivedBuilder for OrderedDerivedBuilder {
         cancellation: &dyn CancelCheck,
     ) -> Result<BuiltDerived> {
         let declaration = declaration.ok_or_else(|| {
-            Anomaly::incorrect(
-                "rtdb.ordered-index/missing-declaration",
-                "Ordered index builder requires an index declaration",
-            )
+            Anomaly::from_code(crate::errors::MISSING_DECLARATION, "Ordered index builder requires an index declaration")
         })?;
         let _ = OrderedSpecCodec.render(&declaration.spec)?;
         let (bytes, receipt) = build_packed_ordered_section(
