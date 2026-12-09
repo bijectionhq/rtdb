@@ -24,7 +24,7 @@ impl OwnedSchema {
     }
     pub(crate) fn parameters(count: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
         u32::try_from(count.saturating_sub(1))
-            .map_err(|_| Anomaly::incorrect("rtdb.node/preparation-size", "Prepared statement retained size exceeds usize").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?;
+            .map_err(|_| Anomaly::from_code(rtdb_session::errors::PREPARATION_SIZE, "Prepared statement retained size exceeds usize"))?;
         let unknown = LogicalType::Null;
         let field_bytes = super::mul(unknown.retained_bytes()?, 16)?;
         let reservation = memory.reserve(super::add(4096, super::mul(count, field_bytes)?)?)?;
@@ -625,7 +625,7 @@ fn foreign_carrier(schema: &FFI_ArrowSchema, decimals: &mut Vec<DecimalParameter
     Ok(carrier)
 }
 fn reserved_decimal_key(key: &str) -> bool { matches!(key, rtdb_value::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY | rtdb_value::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY) }
-pub(crate) fn arrow_error(error: arrow_schema::ArrowError) -> Anomaly { Anomaly::incorrect("rtdb.ffi/arrow", error.to_string()) }
+pub(crate) fn arrow_error(error: arrow_schema::ArrowError) -> Anomaly { Anomaly::from_code(crate::errors::ARROW, error.to_string()) }
 
 #[cfg(test)]
 #[test]

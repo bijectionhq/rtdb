@@ -6,7 +6,7 @@ use rtdb_host::handle::{Attachment, HostHandle};
 use rtdb_host::memory::MemoryMedia;
 use rtdb_host::spec::{NodeSections, ProcessSpec, Role};
 use rtdb_host::ServerHandle;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio::runtime::Runtime;
 
 static EPHEMERAL_SEQUENCE: AtomicU64 = AtomicU64::new(1);
@@ -18,7 +18,7 @@ impl EphemeralDir {
         let id = EPHEMERAL_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!("rtdb-ffi-ephemeral-{}-{id}", std::process::id()));
         std::fs::create_dir_all(&path)
-            .map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.ffi/tempdir", error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(crate::errors::TEMPDIR, error.to_string()))?;
         Ok(Self(path))
     }
 
@@ -67,7 +67,7 @@ impl EmbeddedRegion {
         if memory_bytes == 0 { return Err(super::invalid("A positive allocation limit is required")); }
         validate_empty_properties(properties)?;
         let (config, node) = node_config(config, memory_bytes)?;
-        let runtime = tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES).enable_all().build().map_err(|error| Anomaly::fault("rtdb.ffi/runtime", error.to_string()))?;
+        let runtime = tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES).enable_all().build().map_err(|error| Anomaly::from_code(crate::errors::RUNTIME, error.to_string()))?;
         let name = name.to_owned();
         let (handle, attachment, driver) = Self::run_on(&runtime, move || async move {
             let effects = rtdb_effects::system::effects();
@@ -97,7 +97,7 @@ impl EmbeddedRegion {
             .thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES)
             .enable_all()
             .build()
-            .map_err(|error| Anomaly::fault("rtdb.ffi/runtime", error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(crate::errors::RUNTIME, error.to_string()))?;
         let name = name.to_owned();
         let (handle, attachment, driver, ephemeral) = Self::run_on(&runtime, move || async move {
             let effects = rtdb_effects::system::effects();
@@ -171,12 +171,12 @@ impl EmbeddedRegion {
     pub(crate) fn serving_scope_json(&self) -> Result<Vec<u8>> {
         let node = self.node.lock();
         let scope = node.as_ref().ok_or_else(super::closed)?.attachment.serving_scope();
-        serde_json::to_vec(scope).map_err(|error| Anomaly::fault("rtdb.ffi/serving-scope", error.to_string()))
+        serde_json::to_vec(scope).map_err(|error| Anomaly::from_code(crate::errors::SERVING_SCOPE, error.to_string()))
     }
     /// The catalog name a session opens `name` under: only the attached database is served.
     pub(crate) fn catalog(&self, name: &str) -> Result<&str> {
         if name == self.name { Ok(&self.catalog) }
-        else { Err(Anomaly::incorrect("rtdb.ffi/not-attached", format!("This region serves {}, not {name}", self.name))) }
+        else { Err(Anomaly::from_code(crate::errors::NOT_ATTACHED, format!("This region serves {}, not {name}", self.name))) }
     }
     pub(crate) fn enter(&self) -> Result<RwLockReadGuard<'_, ()>> {
         let guard = self.admission.calls.read();
@@ -203,8 +203,8 @@ impl EmbeddedRegion {
         blocking_caller()?;
         let task = runtime.spawn(async move { Box::pin(work()).await });
         runtime.block_on(task).map_err(|error| {
-            if error.is_panic() { Anomaly::fault("rtdb.ffi/panic", "A native call panicked") }
-            else { Anomaly::fault("rtdb.ffi/task", error.to_string()) }
+            if error.is_panic() { Anomaly::from_code(crate::errors::PANIC, "A native call panicked") }
+            else { Anomaly::from_code(crate::errors::TASK, error.to_string()) }
         })?
     }
     /// Cancels admitted work and waits for it, then releases the database and drains the node.
@@ -216,7 +216,7 @@ impl EmbeddedRegion {
         if let Some(RunningNode { attachment, driver, ephemeral }) = self.node.lock().take() {
             drop(attachment);
             self.handle.shutdown();
-            let result = self.run(move || async move { driver.await.map_err(|error| Anomaly::fault("rtdb.ffi/task", error.to_string()))? });
+            let result = self.run(move || async move { driver.await.map_err(|error| Anomaly::from_code(crate::errors::TASK, error.to_string()))? });
             drop(ephemeral);
             result?;
         }
@@ -241,12 +241,12 @@ fn node_config(config: &str, memory_bytes: usize) -> Result<(Config, NodeProcess
 
 fn validate_empty_properties(properties: &str) -> Result<()> {
     if properties.len() > 4096 {
-        return Err(Anomaly::incorrect("rtdb.host/invalid-node-config", "Native system properties exceed 4096 bytes"));
+        return Err(Anomaly::from_code(crate::errors::INVALID_NODE_CONFIG, "Native system properties exceed 4096 bytes"));
     }
     let parsed: std::collections::BTreeMap<String, String> = serde_json::from_str(properties)
-        .map_err(|_| Anomaly::incorrect("rtdb.host/invalid-node-config", "Native system properties must be a JSON object of string values"))?;
+        .map_err(|_| Anomaly::from_code(crate::errors::INVALID_NODE_CONFIG, "Native system properties must be a JSON object of string values"))?;
     if !parsed.is_empty() {
-        return Err(Anomaly::incorrect("rtdb.host/invalid-node-config", "Unsupported native system property"));
+        return Err(Anomaly::from_code(crate::errors::INVALID_NODE_CONFIG, "Unsupported native system property"));
     }
     Ok(())
 }

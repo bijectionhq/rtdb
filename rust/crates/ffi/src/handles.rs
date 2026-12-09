@@ -3,7 +3,7 @@ use parking_lot::Mutex;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::funded::RetainedBytes;
 use rtdb_tx::transaction_result::RetainedAnomaly;
-use rtdb_value::error::{Anomaly, BusyKind, Code, Kind, Result};
+use rtdb_value::error::{Anomaly, Code, Result};
 use tokio_util::sync::CancellationToken;
 use crate::{auth::{DeviceHandle, PrincipalHandle}, region::DatabaseHandle, statement::{CursorHandle, SessionHandle, StatementHandle}};
 
@@ -50,7 +50,7 @@ pub(crate) fn release(id: u64) -> Result<()> {
 }
 static EMERGENCY_ERROR_BYTES: LazyLock<Vec<u8>> = LazyLock::new(|| {
     let anomaly = Anomaly::from_code(
-        Code::new("rtdb.ffi/diagnostic-budget", Kind::Busy(BusyKind::ResourceExhausted)),
+        crate::errors::DIAGNOSTIC_BUDGET,
         "The bounded diagnostic budget is exhausted",
     );
     rtdb_wire::error_codec::encode_error_bytes(&anomaly)

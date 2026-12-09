@@ -1189,6 +1189,7 @@
    "rtdb.side-index/reserved-kind",
    "rtdb.side-index/unknown-kind",
    "rtdb.source-import/invalid-keystore",
+   "rtdb.source-import/io",
    "rtdb.source-import/unsupported-identifier",
    "rtdb.source-import/usage",
    "rtdb.source-state/encode",

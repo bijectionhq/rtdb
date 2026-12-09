@@ -114,10 +114,10 @@ impl StatementHandle {
         } else if let Some(control) = parse_admitted_control_in(text, &Default::default(), memory)? {
             let statement = control.statement();
             if matches!(statement, ControlStatement::Begin(_) | ControlStatement::Commit(_) | ControlStatement::Rollback) {
-                return Err(Anomaly::incorrect("rtdb.ffi/tx-control-as-sql", "BEGIN, START TRANSACTION, COMMIT and ROLLBACK aren't available as SQL here: use the transaction API (ADBC's autocommit, commit and rollback; Flight SQL's BeginTransaction and EndTransaction; Xtdb.Connection's begin, commitSync, commitAsync and rollbackTx), and SET TRANSACTION for a transaction's characteristics"));
+                return Err(Anomaly::from_code(crate::errors::TX_CONTROL_AS_SQL, "BEGIN, START TRANSACTION, COMMIT and ROLLBACK aren't available as SQL here: use the transaction API (ADBC's autocommit, commit and rollback; Flight SQL's BeginTransaction and EndTransaction; Xtdb.Connection's begin, commitSync, commitAsync and rollbackTx), and SET TRANSACTION for a transaction's characteristics"));
             }
             if !statement.is_show() && !matches!(statement, ControlStatement::SetTransaction(_) | ControlStatement::SetSessionCharacteristics(_) | ControlStatement::SetTimeZone(_) | ControlStatement::SetClockTime(_) | ControlStatement::SetAwaitToken(_) | ControlStatement::SetParameter { .. } | ControlStatement::SetRole) {
-                return Err(Anomaly::incorrect("rtdb.ffi/not-a-query", "This statement is not supported through ADBC"));
+                return Err(Anomaly::from_code(crate::errors::NOT_A_QUERY, "This statement is not supported through ADBC"));
             }
             if statement.is_show() {
                 Source::Show { statement: control, prepared: false }
@@ -143,13 +143,13 @@ impl StatementHandle {
             let mut session = statement.session.session().await?;
             match &mut state.source {
                 Source::Sql { text, prepared, .. } => {
-                    if text.is_empty() { return Err(Anomaly::incorrect("rtdb.ffi/no-sql", "SQL query not set")); }
+                    if text.is_empty() { return Err(Anomaly::from_code(crate::errors::NO_SQL, "SQL query not set")); }
                     let context = session.prepare_context_for(&statement.creation_database, &token).await?;
                     *prepared = Some(PreparedSql::prepare_with_cache(text, &context, Default::default(), session.shared_plans())?);
                 }
                 Source::Show { prepared, .. } => { session.state().revalidate().await?; *prepared = true; }
                 Source::Set(_) => { session.state().revalidate().await?; }
-                Source::Bulk { .. } => return Err(Anomaly::incorrect("rtdb.ffi/bulk-ingest-no-prepare", "Bulk ingest does not support prepare")),
+                Source::Bulk { .. } => return Err(Anomaly::from_code(crate::errors::BULK_INGEST_NO_PREPARE, "Bulk ingest does not support prepare")),
             }
             Ok(())
         })
@@ -190,7 +190,7 @@ impl StatementHandle {
                     }
                 }
                 Source::Set(_) => crate::arrow::OwnedSchema::empty(statement.session.region.memory()),
-                Source::Bulk { .. } => Err(Anomaly::incorrect("rtdb.ffi/bulk-ingest-no-query", "Bulk ingest does not have a query schema")),
+                Source::Bulk { .. } => Err(Anomaly::from_code(crate::errors::BULK_INGEST_NO_QUERY, "Bulk ingest does not have a query schema")),
             }
         })
     }
@@ -206,9 +206,9 @@ impl StatementHandle {
             let args = state.bound.as_ref().map(|bound| &bound.arguments);
             match &mut state.source {
                 Source::Sql { text, prepared, .. } => {
-                    if text.is_empty() { return Err(Anomaly::incorrect("rtdb.ffi/no-sql", "SQL query not set")); }
+                    if text.is_empty() { return Err(Anomaly::from_code(crate::errors::NO_SQL, "SQL query not set")); }
                     if prepared.is_none() {
-                        if args.is_some() { return Err(Anomaly::incorrect("rtdb.ffi/bind-without-prepare", "Call prepare before executing with bound arguments")); }
+                        if args.is_some() { return Err(Anomaly::from_code(crate::errors::BIND_WITHOUT_PREPARE, "Call prepare before executing with bound arguments")); }
                         let context = session.prepare_context_for(&statement.creation_database, &token).await?;
                         *prepared = Some(PreparedSql::prepare_with_cache(text, &context, Default::default(), session.shared_plans())?);
                     }
@@ -224,15 +224,15 @@ impl StatementHandle {
                     prepared.open_query_columns_typed(context, values.0, args.map(SqlArguments::types).unwrap_or_default()).await
                 }
                 Source::Show { statement: control, prepared } => {
-                    if !*prepared && args.is_some() { return Err(Anomaly::incorrect("rtdb.ffi/bind-without-prepare", "Call prepare before executing with bound arguments")); }
+                    if !*prepared && args.is_some() { return Err(Anomaly::from_code(crate::errors::BIND_WITHOUT_PREPARE, "Call prepare before executing with bound arguments")); }
                     *prepared = true;
                     match session.execute_control_arrow_with(control.statement(), None, &token, ControlExecutionOptions { implicit_transaction: false, allow_failed_inspection: true }).await? {
                         ControlResult::Rows(cursor) => Ok(cursor),
-                        _ => Err(Anomaly::incorrect("rtdb.ffi/not-a-query", "Statement does not produce rows")),
+                        _ => Err(Anomaly::from_code(crate::errors::NOT_A_QUERY, "Statement does not produce rows")),
                     }
                 }
-                Source::Set(_) => Err(Anomaly::incorrect("rtdb.ffi/not-a-query", "Statement does not produce rows")),
-                Source::Bulk { .. } => Err(Anomaly::incorrect("rtdb.ffi/bulk-ingest-no-query", "Bulk ingest does not support queries")),
+                Source::Set(_) => Err(Anomaly::from_code(crate::errors::NOT_A_QUERY, "Statement does not produce rows")),
+                Source::Bulk { .. } => Err(Anomaly::from_code(crate::errors::BULK_INGEST_NO_QUERY, "Bulk ingest does not support queries")),
             }
         })?;
         CursorHandle::new(Arc::clone(&self.session.region), cursor, result_token)
@@ -247,7 +247,7 @@ impl StatementHandle {
             session.state().revalidate().await?;
             match &mut state.source {
                 Source::Sql { text, prepared, .. } => {
-                    if text.is_empty() { return Err(Anomaly::incorrect("rtdb.ffi/no-sql", "SQL query not set")); }
+                    if text.is_empty() { return Err(Anomaly::from_code(crate::errors::NO_SQL, "SQL query not set")); }
                     if prepared.is_none() {
                         let context = session.prepare_context_for(&statement.creation_database, &token).await?;
                         *prepared = Some(PreparedSql::prepare_with_cache(text, &context, Default::default(), session.shared_plans())?);
@@ -269,10 +269,10 @@ impl StatementHandle {
                         session.execute_control_with(control.statement(), &values, &token, options).await?
                     };
                     match result {
-                        ControlResult::Command { .. } => Ok(-1), _ => Err(Anomaly::incorrect("rtdb.ffi/not-an-update", "Statement is not an update")),
+                        ControlResult::Command { .. } => Ok(-1), _ => Err(Anomaly::from_code(crate::errors::NOT_AN_UPDATE, "Statement is not an update")),
                     }
                 }
-                Source::Show { .. } => Err(Anomaly::incorrect("rtdb.ffi/not-an-update", "Statement is not an update")),
+                Source::Show { .. } => Err(Anomaly::from_code(crate::errors::NOT_AN_UPDATE, "Statement is not an update")),
                 Source::Bulk { table, .. } => {
                     let Some(bound) = state.bound.take() else { return Ok(0); };
                     let count = i64::try_from(bound.arguments.row_count()).map_err(|_| super::invalid("Bulk row count exceeds i64"))?;
@@ -316,11 +316,11 @@ fn argument_row(arguments: Option<&SqlArguments>, memory: &Arc<rtdb_budget::memo
 }
 fn check_argument_row_count(arguments: Option<&SqlArguments>) -> Result<()> {
     if arguments.is_some_and(|arguments| arguments.row_count() != 1) {
-        return Err(Anomaly::incorrect("rtdb.ffi/incorrect-arg-count", "A query or SET requires one argument row"));
+        return Err(Anomaly::from_code(crate::errors::INCORRECT_ARG_COUNT, "A query or SET requires one argument row"));
     }
     Ok(())
 }
-fn not_prepared() -> Anomaly { Anomaly::incorrect("rtdb.ffi/not-prepared", "Call prepare first") }
+fn not_prepared() -> Anomaly { Anomaly::from_code(crate::errors::NOT_PREPARED, "Call prepare first") }
 
 pub(crate) struct CursorHandle {
     pub region: Arc<EmbeddedRegion>,

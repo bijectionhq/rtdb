@@ -13,7 +13,7 @@ use std::{
 use arrow_array::ffi::FFI_ArrowArray;
 use arrow_schema::ffi::FFI_ArrowSchema;
 use prost::Message as _;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use handles::Handle;
 
 #[repr(C)]
@@ -227,13 +227,13 @@ pub extern "C" fn rtdb_abi_v2() -> *const RtdbAbi {
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("rtdb.ffi/invalid-argument", message)
+    Anomaly::from_code(crate::errors::INVALID_ARGUMENT, message)
 }
 fn closed() -> Anomaly {
-    Anomaly::incorrect("rtdb.ffi/closed", "The native resource is closed")
+    Anomaly::from_code(crate::errors::CLOSED, "The native resource is closed")
 }
 fn cancelled() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Interrupted, "rtdb.ffi/interrupted", "Operation was cancelled")
+    Anomaly::from_code(crate::errors::INTERRUPTED, "Operation was cancelled")
 }
 fn add(left: usize, right: usize) -> Result<usize> {
     left.checked_add(right).ok_or_else(|| invalid("Allocation size exceeds usize"))
@@ -270,7 +270,7 @@ unsafe fn call(error: *mut u64, work: impl FnOnce() -> Result<()>) -> i32 {
     }
     unsafe { *error = 0; }
     let result = catch_unwind(AssertUnwindSafe(work))
-        .unwrap_or_else(|_| Err(Anomaly::fault("rtdb.ffi/panic", "A native call panicked")));
+        .unwrap_or_else(|_| Err(Anomaly::from_code(crate::errors::PANIC, "A native call panicked")));
     match result {
         Ok(()) => 0,
         Err(failure) => {
@@ -576,7 +576,7 @@ unsafe extern "C" fn session_driver_info(handle: u64, out: *mut u64, error: *mut
                 "supports_ddl": info.supports_ddl,
             });
             let encoded = serde_json::to_vec(&payload)
-                .map_err(|cause| Anomaly::fault("rtdb.ffi/driver-info", cause.to_string()))?;
+                .map_err(|cause| Anomaly::from_code(crate::errors::DRIVER_INFO, cause.to_string()))?;
             let memory = session.region.memory();
             let value = rtdb_format::ipc::funded::RetainedBytes::new(encoded, memory)?;
             *out = handles::insert(Handle::Bytes(Arc::new(handles::NativeBytes { value, memory: Arc::clone(memory) })))?;
@@ -944,7 +944,7 @@ unsafe fn write_client_host(
         .map(|address| if address.ip().is_unspecified() { "localhost".to_owned() } else { address.ip().to_string() })
         .unwrap_or_default();
     if host.len() > capacity {
-        return Err(Anomaly::incorrect("rtdb.ffi/buffer-too-small", "Host buffer is too small"));
+        return Err(Anomaly::from_code(crate::errors::BUFFER_TOO_SMALL, "Host buffer is too small"));
     }
     if !host.is_empty() {
         if out.is_null() {
@@ -1029,7 +1029,7 @@ unsafe extern "C" fn database_catalog_status(database: u64, out: *mut u64, error
                 })
                 .collect();
             let encoded = serde_json::to_vec(&serde_json::Value::Object(status))
-                .map_err(|cause| Anomaly::fault("rtdb.ffi/catalog-status", cause.to_string()))?;
+                .map_err(|cause| Anomaly::from_code(crate::errors::CATALOG_STATUS, cause.to_string()))?;
             let value = rtdb_format::ipc::funded::RetainedBytes::with_reservation(encoded, reservation)?;
             *out = handles::insert(Handle::Bytes(Arc::new(handles::NativeBytes { value, memory: Arc::clone(memory) })))?;
             Ok(())
@@ -1081,3 +1081,4 @@ unsafe extern "C" fn database_flight_sql_port(database: u64, out: *mut i32, erro
 
 #[cfg(test)]
 mod tests;
+pub(crate) mod errors;
