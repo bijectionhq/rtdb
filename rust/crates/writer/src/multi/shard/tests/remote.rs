@@ -295,3 +295,43 @@ async fn a_report_carried_by_a_repeated_batch_is_applied_once() {
     }
     assert!(remote.endpoint.mail(shard).await.unwrap().is_empty());
 }
+
+/// A submit is one call to home before its append: the reports, what home owes first, the census fence and the admission
+/// ride in `submit_batch`, so a batch of N submits makes N such calls and none of the calls they used to be.
+#[tokio::test]
+async fn a_batch_of_submits_makes_one_home_call_each_and_none_of_the_separate_ones() {
+    let remote = staged_remote(2).await;
+    let shard = ShardId(1);
+    let port = &remote.ports[&shard];
+    const N: usize = 3;
+    for _ in 0..N {
+        let granted = port.grant(ask(shard, 1, HOME_EPOCH)).await.unwrap();
+        let v = granted.grants[0].version;
+        port.submit(FrameBatch {
+            terms: Default::default(), shard, epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),
+            frames: vec![ShardFrame::record(v, Record::Beacon)],
+        }).await.unwrap();
+    }
+    for separate in ["owed", "home_epoch", "census_fence", "admit", "mail", "ack_holds"] {
+        assert_eq!(remote.plan.calls(separate), 0, "a submit makes no separate {separate} call");
+    }
+    assert_eq!(remote.plan.calls("submit_batch"), N, "each submit is one call to home");
+    assert_eq!(remote.plan.calls("grant_batch"), N);
+}
+
+/// A lost reply to the submit call repeats it: the batch is admitted once and lands once.
+#[tokio::test]
+async fn a_submit_whose_reply_was_lost_is_repeated_and_lands_once() {
+    let remote = staged_remote(2).await;
+    let shard = ShardId(1);
+    let port = &remote.ports[&shard];
+    let granted = port.grant(ask(shard, 1, HOME_EPOCH)).await.unwrap();
+    let v = granted.grants[0].version;
+    remote.plan.drop_next("submit_batch", 1);
+    port.submit(FrameBatch {
+        terms: Default::default(), shard, epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),
+        frames: vec![ShardFrame::record(v, Record::Beacon)],
+    }).await.unwrap();
+    assert_eq!(remote.plan.calls("submit_batch"), 2, "the call was repeated once");
+    assert_eq!(own_records(&remote.databases, 1).iter().filter(|(version, _)| *version == v).count(), 1);
+}
