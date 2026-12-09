@@ -119,7 +119,9 @@ fn failure_json_has_typed_identity_and_sha256_without_raw_messages_or_arbitrary_
 #[test]
 fn absent_messages_have_no_digest_and_empty_messages_hash_empty_bytes() {
     let table = TableRef::new("public", "foo"); let output: TrieKey = "l01-rc-b00".parse().unwrap();
-    let absent = CompactionFailure::new(&table, &output, &Anomaly::new_nullable(AnomalyCategory::Fault, "test/error", None));
+    const TEST_ERROR: rtdb_value::error::Code =
+        rtdb_value::error::Code::new("test/error", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
+    let absent = CompactionFailure::new(&table, &output, &Anomaly { message: None, ..Anomaly::from_code(TEST_ERROR, "") });
     assert!(absent.message_sha256.is_none());
     let json = serde_json::to_value(&absent).unwrap();
     assert_eq!(json.get("message_sha256"), Some(&serde_json::Value::Null));

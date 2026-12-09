@@ -71,10 +71,12 @@ pub fn anomaly_bytes(error: &Anomaly) -> Result<usize> {
 #[cfg(test)]
 #[test]
 fn empty_allocated_messages_retain_their_capacity_and_absent_messages_allocate_none() {
-    let absent = Anomaly::new_nullable(rtdb_value::error::AnomalyCategory::Fault, "test/error", None);
+    const TEST_ERROR: rtdb_value::error::Code =
+        rtdb_value::error::Code::new("test/error", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
+    let absent = Anomaly { message: None, ..Anomaly::from_code(TEST_ERROR, "") };
     let capacity = String::with_capacity(4096);
     let bytes = capacity.capacity();
-    let present = Anomaly::new_nullable(rtdb_value::error::AnomalyCategory::Fault, "test/error", Some(capacity));
+    let present = Anomaly { message: Some(capacity), ..Anomaly::from_code(TEST_ERROR, "") };
     assert_eq!(anomaly_bytes(&present).unwrap() - anomaly_bytes(&absent).unwrap(), bytes);
     let memory = MemoryBudget::new(anomaly_bytes(&absent).unwrap() + 128);
     assert!(RetainedAnomaly::new(present, &memory).is_err());
