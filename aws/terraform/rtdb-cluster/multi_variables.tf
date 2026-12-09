@@ -17,7 +17,8 @@ variable "multi" {
     - `ca`: the module's own CA when `identity` is null. `type` ROOT (default, for preview cells) is self-signed;
       SUBORDINATE is signed by `parent_arn`, the regional root, with `parent_signing_algorithm`.
     - `issuer`: the issuance function's package when `identity` is null: a zip whose root holds `bootstrap`, the
-      `rtdb-identity-issuer` binary built for Linux arm64.
+      `rtdb-identity-issuer` binary built for Linux arm64. RTDB publishes it with each release as
+      `rtdb-identity-issuer-<version>-linux-arm64.zip` (rust/release/README.adoc); pass the downloaded file's path.
     - `logkeeper`: where the cell's keepers run. `zones` are the availability zones the Logkeeper module places
       keepers in, at least three distinct (the deployment's `keepers.zones`). Keepers mint their identity at first
       boot and advertise it under `hint/<cell>/`; nodes choose keepers from those hints, so no keeper roster is an

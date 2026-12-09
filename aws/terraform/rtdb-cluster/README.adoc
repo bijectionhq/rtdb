@@ -78,7 +78,7 @@ Workers create and read objects but never delete them; only nodes collect.
 When `multi.identity` is null (the default), the module creates the cell's identity (`multi_identity.tf`):
 
 * an AWS Private CA in short-lived mode with an EC P-256 key: `ca.type = "ROOT"` (the default, self-signed, for preview cells) or `"SUBORDINATE"`, signed by `ca.parent_arn`, the regional root;
-* the issuance function, an AWS Lambda (`provided.al2023`, arm64) from `multi.issuer.filename`, a zip with the `rtdb-identity-issuer` `bootstrap` at its root, behind a function URL with `AWS_IAM` auth that only this module's task roles may invoke. Its own role may only issue and read certificates on that CA. Its logs are kept `issuer_log_retention_days`.
+* the issuance function, an AWS Lambda (`provided.al2023`, arm64) from `multi.issuer.filename`, a zip with the `rtdb-identity-issuer` `bootstrap` at its root (each RTDB release publishes it as `rtdb-identity-issuer-<version>-linux-arm64.zip`, link:../../../rust/release/README.adoc[release packaging]), behind a function URL with `AWS_IAM` auth that only this module's task roles may invoke. Its own role may only issue and read certificates on that CA. Its logs are kept `issuer_log_retention_days`.
 
 The function maps the caller's task role to the certificate's `{cell, pool}` and the ECS task id to its node id, and issues for 24 hours; processes renew every 8 hours over the same key.
 A pool's node and worker roles both name that pool; the `control` role names the reserved pool `control`.

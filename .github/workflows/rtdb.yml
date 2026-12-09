@@ -6,6 +6,8 @@ name: RTDB
 on:
   push:
     branches: [main]
+    # A `v<version>` tag publishes the release artifacts (job `release`).
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -80,6 +82,61 @@ jobs:
         with:
           name: rtdb
           path: target/release/rtdb
+
+  # The cell's issuance function (rust/crates/identity-issuer) as the zip `aws/terraform/rtdb-cluster` deploys
+  # (`multi.issuer.filename`): `bootstrap` at its root, built for Lambda's `provided.al2023` arm64 runtime inside that
+  # runtime's own base image, so it links against the glibc it runs on.
+  issuer:
+    name: Identity issuer package
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    container: public.ecr.aws/amazonlinux/amazonlinux:2023@sha256:3e7b0ffe7af430d7af252a12ecb419209afb008e3a3552fab7474ae3e513bbda
+    steps:
+      - name: Install the build tools
+        run: |
+          dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ make cmake perl-core git tar gzip zip findutils
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.94.1
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - name: Build and package the issuance function
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$GITHUB_REF" in
+            refs/tags/v*) version="${GITHUB_REF_NAME#v}" ;;
+            *) version="0.0.0-${GITHUB_SHA::12}" ;;
+          esac
+          cargo build --release --locked -p rtdb-identity-issuer --bin bootstrap
+          package="rtdb-identity-issuer-${version}-linux-arm64.zip"
+          mkdir -p dist
+          cp target/release/bootstrap dist/bootstrap
+          (cd dist && zip -X -q "$package" bootstrap && sha256sum "$package" > "$package.sha256" && rm bootstrap)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rtdb-identity-issuer
+          path: dist/
+          if-no-files-found: error
+
+  # Attaches the tagged release's artifacts to its GitHub release, once every check of that commit has passed.
+  release:
+    name: Publish release artifacts
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [gate, workspace, simulation, binary, issuer, proofs]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rtdb-identity-issuer
+          path: dist
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes "RTDB $GITHUB_REF_NAME"
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" dist/*
 
   proofs:
     name: Proof build
