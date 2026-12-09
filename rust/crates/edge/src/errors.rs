@@ -14,5 +14,7 @@ pub const INGRESS_IO: Code = Code::new("rtdb.edge/ingress-io", Kind::Unavailable
 pub const INGRESS_LIMITS: Code = Code::new("rtdb.edge/ingress-limits", Kind::Incorrect(IncorrectKind::Invalid));
 pub const NOT_CONTROL: Code = Code::new("rtdb.edge/not-control", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const NO_NODE: Code = Code::new("rtdb.edge/no-node", Kind::Unavailable(UnavailableKind::Unavailable));
+/// A shard peer asked a node that holds no home of a database of more than one shard.
+pub const SHARD_PORT: Code = Code::new("rtdb.edge/shard-port", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const SNI: Code = Code::new("rtdb.edge/sni", Kind::Incorrect(IncorrectKind::Invalid));
 pub const TAKEOVER_POOL: Code = Code::new("rtdb.edge/takeover-pool", Kind::Forbidden(ForbiddenKind::PermissionDenied));

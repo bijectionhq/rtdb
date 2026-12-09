@@ -4841,6 +4841,7 @@ dependencies = [
  "rtdb-resolve",
  "rtdb-search",
  "rtdb-session",
+ "rtdb-shard-api",
  "rtdb-source",
  "rtdb-source-kafka",
  "rtdb-source-postgres",

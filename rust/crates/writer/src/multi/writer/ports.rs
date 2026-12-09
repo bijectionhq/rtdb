@@ -111,6 +111,7 @@ pub(super) enum WriterControl {
     RetentionFloor { witnessed: Option<Timestamp>, reply: Reply<RestorableFloor> },
     ErasuresOnlySince { after: u64, reply: Reply<Option<u64>> },
     StartShardsWith { shards: std::num::NonZeroU32, reply: Reply<()> },
+    ShardEndpoint { reply: Reply<Option<Arc<super::super::shard::HomeEndpoint>>> },
     SplitShard {
         giver: rtdb_format::log_record::shard::ShardId,
         receiver: rtdb_format::log_record::shard::ShardId,
@@ -473,6 +474,10 @@ impl WriterControl {
             Self::StartShardsWith { shards, reply } => {
                 db.options.shards = shards;
                 let result = db.start_shards().await;
+                finish(db, status, reply, result);
+            }
+            Self::ShardEndpoint { reply } => {
+                let result = Ok(db.shard_endpoint());
                 finish(db, status, reply, result);
             }
             Self::SplitShard { giver, receiver, places, reply } => {
@@ -875,6 +880,15 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::StartShardsWith { shards, reply }).await?;
         self.sharded.store(shards.get() > 1, std::sync::atomic::Ordering::Release);
         Ok(())
+    }
+
+    /// Home's endpoint for shard writers and followers on other machines (SHARD-v2 R4). A database of one shard answers
+    /// `None` without asking its writer: it builds no endpoint and listens on nothing.
+    pub async fn shard_endpoint(&self) -> Result<Option<Arc<super::super::shard::HomeEndpoint>>> {
+        if !self.sharded.load(std::sync::atomic::Ordering::Acquire) {
+            return Ok(None);
+        }
+        self.call_control(|reply| WriterControl::ShardEndpoint { reply }).await
     }
 
     pub async fn split_shard(

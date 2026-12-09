@@ -299,3 +299,14 @@ rtdb-host	rust/crates/host/src/tracing.rs	impl TraceExporter > fn open	Installs,
 rtdb-host	rust/crates/host/src/tracing.rs	impl TraceExporter > fn run	Installs, drives or tears down the host tracing exporter.
 rtdb-host	rust/crates/host/src/tracing.rs	struct TraceExportHandle	Installs, drives or tears down the host tracing exporter.
 rtdb-host	rust/crates/host/src/tracing.rs	struct TraceExporter	Installs, drives or tears down the host tracing exporter.
+rtdb-host	rust/crates/host/src/lib.rs	mod shard_front	Serves or dials the shard port of a database whose home runs on another node (SHARD-v2 R4).
+rtdb-host	rust/crates/host/src/shard_front.rs	type Ring	Serves or dials the shard port of a database whose home runs on another node (SHARD-v2 R4).
+rtdb-host	rust/crates/host/src/shard_front.rs	struct ShardFront	Serves or dials the shard port of a database whose home runs on another node (SHARD-v2 R4).
+rtdb-host	rust/crates/host/src/shard_front.rs	impl ShardFront > fn new	Serves or dials the shard port of a database whose home runs on another node (SHARD-v2 R4).
+rtdb-host	rust/crates/host/src/shard_front.rs	impl ShardFront > fn open	Serves or dials the shard port of a database whose home runs on another node (SHARD-v2 R4).
+rtdb-host	rust/crates/host/src/shard_front.rs	impl ShardFront > fn close	Serves or dials the shard port of a database whose home runs on another node (SHARD-v2 R4).
+rtdb-host	rust/crates/host/src/shard_front.rs	fn caller_role	Serves or dials the shard port of a database whose home runs on another node (SHARD-v2 R4).
+rtdb-host	rust/crates/host/src/shard_front.rs	struct PeerDial	Serves or dials the shard port of a database whose home runs on another node (SHARD-v2 R4).
+rtdb-host	rust/crates/host/src/shard_front.rs	impl PeerDial > fn new	Serves or dials the shard port of a database whose home runs on another node (SHARD-v2 R4).
+rtdb-host	rust/crates/host/src/spec.rs	enum ShardHome	Serves or dials the shard port of a database whose home runs on another node (SHARD-v2 R4).
+rtdb-host	rust/crates/host/src/handle.rs	impl HostHandle > fn shard_front	Serves or dials the shard port of a database whose home runs on another node (SHARD-v2 R4).

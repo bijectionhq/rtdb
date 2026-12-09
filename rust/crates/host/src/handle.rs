@@ -30,6 +30,8 @@ pub(crate) struct NodeParts {
     pub(crate) agent: Arc<Agent>,
     pub(crate) lifecycle: Arc<PoolLifecycle>,
     pub(crate) registers: Registers,
+    /// The shard peer front, where the node serves home to remote shards ([`ShardHome::Remote`](crate::spec::ShardHome)).
+    pub(crate) shard_front: Option<Arc<crate::shard_front::ShardFront>>,
 }
 
 /// Passive: one running process's lifecycle and controls.
@@ -62,6 +64,12 @@ impl HostHandle {
     /// The node's serving engine; `None` for a process of another role.
     pub fn server(&self) -> Option<&ServerHandle> {
         self.node.as_ref().map(|node| &node.server)
+    }
+
+    /// The shard peer front, where this node serves the home of its databases to shards on other nodes
+    /// ([`ShardHome::Remote`](crate::spec::ShardHome)); `None` for a node whose shards run in process.
+    pub fn shard_front(&self) -> Option<&Arc<crate::shard_front::ShardFront>> {
+        self.node.as_ref().and_then(|node| node.shard_front.as_ref())
     }
 
     /// Attaches the database `name`, creating it in this node's pool when the name is unbound, and holds it in use on

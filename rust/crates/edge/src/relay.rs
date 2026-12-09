@@ -31,8 +31,25 @@ pub trait NodeActs: Send + Sync {
     async fn drain(&self);
 }
 
+/// The node's front for shard peers (SHARD-v2 R4): the node that holds a database's home admits a shard writer or a
+/// follower of it, from its verified certificate, and serves `rtdb.shard.v1.ShardPort` on its connection. There is no
+/// listener of its own: the connection is one of the node's peer front.
+#[async_trait::async_trait]
+pub trait ShardPorts: Send + Sync {
+    /// Admits `peer` for `db_id`'s home as the shard `shard` names (`None` for a follower), or refuses it.
+    async fn admit(&self, peer: &Certified, db_id: DatabaseId, shard: Option<u32>) -> Result<Box<dyn ShardSession>>;
+}
+
+/// One admitted shard peer: it serves its connection until the peer closes it.
+#[async_trait::async_trait]
+pub trait ShardSession: Send {
+    async fn serve(self: Box<Self>, stream: Box<dyn Transport>);
+}
+
 pub struct NodeHandler {
     pub node: Arc<dyn NodeActs>,
+    /// The shard peer front; `None` where the node serves no database of more than one shard (N = 1 holds none).
+    pub shard_ports: Option<Arc<dyn ShardPorts>>,
     pub flight: Option<Arc<dyn FlightIngress>>,
     pub roots_rotated: Arc<dyn Fn(u64) + Send + Sync>,
     pub membership: Arc<rtdb_cell::membership::Membership>,
@@ -90,6 +107,22 @@ impl Handler for NodeHandler {
                 }
                 Answer::refused(&Anomaly::from_code(crate::errors::ADAPTER_RELAY, "This member cannot relay Flight"))
             }
+            Request::ShardPort { db_id, shard } => {
+                let Some(ports) = &self.shard_ports else {
+                    let refusal = Answer::refused(&Anomaly::from_code(crate::errors::SHARD_PORT, "This node holds no home of a sharded database"));
+                    let _ = peer::write_frame(&mut stream, &refusal).await;
+                    return;
+                };
+                match ports.admit(&peer, db_id, shard).await {
+                    Ok(session) => {
+                        if peer::write_frame(&mut stream, &Answer::ShardPortReady).await.is_ok() {
+                            session.serve(stream).await;
+                        }
+                        return;
+                    }
+                    Err(error) => Answer::refused(&error),
+                }
+            }
             Request::RootsRotated { version, .. } => {
                 (self.roots_rotated)(version);
                 Answer::Done
@@ -136,7 +169,7 @@ impl Handler for FollowerHandler {
                 Answer::Done
             }
             Request::Move { .. } | Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Drain
-            | Request::Act(_) | Request::Read(_) => {
+            | Request::Act(_) | Request::Read(_) | Request::ShardPort { .. } => {
                 Answer::refused(&Anomaly::from_code(crate::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
             Request::Admin(_) | Request::DisposeRegisters { .. } => {

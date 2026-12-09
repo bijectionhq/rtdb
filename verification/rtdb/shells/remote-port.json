@@ -64,6 +64,56 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/multi/writer/ports.rs"
+      ],
+      "require": {
+        "a database of one shard answers no endpoint and asks its writer for none": "if !self\\.sharded\\.load\\(std::sync::atomic::Ordering::Acquire\\) \\{\\s*return Ok\\(None\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "home's endpoint is built once, when a node that serves remote shards asks": "self\\.endpoint\\.get_or_init\\(\\|\\| Arc::new\\(super::HomeEndpoint::new\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "a node whose shards run in process builds no shard peer front": "ShardHome::Local => None,",
+        "a node serving home to remote shards builds the one shard peer front": "ShardHome::Remote => \\{[\\s\\S]*?ShardFront::new\\(ring\\)"
+      },
+      "forbid": {
+        "the host builds no endpoint of its own": "HomeEndpoint::new"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/shard_front.rs"
+      ],
+      "require": {
+        "a node holding no home of a sharded database admits no shard peer": "let Some\\(endpoint\\) = writer\\.shard_endpoint\\(\\)\\.await\\? else \\{ return Ok\\(false\\) \\};",
+        "a follower certificate is a follower and may not name a shard": "\\(PoolRole::Follower, None\\) => Ok\\(CallerRole::Follower\\),\\s*\\(PoolRole::Follower, Some\\(_\\)\\) => Err",
+        "a member is a shard's writer only where the ring seats it": "if first\\.as_deref\\(\\) == Some\\(node\\) \\|\\| second\\.as_deref\\(\\) == Some\\(node\\) \\{\\s*Ok\\(CallerRole::Shard\\(shard\\)\\)",
+        "a member's claim is checked against home's placement": "endpoint\\.home\\(\\)\\.placement\\(\\)\\.stream_of\\(shard\\)"
+      },
+      "forbid": {
+        "the shard peer front binds no listener of its own": "TcpListener|UnixListener|\\.bind\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/peer.rs"
+      ],
+      "require": {
+        "a follower sends no request to a node but the shard port's read-only connection": "return matches!\\(request, Request::ShardPort \\{ shard: None, \\.\\. \\}\\) && !own\\.is_control\\(\\) && peer\\.scope\\.same_pool\\(own\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard-api/src/client.rs"
       ],
       "require": {

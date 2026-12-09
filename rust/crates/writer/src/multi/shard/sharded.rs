@@ -95,11 +95,22 @@ pub struct Sharded {
     own_ports: BTreeMap<ShardId, Arc<OwnLogPort>>,
     /// The `through` of the root each own log was last trimmed below, so a root is trimmed once.
     trimmed: BTreeMap<ShardId, Lsn>,
+    /// Home's endpoint for shard writers and followers on other machines (SHARD-v2 R4): built the first time a node that
+    /// serves them asks ([`Sharded::endpoint`]), never by a database whose shards all run here, and never at N = 1,
+    /// which builds no `Sharded` at all.
+    endpoint: std::sync::OnceLock<Arc<super::HomeEndpoint>>,
 }
 
 fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, message.to_owned()) }
 
 impl Sharded {
+    /// Home's endpoint for peers that run a shard of this database on another machine, or a follower that holds no
+    /// writer of it: the one [`HomeEndpoint`](super::HomeEndpoint) over this home and the shards' databases, whose memo
+    /// and mail ledger every peer connection shares.
+    pub fn endpoint(&self) -> Arc<super::HomeEndpoint> {
+        Arc::clone(self.endpoint.get_or_init(|| Arc::new(super::HomeEndpoint::new(Arc::clone(&self.home), Arc::clone(&self.own)))))
+    }
+
     async fn commit_census_snapshots(
         &mut self, folds: Vec<(ShardId, CensusFold)>, publication: &super::super::flush::Publication,
         names: &rtdb_keys::lineage::ObjectNameKey, store: &Arc<UnitStore>,
@@ -711,7 +722,7 @@ impl WriterCore {
             routes: Arc::new(Routes::new(Arc::clone(&home))), due: Arc::new(Notify::new()),
             roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
             memory: Arc::clone(&self.options.memory), limits: self.options.limits,
-            own: databases, own_ports: BTreeMap::new(), trimmed: BTreeMap::new(),
+            own: databases, own_ports: BTreeMap::new(), trimmed: BTreeMap::new(), endpoint: std::sync::OnceLock::new(),
         };
         // The shards' flushes mask under the ledgers as last read; every later refresh hands them the new reading.
         sharded.erasures(self.erasure_reader.current(), self.erasure_reader.read_mark());
@@ -799,6 +810,9 @@ impl WriterCore {
 
     /// The stage-1 shard runtime, while the database runs more than one shard.
     pub fn sharded(&self) -> Option<&Sharded> { self.sharded.as_deref() }
+
+    /// Home's endpoint for shards on other machines; `None` while the database runs one shard (N = 1 builds none).
+    pub fn shard_endpoint(&self) -> Option<Arc<super::HomeEndpoint>> { self.sharded().map(Sharded::endpoint) }
 
     /// What the serving layer reads a database of shards through ([`Sharded::reads`]); `None` while it runs one shard.
     pub fn shard_reads(&self) -> Option<ShardReads> { self.sharded().map(Sharded::reads) }

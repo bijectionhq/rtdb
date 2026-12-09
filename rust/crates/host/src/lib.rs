@@ -28,6 +28,8 @@ pub mod spec;
 #[cfg(feature = "hosted")]
 pub mod process;
 #[cfg(feature = "hosted")]
+pub mod shard_front;
+#[cfg(feature = "hosted")]
 mod worker;
 #[cfg(feature = "hosted")]
 mod follower;

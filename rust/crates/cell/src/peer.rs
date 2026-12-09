@@ -116,6 +116,11 @@ pub enum Request {
     DisposeRegisters { key: String },
     /// One adapter exchange relayed by a same-pool node with the proved key from its client TLS session.
     Adapter { proof: rtdb_crypto::ConnectionProof, client_addr: Option<std::net::SocketAddr> },
+    /// A shard writer or a read follower of `db_id`, which this node holds the home of, opens its connection to home
+    /// (SHARD-v2 R4): after `Answer::ShardPortReady` the stream carries `rtdb.shard.v1.ShardPort`. `shard` is the shard
+    /// whose writer the caller claims to run, `None` for a follower; the node checks the claim against the caller's
+    /// certificate and the database's placement, and a caller never names its own role.
+    ShardPort { db_id: DatabaseId, shard: Option<u32> },
 }
 
 /// A node another process can dial: its id and, when known, its peer address.
@@ -146,6 +151,8 @@ pub enum Answer {
     Admin(crate::admin::Reply),
     AdapterReady,
     Refused(Anomaly),
+    /// The node holds home of the database and admitted the caller: the stream now speaks `rtdb.shard.v1.ShardPort`.
+    ShardPortReady,
 }
 
 impl Answer {
@@ -157,13 +164,15 @@ impl Answer {
 /// Which pools may send which requests to a process of scope `own`, both of one cell. Operator tooling runs under a
 /// certificate of the cell's control pool, as the control process does. A takeover or handoff seal needs a peer of
 /// the receiver's own pool, which the receiver also finds in its pool's member registers (`relay`). A read follower
-/// only answers relayed reads, so a peer certified as one sends no request.
+/// only answers relayed reads, so a peer certified as one sends no request but the shard port's read-only connection
+/// (SHARD-v2 R4), and only to a node of its own pool.
 pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
     if peer.role == rtdb_identity::PoolRole::Follower {
-        return false;
+        return matches!(request, Request::ShardPort { shard: None, .. }) && !own.is_control() && peer.scope.same_pool(own);
     }
     match request {
-        Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Adapter { .. } => !own.is_control() && peer.scope.same_pool(own),
+        Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Adapter { .. } | Request::ShardPort { .. } =>
+            !own.is_control() && peer.scope.same_pool(own),
         Request::DisposeRegisters { .. } => own.is_control() && data_pool(peer.scope.pool()).is_ok(),
         Request::RootsRotated { version } => !own.is_control() && peer.scope.is_control() && *version > 0,
         Request::Admin(crate::admin::Request::RotateGrantRoot { .. }) =>
@@ -451,6 +460,19 @@ mod tests {
         let seal = Request::SealHandoff { db_id: DatabaseId::from_log_number(7), handed: 3, last_writer: [0; 32] };
         assert!(!admits(&own, &follower, &seal));
         assert!(!admits(&own, &follower, &Request::RootsRotated { version: 1 }));
+    }
+
+    #[test]
+    fn a_shard_port_connection_is_admitted_from_the_pool_s_members_and_followers_only() {
+        let own = PoolAddress::new("cell-a", "pool-a").unwrap();
+        let follower = Certified { role: rtdb_identity::PoolRole::Follower, ..certified("pool-a") };
+        let db_id = DatabaseId::from_log_number(7);
+        assert!(admits(&own, &certified("pool-a"), &Request::ShardPort { db_id, shard: Some(1) }));
+        assert!(admits(&own, &follower, &Request::ShardPort { db_id, shard: None }), "a follower reads home");
+        assert!(!admits(&own, &follower, &Request::ShardPort { db_id, shard: Some(1) }), "a follower writes no shard");
+        assert!(!admits(&own, &certified("pool-b"), &Request::ShardPort { db_id, shard: Some(1) }), "another pool is no peer of home");
+        assert!(!admits(&PoolAddress::new("cell-a", CONTROL_POOL).unwrap(), &certified(CONTROL_POOL), &Request::ShardPort { db_id, shard: None }),
+            "the control plane holds no database");
     }
 
     #[test]

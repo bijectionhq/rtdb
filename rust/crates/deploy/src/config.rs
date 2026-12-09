@@ -340,6 +340,7 @@ impl NodeProcess {
             agent,
             history_policy: rtdb_cell::records::HistoryPolicy::default(),
             max_nodes: self.max_nodes,
+            shard_home: rtdb_host::spec::ShardHome::Local,
         }) })
     }
 }

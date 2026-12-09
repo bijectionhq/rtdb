@@ -16,6 +16,10 @@ pub(crate) const DEPLOYMENT_ADMIN_PRINCIPAL: Code = Code::new("rtdb/deployment-a
 pub(crate) const DISK_CACHE: Code = Code::new("rtdb.server/disk-cache", Kind::Unavailable(UnavailableKind::Unavailable));
 pub(crate) const DUPLICATE_REMOTE_ALIAS: Code = Code::new("rtdb.host/duplicate-remote-alias", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const EXPORT_SIZE: Code = Code::new("rtdb.metrics/export-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
+/// A shard peer's claim failed: its certificate does not name a role that may make it, or the ring does not seat it.
+pub(crate) const SHARD_FRONT_FORBIDDEN: Code = Code::new("rtdb.host/shard-front-forbidden", Kind::Forbidden(ForbiddenKind::PermissionDenied));
+/// A shard peer asked a node that holds no home of a database of more than one shard.
+pub(crate) const SHARD_FRONT_NO_HOME: Code = Code::new("rtdb.host/shard-front-no-home", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// A read follower was asked for a write or a change feed, which stay on the database's writer.
 pub(crate) const FOLLOWER_READS_ONLY: Code = Code::new("rtdb.host/follower-reads-only", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub(crate) const FORMAT: Code = Code::new("rtdb.logging/format", Kind::Incorrect(IncorrectKind::Invalid));

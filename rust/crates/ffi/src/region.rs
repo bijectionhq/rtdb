@@ -126,6 +126,7 @@ impl EmbeddedRegion {
                     agent: rtdb_cell::agent::AgentOptions::default(),
                     history_policy: rtdb_cell::records::HistoryPolicy::default(),
                     max_nodes: None,
+                    shard_home: rtdb_host::spec::ShardHome::Local,
                 }),
             };
             let (handle, driver) = rtdb_host::assemble::assemble(spec, providers).await?;

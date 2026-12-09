@@ -17,7 +17,7 @@ use rtdb_identity::{NodeIdentity, Standing, PeerPolicy};
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::{HostHandle, NodeParts};
 use crate::providers::{DomainMedia, IngressProviders, Keys, NodeProviders, OpenedObjects, StorageMedia};
-use crate::spec::{IngressSections, NodeSections};
+use crate::spec::{IngressSections, NodeSections, ShardHome};
 use crate::logkeeper_logs::LogkeeperLogs;
 use crate::{PlacedOptions, ServerDriver, config::{NodeConfiguration, PeerCacheSettings}};
 use rtdb_read_tiers::DiskCache;
@@ -370,7 +370,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     let standing = certification.standing();
     let NodeSections {
         mut configuration, allocation_limit_bytes, memory, limits, scale, peer, client, advertise_host, peer_cache, cache_dir,
-        local_compaction, agent, history_policy, max_nodes,
+        local_compaction, agent, history_policy, max_nodes, shard_home,
     } = sections;
     let registers = Registers::new(store.clone());
     let logs = LogkeeperLogs::over(&identity, log, store, limits, scale, keeper_verifier, segment_keys, &effects)?;
@@ -573,7 +573,21 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     driver.spawn(rtdb_edge::front::serve(client, front, cancellation.clone()));
     let heads = Arc::clone(&settings.heads);
     let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
-    let handler = Arc::new(NodeHandler { node: Arc::clone(&agent) as Arc<dyn NodeActs>, flight, roots_rotated, membership });
+    // SHARD-v2 R4: the shard peer front is built only where the node serves home to remote shards; a node of databases of
+    // one shard, and a node whose shards all run in process, builds none and listens on nothing for it.
+    let shard_front = match shard_home {
+        ShardHome::Local => None,
+        ShardHome::Remote => {
+            let (view, pool, wall) = (Arc::clone(&membership), agent.pool().clone(), Arc::clone(effects.wall()));
+            let ring: crate::shard_front::Ring = Arc::new(move || {
+                view.pool(&pool).map(|pool| pool.live_nodes(wall.now().as_millis().max(0)).map(|node| node.key.node.as_str().to_owned()).collect())
+                    .unwrap_or_default()
+            });
+            Some(Arc::new(crate::shard_front::ShardFront::new(ring)))
+        }
+    };
+    let shard_ports = shard_front.clone().map(|front| front as Arc<dyn rtdb_edge::relay::ShardPorts>);
+    let handler = Arc::new(NodeHandler { node: Arc::clone(&agent) as Arc<dyn NodeActs>, shard_ports, flight, roots_rotated, membership });
     driver.spawn(rtdb_cell::peer::serve(peer, settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
     {
         let agent = Arc::clone(&agent);
@@ -583,7 +597,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         let server = server.clone();
         driver.stop_with(move || server.shutdown());
     }
-    let handle = HostHandle::new(commands, host_lifecycle, Some(NodeParts { server, agent, lifecycle, registers }));
+    let handle = HostHandle::new(commands, host_lifecycle, Some(NodeParts { server, agent, lifecycle, registers, shard_front }));
     Ok((handle, driver))
 }
 

@@ -2802,6 +2802,39 @@ class ShellTests(unittest.TestCase):
             ("    fn late() { let _ = std::time::Instant::now(); }\n"
              "    pub fn new(home_epoch: WriterEpoch, port: Arc<dyn ShardPort>, heads: Arc<dyn ParticipantHeads>) -> Self {",))
 
+    def test_the_node_builds_a_shard_front_only_for_remote_shards_and_trusts_only_the_certificate(self):
+        shell = "remote-port"
+        for law, original, replacement in (
+            ("a database of one shard answers no endpoint and asks its writer for none",
+             "if !self.sharded.load(std::sync::atomic::Ordering::Acquire) {\n            return Ok(None);",
+             "if false {\n            return Ok(None);"),
+            ("home's endpoint is built once, when a node that serves remote shards asks",
+             "self.endpoint.get_or_init(|| Arc::new(super::HomeEndpoint::new(", "Arc::new(super::HomeEndpoint::new("),
+            ("a node serving home to remote shards builds the one shard peer front", "ShardFront::new(ring)", "ShardFront::new(Arc::new(Vec::new))"),
+            ("a node whose shards run in process builds no shard peer front", "ShardHome::Local => None,", "ShardHome::Local => Some(Arc::new(crate::shard_front::ShardFront::new(Arc::new(Vec::new)))),"),
+            ("a node holding no home of a sharded database admits no shard peer",
+             "let Some(endpoint) = writer.shard_endpoint().await? else { return Ok(false) };",
+             "let endpoint = writer.shard_endpoint().await?.unwrap();"),
+            ("a follower certificate is a follower and may not name a shard",
+             "(PoolRole::Follower, Some(_)) => Err(", "(PoolRole::Follower, Some(_)) => Ok(CallerRole::Follower), (_, _) if false => Err("),
+            ("a member is a shard's writer only where the ring seats it",
+             "if first.as_deref() == Some(node) || second.as_deref() == Some(node) {", "if true {"),
+            ("a member's claim is checked against home's placement",
+             "endpoint.home().placement().stream_of(shard)", "endpoint.home().placement().stream_of(ShardId(1))"),
+            ("a follower sends no request to a node but the shard port's read-only connection",
+             "return matches!(request, Request::ShardPort { shard: None, .. }) && !own.is_control() && peer.scope.same_pool(own);",
+             "return matches!(request, Request::ShardPort { .. });"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(
+            shell, "the host builds no endpoint of its own",
+            "    let shard_ports = shard_front.clone()",
+            ("    let _endpoint = HomeEndpoint::new(home, databases);\n    let shard_ports = shard_front.clone()",))
+        self.check_forbidden_replacements(
+            shell, "the shard peer front binds no listener of its own",
+            "pub type Ring = ",
+            ("fn listen() { let _ = tokio::net::TcpListener::bind(\"0.0.0.0:0\"); }\npub type Ring = ",))
+
     def test_a_database_of_one_shard_runs_no_shard_endpoint_and_nothing_listens(self):
         shell = "remote-port"
         self.check_rejected_replacements(
