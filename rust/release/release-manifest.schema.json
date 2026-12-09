@@ -2,10 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/bijectionhq/rtdb/rust/release/release-manifest.schema.json",
   "title": "RTDB release manifest",
-  "description": "One RTDB source revision's release (round 28 G5). A consumer pins it by digest: sha256 of its canonical JSON bytes (keys sorted, no insignificant whitespace, UTF-8), written `sha256:<hex>`. It names the node image with its capabilities label, the identity issuer artifact, the module revision, and the Logkeeper module and keeper image the cell module composes. rust/release/manifest.py assembles and checks it.",
+  "description": "One RTDB source revision's release (round 28 G5). A consumer pins it by digest: sha256 of its canonical JSON bytes (keys sorted, no insignificant whitespace, UTF-8), written `sha256:<hex>`. It names the node image with its capabilities label, the identity issuer artifact, the module revision, every pool class's default limits and sizing, and the Logkeeper module and keeper image the cell module composes. rust/release/manifest.py assembles and checks it.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "rtdb", "node_image", "issuer", "modules", "logkeeper"],
+  "required": ["schema_version", "rtdb", "node_image", "issuer", "modules", "pool_classes", "logkeeper"],
   "properties": {
     "schema_version": {"const": 1},
     "rtdb": {
@@ -52,6 +52,16 @@
         "pool": {"$ref": "#/$defs/module"}
       }
     },
+    "pool_classes": {
+      "description": "Each pool class's default limits and sizing, `aws/terraform/rtdb-pool/pool-classes.json` `classes` at the source revision: what `rtdb-pool` runs for a limit or size its root is not given, so the first pool of a class is sized from these before any pool publishes its envelope.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cell", "tenant"],
+      "properties": {
+        "cell": {"$ref": "#/$defs/pool_class"},
+        "tenant": {"$ref": "#/$defs/pool_class"}
+      }
+    },
     "logkeeper": {
       "description": "What the cell module composes: the Logkeeper revision RTDB's Cargo.lock pins, the logkeeper-cluster module at that revision, and the keeper image built from it.",
       "type": "object",
@@ -89,6 +99,40 @@
       "properties": {
         "path": {"enum": ["aws/terraform/rtdb-cell", "aws/terraform/rtdb-pool"]},
         "tree": {"$ref": "#/$defs/revision"}
+      }
+    },
+    "count": {"type": "integer", "minimum": 1},
+    "service": {
+      "description": "A service's target tracking range and task size (Fargate CPU units, MiB).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min", "max", "cpu", "memory"],
+      "properties": {
+        "min": {"$ref": "#/$defs/count"},
+        "max": {"$ref": "#/$defs/count"},
+        "cpu": {"$ref": "#/$defs/count"},
+        "memory": {"$ref": "#/$defs/count"}
+      }
+    },
+    "pool_class": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["domain", "limits", "node", "worker"],
+      "properties": {
+        "domain": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+        "limits": {
+          "description": "A node's quotaBytes, maxRecordBytes and maxHoldings (the most databases it holds awake); maxNodes is node.max.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["quota_bytes", "max_record_bytes", "max_open_per_node"],
+          "properties": {
+            "quota_bytes": {"$ref": "#/$defs/count"},
+            "max_record_bytes": {"$ref": "#/$defs/count"},
+            "max_open_per_node": {"$ref": "#/$defs/count"}
+          }
+        },
+        "node": {"$ref": "#/$defs/service"},
+        "worker": {"$ref": "#/$defs/service"}
       }
     },
     "capabilities": {

@@ -17,6 +17,15 @@
 # launcher over the cell's deployment document and its own `process` section.
 
 locals {
+  # The pool's class entry (pool-classes.json, published in the release manifest as `pool_classes`); what the root is
+  # given overrides it field by field.
+  class  = jsondecode(file("${path.module}/pool-classes.json")).classes[var.class]
+  limits = { for name, value in local.class.limits : name => coalesce(var.limits[name], value) }
+  sizing = {
+    node   = { for name, value in local.class.node : name => coalesce(var.node[name], value) }
+    worker = { for name, value in local.class.worker : name => coalesce(var.worker[name], value) }
+  }
+
   cell        = var.cell.cell
   peer_port   = 3001
   client_port = 6432
@@ -27,8 +36,8 @@ locals {
   # Services, keyed by process role. Each has its own task role, `rtdb.<cell>.<pool>.<process>`, which the issuance
   # function maps to a certificate naming `{node, cell, pool}` (identity issuance.rs).
   members = {
-    node   = { size = var.node, role_name = "rtdb.${local.cell}.${var.pool}.node" }
-    worker = { size = var.worker, role_name = "rtdb.${local.cell}.${var.pool}.worker" }
+    node   = { size = local.sizing.node, role_name = "rtdb.${local.cell}.${var.pool}.node" }
+    worker = { size = local.sizing.worker, role_name = "rtdb.${local.cell}.${var.pool}.worker" }
   }
   # Read followers run at a fixed count and are off unless `follower.count` asks for them (README: follower reads
   # wait for fd-linear's bounded head reads).
@@ -73,8 +82,9 @@ locals {
           clientPort: ${local.client_port}
           cache: ${local.cache}
           peerCachePort: ${local.cache_port}
-          quotaBytes: ${var.limits.quota_bytes}
-          maxRecordBytes: ${var.limits.max_record_bytes}
+          quotaBytes: ${local.limits.quota_bytes}
+          maxRecordBytes: ${local.limits.max_record_bytes}
+          maxHoldings: ${local.limits.max_open_per_node}
           maxNodes: ${local.units.node.size.max}
           pgwire: ${var.pgwire}
           memoryLimitBytes: ${local.memory_limit.node}
@@ -204,6 +214,11 @@ resource "aws_ecs_service" "unit" {
   # Application Auto Scaling owns the count: target tracking for nodes and workers (R8).
   lifecycle {
     ignore_changes = [desired_count]
+    # The class's sizing, as overridden, still runs at least one task and scales no lower than it starts.
+    precondition {
+      condition     = each.value.size.min >= 1 && each.value.size.max >= each.value.size.min && floor(each.value.size.min) == each.value.size.min && floor(each.value.size.max) == each.value.size.max
+      error_message = "Run at least one ${each.key}, with max >= min."
+    }
   }
   depends_on = [
     aws_iam_role_policy.storage,
@@ -241,3 +256,4 @@ resource "aws_appautoscaling_policy" "unit" {
     scale_out_cooldown = 60
   }
 }
+

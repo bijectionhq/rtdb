@@ -2,8 +2,9 @@
 """Assemble and check the release manifest of one RTDB source revision, addressed by its digest (round 28 G5).
 
 The manifest names, for one clean source revision: the node image with its `io.rtdb.capabilities` label, the identity
-issuer artifact, the Terraform module revision (`aws/terraform/rtdb-cell`, `aws/terraform/rtdb-pool`), and the
-Logkeeper module and keeper image that `rtdb-cell` composes. Its schema is `release-manifest.schema.json`; its digest
+issuer artifact, the Terraform module revision (`aws/terraform/rtdb-cell`, `aws/terraform/rtdb-pool`), the pool
+classes' default limits and sizing (`rtdb-pool`'s `pool-classes.json`), and the Logkeeper module and keeper image that
+`rtdb-cell` composes. Its schema is `release-manifest.schema.json`; its digest
 is the SHA-256 of its canonical JSON bytes. Assembling it publishes nothing.
 """
 
@@ -29,6 +30,7 @@ PLATFORM = "linux/arm64"
 RTDB_MODULES = "git::https://github.com/bijectionhq/rtdb.git"
 MODULES = {"cell": "aws/terraform/rtdb-cell", "pool": "aws/terraform/rtdb-pool"}
 LOGKEEPER_MODULE = "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster"
+POOL_CLASSES = "pool-classes.json"
 
 
 def canonical(value):
@@ -71,6 +73,11 @@ def conforms(value, schema, root, path="$"):
     elif kind == "string":
         if not isinstance(value, str):
             raise ValueError(f"{path} must be a string")
+    elif kind == "integer":
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise ValueError(f"{path} must be an integer")
+        if "minimum" in schema and value < schema["minimum"]:
+            raise ValueError(f"{path} must be at least {schema['minimum']}")
     if "pattern" in schema and not re.search(schema["pattern"], value):
         raise ValueError(f"{path} does not match {schema['pattern']}")
 
@@ -92,7 +99,19 @@ def check(manifest, schema=None):
         raise ValueError("capability features must be sorted")
     if not manifest["issuer"]["file"].startswith(f"rtdb-identity-issuer-{manifest['rtdb']['version']}-"):
         raise ValueError("the issuer artifact is another version's")
+    for name, entry in manifest["pool_classes"].items():
+        if entry["node"]["min"] > entry["node"]["max"] or entry["worker"]["min"] > entry["worker"]["max"]:
+            raise ValueError(f"pool class {name} scales below where it starts")
     return manifest_digest(manifest)
+
+
+def pool_classes(repository):
+    """Every pool class's default limits and sizing, from `rtdb-pool`'s `pool-classes.json` (its `sources` cite each
+    number and stay in the file): what `rtdb-pool` runs for a limit or size it is not given."""
+    published = json.loads((repository / MODULES["pool"] / POOL_CLASSES).read_text())
+    if published.get("schema_version") != 1:
+        raise ValueError("pool-classes.json must be schema_version 1")
+    return published["classes"]
 
 
 def composed_logkeeper_ref(repository):
@@ -174,6 +193,7 @@ def assemble(repository, version, node_reference, node_inspection, issuer_path, 
         "modules": {"source": RTDB_MODULES, "revision": revision, **{
             name: {"path": path, "tree": git(repository, "rev-parse", f"{revision}:{path}")} for name, path in MODULES.items()
         }},
+        "pool_classes": pool_classes(repository),
         "logkeeper": {
             "revision": logkeeper,
             "module": {"source": LOGKEEPER_MODULE, "ref": logkeeper},

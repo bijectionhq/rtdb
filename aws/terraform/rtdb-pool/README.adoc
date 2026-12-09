@@ -13,12 +13,22 @@ Adding a pool applies a new root and retiring one destroys its root; neither tou
 | `cell` | The cell root's `pool_contract` output, passed unchanged.
 | `pool` | The pool's name: lowercase letters, digits or hyphens, neither `control` nor `keepers`, short enough that `rtdb.<cell>.<pool>.follower` fits an IAM role name.
 | `image` | The `rtdb` image the pool's nodes and workers run, by digest, as the release manifest names it.
-| `limits` | A node's `quotaBytes` and `maxRecordBytes`.
+| `class` | The pool's class, a key of link:pool-classes.json[`pool-classes.json`]: `cell` or `tenant`, Bijection's store-pool classes. Its entry gives every limit and size the root is not given; see <<classes>>.
+| `limits` | A node's `quotaBytes`, `maxRecordBytes` and `maxHoldings` (`max_open_per_node`); each one not given is the class's.
 | `pgwire` | `served` (the default) or `off`: whether the pool's nodes serve pgwire beside Flight SQL, rendered as `process.node.pgwire`. Off, a node runs no pgwire server and binds no pgwire listener; a pool reached only by typed gRPC sets it off.
-| `node`, `worker` | Each service's CPU target tracking range (`min`, `max`) and task size (`cpu`, `memory`). The node service's `max` is the pool's node bound (`maxNodes`), published with its `limits` in the pool envelope (`rtdb.cell.v1` `Cell.PoolEnvelope`).
+| `node`, `worker` | Each service's CPU target tracking range (`min`, `max`) and task size (`cpu`, `memory`); each one not given is the class's. The node service's `max` is the pool's node bound (`maxNodes`), published with its `limits` in the pool envelope (`rtdb.cell.v1` `Cell.PoolEnvelope`).
 | `follower` | The pool's read followers: `count`, a fixed count, `0` by default, and task size (`cpu`, `memory`). Leave it at `0`; see <<followers>>.
 | `tags` | Resource tags.
 |===
+
+[[classes]]
+== Pool classes
+
+`pool-classes.json` is the one source of a pool's default limits and sizing, per class: `quota_bytes`, `max_record_bytes`, `max_open_per_node`, and the node and worker `min`, `max`, `cpu` and `memory`.
+The release manifest publishes it as `pool_classes`, so the first pool of a class is sized from RTDB's published defaults before any running pool publishes its envelope, and no client invents a number.
+The file's `sources` cite where each number comes from; `cell` and `tenant` carry the same values until a design or a measured envelope tells them apart.
+A root given a limit or size replaces that field of its class's entry and keeps the rest.
+`max_open_per_node` follows the node's memory (its memory limit over the 8 MiB awake idle footprint), so a root that changes `node.memory` changes it too.
 
 == Outputs
 

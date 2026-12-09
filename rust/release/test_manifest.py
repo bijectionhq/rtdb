@@ -25,6 +25,7 @@ def sample():
         "modules": {"source": "git::https://github.com/bijectionhq/rtdb.git", "revision": REVISION,
                     "cell": {"path": "aws/terraform/rtdb-cell", "tree": "e" * 40},
                     "pool": {"path": "aws/terraform/rtdb-pool", "tree": "f" * 40}},
+        "pool_classes": copy.deepcopy(release.pool_classes(release.REPOSITORY)),
         "logkeeper": {"revision": LOGKEEPER,
                       "module": {"source": "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster", "ref": LOGKEEPER},
                       "keeper_image": {"digest": "sha256:" + "9" * 64}},
@@ -49,6 +50,12 @@ class ManifestTest(unittest.TestCase):
             lambda m: m["logkeeper"]["keeper_image"].update(digest="latest"),
             lambda m: m["modules"]["cell"].update(path="aws/terraform/rtdb-cluster"),
             lambda m: m.update(schema_version=2),
+            lambda m: m.pop("pool_classes"),
+            lambda m: m["pool_classes"].pop("tenant"),
+            lambda m: m["pool_classes"]["cell"]["limits"].pop("quota_bytes"),
+            lambda m: m["pool_classes"]["cell"]["limits"].update(max_record_bytes=0),
+            lambda m: m["pool_classes"]["cell"]["node"].update(memory="4096"),
+            lambda m: m["pool_classes"]["cell"].update(sources={}),
         ]:
             manifest = sample()
             mutate(manifest)
@@ -95,6 +102,18 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(capabilities["api"], "rtdb.adapter.v1")
         self.assertIn("ingress.store-client-security-group", capabilities["features"])
         self.assertIn("cell.pool-agnostic-policy", capabilities["features"])
+
+    def test_every_pool_class_is_published_from_the_pool_modules_one_file_with_a_source_for_each_number(self):
+        published = json.loads((release.REPOSITORY / release.MODULES["pool"] / release.POOL_CLASSES).read_text())
+        classes = release.pool_classes(release.REPOSITORY)
+        self.assertEqual(classes, published["classes"])
+        self.assertEqual(sorted(classes), ["cell", "tenant"])
+        cited = {f"limits.{name}" for entry in classes.values() for name in entry["limits"]} | {"node", "worker", "classes"}
+        self.assertEqual(cited, set(published["sources"]))
+        manifest = sample()
+        manifest["pool_classes"]["tenant"]["worker"].update(min=9, max=8)
+        with self.assertRaises(ValueError):
+            check(manifest)
 
     def test_the_cell_module_composes_the_locked_logkeeper_revision(self):
         self.assertEqual(release.composed_logkeeper_ref(release.REPOSITORY),

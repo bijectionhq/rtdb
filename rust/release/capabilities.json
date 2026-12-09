@@ -10,6 +10,7 @@
     "identity.spki-client",
     "ingress.store-client-security-group",
     "node.pgwire-optional",
+    "pool.class-defaults",
     "pool.read-followers",
     "route.moved"
   ]

@@ -50,14 +50,33 @@ variable "image" {
   }
 }
 
-variable "limits" {
-  description = "The pool's limits: a node's `quotaBytes` and `maxRecordBytes`."
-  type = object({
-    quota_bytes      = number
-    max_record_bytes = number
-  })
+variable "class" {
+  description = <<-EOT
+    The pool's class, a key of `pool-classes.json`: `cell` or `tenant`. Its entry, which the release manifest
+    publishes as `pool_classes`, gives every limit and sizing this root is not given, so the first pool of a class
+    is sized from RTDB's published defaults.
+  EOT
+  type        = string
   validation {
-    condition     = alltrue([for limit in values(var.limits) : limit >= 1 && floor(limit) == limit])
+    condition     = contains(keys(jsondecode(file("${path.module}/pool-classes.json")).classes), var.class)
+    error_message = "Name a pool class of pool-classes.json."
+  }
+}
+
+variable "limits" {
+  description = <<-EOT
+    The pool's limits: a node's `quotaBytes`, `maxRecordBytes` and `maxHoldings` (`max_open_per_node`, the most
+    databases a node holds awake). Each one not given is the class's.
+  EOT
+  type = object({
+    quota_bytes       = optional(number)
+    max_record_bytes  = optional(number)
+    max_open_per_node = optional(number)
+  })
+  default  = {}
+  nullable = false
+  validation {
+    condition     = alltrue([for limit in values(var.limits) : limit == null || (limit >= 1 && floor(limit) == limit)])
     error_message = "Give whole positive pool limits."
   }
 }
@@ -76,35 +95,27 @@ variable "pgwire" {
 }
 
 variable "node" {
-  description = "The node service's CPU target tracking range and task size."
+  description = "The node service's CPU target tracking range and task size; each one not given is the class's."
   type = object({
-    min    = optional(number, 3)
-    max    = optional(number, 12)
-    cpu    = optional(number, 2048)
-    memory = optional(number, 4096)
+    min    = optional(number)
+    max    = optional(number)
+    cpu    = optional(number)
+    memory = optional(number)
   })
   default  = {}
   nullable = false
-  validation {
-    condition     = var.node.min >= 1 && var.node.max >= var.node.min && floor(var.node.min) == var.node.min && floor(var.node.max) == var.node.max
-    error_message = "Run at least one node, with max >= min."
-  }
 }
 
 variable "worker" {
-  description = "The worker service's CPU target tracking range and task size."
+  description = "The worker service's CPU target tracking range and task size; each one not given is the class's."
   type = object({
-    min    = optional(number, 2)
-    max    = optional(number, 8)
-    cpu    = optional(number, 2048)
-    memory = optional(number, 4096)
+    min    = optional(number)
+    max    = optional(number)
+    cpu    = optional(number)
+    memory = optional(number)
   })
   default  = {}
   nullable = false
-  validation {
-    condition     = var.worker.min >= 1 && var.worker.max >= var.worker.min && floor(var.worker.min) == var.worker.min && floor(var.worker.max) == var.worker.max
-    error_message = "Run at least one worker, with max >= min."
-  }
 }
 
 variable "follower" {

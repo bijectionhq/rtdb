@@ -2,6 +2,7 @@ mock_provider "aws" {}
 
 variables {
   pool   = "app"
+  class  = "tenant"
   image  = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/rtdb@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   limits = { quota_bytes = 1073741824, max_record_bytes = 1048576 }
   cell = {
@@ -155,4 +156,56 @@ run "a_negative_follower_count_is_refused" {
     follower = { count = -1 }
   }
   expect_failures = [var.follower]
+}
+
+run "a_pool_given_no_limits_or_sizing_takes_its_classs_published_defaults" {
+  command = apply
+  variables {
+    class  = "cell"
+    limits = {}
+  }
+  assert {
+    condition = (
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "quotaBytes: ${jsondecode(file("pool-classes.json")).classes.cell.limits.quota_bytes}") &&
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxRecordBytes: ${jsondecode(file("pool-classes.json")).classes.cell.limits.max_record_bytes}") &&
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxHoldings: ${jsondecode(file("pool-classes.json")).classes.cell.limits.max_open_per_node}") &&
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxNodes: ${jsondecode(file("pool-classes.json")).classes.cell.node.max}") &&
+      aws_ecs_task_definition.unit["node"].memory == tostring(jsondecode(file("pool-classes.json")).classes.cell.node.memory) &&
+      aws_appautoscaling_target.unit["worker"].min_capacity == jsondecode(file("pool-classes.json")).classes.cell.worker.min
+    )
+    error_message = "A pool given no limits or sizing runs its class's entry of pool-classes.json, the defaults the release manifest publishes."
+  }
+}
+
+run "a_pool_overrides_its_classs_defaults_field_by_field" {
+  command = apply
+  variables {
+    limits = { quota_bytes = 2147483648 }
+    node   = { max = 20 }
+  }
+  assert {
+    condition = (
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "quotaBytes: 2147483648") &&
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxRecordBytes: ${jsondecode(file("pool-classes.json")).classes.tenant.limits.max_record_bytes}") &&
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxNodes: 20") &&
+      aws_appautoscaling_target.unit["node"].min_capacity == jsondecode(file("pool-classes.json")).classes.tenant.node.min
+    )
+    error_message = "A limit or size the pool root is given replaces only that field of its class's entry."
+  }
+}
+
+run "a_pool_of_an_unpublished_class_is_refused" {
+  command = plan
+  variables {
+    class = "records"
+  }
+  expect_failures = [var.class]
+}
+
+run "a_pool_sized_to_run_no_node_is_refused" {
+  command = plan
+  variables {
+    node = { min = 0 }
+  }
+  expect_failures = [aws_ecs_service.unit]
 }

@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "sources": {
+    "limits.quota_bytes": "1 GiB: RTDB's own working value for a pool's retained bytes per database, the one every RTDB fixture runs (rust/crates/cell/src/pool_envelope.rs, rust/crates/log/src/limits.rs, aws/terraform/rtdb-pool/tests/pool.tftest.hcl). No design sizes it and no running envelope publishes one; E14 (cell-scale audits 2-4) owes its measurement.",
+    "limits.max_record_bytes": "1 MiB: Bijection's declared record bound, 'maxRecordBytes from 1 to 1048576' (holistic/impl/W2-DECL.report.md), which RTDB's fixtures also run.",
+    "limits.max_open_per_node": "384: a node's memory limit (0.75 x its 4096 MiB task, rtdb-pool main.tf memory_limit) over the awake idle footprint of 8 MiB (rust/crates/cell/src/agent/admission.rs AWAKE_IDLE_FOOTPRINT, max_open_for); rendered as the node's maxHoldings. Change it with node.memory.",
+    "node": "min 3, max 12, cpu 2048, memory 4096: rtdb-pool's node service defaults (OD-SP14, R8); cpu and memory are the running envelope of Bijection's rtdb-node tasks (Bijection external/control/control/infra/runtime/cell/hosting_rtdb_runtime.tf, rtdb-node: cpu 2048, memory 4096). max is the pool's maxNodes.",
+    "worker": "min 2, max 8, cpu 2048, memory 4096: rtdb-pool's worker service defaults (OD-SP14, R8).",
+    "classes": "Bijection's two store-pool classes, StorePoolClass cell and tenant (cell-scale lanes/store-pools.wave46.report.md), whose range families live in domains records and data. No design or envelope tells them apart yet, so they carry the same values."
+  },
+  "classes": {
+    "cell": {
+      "domain": "records",
+      "limits": {"quota_bytes": 1073741824, "max_record_bytes": 1048576, "max_open_per_node": 384},
+      "node": {"min": 3, "max": 12, "cpu": 2048, "memory": 4096},
+      "worker": {"min": 2, "max": 8, "cpu": 2048, "memory": 4096}
+    },
+    "tenant": {
+      "domain": "data",
+      "limits": {"quota_bytes": 1073741824, "max_record_bytes": 1048576, "max_open_per_node": 384},
+      "node": {"min": 3, "max": 12, "cpu": 2048, "memory": 4096},
+      "worker": {"min": 2, "max": 8, "cpu": 2048, "memory": 4096}
+    }
+  }
+}

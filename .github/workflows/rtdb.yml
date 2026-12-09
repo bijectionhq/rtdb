@@ -151,8 +151,8 @@ jobs:
 
   # One release manifest per source revision (round 28 G5), addressed by the SHA-256 of its canonical bytes: it names the
   # node image with its `io.rtdb.capabilities` label, the issuer artifact the tag's `release` job attached, the module
-  # revision (`aws/terraform/rtdb-cell`, `aws/terraform/rtdb-pool`) and the Logkeeper module and keeper image the cell
-  # module composes. Schema: rust/release/release-manifest.schema.json. The runner must be able to read both images'
+  # revision (`aws/terraform/rtdb-cell`, `aws/terraform/rtdb-pool`), each pool class's default limits and sizing
+  # (`rtdb-pool/pool-classes.json`) and the Logkeeper module and keeper image the cell module composes. Schema: rust/release/release-manifest.schema.json. The runner must be able to read both images'
   # registries. Every intermediate file stays outside the checkout, which `manifest.py` requires clean.
   release-manifest:
     name: Release manifest
