@@ -7,7 +7,9 @@
 //!
 //! * `places`: one entry per place that ever held a row, keyed by the place's ordered form, so that a place family
 //!   names a key range of member places.
-//! * `units`: one entry per unit and row that ever carried it, keyed by the unit then the row's storage key.
+//! * `units`: one entry per unit and row that ever carried it, keyed by the unit's digest
+//!   ([`crate::erased_units::UnitDigest`]) then the row's storage key, so the index keeps no plaintext unit and an erase
+//!   ledger entry, which names a unit by that digest alone, seeks it in any database of the fork family.
 //!   Erasing a unit erases its entries.
 //!   A guard or read whose filter's top-level conjunction requires `_units` to contain a unit ([`sought_unit`]) seeks
 //!   that unit's entries, at every place at once, instead of the rows at its places.
@@ -36,6 +38,8 @@ use rtdb_format::index_key::{
 };
 use rtdb_format::place::{family_of, row_key, split_key};
 use rtdb_value::id::TableRef;
+
+use crate::erased_units::UnitDigest;
 
 use super::{
     filter::{Column, Compare, Filter, Predicate},
@@ -96,27 +100,28 @@ pub fn family_entries(family: &[u8]) -> KeyRange {
 /// The `places` entry of `place`.
 pub fn places_key(place: &[u8]) -> Vec<u8> { ordered_place(place) }
 
-fn unit_prefix(unit: &[u8]) -> Vec<u8> {
-    let length = u16::try_from(unit.len()).unwrap_or(u16::MAX);
-    [length.to_be_bytes().as_slice(), unit].concat()
-}
-
-/// The `units` entry of `unit` on the row at storage key `key`.
-pub fn units_key(unit: &[u8], key: &[u8]) -> Vec<u8> { [unit_prefix(unit).as_slice(), key].concat() }
+/// The `units` entry of `unit` on the row at storage key `key`: the unit's digest, then the key.
+pub fn units_key(unit: &[u8], key: &[u8]) -> Vec<u8> { [UnitDigest::of(unit).0.as_slice(), key].concat() }
 
 /// The `units` entries of `unit`.
-pub fn unit_entries(unit: &[u8]) -> KeyRange {
-    let prefix = unit_prefix(unit);
+pub fn unit_entries(unit: &[u8]) -> KeyRange { digest_entries(&UnitDigest::of(unit).0) }
+
+/// The `units` entries of the unit whose digest is `digest`: what a database seeks for a unit an erase ledger entry
+/// names, holding no plaintext unit.
+pub fn digest_entries(digest: &[u8; 32]) -> KeyRange {
+    let prefix = digest.to_vec();
     let end = successor(&prefix);
     (prefix, end)
 }
 
-/// The storage key of the row a `units` entry names: the key after the entry's unit.
+/// The storage key of the row a `units` entry names: the key after the entry's unit digest.
 pub fn unit_row(entry: &[u8]) -> Option<Vec<u8>> {
-    let length = usize::from(u16::from_be_bytes(entry.get(..2)?.try_into().ok()?));
-    let key = entry.get(2 + length..)?;
+    let key = entry.get(DIGEST_BYTES..)?;
     (!key.is_empty()).then(|| key.to_vec())
 }
+
+/// How many bytes a `units` entry's unit digest takes.
+const DIGEST_BYTES: usize = 32;
 
 /// The unit a top-level conjunct of `filter` requires `_units` to contain: every row the filter admits carries it, so a
 /// seek of that unit's `units` entries finds every row it can match, at every place.
@@ -468,6 +473,18 @@ mod tests {
         assert!(within(&unit, &units_key(b"u1", &row_key(b"home", b"a"))));
         assert!(!within(&unit, &units_key(b"u12", &row_key(b"home", b"a"))));
         assert!(!within(&unit, &units_key(b"u", &row_key(b"1home", b"a"))));
+    }
+
+    #[test]
+    fn a_units_entry_holds_no_plaintext_unit_and_its_digest_alone_seeks_it() {
+        let key = row_key(b"home", b"a");
+        let entry = units_key(b"subject-7", &key);
+        assert!(!entry.windows(b"subject-7".len()).any(|window| window == b"subject-7"), "the entry names the unit by digest");
+        let digest = UnitDigest::of(b"subject-7").0;
+        assert_eq!(digest_entries(&digest), unit_entries(b"subject-7"), "a ledger digest seeks what the unit seeks");
+        assert!(within(&digest_entries(&digest), &entry));
+        assert!(!within(&digest_entries(&UnitDigest::of(b"subject-8").0), &entry), "another unit's digest");
+        assert_eq!(unit_row(&entry), Some(key));
     }
 
     #[test]

@@ -555,9 +555,7 @@ fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, un
     let carrying = all_read(definitions.values().map(|defined| {
         let def = &defined.def;
         let entries = seeks(view, &Index::Units.of(&def.table), units.iter().map(|unit| index::unit_entries(unit)))?;
-        let keys: BTreeSet<Vec<u8>> = entries.into_iter().zip(units).flat_map(|(entries, unit)| {
-            entries.iter().filter_map(move |(entry, _)| entry.get(2 + unit.len()..).map(<[u8]>::to_vec))
-        }).collect();
+        let keys: BTreeSet<Vec<u8>> = entries.into_iter().flatten().filter_map(|(entry, _)| index::unit_row(entry)).collect();
         Ok((defined, keys))
     }))?;
     let read = all_read(carrying.into_iter().map(|(defined, keys)| Ok((defined, points(view, &defined.def.table.table_ref(), keys)?))))?;

@@ -165,6 +165,8 @@ rule EraseByUnit {
     -- An erase by unit is issued only at the root of its fork family; a database with an ancestor refuses it
     -- InvalidMutation.
     -- It finds the rows it reaches through each table's unit index, and every version of them that carries an erased unit.
+    -- The unit index names a unit by the digest its marker and its ledger entry name it by, never in plaintext, so a
+    -- database holding only that digest seeks the unit's rows as the issuer does.
     -- It ends the unit index entries of the erased units and records a change at each reached row's place, so guards
     -- conflict only there.
     -- The erase ledger entry it owes hides the declared ordered index entries of every version it erases, assertions and
