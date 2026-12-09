@@ -94,10 +94,7 @@ pub fn search_corpus_scorer(
     frequencies: &Value,
 ) -> Result<Scorer> {
     let invalid = || {
-        Anomaly::incorrect(
-            "rtdb.lang/invalid-search-corpus",
-            "Search statistics require nonnegative counts and one document frequency per search term",
-        )
+        Anomaly::from_code(crate::errors::INVALID_SEARCH_CORPUS, "Search statistics require nonnegative counts and one document frequency per search term")
     };
     let count = |value: &Value| {
         integer(value)

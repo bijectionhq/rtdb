@@ -22,7 +22,7 @@ use rtdb_format::{
 use rtdb_text::Analyzer;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
-    error::{Anomaly, FaultKind, Kind, Result},
+    error::{Anomaly, Result},
     id::Iid,
     time::{EventOp, TemporalBounds},
 };
@@ -314,18 +314,12 @@ pub async fn build_packed_search_tree(
     let mut inverted: BTreeMap<(u16, String), Vec<Posting>> = BTreeMap::new();
     for (_page_no, owned) in pages {
         if cancellation.is_cancelled() {
-            return Err(Anomaly::interrupted(
-                "rtdb.search/cancelled",
-                "Search build cancelled",
-            ));
+            return Err(Anomaly::from_code(crate::errors::CANCELLED, "Search build cancelled"));
         }
         let events = EventBatch::new(owned.as_record_batch().clone())?;
         for row_idx in 0..events.len() {
             if row_idx % 256 == 0 && cancellation.is_cancelled() {
-                return Err(Anomaly::interrupted(
-                    "rtdb.search/cancelled",
-                    "Search build cancelled",
-                ));
+                return Err(Anomaly::from_code(crate::errors::CANCELLED, "Search build cancelled"));
             }
             let event = events.borrow_event(row_idx)?;
             let header = event.header();
@@ -450,7 +444,7 @@ pub fn posting_meets_bounds(posting: &Posting, bounds: TemporalBounds) -> bool {
 }
 
 fn corrupt(message: &str) -> Anomaly {
-    Anomaly::fault("rtdb.search/corrupt-file", message).with_kind(Kind::Fault(FaultKind::CorruptObject))
+    Anomaly::from_code(crate::errors::CORRUPT_FILE, message)
 }
 
 #[cfg(test)]

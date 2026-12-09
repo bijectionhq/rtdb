@@ -24,7 +24,7 @@ fn is_null(v: &Value) -> bool {
 }
 
 fn type_err(msg: &str) -> Anomaly {
-    Anomaly::incorrect("rtdb.lang/function-type-mismatch", msg)
+    Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, msg)
 }
 
 fn parse_analyzer(value: Option<&Value>) -> Result<Analyzer> {

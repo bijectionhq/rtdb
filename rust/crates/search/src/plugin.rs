@@ -54,19 +54,19 @@ impl SearchSpec {
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         if bytes.len() < 3 || bytes[0] != 1 {
-            return Err(Anomaly::incorrect("rtdb.search/invalid-spec", "Malformed search index specification"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Malformed search index specification"));
         }
         let history = match bytes[1] {
             0 => false,
             1 => true,
-            _ => return Err(Anomaly::incorrect("rtdb.search/invalid-spec", "Invalid search history flag")),
+            _ => return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Invalid search history flag")),
         };
         let len = usize::from(bytes[2]);
         if bytes.len() != 3 + len {
-            return Err(Anomaly::incorrect("rtdb.search/invalid-spec", "Truncated search analyzer specification"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Truncated search analyzer specification"));
         }
         let name = std::str::from_utf8(&bytes[3..])
-            .map_err(|_| Anomaly::incorrect("rtdb.search/invalid-spec", "Search analyzer name is not UTF-8"))?;
+            .map_err(|_| Anomaly::from_code(crate::errors::INVALID_SPEC, "Search analyzer name is not UTF-8"))?;
         let analyzer = Analyzer::require(name)?;
         Ok(Self { analyzer, history })
     }
@@ -176,7 +176,7 @@ impl ClaimStatistics {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let invalid = || Anomaly::incorrect("rtdb.search/invalid-claim", "Malformed search claim statistics");
+        let invalid = || Anomaly::from_code(crate::errors::INVALID_CLAIM, "Malformed search claim statistics");
         let (&tag, mut rest) = bytes.split_first().ok_or_else(invalid)?;
         match tag {
             0 if rest.is_empty() => Ok(Self::Unit),
@@ -247,7 +247,7 @@ impl SearchClaimPayload {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let invalid = || Anomaly::incorrect("rtdb.search/invalid-claim", "Malformed search claim payload");
+        let invalid = || Anomaly::from_code(crate::errors::INVALID_CLAIM, "Malformed search claim payload");
         let (&version, mut rest) = bytes.split_first().ok_or_else(invalid)?;
         if version != 1 || rest.len() < 4 {
             return Err(invalid());
@@ -327,7 +327,7 @@ fn fixed_i64_list(expr: &Expr) -> Option<Fixed<Vec<i64>>> {
 }
 
 fn decode_i64_list(value: &Value) -> Result<Vec<i64>> {
-    let invalid = || Anomaly::incorrect("rtdb.search/invalid-statistics", "Term frequency statistics must be an integer list");
+    let invalid = || Anomaly::from_code(crate::errors::INVALID_STATISTICS, "Term frequency statistics must be an integer list");
     let list = value.list_view().ok_or_else(invalid)?;
     let mut values = Vec::with_capacity(list.len());
     for index in 0..list.len() {
@@ -383,10 +383,10 @@ impl IndexSpec for SearchSpecCodec {
             || columns.iter().collect::<BTreeSet<_>>().len() != columns.len()
             || columns.iter().any(|col| rtdb_format::SystemColumn::is_reserved_name(col) || col == "_id")
         {
-            return Err(Anomaly::incorrect("rtdb.search/invalid-columns", "A search index requires 1 to 16 distinct stored columns"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_COLUMNS, "A search index requires 1 to 16 distinct stored columns"));
         }
         if !partition_columns.is_empty() {
-            return Err(Anomaly::incorrect("rtdb.search/invalid-partition", "A search index does not support partition columns"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_PARTITION, "A search index does not support partition columns"));
         }
         let mut analyzer = Analyzer::Simple;
         let mut history = false;
@@ -394,18 +394,18 @@ impl IndexSpec for SearchSpecCodec {
             match key.as_str() {
                 "analyzer" => {
                     let Value::Utf8(name) = value else {
-                        return Err(Anomaly::incorrect("rtdb.search/invalid-option", "Search analyzer option must be a string"));
+                        return Err(Anomaly::from_code(crate::errors::INVALID_OPTION, "Search analyzer option must be a string"));
                     };
                     analyzer = Analyzer::require(name)?;
                 }
                 "history" => {
                     let Value::Bool(flag) = value else {
-                        return Err(Anomaly::incorrect("rtdb.search/invalid-option", "Search history option must be a boolean"));
+                        return Err(Anomaly::from_code(crate::errors::INVALID_OPTION, "Search history option must be a boolean"));
                     };
                     history = *flag;
                 }
                 unknown => {
-                    return Err(Anomaly::incorrect("rtdb.search/unknown-option", format!("Unknown search index option: {unknown}")));
+                    return Err(Anomaly::from_code(crate::errors::UNKNOWN_OPTION, format!("Unknown search index option: {unknown}")));
                 }
             }
         }
@@ -607,7 +607,7 @@ impl IndexReader for SearchReader {
 
         for (object, receipt) in owners {
             if partition.cancellation.is_cancelled() {
-                return Err(Anomaly::interrupted("rtdb.search/cancelled", "Search read cancelled"));
+                return Err(Anomaly::from_code(crate::errors::CANCELLED, "Search read cancelled"));
             }
             let Some(root) = &receipt.root else {
                 continue;
@@ -757,7 +757,7 @@ impl IndexReader for SearchReader {
                 let col = batch.view().put_text_column(&payload.column);
                 for offset in start..batch.len() {
                     if offset % 128 == 0 && partition.cancellation.is_cancelled() {
-                        return Err(Anomaly::interrupted("rtdb.search/cancelled", "Search read cancelled"));
+                        return Err(Anomaly::from_code(crate::errors::CANCELLED, "Search read cancelled"));
                     }
                     let (event, PutText::Utf8(text)) = col.read(offset)? else {
                         continue;
@@ -834,7 +834,7 @@ impl DerivedBuilder for SearchDerivedBuilder {
         cancellation: &dyn CancelCheck,
     ) -> Result<BuiltDerived> {
         let declaration = declaration.ok_or_else(|| {
-            Anomaly::incorrect("rtdb.search/missing-declaration", "Search builder requires an index declaration")
+            Anomaly::from_code(crate::errors::MISSING_DECLARATION, "Search builder requires an index declaration")
         })?;
         let spec = SearchSpec::decode(&declaration.spec)?;
         let (bytes, receipt) = crate::file::build_packed_search_tree(

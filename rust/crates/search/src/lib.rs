@@ -14,6 +14,7 @@ mod rank_windows;
 pub mod scalars;
 pub mod scorer;
 pub mod text_fingerprint;
+pub mod errors;
 
 pub use file::{
     FORMAT_VERSION, Posting, SearchReceipt, SearchSummary, TermLeafHeader,
