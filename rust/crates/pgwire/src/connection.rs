@@ -7,7 +7,7 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::session::Session;
 use rtdb_session::host::SessionHost;
 use rtdb_pg_codec::PgType;
-use rtdb_value::error::{Anomaly, Code, ForbiddenKind, Kind, NotFoundKind, Result};
+use rtdb_value::error::{Anomaly, Code, Kind, NotFoundKind, Result};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -192,7 +192,7 @@ impl ConnectionDriver {
         drop(receiver);
         let reader_result = reader_task
             .await
-            .map_err(|error| Anomaly::fault("rtdb.pgwire/reader-task", error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(crate::errors::READER_TASK, error.to_string()))?;
         drop(registration);
         outcome.and(reader_result)
     }
@@ -260,7 +260,7 @@ async fn startup(
                 host.node().reopen_settled(database).await;
                 let database_id = host.node().database_id(database).map_err(|_| {
                     Anomaly::from_code(
-                        Code::new("rtdb.pgwire/invalid-catalog", Kind::NotFound(NotFoundKind::Database)),
+                        crate::errors::INVALID_CATALOG,
                         format!("database '{database}' does not exist"),
                     )
                 })?;
@@ -289,7 +289,7 @@ async fn startup(
                             .ok_or_else(|| protocol("Connection closed during authentication"))?;
                         if password.tag != b'p' {
                             return Err(Anomaly::from_code(
-                                Code::new("rtdb.pgwire/invalid-auth-spec", Kind::Forbidden(ForbiddenKind::NoMatchingRule)),
+                                crate::errors::INVALID_AUTH_SPEC,
                                 format!("password authentication failed for user: {}", user.unwrap_or_default()),
                             ));
                         }
@@ -310,7 +310,7 @@ async fn startup(
                             .ok_or_else(|| protocol("Connection closed during authentication"))?;
                         if password.tag != b'p' {
                             return Err(Anomaly::from_code(
-                                Code::new("rtdb.pgwire/invalid-auth-spec", Kind::Forbidden(ForbiddenKind::NoMatchingRule)),
+                                crate::errors::INVALID_AUTH_SPEC,
                                 format!("password authentication failed for user: {}", user.unwrap_or_default()),
                             ));
                         }
@@ -394,7 +394,7 @@ async fn startup(
 
 fn installation_changed() -> Anomaly {
     Anomaly::from_code(
-        Code::new("rtdb.pgwire/installation", Kind::NotFound(NotFoundKind::Database)),
+        crate::errors::INSTALLATION,
         "The node does not hold the requested installation",
     )
 }
@@ -447,16 +447,13 @@ pub(crate) fn display_parameter(key: &str) -> &str {
 
 fn client_credentials(value: &str) -> Result<(&str, &str)> {
     if value.trim().is_empty() {
-        return Err(Anomaly::incorrect("rtdb.auth/malformed-client-credentials", "Client credentials were empty"));
+        return Err(Anomaly::from_code(crate::errors::MALFORMED_CLIENT_CREDENTIALS, "Client credentials were empty"));
     }
     let (id, secret) = value
         .split_once(':')
         .filter(|(_, secret)| !secret.is_empty() && !secret.contains(':'))
         .ok_or_else(|| {
-            Anomaly::incorrect(
-                "rtdb.auth/malformed-client-credentials",
-                "Client credentials must be provided in the format 'client-id:client-secret'",
-            )
+            Anomaly::from_code(crate::errors::MALFORMED_CLIENT_CREDENTIALS, "Client credentials must be provided in the format 'client-id:client-secret'")
         })?;
     Ok((id, secret))
 }

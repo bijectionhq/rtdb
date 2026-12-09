@@ -205,7 +205,7 @@ mod tests {
     #[tokio::test]
     async fn nullable_error_primary_text_and_structured_details_preserve_their_policies() {
         for message in [None, Some(String::new()), Some("detail".into())] {
-            let error = Anomaly::new_nullable(rtdb_value::error::AnomalyCategory::Fault, "test/error", message.clone());
+            let error = Anomaly { message: message.clone(), ..Anomaly::from_code(rtdb_value::error::Code::new("test/error", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "") };
             for fallback in [PgType::Json, PgType::JsonLd, PgType::Transit] {
                 let memory = MemoryBudget::new(1 << 20);
                 let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
@@ -237,14 +237,14 @@ mod tests {
         let revalidate = b"RRevalidateCachedQuery".to_vec();
         let stale = Anomaly::from_code(crate::signature::PREPARED_QUERY_OUT_OF_DATE, "schema changed");
         assert!(fields(stale).await.contains(&revalidate));
-        let same_code_other_kind = Anomaly::incorrect(crate::signature::PREPARED_QUERY_OUT_OF_DATE.name, "not stale");
+        let same_code_other_kind = Anomaly::from_code(rtdb_value::error::Code::new(crate::signature::PREPARED_QUERY_OUT_OF_DATE.name, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "not stale");
         assert!(!fields(same_code_other_kind).await.contains(&revalidate), "the code text selects nothing");
     }
 
     #[tokio::test]
     async fn placement_error_codes_are_independent_of_the_detail_format() {
         for code in [rtdb_value::error::NOT_HELD, rtdb_value::error::REPLICA_BEHIND, "rtdb.pgwire/ingestion-stopped", "rtdb.storage/closed"] {
-            let error = Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, code, "writer stopped");
+            let error = Anomaly::from_code(rtdb_value::error::Code::new(code, rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::Cancelled)), "writer stopped");
             for fallback in [PgType::Json, PgType::JsonLd, PgType::Transit] {
                 let mut writer = Writer::new(Vec::new(), MemoryBudget::new(1 << 20)).through_gateway(true);
                 writer.error(&error, fallback, false).await.unwrap();

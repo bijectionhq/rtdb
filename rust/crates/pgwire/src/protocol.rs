@@ -414,7 +414,7 @@ impl ProtocolSession {
                 let prepared = Arc::clone(&self.statements.get(statement).ok_or_else(|| protocol("no prepared statement"))?.prepared);
                 let count = usize::from(input.short()?); let formats = (0..count).map(|_| Format::from_code(input.short()? as i16)).collect::<Result<Vec<_>>>()?;
                 let count = usize::from(input.short()?);
-                if matches!(prepared.ordinary_kind(), Some(PreparedKind::Dml(_))) && count != prepared.oids.len() { self.record_transaction_error(); return Err(Anomaly::incorrect("rtdb.pgwire/missing-arg-types", "Missing types for args - client must specify types for all non-null params in DML statements")); }
+                if matches!(prepared.ordinary_kind(), Some(PreparedKind::Dml(_))) && count != prepared.oids.len() { self.record_transaction_error(); return Err(Anomaly::from_code(crate::errors::MISSING_ARG_TYPES, "Missing types for args - client must specify types for all non-null params in DML statements")); }
                 let charge_slots = count + 2;
                 let slot_bytes = std::mem::size_of::<arrow_schema::Field>() + std::mem::size_of::<arrow_array::ArrayRef>() + 32;
                 let bytes = count.checked_mul(slot_bytes)
@@ -426,7 +426,7 @@ impl ProtocolSession {
                 let mut columns = Vec::<arrow_array::ArrayRef>::new();
                 let mut charges = Vec::new();
                 for reserve in [fields.try_reserve_exact(count), columns.try_reserve_exact(count), charges.try_reserve_exact(charge_slots)] {
-                    reserve.map_err(|cause| Anomaly::incorrect("rtdb/allocation-failed", cause.to_string()).with_kind(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)))?;
+                    reserve.map_err(|cause| Anomaly::from_code(rtdb_format::errors::ALLOCATION_FAILED, cause.to_string()))?;
                 }
                 for index in 0..count {
                     let length = input.integer()?;
@@ -445,13 +445,13 @@ impl ProtocolSession {
                         if matches!(prepared.control().map(SessionControl::kind), Some(
                             ControlKind::Begin | ControlKind::SetTransaction | ControlKind::SetTimeZone | ControlKind::SetClockTime | ControlKind::SetAwaitToken
                         )) {
-                            Anomaly::new_nullable(rtdb_value::error::AnomalyCategory::Fault, "rtdb.pgwire/unknown", None)
+                            Anomaly { message: None, ..Anomaly::from_code(crate::errors::UNKNOWN, "") }
                         } else {
                             protocol("Argument count differs from parameter OIDs")
                         }
                     })?;
-                    if oid == 0 && matches!(prepared.ordinary_kind(), Some(PreparedKind::Dml(_))) { self.record_transaction_error(); return Err(Anomaly::incorrect("rtdb.pgwire/missing-arg-types", "Missing types for args - client must specify types for all non-null params in DML statements")); }
-                    let ty = PgType::from_oid(oid).ok_or_else(|| Anomaly::unsupported("rtdb.pgwire/unsupported-param-type", format!("Unsupported param type OID {oid}")))?;
+                    if oid == 0 && matches!(prepared.ordinary_kind(), Some(PreparedKind::Dml(_))) { self.record_transaction_error(); return Err(Anomaly::from_code(crate::errors::MISSING_ARG_TYPES, "Missing types for args - client must specify types for all non-null params in DML statements")); }
+                    let ty = PgType::from_oid(oid).ok_or_else(|| Anomaly::from_code(crate::errors::UNSUPPORTED_PARAM_TYPE, format!("Unsupported param type OID {oid}")))?;
                     let format = item_format(&formats, count, index)?;
                     let (field, column, charge) = if ty == PgType::Transit {
                         decode_transit_argument(&name, format, bytes, self.host.memory())
@@ -570,7 +570,7 @@ impl ProtocolSession {
                 self.handoff_dirty = false;
             }
             b'p' => (),
-            _ => return Err(Anomaly::unsupported("rtdb.pgwire/unknown-client-msg", format!("unknown client message: {}", frame.tag))),
+            _ => return Err(Anomaly::from_code(crate::errors::UNKNOWN_CLIENT_MSG, format!("unknown client message: {}", frame.tag))),
         }
         Ok(())
     }
@@ -686,7 +686,7 @@ impl ProtocolSession {
         let oid_capacity = oids.capacity().max(parameter_count);
         let reservation = self.host.memory().reserve(retained_prepared_bytes(source, &command, oid_capacity, columns.as_deref())?)?;
         oids.try_reserve_exact(parameter_count.saturating_sub(oids.len()))
-            .map_err(|cause| Anomaly::incorrect("rtdb/allocation-failed", cause.to_string()).with_kind(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)))?;
+            .map_err(|cause| Anomaly::from_code(rtdb_format::errors::ALLOCATION_FAILED, cause.to_string()))?;
         oids.resize(parameter_count, 0);
         Ok(Arc::new(Prepared { body: PreparedBody::Ordinary { source: source.into(), command, kind }, oids, columns, _reservation: reservation }))
     }
@@ -756,7 +756,7 @@ impl ProtocolSession {
                     Box::pin(self.session.execute_session_control(statement, args.as_ref(), &token, control_options)).await?
                 else { return Err(protocol("EXECUTE did not produce arguments")); };
                 let inner = Arc::clone(&self.statements.get(&name).ok_or_else(|| protocol("no prepared statement"))?.prepared);
-                if !matches!(inner.ordinary_kind(), Some(PreparedKind::Query(_) | PreparedKind::Dml(_))) { return Err(Anomaly::unsupported("rtdb.pgwire/unsupported-execute", "EXECUTE only supports a prepared query or DML statement")); }
+                if !matches!(inner.ordinary_kind(), Some(PreparedKind::Query(_) | PreparedKind::Dml(_))) { return Err(Anomaly::from_code(crate::errors::UNSUPPORTED_EXECUTE, "EXECUTE only supports a prepared query or DML statement")); }
                 if matches!(inner.ordinary_kind(), Some(PreparedKind::Query(_))) && arguments.as_record_batch().num_columns() != inner.oids.len() { return Err(protocol("EXECUTE argument count differs from prepared statement")); }
                 let arguments = if arguments.as_record_batch().num_columns() == 0 { None } else {
                     Some(BoundSqlArguments::from_canonical_row(arguments, self.host.memory())?)
@@ -855,8 +855,8 @@ impl ProtocolSession {
                     .map_err(|error| if token.is_cancelled() && error.code != crate::error::CONNECTION_ERROR.name { cancelled() } else { error })
             }
             (PreparedKind::Dml(statement), _) => {
-                if self.config.read_only { return Err(Anomaly::incorrect("rtdb.pgwire/dml-in-read-only-server", "DML is not allowed on the READ ONLY server")); }
-                if self.session.state().is_read_only() { return Err(Anomaly::incorrect("rtdb.pgwire/dml-in-read-only-tx", "DML is not allowed in a READ ONLY transaction").with_context("query", source.into())); }
+                if self.config.read_only { return Err(Anomaly::from_code(crate::errors::DML_IN_READ_ONLY_SERVER, "DML is not allowed on the READ ONLY server")); }
+                if self.session.state().is_read_only() { return Err(Anomaly::from_code(crate::errors::DML_IN_READ_ONLY_TX, "DML is not allowed in a READ ONLY transaction").with_context("query", source.into())); }
                 self.begin_implicit(Some(false))?;
                 self.session.state_mut().execute_bound_dml(statement, portal.arguments.clone(), portal.reuse_dml_plan).await?;
                 if commit_dml_before_reply { Box::pin(self.commit()).await?; }
@@ -881,7 +881,7 @@ impl ProtocolSession {
                         writer.string(b'C', &tag).await
                     }
                     ControlResult::CopyIn { target, format, allocation: _allocation } => {
-                        if self.config.read_only { return Err(Anomaly::incorrect("rtdb.pgwire/dml-in-read-only-server", "COPY is not allowed on the READ ONLY server")); }
+                        if self.config.read_only { return Err(Anomaly::from_code(crate::errors::DML_IN_READ_ONLY_SERVER, "COPY is not allowed on the READ ONLY server")); }
                         let autocommit = self.session.state().status() == TransactionStatus::Idle;
                         let (table, format) = target.resolve(format)?;
                         let copy = crate::copy::CopyInput::new(
@@ -1192,7 +1192,7 @@ impl SimpleQueryFailure {
 
 fn invalid_argument(error: Anomaly, index: usize, format: Format) -> Anomaly {
     if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) { return error; }
-    Anomaly::new_nullable(rtdb_value::error::AnomalyCategory::Incorrect, "rtdb.pgwire/invalid-arg-representation", error.message)
+    Anomaly { message: error.message, ..Anomaly::from_code(crate::errors::INVALID_ARG_REPRESENTATION, "") }
         .with_context("arg-idx", index.into()).with_context("arg-format", if format == Format::Binary { "binary" } else { "text" }.into())
 }
 fn item_format(formats: &[Format], count: usize, index: usize) -> Result<Format> { match formats.len() { 0 => Ok(Format::Text), 1 => Ok(formats[0]), length if length == count => Ok(formats[index]), _ => Err(protocol("Invalid format code count")) } }
@@ -1225,7 +1225,7 @@ fn bind_portal_columns(columns: &Arc<[Column]>, formats: &[Format], memory: &Arc
             Format::Text => serde_json::Value::from("text"),
             Format::Binary => serde_json::Value::from("binary"),
         }).collect();
-        return Err(Anomaly::incorrect("rtdb.pgwire/invalid-result-format", "invalid result-format for query")
+        return Err(Anomaly::from_code(crate::errors::INVALID_RESULT_FORMAT, "invalid result-format for query")
             .with_context("result-format", serde_json::Value::Array(names))
             .with_context("type-count", columns.len().into()));
     }
@@ -1742,7 +1742,7 @@ mod tests {
     fn argument_reclassification_preserves_nullable_messages_and_parameter_location() {
         for message in [None, Some(String::new()), Some("invalid input".into())] {
             for format in [Format::Text, Format::Binary] {
-                let error = invalid_argument(Anomaly::new_nullable(rtdb_value::error::AnomalyCategory::Fault, "test/decode", message.clone()), 2, format);
+                let error = invalid_argument(Anomaly { message: message.clone(), ..Anomaly::from_code(rtdb_value::error::Code::new("test/decode", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "") }, 2, format);
                 assert_eq!(error.message, message);
                 assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Incorrect);
                 assert_eq!(error.code, "rtdb.pgwire/invalid-arg-representation");
@@ -2148,7 +2148,7 @@ mod tests {
         drop(batch);
         assert_eq!(parse_probe.used_bytes(), 0);
 
-        let missing = Anomaly::incorrect("rtdb.plan/missing-parameter", "Control statement has fewer parameters than its expressions");
+        let missing = Anomaly::from_code(rtdb_value::error::Code::new("rtdb.plan/missing-parameter", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "Control statement has fewer parameters than its expressions");
         let writer_probe = MemoryBudget::new(1 << 20);
         let environment = SessionEnvironment::new(std::iter::empty(), "UTC", &writer_probe).unwrap();
         let mut expected = Writer::new(Vec::new(), Arc::clone(&writer_probe));

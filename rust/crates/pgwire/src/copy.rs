@@ -205,7 +205,7 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
 fn copy_output_size() -> Anomaly { protocol("COPY TO batch is too large") }
 
 fn arrow_output_error(error: arrow_schema::ArrowError) -> Anomaly {
-    Anomaly::incorrect("rtdb.pgwire/copy-output", error.to_string())
+    Anomaly::from_code(crate::errors::COPY_OUTPUT, error.to_string())
 }
 
 type ArrowCopyReader = Box<dyn Iterator<Item = Result<RecordBatch>> + Send>;
@@ -314,7 +314,7 @@ impl CopyInput {
 
     fn checked_length(&self, size: usize) -> Result<u64> {
         self.length.checked_add(size as u64).filter(|length| *length <= self.limit)
-            .ok_or_else(|| Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, "rtdb.pgwire/copy-limit", "COPY input exceeds its disk limit"))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::COPY_LIMIT, "COPY input exceeds its disk limit"))
     }
 
     fn append_bytes(&mut self, bytes: &[u8], length: u64) -> Result<()> {
@@ -333,7 +333,7 @@ impl CopyInput {
     }
     pub async fn finish(mut self, session: &mut Session, host: &SessionHost, cancellation: &CancellationToken) -> Result<u64> {
         if let CopyStorage::Spool(file) = &mut self.storage { file.flush().map_err(io_error)?; }
-        if session.state().is_read_only() { return Err(Anomaly::incorrect("rtdb.pgwire/copy-in-read-only-tx", "COPY is not allowed in a READ ONLY transaction")); }
+        if session.state().is_read_only() { return Err(Anomaly::from_code(crate::errors::COPY_IN_READ_ONLY_TX, "COPY is not allowed in a READ ONLY transaction")); }
         match self.format {
             CopyFormat::TransitJson | CopyFormat::TransitMsgpack => {
                 let size = usize::try_from(self.length).map_err(io_error)?;
@@ -555,7 +555,7 @@ fn message_allocation(
     Ok(Some((bound, next, dictionary)))
 }
 fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(|| protocol("COPY allocation overflow")) }
-fn io_error(error: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.pgwire/copy-input", error.to_string()) }
+fn io_error(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::COPY_INPUT, error.to_string()) }
 
 #[cfg(test)]
 mod tests {

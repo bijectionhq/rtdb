@@ -12,6 +12,7 @@ pub mod signature;
 pub mod sqlstate;
 pub mod startup;
 mod wire;
+pub mod errors;
 
 pub use config::{ListenerTransport, ServerConfig};
 pub use handoff::{GATEWAY_SESSION_STATE_TAG, PgHandoff, PreparedPgStatement};

@@ -58,10 +58,7 @@ pub async fn refuse_over_capacity<W: AsyncWrite + Unpin>(
     memory: &Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> Result<()> {
     let error = Anomaly::from_code(
-        rtdb_value::error::Code::new(
-            "rtdb.pgwire/too-many-connections",
-            rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Overloaded(rtdb_value::error::Overload::Connections)),
-        ),
+        crate::errors::TOO_MANY_CONNECTIONS,
         "Too many client connections",
     );
     let mut writer = crate::wire::Writer::new(stream, Arc::clone(memory));
@@ -160,7 +157,7 @@ impl ServerHandle {
             None => ConnectionProof::Anonymous,
         };
         self.pooled.try_send((Box::new(stream), remote, true, proof))
-            .map_err(|_| Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.pgwire/pool-capacity", "The pool pgwire listener cannot accept this connection"))
+            .map_err(|_| Anomaly::from_code(crate::errors::POOL_CAPACITY, "The pool pgwire listener cannot accept this connection"))
     }
     /// Hands an already-accepted connection (from `rtdb-host`'s `AcceptLoop`) to this PostgreSQL server.
     pub fn serve_connection<S>(&self, stream: S, remote: SocketAddr, encrypted: bool, proof: ConnectionProof) -> Result<()>
@@ -168,7 +165,7 @@ impl ServerHandle {
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
         self.pooled.try_send((Box::new(stream), remote, encrypted, proof))
-            .map_err(|_| Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.pgwire/pool-capacity", "The pool pgwire listener cannot accept this connection"))
+            .map_err(|_| Anomaly::from_code(crate::errors::POOL_CAPACITY, "The pool pgwire listener cannot accept this connection"))
     }
     /// The provider retains only published connection counts and their allocation ownership.
     pub fn metrics_provider(&self) -> Result<Arc<dyn rtdb_observe::CatalogMetrics>> {
@@ -191,7 +188,7 @@ impl rtdb_observe::CatalogMetrics for ConnectionMetrics {
 pub struct ServerDriver { listener: Option<TcpListener>, pooled: mpsc::Receiver<PendingConnection>, config: Arc<ServerConfig>, host: SessionHost, auth: Arc<Authenticator>, shutdown: CancellationToken, status: watch::Sender<ServerStatus>, registry: Arc<CancellationRegistry> }
 impl ServerDriver {
     pub async fn bind(config: ServerConfig, host: SessionHost, auth: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
-        if config.maximum_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() { return Err(Anomaly::incorrect("rtdb.pgwire/configuration", "PostgreSQL capacities and authentication timeout must be positive")); }
+        if config.maximum_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() { return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "PostgreSQL capacities and authentication timeout must be positive")); }
         let listener = TcpListener::bind(config.address).await.map_err(network)?;
         let address = listener.local_addr().map_err(network)?;
         Ok(Self::with_listener(config, address, Some(listener), host, auth))
@@ -199,7 +196,7 @@ impl ServerDriver {
     /// Builds a PostgreSQL server driven solely by accepted connections pushed via [`ServerHandle::serve_connection`]
     /// or [`ServerHandle::accept_pool_client`] (used when `rtdb-host`'s `AcceptLoop` owns the listener).
     pub fn without_listener(config: ServerConfig, host: SessionHost, auth: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
-        if config.maximum_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() { return Err(Anomaly::incorrect("rtdb.pgwire/configuration", "PostgreSQL capacities and authentication timeout must be positive")); }
+        if config.maximum_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() { return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "PostgreSQL capacities and authentication timeout must be positive")); }
         let address = config.address;
         Ok(Self::with_listener(config, address, None, host, auth))
     }
@@ -221,7 +218,7 @@ impl ServerDriver {
         'accept: loop {
             while tasks.len() < self.config.maximum_connections {
                 let Some((stream, address, encrypted, proof)) = pending.pop_front() else { break; };
-                let Some(process) = next_process.checked_add(1) else { failure = Some(Anomaly::fault("rtdb.pgwire/process-id", "PostgreSQL connection identifier exhausted")); break 'accept; }; next_process = process;
+                let Some(process) = next_process.checked_add(1) else { failure = Some(Anomaly::from_code(crate::errors::PROCESS_ID, "PostgreSQL connection identifier exhausted")); break 'accept; }; next_process = process;
                 let connection = crate::connection::ConnectionDriver::new(next_process, stream, address, encrypted, proof, self.host.clone(), Arc::clone(&self.auth), Arc::clone(&self.config), Arc::clone(&self.registry), cancellation.child_token(), draining.clone());
                 tasks.spawn(connection.run());
             }
@@ -230,11 +227,11 @@ impl ServerDriver {
                 biased;
                 _ = self.shutdown.cancelled() => break,
                 completion = tasks.join_next(), if !tasks.is_empty() => {
-                    if let Some(Err(error)) = completion { failure = Some(Anomaly::fault("rtdb.pgwire/connection-task", error.to_string())); break; }
+                    if let Some(Err(error)) = completion { failure = Some(Anomaly::from_code(crate::errors::CONNECTION_TASK, error.to_string())); break; }
                     None
                 },
                 inspection = inspections.join_next(), if !inspections.is_empty() => match inspection {
-                    Some(Err(error)) => { failure = Some(Anomaly::fault("rtdb.pgwire/startup-inspection", error.to_string())); break; }
+                    Some(Err(error)) => { failure = Some(Anomaly::from_code(crate::errors::STARTUP_INSPECTION, error.to_string())); break; }
                     Some(Ok(Some((stream, address)))) => Some((Box::new(stream) as Box<dyn AcceptedIo>, address, false, ConnectionProof::Anonymous)),
                     Some(Ok(None)) | None => None,
                 },
@@ -281,10 +278,10 @@ impl ServerDriver {
         drop(self.listener); pending.clear(); inspections.shutdown().await; draining.cancel();
         let deadline = tokio::time::sleep(self.config.drain_timeout); tokio::pin!(deadline);
         while !tasks.is_empty() {
-            tokio::select! { _ = &mut deadline => break, completion = tasks.join_next() => if let Some(Err(error)) = completion { if failure.is_none() { failure = Some(Anomaly::fault("rtdb.pgwire/connection-task", error.to_string())); } } }
+            tokio::select! { _ = &mut deadline => break, completion = tasks.join_next() => if let Some(Err(error)) = completion { if failure.is_none() { failure = Some(Anomaly::from_code(crate::errors::CONNECTION_TASK, error.to_string())); } } }
         }
         cancellation.cancel();
-        while let Some(completion) = tasks.join_next().await { if let Err(error) = completion { if failure.is_none() { failure = Some(Anomaly::fault("rtdb.pgwire/connection-task", error.to_string())); } } }
+        while let Some(completion) = tasks.join_next().await { if let Err(error) = completion { if failure.is_none() { failure = Some(Anomaly::from_code(crate::errors::CONNECTION_TASK, error.to_string())); } } }
         state.active_connections = 0; state.pending_connections = 0; state.stopped = true; self.status.send_replace(state);
         failure.map_or(Ok(()), Err)
     }

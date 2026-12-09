@@ -54,7 +54,7 @@ mod tests {
             (Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)), "54000"),
             (Kind::Incorrect(IncorrectKind::NumericValueOutOfRange), "22003"),
         ] {
-            assert_eq!(state(&Anomaly::incorrect("test/limit", "detail").with_kind(kind.clone())), expected, "{kind:?}");
+            assert_eq!(state(&Anomaly::from_code(rtdb_value::error::Code::new("test/limit", kind.clone()), "detail")), expected, "{kind:?}");
         }
         assert_eq!(
             state(&Anomaly::from_code(Code::new("test/serial", Kind::Conflict(ConflictKind::SerializationFailure)), "retry")),
