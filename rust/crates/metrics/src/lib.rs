@@ -5,6 +5,7 @@ mod trace;
 pub mod step;
 mod processor;
 mod observed;
+pub mod errors;
 pub use observed::{ObservedSeries, ObservedTotals};
 pub use trace::{
     OTLP_PROTOBUF_CONTENT_TYPE, OtlpAnyValue, OtlpExportTracePartialSuccess, OtlpExportTraceRequest,
@@ -226,7 +227,7 @@ impl CatalogMetrics for Registry {
 fn metric_bytes(metric: &CatalogMetric) -> Result<usize> {
     metric.tags().iter().try_fold(metric.name().len().checked_add(512).ok_or_else(overflow)?, |bytes, (key, value)| bytes.checked_add(key.len()).and_then(|bytes| bytes.checked_add(value.len())).and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow))
 }
-pub fn overflow() -> Anomaly { Anomaly::incorrect("rtdb.metrics/allocation-overflow", "Metric allocation exceeds addressable memory").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))) }
+pub fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::ALLOCATION_OVERFLOW, "Metric allocation exceeds addressable memory") }
 
 #[cfg(test)]
 mod tests {

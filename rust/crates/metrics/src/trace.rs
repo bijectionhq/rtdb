@@ -119,12 +119,12 @@ pub struct OtlpExportTracePartialSuccess {
 
 /// Decodes an OTLP/HTTP protobuf `ExportTraceServiceRequest`.
 pub fn decode_trace_request(bytes: &[u8]) -> Result<OtlpExportTraceRequest> {
-    OtlpExportTraceRequest::decode(bytes).map_err(|error| Anomaly::incorrect("rtdb.tracing/decode", error.to_string()))
+    OtlpExportTraceRequest::decode(bytes).map_err(|error| Anomaly::from_code(crate::errors::DECODE, error.to_string()))
 }
 
 /// Decodes an OTLP/HTTP protobuf `ExportTraceServiceResponse`.
 pub fn decode_trace_response(bytes: &[u8]) -> Result<OtlpExportTraceResponse> {
-    OtlpExportTraceResponse::decode(bytes).map_err(|error| Anomaly::incorrect("rtdb.tracing/decode", error.to_string()))
+    OtlpExportTraceResponse::decode(bytes).map_err(|error| Anomaly::from_code(crate::errors::DECODE, error.to_string()))
 }
 
 /// Encodes an OTLP/HTTP protobuf `ExportTraceServiceResponse`.
@@ -236,7 +236,7 @@ impl TraceRecorder {
         wall: Arc<dyn WallClock>,
         entropy: Arc<dyn Entropy>,
     ) -> Result<(Arc<Self>, TraceReceiver)> {
-        if capacity == 0 { return Err(Anomaly::incorrect("rtdb.tracing/capacity", "Trace capacity must be positive")); }
+        if capacity == 0 { return Err(Anomaly::from_code(crate::errors::CAPACITY, "Trace capacity must be positive")); }
         let reservation = memory.reserve(capacity.checked_mul(std::mem::size_of::<TraceRecord>()).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?)?;
         let shared = Arc::new(Shared {
             queue: Mutex::new(Queue { closed: false, records: VecDeque::with_capacity(capacity) }),
@@ -336,4 +336,4 @@ fn nanos(time: WallTime) -> u64 {
     u64::try_from(time.as_micros().max(0)).unwrap_or(0).saturating_mul(1_000)
 }
 fn size(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(overflow) }
-fn overflow() -> Anomaly { Anomaly::incorrect("rtdb.tracing/size", "Trace allocation size overflow") }
+fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::SIZE, "Trace allocation size overflow") }
