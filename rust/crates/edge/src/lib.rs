@@ -4,6 +4,7 @@
 //! accepted TLS stream in-process.
 #![recursion_limit = "256"]
 
+pub mod errors;
 pub mod front;
 pub mod ingress;
 pub mod relay;

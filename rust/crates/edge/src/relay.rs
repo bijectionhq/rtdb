@@ -8,7 +8,7 @@ use crate::front::FlightIngress;
 
 use rtdb_identity::Certified;
 use logkeeper_contract::{HeadVersion, KeyDigest};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_cell::lifecycle::acts::LifecycleActs;
 use rtdb_cell::peer::{self, Answer, Handler, Request, Transport, Verdict};
@@ -53,9 +53,7 @@ impl Handler for NodeHandler {
                     Err(error) => Answer::refused(&error),
                 }
             }
-            Request::Takeover { .. } => Answer::refused(&Anomaly::new(
-                AnomalyCategory::Forbidden, "rtdb.edge/takeover-pool", "Only a node of this pool hands a database over",
-            )),
+            Request::Takeover { .. } => Answer::refused(&Anomaly::from_code(crate::errors::TAKEOVER_POOL, "Only a node of this pool hands a database over")),
             // As a takeover: only a node of this pool seals over a handoff here; the seal itself re-reads the head.
             Request::SealHandoff { db_id, handed, last_writer } if self.node.admits_pool_node(&peer).await => {
                 let (handed, last_writer) = (HeadVersion(handed), last_writer);
@@ -64,9 +62,7 @@ impl Handler for NodeHandler {
                     Err(error) => Answer::refused(&error),
                 }
             }
-            Request::SealHandoff { .. } => Answer::refused(&Anomaly::new(
-                AnomalyCategory::Forbidden, "rtdb.edge/takeover-pool", "Only a node of this pool seals over a handoff",
-            )),
+            Request::SealHandoff { .. } => Answer::refused(&Anomaly::from_code(crate::errors::TAKEOVER_POOL, "Only a node of this pool seals over a handoff")),
             Request::Drain => {
                 let node = Arc::clone(&self.node);
                 tokio::spawn(async move { node.drain().await; });
@@ -92,20 +88,14 @@ impl Handler for NodeHandler {
                     }
                     return;
                 }
-                Answer::refused(&Anomaly::new(
-                    AnomalyCategory::Unavailable, "rtdb.edge/adapter-relay", "This member cannot relay Flight",
-                ))
+                Answer::refused(&Anomaly::from_code(crate::errors::ADAPTER_RELAY, "This member cannot relay Flight"))
             }
             Request::RootsRotated { version, .. } => {
                 (self.roots_rotated)(version);
                 Answer::Done
             }
-            Request::Act(_) | Request::Read(_) => Answer::refused(&Anomaly::new(
-                AnomalyCategory::Forbidden, "rtdb.edge/control-only", "Only the control process dispatches lifecycle acts and reads",
-            )),
-            Request::Admin(_) | Request::DisposeRegisters { .. } | Request::ReadFootprintRoot { .. } => Answer::refused(&Anomaly::new(
-                AnomalyCategory::Unsupported, "rtdb.edge/not-control", "This request goes to a control process",
-            )),
+            Request::Act(_) | Request::Read(_) => Answer::refused(&Anomaly::from_code(crate::errors::CONTROL_ONLY, "Only the control process dispatches lifecycle acts and reads")),
+            Request::Admin(_) | Request::DisposeRegisters { .. } | Request::ReadFootprintRoot { .. } => Answer::refused(&Anomaly::from_code(crate::errors::NOT_CONTROL, "This request goes to a control process")),
         };
         let _ = peer::write_frame(&mut stream, &answer).await;
     }

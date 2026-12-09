@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::{LazyConfigAcceptor, server::TlsStream};
 use tokio_rustls::rustls::{ServerConfig, server::Acceptor};
@@ -108,8 +108,8 @@ impl Front {
     }
 }
 
-fn refused(message: &str) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.edge/front-refused", message.to_owned()) }
-fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.edge/front-io", error.to_string()) }
+fn refused(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::FRONT_REFUSED, message.to_owned()) }
+fn io(error: std::io::Error) -> Anomaly { Anomaly::from_code(crate::errors::FRONT_IO, error.to_string()) }
 
 #[cfg(test)]
 mod tests {
