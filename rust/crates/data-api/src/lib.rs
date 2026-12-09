@@ -7,12 +7,6 @@ pub mod adapter;
 pub mod decode;
 pub mod service;
 
-pub use adapter::{
-    AdapterChangesRoute, AdapterEraseRoute, AdapterHandoffHook, AdapterHandoffRoute,
-    AdapterHoldRoute, AdapterIngress, AdapterRead, AdapterReadCall, AdapterRoute,
-    AdapterSubmitRoute, AdapterWriteCall, HandedOff, NodeChanges, NodeErase,
-    NodeHandoff, NodeHold, NodeRead, NodeSubmit, WriterPurpose,
-    WriterTarget,
-};
+pub use adapter::{AdapterIngress, WriterPurpose, WriterTarget};
 pub use decode::{DecodedDatabaseId, DecodedTable};
 pub use service::{DataRoutes, DataService, MAX_MESSAGE_BYTES};

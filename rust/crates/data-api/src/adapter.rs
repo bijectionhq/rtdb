@@ -1,6 +1,11 @@
+//! The data calls the service `rtdb.data.v1.Data` binds (Pass N §3.3: decode, then port): an admitted call bound to the
+//! database its request names, driving that database's session attachment directly.
+//!
+//! A read call binds a catalog attachment or, through pool ingress, a pool reader; a writer call binds only a catalog
+//! attachment, the one that serves the adapter's lifecycle verbs (feed holds, erase status) and its erasures.
+
 use std::collections::BTreeMap;
 use std::fmt::Debug;
-use std::ops::Deref;
 use std::sync::Arc;
 
 use rtdb_cell_api::adapter::{TypedChangeSource, TypedChangesRead, project_typed_changes, sealed_exactly};
@@ -13,12 +18,12 @@ use rtdb_cell_api::protocol::{
 use rtdb_value::coord::WriterEpoch;
 use sha2::{Digest, Sha256};
 use rtdb_auth::{Coverage, Principal, Right};
+use rtdb_cell::handoff::HandToSuccessor;
 use rtdb_effects::WallClock;
 use rtdb_session::feeds::retained_changes::feed::{Poll, Wait};
-use rtdb_cell::AdapterLifecycle;
-use rtdb_session::{Adapter, AdapterAttachment, AdapterLifecycleAttachment};
-use rtdb_session::feeds::{AdapterOrigin, AdapterWork, TypedAnswer};
-use rtdb_session::feeds::AdapterReadDelivery;
+use rtdb_session::feeds::{AdapterOrigin, AdapterReadDelivery, AdapterWork, TypedAnswer};
+use rtdb_session::node_runtime::Database;
+use rtdb_session::serving::{AdapterLifecyclePort, Attachment};
 use rtdb_value::error::Anomaly;
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
@@ -31,11 +36,12 @@ pub enum WriterPurpose {
     Erasure,
 }
 
+/// A pool member's ingress: the reader of a database another node may write, and the writer's node for a writer call.
 #[async_trait::async_trait]
 pub trait AdapterIngress: Debug + Send + Sync {
     fn pool(&self) -> &str;
 
-    async fn reader(&self, name: &str, principal: &Principal) -> rtdb_value::error::Result<Arc<dyn AdapterAttachment>>;
+    async fn reader(&self, name: &str, principal: &Principal) -> rtdb_value::error::Result<Arc<Attachment>>;
 
     async fn writer(&self, name: &str, principal: &Principal, origin: RequestOrigin, purpose: WriterPurpose) -> rtdb_value::error::Result<WriterTarget>;
 }
@@ -45,39 +51,174 @@ pub enum WriterTarget {
     Peer(Box<dyn rtdb_cell::peer::Transport>),
 }
 
-#[async_trait::async_trait]
-pub trait AdapterRoute<D: AdapterAttachment>: Debug + Send + Sync {
-    /// The database the route binds the call to; a request naming another is refused `Gone{REBOUND}`.
-    fn database_id(&self, call: &AdapterReadCall<D>) -> DatabaseId {
-        call.database_id()
-    }
-
-    async fn read(&self, call: &AdapterReadCall<D>, request: ReadRequest) -> Outcome<AdapterRead>;
+/// The database a read call is bound to.
+#[derive(Clone)]
+pub(crate) enum Reading {
+    /// This node's catalog attachment, which each delivered reply re-checks.
+    Catalog(Arc<Database>),
+    /// Through pool ingress, a reader of a database another node may write; it serves no subscribing poll.
+    Reader(Arc<Attachment>),
 }
 
-/// The read route over the attachment's own database: every query answered over its table read whole at one admitted
-/// cut, the head or an exact position within the history window, with the plaintext view of the read as its delivery
-/// fence. The lineage's erase ledgers apply as they do to every read.
-#[derive(Debug)]
-pub struct NodeRead;
+impl Reading {
+    /// The catalog attachment a read runs on, which each delivered reply re-checks; a pool reader has none.
+    pub(crate) fn catalog(&self) -> Option<&Arc<Database>> {
+        match self {
+            Self::Catalog(database) => Some(database),
+            Self::Reader(_) => None,
+        }
+    }
+}
 
-#[async_trait::async_trait]
-impl<D: AdapterAttachment> AdapterRoute<D> for NodeRead {
-    async fn read(&self, call: &AdapterReadCall<D>, request: ReadRequest) -> Outcome<AdapterRead> {
+/// What a call is bound to: the session attachment whose ports it drives.
+pub(crate) trait Serves: Send + Sync {
+    fn serving(&self) -> &Attachment;
+}
+
+impl Serves for Reading {
+    fn serving(&self) -> &Attachment {
+        match self {
+            Self::Catalog(database) => database.serving(),
+            Self::Reader(reader) => reader.as_ref(),
+        }
+    }
+}
+
+impl Serves for Arc<Database> {
+    fn serving(&self) -> &Attachment { Database::serving(self.as_ref()) }
+}
+
+/// An admitted data call under its principal and writer epoch, bound to the database `D` once admitted on it.
+pub(crate) struct Call<D> {
+    pub(crate) monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    wall: Arc<dyn WallClock>,
+    database: D,
+    pub(crate) principal: Arc<Principal>,
+    pub(crate) cancellation: CancellationToken,
+    /// The writer epoch the call is bound to; `None` for a call under the database's own authority.
+    pub(crate) writer_epoch: Option<u64>,
+}
+
+/// A read call: bound to a catalog attachment or a pool reader.
+pub(crate) type ReadCall = Call<Reading>;
+/// A writer call: bound only to a catalog attachment, the one that serves the adapter's lifecycle verbs.
+pub(crate) type WriteCall = Call<Arc<Database>>;
+
+impl Call<()> {
+    /// A call not yet bound to a database.
+    pub(crate) fn unbound(
+        monotonic: Arc<dyn rtdb_effects::Monotonic>, wall: Arc<dyn WallClock>, principal: Arc<Principal>,
+        cancellation: CancellationToken, writer_epoch: Option<u64>,
+    ) -> Self {
+        Self { monotonic, wall, database: (), principal, cancellation, writer_epoch }
+    }
+
+    pub(crate) fn bind<D: Serves>(self, database: D, needed: Right) -> rtdb_value::error::Result<Call<D>> {
+        let Self { monotonic, wall, database: (), principal, cancellation, writer_epoch } = self;
+        if let Some(capability) = principal.capability() {
+            let now = wall.now();
+            capability.check(now)?;
+            if !capability.rights().contains(needed) {
+                return Err(Anomaly::new(
+                    rtdb_value::error::AnomalyCategory::Forbidden,
+                    "rtdb.auth/capability",
+                    "The capability does not grant the required right",
+                ));
+            }
+            // A feed-key interval binds to the database the request names: its birth feed key must lie inside it.
+            let attachment = database.serving();
+            let covered = match capability.coverage() {
+                Coverage::Pool => true,
+                Coverage::Database { id, .. } => *id == attachment.database_id(),
+                Coverage::KeyRanges { ranges } => {
+                    attachment.feed_key().is_some_and(|key| ranges.iter().any(|range| range.contains(key)))
+                }
+            };
+            if !covered {
+                return Err(Anomaly::new(
+                    rtdb_value::error::AnomalyCategory::Forbidden,
+                    "rtdb.auth/capability",
+                    "The capability does not cover this database",
+                ));
+            }
+        }
+        Ok(Call { monotonic, wall, database, principal, cancellation, writer_epoch })
+    }
+}
+
+impl<D> Call<D> {
+    /// Admits a typed read, guard or change feed that selects every place of a table (`every`): only a call bound to
+    /// the database's writer epoch reads, guards or follows every place. [`Call::bound_scope`] checks the bound epoch
+    /// is current before the call is served, and a submit bound to an epoch other than its writer's is refused
+    /// `Fenced`; anyone else is refused `Unauthorized`.
+    fn admit_every_place(&self, every: bool) -> Outcome<()> {
+        if every && self.writer_epoch.is_none() {
+            return Err(Reason::Unauthorized(proto::Empty {}));
+        }
+        Ok(())
+    }
+}
+
+impl<D: Serves> Call<D> {
+    pub(crate) fn database_id(&self) -> DatabaseId { DatabaseId(self.attachment().database_id()) }
+
+    /// The database the call is bound to.
+    pub(crate) fn database(&self) -> &D { &self.database }
+
+    /// The session attachment the call drives.
+    fn attachment(&self) -> &Attachment { self.database.serving() }
+
+    /// Checks the current scope and reader authority (writer epoch lease and capability or configured credentials).
+    pub(crate) async fn bound_scope(&self) -> Outcome<()> {
+        if let Some(epoch) = self.writer_epoch {
+            self.attachment()
+                .adapter_scope(epoch, self.principal.capability().map(|cap| cap.pool().as_str()))
+                .await
+                .map_err(|error| refusal_of(&error))?;
+        }
+        let now = self.wall.now();
+        self.principal
+            .revalidate(rtdb_value::timestamp::Timestamp(now.as_micros()))
+            .await
+            .map_err(|error| refusal_of(&error))?;
+        if let Some(capability) = self.principal.capability() {
+            capability.check(now).map_err(|error| refusal_of(&error))?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn bound_scope_after_snapshot(&self, snapshot: rtdb_effects::Tick) -> Outcome<()> {
+        // The scope check can use a segment head lease. Its linearization point follows the captured data.
+        assert!(snapshot <= self.monotonic.now(), "the data snapshot precedes the final scope check");
+        self.bound_scope().await
+    }
+}
+
+/// A read's pages at one admitted cut, and the plaintext view that fences their delivery.
+pub(crate) struct AdapterRead {
+    pub(crate) chunks: ReadStream,
+    pub(crate) delivery: Arc<dyn AdapterReadDelivery>,
+}
+
+impl ReadCall {
+    /// Every query answered over its table read whole at one admitted cut, the head or an exact position within the
+    /// history window, with the plaintext view of the read as its delivery fence. The lineage's erase ledgers apply
+    /// as they do to every read.
+    pub(crate) async fn read(&self, request: ReadRequest) -> Outcome<AdapterRead> {
         use rtdb_session::feeds::AdapterReadEvidence;
 
-        let database = call.database_id();
+        let database = self.database_id();
         let queries = request.queries.iter().map(typed_wire::query).collect::<Result<Vec<_>, _>>()
             .map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?;
         let tables = queries.iter().map(|query| query.predicate.table.table_ref()).collect::<Vec<_>>();
-        call.admit_every_place(queries.iter().any(|query| query.predicate.every_place()))?;
+        self.admit_every_place(queries.iter().any(|query| query.predicate.every_place()))?;
         let read_evidence = match rtdb_cell_api::protocol::read_seal_kind(&request) {
             Some(proto::SealKind::Exact) => AdapterReadEvidence::Exact,
             Some(proto::SealKind::Covering) => AdapterReadEvidence::Digest,
             None => AdapterReadEvidence::None,
         };
-        let (read, view) = call.adapter()
-            .adapter_read(queries, request.at, read_evidence, &call.cancellation).await
+        let (read, view) = self.attachment()
+            .adapter_read(queries, request.at, read_evidence, &self.cancellation).await
             .map_err(|error| read_cut_refusal(database, request.at, &error))?;
         let position = read.cut.basis.position();
         let cut = proto::Cut {
@@ -92,7 +233,7 @@ impl<D: AdapterAttachment> AdapterRoute<D> for NodeRead {
                 let seal = if position == 0 { None } else { Some(sealed_exactly(read.exact_seal, &cut)?) };
                 Some(cut_evidence(read.frame_digest, seal))
             }
-            AdapterReadEvidence::Digest => Some(cut_evidence(read.frame_digest, tip_evidence(call.adapter(), &call.cancellation).await)),
+            AdapterReadEvidence::Digest => Some(cut_evidence(read.frame_digest, tip_evidence(self.attachment(), &self.cancellation).await)),
             AdapterReadEvidence::None => None,
         };
         let preparation = request.preparation_estimate.then(|| preparation(&tables, &read.work));
@@ -114,6 +255,288 @@ impl<D: AdapterAttachment> AdapterRoute<D> for NodeRead {
         let chunks: ReadStream = Box::pin(futures::stream::iter([Ok(page)]));
         Ok(AdapterRead { chunks, delivery: view })
     }
+
+    /// Each selected table's row changes after the cursor, read at the head under the table's definition there,
+    /// matched against each selection's places and filter, and paged by batch, or the marker of the restore the cursor
+    /// sits in.
+    async fn poll_changes(&self, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll> {
+        let database = self.database_id();
+        self.admit_every_place(request.selections.iter().any(typed_wire::selects_every_place))?;
+        // The service admits no label-scoped principal to the adapter today; its scope filters the feed should it be.
+        let scope = self.principal.labels_on("").scope().cloned();
+        let read = TypedChangesRead {
+            selections: &request.selections, after: request.after, through: request.through, limit_groups: request.limit_groups,
+        };
+        let source = AttachedChanges { attachment: self.attachment(), database, cancellation: &self.cancellation };
+        let polled = project_typed_changes(&source, database, scope, read, wait).await?;
+        let mut page = match polled {
+            Poll::Ready(RowChangeResponse::Page(page)) => page,
+            other => return Ok(other),
+        };
+        if request.require_seal_evidence {
+            let incomplete = || Reason::IncompleteHistory(proto::Empty {});
+            let through = page.through.clone().ok_or_else(incomplete)?;
+            page.sealed = match request.seal_evidence() {
+                proto::SealKind::Covering => tip_evidence(self.attachment(), &self.cancellation).await,
+                proto::SealKind::Exact => Some(self.exact_evidence(&through).await?),
+            };
+        }
+        Ok(Poll::Ready(RowChangeResponse::Page(page)))
+    }
+
+    /// The Exact seal of the batch holding `cut`, or a refusal naming the cut.
+    async fn exact_evidence(&self, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
+        let exact = self.attachment().adapter_exact_seal(cut.position, &self.cancellation).await.map_err(|error| {
+            if error.code == rtdb_value::error::CUT_UNSEALABLE { unsealable_cut(cut.clone()) } else { refusal_of(&error) }
+        })?;
+        sealed_exactly(exact, cut)
+    }
+}
+
+/// The typed change feed of the database a read call is bound to.
+#[async_trait::async_trait]
+impl ChangesBackend for ReadCall {
+    fn monotonic(&self) -> &dyn rtdb_effects::Monotonic { self.monotonic.as_ref() }
+
+    async fn changes(&self, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll> {
+        if matches!(self.database, Reading::Reader(_)) && request.wait_millis != 0 {
+            return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "subscribe".into() }));
+        }
+        self.bound_scope().await?;
+        let page = self.poll_changes(request, wait).await;
+        let snapshot = self.monotonic.now();
+        self.bound_scope_after_snapshot(snapshot).await?;
+        page
+    }
+
+    async fn wait_for_changes(&self, _: &ChangesRequest, observed: u64) -> Outcome<()> {
+        let waited = self.attachment()
+            .adapter_wait_applied(observed, &self.cancellation).await.map_err(|error| refusal_of(&error));
+        self.bound_scope().await?;
+        waited
+    }
+}
+
+/// The attached database's head, as the typed change projection reads it.
+struct AttachedChanges<'a> {
+    attachment: &'a Attachment,
+    database: DatabaseId,
+    cancellation: &'a CancellationToken,
+}
+
+#[async_trait::async_trait]
+impl TypedChangeSource for AttachedChanges<'_> {
+    async fn definition(&self, table: &rtdb_tx::typed::model::TableName) -> Outcome<rtdb_tx::typed::model::Defined> {
+        self.attachment.adapter_definition(table, self.cancellation).await
+            .map_err(|error| read_cut_refusal(self.database, None, &error))
+    }
+
+    async fn touches(&self, request: rtdb_session::feeds::AdapterChangesRequest) -> Outcome<rtdb_session::feeds::AdapterChanges> {
+        self.attachment.adapter_changes(request, self.cancellation).await.map_err(|error| refusal_of(&error))
+    }
+}
+
+impl WriteCall {
+    /// The adapter's lifecycle verbs: only a catalog write call obtains them.
+    fn lifecycle(&self) -> AdapterLifecyclePort<'_> { self.database.adapter_lifecycle() }
+
+    /// The writer the submit session binds at admission: its log and writer epoch.
+    pub(crate) async fn bind_writer(&self) -> Outcome<WriterBinding> {
+        let database = self.database_id();
+        let writer = self.attachment()
+            .adapter_writer(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
+        Ok(WriterBinding { database, db_log: writer.db_log, epoch: WriterEpoch(writer.epoch) })
+    }
+
+    /// One submission, resolved as one adapter operation in the database's ordered transaction pipeline under the
+    /// authenticated principal, refused `Fenced` once `writer`'s epoch no longer holds the writer epoch. A typed submit
+    /// carries erases by unit, so only a catalog write call submits.
+    async fn submit_bound(&self, writer: WriterBinding, request: SubmitRequest, wire_bytes: usize) -> Outcome<SubmitResult> {
+        let submit = lower_data_submit(&writer, &request, wire_bytes).map_err(|error| match error {
+            DataSubmitError::RequiresOrderedControl => Reason::Unsupported(proto::refusal::Unsupported { feature: "ordered-control".into() }),
+            DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
+            DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
+        })?;
+        self.admit_every_place(submit.all_guards().any(|guard| guard.predicate().every_place()))?;
+        let principal = match self.principal.user_id() {
+            Some(user) => rtdb_tx::adapter_request::principal_digest(user),
+            None => self.principal.receipt_namespace().into_bytes(),
+        };
+        let kind = request.seal_evidence();
+        let seal = match kind {
+            proto::SealKind::Covering => rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly,
+            proto::SealKind::Exact => rtdb_tx::adapter_request::SubmitSeal::Exact,
+        };
+        let (receipt, exact) = self.attachment()
+            .adapter_submit(writer.epoch.0, principal, submit, seal, submit_grant(&self.principal), &self.cancellation).await
+            .map_err(|error| refusal_of(&error))?;
+        match receipt_submit(writer.database, &receipt)? {
+            SubmitResult::Applied(applied) => {
+                let cut = applied.cut.clone().ok_or(Reason::Unavailable(proto::Empty {}))?;
+                let sealed = match kind {
+                    proto::SealKind::Covering => tip_evidence(self.attachment(), &self.cancellation).await,
+                    proto::SealKind::Exact => Some(sealed_exactly(exact, &cut)?),
+                };
+                Ok(SubmitResult::Applied(proto::Applied { sealed, ..applied }))
+            }
+            answered => Ok(answered),
+        }
+    }
+
+    /// The erasure id names the batch that recorded the erase, and the lifecycle port reads whether its erase job
+    /// covered it.
+    async fn erase_status_bound(&self, request: proto::EraseStatusRequest) -> Outcome<EraseStatus> {
+        let invalid = || Reason::InvalidRequest(proto::Empty {});
+        let erasure: [u8; 16] = request.erasure.as_ref().try_into().map_err(|_| invalid())?;
+        let (position, _) = rtdb_tx::adapter_request::erasure_of(erasure).ok_or_else(invalid)?;
+        let state = self.lifecycle()
+            .erase_status(position.0, &self.cancellation).await
+            .map_err(|error| match error.category() {
+                rtdb_value::error::AnomalyCategory::NotFound => Reason::NoDecision(proto::Empty {}),
+                _ => refusal_of(&error),
+            })?;
+        let cut = |erased: rtdb_value::coord::TimedCut| proto::Cut {
+            database_id: request.database_id.clone(),
+            position: erased.basis.position(),
+            time_micros: Some(erased.system_time.0),
+        };
+        Ok(match state {
+            rtdb_cell::ErasureState::Pending { erased, target, erase_by } => {
+                EraseStatus::Pending { erased: cut(erased), target_micros: target.0, erase_by_micros: erase_by.0 }
+            }
+            rtdb_cell::ErasureState::Purged { erased, observed, target, erase_by, evidence } => {
+                let mut receipt = purge_receipt(request.erasure.clone(), cut(erased), observed, target, erase_by, evidence);
+                self.seal_receipt(&mut receipt)?;
+                EraseStatus::Purged(receipt)
+            }
+        })
+    }
+
+    /// Seals `receipt` with the pool signer of the capability the call was admitted under, as row-due tickets are
+    /// attested. A call under a configured principal, whose deployment has no pool signer, is answered unsealed; a
+    /// capability call whose pool signer is not open here is refused Unavailable, to retry.
+    fn seal_receipt(&self, receipt: &mut proto::PurgeReceipt) -> Outcome<()> {
+        let Some(capability) = self.principal.capability() else { return Ok(()) };
+        let signer = capability.pool_signer().ok_or(Reason::Unavailable(proto::Empty {}))?;
+        rtdb_cell_api::purge_seal::seal(receipt, capability.cell().as_str(), capability.pool().as_str(), &signer)
+            .map_err(|error| refusal_of(&error))
+    }
+
+    /// The departing epoch flushes and publishes its head, fences its segment and stops appending, so a submission
+    /// still bound to it refuses `Fenced`. The reply names the departing writer's key and the successor's epoch, the
+    /// head version the claim's seal installs. With `successor`, the deployment places that claim before the reply:
+    /// the adapter client never chooses placement. The handoff stands whatever the claim's fate: a database whose
+    /// successor never claims is woken again by the deployment's own timers.
+    async fn handoff_bound(&self, request: HandoffRequest, successor: Option<&HandToSuccessor>) -> Outcome<(WriterEpoch, proto::Handoff)> {
+        let handed = self.attachment()
+            .adapter_handoff(request.from_epoch, &self.cancellation).await
+            .map_err(|error| refusal_of(&error))?;
+        let next = handed.version.checked_add(1).ok_or(Reason::EpochExhausted(proto::Empty {}))?;
+        if let Some(successor) = successor {
+            successor.handed_off(self.database_id().0, handed.version, handed.last_writer).await;
+        }
+        Ok((WriterEpoch(handed.epoch), proto::Handoff {
+            cut: Some(proto::Cut {
+                database_id: request.database_id.clone(),
+                position: handed.cut.basis.position(),
+                time_micros: (handed.cut.basis.position() > 0).then_some(handed.cut.system_time.0),
+            }),
+            epoch: next,
+            last_writer: Some(bytes::Bytes::copy_from_slice(&handed.last_writer)),
+        }))
+    }
+}
+
+/// The status of an erase a typed submit recorded, on the catalog attachment a writer call is bound to.
+#[async_trait::async_trait]
+impl EraseBackend for WriteCall {
+    async fn erase_status(&self, request: proto::EraseStatusRequest) -> Outcome<EraseStatus> {
+        self.bound_scope().await?;
+        self.erase_status_bound(request).await
+    }
+}
+
+/// The feed hold on the catalog attachment a writer call is bound to: a history pin from the cursor's batch until the
+/// hold's `until`, named by the authenticated principal and the client's hold id, so that a retry names the same pin.
+#[async_trait::async_trait]
+impl HoldBackend for WriteCall {
+    async fn hold(&self, request: FeedHoldRequest) -> Outcome<proto::Cut> {
+        self.bound_scope().await?;
+        let name = feed_pin_name(&self.principal, request.client_id);
+        let recorded = self.lifecycle()
+            .hold_feed(name, request.after.0, request.until, &self.cancellation).await
+            .map_err(|error| refusal_of(&error))?;
+        Ok(proto::Cut {
+            database_id: request.database.to_wire(),
+            position: recorded.basis.position(),
+            time_micros: Some(recorded.system_time.0),
+        })
+    }
+
+    async fn unhold(&self, hold_id: u64) -> Outcome<()> {
+        self.bound_scope().await?;
+        let name = feed_pin_name(&self.principal, hold_id);
+        self.lifecycle().release_pin(name, &self.cancellation).await.map_err(|error| refusal_of(&error))
+    }
+}
+
+/// One admitted submit session: the writer call and the writer binding it captured at admission.
+pub(crate) struct Submitting {
+    pub(crate) call: WriteCall,
+    pub(crate) binding: Outcome<WriterBinding>,
+}
+
+#[async_trait::async_trait]
+impl SubmitBackend for Submitting {
+    fn bind_writer(&self) -> Outcome<WriterBinding> {
+        self.binding.clone()
+    }
+
+    async fn submit(&self, writer: WriterBinding, request: SubmitRequest, wire_bytes: usize) -> Outcome<SubmitResult> {
+        self.call.bound_scope().await?;
+        self.call.submit_bound(writer, request, wire_bytes).await
+    }
+}
+
+/// One admitted writer handoff, and the deployment's placement of the successor's claim, if it places one.
+pub(crate) struct HandingOff {
+    pub(crate) call: WriteCall,
+    pub(crate) successor: Option<Arc<HandToSuccessor>>,
+}
+
+#[async_trait::async_trait]
+impl HandoffBackend for HandingOff {
+    async fn handoff(&self, request: HandoffRequest) -> Outcome<(WriterEpoch, proto::Handoff)> {
+        self.call.bound_scope().await?;
+        self.call.handoff_bound(request, self.successor.as_deref()).await
+    }
+}
+
+fn refusal_of(error: &Anomaly) -> Reason {
+    anomaly_refusal(error).unwrap_or(Reason::Unavailable(proto::Empty {}))
+}
+
+/// The grant a granted submit carries to its writer decision: a capability's expiry, with erase rights iff it grants
+/// [`Right::Write`], the right that admits the adapter's erasure verbs. A suspended database admits a granted
+/// erase-only submit only under a grant that erases. Configured access carries no grant.
+fn submit_grant(principal: &Principal) -> Option<rtdb_tx::adapter_request::SubmitGrant> {
+    principal.capability().map(|cap| rtdb_tx::adapter_request::SubmitGrant {
+        expiry: rtdb_value::timestamp::Timestamp(cap.expires_at().as_micros()),
+        erases: cap.rights().contains(Right::Write),
+    })
+}
+
+
+fn feed_pin_name(principal: &Principal, hold_id: u64) -> String {
+    let mut name = Sha256::new();
+    name.update(b"rtdb.adapter.v1.hold\0");
+    match principal.user_id() {
+        Some(user) => name.update(user.as_bytes()),
+        None => name.update(principal.receipt_namespace().as_bytes()),
+    }
+    name.update(b"\0");
+    name.update(hold_id.to_be_bytes());
+    name.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// One query's answer on the wire: its rows as one Arrow stream under the table's definition, each with its origin
@@ -188,8 +611,8 @@ fn cut_evidence(frame_digest: Option<[u8; 32]>, sealed: Option<proto::SealEviden
 /// The writer's seal of its committed tip, taken after the reply's cut was decided, so its batch end is at or above
 /// that cut. None where the attachment does not write the database or could not seal its tip: a covering seal is the
 /// writer's to give, and its absence refuses nothing.
-async fn tip_evidence(adapter: &dyn Adapter, cancellation: &CancellationToken) -> Option<proto::SealEvidence> {
-    let tip = adapter.adapter_tip_seal(cancellation).await.ok()??;
+async fn tip_evidence(attachment: &Attachment, cancellation: &CancellationToken) -> Option<proto::SealEvidence> {
+    let tip = attachment.adapter_tip_seal(cancellation).await.ok()??;
     Some(rtdb_cell_api::protocol::seal_evidence::seal_evidence(&tip.genesis, tip.seal.as_ref(), proto::SealKind::Covering))
 }
 
@@ -209,71 +632,7 @@ fn read_cut_refusal(database: DatabaseId, at: Option<u64>, error: &Anomaly) -> R
     }
 }
 
-/// The Exact seal of the batch holding `cut`, or a refusal naming the cut.
-async fn exact_evidence<D: AdapterAttachment>(call: &AdapterReadCall<D>, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
-    let exact = call.adapter().adapter_exact_seal(cut.position, &call.cancellation).await.map_err(|error| {
-        if error.code == rtdb_value::error::CUT_UNSEALABLE { unsealable_cut(cut.clone()) } else { refusal_of(&error) }
-    })?;
-    sealed_exactly(exact, cut)
-}
-
-/// The status of an erase a typed submit recorded, on an admitted database route.
-#[async_trait::async_trait]
-pub trait AdapterEraseRoute<D: AdapterAttachment>: Debug + Send + Sync {
-    /// The database the route binds the call to; a request naming another is refused `Gone{REBOUND}`.
-    fn database_id(&self, call: &AdapterWriteCall<D>) -> DatabaseId {
-        call.database_id()
-    }
-
-    async fn erase_status(&self, call: &AdapterWriteCall<D>, request: proto::EraseStatusRequest) -> Outcome<EraseStatus>;
-}
-
-/// The erase status over the attachment's own database: the erasure id names the batch that recorded the erase, and
-/// `AdapterLifecycle::erase_status` reads whether its erase job covered it.
-#[derive(Debug)]
-pub struct NodeErase;
-
-#[async_trait::async_trait]
-impl<D: AdapterLifecycleAttachment> AdapterEraseRoute<D> for NodeErase {
-    async fn erase_status(&self, call: &AdapterWriteCall<D>, request: proto::EraseStatusRequest) -> Outcome<EraseStatus> {
-        let invalid = || Reason::InvalidRequest(proto::Empty {});
-        let erasure: [u8; 16] = request.erasure.as_ref().try_into().map_err(|_| invalid())?;
-        let (position, _) = rtdb_tx::adapter_request::erasure_of(erasure).ok_or_else(invalid)?;
-        let state = call.lifecycle()
-            .erase_status(position.0, &call.cancellation).await
-            .map_err(|error| match error.category() {
-                rtdb_value::error::AnomalyCategory::NotFound => Reason::NoDecision(proto::Empty {}),
-                _ => refusal_of(&error),
-            })?;
-        let cut = |erased: rtdb_value::coord::TimedCut| proto::Cut {
-            database_id: request.database_id.clone(),
-            position: erased.basis.position(),
-            time_micros: Some(erased.system_time.0),
-        };
-        Ok(match state {
-            rtdb_cell::ErasureState::Pending { erased, target, erase_by } => {
-                EraseStatus::Pending { erased: cut(erased), target_micros: target.0, erase_by_micros: erase_by.0 }
-            }
-            rtdb_cell::ErasureState::Purged { erased, observed, target, erase_by, evidence } => {
-                let mut receipt = purge_receipt(request.erasure.clone(), cut(erased), observed, target, erase_by, evidence);
-                seal_receipt(call, &mut receipt)?;
-                EraseStatus::Purged(receipt)
-            }
-        })
-    }
-}
-
-/// Seals `receipt` with the pool signer of the capability `call` was admitted under, as row-due tickets are attested.
-/// A call under a configured principal, whose deployment has no pool signer, is answered unsealed; a capability call
-/// whose pool signer is not open here is refused Unavailable, to retry.
-fn seal_receipt<D>(call: &AdapterWriteCall<D>, receipt: &mut proto::PurgeReceipt) -> Outcome<()> {
-    let Some(capability) = call.principal.capability() else { return Ok(()) };
-    let signer = capability.pool_signer().ok_or(Reason::Unavailable(proto::Empty {}))?;
-    rtdb_cell_api::purge_seal::seal(receipt, capability.cell().as_str(), capability.pool().as_str(), &signer)
-        .map_err(|error| refusal_of(&error))
-}
-
-/// The receipt of a purged erase, from the evidence its erase job recorded, unsealed: [`seal_receipt`] seals it.
+/// The receipt of a purged erase, from the evidence its erase job recorded, unsealed: [`WriteCall::seal_receipt`] seals it.
 pub(crate) fn purge_receipt(
     erasure: bytes::Bytes, erased: proto::Cut, observed: rtdb_value::timestamp::Timestamp, target: rtdb_value::timestamp::Timestamp,
     erase_by: rtdb_value::timestamp::Timestamp,
@@ -313,555 +672,10 @@ pub(crate) fn purge_receipt(
     }
 }
 
-/// The adapter's feed hold on an admitted database route.
-#[async_trait::async_trait]
-pub trait AdapterHoldRoute<D: AdapterAttachment>: Debug + Send + Sync {
-    /// The database the route binds the call to; a request naming another is refused `Gone{REBOUND}`.
-    fn database_id(&self, call: &AdapterWriteCall<D>) -> DatabaseId {
-        call.database_id()
-    }
-
-    async fn hold(&self, call: &AdapterWriteCall<D>, request: FeedHoldRequest) -> Outcome<proto::Cut>;
-
-    async fn unhold(&self, call: &AdapterWriteCall<D>, hold_id: u64) -> Outcome<()>;
-}
-
-/// The feed hold over the attachment's own database: a history pin from the cursor's batch until the hold's `until`,
-/// named by the authenticated principal and the client's hold id, so that a retry names the same pin.
-#[derive(Debug)]
-pub struct NodeHold;
-
-fn feed_pin_name(principal: &Principal, hold_id: u64) -> String {
-    let mut name = Sha256::new();
-    name.update(b"rtdb.adapter.v1.hold\0");
-    match principal.user_id() {
-        Some(user) => name.update(user.as_bytes()),
-        None => name.update(principal.receipt_namespace().as_bytes()),
-    }
-    name.update(b"\0");
-    name.update(hold_id.to_be_bytes());
-    name.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-#[async_trait::async_trait]
-impl<D: AdapterLifecycleAttachment> AdapterHoldRoute<D> for NodeHold {
-    async fn hold(&self, call: &AdapterWriteCall<D>, request: FeedHoldRequest) -> Outcome<proto::Cut> {
-        let name = feed_pin_name(&call.principal, request.client_id);
-        let recorded = call.lifecycle()
-            .hold_feed(name, request.after.0, request.until, &call.cancellation).await
-            .map_err(|error| refusal_of(&error))?;
-        Ok(proto::Cut {
-            database_id: request.database.to_wire(),
-            position: recorded.basis.position(),
-            time_micros: Some(recorded.system_time.0),
-        })
-    }
-
-    async fn unhold(&self, call: &AdapterWriteCall<D>, hold_id: u64) -> Outcome<()> {
-        let name = feed_pin_name(&call.principal, hold_id);
-        call.lifecycle().release_pin(name, &call.cancellation).await.map_err(|error| refusal_of(&error))
-    }
-}
-
-pub(crate) struct AdmittedHold<D: AdapterAttachment> {
-    pub(crate) call: AdapterWriteCall<D>,
-    pub(crate) route: Arc<dyn AdapterHoldRoute<D>>,
-}
-
-#[async_trait::async_trait]
-impl<D: AdapterAttachment> HoldBackend for AdmittedHold<D> {
-    async fn hold(&self, request: FeedHoldRequest) -> Outcome<proto::Cut> {
-        self.call.bound_scope().await?;
-        self.route.hold(&self.call, request).await
-    }
-
-    async fn unhold(&self, hold_id: u64) -> Outcome<()> {
-        self.call.bound_scope().await?;
-        self.route.unhold(&self.call, hold_id).await
-    }
-}
-
-pub(crate) struct AdmittedErase<D: AdapterAttachment> {
-    pub(crate) call: AdapterWriteCall<D>,
-    pub(crate) route: Arc<dyn AdapterEraseRoute<D>>,
-}
-
-#[async_trait::async_trait]
-impl<D: AdapterAttachment> EraseBackend for AdmittedErase<D> {
-    async fn erase_status(&self, request: proto::EraseStatusRequest) -> Outcome<EraseStatus> {
-        self.call.bound_scope().await?;
-        self.route.erase_status(&self.call, request).await
-    }
-}
-
-#[async_trait::async_trait]
-pub trait AdapterSubmitRoute<D: AdapterAttachment>: Debug + Send + Sync {
-    async fn bind_writer(&self, call: &AdapterWriteCall<D>) -> Outcome<WriterBinding>;
-
-    async fn submit(
-        &self,
-        call: &AdapterWriteCall<D>,
-        writer: WriterBinding,
-        request: SubmitRequest,
-        wire_bytes: usize,
-    ) -> Outcome<SubmitResult>;
-}
-
-/// The submit route over the attachment's own database: the writer binds its log and writer epoch at
-/// admission, and each submission resolves as one adapter operation in its ordered transaction pipeline, under the
-/// authenticated principal, refusing `Fenced` once that epoch no longer holds the writer epoch.
-///
-/// A typed submit carries erases by unit, so the route serves only an attachment with the lifecycle role, the catalog
-/// attachment that serves adapter erases: an attachment without that role has no submit route at all.
-///
-/// ```
-/// fn submit_route<D: rtdb_session::AdapterLifecycleAttachment>() -> std::sync::Arc<dyn rtdb_data_api::AdapterSubmitRoute<D>> {
-///     std::sync::Arc::new(rtdb_data_api::NodeSubmit)
-/// }
-/// ```
-///
-/// ```compile_fail
-/// fn submit_route<D: rtdb_session::AdapterAttachment>() -> std::sync::Arc<dyn rtdb_data_api::AdapterSubmitRoute<D>> {
-///     std::sync::Arc::new(rtdb_data_api::NodeSubmit)
-/// }
-/// ```
-#[derive(Debug)]
-pub struct NodeSubmit;
-
-fn refusal_of(error: &Anomaly) -> Reason {
-    anomaly_refusal(error).unwrap_or(Reason::Unavailable(proto::Empty {}))
-}
-
-/// The grant a granted submit carries to its writer decision: a capability's expiry, with erase rights iff it grants
-/// [`Right::Write`], the right that admits the adapter's erasure verbs. A suspended database admits a granted
-/// erase-only submit only under a grant that erases. Configured access carries no grant.
-fn submit_grant(principal: &Principal) -> Option<rtdb_tx::adapter_request::SubmitGrant> {
-    principal.capability().map(|cap| rtdb_tx::adapter_request::SubmitGrant {
-        expiry: rtdb_value::timestamp::Timestamp(cap.expires_at().as_micros()),
-        erases: cap.rights().contains(Right::Write),
-    })
-}
-
-#[async_trait::async_trait]
-impl<D: AdapterLifecycleAttachment> AdapterSubmitRoute<D> for NodeSubmit {
-    async fn bind_writer(&self, call: &AdapterWriteCall<D>) -> Outcome<WriterBinding> {
-        let database = call.database_id();
-        let writer = call.adapter()
-            .adapter_writer(&call.cancellation).await.map_err(|error| refusal_of(&error))?;
-        Ok(WriterBinding { database, db_log: writer.db_log, epoch: WriterEpoch(writer.epoch) })
-    }
-
-    async fn submit(&self, call: &AdapterWriteCall<D>, writer: WriterBinding, request: SubmitRequest, wire_bytes: usize) -> Outcome<SubmitResult> {
-        let submit = lower_data_submit(&writer, &request, wire_bytes).map_err(|error| match error {
-            DataSubmitError::RequiresOrderedControl => Reason::Unsupported(proto::refusal::Unsupported { feature: "ordered-control".into() }),
-            DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
-            DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
-        })?;
-        call.admit_every_place(submit.all_guards().any(|guard| guard.predicate().every_place()))?;
-        let principal = match call.principal.user_id() {
-            Some(user) => rtdb_tx::adapter_request::principal_digest(user),
-            None => call.principal.receipt_namespace().into_bytes(),
-        };
-        let kind = request.seal_evidence();
-        let seal = match kind {
-            proto::SealKind::Covering => rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly,
-            proto::SealKind::Exact => rtdb_tx::adapter_request::SubmitSeal::Exact,
-        };
-        let (receipt, exact) = call.adapter()
-            .adapter_submit(writer.epoch.0, principal, submit, seal, submit_grant(&call.principal), &call.cancellation).await
-            .map_err(|error| refusal_of(&error))?;
-        match receipt_submit(writer.database, &receipt)? {
-            SubmitResult::Applied(applied) => {
-                let cut = applied.cut.clone().ok_or(Reason::Unavailable(proto::Empty {}))?;
-                let sealed = match kind {
-                    proto::SealKind::Covering => tip_evidence(call.adapter(), &call.cancellation).await,
-                    proto::SealKind::Exact => Some(sealed_exactly(exact, &cut)?),
-                };
-                Ok(SubmitResult::Applied(proto::Applied { sealed, ..applied }))
-            }
-            answered => Ok(answered),
-        }
-    }
-}
-
-/// The adapter's writer handoff on an admitted database route.
-#[async_trait::async_trait]
-pub trait AdapterHandoffRoute<D: AdapterAttachment>: Debug + Send + Sync {
-    /// The database the route binds the call to; a request naming another is refused `Gone{REBOUND}`.
-    fn database_id(&self, call: &AdapterWriteCall<D>) -> DatabaseId {
-        call.database_id()
-    }
-
-    async fn handoff(&self, call: &AdapterWriteCall<D>, request: HandoffRequest) -> Outcome<(WriterEpoch, proto::Handoff)>;
-}
-
-/// What a handoff on this node left for the successor's claim: the head version the departing writer's seat stood at,
-/// which the claim's seal expects, and the departing writer's key.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HandedOff {
-    pub database: DatabaseId,
-    pub version: u64,
-    pub last_writer: [u8; 32],
-}
-
-/// Places the successor's claim once a handoff on this node has fenced and withdrawn its writer. The adapter client
-/// never chooses placement; the deployment does, here. The handoff stands whatever the claim's fate: a database whose
-/// successor never claims is woken again by the deployment's own timers.
-#[async_trait::async_trait]
-pub trait AdapterHandoffHook: Debug + Send + Sync {
-    async fn handed_off(&self, handed: HandedOff);
-}
-
-#[async_trait::async_trait]
-impl AdapterHandoffHook for rtdb_cell::handoff::HandToSuccessor {
-    async fn handed_off(&self, handed: HandedOff) {
-        self.handed_off(handed.database.0, handed.version, handed.last_writer).await;
-    }
-}
-
-/// The handoff route over the attachment's own database: the departing epoch flushes and publishes its head, fences its
-/// segment and stops appending, so a submission still bound to it refuses `Fenced`. The reply names the departing
-/// writer's key and the successor's epoch, the head version the claim's seal installs. With a hook
-/// ([`NodeHandoff::with_adapter_handoff`]) the deployment places that claim before the reply.
-#[derive(Debug, Default)]
-pub struct NodeHandoff {
-    hook: Option<Arc<dyn AdapterHandoffHook>>,
-}
-
-impl NodeHandoff {
-    pub fn with_adapter_handoff(mut self, hook: Arc<dyn AdapterHandoffHook>) -> Self {
-        self.hook = Some(hook);
-        self
-    }
-}
-
-#[async_trait::async_trait]
-impl<D: AdapterAttachment> AdapterHandoffRoute<D> for NodeHandoff {
-    async fn handoff(&self, call: &AdapterWriteCall<D>, request: HandoffRequest) -> Outcome<(WriterEpoch, proto::Handoff)> {
-        let handed = call.adapter()
-            .adapter_handoff(request.from_epoch, &call.cancellation).await
-            .map_err(|error| refusal_of(&error))?;
-        let successor = handed.version.checked_add(1).ok_or(Reason::EpochExhausted(proto::Empty {}))?;
-        if let Some(hook) = &self.hook {
-            let database = AdapterHandoffRoute::<D>::database_id(self, call);
-            hook.handed_off(HandedOff { database, version: handed.version, last_writer: handed.last_writer }).await;
-        }
-        Ok((WriterEpoch(handed.epoch), proto::Handoff {
-            cut: Some(proto::Cut {
-                database_id: request.database_id.clone(),
-                position: handed.cut.basis.position(),
-                time_micros: (handed.cut.basis.position() > 0).then_some(handed.cut.system_time.0),
-            }),
-            epoch: successor,
-            last_writer: Some(bytes::Bytes::copy_from_slice(&handed.last_writer)),
-        }))
-    }
-}
-
-/// The change feed on one admitted database route.
-#[async_trait::async_trait]
-pub trait AdapterChangesRoute<D: AdapterAttachment>: Debug + Send + Sync {
-    /// The database the route binds the call to; a request naming another is refused `Gone{REBOUND}`.
-    fn database_id(&self, call: &AdapterReadCall<D>) -> DatabaseId {
-        call.database_id()
-    }
-
-    async fn changes(&self, call: &AdapterReadCall<D>, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll>;
-
-    async fn wait_for_changes(&self, call: &AdapterReadCall<D>, request: &ChangesRequest, observed: u64) -> Outcome<()>;
-}
-
-/// The typed change feed over the attachment's own database: each selected table's row changes after the cursor, read
-/// at the head under the table's definition there, matched against each selection's places and filter, and paged by
-/// batch, or the marker of the restore the cursor sits in.
-#[derive(Debug)]
-pub struct NodeChanges;
-
-/// The attached database's head, as the typed change projection reads it.
-struct AttachedChanges<'a> {
-    adapter: &'a dyn Adapter,
-    database: DatabaseId,
-    cancellation: &'a CancellationToken,
-}
-
-#[async_trait::async_trait]
-impl TypedChangeSource for AttachedChanges<'_> {
-    async fn definition(&self, table: &rtdb_tx::typed::model::TableName) -> Outcome<rtdb_tx::typed::model::Defined> {
-        self.adapter.adapter_definition(table, self.cancellation).await
-            .map_err(|error| read_cut_refusal(self.database, None, &error))
-    }
-
-    async fn touches(&self, request: rtdb_session::feeds::AdapterChangesRequest) -> Outcome<rtdb_session::feeds::AdapterChanges> {
-        self.adapter.adapter_changes(request, self.cancellation).await.map_err(|error| refusal_of(&error))
-    }
-}
-
-async fn poll_adapter_changes(
-    adapter: &dyn Adapter,
-    database: DatabaseId,
-    principal: &Principal,
-    request: &ChangesRequest,
-    wait: Wait,
-    cancellation: &CancellationToken,
-) -> Outcome<ChangePoll> {
-    // The service admits no label-scoped principal to the adapter today; its scope filters the feed should it be.
-    let scope = principal.labels_on("").scope().cloned();
-    let read = TypedChangesRead {
-        selections: &request.selections, after: request.after, through: request.through, limit_groups: request.limit_groups,
-    };
-    project_typed_changes(&AttachedChanges { adapter, database, cancellation }, database, scope, read, wait).await
-}
-
-#[async_trait::async_trait]
-impl<D: AdapterAttachment> AdapterChangesRoute<D> for NodeChanges {
-    async fn changes(&self, call: &AdapterReadCall<D>, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll> {
-        let database = call.database_id();
-        call.admit_every_place(request.selections.iter().any(typed_wire::selects_every_place))?;
-        let polled = poll_adapter_changes(call.adapter(), database, &call.principal, request, wait, &call.cancellation).await?;
-        let mut page = match polled {
-            Poll::Ready(RowChangeResponse::Page(page)) => page,
-            other => return Ok(other),
-        };
-        if request.require_seal_evidence {
-            let incomplete = || Reason::IncompleteHistory(proto::Empty {});
-            let through = page.through.clone().ok_or_else(incomplete)?;
-            page.sealed = match request.seal_evidence() {
-                proto::SealKind::Covering => tip_evidence(call.adapter(), &call.cancellation).await,
-                proto::SealKind::Exact => Some(exact_evidence(call, &through).await?),
-            };
-        }
-        Ok(Poll::Ready(RowChangeResponse::Page(page)))
-    }
-
-    async fn wait_for_changes(&self, call: &AdapterReadCall<D>, _: &ChangesRequest, observed: u64) -> Outcome<()> {
-        call.adapter()
-            .adapter_wait_applied(observed, &call.cancellation).await.map_err(|error| refusal_of(&error))
-    }
-}
-
-pub(crate) struct AdmittedChanges<D: AdapterAttachment> {
-    pub(crate) call: AdapterReadCall<D>,
-    pub(crate) route: Arc<dyn AdapterChangesRoute<D>>,
-    /// A pool member answers no subscribing poll.
-    pub(crate) pool: bool,
-}
-
-#[async_trait::async_trait]
-impl<D: AdapterAttachment> ChangesBackend for AdmittedChanges<D> {
-    fn monotonic(&self) -> &dyn rtdb_effects::Monotonic { self.call.monotonic.as_ref() }
-
-    async fn changes(&self, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll> {
-        if self.pool && request.wait_millis != 0 {
-            return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "subscribe".into() }));
-        }
-        self.call.bound_scope().await?;
-        let page = self.route.changes(&self.call, request, wait).await;
-        let snapshot = self.call.monotonic.now();
-        self.call.bound_scope_after_snapshot(snapshot).await?;
-        page
-    }
-
-    async fn wait_for_changes(&self, request: &ChangesRequest, observed: u64) -> Outcome<()> {
-        let waited = self.route.wait_for_changes(&self.call, request, observed).await;
-        self.call.bound_scope().await?;
-        waited
-    }
-}
-
-pub(crate) struct AdmittedHandoff<D: AdapterAttachment> {
-    pub(crate) call: AdapterWriteCall<D>,
-    pub(crate) route: Arc<dyn AdapterHandoffRoute<D>>,
-}
-
-#[async_trait::async_trait]
-impl<D: AdapterAttachment> HandoffBackend for AdmittedHandoff<D> {
-    async fn handoff(&self, request: HandoffRequest) -> Outcome<(WriterEpoch, proto::Handoff)> {
-        self.call.bound_scope().await?;
-        self.route.handoff(&self.call, request).await
-    }
-}
-
-pub(crate) struct AdmittedSubmit<D: AdapterAttachment> {
-    pub(crate) call: AdapterWriteCall<D>,
-    pub(crate) route: Arc<dyn AdapterSubmitRoute<D>>,
-    pub(crate) binding: Outcome<WriterBinding>,
-}
-
-#[async_trait::async_trait]
-impl<D: AdapterAttachment> SubmitBackend for AdmittedSubmit<D> {
-    fn bind_writer(&self) -> Outcome<WriterBinding> {
-        self.binding.clone()
-    }
-
-    async fn submit(
-        &self,
-        writer: WriterBinding,
-        request: SubmitRequest,
-        wire_bytes: usize,
-    ) -> Outcome<SubmitResult> {
-        self.call.bound_scope().await?;
-        self.route.submit(&self.call, writer, request, wire_bytes).await
-    }
-}
-
-pub type AdapterReadCall<D> = AdapterCall<ReadAttachment<D>>;
-pub type AdapterWriteCall<D> = AdapterCall<Arc<D>>;
-
-pub struct AdapterCall<A> {
-    pub(crate) monotonic: Arc<dyn rtdb_effects::Monotonic>,
-    wall: Arc<dyn WallClock>,
-    database: A,
-    pub principal: Arc<Principal>,
-    pub cancellation: CancellationToken,
-    /// The writer epoch the call is bound to; `None` for a call under the database's own
-    /// authority.
-    pub writer_epoch: Option<u64>,
-}
-
-pub enum ReadAttachment<D> {
-    Catalog(Arc<D>),
-    Reader(Arc<dyn AdapterAttachment>),
-}
-
-impl<D> Clone for ReadAttachment<D> {
-    fn clone(&self) -> Self {
-        match self {
-            Self::Catalog(database) => Self::Catalog(Arc::clone(database)),
-            Self::Reader(database) => Self::Reader(Arc::clone(database)),
-        }
-    }
-}
-
-impl<D: AdapterAttachment> Deref for ReadAttachment<D> {
-    type Target = dyn AdapterAttachment;
-    fn deref(&self) -> &Self::Target {
-        match self {
-            Self::Catalog(database) => database.as_ref(),
-            Self::Reader(database) => database.as_ref(),
-        }
-    }
-}
-
-impl<D> ReadAttachment<D> {
-    /// The catalog attachment a read runs on, which each delivered reply re-checks; a pool reader has none.
-    pub(crate) fn catalog(&self) -> Option<&Arc<D>> {
-        match self {
-            Self::Catalog(database) => Some(database),
-            Self::Reader(_) => None,
-        }
-    }
-}
-
-impl<D: AdapterLifecycleAttachment> AdapterWriteCall<D> {
-    fn lifecycle(&self) -> &dyn AdapterLifecycle { self.database.lifecycle() }
-}
-
-impl AdapterCall<()> {
-    /// A call not yet bound to a database.
-    pub(crate) fn unbound(
-        monotonic: Arc<dyn rtdb_effects::Monotonic>, wall: Arc<dyn WallClock>, principal: Arc<Principal>,
-        cancellation: CancellationToken, writer_epoch: Option<u64>,
-    ) -> Self {
-        Self { monotonic, wall, database: (), principal, cancellation, writer_epoch }
-    }
-
-    pub(crate) fn bind<A>(self, database: A, needed: Right) -> rtdb_value::error::Result<AdapterCall<A>>
-    where
-        A: Deref,
-        A::Target: AdapterAttachment,
-    {
-        let Self { monotonic, wall, database: (), principal, cancellation, writer_epoch } = self;
-        if let Some(capability) = principal.capability() {
-            let now = wall.now();
-            capability.check(now)?;
-            if !capability.rights().contains(needed) {
-                return Err(Anomaly::new(
-                    rtdb_value::error::AnomalyCategory::Forbidden,
-                    "rtdb.auth/capability",
-                    "The capability does not grant the required right",
-                ));
-            }
-            // A feed-key interval binds to the database the request names: its birth feed key must lie inside it.
-            let covered = match capability.coverage() {
-                Coverage::Pool => true,
-                Coverage::Database { id, .. } => *id == database.database_id(),
-                Coverage::KeyRanges { ranges } => {
-                    database.feed_key().is_some_and(|key| ranges.iter().any(|range| range.contains(key)))
-                }
-            };
-            if !covered {
-                return Err(Anomaly::new(
-                    rtdb_value::error::AnomalyCategory::Forbidden,
-                    "rtdb.auth/capability",
-                    "The capability does not cover this database",
-                ));
-            }
-        }
-        Ok(AdapterCall { monotonic, wall, database, principal, cancellation, writer_epoch })
-    }
-}
-
-impl<A> AdapterCall<A>
-where
-    A: Deref + Sync,
-    A::Target: AdapterAttachment,
-{
-    pub fn database_id(&self) -> DatabaseId { DatabaseId(self.database.database_id()) }
-
-    /// The attachment the call is bound to.
-    pub(crate) fn attachment(&self) -> &A { &self.database }
-
-    fn adapter(&self) -> &dyn Adapter { self.database.adapter() }
-
-    /// Admits a typed read, guard or change feed that selects every place of a table (`every`): only a call bound to
-    /// the database's writer epoch reads, guards or follows every place. [`Self::bound_scope`] checks the bound epoch
-    /// is current before the route runs, and a submit bound to an epoch other than its writer's is refused `Fenced`;
-    /// anyone else is refused `Unauthorized`.
-    fn admit_every_place(&self, every: bool) -> Outcome<()> {
-        if every && self.writer_epoch.is_none() {
-            return Err(Reason::Unauthorized(proto::Empty {}));
-        }
-        Ok(())
-    }
-
-    /// Checks the current scope and reader authority (writer epoch lease and capability or configured credentials).
-    pub(crate) async fn bound_scope(&self) -> Outcome<()> {
-        if let Some(epoch) = self.writer_epoch {
-            self.adapter()
-                .adapter_scope(epoch, self.principal.capability().map(|cap| cap.pool().as_str()))
-                .await
-                .map_err(|error| refusal_of(&error))?;
-        }
-        let now = self.wall.now();
-        self.principal
-            .revalidate(rtdb_value::timestamp::Timestamp(now.as_micros()))
-            .await
-            .map_err(|error| refusal_of(&error))?;
-        if let Some(capability) = self.principal.capability() {
-            capability.check(now).map_err(|error| refusal_of(&error))?;
-        }
-        Ok(())
-    }
-
-    pub(crate) async fn bound_scope_after_snapshot(&self, snapshot: rtdb_effects::Tick) -> Outcome<()> {
-        // The scope check can use a segment head lease. Its linearization point follows the captured data.
-        assert!(snapshot <= self.monotonic.now(), "the data snapshot precedes the final scope check");
-        self.bound_scope().await
-    }
-}
-
-pub struct AdapterRead {
-    pub chunks: ReadStream,
-    pub delivery: Arc<dyn AdapterReadDelivery>,
-}
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-
     use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport};
-    use rtdb_session::feeds::{AdapterChanges, AdapterChangesRequest, AdapterReadEvidence, AdapterReader, AdapterRows};
-
     use rtdb_budget::memory::MemoryBudget;
 
     use super::*;
@@ -875,191 +689,21 @@ mod tests {
         }
     }
 
-    /// A database whose writer scope a test revokes.
-    #[derive(Debug, Default)]
-    struct Scoped {
-        revoked: AtomicBool,
-    }
-
-    impl Scoped {
-        fn revoke(&self) { self.revoked.store(true, Ordering::SeqCst); }
-    }
-
-    #[async_trait::async_trait]
-    impl AdapterReader for Scoped {
-        async fn adapter_read(
-            &self, _: Vec<rtdb_tx::typed::query::Query>, _: Option<u64>, _: AdapterReadEvidence, _: &CancellationToken,
-        ) -> rtdb_value::error::Result<(AdapterRows, Arc<dyn AdapterReadDelivery>)> {
-            unreachable!()
-        }
-
-        async fn adapter_changes(&self, _: AdapterChangesRequest, _: &CancellationToken) -> rtdb_value::error::Result<AdapterChanges> {
-            unreachable!()
-        }
-
-        async fn adapter_definition(
-            &self, _: &rtdb_tx::typed::model::TableName, _: &CancellationToken,
-        ) -> rtdb_value::error::Result<rtdb_tx::typed::model::Defined> {
-            unreachable!()
-        }
-
-        async fn adapter_wait_applied(&self, _: u64, _: &CancellationToken) -> rtdb_value::error::Result<()> {
-            unreachable!()
-        }
-    }
-
-    #[async_trait::async_trait]
-    impl Adapter for Scoped {
-        async fn adapter_writer(&self, _: &CancellationToken) -> rtdb_value::error::Result<rtdb_tx::adapter_request::AdapterWriter> {
-            unreachable!()
-        }
-
-        async fn adapter_submit(
-            &self, _: u64, _: [u8; 32], _: rtdb_tx::adapter_request::Submit, _: rtdb_tx::adapter_request::SubmitSeal,
-            _: Option<rtdb_tx::adapter_request::SubmitGrant>, _: &CancellationToken,
-        ) -> rtdb_value::error::Result<(rtdb_tx::adapter_request::AdapterReceipt, Option<rtdb_log::writer_seal::WriterSeal>)> {
-            unreachable!()
-        }
-
-        async fn adapter_handoff(&self, _: Option<u64>, _: &CancellationToken) -> rtdb_value::error::Result<rtdb_tx::adapter_request::AdapterHandoff> {
-            unreachable!()
-        }
-
-        async fn adapter_tip_seal(&self, _: &CancellationToken) -> rtdb_value::error::Result<Option<rtdb_log::writer_seal::WriterSeal>> {
-            Ok(None)
-        }
-
-        async fn adapter_exact_seal(&self, _: u64, _: &CancellationToken) -> rtdb_value::error::Result<Option<rtdb_log::writer_seal::WriterSeal>> {
-            Ok(None)
-        }
-
-        async fn adapter_scope(&self, _: u64, _: Option<&str>) -> rtdb_value::error::Result<()> {
-            if self.revoked.load(Ordering::SeqCst) {
-                return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Forbidden, "rtdb.test/revoked", "The writer scope was revoked"));
-            }
-            Ok(())
-        }
-    }
-
-    impl AdapterAttachment for Scoped {
-        fn database_id(&self) -> [u8; 16] { [9; 16] }
-        fn adapter(&self) -> &dyn Adapter { self }
-        fn feed_key(&self) -> Option<&[u8]> { Some(&[9; 16]) }
-    }
-
-    async fn call<A>(database: A) -> AdapterCall<A> {
+    async fn call(writer_epoch: Option<u64>) -> Call<()> {
         let auth = Authenticator::open(
             AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), Arc::new(NoHttp),
         ).await.unwrap();
-        AdapterCall {
-            monotonic: rtdb_effects::system::monotonic(),
-            wall: rtdb_effects::system::wall(),
-            database,
-            principal: auth.authenticate_trusted("client").unwrap(),
-            cancellation: CancellationToken::new(),
-            writer_epoch: Some(1),
-        }
-    }
-
-    /// A change route whose page is captured before the reader's authority is revoked.
-    #[derive(Debug)]
-    struct RevokedAfterSnapshot(Arc<Scoped>);
-
-    #[async_trait::async_trait]
-    impl AdapterChangesRoute<Scoped> for RevokedAfterSnapshot {
-        async fn changes(&self, _: &AdapterReadCall<Scoped>, request: &ChangesRequest, _: Wait) -> Outcome<ChangePoll> {
-            self.0.revoke();
-            Ok(Poll::Ready(RowChangeResponse::Page(proto::RowChangePage { after: request.after, ..Default::default() })))
-        }
-
-        async fn wait_for_changes(&self, _: &AdapterReadCall<Scoped>, _: &ChangesRequest, _: u64) -> Outcome<()> {
-            unreachable!()
-        }
-    }
-
-    #[tokio::test]
-    async fn a_typed_change_page_whose_scope_is_revoked_after_its_snapshot_is_not_delivered() {
-        let scoped = Arc::new(Scoped::default());
-        let changes = AdmittedChanges {
-            call: call(ReadAttachment::Catalog(Arc::clone(&scoped))).await,
-            route: Arc::new(RevokedAfterSnapshot(Arc::clone(&scoped))),
-            pool: false,
-        };
-        assert!(changes.changes(&ChangesRequest::default(), Wait::Immediate).await.is_err());
-    }
-
-    /// A submit route that counts the submits dispatched to it.
-    #[derive(Debug, Default)]
-    struct CountedSubmit(AtomicUsize);
-
-    #[async_trait::async_trait]
-    impl AdapterSubmitRoute<Scoped> for CountedSubmit {
-        async fn bind_writer(&self, _: &AdapterWriteCall<Scoped>) -> Outcome<WriterBinding> {
-            unreachable!()
-        }
-
-        async fn submit(&self, _: &AdapterWriteCall<Scoped>, _: WriterBinding, _: SubmitRequest, _: usize) -> Outcome<SubmitResult> {
-            self.0.fetch_add(1, Ordering::SeqCst);
-            Err(Reason::Unavailable(proto::Empty {}))
-        }
-    }
-
-    fn erase() -> SubmitRequest {
-        SubmitRequest {
-            database_id: DatabaseId([9; 16]).to_wire(),
-            mutations: vec![proto::Mutation {
-                op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
-                    units: vec![bytes::Bytes::from_static(b"subject")],
-                    permit_digest: bytes::Bytes::from_static(&[7; 32]),
-                    hold: None,
-                })),
-            }],
-            ..Default::default()
-        }
-    }
-
-    #[tokio::test]
-    async fn a_typed_erase_without_writer_scope_is_refused_before_dispatch() {
-        let scoped = Arc::new(Scoped::default());
-        let route = Arc::new(CountedSubmit::default());
-        let writer = WriterBinding {
-            database: DatabaseId([9; 16]),
-            db_log: rtdb_budget::kernel::DatabaseId([0; 32]),
-            epoch: WriterEpoch(1),
-        };
-        let submit = AdmittedSubmit { call: call(Arc::clone(&scoped)).await, route: route.clone(), binding: Ok(writer) };
-        scoped.revoke();
-        assert!(submit.submit(writer, erase(), 0).await.is_err());
-        assert_eq!(route.0.load(Ordering::SeqCst), 0);
-    }
-
-    /// An erase-status route that counts the requests dispatched to it.
-    #[derive(Debug, Default)]
-    struct CountedEraseStatus(AtomicUsize);
-
-    #[async_trait::async_trait]
-    impl AdapterEraseRoute<Scoped> for CountedEraseStatus {
-        async fn erase_status(&self, _: &AdapterWriteCall<Scoped>, _: proto::EraseStatusRequest) -> Outcome<EraseStatus> {
-            self.0.fetch_add(1, Ordering::SeqCst);
-            Err(Reason::Unavailable(proto::Empty {}))
-        }
-    }
-
-    #[tokio::test]
-    async fn an_erase_status_without_writer_scope_is_refused_before_dispatch() {
-        let scoped = Arc::new(Scoped::default());
-        let route = Arc::new(CountedEraseStatus::default());
-        let status = AdmittedErase { call: call(Arc::clone(&scoped)).await, route: route.clone() };
-        scoped.revoke();
-        assert!(status.erase_status(proto::EraseStatusRequest::default()).await.is_err());
-        assert_eq!(route.0.load(Ordering::SeqCst), 0);
+        Call::unbound(
+            rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), auth.authenticate_trusted("client").unwrap(),
+            CancellationToken::new(), writer_epoch,
+        )
     }
 
     #[tokio::test]
     async fn only_a_call_bound_to_the_writer_epoch_reads_guards_or_follows_every_place() {
-        let bound = call(Arc::new(Scoped::default())).await;
+        let bound = call(Some(1)).await;
         assert!(bound.admit_every_place(true).is_ok());
-        let unbound = AdapterCall { writer_epoch: None, ..call(Arc::new(Scoped::default())).await };
+        let unbound = call(None).await;
         assert!(matches!(unbound.admit_every_place(true), Err(Reason::Unauthorized(_))));
         assert!(unbound.admit_every_place(false).is_ok(), "named places need no writer epoch");
         let every = proto::Selection::default();
@@ -1106,6 +750,6 @@ mod tests {
         assert_eq!((receipt.surfaces[0].deleted_count, receipt.surfaces[2].punctured_count), (3, 4));
         assert_eq!(receipt.databases, vec![bytes::Bytes::copy_from_slice(root.as_bytes()), bytes::Bytes::copy_from_slice(child.as_bytes())]);
         assert_eq!((receipt.key_posture.len(), receipt.audit.len(), receipt.held), (32, 32, 0));
-        assert!(receipt.seal.is_empty(), "the receipt is sealed by the route, under the call's pool signer");
+        assert!(receipt.seal.is_empty(), "the receipt is sealed by the writer call, under its pool signer");
     }
 }

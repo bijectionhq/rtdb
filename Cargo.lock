@@ -4411,7 +4411,6 @@ dependencies = [
  "rtdb-cell",
  "rtdb-cell-api",
  "rtdb-effects",
- "rtdb-log",
  "rtdb-session",
  "rtdb-tx",
  "rtdb-value",

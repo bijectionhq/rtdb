@@ -4,13 +4,12 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_cell::AdapterLifecycle as _;
 use rtdb_cell::database_handle::held_read::HeldRead;
 use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_cell::database_handle::read_progress::InflightBasis;
 use rtdb_cell::database_handle::read_selector::ReadSelector;
 use rtdb_cell::database_handle::{AttachmentHealth, DatabaseHandle};
-use rtdb_session::feeds::{AdapterReader as _, ChangeImages, ChangeKind, ChangeOrder, Changes};
+use rtdb_session::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::serving::Attachment;
 use rtdb_session::{Adapter as _, ServingScope};
 use rtdb_value::coord::{Cut as Basis, TimedCut as Cut};

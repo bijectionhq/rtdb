@@ -266,13 +266,9 @@ impl ServerDriver {
                     cancellation.child_token(), maximum_concurrent_calls,
                 );
                 let data = rtdb_data_api::DataService::new(node.clone(), rtdb_data_api::DataRoutes {
-                    handoff: Arc::new(match config.adapter_handoff.clone() {
-                        Some(hook) => rtdb_data_api::NodeHandoff::default().with_adapter_handoff(hook),
-                        None => rtdb_data_api::NodeHandoff::default(),
-                    }),
+                    successor: config.adapter_handoff.clone(),
                     heads: config.adapter_heads.clone(),
                     ingress: adapter_ingress,
-                    ..rtdb_data_api::DataRoutes::node()
                 });
                 let cell = rtdb_cell_api::CellService::new(
                     rtdb_cell_api::CellRoutes { lifecycle: config.adapter_lifecycle.clone(), heads: config.adapter_heads.clone() },

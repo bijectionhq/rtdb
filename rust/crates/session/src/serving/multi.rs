@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration}
 use async_trait::async_trait;
 use crate::connection::Writer;
 use crate::feeds::{
-    AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, MultiFollowerProgress,
+    ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, MultiFollowerProgress,
     StreamFeed, change_page, merged_change_page,
 };
 use rtdb_cell::database_handle::transaction::OrderedReceipt;
@@ -27,8 +27,7 @@ use tokio_util::sync::CancellationToken;
 use work_gate::{GateEntry, WritePermit, WriterWorkGate, closing_anomaly};
 
 use rtdb_cell::database_handle::read_progress::AppliedProgress;
-use rtdb_cell::AdapterLifecycle;
-use crate::{Adapter, AdmittedQuery, ServingScope, cut};
+use crate::{AdmittedQuery, ServingScope, cut};
 use rtdb_cell::database_handle::{held_read::HeldRead, read_capture::DatabaseRead};
 
 
@@ -444,6 +443,28 @@ pub struct LifecyclePort<'a>(&'a Attachment);
 #[derive(Clone, Copy)]
 pub struct HealthPort<'a>(&'a Attachment);
 
+/// The adapter's lifecycle verbs on one catalog attachment: feed holds, pin release and erase status. Only a catalog
+/// attachment hands one out (`crate::node_runtime::Database::adapter_lifecycle`); a pool reader has none.
+pub struct AdapterLifecyclePort<'a>(pub(crate) &'a Attachment);
+
+impl AdapterLifecyclePort<'_> {
+    /// The adapter's feed hold: a pin of the database's history from the batch at `after` until `until`.
+    pub async fn hold_feed(&self, name: String, after: u64, until: Timestamp, cancellation: &CancellationToken) -> Result<rtdb_value::coord::TimedCut> {
+        self.0.hold_feed(name, after, until, cancellation).await
+    }
+
+    /// Release a feed pin by its scoped name. Releasing an absent pin succeeds.
+    pub async fn release_pin(&self, name: String, cancellation: &CancellationToken) -> Result<()> {
+        self.0.release_pin(name, cancellation).await
+    }
+
+    /// The state of the erase the batch at `position` recorded; a position not yet applied is refused not found.
+    /// The held-copy count is read from the erase's own batch.
+    pub async fn erase_status(&self, position: u64, cancellation: &CancellationToken) -> Result<rtdb_cell::ErasureState> {
+        self.0.erase_status(position, cancellation).await
+    }
+}
+
 impl QueryPort<'_> {
     pub async fn current_head(&self, cancellation: &CancellationToken) -> Result<CapturedHead> {
         self.0.serve(async {
@@ -649,9 +670,12 @@ impl FeedPort<'_> {
     }
 }
 
-#[async_trait]
-impl AdapterReader for Attachment {
-    async fn adapter_read(
+/// The adapter's typed reads of this attachment's database: its queries at the head or at an applied position, the
+/// row changes after a feed cursor, a table's definition, and the wait for a later applied position.
+impl Attachment {
+    /// The adapter's typed queries at the head or at an applied position, with the plaintext view that fences their
+    /// delivery.
+    pub async fn adapter_read(
         &self, queries: Vec<rtdb_tx::typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, cancellation: &CancellationToken,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         use crate::feeds::{AdapterReadEvidence::{self, Digest, Exact}, read_typed_at};
@@ -683,7 +707,9 @@ impl AdapterReader for Attachment {
         }).await
     }
 
-    async fn adapter_changes(
+    /// The typed row changes of the selected tables after a feed cursor, or the marker of the restore the cursor sits
+    /// in.
+    pub async fn adapter_changes(
         &self, request: crate::feeds::AdapterChangesRequest, _cancellation: &CancellationToken,
     ) -> Result<crate::feeds::AdapterChanges> {
         self.serve(async {
@@ -692,7 +718,8 @@ impl AdapterReader for Attachment {
         }).await
     }
 
-    async fn adapter_definition(
+    /// The definition of a typed table at the head; an undefined table is refused `UNKNOWN_TABLE`.
+    pub async fn adapter_definition(
         &self, table: &rtdb_tx::typed::model::TableName, _cancellation: &CancellationToken,
     ) -> Result<rtdb_tx::typed::model::Defined> {
         self.serve(async {
@@ -701,7 +728,8 @@ impl AdapterReader for Attachment {
         }).await
     }
 
-    async fn adapter_wait_applied(&self, observed: u64, cancellation: &CancellationToken) -> Result<()> {
+    /// Waits until this database applies a position above `observed`, including one applied before the call.
+    pub async fn adapter_wait_applied(&self, observed: u64, cancellation: &CancellationToken) -> Result<()> {
         cancellation.run_until_cancelled(async {
             let mut applied = self.handle.watch_applied().await;
             loop {
@@ -713,19 +741,21 @@ impl AdapterReader for Attachment {
     }
 }
 
-impl crate::AdapterAttachment for Attachment {
-    fn database_id(&self) -> [u8; 16] { self.database_id }
-    fn adapter(&self) -> &dyn Adapter { self }
-    fn feed_key(&self) -> Option<&[u8]> { self.capability_scope.as_ref().map(|(_, key)| key.as_slice()) }
-}
+/// The byte-table adapter's exchange with this attachment's database: the writer an exchange binds, and submits and
+/// handoffs under the writer epoch it bound.
+impl Attachment {
+    /// The database's immutable birth feed key, when this attachment knows it: a capability whose coverage is feed-key
+    /// ranges admits the database only when the ranges contain it.
+    pub fn feed_key(&self) -> Option<&[u8]> { self.capability_scope.as_ref().map(|(_, key)| key.as_slice()) }
 
-#[async_trait]
-impl Adapter for Attachment {
-    async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_tx::adapter_request::AdapterWriter> {
+    /// The writer an adapter exchange binds: the log and writer epoch this database appends under.
+    pub async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_tx::adapter_request::AdapterWriter> {
         self.serve(async { self.handle.adapter_writer().await }).await
     }
 
-    async fn adapter_submit(
+    /// The adapter's submit, under the writer epoch its exchange bound. An Exact request returns the original seal of
+    /// its batch.
+    pub async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter_request::Submit, seal: rtdb_tx::adapter_request::SubmitSeal,
         grant: Option<rtdb_tx::adapter_request::SubmitGrant>, cancellation: &CancellationToken,
     ) -> Result<(rtdb_tx::adapter_request::AdapterReceipt, Option<rtdb_log::writer_seal::WriterSeal>)> {
@@ -735,39 +765,46 @@ impl Adapter for Attachment {
         }).await
     }
 
-    async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_tx::adapter_request::AdapterHandoff> {
+    /// The adapter's handoff of the writer epoch from `from_epoch`.
+    pub async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_tx::adapter_request::AdapterHandoff> {
         self.serve(async { self.handle.adapter_handoff(from_epoch).await }).await
     }
 
-    async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
+    /// The writer's seal of its committed tip, with its segment's genesis; `None` where this node does not write the
+    /// database.
+    pub async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
         self.serve(async {
             cancellation.run_until_cancelled(async { self.handle.adapter_tip_seal().await })
                 .await.ok_or_else(interrupted)?
         }).await
     }
 
-    async fn adapter_exact_seal(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
+    /// The exact seal of the batch holding `position`, from the writer, keepers or retained evidence. A position
+    /// without a committed frame is refused `CUT_UNSEALABLE`.
+    pub async fn adapter_exact_seal(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
         self.serve(async {
             cancellation.run_until_cancelled(self.handle.adapter_exact_seal(position)).await.ok_or_else(interrupted)?
         }).await
     }
 
-    async fn adapter_scope(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
+    /// Checks the exact writer epoch, reporting scope changes and suspensions before serving the call.
+    pub async fn adapter_scope(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
         self.handle.adapter_scope(writer_epoch, pool).await
     }
 }
 
-#[async_trait]
-impl AdapterLifecycle for Attachment {
-    async fn hold_feed(&self, name: String, after: u64, until: Timestamp, _cancellation: &CancellationToken) -> Result<rtdb_value::coord::TimedCut> {
+/// The adapter's lifecycle verbs on this attachment's database, served only through a catalog attachment's
+/// [`AdapterLifecyclePort`] (`crate::node_runtime::Database::adapter_lifecycle`), never on a pool reader.
+impl Attachment {
+    pub(crate) async fn hold_feed(&self, name: String, after: u64, until: Timestamp, _cancellation: &CancellationToken) -> Result<rtdb_value::coord::TimedCut> {
         self.serve(async { self.handle.hold_feed(&name, after, until).await }).await
     }
 
-    async fn release_pin(&self, name: String, _cancellation: &CancellationToken) -> Result<()> {
+    pub(crate) async fn release_pin(&self, name: String, _cancellation: &CancellationToken) -> Result<()> {
         self.serve(async { self.maintenance().release_pin(&name).await }).await
     }
 
-    async fn erase_status(&self, position: u64, _cancellation: &CancellationToken) -> Result<rtdb_cell::ErasureState> {
+    pub(crate) async fn erase_status(&self, position: u64, _cancellation: &CancellationToken) -> Result<rtdb_cell::ErasureState> {
         self.serve(async {
             let head = self.current_head().await?;
             let current = head.cut();

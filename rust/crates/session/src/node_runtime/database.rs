@@ -63,6 +63,9 @@ impl Database {
     pub(crate) fn placement_token(&self) -> &Arc<PlacementToken> { &self.placement_token }
     pub fn serving(&self) -> &Attachment { self.serving.as_ref() }
 
+    /// The adapter's lifecycle verbs (feed holds, pin release, erase status): only a catalog attachment serves them.
+    pub fn adapter_lifecycle(&self) -> crate::serving::AdapterLifecyclePort<'_> { crate::serving::AdapterLifecyclePort(self.serving()) }
+
     pub fn wire_database_id(&self) -> uuid::Uuid { uuid::Uuid::from_bytes(self.serving.database_id()) }
 
     pub fn read_tokens(&self) -> rtdb_cell::database_handle::read_tokens::ReadTokens { self.serving.read_tokens() }
@@ -103,24 +106,6 @@ impl LocalAttachment for Database {
 
 impl ServingAttachment for Database {
     fn serving(&self) -> &Attachment { Database::serving(self) }
-}
-
-impl crate::AdapterAttachment for Database {
-    fn database_id(&self) -> [u8; 16] { self.database_id() }
-
-    fn adapter(&self) -> &dyn crate::Adapter {
-        self.serving()
-    }
-
-    fn feed_key(&self) -> Option<&[u8]> {
-        crate::AdapterAttachment::feed_key(self.serving())
-    }
-}
-
-impl crate::AdapterLifecycleAttachment for Database {
-    fn lifecycle(&self) -> &dyn rtdb_cell::AdapterLifecycle {
-        self.serving()
-    }
 }
 
 /// SQL resolution of a session's write on this database (`crate::connection::placed_write`).

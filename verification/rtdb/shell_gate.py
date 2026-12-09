@@ -4678,12 +4678,12 @@ class ShellTests(unittest.TestCase):
     def test_adapter_erase_cannot_bypass_lifecycle_admission(self):
         self.check_rejected_replacements(
             "view-cache", "adapter erase requires the lifecycle role before calling it",
-            "let state = call.lifecycle()", ("let state = call.database",),
+            "let state = self.lifecycle()", ("let state = self.attachment()",),
         )
         self.check_rejected_replacements(
             "view-cache", "a typed erase is submitted only through an attachment with the lifecycle role",
-            "impl<D: AdapterLifecycleAttachment> AdapterSubmitRoute<D> for NodeSubmit",
-            ("impl<D: AdapterAttachment> AdapterSubmitRoute<D> for NodeSubmit",),
+            "pub(crate) struct Submitting {\n    pub(crate) call: WriteCall,",
+            ("pub(crate) struct Submitting {\n    pub(crate) call: ReadCall,",),
         )
         self.check_rejected_replacements(
             "seal-evidence", "erase records carry the writer seal type",
@@ -4696,8 +4696,18 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "view-cache", "only a catalog write call can obtain the required lifecycle port",
-            "impl<D: AdapterLifecycleAttachment> AdapterWriteCall<D>",
-            ("impl<D: AdapterLifecycleAttachment> AdapterReadCall<D>",),
+            "impl WriteCall {\n    /// The adapter's lifecycle verbs: only a catalog write call obtains them.\n    fn lifecycle",
+            ("impl ReadCall {\n    /// The adapter's lifecycle verbs: only a catalog write call obtains them.\n    fn lifecycle",),
+        )
+        self.check_rejected_replacements(
+            "view-cache", "only the session crate constructs the adapter lifecycle port, and the attachment's lifecycle verbs stay crate-private",
+            "pub struct AdapterLifecyclePort<'a>(pub(crate) &'a Attachment);",
+            ("pub struct AdapterLifecyclePort<'a>(pub &'a Attachment);",),
+        )
+        self.check_rejected_replacements(
+            "view-cache", "only the session crate constructs the adapter lifecycle port, and the attachment's lifecycle verbs stay crate-private",
+            "    pub(crate) async fn erase_status(&self,",
+            ("    pub async fn erase_status(&self,",),
         )
 
     def test_statement_result_delivery_cannot_switch_query_cursors(self):
@@ -4766,7 +4776,7 @@ class ShellTests(unittest.TestCase):
         law = "the adapter change feed re-checks scope and reader authority after the snapshot, before delivery"
         self.check_rejected_replacements(
             "change-feed", law,
-            "self.call.bound_scope_after_snapshot(snapshot).await?;",
+            "self.bound_scope_after_snapshot(snapshot).await?;",
             ("",),
         )
         self.check_rejected_replacements(
@@ -5938,14 +5948,14 @@ class ShellTests(unittest.TestCase):
              "let snapshot = reading.monotonic.now();\n                        reading.bound_scope_after_snapshot(snapshot).await?;",
              "reading.bound_scope().await?;"),
             ("changes check the writer scope before polling and after capturing the page",
-             "let snapshot = self.call.monotonic.now();\n        self.call.bound_scope_after_snapshot(snapshot).await?;",
+             "let snapshot = self.monotonic.now();\n        self.bound_scope_after_snapshot(snapshot).await?;",
              ""),
             ("erases check the writer scope before dispatch",
-             "self.call.bound_scope().await?;\n        self.route.erase_status(&self.call, request).await",
-             "self.route.erase_status(&self.call, request).await"),
+             "self.bound_scope().await?;\n        self.erase_status_bound(request).await",
+             "self.erase_status_bound(request).await"),
             ("typed erases check the writer scope before dispatch",
-             "self.call.bound_scope().await?;\n        self.route.submit(&self.call, writer, request, wire_bytes).await",
-             "self.route.submit(&self.call, writer, request, wire_bytes).await"),
+             "self.call.bound_scope().await?;\n        self.call.submit_bound(writer, request, wire_bytes).await",
+             "self.call.submit_bound(writer, request, wire_bytes).await"),
             ("erase tallies may pass but puts are commits",
              "| Effect::CountGroup { .. } => false,",
              "=> false,\n            Effect::CountGroup { .. } => true,"),
@@ -6133,12 +6143,12 @@ class ShellTests(unittest.TestCase):
             ("suspension", "reads check the writer scope after capturing each chunk",
              "reading.bound_scope_after_snapshot(snapshot).await?;", ""),
             ("suspension", "changes check the writer scope before polling and after capturing the page",
-             "let page = self.route.changes(&self.call, request, wait).await;\n"
-             "        let snapshot = self.call.monotonic.now();\n"
-             "        self.call.bound_scope_after_snapshot(snapshot).await?;",
-             "let snapshot = self.call.monotonic.now();\n"
-             "        self.call.bound_scope_after_snapshot(snapshot).await?;\n"
-             "        let page = self.route.changes(&self.call, request, wait).await;"),
+             "let page = self.poll_changes(request, wait).await;\n"
+             "        let snapshot = self.monotonic.now();\n"
+             "        self.bound_scope_after_snapshot(snapshot).await?;",
+             "let snapshot = self.monotonic.now();\n"
+             "        self.bound_scope_after_snapshot(snapshot).await?;\n"
+             "        let page = self.poll_changes(request, wait).await;"),
             ("suspension", "writer scope is checked against the held admission and the live writer seat",
              "let admission = self.seat.admission.suspension;",
              "let admission = WriterAdmission::Serving { retired_through: 0 };"),

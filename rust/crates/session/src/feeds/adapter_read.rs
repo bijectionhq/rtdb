@@ -339,25 +339,6 @@ pub enum AdapterReadEvidence {
     Exact,
 }
 
-#[async_trait]
-pub trait AdapterReader: Send + Sync {
-    /// The adapter's typed queries at the head or at an applied position, with the plaintext view that fences their
-    /// delivery.
-    async fn adapter_read(
-        &self, queries: Vec<Query>, at: Option<u64>, evidence: AdapterReadEvidence, cancellation: &CancellationToken,
-    ) -> Result<(AdapterRows, Arc<dyn AdapterReadDelivery>)>;
-
-    /// The typed row changes of the selected tables after a feed cursor, or the marker of the restore the cursor sits
-    /// in.
-    async fn adapter_changes(&self, request: AdapterChangesRequest, cancellation: &CancellationToken) -> Result<AdapterChanges>;
-
-    /// The definition of a typed table at the head; an undefined table is refused `UNKNOWN_TABLE`.
-    async fn adapter_definition(&self, table: &TableName, cancellation: &CancellationToken) -> Result<Defined>;
-
-    /// Waits until this database applies a position above `observed`, including one applied before the call.
-    async fn adapter_wait_applied(&self, observed: u64, cancellation: &CancellationToken) -> Result<()>;
-}
-
 /// The session's custody grant for handing one adapter response frame to the transport.
 pub struct AdapterReadGrant(rtdb_cell::database_handle::delivery::DeliveryGrant);
 

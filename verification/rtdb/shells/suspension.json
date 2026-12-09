@@ -138,10 +138,10 @@
         "rust/crates/data-api/src/adapter.rs"
       ],
       "require": {
-        "changes check the writer scope before polling and after capturing the page": "self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s*let\\s+page\\s*=\\s*self\\.route\\.changes\\(&self\\.call,\\s*request,\\s*wait\\)\\.await;\\s*let snapshot = self\\.call\\.monotonic\\.now\\(\\);\\s*self\\.call\\.bound_scope_after_snapshot\\(snapshot\\)\\.await\\?;\\s*page",
+        "changes check the writer scope before polling and after capturing the page": "self\\.bound_scope\\(\\)\\.await\\?;\\s*let\\s+page\\s*=\\s*self\\.poll_changes\\(request,\\s*wait\\)\\.await;\\s*let snapshot = self\\.monotonic\\.now\\(\\);\\s*self\\.bound_scope_after_snapshot\\(snapshot\\)\\.await\\?;\\s*page",
         "the final scope check follows the snapshot": "async fn bound_scope_after_snapshot\\([\\s\\S]*?assert!\\(snapshot <= self\\.monotonic\\.now\\(\\), [^\\n]+\\);\\s*self\\.bound_scope\\(\\)\\.await",
-        "erases check the writer scope before dispatch": "self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s+self\\.route\\.erase_status\\(&self\\.call,\\s+request\\)\\.await",
-        "typed erases check the writer scope before dispatch": "self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s+self\\.route\\.submit\\(&self\\.call,\\s*writer,\\s*request,\\s*wire_bytes\\)\\.await"
+        "erases check the writer scope before dispatch": "impl EraseBackend for WriteCall \\{\\s*async fn erase_status\\(&self, request: proto::EraseStatusRequest\\) -> Outcome<EraseStatus> \\{\\s*self\\.bound_scope\\(\\)\\.await\\?;\\s+self\\.erase_status_bound\\(request\\)\\.await",
+        "typed erases check the writer scope before dispatch": "impl SubmitBackend for Submitting \\{[\\s\\S]*?async fn submit\\([^)]*\\) -> Outcome<SubmitResult> \\{\\s*self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s+self\\.call\\.submit_bound\\(writer,\\s*request,\\s*wire_bytes\\)\\.await"
       }
     },
     {
@@ -258,7 +258,7 @@
         "rust/crates/data-api/src/adapter.rs"
       ],
       "require": {
-        "a capability erases under the write right": "fn\\s+submit_grant\\(principal:\\s+&Principal\\)\\s+->\\s+Option<rtdb_tx::adapter_request::SubmitGrant>\\s+\\{\\s+principal\\.capability\\(\\)\\.map\\(\\|cap\\|\\s+rtdb_tx::adapter_request::SubmitGrant\\s+\\{\\s+expiry:\\s+rtdb_value::timestamp::Timestamp\\(cap\\.expires_at\\(\\)\\.as_micros\\(\\)\\),\\s+erases:\\s+cap\\.rights\\(\\)\\.contains\\(Right::Write\\),\\s+\\}\\)\\s+\\}[\\s\\S]*?\\.adapter_submit\\(writer\\.epoch\\.0,\\s+principal,\\s+submit,\\s+seal,\\s+submit_grant\\(&call\\.principal\\),\\s+&call\\.cancellation\\)"
+        "a capability erases under the write right": "\\.adapter_submit\\(writer\\.epoch\\.0,\\s+principal,\\s+submit,\\s+seal,\\s+submit_grant\\(&self\\.principal\\),\\s+&self\\.cancellation\\)[\\s\\S]*?fn\\s+submit_grant\\(principal:\\s+&Principal\\)\\s+->\\s+Option<rtdb_tx::adapter_request::SubmitGrant>\\s+\\{\\s+principal\\.capability\\(\\)\\.map\\(\\|cap\\|\\s+rtdb_tx::adapter_request::SubmitGrant\\s+\\{\\s+expiry:\\s+rtdb_value::timestamp::Timestamp\\(cap\\.expires_at\\(\\)\\.as_micros\\(\\)\\),\\s+erases:\\s+cap\\.rights\\(\\)\\.contains\\(Right::Write\\),\\s+\\}\\)\\s+\\}"
       }
     },
     {
@@ -307,7 +307,7 @@
         "rust/crates/data-api/src/service.rs"
       ],
       "require": {
-        "reads check the writer scope after capturing each chunk": "reading\\.bound_scope\\(\\)\\.await\\?;\\s*let\\s+read\\s*=\\s*match\\s+route\\.read\\(&reading,\\s*request\\)\\.await[\\s\\S]*?read\\.chunks\\.then\\(move \\|chunk\\| \\{[\\s\\S]*?let snapshot = reading\\.monotonic\\.now\\(\\);\\s*reading\\.bound_scope_after_snapshot\\(snapshot\\)\\.await\\?;\\s*let page = chunk\\?;\\s*\\*published_delivery\\.lock\\(\\)\\.unwrap\\(\\) = Some\\(view\\);",
+        "reads check the writer scope after capturing each chunk": "reading\\.bound_scope\\(\\)\\.await\\?;\\s*let\\s+read\\s*=\\s*match\\s+reading\\.read\\(request\\)\\.await[\\s\\S]*?read\\.chunks\\.then\\(move \\|chunk\\| \\{[\\s\\S]*?let snapshot = reading\\.monotonic\\.now\\(\\);\\s*reading\\.bound_scope_after_snapshot\\(snapshot\\)\\.await\\?;\\s*let page = chunk\\?;\\s*\\*published_delivery\\.lock\\(\\)\\.unwrap\\(\\) = Some\\(view\\);",
         "data directory reads go directly to their evidence route": "async fn sealed_changes\\(&self, request: Request<proto::SealedChangesRequest>\\)[^{]*\\{\\s*let admitted = Admitted::of\\(&request\\)\\?;\\s*read_right\\(&admitted\\)\\?;\\s*let body = request\\.into_inner\\(\\);\\s*let backend = self\\.heads\\(&admitted, body\\.writer_epoch\\)\\?;\\s*Ok\\(Response::new\\(run\\(&admitted, verbs::sealed_changes\\(&backend, body\\)[\\s\\S]*?async fn pending_row_dues\\(&self, request: Request<proto::PendingRowDuesRequest>\\)[^{]*\\{\\s*let admitted = Admitted::of\\(&request\\)\\?;\\s*read_right\\(&admitted\\)\\?;\\s*let body = request\\.into_inner\\(\\);\\s*let backend = self\\.heads\\(&admitted, body\\.writer_epoch\\)\\?;\\s*Ok\\(Response::new\\(run\\(&admitted, verbs::pending_row_dues\\(&backend, body\\)[\\s\\S]*?async fn retained_footprint\\(&self, request: Request<proto::RetainedFootprintRequest>\\)[^{]*\\{\\s*let admitted = Admitted::of\\(&request\\)\\?;\\s*let body = request\\.into_inner\\(\\);\\s*let backend = self\\.heads\\(&admitted, None\\)\\?;\\s*Ok\\(Response::new\\(run\\(&admitted, verbs::retained_footprint\\(&backend, body\\)[\\s\\S]*?async fn logical_census\\(&self, request: Request<proto::LogicalCensusRequest>\\)[^{]*\\{\\s*let admitted = Admitted::of\\(&request\\)\\?;\\s*let body = request\\.into_inner\\(\\);\\s*let backend = self\\.heads\\(&admitted, None\\)\\?;\\s*Ok\\(Response::new\\(run\\(&admitted, verbs::logical_census\\(&backend, body\\)[\\s\\S]*?async fn capabilities\\(&self, request: Request<proto::Empty>\\)[^{]*\\{\\s*Admitted::of\\(&request\\)\\?;\\s*Ok\\(Response::new\\(verbs::capabilities\\(\\)\\)\\)"
       }
     },

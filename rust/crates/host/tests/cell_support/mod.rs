@@ -62,7 +62,7 @@ use rtdb_host::{PlacedOptions, ServerDriver, ServerHandle};
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_format::derived::KindId;
 use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, Receipt, Row, RowEffect, GuardedWrite, Window};
-use rtdb_session::{AdapterAttachment, feeds::AdapterReadEvidence};
+use rtdb_session::feeds::AdapterReadEvidence;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value},
     rtdb_cell::database_handle::read_selector::ReadSelector,
@@ -749,7 +749,7 @@ impl Node {
     pub async fn adapter_read_at_head(&self, db: Db, writer_epoch: u64) -> Result<u64> {
         let name = catalog_name(DatabaseId::from(db.0));
         let database = self.server.node().catalog().database(&name)?;
-        let adapter = database.adapter();
+        let adapter = database.serving();
         adapter.adapter_scope(writer_epoch, Some(&self.pool)).await?;
         let (read, _) = adapter.adapter_read(Vec::new(), None, AdapterReadEvidence::None, &self.cancellation).await?;
         adapter.adapter_scope(writer_epoch, Some(&self.pool)).await?;

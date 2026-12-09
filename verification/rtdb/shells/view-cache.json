@@ -191,9 +191,9 @@
         "rust/crates/data-api/src/adapter.rs"
       ],
       "require": {
-        "adapter erase requires the lifecycle role before calling it": "impl<D: AdapterLifecycleAttachment> AdapterEraseRoute<D> for NodeErase \\{\\s*async fn erase_status\\(&self, call: &AdapterWriteCall<D>, request: proto::EraseStatusRequest\\)[\\s\\S]*?let state = call\\.lifecycle\\(\\)\\s*\\.erase_status\\(position\\.0, &call\\.cancellation\\)\\.await",
-        "a typed erase is submitted only through an attachment with the lifecycle role": "impl<D: AdapterLifecycleAttachment> AdapterSubmitRoute<D> for NodeSubmit \\{",
-        "only a catalog write call can obtain the required lifecycle port": "pub type AdapterWriteCall<D> = AdapterCall<Arc<D>>;[\\s\\S]*?impl<D: AdapterLifecycleAttachment> AdapterWriteCall<D> \\{\\s*fn lifecycle\\(&self\\) -> &dyn AdapterLifecycle \\{ self\\.database\\.lifecycle\\(\\) \\}\\s*\\}"
+        "adapter erase requires the lifecycle role before calling it": "impl WriteCall \\{[\\s\\S]*?async fn erase_status_bound\\(&self, request: proto::EraseStatusRequest\\) -> Outcome<EraseStatus> \\{[\\s\\S]*?let state = self\\.lifecycle\\(\\)\\s*\\.erase_status\\(position\\.0, &self\\.cancellation\\)\\.await",
+        "a typed erase is submitted only through an attachment with the lifecycle role": "pub\\(crate\\) struct Submitting \\{\\s*pub\\(crate\\) call: WriteCall,[\\s\\S]*?impl SubmitBackend for Submitting \\{[\\s\\S]*?self\\.call\\.submit_bound\\(",
+        "only a catalog write call can obtain the required lifecycle port": "pub\\(crate\\) type WriteCall = Call<Arc<Database>>;[\\s\\S]*?impl WriteCall \\{(?:\\s*///[^\\n]*)*\\s*fn lifecycle\\(&self\\) -> AdapterLifecyclePort<'_> \\{ self\\.database\\.adapter_lifecycle\\(\\) \\}"
       }
     },
     {
@@ -250,6 +250,22 @@
       ],
       "require": {
         "an anchored receipt is read at the shard owning the anchor's place in the current lineage": "pub\\s+async\\s+fn\\s+tx_status_anchored\\(\\&self,\\s*key:\\s*\\&\\[u8\\],\\s*anchor:\\s*\\&rtdb_tx::transaction_api::request::Anchor\\)\\s*\\->\\s*Result<OrderedReceipt>\\s*\\{\\s*let\\s+head\\s*=\\s*self\\.current_head\\(\\)\\.await\\?;\\s*let\\s+place\\s*=\\s*anchor\\.place\\(head\\.fold\\(\\)\\.snapshot\\(\\)\\.lineage_keys\\(\\)\\);\\s*self\\.tx_status_at\\(key,\\s*place\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/serving/multi.rs"
+      ],
+      "require": {
+        "only the session crate constructs the adapter lifecycle port, and the attachment's lifecycle verbs stay crate-private": "pub struct AdapterLifecyclePort<'a>\\(pub\\(crate\\) &'a Attachment\\);[\\s\\S]*?pub\\(crate\\) async fn hold_feed\\(&self,[\\s\\S]*?pub\\(crate\\) async fn release_pin\\(&self,[\\s\\S]*?pub\\(crate\\) async fn erase_status\\(&self,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/node_runtime/database.rs"
+      ],
+      "require": {
+        "a catalog attachment hands out the adapter lifecycle port": "pub fn adapter_lifecycle\\(&self\\) -> crate::serving::AdapterLifecyclePort<'_> \\{ crate::serving::AdapterLifecyclePort\\(self\\.serving\\(\\)\\) \\}"
       }
     }
   ]

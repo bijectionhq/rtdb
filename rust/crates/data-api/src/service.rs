@@ -49,10 +49,7 @@ use tonic_prost::ProstCodec;
 use tower::Service;
 
 use crate::adapter::{
-    AdapterCall, AdapterChangesRoute, AdapterEraseRoute, AdapterHandoffRoute, AdapterHoldRoute, AdapterIngress,
-    AdapterReadCall, AdapterRoute, AdapterSubmitRoute, AdapterWriteCall, AdmittedChanges, AdmittedErase,
-    AdmittedHandoff, AdmittedHold, AdmittedSubmit, NodeChanges, NodeErase, NodeHandoff, NodeHold, NodeRead,
-    NodeSubmit, ReadAttachment, WriterPurpose, WriterTarget,
+    AdapterIngress, Call, HandingOff, ReadCall, Reading, Submitting, WriteCall, WriterPurpose, WriterTarget,
 };
 
 /// The largest request or reply message the service decodes or encodes.
@@ -61,37 +58,18 @@ pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 type Replies<T> = BoxStream<'static, Result<T, Status>>;
 
-/// The data routes one node serves, over its catalog's attachments.
-#[derive(Clone)]
+/// What a node's data service reaches beyond its catalog: every call drives the bound database's session attachment
+/// directly.
+#[derive(Clone, Default)]
 pub struct DataRoutes {
-    pub read: Arc<dyn AdapterRoute<Database>>,
-    pub submit: Arc<dyn AdapterSubmitRoute<Database>>,
-    pub handoff: Arc<dyn AdapterHandoffRoute<Database>>,
-    pub changes: Arc<dyn AdapterChangesRoute<Database>>,
-    pub erase: Arc<dyn AdapterEraseRoute<Database>>,
-    pub hold: Arc<dyn AdapterHoldRoute<Database>>,
+    /// Where the deployment places a handed-off writer's successor; absent, a handoff places nothing.
+    pub successor: Option<Arc<rtdb_cell::handoff::HandToSuccessor>>,
     /// The batched directory reads (sealed changes, pending row dues, retained footprint, logical census); absent, they
     /// are refused `Unsupported`.
     pub heads: Option<Arc<dyn AdapterHeadsRoute>>,
     /// Present on a pool member: each request is routed by its `database` field, read locally and written on, or
     /// relayed to, the database's writer.
     pub ingress: Option<Arc<dyn AdapterIngress>>,
-}
-
-impl DataRoutes {
-    /// Every route over the attachment's own database, with no directory reads and no pool ingress.
-    pub fn node() -> Self {
-        Self {
-            read: Arc::new(NodeRead),
-            submit: Arc::new(NodeSubmit),
-            handoff: Arc::new(NodeHandoff::default()),
-            changes: Arc::new(NodeChanges),
-            erase: Arc::new(NodeErase),
-            hold: Arc::new(NodeHold),
-            heads: None,
-            ingress: None,
-        }
-    }
 }
 
 struct Inner {
@@ -141,7 +119,7 @@ struct Held {
 /// Where an admitted writer call runs.
 enum Placed {
     /// On this node's catalog attachment, bound to the call.
-    Here(AdapterWriteCall<Database>, Held),
+    Here(WriteCall, Held),
     /// On the writer's node, over the peer relay.
     Peer(Box<dyn rtdb_cell::peer::Transport>),
 }
@@ -238,8 +216,8 @@ impl DataService {
     }
 
     /// The call, not yet bound to a database, under the admitted principal and the request's writer epoch.
-    fn unbound(&self, admitted: &Admitted, writer_epoch: Option<u64>) -> AdapterCall<()> {
-        AdapterCall::unbound(
+    fn unbound(&self, admitted: &Admitted, writer_epoch: Option<u64>) -> Call<()> {
+        Call::unbound(
             self.0.node.monotonic(),
             Arc::clone(self.0.node.clock()),
             Arc::clone(admitted.principal()),
@@ -298,7 +276,7 @@ impl DataService {
             .map_err(|error| status_from_anomaly(error, effect))
     }
 
-    fn check_read(&self, admitted: &Admitted, database: &ReadAttachment<Database>) -> Result<(), Status> {
+    fn check_read(&self, admitted: &Admitted, database: &Reading) -> Result<(), Status> {
         match database.catalog() {
             Some(database) => self.check(admitted, database, RefusalEffect::NotApplied),
             None => Ok(()),
@@ -307,16 +285,16 @@ impl DataService {
 
     /// The call bound to the database it reads: through pool ingress, a reader of it; otherwise this node's catalog
     /// attachment.
-    async fn reader(&self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>) -> Result<(AdapterReadCall<Database>, Held), Status> {
+    async fn reader(&self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>) -> Result<(ReadCall, Held), Status> {
         self.admit(admitted, name, Right::Read)?;
         let (database, held) = match &self.routes().ingress {
             Some(ingress) => {
                 let reader = ingress.reader(name, admitted.principal()).await.map_err(pre)?;
-                (ReadAttachment::Reader(reader), Held { _ingress: None, _active: None })
+                (Reading::Reader(reader), Held { _ingress: None, _active: None })
             }
             None => {
                 let (database, held) = self.attachment(admitted, name, None)?;
-                (ReadAttachment::Catalog(database), held)
+                (Reading::Catalog(database), held)
             }
         };
         let call = self.unbound(admitted, writer_epoch).bind(database, Right::Read).map_err(pre)?;
@@ -352,9 +330,8 @@ impl DataService {
         let body = request.into_inner();
         let charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let (reading, held) = self.reader(&admitted, &body.database, body.writer_epoch).await?;
-        let route = Arc::clone(&self.routes().read);
-        let database = reading.attachment().clone();
-        let bound = route.database_id(&reading);
+        let database = reading.database().clone();
+        let bound = reading.database_id();
         // The verb yields one checked page per reply. Its custody view goes to the same reply.
         let delivery = Arc::new(Mutex::new(None));
         let published_delivery = Arc::clone(&delivery);
@@ -364,7 +341,7 @@ impl DataService {
             bound,
             move |request| async move {
                 reading.bound_scope().await?;
-                let read = match route.read(&reading, request).await {
+                let read = match reading.read(request).await {
                     Ok(read) => read,
                     Err(reason) => {
                         reading.bound_scope().await?;
@@ -438,11 +415,9 @@ impl DataService {
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let (reading, _held) = self.reader(&admitted, &body.database, body.writer_epoch).await?;
-        let route = Arc::clone(&self.routes().changes);
-        let bound = route.database_id(&reading);
-        let backend = AdmittedChanges { call: reading, route, pool: self.routes().ingress.is_some() };
-        let reply = run(&admitted, verbs::changes(bound, &backend, body), RefusalEffect::NotApplied).await??;
-        self.check_read(&admitted, backend.call.attachment())?;
+        let bound = reading.database_id();
+        let reply = run(&admitted, verbs::changes(bound, &reading, body), RefusalEffect::NotApplied).await??;
+        self.check_read(&admitted, reading.database())?;
         Ok(Response::new(reply))
     }
 
@@ -457,11 +432,9 @@ impl DataService {
                 return relayed_reply(run(&admitted, client.hold(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
             }
         };
-        let route = Arc::clone(&self.routes().hold);
-        let bound = route.database_id(&call);
-        let backend = AdmittedHold { call, route };
-        let answered = run(&admitted, verbs::hold(bound, &backend, body), RefusalEffect::MayHaveApplied).await??;
-        self.check(&admitted, backend.call.attachment(), RefusalEffect::MayHaveApplied)?;
+        let bound = call.database_id();
+        let answered = run(&admitted, verbs::hold(bound, &call, body), RefusalEffect::MayHaveApplied).await??;
+        self.check(&admitted, call.database(), RefusalEffect::MayHaveApplied)?;
         Ok(Response::new(answered.reply))
     }
 
@@ -476,11 +449,9 @@ impl DataService {
                 return relayed_reply(run(&admitted, client.unhold(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
             }
         };
-        let route = Arc::clone(&self.routes().hold);
-        let bound = route.database_id(&call);
-        let backend = AdmittedHold { call, route };
-        let answered = run(&admitted, verbs::unhold(bound, &backend, body), RefusalEffect::MayHaveApplied).await??;
-        self.check(&admitted, backend.call.attachment(), RefusalEffect::MayHaveApplied)?;
+        let bound = call.database_id();
+        let answered = run(&admitted, verbs::unhold(bound, &call, body), RefusalEffect::MayHaveApplied).await??;
+        self.check(&admitted, call.database(), RefusalEffect::MayHaveApplied)?;
         Ok(Response::new(answered.reply))
     }
 
@@ -495,11 +466,10 @@ impl DataService {
                 return relayed_reply(run(&admitted, client.handoff(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
             }
         };
-        let route = Arc::clone(&self.routes().handoff);
-        let bound = route.database_id(&call);
-        let backend = AdmittedHandoff { call, route };
+        let bound = call.database_id();
+        let backend = HandingOff { call, successor: self.routes().successor.clone() };
         let answered = run(&admitted, verbs::handoff(bound, &backend, body), RefusalEffect::MayHaveApplied).await??;
-        self.check(&admitted, backend.call.attachment(), RefusalEffect::MayHaveApplied)?;
+        self.check(&admitted, backend.call.database(), RefusalEffect::MayHaveApplied)?;
         Ok(Response::new(answered.reply))
     }
 
@@ -517,11 +487,9 @@ impl DataService {
                 return relayed_reply(run(&admitted, client.erase_status(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
             }
         };
-        let route = Arc::clone(&self.routes().erase);
-        let bound = route.database_id(&call);
-        let backend = AdmittedErase { call, route };
-        let reply = run(&admitted, verbs::erase_status(bound, &backend, body), RefusalEffect::MayHaveApplied).await??;
-        self.check(&admitted, backend.call.attachment(), RefusalEffect::MayHaveApplied)?;
+        let bound = call.database_id();
+        let reply = run(&admitted, verbs::erase_status(bound, &call, body), RefusalEffect::MayHaveApplied).await??;
+        self.check(&admitted, call.database(), RefusalEffect::MayHaveApplied)?;
         Ok(Response::new(reply))
     }
 
@@ -561,10 +529,9 @@ impl DataService {
             None => self.attachment(&admitted, &name, None)?,
         };
         let call = self.unbound(&admitted, writer_epoch).bind(database, Right::Write).map_err(pre)?;
-        let route = Arc::clone(&self.routes().submit);
         let binding = run(&admitted, async {
             call.bound_scope().await?;
-            let binding = route.bind_writer(&call).await;
+            let binding = call.bind_writer().await;
             call.bound_scope().await?;
             let binding = binding?;
             match call.writer_epoch {
@@ -574,8 +541,8 @@ impl DataService {
                 _ => Ok(binding),
             }
         }, RefusalEffect::NotApplied).await?;
-        let database = Arc::clone(call.attachment());
-        let mut session = verbs::SubmitSession::new(AdmittedSubmit { call, route, binding });
+        let database = Arc::clone(call.database());
+        let mut session = verbs::SubmitSession::new(Submitting { call, binding });
         let service = self.clone();
         let replies: Replies<proto::SubmitReply> = Box::pin(async_stream::try_stream! {
             let _held = held;

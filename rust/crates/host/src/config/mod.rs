@@ -98,7 +98,7 @@ pub struct NodeConfiguration {
     #[cfg(feature = "multi")]
     pub(crate) adapter_lifecycle: Option<std::sync::Arc<dyn rtdb_cell_api::AdapterLifecycleRoute>>,
     #[cfg(feature = "multi")]
-    pub(crate) adapter_handoff: Option<std::sync::Arc<dyn rtdb_data_api::AdapterHandoffHook>>,
+    pub(crate) adapter_handoff: Option<std::sync::Arc<rtdb_cell::handoff::HandToSuccessor>>,
     #[cfg(feature = "multi")]
     pub(crate) adapter_heads: Option<std::sync::Arc<dyn rtdb_cell_api::AdapterHeadsRoute>>,
     #[cfg(feature = "multi")]
@@ -164,9 +164,9 @@ impl NodeConfiguration {
     }
 
     /// Places the successor's claim after an adapter handoff on this node, through `hook`
-    /// ([`rtdb_data_api::NodeHandoff::with_adapter_handoff`]).
+    /// ([`rtdb_data_api::DataRoutes::successor`]).
     #[cfg(feature = "multi")]
-    pub fn with_adapter_handoff(mut self, hook: std::sync::Arc<dyn rtdb_data_api::AdapterHandoffHook>) -> Self {
+    pub fn with_adapter_handoff(mut self, hook: std::sync::Arc<rtdb_cell::handoff::HandToSuccessor>) -> Self {
         self.adapter_handoff = Some(hook);
         self
     }

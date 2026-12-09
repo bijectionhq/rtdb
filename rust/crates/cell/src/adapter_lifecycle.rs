@@ -1,7 +1,5 @@
-use async_trait::async_trait;
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_value::{error::Result, timestamp::Timestamp};
-use tokio_util::sync::CancellationToken;
+use rtdb_value::timestamp::Timestamp;
 
 /// Where an erase a typed submit recorded stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,18 +64,4 @@ pub struct PurgeEvidence {
     pub held: Option<u64>,
     /// The digest of the objects the audit read clean.
     pub audit: [u8; 32],
-}
-
-/// The attachment operations that maintain an adapter feed and its erases.
-#[async_trait]
-pub trait AdapterLifecycle: Send + Sync {
-    /// The adapter's feed hold: a pin of the database's history from the batch at `after` until `until`.
-    async fn hold_feed(&self, name: String, after: u64, until: Timestamp, cancellation: &CancellationToken) -> Result<Cut>;
-
-    /// Release a feed pin by its scoped name. Releasing an absent pin succeeds.
-    async fn release_pin(&self, name: String, cancellation: &CancellationToken) -> Result<()>;
-
-    /// The state of the erase the batch at `position` recorded; a position not yet applied is refused not found.
-    /// The held-copy count is read from the erase's own batch.
-    async fn erase_status(&self, position: u64, cancellation: &CancellationToken) -> Result<ErasureState>;
 }

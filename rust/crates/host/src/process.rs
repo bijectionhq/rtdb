@@ -256,7 +256,7 @@ impl PoolAdapter {
 impl rtdb_data_api::AdapterIngress for PoolAdapter {
     fn pool(&self) -> &str { &self.pool }
 
-    async fn reader(&self, name: &str, principal: &rtdb_auth::Principal) -> Result<Arc<dyn rtdb_session::AdapterAttachment>> {
+    async fn reader(&self, name: &str, principal: &rtdb_auth::Principal) -> Result<Arc<rtdb_session::serving::Attachment>> {
         let agent = self.agent()?;
         let db_id = agent.residency().admit_adapter_database(name, principal.user_id()).await?;
         let feed_key = agent.residency().adapter_feed_key(db_id).await?;
