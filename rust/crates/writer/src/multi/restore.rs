@@ -423,7 +423,9 @@ impl Forks<'_> {
 
         let epoch = AppendAuthority { epoch: WriterEpoch(successor_epoch(base.version)?) };
         let chain = rtdb_fold_core::digest::chain_link(parked.root_publish.chain, digest);
-        let root = self.database.flush_writer().cut_root(epoch, at, chain, at).await?;
+        // The restored root answers for the history the head it replaces held: the floor in force before the restore.
+        let history_floor = RestorableFloor::from_head(&base).map_err(log_anomaly)?.position;
+        let root = self.database.flush_writer().cut_root(epoch, at, chain, at, history_floor).await?;
         let publication = self.database.flush_read().publications_under(epoch).publication();
         let options = &self.database.options;
         let archive = rtdb_unit_store::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database);

@@ -507,7 +507,7 @@ impl FlushWriter<'_> {
         }
         let t_through = meta.head().system_time;
         let reader_lease_floor = self.database.flush_read().reader_lease_floor(&meta);
-        let writer_history_floor = 0u64;
+        let writer_history_floor = history_floor_in_force(&self.database.db_log.seat().ok_or_else(no_writer)?.log).await?;
         let catalog = head.catalog().with_head_image(meta.as_ref())?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
@@ -718,8 +718,10 @@ impl FlushWriter<'_> {
     /// Cuts a root of the head exact at `end`, with nothing appended, and returns it; its object is written once the
     /// seal that installs it gives it a basis ([`rtdb_fold_persisted::placed_roots::publication::put_cold`]). `chain` is the log's frame chain at `end`, which the root's `RootPublish` names; the log's
     /// record chain there is the `Cold` head's, not the root's. Every row must already be in files.
+    /// `writer_history_floor` is the restorable floor in force on the head the root is cut under, which the root records.
     pub(super) async fn cut_root(
         &mut self, writer_epoch: AppendAuthority, end: Lsn, chain: rtdb_budget::kernel::Digest, last_masking: Lsn,
+        writer_history_floor: u64,
     ) -> Result<RootRef> {
         // No `SketchesDropped` can precede a root cut with nothing appended, so the root clears the sketches the head
         // cannot encode itself. Nothing replays to this root and compares: a reader opens from it.
@@ -732,7 +734,6 @@ impl FlushWriter<'_> {
             return Err(Anomaly::from_code(crate::errors::ROOT_COVERS_UNFLUSHED, "A parked root would cover rows that no file it names holds"));
         }
         let reader_lease_floor = self.database.flush_read().reader_lease_floor(&head.meta);
-        let writer_history_floor = 0u64;
         let meta = Arc::clone(&head.meta);
         let catalog = head.catalog().with_head_image(meta.as_ref())?;
         let since = match &state.root_catalog {
@@ -752,6 +753,13 @@ impl FlushWriter<'_> {
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
         Ok(RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth() })
     }
+}
+
+/// The restorable floor in force on `log`'s head, which a root published now records as its `writer_history_floor`:
+/// no restore can reinstate a cut below it, so each retained root names the history it still answers for.
+pub(super) async fn history_floor_in_force(log: &rtdb_log::DatabaseLog) -> Result<u64> {
+    let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
+    Ok(rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)?.position)
 }
 
 impl FlushRead<'_> {

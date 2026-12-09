@@ -165,6 +165,7 @@ rule ReplayRecordedReceipt {
 
 rule FlushOnBytesOrAge {
     -- Flushing cuts staged rows into immutable L0 tries when staged bytes or age reaches threshold.
+    -- Every root a writer publishes (a flush, a park or an in-place restore) records the restorable floor in force on the head it is published under as its writer history floor, at most its own through, so each retained root names the oldest history it still answers for.
     when: FlushTriggered(writer)
     requires: writer.active
         and (writer.staged_bytes >= writer.max_staged_bytes

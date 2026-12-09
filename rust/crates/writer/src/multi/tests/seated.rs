@@ -353,6 +353,36 @@ async fn awake_restore_at_the_floor_survives_a_crash_between_raise_and_gc() {
 }
 
 #[tokio::test]
+async fn every_published_root_records_the_restorable_floor_in_force_at_its_publication() {
+    use rtdb_log::restorable_floor::RestorableFloor;
+
+    let cell = Cell::new();
+    let world = Mem::new();
+    let (log, cold) = born(&cell, &world).await;
+    let mut writer = wake(&cell, &log, cold).await;
+    let kept = writer.apply_transaction(&put(1, 1, "below the floor")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    let floor = RestorableFloor { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), floor).await.unwrap();
+    let in_force = RestorableFloor::from_head(&log.observe_head().await.unwrap().head).unwrap().position;
+    assert!(in_force >= floor.position);
+
+    writer.apply_transaction(&put(2, 2, "flushed")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
+    let flushed = writer.state().root_publishes.clone().unwrap().1.root_publish;
+    assert_eq!(flushed.writer_history_floor, in_force);
+
+    let in_force = RestorableFloor::from_head(&log.observe_head().await.unwrap().head).unwrap().position;
+    writer.apply_transaction(&put(3, 3, "parked")).await.unwrap();
+    writer.seat_lifecycle().park_cold().await.unwrap();
+    let parked = writer.state().root_publishes.clone().unwrap().1.root_publish;
+    assert!(parked.through > flushed.through);
+    let after = RestorableFloor::from_head(&log.observe_head().await.unwrap().head).unwrap().position;
+    assert!((in_force..=after).contains(&parked.writer_history_floor), "the parked root records the floor its cut was under");
+    assert!(parked.writer_history_floor <= parked.through.0);
+}
+
+#[tokio::test]
 async fn restorable_floor_survives_a_crash_before_gc_and_can_be_restored_after_gc() {
     use rtdb_log::restorable_floor::RestorableFloor;
     use rtdb_value::coord::TerminalCut;
