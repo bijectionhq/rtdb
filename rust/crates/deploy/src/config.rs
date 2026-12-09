@@ -71,6 +71,10 @@ pub struct NodeProcess {
     /// Bounds on per-database retained bytes and on one record's size.
     pub quota_bytes: u64,
     pub max_record_bytes: usize,
+    /// The most nodes the node's pool scales to (its pool root's node service maximum), published in the pool's
+    /// envelope; absent in a cell that bounds none.
+    #[serde(default)]
+    pub max_nodes: Option<std::num::NonZeroU32>,
     /// How many hint leaves the node reads per keeper zone; Logkeeper's default when absent.
     #[serde(default)]
     pub node_buckets: Option<usize>,
@@ -293,6 +297,7 @@ impl NodeProcess {
             local_compaction: self.local_compaction,
             agent,
             history_policy: rtdb_cell::records::HistoryPolicy::default(),
+            max_nodes: self.max_nodes,
         }) })
     }
 }

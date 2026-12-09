@@ -617,6 +617,19 @@ pub async fn database_route(
     Ok(proto::RouteReply { database_id, outcome: Some(outcome) })
 }
 
+/// The serving pool's limits and headroom (round 28 converged item 3).
+pub async fn pool_envelope(
+    backend: &BoundHeads,
+    _request: proto::PoolEnvelopeRequest,
+) -> Result<proto::PoolEnvelopeReply, Status> {
+    use proto::pool_envelope_reply::Outcome;
+    let outcome = match backend.pool_envelope().await {
+        Ok(envelope) => Outcome::Envelope(envelope),
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PoolEnvelope, reason, true)),
+    };
+    Ok(proto::PoolEnvelopeReply { outcome: Some(outcome) })
+}
+
 pub async fn confirm_scopes(
     backend: &BoundHeads, request: proto::ConfirmScopesRequest,
 ) -> Result<proto::ConfirmScopesReply, Status> {

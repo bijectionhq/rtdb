@@ -69,6 +69,7 @@ async fn a_node_assembled_over_memory_media_serves_and_drains_on_shutdown() {
         local_compaction: true,
         agent: rtdb_cell::agent::AgentOptions::default(),
         history_policy: rtdb_cell::records::HistoryPolicy::default(),
+        max_nodes: None,
     }) };
     let (handle, driver) = assemble(spec, providers).await.unwrap();
     let mut lifecycle = handle.lifecycle();

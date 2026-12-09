@@ -61,6 +61,7 @@ locals {
           peerCachePort: ${local.cache_port}
           quotaBytes: ${var.limits.quota_bytes}
           maxRecordBytes: ${var.limits.max_record_bytes}
+          maxNodes: ${local.units.node.size.max}
           memoryLimitBytes: ${local.memory_limit.node}
     YAML
     worker = <<-YAML

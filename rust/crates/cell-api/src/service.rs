@@ -90,7 +90,8 @@ impl AdmittedRoutes for CellService {
             cell_paths::WATCH_SESSION => Some(Route::Watch),
             cell_paths::HEADS | cell_paths::SEALS_AFTER | cell_paths::RESTORE_CHAIN | cell_paths::FORK_FILTER_OPENING
             | cell_paths::GRANT_ROOTS | cell_paths::FEED_POSITION | cell_paths::POOL_WATCH | cell_paths::POOL_HEAD_REPLAY
-            | cell_paths::ARMED_DEADLINES | cell_paths::SERVING_SCOPE | cell_paths::ROUTE | cell_paths::CONFIRM_SCOPES | cell_paths::CREATE | cell_paths::DROP
+            | cell_paths::ARMED_DEADLINES | cell_paths::SERVING_SCOPE | cell_paths::ROUTE | cell_paths::POOL_ENVELOPE | cell_paths::CONFIRM_SCOPES | cell_paths::CREATE
+            | cell_paths::DROP
             | cell_paths::FORK | cell_paths::DISCARD_FORK | cell_paths::ATTACH | cell_paths::RESTORE
             | cell_paths::SEAL_TERMINAL | cell_paths::BIND_SOURCE | cell_paths::UNBIND_SOURCE | cell_paths::SUSPEND
             | cell_paths::READ_SUSPENSION | cell_paths::RESUME => Some(Route::Ordinary),
@@ -128,14 +129,14 @@ fn lifecycle_effect(verb: Verb) -> RefusalEffect {
     if verb.is_mutating() { RefusalEffect::MayHaveApplied } else { RefusalEffect::NotApplied }
 }
 
-/// What a capability principal may call on the cell: grant roots under any grant of its pool, the directory reads and
-/// the watch session under its read right, and nothing else (no lifecycle action and no restore chain). A configured
-/// principal is authorized by the routes. The listener admission has already refused a relayed connection, and a watch
+/// What a capability principal may call on the cell: grant roots and the pool envelope under any grant of its cell, the
+/// directory reads and the watch session under its read right, and nothing else (no lifecycle action and no restore
+/// chain). A configured principal is authorized by the routes. The listener admission has already refused a relayed connection, and a watch
 /// session on anything but a direct keyed one.
 fn capability_admits(admitted: &Admitted, verb: Verb) -> Result<(), Status> {
     let Some(capability) = admitted.principal().capability() else { return Ok(()) };
     match verb {
-        Verb::GrantRoots => Ok(()),
+        Verb::GrantRoots | Verb::PoolEnvelope => Ok(()),
         Verb::PoolWatch | Verb::PoolHeadReplay | Verb::ArmedDeadlines | Verb::FeedPosition | Verb::WatchSession | Verb::SealsAfter
         | Verb::ForkFilterOpening | Verb::ConfirmScopes | Verb::ServingScope | Verb::Route | Verb::Heads => {
             if capability.rights().contains(Right::Read) {
@@ -275,6 +276,16 @@ impl CellService {
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, None)?;
         Ok(Response::new(run(&admitted, verbs::database_route(&backend, body), RefusalEffect::NotApplied).await??))
+    }
+
+    /// The serving pool's limits and headroom, under any capability of the cell; bound to no writer epoch.
+    async fn pool_envelope(&self, request: Request<proto::PoolEnvelopeRequest>) -> Result<Response<proto::PoolEnvelopeReply>, Status> {
+        let admitted = Admitted::of(&request)?;
+        capability_admits(&admitted, Verb::PoolEnvelope)?;
+        let body = request.into_inner();
+        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let backend = self.directory(&admitted, None)?;
+        Ok(Response::new(run(&admitted, verbs::pool_envelope(&backend, body), RefusalEffect::NotApplied).await??))
     }
 
     /// Up to 1024 databases' serving scopes.
@@ -459,6 +470,9 @@ impl Service<http::Request<Body>> for CellService {
                 unary!(service, request, serving_scope, proto::ServingScopeRequest, proto::ServingScopeReply)
             }
             cell_paths::ROUTE => unary!(service, request, database_route, proto::RouteRequest, proto::RouteReply),
+            cell_paths::POOL_ENVELOPE => {
+                unary!(service, request, pool_envelope, proto::PoolEnvelopeRequest, proto::PoolEnvelopeReply)
+            }
             cell_paths::CONFIRM_SCOPES => {
                 unary!(service, request, confirm_scopes, proto::ConfirmScopesRequest, proto::ConfirmScopesReply)
             }
@@ -489,10 +503,11 @@ impl Service<http::Request<Body>> for CellService {
 mod tests {
     use super::*;
 
-    const DIRECTORY: [&str; 12] = [
+    const DIRECTORY: [&str; 13] = [
         cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN, cell_paths::FORK_FILTER_OPENING,
         cell_paths::GRANT_ROOTS, cell_paths::FEED_POSITION, cell_paths::POOL_WATCH, cell_paths::POOL_HEAD_REPLAY,
-        cell_paths::ARMED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE, cell_paths::CONFIRM_SCOPES,
+        cell_paths::ARMED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE, cell_paths::POOL_ENVELOPE,
+        cell_paths::CONFIRM_SCOPES,
     ];
     const LIFECYCLE: [&str; 12] = [
         cell_paths::CREATE, cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH,

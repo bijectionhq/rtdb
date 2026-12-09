@@ -1233,6 +1233,56 @@ message RouteReply {
   }
 }
 
+// PoolEnvelope: the addressed pool's limits and headroom in one record
+// (round 28 converged item 3), for clients placing databases and for Control
+// deciding when a class needs another pool. Limits are the pool root's node
+// configuration, which every node of the pool runs under; headroom is the
+// pool's membership summary register (`membership-summary`), which the
+// answering node already holds: the read touches no register and no log. Any
+// capability of the cell and any configured principal may read it. Before the
+// node holds its pool's membership it is refused Unavailable.
+
+message PoolEnvelopeRequest {}
+
+message PoolLimits {
+  // The most nodes the pool scales to; absent in a cell that bounds none.
+  optional uint32 max_nodes = 1;
+  // The most databases one node holds awake.
+  uint32 max_open_per_node = 2;
+  // The retained bytes one database may hold.
+  uint64 quota_bytes = 3;
+  // The largest record a database appends.
+  uint64 max_record_bytes = 4;
+}
+
+message PoolHeadroom {
+  // The membership summary's publish version: a client replaces an envelope
+  // of this pool only with one at a higher version.
+  uint64 summary_version = 1;
+  int64 updated_at_millis = 2;
+  // Past this the summary is stale; the pool's nodes are refreshing it.
+  int64 refresh_by_millis = 3;
+  // Nodes whose lease is live, of which draining_nodes take no placement.
+  uint32 live_nodes = 4;
+  uint32 draining_nodes = 5;
+  // The free share of the live nodes that take placement, in nodes: the sum
+  // of 1 - utilization. The pool can still grow by max_nodes - live_nodes.
+  double free_node_capacity = 6;
+}
+
+message PoolEnvelope {
+  string pool = 1;
+  PoolLimits limits = 2;
+  PoolHeadroom headroom = 3;
+}
+
+message PoolEnvelopeReply {
+  oneof outcome {
+    PoolEnvelope envelope = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
 // Confirm up to 1024 distinct serving scopes without opening any database.
 
 message ConfirmScopesRequest {
@@ -1438,6 +1488,7 @@ service Cell {
   rpc ArmedDeadlines(ArmedDeadlinesRequest) returns (ArmedDeadlinesReply);
   rpc ServingScope(ServingScopeRequest) returns (ServingScopeReply);
   rpc Route(RouteRequest) returns (RouteReply);
+  rpc PoolEnvelope(PoolEnvelopeRequest) returns (PoolEnvelopeReply);
   rpc ConfirmScopes(ConfirmScopesRequest) returns (ConfirmScopesReply);
   rpc Create(CreateRequest) returns (CreateReply);
   rpc Drop(DropRequest) returns (DropReply);

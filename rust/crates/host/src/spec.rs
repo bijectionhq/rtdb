@@ -69,6 +69,8 @@ pub struct NodeSections {
     pub local_compaction: bool,
     pub agent: AgentOptions,
     pub history_policy: HistoryPolicy,
+    /// The most nodes the node's pool scales to, published in its pool envelope; `None` bounds none.
+    pub max_nodes: Option<std::num::NonZeroU32>,
 }
 
 /// A compaction worker's sections.

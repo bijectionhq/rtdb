@@ -27,6 +27,7 @@ pub enum Verb {
     Capabilities,
     ServingScope,
     Route,
+    PoolEnvelope,
     ConfirmScopes,
     WatchSession,
     Create,

@@ -290,7 +290,7 @@ impl PoolView {
     /// When the summary this view holds was published.
     pub fn updated_at(&self) -> Millis { self.summary.updated_at_millis }
 
-    fn refresh_by(&self) -> Millis { self.summary.refresh_by_millis }
+    pub(crate) fn refresh_by(&self) -> Millis { self.summary.refresh_by_millis }
 
     /// Every member with both an advertisement and a lease, nodes, workers and control members alike, by node.
     pub fn records(&self) -> &[MemberRecord] { &self.records }
@@ -444,7 +444,7 @@ impl Membership {
     /// Every pool this membership has loaded.
     pub fn pools(&self) -> Vec<Arc<PoolView>> { self.pools.read().values().cloned().collect() }
 
-    fn replace(&self, pool: &Pool, current: Option<&PoolView>, next: Option<PoolView>) {
+    pub(crate) fn replace(&self, pool: &Pool, current: Option<&PoolView>, next: Option<PoolView>) {
         let mut pools = self.pools.write();
         let held = pools.get(pool).map(|view| view.version);
         if held != current.map(|view| view.version) { return; }

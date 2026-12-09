@@ -53,6 +53,7 @@ fn minimal_node_spec(cell: &CellMedia, cache_dir: std::path::PathBuf) -> Process
             local_compaction: true,
             agent: rtdb_cell::agent::AgentOptions::default(),
             history_policy: rtdb_cell::records::HistoryPolicy::default(),
+            max_nodes: None,
         }),
     }
 }

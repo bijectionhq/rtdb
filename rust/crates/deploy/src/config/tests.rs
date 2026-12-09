@@ -23,6 +23,7 @@ process:
     cache: /var/lib/rtdb/cache
     quotaBytes: 1073741824
     maxRecordBytes: 1048576
+    maxNodes: 12
     engine:
       server: {host: 127.0.0.1, port: 0}
 ";
@@ -61,6 +62,7 @@ fn a_cloud_document_names_its_media_and_its_node() {
     assert_eq!(sections.client, "0.0.0.0:6432".parse().unwrap());
     assert_eq!(sections.peer_cache, Some(SocketAddr::new(sections.peer.ip(), zone_peers::PEER_CACHE_PORT)));
     assert_eq!(sections.agent.park_after, AgentOptions::default().park_after);
+    assert_eq!(sections.max_nodes, std::num::NonZeroU32::new(12), "the pool envelope's node bound is the pool root's");
 }
 
 #[test]
@@ -124,6 +126,18 @@ fn a_node_reads_logkeepers_scale_unless_its_section_names_another() {
         Scale { node_buckets: NonZeroUsize::new(2).unwrap(), witness_reuse: Duration::ZERO },
     );
     assert_eq!(node(", nodeBuckets: 0").unwrap_err().code, crate::errors::INVALID_CONFIG.name, "a node reads at least one leaf per zone");
+}
+
+#[test]
+fn a_pool_bounds_its_nodes_only_when_its_node_section_names_a_positive_maximum() {
+    let sections = |extra: &str| {
+        let config = Config::decode(&local(&LOCAL_NODE.replace("maxRecordBytes: 64", &format!("maxRecordBytes: 64{extra}"))))?;
+        let ProcessSpec { role: Role::Node(sections) } = config.spec(UNIX_EPOCH)? else { panic!("expected Role::Node") };
+        Ok::<_, Anomaly>(sections.max_nodes)
+    };
+    assert_eq!(sections("").unwrap(), None);
+    assert_eq!(sections(", maxNodes: 4").unwrap(), std::num::NonZeroU32::new(4));
+    assert!(sections(", maxNodes: 0").is_err(), "a pool of no nodes is no pool");
 }
 
 #[test]

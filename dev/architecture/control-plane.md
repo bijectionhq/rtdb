@@ -24,6 +24,12 @@ A reader whose log version is at or above the summary's log floor catches up fro
 Gossip ships a follower the summary and the log entries after the log version it holds; a follower older than its peer's retained log reads the checkpoint from storage, so no exchange carries a whole membership.
 Member records are read concurrently, since their order does not matter.
 
+A pool publishes its envelope (round 28 converged item 3), its limits and headroom in one record, through `rtdb.cell.v1` `Cell.PoolEnvelope`, for clients placing databases and for Control deciding when a class needs another pool.
+The limits (`PoolLimits`: the node bound `maxNodes`, the databases one node holds awake, a database's retained-byte quota and largest record) are the pool root's node configuration, which every node of the pool runs under.
+The headroom (`PoolHeadroom`) is the pool's membership summary: its version and refresh deadline, the live and draining nodes, and the free share `1 - utilization` summed over the live nodes taking placement.
+A node answers from the `PoolView` it already holds (`PoolEnvelopeSource`), with no register read, in time linear in the pool's members, and refuses Unavailable before it holds its pool's membership.
+A client replaces a pool's envelope only with one at a higher summary version.
+
 ## Read followers
 
 A member advertises one of `Node`, `Worker`, `Follower` or `Control` (`rtdb-cell::records::MemberRole`).

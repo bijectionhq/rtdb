@@ -264,6 +264,8 @@ struct NodeSettings {
     sources: Arc<dyn SourceRuntime>,
     agent: AgentOptions,
     history_policy: rtdb_cell::records::HistoryPolicy,
+    /// The pool's limits, published with its membership headroom as its envelope.
+    pool_limits: rtdb_cell::pool_envelope::PoolLimits,
 }
 
 #[derive(Debug)]
@@ -363,7 +365,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     let standing = certification.standing();
     let NodeSections {
         mut configuration, allocation_limit_bytes, memory, limits, scale, peer, client, advertise_host, peer_cache, cache_dir,
-        local_compaction, agent, history_policy,
+        local_compaction, agent, history_policy, max_nodes,
     } = sections;
     let registers = Registers::new(store.clone());
     let logs = LogkeeperLogs::over(&identity, log, store, limits, scale, keeper_verifier, segment_keys, &effects)?;
@@ -378,9 +380,16 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     configuration = configuration.with_adapter_heads(Arc::clone(&heads));
     configuration.trust_roots = Some(heads.clone());
     let sources = crate::resources::source_runtime_with(sources, &domain.credentials, &effects, configuration.egress.clone(), observers.incidents);
+    let pool_limits = rtdb_cell::pool_envelope::PoolLimits {
+        max_nodes,
+        max_open_per_node: u32::try_from(agent.admission.max_open).unwrap_or(u32::MAX),
+        quota_bytes: limits.quota_bytes,
+        max_record_bytes: limits.max_record_bytes as u64,
+    };
     let settings = NodeSettings {
         effects, identity, registers, logs: logs.lifecycle_logs(), heads, standing, configuration, allocation_limit_bytes, memory,
         peer, client, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, sources, agent, history_policy,
+        pool_limits,
     };
     let (handle, mut driver) = node(settings, domain).await?;
     let cancellation = driver.cancellation();
@@ -421,6 +430,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let pool = rtdb_cell::peer::own_pool(&settings.identity.scope())?;
     let membership = Arc::new(rtdb_cell::membership::Membership::default());
     let effects = settings.effects;
+    settings.heads.attach_pool_envelope(rtdb_cell::pool_envelope::PoolEnvelopeSource::new(
+        pool.clone(), settings.pool_limits, Arc::clone(&membership), Arc::clone(effects.wall()),
+    ));
     let lifecycle_acts = Arc::new(PoolActs::new(&settings.identity, Arc::clone(effects.wall()))?);
     let desk = Arc::new(LifecycleDesk::new(
         rtdb_store::register::Cell::new(settings.identity.scope().cell.to_string()),

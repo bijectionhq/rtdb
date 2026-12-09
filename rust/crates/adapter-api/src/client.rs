@@ -50,6 +50,7 @@ pub mod cell_paths {
     pub const ARMED_DEADLINES: &str = "/rtdb.cell.v1.Cell/ArmedDeadlines";
     pub const SERVING_SCOPE: &str = "/rtdb.cell.v1.Cell/ServingScope";
     pub const ROUTE: &str = "/rtdb.cell.v1.Cell/Route";
+    pub const POOL_ENVELOPE: &str = "/rtdb.cell.v1.Cell/PoolEnvelope";
     pub const CONFIRM_SCOPES: &str = "/rtdb.cell.v1.Cell/ConfirmScopes";
     pub const WATCH_SESSION: &str = "/rtdb.cell.v1.Cell/WatchSession";
     pub const CREATE: &str = "/rtdb.cell.v1.Cell/Create";
@@ -223,6 +224,10 @@ where
         /// Where a database lives: its pool and RTDB's route generation, answered by any node of the cell.
         database_route, cell_paths::ROUTE, cell::RouteRequest, cell::RouteReply
     );
+    unary!(
+        /// The addressed pool's limits and headroom.
+        pool_envelope, cell_paths::POOL_ENVELOPE, cell::PoolEnvelopeRequest, cell::PoolEnvelopeReply
+    );
     unary!(confirm_scopes, cell_paths::CONFIRM_SCOPES, cell::ConfirmScopesRequest, cell::ConfirmScopesReply);
     unary!(create, cell_paths::CREATE, cell::CreateRequest, cell::CreateReply);
     unary!(drop_database, cell_paths::DROP, cell::DropRequest, cell::DropReply);
@@ -340,6 +345,7 @@ mod tests {
         client.armed_deadlines(cell::ArmedDeadlinesRequest::default()).await.unwrap_err();
         client.serving_scope(cell::ServingScopeRequest::default()).await.unwrap_err();
         client.database_route(cell::RouteRequest::default()).await.unwrap_err();
+        client.pool_envelope(cell::PoolEnvelopeRequest::default()).await.unwrap_err();
         client.confirm_scopes(cell::ConfirmScopesRequest::default()).await.unwrap_err();
         client.create(cell::CreateRequest::default()).await.unwrap_err();
         client.drop_database(cell::DropRequest::default()).await.unwrap_err();
@@ -356,7 +362,7 @@ mod tests {
         assert_eq!(*paths.lock().unwrap(), [
             cell_paths::WATCH_SESSION, cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
             cell_paths::FORK_FILTER_OPENING, cell_paths::GRANT_ROOTS, cell_paths::FEED_POSITION, cell_paths::POOL_WATCH,
-            cell_paths::POOL_HEAD_REPLAY, cell_paths::ARMED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE, cell_paths::CONFIRM_SCOPES,
+            cell_paths::POOL_HEAD_REPLAY, cell_paths::ARMED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE, cell_paths::POOL_ENVELOPE, cell_paths::CONFIRM_SCOPES,
             cell_paths::CREATE,
             cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH, cell_paths::RESTORE,
             cell_paths::SEAL_TERMINAL, cell_paths::BIND_SOURCE, cell_paths::UNBIND_SOURCE, cell_paths::SUSPEND,

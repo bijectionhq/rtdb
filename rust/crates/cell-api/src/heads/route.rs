@@ -19,6 +19,7 @@ use crate::lifecycle::refusal;
 
 use super::basis_bytes;
 
+mod pool_envelope;
 mod pool_watch;
 mod footprint;
 mod row_deadlines;
@@ -37,6 +38,7 @@ pub struct NodeHeads {
     fork_filter_reader: OnceLock<ForkFilterReader>,
     sealed_changes_reader: OnceLock<SealedChangesReader>,
     footprint_inventory: OnceLock<rtdb_cell::head_access::FootprintInventory>,
+    pool_envelope: OnceLock<rtdb_cell::pool_envelope::PoolEnvelopeSource>,
 }
 
 impl NodeHeads {
@@ -48,6 +50,7 @@ impl NodeHeads {
             fork_filter_reader: OnceLock::new(),
             sealed_changes_reader: OnceLock::new(),
             footprint_inventory: OnceLock::new(),
+            pool_envelope: OnceLock::new(),
         })
     }
 

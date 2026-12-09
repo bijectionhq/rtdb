@@ -34,6 +34,7 @@ fn all_verbs() -> Vec<Verb> {
         Verb::Capabilities,
         Verb::ServingScope,
         Verb::Route,
+        Verb::PoolEnvelope,
         Verb::ConfirmScopes,
         Verb::WatchSession,
         Verb::Create,

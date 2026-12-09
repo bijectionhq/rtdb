@@ -54,6 +54,7 @@ pub(crate) mod fresh;
 pub mod head_access;
 pub mod head_evidence;
 pub mod handoff;
+pub mod pool_envelope;
 pub mod pool_feed;
 pub mod seal_history;
 pub mod standing;

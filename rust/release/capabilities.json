@@ -2,6 +2,7 @@
   "api": "rtdb.adapter.v1",
   "features": [
     "cell.pool-agnostic-policy",
+    "cell.pool-envelope",
     "cell.pool-roots",
     "identity.cell-grant-roots",
     "identity.footprint-only-leaf",

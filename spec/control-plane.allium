@@ -230,6 +230,11 @@ entity ReadFollowerPlacement {
     }
 }
 
+entity PoolEnvelopeReader {
+    -- A client or Control holding one pool's envelope: its limits and the headroom of the summary version it was read at.
+    envelope_version: Integer
+}
+
 entity PoolFeed {
     position: FeedPosition
     keeper_floor: Integer
@@ -692,6 +697,17 @@ rule MembershipSummaryPublished {
     ensures:
         if applied:
             log.summary_version = observed_version + 1
+}
+
+rule PoolEnvelopePublished {
+    -- Round 28 converged item 3: a pool's envelope is its configured limits and the headroom of its newest membership summary the answering node holds.
+    -- It is answered from memory, never from a register read or a log read, and a client replaces a pool's envelope only with one at a higher summary version.
+    when: PoolEnvelopeRead(reader, log, summary_version)
+    requires: summary_version <= log.summary_version
+        and summary_version >= reader.envelope_version
+
+    ensures:
+        reader.envelope_version = summary_version
 }
 
 rule MembershipCompacted {

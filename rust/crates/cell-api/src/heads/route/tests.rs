@@ -1325,6 +1325,59 @@ async fn the_route_read_after_a_pool_move_shows_the_destination_and_the_next_rou
 }
 
 #[tokio::test]
+async fn the_pool_envelope_publishes_the_pool_limits_and_its_membership_headroom() {
+    use rtdb_cell::membership::{Membership, MembershipClient};
+    use rtdb_cell::pool_envelope::{PoolEnvelopeSource, PoolLimits};
+    use rtdb_cell::records::{MemberRecord, MemberRole};
+
+    let fixture = Fixture::new();
+    let principal = reader(&["anything"]).await;
+    let envelope = || Arc::clone(&fixture.heads).bind(Arc::clone(&principal), None);
+    assert_eq!(envelope().pool_envelope().await, Err(Reason::Unavailable(Empty {})));
+
+    let wall = rtdb_effects::system::wall();
+    let pool = Pool::new("pool");
+    let membership = Arc::new(Membership::default());
+    let limits = PoolLimits {
+        max_nodes: std::num::NonZeroU32::new(12), max_open_per_node: 400, quota_bytes: 1 << 30, max_record_bytes: 1 << 20,
+    };
+    fixture.heads.attach_pool_envelope(PoolEnvelopeSource::new(pool.clone(), limits, Arc::clone(&membership), Arc::clone(&wall)));
+    assert_eq!(envelope().pool_envelope().await, Err(Reason::Unavailable(Empty {})));
+
+    let now = wall.now().as_millis().max(0);
+    let node = MemberRecord {
+        node: rtdb_store::register::NodeId::new("node-1"),
+        instance: Uuid::nil(),
+        zone: "a".into(),
+        role: MemberRole::Node {
+            writer_key: [7; 32], addr: "127.0.0.1:1".into(), peer_cache: None, cache: None,
+            schemas: Default::default(), draining: false,
+        },
+        expires_at_millis: now + 60_000,
+        utilization: 0.25,
+    };
+    let records = fixture.registers.control_records();
+    let key = records.member_key(&pool, &node.node).unwrap();
+    records.members().cas(&key, None, &node).await.unwrap().applied().unwrap();
+    let authority = rtdb_identity::local::LocalAuthority::new(
+        Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb(),
+    ).unwrap();
+    let client = MembershipClient::new("cell", authority.trust()).unwrap();
+    membership.refresh_node(&fixture.registers, &client, &pool, &node.node, wall.as_ref(), Duration::from_secs(10), false)
+        .await.unwrap();
+
+    let published = envelope().pool_envelope().await.unwrap();
+    assert_eq!(published.pool, "pool");
+    assert_eq!(published.limits, Some(proto::PoolLimits {
+        max_nodes: Some(12), max_open_per_node: 400, quota_bytes: 1 << 30, max_record_bytes: 1 << 20,
+    }));
+    let headroom = published.headroom.unwrap();
+    assert_eq!((headroom.live_nodes, headroom.draining_nodes, headroom.free_node_capacity), (1, 0, 0.75));
+    assert_eq!(headroom.summary_version, membership.pool(&pool).unwrap().version);
+    assert!(headroom.refresh_by_millis > headroom.updated_at_millis);
+}
+
+#[tokio::test]
 async fn serving_scope_tracks_a_wake_without_waking_the_parked_database() {
     let fixture = Fixture::new();
     let db = fixture.create("parked", 19).await;
