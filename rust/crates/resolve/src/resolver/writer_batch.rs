@@ -45,7 +45,7 @@ struct WriterBatch {
 impl WriterBatch {
     fn open(base: Read, shards: Option<ShardBase>, clock: Timestamp, options: SubmitOptions, resolve: Arc<SqlResolve>) -> Result<Self> {
         if options.system_time.is_some() {
-            return Err(Anomaly::unsupported("rtdb.multi/system-time", "A database's writer assigns every transaction's system time"));
+            return Err(Anomaly::from_code(crate::errors::SYSTEM_TIME, "A database's writer assigns every transaction's system time"));
         }
         let predecessor = match &shards {
             None => base.snapshot().tx_basis(),
@@ -80,8 +80,7 @@ impl Resolver for SqlResolve {
     }
 
     fn open_across(self: Arc<Self>, shards: ShardBase, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn ResolutionBatch>> {
-        let home = shards.home().ok_or_else(|| Anomaly::fault("rtdb.shard/no-part",
-            "A write's read across shards holds no part of home's, whose definitions key its rows"))?;
+        let home = shards.home().ok_or_else(|| Anomaly::from_code(crate::errors::NO_PART, "A write's read across shards holds no part of home's, whose definitions key its rows"))?;
         let base = part_at(home, shards.cut)?;
         Ok(Box::new(WriterBatch::open(base, Some(shards), now, options, self)?))
     }
@@ -169,5 +168,5 @@ impl ResolutionBatch for WriterBatch {
 }
 
 fn failed() -> Anomaly {
-    Anomaly::incorrect("rtdb.multi/session-write-failed", "An earlier operation of the transaction failed")
+    Anomaly::from_code(crate::errors::SESSION_WRITE_FAILED, "An earlier operation of the transaction failed")
 }

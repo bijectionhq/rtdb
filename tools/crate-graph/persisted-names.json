@@ -1081,6 +1081,7 @@
    "rtdb.resolve/index-already-exists",
    "rtdb.resolve/index-not-found",
    "rtdb.resolve/invalid-timestamp-col-type",
+   "rtdb.resolve/locality-unkeyed",
    "rtdb.resolve/missing-sql-args",
    "rtdb.resolve/role-membership-non-primary",
    "rtdb.resolve/transaction-cancelled",

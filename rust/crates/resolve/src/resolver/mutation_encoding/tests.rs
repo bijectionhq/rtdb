@@ -55,7 +55,7 @@ fn put_events(
     for (row, header) in headers.enumerate() {
         let header = header?;
         let Value::Struct(document) = documents.read(row)? else {
-            return Err(Anomaly::fault("rtdb.tx/mutation-document", "Put mutation has no document"));
+            return Err(Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Put mutation has no document"));
         };
         append(StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: header.iid,
             system_from: system_time, valid_time: header.valid_time, operation: StoredOperation::Put(document), recency: None })?;
@@ -457,7 +457,7 @@ fn heterogeneous_mutation_layout_reads_any_cell_and_reports_its_own_errors() {
     ]).unwrap();
     let (batch, _) = mutation_layout_batch(&input, |row| Ok(header(row)), &memory).unwrap().expect("differing layouts batch together");
     assert_eq!(batch.as_record_batch().num_rows(), 2);
-    let refused = |row| if row == 1 { Err(Anomaly::incorrect("rtdb.query-operators/invalid-valid-times", "test")) } else { Ok(header(row)) };
+    let refused = |row| if row == 1 { Err(Anomaly::from_code(crate::errors::INVALID_VALID_TIMES, "test")) } else { Ok(header(row)) };
     let error = mutation_layout_batch(&input, refused, &memory).unwrap_err();
     assert_eq!(error.code, "rtdb.query-operators/invalid-valid-times");
 }

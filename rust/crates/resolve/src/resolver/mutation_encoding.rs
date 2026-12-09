@@ -75,7 +75,7 @@ fn stage_put_with_iids(
     let from = mutation_column(batch, "_valid_from")?;
     let to = mutation_column(batch, "_valid_to")?;
     let documents = batch.column_by_name("doc")
-        .ok_or_else(|| Anomaly::fault("rtdb.tx/mutation-document", "Put mutation has no document column"))?;
+        .ok_or_else(|| Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Put mutation has no document column"))?;
     let read_header = |row| Ok(EventHeader {
         position: None,
         commit_position: 0,
@@ -90,7 +90,7 @@ fn stage_put_with_iids(
     while start < batch.num_rows() {
         let Some((document, _)) = mutation_document(documents.as_ref(), start) else {
             read_header(start)?;
-            return Err(Anomaly::fault("rtdb.tx/mutation-document", "Put mutation has no document"));
+            return Err(Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Put mutation has no document"));
         };
         let end = mutation_document_run(documents.as_ref(), start, document);
         let gathered_end = if end == start + 1 {
@@ -210,7 +210,7 @@ fn assemble_mutation_put_batch(
         rtdb_columnar::copy_nullable_cells(&sources, &cells)
     }).collect::<Result<Vec<_>>>()?;
     let schema = Arc::new(Schema::new(content.fields().clone()));
-    let content = RecordBatch::try_new(schema, columns).map_err(|error| Anomaly::fault("rtdb.tx/mutation-schema", error.to_string()))?;
+    let content = RecordBatch::try_new(schema, columns).map_err(|error| Anomaly::from_code(rtdb_columnar::errors::MUTATION_SCHEMA, error.to_string()))?;
     let Some(documents) = ArrowDocuments::from_record_batch(&content, memory)? else { return Ok(None); };
     rtdb_format::batch::owned_put_batch(Arc::new(documents.array().clone()), &headers, None, memory).map(Some)
 }
@@ -391,7 +391,7 @@ fn derive_put_iids(batch: &RecordBatch, iids: &RowIids, memory: &Arc<MemoryBudge
 
     let rows = batch.num_rows();
     let documents = batch.column_by_name("doc")
-        .ok_or_else(|| Anomaly::fault("rtdb.tx/mutation-document", "Put mutation has no document column"))?;
+        .ok_or_else(|| Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Put mutation has no document column"))?;
     let credit = rtdb_budget::credit::Credit::with_chunk(memory, 0);
     let mut derived = FundedFixedSizeBinaryBuilder::with_capacity(&credit, rows, 16)?;
     for row in 0..rows {
@@ -402,7 +402,7 @@ fn derive_put_iids(batch: &RecordBatch, iids: &RowIids, memory: &Arc<MemoryBudge
 
 fn put_iid(documents: &dyn Array, iids: &RowIids, row: usize) -> Result<Iid> {
     let (document, offset) = mutation_document(documents, row)
-        .ok_or_else(|| Anomaly::fault("rtdb.tx/mutation-document", "Put mutation has no document"))?;
+        .ok_or_else(|| Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Put mutation has no document"))?;
     let read = |name: &str| -> Result<Option<Value>> {
         let Some(index) = document.fields().iter().position(|field| field.name() == name) else { return Ok(None) };
         let field = &document.fields()[index];
@@ -414,12 +414,12 @@ fn put_iid(documents: &dyn Array, iids: &RowIids, row: usize) -> Result<Iid> {
         Some(column) => Some(super::transaction_writes::locality_value(iids.table_iids().table(), column, read(column)?)?),
         None => None,
     };
-    iids.of(&id, locality.as_ref()).ok_or_else(|| Anomaly::fault(rtdb_value::id::PLACEMENT_LOCALITY, "A placed row's iid was keyed without its locality value"))
+    iids.of(&id, locality.as_ref()).ok_or_else(|| Anomaly::from_code(crate::errors::LOCALITY_UNKEYED, "A placed row's iid was keyed without its locality value"))
 }
 
 pub(super) fn mutation_column<'a>(batch: &'a RecordBatch, name: &str) -> Result<OutputColumn<'a>> {
     let schema = batch.schema_ref();
-    let index = schema.index_of(name).map_err(|error| Anomaly::fault("rtdb.tx/mutation-schema", error.to_string()))?;
+    let index = schema.index_of(name).map_err(|error| Anomaly::from_code(rtdb_columnar::errors::MUTATION_SCHEMA, error.to_string()))?;
     OutputColumn::new(schema.field(index), batch.column(index).as_ref())
 }
 
@@ -517,7 +517,7 @@ impl<'a> OutputColumn<'a> {
     pub(super) fn read(&self, row: usize) -> Result<Value> {
         match &self.0 {
             ColumnLayout::Struct { array, children } => {
-                if row >= array.len() { return Err(Anomaly::incorrect("rtdb/row-index", "Cell index exceeds array length")); }
+                if row >= array.len() { return Err(Anomaly::from_code(rtdb_columnar::errors::ROW_INDEX, "Cell index exceeds array length")); }
                 if array.is_null(row) { return Ok(Value::Null); }
                 let mut values = StructFields::new();
                 for (index, (name, child)) in children.iter().enumerate() {
@@ -549,7 +549,7 @@ impl<'a> OutputColumn<'a> {
 }
 
 fn timestamp(value: &Value, fallback: Timestamp) -> Result<Timestamp> {
-    match value { Value::Null | Value::Undefined => Ok(fallback), Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some(_) } => Ok(Timestamp(*value)), _ => Err(Anomaly::fault("rtdb.resolve/invalid-timestamp-col-type", "Invalid timestamp col type")) }
+    match value { Value::Null | Value::Undefined => Ok(fallback), Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some(_) } => Ok(Timestamp(*value)), _ => Err(Anomaly::from_code(crate::errors::INVALID_TIMESTAMP_COL_TYPE, "Invalid timestamp col type")) }
 }
 
 #[cfg(test)]

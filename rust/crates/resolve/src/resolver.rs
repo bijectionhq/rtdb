@@ -8,7 +8,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::{CatalogSnapshot, OverlaidCapture, PreparedQuery, QueryContext, QueryCursor, QueryHost, QueryOptions};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
-    error::{Anomaly, AnomalyCategory, Result},
+    error::{Anomaly, Result},
     id::TableRef,
     logical::TimeUnit,
     position::TransactionKey,
@@ -70,7 +70,7 @@ impl ResolveContext {
         self.tracer.as_ref().filter(|tracer| tracer.transaction_enabled()).and_then(|tracer| tracer.start(parent, name, attributes))
     }
     fn check_cancelled(&self) -> Result<()> {
-        if self.cancellation.is_cancelled() { Err(Anomaly::new(AnomalyCategory::Interrupted, "rtdb.resolve/transaction-cancelled", "Transaction resolution was cancelled")) } else { Ok(()) }
+        if self.cancellation.is_cancelled() { Err(Anomaly::from_code(crate::errors::TRANSACTION_CANCELLED, "Transaction resolution was cancelled")) } else { Ok(()) }
     }
 }
 
@@ -200,7 +200,7 @@ fn table_ref_context(table: &TableRef) -> serde_json::Value {
 
 fn check_table(table: &TableRef) -> Result<()> {
     if is_reserved_write_schema(&table.schema) {
-        return Err(Anomaly::incorrect("rtdb.tx/forbidden-table", format!("Cannot write to table: {}/{}", table.schema, table.table))
+        return Err(Anomaly::from_code(crate::errors::FORBIDDEN_TABLE, format!("Cannot write to table: {}/{}", table.schema, table.table))
             .with_context("table", table_ref_context(table)));
     }
     Ok(())
@@ -208,7 +208,7 @@ fn check_table(table: &TableRef) -> Result<()> {
 
 fn interval(from: Timestamp, to: Timestamp) -> Result<Interval> {
     if from >= to {
-        return Err(Anomaly::incorrect("rtdb.query-operators/invalid-valid-times", "Invalid valid times")
+        return Err(Anomaly::from_code(crate::errors::INVALID_VALID_TIMES, "Invalid valid times")
             .with_context("valid-from", serde_json::Value::String(rtdb_value::instant_text::Instant::from(from).to_iso_string()?))
             .with_context("valid-to", serde_json::Value::String(rtdb_value::instant_text::Instant::from(to).to_iso_string()?)));
     }

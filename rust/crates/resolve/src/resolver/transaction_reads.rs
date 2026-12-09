@@ -44,7 +44,7 @@ impl<'a> TransactionReads<'a> {
                     None => part.clone(),
                 }))).collect::<Result<Vec<_>>>()?;
                 let basis = temporal_basis_for_read(&reads.first()
-                    .ok_or_else(|| Anomaly::fault("rtdb.shard/no-part", "A read across shards holds no part"))?.1)?;
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::NO_PART, "A read across shards holds no part"))?.1)?;
                 DatabaseCapture::from_sharded(shards.cut, basis, None, &shards.placement, reads, storage)?
             }
         };
@@ -75,7 +75,7 @@ impl<'a> TransactionReads<'a> {
         }
         let context = self.context_with(Some(writes), writes.tx_key().system_time, Arc::new(rtdb_query::SideIndexes::empty()))?;
         let table = context.catalog.table(&QualifiedTable { database: self.context.database.clone(), table: table.clone() })?
-            .ok_or_else(|| Anomaly::fault("rtdb.tx/insert-table", "Insert table disappeared from its ordered snapshot"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::INSERT_TABLE, "Insert table disappeared from its ordered snapshot"))?;
         let columns = names.iter().copied().enumerate().map(|(index, name)| Field {
             id: ColumnId(index as u32), name: name.into(), qualifier: None, qualified_only: false, unnamed: false,
             data_type: table.scan_column_type(name),

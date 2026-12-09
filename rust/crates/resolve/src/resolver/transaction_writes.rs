@@ -113,14 +113,14 @@ pub(super) fn document_iid(rows: &RowIids, id: EntityIdRef<'_>, locality: impl F
         Some(column) => Some(locality_value(rows.table_iids().table(), column, locality(column)?)?),
         None => None,
     };
-    rows.of(&id, locality.as_ref()).ok_or_else(|| Anomaly::fault(PLACEMENT_LOCALITY, "A placed row's iid was keyed without its locality value"))
+    rows.of(&id, locality.as_ref()).ok_or_else(|| Anomaly::from_code(crate::errors::LOCALITY_UNKEYED, "A placed row's iid was keyed without its locality value"))
 }
 
 /// The locality value `value`, read from `table`'s locality column `column`, places a row at, as the writer keys it:
 /// refuses [`PLACEMENT_LOCALITY`] for a value that is absent, null or of a type no id takes.
 pub(super) fn locality_value(table: &TableRef, column: &str, value: Option<Value>) -> Result<EntityId> {
     let value = value.filter(|value| !matches!(value, Value::Null | Value::Undefined))
-        .ok_or_else(|| Anomaly::incorrect(PLACEMENT_LOCALITY, format!("A write to {table} needs its locality column {column}")))?;
-    value.owned_entity_id().map_err(|_| Anomaly::incorrect(PLACEMENT_LOCALITY,
+        .ok_or_else(|| Anomaly::from_code(crate::errors::PLACEMENT_LOCALITY, format!("A write to {table} needs its locality column {column}")))?;
+    value.owned_entity_id().map_err(|_| Anomaly::from_code(crate::errors::PLACEMENT_LOCALITY,
         format!("The locality column {column} of {table} holds a value no id takes")))
 }

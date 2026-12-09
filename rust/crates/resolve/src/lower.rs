@@ -11,7 +11,7 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::live::{StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::RowSource;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, logical::LogicalType, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, logical::LogicalType, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value},
     rtdb_tx::transact::{ValidTime, ValidTimeBound},
 };
 
@@ -69,7 +69,7 @@ pub(super) fn session_ops(
             Some(decl) if decl.kind == ORDERED_KIND => {
                 let mut columns = decl.columns.iter().cloned();
                 let column = columns.next().ok_or_else(|| {
-                    Anomaly::fault("rtdb.multi/index-declaration", "An ordered index declaration has no column")
+                    Anomaly::from_code(crate::errors::INDEX_DECLARATION, "An ordered index declaration has no column")
                 })?;
                 Declaration::Index(IndexDefinition {
                     name: name.clone(),
@@ -90,16 +90,12 @@ pub(super) fn session_ops(
     }
     for (table, write) in staged.tables() {
         if is_reserved_write_schema(&table.schema) {
-            return Err(Anomaly::new(
-                AnomalyCategory::Forbidden,
-                "rtdb/system-table",
-                "System tables cannot be written by Transact",
-            ));
+            return Err(Anomaly::from_code(crate::errors::SYSTEM_TABLE, "System tables cannot be written by Transact"));
         }
         let events = table_events(write)?;
         let named = put_ids(&events)?;
         let id_of = |iid: &Iid| named.get(iid).or_else(|| ids.get(table).and_then(|ids| ids.get(iid))).cloned()
-            .ok_or_else(|| Anomaly::fault("rtdb.multi/session-identity", format!("A write to {table} names an entity by its iid alone")));
+            .ok_or_else(|| Anomaly::from_code(crate::errors::SESSION_IDENTITY, format!("A write to {table} names an entity by its iid alone")));
         if !write.placement().is_home() {
             catalog.push(CatalogEffect::Declare { table: table.clone(), change: Declaration::Place(write.placement().clone()) });
         }
@@ -153,7 +149,7 @@ pub(super) fn session_ops(
                     }
                 }
                 StoredOperation::Redacted => {
-                    return Err(Anomaly::fault("rtdb.multi/session-redacted", "A session write staged a redacted event"));
+                    return Err(Anomaly::from_code(crate::errors::SESSION_REDACTED, "A session write staged a redacted event"));
                 }
             }
         }

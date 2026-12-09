@@ -45,7 +45,7 @@ pub fn statement(statement: Statement) -> Result<Lowered> {
     match statement {
         Statement::Dml(dml) => lower_dml(dml),
         Statement::Ddl(ddl) => Ok(Lowered::Catalog(ddl)),
-        _ => Err(Anomaly::incorrect("rtdb.sql/invalid-sql-tx-op", "Invalid SQL query sent as transaction operation")),
+        _ => Err(Anomaly::from_code(crate::errors::INVALID_SQL_TX_OP, "Invalid SQL query sent as transaction operation")),
     }
 }
 
@@ -177,10 +177,7 @@ fn bind_patch_endpoint(expression: Expr, unbounded: i64) -> Result<PatchEndpoint
         {
             Ok(PatchEndpoint::CurrentTime)
         }
-        _ => Err(rtdb_value::error::Anomaly::incorrect(
-            "rtdb.plan/patch-endpoint",
-            "Patch gap endpoints require a datetime literal, parameter or current timestamp",
-        )),
+        _ => Err(rtdb_value::error::Anomaly::from_code(rtdb_plan::errors::PATCH_ENDPOINT, "Patch gap endpoints require a datetime literal, parameter or current timestamp")),
     }
 }
 
@@ -227,4 +224,4 @@ fn select(input: Arc<Relation>, names: &[&str]) -> Result<Arc<Relation>> {
 fn allocator(input: &Relation) -> Result<Binder> {
     Binder::after(input.schema())
 }
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.sql/sql-error", message) }
+fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(rtdb_plan::errors::SQL_ERROR, message) }

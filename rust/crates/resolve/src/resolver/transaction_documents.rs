@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use arrow_array::Array;
 use rtdb_query::QueryCursor;
 use rtdb_tx::{ArrowDocumentWrite, TxOp};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::{EventHeader, EventOp, Interval}, id::{Iid, TableRef}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval}, id::{Iid, TableRef}, timestamp::Timestamp};
 
 use super::{
     check_table, interval, mutation_encoding::{OutputColumn, mutation_column}, overflow,
@@ -132,7 +132,7 @@ fn insert_interval_overlaps(intervals: &BTreeMap<(Iid, Timestamp), Timestamp>, i
 }
 
 fn insert_exists() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, "rtdb.tx/exists", "Insert overlaps an existing document")
+    Anomaly::from_code(crate::errors::EXISTS, "Insert overlaps an existing document")
 }
 
 pub(super) fn validate_document_operation(operation: &TxOp) -> Result<()> {
@@ -160,7 +160,7 @@ fn validate_document_columns(table: &TableRef, columns: &[String], verb: &str, p
     let forbidden: Vec<_> = columns.iter().map(String::as_str)
         .filter(|name| name.starts_with('_') && !permitted.contains(name)).collect();
     if forbidden.is_empty() { return Ok(()); }
-    Err(Anomaly::incorrect("rtdb.resolve/forbidden-columns", format!("Cannot {verb} documents with columns: [{}]", forbidden.join(", ")))
+    Err(Anomaly::from_code(crate::errors::FORBIDDEN_COLUMNS, format!("Cannot {verb} documents with columns: [{}]", forbidden.join(", ")))
         .with_context("table", table_ref_context(table))
         .with_context("forbidden-cols", serde_json::json!(forbidden)))
 }

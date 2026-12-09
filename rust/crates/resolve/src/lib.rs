@@ -2,5 +2,6 @@
 
 pub mod lower;
 mod resolver;
+pub mod errors;
 
 pub use resolver::{ResolveContext, SqlResolve};

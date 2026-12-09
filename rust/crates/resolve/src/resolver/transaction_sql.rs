@@ -6,7 +6,7 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use rtdb_columnar::documents::ArrowDocuments;
 use rtdb_tx::values::BoundArgumentRow;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, ConflictKind, Kind, Result}, id::{Iid, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 use crate::lower::dml::{self, Lowered, RowKind, RowWrite};
 use rtdb_plan::Ddl;
@@ -19,7 +19,7 @@ use super::{
 };
 
 fn assert_failed(message: String) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, "rtdb.resolve/assert-failed", message).with_kind(Kind::Conflict(ConflictKind::OptimisticConflict))
+    Anomaly::from_code(crate::errors::ASSERT_FAILED, message)
 }
 
 mod sql_argument_table;
@@ -107,7 +107,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         check_table(&table.table)?;
         let read_at = match kind {
             RowKind::Put { read_at } => read_at.map(|read_at| input.schema().fields().iter().position(|field| field.id == read_at)
-                .ok_or_else(|| Anomaly::fault("rtdb.tx/mutation-schema", "An update's put has no field its rows were read at"))).transpose()?,
+                .ok_or_else(|| Anomaly::from_code(rtdb_columnar::errors::MUTATION_SCHEMA, "An update's put has no field its rows were read at"))).transpose()?,
             _ => None,
         };
         let mut cursor = match query {
@@ -155,7 +155,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                     ("history".into(), Value::Bool(history)),
                 ]);
                 let codec = self.reads.context.side_indexes.spec(&kind).ok_or_else(|| {
-                    Anomaly::unsupported("rtdb.side-index/unknown-kind", "No search side-index spec codec is registered")
+                    Anomaly::from_code(crate::errors::UNKNOWN_KIND, "No search side-index spec codec is registered")
                 })?;
                 let spec = codec.validate(&table.table, &name, &columns, &[], &options)?;
                 let generation = u64::try_from(self.writes.tx_key().tx_id.0).unwrap_or(0);
@@ -175,7 +175,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 let Some(existing) = self.writes.buffer.index_declaration_by_name(&name)
                     .filter(|decl| decl.kind == kind)
                 else {
-                    return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.resolve/index-not-found", format!("Index {name} does not exist")));
+                    return Err(Anomaly::from_code(crate::errors::INDEX_NOT_FOUND, format!("Index {name} does not exist")));
                 };
                 self.writes.buffer.drop_index(existing.table, name);
                 return Ok(());
@@ -186,11 +186,11 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
                 if self.writes.buffer.index_declaration_by_name(&name).is_some() {
                     if if_not_exists { return Ok(()); }
-                    return Err(Anomaly::incorrect("rtdb.resolve/index-already-exists", format!("Index {name} already exists")));
+                    return Err(Anomaly::from_code(crate::errors::INDEX_ALREADY_EXISTS, format!("Index {name} already exists")));
                 }
                 let kind = rtdb_format::derived::KindId::literal("ordered-index");
                 let codec = self.reads.context.side_indexes.spec(&kind).ok_or_else(|| {
-                    Anomaly::unsupported("rtdb.side-index/unknown-kind", "No ordered-index spec codec is registered")
+                    Anomaly::from_code(crate::errors::UNKNOWN_KIND, "No ordered-index spec codec is registered")
                 })?;
                 let spec = codec.validate(&table.table, &name, &columns, &[], &std::collections::BTreeMap::new())?;
                 let generation = u64::try_from(self.writes.tx_key().tx_id.0).unwrap_or(0);
@@ -210,7 +210,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 let Some(existing) = self.writes.buffer.index_declaration_by_name(&name)
                     .filter(|decl| decl.kind == kind)
                 else {
-                    return Err(Anomaly::incorrect("rtdb.resolve/index-not-found", format!("Index {name} does not exist")));
+                    return Err(Anomaly::from_code(crate::errors::INDEX_NOT_FOUND, format!("Index {name} does not exist")));
                 };
                 self.writes.buffer.drop_index(existing.table, name);
                 return Ok(());
@@ -221,7 +221,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 rtdb_format::derived::IndexDeclaration::validate_name(&name)?;
                 if self.writes.buffer.index_declaration_by_name(&name).is_some() {
                     if if_not_exists { return Ok(()); }
-                    return Err(Anomaly::incorrect("rtdb.resolve/index-already-exists", format!("Index {name} already exists")));
+                    return Err(Anomaly::from_code(crate::errors::INDEX_ALREADY_EXISTS, format!("Index {name} already exists")));
                 }
                 let kind = rtdb_format::derived::KindId::literal("vector");
                 let columns = vec![column];
@@ -231,7 +231,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                     ("recall".into(), Value::F64(recall)),
                 ]);
                 let codec = self.reads.context.side_indexes.spec(&kind).ok_or_else(|| {
-                    Anomaly::unsupported("rtdb.side-index/unknown-kind", "No vector side-index spec codec is registered")
+                    Anomaly::from_code(crate::errors::UNKNOWN_KIND, "No vector side-index spec codec is registered")
                 })?;
                 let spec = codec.validate(&table.table, &name, &columns, &partition, &options)?;
                 let generation = u64::try_from(self.writes.tx_key().tx_id.0).unwrap_or(0);
@@ -251,13 +251,13 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 let Some(existing) = self.writes.buffer.index_declaration_by_name(&name)
                     .filter(|decl| decl.kind == kind)
                 else {
-                    return Err(Anomaly::incorrect("rtdb.resolve/index-not-found", format!("Index {name} does not exist")));
+                    return Err(Anomaly::from_code(crate::errors::INDEX_NOT_FOUND, format!("Index {name} does not exist")));
                 };
                 self.writes.buffer.drop_index(existing.table, name);
                 return Ok(());
             }
             Ddl::GrantRole { user, role, revoke } => {
-                if self.reads.context.database != "xtdb" { return Err(Anomaly::incorrect("rtdb.resolve/role-membership-non-primary", "Role membership can only be managed on the primary 'xtdb' database.").with_context("db", self.reads.context.database.clone().into())); }
+                if self.reads.context.database != "xtdb" { return Err(Anomaly::from_code(crate::errors::ROLE_MEMBERSHIP_NON_PRIMARY, "Role membership can only be managed on the primary 'xtdb' database.").with_context("db", self.reads.context.database.clone().into())); }
                 self.reads.context.authorization.check_role_membership(&self.reads.context.database, self.reads.options.user.as_deref())?;
                 use sha2::{Digest, Sha256};
                 let length = i32::try_from(user.len()).map_err(|_| overflow())?;
@@ -285,7 +285,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
             for row in 0..batch.num_rows() {
                 if valid.is_none() { valid = Some((from.time(row, Timestamp::MIN)?, to.time(row, Timestamp::MAX)?)); }
                 let Value::Struct(document) = documents.read(row)? else {
-                    return Err(Anomaly::fault("rtdb.tx/mutation-document", "Patch mutation has no document"));
+                    return Err(Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Patch mutation has no document"));
                 };
                 rows.push(document.iter().filter(|(_, value)| !matches!(value, Value::Undefined))
                     .map(|(name, value)| (name.clone(), value.clone())).collect());
@@ -318,7 +318,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         let batch = documents.patch_parameter(&iids, &self.reads.context.memory)?;
         let ty = rtdb_columnar::from_field(batch.as_record_batch().schema_ref().field(0))?;
         let LogicalType::List { element, .. } = &ty else {
-            return Err(Anomaly::fault("rtdb.tx/patch-parameters", "Patch argument has no documents"));
+            return Err(Anomaly::from_code(crate::errors::PATCH_PARAMETERS, "Patch argument has no documents"));
         };
         let mut binder = Binder::default();
         let element = binder.field("patch_doc", None, element.as_ref().clone())?;
@@ -401,9 +401,9 @@ async fn execute_prepared(
 
 fn check_argument_count(input: &rtdb_plan::Relation, arguments: Option<BoundArgumentRow<'_>>) -> Result<()> {
     let count = input.parameter_count();
-    if arguments.is_none() && count != 0 { return Err(Anomaly::incorrect("rtdb.resolve/missing-sql-args", "Arguments list was expected but not provided").with_context("param-count", count.into())); }
+    if arguments.is_none() && count != 0 { return Err(Anomaly::from_code(crate::errors::MISSING_SQL_ARGS, "Arguments list was expected but not provided").with_context("param-count", count.into())); }
     let width = arguments.map_or(0, BoundArgumentRow::width);
-    if width != count { return Err(Anomaly::incorrect("rtdb.resolve/incorrect-sql-arg-count", format!("Parameter error: {width} provided, {count} expected")).with_context("param-count", count.into()).with_context("arg-count", width.into())); }
+    if width != count { return Err(Anomaly::from_code(crate::errors::INCORRECT_SQL_ARG_COUNT, format!("Parameter error: {width} provided, {count} expected")).with_context("param-count", count.into()).with_context("arg-count", width.into())); }
     Ok(())
 }
 async fn run_prepared(

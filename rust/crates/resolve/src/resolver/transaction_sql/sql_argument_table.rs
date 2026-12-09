@@ -6,7 +6,7 @@ use rtdb_columnar::{FundedBatch, FundedColumn};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema};
 use rtdb_query::QueryContext;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, BusyKind, IncorrectKind, Kind, LimitKind, Result}, id::TableRef};
+use rtdb_value::{error::{Anomaly, BusyKind, IncorrectKind, Kind, LimitKind, Result}, id::TableRef};
 
 use rtdb_columnar::documents::plain_scalar_field;
 use rtdb_tx::{SqlArguments, values::BoundArgumentRow};
@@ -309,17 +309,15 @@ mod tests {
 
     #[test]
     fn only_a_row_error_runs_the_statement_again_row_by_row() {
-        assert!(raised_by_a_row(&Anomaly::incorrect("rtdb.lang/division-by-zero", "division by zero")));
-        assert!(!raised_by_a_row(&Anomaly::new(AnomalyCategory::Unsupported, "rtdb.test/unsupported", "unsupported")));
-        let exhausted = Anomaly::incorrect("rtdb/memory-budget-exceeded", "no room")
-            .with_kind(Kind::Busy(BusyKind::ResourceExhausted));
+        assert!(raised_by_a_row(&Anomaly::from_code(rtdb_value::error::Code::new("rtdb.lang/division-by-zero", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "division by zero")));
+        assert!(!raised_by_a_row(&Anomaly::from_code(rtdb_value::error::Code::new("rtdb.test/unsupported", rtdb_value::error::Kind::Unsupported), "unsupported")));
+        let exhausted = Anomaly::from_code(rtdb_value::error::Code::new("rtdb/memory-budget-exceeded", rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)), "no room");
         assert!(!raised_by_a_row(&exhausted));
         for limit in [LimitKind::Configuration, LimitKind::Program] {
-            let limited = Anomaly::incorrect("rtdb.test/limit", "limit exceeded")
-                .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(limit)));
+            let limited = Anomaly::from_code(rtdb_value::error::Code::new("rtdb.test/limit", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(limit))), "limit exceeded");
             assert!(!raised_by_a_row(&limited));
         }
-        assert!(!raised_by_a_row(&Anomaly::new(AnomalyCategory::Interrupted, "rtdb/cancelled", "cancelled")));
-        assert!(!raised_by_a_row(&Anomaly::fault("rtdb.tx/mutation-schema", "bad schema")));
+        assert!(!raised_by_a_row(&Anomaly::from_code(rtdb_value::error::Code::new("rtdb/cancelled", rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::Cancelled)), "cancelled")));
+        assert!(!raised_by_a_row(&Anomaly::from_code(rtdb_columnar::errors::MUTATION_SCHEMA, "bad schema")));
     }
 }
