@@ -84,13 +84,13 @@ rtdb-native-api = { path = "rust/crates/native-api" }
 rtdb-flight-sql = { path = "rust/crates/flight-sql" }
 rtdb-tls = { path = "rust/crates/tls" }
 rtdb-trust = { path = "rust/crates/trust" }
-logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "b346a44b6b922221a4a23161b668fcee3b53f65f" }
-logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "b346a44b6b922221a4a23161b668fcee3b53f65f" }
-logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "b346a44b6b922221a4a23161b668fcee3b53f65f" }
-logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "b346a44b6b922221a4a23161b668fcee3b53f65f" }
-logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "b346a44b6b922221a4a23161b668fcee3b53f65f" }
-logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "b346a44b6b922221a4a23161b668fcee3b53f65f" }
-keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "b346a44b6b922221a4a23161b668fcee3b53f65f" }
+logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "ebecdbae67b84304a83aadd925fbf078a1d6f069" }
+logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "ebecdbae67b84304a83aadd925fbf078a1d6f069" }
+logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "ebecdbae67b84304a83aadd925fbf078a1d6f069" }
+logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "ebecdbae67b84304a83aadd925fbf078a1d6f069" }
+logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "ebecdbae67b84304a83aadd925fbf078a1d6f069" }
+logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "ebecdbae67b84304a83aadd925fbf078a1d6f069" }
+keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "ebecdbae67b84304a83aadd925fbf078a1d6f069" }
 rtdb-cell = { path = "rust/crates/cell" }
 rtdb-deploy = { path = "rust/crates/deploy" }
 rtdb-edge = { path = "rust/crates/edge" }

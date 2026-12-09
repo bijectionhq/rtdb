@@ -319,4 +319,34 @@ mod tests {
         assert_ne!(renewed, first);
         assert_eq!(renewed, identity.chain()[0]);
     }
+
+    #[tokio::test]
+    async fn the_renewal_loop_installs_each_renewed_chain_through_every_registered_consumer() {
+        let lifetime = Duration::from_secs(3);
+        let authority = serving(lifetime);
+        let port = Arc::new(authority.caller(subject(PoolAddress::new("cell", "orders").unwrap())));
+        let identity = NodeIdentity::obtain(port.as_ref(), authority.trust(), SystemTime::now()).await.unwrap();
+        let first_expiry = identity.not_after();
+        let renewal = Renewal::spawn(
+            identity.clone(), port as Arc<dyn IdentityPort>, Policy { expiry_lead: Duration::from_secs(1), retry_floor: Duration::from_millis(100), retry_ceiling: Duration::from_millis(400) },
+            rtdb_effects::system::wall(), rtdb_effects::system::monotonic(),
+        );
+        // The keepers' transport registers like this (rtdb-deploy `node_providers`): it copied the chain and must be
+        // given each renewed one, or its new keeper connections present an expired certificate.
+        let installed = Arc::new(parking_lot::Mutex::new(Vec::<SystemTime>::new()));
+        let seen = Arc::clone(&installed);
+        renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| {
+            seen.lock().push(renewed.not_after());
+            Ok(())
+        }));
+        tokio::time::timeout(lifetime * 2, async {
+            while installed.lock().is_empty() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("a renewal installs its chain through the registered consumer before the certificate expires");
+        let installed = installed.lock().clone();
+        assert!(installed.iter().all(|not_after| *not_after > first_expiry), "only renewed chains are installed: {installed:?}");
+    }
 }
