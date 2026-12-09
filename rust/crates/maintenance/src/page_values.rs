@@ -20,7 +20,7 @@ use {
 use rtdb_format::{event::ENTITY_KEY_FIELD, batch::EventBatch, ipc::PageDecoder, metadata::{LeafColumns, MetadataFile, MetadataNode}, run_index::RunIndexRef};
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect("rtdb.format/page-patch", message.to_string())
+    Anomaly::from_code(crate::errors::PAGE_PATCH, message.to_string())
 }
 
 /// One event page with the versions an erase hides replaced by erase slots.

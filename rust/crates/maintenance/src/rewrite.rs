@@ -84,5 +84,5 @@ async fn copy(store: &Arc<UnitStore>, form: ObjectForm, object: &publication::Ph
 }
 
 fn staging(error: std::io::Error) -> Anomaly {
-    Anomaly::fault("rtdb.maintenance/rewrite-staging", error.to_string())
+    Anomaly::from_code(crate::errors::REWRITE_STAGING, error.to_string())
 }

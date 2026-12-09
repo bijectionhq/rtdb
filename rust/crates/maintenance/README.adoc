@@ -51,7 +51,7 @@ A new database lifetime may retry the deterministic object keys.
 
 `CompactionObserver` is a passive synchronous diagnostic capability retained by `CompactionDriver`.
 The driver reports each non-cancellation worker failure once, including a failure returned while shutdown drains that worker.
-The exact `rtdb.maintenance/closed` code and the `Interrupted` category are excluded, following the cancellation and interrupt exclusions in `Compactor.kt`.
+The `Interrupted` category is excluded, following the cancellation and interrupt exclusions in `Compactor.kt`; a closed maintenance scope (`rtdb.maintenance/closed`) is an `Interrupted(Cancelled)` anomaly, so it is excluded by its kind.
 Cancellation of the owner does not suppress an actual storage or publication error returned during draining.
 Later signals and `compact_all` requests that encounter the retained failure do not emit it again.
 `CompactionFailure` is a passive event value containing the job's `schema/table` name, output trie key, typed anomaly code/category, operation, relative object key, and message digest.

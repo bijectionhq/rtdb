@@ -32,7 +32,7 @@ impl CompactionObserver for Recorder {
 impl Recorder { fn events(&self) -> Vec<CompactionFailure> { self.0.lock().unwrap().clone() } }
 
 fn denied() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Forbidden, "rtdb.storage/permission-denied", "https://user:secret@provider.invalid/object?token=secret")
+    Anomaly::from_code(rtdb_value::error::Code::new("rtdb.storage/permission-denied", rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied)), "https://user:secret@provider.invalid/object?token=secret")
         .with_context("key", "tables/foo/meta/l01-rc-b00.arrow".into()).with_context("operation", "put_file".into())
 }
 
@@ -107,9 +107,9 @@ fn failure_json_has_typed_identity_and_sha256_without_raw_messages_or_arbitrary_
     assert_eq!(json.as_object().unwrap().len(), 9);
     let text = String::from_utf8(bytes).unwrap();
     assert!(!text.contains("secret")); assert!(!text.contains("provider.invalid")); assert!(!text.contains("endpoint"));
-    let known = CompactionFailure::new(&table, &output, &Anomaly::fault("test/hash", "abc"));
+    let known = CompactionFailure::new(&table, &output, &Anomaly::from_code(rtdb_value::error::Code::new("test/hash", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "abc"));
     assert_eq!(known.message_sha256.as_deref(), Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
-    let misleading = Anomaly::new(AnomalyCategory::Forbidden, "test/other", "PermissionDenied");
+    let misleading = Anomaly::from_code(rtdb_value::error::Code::new("test/other", rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied)), "PermissionDenied");
     assert!(!CompactionFailure::new(&table, &output, &misleading).permission_denied);
     let invalid = misleading.with_context("operation", "https://secret.invalid".into()).with_context("key", "https://secret.invalid/object".into());
     let invalid = CompactionFailure::new(&table, &output, &invalid);
@@ -124,7 +124,7 @@ fn absent_messages_have_no_digest_and_empty_messages_hash_empty_bytes() {
     let json = serde_json::to_value(&absent).unwrap();
     assert_eq!(json.get("message_sha256"), Some(&serde_json::Value::Null));
     assert!(json.get("message").is_none());
-    let empty = CompactionFailure::new(&table, &output, &Anomaly::fault("test/error", ""));
+    let empty = CompactionFailure::new(&table, &output, &Anomaly::from_code(rtdb_value::error::Code::new("test/error", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), ""));
     assert_eq!(empty.message_sha256.as_deref(), Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
 }
 
@@ -173,7 +173,7 @@ async fn two_databases_share_a_slot_until_cancelled_uploads_finish() {
     let slots = Arc::new(Semaphore::new(1));
     let first = Arc::new(CancelThenFail {
         started: Semaphore::new(0), cancelling: Semaphore::new(0), release: Semaphore::new(0),
-        error: Anomaly::new(AnomalyCategory::Interrupted, "test/cancelled", "The job was cancelled"),
+        error: Anomaly::from_code(rtdb_value::error::Code::new("test/cancelled", rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::Cancelled)), "The job was cancelled"),
     });
     let second = Arc::new(FailedJob { error: denied(), calls: AtomicUsize::new(0) });
     let (first_driver, _first_handle) = CompactionDriver::new(one_flushed_job(), first.clone(), Arc::new(RejectPublication), 2, 1, false).unwrap();
@@ -232,8 +232,8 @@ async fn shutdown_reports_actual_worker_failure_after_joining_and_does_not_repor
 
 #[tokio::test]
 async fn cooperative_executor_cancellation_is_joined_without_a_failure_event() {
-    for error in [Anomaly::fault("rtdb.maintenance/closed", "Maintenance scope ended"),
-        Anomaly::new(AnomalyCategory::Interrupted, "test/interrupted", "Interrupted compaction")] {
+    for error in [Anomaly::from_code(rtdb_unit_store::errors::MAINTENANCE_CLOSED, "Maintenance scope ended"),
+        Anomaly::from_code(rtdb_value::error::Code::new("test/interrupted", rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::Cancelled)), "Interrupted compaction")] {
         let executor = Arc::new(CancelThenFail { started: Semaphore::new(0), cancelling: Semaphore::new(0), release: Semaphore::new(0), error });
         let observer = Arc::new(Recorder::default());
         let (driver, handle) = CompactionDriver::new(one_flushed_job(), executor.clone(), Arc::new(RejectPublication), 1, 1, false).unwrap();
@@ -245,7 +245,9 @@ async fn cooperative_executor_cancellation_is_joined_without_a_failure_event() {
         assert!(futures::poll!(&mut task).is_pending()); assert!(observer.events().is_empty());
         executor.release.add_permits(1);
         tokio::time::timeout(std::time::Duration::from_secs(5), task).await.unwrap().unwrap().unwrap();
-        assert_eq!(request.await.unwrap_err().code, "rtdb.maintenance/closed");
+        let closed = request.await.unwrap_err();
+        assert_eq!(closed.code, "rtdb.maintenance/closed");
+        assert!(closed.is(&rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::Cancelled)));
         assert!(observer.events().is_empty());
     }
 }
@@ -290,7 +292,7 @@ struct FailedPublisher(AtomicUsize);
 #[async_trait]
 impl CompactionPublisher for FailedPublisher {
     async fn publish(&self, _: PublishRecord) -> Result<Decision> {
-        self.0.fetch_add(1, Ordering::SeqCst); Err(Anomaly::fault("test/publication-failed", "append failed"))
+        self.0.fetch_add(1, Ordering::SeqCst); Err(Anomaly::from_code(rtdb_value::error::Code::new("test/publication-failed", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "append failed"))
     }
 }
 

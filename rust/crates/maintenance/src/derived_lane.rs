@@ -177,7 +177,7 @@ impl DerivedLane {
     }
 
     fn report_failure(&self, job: &DerivedJob, error: &Anomaly) {
-        if error.code == "rtdb.maintenance/closed" || error.category() == AnomalyCategory::Interrupted {
+        if error.category() == AnomalyCategory::Interrupted {
             return;
         }
         self.observer.failed(&CompactionFailure::new(&job.table, &job.first_trie(), error));
@@ -194,8 +194,8 @@ impl DerivedLane {
             match retire_derived(self.publisher.as_ref(), entry, base, list).await? {
                 Decision::Applied | Decision::AlreadyApplied | Decision::TableRetired => {}
                 refused => {
-                    return Err(Anomaly::fault(
-                        "rtdb.maintenance/derived-refused",
+                    return Err(Anomaly::from_code(
+                        crate::errors::DERIVED_REFUSED,
                         format!("The catalog refused a derived retirement: {refused:?}"),
                     ));
                 }
@@ -261,8 +261,8 @@ impl DerivedLane {
                                 | Decision::TableRetired
                                 | Decision::ErasedSincePlan(_)
                                 | Decision::TaintedInput { .. }) => Ok(()),
-                                Some(refused) => Err(Anomaly::fault(
-                                    "rtdb.maintenance/derived-refused",
+                                Some(refused) => Err(Anomaly::from_code(
+                                    crate::errors::DERIVED_REFUSED,
                                     format!("The catalog refused a derived publication: {refused:?}"),
                                 )),
                             });

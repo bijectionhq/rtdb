@@ -495,7 +495,7 @@ impl CompactionExecutor for SegmentCompactor {
         };
         let runtime = tokio::runtime::Handle::current();
         tokio::task::spawn_blocking(move || runtime.block_on(work)).await.map_err(|error| {
-            rtdb_value::error::Anomaly::fault("rtdb.maintenance/compaction-worker", format!("Compaction worker failed: {error}"))
+            rtdb_value::error::Anomaly::from_code(crate::errors::COMPACTION_WORKER, format!("Compaction worker failed: {error}"))
         })?
     }
 }
@@ -1089,9 +1089,9 @@ mod tests {
     fn a_memory_refusal_is_recognised_by_its_kind_not_its_code() {
         let refused = MemoryBudget::new(1).reserve(2).map(drop);
         assert_eq!(if_memory_available(refused).unwrap(), None);
-        let storage = rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, "rtdb.storage/memory-limit", "full").with_kind(Kind::Busy(BusyKind::ResourceExhausted));
+        let storage = rtdb_value::error::Anomaly::from_code(rtdb_value::error::Code::new("rtdb.storage/memory-limit", rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)), "full");
         assert_eq!(if_memory_available::<()>(Err(storage)).unwrap(), None);
-        let code_only = rtdb_value::error::Anomaly::incorrect("rtdb/memory-budget-exceeded", "a code alone is not a refusal");
+        let code_only = rtdb_value::error::Anomaly::from_code(rtdb_value::error::Code::new("rtdb/memory-budget-exceeded", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "a code alone is not a refusal");
         assert_eq!(if_memory_available::<()>(Err(code_only)).unwrap_err().code, "rtdb/memory-budget-exceeded");
         assert!(MemoryBudget::new(1).try_reserve(2).is_none());
     }

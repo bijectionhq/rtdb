@@ -220,11 +220,11 @@ async fn write_frame<S: AsyncWrite + Unpin>(stream: &mut S, bytes: &[u8]) -> Res
 }
 
 fn malformed(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect("rtdb.jobs/malformed", message.to_string())
+    Anomaly::from_code(crate::errors::MALFORMED, message.to_string())
 }
 
 fn lost(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.jobs/connection-lost", message.to_string())
+    Anomaly::from_code(crate::errors::CONNECTION_LOST, message.to_string())
 }
 
 #[cfg(test)]
@@ -268,7 +268,7 @@ use std::sync::Mutex;
     async fn a_connection_carries_each_request_to_the_builder_and_each_outcome_back() {
         let record = rtdb_fold_persisted::catalog::derived_publication(1, rtdb_value::coord::Version(9), Vec::new()).unwrap();
         let builder = Scripted(
-            Mutex::new(vec![Ok(Some(record.clone())), Ok(None), Err(Anomaly::incorrect("rtdb/test", "refused"))]),
+            Mutex::new(vec![Ok(Some(record.clone())), Ok(None), Err(Anomaly::from_code(rtdb_value::error::Code::new("rtdb/test", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "refused"))]),
             Mutex::default(),
         );
         let (mut db_writer, mut worker) = tokio::io::duplex(1 << 16);

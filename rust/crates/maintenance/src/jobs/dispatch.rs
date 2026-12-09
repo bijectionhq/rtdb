@@ -143,7 +143,7 @@ fn ranked(affinity: &[u8], mut workers: Vec<(NodeId, SocketAddr)>) -> Vec<(NodeI
 }
 
 fn unreachable(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.jobs/worker-unreachable", message.to_string())
+    Anomaly::from_code(crate::errors::WORKER_UNREACHABLE, message.to_string())
 }
 
 #[cfg(test)]

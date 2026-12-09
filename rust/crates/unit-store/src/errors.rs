@@ -1,6 +1,6 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
-use rtdb_value::error::{Code, ConflictKind, FaultKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind};
+use rtdb_value::error::{Code, ConflictKind, FaultKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind, UnavailableKind};
 
 pub const ALLOCATION_EXHAUSTED: Code = Code::new("rtdb.storage/allocation-exhausted", Kind::Fault(FaultKind::Internal));
 pub const ALLOCATION_FILE_LENGTH: Code =
@@ -9,7 +9,9 @@ pub const BACKUP_OBJECT_VERSION: Code = Code::new("rtdb.store/backup-object-vers
 pub const BIRTH_RECORD: Code = Code::new("rtdb/birth-record", Kind::Fault(FaultKind::Internal));
 pub const BIRTH_RECORD_FORMAT: Code = Code::new("rtdb/birth-record-format", Kind::Unsupported);
 pub const CLAIM_RANDOMNESS: Code = Code::new("rtdb/claim-randomness", Kind::Fault(FaultKind::Internal));
-pub const MAINTENANCE_CLOSED: Code = Code::new("rtdb.maintenance/closed", Kind::Fault(FaultKind::Internal));
+/// A maintenance scope ended under the work it ran: the work was cancelled by its owner.
+pub const MAINTENANCE_CLOSED: Code =
+    Code::new("rtdb.maintenance/closed", Kind::Interrupted(InterruptedKind::Cancelled));
 pub const COLLECTION_KEY: Code = Code::new("rtdb/collection-key", Kind::Fault(FaultKind::Internal));
 pub const CURSOR_EXPIRED: Code = Code::new("rtdb/cursor-expired", Kind::NotFound(NotFoundKind::NotFound));
 pub const DISPOSAL_TOMBSTONE: Code = Code::new("rtdb/disposal-tombstone", Kind::Fault(FaultKind::Internal));

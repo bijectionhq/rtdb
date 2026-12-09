@@ -96,7 +96,7 @@ impl DerivedPublisher for Captured {
     async fn publish_derived(&self, record: PublishRecord) -> Result<Decision> {
         let mut captured = self.record.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if captured.is_some() {
-            return Err(Anomaly::new(AnomalyCategory::Interrupted, "rtdb.jobs/captured", "The job has its publication"));
+            return Err(Anomaly::from_code(crate::errors::CAPTURED, "The job has its publication"));
         }
         *captured = Some(record);
         self.stop.cancel();
@@ -203,7 +203,7 @@ impl DomainJobs {
     async fn root_lineage(&self, db_id: Uuid, root: JobRoot) -> Result<Option<LineageId>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
         let meta = catalog.head_image()?
-            .ok_or_else(|| Anomaly::fault("rtdb.jobs/root-meta", "The job's root records no fold metadata"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_META, "The job's root records no fold metadata"))?;
         Ok(Some(meta.lineage_id()))
     }
 
@@ -338,20 +338,20 @@ async fn partition_of(
     erased: Arc<LineageErasures>,
 ) -> Result<Arc<PartitionValue>> {
     let meta = catalog.head_image()?
-        .ok_or_else(|| Anomaly::fault("rtdb.jobs/root-meta", "The job's root records no fold metadata"))?;
+        .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_META, "The job's root records no fold metadata"))?;
     let all = catalog.tables().cloned().collect::<Vec<_>>();
     let head = HeadState::from_parts(catalog.clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()), lineage_keys)?
         .make_resident(tables.unwrap_or(&all)).await?
         .with_lineage_erasures(erased);
     let flushed = TransactionKey {
-        tx_id: TxId(i64::try_from(frontier).map_err(|_| Anomaly::incorrect("rtdb.jobs/root", "The root's frontier overflows"))?),
+        tx_id: TxId(i64::try_from(frontier).map_err(|_| Anomaly::from_code(crate::errors::ROOT, "The root's frontier overflows"))?),
         system_time: head.cut().system_time,
     };
     Ok(Arc::new(PartitionValue::at_head(&head, Some(flushed), TrieConfig::default())))
 }
 
 fn unregistered(kind: &str) -> Anomaly {
-    Anomaly::unsupported("rtdb.jobs/kind-unregistered", format!("This domain registers no {kind} artefact builder"))
+    Anomaly::from_code(crate::errors::KIND_UNREGISTERED, format!("This domain registers no {kind} artefact builder"))
 }
 
 /// The domain's worker: builds every request against the root it names.

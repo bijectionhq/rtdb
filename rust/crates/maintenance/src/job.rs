@@ -180,7 +180,7 @@ pub async fn cap_rewrite(catalog: &BoundedCatalog, meta: &DbHead, record: &Publi
     let publication = record.publication();
     let ([input], None, None) = (publication.inputs.as_slice(), publication.tail, publication.absorbs_erase) else { return Ok(None) };
     let table = catalog.published_table(record).map_err(|refusal|
-        Anomaly::fault("rtdb.maintenance/publication-table", format!("A rewrite names no registered table: {:?}", refusal.0)))?;
+        Anomaly::from_code(crate::errors::PUBLICATION_TABLE, format!("A rewrite names no registered table: {:?}", refusal.0)))?;
     let tries = catalog.tries(table).await?;
     let Some(index) = tries.files().iter().position(|file| file.object.name == *input) else { return Ok(None) };
     if meta.inherited_cap(tries.capped_at()[index]).is_none()

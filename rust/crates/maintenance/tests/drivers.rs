@@ -71,7 +71,7 @@ struct FailingExecutor(AtomicUsize);
 impl CompactionExecutor for FailingExecutor {
     async fn execute(&self, _: &CompactionJob, _: &CancellationToken) -> Result<PublishRecord> {
         self.0.fetch_add(1, Ordering::SeqCst);
-        Err(Anomaly::fault("test/job-failed", "job failed"))
+        Err(Anomaly::from_code(rtdb_value::error::Code::new("test/job-failed", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "job failed"))
     }
 }
 struct Publisher;
@@ -160,7 +160,7 @@ impl CycleWorker for GatedCycle {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.started.add_permits(1);
         tokio::select! {
-            _ = cancellation.cancelled() => Err(Anomaly::fault("test/cancelled", "cancelled")),
+            _ = cancellation.cancelled() => Err(Anomaly::from_code(rtdb_value::error::Code::new("test/cancelled", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "cancelled")),
             permit = self.release.acquire() => { permit.unwrap().forget(); Ok(()) }
         }
     }

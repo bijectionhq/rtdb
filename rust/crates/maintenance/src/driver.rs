@@ -81,7 +81,7 @@ impl CompactionDriver {
     }
 
     fn report_failure(&self, key: &JobKey, error: &Anomaly) {
-        if error.code == "rtdb.maintenance/closed" || error.category() == AnomalyCategory::Interrupted { return; }
+        if error.category() == AnomalyCategory::Interrupted { return; }
         self.observer.failed(&CompactionFailure::new(&key.0, &key.1, error));
     }
 
@@ -131,8 +131,8 @@ impl CompactionDriver {
                                 }
                                 executor.execute(&job, &worker_token).await.map(Some)
                             });
-                            let result = worker.await.map_err(|error| Anomaly::fault(
-                                "rtdb.maintenance/compaction-worker", format!("Compaction worker failed: {error}"),
+                            let result = worker.await.map_err(|error| Anomaly::from_code(
+                                crate::errors::COMPACTION_WORKER, format!("Compaction worker failed: {error}"),
                             ))??;
                             let Some(publication) = result else { return Ok(()); };
                             publication

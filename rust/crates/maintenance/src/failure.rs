@@ -17,7 +17,7 @@ pub struct CompactionFailure {
     pub operation: Option<String>,
     /// Relative requested storage key, excluding provider endpoints and local root paths.
     pub object_key: Option<String>,
-    /// True only for the `rtdb.storage/permission-denied` anomaly code.
+    /// True for an anomaly of kind `Forbidden(PermissionDenied)`, such as storage's `rtdb.storage/permission-denied`.
     pub permission_denied: bool,
     /// Lowercase SHA-256 of a present message's UTF-8 bytes; absent messages serialize as JSON null.
     pub message_sha256: Option<String>,
@@ -41,7 +41,7 @@ impl CompactionFailure {
         });
         Self { event: "compaction_failed", table: table.schema_and_table(), output_trie_key: output.to_string(),
             anomaly_code: error.code.clone(), anomaly_category: error.category(), operation, object_key,
-            permission_denied: error.code == "rtdb.storage/permission-denied", message_sha256 }
+            permission_denied: error.is(&rtdb_blob::error::PERMISSION_DENIED.kind), message_sha256 }
     }
 
     /// Writes one JSON object followed by a newline; write failures are returned to the caller.
