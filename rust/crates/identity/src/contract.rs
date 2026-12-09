@@ -29,7 +29,7 @@ mod tests {
         TraceOutcome,
     };
     use rtdb_value::{
-        error::{Anomaly, AnomalyCategory},
+        error::Anomaly,
         names::NodeId,
     };
 
@@ -74,11 +74,7 @@ mod tests {
             operation: Some("renew".into()),
             detail: None,
             occurrence: Occurrence::At(0),
-            fault: CallFault::Refuse(Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb.identity/ca-unreachable",
-                "injected CA outage",
-            )),
+            fault: CallFault::Refuse(Anomaly::from_code(rtdb_value::error::Code::new("rtdb.identity/ca-unreachable", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable)), "injected CA outage")),
         });
         let det = DeterministicEffects::new(Seed(41), plan).unwrap();
         let effects = det.effects();

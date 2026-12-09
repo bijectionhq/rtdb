@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime};
 use async_trait::async_trait;
 use rcgen::PublicKeyData;
 use rtdb_crypto::PublicKey;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use rustls::pki_types::CertificateSigningRequestDer;
 
 use crate::{Certificate, NodeSubject};
@@ -44,5 +44,5 @@ impl<A: PlatformAttestation> Issuance<A> {
 }
 
 fn forbidden(message: &str) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Forbidden, "rtdb.identity/issuance-refused", message)
+    Anomaly::from_code(crate::errors::ISSUANCE_REFUSED, message)
 }

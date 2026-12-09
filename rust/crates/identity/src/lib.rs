@@ -26,6 +26,7 @@ mod port;
 mod renewal;
 mod subject;
 mod trust;
+pub mod errors;
 
 pub use certificate::{Certificate, Leaf};
 pub use issuance::T_CERT;

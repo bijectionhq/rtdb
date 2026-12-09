@@ -33,7 +33,7 @@ impl NodeKey {
 
     fn from_pair(pair: KeyPair) -> Result<Self> {
         let public_key = PublicKey::from_spki(&pair.subject_public_key_info()).map_err(|_| {
-            Anomaly::incorrect("rtdb.identity/key-algorithm", "The process key must be ECDSA P-256 or Ed25519")
+            Anomaly::from_code(crate::errors::KEY_ALGORITHM, "The process key must be ECDSA P-256 or Ed25519")
         })?;
         Ok(Self(Arc::new(ProcessKey { pkcs8: Zeroizing::new(pair.serialize_der()), public_key, pair })))
     }
@@ -74,19 +74,19 @@ impl NodeKey {
 
 impl Signer for NodeKey {
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>> {
-        self.0.pair.sign(message).map_err(|error| Anomaly::fault("rtdb.identity/sign", error.to_string()))
+        self.0.pair.sign(message).map_err(|error| Anomaly::from_code(crate::errors::SIGN, error.to_string()))
     }
 
     fn sign_cose(&self, message: &[u8]) -> Result<[u8; 64]> {
-        let refused = |_| Anomaly::fault("rtdb.identity/sign", "Could not produce a COSE signature");
+        let refused = |_| Anomaly::from_code(crate::errors::SIGN, "Could not produce a COSE signature");
         match self.algorithm() {
             SignatureAlgorithm::Ed25519 => self.sign(message)?.as_slice().try_into().map_err(refused),
             SignatureAlgorithm::EcdsaP256Sha256 => {
                 let rng = SystemRandom::new();
                 let key = EcdsaKeyPair::from_pkcs8(
                     &signature::ECDSA_P256_SHA256_FIXED_SIGNING, self.0.pair.serialized_der(),
-                ).map_err(|_| Anomaly::fault("rtdb.identity/sign", "Could not load the process signing key"))?;
-                let signature = key.sign(&rng, message).map_err(|_| Anomaly::fault("rtdb.identity/sign", "Could not produce a COSE signature"))?;
+                ).map_err(|_| Anomaly::from_code(crate::errors::SIGN, "Could not load the process signing key"))?;
+                let signature = key.sign(&rng, message).map_err(|_| Anomaly::from_code(crate::errors::SIGN, "Could not produce a COSE signature"))?;
                 signature.as_ref().try_into().map_err(refused)
             }
         }
@@ -98,7 +98,7 @@ impl Signer for NodeKey {
 }
 
 fn fault(error: rcgen::Error) -> Anomaly {
-    Anomaly::fault("rtdb.identity/key", error.to_string())
+    Anomaly::from_code(crate::errors::KEY, error.to_string())
 }
 
 #[cfg(test)]

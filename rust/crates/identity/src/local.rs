@@ -16,7 +16,7 @@ use rcgen::{
     string::Ia5String,
 };
 use rtdb_effects::WallClock;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use rustls::pki_types::{CertificateDer, CertificateSigningRequestDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use time::OffsetDateTime;
 
@@ -114,11 +114,7 @@ impl LocalAuthority {
         let request =
             CertificateSigningRequestParams::from_der(&CertificateSigningRequestDer::from(csr))
                 .map_err(|_| {
-                    Anomaly::new(
-                        AnomalyCategory::Forbidden,
-                        "rtdb.identity/invalid-certificate",
-                        "The CSR is malformed or not signed by its key",
-                    )
+                    Anomaly::from_code(crate::errors::INVALID_CERTIFICATE, "The CSR is malformed or not signed by its key")
                 })?;
         let mut params = CertificateParams::default();
         params.distinguished_name = DistinguishedName::new();
@@ -197,7 +193,7 @@ impl IdentityPort for LocalIdentityPort {
 }
 
 fn fault(error: rcgen::Error) -> Anomaly {
-    Anomaly::fault("rtdb.identity/local-ca", error.to_string())
+    Anomaly::from_code(crate::errors::LOCAL_CA, error.to_string())
 }
 
 #[cfg(test)]

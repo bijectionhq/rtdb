@@ -5,7 +5,7 @@ use std::time::SystemTime;
 
 use async_trait::async_trait;
 use rtdb_effects::deterministic::{CallDecision, CallSite, Consultation, ProcessIdentity};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use rustls::pki_types::CertificateDer;
 
 use crate::{Certificate, Certified, IdentityPort, NodeKey};
@@ -27,11 +27,7 @@ impl<P> Faulty<P> {
     }
 
     fn lost_ack(operation: &'static str) -> Anomaly {
-        Anomaly::new(
-            AnomalyCategory::Unavailable,
-            "rtdb.identity/ack-lost",
-            format!("Deterministic fault lost identity {operation} reply"),
-        )
+        Anomaly::from_code(crate::errors::ACK_LOST, format!("Deterministic fault lost identity {operation} reply"))
     }
 }
 

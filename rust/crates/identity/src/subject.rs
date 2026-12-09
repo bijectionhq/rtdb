@@ -3,7 +3,7 @@
 use std::{fmt, ops::Deref, time::SystemTime};
 
 use rtdb_crypto::KeyDigest;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, names::{CellName, NodeId, PoolName}};
+use rtdb_value::{error::{Anomaly, Result}, names::{CellName, NodeId, PoolName}};
 use uuid::Uuid;
 
 /// The pool of a cell's control plane: the only writer of `route/<cell>/`, and the only sender of lifecycle acts and
@@ -170,11 +170,7 @@ impl Certified {
 }
 
 pub(crate) fn invalid(message: &str) -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Forbidden,
-        "rtdb.identity/invalid-certificate",
-        message.to_owned(),
-    )
+    Anomaly::from_code(crate::errors::INVALID_CERTIFICATE, message.to_owned())
 }
 
 #[cfg(test)]

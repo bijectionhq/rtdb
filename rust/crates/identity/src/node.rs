@@ -246,7 +246,7 @@ fn current(key: &NodeKey, trust: &Trust, certificate: Certificate, now: SystemTi
 }
 
 fn tls_error(error: rustls::Error) -> Anomaly {
-    Anomaly::fault("rtdb.identity/tls", error.to_string())
+    Anomaly::from_code(crate::errors::TLS, error.to_string())
 }
 
 struct Resolver(NodeIdentity);
