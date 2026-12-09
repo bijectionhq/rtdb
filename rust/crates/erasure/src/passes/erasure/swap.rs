@@ -9,7 +9,7 @@ use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_unit_store::page_view::PageView;
 use rtdb_unit_store::keyrings::{L_KEY, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, value::Value}, rtdb_budget::kernel::{KeyringId, UnitSeal}};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, value::Value}, rtdb_budget::kernel::{KeyringId, UnitSeal}};
 use rtdb_log::KeeperTime;
 use uuid::Uuid;
 
@@ -104,7 +104,7 @@ impl<'a> EraseSwap<'a> {
         let carried = self.carried(&reading, &tables).await?;
         for member in due {
             let lineage = member.catalog.head_image()?.map(|meta| meta.lineage_id())
-                .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "A root records no fold metadata"))?;
+                .ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "A root records no fold metadata"))?;
             let keys = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), lineage));
             let sealing = self.storage.units().sealing(Arc::clone(&keys), uploads.clone());
             let seed = self.storage.lineage_keys(member.database).await?.stats_seed();
@@ -320,6 +320,6 @@ fn add_edit(edits: &mut BTreeMap<ObjectKey, ObjectErasure>, object: ObjectKey, s
 fn rand_landing() -> Result<[u8; 16]> {
     let mut landing = [0; 16];
     rtdb_crypto::symmetric::fill_random(&mut landing)
-        .map_err(|_| Anomaly::fault("rtdb.multi/erase-job", "Could not draw a landing name"))?;
+        .map_err(|_| Anomaly::from_code(crate::errors::ERASE_JOB, "Could not draw a landing name"))?;
     Ok(landing)
 }

@@ -25,7 +25,7 @@ use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_unit_store::keyrings::{KeyringRead, PublicationKeys, Successor};
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_budget::kernel::{ObjectName, UnitSeal}};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_budget::kernel::{ObjectName, UnitSeal}};
 use rtdb_log::KeeperTime;
 use uuid::Uuid;
 
@@ -40,7 +40,7 @@ use rtdb_fold_persisted::ledger::erase_ledger;
 const SUCCESSOR_CHAIN: usize = 64;
 
 fn corrupt(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::fault("rtdb.multi/erasure-patch", error.to_string())
+    Anomaly::from_code(crate::errors::ERASURE_PATCH, error.to_string())
 }
 
 /// The issuer and ledger position of the erase whose patch is `patch`.
@@ -295,8 +295,8 @@ async fn follow_successors(store: &UnitStore, units: &UnitStore, keys: Vec<Objec
                 PatchKind::Metadata => {
                     let replacement = match read_metadata_patch(store, &successor).await {
                         // A birth snapshot can still route original objects through the edge after its old patches have retired.
-                        Err(error) if historical && matches!(error.code.as_str(),
-                            "rtdb.storage/missing-object" | "rtdb/unit-unreadable" | "rtdb/unit-key-missing") => continue,
+                        Err(error) if historical && (error.is(&rtdb_blob::error::MISSING_OBJECT.kind)
+                            || [rtdb_blob::error::UNIT_UNREADABLE.name, rtdb_blob::error::UNIT_KEY_MISSING.name].contains(&error.code.as_str())) => continue,
                         result => result?,
                     };
                     for name in replacement.file.object_names() {
@@ -368,8 +368,6 @@ pub enum ErasureIncident {
     SuspendedSegmentUnread { database: Uuid, end: u64, erase_by: Timestamp },
 }
 
-pub const ERASURE_INCIDENT: &str = "rtdb.multi/erasure-incident";
-
 /// How long before an erase's deadline work still owed to it raises an incident: a dropped database's unfinished
 /// disposal, [`ErasureIncident::DropUnreadableLate`], or a pass that fails,
 /// [`ErasureIncident::PassContended`] and [`ErasureIncident::PassFailedNearDeadline`].
@@ -430,7 +428,7 @@ impl ErasureIncident {
 
     /// The error a pass that found `incidents` fails with.
     pub(crate) fn failure(incidents: &[Self]) -> Anomaly {
-        Anomaly::fault(ERASURE_INCIDENT, format!("Erasure deadlines were missed: {incidents:?}"))
+        Anomaly::from_code(crate::errors::ERASURE_INCIDENT, format!("Erasure deadlines were missed: {incidents:?}"))
     }
 }
 
@@ -491,7 +489,7 @@ impl Collector {
         }
         let mut owed = None;
         let error = match self.erase_positions(issuer, positions.clone(), &mut owed).await {
-            Err(error) if error.code != ERASURE_INCIDENT => error,
+            Err(error) if error.code != crate::errors::ERASURE_INCIDENT.name => error,
             done => return done,
         };
         let owed = owed.unwrap_or_else(|| still_owed(&[], &positions));
@@ -609,12 +607,12 @@ impl Collector {
         // The timer that ran this pass stays armed, and coverage was not recorded, so the next pass walks them again.
         if !failed.is_empty() {
             let positions: Vec<u64> = failed.iter().map(|(position, _)| *position).collect();
-            return Err(Anomaly::fault("rtdb.multi/erase-audit-failed",
+            return Err(Anomaly::from_code(crate::errors::ERASE_AUDIT_FAILED,
                 format!("The audit after {issuer}'s erase job found erased iids still reachable for the erases at {positions:?}")));
         }
         if !unfinished.is_empty() {
             let positions: Vec<u64> = unfinished.iter().map(|(position, _)| *position).collect();
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-audit-unfinished",
+            return Err(Anomaly::from_code(crate::errors::ERASE_AUDIT_UNFINISHED,
                 format!("The audit after {issuer}'s erase job read its page budget before finishing the erases at {positions:?}")));
         }
         Ok(outcomes)

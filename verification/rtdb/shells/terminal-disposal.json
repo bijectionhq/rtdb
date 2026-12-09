@@ -56,7 +56,7 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "direct disposal checks retention before authorization": "pub\\s+async\\s+fn\\s+dispose\\(\\&self,\\s+ended:\\s+LogEnded\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+self\\.retained_disposal_until\\(ended\\)\\.await\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Busy,\\s+\"rtdb\\.multi/disposal\\-retained\",\\s+\"The\\s+database's\\s+terminal\\s+retention\\s+hold\\s+has\\s+not\\s+expired\"\\)\\);\\s+\\}\\s+let\\s+stored\\s+="
+        "direct disposal checks retention before authorization": "pub\\s+async\\s+fn\\s+dispose\\(\\&self,\\s+ended:\\s+LogEnded\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+self\\.retained_disposal_until\\(ended\\)\\.await\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::DISPOSAL_RETAINED,\\s+\"The\\s+database's\\s+terminal\\s+retention\\s+hold\\s+has\\s+not\\s+expired\"\\)\\);\\s+\\}\\s+let\\s+stored\\s+="
       }
     },
     {
@@ -173,7 +173,7 @@
       ],
       "require": {
         "collection keeps every retired page still reached by another root": "for\\s+key\\s+in\\s+retired\\s+\\{\\s+family\\.refresh\\(db\\)\\.await\\?;\\s+match\\s+family\\.decide\\(db,\\s+\\&key,\\s+at,\\s+\\&no_claims,\\s+false,\\s+ReachReaders::OtherThan\\(db\\)\\)\\.await\\?\\s+\\{\\s+RemovalDecision::Delete\\s+=>\\s+\\{\\}\\s+RemovalDecision::Keep\\(KeepReason::UnsettledRetirement\\s+\\|\\s+KeepReason::UnknownCoverage\\)\\s+=>\\s+\\{\\s+left\\s+=\\s+true;\\s+break;\\s+\\}\\s+RemovalDecision::Keep\\(_\\)\\s+=>\\s+\\{\\s+left\\s+=\\s+true;\\s+continue;\\s+\\}\\s+\\}\\s+self\\.storage\\.object_retirement\\(\\)\\.retire\\(store,\\s+\\&key\\)\\.await\\?;",
-        "collection keeps every swept page still reached by a current root": "for\\s+key\\s+in\\s+listed\\s+\\{\\s+family\\.refresh\\(db_id\\)\\.await\\?;\\s+match\\s+family\\.decide\\(db_id,\\s+\\&key,\\s+None,\\s+\\&no_claims,\\s+true,\\s+ReachReaders::Any\\)\\.await\\?\\s+\\{\\s+RemovalDecision::Delete\\s+=>\\s+\\{\\}\\s+RemovalDecision::Keep\\(KeepReason::ReachableBy\\(_\\)\\)\\s+=>\\s+\\{\\s+kept\\s+=\\s+true;\\s+reached\\.push\\(key\\);\\s+continue;\\s+\\}\\s+RemovalDecision::Keep\\(_\\)\\s+=>\\s+\\{\\s+kept\\s+=\\s+true;\\s+continue;\\s+\\}\\s+\\}\\s+if\\s+!collection\\.is_disposed\\(db_id\\)\\.await\\?\\s+\\{\\s+return\\s+Err\\(Anomaly::fault\\(\"rtdb/not\\-disposed\",\\s+\"A\\s+disposed\\s+database\\s+id\\s+is\\s+no\\s+longer\\s+marked\\s+disposed\"\\)\\);\\s+\\}\\s+let\\s+punctured\\s+=\\s+self\\.puncture_then_delete\\(family,\\s+db_id,\\s+\\&key,\\s+seals\\.get\\(\\&key\\)\\.copied\\(\\)\\)\\.await\\?;"
+        "collection keeps every swept page still reached by a current root": "for\\s+key\\s+in\\s+listed\\s+\\{\\s+family\\.refresh\\(db_id\\)\\.await\\?;\\s+match\\s+family\\.decide\\(db_id,\\s+\\&key,\\s+None,\\s+\\&no_claims,\\s+true,\\s+ReachReaders::Any\\)\\.await\\?\\s+\\{\\s+RemovalDecision::Delete\\s+=>\\s+\\{\\}\\s+RemovalDecision::Keep\\(KeepReason::ReachableBy\\(_\\)\\)\\s+=>\\s+\\{\\s+kept\\s+=\\s+true;\\s+reached\\.push\\(key\\);\\s+continue;\\s+\\}\\s+RemovalDecision::Keep\\(_\\)\\s+=>\\s+\\{\\s+kept\\s+=\\s+true;\\s+continue;\\s+\\}\\s+\\}\\s+if\\s+!collection\\.is_disposed\\(db_id\\)\\.await\\?\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::DISPOSED_MARK_LOST,\\s+\"A\\s+disposed\\s+database\\s+id\\s+is\\s+no\\s+longer\\s+marked\\s+disposed\"\\)\\);\\s+\\}\\s+let\\s+punctured\\s+=\\s+self\\.puncture_then_delete\\(family,\\s+db_id,\\s+\\&key,\\s+seals\\.get\\(\\&key\\)\\.copied\\(\\)\\)\\.await\\?;"
       }
     },
     {
@@ -199,6 +199,15 @@
       ],
       "require": {
         "only a witnessed lower bound reaching the deadline releases disposal": "match\\s+witness_lower\\s+\\{\\s+Some\\(lower\\)\\s+if\\s+lower\\s+>=\\s+until\\s+=>\\s+None,\\s+_\\s+=>\\s+Some\\(until\\),\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/errors.rs"
+      ],
+      "require": {
+        "DISPOSED_MARK_LOST is declared rtdb.erasure/disposed-mark-lost with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+DISPOSED_MARK_LOST:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.erasure/disposed\\-mark\\-lost\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);",
+        "DISPOSAL_RETAINED is declared rtdb.multi/disposal-retained with kind Kind::Busy(BusyKind::Busy)": "pub\\s+const\\s+DISPOSAL_RETAINED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/disposal\\-retained\",\\s*Kind::Busy\\(BusyKind::Busy\\),?\\s*\\);"
       }
     }
   ]

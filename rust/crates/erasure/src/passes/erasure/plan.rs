@@ -15,7 +15,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::unit_store::UnitStore;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, coord::Version},
+    rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version},
     rtdb_budget::{memory::MemoryBudget, kernel::ObjectRef},
 };
 #[cfg(test)]
@@ -158,7 +158,7 @@ impl<'a> ErasePlan<'a> {
             && parent.birth == lineage::Birth::DeclaredLoss
         {
             if pending.contains(&parent.database) {
-                return Err(Anomaly::fault("rtdb/lineage-cycle", "A database's lineage contains a parent cycle"));
+                return Err(Anomaly::from_code(rtdb_unit_store::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
             }
             predecessor = parent.database;
             pending.push(predecessor);
@@ -265,7 +265,7 @@ impl<'a> ErasePlan<'a> {
     pub(super) async fn unresolved_issuer(&self, issuer: Uuid, positions: Vec<u64>) -> Result<()> {
         let store = self.storage.store().as_ref();
         match collection::disposal(store, issuer).await? {
-            Disposal::Undisposed => return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-issuer-unrooted",
+            Disposal::Undisposed => return Err(Anomaly::from_code(crate::errors::ERASE_ISSUER_UNROOTED,
                 format!("{issuer} has cut no root its erases at {positions:?} can be scoped by yet"))),
             Disposal::Absent => return Ok(()),
             Disposal::Disposing => {}

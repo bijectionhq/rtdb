@@ -9,7 +9,7 @@ use rtdb_reclaim::{
     TombstoneEvidence, disposal_verdict,
 };
 use rtdb_unit_store::collection::CollectionRecords;
-use rtdb_value::error::{Anomaly, AnomalyCategory};
+use rtdb_value::error::Anomaly;
 use uuid::Uuid;
 
 /// Typed refusal returned when releasing a declared-loss database cannot advance yet.
@@ -44,14 +44,12 @@ pub(crate) fn map_await(reason: AwaitReason) -> LossReleaseRefusal {
 
 fn await_anomaly(lost: Uuid, reason: AwaitReason) -> Anomaly {
     match reason {
-        AwaitReason::SuccessorUnrooted { successor } => Anomaly::new(
-            AnomalyCategory::Busy,
-            "rtdb.reclaim/successor-unrooted",
+        AwaitReason::SuccessorUnrooted { successor } => Anomaly::from_code(
+            crate::errors::SUCCESSOR_UNROOTED,
             format!("{lost} keeps its roots until its successor {successor} registers one of its own"),
         ),
-        other => Anomaly::new(
-            AnomalyCategory::Busy,
-            "rtdb.reclaim/disposal-await",
+        other => Anomaly::from_code(
+            crate::errors::DISPOSAL_AWAIT,
             format!("{lost} awaits disposal precondition: {other:?}"),
         ),
     }
@@ -80,7 +78,7 @@ impl SuccessorRooted {
     ) -> std::result::Result<Self, LossReleaseRefusal> {
         let successor_rooted_or_ended = CollectionRecords::new(store).has_registered_root(lost.successor()).await?;
         let ending = CheckedEnding::lost(lost.db(), lost.end(), Some(lost.successor()))
-            .ok_or_else(|| Anomaly::fault("rtdb.reclaim/lost-ending", "LostEnd must name a successor"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::LOST_ENDING, "LostEnd must name a successor"))?;
         let coverage = super::coverage::StoredGenerations::read(store, domain, lost.db()).await?.through_loss(lost.durable(), lost.end());
         let evidence = DisposalEvidence {
             ending,

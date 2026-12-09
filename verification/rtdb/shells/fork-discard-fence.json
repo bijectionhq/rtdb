@@ -46,7 +46,15 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "an unborn end records, retires and tombstones like other ends": "EndKind::Dropped\\s+=>\\s+Ok\\(CheckedEnding::dropped\\(database,\\s+ended\\.end\\(\\)\\.0,\\s+ended\\.retain_until\\(\\)\\)\\),\\s+EndKind::Unborn\\s+=>\\s+Ok\\(CheckedEnding::unborn\\(database\\)\\),\\s+EndKind::UnsealedFork\\s+=>\\s+CheckedEnding::unsealed_fork\\(database,\\s+ended\\.end\\(\\)\\.0,\\s+ended\\.end\\(\\)\\.0\\)\\s+\\.ok_or_else\\(\\|\\|\\s+Anomaly::incorrect\\(rtdb_store::directory::log_ended::NOT_ENDED,\\s+\"UnsealedFork\\s+end\\s+must\\s+match\\s+inherited\\s+cut\"\\)\\),[\\s\\S]*?let\\s+ending\\s+=\\s+Self::checked_ending\\(ended\\)\\?;[\\s\\S]*?DisposalVerdict::Retire\\(plan\\)\\s+=>\\s+\\{\\s+let\\s+parent\\s+=\\s+rtdb_unit_store::crypt::lineage::lineage\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s+plan\\.database\\)\\.await\\?\\.parent\\(\\);\\s+Reclamation::over\\(\\&self\\.storage,\\s+self\\.time\\.clone\\(\\)\\)\\.record_disposal\\(plan\\.database\\)\\.await\\?;\\s+rtdb_unit_store::collection::CollectionRecords::new\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\)\\)\\.write_tombstone\\(plan\\.database,\\s+parent\\)\\.await\\?;"
+        "an unborn end records, retires and tombstones like other ends": "EndKind::Dropped\\s+=>\\s+Ok\\(CheckedEnding::dropped\\(database,\\s+ended\\.end\\(\\)\\.0,\\s+ended\\.retain_until\\(\\)\\)\\),\\s+EndKind::Unborn\\s+=>\\s+Ok\\(CheckedEnding::unborn\\(database\\)\\),\\s+EndKind::UnsealedFork\\s+=>\\s+CheckedEnding::unsealed_fork\\(database,\\s+ended\\.end\\(\\)\\.0,\\s+ended\\.end\\(\\)\\.0\\)\\s+\\.ok_or_else\\(\\|\\|\\s+Anomaly::from_code\\(rtdb_store::errors::NOT_ENDED,\\s+\"UnsealedFork\\s+end\\s+must\\s+match\\s+inherited\\s+cut\"\\)\\),[\\s\\S]*?let\\s+ending\\s+=\\s+Self::checked_ending\\(ended\\)\\?;[\\s\\S]*?DisposalVerdict::Retire\\(plan\\)\\s+=>\\s+\\{\\s+let\\s+parent\\s+=\\s+rtdb_unit_store::crypt::lineage::lineage\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s+plan\\.database\\)\\.await\\?\\.parent\\(\\);\\s+Reclamation::over\\(\\&self\\.storage,\\s+self\\.time\\.clone\\(\\)\\)\\.record_disposal\\(plan\\.database\\)\\.await\\?;\\s+rtdb_unit_store::collection::CollectionRecords::new\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\)\\)\\.write_tombstone\\(plan\\.database,\\s+parent\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/store/src/errors.rs"
+      ],
+      "require": {
+        "NOT_ENDED is declared NOT_ENDED with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+NOT_ENDED:\\s*Code\\s*=\\s*Code::new\\(\\s*crate::directory::log_ended::NOT_ENDED,\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
       }
     }
   ]

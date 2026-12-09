@@ -131,7 +131,7 @@ async fn a_puncture_is_late_by_keeper_witnessed_time_and_never_by_the_nodes_cloc
     assert!(cell.time.load(Ordering::SeqCst) < deadline, "the node's clock stands before the deadline");
     cell.set_keeper_interval(deadline + 5, deadline + 10);
     let refused = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.expect_err("the keepers' time past the deadline raises it");
-    assert_eq!(refused.code, rtdb_erasure::ERASURE_INCIDENT);
+    assert_eq!(refused.code, rtdb_erasure::errors::ERASURE_INCIDENT.name);
     assert!(refused.message.as_deref().is_some_and(|message| message.contains("PunctureLate")), "{refused:?}");
 }
 
@@ -147,7 +147,7 @@ async fn punctures_no_witness_could_judge_are_judged_late_by_the_next_pass_that_
 
     cell.set_keeper_interval(deadline + 5, deadline + 10);
     let refused = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.expect_err("the next witnessed pass judges the earlier landing");
-    assert_eq!(refused.code, rtdb_erasure::ERASURE_INCIDENT);
+    assert_eq!(refused.code, rtdb_erasure::errors::ERASURE_INCIDENT.name);
     assert!(refused.message.as_deref().is_some_and(|message| message.contains("PunctureLate")), "{refused:?}");
     let judged = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.expect("a landing is judged once");
     assert!(judged.values().all(|outcome| outcome.late.is_none()), "{judged:?}");
@@ -807,7 +807,7 @@ async fn a_late_puncture_is_raised_as_an_incident_and_counted() {
     let bound = i64::try_from(rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
     cell.set_keeper_interval(3_000 + bound, 3_000 + bound + 5);
     let raised = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
-    assert_eq!(raised.code, rtdb_erasure::ERASURE_INCIDENT, "the pass that found it fails with it");
+    assert_eq!(raised.code, rtdb_erasure::errors::ERASURE_INCIDENT.name, "the pass that found it fails with it");
     assert!(cell.storage.incidents().puncture_late() > before, "the incident is counted for rtdb-metrics");
     let again = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(again.reached.is_empty() && again.late.is_none(), "the work was done, so the timer's next fire clears it");
@@ -835,7 +835,7 @@ async fn a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_
     cell.time.store(erase_by.0 - 1_000, Ordering::SeqCst);
     cell.set_keeper_interval(erase_by.0 + 1, erase_by.0 + 5);
     let raised = Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap_err();
-    assert_eq!(raised.code, rtdb_erasure::ERASURE_INCIDENT);
+    assert_eq!(raised.code, rtdb_erasure::errors::ERASURE_INCIDENT.name);
     assert!(raised.message.as_deref().unwrap_or_default().contains(&CHILD.to_string()), "the incident names the live child: {raised:?}");
     assert!(cell.storage.incidents().reached_past_deadline() > before, "and is counted");
 }
@@ -1491,7 +1491,7 @@ async fn an_erase_reaching_an_object_stored_unsealed_refuses_and_raises_an_incid
     ];
     for (what, refused) in refusals {
         let refused = refused.unwrap_err();
-        assert_eq!(refused.code, rtdb_erasure::ERASURE_INCIDENT, "{what}: {refused:?}");
+        assert_eq!(refused.code, rtdb_erasure::errors::ERASURE_INCIDENT.name, "{what}: {refused:?}");
     }
     assert!(cell.storage.incidents().unsealed() >= 2, "each incident is counted");
 }
@@ -2077,7 +2077,7 @@ async fn an_erase_of_a_disposed_issuer_with_no_root_left_that_a_fork_child_still
 
     let before = cell.storage.incidents().issuer_unresolved();
     let refused = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_erasure::ERASURE_INCIDENT, "{refused:?}");
+    assert_eq!(refused.code, rtdb_erasure::errors::ERASURE_INCIDENT.name, "{refused:?}");
     assert!(cell.storage.incidents().issuer_unresolved() > before, "the incident is counted");
 }
 

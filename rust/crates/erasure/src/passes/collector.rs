@@ -5,13 +5,12 @@ use rtdb_reclaim::{
     TombstoneEvidence, Witness, disposal_verdict, retention_hold_active,
 };
 use rtdb_store::directory::log_ended::{EndKind, LogEnded};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::collection::{Disposal, Reclamation};
 
 /// The code of a disposal the kernel awaits because a generation of the ended database's range is uncertified.
-pub(crate) const UNCERTIFIED_COVERAGE: &str = "rtdb.reclaim/uncertified-coverage";
 
 /// Passive: coordinates the domain's erase and disposal passes over its storage.
 /// Each pass recomputes from what the store holds, so it keeps nothing between calls but the domain it runs over.
@@ -33,7 +32,7 @@ impl Collector {
             EndKind::Dropped => Ok(CheckedEnding::dropped(database, ended.end().0, ended.retain_until())),
             EndKind::Unborn => Ok(CheckedEnding::unborn(database)),
             EndKind::UnsealedFork => CheckedEnding::unsealed_fork(database, ended.end().0, ended.end().0)
-                .ok_or_else(|| Anomaly::incorrect(rtdb_store::directory::log_ended::NOT_ENDED, "UnsealedFork end must match inherited cut")),
+                .ok_or_else(|| Anomaly::from_code(rtdb_store::errors::NOT_ENDED, "UnsealedFork end must match inherited cut")),
         }
     }
 
@@ -76,7 +75,7 @@ impl Collector {
     /// `dispose` item's later passes do ([`Reclamation::collect_disposed`]).
     pub async fn dispose(&self, ended: LogEnded) -> Result<()> {
         if self.retained_disposal_until(ended).await.is_some() {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/disposal-retained",
+            return Err(Anomaly::from_code(crate::errors::DISPOSAL_RETAINED,
                 "The database's terminal retention hold has not expired"));
         }
         let stored = super::collection::disposal(self.storage.store().as_ref(), ended.db()).await?;
@@ -135,15 +134,14 @@ impl Collector {
                 }
             }
             DisposalVerdict::Await(AwaitReason::RetentionHeld { .. }) => {
-                return Err(Anomaly::new(
-                    AnomalyCategory::Busy,
-                    "rtdb.multi/disposal-retained",
+                return Err(Anomaly::from_code(
+                    crate::errors::DISPOSAL_RETAINED,
                     "The database's terminal retention hold has not expired",
                 ));
             }
             DisposalVerdict::Await(AwaitReason::UncertifiedCoverage) => {
                 tracing::warn!(%database, "A dropped database's generations are not all certified; it is kept");
-                return Err(Anomaly::new(AnomalyCategory::Busy, UNCERTIFIED_COVERAGE,
+                return Err(Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE,
                     "The database's generation range is not certified for disposal"));
             }
             DisposalVerdict::Await(_) => {}

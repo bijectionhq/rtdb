@@ -65,7 +65,7 @@ impl EraseEvidence {
 }
 
 fn fault(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::fault("rtdb.multi/erase-progress", message.to_string())
+    Anomaly::from_code(crate::errors::ERASE_PROGRESS, message.to_string())
 }
 
 fn hex_bytes(bytes: &[u8]) -> String {

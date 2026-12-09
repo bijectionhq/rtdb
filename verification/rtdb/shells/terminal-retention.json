@@ -13,7 +13,7 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "direct disposal checks retention before authorization": "pub\\s+async\\s+fn\\s+dispose\\(\\&self,\\s+ended:\\s+LogEnded\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+self\\.retained_disposal_until\\(ended\\)\\.await\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Busy,\\s+\"rtdb\\.multi/disposal\\-retained\",\\s+\"The\\s+database's\\s+terminal\\s+retention\\s+hold\\s+has\\s+not\\s+expired\"\\)\\);\\s+\\}\\s+let\\s+stored\\s+="
+        "direct disposal checks retention before authorization": "pub\\s+async\\s+fn\\s+dispose\\(\\&self,\\s+ended:\\s+LogEnded\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+self\\.retained_disposal_until\\(ended\\)\\.await\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::DISPOSAL_RETAINED,\\s+\"The\\s+database's\\s+terminal\\s+retention\\s+hold\\s+has\\s+not\\s+expired\"\\)\\);\\s+\\}\\s+let\\s+stored\\s+="
       }
     },
     {
@@ -63,6 +63,14 @@
       ],
       "require": {
         "only a witnessed lower bound reaching the deadline releases disposal": "match\\s+witness_lower\\s+\\{\\s+Some\\(lower\\)\\s+if\\s+lower\\s+>=\\s+until\\s+=>\\s+None,\\s+_\\s+=>\\s+Some\\(until\\),\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/errors.rs"
+      ],
+      "require": {
+        "DISPOSAL_RETAINED is declared rtdb.multi/disposal-retained with kind Kind::Busy(BusyKind::Busy)": "pub\\s+const\\s+DISPOSAL_RETAINED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/disposal\\-retained\",\\s*Kind::Busy\\(BusyKind::Busy\\),?\\s*\\);"
       }
     }
   ]

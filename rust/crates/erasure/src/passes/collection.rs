@@ -164,7 +164,7 @@ impl ByReachability {
         }.await;
         match disposed {
             Ok(()) => {},
-            Err(error) if error.code == super::collector::UNCERTIFIED_COVERAGE => {
+            Err(error) if error.code == crate::errors::UNCERTIFIED_COVERAGE.name => {
                 return Ok(DisposalStep::Deferred);
             }
             Err(error) => return Err(error),
@@ -172,7 +172,9 @@ impl ByReachability {
         match reclamation.collect_disposed(ended.db()).await {
             Ok(DisposalProgress::Gone) => Ok(DisposalStep::Gone),
             Ok(DisposalProgress::Remaining { until }) => Ok(DisposalStep::Remaining { until }),
-            Err(error) if error.code == "rtdb/not-disposed" => Ok(DisposalStep::Deferred),
+            Err(error) if [crate::errors::NOT_DISPOSED.name, crate::errors::DISPOSED_MARK_LOST.name].contains(&error.code.as_str()) => {
+                Ok(DisposalStep::Deferred)
+            }
             Err(error) => Err(error),
         }
     }
@@ -559,7 +561,7 @@ impl Reclamation<'_> {
             if candidate.position > floor.position {
                 let archive = rtdb_unit_store::seal_archive::Archive::new(self.storage.store().as_ref(), self.storage.domain_name(), db);
                 if archive.cut(candidate.position).await?.is_none() {
-                    return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable",
+                    return Err(Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE,
                         "The parked floor's Exact seal is unavailable"));
                 }
                 let raised = log.raise_restorable_floor(observed, candidate).await.map_err(rtdb_log::write_error)?;
@@ -713,15 +715,15 @@ impl Reclamation<'_> {
         claims: &BTreeMap<ObjectKey, Vec<Claim>>,
     ) -> Result<(usize, bool)> {
         if record_database != db {
-            return Err(Anomaly::fault(
-                "rtdb/collection-database",
+            return Err(Anomaly::from_code(
+                crate::errors::COLLECTION_DATABASE,
                 format!("Retirement record belongs to database {record_database}, not {db}"),
             ));
         }
         for key in &retired {
             if rtdb_unit_store::collection::exclusive_database(key).is_some_and(|owner| owner != db) {
-                return Err(Anomaly::fault(
-                    "rtdb/collection-database",
+                return Err(Anomaly::from_code(
+                    crate::errors::COLLECTION_DATABASE,
                     format!("Retired object {} belongs to another database, not {db}", key.as_str()),
                 ));
             }
@@ -1037,7 +1039,7 @@ impl Reclamation<'_> {
         match disposal(self.storage.store().as_ref(), db_id).await? {
             Disposal::Disposing => Ok(self.dispose_pass(db_id).await?.1),
             Disposal::Absent => Ok(DisposalProgress::Gone),
-            Disposal::Undisposed => Err(Anomaly::incorrect("rtdb/not-disposed", "The database id is not disposed")),
+            Disposal::Undisposed => Err(Anomaly::from_code(crate::errors::NOT_DISPOSED, "The database id is not disposed")),
         }
     }
 
@@ -1289,7 +1291,7 @@ impl Reclamation<'_> {
                 }
             }
             if !collection.is_disposed(db_id).await? {
-                return Err(Anomaly::fault("rtdb/not-disposed", "A disposed database id is no longer marked disposed"));
+                return Err(Anomaly::from_code(crate::errors::DISPOSED_MARK_LOST, "A disposed database id is no longer marked disposed"));
             }
             let punctured = self.puncture_then_delete(family, db_id, &key, seals.get(&key).copied()).await?;
             deleted.push((key, punctured));

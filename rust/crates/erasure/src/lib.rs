@@ -1,3 +1,4 @@
+pub mod errors;
 pub mod footprint;
 mod passes;
 pub mod progress;
@@ -11,7 +12,7 @@ pub use storage::{DisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReade
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub use passes::erasure::{
-    DEADLINE_MARGIN, ERASURE_INCIDENT, data_object,
+    DEADLINE_MARGIN, data_object,
     audit::ErasureAudit,
     patch::{derived_objects, put_metadata_patch},
     plan::{ErasePlan, Unrouted},

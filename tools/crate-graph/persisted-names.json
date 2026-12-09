@@ -446,6 +446,7 @@
    "rtdb.effects/entropy",
    "rtdb.effects/thread-cpu",
    "rtdb.erasure/deployment",
+   "rtdb.erasure/disposed-mark-lost",
    "rtdb.eval/binary-effect",
    "rtdb.eval/binary-op",
    "rtdb.eval/bitnot",
