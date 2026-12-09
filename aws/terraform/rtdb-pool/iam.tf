@@ -42,6 +42,8 @@ resource "aws_iam_role_policy" "registers" {
 
 # The node's statements scoped to its own pool: its due signing keys in both key buckets, its pool's session-state
 # key, which the first node of the pool stages (create-only) and every node opens, and its pool's retry receipts. It reads every pool's reserved fork receipts, `retry/*/v3/`, a prefix whatever the pool count.
+# It publishes its metrics, its pool's read demand among them (R13b), to the one CloudWatch namespace the follower
+# service's scaling alarms read.
 resource "aws_iam_role_policy" "node_pool" {
   name = "rtdb-node-pool"
   role = aws_iam_role.unit["node"].id
@@ -80,13 +82,20 @@ resource "aws_iam_role_policy" "node_pool" {
         Resource  = ["${var.cell.registers_arn}/retry/${var.pool}/v3/*"]
         Condition = { Null = { "s3:if-match" = "false" } }
       },
+      {
+        Sid       = "PublishReadDemand"
+        Effect    = "Allow"
+        Action    = "cloudwatch:PutMetricData"
+        Resource  = "*"
+        Condition = { StringEquals = { "cloudwatch:namespace" = local.metrics_namespace } }
+      },
     ]
   })
 }
 
 # The read follower's statements scoped to its own pool: it reads its pool's due signing keys and the session-state
-# key its pool's nodes staged, and creates neither; it publishes its metrics, its bounded read load among them, to the
-# one CloudWatch namespace its service's target tracking reads.
+# key its pool's nodes staged, and creates neither. It publishes no metric: its pool's nodes publish the read demand its
+# service scales on (R13b).
 resource "aws_iam_role_policy" "follower_pool" {
   name   = "rtdb-follower-pool"
   role   = aws_iam_role.unit["follower"].id
@@ -104,13 +113,6 @@ resource "aws_iam_role_policy" "follower_pool" {
         Effect   = "Allow"
         Action   = "s3:GetObject"
         Resource = [for home in var.cell.key_homes : "${home}/session-state/v1/${local.cell}/${var.pool}/*"]
-      },
-      {
-        Sid       = "PublishReadLoad"
-        Effect    = "Allow"
-        Action    = "cloudwatch:PutMetricData"
-        Resource  = "*"
-        Condition = { StringEquals = { "cloudwatch:namespace" = local.metrics_namespace } }
       },
     ]
   })

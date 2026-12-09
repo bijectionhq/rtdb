@@ -134,29 +134,69 @@ run "a_pool_runs_its_read_followers_under_the_follower_role_with_read_only_grant
   }
 }
 
-run "a_pools_followers_scale_on_their_bounded_read_load_between_their_classs_floor_and_ceiling" {
+run "a_pools_followers_scale_from_zero_on_the_read_demand_its_nodes_publish" {
   command = apply
   assert {
     condition = (
-      aws_appautoscaling_target.unit["follower"].min_capacity == jsondecode(file("pool-classes.json")).classes.tenant.followers.min &&
+      jsondecode(file("pool-classes.json")).classes.tenant.followers.min == 0 &&
+      jsondecode(file("pool-classes.json")).classes.cell.followers.min == 0 &&
+      aws_appautoscaling_target.unit["follower"].min_capacity == 0 &&
       aws_appautoscaling_target.unit["follower"].max_capacity == jsondecode(file("pool-classes.json")).classes.tenant.followers.max &&
-      aws_ecs_service.unit["follower"].desired_count == jsondecode(file("pool-classes.json")).classes.tenant.followers.min &&
+      aws_ecs_service.unit["follower"].desired_count == 0 &&
       aws_ecs_task_definition.unit["follower"].memory == tostring(jsondecode(file("pool-classes.json")).classes.tenant.followers.memory) &&
       aws_ecs_task_definition.unit["follower"].cpu == tostring(jsondecode(file("pool-classes.json")).classes.tenant.followers.cpu)
     )
-    error_message = "A pool's follower service runs between its class's follower floor and ceiling, at its class's task size."
+    error_message = "A pool's follower service starts at zero and runs between zero and its class's ceiling, at its class's task size."
+  }
+  assert {
+    condition = alltrue([for alarm in [aws_cloudwatch_metric_alarm.follower_demand, aws_cloudwatch_metric_alarm.follower_idle] : (
+      alarm.namespace == "rtdb.metrics" &&
+      alarm.metric_name == "rtdb.pool.bounded_reads.count" &&
+      alarm.statistic == "Sum" &&
+      alarm.period == 60 &&
+      alarm.dimensions == tomap({ cell = "cell-a", pool = "app" })
+    )])
+    error_message = "Both follower alarms read the pool's demand, the per-minute Sum of the bounded reads its nodes route, of its cell and pool and no node."
   }
   assert {
     condition = (
-      aws_appautoscaling_policy.follower_reads.policy_type == "TargetTrackingScaling" &&
-      aws_appautoscaling_policy.follower_reads.resource_id == aws_appautoscaling_target.unit["follower"].resource_id &&
-      aws_appautoscaling_policy.follower_reads.target_tracking_scaling_policy_configuration[0].target_value == jsondecode(file("pool-classes.json")).classes.tenant.followers.target * 60 &&
-      aws_appautoscaling_policy.follower_reads.target_tracking_scaling_policy_configuration[0].customized_metric_specification[0].namespace == "rtdb.metrics" &&
-      aws_appautoscaling_policy.follower_reads.target_tracking_scaling_policy_configuration[0].customized_metric_specification[0].metric_name == "rtdb.follower.bounded_reads.count" &&
-      aws_appautoscaling_policy.follower_reads.target_tracking_scaling_policy_configuration[0].customized_metric_specification[0].statistic == "Average" &&
-      toset([for dimension in aws_appautoscaling_policy.follower_reads.target_tracking_scaling_policy_configuration[0].customized_metric_specification[0].dimensions : "${dimension.name}=${dimension.value}"]) == toset(["cell=cell-a", "pool=app"])
+      aws_cloudwatch_metric_alarm.follower_demand.comparison_operator == "GreaterThanThreshold" &&
+      aws_cloudwatch_metric_alarm.follower_demand.threshold == 0 &&
+      aws_cloudwatch_metric_alarm.follower_demand.evaluation_periods == 3 &&
+      aws_cloudwatch_metric_alarm.follower_demand.datapoints_to_alarm == 3 &&
+      aws_cloudwatch_metric_alarm.follower_demand.treat_missing_data == "notBreaching" &&
+      aws_cloudwatch_metric_alarm.follower_demand.alarm_actions == toset([aws_appautoscaling_policy.follower_demand.arn]) &&
+      aws_cloudwatch_metric_alarm.follower_idle.comparison_operator == "LessThanThreshold" &&
+      aws_cloudwatch_metric_alarm.follower_idle.threshold == 1 &&
+      aws_cloudwatch_metric_alarm.follower_idle.evaluation_periods == 15 &&
+      aws_cloudwatch_metric_alarm.follower_idle.datapoints_to_alarm == 15 &&
+      aws_cloudwatch_metric_alarm.follower_idle.treat_missing_data == "breaching" &&
+      aws_cloudwatch_metric_alarm.follower_idle.alarm_actions == toset([aws_appautoscaling_policy.follower_idle.arn])
     )
-    error_message = "A pool's followers track the average per follower of the bounded reads relayed to them, of their cell and pool, at the class's target."
+    error_message = "Three minutes of demand start followers; fifteen minutes of none stop the last; no window alarms both."
+  }
+  assert {
+    condition = alltrue([for policy in [aws_appautoscaling_policy.follower_demand, aws_appautoscaling_policy.follower_idle] : (
+      policy.policy_type == "StepScaling" &&
+      policy.resource_id == aws_appautoscaling_target.unit["follower"].resource_id &&
+      policy.step_scaling_policy_configuration[0].adjustment_type == "ExactCapacity" &&
+      policy.step_scaling_policy_configuration[0].cooldown == 300
+    )])
+    error_message = "Followers scale by exact capacities from the pool's demand, needing no running count, and set a lower count at most once in five minutes."
+  }
+  assert {
+    condition = (
+      length(aws_appautoscaling_policy.follower_demand.step_scaling_policy_configuration[0].step_adjustment) == jsondecode(file("pool-classes.json")).classes.tenant.followers.max &&
+      alltrue([for step in aws_appautoscaling_policy.follower_demand.step_scaling_policy_configuration[0].step_adjustment : (
+        tonumber(step.metric_interval_lower_bound) == (step.scaling_adjustment - 1) * jsondecode(file("pool-classes.json")).classes.tenant.followers.target * 60 &&
+        (step.scaling_adjustment == jsondecode(file("pool-classes.json")).classes.tenant.followers.max ?
+          step.metric_interval_upper_bound == null || step.metric_interval_upper_bound == "" :
+          tonumber(step.metric_interval_upper_bound) == step.scaling_adjustment * jsondecode(file("pool-classes.json")).classes.tenant.followers.target * 60)
+      )]) &&
+      [for step in aws_appautoscaling_policy.follower_idle.step_scaling_policy_configuration[0].step_adjustment : step.scaling_adjustment] == [0] &&
+      alltrue([for step in aws_appautoscaling_policy.follower_idle.step_scaling_policy_configuration[0].step_adjustment : tonumber(step.metric_interval_upper_bound) == 0])
+    )
+    error_message = "Demand sets one follower per class target's band of bounded reads per minute, up to the ceiling; idleness sets none."
   }
   assert {
     condition = (
@@ -164,15 +204,20 @@ run "a_pools_followers_scale_on_their_bounded_read_load_between_their_classs_flo
       contains(keys(aws_appautoscaling_policy.unit), "node") &&
       contains(keys(aws_appautoscaling_policy.unit), "worker")
     )
-    error_message = "Only nodes and workers track CPU; followers track their read load."
+    error_message = "Only nodes and workers track CPU; followers follow their pool's read demand."
   }
   assert {
     condition = (
-      strcontains(aws_ecs_task_definition.unit["follower"].container_definitions, "!CloudWatch {namespace: rtdb.metrics}") &&
-      strcontains(aws_iam_role_policy.follower_pool.policy, "cloudwatch:PutMetricData") &&
-      jsondecode(aws_iam_role_policy.follower_pool.policy).Statement[2].Condition.StringEquals["cloudwatch:namespace"] == "rtdb.metrics"
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "!CloudWatch {namespace: rtdb.metrics}") &&
+      one([for statement in jsondecode(aws_iam_role_policy.node_pool.policy).Statement : statement.Condition.StringEquals["cloudwatch:namespace"] if statement.Action == "cloudwatch:PutMetricData"]) == "rtdb.metrics" &&
+      !strcontains(aws_ecs_task_definition.unit["follower"].container_definitions, "CloudWatch") &&
+      !strcontains(aws_iam_role_policy.follower_pool.policy, "cloudwatch:")
     )
-    error_message = "A follower publishes its read load to the one namespace its service tracks, and may publish to no other."
+    error_message = "Nodes publish the pool's read demand to the one namespace the follower alarms read, and may publish to no other; followers publish nothing."
+  }
+  assert {
+    condition     = !strcontains(file("main.tf"), "rtdb.follower.bounded_reads") && !strcontains(file("main.tf"), "follower_reads")
+    error_message = "No follower-side read count remains for the follower service to track."
   }
   assert {
     condition     = jsondecode(aws_ecs_task_definition.unit["follower"].container_definitions)[0].stopTimeout >= 30
@@ -187,7 +232,7 @@ run "no_root_input_sets_a_follower_count" {
       !can(regex("variable\\s+\"follower\"", file("variables.tf"))) &&
       !strcontains(file("main.tf"), "var.follower")
     )
-    error_message = "RTDB alone sizes a pool's followers from their read load: no root input sets their count, floor or ceiling."
+    error_message = "RTDB alone sizes a pool's followers from its pool's read demand: no root input sets their count, floor or ceiling."
   }
 }
 

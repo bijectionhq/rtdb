@@ -6,7 +6,7 @@
     "limits.max_open_per_node": "384: a node's memory limit (0.75 x its 4096 MiB task, rtdb-pool main.tf memory_limit) over the awake idle footprint of 8 MiB (rust/crates/cell/src/agent/admission.rs AWAKE_IDLE_FOOTPRINT, max_open_for); rendered as the node's maxHoldings. Change it with node.memory.",
     "node": "min 3, max 12, cpu 2048, memory 4096: rtdb-pool's node service defaults (OD-SP14, R8); cpu and memory are the running envelope of Bijection's rtdb-node tasks (Bijection external/control/control/infra/runtime/cell/hosting_rtdb_runtime.tf, rtdb-node: cpu 2048, memory 4096). max is the pool's maxNodes.",
     "worker": "min 2, max 8, cpu 2048, memory 4096: rtdb-pool's worker service defaults (OD-SP14, R8).",
-    "followers": "The read follower service's target tracking floor, ceiling and target (Bijection R13, round 38 item 6: RTDB alone sizes followers from the bounded reads they observe) and its task size. min 1: the service tracks the average per follower of the bounded reads relayed to each (rtdb.follower.bounded_reads.count), which only a running follower publishes, so a pool keeps one; follower reads are bounded since fd-linear (5940455fd4). max 12: the class's node ceiling (node.max), since a follower serves only what its pool's nodes relay; no envelope measures follower capacity, so it is owed to measurement (E14, cell-scale audits 2-4). target 200: bounded reads per second per follower, owed to measurement on the same footing, since no RTDB benchmark measures a follower's bounded read throughput. cpu 1024, memory 4096: rtdb-pool's follower task size before this class entry (73781ffb55).",
+    "followers": "The read follower service's floor, ceiling and band (Bijection R13, round 38 item 6, and R13b: RTDB alone sizes followers from the read demand its nodes observe) and its task size. min 0: the pool's nodes publish its demand (rtdb.pool.bounded_reads.count, every client read bounded by its own cut they route, to a follower or to their own replica), and they always run, so the series exists with no follower and the service scales from zero on it (rtdb-pool main.tf, step scaling); with no follower, nodes serve every bounded read themselves. Follower reads are bounded since fd-linear (5940455fd4). max 12: the class's node ceiling (node.max), since a follower serves only what its pool's nodes relay; no envelope measures follower capacity, so it is owed to measurement (E14, cell-scale audits 2-4). target 200: bounded reads per second per follower, the width of each follower's demand band, owed to measurement on the same footing, since no RTDB benchmark measures a follower's bounded read throughput. cpu 1024, memory 4096: rtdb-pool's follower task size before this class entry (73781ffb55).",
     "classes": "Bijection's two store-pool classes, StorePoolClass cell and tenant (cell-scale lanes/store-pools.wave46.report.md), whose range families live in domains records and data. No design or envelope tells them apart yet, so they carry the same values."
   },
   "classes": {
@@ -15,14 +15,14 @@
       "limits": {"quota_bytes": 1073741824, "max_record_bytes": 1048576, "max_open_per_node": 384},
       "node": {"min": 3, "max": 12, "cpu": 2048, "memory": 4096},
       "worker": {"min": 2, "max": 8, "cpu": 2048, "memory": 4096},
-      "followers": {"min": 1, "max": 12, "target": 200, "cpu": 1024, "memory": 4096}
+      "followers": {"min": 0, "max": 12, "target": 200, "cpu": 1024, "memory": 4096}
     },
     "tenant": {
       "domain": "data",
       "limits": {"quota_bytes": 1073741824, "max_record_bytes": 1048576, "max_open_per_node": 384},
       "node": {"min": 3, "max": 12, "cpu": 2048, "memory": 4096},
       "worker": {"min": 2, "max": 8, "cpu": 2048, "memory": 4096},
-      "followers": {"min": 1, "max": 12, "target": 200, "cpu": 1024, "memory": 4096}
+      "followers": {"min": 0, "max": 12, "target": 200, "cpu": 1024, "memory": 4096}
     }
   }
 }

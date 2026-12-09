@@ -58,7 +58,8 @@ class ManifestTest(unittest.TestCase):
             lambda m: m["pool_classes"]["cell"].update(sources={}),
             lambda m: m["pool_classes"]["cell"].pop("followers"),
             lambda m: m["pool_classes"]["tenant"]["followers"].pop("target"),
-            lambda m: m["pool_classes"]["tenant"]["followers"].update(min=0),
+            lambda m: m["pool_classes"]["tenant"]["followers"].update(min=-1),
+            lambda m: m["pool_classes"]["tenant"]["followers"].update(max=0),
             lambda m: m["pool_classes"]["tenant"]["followers"].update(count=2),
         ]:
             manifest = sample()
@@ -122,6 +123,10 @@ class ManifestTest(unittest.TestCase):
         manifest["pool_classes"]["cell"]["followers"].update(min=13, max=12)
         with self.assertRaises(ValueError):
             check(manifest)
+        manifest = sample()
+        manifest["pool_classes"]["tenant"]["followers"].update(min=0)
+        self.assertTrue(check(manifest).startswith("sha256:"), "a pool class runs no follower while its pool has no read demand")
+        self.assertEqual({entry["followers"]["min"] for entry in classes.values()}, {0})
 
     def test_the_cell_module_composes_the_locked_logkeeper_revision(self):
         self.assertEqual(release.composed_logkeeper_ref(release.REPOSITORY),

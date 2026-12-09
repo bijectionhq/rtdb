@@ -2065,11 +2065,11 @@
    "rtdb.allocator.memory.limit",
    "rtdb.allocator.root.memory.allocated",
    "rtdb.allocator.root.memory.limit",
-   "rtdb.follower.bounded_reads",
    "rtdb.gc.block_files.delete.timer",
    "rtdb.gc.offloaded_payloads.delete.timer",
    "rtdb.gc.table_block_files.delete.timer",
    "rtdb.gc.tries.delete.timer",
+   "rtdb.pool.bounded_reads",
    "rtdb.query.cache.plan.charged.bytes",
    "rtdb.query.cache.plan.misses",
    "rtdb.query.cache.read.preparations",
@@ -10922,6 +10922,12 @@
     "proto.message rtdb.tx.IndexWrite.PutEntry"
    ],
    "reason": "wave 46 I1 ix-model-3: a typed write's ordered index entries are derived where it is staged and never logged; rtdb.tx.IndexWrite and Write.index are deleted (field 1 reserved), and a published file carries its index sections (Publication.File.sections, IndexSection; PAGE_FORMAT 26)"
+  },
+  {
+   "names": [
+    "metric rtdb.follower.bounded_reads"
+   ],
+   "reason": "R13b: pool nodes publish the pool's read demand as rtdb.pool.bounded_reads; the follower-side rtdb.follower.bounded_reads is deleted (hard cutover)"
   }
  ]
 }

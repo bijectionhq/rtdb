@@ -38,18 +38,37 @@ A member advertises one of `Node`, `Worker`, `Follower` or `Control` (`rtdb-cell
 `PoolView` keeps the pool's followers beside its nodes, and `PoolView::followers` ranks the live, undrained ones for a database by headroom-weighted rendezvous (`rank::follower_order`), as `placement_order` ranks nodes, so every node relays one database's reads to the same followers.
 Followers are addressed by (database, cut): only a read bounded by its own `ReadRequest.min_cut` or exact `at` is relayed to one, and a follower that has not applied that cut refuses `rtdb/basis-ahead`; a linearizable read (a head read, or one bound to a writer epoch) goes to the database's writer (see `read.md`, "Read consistency").
 
-### Follower count (Bijection R13)
+### Follower count (Bijection R13, R13b)
 
-RTDB alone sizes a pool's read followers from the read load they observe; the client sends no demand signal, and no deployment input sets their count (`spec/control-plane.allium` `ReadFollowerScaling`).
-A follower counts every read relayed to its pool data service (`rtdb-host::follower::BoundedReadLoad`, counted in `FollowerAdapter::reader`, whose only input is a `ReplicaRead`), so a linearizable read, which never reaches a follower, never counts.
-It publishes the count through its process's metric registry as the shared series `rtdb.follower.bounded_reads`, tagged `cell` and `pool` and no `node-id` (`rtdb-metrics::MetricScope::Shared`), and its engine's CloudWatch exporter sends it once a minute as `rtdb.follower.bounded_reads.count` (namespace `rtdb.metrics`, unit `Count`).
-`rtdb-pool` configures Application Auto Scaling target tracking on the follower ECS service over that metric's `Average`, the bounded reads per follower per minute, at the class's `followers.target` per second, between its `followers.min` and `followers.max` (`pool-classes.json`, the release manifest's `pool_classes`).
+RTDB alone sizes a pool's read followers from the read demand its nodes observe; the client sends no demand signal, and no deployment input sets their count (`spec/control-plane.allium` `ReadFollowerScaling`).
 
-Why AWS-native target tracking rather than a control-process scaler: sizing is a platform act on a deployment resource (the ECS service's desired count), which the platform already owns for nodes and workers (R8); the measurement stays in RTDB, and the only new RTDB surface is one counter on the existing metric export path.
-The data path makes no AWS call: the reader increments an atomic, and the exporter, a separate Active Object, publishes on its own step.
-A control-process scaler would need a port from `rtdb-cell` to the platform's service API and a second source of truth for the count beside ECS.
-The metric is per follower, which is what target tracking assumes: adding a follower lowers the average because a node places a database's reads on its pool's followers by rendezvous over membership, so a new follower takes its share once its member record is published, and no node is reconfigured.
-The floor is at least one follower, since only a running follower publishes the series.
+Demand is counted where reads are routed, never where they are served.
+A node's one routing point for a client's bounded read is `PoolAdapter::reader` (`rtdb-host::process`), which `DataService::reader` reaches only with a `ReplicaRead`, the token `ReadConsistency::of` mints for a read bounded by its own min cut or exact position.
+There, before choosing between the follower its pool places the database's reads on and its own followed replica, the node counts the read (`rtdb-host::read_demand::PoolReadDemand::place`), so a read relayed to a follower and one the node serves itself count alike.
+A read a pool member relayed to the node is served there uncounted: the node that relayed it counted it.
+A linearizable read has no `ReplicaRead`, goes to the writer, and never counts.
+Each node publishes its count through its metric registry as the shared series `rtdb.pool.bounded_reads`, tagged `cell` and `pool` and no `node-id` (`rtdb-metrics::MetricScope::Shared`); its engine's CloudWatch exporter sends it once a minute as `rtdb.pool.bounded_reads.count` (namespace `rtdb.metrics`, unit `Count`), so the per-minute `Sum` over the pool's nodes is the pool's bounded reads that minute.
+A follower counts nothing and publishes nothing.
+
+Nodes always run, so the demand series exists while the pool has no follower, and the floor is zero (`pool-classes.json` `followers.min`, the release manifest's `pool_classes`).
+While the pool has no follower, `Mover::read_follower` finds none and the node serves every bounded read from its own followed replica.
+
+`rtdb-pool` scales the follower ECS service with two Application Auto Scaling step policies, each setting an exact capacity, on two CloudWatch alarms over that `Sum`:
+
+* *demand*: in ALARM after 3 consecutive minutes with at least one bounded read; its policy sets the count to the band the minute's demand reaches, band `k` being `[k-1, k)` times the class's `followers.target` per second times 60, from 1 to `followers.max` (the last band open);
+* *idle*: in ALARM after 15 consecutive minutes with none, or with no node reporting; its policy sets 0.
+
+An alarm with an Auto Scaling action invokes its policy once a minute while it stays in ALARM, so the count follows the band as demand moves.
+Each policy's cooldown, 300 s, spaces the lower counts it sets.
+The two alarms are never in ALARM together, and demand that comes and goes between their windows moves neither, so the count does not flap.
+The windows, the cooldown and `followers.target` are owed to measurement (E14).
+
+Why step scaling with exact capacities rather than target tracking: target tracking scales a per-capacity metric in proportion to the running count, which from zero stays zero, and a per-capacity metric has no capacity to divide by at zero.
+Metric math over a running-follower count would need that count as a metric (ECS Container Insights, which the cell does not enable, or a series followers publish, which only a running follower can).
+An exact-capacity band is a function of the pool's demand alone, so it needs neither.
+Why AWS-native scaling rather than a control-process scaler: sizing is a platform act on a deployment resource (the ECS service's desired count), which the platform already owns for nodes and workers (R8); the measurement stays in RTDB, and the only RTDB surface is one counter on the existing metric export path.
+The data path makes no AWS call: the routing point increments an atomic, and the exporter, a separate Active Object, publishes on its own step.
+A new follower takes its share once its member record is published, since nodes place a database's reads on their pool's followers by rendezvous over membership; no node is reconfigured.
 A single hot database is placement's concern, not sizing's: rendezvous places its reads on the same followers whatever their count.
 
 A follower scaled in drains on `SIGTERM` (`rtdb-host::follower::drain`, bounded by `FOLLOWER_DRAIN_WITHIN`, 20 s, inside its task's 30 s stop timeout): it closes `rtdb-edge::relay::FollowerRelays`, a Monitor Object over its relayed reads in flight, so its peer end refuses a new relay `rtdb.edge/follower-draining` (Unavailable) and the node relays to its next follower or reads itself; it advertises its member record draining, so placement drops it (`MemberRecord::is_follower`); and it waits until every relayed read's permit, held on that read's stream, is back.

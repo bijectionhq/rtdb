@@ -34,6 +34,8 @@ mod worker;
 #[cfg(feature = "hosted")]
 mod follower;
 #[cfg(feature = "hosted")]
+mod read_demand;
+#[cfg(feature = "hosted")]
 mod jobs;
 #[cfg(feature = "hosted")]
 mod logkeeper_logs;

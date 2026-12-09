@@ -12,15 +12,15 @@
 #   <pool>-follower  read followers (`rtdb run`, sc-follower-2): each answers the bounded reads its pool's nodes relay
 #                  to it and writes nothing. Its task role, `rtdb.<cell>.<pool>.follower`, is what makes the issuance
 #                  function certify it as a follower (Pass M: the certificate, never the process's configuration, names
-#                  the role). Their count follows their own bounded read load (Bijection R13), between the class's
-#                  floor and ceiling; no input sets it. Scaled in, a follower drains on SIGTERM.
+#                  the role). Their count follows the pool's read demand its nodes publish (Bijection R13b), from
+#                  zero to the class's ceiling; no input sets it. Scaled in, a follower drains on SIGTERM.
 # All join the cell's role security groups and use the cell's role execution roles; every process runs the cell's
 # launcher over the cell's deployment document and its own `process` section.
 
 locals {
   # The pool's class entry (pool-classes.json, published in the release manifest as `pool_classes`); what the root is
   # given overrides its limits and node and worker sizing field by field. Its followers' floor, ceiling, target and
-  # task size are the class's alone: RTDB sizes followers from their read load, and no root input sets them (R13).
+  # task size are the class's alone: RTDB sizes followers from its pool's read demand, and no root input sets them (R13b).
   class  = jsondecode(file("${path.module}/pool-classes.json")).classes[var.class]
   limits = { for name, value in local.class.limits : name => coalesce(var.limits[name], value) }
   sizing = {
@@ -29,11 +29,25 @@ locals {
     followers = local.class.followers
   }
 
-  # Where a follower publishes its bounded read load (`process.follower`'s engine `modules`), and what its service's
-  # target tracking reads: the counter `rtdb.follower.bounded_reads` of its cell and pool, which the CloudWatch exporter
-  # names with its `.count` suffix, one point per follower per minute.
+  # Where a node publishes its metrics (its engine's `modules`), its pool's read demand among them, and what the
+  # follower service's scaling alarms read: the counter `rtdb.pool.bounded_reads` of its cell and pool, every client
+  # read bounded by its own cut that a node routes, whether to a follower or to its own replica (R13b). The CloudWatch
+  # exporter names it with its `.count` suffix, one point per node per minute and no node dimension, so its Sum over a
+  # minute is the pool's bounded reads that minute. Nodes always run, so the series exists while no follower does.
   metrics_namespace = "rtdb.metrics"
-  follower_reads    = "rtdb.follower.bounded_reads.count"
+  pool_demand       = "rtdb.pool.bounded_reads.count"
+
+  # Follower scaling (R13b): the number of followers is the number of `followers.target`-wide bands a minute's demand
+  # reaches, so `band` is one follower's bounded reads per minute. Demand for `demand_minutes` consecutive minutes sets
+  # that number, so the first sustained demand starts the first follower; no demand for `idle_minutes` consecutive
+  # minutes sets it to zero; a lower number is set at most once a `cooldown`. Both windows and the cooldown are owed to
+  # measurement (E14), with `followers.target`.
+  follower_scaling = {
+    band           = local.sizing.followers.target * 60
+    demand_minutes = 3
+    idle_minutes   = 15
+    cooldown       = 300
+  }
 
   cell        = var.cell.cell
   peer_port   = 3001
@@ -59,6 +73,7 @@ locals {
   # a client's authority is a capability chain from a registered root, admitted against the key its TLS connection
   # proved (Pass M §3.1). There is no root user and no stored password.
   node_settings = <<-YAML
+    modules: [!CloudWatch {namespace: ${local.metrics_namespace}}]
     diskCache:
       path: ${local.cache}
       maxSizeBytes: 8589934592
@@ -122,7 +137,7 @@ locals {
     }
     follower = {
       RTDB_ADVERTISE = "1"
-      RTDB_ENGINE    = "modules: [!CloudWatch {namespace: ${local.metrics_namespace}}]\n${var.cell.domain_storage}"
+      RTDB_ENGINE    = var.cell.domain_storage
     }
   }
 
@@ -213,14 +228,15 @@ resource "aws_ecs_service" "unit" {
     enable   = true
     rollback = true
   }
-  # Application Auto Scaling owns the count: target tracking on CPU for nodes and workers (R8), on their bounded read
-  # load for followers (R13).
+  # Application Auto Scaling owns the count: target tracking on CPU for nodes and workers (R8), step scaling on their
+  # pool's read demand for followers (R13b).
   lifecycle {
     ignore_changes = [desired_count]
-    # The class's sizing, as overridden, still runs at least one task and scales no lower than it starts.
+    # The class's sizing, as overridden, still runs at least one node and one worker, followers from zero, and scales no
+    # lower than it starts.
     precondition {
-      condition     = each.value.size.min >= 1 && each.value.size.max >= each.value.size.min && floor(each.value.size.min) == each.value.size.min && floor(each.value.size.max) == each.value.size.max
-      error_message = "Run at least one ${each.key}, with max >= min."
+      condition     = each.value.size.min >= (each.key == "follower" ? 0 : 1) && each.value.size.max >= max(each.value.size.min, 1) && floor(each.value.size.min) == each.value.size.min && floor(each.value.size.max) == each.value.size.max
+      error_message = "Run at least one ${each.key} (a follower from zero), with max >= min and max >= 1."
     }
   }
   depends_on = [
@@ -261,34 +277,86 @@ resource "aws_appautoscaling_policy" "unit" {
 }
 
 
-# Read followers scale on their own read load (Bijection R13; the client sends no demand signal): each follower
-# publishes the bounded reads relayed to it, which are the only reads a follower serves (fd-linear), as
-# `rtdb.follower.bounded_reads.count` of its cell and pool, one point a minute; the service tracks their average per
-# follower at the class's `followers.target` bounded reads per second, between the class's floor and ceiling. A
-# linearizable read goes to the writer and never counts, so it never adds a follower.
-resource "aws_appautoscaling_policy" "follower_reads" {
-  name               = "${var.cell.name}-${var.pool}-follower-reads"
-  policy_type        = "TargetTrackingScaling"
+# Read followers scale on their pool's read demand (Bijection R13b; the client sends no demand signal), from zero.
+# Target tracking cannot: it scales a per-capacity metric in proportion to the running count, which from zero stays
+# zero, and its per-capacity metric has no capacity to divide by. Step scaling with exact capacities needs no running
+# count: the number of followers is a function of the pool's demand alone. An alarm with an Auto Scaling action invokes
+# its policy once a minute for as long as it stays in ALARM (CloudWatch alarm actions), so:
+#   demand  ALARM after `demand_minutes` consecutive minutes with at least one bounded read; while it stays there, its
+#           policy sets the count to the band the minute's demand reaches (band k, [k-1, k) followers' worth, sets k;
+#           the last is open), from 1 to the class's ceiling. A lower count waits out its cooldown.
+#   idle    ALARM after `idle_minutes` consecutive minutes with none (or no node reporting); its policy sets zero.
+# The two alarms are never in ALARM together, and a demand that comes and goes between them moves neither, so the count
+# does not flap. A linearizable read goes to the writer and never counts, so it never adds a follower. While the pool
+# has no follower, its nodes serve every bounded read from their own replicas.
+resource "aws_cloudwatch_metric_alarm" "follower_demand" {
+  alarm_name          = "${var.cell.name}-${var.pool}-follower-demand"
+  alarm_description   = "The pool's bounded reads per minute, for ${local.follower_scaling.demand_minutes} minutes: its followers follow their band."
+  namespace           = local.metrics_namespace
+  metric_name         = local.pool_demand
+  dimensions          = { cell = local.cell, pool = var.pool }
+  statistic           = "Sum"
+  period              = 60
+  evaluation_periods  = local.follower_scaling.demand_minutes
+  datapoints_to_alarm = local.follower_scaling.demand_minutes
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_appautoscaling_policy.follower_demand.arn]
+  tags                = var.tags
+}
+
+resource "aws_appautoscaling_policy" "follower_demand" {
+  name               = "${var.cell.name}-${var.pool}-follower-demand"
+  policy_type        = "StepScaling"
   service_namespace  = aws_appautoscaling_target.unit["follower"].service_namespace
   scalable_dimension = aws_appautoscaling_target.unit["follower"].scalable_dimension
   resource_id        = aws_appautoscaling_target.unit["follower"].resource_id
-  target_tracking_scaling_policy_configuration {
-    target_value = local.sizing.followers.target * 60
-    customized_metric_specification {
-      namespace   = local.metrics_namespace
-      metric_name = local.follower_reads
-      statistic   = "Average"
-      unit        = "Count"
-      dimensions {
-        name  = "cell"
-        value = local.cell
-      }
-      dimensions {
-        name  = "pool"
-        value = var.pool
+  step_scaling_policy_configuration {
+    adjustment_type         = "ExactCapacity"
+    cooldown                = local.follower_scaling.cooldown
+    metric_aggregation_type = "Maximum"
+    dynamic "step_adjustment" {
+      for_each = range(1, local.sizing.followers.max + 1)
+      content {
+        metric_interval_lower_bound = (step_adjustment.value - 1) * local.follower_scaling.band
+        metric_interval_upper_bound = step_adjustment.value == local.sizing.followers.max ? null : step_adjustment.value * local.follower_scaling.band
+        scaling_adjustment          = step_adjustment.value
       }
     }
-    scale_in_cooldown  = 300
-    scale_out_cooldown = 60
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "follower_idle" {
+  alarm_name          = "${var.cell.name}-${var.pool}-follower-idle"
+  alarm_description   = "No bounded read in the pool for ${local.follower_scaling.idle_minutes} minutes: it runs no follower."
+  namespace           = local.metrics_namespace
+  metric_name         = local.pool_demand
+  dimensions          = { cell = local.cell, pool = var.pool }
+  statistic           = "Sum"
+  period              = 60
+  evaluation_periods  = local.follower_scaling.idle_minutes
+  datapoints_to_alarm = local.follower_scaling.idle_minutes
+  comparison_operator = "LessThanThreshold"
+  threshold           = 1
+  treat_missing_data  = "breaching"
+  alarm_actions       = [aws_appautoscaling_policy.follower_idle.arn]
+  tags                = var.tags
+}
+
+resource "aws_appautoscaling_policy" "follower_idle" {
+  name               = "${var.cell.name}-${var.pool}-follower-idle"
+  policy_type        = "StepScaling"
+  service_namespace  = aws_appautoscaling_target.unit["follower"].service_namespace
+  scalable_dimension = aws_appautoscaling_target.unit["follower"].scalable_dimension
+  resource_id        = aws_appautoscaling_target.unit["follower"].resource_id
+  step_scaling_policy_configuration {
+    adjustment_type         = "ExactCapacity"
+    cooldown                = local.follower_scaling.cooldown
+    metric_aggregation_type = "Maximum"
+    step_adjustment {
+      metric_interval_upper_bound = 0
+      scaling_adjustment          = 0
+    }
   }
 }

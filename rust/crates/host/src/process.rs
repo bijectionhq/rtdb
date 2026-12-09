@@ -19,6 +19,7 @@ use crate::handle::{HostHandle, NodeParts};
 use crate::providers::{DomainMedia, IngressProviders, Keys, NodeProviders, OpenedObjects, StorageMedia};
 use crate::spec::{IngressSections, NodeSections, ShardHome};
 use crate::logkeeper_logs::LogkeeperLogs;
+use crate::read_demand::{PoolReadDemand, ReadPlace, register_pool_read_demand};
 use crate::{PlacedOptions, ServerDriver, config::{NodeConfiguration, PeerCacheSettings}};
 use rtdb_read_tiers::DiskCache;
 use rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets;
@@ -273,6 +274,8 @@ struct PoolAdapter {
     pool: String,
     memory: Arc<MemoryBudget>,
     agent: std::sync::OnceLock<std::sync::Weak<Agent>>,
+    /// The client bounded reads this node routes: its share of its pool's read demand.
+    demand: Arc<PoolReadDemand>,
 }
 
 impl PoolAdapter {
@@ -286,10 +289,10 @@ impl PoolAdapter {
 impl rtdb_data_api::AdapterIngress for PoolAdapter {
     fn pool(&self) -> &str { &self.pool }
 
-    /// A client's bounded read goes to the follower the pool places its database's reads on; a relayed one, or one
-    /// whose pool has no follower that accepts it, is served here from this node's followed replica once it has applied
-    /// the read's cut. A linearizable read never comes here: the data service sends it to the writer
-    /// ([`rtdb_data_api::AdapterIngress::writer`]).
+    /// A client's bounded read counts as its pool's read demand ([`PoolReadDemand::place`]), then goes to the follower
+    /// the pool places its database's reads on; a relayed one, uncounted, or one whose pool has no follower that accepts
+    /// it, is served here from this node's followed replica once it has applied the read's cut. A linearizable read
+    /// never comes here: the data service sends it to the writer ([`rtdb_data_api::AdapterIngress::writer`]).
     async fn reader(
         &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_session::admission::origin::RequestOrigin,
         read: rtdb_cell::database_handle::ReplicaRead,
@@ -297,7 +300,9 @@ impl rtdb_data_api::AdapterIngress for PoolAdapter {
         let agent = self.agent()?;
         let reads = agent.residency().reads();
         let db_id = reads.admit(name, principal.user_id()).await?;
-        if !origin.relayed && let Some(follower) = agent.mover().read_follower(db_id, origin.proof, origin.remote).await {
+        if self.demand.place(&origin, &read) == ReadPlace::Pool
+            && let Some(follower) = agent.mover().read_follower(db_id, origin.proof, origin.remote).await
+        {
             return Ok(rtdb_data_api::ReaderTarget::Peer(follower));
         }
         Ok(rtdb_data_api::ReaderTarget::Replica(followed_attachment(reads, db_id, &read, &self.pool, &self.memory).await?))
@@ -461,7 +466,10 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     ));
     let lifecycle = Arc::new(PoolLifecycle::new(desk, pool.clone(), Arc::clone(effects.wall())));
     settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
-    let adapter = Arc::new(PoolAdapter { pool: pool.as_str().to_owned(), memory: Arc::clone(&settings.memory), agent: Default::default() });
+    let demand = Arc::new(PoolReadDemand::default());
+    let adapter = Arc::new(PoolAdapter {
+        pool: pool.as_str().to_owned(), memory: Arc::clone(&settings.memory), agent: Default::default(), demand: Arc::clone(&demand),
+    });
     let pool_data = rtdb_data_api::PoolData {
         ingress: adapter.clone(),
         heads: Arc::clone(&settings.heads),
@@ -489,6 +497,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
             parent_roots,
         )?;
         let cell = rtdb_store::register::Cell::new(own_log.scope.cell.as_str());
+        let demand_registration = register_pool_read_demand(server.metrics(), &cell, &pool, demand)?;
         let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.shared().clone(), cell.clone(), pool.clone());
         let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
         let rotations = rtdb_cell::grant_roots::GrantRotations::new(settings.registers.shared().clone(), cell, pool.clone());
@@ -500,9 +509,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         settings.heads.attach_sealed_changes_reader(rtdb_cell::head_access::SealedChangesReader::new(
             pool.clone(), databases.opener().clone(),
         ));
-        Ok::<_, Anomaly>((databases, roots, rotations))
+        Ok::<_, Anomaly>((databases, roots, rotations, demand_registration))
     }.await;
-    let (databases, roots, rotations) = match opened {
+    let (databases, roots, rotations, demand_registration) = match opened {
         Ok(opened) => opened,
         Err(error) => {
             server.shutdown();
@@ -590,6 +599,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         let server = server.clone();
         driver.stop_with(move || server.shutdown());
     }
+    driver.hold(demand_registration);
     let handle = HostHandle::new(commands, host_lifecycle, Some(NodeParts { server, agent, lifecycle, registers, shard_front }));
     Ok((handle, driver))
 }

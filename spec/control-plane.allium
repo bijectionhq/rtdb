@@ -241,9 +241,13 @@ entity ReadFollowerPlacement {
 }
 
 entity ReadFollowerScaling {
-    -- Bijection R13 (round 38 item 6): RTDB alone sizes a pool's read followers from the read load they observe; no client sends a demand signal and no deployment input sets their count.
-    -- Each follower counts the reads relayed to it, each bounded by its own min cut or exact position (OnlyBoundedReadsPlaced), and publishes the count as one series its pool's followers share, tagged with its cell and pool and no member.
-    -- The pool's follower count tracks that series' average per follower at its pool class's target, between the class's floor, at least one follower, and its ceiling (pool_classes followers min, max, target).
+    -- Bijection R13 (round 38 item 6) and R13b: RTDB alone sizes a pool's read followers from the read demand its nodes observe; no client sends a demand signal and no deployment input sets their count.
+    -- Each node counts every client read it routes that is bounded by its own min cut or exact position (OnlyBoundedReadsPlaced), once, at its one routing point, before it chooses between a follower and its own replica, so a read relayed to a follower and one the node serves itself count alike.
+    -- A read a pool member relayed to a node was counted by the node that relayed it, and is not counted again.
+    -- Each node publishes its count as one series its pool's nodes share, tagged with its cell and pool and no member; their sum per minute is the pool's demand.
+    -- Nodes always run, so the demand is observed while the pool has no follower: the floor is zero (pool_classes followers min).
+    -- Sustained demand sets the follower count to the number of the class's target-wide bands the demand reaches, from one up to the class's ceiling; sustained idleness sets it to zero; a lower count is set at most once a cooldown, and no window both starts and stops followers.
+    -- While the pool has no follower, its nodes serve every bounded read from their own replicas.
     -- A linearizable read is never placed on a follower, so it is never counted and never adds a follower.
     -- A follower placed by a scale-out serves once it joins its pool's membership as a follower: no node is reconfigured.
     -- A follower scaled in drains: it stops admitting relayed reads and advertises its member record draining, so a node relays elsewhere or reads itself, and it withdraws its member record only once the reads it admitted have finished or its drain window has passed.
@@ -251,15 +255,29 @@ entity ReadFollowerScaling {
     ceiling: Integer
     followers: Integer
     linearizable_read_counted: Boolean
+    client_bounded_read_uncounted: Boolean
+    relayed_read_counted_twice: Boolean
+    idle_with_followers_after_window: Boolean
+    sustained_demand_without_follower: Boolean
     relay_admitted_while_draining: Boolean
     withdrawn_with_admitted_reads_before_deadline: Boolean
 
     invariant FollowersWithinClassBounds {
-        1 <= floor and floor <= followers and followers <= ceiling
+        0 = floor and floor <= followers and followers <= ceiling and 1 <= ceiling
     }
 
     invariant OnlyBoundedReadsCounted {
         not linearizable_read_counted
+    }
+
+    invariant EveryBoundedReadCountedOnce {
+        -- Relayed to a follower or served by the node itself, a client's bounded read counts once, at the node that routed it.
+        not client_bounded_read_uncounted and not relayed_read_counted_twice
+    }
+
+    invariant FollowersFollowDemand {
+        -- Scales up from zero on the first sustained demand, and down to zero only after a sustained idle window.
+        not sustained_demand_without_follower and not idle_with_followers_after_window
     }
 
     invariant ScaledInFollowerDrains {

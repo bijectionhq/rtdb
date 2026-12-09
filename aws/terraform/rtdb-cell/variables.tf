@@ -273,7 +273,7 @@ variable "ingress_tasks" {
 }
 
 variable "node_configuration_secret" {
-  description = "Optional node engine settings for every pool (the `engine` mapping of a node's configuration document), as a Secrets Manager selector or SSM parameter ARN that the cell's node execution role reads. Keep its `domainStorage` section equal to the one the cell renders; it names no medium."
+  description = "Optional node engine settings for every pool (the `engine` mapping of a node's configuration document), as a Secrets Manager selector or SSM parameter ARN that the cell's node execution role reads. Keep its `domainStorage` section equal to the one the cell renders; it names no medium. Name `modules: [!CloudWatch {namespace: rtdb.metrics}]`, which publishes the pool's read demand its followers scale on (rtdb-pool, R13b)."
   type        = string
   default     = null
 }
