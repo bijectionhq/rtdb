@@ -315,9 +315,15 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::RouteWriterClosing => Kind::Route(NativeRoute::WriterClosing),
         ErrorKind::RouteNoWriter => Kind::Route(NativeRoute::NoWriter),
     };
-    // The effect and limit on the wire are renderings of the kind; the decoded kind is their one source.
-    let mut anomaly = Anomaly::new(kind.category(), wire.code.clone(), wire.message.clone())
-        .with_kind(kind);
+    // The effect and limit on the wire are renderings of the kind; the decoded kind is their one source. The code
+    // is whatever the peer declared, so the decoder rebuilds the anomaly rather than raising one of its own.
+    let mut anomaly = Anomaly {
+        kind,
+        code: wire.code.clone(),
+        message: Some(wire.message.clone()),
+        context: Default::default(),
+        diagnostics: Default::default(),
+    };
     if let Some(delay) = wire
         .diagnostics
         .as_ref()
