@@ -44,7 +44,7 @@ impl GeometryEncodings {
     pub fn register(&mut self, name: impl Into<String>) -> Result<()> {
         let name = name.into();
         if name.is_empty() || name.len() > 128 {
-            return Err(Anomaly::incorrect("rtdb.spatial/invalid-encoding", "Geometry encoding name is invalid"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_ENCODING, "Geometry encoding name is invalid"));
         }
         self.names.insert(name);
         Ok(())
@@ -68,14 +68,14 @@ impl SpatialSpec {
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         if bytes.len() < 2 || bytes[0] != 1 {
-            return Err(Anomaly::incorrect("rtdb.spatial/invalid-spec", "Malformed spatial index specification"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Malformed spatial index specification"));
         }
         let len = usize::from(bytes[1]);
         if bytes.len() != 2 + len {
-            return Err(Anomaly::incorrect("rtdb.spatial/invalid-spec", "Truncated spatial encoding specification"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Truncated spatial encoding specification"));
         }
         let encoding = std::str::from_utf8(&bytes[2..])
-            .map_err(|_| Anomaly::incorrect("rtdb.spatial/invalid-spec", "Spatial encoding is not UTF-8"))?
+            .map_err(|_| Anomaly::from_code(crate::errors::INVALID_SPEC, "Spatial encoding is not UTF-8"))?
             .to_owned();
         Ok(Self { encoding })
     }
@@ -106,22 +106,22 @@ impl IndexSpec for SpatialSpecCodec {
     ) -> Result<Vec<u8>> {
         IndexDeclaration::validate_name(name)?;
         if columns.len() != 1 {
-            return Err(Anomaly::incorrect("rtdb.spatial/invalid-columns", "A spatial index requires one geometry column"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_COLUMNS, "A spatial index requires one geometry column"));
         }
         let mut encoding = TAGGED_WKB_V1.to_owned();
         for (key, value) in options {
             match key.as_str() {
                 "encoding" => {
                     let Value::Utf8(name) = value else {
-                        return Err(Anomaly::incorrect("rtdb.spatial/invalid-option", "Spatial encoding option must be a string"));
+                        return Err(Anomaly::from_code(crate::errors::INVALID_OPTION, "Spatial encoding option must be a string"));
                     };
                     if !self.encodings.contains(name) {
-                        return Err(Anomaly::incorrect("rtdb.spatial/unknown-encoding", format!("Unknown geometry encoding: {name}")));
+                        return Err(Anomaly::from_code(crate::errors::UNKNOWN_ENCODING, format!("Unknown geometry encoding: {name}")));
                     }
                     encoding = name.clone();
                 }
                 unknown => {
-                    return Err(Anomaly::incorrect("rtdb.spatial/unknown-option", format!("Unknown spatial index option: {unknown}")));
+                    return Err(Anomaly::from_code(crate::errors::UNKNOWN_OPTION, format!("Unknown spatial index option: {unknown}")));
                 }
             }
         }
@@ -150,7 +150,7 @@ pub struct SpatialClaimPayload {
 }
 
 fn invalid_payload() -> Anomaly {
-    Anomaly::incorrect("rtdb.spatial/invalid-claim", "Malformed spatial claim payload")
+    Anomaly::from_code(crate::errors::INVALID_CLAIM, "Malformed spatial claim payload")
 }
 
 impl ClaimOperand {
@@ -291,7 +291,7 @@ fn declined(decline: Decline) -> Result<ReadOutcome> {
 }
 
 fn cancelled() -> Anomaly {
-    Anomaly::interrupted("rtdb.spatial/cancelled", "Spatial index read cancelled")
+    Anomaly::from_code(crate::errors::CANCELLED, "Spatial index read cancelled")
 }
 
 #[async_trait]
@@ -446,11 +446,11 @@ impl DerivedBuilder for SpatialDerivedBuilder {
         cancellation: &dyn CancelCheck,
     ) -> Result<BuiltDerived> {
         let declaration = declaration.ok_or_else(|| {
-            Anomaly::incorrect("rtdb.spatial/missing-declaration", "Spatial builder requires an index declaration")
+            Anomaly::from_code(crate::errors::MISSING_DECLARATION, "Spatial builder requires an index declaration")
         })?;
         let _spec = SpatialSpec::decode(&declaration.spec)?;
         let column = declaration.columns.first().ok_or_else(|| {
-            Anomaly::incorrect("rtdb.spatial/invalid-columns", "A spatial index requires one geometry column")
+            Anomaly::from_code(crate::errors::INVALID_COLUMNS, "A spatial index requires one geometry column")
         })?;
         let (bytes, receipt) =
             postings::build(&declaration.table, column, &declaration.spec, &owner.pages, &owner.memory, cancellation).await?;

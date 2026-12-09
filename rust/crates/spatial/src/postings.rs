@@ -18,7 +18,7 @@ use rtdb_format::{batch::EventBatch, cow_page::{RootRef, Row}, event::EventRef};
 use rtdb_geometry::{GeometryWork, KeyRange};
 use rtdb_lang::spatial::{Location, WORK_BYTES, WORK_STEPS};
 use rtdb_value::{
-    error::{Anomaly, FaultKind, Kind, Result},
+    error::{Anomaly, Result},
     id::{Iid, TableRef},
     time::{EventOp, TemporalBounds},
     value::Value,
@@ -243,11 +243,11 @@ pub async fn scan(pages: &dyn PageReader, root: &RootRef, range: KeyRange, memor
 }
 
 fn cancelled() -> Anomaly {
-    Anomaly::interrupted("rtdb.spatial/cancelled", "Spatial build cancelled")
+    Anomaly::from_code(crate::errors::CANCELLED, "Spatial build cancelled")
 }
 
 pub fn corrupt(message: &str) -> Anomaly {
-    Anomaly::fault("rtdb.spatial/corrupt-file", message).with_kind(Kind::Fault(FaultKind::CorruptObject))
+    Anomaly::from_code(crate::errors::CORRUPT_FILE, message)
 }
 
 #[cfg(test)]

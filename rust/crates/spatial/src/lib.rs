@@ -8,3 +8,4 @@ pub use plugin::{DESCRIPTOR as SPATIAL_DESCRIPTOR, GeometryEncodings, SPATIAL_FO
 
 #[cfg(test)]
 mod tests;
+pub mod errors;

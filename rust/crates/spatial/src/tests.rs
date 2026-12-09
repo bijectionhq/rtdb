@@ -4,7 +4,7 @@ use rtdb_value::spatial_geometry::SpatialValue;
 use crate::{Predicate, kernel::Location};
 
 fn work_limit() -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::incorrect("rtdb.spatial/work-limit", "Spatial preparation exceeded its work budget")
+    rtdb_value::error::Anomaly::from_code(rtdb_value::error::Code::new("rtdb.spatial/work-limit", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "Spatial preparation exceeded its work budget")
 }
 
 #[test]
