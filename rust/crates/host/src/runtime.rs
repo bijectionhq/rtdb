@@ -180,10 +180,11 @@ impl ServerDriver {
         };
         let cancellation = CancellationToken::new();
         let listeners = async {
-        registrations.push(metrics.register_provider(node.metrics_provider()?)?);
+        registrations.push(metrics.register_provider(node.metrics_provider()?, rtdb_metrics::MetricScope::Process)?);
         registrations.push(metrics.register_observed_counters(
             vec![rtdb_metrics::ObservedSeries { name: keyhome::SECONDARY_REPAIR_STUCK_TOTAL, tags: std::collections::BTreeMap::new() }],
             Arc::new(|| vec![keyhome::secondary_repair_stuck()]),
+            rtdb_metrics::MetricScope::Process,
         )?);
         let mut addresses = ListenerAddresses::default();
         let mut accept_loops = Vec::new();
@@ -210,7 +211,7 @@ impl ServerDriver {
                 #[cfg(not(feature = "multi"))]
                 let roots = None;
                 let (handle, driver) = rtdb_pgwire::ServerDriver::without_listener(configuration, sessions.clone(), auth.clone(), roots)?;
-                registrations.push(metrics.register_provider(handle.metrics_provider()?)?);
+                registrations.push(metrics.register_provider(handle.metrics_provider()?, rtdb_metrics::MetricScope::Process)?);
                 if read_only { addresses.read_only_pgwire = Some(handle.address()); } else { addresses.pgwire = Some(handle.address()); }
                 let accept = AcceptLoop::new(
                     listener,

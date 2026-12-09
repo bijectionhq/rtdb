@@ -3,7 +3,7 @@ use parking_lot::Mutex;
 use rtdb_effects::{Monotonic, Tick};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use {rtdb_budget::memory::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
-use crate::{MetricRegistration, Registry, overflow, step::ObservedCounter};
+use crate::{MetricRegistration, MetricScope, Registry, overflow, step::ObservedCounter};
 
 /// Reads the current process-wide totals, one per series, in registration order.
 pub type ObservedTotals = Arc<dyn Fn() -> Vec<u64> + Send + Sync>;
@@ -24,7 +24,8 @@ struct ObservedMetrics {
 impl Registry {
     /// Publishes counters over totals that `totals` reads, such as process-wide atomics owned by another crate.
     /// `totals` must return one value per series, in the order of `series`, and must not block.
-    pub fn register_observed_counters(&self, series: Vec<ObservedSeries>, totals: ObservedTotals) -> Result<MetricRegistration> {
+    /// `scope` says whether the series are this process's own or shared by its group ([`MetricScope`]).
+    pub fn register_observed_counters(&self, series: Vec<ObservedSeries>, totals: ObservedTotals, scope: MetricScope) -> Result<MetricRegistration> {
         let bytes = series.iter().flat_map(|series| series.tags.iter().map(|(key, value)| key.len().saturating_add(value.len())).chain([series.name.len().saturating_add(64)]))
             .try_fold(512usize, |bytes, more| bytes.checked_add(more)).ok_or_else(overflow)?;
         let reservation = self.memory.reserve(bytes)?;
@@ -38,7 +39,7 @@ impl Registry {
             counters,
             memory: Arc::clone(&self.memory),
             _reservation: reservation,
-        }))
+        }), scope)
     }
 }
 impl ObservedMetrics {
@@ -88,6 +89,7 @@ mod tests {
             let registration = registry.register_observed_counters(
                 vec![ObservedSeries { name: "rtdb.test.observed", tags: BTreeMap::from([("code".into(), "a".into())]) }],
                 Arc::new(move || vec![read.load(Ordering::Relaxed)]),
+                MetricScope::Process,
             ).unwrap();
             total.store(5, Ordering::Relaxed);
             let rows = registry.sample().await.unwrap();

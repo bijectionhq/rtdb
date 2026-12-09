@@ -158,6 +158,7 @@ mod tests {
         let _registration = registry.register_observed_counters(
             vec![rtdb_metrics::ObservedSeries { name: keyhome::SECONDARY_REPAIR_STUCK_TOTAL, tags: BTreeMap::new() }],
             Arc::new(|| vec![keyhome::secondary_repair_stuck()]),
+            rtdb_metrics::MetricScope::Process,
         ).unwrap();
         let rows = registry.metrics().unwrap();
         let bytes = render(rows.rows(), &memory).unwrap();

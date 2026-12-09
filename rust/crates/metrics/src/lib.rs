@@ -49,7 +49,16 @@ impl State {
         for sample in self.pending.drain(..) { self.timers[sample.timer].record(sample.elapsed, sample.now_ms); }
     }
 }
-struct Provider { value: Arc<dyn CatalogMetrics>, _reservation: Arc<MemoryReservation> }
+/// Whose series a provider's rows are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MetricScope {
+    /// This process's own series: the registry tags each row with its `node-id`.
+    Process,
+    /// A series every process of a group publishes alike, such as a pool's read followers' bounded read load: its rows
+    /// carry the provider's own tags only, so a metric store aggregates the group's points into one series.
+    Shared,
+}
+struct Provider { value: Arc<dyn CatalogMetrics>, scope: MetricScope, _reservation: Arc<MemoryReservation> }
 #[derive(Default)]
 struct Providers { next: u64, entries: BTreeMap<u64, Provider> }
 
@@ -95,11 +104,12 @@ impl Registry {
     fn gauge(&self, name: &str, value: f64) -> CatalogMetric { CatalogMetric::Gauge { name: name.into(), tags: self.tags(), unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value } }
     /// The provider must not sample or roll this registry recursively, mutate its registrations during rollover, or retain its node through a strong ownership cycle.
     /// Keep the returned guard for the provider's region; dropping it unregisters future observations.
-    pub fn register_provider(&self, provider: Arc<dyn CatalogMetrics>) -> Result<MetricRegistration> {
+    /// `scope` says whether its rows are this process's series or a series its group shares.
+    pub fn register_provider(&self, provider: Arc<dyn CatalogMetrics>, scope: MetricScope) -> Result<MetricRegistration> {
         let reservation = self.memory.reserve(512)?;
         let mut providers = self.providers.lock();
         let id = providers.next; providers.next = id.checked_add(1).ok_or_else(overflow)?;
-        providers.entries.insert(id, Provider { value: provider, _reservation: reservation });
+        providers.entries.insert(id, Provider { value: provider, scope, _reservation: reservation });
         Ok(MetricRegistration { providers: Arc::clone(&self.providers), id })
     }
 }
@@ -152,14 +162,14 @@ impl ExecutionObserver for Registry {
 impl ReclaimObserver for Registry {}
 
 impl Registry {
-    fn provider_snapshot(&self) -> Result<(Vec<Arc<dyn CatalogMetrics>>, Arc<MemoryReservation>)> {
+    fn provider_snapshot(&self) -> Result<(Vec<(Arc<dyn CatalogMetrics>, MetricScope)>, Arc<MemoryReservation>)> {
         let providers = self.providers.lock();
         let reservation = self.memory.reserve(providers.entries.len().checked_mul(256).and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?)?;
-        Ok((providers.entries.values().map(|provider| Arc::clone(&provider.value)).collect(), reservation))
+        Ok((providers.entries.values().map(|provider| (Arc::clone(&provider.value), provider.scope)).collect(), reservation))
     }
-    fn metric_rows(&self, provided: &[CatalogRows<CatalogMetric>], step: bool) -> Result<CatalogRows<CatalogMetric>> {
-        let provided_count = provided.iter().try_fold(0usize, |count, rows| count.checked_add(rows.rows().len()).ok_or_else(overflow))?;
-        let provided_bytes = provided.iter().flat_map(|rows| rows.rows()).try_fold(0usize, |bytes, row| bytes.checked_add(metric_bytes(row)?).ok_or_else(overflow))?;
+    fn metric_rows(&self, provided: &[(CatalogRows<CatalogMetric>, MetricScope)], step: bool) -> Result<CatalogRows<CatalogMetric>> {
+        let provided_count = provided.iter().try_fold(0usize, |count, (rows, _)| count.checked_add(rows.rows().len()).ok_or_else(overflow))?;
+        let provided_bytes = provided.iter().flat_map(|(rows, _)| rows.rows()).try_fold(0usize, |bytes, row| bytes.checked_add(metric_bytes(row)?).ok_or_else(overflow))?;
         // Five execution counters, three connections, and six gauges.
         let count = (ExecutionTimer::ALL.len() + 14).checked_add(provided_count).ok_or_else(overflow)?;
         let per_metric = self.node_id.len().checked_add(2048).ok_or_else(overflow)?;
@@ -191,10 +201,13 @@ impl Registry {
         for (name, value) in [("system.cpu.usage", reading.system_cpu_usage), ("process.cpu.usage", reading.process_cpu_usage), ("system.load.average.1m", reading.load_average)] {
             rows.push(CatalogMetric::Gauge { name: name.into(), tags: self.tags(), unit: None, value: value.unwrap_or(f64::NAN) });
         }
-        for metric in provided.iter().flat_map(|rows| rows.rows()) {
+        for (metric, scope) in provided.iter().flat_map(|(rows, scope)| rows.rows().iter().map(move |row| (row, *scope))) {
             let mut metric = metric.clone();
             let tags = match &mut metric { CatalogMetric::Timer { tags, .. } | CatalogMetric::DistributionSummary { tags, .. } | CatalogMetric::Gauge { tags, .. } | CatalogMetric::Counter { tags, .. } => tags };
-            tags.insert("node-id".into(), self.node_id.clone());
+            match scope {
+                MetricScope::Process => { tags.insert("node-id".into(), self.node_id.clone()); }
+                MetricScope::Shared => {}
+            }
             if !rows.iter().any(|existing| existing.name() == metric.name() && existing.tags() == metric.tags()) { rows.push(metric); }
         }
         Ok(CatalogRows::new(rows, reservation))
@@ -204,13 +217,13 @@ impl Registry {
 impl CatalogMetrics for Registry {
     fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> {
         let (providers, _provider_charge) = self.provider_snapshot()?;
-        let provided = providers.iter().map(|provider| provider.metrics()).collect::<Result<Vec<_>>>()?;
+        let provided = providers.iter().map(|(provider, scope)| Ok((provider.metrics()?, *scope))).collect::<Result<Vec<_>>>()?;
         self.metric_rows(&provided, false)
     }
     async fn sample(&self) -> Result<CatalogRows<CatalogMetric>> {
         let (providers, _provider_charge) = self.provider_snapshot()?;
         let mut provided = Vec::with_capacity(providers.len());
-        for provider in providers { provided.push(provider.sample().await?); }
+        for (provider, scope) in providers { provided.push((provider.sample().await?, scope)); }
         self.metric_rows(&provided, false)
     }
     fn roll_step(&self, now_ms: i64, closing: bool) {
@@ -220,7 +233,7 @@ impl CatalogMetrics for Registry {
     async fn sample_step(&self) -> Result<CatalogRows<CatalogMetric>> {
         let (providers, _provider_charge) = self.provider_snapshot()?;
         let mut provided = Vec::with_capacity(providers.len());
-        for provider in providers { provided.push(provider.sample_step().await?); }
+        for (provider, scope) in providers { provided.push((provider.sample_step().await?, scope)); }
         self.metric_rows(&provided, true)
     }
 }
@@ -361,8 +374,8 @@ mod tests {
         let det = test_effects();
         let memory = MemoryBudget::new(1 << 22);
         let registry = Registry::new("node", Arc::clone(&memory), Arc::clone(det.effects().monotonic())).unwrap();
-        let guard = registry.register_provider(Arc::new(Fixed { memory })).unwrap();
-        let duplicate = registry.register_provider(Arc::new(Fixed { memory: Arc::clone(&registry.memory) })).unwrap();
+        let guard = registry.register_provider(Arc::new(Fixed { memory }), MetricScope::Process).unwrap();
+        let duplicate = registry.register_provider(Arc::new(Fixed { memory: Arc::clone(&registry.memory) }), MetricScope::Process).unwrap();
         let snapshot = registry.metrics().unwrap();
         assert_eq!(snapshot.rows().iter().filter(|metric| metric.name() == "fixture.live").count(), 1);
         assert!(snapshot.rows().iter().all(|metric| metric.tags().get("node-id").is_some_and(|value| value == "node")));
@@ -371,6 +384,17 @@ mod tests {
         assert!(snapshot.rows().iter().any(|metric| metric.name() == "fixture.live"));
         registry.connection_event(ConnectionEvent::Opened); registry.connection_event(ConnectionEvent::Cancelled); registry.connection_event(ConnectionEvent::Refused);
         assert_eq!(registry.metrics().unwrap().rows().iter().filter(|metric| matches!(metric, CatalogMetric::Counter { name, count, .. } if name.starts_with("pgwire.") && *count == 1.0)).count(), 3);
+    }
+    #[test]
+    fn a_shared_providers_rows_carry_its_own_tags_and_no_node_id() {
+        let det = test_effects();
+        let memory = MemoryBudget::new(1 << 22);
+        let registry = Registry::new("node", Arc::clone(&memory), Arc::clone(det.effects().monotonic())).unwrap();
+        let _shared = registry.register_provider(Arc::new(Fixed { memory: Arc::clone(&memory) }), MetricScope::Shared).unwrap();
+        let rows = registry.metrics().unwrap();
+        let shared = rows.rows().iter().find(|metric| metric.name() == "fixture.live").expect("shared row");
+        assert!(shared.tags().get("node-id").is_none());
+        assert!(rows.rows().iter().filter(|metric| metric.name() != "fixture.live").all(|metric| metric.tags().get("node-id").is_some_and(|value| value == "node")));
     }
     struct PendingProvider { memory: Arc<MemoryBudget>, dropped: Arc<std::sync::atomic::AtomicUsize> }
     struct SampleGuard(Arc<std::sync::atomic::AtomicUsize>);
@@ -391,7 +415,7 @@ mod tests {
             let memory = MemoryBudget::new(1 << 22);
             let registry = Registry::new("node", Arc::clone(&memory), monotonic).unwrap();
             let dropped = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-            let registration = registry.register_provider(Arc::new(PendingProvider { memory: Arc::clone(&memory), dropped: Arc::clone(&dropped) })).unwrap();
+            let registration = registry.register_provider(Arc::new(PendingProvider { memory: Arc::clone(&memory), dropped: Arc::clone(&dropped) }), MetricScope::Process).unwrap();
             let baseline = memory.used_bytes();
             let mut sample = Box::pin(registry.sample());
             tokio::select! { biased; _ = &mut sample => panic!("pending provider completed"), _ = std::future::ready(()) => {} }

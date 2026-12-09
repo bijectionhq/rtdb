@@ -51,7 +51,7 @@ fn register_disk_cache(registry: &Registry, cache: Arc<DiskCache>) -> Result<rtd
         origin: registry.origin(),
         traffic: parking_lot::Mutex::new([rtdb_metrics::step::ObservedCounter::new(now); 4]),
         _reservation: reservation,
-    }))
+    }), rtdb_metrics::MetricScope::Process)
 }
 
 impl DiskCacheMetrics {
