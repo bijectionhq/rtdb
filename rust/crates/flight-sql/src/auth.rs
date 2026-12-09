@@ -32,7 +32,7 @@ impl Authentication {
 mod tests {
     use rtdb_auth::Method;
     use rtdb_session::admission::login::auth_error;
-    use rtdb_value::error::{Anomaly, AnomalyCategory};
+    use rtdb_value::error::Anomaly;
     use zeroize::Zeroizing;
 
     use super::*;
@@ -108,12 +108,16 @@ mod tests {
 
     #[test]
     fn absent_authentication_messages_follow_category_specific_policy() {
-        for (category, code, absent, present) in [(AnomalyCategory::Fault, tonic::Code::Internal, "authentication failed", "authentication failed"), (AnomalyCategory::Unsupported, tonic::Code::Unimplemented, "", ""), (AnomalyCategory::Forbidden, tonic::Code::Unauthenticated, "authentication failed", "")] {
-            let status = auth_error(Anomaly::new_nullable(category, "test/auth", None));
+        use rtdb_value::error::{Code, FaultKind, ForbiddenKind, Kind};
+        let raised = |kind: Kind, message: Option<&str>| {
+            Anomaly { message: message.map(str::to_owned), ..Anomaly::from_code(Code::new("test/auth", kind), "") }
+        };
+        for (kind, code, absent, present) in [(Kind::Fault(FaultKind::Internal), tonic::Code::Internal, "authentication failed", "authentication failed"), (Kind::Unsupported, tonic::Code::Unimplemented, "", ""), (Kind::Forbidden(ForbiddenKind::PermissionDenied), tonic::Code::Unauthenticated, "authentication failed", "")] {
+            let status = auth_error(raised(kind.clone(), None));
             assert_eq!(status.code(), code); assert_eq!(status.message(), absent);
-            assert_eq!(auth_error(Anomaly::new(category, "test/auth", "")).message(), present);
+            assert_eq!(auth_error(raised(kind, Some(""))).message(), present);
         }
-        let response = auth_error(Anomaly::new_nullable(AnomalyCategory::Unsupported, "test/auth", None)).into_http::<()>();
+        let response = auth_error(raised(Kind::Unsupported, None)).into_http::<()>();
         assert!(!response.headers().contains_key("grpc-message"));
     }
     #[test]

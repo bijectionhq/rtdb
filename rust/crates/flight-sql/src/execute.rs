@@ -69,10 +69,7 @@ impl Service {
         let options = options(&native);
         if let Some(control) = options.parse_control(source, self.memory()).map_err(status)? {
             if matches!(control.statement().kind(), ControlKind::Begin | ControlKind::Commit | ControlKind::Rollback) {
-                return Err(status(Anomaly::incorrect(
-                    "rtdb.ffi/tx-control-as-sql",
-                    "BEGIN, START TRANSACTION, COMMIT and ROLLBACK aren't available as SQL here: use the transaction API (ADBC's autocommit, commit and rollback; Flight SQL's BeginTransaction and EndTransaction; Xtdb.Connection's begin, commitSync, commitAsync and rollbackTx), and SET TRANSACTION for a transaction's characteristics",
-                )));
+                return Err(status(Anomaly::from_code(crate::errors::TX_CONTROL_AS_SQL, "BEGIN, START TRANSACTION, COMMIT and ROLLBACK aren't available as SQL here: use the transaction API (ADBC's autocommit, commit and rollback; Flight SQL's BeginTransaction and EndTransaction; Xtdb.Connection's begin, commitSync, commitAsync and rollbackTx), and SET TRANSACTION for a transaction's characteristics")));
             }
             native.state().revalidate().await.map_err(status)?;
             return Ok(Shape { schema: control.statement().schema().map_err(status)?.as_ref().map(|schema| wire::plan_schema(schema, self.memory())).transpose()?, parameters: 0, plan: None });
@@ -319,10 +316,7 @@ async fn execute_inspection(native: &mut Session, statement: SessionControl<'_>,
 
 async fn execute_control_update(native: &mut Session, control: SessionControl<'_>, arguments: Option<&UploadedSqlArguments>, token: &CancellationToken, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<(), Status> {
     if matches!(control.kind(), ControlKind::Begin | ControlKind::Commit | ControlKind::Rollback) {
-        return Err(status(Anomaly::incorrect(
-            "rtdb.flight-sql/tx-control-as-sql",
-            "BEGIN, START TRANSACTION, COMMIT and ROLLBACK aren't available as SQL on Flight SQL: use BeginTransaction and EndTransaction",
-        )));
+        return Err(status(Anomaly::from_code(crate::errors::FLIGHT_SQL_TX_CONTROL_AS_SQL, "BEGIN, START TRANSACTION, COMMIT and ROLLBACK aren't available as SQL on Flight SQL: use BeginTransaction and EndTransaction")));
     }
     let options = ControlExecutionOptions { implicit_transaction: false, allow_failed_inspection: true };
     let result = native.execute_session_control_upload(control, arguments, memory, token, options).await;
@@ -340,7 +334,7 @@ async fn execute_prepared_update(native: &mut Session, prepared: &PreparedSql, a
     Ok(())
 }
 
-fn not_an_update() -> Status { status(Anomaly::incorrect("rtdb.ffi/not-an-update", "not an update")) }
+fn not_an_update() -> Status { status(Anomaly::from_code(crate::errors::NOT_AN_UPDATE, "not an update")) }
 
 fn options(native: &Session) -> StatementOptions {
     StatementOptions::with_search_path(native.state().settings().search_path().to_vec())

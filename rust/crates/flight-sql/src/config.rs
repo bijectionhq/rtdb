@@ -55,10 +55,7 @@ impl FlightTransport {
             || self.maximum_message_bytes == 0
             || self.maximum_concurrent_calls == 0
         {
-            return Err(Anomaly::incorrect(
-                "rtdb.flight-sql/configuration",
-                "Flight timeouts and transport limits must be positive",
-            ));
+            return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "Flight timeouts and transport limits must be positive"));
         }
         Ok(())
     }

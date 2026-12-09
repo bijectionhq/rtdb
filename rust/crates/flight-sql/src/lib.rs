@@ -13,6 +13,7 @@ mod service;
 pub mod sessions;
 mod state;
 mod ticket;
+pub mod errors;
 
 pub use capabilities::flight_sql_capabilities;
 pub use config::{FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport};

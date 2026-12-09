@@ -338,6 +338,8 @@
    "rtdb.cell-api/invalid-request",
    "rtdb.cell-api/root-admin",
    "rtdb.cell-api/unimplemented",
+   "rtdb.cell-logs/below-root",
+   "rtdb.cell-logs/fork-at",
    "rtdb.cell/answer-egress",
    "rtdb.cell/db-exists",
    "rtdb.cell/due-executor",

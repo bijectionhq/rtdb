@@ -75,7 +75,7 @@ impl ServerDriver {
     /// Binds the private TLS listener for the installed native database.
     pub async fn bind_standalone(transport: FlightTransport, sessions: SessionHost, authenticator: Arc<Authenticator>, tls: rustls::ServerConfig) -> Result<(ServerHandle, Self)> {
         if !transport.address.ip().is_loopback() {
-            return Err(Anomaly::incorrect("rtdb.flight-sql/standalone", "Installed Flight requires a private native listener"));
+            return Err(Anomaly::from_code(crate::errors::STANDALONE, "Installed Flight requires a private native listener"));
         }
         transport.validate()?;
         Self::bind_private_tls(transport, FlightPorts::default(), sessions, authenticator, tls).await
@@ -83,7 +83,7 @@ impl ServerDriver {
 
     pub async fn bind_loopback_tls(transport: FlightTransport, ports: FlightPorts, sessions: SessionHost, authenticator: Arc<Authenticator>, tls: rustls::ServerConfig) -> Result<(ServerHandle, Self)> {
         if !transport.address.ip().is_loopback() {
-            return Err(Anomaly::incorrect("rtdb.flight-sql/development-tls", "Development Flight TLS requires a loopback address"));
+            return Err(Anomaly::from_code(crate::errors::DEVELOPMENT_TLS, "Development Flight TLS requires a loopback address"));
         }
         transport.validate()?;
         Self::bind_private_tls(transport, ports, sessions, authenticator, tls).await
@@ -304,4 +304,4 @@ impl<T: AsyncWrite + Unpin> AsyncWrite for ConnectionIo<T> {
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> { self.check(cx)?; Pin::new(&mut self.stream).poll_flush(cx) }
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> { Pin::new(&mut self.stream).poll_shutdown(cx) }
 }
-fn network(error: impl std::fmt::Display) -> Anomaly { Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.flight-sql/transport", error.to_string()) }
+fn network(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::TRANSPORT, error.to_string()) }
