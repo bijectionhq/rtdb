@@ -241,4 +241,20 @@ mod tests {
         assert!(short.covers(&selected) && selected.covers(&short));
         assert!(routed_answer_cutoff(Some(long.clone()), false, monotonic, wall).unwrap().covers(&long));
     }
+
+    #[tokio::test]
+    async fn an_admitted_answer_keeps_its_held_view_after_the_terminal_reply_until_the_connection_closes() {
+        let monotonic = rtdb_effects::system::monotonic();
+        let owner = Arc::new(());
+        let lifetime = Arc::downgrade(&owner);
+        let view = PlaintextView::new(MemoryBudget::new(64 << 10), Arc::clone(&monotonic), Some(rtdb_effects::system::wall()));
+        let grant = view.grant().await.unwrap().holding(HeldView::new(owner),
+            Some(Arc::new(ReadLease::until(monotonic.now().saturating_add(Duration::from_secs(30)), Arc::clone(&monotonic)))));
+        let egress = Arc::new(ConnectionEgress::default());
+        egress.admit(grant.into(), None).unwrap();
+        drop(view);
+        assert!(lifetime.upgrade().is_some(), "the connection's egress keeps the view after the answer is admitted");
+        drop(egress);
+        assert!(lifetime.upgrade().is_none(), "the view is released with the connection");
+    }
 }

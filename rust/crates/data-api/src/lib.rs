@@ -6,6 +6,8 @@
 pub mod adapter;
 pub mod decode;
 pub mod service;
+#[cfg(test)]
+pub(crate) mod test_support;
 
 pub use adapter::{AdapterIngress, WriterPurpose, WriterTarget};
 pub use decode::{DecodedDatabaseId, DecodedTable};

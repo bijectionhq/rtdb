@@ -99,6 +99,26 @@ pub(crate) struct Call<D> {
     pub(crate) cancellation: CancellationToken,
     /// The writer epoch the call is bound to; `None` for a call under the database's own authority.
     pub(crate) writer_epoch: Option<u64>,
+    /// Test only: where a race test holds a change poll between its captured page and its final scope check. Only
+    /// [`Call::paused_after_capture`], itself test only, sets it.
+    #[cfg(test)]
+    captured: Option<Arc<Pause>>,
+}
+
+/// Test only: a point a call stops at until the test releases it, after telling the test it got there.
+#[cfg(test)]
+#[derive(Debug, Default)]
+pub(crate) struct Pause {
+    pub(crate) ready: tokio::sync::Notify,
+    pub(crate) release: tokio::sync::Notify,
+}
+
+#[cfg(test)]
+impl Pause {
+    async fn hold(&self) {
+        self.ready.notify_one();
+        self.release.notified().await;
+    }
 }
 
 /// A read call: bound to a catalog attachment or a pool reader.
@@ -112,11 +132,25 @@ impl Call<()> {
         monotonic: Arc<dyn rtdb_effects::Monotonic>, wall: Arc<dyn WallClock>, principal: Arc<Principal>,
         cancellation: CancellationToken, writer_epoch: Option<u64>,
     ) -> Self {
-        Self { monotonic, wall, database: (), principal, cancellation, writer_epoch }
+        Self {
+            monotonic, wall, database: (), principal, cancellation, writer_epoch,
+            #[cfg(test)]
+            captured: None,
+        }
+    }
+
+    /// Test only: the call, holding each change poll at `pause` between its captured page and its final scope check.
+    #[cfg(test)]
+    pub(crate) fn paused_after_capture(self, pause: Arc<Pause>) -> Self {
+        Self { captured: Some(pause), ..self }
     }
 
     pub(crate) fn bind<D: Serves>(self, database: D, needed: Right) -> rtdb_value::error::Result<Call<D>> {
-        let Self { monotonic, wall, database: (), principal, cancellation, writer_epoch } = self;
+        let Self {
+            monotonic, wall, database: (), principal, cancellation, writer_epoch,
+            #[cfg(test)]
+            captured,
+        } = self;
         if let Some(capability) = principal.capability() {
             let now = wall.now();
             capability.check(now)?;
@@ -144,7 +178,11 @@ impl Call<()> {
                 ));
             }
         }
-        Ok(Call { monotonic, wall, database, principal, cancellation, writer_epoch })
+        Ok(Call {
+            monotonic, wall, database, principal, cancellation, writer_epoch,
+            #[cfg(test)]
+            captured,
+        })
     }
 }
 
@@ -295,6 +333,10 @@ impl ReadCall {
         };
         let source = AttachedChanges { attachment: self.attachment(), database, cancellation: &self.cancellation };
         let polled = project_typed_changes(&source, database, scope, read, wait).await?;
+        #[cfg(test)]
+        if let Some(pause) = &self.captured {
+            pause.hold().await;
+        }
         let mut page = match polled {
             Poll::Ready(RowChangeResponse::Page(page)) => page,
             other => return Ok(other),
@@ -714,6 +756,237 @@ mod tests {
         assert!(typed_wire::selects_every_place(&every));
         assert!(!typed_wire::selects_every_place(&proto::Selection { places: vec![bytes::Bytes::from_static(b"home")], ..every.clone() }));
         assert!(!typed_wire::selects_every_place(&proto::Selection { families: vec![bytes::Bytes::from_static(b"tenant")], ..every }));
+    }
+
+    /// The scope races of a data call over a real placed database: a page captured before a successor fences its
+    /// writer epoch, or before a suspension narrows its writer, is checked again after its snapshot and refused.
+    mod races {
+        use std::time::Duration;
+
+        use prost::Message as _;
+        use rtdb_cell_api::protocol::proto::refusal::WriterEpochStale;
+        use rtdb_cell::registers::Registers;
+        use rtdb_value::timestamp::Timestamp;
+        use uuid::Uuid;
+
+        use super::*;
+        use crate::test_support::{placed_cell::PlacedCell, suspension};
+
+        const TENANT: DatabaseId = DatabaseId([17; 16]);
+        const DATABASE: Uuid = Uuid::from_bytes(TENANT.0);
+
+        /// The cell's writer of `DATABASE` at node 1, reading its suspension records from `registers`, and its epoch.
+        async fn writer(cell: &PlacedCell, registers: &Registers) -> (Arc<Attachment>, u64) {
+            cell.create(DATABASE).await;
+            let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
+                ports.row_deadline_store = Some(registers.shared().objects().clone());
+                ports.census_fence_reader = Some(Arc::new(registers.control_records()));
+            }));
+            let handle = rtdb_cell::database_handle::DatabaseHandle::open(logs.writer(DATABASE, 1).await.unwrap());
+            let writer = Arc::new(Attachment::new(handle, Arc::clone(&cell.memory)));
+            let epoch = writer.local_writer_epoch().await.unwrap();
+            (writer, epoch)
+        }
+
+        /// A read call bound to `writer`'s database at the writer epoch `epoch`.
+        async fn reading(writer: &Arc<Attachment>, epoch: u64) -> Arc<ReadCall> {
+            Arc::new(call(Some(epoch)).await.bind(Reading::Reader(Arc::clone(writer)), Right::Read).unwrap())
+        }
+
+        fn table() -> proto::Table {
+            proto::Table { schema: "public".into(), name: "rows".into() }
+        }
+
+        /// Defines the typed table `public.rows` through the writer's own typed submit.
+        async fn define(writer: &Attachment) {
+            let cancellation = CancellationToken::new();
+            let bound = writer.adapter_writer(&cancellation).await.unwrap();
+            let binding = WriterBinding { database: TENANT, db_log: bound.db_log, epoch: WriterEpoch(bound.epoch) };
+            let request = SubmitRequest {
+                database_id: TENANT.to_wire(),
+                retry_key: vec![3; 16].into(),
+                mutations: vec![proto::Mutation {
+                    op: Some(proto::mutation::Op::Define(proto::TableDef { table: Some(table()), ..Default::default() })),
+                }],
+                ..Default::default()
+            };
+            let submit = lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
+            writer.adapter_submit(bound.epoch, [0; 32], submit, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, &cancellation)
+                .await.unwrap();
+        }
+
+        fn read() -> ReadRequest {
+            ReadRequest { database_id: Some(TENANT.to_wire()), ..Default::default() }
+        }
+
+        /// A typed read: one count query over `public.rows`.
+        fn typed_read() -> ReadRequest {
+            let count = proto::Query {
+                predicate: Some(proto::Predicate { table: Some(table()), places: vec![bytes::Bytes::from_static(b"public")], ..Default::default() }),
+                shape: Some(proto::query::Shape::Count(proto::Empty {})),
+            };
+            ReadRequest { queries: vec![count], ..read() }
+        }
+
+        fn typed_changes() -> ChangesRequest {
+            ChangesRequest {
+                database_id: TENANT.to_wire(),
+                selections: vec![proto::Selection { table: Some(table()), ..Default::default() }],
+                ..Default::default()
+            }
+        }
+
+        /// Whether `reason` refuses as stale against the successor's writer epoch `successor_epoch`.
+        fn fenced_by(reason: &Reason, successor_epoch: u64) -> bool {
+            matches!(reason, Reason::WriterEpochStale(WriterEpochStale { current_scope: Some(scope) })
+                if scope.r#ref.as_ref().is_some_and(|reference| reference.writer_epoch == successor_epoch))
+        }
+
+        fn deterministic() -> rtdb_effects::deterministic::DeterministicEffects {
+            rtdb_effects::deterministic::DeterministicEffects::new(
+                rtdb_effects::deterministic::Seed(0),
+                rtdb_effects::deterministic::FaultPlan::empty(),
+            ).unwrap()
+        }
+
+        #[test]
+        fn a_successor_fencing_before_the_final_scope_check_refuses_the_captured_read() {
+            let det = deterministic();
+            let monotonic = Arc::clone(det.effects().monotonic());
+            det.block_on(async move {
+                let registers = Registers::in_memory();
+                let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+                let (writer, epoch) = writer(&cell, &registers).await;
+                define(&writer).await;
+                writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+                let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
+                let read = reading(&writer, epoch).await.checked_read(typed_read()).await.unwrap();
+                monotonic.sleep(Duration::from_millis(log.limits.quiet_ms())).await;
+                let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
+                let successor_epoch = log.head().await.unwrap().version.0;
+                let mut chunks = read.chunks;
+                let delivered = chunks.next().await.expect("the captured page is answered");
+                assert!(matches!(&delivered, Err(reason) if fenced_by(reason, successor_epoch)), "{:?}", delivered.err());
+                drop(successor);
+            });
+        }
+
+        #[test]
+        fn a_read_valid_at_its_final_scope_check_hands_off_after_a_successor_fence() {
+            let det = deterministic();
+            let monotonic = Arc::clone(det.effects().monotonic());
+            det.block_on(async move {
+                let registers = Registers::in_memory();
+                let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+                let (writer, epoch) = writer(&cell, &registers).await;
+                define(&writer).await;
+                writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+                let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
+                let read = reading(&writer, epoch).await.checked_read(typed_read()).await.unwrap();
+                let mut chunks = read.chunks;
+                let page = chunks.next().await.expect("the captured page is answered").expect("its scope is current");
+                assert_eq!(page.answers.len(), 1);
+                monotonic.sleep(Duration::from_millis(log.limits.quiet_ms())).await;
+                let successor = cell.writer(DATABASE, 2).await;
+                assert!(log.head().await.unwrap().version.0 > epoch);
+                assert!(writer.handle().adapter_scope(epoch, None).await.is_err(), "the successor fenced the read's epoch");
+                let grant = read.delivery.grant(&CancellationToken::new()).await.expect("the checked page's delivery is granted");
+                assert!(grant.is_bounded());
+                drop(successor);
+            });
+        }
+
+        #[tokio::test]
+        async fn a_read_captured_before_its_writer_retires_is_refused_without_a_page() {
+            let registers = Registers::in_memory();
+            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, epoch) = writer(&cell, &registers).await;
+            let read = reading(&writer, epoch).await.checked_read(read()).await.unwrap();
+            let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
+            let successor_epoch = cell.logs().head(DATABASE).await.unwrap().version.0;
+            assert!(successor_epoch > epoch);
+            suspension::resume(&registers, writer.maintenance(), DATABASE, epoch, successor_epoch).await;
+            let mut chunks = read.chunks;
+            let delivered = chunks.next().await.expect("the captured page is answered");
+            assert!(matches!(delivered, Err(Reason::Suspended(_))), "{:?}", delivered.err());
+            drop(successor);
+        }
+
+        #[tokio::test]
+        async fn a_suspend_after_a_scoped_read_captures_its_page_refuses_delivery() {
+            let registers = Registers::in_memory();
+            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, epoch) = writer(&cell, &registers).await;
+            define(&writer).await;
+            let read = reading(&writer, epoch).await.checked_read(typed_read()).await.unwrap();
+            writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+            suspension::suspend(&registers, writer.maintenance(), DATABASE, epoch).await;
+            let mut chunks = read.chunks;
+            let delivered = chunks.next().await.expect("the captured page is answered");
+            assert!(matches!(delivered, Err(Reason::Suspended(_))), "{:?}", delivered.err());
+        }
+
+        /// A typed change poll of `writer`'s database at the writer epoch `epoch`, held at `pause` once its page is
+        /// captured.
+        async fn paused_poll(writer: &Arc<Attachment>, epoch: u64, pause: &Arc<Pause>) -> tokio::task::JoinHandle<Outcome<ChangePoll>> {
+            let call = call(Some(epoch)).await.paused_after_capture(Arc::clone(pause));
+            let call = call.bind(Reading::Reader(Arc::clone(writer)), Right::Read).unwrap();
+            tokio::spawn(async move { call.changes_polled(&typed_changes(), Wait::Immediate).await })
+        }
+
+        #[tokio::test]
+        async fn a_suspend_during_a_scoped_typed_change_poll_delivers_no_page() {
+            let registers = Registers::in_memory();
+            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, epoch) = writer(&cell, &registers).await;
+            define(&writer).await;
+            let pause = Arc::new(Pause::default());
+            let pending = paused_poll(&writer, epoch, &pause).await;
+            pause.ready.notified().await;
+            writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+            suspension::suspend(&registers, writer.maintenance(), DATABASE, epoch).await;
+            pause.release.notify_one();
+            let polled = pending.await.unwrap();
+            assert!(matches!(polled, Err(Reason::Suspended(_))), "{:?}", polled.err());
+        }
+
+        #[test]
+        fn a_successor_fencing_after_a_captured_typed_change_page_refuses_it() {
+            let det = deterministic();
+            let monotonic = Arc::clone(det.effects().monotonic());
+            det.block_on(async move {
+                let registers = Registers::in_memory();
+                let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+                let (writer, epoch) = writer(&cell, &registers).await;
+                define(&writer).await;
+                writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+                let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
+                let pause = Arc::new(Pause::default());
+                let pending = paused_poll(&writer, epoch, &pause).await;
+                pause.ready.notified().await;
+                monotonic.sleep(Duration::from_millis(log.limits.quiet_ms())).await;
+                let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
+                let successor_epoch = log.head().await.unwrap().version.0;
+                pause.release.notify_one();
+                let polled = pending.await.unwrap();
+                assert!(matches!(&polled, Err(reason) if fenced_by(reason, successor_epoch)), "{:?}", polled.err());
+                drop(successor);
+            });
+        }
+
+        #[tokio::test]
+        async fn a_typed_change_page_valid_at_its_final_scope_check_is_delivered() {
+            let registers = Registers::in_memory();
+            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, epoch) = writer(&cell, &registers).await;
+            define(&writer).await;
+            let pause = Arc::new(Pause::default());
+            let pending = paused_poll(&writer, epoch, &pause).await;
+            pause.ready.notified().await;
+            pause.release.notify_one();
+            let polled = pending.await.unwrap();
+            assert!(matches!(polled, Ok(Poll::Ready(RowChangeResponse::Page(_)))), "{:?}", polled.err());
+        }
     }
 
     #[test]
