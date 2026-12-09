@@ -1111,6 +1111,8 @@ class ShellTests(unittest.TestCase):
             ("an invitation fires only under a claim that retires its generation, and for at most half that claim",
              "tokio::time::timeout(ceiling / 2,", "tokio::time::timeout(ceiling * 2,"),
             ("an invitation fires only under a claim that retires its generation, and for at most half that claim",
+             "self.fire_marker(&work.marker, &claim.work.marker)", "self.fire_marker(&work.marker, &work.marker)"),
+            ("an invitation fires only under a claim that retires its generation, and for at most half that claim",
              "Attempt::Claim).await? else {", "Attempt::Claim).await.ok().flatten().or(Some(Default::default())) else {"),
             ("a node holds only the shards it ranks first for, reconciles a shard from that shard alone when it acquires it, and fires from it only while it still ranks first",
              ".filter(|(shard, _)| self.ownership.owns(&shard.rank_key(&self.pool), now))", ".filter(|(shard, _)| !shard.as_str().is_empty())"),

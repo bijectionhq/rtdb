@@ -484,6 +484,7 @@ rule ClaimDueInvitation {
     -- A fire first claims its invitation: one CAS of the subject index retires the invitation's generation and indexes a successor generation one escalation ceiling ahead.
     -- Only the runner whose CAS retires the generation acts, so a generation is fired at most once, whichever tenures, of one node or of an old and a new owner, race for it.
     -- The successor is announced in its shard summary before that CAS and published after it, so the item is never without an invitation; the retired row is removed only after the CAS.
+    -- The claim carries the item's body (payload, segment subject, deadline) onto the successor, so the act reads the body from the successor, never from the retired generation, and an act that names its invitation to another process names the successor.
     -- The act is bounded to half the claim, so the successor never comes due while the act runs; a runner that stops or dies mid-fire leaves the successor to whichever node owns its shard when the claim lapses.
     -- The act's outcome then settles the successor, re-times it for the item's next occurrence, or backs it off toward the escalation ceiling.
     when: DueInvitationClaimed(tenure, invitation, successor)

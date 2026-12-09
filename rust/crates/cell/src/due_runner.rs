@@ -913,7 +913,7 @@ impl DueRunner {
         let Some(claim) = timers.retime(work, now.saturating_add(millis(ceiling)), Attempt::Claim).await? else {
             return Ok(());
         };
-        let outcome = match tokio::time::timeout(ceiling / 2, self.fire_marker(&work.marker)).await {
+        let outcome = match tokio::time::timeout(ceiling / 2, self.fire_marker(&work.marker, &claim.work.marker)).await {
             Ok(Ok(outcome)) => outcome,
             Ok(Err(error)) => FireOutcome::Failed { error: format!("{}: {}", error.code, error.message.as_deref().unwrap_or_default()) },
             Err(_) => FireOutcome::Failed { error: format!("The fire outlived half its {ceiling:?} claim") },
@@ -946,7 +946,11 @@ impl DueRunner {
     }
 
     /// Fires what `marker` names as its due purpose (Pass C §3.3). A `source` marker samples its database's sources.
-    async fn fire_marker(&self, marker: &DueMarker) -> Result<FireOutcome> {
+    ///
+    /// `claimed` is the successor the fire's claim indexed. The claim's CAS removed `marker`'s own entry from its subject
+    /// index and carried the entry's body (payload, segment subject, deadline) onto `claimed`, so every body read goes
+    /// through `claimed`, and register disposal names `claimed`, the invitation that is armed while the fire runs.
+    async fn fire_marker(&self, marker: &DueMarker, claimed: &DueMarker) -> Result<FireOutcome> {
         let timers = self.registers.timers();
         let at_micros = marker.at.saturating_mul(1_000);
         let malformed = |what: &str| Anomaly::from_code(crate::errors::DUE_KEY, format!("{} names no {what}", marker.key()));
@@ -954,12 +958,12 @@ impl DueRunner {
         let purpose = match marker.kind {
             DueKind::Source => return self.sample_sources(db()?).await,
             DueKind::RegisterDisposal => {
-                self.executor.dispose_registers(marker).await?;
+                self.executor.dispose_registers(claimed).await?;
                 return Ok(FireOutcome::Done);
             }
             DueKind::RowDeadline => {
                 let (db, event_id) = marker.row_deadline_subject().ok_or_else(|| malformed("row deadline"))?;
-                let Some(payload) = timers.marker_name(marker).await? else { return Ok(FireOutcome::Superseded) };
+                let Some(payload) = timers.marker_name(claimed).await? else { return Ok(FireOutcome::Superseded) };
                 let timer: rtdb_fold_persisted::row_deadlines::RowDeadlineTimer =
                     serde_json::from_str(&payload).map_err(|_| malformed("row deadline payload"))?;
                 if timer.event_id != event_id {
@@ -968,7 +972,7 @@ impl DueRunner {
                 return self.fire_purpose(db, &DuePurpose::RowDeadline(RowDeadlineDue::from(&timer))).await;
             }
             DueKind::Orphan | DueKind::Fence => {
-                let subject = timers.marker_segment(marker).await?.ok_or_else(|| malformed("segment subject"))?;
+                let subject = timers.marker_segment(claimed).await?.ok_or_else(|| malformed("segment subject"))?;
                 let segment_id = u128::from_str_radix(marker.subject(), 16).map_err(|_| malformed("segment"))?;
                 let db = subject.db;
                 let segment = serde_json::to_vec(&SegmentDuePayload { segment_id, subject })
@@ -981,16 +985,16 @@ impl DueRunner {
                 return self.fire_purpose(db, &purpose).await;
             }
             DueKind::ForkEdge => {
-                let parent = timers.marker_name(marker).await?
+                let parent = timers.marker_name(claimed).await?
                     .and_then(|name| Uuid::try_parse(&name).ok())
                     .ok_or_else(|| malformed("fork parent"))?;
                 DuePurpose::ForkEdge { parent, at_micros }
             }
             DueKind::ForkStaging => {
-                let attempt = timers.marker_name(marker).await?.ok_or_else(|| malformed("staging attempt"))?;
+                let attempt = timers.marker_name(claimed).await?.ok_or_else(|| malformed("staging attempt"))?;
                 DuePurpose::ForkStaging { attempt, at_micros }
             }
-            DueKind::Fork => DuePurpose::Fork { at_micros: timers.marker_deadline(marker).await?.saturating_mul(1_000) },
+            DueKind::Fork => DuePurpose::Fork { at_micros: timers.marker_deadline(claimed).await?.saturating_mul(1_000) },
             DueKind::Unbound => DuePurpose::Unbound { at_micros },
             DueKind::Awake => DuePurpose::Awake { at_micros },
             DueKind::Dispose => DuePurpose::Dispose { at_micros },
@@ -1120,6 +1124,7 @@ mod tests {
         row_fires: Mutex<Vec<Uuid>>,
         reseats: Mutex<Vec<Db>>,
         purposes: Mutex<Vec<Db>>,
+        disposals: Mutex<Vec<DueMarker>>,
         gate: Semaphore,
     }
 
@@ -1134,6 +1139,7 @@ mod tests {
                 row_fires: Mutex::new(Vec::new()),
                 reseats: Mutex::new(Vec::new()),
                 purposes: Mutex::new(Vec::new()),
+                disposals: Mutex::new(Vec::new()),
                 gate: Semaphore::new(1),
             }
         }
@@ -1201,7 +1207,42 @@ mod tests {
             drop(self.gate.acquire().await.expect("gate open"));
             Ok(FireOutcome::Done)
         }
-        async fn dispose_registers(&self, _marker: &DueMarker) -> Result<()> { Ok(()) }
+        async fn dispose_registers(&self, marker: &DueMarker) -> Result<()> {
+            self.disposals.lock().push(marker.clone());
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_claimed_fire_reads_its_payload_from_the_claim_and_disposes_the_armed_invitation() {
+        let exec = Arc::new(MockExecutor::default());
+        let (registers, runner) = runner(exec.clone());
+        let pool = Pool::new("p");
+        let timers = registers.timers();
+        let db = Db(Uuid::from_u128(79));
+        let row = rtdb_fold_persisted::row_deadlines::RowDeadlineTimer {
+            table: TableRef::new("public", "seats"), row_key: b"seat".to_vec(), role: "hold".into(), at_micros: 0,
+            event_id: Uuid::from_u128(80),
+        };
+        row_deadlines::arm(&registers, &pool, db, &row, "n").await.unwrap();
+        let marker = DueMarker::of_row_deadline(pool.clone(), db, &row);
+        let work = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
+            .find(|work| work.marker == marker).unwrap();
+        runner.fire_work(&work, false).await.unwrap();
+        assert_eq!(*exec.row_fires.lock(), vec![row.event_id], "the row deadline fired from the payload its claim carries");
+        assert!(timers.markers_of(&pool, &marker.id).await.unwrap().is_empty());
+
+        let disposed = Db(Uuid::from_u128(81));
+        let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, disposed);
+        timers.arm(&disposal, "n").await.unwrap();
+        let work = timers.due(&pool, &disposal.prefix(), 0, 8).await.unwrap().into_iter()
+            .find(|work| work.marker == disposal).unwrap();
+        runner.fire_work(&work, false).await.unwrap();
+        let asked = exec.disposals.lock().clone();
+        assert_eq!(asked.len(), 1);
+        assert_eq!((asked[0].kind, asked[0].db()), (DueKind::RegisterDisposal, Some(disposed)));
+        assert!(asked[0].at > 0, "disposal names the claim's successor, not the retired invitation");
+        assert!(timers.markers_of(&pool, &disposed.to_string()).await.unwrap().is_empty());
     }
 
     #[tokio::test]
