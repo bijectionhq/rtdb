@@ -12,10 +12,12 @@ value Projection {
     vector: Boolean
 }
 
+-- A version is named by its entity's iid and the event that wrote it (system time and ordinal), so an erase names the
+-- entries it hides exactly as it names the rows.
 value RowVersion {
     place: Bytes
     id: Bytes
-    digest: Bytes
+    version: Bytes
 }
 
 value SignedEntry {
@@ -56,9 +58,9 @@ rule DeriveAtApply {
     ensures:
         not state.logged_entries.contains(at)
         for e in state.entries where e.at = at and not e.plus:
-            before != null and e.version = before.digest
+            before != null and e.version = before.version
         for e in state.entries where e.at = at and e.plus:
-            after != null and e.version = after.digest
+            after != null and e.version = after.version
 }
 
 rule ReadAtCut {

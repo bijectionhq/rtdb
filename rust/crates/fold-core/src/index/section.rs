@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_format::index_key::KeyRange;
 use rtdb_value::error::{Anomaly, Result};
 
-use super::projection::VersionDigest;
+use super::projection::VersionId;
 
 /// Whether an entry asserts or retracts its version's entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -63,7 +63,7 @@ impl Summary {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SignedEntry {
     pub key: Vec<u8>,
-    pub version: VersionDigest,
+    pub version: VersionId,
     pub at: u64,
     pub sign: Sign,
     pub payload: Vec<u8>,
@@ -79,20 +79,25 @@ impl SignedEntry {
         }
     }
 
-    fn order(&self) -> (&[u8], VersionDigest, u64, Sign) { (&self.key, self.version, self.at, self.sign) }
+    fn order(&self) -> (&[u8], VersionId, u64, Sign) { (&self.key, self.version, self.at, self.sign) }
 }
 
 /// The versions a logical erase removed: every entry and every retraction naming one is hidden, at every cut, from the
 /// erase on. A retraction is hidden too, because its key discloses the erased version's content.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EraseMask {
-    erased: BTreeSet<VersionDigest>,
+    erased: BTreeSet<VersionId>,
 }
 
 impl EraseMask {
-    pub fn new(erased: impl IntoIterator<Item = VersionDigest>) -> Self { Self { erased: erased.into_iter().collect() } }
+    pub fn new(erased: impl IntoIterator<Item = VersionId>) -> Self { Self { erased: erased.into_iter().collect() } }
 
-    pub fn hides(&self, version: &VersionDigest) -> bool { self.erased.contains(version) }
+    pub fn hides(&self, version: &VersionId) -> bool { self.erased.contains(version) }
+
+    /// Adds the versions a later erase removed.
+    pub fn extend(&mut self, erased: impl IntoIterator<Item = VersionId>) { self.erased.extend(erased); }
+
+    pub fn is_empty(&self) -> bool { self.erased.is_empty() }
 }
 
 fn within((lo, hi): &KeyRange, key: &[u8]) -> bool { key >= lo.as_slice() && (hi.is_empty() || key < hi.as_slice()) }
@@ -113,10 +118,80 @@ impl Section {
 
     pub fn is_empty(&self) -> bool { self.entries.is_empty() }
 
-    /// Adds the signed entries one commit wrote.
-    pub fn apply(&mut self, delta: Vec<SignedEntry>) {
-        self.entries.extend(delta);
-        self.entries.sort_by(|left, right| left.order().cmp(&right.order()));
+    /// Adds the signed entries one commit wrote, merging them into key order.
+    pub fn apply(&mut self, mut delta: Vec<SignedEntry>) {
+        if delta.is_empty() { return; }
+        delta.sort_by(|left, right| left.order().cmp(&right.order()));
+        let held = std::mem::take(&mut self.entries);
+        let mut merged = Vec::with_capacity(held.len() + delta.len());
+        let (mut held, mut delta) = (held.into_iter().peekable(), delta.into_iter().peekable());
+        loop {
+            let next = match (held.peek(), delta.peek()) {
+                (Some(left), Some(right)) if left.order() <= right.order() => held.next(),
+                (Some(_), Some(_)) | (None, Some(_)) => delta.next(),
+                (Some(_), None) => held.next(),
+                (None, None) => break,
+            };
+            merged.extend(next);
+        }
+        self.entries = merged;
+    }
+
+    /// The entries whose keys lie in `range`, as a section of their own.
+    pub fn within(&self, range: &KeyRange) -> Section { Section { entries: self.in_range(range).to_vec() } }
+
+    /// This section without the entries `keep` refuses, as an erase rewrites a segment's section.
+    pub fn retaining(&self, keep: impl Fn(&SignedEntry) -> bool) -> Section {
+        Section { entries: self.entries.iter().filter(|entry| keep(entry)).cloned().collect() }
+    }
+
+    /// The stored form of this section, which [`Section::decode`] reads back: a format tag, then each entry in order.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = SECTION_FORMAT.to_vec();
+        out.extend_from_slice(&(self.entries.len() as u64).to_be_bytes());
+        for entry in &self.entries {
+            out.extend_from_slice(&(entry.key.len() as u32).to_be_bytes());
+            out.extend_from_slice(&entry.key);
+            entry.version.encode(&mut out);
+            out.extend_from_slice(&entry.at.to_be_bytes());
+            out.push(match entry.sign { Sign::Minus => 0, Sign::Plus => 1 });
+            out.extend_from_slice(&(entry.payload.len() as u32).to_be_bytes());
+            out.extend_from_slice(&entry.payload);
+            out.extend_from_slice(&entry.summary.rows.to_be_bytes());
+            out.extend_from_slice(&entry.summary.length.to_be_bytes());
+            out.extend_from_slice(&(entry.summary.sums.len() as u32).to_be_bytes());
+            for sum in &entry.summary.sums { out.extend_from_slice(&sum.to_be_bytes()); }
+        }
+        out
+    }
+
+    /// Reads a stored section back, refusing `rtdb.index/corrupt-section` for bytes [`Section::encode`] did not write:
+    /// another format tag, a truncated or trailing entry, or entries out of order.
+    pub fn decode(bytes: &[u8]) -> Result<Section> {
+        let mut rest = bytes.strip_prefix(SECTION_FORMAT.as_slice()).ok_or_else(|| corrupt("An index section has another format"))?;
+        let count = u64::from_be_bytes(take::<8>(&mut rest)?);
+        let mut entries = Vec::with_capacity(usize::try_from(count).unwrap_or(0).min(rest.len() / 64));
+        for _ in 0..count {
+            let key = take_bytes(&mut rest)?;
+            let version = VersionId::decode(&take::<{ VersionId::ENCODED }>(&mut rest)?);
+            let at = u64::from_be_bytes(take::<8>(&mut rest)?);
+            let sign = match take::<1>(&mut rest)? {
+                [0] => Sign::Minus,
+                [1] => Sign::Plus,
+                _ => return Err(corrupt("An index entry has no sign")),
+            };
+            let payload = take_bytes(&mut rest)?;
+            let rows = i64::from_be_bytes(take::<8>(&mut rest)?);
+            let length = i64::from_be_bytes(take::<8>(&mut rest)?);
+            let width = u32::from_be_bytes(take::<4>(&mut rest)?);
+            let sums = (0..width).map(|_| take::<16>(&mut rest).map(i128::from_be_bytes)).collect::<Result<Vec<_>>>()?;
+            entries.push(SignedEntry { key, version, at, sign, payload, summary: Summary { rows, length, sums } });
+        }
+        if !rest.is_empty() { return Err(corrupt("An index section has bytes past its last entry")); }
+        if entries.windows(2).any(|pair| pair[0].order() > pair[1].order()) {
+            return Err(corrupt("An index section's entries are out of order"));
+        }
+        Ok(Section { entries })
     }
 
     /// The entries whose keys lie in `range`: entries are sorted by key, so they are one run.
@@ -150,6 +225,24 @@ impl Section {
     }
 }
 
+/// The tag every stored section starts with.
+const SECTION_FORMAT: &[u8; 8] = b"rtdbix\x00\x01";
+
+fn corrupt(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::CORRUPT_SECTION, message) }
+
+fn take<const N: usize>(rest: &mut &[u8]) -> Result<[u8; N]> {
+    let (head, tail) = rest.split_at_checked(N).ok_or_else(|| corrupt("An index section ends inside an entry"))?;
+    *rest = tail;
+    Ok(head.try_into().unwrap_or([0; N]))
+}
+
+fn take_bytes(rest: &mut &[u8]) -> Result<Vec<u8>> {
+    let length = usize::try_from(u32::from_be_bytes(take::<4>(rest)?)).map_err(|_| corrupt("An index field is too long"))?;
+    let (head, tail) = rest.split_at_checked(length).ok_or_else(|| corrupt("An index section ends inside an entry"))?;
+    *rest = tail;
+    Ok(head.to_vec())
+}
+
 /// One read of an index at a cut: every section of every level and the head section, the cut, and the erase mask.
 /// Coverage is exact: the sections hold every version visible at the cut, so there is no tail to scan and nothing to
 /// decline.
@@ -165,7 +258,7 @@ impl<'a> IndexRead<'a> {
     /// The entries in `range` whose versions are visible at the cut, in key order: those whose net sign over every
     /// section is an assertion.
     pub fn scan(&self, range: &KeyRange) -> Vec<&'a SignedEntry> {
-        let mut net: BTreeMap<(&'a [u8], VersionDigest), (i64, Option<&'a SignedEntry>)> = BTreeMap::new();
+        let mut net: BTreeMap<(&'a [u8], VersionId), (i64, Option<&'a SignedEntry>)> = BTreeMap::new();
         for section in self.sections {
             for entry in section.in_range(range).iter().filter(|entry| self.counted(entry)) {
                 let slot = net.entry((entry.key.as_slice(), entry.version)).or_insert((0, None));
@@ -194,7 +287,7 @@ mod tests {
 
     fn entry(key: &[u8], version: u8, at: u64, sign: Sign, rows_sum: i128) -> SignedEntry {
         SignedEntry {
-            key: key.to_vec(), version: VersionDigest([version; 32]), at, sign, payload: Vec::new(),
+            key: key.to_vec(), version: VersionId { iid: [version; 16], system_from: i64::from(version), ordinal: 0 }, at, sign, payload: Vec::new(),
             summary: Summary { rows: 1, length: 0, sums: vec![rows_sum] },
         }
     }
@@ -219,12 +312,25 @@ mod tests {
         let sections = [Section::new(vec![
             entry(b"a1", 1, 5, Sign::Plus, 10), entry(b"a1", 1, 9, Sign::Minus, 10), entry(b"a2", 2, 9, Sign::Plus, 3),
         ])];
-        let mask = EraseMask::new([VersionDigest([2; 32])]);
+        let mask = EraseMask::new([VersionId { iid: [2; 16], system_from: 2, ordinal: 0 }]);
         let all = prefix_range(b"a".to_vec());
         assert!(read(&sections, 9, &mask).scan(&all).is_empty());
         assert_eq!(read(&sections, 9, &mask).summary(&all, 1), Summary { rows: 0, length: 0, sums: vec![0] });
-        let erased_first = EraseMask::new([VersionDigest([1; 32])]);
+        let erased_first = EraseMask::new([VersionId { iid: [1; 16], system_from: 1, ordinal: 0 }]);
         assert_eq!(read(&sections, 6, &erased_first).summary(&all, 1), Summary::zero(1));
+    }
+
+    #[test]
+    fn a_section_round_trips_its_stored_form_and_refuses_damaged_bytes() {
+        let mut section = Section::new(vec![entry(b"b", 2, 9, Sign::Minus, -4), entry(b"a", 1, 5, Sign::Plus, 10)]);
+        section.apply(vec![entry(b"a", 3, 11, Sign::Plus, 1)]);
+        assert_eq!(section.entries().iter().map(|entry| entry.key.clone()).collect::<Vec<_>>(), [b"a".to_vec(), b"a".to_vec(), b"b".to_vec()]);
+        let bytes = section.encode();
+        assert_eq!(Section::decode(&bytes).unwrap(), section);
+        assert!(Section::decode(&bytes[..bytes.len() - 1]).is_err());
+        assert!(Section::decode(&[bytes.as_slice(), &[0]].concat()).is_err());
+        assert!(Section::decode(b"another").is_err());
+        assert_eq!(Section::decode(&Section::default().encode()).unwrap(), Section::default());
     }
 
     #[test]

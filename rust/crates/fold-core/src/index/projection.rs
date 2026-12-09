@@ -9,17 +9,39 @@ use sha2::{Digest as _, Sha256};
 
 use super::section::{Sign, SignedEntry, Summary};
 
-/// The digest naming one row version. An erase mask names the versions it erases by it, and hides every entry and
-/// retraction carrying it.
+/// One row version: the entity it belongs to and the event that wrote it, its system time and its ordinal there.
+/// An erase names the versions it erases this way, so every entry and retraction carrying one is hidden by it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct VersionDigest(pub [u8; 32]);
+pub struct VersionId {
+    pub iid: [u8; 16],
+    pub system_from: i64,
+    pub ordinal: u64,
+}
 
-/// One row version as an index reads it: its place, its id, its digest and its column values.
+impl VersionId {
+    /// The fixed-width encoding a section stores: the iid, then the system time and ordinal big-endian.
+    pub const ENCODED: usize = 32;
+
+    pub fn encode(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.iid);
+        out.extend_from_slice(&self.system_from.to_be_bytes());
+        out.extend_from_slice(&self.ordinal.to_be_bytes());
+    }
+
+    pub fn decode(bytes: &[u8; Self::ENCODED]) -> Self {
+        let mut iid = [0; 16];
+        iid.copy_from_slice(&bytes[..16]);
+        let word = |at: usize| <[u8; 8]>::try_from(&bytes[at..at + 8]).unwrap_or_default();
+        Self { iid, system_from: i64::from_be_bytes(word(16)), ordinal: u64::from_be_bytes(word(24)) }
+    }
+}
+
+/// One row version as an index reads it: its place, its id, its version and its column values.
 /// The typed store's rows and the SQL store's events both present themselves this way.
 pub trait RowImage {
     fn place(&self) -> &[u8];
     fn id(&self) -> &[u8];
-    fn version(&self) -> VersionDigest;
+    fn version(&self) -> VersionId;
     /// The value of `column`; `Null` where the version has none.
     fn field(&self, column: &str) -> FieldValue<'_>;
 }
@@ -272,7 +294,7 @@ mod tests {
     impl RowImage for Version {
         fn place(&self) -> &[u8] { &self.place }
         fn id(&self) -> &[u8] { &self.id }
-        fn version(&self) -> VersionDigest { VersionDigest([self.digest; 32]) }
+        fn version(&self) -> VersionId { VersionId { iid: [self.digest; 16], system_from: i64::from(self.digest), ordinal: 0 } }
         fn field(&self, column: &str) -> FieldValue<'_> {
             match self.fields.get(column) {
                 None => FieldValue::Null,
@@ -318,8 +340,8 @@ mod tests {
         let after = version(2, [("rank", Owned::Int(9))]);
         let delta = ordered.delta(7, Some(&before), Some(&after), &FlatRouting);
         assert_eq!(delta.iter().map(|entry| (entry.sign, entry.version, entry.at)).collect::<Vec<_>>(), [
-            (Sign::Minus, VersionDigest([1; 32]), 7),
-            (Sign::Plus, VersionDigest([2; 32]), 7),
+            (Sign::Minus, VersionId { iid: [1; 16], system_from: 1, ordinal: 0 }, 7),
+            (Sign::Plus, VersionId { iid: [2; 16], system_from: 2, ordinal: 0 }, 7),
         ]);
         assert_eq!(delta.iter().map(SignedEntry::signed_summary).fold(Summary::zero(1), |sum, part| sum.add(&part)).sums, [5]);
         assert!(ordered.delta(8, Some(&after), None, &FlatRouting).iter().all(|entry| entry.sign == Sign::Minus));
@@ -334,6 +356,18 @@ mod tests {
         assert_eq!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.5, -0.5]))]), &FlatRouting).entries.len(), 1);
         assert!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.5]))]), &FlatRouting).entries.is_empty());
         assert_eq!(binary_code(&[1.0, -1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 3.0]), vec![0b1001_0000, 0b1000_0000]);
+    }
+
+    #[test]
+    fn a_version_id_round_trips_its_fixed_width_encoding_in_order() {
+        let low = VersionId { iid: [3; 16], system_from: -5, ordinal: 2 };
+        let high = VersionId { iid: [3; 16], system_from: 7, ordinal: 0 };
+        for version in [low, high] {
+            let mut bytes = Vec::new();
+            version.encode(&mut bytes);
+            assert_eq!(VersionId::decode(&bytes.try_into().unwrap()), version);
+        }
+        assert!(low < high);
     }
 
     #[test]

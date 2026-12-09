@@ -7,6 +7,7 @@ pub const CEILING_SIZE: Code =
     Code::new("rtdb.temporal/ceiling-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 pub const CHANGE_FEED_UNCOVERED: Code =
     Code::new("rtdb.owned/change-feed-uncovered", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const CORRUPT_SECTION: Code = Code::new("rtdb.index/corrupt-section", Kind::Fault(FaultKind::CorruptObject));
 pub const DUPLICATE_INDEX_ENTRY: Code =
     Code::new("rtdb.index/duplicate-entry", Kind::Fault(FaultKind::Internal));
 pub const ERASED_ASSERTION: Code = Code::new("rtdb.temporal/erased-assertion", Kind::Incorrect(IncorrectKind::Invalid));

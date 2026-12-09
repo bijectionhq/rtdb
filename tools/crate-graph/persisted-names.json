@@ -591,6 +591,7 @@
    "rtdb.identity/signature",
    "rtdb.identity/tls",
    "rtdb.index/admission",
+   "rtdb.index/corrupt-section",
    "rtdb.index/derived-over-keyed-trie",
    "rtdb.index/derived-over-unknown-trie",
    "rtdb.index/duplicate-entry",
