@@ -133,26 +133,6 @@ pub trait LifecycleBackend: Send + Sync + 'static {
     async fn resume(&self, request: proto::ResumeRequest) -> Outcome<proto::ResumptionReceipt>;
 }
 
-#[async_trait::async_trait]
-impl LifecycleBackend for Box<dyn LifecycleBackend> {
-    async fn create(&self, request: proto::CreateRequest) -> Outcome<proto::Created> { (**self).create(request).await }
-    async fn drop_database(&self, request: proto::DropRequest) -> Outcome<proto::Dropped> { (**self).drop_database(request).await }
-    async fn fork(&self, request: proto::ForkRequest) -> Outcome<proto::Forked> { (**self).fork(request).await }
-    async fn discard_fork(&self, request: proto::ForkRequest) -> Outcome<proto::ForkDiscarded> { (**self).discard_fork(request).await }
-    async fn attach(&self, request: proto::AttachRequest) -> Outcome<proto::Created> { (**self).attach(request).await }
-    async fn restore(&self, request: proto::RestoreRequest) -> Outcome<proto::RestoreDone> { (**self).restore(request).await }
-    async fn seal_terminal(&self, request: proto::SealTerminalRequest) -> Outcome<proto::TerminalSealed> {
-        (**self).seal_terminal(request).await
-    }
-    async fn bind_source(&self, request: proto::BindSourceRequest) -> Outcome<proto::SourceBound> { (**self).bind_source(request).await }
-    async fn unbind_source(&self, request: proto::UnbindSourceRequest) -> Outcome<proto::SourceUnbound> { (**self).unbind_source(request).await }
-    async fn suspend(&self, request: proto::SuspendRequest) -> Outcome<proto::SuspensionReceipt> { (**self).suspend(request).await }
-    async fn read_suspension(&self, request: proto::ReadSuspensionRequest) -> Outcome<SuspensionRead> {
-        (**self).read_suspension(request).await
-    }
-    async fn resume(&self, request: proto::ResumeRequest) -> Outcome<proto::ResumptionReceipt> { (**self).resume(request).await }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum SuspensionRead {
     Running(proto::ServingScope),
@@ -203,39 +183,6 @@ pub trait HeadsBackend: Send + Sync + 'static {
     async fn grant_roots(&self, _request: proto::GrantRootsRequest) -> Outcome<proto::GrantRootSet> {
         Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
     }
-}
-
-#[async_trait::async_trait]
-impl HeadsBackend for Box<dyn HeadsBackend> {
-    async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>> { (**self).heads(queries).await }
-    async fn retained_footprint(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::RetainedFootprintEntry>> {
-        (**self).retained_footprint(queries).await
-    }
-    async fn logical_census(&self, queries: Vec<proto::LogicalCensusQuery>) -> Outcome<Vec<proto::LogicalCensusEntry>> {
-        (**self).logical_census(queries).await
-    }
-    async fn serving_scope(&self, database_id: Bytes) -> Outcome<proto::ServingScope> { (**self).serving_scope(database_id).await }
-    async fn subscribe(&self, request: proto::SubscribeRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>) -> rtdb_value::error::Result<Subscription> {
-        (**self).subscribe(request, memory).await
-    }
-    async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage> { (**self).pool_watch(request).await }
-    async fn pool_head_replay(&self, request: proto::PoolHeadReplayRequest) -> Outcome<proto::PoolHeadReplayPage> { (**self).pool_head_replay(request).await }
-    async fn subscribe_feed(
-        &self, selection: proto::PoolWatchRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Outcome<PoolFeedSubscription> {
-        (**self).subscribe_feed(selection, memory).await
-    }
-    async fn feed_position(&self, request: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition> { (**self).feed_position(request).await }
-    async fn seals_after(&self, request: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage> { (**self).seals_after(request).await }
-    async fn restore_chain(&self, request: proto::RestoreChainRequest) -> Outcome<proto::RestoreChainPage> { (**self).restore_chain(request).await }
-    async fn pending_row_dues(&self, request: proto::PendingRowDuesRequest) -> Outcome<PendingRowDuesResponse> {
-        (**self).pending_row_dues(request).await
-    }
-    async fn sealed_changes(&self, request: proto::SealedChangesRequest) -> Outcome<RowChangeResponse> { (**self).sealed_changes(request).await }
-    async fn fork_filter_opening(&self, request: proto::ForkFilterOpeningRequest) -> Outcome<proto::ForkFilterOpening> {
-        (**self).fork_filter_opening(request).await
-    }
-    async fn grant_roots(&self, request: proto::GrantRootsRequest) -> Outcome<proto::GrantRootSet> { (**self).grant_roots(request).await }
 }
 
 /// The selected change feed on one authenticated database route.

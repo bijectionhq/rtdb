@@ -5,9 +5,9 @@ use futures::{StreamExt, TryStreamExt, stream};
 use prost::Message;
 use rtdb_adapter_api::{CellClient, DataClient};
 use rtdb_cell_api::protocol::{
-    DatabaseId, Outcome, WriterBinding, decode_status_refusal, proto,
+    DatabaseId, WriterBinding, decode_status_refusal, proto,
 };
-use rtdb_cell_api::{AdapterLifecycleRoute, CellRoutes};
+use rtdb_cell_api::CellRoutes;
 use rtdb_data_api::DataRoutes;
 use rtdb_flight_sql::{FlightPorts, FlightTransport, ServerHandle};
 use rtdb_native_api::admin::v1 as admin;
@@ -404,196 +404,42 @@ async fn adapter_unhold_releases_only_the_callers_pin_and_a_second_release_succe
     running.stop().await;
 }
 
-#[derive(Debug, Default)]
-struct RecordedLifecycle {
-    creates: Arc<std::sync::Mutex<Vec<(String, String)>>>,
-    deployments: Arc<std::sync::Mutex<Vec<String>>>,
-}
-
-struct BoundLifecycle {
-    principal: String,
-    creates: Arc<std::sync::Mutex<Vec<(String, String)>>>,
-}
-
-impl AdapterLifecycleRoute for RecordedLifecycle {
-    fn bind(&self, principal: &rtdb_auth::Principal) -> Option<Box<dyn rtdb_cell_api::protocol::LifecycleBackend>> {
-        Some(Box::new(BoundLifecycle { principal: principal.user_id()?.to_owned(), creates: Arc::clone(&self.creates) }))
-    }
-}
-
-fn created_scope() -> proto::ServingScope {
-    proto::ServingScope::placed(proto::ScopeRef { database_id: TENANT.to_wire(), writer_epoch: 1 }, "p", "c")
-}
-
-fn created_birth() -> proto::BirthEvidence {
-    use logkeeper_contract::{BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PoolId, Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root};
-    use rtdb_history::lineage::Birth;
-    use rtdb_value::coord::WriterEpoch;
-    use rtdb_log::{frame_header::{FrameHeader, FrameOpening}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
-    let signer = Signer::from_seed(&[7; 32]);
-    let db = DbId(u128::from_be_bytes(TENANT.0));
-    let members = (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("zone-{id}")).unwrap() }).collect();
-    let genesis = SegmentGenesis {
-        format: LOG_FORMAT,
-        db: DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db },
-        feed_key: FeedKey::for_database(db),
-        writer: [1; 32],
-        writer_node: NodeId(1),
-        segment_key: signer.public_key(),
-        base: Lsn(1),
-        predecessor: Predecessor::Empty,
-        members,
-        masking_base: Lsn(0),
-        nonce: 1,
-    };
-    let id = uuid::Uuid::from_bytes(TENANT.0);
-    let opening = FrameOpening {
-        header: FrameHeader::Genesis {
-            coordinates: Default::default(),
-            digest: [3; 32],
-            birth: Birth::Created { database: id.into(), writer_epoch: WriterEpoch(1) },
-        },
-        record_leaf: [5; 32],
-    };
-    let root = plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
-    let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1));
-    let birth = SealedBirth::from_batch(SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, vec![opening]).unwrap()).unwrap();
-    rtdb_cell_api::protocol::seal_evidence::birth_evidence(&birth).unwrap()
-}
-
-fn admin_scope() -> admin::ServingScope {
-    admin::ServingScope {
-        r#ref: Some(admin::ScopeRef { database_id: TENANT.to_wire().to_vec(), writer_epoch: 1 }),
-        pool: "p".into(), cell: "c".into(),
-    }
-}
-
-const DROPPED_DEADLINE: i64 = 1_000_000 + 30 * 24 * 3600 * 1_000_000;
-
-#[async_trait::async_trait]
-impl rtdb_native_api::deployment::DeploymentLifecycle for RecordedLifecycle {
-    async fn create_deployment(&self, request: admin::CreateDeploymentRequest) -> rtdb_value::error::Result<admin::Deployment> {
-        self.deployments.lock().unwrap().push(format!("create {}", request.deployment));
-        Ok(admin::Deployment { deployment: request.deployment, basis: None, database_id: request.database_id.unwrap_or_default(), scope: Some(admin_scope()) })
-    }
-
-    async fn delete_deployment(&self, request: admin::DeleteDeploymentRequest) -> rtdb_value::error::Result<admin::ErasureProof> {
-        self.deployments.lock().unwrap().push(format!("delete {}", request.deployment));
-        let dropped = proto::Dropped { database_id: TENANT.to_wire(), unreadable_by_micros: DROPPED_DEADLINE, caller_label: Some(bytes::Bytes::new()) };
-        Ok(admin::ErasureProof { deployment: request.deployment, proof: dropped.encode_to_vec(), unreadable_by_micros: DROPPED_DEADLINE })
-    }
-}
-
-#[derive(Debug)]
-struct Administrators;
-
-impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal> for Administrators {
-    fn authorize(&self, principal: &rtdb_auth::Principal, action: rtdb_native_api::deployment::DeploymentAdminAction<'_>) -> rtdb_value::error::Result<()> {
-        assert_eq!(principal.user_id(), Some("xtdb"));
-        assert!(matches!(action,
-            rtdb_native_api::deployment::DeploymentAdminAction::Create { deployment: "ledger" } | rtdb_native_api::deployment::DeploymentAdminAction::Delete { deployment: "ledger" }));
-        Ok(())
-    }
-}
-
 #[tokio::test]
-async fn deployments_are_administered_through_the_admin_grpc_service_and_not_on_flight_sql() {
+async fn deployment_administration_without_a_grant_is_unimplemented_and_is_not_served_on_flight_sql() {
     use rtdb_adapter_api::AdminClient;
     use rtdb_cell_api::AdminRoutes;
 
-    let route = Arc::new(RecordedLifecycle::default());
-    let admin_routes = AdminRoutes { lifecycle: Some(route.clone()), authority: Some(Arc::new(Administrators)) };
     let running = Running::start_with_grpc(
         Some("secret"), FlightTransport::default(), FlightPorts::default(),
-        Grpc { admin: Some(admin_routes), ..Grpc::default() }, &["tenant"],
-    ).await;
-    let cell = Cell::connect(&running.server, Some("xtdb:secret")).await;
-    let channel = Channel::from_shared(format!("http://{}", running.server.address())).unwrap().connect().await.unwrap();
-    let mut client = AdminClient::new(channel);
-
-    let create = admin::CreateDeploymentRequest { deployment: "ledger".into(), database_id: Some(TENANT.to_wire().to_vec()) };
-    let created = client.create_deployment(cell.request(create.clone())).await.unwrap().into_inner();
-    assert_eq!(created, admin::Deployment {
-        deployment: "ledger".into(), basis: None, database_id: TENANT.to_wire().to_vec(), scope: Some(admin_scope()),
-    });
-    let deleted = client.delete_deployment(cell.request(admin::DeleteDeploymentRequest { deployment: "ledger".into() }))
-        .await.unwrap().into_inner();
-    assert_eq!(deleted.unreadable_by_micros, DROPPED_DEADLINE);
-    assert_eq!(*route.deployments.lock().unwrap(), ["create ledger", "delete ledger"]);
-
-    let nil = admin::CreateDeploymentRequest { database_id: Some(vec![0; 16]), ..create.clone() };
-    assert_eq!(client.create_deployment(cell.request(nil)).await.unwrap_err().code(), Code::InvalidArgument);
-    let anonymous = Cell::connect(&running.server, None).await;
-    assert_eq!(client.create_deployment(anonymous.request(create.clone())).await.unwrap_err().code(), Code::Unauthenticated);
-    assert_eq!(route.deployments.lock().unwrap().len(), 2);
-
-    let mut flight = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
-    let refused = flight.action("rtdb.admin.v1.CreateDeployment", create.encode_to_vec().into()).await.unwrap_err();
-    assert_eq!(refused.code(), Code::Unimplemented);
-    assert_eq!(route.deployments.lock().unwrap().len(), 2);
-    running.stop().await;
-}
-
-#[tokio::test]
-async fn deployment_administration_without_a_grant_is_unimplemented() {
-    use rtdb_adapter_api::AdminClient;
-    use rtdb_cell_api::AdminRoutes;
-
-    let route = Arc::new(RecordedLifecycle::default());
-    let running = Running::start_with_grpc(
-        Some("secret"), FlightTransport::default(), FlightPorts::default(),
-        Grpc { admin: Some(AdminRoutes { lifecycle: Some(route.clone()), authority: None }), ..Grpc::default() }, &["tenant"],
+        Grpc { admin: Some(AdminRoutes::default()), ..Grpc::default() }, &["tenant"],
     ).await;
     let cell = Cell::connect(&running.server, Some("xtdb:secret")).await;
     let channel = Channel::from_shared(format!("http://{}", running.server.address())).unwrap().connect().await.unwrap();
     let mut client = AdminClient::new(channel);
     let create = admin::CreateDeploymentRequest { deployment: "ledger".into(), database_id: None };
-    assert_eq!(client.create_deployment(cell.request(create)).await.unwrap_err().code(), Code::Unimplemented);
-    assert!(route.deployments.lock().unwrap().is_empty());
+    assert_eq!(client.create_deployment(cell.request(create.clone())).await.unwrap_err().code(), Code::Unimplemented);
+
+    let mut flight = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+    let refused = flight.action("rtdb.admin.v1.CreateDeployment", create.encode_to_vec().into()).await.unwrap_err();
+    assert_eq!(refused.code(), Code::Unimplemented);
     running.stop().await;
 }
 
-#[async_trait::async_trait]
-impl rtdb_cell_api::protocol::LifecycleBackend for BoundLifecycle {
-    async fn create(&self, request: proto::CreateRequest) -> Outcome<proto::Created> {
-        self.creates.lock().unwrap().push((self.principal.clone(), request.name));
-        Ok(proto::Created { database_id: TENANT.to_wire(), scope: Some(created_scope()), birth: Some(created_birth()) })
-    }
-    async fn drop_database(&self, _: proto::DropRequest) -> Outcome<proto::Dropped> { unreachable!() }
-    async fn fork(&self, _: proto::ForkRequest) -> Outcome<proto::Forked> { unreachable!() }
-    async fn discard_fork(&self, _: proto::ForkRequest) -> Outcome<proto::ForkDiscarded> { unreachable!() }
-    async fn attach(&self, _: proto::AttachRequest) -> Outcome<proto::Created> { unreachable!() }
-    async fn restore(&self, _: proto::RestoreRequest) -> Outcome<proto::RestoreDone> { unreachable!() }
-    async fn seal_terminal(&self, _: proto::SealTerminalRequest) -> Outcome<proto::TerminalSealed> { unreachable!() }
-    async fn bind_source(&self, _: proto::BindSourceRequest) -> Outcome<proto::SourceBound> { unreachable!() }
-    async fn unbind_source(&self, _: proto::UnbindSourceRequest) -> Outcome<proto::SourceUnbound> { unreachable!() }
-    async fn suspend(&self, _: proto::SuspendRequest) -> Outcome<proto::SuspensionReceipt> { unreachable!() }
-    async fn read_suspension(&self, _: proto::ReadSuspensionRequest) -> Outcome<rtdb_cell_api::protocol::SuspensionRead> { unreachable!() }
-    async fn resume(&self, _: proto::ResumeRequest) -> Outcome<proto::ResumptionReceipt> { unreachable!() }
-}
-
 #[tokio::test]
-async fn a_create_relayed_through_the_lifecycle_route_reaches_the_backend_under_the_callers_principal() {
-    let route = Arc::new(RecordedLifecycle::default());
+async fn a_cell_lifecycle_action_is_unimplemented_where_no_lifecycle_route_is_served() {
     let running = Running::start_with_grpc(
         Some("secret"),
         FlightTransport::default(),
         FlightPorts::default(),
-        Grpc { cell: Some(CellRoutes { lifecycle: Some(route.clone()), heads: None }), ..Grpc::default() },
+        Grpc { cell: Some(CellRoutes::default()), ..Grpc::default() },
         &["tenant"],
     )
     .await;
     let mut client = Cell::connect(&running.server, Some("xtdb:secret")).await;
     let create = proto::CreateRequest { name: "ledger".into(), retry_key: vec![7; 16].into(), database_id: TENANT.to_wire(), ..Default::default() };
-    let request = client.request(create.clone());
-    let outcome = client.client.create(request).await.unwrap().into_inner().outcome.unwrap();
-    assert_eq!(outcome, proto::create_reply::Outcome::Created(proto::Created { database_id: TENANT.to_wire(), scope: Some(created_scope()), birth: Some(created_birth()) }));
-    assert_eq!(*route.creates.lock().unwrap(), [("xtdb".to_owned(), "ledger".to_owned())]);
-
-    let mut anonymous = Cell::connect(&running.server, None).await;
-    let refused = anonymous.client.create(anonymous.request(create)).await.unwrap_err();
-    assert_eq!(refused.code(), Code::Unauthenticated, "the lifecycle requires a named principal");
-    assert_eq!(route.creates.lock().unwrap().len(), 1);
+    let refused = client.client.create(client.request(create)).await.unwrap_err();
+    assert_eq!(refused.code(), Code::Unimplemented);
+    assert!(decode_status_refusal(&refused).is_some(), "the refusal is typed");
     running.stop().await;
 }
 

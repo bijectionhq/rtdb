@@ -23,9 +23,9 @@ use rtdb_adapter_api::{DataClient, data_paths};
 use rtdb_auth::Right;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant, egress::routed_answer_cutoff};
-use rtdb_cell_api::AdapterHeadsRoute;
+use rtdb_cell_api::heads::route::{BoundHeads, NodeHeads};
 use rtdb_cell_api::protocol::{
-    HeadsBackend, ReadStream, RefusalEffect, lower_submit_branches,
+    ReadStream, RefusalEffect, lower_submit_branches,
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
         cancelled_status, forbidden_status, internal_status, invalid_request_status, status_from_anomaly,
@@ -66,7 +66,7 @@ pub struct DataRoutes {
     pub successor: Option<Arc<rtdb_cell::handoff::HandToSuccessor>>,
     /// The batched directory reads (sealed changes, pending row dues, retained footprint, logical census); absent, they
     /// are refused `Unsupported`.
-    pub heads: Option<Arc<dyn AdapterHeadsRoute>>,
+    pub heads: Option<Arc<NodeHeads>>,
     /// Present on a pool member: each request is routed by its `database` field, read locally and written on, or
     /// relayed to, the database's writer.
     pub ingress: Option<Arc<dyn AdapterIngress>>,
@@ -319,7 +319,7 @@ impl DataService {
     }
 
     /// The directory backend bound to the call's principal and writer epoch.
-    fn heads(&self, admitted: &Admitted, writer_epoch: Option<u64>) -> Result<Box<dyn HeadsBackend>, Status> {
+    fn heads(&self, admitted: &Admitted, writer_epoch: Option<u64>) -> Result<BoundHeads, Status> {
         let route = self.routes().heads.as_ref()
             .ok_or_else(|| unsupported_status("data.directory", "Data directory reads are not served on this listener"))?;
         Ok(route.bind(Arc::clone(admitted.principal()), writer_epoch))

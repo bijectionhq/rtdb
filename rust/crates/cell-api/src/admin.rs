@@ -15,7 +15,7 @@ use std::{
 };
 
 use rtdb_auth::Principal;
-use rtdb_native_api::deployment::{DeploymentAdminAction, DeploymentAdminAuthority, deployment_id};
+use rtdb_native_api::deployment::{DeploymentAdminAction, DeploymentAdminAuthority, DeploymentLifecycle as _, deployment_id};
 use rtdb_session::admission::grpc::{Admitted, AdmittedRoutes, Route};
 use rtdb_wire::admin::v1 as proto;
 use rtdb_adapter_api::admin_paths;
@@ -31,7 +31,7 @@ use crate::protocol::{
     RefusalEffect,
     status::{cancelled_status, status_from_anomaly, status_from_external, unsupported_status},
 };
-use crate::routes::AdapterLifecycleRoute;
+use crate::lifecycle::PoolLifecycle;
 
 const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
 
@@ -41,7 +41,7 @@ type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 #[derive(Clone, Default)]
 pub struct AdminRoutes {
     /// The cell lifecycle route a deployment is created and dropped through.
-    pub lifecycle: Option<Arc<dyn AdapterLifecycleRoute>>,
+    pub lifecycle: Option<Arc<PoolLifecycle>>,
     /// The host's deployment administration grant.
     pub authority: Option<Arc<dyn DeploymentAdminAuthority<Principal>>>,
 }
@@ -57,7 +57,7 @@ impl AdminService {
     }
 
     /// The lifecycle route, once the host's grant admits `action` for the call's principal.
-    fn admit(&self, admitted: &Admitted, action: DeploymentAdminAction<'_>) -> Result<Arc<dyn AdapterLifecycleRoute>, Status> {
+    fn admit(&self, admitted: &Admitted, action: DeploymentAdminAction<'_>) -> Result<Arc<PoolLifecycle>, Status> {
         let authority = self.0.authority.as_ref()
             .ok_or_else(|| unsupported_status("admin.deployments", "Deployment administration is not granted on this listener"))?;
         authority.authorize(admitted.principal(), action).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;

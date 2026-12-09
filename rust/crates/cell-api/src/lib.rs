@@ -12,7 +12,6 @@ pub mod lifecycle;
 pub mod protocol;
 pub mod purge_seal;
 pub mod root_admin;
-pub mod routes;
 pub mod row_due;
 pub mod service;
 #[cfg(test)]
@@ -24,7 +23,6 @@ pub use decode::{
 };
 pub use admin::{AdminRoutes, AdminService};
 pub use heads::collaborators::CellHeadsCollaborators;
-pub use heads::route::{HeadsRoute, NodeHeads};
+pub use heads::route::{BoundHeads, NodeHeads};
 pub use root_admin::serve_root_admin;
-pub use routes::{AdapterHeadsRoute, AdapterLifecycleRoute};
 pub use service::{CellRoutes, CellService};

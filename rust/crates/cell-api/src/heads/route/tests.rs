@@ -19,7 +19,6 @@ use rtdb_cell::records::NameRecord;
 use rtdb_cell::PoolLogs;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_cell::registers::Registers;
-use crate::AdapterHeadsRoute;
 use rtdb_log::{PoolLog, seat::Seat, scoped_head::{RecordedCut, ScopedHeadRegisters}};
 use rtdb_log::writer_seal::WriterSeal;
 use tokio_util::sync::CancellationToken;
@@ -306,7 +305,7 @@ impl Fixture {
     }
 
     async fn read(&self, principal: Arc<Principal>, queries: &[proto::HeadQuery]) -> Vec<proto::HeadEvidence> {
-        HeadsRoute(Arc::clone(&self.heads)).bind(principal, None).heads(queries.to_vec()).await.unwrap()
+        Arc::clone(&self.heads).bind(principal, None).heads(queries.to_vec()).await.unwrap()
     }
 
 
@@ -483,7 +482,7 @@ async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
             wall_now,
         )
     };
-    let route = HeadsRoute(fixture.heads.clone());
+    let route = fixture.heads.clone();
     let old = route.bind(admit(&first, "pool").unwrap(), None);
     assert!(admit(&second, "pool").is_err());
     let foreign = route.bind(admit(&first, "elsewhere").unwrap(), None);
@@ -569,7 +568,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     assert!(auth.admit_capability_chain(&raw, rtdb_crypto::ConnectionProof::Keyed([8; 32]), rtdb_auth::ChainBearer::KeyOnly, &watch.roots, wall_now).is_err());
     let principal = auth.admit_capability_chain(&raw, rtdb_crypto::ConnectionProof::Keyed([7; 32]), rtdb_auth::ChainBearer::KeyOnly, &watch.roots, wall_now).unwrap();
     assert!(principal.authorize_right("orders", Right::Read).is_err());
-    let route = Arc::new(HeadsRoute(fixture.heads.clone()));
+    let route = fixture.heads.clone();
     let bound = route.bind(principal.clone(), None);
     let table = proto::Table { schema: "public".into(), name: "orders".into() };
     let heads_reply = bound.heads(vec![query(allowed)]).await.unwrap();
@@ -861,9 +860,9 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
         through: Some(proto::Cut { database_id: id.clone(), position: 4, time_micros: None }),
         writer_epoch: None,
     };
-    let denied = HeadsRoute(fixture.heads.clone()).bind(reader(&["other"]).await, None);
+    let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
     assert_eq!(denied.seals_after(request.clone()).await, Err(Reason::Unauthorized(Empty {})));
-    let reader = HeadsRoute(fixture.heads.clone()).bind(reader(&["orders"]).await, None);
+    let reader = fixture.heads.clone().bind(reader(&["orders"]).await, None);
     let reply = reader.seals_after(request.clone()).await.unwrap();
     assert_eq!(reply.entries.len(), 3);
     assert!(reply.continuation.is_none());
@@ -955,7 +954,7 @@ fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
         &watch.roots,
         watch.wall.now(),
     ).unwrap();
-    let backend = HeadsRoute(Arc::clone(&fixture.heads)).bind(principal, None);
+    let backend = Arc::clone(&fixture.heads).bind(principal, None);
     let id = Bytes::copy_from_slice(db.0.as_bytes());
     let mut subscription = backend.subscribe(proto::SubscribeRequest {
         database_id: id.clone(), from: Some(proto::Cut { database_id: id, position: 0, time_micros: None }),
@@ -981,7 +980,7 @@ async fn pool_watch_refuses_a_database_reader_before_any_log_reads() {
     fixture.take();
     let principal = reader(&["idle"]).await;
 
-    let backend = HeadsRoute(fixture.heads.clone()).bind(principal, None);
+    let backend = fixture.heads.clone().bind(principal, None);
     let selection = proto::PoolWatchRequest {
         pool: "pool".into(), intervals: vec![proto::FeedKeyInterval { start: Bytes::new(), end: None }],
         ..Default::default()
@@ -1052,7 +1051,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
         &watch.roots,
         watch.wall.now(),
     ).unwrap();
-    let backend = HeadsRoute(Arc::clone(&fixture.heads)).bind(principal, None);
+    let backend = Arc::clone(&fixture.heads).bind(principal, None);
     let intervals = vec![proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) }];
     let position = backend.feed_position(proto::FeedPositionRequest {
         pool: "pool".into(), intervals: intervals.clone(),
@@ -1243,7 +1242,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
         &watch.roots,
         watch.wall.now(),
     ).unwrap();
-    let backend = HeadsRoute(Arc::clone(&fixture.heads)).bind(principal, None);
+    let backend = Arc::clone(&fixture.heads).bind(principal, None);
     let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
     let initial = backend.feed_position(proto::FeedPositionRequest {
         pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
@@ -1275,7 +1274,7 @@ async fn serving_scope_reads_only_the_head_register_of_the_authorized_database()
     let before = fixture.log.head(&address(db)).await.unwrap().unwrap();
     fixture.take();
 
-    let route = HeadsRoute(Arc::clone(&fixture.heads));
+    let route = Arc::clone(&fixture.heads);
     let denied = route.bind(reader(&["other"]).await, None).serving_scope(id.clone()).await;
     assert_eq!(denied, Err(Reason::Unauthorized(Empty {})));
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
@@ -1300,7 +1299,7 @@ async fn serving_scope_tracks_a_wake_without_waking_the_parked_database() {
     let before = fixture.log.head(&address(db)).await.unwrap().unwrap();
     fixture.take();
 
-    let route = HeadsRoute(Arc::clone(&fixture.heads));
+    let route = Arc::clone(&fixture.heads);
     let parked = route.bind(Arc::clone(&principal), None).serving_scope(id.clone()).await.unwrap();
     let parked_ref = parked.r#ref.as_ref().unwrap();
     assert_eq!((parked.pool.as_str(), parked_ref.database_id.as_ref(), parked_ref.writer_epoch), ("pool", db.0.as_bytes().as_slice(), before.version.0));
@@ -1394,7 +1393,7 @@ async fn heads_uses_one_observation_across_concurrent_head_replacement() {
     fixture.take();
 
     let query = query(db);
-    let route = HeadsRoute(fixture.heads.clone());
+    let route = fixture.heads.clone();
     let heads = route.bind(reader(&["awake"]).await, Some(hot.version.0)).heads(vec![query.clone()]).await.unwrap();
     let answer = &heads[0];
     assert_eq!(answer.version, first_roll.version.0);
@@ -1732,7 +1731,7 @@ async fn heads_returns_fence_backed_evidence_that_cannot_anchor_a_batch() {
     assert_eq!(fixture.take().1, BTreeMap::from([("get", 1)]));
 
     use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};
-    let route = HeadsRoute(fixture.heads.clone());
+    let route = fixture.heads.clone();
     let answer = route.bind(reader(&["parked"]).await, None).retained_footprint(vec![query(db)]).await.unwrap();
     let Some(Outcome::Footprint(footprint)) = &answer[0].outcome else { panic!("{answer:?}") };
     assert_eq!(footprint.head_version, parked.version.0);
@@ -1763,7 +1762,7 @@ async fn footprint_counts_the_birth_root_and_preserves_a_quarantined_entry() {
     let denied = fixture.create("private", 3).await;
     fixture.take();
 
-    let route = HeadsRoute(fixture.heads.clone());
+    let route = fixture.heads.clone();
     let answer = route.bind(reader(&["blank", "incident"]).await, None)
         .retained_footprint(vec![query(quarantined), query(denied), query(blank)]).await.unwrap();
     let [incident, private, blank] = answer.as_slice() else { panic!("{answer:?}") };
@@ -1809,7 +1808,7 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
     root_object(db.0, image.through).unwrap().write(cell.storage().store().as_ref(), stored.clone()).await.unwrap();
     fixture.take();
 
-    let route = HeadsRoute(fixture.heads.clone());
+    let route = fixture.heads.clone();
     let backend = route.bind(reader(&["parked"]).await, None);
     let answer = backend.retained_footprint(vec![query(db)]).await.unwrap();
     let Some(Outcome::Footprint(footprint)) = &answer[0].outcome else { panic!("{answer:?}") };
@@ -1842,7 +1841,7 @@ async fn scoped_head_confirmation_checks_the_writer_epoch() {
     let (hot, _) = fixture.log.seal(&address(db), cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
     let epoch = hot.version.0;
     let principal = reader(&["awake"]).await;
-    let route = HeadsRoute(Arc::clone(&fixture.heads));
+    let route = Arc::clone(&fixture.heads);
     let refused = route.bind(Arc::clone(&principal), Some(epoch + 1)).heads(vec![query(db)]).await.unwrap();
     assert_eq!(refused[0].head, Some(refused_scope(db, epoch)));
     let matching = route.bind(principal, Some(epoch)).heads(vec![query(db)]).await.unwrap();
@@ -1861,7 +1860,7 @@ async fn serving_scope_survives_an_in_place_roll_and_changes_at_the_next_install
         .with_scoped_heads(Some(Arc::clone(&fixture.scoped_heads)));
     writer.append(Lsn(1), vec![evidence_record(b"before roll")]).await.unwrap();
     let principal = reader(&["orders"]).await;
-    let route = HeadsRoute(Arc::clone(&fixture.heads));
+    let route = Arc::clone(&fixture.heads);
     let before = route.bind(Arc::clone(&principal), None).serving_scope(query.database_id.clone()).await.unwrap();
 
     let from = writer.segment().id;
@@ -1966,7 +1965,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     let seals = fixture.log.seals_after(&segment, Lsn(0), 5).await.unwrap();
     let log = fixture.logs.of(&pool).unwrap().database(db.0);
     let principal = reader(&["orders"]).await;
-    let route = HeadsRoute(fixture.heads.clone()).bind(principal.clone(), None);
+    let route = fixture.heads.clone().bind(principal.clone(), None);
     let id = query(db).database_id;
 
     // Before any restore, HeadEvidence.last_restore is absent.
@@ -2116,7 +2115,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     );
 
     // Before route rebind: heads with End(Moved) returns Gone(Moved) with destination for covered user, Unauthorized for uncovered.
-    let route = HeadsRoute(fixture.heads.clone());
+    let route = fixture.heads.clone();
     let covered_heads = route.bind(reader(&["moved"]).await, None).heads(vec![query(moved)]).await.unwrap();
     assert_eq!(covered_heads[0].head, Some(Kind::Refusal(expected_gone_refusal.clone())));
     let uncovered_heads = route.bind(reader(&["other"]).await, None).heads(vec![query(moved)]).await.unwrap();
@@ -2237,7 +2236,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
     writer.append(Lsn(5), vec![restore_record]).await.unwrap();
     let seals = fixture.log.seals_after(&segment, Lsn(0), 5).await.unwrap();
     let log = fixture.logs.of(&pool).unwrap().database(db.0);
-    let route = HeadsRoute(fixture.heads.clone()).bind(reader(&["orders"]).await, None);
+    let route = fixture.heads.clone().bind(reader(&["orders"]).await, None);
     let id = query(db).database_id;
 
     let restore = sealed_restore_from_singleton(&segment.genesis, seals[4], restore_frame, restore_opening);
@@ -2359,8 +2358,8 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &second_sealed).await.unwrap();
 
     let id = query(db).database_id;
-    let route = HeadsRoute(fixture.heads.clone()).bind(reader(&["orders"]).await, None);
-    let denied = HeadsRoute(fixture.heads.clone()).bind(reader(&["other"]).await, None);
+    let route = fixture.heads.clone().bind(reader(&["orders"]).await, None);
+    let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
 
     // Authorization matches heads: unauthorized principal is refused Unauthorized.
     assert_eq!(
@@ -2678,7 +2677,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
         "the hot writer's seal chain verifies from the held seal through the retained segment after keeper replay",
     );
 
-    let backend = HeadsRoute(Arc::clone(&fixture.heads)).bind(feed_range_reader(&fixture, store).await, None);
+    let backend = Arc::clone(&fixture.heads).bind(feed_range_reader(&fixture, store).await, None);
     let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
     let after = backend.feed_position(proto::FeedPositionRequest {
         pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
@@ -2744,7 +2743,7 @@ async fn pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses
     let (first, first_seal) = hot_advance(&fixture, &db_address, &segment, 1).await;
     source.live.lock().unwrap().insert(1, first);
 
-    let backend = HeadsRoute(Arc::clone(&fixture.heads)).bind(feed_range_reader(&fixture, store).await, None);
+    let backend = Arc::clone(&fixture.heads).bind(feed_range_reader(&fixture, store).await, None);
     let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
     let after = backend.feed_position(proto::FeedPositionRequest {
         pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()

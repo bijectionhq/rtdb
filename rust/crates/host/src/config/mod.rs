@@ -96,11 +96,11 @@ pub struct NodeConfiguration {
     #[cfg(feature = "multi")]
     pub(crate) deployment_admin: Option<std::sync::Arc<dyn rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>>>,
     #[cfg(feature = "multi")]
-    pub(crate) adapter_lifecycle: Option<std::sync::Arc<dyn rtdb_cell_api::AdapterLifecycleRoute>>,
+    pub(crate) adapter_lifecycle: Option<std::sync::Arc<rtdb_cell_api::lifecycle::PoolLifecycle>>,
     #[cfg(feature = "multi")]
     pub(crate) adapter_handoff: Option<std::sync::Arc<rtdb_cell::handoff::HandToSuccessor>>,
     #[cfg(feature = "multi")]
-    pub(crate) adapter_heads: Option<std::sync::Arc<dyn rtdb_cell_api::AdapterHeadsRoute>>,
+    pub(crate) adapter_heads: Option<std::sync::Arc<rtdb_cell_api::NodeHeads>>,
     #[cfg(feature = "multi")]
     pub(crate) trust_roots: Option<std::sync::Arc<dyn rtdb_auth::TrustRootLookup>>,
     pub health: Option<HealthSettings>,
@@ -151,14 +151,14 @@ impl NodeConfiguration {
 
     /// Mounts the pool's lifecycle route on the ordinary Flight listener.
     #[cfg(feature = "multi")]
-    pub fn with_adapter_lifecycle(mut self, route: std::sync::Arc<dyn rtdb_cell_api::AdapterLifecycleRoute>) -> Self {
+    pub fn with_adapter_lifecycle(mut self, route: std::sync::Arc<rtdb_cell_api::lifecycle::PoolLifecycle>) -> Self {
         self.adapter_lifecycle = Some(route);
         self
     }
 
     /// Serves the adapter's batched head read on the ordinary Flight listener through `route`.
     #[cfg(feature = "multi")]
-    pub fn with_adapter_heads(mut self, route: std::sync::Arc<dyn rtdb_cell_api::AdapterHeadsRoute>) -> Self {
+    pub fn with_adapter_heads(mut self, route: std::sync::Arc<rtdb_cell_api::NodeHeads>) -> Self {
         self.adapter_heads = Some(route);
         self
     }

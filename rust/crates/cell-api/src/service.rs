@@ -36,14 +36,15 @@ use tonic_prost::ProstCodec;
 use tower::Service;
 
 use crate::protocol::{
-    HeadsBackend, LifecycleBackend, RefusalEffect, Verb, WatchRequest, WatchSubscription, proto,
+    HeadsBackend as _, RefusalEffect, Verb, WatchRequest, WatchSubscription, proto,
     status::{
         cancelled_status, forbidden_status, status_from_anomaly, status_from_external, status_from_refusal,
         unauthorized_status, unsupported_status,
     },
     verbs, watch_bytes_refusal, watch_memory, watch_subscription_refusal,
 };
-use crate::routes::{AdapterHeadsRoute, AdapterLifecycleRoute};
+use crate::heads::route::{BoundHeads, NodeHeads};
+use crate::lifecycle::{BoundLifecycle, PoolLifecycle};
 
 /// The largest request or reply message the service decodes or encodes.
 pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
@@ -55,9 +56,9 @@ type Replies<T> = BoxStream<'static, Result<T, Status>>;
 #[derive(Clone, Default)]
 pub struct CellRoutes {
     /// The lifecycle actions, forwarded to the control plane under the caller's named principal.
-    pub lifecycle: Option<Arc<dyn AdapterLifecycleRoute>>,
+    pub lifecycle: Option<Arc<PoolLifecycle>>,
     /// The directory reads and the watch session.
-    pub heads: Option<Arc<dyn AdapterHeadsRoute>>,
+    pub heads: Option<Arc<NodeHeads>>,
 }
 
 struct Inner {
@@ -163,14 +164,14 @@ macro_rules! lifecycle {
 
 impl CellService {
     /// The directory backend bound to the call's principal and writer epoch.
-    fn directory(&self, admitted: &Admitted, writer_epoch: Option<u64>) -> Result<Box<dyn HeadsBackend>, Status> {
+    fn directory(&self, admitted: &Admitted, writer_epoch: Option<u64>) -> Result<BoundHeads, Status> {
         let route = self.0.routes.heads.as_ref()
             .ok_or_else(|| unsupported_status("cell.directory", "Cell directory reads are not served on this listener"))?;
         Ok(route.bind(Arc::clone(admitted.principal()), writer_epoch))
     }
 
     /// The lifecycle backend for the call's principal, which must be a named one.
-    fn lifecycle(&self, admitted: &Admitted) -> Result<Box<dyn LifecycleBackend>, Status> {
+    fn lifecycle(&self, admitted: &Admitted) -> Result<BoundLifecycle, Status> {
         let route = self.0.routes.lifecycle.as_ref()
             .ok_or_else(|| unsupported_status("cell.lifecycle", "The cell lifecycle is not served on this listener"))?;
         route.bind(admitted.principal()).ok_or_else(|| unauthorized_status("The cell lifecycle requires a named principal"))

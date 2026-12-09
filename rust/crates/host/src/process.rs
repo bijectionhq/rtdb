@@ -330,7 +330,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         Some((rtdb_store::register::Pool::new(identity.scope().pool.to_string()), logs.pool_feed())),
         rtdb_store::register::Cell::new(identity.scope().cell.to_string()),
     ));
-    configuration = configuration.with_adapter_heads(Arc::new(rtdb_cell_api::heads::route::HeadsRoute(Arc::clone(&heads))));
+    configuration = configuration.with_adapter_heads(Arc::clone(&heads));
     configuration.trust_roots = Some(heads.clone());
     let sources = crate::resources::source_runtime_with(sources, &domain.credentials, &effects, configuration.egress.clone(), observers.incidents);
     let settings = NodeSettings {

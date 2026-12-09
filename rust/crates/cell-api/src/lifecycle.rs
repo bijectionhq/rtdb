@@ -208,7 +208,8 @@ fn assigned_principal(capability: &AdmittedCapability) -> String {
     format!("assigned:{key}")
 }
 
-struct BoundLifecycle {
+/// [`PoolLifecycle`] for one authorized caller.
+pub struct BoundLifecycle {
     api: Arc<LifecycleApi>,
     caller: CallerScope,
     authority: LifecycleAuthority,
@@ -331,8 +332,10 @@ impl std::fmt::Debug for PoolLifecycle {
     }
 }
 
-impl crate::AdapterLifecycleRoute for PoolLifecycle {
-    fn bind(&self, principal: &rtdb_auth::Principal) -> Option<Box<dyn LifecycleBackend>> {
+impl PoolLifecycle {
+    /// The lifecycle actions for `principal`, forwarded to the control plane: an assigned chain of this pool under its
+    /// own access, or a named account; any other principal has none.
+    pub fn bind(&self, principal: &rtdb_auth::Principal) -> Option<BoundLifecycle> {
         // An assigned chain admits only the lifecycle verbs its access does, whoever bears it.
         if let Some(capability) = principal.capability().filter(|capability| capability.access().is_some()) {
             if capability.pool().as_str() != self.pool.as_str() {
@@ -340,11 +343,11 @@ impl crate::AdapterLifecycleRoute for PoolLifecycle {
             }
             let caller = CallerScope::Pool { principal: assigned_principal(capability), pool: self.pool.clone() };
             let authority = LifecycleAuthority::Assigned { capability: capability.clone(), wall: Arc::clone(&self.wall) };
-            return Some(Box::new(BoundLifecycle::new(Arc::clone(&self.api), caller, authority)));
+            return Some(BoundLifecycle::new(Arc::clone(&self.api), caller, authority));
         }
         let user = principal.user_id().filter(|user| !user.is_empty())?;
         let caller = CallerScope::Pool { principal: user.to_owned(), pool: self.pool.clone() };
-        Some(Box::new(BoundLifecycle::new(Arc::clone(&self.api), caller, LifecycleAuthority::Account)))
+        Some(BoundLifecycle::new(Arc::clone(&self.api), caller, LifecycleAuthority::Account))
     }
 }
 

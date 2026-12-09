@@ -94,7 +94,7 @@ fn refused(reason: Reason) -> Kind {
 }
 
 /// [`NodeHeads`] for one authenticated principal.
-struct BoundHeads {
+pub struct BoundHeads {
     heads: Arc<NodeHeads>,
     principal: Arc<Principal>,
     writer_epoch: Option<u64>,
@@ -300,13 +300,11 @@ impl std::fmt::Debug for NodeHeads {
     }
 }
 
-/// `NodeHeads` behind an `Arc`, as the Flight listener holds its route.
-#[derive(Debug)]
-pub struct HeadsRoute(pub Arc<NodeHeads>);
-
-impl crate::AdapterHeadsRoute for HeadsRoute {
-    fn bind(&self, principal: Arc<Principal>, writer_epoch: Option<u64>) -> Box<dyn HeadsBackend> {
-        Box::new(BoundHeads { heads: Arc::clone(&self.0), principal, writer_epoch })
+impl NodeHeads {
+    /// The directory reads for one authenticated principal, bound to `writer_epoch` when the call names one: every
+    /// database it answers is authorized as a read of that database.
+    pub fn bind(self: &Arc<Self>, principal: Arc<Principal>, writer_epoch: Option<u64>) -> BoundHeads {
+        BoundHeads { heads: Arc::clone(self), principal, writer_epoch }
     }
 }
 

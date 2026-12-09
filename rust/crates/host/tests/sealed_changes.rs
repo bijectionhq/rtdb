@@ -8,10 +8,9 @@ use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 use bytes::Bytes;
 use logkeeper_contract::{Ending, Head, Lsn, Next};
 use rtdb_cell_api::{
-    AdapterHeadsRoute,
-    heads::route::{HeadsRoute, NodeHeads},
+    heads::route::NodeHeads,
     protocol::{
-        RowChangeResponse,
+        HeadsBackend as _, RowChangeResponse,
         proto::{
             self, Empty,
             refusal::{BasisRetired, Reason, RetiredCause},
@@ -237,7 +236,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
         Cell::new("cell"),
     ));
     heads.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
-    let route = HeadsRoute(heads);
+    let route = heads;
 
     let db = Db(Uuid::from_u128(11));
     let live_db = Db(Uuid::from_u128(12));
@@ -401,7 +400,7 @@ async fn sealed_changes_masks_post_seal_ancestor_erase_before_paging() {
         Cell::new("cell"),
     ));
     heads.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
-    let route = HeadsRoute(heads);
+    let route = heads;
 
     let parent_db = Db(Uuid::from_u128(21));
     let child_db = Db(Uuid::from_u128(22));
@@ -562,7 +561,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
             Arc::clone(&roots),
         );
         heads.attach_sealed_changes_reader(SealedChangesReader::new(pool.clone(), cell.storage().clone()));
-        HeadsRoute(heads)
+        heads
     };
     let request = proto::PendingRowDuesRequest {
         database_id: Bytes::copy_from_slice(db.0.as_bytes()), range: None, continuation: None, limit: 1, writer_epoch: None,
@@ -626,7 +625,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
         Cell::new("cell"),
     ));
     heads.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
-    let route = HeadsRoute(heads);
+    let route = heads;
 
     let db = Db(Uuid::from_u128(51));
     let successor = Db(Uuid::from_u128(52));
