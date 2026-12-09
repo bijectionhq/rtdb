@@ -23,16 +23,21 @@ fn ungrouped_register() -> (u32, Bytes) {
 }
 
 /// One submit session's replies as a transport serves them: in request order, ending after a session-ending reply.
-fn submit_session(
-    backend: impl SubmitBackend,
+/// `dispatch` answers each submit the session hands to its writer.
+fn submit_session<F>(
+    writer: Outcome<WriterBinding>,
+    mut dispatch: impl FnMut(WriterBinding, proto::SubmitRequest, usize) -> F + Send + 'static,
     requests: impl IntoIterator<Item = proto::SubmitRequest>,
-) -> BoxStream<'static, Result<proto::SubmitReply, Status>> {
+) -> BoxStream<'static, Result<proto::SubmitReply, Status>>
+where
+    F: Future<Output = Outcome<SubmitResult>> + Send + 'static,
+{
     let requests = requests.into_iter().collect::<Vec<_>>();
-    let mut session = verbs::SubmitSession::new(backend);
+    let mut session = verbs::SubmitSession::new(writer);
     try_stream! {
         for request in requests {
             let wire_bytes = request.encoded_len();
-            let submitted = session.submit(request, wire_bytes).await?;
+            let submitted = session.submit(request, wire_bytes, &mut dispatch).await?;
             yield submitted.reply;
             if submitted.end_session {
                 break;
@@ -138,8 +143,7 @@ impl TestBackend {
     }
 }
 
-#[async_trait::async_trait]
-impl SubmitBackend for TestBackend {
+impl TestBackend {
     fn bind_writer(&self) -> Outcome<WriterBinding> {
         Ok(WriterBinding {
             database: BOUND,
@@ -201,10 +205,7 @@ impl TestBackend {
     }
 }
 
-#[async_trait::async_trait]
-impl ChangesBackend for TestBackend {
-    fn monotonic(&self) -> &dyn rtdb_effects::Monotonic { &crate::protocol::TestClock }
-
+impl TestBackend {
     async fn changes(
         &self,
         request: &proto::ChangesRequest,
@@ -234,7 +235,7 @@ impl ChangesBackend for TestBackend {
         })))
     }
 
-    async fn wait_for_changes(&self, _: &proto::ChangesRequest, observed: u64) -> Outcome<()> {
+    async fn wait_for_changes(&self, observed: u64) -> Outcome<()> {
         assert_eq!(observed, 4);
         self.change_ready
             .as_ref()
@@ -244,8 +245,7 @@ impl ChangesBackend for TestBackend {
     }
 }
 
-#[async_trait::async_trait]
-impl HandoffBackend for TestBackend {
+impl TestBackend {
     async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<(WriterEpoch, proto::Handoff)> {
         let current = self.writer_epoch.load(Ordering::Acquire);
         if request.from_epoch.is_some_and(|epoch| epoch != current) {
@@ -262,8 +262,7 @@ impl HandoffBackend for TestBackend {
     }
 }
 
-#[async_trait::async_trait]
-impl HoldBackend for TestBackend {
+impl TestBackend {
     async fn hold(&self, request: FeedHoldRequest) -> Outcome<proto::Cut> {
         use rtdb_value::{timestamp::Timestamp, coord::Version};
 
@@ -285,11 +284,41 @@ impl HoldBackend for TestBackend {
     }
 }
 
-#[async_trait::async_trait]
-impl EraseBackend for TestBackend {
+impl TestBackend {
     async fn erase_status(&self, request: proto::EraseStatusRequest) -> Outcome<EraseStatus> {
         assert_eq!(request.database_id.as_ref(), &DATABASE);
         self.erase_status.clone().ok_or(proto::refusal::Reason::NoDecision(proto::Empty {}))
+    }
+}
+
+/// The data verbs over this backend's answers, as the data service drives them over a bound call.
+impl TestBackend {
+    fn submit_session(&self, requests: impl IntoIterator<Item = proto::SubmitRequest>) -> BoxStream<'static, Result<proto::SubmitReply, Status>> {
+        let backend = self.clone();
+        submit_session(self.bind_writer(), move |writer, request, wire_bytes| {
+            let backend = backend.clone();
+            async move { backend.submit(writer, request, wire_bytes).await }
+        }, requests)
+    }
+
+    async fn changes_verb(&self, request: proto::ChangesRequest) -> Result<proto::ChangesReply, Status> {
+        verbs::changes(
+            BOUND, &crate::protocol::TestClock, &request,
+            |wait| self.changes(&request, wait),
+            |observed| self.wait_for_changes(observed),
+        ).await
+    }
+
+    async fn handoff_verb(&self, request: proto::HandoffRequest) -> Result<Answered<proto::HandoffReply>, Status> {
+        verbs::handoff(BOUND, request, |request| self.handoff(request)).await
+    }
+
+    async fn hold_verb(&self, request: proto::HoldRequest) -> Result<Answered<proto::HoldReply>, Status> {
+        verbs::hold(BOUND, request, |request| self.hold(request)).await
+    }
+
+    async fn unhold_verb(&self, request: proto::UnholdRequest) -> Result<Answered<proto::UnholdReply>, Status> {
+        verbs::unhold(BOUND, request, |hold_id| self.unhold(hold_id)).await
     }
 }
 
@@ -298,7 +327,7 @@ async fn adapter_contract_pipelined_submissions_wait_for_previous_outcome() {
     use proto::submit_reply::Outcome;
 
     let backend = TestBackend::new();
-    let mut output = submit_session(backend.clone(), [submit(51), submit(52)]);
+    let mut output = backend.clone().submit_session([submit(51), submit(52)]);
 
     let mut first = output.next();
     assert!(poll!(&mut first).is_pending());
@@ -321,20 +350,28 @@ struct SubmitOnly {
     admissions: Arc<AtomicU64>,
 }
 
-#[async_trait::async_trait]
-impl SubmitBackend for SubmitOnly {
+impl SubmitOnly {
     fn bind_writer(&self) -> Outcome<WriterBinding> {
         self.admissions.fetch_add(1, Ordering::Relaxed);
         self.backend.bind_writer()
     }
 
-    async fn submit(
-        &self,
-        writer: WriterBinding,
-        request: proto::SubmitRequest,
-        wire_bytes: usize,
-    ) -> Outcome<SubmitResult> {
-        self.backend.submit(writer, request, wire_bytes).await
+    /// A session binds its writer once, at admission.
+    fn submit_session(self, requests: impl IntoIterator<Item = proto::SubmitRequest>) -> BoxStream<'static, Result<proto::SubmitReply, Status>> {
+        let writer = self.bind_writer();
+        self.backend.submit_session_bound(writer, requests)
+    }
+}
+
+impl TestBackend {
+    fn submit_session_bound(
+        &self, writer: Outcome<WriterBinding>, requests: impl IntoIterator<Item = proto::SubmitRequest>,
+    ) -> BoxStream<'static, Result<proto::SubmitReply, Status>> {
+        let backend = self.clone();
+        submit_session(writer, move |writer, request, wire_bytes| {
+            let backend = backend.clone();
+            async move { backend.submit(writer, request, wire_bytes).await }
+        }, requests)
     }
 }
 
@@ -356,13 +393,16 @@ impl SealedSubmits {
     }
 }
 
-#[async_trait::async_trait]
-impl SubmitBackend for SealedSubmits {
-    fn bind_writer(&self) -> Outcome<WriterBinding> {
-        TestBackend::new().bind_writer()
+impl SealedSubmits {
+    fn submit_session(self, requests: impl IntoIterator<Item = proto::SubmitRequest>) -> BoxStream<'static, Result<proto::SubmitReply, Status>> {
+        let sealed = Arc::new(self);
+        submit_session(TestBackend::new().bind_writer(), move |_, request, _| {
+            let sealed = Arc::clone(&sealed);
+            async move { sealed.submit(request) }
+        }, requests)
     }
 
-    async fn submit(&self, _: WriterBinding, request: proto::SubmitRequest, _: usize) -> Outcome<SubmitResult> {
+    fn submit(&self, request: proto::SubmitRequest) -> Outcome<SubmitResult> {
         let time = submit_tag(&request);
         let (signer, genesis) = &self.segments[usize::try_from(time / 10).unwrap()];
         let chain = logkeeper_contract::chain_base(genesis.id());
@@ -384,7 +424,7 @@ impl SubmitBackend for SealedSubmits {
 async fn a_submit_exchange_carries_each_segments_genesis_once() {
     use proto::submit_reply::Outcome;
 
-    let mut output = submit_session(SealedSubmits::new(2), [1, 2, 11].map(submit));
+    let mut output = SealedSubmits::new(2).submit_session([1, 2, 11].map(submit));
     let mut carried = Vec::new();
     while let Some(reply) = output.next().await {
         let reply = reply.unwrap();
@@ -398,7 +438,7 @@ async fn applied_seals(backend: SealedSubmits, kind: proto::SealKind) -> Vec<Res
     use proto::submit_reply::Outcome;
 
     let request = |time| proto::SubmitRequest { seal_evidence: kind.into(), ..submit(time) };
-    let mut output = submit_session(backend, [1, 2].map(request));
+    let mut output = backend.submit_session([1, 2].map(request));
     let mut seals = Vec::new();
     while let Some(reply) = output.next().await {
         seals.push(match reply {
@@ -471,7 +511,7 @@ async fn adapter_submit_entry_has_one_binding_and_orders_pipelined_frames() {
         admissions: admissions.clone(),
     };
     assert_eq!(admissions.load(Ordering::Relaxed), 0);
-    let mut output = submit_session(submit_only(), [submit(51), submit(52)]);
+    let mut output = submit_only().submit_session([submit(51), submit(52)]);
     assert_eq!(admissions.load(Ordering::Relaxed), 1);
     let mut first = output.next();
     assert!(poll!(&mut first).is_pending());
@@ -510,7 +550,7 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
         let mut backend = TestBackend::new();
         backend.first_refusal = Some(reason.clone());
         backend.release_first.add_permits(1);
-        let mut output = submit_session(backend.clone(), [submit(51), submit(52)]);
+        let mut output = backend.clone().submit_session([submit(51), submit(52)]);
         let reply = output.next().await.unwrap().unwrap();
         assert_eq!(
             reply.outcome,
@@ -529,7 +569,7 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
 async fn adapter_writer_binding_does_not_follow_a_handoff() {
     let mut backend = TestBackend::new();
     backend.handed_off.cut = Some(cut(54));
-    let open = |times: [i64; 2]| submit_session(backend.clone(), times.map(submit));
+    let open = |times: [i64; 2]| backend.clone().submit_session(times.map(submit));
     let mut idle = open([55, 56]);
     let mut active = open([52, 53]);
     let reply = active.next().await.unwrap().unwrap();
@@ -543,7 +583,7 @@ async fn adapter_writer_binding_does_not_follow_a_handoff() {
         from_epoch: Some(7),
         ..Default::default()
     };
-    let reply = verbs::handoff(BOUND, &backend, handoff).await.unwrap().reply;
+    let reply = backend.handoff_verb(handoff).await.unwrap().reply;
     assert!(matches!(
         reply.outcome,
         Some(proto::handoff_reply::Outcome::HandedOff(handoff))
@@ -577,7 +617,7 @@ async fn adapter_submit_for_a_database_whose_name_was_rebound_is_gone_with_a_res
     let backend = TestBackend::new();
     let mut request = submit(52);
     request.database_id = Bytes::from_static(&[19; 16]);
-    let mut output = submit_session(backend.clone(), [request, submit(53)]);
+    let mut output = backend.clone().submit_session([request, submit(53)]);
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(
         reply.outcome,
@@ -603,7 +643,7 @@ async fn adapter_contract_invalid_operation_never_reaches_resolver() {
     let backend = TestBackend::new();
     let mut request = submit(51);
     request.mutations.push(proto::Mutation { op: None });
-    let mut output = submit_session(backend.clone(), [request]);
+    let mut output = backend.clone().submit_session([request]);
     assert_eq!(
         output.next().await.unwrap().unwrap_err().code(),
         tonic::Code::InvalidArgument
@@ -620,10 +660,7 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
         matches!(read.outcome, Some(proto::read_reply::Outcome::Page(page)) if page.cut == Some(cut(1)))
     );
     assert!(reads.next().await.is_none());
-    let changes = verbs::changes(
-        BOUND,
-        &backend,
-        proto::ChangesRequest {
+    let changes = backend.changes_verb(proto::ChangesRequest {
             database_id: Bytes::from_static(&DATABASE),
             selections: vec![items_selection()],
             ..Default::default()
@@ -638,10 +675,7 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
             RefusalEffect::NotApplied,
         )))
     );
-    let hold = verbs::hold(
-        BOUND,
-        &backend,
-        proto::HoldRequest {
+    let hold = backend.hold_verb(proto::HoldRequest {
             database_id: Bytes::from_static(&DATABASE),
             hold_id: 3,
             after: 1,
@@ -656,17 +690,11 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
         hold.outcome,
         Some(proto::hold_reply::Outcome::Recorded(cut(2)))
     );
-    let unhold = verbs::unhold(
-        BOUND,
-        &backend,
-        proto::UnholdRequest { database_id: BOUND.to_wire(), hold_id: 3, ..Default::default() },
+    let unhold = backend.unhold_verb(proto::UnholdRequest { database_id: BOUND.to_wire(), hold_id: 3, ..Default::default() },
     ).await.unwrap().reply;
     assert_eq!(unhold.database_id, BOUND.to_wire());
     assert_eq!(unhold.outcome, Some(proto::unhold_reply::Outcome::Released(proto::Empty {})));
-    let handoff = verbs::handoff(
-        BOUND,
-        &backend,
-        proto::HandoffRequest {
+    let handoff = backend.handoff_verb(proto::HandoffRequest {
             database_id: Bytes::from_static(&DATABASE),
             from_epoch: Some(7),
             ..Default::default()
@@ -692,7 +720,7 @@ async fn adapter_handoff_initial_request_uses_the_authenticated_epoch() {
             from_epoch,
             ..Default::default()
         };
-        let reply = verbs::handoff(BOUND, &backend, request).await.unwrap().reply;
+        let reply = backend.handoff_verb(request).await.unwrap().reply;
         match (from_epoch, reply.outcome) {
             (None, Some(proto::handoff_reply::Outcome::HandedOff(handoff))) => {
                 assert_eq!(handoff.epoch, expected);
@@ -721,7 +749,7 @@ async fn adapter_handoff_initial_request_rejects_a_non_successor_epoch() {
             from_epoch: None,
             ..Default::default()
         };
-        let error = verbs::handoff(BOUND, &backend, request).await.err().unwrap();
+        let error = backend.handoff_verb(request).await.err().unwrap();
         assert_eq!(error.code(), tonic::Code::Internal);
         assert_eq!(
             error.message(),
@@ -739,7 +767,7 @@ async fn adapter_handoff_rejects_a_genesis_cut_with_an_assigned_time() {
         from_epoch: None,
         ..Default::default()
     };
-    let error = verbs::handoff(BOUND, &backend, request).await.err().unwrap();
+    let error = backend.handoff_verb(request).await.err().unwrap();
     assert_eq!(error.code(), tonic::Code::Internal);
     assert_eq!(error.message(), "invalid adapter handoff cut");
 }
@@ -753,7 +781,7 @@ async fn adapter_handoff_reports_exhaustion_as_a_typed_refusal() {
         from_epoch: None,
         ..Default::default()
     };
-    let reply = verbs::handoff(BOUND, &backend, request).await.unwrap().reply;
+    let reply = backend.handoff_verb(request).await.unwrap().reply;
     assert!(matches!(
         reply.outcome,
         Some(proto::handoff_reply::Outcome::Refusal(proto::Refusal {
@@ -774,7 +802,7 @@ async fn adapter_control_replies_reject_a_hold_at_or_before_its_cursor() {
         until_micros: Some(99),
         ..Default::default()
     };
-    let error = verbs::hold(BOUND, &backend, request).await.err().unwrap();
+    let error = backend.hold_verb(request).await.err().unwrap();
     assert_eq!(error.code(), tonic::Code::Internal);
     assert_eq!(error.message(), "adapter hold did not follow its cursor");
 }
@@ -788,13 +816,13 @@ async fn adapter_control_replies_reject_handoffs_for_another_database_or_epoch()
     };
     let mut backend = TestBackend::new();
     backend.handed_off.cut.as_mut().unwrap().database_id = Bytes::from_static(&[19; 16]);
-    let error = verbs::handoff(BOUND, &backend, request.clone()).await.err().unwrap();
+    let error = backend.handoff_verb(request.clone()).await.err().unwrap();
     assert_eq!(error.code(), tonic::Code::Internal);
     assert_eq!(error.message(), "adapter outcome has the wrong database");
 
     let mut backend = TestBackend::new();
     backend.handed_off.epoch = 7;
-    let error = verbs::handoff(BOUND, &backend, request).await.err().unwrap();
+    let error = backend.handoff_verb(request).await.err().unwrap();
     assert_eq!(error.code(), tonic::Code::Internal);
     assert_eq!(
         error.message(),
@@ -847,7 +875,7 @@ async fn adapter_contract_guards_and_fallback_stay_in_the_single_submit() {
         condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![guard] })),
         on_false: vec![],
     });
-    let mut output = submit_session(backend.clone(), [request.clone()]);
+    let mut output = backend.clone().submit_session([request.clone()]);
     assert!(output.next().await.unwrap().is_ok());
     assert!(output.next().await.is_none());
     assert_eq!(*backend.started.lock().unwrap(), vec![request]);
@@ -995,7 +1023,7 @@ async fn adapter_native_submit_returns_the_recorded_refusal_cut_in_flight() {
     let mut backend = TestBackend::new();
     let reason = proto::refusal::Reason::LeadsTooFar(proto::Empty {});
     backend.recorded_refusal = Some((cut(7), reason.clone()));
-    let mut output = submit_session(backend, [submit(52)]);
+    let mut output = backend.submit_session([submit(52)]);
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(
         reply.outcome,
@@ -1036,7 +1064,7 @@ async fn adapter_feed_reply_advances_coverage_in_one_exchange() {
         wait_millis: 1000,
         ..Default::default()
     };
-    let reply = verbs::changes(BOUND, &backend, request).await.unwrap();
+    let reply = backend.changes_verb(request).await.unwrap();
     assert!(
         matches!(reply.outcome, Some(proto::changes_reply::Outcome::Page(page))
         if page.after == 2 && page.through == Some(cut(7)) && page.groups.is_empty())
@@ -1057,7 +1085,7 @@ async fn changes_reply(
     backend: TestBackend,
     request: proto::ChangesRequest,
 ) -> Result<proto::ChangesReply, Status> {
-    verbs::changes(BOUND, &backend, request).await
+    backend.changes_verb(request).await
 }
 
 #[tokio::test]
@@ -1134,10 +1162,7 @@ async fn adapter_changes_for_a_database_whose_name_was_rebound_is_gone() {
 
 #[tokio::test]
 async fn adapter_hold_without_an_until_is_out_of_window() {
-    let reply = verbs::hold(
-        BOUND,
-        &TestBackend::new(),
-        proto::HoldRequest {
+    let reply = TestBackend::new().hold_verb(proto::HoldRequest {
             database_id: Bytes::from_static(&DATABASE),
             hold_id: 3,
             after: 1,
@@ -1243,7 +1268,7 @@ async fn adapter_grouped_fallback_carries_all_assertions_in_one_submit() {
         on_false: vec![items_put(0)],
     });
     request.mutations = vec![items_put(1)];
-    let mut output = submit_session(backend.clone(), [request.clone()]);
+    let mut output = backend.clone().submit_session([request.clone()]);
     assert!(output.next().await.unwrap().is_ok());
     assert!(output.next().await.is_none());
     assert_eq!(*backend.started.lock().unwrap(), vec![request]);
@@ -1333,7 +1358,7 @@ async fn append_envelope_refusal_skips_backend_and_keeps_the_submit_stream_open(
     let backend = TestBackend::new();
     let mut oversized = submit(52);
     oversized.guards = vec![append_envelope_guard(); APPEND_ENVELOPE.max_guards as usize + 1];
-    let mut output = submit_session(backend.clone(), [oversized, submit(53)]);
+    let mut output = backend.clone().submit_session([oversized, submit(53)]);
 
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.database_id, BOUND.to_wire());
@@ -1542,7 +1567,7 @@ fn erase_status_request(erasure: &'static [u8]) -> proto::EraseStatusRequest {
 }
 
 async fn erase_status_reply(backend: TestBackend, request: proto::EraseStatusRequest) -> Result<proto::EraseStatusReply, Status> {
-    verbs::erase_status(BOUND, &backend, request).await
+    verbs::erase_status(BOUND, request, |request| backend.erase_status(request)).await
 }
 
 #[tokio::test]

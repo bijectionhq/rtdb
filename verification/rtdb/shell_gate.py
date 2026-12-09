@@ -4682,8 +4682,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "view-cache", "a typed erase is submitted only through an attachment with the lifecycle role",
-            "pub(crate) struct Submitting {\n    pub(crate) call: WriteCall,",
-            ("pub(crate) struct Submitting {\n    pub(crate) call: ReadCall,",),
+            "the catalog attachment.\nimpl WriteCall {",
+            ("the catalog attachment.\nimpl ReadCall {",),
         )
         self.check_rejected_replacements(
             "seal-evidence", "erase records carry the writer seal type",
@@ -5954,8 +5954,8 @@ class ShellTests(unittest.TestCase):
              "self.bound_scope().await?;\n        self.erase_status_bound(request).await",
              "self.erase_status_bound(request).await"),
             ("typed erases check the writer scope before dispatch",
-             "self.call.bound_scope().await?;\n        self.call.submit_bound(writer, request, wire_bytes).await",
-             "self.call.submit_bound(writer, request, wire_bytes).await"),
+             "self.bound_scope().await?;\n        self.submit_bound(writer, request, wire_bytes).await",
+             "self.submit_bound(writer, request, wire_bytes).await"),
             ("erase tallies may pass but puts are commits",
              "| Effect::CountGroup { .. } => false,",
              "=> false,\n            Effect::CountGroup { .. } => true,"),

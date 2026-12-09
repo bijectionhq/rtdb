@@ -1,8 +1,9 @@
 //! The adapter verbs, transport-free: each takes its decoded request and answers its typed reply.
 //!
-//! A verb admits the request against its bound database, drives its backend, validates the backend's answer and
-//! renders a domain refusal into the reply's `oneof`. Transport errors are `Status`es carrying `rtdb-error-bin`.
-//! The transport only decodes the request and encodes the reply (Pass N §3.3: decode, then port).
+//! A verb admits the request against its bound database, drives its port, checks the port's answer and renders a
+//! domain refusal into the reply's `oneof`. Transport errors are `Status`es carrying `rtdb-error-bin`. The transport
+//! only decodes the request and encodes the reply (Pass N §3.3: decode, then port). A cell verb's port is its bound
+//! route ([`BoundHeads`], [`BoundLifecycle`]); a data verb's port is the bound data call's method the service passes in.
 
 use std::{collections::HashMap, future::Future, sync::Arc, time::Duration};
 
@@ -12,12 +13,14 @@ use tonic::Status;
 
 use crate::heads::route::BoundHeads;
 use crate::lifecycle::BoundLifecycle;
+use rtdb_session::feeds::retained_changes::feed::Wait;
+use rtdb_value::coord::WriterEpoch;
+
 use crate::protocol::{
     APPEND_ENVELOPE, DatabaseId, FeedHoldRequest, RefusalEffect, Verb,
     feed::poll_changes,
     ports::{
-        ChangesBackend, EraseBackend, EraseStatus, HandoffBackend, HoldBackend,
-        Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse, SubmitBackend,
+        ChangePoll, EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse,
         SubmitResult, Subscription, SuspensionRead, WriterBinding,
     },
     proto::{self, watch_session_reply::Outcome as WatchReply},
@@ -28,15 +31,14 @@ use crate::protocol::{
     validate,
 };
 
-/// A reply and whether the verb handed its request to a mutating backend before answering.
+/// A reply and whether the verb handed its request to a mutating port before answering.
 pub struct Answered<R> {
     pub reply: R,
     pub handed_off: bool,
 }
 
 /// One admitted submit session: its fixed writer binding, and the Covering seal genesis already sent.
-pub struct SubmitSession<B> {
-    backend: B,
+pub struct SubmitSession {
     writer: Outcome<WriterBinding>,
     carried_genesis: Option<Bytes>,
 }
@@ -48,15 +50,23 @@ pub struct Submitted {
     pub end_session: bool,
 }
 
-impl<B: SubmitBackend> SubmitSession<B> {
-    /// Capture the writer for the admitted submit session.
-    pub fn new(backend: B) -> Self {
-        let writer = backend.bind_writer();
-        Self { backend, writer, carried_genesis: None }
+impl SubmitSession {
+    /// The session bound to the writer captured at its admission.
+    pub fn new(writer: Outcome<WriterBinding>) -> Self {
+        Self { writer, carried_genesis: None }
     }
 
-    /// Answer one submit of the session in request order. `wire_bytes` is the submit's encoded size.
-    pub async fn submit(&mut self, request: proto::SubmitRequest, wire_bytes: usize) -> Result<Submitted, Status> {
+    /// Answer one submit of the session in request order. `wire_bytes` is the submit's encoded size; `dispatch` hands
+    /// an admitted submit to the session's writer, confirming the binding at the ordered append.
+    pub async fn submit<F>(
+        &mut self,
+        request: proto::SubmitRequest,
+        wire_bytes: usize,
+        dispatch: impl FnOnce(WriterBinding, proto::SubmitRequest, usize) -> F,
+    ) -> Result<Submitted, Status>
+    where
+        F: Future<Output = Outcome<SubmitResult>>,
+    {
         let over_envelope = match validate::submit(&request, wire_bytes) {
             Ok(()) => false,
             Err(validate::SubmitError::EnvelopeExceeded) => true,
@@ -71,7 +81,7 @@ impl<B: SubmitBackend> SubmitSession<B> {
                 Ok(()) if over_envelope => Err(Reason::AppendEnvelopeExceeded(proto::Empty {})),
                 Ok(()) => {
                     after_handoff = true;
-                    self.backend.submit(*writer, request, wire_bytes).await
+                    dispatch(*writer, request, wire_bytes).await
                 }
                 Err(rebound) => Err(rebound),
             },
@@ -212,30 +222,31 @@ pub fn read_refusal(database: DatabaseId, reason: proto::refusal::Reason) -> pro
     proto::ReadReply { database_id: database.to_wire(), outcome: Some(outcome) }
 }
 
-pub async fn changes(
+/// One poll of the change feed on the route bound to `bound`: `read` polls one authorized snapshot (a cursor before a
+/// restore's cap pages through the cap and no further; one in `[cap, at)` gets its marker and never a page), and
+/// `updated_after` observes an applied position strictly above the one it is given, including one reached before it.
+pub async fn changes<R, U>(
     bound: DatabaseId,
-    backend: &impl ChangesBackend,
-    request: proto::ChangesRequest,
-) -> Result<proto::ChangesReply, Status> {
+    monotonic: &dyn rtdb_effects::Monotonic,
+    request: &proto::ChangesRequest,
+    read: impl FnMut(Wait) -> R,
+    updated_after: impl FnMut(u64) -> U,
+) -> Result<proto::ChangesReply, Status>
+where
+    R: Future<Output = Outcome<ChangePoll>>,
+    U: Future<Output = Outcome<()>>,
+{
     use proto::changes_reply::Outcome;
-    validate::changes(&request)?;
+    validate::changes(request)?;
     let wait =
         Duration::from_millis(u64::from(request.wait_millis)).min(Duration::from_secs(30));
     let polled = match bound.admit(&request.database_id) {
-        Ok(()) => {
-            poll_changes(
-                wait,
-                backend.monotonic(),
-                |wait| backend.changes(&request, wait),
-                |observed| backend.wait_for_changes(&request, observed),
-            )
-            .await
-        }
+        Ok(()) => poll_changes(wait, monotonic, read, updated_after).await,
         Err(rebound) => Err(rebound),
     };
     let outcome = match polled {
         Ok(RowChangeResponse::Page(page)) => {
-            validate::change_page(&page, &request)?;
+            validate::change_page(&page, request)?;
             Outcome::Page(page)
         }
         Ok(RowChangeResponse::Restored {
@@ -257,16 +268,22 @@ pub async fn changes(
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Changes, reason, true)),
     };
     Ok(proto::ChangesReply {
-        database_id: request.database_id,
+        database_id: request.database_id.clone(),
         outcome: Some(outcome),
     })
 }
 
-pub async fn handoff(
+/// The writer handoff on the route bound to `bound`, through the epoch-fenced writer port `hand_off`: it returns the
+/// ordered operation's authenticated predecessor epoch and committed handoff, resolving an omitted epoch against that
+/// predecessor and claiming its successor.
+pub async fn handoff<F>(
     bound: DatabaseId,
-    backend: &impl HandoffBackend,
     request: proto::HandoffRequest,
-) -> Result<Answered<proto::HandoffReply>, Status> {
+    hand_off: impl FnOnce(proto::HandoffRequest) -> F,
+) -> Result<Answered<proto::HandoffReply>, Status>
+where
+    F: Future<Output = Outcome<(WriterEpoch, proto::Handoff)>>,
+{
     use proto::handoff_reply::Outcome;
     validate::handoff(&request)?;
     let database_id = request.database_id.clone();
@@ -275,7 +292,7 @@ pub async fn handoff(
     let handed_off = match bound.admit(&request.database_id) {
         Ok(()) => {
             after_handoff = true;
-            backend.handoff(request).await
+            hand_off(request).await
         }
         Err(rebound) => Err(rebound),
     };
@@ -304,11 +321,17 @@ pub async fn handoff(
     })
 }
 
-pub async fn hold(
+/// A feed hold on the route bound to `bound`: `record` admits the requested log, records the hold and returns its
+/// applied cut, which follows the cursor. The hold expires once the folded keeper-witnessed lower bound reaches its
+/// `until`.
+pub async fn hold<F>(
     bound: DatabaseId,
-    backend: &impl HoldBackend,
     request: proto::HoldRequest,
-) -> Result<Answered<proto::HoldReply>, Status> {
+    record: impl FnOnce(FeedHoldRequest) -> F,
+) -> Result<Answered<proto::HoldReply>, Status>
+where
+    F: Future<Output = Outcome<proto::Cut>>,
+{
     use proto::hold_reply::Outcome;
     let database_id = request.database_id.clone();
     let admitted = match request.until_micros {
@@ -326,7 +349,7 @@ pub async fn hold(
             let request = FeedHoldRequest::try_from(request)?;
             let after = request.after;
             after_handoff = true;
-            match backend.hold(request).await {
+            match record(request).await {
                 Ok(cut) => {
                     validate::outcome_cut(Some(&cut), &bound.0).map_err(post)?;
                     if cut.position <= after.0 {
@@ -351,17 +374,21 @@ pub async fn hold(
     })
 }
 
-pub async fn unhold(
+/// Releases the caller's hold `release` names in the bound database. An absent hold succeeds.
+pub async fn unhold<F>(
     bound: DatabaseId,
-    backend: &impl HoldBackend,
     request: proto::UnholdRequest,
-) -> Result<Answered<proto::UnholdReply>, Status> {
+    release: impl FnOnce(u64) -> F,
+) -> Result<Answered<proto::UnholdReply>, Status>
+where
+    F: Future<Output = Outcome<()>>,
+{
     use proto::unhold_reply::Outcome;
     let mut after_handoff = false;
     let outcome = match bound.admit(&request.database_id) {
         Ok(()) => {
             after_handoff = true;
-            backend.unhold(request.hold_id).await
+            release(request.hold_id).await
         }
         Err(reason) => Err(reason),
     };
@@ -375,16 +402,21 @@ pub async fn unhold(
     })
 }
 
-pub async fn erase_status(
+/// The status of an erase a typed submit recorded, which `status` reads: whether the erase the id names is purged, and
+/// its purge receipt. A malformed id is refused InvalidRequest, and one naming a position not yet applied NoDecision.
+pub async fn erase_status<F>(
     bound: DatabaseId,
-    backend: &impl EraseBackend,
     request: proto::EraseStatusRequest,
-) -> Result<proto::EraseStatusReply, Status> {
+    status: impl FnOnce(proto::EraseStatusRequest) -> F,
+) -> Result<proto::EraseStatusReply, Status>
+where
+    F: Future<Output = Outcome<EraseStatus>>,
+{
     use proto::erase_status_reply::Outcome;
     validate::erase_status(&request)?;
     let database_id = request.database_id.clone();
     let outcome = match bound.admit(&request.database_id) {
-        Ok(()) => match backend.erase_status(request).await {
+        Ok(()) => match status(request).await {
             Ok(EraseStatus::Pending { erased, target_micros, erase_by_micros }) => {
                 Outcome::Pending(proto::ErasePending { erased: Some(erased), erase_by_micros, target_micros })
             }

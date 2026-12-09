@@ -48,9 +48,7 @@ use tonic::{
 use tonic_prost::ProstCodec;
 use tower::Service;
 
-use crate::adapter::{
-    AdapterIngress, Call, HandingOff, ReadCall, Reading, Submitting, WriteCall, WriterPurpose, WriterTarget,
-};
+use crate::adapter::{AdapterIngress, Call, ReadCall, Reading, WriteCall, WriterPurpose, WriterTarget};
 
 /// The largest request or reply message the service decodes or encodes.
 pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
@@ -416,7 +414,12 @@ impl DataService {
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let (reading, _held) = self.reader(&admitted, &body.database, body.writer_epoch).await?;
         let bound = reading.database_id();
-        let reply = run(&admitted, verbs::changes(bound, &reading, body), RefusalEffect::NotApplied).await??;
+        let polled = verbs::changes(
+            bound, reading.monotonic.as_ref(), &body,
+            |wait| reading.changes_polled(&body, wait),
+            |observed| reading.wait_for_changes(observed),
+        );
+        let reply = run(&admitted, polled, RefusalEffect::NotApplied).await??;
         self.check_read(&admitted, reading.database())?;
         Ok(Response::new(reply))
     }
@@ -433,7 +436,8 @@ impl DataService {
             }
         };
         let bound = call.database_id();
-        let answered = run(&admitted, verbs::hold(bound, &call, body), RefusalEffect::MayHaveApplied).await??;
+        let held = verbs::hold(bound, body, |request| call.hold(request));
+        let answered = run(&admitted, held, RefusalEffect::MayHaveApplied).await??;
         self.check(&admitted, call.database(), RefusalEffect::MayHaveApplied)?;
         Ok(Response::new(answered.reply))
     }
@@ -450,7 +454,8 @@ impl DataService {
             }
         };
         let bound = call.database_id();
-        let answered = run(&admitted, verbs::unhold(bound, &call, body), RefusalEffect::MayHaveApplied).await??;
+        let released = verbs::unhold(bound, body, |hold_id| call.unhold(hold_id));
+        let answered = run(&admitted, released, RefusalEffect::MayHaveApplied).await??;
         self.check(&admitted, call.database(), RefusalEffect::MayHaveApplied)?;
         Ok(Response::new(answered.reply))
     }
@@ -467,9 +472,10 @@ impl DataService {
             }
         };
         let bound = call.database_id();
-        let backend = HandingOff { call, successor: self.routes().successor.clone() };
-        let answered = run(&admitted, verbs::handoff(bound, &backend, body), RefusalEffect::MayHaveApplied).await??;
-        self.check(&admitted, backend.call.database(), RefusalEffect::MayHaveApplied)?;
+        let successor = self.routes().successor.as_deref();
+        let handed = verbs::handoff(bound, body, |request| call.handoff(request, successor));
+        let answered = run(&admitted, handed, RefusalEffect::MayHaveApplied).await??;
+        self.check(&admitted, call.database(), RefusalEffect::MayHaveApplied)?;
         Ok(Response::new(answered.reply))
     }
 
@@ -488,7 +494,8 @@ impl DataService {
             }
         };
         let bound = call.database_id();
-        let reply = run(&admitted, verbs::erase_status(bound, &call, body), RefusalEffect::MayHaveApplied).await??;
+        let status = verbs::erase_status(bound, body, |request| call.erase_status(request));
+        let reply = run(&admitted, status, RefusalEffect::MayHaveApplied).await??;
         self.check(&admitted, call.database(), RefusalEffect::MayHaveApplied)?;
         Ok(Response::new(reply))
     }
@@ -542,7 +549,7 @@ impl DataService {
             }
         }, RefusalEffect::NotApplied).await?;
         let database = Arc::clone(call.database());
-        let mut session = verbs::SubmitSession::new(Submitting { call, binding });
+        let mut session = verbs::SubmitSession::new(binding);
         let service = self.clone();
         let replies: Replies<proto::SubmitReply> = Box::pin(async_stream::try_stream! {
             let _held = held;
@@ -563,7 +570,8 @@ impl DataService {
                 }
                 let wire_bytes = request.encoded_len();
                 let _charged = charge(admitted.memory(), wire_bytes, 32)?;
-                let submitted = run(&admitted, session.submit(request, wire_bytes), RefusalEffect::MayHaveApplied).await??;
+                let submitted = session.submit(request, wire_bytes, |writer, request, wire_bytes| call.submit(writer, request, wire_bytes));
+                let submitted = run(&admitted, submitted, RefusalEffect::MayHaveApplied).await??;
                 service.check(&admitted, &database, RefusalEffect::MayHaveApplied)?;
                 yield submitted.reply;
                 if submitted.end_session {

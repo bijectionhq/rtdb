@@ -140,8 +140,8 @@
       "require": {
         "changes check the writer scope before polling and after capturing the page": "self\\.bound_scope\\(\\)\\.await\\?;\\s*let\\s+page\\s*=\\s*self\\.poll_changes\\(request,\\s*wait\\)\\.await;\\s*let snapshot = self\\.monotonic\\.now\\(\\);\\s*self\\.bound_scope_after_snapshot\\(snapshot\\)\\.await\\?;\\s*page",
         "the final scope check follows the snapshot": "async fn bound_scope_after_snapshot\\([\\s\\S]*?assert!\\(snapshot <= self\\.monotonic\\.now\\(\\), [^\\n]+\\);\\s*self\\.bound_scope\\(\\)\\.await",
-        "erases check the writer scope before dispatch": "impl EraseBackend for WriteCall \\{\\s*async fn erase_status\\(&self, request: proto::EraseStatusRequest\\) -> Outcome<EraseStatus> \\{\\s*self\\.bound_scope\\(\\)\\.await\\?;\\s+self\\.erase_status_bound\\(request\\)\\.await",
-        "typed erases check the writer scope before dispatch": "impl SubmitBackend for Submitting \\{[\\s\\S]*?async fn submit\\([^)]*\\) -> Outcome<SubmitResult> \\{\\s*self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s+self\\.call\\.submit_bound\\(writer,\\s*request,\\s*wire_bytes\\)\\.await"
+        "erases check the writer scope before dispatch": "impl WriteCall \\{(?:\\s*///[^\\n]*)*\\s*pub\\(crate\\) async fn erase_status\\(&self, request: proto::EraseStatusRequest\\) -> Outcome<EraseStatus> \\{\\s*self\\.bound_scope\\(\\)\\.await\\?;\\s+self\\.erase_status_bound\\(request\\)\\.await",
+        "typed erases check the writer scope before dispatch": "/// The data ports of a writer call[^\\n]*\\nimpl WriteCall \\{[\\s\\S]*?pub\\(crate\\) async fn submit\\([^)]*\\) -> Outcome<SubmitResult> \\{\\s*self\\.bound_scope\\(\\)\\.await\\?;\\s+self\\.submit_bound\\(writer,\\s*request,\\s*wire_bytes\\)\\.await"
       }
     },
     {

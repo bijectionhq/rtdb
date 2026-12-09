@@ -45,8 +45,8 @@ pub use anomaly::anomaly_refusal;
 pub use database::{DatabaseId, gone};
 pub use verbs::{WatchRequest, WatchSubscription, watch_bytes_refusal, watch_memory, watch_subscription_refusal};
 pub use ports::{
-    ChangePoll, ChangesBackend, EraseBackend, EraseStatus, RowChangeResponse, HandoffBackend, HoldBackend, Outcome, PendingRowDuesResponse, PoolFeedSubscription, SuspensionRead,
-    ReadStream, SubmitBackend, SubmitResult, Subscription, WriterBinding,
+    ChangePoll, EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse,
+    SubmitResult, Subscription, SuspensionRead, WriterBinding,
 };
 pub use verb::Verb;
 pub use native::{

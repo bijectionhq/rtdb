@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use rtdb_cell_api::adapter::{TypedChangeSource, TypedChangesRead, project_typed_changes, sealed_exactly};
 use rtdb_cell_api::protocol::{
-    ChangePoll, ChangesBackend, DataSubmitError, DatabaseId, EraseBackend, EraseStatus, FeedHoldRequest, HandoffBackend, HoldBackend, Outcome, ReadStream,
-    RowChangeResponse, SubmitBackend, SubmitResult, WriterBinding, anomaly_refusal, lower_data_submit,
+    ChangePoll, DataSubmitError, DatabaseId, EraseStatus, FeedHoldRequest, Outcome, ReadStream,
+    RowChangeResponse, SubmitResult, WriterBinding, anomaly_refusal, lower_data_submit,
     proto::{self, ChangesRequest, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
     receipt_submit, typed_rows, typed_wire,
 };
@@ -293,12 +293,11 @@ impl ReadCall {
     }
 }
 
-/// The typed change feed of the database a read call is bound to.
-#[async_trait::async_trait]
-impl ChangesBackend for ReadCall {
-    fn monotonic(&self) -> &dyn rtdb_effects::Monotonic { self.monotonic.as_ref() }
-
-    async fn changes(&self, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll> {
+/// The typed change feed of the database a read call is bound to: the ports of `verbs::changes`.
+impl ReadCall {
+    /// Polls one authorized snapshot of the feed, checking the call's scope before the poll and again after the
+    /// snapshot it answers from.
+    pub(crate) async fn changes_polled(&self, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll> {
         if matches!(self.database, Reading::Reader(_)) && request.wait_millis != 0 {
             return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "subscribe".into() }));
         }
@@ -309,7 +308,8 @@ impl ChangesBackend for ReadCall {
         page
     }
 
-    async fn wait_for_changes(&self, _: &ChangesRequest, observed: u64) -> Outcome<()> {
+    /// Observes an applied position strictly above `observed`, including one reached before this call.
+    pub(crate) async fn wait_for_changes(&self, observed: u64) -> Outcome<()> {
         let waited = self.attachment()
             .adapter_wait_applied(observed, &self.cancellation).await.map_err(|error| refusal_of(&error));
         self.bound_scope().await?;
@@ -447,20 +447,29 @@ impl WriteCall {
     }
 }
 
-/// The status of an erase a typed submit recorded, on the catalog attachment a writer call is bound to.
-#[async_trait::async_trait]
-impl EraseBackend for WriteCall {
-    async fn erase_status(&self, request: proto::EraseStatusRequest) -> Outcome<EraseStatus> {
+/// The data ports of a writer call: each checks the call's scope before it drives the catalog attachment.
+impl WriteCall {
+    /// The status of an erase a typed submit recorded.
+    pub(crate) async fn erase_status(&self, request: proto::EraseStatusRequest) -> Outcome<EraseStatus> {
         self.bound_scope().await?;
         self.erase_status_bound(request).await
     }
-}
 
-/// The feed hold on the catalog attachment a writer call is bound to: a history pin from the cursor's batch until the
-/// hold's `until`, named by the authenticated principal and the client's hold id, so that a retry names the same pin.
-#[async_trait::async_trait]
-impl HoldBackend for WriteCall {
-    async fn hold(&self, request: FeedHoldRequest) -> Outcome<proto::Cut> {
+    /// One submission of the call's submit session, bound to `writer`.
+    pub(crate) async fn submit(&self, writer: WriterBinding, request: SubmitRequest, wire_bytes: usize) -> Outcome<SubmitResult> {
+        self.bound_scope().await?;
+        self.submit_bound(writer, request, wire_bytes).await
+    }
+
+    /// The writer handoff, and the deployment's placement of the successor's claim, if it places one.
+    pub(crate) async fn handoff(&self, request: HandoffRequest, successor: Option<&HandToSuccessor>) -> Outcome<(WriterEpoch, proto::Handoff)> {
+        self.bound_scope().await?;
+        self.handoff_bound(request, successor).await
+    }
+
+    /// The feed hold: a history pin from the cursor's batch until the hold's `until`, named by the authenticated
+    /// principal and the client's hold id, so that a retry names the same pin.
+    pub(crate) async fn hold(&self, request: FeedHoldRequest) -> Outcome<proto::Cut> {
         self.bound_scope().await?;
         let name = feed_pin_name(&self.principal, request.client_id);
         let recorded = self.lifecycle()
@@ -473,42 +482,11 @@ impl HoldBackend for WriteCall {
         })
     }
 
-    async fn unhold(&self, hold_id: u64) -> Outcome<()> {
+    /// Releases the caller's hold. An absent hold succeeds.
+    pub(crate) async fn unhold(&self, hold_id: u64) -> Outcome<()> {
         self.bound_scope().await?;
         let name = feed_pin_name(&self.principal, hold_id);
         self.lifecycle().release_pin(name, &self.cancellation).await.map_err(|error| refusal_of(&error))
-    }
-}
-
-/// One admitted submit session: the writer call and the writer binding it captured at admission.
-pub(crate) struct Submitting {
-    pub(crate) call: WriteCall,
-    pub(crate) binding: Outcome<WriterBinding>,
-}
-
-#[async_trait::async_trait]
-impl SubmitBackend for Submitting {
-    fn bind_writer(&self) -> Outcome<WriterBinding> {
-        self.binding.clone()
-    }
-
-    async fn submit(&self, writer: WriterBinding, request: SubmitRequest, wire_bytes: usize) -> Outcome<SubmitResult> {
-        self.call.bound_scope().await?;
-        self.call.submit_bound(writer, request, wire_bytes).await
-    }
-}
-
-/// One admitted writer handoff, and the deployment's placement of the successor's claim, if it places one.
-pub(crate) struct HandingOff {
-    pub(crate) call: WriteCall,
-    pub(crate) successor: Option<Arc<HandToSuccessor>>,
-}
-
-#[async_trait::async_trait]
-impl HandoffBackend for HandingOff {
-    async fn handoff(&self, request: HandoffRequest) -> Outcome<(WriterEpoch, proto::Handoff)> {
-        self.call.bound_scope().await?;
-        self.call.handoff_bound(request, self.successor.as_deref()).await
     }
 }
 
