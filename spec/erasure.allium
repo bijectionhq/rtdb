@@ -108,7 +108,8 @@ entity EraseStatusAnswer {
     -- The erase's admission time and legal deadline, in either answer, are those its erase ledger entry recorded before the erase was acknowledged, never recomputed at the read.
     -- An erasure id naming a batch whose ledger holds no entry names no erase, and is answered no decision.
     -- A purged answer carries a receipt built only from what the erase job recorded.
-    -- The receipt names one line per store surface: pages, log, objects, backups and derived files.
+    -- The receipt names one line per store surface: pages, log, objects, backups, derived files, index sections and the index head (index PurgeIndexSurfaces).
+    -- The index sections line counts the sections the page patch rewrote without an erased version's entries; the index head line settles at the read that found the erase logged, the head masking the versions from the erase cut.
     -- Each line states whether its copies are pending, deleted or punctured, with its counts and a 32-byte digest of the evidence it counts.
     -- A line's counts sum the work of every pass of the erase job, so an erase split across passes counts every part of it.
     -- A settled line carries when it settled: the keeper-witnessed time the job's passing audit recorded, or for the log the read that found every puncture logged.
@@ -141,8 +142,8 @@ entity EraseStatusAnswer {
     }
 
     invariant EverySurfaceOnce {
-        -- A purged receipt names each of the five store surfaces exactly once.
-        not purged or surface_count == 5
+        -- A purged receipt names each of the seven store surfaces exactly once (an index routers line joins them once an index routes vectors).
+        not purged or surface_count == 7
     }
 
     invariant FamilyRootFirst {

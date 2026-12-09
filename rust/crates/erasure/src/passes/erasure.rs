@@ -240,6 +240,9 @@ impl Successors for LineageSuccessors {
             let replaced = followed.get_or_insert_with(|| file.as_ref().clone());
             replaced.metadata = patch.file.metadata;
             replaced.run_index = patch.file.run_index;
+            // The patch carries the file's whole index section set, each section an erased version's entries reached
+            // rewritten without them.
+            replaced.sections = patch.file.sections;
             metadata = sealed_object(replaced.metadata.as_ref())?;
             if metadata.is_none() { return Err(corrupt(format!("{} names an unsealed metadata object", successor.patch))) }
         }
@@ -325,6 +328,8 @@ pub struct EraseOutcome {
     pub punctured: usize,
     /// The sketch pages of an erased table it punctured.
     pub sketch_pages: usize,
+    /// The index sections it rewrote without the erased versions' entries.
+    pub index_sections: usize,
     /// When the punctures landed, where that was after `erase_by − L_KEY`.
     pub late: Option<Timestamp>,
     /// What the audit after the pass found, where the pass reached a database.
@@ -570,10 +575,11 @@ impl Collector {
             }
             // The purge receipt sums each surface's work over these records: every pass names its own, so an erase
             // whose work a failed or unfinished audit split across passes counts every part of it.
-            if outcome.patched + outcome.punctured + outcome.sketch_pages > 0 {
+            if outcome.patched + outcome.punctured + outcome.sketch_pages + outcome.index_sections > 0 {
                 crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain).write(issuer, position, &crate::progress::EraseProgress::Swept {
                     pass: Uuid::new_v4().into_bytes(),
                     patched: outcome.patched as u64, punctured: outcome.punctured as u64, sketch_pages: outcome.sketch_pages as u64,
+                    index_sections: outcome.index_sections as u64,
                 }).await?;
             }
             for (object, pages) in &outcome.lost {

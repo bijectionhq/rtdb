@@ -45,6 +45,9 @@ pub struct EraseAudit {
     pub replaced_objects: usize,
     /// Sketch pages that still open and may hold an erased value, which no root outside the subtree names.
     pub sketch_pages: usize,
+    /// Index sections a database of the subtree reads beside a file that still hold an entry or retraction naming an
+    /// erased version.
+    pub index_sections: usize,
     /// Files of an erased table whose catalog record, which no puncture reaches, carries bytes a value derives outside
     /// the file's sealed units: valid-time bounds finer than the catalog's grain, or a search record naming more than its
     /// root's position or finer lifespan sections.
@@ -59,7 +62,7 @@ impl EraseAudit {
     /// Whether the audit found an erased version still reachable, rather than only running out of budget.
     pub fn failed(&self) -> bool {
         self.data_files > 0 || self.held_artefacts > 0 || self.replaced_objects > 0 || self.sketch_pages > 0
-            || self.value_bearing_records > 0
+            || self.index_sections > 0 || self.value_bearing_records > 0
     }
 }
 
@@ -156,6 +159,37 @@ impl<'a> ContentAudit<'a> {
         self.settle(name, !found.holding.is_empty(), found.read + found.sealed_off).await
     }
 
+    /// Whether an index section beside `file`, read through `store`, holds an entry or a retraction naming a version of a
+    /// subject of `table` at or below `t_e`; each section read clean is recorded like a data object.
+    pub(super) async fn index_sections(&mut self, store: &UnitStore, table: &TableRef, file: &publication::File) -> Result<Read> {
+        let erased: &'a ErasedSubjects = self.subjects;
+        if erased.reach(table).is_none() { return Ok(Read::Clean) }
+        let mut read = Read::Clean;
+        for held in &file.sections {
+            let Some((key, _, _)) = super::sealed_object(held.object.as_ref())? else { continue };
+            let name = audited_name(&key);
+            let found = match self.known(&name) {
+                Some(known) => known,
+                None if !self.admit() => Read::Unread,
+                None => {
+                    let bytes = store.read_object(&key, ObjectRead::Whole).await?;
+                    let section = rtdb_fold_core::index::section::Section::decode(&bytes)?;
+                    let holds = section.entries().iter().any(|entry| {
+                        erased.slot(table, rtdb_value::id::Iid(entry.version.iid), rtdb_value::timestamp::Timestamp(entry.version.system_from),
+                            entry.version.ordinal).is_some()
+                    });
+                    self.settle(name, holds, 1).await?
+                }
+            };
+            read = match (read, found) {
+                (Read::Holds, _) | (_, Read::Holds) => Read::Holds,
+                (Read::Unread, _) | (_, Read::Unread) => Read::Unread,
+                _ => Read::Clean,
+            };
+        }
+        Ok(read)
+    }
+
     /// Whether `file` was read whole and holds no version at or below `t_e` of a subject of `table`.
     pub(super) async fn file_clean(&mut self, table: &TableRef, slug: &TableSlug, file: &publication::File) -> Result<bool> {
         Ok(self.data_file(table, slug, file).await? == Read::Clean)
@@ -232,7 +266,7 @@ impl<'a> ErasureAudit<'a> {
     pub(super) async fn audit_erased_content(&self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, content: &mut ContentAudit<'_>) -> Result<EraseAudit> {
         let mut audit = EraseAudit::default();
         let (mut files, mut held, mut bearing) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
-        let (mut replaced, mut leftover) = (BTreeSet::new(), BTreeSet::new());
+        let (mut replaced, mut leftover, mut sectioned) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         let tables = erased.tables();
         let plan = ErasePlan::over(&self.storage);
         let members = plan.members(erased.issuer).await?;
@@ -272,6 +306,9 @@ impl<'a> ErasureAudit<'a> {
                             files.extend(data_key(descriptor, &slug)?);
                         }
                         held.extend(erased.held_artefacts(table, descriptor).await?);
+                        if content.index_sections(self.storage.store().as_ref(), table, descriptor).await? == Read::Holds {
+                            sectioned.insert((table.clone(), descriptor.trie_key().to_owned()));
+                        }
                         if value_bearing(descriptor) {
                             bearing.insert((table.clone(), descriptor.trie_key().to_owned()));
                         }
@@ -281,6 +318,7 @@ impl<'a> ErasureAudit<'a> {
         }
         audit.data_files = files.len();
         audit.held_artefacts = held.len();
+        audit.index_sections = sectioned.len();
         audit.replaced_objects = leftover.len();
         audit.value_bearing_records = bearing.len();
         audit.unfinished = content.unfinished;

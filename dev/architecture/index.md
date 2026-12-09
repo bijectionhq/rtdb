@@ -59,5 +59,8 @@ The writer derives them at apply from the row it writes and the before-image it 
 ## Status
 
 The model and the typed store's ordered indexes are cut over: the logged `table$ix$name` tables, `IndexWrite`, and the `SEEKABLE` marker are gone, and an evolving definition that adds or changes an ordered index is refused until a staged generation backfills it.
-Erasure rewrites of sections with their `PurgeReceipt` surfaces, and the cutover of the SQL side-index plug-ins, follow stages 7 and 8 of the lane plan (`status/ix-model.md`).
+- Erasure (stage 7): `Patcher::patch_file` rewrites every section beside the file it patches without the entries and retractions naming an erased version, in the same patch; the metadata patch's replacement carries the file's whole section set (`LineageSuccessors::follow` takes it), and the replaced section objects are punctured with the file's derived objects.
+  The erase audit counts any section a database still reads that names an erased version (`EraseAudit::index_sections`), and `EraseProgress::Swept.index_sections` sums the rewrites into the purge receipt's `PURGE_SURFACE_INDEX_SECTIONS` line; `PURGE_SURFACE_INDEX_HEAD` dates the head's masking at the erase cut; `PURGE_SURFACE_INDEX_ROUTERS` waits for a vector projection.
+
+The cutover of the SQL side-index plug-ins follows stage 8 of the lane plan (`status/ix-model.md`).
 Until those land, the SQL side indexes keep their per-owner records, and an erased version's entries stay in section objects, masked at every read, until the page patch rewrites them.

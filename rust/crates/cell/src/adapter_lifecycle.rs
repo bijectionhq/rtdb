@@ -30,6 +30,11 @@ pub enum StoreSurface {
     Backups,
     /// Sketch pages and other derived files.
     Derived,
+    /// Index sections beside every file, their summaries included: each the erase reached rewritten without the
+    /// erased versions' entries (wave 46 I8).
+    IndexSections,
+    /// In-memory head index sections: the erase mask hides the erased versions' entries from the erase cut on.
+    IndexHead,
 }
 
 /// What became of one surface's copies.

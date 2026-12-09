@@ -1502,6 +1502,16 @@ enum PurgeSurface {
   PURGE_SURFACE_TARGET = 9;
   PURGE_SURFACE_OUTBOUND_CALL = 10;
   PURGE_SURFACE_CLIENT_DEVICE = 11;
+  // Index sections beside table files at every level, their summaries
+  // included: each holding an entry of an erased version is rewritten without
+  // it, and its replaced copy punctured with the data.
+  PURGE_SURFACE_INDEX_SECTIONS = 12;
+  // In-memory head index sections, which hide an erased version's entries from
+  // the erase cut on.
+  PURGE_SURFACE_INDEX_HEAD = 13;
+  // Retired vector router generations trained on an erased unit. No line is
+  // issued while no index routes vectors.
+  PURGE_SURFACE_INDEX_ROUTERS = 14;
 }
 
 // One surface's line of a purge receipt.

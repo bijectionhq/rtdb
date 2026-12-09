@@ -212,6 +212,7 @@ impl<'a> EraseSwap<'a> {
                     }
                 }
                 outcome.patched += 1;
+                outcome.index_sections += patch.sections;
             }
         }
         for edit in edits.into_values() {

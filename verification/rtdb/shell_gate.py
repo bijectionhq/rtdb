@@ -5174,6 +5174,8 @@ class ShellTests(unittest.TestCase):
              "Replacement { file: replacement }", ("Replacement { file: unfollowed }",)),
             ("a view replaces metadata and run index from each metadata patch without a dropped list",
              "replaced.run_index = patch.file.run_index;", ("replaced.artefacts.clear();",)),
+            ("a view replaces metadata and run index from each metadata patch without a dropped list",
+             "replaced.sections = patch.file.sections;", ("", "replaced.sections.clear();")),
             ("the fresh metadata audit walks every link and checks catalog derived objects over the replaced view",
              drops, ("std::iter::empty()", "file.artefacts.iter()")),
             ("the fresh metadata audit walks every link and checks catalog derived objects over the replaced view",

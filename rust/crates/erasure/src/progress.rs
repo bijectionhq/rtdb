@@ -34,7 +34,9 @@ pub enum EraseProgress {
     /// The pass named `pass` patched `patched` files, punctured `punctured` objects and `sketch_pages` sketch pages of
     /// an erased table, recorded once its swaps landed and whatever its audit then found. Each pass records its own
     /// work under its own name, so the passes of an erase split across attempts add up.
-    Swept { pass: [u8; 16], patched: u64, punctured: u64, sketch_pages: u64 },
+    /// `index_sections` counts the index sections it rewrote without the erased versions' entries; a record written
+    /// before sections were rewritten counts none.
+    Swept { pass: [u8; 16], patched: u64, punctured: u64, sketch_pages: u64, #[serde(default)] index_sections: u64 },
     /// A pass whose audit passed settled the erase's store surfaces by `at_micros`, the upper bound of a
     /// keeper-witnessed time read after the audit; `None` where no witness answered.
     Settled { at_micros: Option<i64> },
@@ -58,6 +60,8 @@ pub struct EraseEvidence {
     pub patched: u64,
     pub punctured: u64,
     pub sketch_pages: u64,
+    /// The index sections rewritten, summed over every pass.
+    pub index_sections: u64,
     /// The latest keeper-witnessed time by which a pass whose audit passed settled the erase, where one was witnessed.
     pub settled: Option<i64>,
     /// The puncture landings recorded without a keeper witness, and those a later witness judged.
@@ -210,7 +214,8 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::Audited { object } => { out.audited.insert(object); }
                 EraseProgress::Landed { landing } => { out.landed.insert(landing); }
                 EraseProgress::Judged { landing } => { out.judged.insert(landing); }
-                EraseProgress::Swept { pass: _, patched, punctured, sketch_pages } => {
+                EraseProgress::Swept { pass: _, patched, punctured, sketch_pages, index_sections } => {
+                    out.index_sections = out.index_sections.saturating_add(index_sections);
                     // Each pass names its own record, and a pass that writes it again writes the same unit, so every
                     // record read is one pass's distinct work.
                     out.patched = out.patched.saturating_add(patched);

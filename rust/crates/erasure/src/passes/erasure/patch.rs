@@ -15,6 +15,7 @@ use rtdb_unit_store::page_view::PatchPage;
 use rtdb_unit_store::{keyrings::Successor, unit::UnitHeader};
 use {rtdb_value::{error::Result, id::{StatsSeed, TableRef}, timestamp::Timestamp, value::Value}, rtdb_budget::kernel::UnitSeal};
 use serde::{Deserialize, Serialize};
+use sha2::Digest as _;
 use uuid::Uuid;
 
 use super::{ErasureIncident, corrupt, sealed_object, swap::successors_over, unsealed};
@@ -145,8 +146,10 @@ pub(super) struct WrittenPatch {
     /// The metadata object the metadata patch `record` replaces, and the successors its first page held when read.
     pub(super) metadata: (ObjectKey, UnitSeal, BTreeSet<Successor>),
     pub(super) record: ObjectKey,
-    /// The file's derived files, built over the rows its patches erase.
+    /// The file's derived files, built over the rows its patches erase, and each index section it rewrote.
     pub(super) derived: Vec<(ObjectKey, UnitSeal)>,
+    /// How many of the file's index sections it rewrote without the erased versions' entries.
+    pub(super) sections: usize,
 }
 
 pub(super) struct Patcher<'a> {
@@ -209,6 +212,40 @@ impl<'a> Patcher<'a> {
                 pages.push(PatchedLeaf { object, seal, page, over, patch: patch.clone(), patch_page });
             }
         }
+        // Every index section beside the file is rewritten without the entries and retractions naming an erased version
+        // (wave 46 I8: a retraction's key discloses the version's content), in this patch, so the replacement carries
+        // the file's whole section set and the punctures take the sections it replaces with the data.
+        let mut sections = Vec::with_capacity(site.descriptor.sections.len());
+        let mut replaced_sections = Vec::new();
+        for held in &site.descriptor.sections {
+            let (key, seal, _) = sealed_object(held.object.as_ref())?.ok_or_else(|| corrupt("a patched file's index section is unsealed"))?;
+            let bytes = store.read_object(&key, ObjectRead::Whole).await?;
+            let expected = held.object.as_ref().and_then(|object| object.sha256.as_deref());
+            if expected != Some(<[u8; 32]>::from(sha2::Sha256::digest(&bytes)).as_slice()) {
+                return Err(corrupt(format!("An index section of {} does not match its digest", site.table)));
+            }
+            let section = rtdb_fold_core::index::section::Section::decode(&bytes)?;
+            let kept = section.retaining(|entry| {
+                subjects.slot(site.table, rtdb_value::id::Iid(entry.version.iid), Timestamp(entry.version.system_from), entry.version.ordinal).is_none()
+            });
+            if kept.entries().len() == section.entries().len() {
+                sections.push(held.clone());
+                continue;
+            }
+            let name = PhysicalObjectName { database_id: Uuid::new_v4(), sequence: 0 };
+            let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, ObjectForm::Opaque, Bytes::from(kept.encode())).await?;
+            sections.push(publication::IndexSection {
+                object: Some(publication::PhysicalObject {
+                    sealed: rtdb_fold_persisted::catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
+                    name: Some(name.history_name().into()),
+                    sha256: Some(stored.sha256.to_vec()),
+                    length: Some(stored.length),
+                    version: None,
+                }),
+                ..held.clone()
+            });
+            replaced_sections.push((key, seal));
+        }
         let rebuilt = patch_metadata(metadata_bytes, site.trie.run_index.as_ref(), &blocks, memory)?;
         let name = PhysicalObjectName { database_id: Uuid::new_v4(), sequence: 0 };
         let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, ObjectForm::Opaque, Bytes::from(rebuilt.bytes)).await?;
@@ -221,16 +258,19 @@ impl<'a> Patcher<'a> {
                 version: None,
             }),
             run_index: rebuilt.run_index.map(Into::into),
+            sections,
             ..publication::File::default()
         };
         let record = Replacement { file: replacement }.encode()?;
         let record_key = patch_key(self.storage.domain_name(), issuer, position, PatchKind::Metadata)?;
         erase_ledger::put_unit(sealing, record_key.clone(), Bytes::from(record)).await?;
-        let derived = derived_objects(site.descriptor, self.storage.incidents())?.into_iter().filter(|(object, _)| object != site.metadata).collect();
+        let rewritten = replaced_sections.len();
+        let derived = derived_objects(site.descriptor, self.storage.incidents())?.into_iter().filter(|(object, _)| object != site.metadata)
+            .chain(replaced_sections).collect();
         let metadata_seal = sealed_object(site.descriptor.metadata.as_ref())?.map(|(_, seal, _)| seal)
             .ok_or_else(|| corrupt("a patched file has no sealed metadata object"))?;
         let over = successors_over(self.storage.units(), site.metadata, metadata_seal, 0, site.follows).await?;
-        Ok(WrittenPatch { pages, metadata: (site.metadata.clone(), metadata_seal, over), record: record_key, derived })
+        Ok(WrittenPatch { pages, metadata: (site.metadata.clone(), metadata_seal, over), record: record_key, derived, sections: rewritten })
     }
 }
 

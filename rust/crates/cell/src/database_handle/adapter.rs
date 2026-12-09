@@ -235,6 +235,10 @@ fn purge_evidence(evidence: &rtdb_erasure::progress::EraseEvidence, reach: &Purg
         // the objects.
         line(StoreSurface::Backups, objects_done.then_some(SurfaceState::Punctured), reach.backups, 0, settled),
         line(StoreSurface::Derived, Some(SurfaceState::Deleted), evidence.sketch_pages, 0, settled),
+        // The page patch rewrites each index section an erased version's entries reached, its replaced copy punctured
+        // with the data; the head's sections hide them under the erase mask from the erase cut, which the log line dates.
+        line(StoreSurface::IndexSections, Some(SurfaceState::Deleted), evidence.index_sections, 0, settled),
+        line(StoreSurface::IndexHead, Some(SurfaceState::Deleted), 0, 0, Some(reach.observed)),
     ];
     // The key posture binds both regions: the serving region's landings and their judgement, and the keyring set
     // whose recovery-region copies the job found holding the punctures.

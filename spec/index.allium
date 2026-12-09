@@ -122,12 +122,18 @@ rule EraseLogically {
 rule PurgeIndexSurfaces {
     -- I8: the physical purge rewrites every segment section holding an erased version or its retraction, releases the
     -- head section's, and retires a vector router trained on an erased unit; the receipt lists each index surface.
+    -- Stage 7: the erasure page patch rewrites each section beside the file it patches in the same patch, so the
+    -- metadata patch carries the file's whole section set and the punctures take each replaced section with the data;
+    -- the erase audit fails while a section a database reads still names an erased version. The receipt carries
+    -- PURGE_SURFACE_INDEX_SECTIONS (sections rewritten) and PURGE_SURFACE_INDEX_HEAD (masked from the erase cut);
+    -- PURGE_SURFACE_INDEX_ROUTERS is issued once an index routes vectors.
     when: PurgeReceiptIssued(state, lines)
 
     ensures:
         lines.any(l => l.surface = "index_sections")
         lines.any(l => l.surface = "index_head")
         state.projection.vector implies lines.any(l => l.surface = "index_routers")
+        not state.projection.vector implies not lines.any(l => l.surface = "index_routers")
 }
 
 rule StageIndex {
