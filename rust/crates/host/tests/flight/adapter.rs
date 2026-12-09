@@ -420,6 +420,204 @@ async fn adapter_unhold_releases_only_the_callers_pin_and_a_second_release_succe
     running.stop().await;
 }
 
+/// A pool's lifecycle served through a real [`LifecycleDesk`](rtdb_cell::lifecycle::desk::LifecycleDesk) of the cell
+/// `c` over in-memory control records, whose pool `p` is the act dispatcher below.
+mod pool_desk {
+    use std::sync::{Arc, Mutex};
+
+    use rtdb_cell::lifecycle::desk::{
+        AccessAuthorizer, ActDispatcher, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleVerb,
+    };
+    use rtdb_cell::records::{ControlRecords, HistoryPolicy, LifecycleOutcome, RouteClaim};
+    use rtdb_cell::DatabaseName;
+    use rtdb_cell_api::lifecycle::PoolLifecycle;
+    use rtdb_store::register::{Cell, Pool, RegisterStore};
+    use rtdb_value::error::Result;
+
+    /// The cell's admission records who asked each lifecycle verb, and admits it.
+    #[derive(Debug, Default)]
+    pub struct RecordedAccess(pub Mutex<Vec<(String, String, LifecycleVerb)>>);
+
+    #[async_trait::async_trait]
+    impl AccessAuthorizer for RecordedAccess {
+        async fn admits(&self, principal: &str, name: &DatabaseName, verb: LifecycleVerb) -> Result<bool> {
+            self.0.lock().unwrap().push((principal.to_owned(), name.as_str().to_owned(), verb));
+            Ok(true)
+        }
+    }
+
+    /// The pool `p` as the desk dispatches to it: a create binds its name and is born sealed, a drop ends the database,
+    /// and the fork-time read answers a fixed window.
+    pub struct AnsweringPool {
+        records: ControlRecords,
+        pub acts: Mutex<Vec<LifecycleAct>>,
+    }
+
+    #[async_trait::async_trait]
+    impl ActDispatcher for AnsweringPool {
+        async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+            self.acts.lock().unwrap().push(act.clone());
+            match act {
+                LifecycleAct::Create { name, db, .. } => {
+                    self.records.bind_name(&Cell::new("c"), pool, name.as_str(), db, RouteClaim::Claim).await?;
+                    Ok(LifecycleOutcome::Created { database: db, writer_epoch: 1, pool: pool.clone(), birth_bytes: created_birth(db.0) })
+                }
+                LifecycleAct::Drop { db, .. } => Ok(LifecycleOutcome::Dropped { database: db, end_position: 4 }),
+                other => panic!("unexpected act: {other:?}"),
+            }
+        }
+
+        async fn read(&self, _: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+            match read {
+                LifecycleRead::ForkTime => Ok(LifecycleReadAnswer::ForkTime { lo_micros: 1_000, hi_micros: 2_000 }),
+                other => panic!("unexpected read: {other:?}"),
+            }
+        }
+    }
+
+    /// The pool's lifecycle over a real desk, with the access record and the pool it dispatches to.
+    pub fn lifecycle() -> (Arc<PoolLifecycle>, Arc<RecordedAccess>, Arc<AnsweringPool>) {
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let access = Arc::new(RecordedAccess::default());
+        let pool = Arc::new(AnsweringPool { records: records.clone(), acts: Mutex::default() });
+        let desk = Arc::new(LifecycleDesk::new(
+            Cell::new("c"), records, HistoryPolicy::default(), 60_000, access.clone(), pool.clone(),
+        ));
+        (Arc::new(PoolLifecycle::new(desk, Pool::new("p"), rtdb_effects::system::wall())), access, pool)
+    }
+
+    /// The sealed birth of `database`, created at writer epoch 1 in the pool `p` of the cell `c`.
+    fn created_birth(database: uuid::Uuid) -> Vec<u8> {
+        use logkeeper_contract::{BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PoolId, Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root};
+        use rtdb_history::lineage::Birth;
+        use rtdb_value::coord::WriterEpoch;
+        use rtdb_log::{frame_header::{FrameHeader, FrameOpening}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
+        let signer = Signer::from_seed(&[7; 32]);
+        let db = DbId(u128::from_be_bytes(*database.as_bytes()));
+        let members = (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("zone-{id}")).unwrap() }).collect();
+        let genesis = SegmentGenesis {
+            format: LOG_FORMAT,
+            db: DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db },
+            feed_key: FeedKey::for_database(db),
+            writer: [1; 32],
+            writer_node: NodeId(1),
+            segment_key: signer.public_key(),
+            base: Lsn(1),
+            predecessor: Predecessor::Empty,
+            members,
+            masking_base: Lsn(0),
+            nonce: 1,
+        };
+        let opening = FrameOpening {
+            header: FrameHeader::Genesis {
+                coordinates: Default::default(),
+                digest: [3; 32],
+                birth: Birth::Created { database: database.into(), writer_epoch: WriterEpoch(1) },
+            },
+            record_leaf: [5; 32],
+        };
+        let root = plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
+        let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1));
+        let birth = SealedBirth::from_batch(SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, vec![opening]).unwrap()).unwrap();
+        birth.encode().unwrap()
+    }
+}
+
+#[derive(Debug)]
+struct Administrators;
+
+impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal> for Administrators {
+    fn authorize(&self, principal: &rtdb_auth::Principal, action: rtdb_native_api::deployment::DeploymentAdminAction<'_>) -> rtdb_value::error::Result<()> {
+        assert_eq!(principal.user_id(), Some("xtdb"));
+        assert!(matches!(action,
+            rtdb_native_api::deployment::DeploymentAdminAction::Create { deployment: "ledger" } | rtdb_native_api::deployment::DeploymentAdminAction::Delete { deployment: "ledger" }));
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn deployments_are_administered_through_a_real_lifecycle_desk_over_the_admin_grpc_service_and_not_on_flight_sql() {
+    use rtdb_adapter_api::AdminClient;
+    use rtdb_cell::lifecycle::desk::{LifecycleAct, LifecycleVerb};
+    use rtdb_cell_api::AdminRoutes;
+
+    let (lifecycle, access, pool) = pool_desk::lifecycle();
+    let admin_routes = AdminRoutes { lifecycle: Some(lifecycle), authority: Some(Arc::new(Administrators)) };
+    let running = Running::start_with_grpc(
+        Some("secret"), FlightTransport::default(), FlightPorts::default(),
+        Grpc { admin: Some(admin_routes), ..Grpc::default() }, &["tenant"],
+    ).await;
+    let cell = Cell::connect(&running.server, Some("xtdb:secret")).await;
+    let channel = Channel::from_shared(format!("http://{}", running.server.address())).unwrap().connect().await.unwrap();
+    let mut client = AdminClient::new(channel);
+
+    let create = admin::CreateDeploymentRequest { deployment: "ledger".into(), database_id: Some(TENANT.to_wire().to_vec()) };
+    let created = client.create_deployment(cell.request(create.clone())).await.unwrap().into_inner();
+    assert_eq!(created, admin::Deployment {
+        deployment: "ledger".into(), basis: None, database_id: TENANT.to_wire().to_vec(),
+        scope: Some(admin::ServingScope {
+            r#ref: Some(admin::ScopeRef { database_id: TENANT.to_wire().to_vec(), writer_epoch: 1 }),
+            pool: "p".into(), cell: "c".into(),
+        }),
+    });
+    let deleted = client.delete_deployment(cell.request(admin::DeleteDeploymentRequest { deployment: "ledger".into() }))
+        .await.unwrap().into_inner();
+    let bound = i64::try_from(rtdb_cell::records::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
+    assert_eq!(deleted.unreadable_by_micros, 1_000 + bound, "the erasure deadline is the fork-time floor plus the legal bound");
+    let proof = proto::Dropped::decode(deleted.proof.as_slice()).unwrap();
+    assert_eq!((proof.database_id, proof.unreadable_by_micros), (TENANT.to_wire(), deleted.unreadable_by_micros));
+    let acts = pool.acts.lock().unwrap().clone();
+    assert!(matches!(acts.as_slice(), [LifecycleAct::Create { .. }, LifecycleAct::Drop { .. }]), "{acts:?}");
+    let asked: Vec<_> = access.0.lock().unwrap().iter().map(|(principal, name, verb)| (principal.clone(), name.clone(), *verb)).collect();
+    assert!(asked.contains(&("deployment".into(), "ledger".into(), LifecycleVerb::Create)), "{asked:?}");
+    assert!(asked.contains(&("deployment".into(), "ledger".into(), LifecycleVerb::Drop)), "{asked:?}");
+
+    let nil = admin::CreateDeploymentRequest { database_id: Some(vec![0; 16]), ..create.clone() };
+    assert_eq!(client.create_deployment(cell.request(nil)).await.unwrap_err().code(), Code::InvalidArgument);
+    let anonymous = Cell::connect(&running.server, None).await;
+    assert_eq!(client.create_deployment(anonymous.request(create.clone())).await.unwrap_err().code(), Code::Unauthenticated);
+
+    let mut flight = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+    let refused = flight.action("rtdb.admin.v1.CreateDeployment", create.encode_to_vec().into()).await.unwrap_err();
+    assert_eq!(refused.code(), Code::Unimplemented);
+    assert_eq!(pool.acts.lock().unwrap().len(), 2, "no refused call reached the pool");
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_cell_create_reaches_a_real_lifecycle_desk_under_the_callers_principal() {
+    use rtdb_cell::lifecycle::desk::{LifecycleAct, LifecycleVerb};
+
+    let (lifecycle, access, pool) = pool_desk::lifecycle();
+    let running = Running::start_with_grpc(
+        Some("secret"),
+        FlightTransport::default(),
+        FlightPorts::default(),
+        Grpc { cell: Some(CellRoutes { lifecycle: Some(lifecycle), heads: None }), ..Grpc::default() },
+        &["tenant"],
+    )
+    .await;
+    let mut client = Cell::connect(&running.server, Some("xtdb:secret")).await;
+    let create = proto::CreateRequest { name: "ledger".into(), retry_key: vec![7; 16].into(), database_id: TENANT.to_wire(), ..Default::default() };
+    let request = client.request(create.clone());
+    let outcome = client.client.create(request).await.unwrap().into_inner().outcome.unwrap();
+    let proto::create_reply::Outcome::Created(created) = outcome.clone() else { panic!("expected Created: {outcome:?}") };
+    assert_eq!(created.database_id, TENANT.to_wire());
+    assert_eq!(created.scope, Some(proto::ServingScope::placed(proto::ScopeRef { database_id: TENANT.to_wire(), writer_epoch: 1 }, "p", "c")));
+    assert!(created.birth.is_some(), "the create answers its sealed birth");
+    assert_eq!(*access.0.lock().unwrap(), [("xtdb".to_owned(), "ledger".to_owned(), LifecycleVerb::Create)]);
+
+    let replayed = client.client.create(client.request(create.clone())).await.unwrap().into_inner().outcome.unwrap();
+    assert_eq!(replayed, proto::create_reply::Outcome::Created(created), "a retried create replays its receipt");
+    assert!(matches!(pool.acts.lock().unwrap().as_slice(), [LifecycleAct::Create { .. }]), "the replay dispatches nothing");
+
+    let mut anonymous = Cell::connect(&running.server, None).await;
+    let refused = anonymous.client.create(anonymous.request(create)).await.unwrap_err();
+    assert_eq!(refused.code(), Code::Unauthenticated, "the lifecycle requires a named principal");
+    assert_eq!(pool.acts.lock().unwrap().len(), 1);
+    running.stop().await;
+}
+
 #[tokio::test]
 async fn deployment_administration_without_a_grant_is_unimplemented_and_is_not_served_on_flight_sql() {
     use rtdb_adapter_api::AdminClient;
