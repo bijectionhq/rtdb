@@ -8,7 +8,13 @@ use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_format::basis::encode_tx_basis;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_plan::AccessMode;
-use rtdb_session::session::{AccessSettings, OptionUpdate, ReadOnlySettings, ReadWriteSettings, Session, TransactionSettings, TransactionStatus};
+use rtdb_columnar::read_value;
+use rtdb_format::basis::decode_tx_basis;
+use rtdb_observe::{ExecutionError, ExecutionObserver, ExecutionTimer};
+use rtdb_query::QueryCursor;
+use rtdb_session::session::{AccessSettings, AutonomousTxOptions, CommitMode, LastSubmittedTx, OptionUpdate, ReadOnlySettings, ReadWriteSettings, Session, TransactionSettings, TransactionStatus};
+use rtdb_tx::SqlArguments;
+use rtdb_value::{instant_text::Instant, logical::{LogicalType, ScalarType}, value::Value};
 use rtdb_session::node_runtime::NodeServices;
 use rtdb_tx::TxOp;
 use rtdb_tx::transaction_api::TransactionAuthorization;
@@ -226,6 +232,330 @@ async fn a_failed_transaction_releases_its_buffered_writes_and_refuses_new_chara
     assert_eq!(refused.code, CHARACTERISTICS_FIXED.name);
     state.rollback_tx().unwrap();
     assert_eq!(state.status(), TransactionStatus::Idle);
+    drop(session);
+    placed.stop().await;
+}
+
+#[derive(Default)]
+struct Metrics { durations: parking_lot::Mutex<Vec<ExecutionTimer>>, errors: parking_lot::Mutex<Vec<ExecutionError>> }
+impl ExecutionObserver for Metrics {
+    fn record_duration(&self, timer: ExecutionTimer, _: std::time::Duration) { self.durations.lock().push(timer); }
+    fn record_error(&self, error: ExecutionError) { self.errors.lock().push(error); }
+}
+
+impl Metrics {
+    fn transactions(&self) -> Vec<ExecutionTimer> {
+        self.durations.lock().iter().copied()
+            .filter(|timer| matches!(timer, ExecutionTimer::TxSubmit | ExecutionTimer::TxAwait | ExecutionTimer::TxExecute)).collect()
+    }
+    fn transaction_errors(&self) -> usize { self.errors.lock().iter().filter(|error| **error == ExecutionError::Transaction).count() }
+}
+
+/// Holds all but `headroom` bytes of `memory`, so that a session's next larger charge is refused.
+fn squeeze(memory: &Arc<rtdb_budget::memory::MemoryBudget>, headroom: usize) -> Arc<rtdb_budget::memory::MemoryReservation> {
+    memory.reserve(memory.limit_bytes() - memory.used_bytes() - headroom).unwrap()
+}
+
+fn refused() -> TxOp { TxOp::sql("ASSERT FALSE".into(), None) }
+
+async fn ids(session: &mut Session, table: &str) -> Vec<Value> {
+    let mut cursor: QueryCursor = session.query_sql(&format!("SELECT _id FROM {table} ORDER BY _id"), vec![]).await.unwrap();
+    let mut ids = Vec::new();
+    while let Some(batch) = cursor.next_batch().await.unwrap() {
+        let batch = batch.as_record_batch();
+        for row in 0..batch.num_rows() { ids.push(read_value(batch.schema().field(0), batch.column(0).as_ref(), row).unwrap()); }
+    }
+    ids
+}
+
+#[tokio::test]
+async fn the_inspection_basis_of_a_declared_read_only_transaction_is_fresh_until_its_first_read_pins_it() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    state.submit_tx(vec![insert()], AutonomousTxOptions::default()).await.unwrap();
+    state.begin_with(read_only()).unwrap();
+    let first = state.inspection_basis().unwrap();
+    assert_eq!(state.status(), TransactionStatus::Pending);
+    assert_ne!(state.inspection_basis().unwrap(), first);
+    let pinned = state.read_basis().await.unwrap();
+    assert_eq!(state.inspection_basis().unwrap(), pinned);
+    assert_eq!(state.status(), TransactionStatus::Reading);
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn transaction_metrics_distinguish_asynchronous_submission_execution_and_abort() {
+    let metrics = Arc::new(Metrics::default());
+    let placed = Placed::start(NodeServices { execution_observer: Some(metrics.clone()), ..local() }).await;
+    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
+    let state = session.state_mut();
+    state.submit_tx(vec![insert()], AutonomousTxOptions::default()).await.unwrap();
+    assert_eq!(metrics.transactions(), [ExecutionTimer::TxSubmit]);
+    assert!(!state.execute_tx(vec![refused()], AutonomousTxOptions::default()).await.unwrap().committed());
+    assert_eq!(metrics.transactions(), [ExecutionTimer::TxSubmit, ExecutionTimer::TxExecute]);
+    assert_eq!(metrics.transaction_errors(), 1);
+    state.begin().unwrap();
+    state.execute_operation(insert()).await.unwrap();
+    state.rollback_tx().unwrap();
+    assert_eq!(metrics.transactions().len(), 2);
+    assert_eq!(metrics.transaction_errors(), 1);
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn preparation_and_unchecked_reads_leave_an_undeclared_transaction_unpinned() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    state.begin().unwrap();
+    let prepared = state.prepare_basis().await.unwrap();
+    assert_eq!(state.status(), TransactionStatus::Pending);
+    let unchecked = state.unchecked_read_basis().await.unwrap();
+    assert_ne!(prepared, unchecked);
+    assert_eq!(state.status(), TransactionStatus::Pending);
+    state.execute_operation(insert()).await.unwrap();
+    assert_eq!(state.status(), TransactionStatus::Writing);
+    assert!(state.unchecked_read_basis().await.is_ok());
+    assert!(state.read_basis().await.is_ok());
+    state.rollback_tx().unwrap();
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn unchecked_reads_pin_a_declared_read_only_transaction_but_preparation_does_not() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    state.begin_with(read_only()).unwrap();
+    state.prepare_basis().await.unwrap();
+    assert_eq!(state.status(), TransactionStatus::Pending);
+    let first = state.unchecked_read_basis().await.unwrap();
+    assert_eq!(state.status(), TransactionStatus::Reading);
+    placed.clock.advance(std::time::Duration::from_secs(1));
+    assert_eq!(state.unchecked_read_basis().await.unwrap(), first);
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn an_autonomous_transaction_writes_its_target_database_and_keeps_the_session_database() {
+    let (placed, mut session) = opened().await;
+    placed.attach("other").await;
+    let state = session.state_mut();
+    let tx = state.submit_tx(vec![insert()], AutonomousTxOptions { database: Some("other".into()), ..Default::default() }).await.unwrap();
+    assert_eq!(state.database(), "xtdb");
+    let basis = decode_tx_basis(state.effective_await_token().unwrap()).unwrap();
+    assert_eq!(basis.databases, BTreeMap::from([("other".into(), vec![tx.tx_id])]));
+    assert!(ids(&mut session, "docs").await.is_empty());
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn autonomous_execution_returns_an_abort_and_is_refused_inside_an_open_transaction() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    let result = state.execute_tx(vec![refused()], AutonomousTxOptions::default()).await.unwrap();
+    assert!(!result.committed());
+    assert!(result.error().is_some());
+    state.begin().unwrap();
+    assert_eq!(state.submit_tx(vec![insert()], AutonomousTxOptions::default()).await.unwrap_err().code, "rtdb.session/tx-already-in-progress");
+    state.rollback_tx().unwrap();
+    assert!(ids(&mut session, "docs").await.is_empty());
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn manual_mode_pins_each_transaction_at_its_first_read_while_autocommit_reads_are_fresh() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    state.set_auto_commit(false).await.unwrap();
+    assert_eq!(state.status(), TransactionStatus::Idle);
+    let first = state.read_basis().await.unwrap();
+    placed.clock.advance(std::time::Duration::from_secs(1));
+    assert_eq!(state.read_basis().await.unwrap(), first);
+    state.rollback().unwrap();
+    state.set_auto_commit(true).await.unwrap();
+    let second = state.read_basis().await.unwrap();
+    placed.clock.advance(std::time::Duration::from_secs(1));
+    assert_ne!(state.read_basis().await.unwrap(), second);
+    assert_eq!(state.status(), TransactionStatus::Idle);
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn an_explicit_begin_buffers_its_writes_until_commit_even_in_autocommit() {
+    let (placed, mut session) = opened().await;
+    session.state_mut().begin().unwrap();
+    session.state_mut().execute_operation(insert()).await.unwrap();
+    assert!(session.state().auto_commit());
+    assert!(session.state().last_submitted().is_none());
+    session.state_mut().commit_tx(None).await.unwrap();
+    assert!(matches!(session.state().last_submitted(), Some(LastSubmittedTx::Executed(result)) if result.committed()));
+    assert_eq!(ids(&mut session, "docs").await, [Value::I64(1)]);
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn an_empty_read_write_commit_submits_but_undeclared_and_read_only_commits_do_not() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    state.begin().unwrap();
+    state.commit_tx(None).await.unwrap();
+    state.begin_with(read_only()).unwrap();
+    state.read_basis().await.unwrap();
+    state.commit_tx(None).await.unwrap();
+    assert!(state.last_submitted().is_none());
+    state.begin_with(read_write()).unwrap();
+    state.commit_tx(None).await.unwrap();
+    assert!(matches!(state.last_submitted(), Some(LastSubmittedTx::Executed(result)) if result.committed()));
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn consecutive_sql_argument_batches_commit_every_row_and_an_empty_batch_writes_none() {
+    let (placed, mut session) = opened().await;
+    let memory = Arc::clone(placed.node.memory());
+    let sql = "INSERT INTO foo (_id) VALUES (?)".to_owned();
+    session.state_mut().begin().unwrap();
+    for value in [1, 2] {
+        let arguments = SqlArguments::from_rows(vec![vec![Value::I64(value)]], &memory).unwrap();
+        session.state_mut().execute_operation(TxOp::sql(sql.clone(), Some(arguments))).await.unwrap();
+    }
+    session.state_mut().execute_operation(TxOp::sql("INSERT INTO foo (_id) VALUES (3)".into(), None)).await.unwrap();
+    let empty = SqlArguments::new(vec![LogicalType::Scalar(ScalarType::I64)], vec![], &memory).unwrap();
+    session.state_mut().execute_operation(TxOp::sql(sql, Some(empty))).await.unwrap();
+    session.state_mut().commit_tx(None).await.unwrap();
+    assert_eq!(ids(&mut session, "foo").await, [Value::I64(1), Value::I64(2), Value::I64(3)]);
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn awaited_writes_merge_await_tokens_across_database_changes() {
+    let (placed, mut session) = opened().await;
+    placed.attach("other").await;
+    let state = session.state_mut();
+    state.execute_operation(insert()).await.unwrap();
+    let first = state.last_submitted().unwrap().tx_id();
+    state.set_database("other").unwrap();
+    state.execute_operation(insert()).await.unwrap();
+    let second = state.last_submitted().unwrap().tx_id();
+    let token = decode_tx_basis(state.effective_await_token().unwrap()).unwrap();
+    assert_eq!(token.databases, BTreeMap::from([("xtdb".into(), vec![first]), ("other".into(), vec![second])]));
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn a_commit_mode_override_selects_submission_or_execution() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    let asynchronous = TransactionSettings { access: Some(AccessSettings::ReadWrite(ReadWriteSettings { asynchronous: OptionUpdate::Set(true), ..Default::default() })), ..Default::default() };
+    state.begin_with(asynchronous.clone()).unwrap();
+    state.execute_operation(insert()).await.unwrap();
+    state.commit_tx(Some(CommitMode::Sync)).await.unwrap();
+    assert!(matches!(state.last_submitted(), Some(LastSubmittedTx::Executed(_))));
+    state.begin_with(asynchronous).unwrap();
+    state.commit_tx(None).await.unwrap();
+    assert!(matches!(state.last_submitted(), Some(LastSubmittedTx::Submitted(_))));
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn an_over_budget_parameter_update_is_refused_and_leaves_the_parameter_and_charge() {
+    let (placed, mut session) = opened().await;
+    let memory = Arc::clone(placed.node.memory());
+    let state = session.state_mut();
+    state.set_parameter("application_name", Some("client".into())).unwrap();
+    let retained = memory.used_bytes();
+    let held = squeeze(&memory, 16 << 10);
+    assert!(state.set_parameter("application_name", Some("x".repeat(64 << 10))).is_err());
+    assert_eq!(state.parameter("application_name"), Some("client"));
+    drop(held);
+    assert_eq!(memory.used_bytes(), retained);
+    state.reset().unwrap();
+    assert_eq!(state.application_name(), "client");
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn buffered_sql_holds_its_charge_until_rollback_or_commit_and_an_over_budget_statement_is_refused() {
+    let (placed, mut session) = opened().await;
+    let memory = Arc::clone(placed.node.memory());
+    let state = session.state_mut();
+    state.set_auto_commit(false).await.unwrap();
+    let baseline = memory.used_bytes();
+    state.execute_operation(TxOp::sql(format!("INSERT INTO docs (_id, value) VALUES (1, '{}')", "x".repeat(64 << 10)), None)).await.unwrap();
+    assert!(memory.used_bytes() >= baseline + (64 << 10));
+    let held = squeeze(&memory, 16 << 10);
+    let oversized = TxOp::sql(format!("INSERT INTO docs (_id, value) VALUES (2, '{}')", "x".repeat(64 << 10)), None);
+    assert!(state.execute_operation(oversized).await.is_err());
+    drop(held);
+    state.rollback_tx().unwrap();
+    assert!(memory.used_bytes() < baseline + (64 << 10));
+    state.execute_operation(insert()).await.unwrap();
+    state.commit_tx(None).await.unwrap();
+    assert!(state.effective_await_token().is_some());
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn a_pinned_read_basis_and_its_transaction_token_release_their_charge_on_rollback() {
+    let (placed, mut session) = opened().await;
+    let memory = Arc::clone(placed.node.memory());
+    let state = session.state_mut();
+    let baseline = memory.used_bytes();
+    let snapshot = "rtdb-snapshot:".to_owned() + &"0".repeat(64 << 10);
+    state.begin_with(TransactionSettings { access: Some(AccessSettings::ReadOnly(ReadOnlySettings {
+        snapshot_token: OptionUpdate::Set(snapshot), ..Default::default()
+    })), ..Default::default() }).unwrap();
+    assert!(memory.used_bytes() >= baseline + (64 << 10));
+    state.rollback_tx().unwrap();
+    assert!(memory.used_bytes() < baseline + (64 << 10));
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn a_pinned_clock_keeps_its_sub_microsecond_reading_and_an_explicit_system_time_commits_at_microseconds() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    let clock = Instant::new(1, 999).unwrap();
+    state.begin_with(TransactionSettings { access: Some(AccessSettings::ReadOnly(ReadOnlySettings { clock_time: OptionUpdate::Set(clock), ..Default::default() })), ..Default::default() }).unwrap();
+    let basis = state.read_basis().await.unwrap();
+    assert_eq!(basis.current_time, clock);
+    placed.clock.advance(std::time::Duration::from_secs(1));
+    assert_eq!(state.read_basis().await.unwrap(), basis);
+    state.rollback_tx().unwrap();
+    let system_time = Timestamp(60_000_000);
+    let result = state.execute_tx(vec![insert()], AutonomousTxOptions { system_time: Some(system_time), ..Default::default() }).await.unwrap();
+    assert!(result.committed());
+    assert_eq!(result.tx_key().system_time, system_time);
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn autocommit_reads_take_a_fresh_clock_reading_while_a_read_only_transaction_keeps_its_pinned_one() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    let fresh = state.read_basis().await.unwrap().current_time;
+    assert_ne!(state.read_basis().await.unwrap().current_time, fresh);
+    state.begin_with(read_only()).unwrap();
+    let pinned = state.read_basis().await.unwrap();
+    placed.clock.advance(std::time::Duration::from_secs(1));
+    assert_eq!(state.read_basis().await.unwrap(), pinned);
+    state.rollback_tx().unwrap();
+    assert_ne!(state.read_basis().await.unwrap().current_time, pinned.current_time);
     drop(session);
     placed.stop().await;
 }
