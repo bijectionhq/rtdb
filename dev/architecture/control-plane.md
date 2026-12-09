@@ -70,6 +70,20 @@ A client re-pins through `rtdb.cell.v1` `Cell.Route`, which any node of any pool
 A capability of any pool of the cell reads it under Read on the database's birth key, a configured principal under Read on its name.
 The surfaces render it typed: `rtdb.data.v1` `Refusal.moved`, `rtdb.error.v1` `ERROR_KIND_ROUTE_MOVED` with `RouteRefusal.moved` (gRPC `NOT_FOUND`, also Flight SQL), and pgwire SQLSTATE `08004` with the pool and generation in ErrorResponse fields `j` and `k`.
 
+### The route journal and feed
+
+Every change of the route register is one entry of the cell's route journal (`rtdb_cell::records` `RouteEntry`, register family `route-journal`, wave 46 R14), at the position after the journal's newest, and the register is written only by settling entries in position order (`ControlRecords::transit_route`).
+The store has single-key CAS, so the entry is the commit point and the route slot its projection:
+- a writer settles the tip, decides its step against the route as it then stands, and creates its entry at tip + 1, so no entry is ever skipped and each is decided against every entry below it;
+- an entry names the exact slot state it applies over (`RoutePrior`): a route state carries the position that wrote it, and a claim first leaves a vacancy with a fresh nonce, so settling is idempotent and a late settler never applies an entry over a later state;
+- a route record (`RouteRecord`, route family format 3) names its database, pool, claim incarnation, generation and position; the old `claimant` is gone.
+A claim journals `Claimed` (generation 1), a pool move or operator re-route `Moved` (the next generation), and disposal's forget `Gone`; a rebind of a name to another database and a declared loss's succession journal the old database's `Gone` and the new one's `Claimed`.
+A dropped database's route stays until its disposal forgets it, so the journal's `Gone` comes at disposal, not at the drop.
+The journal keeps its newest 2^20 entries: each append raises the bounds' floor towards that window (`route-journal-bounds`) before it deletes at most four entries below it, and raises the bounds' `through`, a lower bound of the tip from which the tip is found by listing.
+`rtdb.cell.v1` `RouteChanges(after, limit)` pages the journal after an exclusive cursor: consecutive positions, `RouteCursorExpired { floor }` below the floor, `InvalidRequest` past the tip.
+`RouteSnapshot` pages the route register; its first page settles the tip and reports that position, from which the feed is followed, and every listed route carries its own position so a reader applies only later changes.
+Both are polls any node of any pool of the cell answers, each authorised on its own under Read on the cell: a capability chain of the cell whose coverage is the whole cell (`AccessTarget::Cell`) with `Right::Read`; nothing narrower, and no configured principal, reads them.
+
 ## Suspension, row deadlines, pool feed, and shards
 
 Suspended databases hold no idle seat; an erasure-only seat is transient, the parked head advances only by ordered erase (mandatory `expected_head` CAS), admitted floor raise, or same-domain pool move preserving `SuspensionId`, and `Resume` requires `expected_head` CAS.

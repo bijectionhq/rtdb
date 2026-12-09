@@ -70,7 +70,6 @@ async fn a_pool_move_ends_the_old_head_with_its_successor_and_the_new_pool_adopt
         (a.clone(), log_a.as_writer(key(2))),
     ], "y", key(2));
     let name = DatabaseName::parse("n").unwrap();
-    registers.control_records().claim_route(&Cell::new("c"), name.as_str(), &a).await.expect("route");
     let db = created(&x, "n").await;
     assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
 
@@ -197,8 +196,9 @@ async fn another_pool_cannot_replace_an_unfinished_lifecycle_route() {
     let cell = Cell::new("c");
     let routes = Control { registers: registers.clone(), cell: cell.clone() };
     let (a, b) = (pool("a"), pool("b"));
-    routes.registers.control_records().claim_route(&routes.cell, "orders", &a).await.unwrap();
-    assert_eq!(routes.registers.control_records().claim_route(&routes.cell, "orders", &b).await.unwrap_err().code.name, "rtdb/name-taken");
+    let db = Db(uuid::Uuid::from_u128(1));
+    routes.registers.control_records().claim_route(&routes.cell, "orders", &a, db, true).await.unwrap();
+    assert_eq!(routes.registers.control_records().claim_route(&routes.cell, "orders", &b, db, false).await.unwrap_err().code.name, "rtdb/name-taken");
     assert_eq!(registers.control_records().read_route(&cell, "orders").await.unwrap().unwrap().value.pool, a);
 }
 
@@ -212,7 +212,6 @@ async fn a_request_sent_by_a_stale_ring_is_redirected_to_the_writer() {
     let y = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(2)))], "y", key(2));
     advertise(&registers, &p, "x", key(1)).await;
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };
-    control.registers.control_records().claim_route(&control.cell, "n", &p).await.expect("route");
     let db = created(&x, "n").await;
     let wall = rtdb_effects::system::wall();
     let edge = Edge::new(registers.clone(), Cell::new("c"), Duration::from_secs(60), None, Arc::clone(&wall));

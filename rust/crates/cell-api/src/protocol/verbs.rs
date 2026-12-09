@@ -837,6 +837,32 @@ pub async fn pool_envelope(
     Ok(proto::PoolEnvelopeReply { outcome: Some(outcome) })
 }
 
+/// The cell's route changes after an exclusive cursor (`rtdb.cell.v1` `RouteChanges`, wave 46 R14).
+pub async fn route_changes(
+    backend: &BoundHeads, request: proto::RouteChangesRequest,
+) -> Result<proto::RouteChangesReply, Status> {
+    use proto::route_changes_reply::Outcome;
+    directory::route_changes(&request)?;
+    let outcome = match backend.route_changes(request).await {
+        Ok(outcome) => outcome,
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RouteChanges, reason, true)),
+    };
+    Ok(proto::RouteChangesReply { outcome: Some(outcome) })
+}
+
+/// One page of the cell's route register (`rtdb.cell.v1` `RouteSnapshot`, wave 46 R14).
+pub async fn route_snapshot(
+    backend: &BoundHeads, request: proto::RouteSnapshotRequest,
+) -> Result<proto::RouteSnapshotReply, Status> {
+    use proto::route_snapshot_reply::Outcome;
+    directory::route_snapshot(&request)?;
+    let outcome = match backend.route_snapshot(request).await {
+        Ok(page) => Outcome::Page(page),
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RouteSnapshot, reason, true)),
+    };
+    Ok(proto::RouteSnapshotReply { outcome: Some(outcome) })
+}
+
 pub async fn confirm_scopes(
     backend: &BoundHeads, request: proto::ConfirmScopesRequest,
 ) -> Result<proto::ConfirmScopesReply, Status> {

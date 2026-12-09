@@ -1,0 +1,29 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/records/routes.rs"
+      ],
+      "require": {
+        "a route change settles the journal's tip before it decides its step": "let\\s+tip\\s+=\\s+self\\.settle_route_tip\\(cell\\)\\.await\\?;\\s+let\\s+slot\\s+=\\s+self\\.routes\\(\\)\\.read\\(\\&key\\)\\.await\\?;",
+        "a route change is journalled at the position after the settled tip": "let\\s+entry\\s+=\\s+RouteEntry\\s+\\{\\s+position:\\s+tip\\.next\\(\\),",
+        "a settle applies an entry only over the exact state it names": "if\\s+slot\\.value\\.identity\\(\\)\\s+!=\\s+\\*prior\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}",
+        "a claim applies over a vacancy no other vacancy matches": "let\\s+nonce\\s+=\\s+Uuid::new_v4\\(\\);\\s+match\\s+self\\.routes\\(\\)\\.create\\(\\&key,\\s+\\&RouteSlot::Vacant\\s+\\{\\s+nonce\\s+\\}\\)\\.await\\?\\s+\\{",
+        "the journal deletes only entries below a floor it raised first": "if\\s+Self::route_entry_position\\(\\&key\\)\\?\\s+>=\\s+floor\\s+\\{\\s+break;\\s+\\}\\s+self\\.store\\.delete\\(\\&key\\)\\.await\\?;",
+        "a cursor below the floor is refused with the floor": "limit:\\s+usize\\)\\s+\\->\\s+Result<RouteChanges>\\s+\\{\\s+let\\s+floor\\s+=\\s+self\\.route_bounds\\(cell\\)\\.await\\?\\.floor;\\s+if\\s+after\\.next\\(\\)\\s+<\\s+floor\\s+\\{\\s+return\\s+Ok\\(RouteChanges::Expired\\s+\\{\\s+floor\\s+\\}\\);\\s+\\}",
+        "the feed delivers consecutive positions and no other": "Some\\(entry\\)\\s+if\\s+entry\\.position\\s+==\\s+expected\\s+=>\\s+\\{",
+        "a snapshot's first page settles the tip it reports": "None\\s+=>\\s+\\(self\\.settle_route_tip\\(cell\\)\\.await\\?,\\s+None\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-api/src/heads/route/route_feed.rs"
+      ],
+      "require": {
+        "the route feed reads only under Read on the whole cell": "capability\\.rights_on\\(AccessTarget::Cell,\\s+watch\\.wall\\.now\\(\\)\\)\\.is_ok_and\\(\\|rights\\|\\s+rights\\.contains\\(Right::Read\\)\\)",
+        "every route feed poll is authorised": "use\\s+proto::route_changes_reply::Outcome;\\s+self\\.reads_the_cell\\(\\)\\?;",
+        "every route listing page is authorised": "pub\\s+async\\s+fn\\s+route_snapshot\\(\\&self,\\s+request:\\s+proto::RouteSnapshotRequest\\)\\s+\\->\\s+Reply<proto::RouteSnapshotPage>\\s+\\{\\s+self\\.reads_the_cell\\(\\)\\?;"
+      }
+    }
+  ]
+}

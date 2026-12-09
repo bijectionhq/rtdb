@@ -23,6 +23,7 @@ mod pool_envelope;
 mod pool_watch;
 mod footprint;
 pub use footprint::FloorsSealer;
+mod route_feed;
 mod row_deadlines;
 mod seal_history;
 mod sealed_changes;

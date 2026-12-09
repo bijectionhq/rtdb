@@ -30,6 +30,8 @@ pub enum Verb {
     Capabilities,
     ServingScope,
     Route,
+    RouteChanges,
+    RouteSnapshot,
     PoolEnvelope,
     ConfirmScopes,
     WatchSession,

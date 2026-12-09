@@ -6,6 +6,7 @@ use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_store::register::CasOutcome;
 use rtdb_value::error::{Anomaly, Result};
 
+use super::routes::RouteStep;
 use super::{ControlFamily, ControlRecords, NameRecord, RouteRecord};
 
 /// Whether binding a name also claims its cell route for the binding pool.
@@ -41,7 +42,7 @@ impl ControlRecords {
         }
         self.index_name(cell, db, pool, name).await?;
         if route == RouteClaim::Claim {
-            self.claim_route_for(cell, name, pool, Some(db), observed.is_none()).await?;
+            self.claim_route(cell, name, pool, db, observed.is_none()).await?;
         }
         if observed.as_ref().and_then(|observed| observed.value.serving()) != Some(db)
             && self.put_name(pool, name, observed.as_ref(), &NameRecord::bound(db)).await? == CasOutcome::Conflict
@@ -49,9 +50,42 @@ impl ControlRecords {
             return Err(name_taken(name));
         }
         if route == RouteClaim::Claim {
-            self.claim_route_for(cell, name, pool, Some(db), false).await?;
+            self.claim_route(cell, name, pool, db, false).await?;
         }
         Ok(())
+    }
+
+    /// Claims `name`'s route for `db` in `pool`; a retry finds it claimed. A route of `pool` that names another
+    /// database passes to `db` (that route is gone, and `db`'s is claimed at generation 1) unless the name is
+    /// `vacant` in `pool`, where only a crashed claim could have left it. `rtdb/name-taken` when the name routes to
+    /// another pool.
+    pub async fn claim_route(&self, cell: &Cell, name: &str, pool: &Pool, db: Db, vacant: bool) -> Result<()> {
+        self.transit_route(cell, name, |current| {
+            Ok(match current {
+                None => RouteStep::Claim { pool: pool.clone(), database: db },
+                Some(route) if route.pool == *pool && route.database == db => RouteStep::Done(()),
+                Some(route) if route.pool == *pool && !vacant => RouteStep::Vacate,
+                Some(route) => {
+                    return Err(Anomaly::from_code(rtdb_writer::errors::NAME_TAKEN, format!("{name} routes to {}", route.pool))
+                        .with_context("name", name.to_owned().into()));
+                }
+            })
+        })
+        .await
+    }
+
+    /// Points `name`'s route at `pool`, whose name binds `db`: the route moves when it names `db` elsewhere, and
+    /// passes to `db` when it names another database. Answers the route that names `pool`.
+    pub async fn route_name_to(&self, cell: &Cell, name: &str, pool: &Pool, db: Db) -> Result<RouteRecord> {
+        self.transit_route(cell, name, |current| {
+            Ok(match current {
+                None => RouteStep::Claim { pool: pool.clone(), database: db },
+                Some(route) if route.database == db && route.pool == *pool => RouteStep::Done(route.clone()),
+                Some(route) if route.database == db => RouteStep::Move { to: pool.clone() },
+                Some(_) => RouteStep::Vacate,
+            })
+        })
+        .await
     }
 
     /// `Bound{db} → Dropped{db}`, if `name` still binds `db` in `pool`.
@@ -64,15 +98,27 @@ impl ControlRecords {
         Ok(())
     }
 
-    /// `Bound{lost} → Bound{successor}`: a declared loss's name passes to its successor once the loss is sealed. A
-    /// name that binds anything else is left as it is.
+    /// `Bound{lost} → Bound{successor}`: a declared loss's name passes to its successor once the loss is sealed, and
+    /// so does its route (the lost database's route is gone; the successor's is claimed in the same pool). A name
+    /// that binds anything else is left as it is; a retry finishes the route.
     pub async fn succeed_name(&self, cell: &Cell, pool: &Pool, name: &str, lost: Db, successor: Db) -> Result<()> {
         let observed = self.name(pool, name).await?;
-        if observed.as_ref().and_then(|observed| observed.value.serving()) == Some(lost) {
-            self.index_name(cell, successor, pool, name).await?;
-            self.put_name(pool, name, observed.as_ref(), &NameRecord::bound(successor)).await?;
+        match observed.as_ref().and_then(|observed| observed.value.serving()) {
+            Some(bound) if bound == lost => {
+                self.index_name(cell, successor, pool, name).await?;
+                self.put_name(pool, name, observed.as_ref(), &NameRecord::bound(successor)).await?;
+            }
+            Some(bound) if bound == successor => {}
+            _ => return Ok(()),
         }
-        Ok(())
+        self.transit_route(cell, name, |current| {
+            Ok(match current {
+                Some(route) if route.pool == *pool && route.database == lost => RouteStep::Vacate,
+                None => RouteStep::Claim { pool: pool.clone(), database: successor },
+                Some(_) => RouteStep::Done(()),
+            })
+        })
+        .await
     }
 
     /// `Bound{db} → Moved{db, to}` in `pool`, the pool a move left, once the route names `to`.
@@ -88,21 +134,21 @@ impl ControlRecords {
     /// Moves `name`'s route from `from` to `to` once `to`'s name binds `db`; a retry finds it moved. Answers the route
     /// that names `to`, whose generation the move's receipt stamps.
     pub async fn move_route(&self, cell: &Cell, name: &str, from: &Pool, to: &Pool, db: Db) -> Result<RouteRecord> {
-        let Some(route) = self.read_route(cell, name).await? else {
-            return Err(Anomaly::from_code(crate::errors::UNKNOWN_NAME, format!("{name} has no route")));
-        };
         if self.name(to, name).await?.and_then(|observed| observed.value.serving()) != Some(db) {
             return Err(Anomaly::from_code(crate::errors::MOVE_UNBOUND, format!("{name} does not bind {db} in {to}")));
         }
-        if route.value.pool == *to {
-            return Ok(route.value);
-        }
-        if route.value.pool != *from {
-            return Err(Anomaly::from_code(crate::errors::MOVE_CONFLICT, format!("{name} routes to {}, not {from}", route.value.pool)));
-        }
-        self.put_route(cell, name, Some(&route.tag), to).await?.ok_or_else(|| {
-            Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{name}'s route moved; retry"))
+        self.transit_route(cell, name, |current| match current {
+            None => Err(Anomaly::from_code(crate::errors::UNKNOWN_NAME, format!("{name} has no route"))),
+            Some(route) if route.database != db => {
+                Err(Anomaly::from_code(crate::errors::MOVE_CONFLICT, format!("{name} routes {}, not {db}", route.database)))
+            }
+            Some(route) if route.pool == *to => Ok(RouteStep::Done(route.clone())),
+            Some(route) if route.pool != *from => {
+                Err(Anomaly::from_code(crate::errors::MOVE_CONFLICT, format!("{name} routes to {}, not {from}", route.pool)))
+            }
+            Some(_) => Ok(RouteStep::Move { to: to.clone() }),
         })
+        .await
     }
 }
 
@@ -160,7 +206,7 @@ mod tests {
         records.bind_name(&cell, &pool, "orders", db, RouteClaim::Claim).await.unwrap();
         assert_eq!(records.name(&pool, "orders").await.unwrap().unwrap().value.serving(), Some(db));
         let route = records.read_route(&cell, "orders").await.unwrap().unwrap().value;
-        assert_eq!((route.pool, route.claimant), (pool.clone(), Some(db)));
+        assert_eq!((route.pool, route.database), (pool.clone(), db));
         let index = ControlFamily::NameIndex.key("c1", &[&db.to_string(), "p1", "orders"]).unwrap();
         assert!(records.name_indexes().read(&index).await.unwrap().is_some());
 
@@ -187,9 +233,13 @@ mod tests {
         records.succeed_name(&cell, &pool, "orders", other, successor).await.unwrap();
         assert_eq!(records.name(&pool, "orders").await.unwrap().unwrap().value.serving(), Some(lost));
 
+        let lost_route = records.read_route(&cell, "orders").await.unwrap().unwrap().value;
         records.succeed_name(&cell, &pool, "orders", lost, successor).await.unwrap();
         records.succeed_name(&cell, &pool, "orders", lost, successor).await.unwrap();
         assert_eq!(records.name(&pool, "orders").await.unwrap().unwrap().value.serving(), Some(successor));
+        let route = records.read_route(&cell, "orders").await.unwrap().unwrap().value;
+        assert_eq!((route.pool.clone(), route.database, route.generation), (pool.clone(), successor, super::super::RouteGeneration::FIRST));
+        assert_ne!(route.incarnation, lost_route.incarnation, "the successor's route is a new claim");
 
         records.drop_name(&pool, "orders", successor).await.unwrap();
         records.drop_name(&pool, "orders", successor).await.unwrap();

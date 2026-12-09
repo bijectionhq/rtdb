@@ -1092,7 +1092,7 @@ mod tests {
         assert_eq!(records.binding(&Cell::new("c1"), db).await.unwrap().unwrap().name, "orders");
         assert_eq!(records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value.serving(), Some(db));
         let route = records.read_route(&Cell::new("c1"), "orders").await.unwrap().unwrap().value;
-        assert_eq!((route.pool, route.claimant), (Pool::new("p1"), Some(db)), "a birth claims the name's route");
+        assert_eq!((route.pool, route.database), (Pool::new("p1"), db), "a birth claims the name's route");
         assert!(residency.get(db).is_none(), "a birth leaves no tenancy behind");
 
         trace.events.lock().clear();
@@ -1514,7 +1514,11 @@ mod tests {
             "the name passes to the successor once the loss is sealed"
         );
         let route = records.read_route(&Cell::new("c1"), "orders").await.unwrap().unwrap().value;
-        assert_eq!(route.claimant, Some(lost), "the successor's birth claims no route");
+        assert_eq!(
+            (route.database, route.generation),
+            (successor, crate::records::RouteGeneration::FIRST),
+            "the lost database's route is gone once the loss is sealed, and the successor's is claimed in its pool"
+        );
     }
 
     #[tokio::test]

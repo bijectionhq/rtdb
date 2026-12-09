@@ -600,3 +600,13 @@ pub(crate) fn serving_scope_request(request: &proto::ServingScopeRequest) -> Res
 pub(crate) fn route_request(request: &proto::RouteRequest) -> Result<(), Status> {
     database(&request.database_id)
 }
+
+pub(crate) fn route_changes(request: &proto::RouteChangesRequest) -> Result<(), Status> {
+    require_limit(request.limit <= 1024, proto::refusal::LimitKind::PageSize, 1024, "invalid route changes page size")
+}
+
+pub(crate) fn route_snapshot(request: &proto::RouteSnapshotRequest) -> Result<(), Status> {
+    require_limit(request.limit <= 1024, proto::refusal::LimitKind::PageSize, 1024, "invalid route snapshot page size")?;
+    require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= 1024),
+        "invalid route snapshot continuation")
+}

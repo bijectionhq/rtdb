@@ -80,7 +80,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
 
     cell_fixture.create(db.0).await;
     lineage::open_edge(storage.store().as_ref(), db.0, child, 0, None).await.unwrap();
-    registers.control_records().claim_route_for(&cell, name, &pool, Some(db), true).await.unwrap();
+    registers.control_records().claim_route(&cell, name, &pool, db, true).await.unwrap();
     let named_key = registers.control_records().named_key(&cell, db).unwrap().into_string();
     registers.control_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
     MaskingMarkRegisters::new(shared.objects()).advance_masking_mark(&domain, db, MaskingMark { erase: Some(1) }).await.unwrap();
@@ -173,6 +173,8 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
                 assert!(!has_family(&after, family, &db_str), "disposal left {family:?}");
             }
             crate::records::ControlFamily::TerminalSealEvidence
+            | crate::records::ControlFamily::RouteJournal
+            | crate::records::ControlFamily::RouteJournalBounds
             | crate::records::ControlFamily::QuarantineEvidence
             | crate::records::ControlFamily::Member
             | crate::records::ControlFamily::MembershipLog

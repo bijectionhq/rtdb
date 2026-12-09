@@ -136,7 +136,7 @@ impl Coverage {
 
     pub fn admits(&self, target: AccessTarget<'_>) -> bool {
         match target {
-            AccessTarget::Pool => matches!(self, Self::Cell),
+            AccessTarget::Pool | AccessTarget::Cell => matches!(self, Self::Cell),
             AccessTarget::PublicRoots => true,
             AccessTarget::Feed(requested) => match self {
                 Self::Cell => true,
@@ -163,6 +163,9 @@ impl Coverage {
 pub enum AccessTarget<'a> {
     /// A pool-wide act at the pool that serves it.
     Pool,
+    /// A cell-wide read any pool of the cell serves: the cell's route register and its journal, which name every
+    /// database of the cell. Only whole-cell coverage admits it.
+    Cell,
     PublicRoots,
     Feed(&'a [KeyRange]),
     Database { id: [u8; 16], birth_key: &'a [u8], labels: &'a LabelCoverage },

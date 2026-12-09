@@ -203,6 +203,18 @@ impl HeadAccess {
         }))
     }
 
+    /// The cell's route journal after the exclusive cursor `after` (wave 46 R14), read on any node of the cell.
+    pub async fn route_changes(&self, after: crate::records::RoutePosition, limit: usize) -> Result<crate::records::RouteChanges> {
+        self.registers.control_records().route_changes(&self.cell, after, limit).await
+    }
+
+    /// One page of the cell's route register; the first page (`start` absent) settles the journal's tip first.
+    pub async fn route_snapshot(
+        &self, start: Option<(crate::records::RoutePosition, String)>, limit: usize,
+    ) -> Result<crate::records::RouteSnapshot> {
+        self.registers.control_records().route_snapshot(&self.cell, start, limit).await
+    }
+
     /// Authorizes a read of a sealed database, including after a drop during its retention hold,
     /// using the database's original pool and name recorded with its settled terminal decision.
     pub async fn sealed_binding(

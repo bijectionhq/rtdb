@@ -393,9 +393,9 @@ impl Registers {
     async fn dispose_name(&self, cell: &Cell, pool: &Pool, db: Db, name: &str) -> Result<()> {
         let records = self.control_records();
         loop {
-            let route = records.read_route(cell, name).await?.filter(|route| route.value.pool == *pool);
+            let route = records.read_route(cell, name).await?.filter(|route| route.value.pool == *pool && route.value.database == db);
             let Some(observed) = records.name(pool, name).await? else {
-                if let Some(route) = route.filter(|route| route.value.claimant == Some(db)) {
+                if let Some(route) = route {
                     records.forget_route(cell, name, route.value.stamp()).await?;
                 }
                 return Ok(());
@@ -481,7 +481,7 @@ async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
     let requester = DisposalRequester { pool: &pool, node: &node_id };
     let records = node.control_records();
     records.index_name(&cell, db, &pool, name).await.unwrap();
-    records.claim_route_for(&cell, name, &pool, Some(db), true).await.unwrap();
+    records.claim_route(&cell, name, &pool, db, true).await.unwrap();
     records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
     records.create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
     let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
@@ -505,7 +505,7 @@ async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
     let observed = records.name(&pool, name).await.unwrap().unwrap();
     records.put_name(&pool, name, Some(&observed), &NameRecord::Retiring { db, route: Some(stamp) }).await.unwrap();
     records.forget_route(&cell, name, stamp).await.unwrap();
-    records.claim_route_for(&cell, name, &pool, Some(next), true).await.unwrap();
+    records.claim_route(&cell, name, &pool, next, true).await.unwrap();
     let replacement = records.read_route(&cell, name).await.unwrap().unwrap().tag;
 
     let control = Registers::new(space);
@@ -542,7 +542,7 @@ async fn register_disposal_refuses_a_node_that_does_not_hold_the_claim_from_a_sh
     let name = "orders";
     let records = registers.control_records();
     records.index_name(&cell, db, &pool, name).await.unwrap();
-    records.claim_route_for(&cell, name, &pool, Some(db), true).await.unwrap();
+    records.claim_route(&cell, name, &pool, db, true).await.unwrap();
     records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
     records.create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
     let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
@@ -588,7 +588,7 @@ async fn register_disposal_refuses_a_database_whose_head_does_not_prove_its_drop
     let name = "orders";
     let records = registers.control_records();
     records.index_name(&cell, db, &pool, name).await.unwrap();
-    records.claim_route_for(&cell, name, &pool, Some(db), true).await.unwrap();
+    records.claim_route(&cell, name, &pool, db, true).await.unwrap();
     records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
     records.create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
     let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);

@@ -30,8 +30,13 @@ use crate::name::DatabaseName;
 use crate::standing::{SuspensionCut, SuspensionId};
 
 mod names;
+mod routes;
 pub mod suspension;
 pub use names::{Departure, RouteClaim};
+pub use routes::{
+    ROUTE_JOURNAL_RETAINED, RouteChange, RouteChanges, RouteEntry, RouteEvent, RouteJournalBounds, RoutePosition,
+    RoutePrior, RouteSlot, RouteSnapshot,
+};
 pub use suspension::{
     HeldSuspension, Resume, ResumeStep, ScopeRef, SuspendStep, Suspension, SuspensionRecord,
     WriterAdmission,
@@ -53,8 +58,13 @@ pub enum CreateOnlyScope {
 /// Every control-plane register family owned by `rtdb-cell` (T2, T46).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ControlFamily {
-    /// Cell-scoped create-only name -> pool binding and placement only (no tier, window or access).
+    /// Cell-scoped name -> database and pool placement only (no tier, window or access), written only by settling
+    /// a route journal entry.
     Route,
+    /// Cell-scoped create-only route journal: one entry per change of the route register, at consecutive positions.
+    RouteJournal,
+    /// Cell-scoped route journal bounds: the oldest retained position and a lower bound of the newest.
+    RouteJournalBounds,
     /// Pool-scoped name state (`Bound | Dropped | Moved | Retiring`).
     Name,
     /// Cell-scoped create-only name/birth binding.
@@ -112,8 +122,10 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 30] = [
         Self::Route,
+        Self::RouteJournal,
+        Self::RouteJournalBounds,
         Self::Name,
         Self::NameBinding,
         Self::DropEvidence,
@@ -162,7 +174,9 @@ impl ControlFamily {
     /// Exhaustive declaration mapping every control family to its [`RegisterFamily`].
     pub const fn declaration(self) -> RegisterFamily {
         match self {
-            Self::Route => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CasThenDelete, "route", 2),
+            Self::Route => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CasThenDelete, "route", 3),
+            Self::RouteJournal => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "route-journal", 1),
+            Self::RouteJournalBounds => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "route-journal-bounds", 1),
             Self::Name => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "name", 2),
             Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 7),
             Self::DropEvidence => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "dropped", 1),
@@ -276,28 +290,21 @@ pub struct RouteStamp {
     pub generation: RouteGeneration,
 }
 
-/// Route record (`route/<cell>/`): name -> database placement only (no `Tier`, no window, no access; I01-02, I05-03).
-/// With the pool's `head/` registers it is the only authority for which pool holds a database (round 28 G3).
+/// One route (`route/<cell>/`): which database a name routes to and the pool that holds it, with no `Tier`, window
+/// or access (I01-02, I05-03). With the pool's `head/` registers it is the only authority for which pool holds a
+/// database (round 28 G3). Every state is written by settling the route journal entry at `position`, which no other
+/// state of any route carries.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RouteRecord {
     pub pool: Pool,
+    pub database: Db,
     pub incarnation: Uuid,
     pub generation: RouteGeneration,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub claimant: Option<Db>,
+    pub position: RoutePosition,
 }
 
 impl RouteRecord {
-    pub fn new(pool: Pool) -> Self {
-        Self { pool, incarnation: Uuid::new_v4(), generation: RouteGeneration::FIRST, claimant: None }
-    }
-
-    /// The same route placed in `pool`: the claim stays, the generation advances, and no claimant is carried over.
-    pub fn moved_to(&self, pool: Pool) -> Self {
-        Self { pool, incarnation: self.incarnation, generation: self.generation.next(), claimant: None }
-    }
-
     pub fn stamp(&self) -> RouteStamp { RouteStamp { incarnation: self.incarnation, generation: self.generation } }
 }
 
@@ -1257,7 +1264,11 @@ impl ControlRecords {
 
     pub fn store(&self) -> &RegisterStore { &self.store }
 
-    pub fn routes(&self) -> Register<RouteRecord> { self.store.family(ControlFamily::Route.declaration()) }
+    pub fn routes(&self) -> Register<RouteSlot> { self.store.family(ControlFamily::Route.declaration()) }
+    pub fn route_journal(&self) -> Register<RouteEntry> { self.store.family(ControlFamily::RouteJournal.declaration()) }
+    pub fn route_journal_bounds(&self) -> Register<RouteJournalBounds> {
+        self.store.family(ControlFamily::RouteJournalBounds.declaration())
+    }
     pub fn names(&self) -> Register<NameRecord> { self.store.family(ControlFamily::Name.declaration()) }
     pub fn name_bindings(&self) -> Register<NamedRecord> { self.store.family(ControlFamily::NameBinding.declaration()) }
     pub fn fork_dispositions(&self) -> Register<ForkDisposition> { self.store.family(ControlFamily::ForkDisposition.declaration()) }
@@ -1514,90 +1525,13 @@ impl ControlRecords {
         ControlFamily::Route.key(cell.as_str(), &[&hash, name])
     }
 
+    /// `name`'s route as the register holds it: a vacancy a claim left is no route.
     pub async fn read_route(&self, cell: &Cell, name: &str) -> Result<Option<Tagged<RouteRecord>>> {
         let key = self.route_key_str(cell, name)?;
-        self.routes().read(&key).await
-    }
-
-    /// Claims a new route or reuses the same pool for a retry or an in-pool rebind.
-    pub async fn claim_route(&self, cell: &Cell, name: &str, pool: &Pool) -> Result<()> {
-        self.claim_route_for(cell, name, pool, None, false).await
-    }
-
-    pub async fn claim_route_for(
-        &self,
-        cell: &Cell,
-        name: &str,
-        pool: &Pool,
-        claimant: Option<Db>,
-        vacant: bool,
-    ) -> Result<()> {
-        let key = self.route_key_str(cell, name)?;
-        let reg = self.routes();
-        let mut observed = reg.read(&key).await?;
-        if observed.is_none() {
-            rtdb_store::register::check_component(pool.as_str())?;
-            let entry = RouteRecord { claimant, ..RouteRecord::new(pool.clone()) };
-            if let CasOutcome::Applied(_) = reg.create(&key, &entry).await? {
-                return Ok(());
-            }
-            observed = reg.read(&key).await?;
-        }
-        match observed {
-            Some(route)
-                if route.value.pool == *pool
-                    && (!vacant || route.value.claimant.is_none_or(|owner| Some(owner) == claimant)) =>
-            {
-                Ok(())
-            }
-            Some(route) => Err(Anomaly::from_code(rtdb_writer::errors::NAME_TAKEN, format!("{name} routes to {}", route.value.pool))
-            .with_context("name", name.to_owned().into())),
-            None => Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{name}'s route changed; retry"))),
-        }
-    }
-
-    /// An operator creates a route or replaces its exact observed version. Answers the route it wrote, or `None`
-    /// when the observed version is no longer current. A change of pool advances the route generation.
-    pub async fn put_route(
-        &self,
-        cell: &Cell,
-        name: &str,
-        observed: Option<&Tag>,
-        pool: &Pool,
-    ) -> Result<Option<RouteRecord>> {
-        rtdb_store::register::check_component(pool.as_str())?;
-        let key = self.route_key_str(cell, name)?;
-        let reg = self.routes();
-        let entry = if let Some(expected) = observed {
-            let Some(current) = reg.read(&key).await?.filter(|current| &current.tag == expected) else {
-                return Ok(None);
-            };
-            if current.value.pool == *pool {
-                current.value
-            } else {
-                current.value.moved_to(pool.clone())
-            }
-        } else {
-            RouteRecord::new(pool.clone())
-        };
-        Ok(match reg.cas(&key, observed, &entry).await? {
-            CasOutcome::Applied(_) => Some(entry),
-            CasOutcome::Conflict => None,
-        })
-    }
-
-    pub async fn forget_route(&self, cell: &Cell, name: &str, stamp: RouteStamp) -> Result<()> {
-        let key = self.route_key_str(cell, name)?;
-        let reg = self.routes();
-        while let Some(entry) = reg.read(&key).await? {
-            if entry.value.stamp() != stamp {
-                break;
-            }
-            if reg.delete_tagged(&key, &entry.tag).await? {
-                break;
-            }
-        }
-        Ok(())
+        Ok(self.routes().read(&key).await?.and_then(|slot| match slot.value {
+            RouteSlot::Routed(route) => Some(Tagged { value: route, tag: slot.tag }),
+            RouteSlot::Vacant { .. } => None,
+        }))
     }
 
     pub fn name_key(&self, pool: &Pool, name: &str) -> Result<RegisterKey> {
@@ -2407,24 +2341,22 @@ mod tests {
         let pool_b = Pool::new("b");
         let db1 = Db(Uuid::from_u128(1));
 
-        records.claim_route_for(&cell, "orders", &pool_a, Some(db1), true).await.unwrap();
-        assert_eq!(records.claim_route(&cell, "orders", &pool_b).await.unwrap_err().code.name, "rtdb/name-taken");
+        records.claim_route(&cell, "orders", &pool_a, db1, true).await.unwrap();
+        assert_eq!(records.claim_route(&cell, "orders", &pool_b, db1, false).await.unwrap_err().code.name, "rtdb/name-taken");
         let route = records.read_route(&cell, "orders").await.unwrap().unwrap();
-        assert_eq!(route.value.pool, pool_a);
-        assert_eq!(route.value.claimant, Some(db1));
-
+        assert_eq!((route.value.pool.clone(), route.value.database), (pool_a.clone(), db1));
         assert_eq!(route.value.generation, RouteGeneration::FIRST);
-        let written = records.put_route(&cell, "orders", Some(&route.tag), &pool_b).await.unwrap().unwrap();
-        let moved = records.read_route(&cell, "orders").await.unwrap().unwrap();
-        assert_eq!(moved.value, written);
-        assert_eq!(moved.value.pool, pool_b);
-        assert_eq!(moved.value.generation, RouteGeneration(2), "a change of pool advances the route generation");
-        assert_eq!(moved.value.incarnation, route.value.incarnation, "a move keeps the route's claim");
-        assert!(records.put_route(&cell, "orders", Some(&route.tag), &pool_a).await.unwrap().is_none(), "a stale observed version writes nothing");
+
+        records.put_name(&pool_b, "orders", None, &NameRecord::bound(db1)).await.unwrap();
+        let moved = records.route_name_to(&cell, "orders", &pool_b, db1).await.unwrap();
+        assert_eq!(records.read_route(&cell, "orders").await.unwrap().unwrap().value, moved);
+        assert_eq!(moved.pool, pool_b);
+        assert_eq!(moved.generation, RouteGeneration(2), "a change of pool advances the route generation");
+        assert_eq!(moved.incarnation, route.value.incarnation, "a move keeps the route's claim");
 
         records.forget_route(&cell, "orders", route.value.stamp()).await.unwrap();
         assert!(records.read_route(&cell, "orders").await.unwrap().is_some(), "a stale stamp forgets nothing");
-        records.forget_route(&cell, "orders", moved.value.stamp()).await.unwrap();
+        records.forget_route(&cell, "orders", moved.stamp()).await.unwrap();
         assert!(records.read_route(&cell, "orders").await.unwrap().is_none());
 
         let old_key = records.route_key_str(&cell, "legacy").unwrap();

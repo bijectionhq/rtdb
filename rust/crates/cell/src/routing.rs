@@ -213,22 +213,10 @@ impl RouteControl {
     /// Points `name`'s route at `pool`, which must bind it, and answers the route that names `pool`.
     pub async fn route_to(&self, name: &str, pool: &Pool) -> Result<RouteRecord> {
         let records = self.registers.control_records();
-        let observed = records.read_route(&self.cell, name).await?;
-        if records
-            .name(pool, name)
-            .await?
-            .and_then(|observed| observed.value.serving())
-            .is_none()
-        {
+        let Some(db) = records.name(pool, name).await?.and_then(|observed| observed.value.serving()) else {
             return Err(Anomaly::from_code(crate::errors::ROUTE, format!("{name} is not bound in {pool}")));
-        }
-        if let Some(route) = observed.as_ref().filter(|route| route.value.pool == *pool) {
-            return Ok(route.value.clone());
-        }
-        records
-            .put_route(&self.cell, name, observed.as_ref().map(|route| &route.tag), pool)
-            .await?
-            .ok_or_else(|| Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{name}'s route moved; retry")))
+        };
+        records.route_name_to(&self.cell, name, pool, db).await
     }
 
     pub async fn route_record(&self, name: &str) -> Result<Tagged<RouteRecord>> {

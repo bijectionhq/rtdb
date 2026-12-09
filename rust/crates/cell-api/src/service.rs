@@ -90,7 +90,7 @@ impl AdmittedRoutes for CellService {
             cell_paths::WATCH_SESSION => Some(Route::Watch),
             cell_paths::HEADS | cell_paths::SEALS_AFTER | cell_paths::RESTORE_CHAIN | cell_paths::FORK_FILTER_OPENING
             | cell_paths::GRANT_ROOTS | cell_paths::FEED_POSITION | cell_paths::POOL_WATCH | cell_paths::POOL_HEAD_REPLAY
-            | cell_paths::ARMED_DEADLINES | cell_paths::FIRED_DEADLINES | cell_paths::SERVING_SCOPE | cell_paths::ROUTE | cell_paths::POOL_ENVELOPE | cell_paths::CONFIRM_SCOPES | cell_paths::CREATE
+            | cell_paths::ARMED_DEADLINES | cell_paths::FIRED_DEADLINES | cell_paths::SERVING_SCOPE | cell_paths::ROUTE | cell_paths::ROUTE_CHANGES | cell_paths::ROUTE_SNAPSHOT | cell_paths::POOL_ENVELOPE | cell_paths::CONFIRM_SCOPES | cell_paths::CREATE
             | cell_paths::DROP
             | cell_paths::FORK | cell_paths::DISCARD_FORK | cell_paths::ATTACH | cell_paths::RESTORE
             | cell_paths::SEAL_TERMINAL | cell_paths::BIND_SOURCE | cell_paths::UNBIND_SOURCE | cell_paths::SUSPEND
@@ -138,7 +138,8 @@ fn capability_admits(admitted: &Admitted, verb: Verb) -> Result<(), Status> {
     match verb {
         Verb::GrantRoots | Verb::PoolEnvelope => Ok(()),
         Verb::PoolWatch | Verb::PoolHeadReplay | Verb::ArmedDeadlines | Verb::FiredDeadlines | Verb::FeedPosition | Verb::WatchSession | Verb::SealsAfter
-        | Verb::ForkFilterOpening | Verb::ConfirmScopes | Verb::ServingScope | Verb::Route | Verb::Heads => {
+        | Verb::ForkFilterOpening | Verb::ConfirmScopes | Verb::ServingScope | Verb::Route | Verb::RouteChanges | Verb::RouteSnapshot
+        | Verb::Heads => {
             if capability.rights().contains(Right::Read) {
                 Ok(())
             } else {
@@ -296,6 +297,26 @@ impl CellService {
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, None)?;
         Ok(Response::new(run(&admitted, verbs::pool_envelope(&backend, body), RefusalEffect::NotApplied).await??))
+    }
+
+    /// The cell's route changes after an exclusive cursor, under Read on the cell.
+    async fn route_changes(&self, request: Request<proto::RouteChangesRequest>) -> Result<Response<proto::RouteChangesReply>, Status> {
+        let admitted = Admitted::of(&request)?;
+        capability_admits(&admitted, Verb::RouteChanges)?;
+        let body = request.into_inner();
+        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let backend = self.directory(&admitted, None)?;
+        Ok(Response::new(run(&admitted, verbs::route_changes(&backend, body), RefusalEffect::NotApplied).await??))
+    }
+
+    /// One page of the cell's route register, under Read on the cell.
+    async fn route_snapshot(&self, request: Request<proto::RouteSnapshotRequest>) -> Result<Response<proto::RouteSnapshotReply>, Status> {
+        let admitted = Admitted::of(&request)?;
+        capability_admits(&admitted, Verb::RouteSnapshot)?;
+        let body = request.into_inner();
+        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let backend = self.directory(&admitted, None)?;
+        Ok(Response::new(run(&admitted, verbs::route_snapshot(&backend, body), RefusalEffect::NotApplied).await??))
     }
 
     /// Up to 1024 databases' serving scopes.
@@ -483,6 +504,12 @@ impl Service<http::Request<Body>> for CellService {
                 unary!(service, request, serving_scope, proto::ServingScopeRequest, proto::ServingScopeReply)
             }
             cell_paths::ROUTE => unary!(service, request, database_route, proto::RouteRequest, proto::RouteReply),
+            cell_paths::ROUTE_CHANGES => {
+                unary!(service, request, route_changes, proto::RouteChangesRequest, proto::RouteChangesReply)
+            }
+            cell_paths::ROUTE_SNAPSHOT => {
+                unary!(service, request, route_snapshot, proto::RouteSnapshotRequest, proto::RouteSnapshotReply)
+            }
             cell_paths::POOL_ENVELOPE => {
                 unary!(service, request, pool_envelope, proto::PoolEnvelopeRequest, proto::PoolEnvelopeReply)
             }
@@ -516,10 +543,11 @@ impl Service<http::Request<Body>> for CellService {
 mod tests {
     use super::*;
 
-    const DIRECTORY: [&str; 14] = [
+    const DIRECTORY: [&str; 16] = [
         cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN, cell_paths::FORK_FILTER_OPENING,
         cell_paths::GRANT_ROOTS, cell_paths::FEED_POSITION, cell_paths::POOL_WATCH, cell_paths::POOL_HEAD_REPLAY,
-        cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE, cell_paths::POOL_ENVELOPE,
+        cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE,
+        cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE,
         cell_paths::CONFIRM_SCOPES,
     ];
     const LIFECYCLE: [&str; 12] = [

@@ -489,6 +489,55 @@ class ShellTests(unittest.TestCase):
             ("rtdb_log::log_error(error)",),
         )
 
+    def test_the_route_journal_never_skips_or_reapplies_a_route_change(self):
+        self.check_rejected_replacements(
+            "route-journal", "a route change settles the journal's tip before it decides its step",
+            "let tip = self.settle_route_tip(cell).await?;\n            let slot", ("let tip = self.route_tip(cell).await?;\n            let slot",),
+        )
+        self.check_rejected_replacements(
+            "route-journal", "a route change is journalled at the position after the settled tip",
+            "position: tip.next(),", ("position: tip,", "position: tip.next().next(),"),
+        )
+        self.check_rejected_replacements(
+            "route-journal", "a settle applies an entry only over the exact state it names",
+            "if slot.value.identity() != *prior {", ("if false {",),
+        )
+        self.check_rejected_replacements(
+            "route-journal", "a claim applies over a vacancy no other vacancy matches",
+            "let nonce = Uuid::new_v4();", ("let nonce = Uuid::nil();",),
+        )
+        self.check_rejected_replacements(
+            "route-journal", "the journal deletes only entries below a floor it raised first",
+            "if Self::route_entry_position(&key)? >= floor {", ("if Self::route_entry_position(&key)? > floor {", "if false {"),
+        )
+        self.check_rejected_replacements(
+            "route-journal", "a cursor below the floor is refused with the floor",
+            "-> Result<RouteChanges> {\n        let floor = self.route_bounds(cell).await?.floor;\n        if after.next() < floor {",
+            ("-> Result<RouteChanges> {\n        let floor = self.route_bounds(cell).await?.floor;\n        if after < floor {",),
+        )
+        self.check_rejected_replacements(
+            "route-journal", "the feed delivers consecutive positions and no other",
+            "Some(entry) if entry.position == expected => {", ("Some(entry) => {",),
+        )
+        self.check_rejected_replacements(
+            "route-journal", "a snapshot's first page settles the tip it reports",
+            "None => (self.settle_route_tip(cell).await?, None),", ("None => (self.route_tip(cell).await?, None),",),
+        )
+
+    def test_the_route_feed_reads_only_under_read_on_the_whole_cell(self):
+        self.check_rejected_replacements(
+            "route-journal", "the route feed reads only under Read on the whole cell",
+            "rights_on(AccessTarget::Cell, watch.wall.now())", ("rights_on(AccessTarget::PublicRoots, watch.wall.now())",),
+        )
+        self.check_rejected_replacements(
+            "route-journal", "every route feed poll is authorised",
+            "use proto::route_changes_reply::Outcome;\n        self.reads_the_cell()?;", ("use proto::route_changes_reply::Outcome;",),
+        )
+        self.check_rejected_replacements(
+            "route-journal", "every route listing page is authorised",
+            "-> Reply<proto::RouteSnapshotPage> {\n        self.reads_the_cell()?;", ("-> Reply<proto::RouteSnapshotPage> {",),
+        )
+
     def test_the_fired_index_never_misses_a_pending_fire(self):
         record = "registers.fired_dues().record(pool, &FiredDue { db, timer: due.clone() }).await?;"
         self.check_rejected_replacements(

@@ -368,7 +368,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
     let attached = desk.admit(&caller, &attach_key, 1_020, attach_req.clone()).await.unwrap();
     assert!(matches!(attached, LifecycleOutcome::Created { database, writer_epoch: 2, .. } if database == child));
     assert_eq!(records.name(&Pool::new("p1"), "orders-fork").await.unwrap().unwrap().value.serving(), Some(child));
-    assert_eq!(records.read_route(&Cell::new("c1"), "orders-fork").await.unwrap().unwrap().value.claimant, Some(child));
+    assert_eq!(records.read_route(&Cell::new("c1"), "orders-fork").await.unwrap().unwrap().value.database, child);
     assert!(matches!(
         records.fork_disposition(&Pool::new("p1"), child).await.unwrap().unwrap().value,
         ForkDisposition::Attached { writer_epoch: 2, .. }

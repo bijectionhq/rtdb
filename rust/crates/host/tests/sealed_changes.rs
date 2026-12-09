@@ -154,7 +154,7 @@ fn page(response: RowChangeResponse) -> proto::RowChangePage {
 async fn register_database(registers: &Registers, name: &str, db: Db) {
     let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));
     registers.control_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
-    registers.control_records().put_route(&cell, name, None, &pool).await.unwrap();
+    registers.control_records().claim_route(&cell, name, &pool, db, true).await.unwrap();
     registers.control_records().put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
 }
 

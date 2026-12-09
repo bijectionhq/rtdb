@@ -680,3 +680,11 @@ fn a_leaf_bound_to_another_spki_digest_is_refused() {
     assert!(chain.verify(&in_pool(&roots), client.public_key().digest(), Timestamp(10)).is_ok());
     assert!(chain.verify(&in_pool(&roots), other.public_key().digest(), Timestamp(10)).is_err());
 }
+
+#[test]
+fn only_whole_cell_coverage_admits_the_cell_wide_route_read() {
+    let key = b"birth".to_vec();
+    assert!(Coverage::Cell.admits(AccessTarget::Cell));
+    assert!(!Coverage::KeyRanges { ranges: vec![KeyRange::bounded(Vec::new(), vec![0xff; 32]).unwrap()] }.admits(AccessTarget::Cell));
+    assert!(!Coverage::Database { id: [1; 16], birth_key: key, labels: LabelCoverage::All }.admits(AccessTarget::Cell));
+}

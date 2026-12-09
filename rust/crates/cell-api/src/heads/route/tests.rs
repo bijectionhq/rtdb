@@ -295,7 +295,7 @@ impl Fixture {
     async fn bind(&self, name: &str, n: u128) -> Db {
         let (cell, pool, db) = (Cell::new("cell"), Pool::new("pool"), Db(Uuid::from_u128(n)));
         self.registers.control_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
-        self.registers.control_records().put_route(&cell, name, None, &pool).await.unwrap();
+        self.registers.control_records().claim_route(&cell, name, &pool, db, true).await.unwrap();
         self.registers.control_records().put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
         db
     }
@@ -1324,6 +1324,99 @@ async fn the_route_read_after_a_pool_move_shows_the_destination_and_the_next_rou
     assert_eq!(after, proto::DatabaseRoute { pool: "dest".into(), route_generation: before.route_generation + 1 });
 }
 
+/// Capability chains of this cell under a root whose ceiling is the whole cell with Read and ReadFootprint.
+async fn route_feed_chains(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -> impl Fn(rtdb_trust::capability::Coverage, RightSet) -> Arc<Principal> {
+    use rtdb_cell::grant_roots::GrantRoots;
+    use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
+    use rtdb_identity::NodeKey;
+    use rtdb_trust::capability::{Chain, Coverage, DUE_TICKET_MICROS, Leaf, RootCeiling, RootRef, RootRule, RootTransition};
+    use rtdb_value::names::{CellName, RootId};
+
+    let key = NodeKey::generate().unwrap();
+    let roots = GrantRoots::new(store, Cell::new("cell"));
+    let root_id = RootId::try_from("routes".to_owned()).unwrap();
+    roots.apply(1, RootTransition::Register {
+        id: root_id.clone(),
+        ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read).with(Right::ReadFootprint) },
+        rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap() },
+    }).await.unwrap();
+    let watch = fixture.heads.pool_watch.get().unwrap();
+    watch.roots.for_version(rtdb_trust::capability::RootVersions { cell: 1, signer: 0 }).await.unwrap();
+    let wall_now = watch.wall.now();
+    let now = rtdb_value::timestamp::Timestamp(wall_now.as_micros());
+    let auth = Authenticator::open(AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), Arc::new(NoHttp))
+        .await.unwrap();
+    let roots = Arc::clone(&watch.roots);
+    move |coverage, rights| {
+        let cell_name = CellName::try_from("cell".to_owned()).unwrap();
+        let leaf = Leaf {
+            cell: cell_name.clone(),
+            root: RootRef::Operator(root_id.clone()),
+            root_version: 1,
+            parent_digest: [0; 32],
+            subject_key: KeyDigest::from([7; 32]),
+            coverage,
+            rights,
+            expires_at: rtdb_value::timestamp::Timestamp(now.0 + DUE_TICKET_MICROS),
+            access: None,
+        };
+        let signed = Signed::sign(&leaf, key.signer().as_ref()).unwrap();
+        let chain = Chain::single_leaf(cell_name, leaf.root.clone(), 1, signed).unwrap();
+        auth.admit_capability_chain(
+            &chain.encode_cbor(), rtdb_crypto::ConnectionProof::Keyed([7; 32]), rtdb_auth::ChainBearer::KeyOnly, &roots, wall_now,
+        ).unwrap()
+    }
+}
+
+#[tokio::test]
+async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
+    use rtdb_trust::capability::{Coverage, LabelCoverage};
+    use rtdb_value::key_range::KeyRange;
+
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let fixture = Fixture::with_registers(Registers::new(store.clone()));
+    let first = fixture.bind("first", 61).await;
+    fixture.bind("second", 62).await;
+    let issue = route_feed_chains(&fixture, store).await;
+    let first_key = rtdb_log::feed_key::at_birth(&[], first.0);
+    let refused = [
+        issue(Coverage::Cell, RightSet::only(Right::ReadFootprint)),
+        issue(Coverage::KeyRanges { ranges: vec![KeyRange::bounded(Vec::new(), vec![0xff; 32]).unwrap()] }, RightSet::only(Right::Read)),
+        issue(Coverage::Database { id: *first.0.as_bytes(), birth_key: first_key, labels: LabelCoverage::All }, RightSet::only(Right::Read)),
+        reader(&["first", "second"]).await,
+    ];
+    for principal in refused {
+        let backend = Arc::clone(&fixture.heads).bind(principal, None);
+        assert_eq!(backend.route_changes(proto::RouteChangesRequest::default()).await, Err(Reason::Unauthorized(Empty {})));
+        assert_eq!(backend.route_snapshot(proto::RouteSnapshotRequest::default()).await, Err(Reason::Unauthorized(Empty {})));
+    }
+
+    let backend = Arc::clone(&fixture.heads).bind(issue(Coverage::Cell, RightSet::only(Right::Read)), None);
+    let Ok(proto::route_changes_reply::Outcome::Page(page)) = backend.route_changes(proto::RouteChangesRequest { after: 0, limit: 0 }).await else {
+        panic!("Read on the cell reads the route feed");
+    };
+    assert_eq!(page.changes.iter().map(|change| change.position).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(page.changes[0].database_id, Bytes::copy_from_slice(first.0.as_bytes()));
+    assert_eq!(page.changes[0].route_generation, 1);
+    assert_eq!(page.changes[0].change, Some(proto::route_change::Change::Claimed(proto::RouteClaimed { to_pool: "pool".into() })));
+
+    let snapshot = backend.route_snapshot(proto::RouteSnapshotRequest::default()).await.unwrap();
+    assert_eq!(snapshot.position, 2);
+    assert_eq!(snapshot.routes.len(), 2);
+    assert_eq!(snapshot.remainder, Some(proto::route_snapshot_page::Remainder::Complete(Empty {})));
+
+    assert_eq!(backend.route_changes(proto::RouteChangesRequest { after: 3, limit: 0 }).await, Err(Reason::InvalidRequest(Empty {})));
+    let records = fixture.registers.control_records();
+    let key = records.route_bounds_key(&Cell::new("cell")).unwrap();
+    let bounds = records.route_journal_bounds().read(&key).await.unwrap().unwrap();
+    let raised = rtdb_cell::records::RouteJournalBounds { floor: rtdb_cell::records::RoutePosition(2), ..bounds.value };
+    records.route_journal_bounds().cas(&key, Some(&bounds.tag), &raised).await.unwrap().applied().unwrap();
+    assert_eq!(
+        backend.route_changes(proto::RouteChangesRequest { after: 0, limit: 0 }).await,
+        Ok(proto::route_changes_reply::Outcome::CursorExpired(proto::RouteCursorExpired { floor: 2 })),
+    );
+}
+
 #[tokio::test]
 async fn the_pool_envelope_publishes_the_pool_limits_and_its_membership_headroom() {
     use rtdb_cell::membership::{Membership, MembershipClient};
@@ -2181,7 +2274,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let source_pool = Pool::new("pool");
     let dest_pool = Pool::new("dest");
     fixture.registers.control_records().create_named(&cell, born_in_dest, &NamedRecord::new("born-dest")).await.unwrap();
-    fixture.registers.control_records().put_route(&cell, "born-dest", None, &dest_pool).await.unwrap();
+    fixture.registers.control_records().claim_route(&cell, "born-dest", &dest_pool, born_in_dest, true).await.unwrap();
     fixture.registers.control_records().put_name(&dest_pool, "born-dest", None, &NameRecord::bound(born_in_dest)).await.unwrap();
 
     for db in [moved, other] {
@@ -2197,8 +2290,8 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
 
     // The route, not the source head, names where the database lives: rebind it to the destination pool first.
     let prior_route = fixture.registers.control_records().read_route(&cell, "moved").await.unwrap().unwrap();
-    fixture.registers.control_records().put_route(&cell, "moved", Some(&prior_route.tag), &dest_pool).await.unwrap();
     fixture.registers.control_records().put_name(&dest_pool, "moved", None, &NameRecord::bound(moved)).await.unwrap();
+    fixture.registers.control_records().move_route(&cell, "moved", &source_pool, &dest_pool, moved).await.unwrap();
 
     let expected_moved_refusal = proto::Refusal::new(
         Reason::Moved(proto::refusal::Moved { pool: "dest".into(), route_generation: prior_route.value.generation.0 + 1 }),
