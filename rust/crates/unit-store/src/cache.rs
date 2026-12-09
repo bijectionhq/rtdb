@@ -1,6 +1,5 @@
 use crate::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
-use rtdb_store::FrameRange;
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result, read_reservation::{ReadReservation, RetainedBytes, reserve_read}};
 use crate::object_store::{ScanRange, ScanRead};
 use futures::{StreamExt, stream::BoxStream};
@@ -196,44 +195,21 @@ impl BufferPool {
         self.scan_known_range(key, object_length, range, fallback).await
     }
 
-    pub async fn scan_frame(
-        &self, key: &ObjectKey, length: u64, frame: FrameRange, fallback: &Arc<MemoryBudget>,
-    ) -> Result<CacheLease> {
-        self.read_scan_range(key, length, frame.range, Some(frame.digest), fallback).await
-    }
-
     pub async fn scan_known_range(&self, key: &ObjectKey, length: u64, range: Range<u64>, fallback: &Arc<MemoryBudget>) -> Result<CacheLease> {
-        self.read_scan_range(key, length, range, None, fallback).await
-    }
-
-    async fn read_scan_range(&self, key: &ObjectKey, length: u64, range: Range<u64>, digest: Option<[u8; 32]>,
-        fallback: &Arc<MemoryBudget>) -> Result<CacheLease> {
         if range.start > range.end || range.end > length {
             return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
         }
         let started = self.budget.monotonic().now();
-        let lease = self.scan_ranges_with_digests(key, length, [(range, digest)], fallback)?.next().await
+        let lease = self.scan_ranges(key, length, [range], fallback)?.next().await
             .ok_or_else(|| Error::Task("scan returned no range".into()))??;
         self.scan_timing.observe(lease.as_slice().len(), self.budget.monotonic().now().saturating_duration_since(started));
         Ok(lease)
     }
 
-    pub fn scan_frames(&self, key: &ObjectKey, length: u64, frames: impl IntoIterator<Item = FrameRange>,
-        fallback: &Arc<MemoryBudget>) -> Result<BoxStream<'static, Result<CacheLease>>> {
-        let ranges = frames.into_iter().map(|frame| (frame.range, Some(frame.digest)));
-        self.scan_ranges_with_digests(key, length, ranges, fallback)
-    }
-
+    /// Each of `ranges` of the unit, in order, each charged to the pool's budget or else to `fallback`.
     pub fn scan_ranges(&self, key: &ObjectKey, length: u64, ranges: impl IntoIterator<Item = Range<u64>>,
         fallback: &Arc<MemoryBudget>) -> Result<BoxStream<'static, Result<CacheLease>>> {
-        let ranges = ranges.into_iter().map(|range| (range, None));
-        self.scan_ranges_with_digests(key, length, ranges, fallback)
-    }
-
-    fn scan_ranges_with_digests(&self, key: &ObjectKey, length: u64,
-        ranges: impl IntoIterator<Item = (Range<u64>, Option<[u8; 32]>)>, fallback: &Arc<MemoryBudget>)
-        -> Result<BoxStream<'static, Result<CacheLease>>> {
-        let ranges = ranges.into_iter().map(|(range, digest)| {
+        let ranges = ranges.into_iter().map(|range| {
             if range.start > range.end || range.end > length {
                 return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
             }
@@ -241,7 +217,7 @@ impl BufferPool {
                 .map_err(|_| Error::Task("scan range exceeds addressable memory".into()))?;
             let allocation = self.store.scan_range_allocation(key, bytes)?;
             let reservation = reserve_read(bytes, allocation, |bytes| self.reserve(bytes).or_else(|_| reserve_from(fallback, bytes)))?;
-            Ok(ScanRange { range, reservation, digest })
+            Ok(ScanRange { range, reservation })
         }).collect::<Result<Vec<_>>>()?;
         let read = ScanRead { key: key.clone(), length, ranges };
         let budget = Arc::clone(&self.budget);

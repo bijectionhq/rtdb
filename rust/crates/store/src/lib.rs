@@ -10,7 +10,7 @@ mod object;
 pub use fork_upload::staging::UploadStaging;
 pub use directory_io::open_for_sync;
 pub use object::{
-    ExpectedObject, FrameRange, ObjectObservation, ObjectRead, ObjectVersionHold, ObservedRead, StoredObject,
+    ExpectedObject, ObjectObservation, ObjectRead, ObjectVersionHold, ObservedRead, StoredObject,
     digest_mismatch, file_sha256, reader_sha256, sha256, strong_entity_tag, wrong_size,
 };
 

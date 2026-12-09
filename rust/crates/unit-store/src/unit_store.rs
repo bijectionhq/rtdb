@@ -969,7 +969,7 @@ impl UnitStore {
     /// Reads each range of `read` in order, each under its own reservation.
     pub fn get_reserved_scan_ranges(self: Arc<Self>, read: ScanRead) -> futures::stream::BoxStream<'static, Result<RetainedBytes>> {
         use futures::StreamExt;
-        futures::stream::iter(read.ranges).then(move |ScanRange { range, reservation, .. }| {
+        futures::stream::iter(read.ranges).then(move |ScanRange { range, reservation }| {
             let key = read.key.clone();
             let store = Arc::clone(&self);
             async move {
@@ -1548,6 +1548,30 @@ mod tests {
         let control = ObjectKey::new("collection/roots/x").unwrap();
         store.put(&control, Bytes::from_static(b"plain")).await.unwrap();
         assert_eq!(&raw.read_object(&control, ObjectRead::Whole).await.unwrap()[..], b"plain");
+    }
+
+    #[tokio::test]
+    async fn a_scanned_range_whose_sealed_chunk_was_tampered_fails_to_open_and_is_never_served() {
+        use futures::StreamExt;
+        let (raw, store, _) = store().await;
+        let unit = ObjectKey::new("~objects/t/0").unwrap();
+        let body: Vec<u8> = (0..100_000u32).map(|byte| byte as u8).collect();
+        store.untagged_publication(LINEAGE).put_unit(&name(&unit), ObjectForm::Opaque, Bytes::from(body.clone())).await.unwrap();
+        let sealed = raw.read_object(&unit, ObjectRead::Whole).await.unwrap();
+        let header = UnitHeader::parse(&unit, &sealed).unwrap();
+        let (kept, tampered) = (0..100, 70_000..70_100);
+        let chunks = header.physical(&header.covering(&unit, &tampered).unwrap());
+        assert!(header.physical(&header.covering(&unit, &kept).unwrap()).end <= chunks.start);
+        let mut at_rest = sealed.to_vec();
+        at_rest[chunks.start as usize] ^= 1;
+        raw.delete(&unit).await.unwrap();
+        raw.put(&unit, Bytes::from(at_rest)).await.unwrap();
+
+        let pool = crate::cache::BufferPool::new(Arc::new(store), 1 << 20, rtdb_effects::system::monotonic());
+        let memory = MemoryBudget::new(1 << 20);
+        let served = pool.scan_ranges(&unit, body.len() as u64, [kept, tampered], &memory).unwrap().collect::<Vec<_>>().await;
+        assert_eq!(served[0].as_ref().unwrap().as_slice(), &body[..100], "an untouched chunk still opens");
+        assert!(matches!(served[1], Err(Error::CorruptUnit { .. })), "the tampered chunk fails its AEAD open and serves no bytes");
     }
 
     #[tokio::test]

@@ -8,7 +8,6 @@ use rtdb_columnar::{FundedBatch, FundedColumn, from_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{batch::EventBatch, ipc::{PageDecoder, PageProjection, inspect_file_reserved}, metadata::{MetadataFile, MetadataNode, OpenedPointDirectory}, page_directory::PageDirectory, run_index::{PointDirectory, PointNode}};
 use rtdb_columnar::object_keys::TableSlug;
-use rtdb_store::FrameRange;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 
@@ -114,12 +113,7 @@ impl PageReader {
     pub async fn read_page(&self, page: usize, memory: &Arc<MemoryBudget>) -> Result<CacheLease> {
         let opened = self.opened.as_ref().expect("the data file is open");
         let range = opened.layout.decoder.page_range(page)?;
-        let bytes = if let Some(directory) = &opened.layout.directory {
-            let frame = FrameRange { range, digest: directory.digest(page)? };
-            self.storage.scan_frame(&self.key, opened.layout.file_size, frame, memory).await?
-        } else {
-            self.storage.scan_known_range(&self.key, opened.layout.file_size, range, memory).await?
-        };
+        let bytes = self.storage.scan_known_range(&self.key, opened.layout.file_size, range, memory).await?;
         opened.layout.verify_page(page, &bytes)?;
         Ok(bytes)
     }

@@ -18,11 +18,12 @@ pub struct SealedPages {
     pub pages: u32,
 }
 
-/// One range of a unit scan, with the reservation its bytes are read under and the frame digest it was published with.
+/// One range of a unit scan, with the reservation its bytes are read under.
+/// The range's sealed chunks authenticate it as they open; a reader of a published page checks the page's plaintext
+/// against its page directory digest itself (`rtdb_format::page_directory::PageDirectory::verify`).
 pub struct ScanRange {
     pub range: Range<u64>,
     pub reservation: ReadReservation,
-    pub digest: Option<[u8; 32]>,
 }
 
 /// The ranges of one unit a scan reads, in order.

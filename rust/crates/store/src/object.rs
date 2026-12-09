@@ -69,12 +69,6 @@ pub trait ObjectVersionHold: Send + Sync {
         -> rtdb_value::error::Result<(u64, rtdb_value::position::PhysicalObjectVersion)>;
 }
 
-#[derive(Clone, Debug)]
-pub struct FrameRange {
-    pub range: Range<u64>,
-    pub digest: [u8; 32],
-}
-
 /// One read of an object's bytes, and the tiers it may be served from.
 /// A cached read may be served by any tier the store reads through; a fresh read bypasses every node-local cache and
 /// leaves no durable copy behind. A digest check names a cached read: a fresh read has no copy to doubt.
