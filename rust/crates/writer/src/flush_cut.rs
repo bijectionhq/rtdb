@@ -402,13 +402,13 @@ pub(crate) fn metadata_serialization_bound(
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::fault("rtdb.replication/invalid-flush", message)
+    Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_FLUSH, message)
 }
 fn io_error(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::fault("rtdb.replication/flush-io", error.to_string())
+    Anomaly::from_code(crate::errors::FLUSH_IO, error.to_string())
 }
 fn cancelled() -> Anomaly {
-    Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "rtdb.writer/ingestion-interrupted", "Replication operation was cancelled")
+    Anomaly::from_code(crate::errors::INGESTION_INTERRUPTED, "Replication operation was cancelled")
 }
 fn check_cancelled(cancellation: &CancellationToken) -> Result<()> {
     if cancellation.is_cancelled() {

@@ -9,7 +9,7 @@ use logkeeper_contract::{
     Head, HeadVersion, Lsn, Predecessor, Refusal, RootBasis, Versioned, WriteError, root_digest,
 };
 use rtdb_log::{DatabaseLog, checked_head, fence_refused, log_anomaly, write_anomaly, seat::Seat, segment_log::SeatedLog};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::{Version, WriterEpoch}};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Version, WriterEpoch}};
 use uuid::Uuid;
 
 use super::{WriterCore, MultiOptions, AppendAuthority};
@@ -225,7 +225,7 @@ impl SeatLifecycle<'_> {
                 database.catch_up(recorded).await?;
             }
             if database.state().head != recorded {
-                return Err(Anomaly::fault("rtdb.multi/recorded-cut", "The read prefix does not match the recorded head cut"));
+                return Err(Anomaly::from_code(crate::errors::RECORDED_CUT, "The read prefix does not match the recorded head cut"));
             }
             return database.erasure_work().refresh_ledgers_now().await;
         }
@@ -309,7 +309,7 @@ impl SeatLifecycle<'_> {
     pub async fn open_writer(&mut self, won: Won) -> Result<Version> {
         self.database.check_quarantine(&won.log).await?;
         if self.database.write_state.writer.is_some() {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/open-writer",
+            return Err(Anomaly::from_code(crate::errors::OPEN_WRITER,
                 "An active writer reopens only through a fresh database"));
         }
         let observed = won.log.observe_head().await.map_err(log_anomaly)?;
@@ -322,7 +322,7 @@ impl SeatLifecycle<'_> {
         let named = match &won.segment().genesis.predecessor {
             Predecessor::Root { digest, through, chain, basis } if root_digest(&won.root.root) == *digest => {
                 if *through != opened {
-                    return Err(Anomaly::fault("rtdb/root-mismatch", "The root a wake opens from is not exact where its genesis names it"));
+                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The root a wake opens from is not exact where its genesis names it"));
                 }
                 basis.check(&won.log.db, *through, chain, won.root.last_masking, Some(&won.root.root), won.log.verifier.as_ref(), None)
                     .map_err(|_| fence_refused())?;
@@ -450,7 +450,7 @@ impl SeatLifecycle<'_> {
         match (cold, basis) {
             (ColdRoot::Fork(fork), RootBasis::Fork { parent, cap }) => {
                 if Uuid::from_u128(parent.db.db.0) != fork.parent || *cap != parent.through {
-                    return Err(Anomaly::fault(FORK_ROOT_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
+                    return Err(Anomaly::from_code(crate::errors::FORK_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
                 }
                 let image = match fork.checkpoint_image(parent)? {
                     Some(image) => image,
@@ -459,12 +459,12 @@ impl SeatLifecycle<'_> {
                 let inherited = matches!(image.decode()?, ColdRoot::Root(root)
                     if root.root_publish.through.0 == fork.at && root.root_publish.root == fork.root);
                 if !parent.names(&image.root) || !inherited {
-                    return Err(Anomaly::fault(FORK_ROOT_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
+                    return Err(Anomaly::from_code(crate::errors::FORK_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
                 }
                 self.database.options.parent_roots.remember_object(parent.db.clone(), &image);
                 Ok(())
             }
-            (ColdRoot::Fork(_), _) => Err(Anomaly::fault(FORK_ROOT_BASIS, "A fork child's head is not on a `RootBasis::Fork`")),
+            (ColdRoot::Fork(_), _) => Err(Anomaly::from_code(crate::errors::FORK_BASIS, "A fork child's head is not on a `RootBasis::Fork`")),
             _ => Ok(()),
         }
     }
@@ -570,7 +570,7 @@ pub(super) async fn seat_version(seat: &SeatedLog) -> Result<HeadVersion> {
 }
 
 /// The code of a fork child whose head's basis is not a `Fork` naming the parent root its `ForkRoot` names.
-pub const FORK_ROOT_BASIS: &str = "rtdb/fork-basis";
+pub const FORK_ROOT_BASIS: &str = crate::errors::FORK_BASIS.name;
 
 
 #[cfg(test)]
@@ -585,7 +585,7 @@ async fn a_regressed_seat_keeps_its_prefix_but_refuses_refresh_and_append_author
     let prefix = database.seat.health.take_ready();
     database.writes().withdraw_writer();
     database.seat.health = Health::Regressed {
-        error: Anomaly::fault("rtdb/log-regressed", "The log moved backwards"),
+        error: Anomaly::from_code(rtdb_value::error::Code::new("rtdb/log-regressed", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "The log moved backwards"),
         prefix,
     };
 

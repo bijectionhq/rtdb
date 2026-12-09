@@ -71,6 +71,27 @@ def check_shell(root, manifest):
 # its kind, so a raise site bound through the code's name is as strong as one that spelled the text and category.
 # Each row is (shell, law, declaration, mutants); every mutant must fail the law.
 OWNER_CODES = (
+    ('suspension', 'WRITER_EPOCH_STALE is declared WRITER_EPOCH_STALE with kind Kind::Conflict(ConflictKind::Conflict)',
+     'pub const WRITER_EPOCH_STALE: Code =\n    Code::new(rtdb_value::error::WRITER_EPOCH_STALE, Kind::Conflict(ConflictKind::Conflict));',
+     ('pub const WRITER_EPOCH_STALE: Code =\n    Code::new(rtdb_value::error::WRITER_EPOCH_STALE, Kind::Fault(FaultKind::Internal));', 'pub const WRITER_EPOCH_STALE: Code =\n    Code::new("rtdb/renamed", Kind::Conflict(ConflictKind::Conflict));')),
+    ('write-kinds', 'SHARD_UNSUPPORTED is declared SHARD_UNSUPPORTED with kind Kind::Unsupported',
+     'pub const SHARD_UNSUPPORTED: Code = Code::new(crate::multi::shard::SHARD_UNSUPPORTED, Kind::Unsupported);',
+     ('pub const SHARD_UNSUPPORTED: Code = Code::new(crate::multi::shard::SHARD_UNSUPPORTED, Kind::Fault(FaultKind::Internal));', 'pub const SHARD_UNSUPPORTED: Code = Code::new("rtdb/renamed", Kind::Unsupported);')),
+    ('suspension', 'SUSPENSION_NON_ERASE_RECORD is declared rtdb.multi/suspension-non-erase-record with kind Kind::Fault(FaultKind::Internal)',
+     'pub const SUSPENSION_NON_ERASE_RECORD: Code =\n    Code::new("rtdb.multi/suspension-non-erase-record", Kind::Fault(FaultKind::Internal));',
+     ('pub const SUSPENSION_NON_ERASE_RECORD: Code =\n    Code::new("rtdb.multi/suspension-non-erase-record", Kind::Unsupported);', 'pub const SUSPENSION_NON_ERASE_RECORD: Code =\n    Code::new("rtdb.multi/suspension-non-erase-record-renamed", Kind::Fault(FaultKind::Internal));')),
+    ('seal-evidence', 'SUBMIT_UNSEALED is declared rtdb.adapter/submit-unsealed with kind Kind::Fault(FaultKind::Internal)',
+     'pub const SUBMIT_UNSEALED: Code = Code::new("rtdb.adapter/submit-unsealed", Kind::Fault(FaultKind::Internal));',
+     ('pub const SUBMIT_UNSEALED: Code = Code::new("rtdb.adapter/submit-unsealed", Kind::Unsupported);', 'pub const SUBMIT_UNSEALED: Code = Code::new("rtdb.adapter/submit-unsealed-renamed", Kind::Fault(FaultKind::Internal));')),
+    ('placed-erase-receipt', 'ERASURE_DEADLINE_UNKNOWN is declared rtdb.multi/erasure-deadline-unknown with kind Kind::Fault(FaultKind::Internal)',
+     'pub const ERASURE_DEADLINE_UNKNOWN: Code =\n    Code::new("rtdb.multi/erasure-deadline-unknown", Kind::Fault(FaultKind::Internal));',
+     ('pub const ERASURE_DEADLINE_UNKNOWN: Code =\n    Code::new("rtdb.multi/erasure-deadline-unknown", Kind::Unsupported);', 'pub const ERASURE_DEADLINE_UNKNOWN: Code =\n    Code::new("rtdb.multi/erasure-deadline-unknown-renamed", Kind::Fault(FaultKind::Internal));')),
+    ('global-gate', 'TRANSACTION_ORDER is declared rtdb/transaction-order with kind Kind::Fault(FaultKind::Internal)',
+     'pub const TRANSACTION_ORDER: Code = Code::new("rtdb/transaction-order", Kind::Fault(FaultKind::Internal));',
+     ('pub const TRANSACTION_ORDER: Code = Code::new("rtdb/transaction-order", Kind::Unsupported);', 'pub const TRANSACTION_ORDER: Code = Code::new("rtdb/transaction-order-renamed", Kind::Fault(FaultKind::Internal));')),
+    ('frame-commitment', 'PLAIN_COMMITMENT is declared rtdb.log/plain-commitment with kind Kind::Fault(FaultKind::Internal)',
+     'pub const PLAIN_COMMITMENT: Code = Code::new("rtdb.log/plain-commitment", Kind::Fault(FaultKind::Internal));',
+     ('pub const PLAIN_COMMITMENT: Code = Code::new("rtdb.log/plain-commitment", Kind::Unsupported);', 'pub const PLAIN_COMMITMENT: Code = Code::new("rtdb.log/plain-commitment-renamed", Kind::Fault(FaultKind::Internal));')),
     ('write-kinds', 'WINDOW_EXPIRED is declared rtdb/window-expired with kind Kind::Conflict(ConflictKind::Conflict)',
      'pub const WINDOW_EXPIRED: Code = Code::new("rtdb/window-expired", Kind::Conflict(ConflictKind::Conflict));',
      ('pub const WINDOW_EXPIRED: Code = Code::new("rtdb/window-expired", Kind::Fault(FaultKind::Internal));', 'pub const WINDOW_EXPIRED: Code = Code::new("rtdb/window-expired-renamed", Kind::Conflict(ConflictKind::Conflict));')),
@@ -5941,8 +5962,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_forbidden_replacements(
             "suspension", "seated writers expose no admit_writes mutator",
-            "pub const SUSPENSION_NON_ERASE_RECORD: &str = \"rtdb.multi/suspension-non-erase-record\";",
-            ("pub const SUSPENSION_NON_ERASE_RECORD: &str = \"rtdb.multi/suspension-non-erase-record\";\n"
+            "pub const SUSPENSION_NON_ERASE_RECORD: &str = crate::errors::SUSPENSION_NON_ERASE_RECORD.name;",
+            ("pub const SUSPENSION_NON_ERASE_RECORD: &str = crate::errors::SUSPENSION_NON_ERASE_RECORD.name;\n"
              "pub fn admit_writes() {}",),
         )
 

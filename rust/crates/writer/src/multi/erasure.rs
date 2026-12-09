@@ -185,9 +185,9 @@ impl ErasureView<'_> {
     /// the database's one ledger writer.
     async fn write_ledger_entry(&self, ledger: &rtdb_fold_persisted::ledger::erase_ledger::EraseLedger, position: u64) -> Result<()> {
         let owed = self.database.state().transactions.owed_notice().filter(|owed| owed.at().0 == position)
-            .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-ledger", format!("The erase at {position} has no ledger notice")))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::ERASE_LEDGER, format!("The erase at {position} has no ledger notice")))?;
         let Some(erase_by) = rtdb_reclaim::open_deadline(self.database.state().transactions.head().meta.erase_by(position)) else {
-            return Err(Anomaly::fault("rtdb.multi/erase-ledger", format!("The erase at {position} has no open legal deadline")));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ERASE_LEDGER, format!("The erase at {position} has no open legal deadline")));
         };
         let (store, database) = (self.database.store.as_ref(), self.database.options.database);
         let scope: Vec<uuid::Uuid> = std::iter::once(database)
@@ -237,8 +237,8 @@ impl ErasureView<'_> {
     /// where the fold holds none, as for an erase inherited through a fork.
     pub(super) fn erasure_deadline(&self, erase: Version) -> Result<Timestamp> {
         let deadline = self.database.state().transactions.head().meta.erase_by(erase.0);
-        rtdb_reclaim::retirement_deadline(deadline).ok_or_else(|| rtdb_value::error::Anomaly::fault(
-            "rtdb.multi/erasure-deadline-unknown", format!("The erase at {} has no legal deadline", erase.0),
+        rtdb_reclaim::retirement_deadline(deadline).ok_or_else(|| rtdb_value::error::Anomaly::from_code(
+            crate::errors::ERASURE_DEADLINE_UNKNOWN, format!("The erase at {} has no legal deadline", erase.0),
         ))
     }
 

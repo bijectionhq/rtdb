@@ -6,7 +6,7 @@
       ],
       "require": {
         "home's gate has no ceiling and another shard's stops below the oldest uncommitted global record": "fn\\s+ceiling\\(self\\)\\s*\\->\\s*Option<Version>\\s*\\{\\s*match\\s+self\\s*\\{\\s*Self::Owner\\s*\\|\\s*Self::Shard\\s*\\{\\s*uncommitted:\\s*None\\s*\\}\\s*=>\\s*None,\\s*Self::Shard\\s*\\{\\s*uncommitted:\\s*Some\\(global\\)\\s*\\}\\s*=>\\s*Some\\(Version\\(global\\.0\\.saturating_sub\\(1\\)\\)\\),\\s*\\}\\s*\\}",
-        "a grant whose last version passes the gate's ceiling is refused": "let\\s+last\\s*=\\s*terminal\\.unwrap_or\\(version\\);\\s*if\\s+gate\\.ceiling\\(\\)\\.is_some_and\\(\\|ceiling\\|\\s*last\\s*>\\s*ceiling\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::fault\\(\"rtdb/transaction\\-order\",\\s*\"A\\s+grant\\s+passes\\s+an\\s+uncommitted\\s+global\\s+record\"\\)\\);\\s*\\}"
+        "a grant whose last version passes the gate's ceiling is refused": "let\\s+last\\s*=\\s*terminal\\.unwrap_or\\(version\\);\\s*if\\s+gate\\.ceiling\\(\\)\\.is_some_and\\(\\|ceiling\\|\\s*last\\s*>\\s*ceiling\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::TRANSACTION_ORDER,\\s*\"A\\s+grant\\s+passes\\s+an\\s+uncommitted\\s+global\\s+record\"\\)\\);\\s*\\}"
       }
     },
     {
@@ -48,6 +48,14 @@
       ],
       "require": {
         "at one shard the writer's grant takes the owner gate": "self\\.sequencer\\.grant\\(stream,\\s*after,\\s*GlobalGate::Owner,\\s*\\&\\[request\\]\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/errors.rs"
+      ],
+      "require": {
+        "TRANSACTION_ORDER is declared rtdb/transaction-order with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+TRANSACTION_ORDER:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/transaction\\-order\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);"
       }
     }
   ]

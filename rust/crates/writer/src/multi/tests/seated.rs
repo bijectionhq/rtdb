@@ -1748,7 +1748,7 @@ async fn a_write_after_a_failed_apply_refuses_for_want_of_a_writer() {
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut first = wake(&cell, &handle, cold).await;
-    first.apply_fault = Some(Anomaly::fault("test/apply", "The entry does not apply"));
+    first.apply_fault = Some(Anomaly::from_code(rtdb_value::error::Code::new("test/apply", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "The entry does not apply"));
     assert_eq!(first.apply_transaction(&put(1, 1, "acknowledged, not applied")).await.unwrap_err().code, "test/apply");
     assert_eq!(first.apply_transaction(&put(2, 2, "after")).await.unwrap_err().code, "rtdb/no-writer");
 }

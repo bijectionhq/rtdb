@@ -97,7 +97,7 @@ impl LogRecordProtection {
             || payload.fork_filter_salt(),
             |fields| payload.restore_digest(fields),
         )? {
-            return Err(Anomaly::fault("rtdb.log/plain-commitment", "The recorded metadata disagrees with the decrypted frame"));
+            return Err(Anomaly::from_code(rtdb_unit_store::errors::PLAIN_COMMITMENT, "The recorded metadata disagrees with the decrypted frame"));
         }
         let restored_opening = match &body {
             OpenedBody::Sections(sections) => rtdb_tx::log_entry::restored_control_fields(at.0, sections)?
@@ -249,7 +249,7 @@ mod tests {
         let wrong_commit = wrong_opening.commitment().unwrap();
         assert!(matches!(
             protection.open_payload(Lsn(5), &wrong_opening, &wrong_commit, &wrong_sealed).await,
-            Err(error) if error.code == "rtdb.log/plain-commitment"
+            Err(error) if error.code == rtdb_unit_store::errors::PLAIN_COMMITMENT.name
         ));
     }
 
@@ -295,7 +295,7 @@ mod tests {
         let commit = opening.commitment().unwrap();
         assert!(matches!(
             protection.open_payload(Lsn(1), &opening, &commit, &sealed).await,
-            Err(error) if error.code == "rtdb.log/plain-commitment"
+            Err(error) if error.code == rtdb_unit_store::errors::PLAIN_COMMITMENT.name
         ));
 
         let signer = Signer::generate();

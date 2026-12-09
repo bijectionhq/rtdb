@@ -2,7 +2,7 @@ use rtdb_log::segment_log::SeatedLog;
 use rtdb_store::register::Db;
 use super::grant::WriterAdmission;
 use rtdb_tx::request::RequestKind;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED};
+use rtdb_value::error::{Anomaly, Result};
 
 pub(super) struct AdmissionState {
     pub(super) suspension: WriterAdmission,
@@ -34,9 +34,8 @@ impl Admission {
 
     pub(super) fn require_clear(state: &AdmissionState, db: Db) -> Result<()> {
         if state.quarantined {
-            return Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                WRITER_QUARANTINED,
+            return Err(Anomaly::from_code(
+                crate::errors::WRITER_QUARANTINED,
                 format!("Database {db} is quarantined after a writer equivocation"),
             ));
         }

@@ -12,13 +12,13 @@ use rtdb_log::writer_seal::WriterSeal;
 use rtdb_tx::transact::{Receipt, GuardedWrite};
 use rtdb_tx::adapter_request::AdapterHandoff;
 use rtdb_tx::adapter_request::{self as adapter, AdapterWriter};
-use rtdb_value::error::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{ADAPTER_FENCED, Anomaly, Result};
 
 
 use super::{writer::{Writes, WriteView}, Role, seat::SeatLifecycle};
 
 pub(super) fn fenced(current: Option<u64>) -> Anomaly {
-    let error = Anomaly::new(AnomalyCategory::Conflict, ADAPTER_FENCED, "The adapter writer binding was superseded");
+    let error = Anomaly::from_code(crate::errors::FENCED, "The adapter writer binding was superseded");
     match current {
         Some(epoch) => error.with_context("epoch", epoch.into()),
         None => error,
@@ -26,7 +26,7 @@ pub(super) fn fenced(current: Option<u64>) -> Anomaly {
 }
 
 fn frame_unavailable() -> Anomaly {
-    Anomaly::new(AnomalyCategory::NotFound, "rtdb.adapter/frame-unavailable", "The log no longer retains the frame at the cut")
+    Anomaly::from_code(crate::errors::FRAME_UNAVAILABLE, "The log no longer retains the frame at the cut")
 }
 
 impl SeatLifecycle<'_> {
@@ -137,7 +137,7 @@ impl WriteView<'_> {
         }
         let seal = self.original_cut_seal(receipt.basis.position()).await?;
         if !receipt.replayed && seal.is_none() {
-            return Err(Anomaly::fault("rtdb.adapter/submit-unsealed", "An adapter submit did not end its own batch, so its writer cannot seal it"));
+            return Err(Anomaly::from_code(crate::errors::SUBMIT_UNSEALED, "An adapter submit did not end its own batch, so its writer cannot seal it"));
         }
         Ok(seal)
     }

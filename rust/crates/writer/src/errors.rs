@@ -1,0 +1,94 @@
+//! The error codes this crate raises, each bound to its kind where it is declared.
+
+use rtdb_value::error::{
+    BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind, UnavailableKind,
+};
+
+pub const BIRTH_EVIDENCE_MISSING: Code =
+    Code::new("rtdb/birth-evidence-missing", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const CHANGE_BASIS_AHEAD: Code =
+    Code::new("rtdb/change-basis-ahead", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const CUT_NOT_APPLIED: Code =
+    Code::new("rtdb.writer/cut-not-applied", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const CUT_IN_PROGRESS: Code = Code::new("rtdb/cut-in-progress", Kind::Busy(BusyKind::Busy));
+pub const CUT_RETIRED: Code = Code::new(rtdb_value::error::CUT_RETIRED, Kind::NotFound(NotFoundKind::NotFound));
+pub const CUT_UNSEALABLE: Code = Code::new(rtdb_value::error::CUT_UNSEALABLE, Kind::NotFound(NotFoundKind::NotFound));
+pub const DERIVED_WAITING_FULL: Code = Code::new("rtdb/derived-waiting-full", Kind::Busy(BusyKind::Busy));
+pub const ERASURE_DEADLINE_UNKNOWN: Code =
+    Code::new("rtdb.multi/erasure-deadline-unknown", Kind::Fault(FaultKind::Internal));
+pub const FENCED: Code = Code::new(rtdb_value::error::ADAPTER_FENCED, Kind::Conflict(ConflictKind::Conflict));
+pub const FLUSH: Code = Code::new("rtdb/flush", Kind::Fault(FaultKind::Internal));
+pub const FLUSH_CHAIN: Code = Code::new("rtdb/flush-chain", Kind::Fault(FaultKind::Internal));
+pub const FLUSH_IO: Code = Code::new("rtdb.replication/flush-io", Kind::Fault(FaultKind::Internal));
+pub const FLUSH_UNSETTLED: Code = Code::new("rtdb/flush-unsettled", Kind::Busy(BusyKind::Busy));
+pub const FOLLOWER_UNAVAILABLE: Code =
+    Code::new("rtdb/follower-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const FORK_BASIS: Code = Code::new("rtdb/fork-basis", Kind::Fault(FaultKind::Internal));
+pub const FORK_CAP_UNCUT: Code = Code::new("rtdb.writer/fork-cap-uncut", Kind::Fault(FaultKind::Internal));
+pub const FORK_CATALOG: Code = Code::new("rtdb/fork-catalog", Kind::Fault(FaultKind::Internal));
+pub const FORK_CHILD_DISPOSED: Code = Code::new("rtdb/fork-child-disposed", Kind::Incorrect(IncorrectKind::Invalid));
+pub const FORK_CONFLICT: Code = Code::new("rtdb/fork-conflict", Kind::Conflict(ConflictKind::Conflict));
+pub const FORK_PARENT: Code = Code::new("rtdb/fork-parent", Kind::Fault(FaultKind::Internal));
+pub const FORK_ROOT_BEHIND: Code = Code::new("rtdb/fork-root-behind", Kind::Fault(FaultKind::Internal));
+pub const FORK_UNCHECKED: Code = Code::new("rtdb/fork-unchecked", Kind::Conflict(ConflictKind::Conflict));
+pub const FORK_UNROOTED: Code = Code::new("rtdb/fork-unrooted", Kind::Unsupported);
+pub const FRAME_UNAVAILABLE: Code = Code::new("rtdb.adapter/frame-unavailable", Kind::NotFound(NotFoundKind::NotFound));
+pub const FRESH_UNCOMMITTED: Code = Code::new("rtdb/fresh-uncommitted", Kind::Busy(BusyKind::Busy));
+pub const FRESH_UNPROBED: Code = Code::new("rtdb/fresh-unprobed", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const INCOMPLETE: Code = Code::new("rtdb.shard/incomplete", Kind::Busy(BusyKind::Busy));
+pub const INGESTION_INTERRUPTED: Code =
+    Code::new("rtdb.writer/ingestion-interrupted", Kind::Interrupted(InterruptedKind::Cancelled));
+pub const LOG_FLUSH_PRESSURE: Code = Code::new("rtdb/log-flush-pressure", Kind::Busy(BusyKind::Busy));
+pub const MISSING_RECEIPT: Code = Code::new("rtdb/missing-receipt", Kind::Fault(FaultKind::Internal));
+pub const NAME_TAKEN: Code = Code::new("rtdb/name-taken", Kind::Conflict(ConflictKind::Conflict));
+pub const NO_ROOT: Code = Code::new("rtdb/no-root", Kind::NotFound(NotFoundKind::NotFound));
+pub const OPEN_WRITER: Code = Code::new("rtdb/open-writer", Kind::Conflict(ConflictKind::Conflict));
+pub const PARKED: Code = Code::new("rtdb/parked", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const PARKED_ROOT_UNAPPLIED: Code =
+    Code::new("rtdb.writer/parked-root-unapplied", Kind::Fault(FaultKind::Internal));
+pub const PARKING: Code = Code::new("rtdb/parking", Kind::Busy(BusyKind::Busy));
+pub const PARK_HEAD: Code = Code::new("rtdb/park-head", Kind::Fault(FaultKind::Internal));
+pub const PARK_TAIL_MOVING: Code = Code::new("rtdb/park-tail-moving", Kind::Busy(BusyKind::Busy));
+pub const PARK_TAIL_RETAINED: Code = Code::new("rtdb/park-tail-retained", Kind::Busy(BusyKind::Busy));
+pub const PARK_UNSETTLED: Code = Code::new("rtdb/park-unsettled", Kind::Busy(BusyKind::Busy));
+pub const PIN_CONFLICT: Code = Code::new(rtdb_value::error::PIN_CONFLICT, Kind::Incorrect(IncorrectKind::Invalid));
+pub const PIN_EXPIRY: Code = Code::new("rtdb/pin-expiry", Kind::Incorrect(IncorrectKind::Invalid));
+pub const PIN_POSITION: Code = Code::new("rtdb/pin-position", Kind::Fault(FaultKind::Internal));
+pub const PIN_UNKNOWN: Code = Code::new("rtdb/pin-unknown", Kind::NotFound(NotFoundKind::NotFound));
+pub const PIPELINE_FULL: Code = Code::new("rtdb/pipeline-full", Kind::Busy(BusyKind::Busy));
+pub const PUBLISH_UNSETTLED: Code = Code::new("rtdb/publish-unsettled", Kind::Busy(BusyKind::Busy));
+pub const READ_FENCE: Code = Code::new("rtdb.census/read-fence", Kind::Conflict(ConflictKind::Conflict));
+pub const RECORDED_CUT: Code = Code::new("rtdb.multi/recorded-cut", Kind::Fault(FaultKind::Internal));
+pub const RESTORE_AWAKE: Code = Code::new("rtdb/restore-awake", Kind::Conflict(ConflictKind::Conflict));
+pub const RESTORE_CUT: Code = Code::new("rtdb.multi/restore-cut", Kind::Incorrect(IncorrectKind::Invalid));
+pub const RESTORE_CUT_SEAL: Code = Code::new("rtdb/restore-cut-seal", Kind::Fault(FaultKind::Internal));
+pub const RESTORE_EVIDENCE: Code = Code::new("rtdb/restore-evidence", Kind::Fault(FaultKind::Internal));
+pub const RESTORE_HEAD_MOVED: Code = Code::new("rtdb/restore-head-moved", Kind::Conflict(ConflictKind::Conflict));
+pub const RESTORE_UNFLUSHED: Code = Code::new("rtdb/restore-unflushed", Kind::Busy(BusyKind::Busy));
+pub const RESTORE_UNROOTED: Code = Code::new("rtdb/restore-unrooted", Kind::Unsupported);
+pub const RETAINED_ROOT: Code = Code::new("rtdb/retained-root", Kind::Busy(BusyKind::Busy));
+pub const ROOT_COVERS_UNFLUSHED: Code = Code::new("rtdb/root-covers-unflushed", Kind::Fault(FaultKind::Internal));
+pub const ROOT_OVERTAKEN: Code = Code::new("rtdb/root-overtaken", Kind::Busy(BusyKind::Busy));
+pub const ROOT_UNSETTLED: Code = Code::new("rtdb/root-unsettled", Kind::Fault(FaultKind::Internal));
+pub const ROW_DEADLINE_EDIT: Code =
+    Code::new("rtdb.adapter/row-deadline-edit", Kind::Incorrect(IncorrectKind::Invalid));
+pub const ROW_DEADLINE_FRAME: Code = Code::new("rtdb.adapter/row-deadline-frame", Kind::Fault(FaultKind::Internal));
+pub const ROW_DEADLINE_TIMER: Code = Code::new("rtdb.cell/row-deadline-timer", Kind::Unsupported);
+pub const SHARD_UNSUPPORTED: Code = Code::new(crate::multi::shard::SHARD_UNSUPPORTED, Kind::Unsupported);
+pub const SPECULATIVE_WRITE_WITHDRAWN: Code =
+    Code::new("rtdb/speculative-write-withdrawn", Kind::Interrupted(InterruptedKind::Cancelled));
+pub const SUBMIT_UNSEALED: Code = Code::new("rtdb.adapter/submit-unsealed", Kind::Fault(FaultKind::Internal));
+pub const SUSPENDED: Code = Code::new(rtdb_value::error::SUSPENDED, Kind::Conflict(ConflictKind::Conflict));
+pub const SUSPENSION_NON_ERASE_RECORD: Code =
+    Code::new("rtdb.multi/suspension-non-erase-record", Kind::Fault(FaultKind::Internal));
+pub const TRANSACTION_PENDING: Code = Code::new("rtdb/transaction-pending", Kind::Busy(BusyKind::Busy));
+pub const WORKLOAD_GRANT: Code =
+    Code::new("rtdb.auth/workload-grant", Kind::Forbidden(ForbiddenKind::PermissionDenied));
+pub const WRITER_EPOCH_STALE: Code =
+    Code::new(rtdb_value::error::WRITER_EPOCH_STALE, Kind::Conflict(ConflictKind::Conflict));
+pub const WRITER_EQUIVOCATED: Code =
+    Code::new(rtdb_log::WRITER_EQUIVOCATED, Kind::Interrupted(InterruptedKind::Cancelled));
+pub const WRITER_QUARANTINED: Code =
+    Code::new(rtdb_value::error::WRITER_QUARANTINED, Kind::Conflict(ConflictKind::Conflict));
+pub const WRITE_PIPELINE_CLOSED: Code =
+    Code::new("rtdb/write-pipeline-closed", Kind::Unavailable(UnavailableKind::Unavailable));

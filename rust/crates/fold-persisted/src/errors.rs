@@ -114,7 +114,7 @@ pub const RESERVED_FIELD: Code = Code::new("rtdb/reserved-field", Kind::Incorrec
 pub const RESTORE_CATALOG: Code = Code::new("rtdb/restore-catalog", Kind::Fault(FaultKind::Internal));
 pub const RESTORE_CHAIN: Code = Code::new("rtdb/restore-chain", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RESTORE_PAST_HEAD: Code = Code::new("rtdb/restore-past-head", Kind::Incorrect(IncorrectKind::Invalid));
-pub const RESTORE_UNFLUSHED: Code = Code::new("rtdb/restore-unflushed", Kind::Incorrect(IncorrectKind::Invalid));
+pub const RESTORE_UNFLUSHED: Code = Code::new("rtdb.fold-persisted/restore-unflushed", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ROOT_CUT: Code = Code::new("rtdb.catalog/root-cut", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ROOT_FETCH_UNAVAILABLE: Code =
     Code::new("rtdb/root-fetch-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));

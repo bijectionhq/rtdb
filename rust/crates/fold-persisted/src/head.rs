@@ -784,7 +784,7 @@ mod tests {
         both.meta = meta;
         let restore = RestoreRecord { position: 1, cap: Timestamp(1), at: 5, through: 4, root: [9; 32], kept: None, scope_change: None, previous_marker: None };
 
-        assert_eq!(first.restored(restore.clone()).unwrap_err().code, "rtdb/restore-unflushed");
+        assert_eq!(first.restored(restore.clone()).unwrap_err().code, crate::errors::RESTORE_UNFLUSHED.name);
 
         let restored = both.restored(restore).unwrap();
         assert_eq!(restored.catalog().at(), Version(5));

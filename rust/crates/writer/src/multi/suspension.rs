@@ -14,7 +14,7 @@ use super::{admission::Admission, WriterCore, writer::WriteView, seat::SeatLifec
 
 /// A record past a suspension's fence commits more than erasure: a bug, which pages through
 /// `rtdb_observe::reclaim::writer_incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL`. The `position` context names it.
-pub const SUSPENSION_NON_ERASE_RECORD: &str = "rtdb.multi/suspension-non-erase-record";
+pub const SUSPENSION_NON_ERASE_RECORD: &str = crate::errors::SUSPENSION_NON_ERASE_RECORD.name;
 
 impl WriterCore {
     pub fn admission(&self) -> WriterAdmission { self.seat.admission.suspension }
@@ -51,7 +51,7 @@ impl WriterCore {
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let log = &seat.log;
         if pool.is_some_and(|pool| pool != log.db.pool.as_str()) {
-            return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
+            return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT,
                 "The workload grant names a different writer pool"));
         }
         let admission = self.seat.admission.suspension;
@@ -205,7 +205,7 @@ impl WriteView<'_> {
                 self.database.options.incidents.record_suspension_non_erase_record();
                 tracing::error!(metric = rtdb_observe::reclaim::writer_incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL,
                     database = %self.database.options.database, position = lsn.0, "A record past a suspension's fence commits more than erasure");
-                Err(Anomaly::fault(SUSPENSION_NON_ERASE_RECORD,
+                Err(Anomaly::from_code(crate::errors::SUSPENSION_NON_ERASE_RECORD,
                     format!("The record at {} commits more than erasure under a suspension", lsn.0))
                     .with_context("position", lsn.0.into()))
             }
@@ -258,7 +258,7 @@ mod scan_tests {
         assert_eq!(trimmed.unwrap_err().code, rtdb_value::error::HISTORY_WINDOW);
         let read = suspended_scan_error(FindTxError::Scan(ScanError::Read(SegmentLogError::Unavailable)));
         assert_eq!(read.unwrap_err().code, "rtdb/log-unavailable");
-        let predicate = Anomaly::fault("test/predicate", "A malformed transaction");
+        let predicate = Anomaly::from_code(rtdb_value::error::Code::new("test/predicate", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "A malformed transaction");
         assert_eq!(suspended_scan_error(FindTxError::Predicate(predicate)).unwrap_err().code, "test/predicate");
     }
 }

@@ -170,7 +170,7 @@ impl WriterCore {
         if let TransactionOrder::Granted { epoch, expiry, erases } = order {
             self.require_granted_scope(request, epoch, erases).await?;
             if Timestamp(self.options.wall.now().as_micros()) >= expiry {
-                return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
+                return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT,
                     "The workload grant expired before the writer decision"));
             }
         }
@@ -197,7 +197,7 @@ impl WriterCore {
         )
         .await;
         let planned = match self.writes().decide_one(request, scope, &claims).await {
-            Err(error) if error.code == rtdb_fold_persisted::history::UNIT_UNREADABLE => {
+            Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE.name => {
                 self.erasure_work().follow_successors().await?;
                 // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
                 self.erasure_work().refresh_ledgers_now().await?;
@@ -737,10 +737,10 @@ impl Authority {
     }
 }
 
-pub(super) const CENSUS_FENCE_ADVANCED: &str = "rtdb.census/read-fence";
+pub(super) const CENSUS_FENCE_ADVANCED: &str = crate::errors::READ_FENCE.name;
 
 fn census_fence_advanced() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, CENSUS_FENCE_ADVANCED, "The census read fence advanced past the batch's commit time; retry")
+    Anomaly::from_code(crate::errors::READ_FENCE, "The census read fence advanced past the batch's commit time; retry")
 }
 
 pub(super) fn record_min_commit_ts(record: &Record, sections: &rtdb_history::Entry) -> Option<Timestamp> {
@@ -849,7 +849,7 @@ impl Writer {
             let submission = if database.sharded.is_some() {
                 match submission {
                     Submission::Write(work) if work.scope.is_some() => {
-                        let _ = work.reply.send(Err(Anomaly::unsupported(super::shard::SHARD_UNSUPPORTED,
+                        let _ = work.reply.send(Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
                             "A database of shards runs no scoped transaction in stage 1")));
                         continue;
                     }
@@ -1027,7 +1027,7 @@ impl Writer {
                             DerivedClass::of(record.record(), |erase| database.erasure().erasure_deadline(erase), rewrite)
                         };
                         if let Err((_, reply)) = waiting.offer(class, record, reply) {
-                            let _ = reply.send(Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/derived-waiting-full",
+                            let _ = reply.send(Err(Anomaly::from_code(crate::errors::DERIVED_WAITING_FULL,
                                 "Derived publications are waiting for the flush cut in progress")));
                         }
                     } else {
@@ -1070,7 +1070,7 @@ async fn finish_cut(
             Err(error) => Err(error),
         },
         Ok(Err(error)) => Err(error),
-        Err(_) => Err(Anomaly::fault("rtdb/flush", "The flush cut's upload stopped")),
+        Err(_) => Err(Anomaly::from_code(crate::errors::FLUSH, "The flush cut's upload stopped")),
     };
     if let Err(error) = finished {
         tracing::warn!(code = %error.code, "A flush cut did not finish; the next group resumes it");
@@ -1409,9 +1409,8 @@ async fn fail(
         joined.fail(work, error.clone());
     }
     for Staged { work, .. } in staged.drain(..) {
-        joined.fail(work, Anomaly::new(
-            AnomalyCategory::Interrupted,
-            "rtdb/speculative-write-withdrawn",
+        joined.fail(work, Anomaly::from_code(
+            crate::errors::SPECULATIVE_WRITE_WITHDRAWN,
             "An earlier append failed. Recover the write outcome with TxStatus",
         ));
     }
@@ -2081,7 +2080,7 @@ impl WriteView<'_> {
 
     fn require_available_for_admission(&self) -> Result<()> {
         if self.database.seat.parking {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking",
+            return Err(Anomaly::from_code(crate::errors::PARKING,
                 "The database is parking and admits no new batch"));
         }
         if self.database.seat.health.prefix().is_none() {
@@ -2148,7 +2147,7 @@ impl Writes<'_> {
             .filter(|(shard, _)| *shard != ShardId::HOME);
         let receipt = match owner {
             Some((shard, reads)) => {
-                let not_serving = || Anomaly::new(AnomalyCategory::Busy, super::shard::SHARD_INCOMPLETE,
+                let not_serving = || Anomaly::from_code(crate::errors::INCOMPLETE,
                     "No writer of the shard owning the receipt's anchor place serves here").with_context("shard", shard.0.into());
                 let reader = reads.readers.get(&shard).ok_or_else(not_serving)?;
                 reader.fresh(None).await?;
@@ -2442,13 +2441,12 @@ fn interrupted(error: Anomaly) -> Anomaly {
 }
 
 pub(super) fn order_error(message: &str) -> Anomaly {
-    Anomaly::fault("rtdb/transaction-order", message)
+    Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, message)
 }
 
 fn pipeline_closed() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Unavailable,
-        "rtdb/write-pipeline-closed",
+    Anomaly::from_code(
+        crate::errors::WRITE_PIPELINE_CLOSED,
         "The database write pipeline is closed",
     )
 }
@@ -2698,7 +2696,7 @@ mod waiting_tests {
     }
 
     fn offer_rewrite(waiting: &mut Waiting, record: Box<PublishRecord>, deadline: Option<Timestamp>, rewrite: Option<CapRewrite>) {
-        let class = DerivedClass::of(&record, |_| deadline.ok_or_else(|| Anomaly::fault("test/unknown-deadline", "unknown")), rewrite);
+        let class = DerivedClass::of(&record, |_| deadline.ok_or_else(|| Anomaly::from_code(rtdb_value::error::Code::new("test/unknown-deadline", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "unknown")), rewrite);
         assert!(waiting.offer(class, Box::new(PublicationRequest::new(*record, rtdb_fold_core::erasure::LedgerMark::empty())), oneshot::channel().0).is_ok());
     }
 
@@ -2816,7 +2814,7 @@ impl WriterEquivocation {
             held = ?self.held.as_ref().map(seal), sent = %seal(&self.sent), unverified_after = self.sent.previous_last.0,
             "Possible key compromise: a keeper answered this writer's append as equivocation, a writer bug or a second process signing with the segment's key; history after position {} is unverified",
             self.sent.previous_last.0);
-        Anomaly::new(AnomalyCategory::Interrupted, rtdb_log::WRITER_EQUIVOCATED,
+        Anomaly::from_code(crate::errors::WRITER_EQUIVOCATED,
             format!("Writer equivocation incident, possible key compromise; the write outcome is unknown: {self:?}"))
     }
 }

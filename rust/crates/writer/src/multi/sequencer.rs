@@ -193,7 +193,7 @@ impl Sequencer {
             };
             let last = terminal.unwrap_or(version);
             if gate.ceiling().is_some_and(|ceiling| last > ceiling) {
-                return Err(Anomaly::fault("rtdb/transaction-order", "A grant passes an uncommitted global record"));
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant passes an uncommitted global record"));
             }
             let time = system_time::assign(None, previous.map(|time| time.0), observed_at(request.time, floor.0)).map(Timestamp);
             if let Ok(time) = time {
@@ -231,7 +231,7 @@ fn observed_at(request: TimeReq, floor: i64) -> TimeReq {
 }
 
 fn exhausted() -> Anomaly {
-    Anomaly::fault("rtdb/transaction-order", "The log position space is exhausted")
+    Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The log position space is exhausted")
 }
 
 #[cfg(test)]

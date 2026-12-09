@@ -58,7 +58,7 @@ impl WriterAdmission {
         let error = if self.retired_through() != 0 && writer_epoch <= self.retired_through() {
             Anomaly::gone(format!("A resume retired the writer epoch {writer_epoch}"))
         } else if writer_epoch != current_epoch || current_epoch == 0 {
-            Anomaly::new(AnomalyCategory::Conflict, WRITER_EPOCH_STALE,
+            Anomaly::from_code(crate::errors::WRITER_EPOCH_STALE,
                 format!("Writer epoch {writer_epoch} is outside the current serving scope"))
         } else {
             return Ok(());
@@ -157,16 +157,14 @@ impl SeatGrant {
             return Err(Anomaly::gone(format!("A resume retired writer epoch {writer_epoch}")));
         }
         if writer_epoch != current_epoch || current_epoch == 0 {
-            return Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                WRITER_EPOCH_STALE,
+            return Err(Anomaly::from_code(
+                crate::errors::WRITER_EPOCH_STALE,
                 format!("Writer epoch {writer_epoch} is outside the current serving scope"),
             ));
         }
         if self.is_erasure_only() {
-            return Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                SUSPENDED,
+            return Err(Anomaly::from_code(
+                crate::errors::SUSPENDED,
                 "The database is suspended and admits only ordered erasure",
             ));
         }

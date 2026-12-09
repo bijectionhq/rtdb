@@ -1767,7 +1767,7 @@ impl crate::due::DueReporter for DueItems {
         set: &'a crate::due::DueSet,
     ) -> futures::future::BoxFuture<'a, Result<()>> {
         let reported = if self.failing.load(Ordering::SeqCst) {
-            Err(Anomaly::new(AnomalyCategory::Unavailable, "test/due-items", "The due items are unavailable"))
+            Err(Anomaly::from_code(rtdb_value::error::Code::new("test/due-items", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable)), "The due items are unavailable"))
         } else {
             self.armed.lock().unwrap().insert(database, (position, set.clone()));
             Ok(())

@@ -28,7 +28,7 @@ use rtdb_tx::{
 };
 use rtdb_value::{
     coord::{Cut as Basis, TimedCut as Cut, Version},
-    error::{Anomaly, AnomalyCategory, Result},
+    error::{Anomaly, Result},
     timestamp::Timestamp,
 };
 
@@ -316,9 +316,8 @@ impl SpeculativeHead {
 
     fn require_append_room(&self) -> Result<()> {
         if self.in_flight.len() >= self.max_in_flight {
-            return Err(Anomaly::new(
-                AnomalyCategory::Busy,
-                "rtdb/pipeline-full",
+            return Err(Anomaly::from_code(
+                crate::errors::PIPELINE_FULL,
                 "The writer has the maximum number of unacknowledged transactions",
             ));
         }
@@ -401,17 +400,16 @@ impl SpeculativeHead {
 }
 
 fn order_error(message: &str) -> Anomaly {
-    Anomaly::fault("rtdb/transaction-order", message)
+    Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, message)
 }
 
 fn invalid_record() -> Anomaly {
-    Anomaly::fault("rtdb/invalid-resolved-transaction", "The record cannot be applied at the committed position")
+    Anomaly::from_code(rtdb_tx::errors::INVALID_RESOLVED_TRANSACTION, "The record cannot be applied at the committed position")
 }
 
 fn pending_error() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Busy,
-        "rtdb/transaction-pending",
+    Anomaly::from_code(
+        crate::errors::TRANSACTION_PENDING,
         "The timed transaction is waiting for a terminal record",
     )
 }
@@ -465,7 +463,7 @@ mod tests {
     struct NoClaims;
     impl ClaimVerifier for NoClaims {
         fn verify(&self, _: &rtdb_keys::claims::Claim) -> Result<rtdb_keys::claims::ClaimEvidence> {
-            Err(Anomaly::incorrect("rtdb/claim", "No claims in this test"))
+            Err(Anomaly::from_code(rtdb_value::error::Code::new("rtdb/claim", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "No claims in this test"))
         }
     }
 

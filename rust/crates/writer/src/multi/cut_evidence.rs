@@ -4,7 +4,7 @@ use rtdb_unit_store::seal_archive::{Archive, SegmentRange};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor, segment_log::{commitment::StoredFrame, next}};
 use rtdb_log::writer_seal::WriterSeal;
-use rtdb_value::error::{Anomaly, AnomalyCategory, CUT_UNSEALABLE, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
 use super::writer::WriteView;
@@ -34,7 +34,7 @@ impl WriteView<'_> {
         let version = rtdb_value::coord::Version(position);
         if state.multiplexed() {
             return state.streams.lsn(version)
-                .ok_or_else(|| Anomaly::fault("rtdb/version-unmapped", "A version names no record of home's log"));
+                .ok_or_else(|| Anomaly::from_code(rtdb_tx::errors::VERSION_UNMAPPED, "A version names no record of home's log"));
         }
         state.stream.own_lsn(version)
     }
@@ -48,7 +48,7 @@ impl WriteView<'_> {
             return Ok(Some(kept));
         }
         if at > state.head {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/basis-unretained", "The requested cut is not applied here"));
+            return Err(Anomaly::from_code(crate::errors::CUT_NOT_APPLIED, "The requested cut is not applied here"));
         }
         // Both are log positions: the predecessor root's `through`, and the record the cut ends at.
         let inherited_through = state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.predecessor.through.0);
@@ -74,7 +74,7 @@ impl WriteView<'_> {
         }
         if committed { return Ok(None); }
         // A retained frame whose segment is gone has an archive entry before reclamation releases the key.
-        Err(Anomaly::new(AnomalyCategory::NotFound, CUT_UNSEALABLE, "The cut has no committed frame in this database's log")
+        Err(Anomaly::from_code(crate::errors::CUT_UNSEALABLE, "The cut has no committed frame in this database's log")
             .with_context("position", at.0.into()))
     }
 

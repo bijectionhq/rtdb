@@ -202,14 +202,14 @@ impl CutUpload {
     pub(crate) async fn upload(self) -> Result<UploadedCut> {
         #[cfg(test)]
         if let Some(gate) = &self.gate {
-            gate.acquire().await.map_err(|_| Anomaly::fault("rtdb/flush", "The test's upload gate closed"))?.forget();
+            gate.acquire().await.map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "The test's upload gate closed"))?.forget();
         }
         let stores = CutPublications { publications: self.publications, opened: std::sync::Mutex::default() };
         let publications = if self.frozen.is_empty() && self.frozen.batches().is_empty() {
             Vec::new()
         } else {
             let tx_through = Version(u64::try_from(self.frozen.hi().tx_id.0)
-                .map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?);
+                .map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?);
             let records = flush_cut(&self.frozen, tx_through, &self.catalog, &stores, &self.memory, self.seed).await?;
             let keys = records.iter().map(published_keys).collect::<Result<Vec<_>>>()?.concat();
             CollectionRecords::new(self.store.as_ref()).claim_log_tail(self.database, self.frontier, &keys).await?;
@@ -320,7 +320,7 @@ impl FlushWriter<'_> {
             if !settled {
                 return match trigger {
                     Trigger::Policy => Ok(None),
-                    Trigger::Park => Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/flush-unsettled",
+                    Trigger::Park => Err(Anomaly::from_code(crate::errors::FLUSH_UNSETTLED,
                         "A flush cut waits for the writes in flight to settle")),
                 };
             }
@@ -329,7 +329,7 @@ impl FlushWriter<'_> {
                 return Ok(None);
             }
             let Some(hi) = head.live().latest_completed_tx() else { return Ok(None) };
-            let position = u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?;
+            let position = u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?;
             let seal = self.seal_tip(writer_epoch).await?;
             let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::FlushCut { through_tx: Version(position), seal })?;
             self.database.writes().append_section_group(writer_epoch, vec![sections]).await?;
@@ -346,7 +346,7 @@ impl FlushWriter<'_> {
         let mark = self.database.erasure_reader.mark();
         self.database.erasure_work().masked_under(&mark);
         let state = self.database.state();
-        let cut = state.cut.clone().ok_or_else(|| Anomaly::fault("rtdb/flush", "The flush cut did not fold"))?;
+        let cut = state.cut.clone().ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "The flush cut did not fold"))?;
         let head = state.transactions.head();
         let upload = CutUpload::new(
             cut.through(),
@@ -405,7 +405,7 @@ impl FlushWriter<'_> {
             .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?;
         let mut bytes = Vec::with_capacity(rtdb_fold_persisted::sections::BATCH_SEAL_BYTES);
         seal.put(&mut bytes);
-        bytes.try_into().map_err(|_| Anomaly::fault("rtdb/flush", "A batch seal is not a flush cut seal's size"))
+        bytes.try_into().map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A batch seal is not a flush cut seal's size"))
     }
 
     /// Records each of an uploaded cut's publications in its keyring, then appends its `Publish` records, which the
@@ -448,7 +448,7 @@ impl FlushWriter<'_> {
                 return Ok(root_published);
             }
         }
-        Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/root-overtaken",
+        Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
             "Erase ledger entries kept landing while the root was written; the root is cut again later"))
     }
 
@@ -492,18 +492,18 @@ impl FlushWriter<'_> {
             RootCut::Flush { through, meta } => (*through, Arc::clone(meta)),
             RootCut::Head => {
                 if !self.database.flush_read().settled_for_flush(writer_epoch)? {
-                    return Err(Anomaly::fault("rtdb/root-unsettled", "A root would be cut below an appended record"));
+                    return Err(Anomaly::from_code(crate::errors::ROOT_UNSETTLED, "A root would be cut below an appended record"));
                 }
                 (state.stream.version(state.head)?, Arc::clone(&state.transactions.head().meta))
             }
         };
         let head = state.transactions.head();
         let covered = i64::try_from(through.0).map(TxId)
-            .map_err(|_| Anomaly::fault("rtdb/flush", "A published position exceeds the transaction id range"))?;
+            .map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A published position exceeds the transaction id range"))?;
         if !head.live().tables_through(covered).is_empty()
             || head.live().batch_times().range(..=through.0).next().is_some()
         {
-            return Err(Anomaly::fault("rtdb/root-covers-unflushed", "A root would cover rows that no file it names holds"));
+            return Err(Anomaly::from_code(crate::errors::ROOT_COVERS_UNFLUSHED, "A root would cover rows that no file it names holds"));
         }
         let t_through = meta.head().system_time;
         let reader_lease_floor = self.database.flush_read().reader_lease_floor(&meta);
@@ -548,7 +548,7 @@ impl FlushWriter<'_> {
 
     pub(super) async fn publish_current_root(&mut self, writer_epoch: AppendAuthority) -> Result<Lsn> {
         if !self.database.flush_read().settled_for_flush(writer_epoch)? {
-            return Err(Anomaly::fault("rtdb/root-unsettled", "A root would be cut below an appended record"));
+            return Err(Anomaly::from_code(crate::errors::ROOT_UNSETTLED, "A root would be cut below an appended record"));
         }
         self.publish_root(writer_epoch, RootCut::Head).await
     }
@@ -567,7 +567,7 @@ impl FlushWriter<'_> {
         self.database.refresh().await?;
         let writer_epoch = self.database.authority()?;
         if !self.database.flush_read().settled_for_flush(writer_epoch)? {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/publish-unsettled",
+            return Err(Anomaly::from_code(crate::errors::PUBLISH_UNSETTLED,
                 "A derived publication waits for the in-flight writes to apply"));
         }
         if self.database.state().cut.is_some() {
@@ -637,16 +637,16 @@ impl FlushWriter<'_> {
         let state = self.database.state();
         let head = state.transactions.head();
         if !head.live().last_writes().is_empty() || !head.live().batch_times().is_empty() || state.cut.is_some() {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "Batches remain unflushed at the parked head"));
+            return Err(Anomaly::from_code(crate::errors::PARKING, "Batches remain unflushed at the parked head"));
         }
         let (_, newest) = state.root_publishes.as_ref()
-            .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "The database has no published root to park on"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::PARKING, "The database has no published root to park on"))?;
         if !head.catalog().image_complete(newest.root_publish.frontier) || !state.names_newest_root()? {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "The catalog moved past its newest root"));
+            return Err(Anomaly::from_code(crate::errors::PARKING, "The catalog moved past its newest root"));
         }
         let at = self.publish_current_root(writer_epoch).await?;
         let (_, newest) = self.database.state().root_publishes.as_ref().filter(|(_, newest)| newest.at == at)
-            .ok_or_else(|| Anomaly::fault("rtdb/parking", "The parked root did not apply"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::PARKED_ROOT_UNAPPLIED, "The parked root did not apply"))?;
         let (frontier, through, root) = (newest.root_publish.frontier, Lsn(newest.root_publish.through.0), newest.root);
         self.drop_covered_segments(writer_epoch).await?;
         self.database.flush_read().register_roots(writer_epoch, None).await?;
@@ -729,7 +729,7 @@ impl FlushWriter<'_> {
         let through = state.stream.version(end)?;
         let head = state.transactions.head();
         if !head.live().last_writes().is_empty() || !head.live().batch_times().is_empty() {
-            return Err(Anomaly::fault("rtdb/root-covers-unflushed", "A parked root would cover rows that no file it names holds"));
+            return Err(Anomaly::from_code(crate::errors::ROOT_COVERS_UNFLUSHED, "A parked root would cover rows that no file it names holds"));
         }
         let reader_lease_floor = self.database.flush_read().reader_lease_floor(&head.meta);
         let writer_history_floor = 0u64;
@@ -978,18 +978,18 @@ impl FlushRead<'_> {
         let state = self.database.state();
         let target = state.stream.own_lsn(through)?;
         if target > state.head {
-            return Err(Anomaly::fault("rtdb/flush-chain", "The root covers a position above the applied head"));
+            return Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The root covers a position above the applied head"));
         }
         let (mut chain, from) = match state.root_publishes.as_ref() {
             Some((_, newest)) if newest.root_publish.frontier <= through => {
                 (newest.root_publish.chain, next(Lsn(newest.root_publish.through.0))?)
             }
-            Some(_) => return Err(Anomaly::fault("rtdb/flush-chain", "The root precedes the newest covered position")),
+            Some(_) => return Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The root precedes the newest covered position")),
             // A fork child's log starts after the parent root it was cut at, with `Forked`.
             None if state.log_floor == Lsn(1) || state.forked.is_some() => {
                 (chain_seed(rtdb_fold_persisted::catalog::database_id(self.database.options.database)), state.log_floor)
             }
-            None => return Err(Anomaly::fault("rtdb/flush-chain", "The log was trimmed with no published root")),
+            None => return Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The log was trimmed with no published root")),
         };
         let mut records = self.database.db_log.records(from..=target);
         while let Some(record) = records.next().await {
@@ -1005,8 +1005,8 @@ pub(crate) fn flush_chain_scan_error(error: rtdb_log::segment_log::ScanError) ->
 
     match error {
         ScanError::Trimmed { floor } => segment_log_error(SegmentLogError::Trimmed { base: floor }),
-        ScanError::Gap => Anomaly::fault("rtdb/flush-chain", "The log page skips a record of the chain"),
-        ScanError::Regressed => Anomaly::fault("rtdb/flush-chain", "The log moved backwards while reading the chain"),
+        ScanError::Gap => Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The log page skips a record of the chain"),
+        ScanError::Regressed => Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The log moved backwards while reading the chain"),
         ScanError::Read(error) => segment_log_error(error),
     }
 }
@@ -1018,7 +1018,7 @@ pub fn page_cache(bytes: u64, memory: &Arc<MemoryBudget>) -> Arc<PageCache> {
 }
 
 pub(crate) fn cut_in_progress() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Busy, "rtdb/cut-in-progress", "The catalog waits for the flush cut in progress to be published")
+    Anomaly::from_code(crate::errors::CUT_IN_PROGRESS, "The catalog waits for the flush cut in progress to be published")
 }
 
 /// The store keys of every object `record` adds: its outputs' data, metadata and derived files, and its derivations'.

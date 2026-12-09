@@ -1,6 +1,6 @@
 use logkeeper_contract::Lsn;
 use rtdb_log::{FreshCut, FreshProbe};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use super::seat::{SeatLifecycle, SeatStatus};
 
@@ -36,7 +36,7 @@ impl SeatLifecycle<'_> {
             match cut {
                 FreshCut::Hot { segment, target, .. } if Some(segment) == own => {
                     if self.database.state().head < target {
-                        return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/fresh-uncommitted",
+                        return Err(Anomaly::from_code(crate::errors::FRESH_UNCOMMITTED,
                             "The writer's own segment has not committed what it accepted"));
                     }
                 }
@@ -51,7 +51,7 @@ impl SeatLifecycle<'_> {
             match cut {
                 FreshCut::Hot { target, .. } => self.database.catch_up(target).await?,
                 FreshCut::Cold { through, .. } if self.database.seat.health.prefix().is_some_and(|state| state.head == through) => {}
-                FreshCut::Cold { .. } => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/parked",
+                FreshCut::Cold { .. } => return Err(Anomaly::from_code(crate::errors::PARKED,
                     "The database is parked at a root this database has not opened")),
             }
         }
@@ -66,5 +66,5 @@ impl SeatStatus<'_> {
 }
 
 pub(super) fn unprobed() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/fresh-unprobed", "A database with no fresh probe cannot confirm a fresh read")
+    Anomaly::from_code(crate::errors::FRESH_UNPROBED, "A database with no fresh probe cannot confirm a fresh read")
 }

@@ -6,7 +6,7 @@ use rtdb_fold_persisted::placed_roots::{ColdImage, RootRef, publication::put_col
 use rtdb_log::{fenced_end, no_writer, scoped_head::RecordedCut};
 use rtdb_log::write_anomaly;
 use logkeeper_contract::{Digest32, Head, Lsn, Refusal, Versioned, WriteError};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use super::{
     AppendAuthority,
@@ -15,7 +15,7 @@ use super::{
 };
 
 fn tail_moving() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Busy, "rtdb/park-tail-moving",
+    Anomaly::from_code(crate::errors::PARK_TAIL_MOVING,
         "The fence recovered an end past the parked root, which a fenced writer cannot fold; fail the database over")
 }
 
@@ -57,7 +57,7 @@ impl SeatLifecycle<'_> {
             while self.database.flush_writer().flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
             self.database.refresh().await?;
             if !self.database.flush_read().settled_for_flush(writer_epoch)? {
-                return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/park-unsettled",
+                return Err(Anomaly::from_code(crate::errors::PARK_UNSETTLED,
                     "A write is still applying or awaiting settlement; park again once it settles"));
             }
             self.drop_rolled_for_park(writer_epoch).await?;
@@ -134,7 +134,7 @@ impl SeatLifecycle<'_> {
                 debug_assert!(writer_epoch.epoch.0 >= seat.epoch.0, "head versions only grow");
                 let own = AppendAuthority { epoch: seat.epoch };
                 let image = ColdImage::of_cold_head(&head.value)
-                    .ok_or_else(|| Anomaly::fault("rtdb/park-head", "A park's seal installed no Cold head"))?;
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_HEAD, "A park's seal installed no Cold head"))?;
                 put_cold(self.database.store.as_ref(), self.database.options.database, own.epoch.0, &image).await?;
                 self.database.flush_read().register_parked_root(own, published, &head).await?;
                 Ok(head)
@@ -160,7 +160,7 @@ impl SeatLifecycle<'_> {
         }
         self.database.flush_writer().drop_covered_segments(writer_epoch).await?;
         if self.database.db_log.seat().is_some_and(|seat| !seat.stand().tail.is_empty()) {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/park-tail-retained",
+            return Err(Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED,
                 "A rolled segment is still retained; park again once it drops"));
         }
         Ok(())

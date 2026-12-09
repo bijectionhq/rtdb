@@ -97,7 +97,7 @@
         "rust/crates/writer/src/multi/adapter_submit.rs"
       ],
       "require": {
-        "a fresh exact submit faults rather than replying without evidence": "if !receipt\\.replayed && seal\\.is_none\\(\\) \\{\\s*return Err\\(Anomaly::fault\\(\"rtdb\\.adapter/submit-unsealed\",[^\\n]*\\)\\);\\s*\\}\\s*Ok\\(seal\\)",
+        "a fresh exact submit faults rather than replying without evidence": "if !receipt\\.replayed && seal\\.is_none\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SUBMIT_UNSEALED,[^\\n]*\\)\\);\\s*\\}\\s*Ok\\(seal\\)",
         "exact retrieval falls back from the writer to the keeper holding the cut": "match\\s+seat\\.writer\\.committed_seal_holding\\(at\\)\\.await\\s+\\{\\s+Ok\\(seal\\)\\s+=>\\s+return\\s+sealed\\(seal\\),[\\s\\S]*?match\\s+seat\\.log\\.segments\\.seal_holding\\(holding,\\s+at\\)\\.await\\s+\\{\\s+Ok\\(seal\\)\\s+=>\\s+sealed\\(seal\\),",
         "exact submit retries use the original receipt position": "let seal = self\\.original_cut_seal\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;"
       }
@@ -116,7 +116,7 @@
         "rust/crates/writer/src/multi/cut_evidence.rs"
       ],
       "require": {
-        "a fresh erase faults rather than replying without evidence": "pub\\(super\\)\\s+async\\s+fn\\s+adapter_exact_seal\\(&self,\\s*receipt:\\s*&Receipt\\)\\s*->\\s*Result<Option<WriterSeal>>\\s*\\{\\s*if\\s+!matches!\\(receipt\\.adapter,\\s*Some\\(adapter::Evidence::Applied\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*let\\s+seal\\s*=\\s*self\\.original_cut_seal\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*if\\s+!receipt\\.replayed\\s*&&\\s*seal\\.is_none\\(\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::fault\\(\\\"rtdb\\.adapter/submit-unsealed\\\",",
+        "a fresh erase faults rather than replying without evidence": "pub\\(super\\)\\s+async\\s+fn\\s+adapter_exact_seal\\(&self,\\s*receipt:\\s*&Receipt\\)\\s*->\\s*Result<Option<WriterSeal>>\\s*\\{\\s*if\\s+!matches!\\(receipt\\.adapter,\\s*Some\\(adapter::Evidence::Applied\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*let\\s+seal\\s*=\\s*self\\.original_cut_seal\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*if\\s+!receipt\\.replayed\\s*&&\\s*seal\\.is_none\\(\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::SUBMIT_UNSEALED,",
         "an erase retries from its kept seal and returns the winning bytes": "pub\\(super\\)\\s+async\\s+fn\\s+original_cut_seal\\(&self,\\s*position:\\s*u64\\)\\s*->\\s*Result<Option<WriterSeal>>\\s*\\{\\s*let\\s+at\\s*=\\s*self\\.cut_lsn\\(position\\)\\?;\\s*if\\s+at\\s*<\\s*self\\.database\\.state\\(\\)\\.log_floor\\s*&&\\s*let\\s+Some\\(\\(_,\\s*seal\\)\\)\\s*=\\s*self\\.kept_cut\\(at\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(Some\\(seal\\)\\);\\s*\\}\\s*if\\s+let\\s+Some\\(\\(log,\\s*segment\\)\\)\\s*=\\s*self\\.cut_segment\\(at\\)\\.await\\?\\s*&&\\s*let\\s+Some\\(seal\\)\\s*=\\s*Self::original_batch_seal\\(log,\\s*&segment,\\s*at\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(Some\\(WriterSeal\\s*\\{\\s*genesis:\\s*segment\\.genesis,\\s*seal:\\s*Some\\(seal\\)\\s*\\}\\)\\);\\s*\\}\\s*Ok\\(self\\.kept_cut\\(at\\)\\.await\\?\\.map\\(\\|\\(_,\\s*seal\\)\\|\\s*seal\\)\\)"
       }
     },
@@ -302,6 +302,14 @@
       ],
       "require": {
         "PREDECESSOR_UNSIGNED is declared rtdb/predecessor-unsigned with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+PREDECESSOR_UNSIGNED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/predecessor\\-unsigned\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/errors.rs"
+      ],
+      "require": {
+        "SUBMIT_UNSEALED is declared rtdb.adapter/submit-unsealed with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+SUBMIT_UNSEALED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.adapter/submit\\-unsealed\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);"
       }
     }
   ]

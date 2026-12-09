@@ -61,7 +61,7 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "at N > 1 a scoped write is refused and every other write kind goes to its shard writer; at N = 1 none of this runs": "let\\s+submission\\s*=\\s*if\\s+database\\.sharded\\.is_some\\(\\)\\s*\\{\\s*match\\s+submission\\s*\\{\\s*Submission::Write\\(work\\)\\s+if\\s+work\\.scope\\.is_some\\(\\)\\s*=>\\s*\\{\\s*let\\s+_\\s*=\\s*work\\.reply\\.send\\(Err\\(Anomaly::unsupported\\(super::shard::SHARD_UNSUPPORTED,[^;]*;\\s*continue;\\s*\\}\\s*Submission::Write\\(work\\)\\s*=>\\s*\\{\\s*database\\.shard_dispatch\\(ShardRequest::Plain\\(work\\.request\\),\\s*ShardReply::Receipt\\(work\\.reply\\)\\);\\s*continue;\\s*\\}\\s*Submission::ServingSubmit\\s*\\{\\s*request,\\s*epoch,\\s*expiry,\\s*reply\\s*\\}\\s*=>\\s*\\{\\s*match\\s+database\\.shard_granted\\(epoch,\\s*expiry,\\s*granted_kind\\(&request,\\s*false\\)\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*database\\.shard_dispatch\\(ShardRequest::Granted\\s*\\{\\s*transact:\\s*\\*request,\\s*expiry\\s*\\},"
+        "at N > 1 a scoped write is refused and every other write kind goes to its shard writer; at N = 1 none of this runs": "let\\s+submission\\s*=\\s*if\\s+database\\.sharded\\.is_some\\(\\)\\s*\\{\\s*match\\s+submission\\s*\\{\\s*Submission::Write\\(work\\)\\s+if\\s+work\\.scope\\.is_some\\(\\)\\s*=>\\s*\\{\\s*let\\s+_\\s*=\\s*work\\.reply\\.send\\(Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED,[^;]*;\\s*continue;\\s*\\}\\s*Submission::Write\\(work\\)\\s*=>\\s*\\{\\s*database\\.shard_dispatch\\(ShardRequest::Plain\\(work\\.request\\),\\s*ShardReply::Receipt\\(work\\.reply\\)\\);\\s*continue;\\s*\\}\\s*Submission::ServingSubmit\\s*\\{\\s*request,\\s*epoch,\\s*expiry,\\s*reply\\s*\\}\\s*=>\\s*\\{\\s*match\\s+database\\.shard_granted\\(epoch,\\s*expiry,\\s*granted_kind\\(&request,\\s*false\\)\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*database\\.shard_dispatch\\(ShardRequest::Granted\\s*\\{\\s*transact:\\s*\\*request,\\s*expiry\\s*\\},"
       }
     },
     {
@@ -89,6 +89,14 @@
       ],
       "require": {
         "WINDOW_EXPIRED is declared rtdb/window-expired with kind Kind::Conflict(ConflictKind::Conflict)": "pub\\s+const\\s+WINDOW_EXPIRED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/window\\-expired\",\\s*Kind::Conflict\\(ConflictKind::Conflict\\),?\\s*\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/errors.rs"
+      ],
+      "require": {
+        "SHARD_UNSUPPORTED is declared SHARD_UNSUPPORTED with kind Kind::Unsupported": "pub\\s+const\\s+SHARD_UNSUPPORTED:\\s*Code\\s*=\\s*Code::new\\(\\s*crate::multi::shard::SHARD_UNSUPPORTED,\\s*Kind::Unsupported,?\\s*\\);"
       }
     }
   ]

@@ -160,7 +160,7 @@ impl Forks<'_> {
         };
         let head = self.database.state().transactions.head().clone();
         if head.cut().basis.position() > point.at || !head.live().last_writes().is_empty() {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/restore-unflushed",
+            return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED,
                 "Rows remain above the restore's flush; restore again"));
         }
         Ok(Undo::Above(FlushedPoint { head, at: point.at, root: point.root, cap }))
@@ -174,7 +174,7 @@ impl Forks<'_> {
         let taken = meta.restores().iter().filter_map(|restore| restore.kept)
             .any(|child| meta.kept_name(&child) == Some(name.as_str()) && meta.fork_pin(&child).is_some());
         if taken {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken",
+            return Err(Anomaly::from_code(crate::errors::NAME_TAKEN,
                 "An earlier restore's kept fork still holds this name"));
         }
         Ok(KeptFork { child: rtdb_value::coord::DatabaseId(kept_id(self.database.options.database, &name, at).into_bytes()), name })
@@ -221,7 +221,7 @@ impl Forks<'_> {
         &mut self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
         if self.database.write_state.writer.is_some() {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake", "An awake writer restores with restore_to"));
+            return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE, "An awake writer restores with restore_to"));
         }
         if scope.database != log.database().into_bytes() || scope.pool != log.db.pool.as_str() || scope.cell != log.db.cell.as_str() {
             return Err(invalid_restore());
@@ -546,7 +546,7 @@ impl Forks<'_> {
     async fn open_restore_base(&mut self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Option<rtdb_fold_persisted::placed_roots::RootRef>> {
         checked_head(log, &head.value)?;
         let image = ColdImage::of_cold_head(&head.value)
-            .ok_or_else(|| Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake", "The restore needs a parked head"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_AWAKE, "The restore needs a parked head"))?;
         let cold = image.decode()?;
         let database = &mut self.database;
         let state = Committed::from_cold(database.options.database, &database.catalogs, database.options.adapter_receipt_retention, &cold).await?;
@@ -605,7 +605,7 @@ impl Forks<'_> {
     /// read of a parked database answers from. A database opened without a seat holds an empty head until then.
     pub async fn load_newest_root(&mut self) -> Result<()> {
         let image = rtdb_fold_persisted::placed_roots::newest_object(self.database.store.as_ref(), self.database.options.database).await?
-            .ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb/no-root", "The database has no root object"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::NO_ROOT, "The database has no root object"))?;
         self.install_cold(&image).await
     }
 
@@ -687,24 +687,23 @@ fn successor_epoch(version: HeadVersion) -> Result<u64> {
 }
 
 fn head_moved() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-head-moved", "The head moved since the restore read it; retry")
+    Anomaly::from_code(crate::errors::RESTORE_HEAD_MOVED, "The head moved since the restore read it; retry")
 }
 
 fn invalid_restore() -> Anomaly {
-    Anomaly::fault("rtdb/restore-evidence", "The restore's head, record or receipt disagrees with its scope")
+    Anomaly::from_code(crate::errors::RESTORE_EVIDENCE, "The restore's head, record or receipt disagrees with its scope")
 }
 
 fn restore_seal((frame_digest, seal): ([u8; 32], rtdb_log::writer_seal::WriterSeal)) -> Result<RestoredCutSeal> {
-    let sealed = seal.bytes().ok_or_else(|| Anomaly::fault("rtdb/restore-cut-seal", "The surviving cut's Exact seal is missing"))?;
+    let sealed = seal.bytes().ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_CUT_SEAL, "The surviving cut's Exact seal is missing"))?;
     Ok(RestoredCutSeal { frame_digest, sealed })
 }
 
-pub const BIRTH_EVIDENCE_MISSING: &str = "rtdb/birth-evidence-missing";
+pub const BIRTH_EVIDENCE_MISSING: &str = crate::errors::BIRTH_EVIDENCE_MISSING.name;
 
 pub(super) fn birth_evidence_missing() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Unavailable,
-        BIRTH_EVIDENCE_MISSING,
+    Anomaly::from_code(
+        crate::errors::BIRTH_EVIDENCE_MISSING,
         "The forked database's signed birth evidence is missing",
     )
 }
@@ -858,7 +857,7 @@ impl ForkHistory<'_> {
             self.restore_cap_time(position).await?
         };
         if to.time_micros.is_some_and(|asked| time != Some(Timestamp(asked))) {
-            return Err(Anomaly::incorrect("rtdb.multi/restore-cut", "The restore cut's time disagrees with its recorded time"));
+            return Err(Anomaly::from_code(crate::errors::RESTORE_CUT, "The restore cut's time disagrees with its recorded time"));
         }
         let proof = if let Some(proof) = inherited.filter(|_| at_inherited_floor) {
             Some(proof)
@@ -873,7 +872,7 @@ impl ForkHistory<'_> {
         } else {
             let view = self.database.write_view();
             let evidence = view.cut_evidence(view.cut_lsn(position)?, Some(log)).await?
-                .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable", "The committed restore cut's seal is pending"))?;
+                .ok_or_else(|| Anomaly::from_code(rtdb_erasure::errors::SEAL_UNAVAILABLE, "The committed restore cut's seal is pending"))?;
             Some(RestoreCutProof::Exact(restore_seal(evidence)?))
         };
         Ok((time, proof))
@@ -906,19 +905,19 @@ impl ForkHistory<'_> {
 }
 
 fn unsealable_restore_cut() -> Anomaly {
-    Anomaly::new(AnomalyCategory::NotFound, rtdb_value::error::CUT_UNSEALABLE, "The restore cut identifies no committed frame")
+    Anomaly::from_code(crate::errors::CUT_UNSEALABLE, "The restore cut identifies no committed frame")
 }
 
 fn missing_restore_evidence() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable", "The restore cut's evidence is unavailable")
+    Anomaly::from_code(rtdb_erasure::errors::SEAL_UNAVAILABLE, "The restore cut's evidence is unavailable")
 }
 
 fn retired_restore_cut() -> Anomaly {
-    Anomaly::new(AnomalyCategory::NotFound, rtdb_value::error::CUT_RETIRED, "The restore cut is outside the surviving history")
+    Anomaly::from_code(crate::errors::CUT_RETIRED, "The restore cut is outside the surviving history")
 }
 
 fn unrooted_restore() -> Anomaly {
-    Anomaly::unsupported("rtdb/restore-unrooted", "A rewind needs a published root")
+    Anomaly::from_code(crate::errors::RESTORE_UNROOTED, "A rewind needs a published root")
 }
 
 /// The database a restore of `database` keeps its undone head at `at` in under `name`: every restore undoes a head

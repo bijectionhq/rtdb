@@ -10,7 +10,7 @@ use rtdb_tx::{
     adapter_request::{Branch, Mutation, RowDeadlineEdit, RowDeadlineEdited},
     transact::{Effect, TransactionRecord},
 };
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::EntityId};
+use rtdb_value::{error::{Anomaly, Result}, id::EntityId};
 
 use super::{Append, AttemptError, Authority};
 
@@ -138,7 +138,7 @@ pub(super) async fn settle(log: &DatabaseLog) -> Result<()> {
 }
 
 fn refused(ordinal: u32, refusal: SlotRefusal) -> Anomaly {
-    let error = Anomaly::new(AnomalyCategory::Incorrect, "rtdb.adapter/row-deadline-edit",
+    let error = Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
         format!("Row deadline mutation {ordinal} was refused: {refusal:?}"));
     match refusal {
         SlotRefusal::Limit => error.with_context("kind", "limit".into()),
@@ -153,6 +153,6 @@ fn log_failure(error: WriteError) -> AttemptError {
     }
 }
 
-fn invalid_frame() -> Anomaly { Anomaly::fault("rtdb.adapter/row-deadline-frame", "The row deadline cannot be bound to this Submit") }
+fn invalid_frame() -> Anomaly { Anomaly::from_code(crate::errors::ROW_DEADLINE_FRAME, "The row deadline cannot be bound to this Submit") }
 
-fn timer_unavailable() -> Anomaly { Anomaly::unsupported("rtdb.cell/row-deadline-timer", "The pool has no row-deadline timer sink") }
+fn timer_unavailable() -> Anomaly { Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "The pool has no row-deadline timer sink") }

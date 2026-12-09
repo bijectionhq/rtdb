@@ -8,7 +8,7 @@
 use rtdb_format::log_record::Record;
 use rtdb_fold_persisted::history::HeldPin;
 use rtdb_log::{log_error, no_writer, restorable_floor::RestorableFloor};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Cut as Basis};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Cut as Basis};
 
 use rtdb_fold_persisted::persisted::history::basis_retired;
 
@@ -48,7 +48,7 @@ impl Forks<'_> {
             })?.into_untyped();
             let pinned = meta.fold_control(&checked, meta.head().basis.position())?;
             let held = pinned.pin(name).map(|held| HeldPin { at: original_at, ..held })
-                .ok_or_else(|| Anomaly::incorrect("rtdb/pin-expiry", "The pin would expire before it is held"))?;
+                .ok_or_else(|| Anomaly::from_code(crate::errors::PIN_EXPIRY, "The pin would expire before it is held"))?;
             let section = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
                 name: name.to_owned(), time: time.0, expires: held.expires.0, after: after.map(rtdb_value::coord::Version),
                 original_at: held.at.map(rtdb_value::coord::Version),
@@ -84,7 +84,7 @@ impl Forks<'_> {
         self.database.refresh().await?;
         let held = match self.database.head().meta.pin(name) {
             Some(held) if held.after != Some(after) => {
-                return Err(Anomaly::incorrect(rtdb_value::error::PIN_CONFLICT, "The hold id names a hold from another cursor")
+                return Err(Anomaly::from_code(crate::errors::PIN_CONFLICT, "The hold id names a hold from another cursor")
                     .with_context("pin", name.into()));
             }
             Some(held) => {
@@ -99,7 +99,7 @@ impl Forks<'_> {
                 self.database.head().meta.pin(name).ok_or_else(pin_unknown)?
             }
         };
-        let at = held.at.ok_or_else(|| Anomaly::fault("rtdb/pin-position", "A logged pin carries its record's position"))?;
+        let at = held.at.ok_or_else(|| Anomaly::from_code(crate::errors::PIN_POSITION, "A logged pin carries its record's position"))?;
         let system_time = rtdb_fold_persisted::persisted::batch_time(&self.database.head(), &self.database.buffers, at).await?;
         Ok(rtdb_value::coord::TimedCut { basis: Basis::new(self.database.database_id(), at), system_time })
     }
@@ -125,5 +125,5 @@ impl Forks<'_> {
 }
 
 fn pin_unknown() -> Anomaly {
-    Anomaly::new(AnomalyCategory::NotFound, "rtdb/pin-unknown", "No pin of that name holds")
+    Anomaly::from_code(crate::errors::PIN_UNKNOWN, "No pin of that name holds")
 }

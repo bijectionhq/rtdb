@@ -2,6 +2,7 @@
 
 mod acknowledged;
 pub mod due;
+pub mod errors;
 pub mod flush_cut;
 pub mod opener;
 mod multi;

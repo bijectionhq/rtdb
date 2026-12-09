@@ -15,7 +15,7 @@ use rtdb_tx::transact::{
     Decision, TransactState, TransactionRecord,
 };
 use crate::speculation::SpeculativeHead;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Version}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version}, rtdb_budget::memory::MemoryBudget};
 use uuid::Uuid;
 
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, segment_log_error, next}};
@@ -190,7 +190,7 @@ impl LogBudget {
             bytes > limit.saturating_sub(retained)
         });
         if exceeds_bytes {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/log-flush-pressure",
+            return Err(Anomaly::from_code(crate::errors::LOG_FLUSH_PRESSURE,
                 "The retained log needs a flush cut before accepting another append"));
         }
         Ok(())
@@ -229,13 +229,13 @@ impl Speculation {
             time: (predecessor.basis.position() > 0).then_some(predecessor.system_time),
         };
         self.sequencer.grant(stream, after, GlobalGate::Owner, &[request])?.pop()
-            .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A grant answers every request"))
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant answers every request"))
     }
 
     fn grant_witnessed(&self, stream: FrameCoordinates, witnessed: &rtdb_log::Witnessed) -> Result<Grant> {
         let version = stream.version(self.next)?;
         if version <= self.sequencer.last() {
-            return Err(Anomaly::fault("rtdb/transaction-order", "A witnessed decision must follow earlier reservations"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A witnessed decision must follow earlier reservations"));
         }
         Ok(Grant {
             version,
@@ -251,7 +251,7 @@ impl Speculation {
     fn took(&mut self, stream: FrameCoordinates, grant: Grant, decision: &Decision) -> Result<()> {
         if let Decision::Append { position, .. } = decision {
             if *position != grant.version.0 {
-                return Err(Anomaly::fault("rtdb/transaction-order", "A decision appends at the version it was granted"));
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decision appends at the version it was granted"));
             }
             // The grant followed `self.next`, with nothing reserved since: version − lsn is the stream's offset.
             stream.check_aligned(self.next, grant.version)?;
@@ -446,12 +446,12 @@ impl WriterCore {
     /// The head as of `at` (§2.8): the current catalog under the system-time cap of `at`, after replaying at least to its basis.
     pub async fn head_at(&mut self, at: Cut) -> Result<HeadState> {
         if at.basis.database_id() != self.database_id() {
-            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, "The basis belongs to another database id"));
         }
         self.refresh().await?;
         let head = self.durable_transactions().head();
         if at.basis > head.cut().basis {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead",
+            return Err(Anomaly::from_code(crate::errors::CHANGE_BASIS_AHEAD,
                 "The requested basis has not applied"));
         }
         Ok(self.erasure().masked(&HeadState::new(
@@ -733,7 +733,7 @@ pub(super) fn fresh_nonce() -> [u8; 32] {
 }
 
 fn follower_unavailable() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/follower-unavailable", "An exclusive local Multi follower is required")
+    Anomaly::from_code(crate::errors::FOLLOWER_UNAVAILABLE, "An exclusive local Multi follower is required")
 }
 
 /// Passive follower fold and erasure-mask reader handed from a read-only seat to `rtdb_cell::replica::Replica`.
@@ -744,8 +744,8 @@ pub struct FollowerSeed {
 }
 
 fn missing_receipt() -> Anomaly {
-    Anomaly::fault(
-        "rtdb/missing-receipt",
+    Anomaly::from_code(
+        crate::errors::MISSING_RECEIPT,
         "The committed transaction did not produce a receipt",
     )
 }

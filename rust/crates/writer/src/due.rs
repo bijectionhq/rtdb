@@ -563,8 +563,8 @@ pub trait DueReporter: Send + Sync {
         _row: &'a RowDeadlineDue,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async {
-            Err(rtdb_value::error::Anomaly::unsupported(
-                "rtdb.cell/row-deadline-timer",
+            Err(rtdb_value::error::Anomaly::from_code(
+                crate::errors::ROW_DEADLINE_TIMER,
                 "The pool has no row-deadline timer sink",
             ))
         })

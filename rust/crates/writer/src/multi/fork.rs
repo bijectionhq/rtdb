@@ -21,7 +21,7 @@ use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_history::lineage::ForkFilter;
 use rtdb_value::coord::DatabaseId;
 use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_budget::kernel::RootPublish};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_budget::kernel::RootPublish};
 use uuid::Uuid;
 
 use super::{Lsn, WriterCore, AppendAuthority, flush::Trigger};
@@ -102,7 +102,7 @@ impl Forks<'_> {
         let window = rtdb_fold_persisted::placed_roots::birth_window(window)?;
         let mut fork = origin.fork(origin.cut(), window);
         if cut.basis.database_id() != *fork.parent.as_bytes() || cut.basis.position() > fork.at {
-            return Err(Anomaly::incorrect("rtdb/fork-position", "The filtered cut must be covered by the parent root"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FORK_POSITION, "The filtered cut must be covered by the parent root"));
         }
         let store = Arc::clone(&self.database.store);
         let parent_root = rtdb_fold_persisted::placed_roots::object_at(store.as_ref(), fork.parent, origin.parent.through).await?;
@@ -113,7 +113,7 @@ impl Forks<'_> {
         let through = Version(fork.at);
         let empty = head.catalog().empty_fork_image();
         let mut catalog = empty.with_fold(head.catalog().fold().clone()).step(through, &CatalogEvent::Advance)
-            .map_err(|error| Anomaly::fault("rtdb/fork-catalog", format!("The fork catalog could not start at its cut: {error:?}")))?;
+            .map_err(|error| Anomaly::from_code(crate::errors::FORK_CATALOG, format!("The fork catalog could not start at its cut: {error:?}")))?;
         // Epoch zero keeps uploads covered until this reserved child first registers a writer's root or is disposed.
         let units = match staging {
             Some(staging) => self.database.options.units.with_fork_staging(staging.clone()),
@@ -180,7 +180,7 @@ impl Forks<'_> {
         let stage_cut = origin.exact.or_else(|| head.meta.fork_caps().iter().find(|cap| cap.at == fork.at)
             .map(|cap| (cap.position, cap.system_time)));
         let (position, time) = stage_cut.ok_or_else(|| {
-            Anomaly::fault("rtdb/fork-position", "The shared fork cap has no retained cut")
+            Anomaly::from_code(crate::errors::FORK_CAP_UNCUT, "The shared fork cap has no retained cut")
         })?;
         let cut = Cut { basis: Basis::new(*child.as_bytes(), position), system_time: time };
         let mut census = rtdb_fold_persisted::persisted::rebuild_census(
@@ -213,7 +213,7 @@ impl Forks<'_> {
             if at.is_none() {
                 while self.database.flush_writer().flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
                 if !self.database.state().transactions.head().live().last_writes().is_empty() {
-                    return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/retained-root", "Rows remain unflushed at the head"));
+                    return Err(Anomaly::from_code(crate::errors::RETAINED_ROOT, "Rows remain unflushed at the head"));
                 }
                 // A definition or control record since the newest root is in no root until one is cut through it.
                 self.database.flush_writer().publish_catalog(writer_epoch).await?;
@@ -236,7 +236,7 @@ impl Forks<'_> {
             let (at, root) = self.retained_root(None).await?;
             let head = self.database.state().transactions.head();
             if head.cut().basis.position() > at {
-                return Err(Anomaly::fault("rtdb/fork-root-behind", "The fork's root does not reach the head it was cut through"));
+                return Err(Anomaly::from_code(crate::errors::FORK_ROOT_BEHIND, "The fork's root does not reach the head it was cut through"));
             }
             let through = head.meta.head().system_time;
             let depth = head.meta.fork_depth().saturating_add(1);
@@ -276,7 +276,7 @@ impl Forks<'_> {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
             if rtdb_unit_store::collection::CollectionRecords::new(self.database.store.as_ref()).is_disposed(child.uuid()).await? {
-                return Err(Anomaly::incorrect("rtdb/fork-child-disposed", "The fork child has been disposed"));
+                return Err(Anomaly::from_code(crate::errors::FORK_CHILD_DISPOSED, "The fork child has been disposed"));
             }
             if let Some(pin) = self.database.state().transactions.head().meta.fork_pin(&child.0) {
                 return if pin.at == at { Ok((pin.at, pin.root)) } else { Err(fork_conflict()) };
@@ -447,8 +447,8 @@ impl Forks<'_> {
         let image = rtdb_fold_persisted::placed_roots::object_at(self.database.store.as_ref(), self.database.options.database, through).await?;
         match image.basis {
             RootBasis::Checkpoint(checkpoint) if checkpoint.root == root_digest(&image.root) => Ok(*checkpoint),
-            RootBasis::Checkpoint(_) => Err(Anomaly::fault("rtdb/root-mismatch", "A root object's checkpoint names other root bytes")),
-            _ => Err(Anomaly::new(AnomalyCategory::Conflict, FORK_UNCHECKPOINTED,
+            RootBasis::Checkpoint(_) => Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "A root object's checkpoint names other root bytes")),
+            _ => Err(Anomaly::from_code(crate::errors::FORK_UNCHECKED,
                 "A fork requires a checkpoint for the inherited root; wake the database and fork again")),
         }
     }
@@ -472,11 +472,11 @@ impl Forks<'_> {
     pub async fn fork_lost(&mut self, durable: &Checkpoint, child: Uuid, birth_time: Timestamp) -> Result<(ColdImage, RootBasis)> {
         Box::pin(async move {
             if Uuid::from_u128(durable.db.db.0) != self.database.options.database {
-                return Err(Anomaly::fault("rtdb/fork-parent", "A loss successor inherits another database's root"));
+                return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "A loss successor inherits another database's root"));
             }
             let image = rtdb_fold_persisted::placed_roots::object_at(self.database.store.as_ref(), self.database.options.database, durable.through).await?;
             if root_digest(&image.root) != durable.root {
-                return Err(Anomaly::fault("rtdb/root-mismatch", "The lost database's root object is not the root its checkpoint names"));
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The lost database's root object is not the root its checkpoint names"));
             }
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
             let point = self.fork_over(root, child, ForkFrom::Head).await?;
@@ -562,12 +562,12 @@ pub struct ForkPoint {
 
 /// The code of a fork whose inherited root carries no checkpoint. A child
 /// cannot be born on it.
-pub const FORK_UNCHECKPOINTED: &str = "rtdb/fork-unchecked";
+pub const FORK_UNCHECKPOINTED: &str = crate::errors::FORK_UNCHECKED.name;
 
 fn unrooted() -> Anomaly {
-    Anomaly::unsupported("rtdb/fork-unrooted", "A database forks once it has a root of its own")
+    Anomaly::from_code(crate::errors::FORK_UNROOTED, "A database forks once it has a root of its own")
 }
 
 fn fork_conflict() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, "rtdb/fork-conflict", "The child was already forked at another position")
+    Anomaly::from_code(crate::errors::FORK_CONFLICT, "The child was already forked at another position")
 }
