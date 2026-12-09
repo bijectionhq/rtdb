@@ -518,17 +518,10 @@ unsafe extern "C" fn session_configure(
                 Some(TxnCharacteristics::try_from(wire)?)
             };
 
-            // Validate against typed session state first so invalid keys or transitions fail atomically.
-            let updated_settings = if let Some(ref wire) = wire_settings {
-                let mut candidate = session.typed_settings.lock().clone();
-                candidate.apply_wire(wire.clone())?;
-                if let Some(ref db) = wire.database {
-                    let _ = session.region.catalog(db)?;
-                }
-                Some(candidate)
-            } else {
-                None
-            };
+            // Validate the typed settings first so an invalid message changes nothing.
+            if let Some(ref wire) = wire_settings {
+                rtdb_session::txn::SessionSettings::new(String::new(), None).apply_wire(wire.clone())?;
+            }
 
             let target_catalog = wire_settings
                 .as_ref()
@@ -565,39 +558,19 @@ unsafe extern "C" fn session_configure(
                             }
                         }
                         if let Some(characteristics) = txn_characteristics {
-                            let mut typed_txn = session_handle.typed_txn.lock();
-                            let settings_snapshot = updated_settings
-                                .clone()
-                                .unwrap_or_else(|| session_handle.typed_settings.lock().clone());
-                            if typed_txn.is_idle() {
-                                match &characteristics {
-                                    TxnCharacteristics::ReadOnly => typed_txn.begin(Some(true), None, &settings_snapshot)?,
-                                    TxnCharacteristics::ReadWrite { key } => {
-                                        typed_txn.begin(Some(false), key.clone(), &settings_snapshot)?
-                                    }
+                            // The session holds the transaction's characteristics and refuses a late change itself.
+                            let access = match characteristics {
+                                TxnCharacteristics::ReadOnly => AccessSettings::ReadOnly(ReadOnlySettings::default()),
+                                TxnCharacteristics::ReadWrite { key } => {
+                                    AccessSettings::ReadWrite(ReadWriteSettings { key, ..ReadWriteSettings::default() })
                                 }
-                            } else {
-                                typed_txn.set_transaction_characteristics(characteristics.clone())?;
-                            }
-                            drop(typed_txn);
-                            let tx_settings = match characteristics {
-                                TxnCharacteristics::ReadOnly => TransactionSettings {
-                                    access: Some(AccessSettings::ReadOnly(ReadOnlySettings::default())),
-                                    timezone: OptionUpdate::Unchanged,
-                                },
-                                TxnCharacteristics::ReadWrite { .. } => TransactionSettings {
-                                    access: Some(AccessSettings::ReadWrite(ReadWriteSettings::default())),
-                                    timezone: OptionUpdate::Unchanged,
-                                },
                             };
+                            let tx_settings = TransactionSettings { access: Some(access), timezone: OptionUpdate::Unchanged };
                             if native.state().status() == TransactionStatus::Idle {
                                 native.state_mut().begin_with(tx_settings)?;
                             } else {
                                 native.state_mut().set_transaction(tx_settings)?;
                             }
-                        }
-                        if let Some(updated) = updated_settings {
-                            *session_handle.typed_settings.lock() = updated;
                         }
                         Ok(())
                     })
@@ -689,12 +662,8 @@ unsafe extern "C" fn session_action(handle: u64, operation: u64, action: u32, er
                             2 => state.state_mut().begin()?,
                             3 => {
                                 state.state_mut().commit().await?;
-                                let _ = session_handle.typed_txn.lock().finish();
                             }
-                            4 => {
-                                state.state_mut().rollback()?;
-                                let _ = session_handle.typed_txn.lock().finish();
-                            }
+                            4 => state.state_mut().rollback()?,
                             5 | 6 => {
                                 let mode = if action == 5 {
                                     rtdb_session::session::CommitMode::Sync
@@ -702,17 +671,13 @@ unsafe extern "C" fn session_action(handle: u64, operation: u64, action: u32, er
                                     rtdb_session::session::CommitMode::Async
                                 };
                                 let result = state.state_mut().commit_tx(Some(mode)).await?;
-                                let _ = session_handle.typed_txn.lock().finish();
                                 if let rtdb_session::session::CommitResult::Executed(result) = result {
                                     if let Some(error) = result.error() {
                                         return Err(error.clone());
                                     }
                                 }
                             }
-                            7 => {
-                                state.state_mut().rollback_tx()?;
-                                let _ = session_handle.typed_txn.lock().finish();
-                            }
+                            7 => state.state_mut().rollback_tx()?,
                             _ => return Err(invalid("Unknown session action")),
                         }
                         Ok(())
@@ -744,12 +709,10 @@ unsafe extern "C" fn session_commit_result(
             let session_handle = Arc::clone(&session);
             let result = session.region.run(move || async move {
                 let mut state = session_handle.state.lock().await;
-                let res = token
+                token
                     .run_until_cancelled(state.state_mut().commit_tx(Some(mode)))
                     .await
-                    .ok_or_else(cancelled)?;
-                let _ = session_handle.typed_txn.lock().finish();
-                res
+                    .ok_or_else(cancelled)?
             })?;
             *out = result.into();
             Ok(())

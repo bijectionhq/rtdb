@@ -279,7 +279,7 @@ impl ProtocolSession {
         self.statements.insert(name.into_owned(), RegisteredStatement { prepared, _reservation: reservation });
         Ok(())
     }
-    fn ready(&self) -> u8 { match self.session.state().status() { TransactionStatus::Idle | TransactionStatus::Closed => b'I', TransactionStatus::Failed => b'E', _ => b'T' } }
+    fn ready(&self) -> u8 { match self.session.state().status() { TransactionStatus::Idle => b'I', TransactionStatus::Failed => b'E', _ => b'T' } }
     async fn report_ready<W: AsyncWrite + Unpin>(&mut self, writer: &mut Writer<W>) -> Result<()> {
         let status = self.ready();
         if status == b'I' && self.startup.gateway_listener {

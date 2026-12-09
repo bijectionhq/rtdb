@@ -18,8 +18,6 @@ use crate::{arrow::BoundArguments, region::EmbeddedRegion};
 pub(crate) struct SessionHandle {
     pub(crate) region: Arc<EmbeddedRegion>,
     pub(crate) state: Mutex<Session>,
-    pub(crate) typed_settings: parking_lot::Mutex<rtdb_session::txn::SessionSettings>,
-    pub(crate) typed_txn: parking_lot::Mutex<rtdb_session::txn::TxnState>,
     pub(crate) cancellation: CancellationToken,
     _reservation: Arc<MemoryReservation>,
 }
@@ -37,15 +35,11 @@ impl SessionHandle {
             return Err(super::invalid("session_open requires a non-empty application_name"));
         }
         session.state_mut().set_application_name(application_name)?;
-        let mut typed_settings = rtdb_session::txn::SessionSettings::new(database, None);
-        typed_settings.application_name = Some(application_name.to_owned());
         let reservation = region.memory().reserve(std::mem::size_of::<Self>() + 4096)?;
         let cancellation = session.state().cancellation().clone();
         Ok(Arc::new(Self {
             region,
             state: Mutex::new(session),
-            typed_settings: parking_lot::Mutex::new(typed_settings),
-            typed_txn: parking_lot::Mutex::new(rtdb_session::txn::TxnState::Idle),
             cancellation,
             _reservation: reservation,
         }))
@@ -53,11 +47,8 @@ impl SessionHandle {
     /// Tears down the session, rolling back any active transaction and reporting teardown failures (I09-62).
     pub(crate) fn close(&self) -> Result<()> {
         self.cancellation.cancel();
-        let _ = self.typed_txn.lock().finish();
         let mut session = self.state.blocking_lock();
-        let teardown = if session.state().status() != rtdb_session::session::TransactionStatus::Idle
-            && session.state().status() != rtdb_session::session::TransactionStatus::Closed
-        {
+        let teardown = if session.state().status() != rtdb_session::session::TransactionStatus::Idle {
             session.state_mut().rollback()
         } else {
             Ok(())

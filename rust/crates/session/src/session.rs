@@ -2,7 +2,7 @@
 //! the placement of its database that serves them, with the vocabulary of its transaction settings and outcomes.
 
 mod state;
-pub use state::{QueryBasis, SessionClock, SessionParametersHandle, SessionState};
+pub use state::{FailedTxn, QueryBasis, ReadTxn, SessionClock, SessionParametersHandle, SessionState, TxnState, WriteTxn};
 
 use std::sync::Arc;
 
@@ -96,6 +96,8 @@ pub struct ReadOnlySettings {
 
 #[derive(Clone, Debug, Default)]
 pub struct ReadWriteSettings {
+    /// The client retry key the transaction is declared with; fixed before its first statement (Pass N §3.1).
+    pub key: Option<crate::txn::ClientKey>,
     pub system_time: OptionUpdate<Timestamp>,
     pub user_metadata: OptionUpdate<UserMetadata>,
     pub asynchronous: OptionUpdate<bool>,
@@ -114,7 +116,9 @@ pub struct TransactionSettings {
 pub enum CommitMode { Sync, Async }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TransactionStatus { Idle, Pending, Reading, Writing, Failed, Closed }
+/// A projection of the session's [`TxnState`] for frontends: `Pending` is a read transaction its first statement has not
+/// pinned yet.
+pub enum TransactionStatus { Idle, Pending, Reading, Writing, Failed }
 
 #[derive(Clone, Debug)]
 pub enum CommitResult { NoTransaction, Submitted(SubmittedTx), Executed(TransactionResult) }

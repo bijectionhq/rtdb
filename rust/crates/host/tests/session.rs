@@ -12,7 +12,9 @@ use rtdb_session::session::{AccessSettings, OptionUpdate, ReadOnlySettings, Read
 use rtdb_session::node_runtime::NodeServices;
 use rtdb_tx::TxOp;
 use rtdb_tx::transaction_api::TransactionAuthorization;
-use rtdb_value::{error::Result, position::{TxBasis, TxId}};
+use rtdb_session::session::TxnState;
+use rtdb_session::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY};
+use rtdb_value::{error::{IncorrectKind, InterruptedKind, Kind, Result}, position::{TxBasis, TxId}, timestamp::Timestamp};
 
 #[path = "support/placed.rs"]
 mod placed;
@@ -70,8 +72,11 @@ async fn a_failed_transaction_refuses_work_until_rollback_and_close_ends_the_ses
     state.begin().unwrap();
     state.execute_operation(insert()).await.unwrap();
     state.close();
-    assert_eq!(state.status(), TransactionStatus::Closed);
+    assert_eq!(state.status(), TransactionStatus::Idle);
     assert!(state.last_submitted().is_none());
+    let refused = state.execute_operation(insert()).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb.session/connection-cancelled");
+    assert_eq!(refused.kind, Kind::Interrupted(InterruptedKind::Cancelled));
     drop(session);
     placed.stop().await;
 }
@@ -132,7 +137,9 @@ async fn a_refused_begin_leaves_the_session_idle_and_characteristics_are_fixed_a
     assert_eq!(state.status(), TransactionStatus::Idle);
     state.begin_with(TransactionSettings { access: Some(AccessSettings::ReadOnly(ReadOnlySettings::default())), ..Default::default() }).unwrap();
     state.read_basis().await.unwrap();
-    assert_eq!(state.set_transaction(read_write()).unwrap_err().code, "rtdb.session/set-transaction-after-first-statement");
+    let fixed = state.set_transaction(read_write()).unwrap_err();
+    assert_eq!(fixed.code, CHARACTERISTICS_FIXED.name);
+    assert_eq!(fixed.kind, Kind::Incorrect(IncorrectKind::TransactionCharacteristicsFixed));
     state.set_transaction(TransactionSettings::default()).unwrap();
     state.rollback_tx().unwrap();
     drop(session);
@@ -166,6 +173,59 @@ async fn discard_all_clears_the_last_submitted_transaction_with_its_await_token(
     state.reset().unwrap();
     assert!(state.last_submitted().is_none());
     assert!(state.effective_await_token().is_none());
+    drop(session);
+    placed.stop().await;
+}
+
+fn keyed(nonce: &[u8]) -> TransactionSettings {
+    let key = ClientKey::new(nonce.to_vec(), Timestamp(i64::MAX)).unwrap();
+    TransactionSettings { access: Some(AccessSettings::ReadWrite(ReadWriteSettings { key: Some(key), ..ReadWriteSettings::default() })), ..Default::default() }
+}
+
+fn read_only() -> TransactionSettings { TransactionSettings { access: Some(AccessSettings::ReadOnly(ReadOnlySettings::default())), ..Default::default() } }
+
+#[tokio::test]
+async fn a_retry_key_is_held_by_the_writing_transaction_and_fixed_from_its_first_statement() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    state.begin_with(keyed(b"order-1")).unwrap();
+    let TxnState::Writing(tx) = state.txn() else { panic!("a keyed transaction writes") };
+    assert_eq!(tx.key().unwrap().nonce, b"order-1");
+    let refused = state.set_transaction(read_only()).unwrap_err();
+    assert_eq!(refused.code, KEYED_READ_ONLY.name);
+    assert_eq!(refused.kind, Kind::Incorrect(IncorrectKind::TransactionCharacteristicsFixed));
+    assert!(state.is_read_write());
+    state.set_transaction(read_write()).unwrap();
+    let TxnState::Writing(tx) = state.txn() else { panic!("a keyed transaction writes") };
+    assert_eq!(tx.key().unwrap().nonce, b"order-1");
+    state.execute_operation(insert()).await.unwrap();
+    let late = state.set_transaction(keyed(b"order-2")).unwrap_err();
+    assert_eq!(late.code, LATE_KEY.name);
+    assert_eq!(late.kind, Kind::Incorrect(IncorrectKind::TransactionCharacteristicsFixed));
+    let TxnState::Writing(tx) = state.txn() else { panic!("a refused change leaves the transaction writing") };
+    assert_eq!(tx.key().unwrap().nonce, b"order-1");
+    state.rollback_tx().unwrap();
+    assert!(matches!(state.txn(), TxnState::Idle));
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn a_failed_transaction_releases_its_buffered_writes_and_refuses_new_characteristics() {
+    let (placed, mut session) = opened().await;
+    let memory = std::sync::Arc::clone(placed.node.memory());
+    let state = session.state_mut();
+    state.begin().unwrap();
+    let baseline = memory.used_bytes();
+    state.execute_operation(TxOp::sql(format!("INSERT INTO docs (_id, value) VALUES (1, '{}')", "x".repeat(64 << 10)), None)).await.unwrap();
+    assert!(memory.used_bytes() >= baseline + (64 << 10));
+    state.fail_transaction();
+    assert!(matches!(state.txn(), TxnState::Failed(_)));
+    assert!(memory.used_bytes() < baseline + (64 << 10));
+    let refused = state.set_transaction(read_write()).unwrap_err();
+    assert_eq!(refused.code, CHARACTERISTICS_FIXED.name);
+    state.rollback_tx().unwrap();
+    assert_eq!(state.status(), TransactionStatus::Idle);
     drop(session);
     placed.stop().await;
 }

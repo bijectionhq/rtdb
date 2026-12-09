@@ -10,7 +10,8 @@ use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, TxOp}}
 use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey, TxBasis}, timestamp::Timestamp, value::Value};
-use crate::{QueryCapture, node_runtime::Database, connection::{OpenWrite, SessionPlacement}, session::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, TransactionSettings, TransactionStatus}};
+use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY};
+use crate::{QueryCapture, node_runtime::Database, connection::{OpenWrite, SessionPlacement}, session::{ReadWriteSettings, AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,34 +104,87 @@ impl<O: ScheduledWrite> DmlBuffer<O> {
     fn is_empty(&self) -> bool { self.operations.is_empty() }
 }
 
-enum Phase {
-    Pending(Option<ReadOptions>),
-    Reading { basis: RetainedBasis, await_token: Option<RetainedText> },
-    /// `open` holds the statements' resolution where the service resolves them as they run.
-    Writing { buffer: DmlBuffer<TxOp>, options: WriteOptions, open: Option<OpenWrite> },
+/// A transaction's time zone and the session time zone its commit keeps: `SET TIME ZONE` inside a transaction moves
+/// both, a transaction's own `TIME ZONE` characteristic only the first.
+#[derive(Clone)]
+struct Zones { timezone: RetainedText, session: RetainedText }
+impl Zones {
+    fn of(timezone: &RetainedText) -> Self { Self { timezone: timezone.clone(), session: timezone.clone() } }
 }
 
-struct Transaction {
-    phase: Phase,
-    failed: bool,
-    timezone: RetainedText,
-    session_timezone: RetainedText,
+/// How a read transaction reads: its access not yet declared (its first statement fixes it: a read pins it, a write
+/// makes it a [`WriteTxn`]), declared read-only with its options, or pinned at the basis its first read took.
+enum ReadPin {
+    Undeclared,
+    Declared(ReadOptions),
+    Pinned { basis: RetainedBasis, await_token: Option<RetainedText> },
 }
-impl Transaction {
-    fn new(phase: Phase, timezone: &RetainedText) -> Self { Self { phase, failed: false, timezone: timezone.clone(), session_timezone: timezone.clone() } }
+
+/// An open transaction that has not written.
+pub struct ReadTxn { pin: ReadPin, zones: Zones }
+
+/// An open read-write transaction: its client retry key, fixed before its first statement (Pass N §3.1), its buffered
+/// writes, and, once its first statement ran where the service resolves statements as they run, its open resolution.
+pub struct WriteTxn { key: Option<ClientKey>, buffer: DmlBuffer<TxOp>, options: WriteOptions, open: Option<OpenWrite>, zones: Zones }
+impl WriteTxn {
+    /// The client retry key the transaction was declared with.
+    pub fn key(&self) -> Option<&ClientKey> { self.key.as_ref() }
+}
+
+/// A transaction a statement failed in: it refuses work until it is rolled back, and holds no reads or writes.
+pub struct FailedTxn { zones: Zones }
+
+/// A session's transaction, swapped whole (Pass N §3.1): exactly one phase, `Failed` a phase of its own, and no closed
+/// state (a closed session's token is cancelled).
+#[derive(Default)]
+pub enum TxnState {
+    #[default]
+    Idle,
+    Reading(ReadTxn),
+    Writing(WriteTxn),
+    Failed(FailedTxn),
+}
+
+impl TxnState {
+    fn writing(zones: Zones) -> Self {
+        Self::Writing(WriteTxn { key: None, buffer: DmlBuffer::default(), options: WriteOptions::default(), open: None, zones })
+    }
+    fn reading(pin: ReadPin, zones: Zones) -> Self { Self::Reading(ReadTxn { pin, zones }) }
+    pub fn is_open(&self) -> bool { !matches!(self, Self::Idle) }
+    fn zones(&self) -> Option<&Zones> {
+        match self {
+            Self::Idle => None,
+            Self::Reading(ReadTxn { zones, .. }) | Self::Writing(WriteTxn { zones, .. }) | Self::Failed(FailedTxn { zones }) => Some(zones),
+        }
+    }
+    fn zones_mut(&mut self) -> Option<&mut Zones> {
+        match self {
+            Self::Idle => None,
+            Self::Reading(ReadTxn { zones, .. }) | Self::Writing(WriteTxn { zones, .. }) | Self::Failed(FailedTxn { zones }) => Some(zones),
+        }
+    }
     fn await_token(&self) -> Option<&str> {
-        match &self.phase {
-            Phase::Pending(Some(options)) => options.await_token.as_deref(),
-            Phase::Reading { await_token, .. } => await_token.as_deref(),
+        match self {
+            Self::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.await_token.as_deref(),
+            Self::Reading(ReadTxn { pin: ReadPin::Pinned { await_token, .. }, .. }) => await_token.as_deref(),
             _ => None,
         }
     }
+    /// Whether the transaction's characteristics may still change: before its first statement.
     fn can_shape(&self) -> bool {
-        matches!(&self.phase, Phase::Pending(_)) || matches!(&self.phase, Phase::Writing { buffer, open: None, .. } if buffer.is_empty())
+        match self {
+            Self::Reading(ReadTxn { pin, .. }) => !matches!(pin, ReadPin::Pinned { .. }),
+            Self::Writing(WriteTxn { buffer, open, .. }) => buffer.is_empty() && open.is_none(),
+            Self::Idle | Self::Failed(_) => false,
+        }
+    }
+    /// Fails an open transaction, releasing its reads and writes.
+    fn fail(&mut self) {
+        if let Some(zones) = self.zones().cloned() {
+            *self = Self::Failed(FailedTxn { zones });
+        }
     }
 }
-
-enum Lifecycle { Open(Option<Transaction>), Closed }
 
 struct RetainedBasis { basis: QueryBasis<QueryCapture<Database>>, _reservation: Arc<MemoryReservation> }
 impl RetainedBasis {
@@ -180,7 +234,7 @@ fn portable_parameter(name: &str) -> bool {
 pub struct SessionState {
     service: Arc<SessionPlacement>,
     database: RetainedText,
-    lifecycle: Lifecycle,
+    txn: TxnState,
     auto_commit: bool,
     default_access_mode: Option<AccessMode>,
     timezone: RetainedText,
@@ -200,11 +254,10 @@ impl SessionState {
         service.check_open()?;
         let database = RetainedText::new(database.into(), service.memory())?;
         let timezone = RetainedText::new(timezone, service.memory())?;
-        Ok(Self { service, database, lifecycle: Lifecycle::Open(None), auto_commit: true, default_access_mode: None,
+        Ok(Self { service, database, txn: TxnState::Idle, auto_commit: true, default_access_mode: None,
             initial_timezone: timezone.clone(), timezone, clock: SessionClock::Live, await_token: None, await_token_revision: 0, settings_revision: 0, last_submitted: None, parameters: Arc::new(BTreeMap::new()), cancellation: parent.child_token() })
     }
     fn ensure_open(&self) -> Result<()> {
-        if matches!(self.lifecycle, Lifecycle::Closed) { return Err(Anomaly::incorrect("rtdb.session/connection-closed", "Connection is closed")); }
         if self.cancellation.is_cancelled() { return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "rtdb.session/connection-cancelled", "Connection was cancelled")); }
         self.service.check_open()
     }
@@ -214,11 +267,11 @@ impl SessionState {
         self.cancellation.run_until_cancelled(self.service.revalidate()).await
             .ok_or_else(|| Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "rtdb.session/connection-cancelled", "Connection was cancelled"))?
     }
-    fn transaction(&self) -> Option<&Transaction> { match &self.lifecycle { Lifecycle::Open(tx) => tx.as_ref(), Lifecycle::Closed => None } }
-    fn transaction_mut(&mut self) -> Option<&mut Transaction> { match &mut self.lifecycle { Lifecycle::Open(tx) => tx.as_mut(), Lifecycle::Closed => None } }
+    /// The session's transaction.
+    pub fn txn(&self) -> &TxnState { &self.txn }
     fn require_usable_transaction(&self) -> Result<()> {
         self.ensure_open()?;
-        if self.transaction().is_some_and(|tx| tx.failed) { return Err(Anomaly::incorrect("rtdb.session/tx-failed", "current transaction is aborted, commands ignored until ROLLBACK is received")); }
+        if matches!(self.txn, TxnState::Failed(_)) { return Err(Anomaly::incorrect("rtdb.session/tx-failed", "current transaction is aborted, commands ignored until ROLLBACK is received")); }
         Ok(())
     }
     pub fn database(&self) -> &str { &self.database }
@@ -231,9 +284,9 @@ impl SessionState {
     pub fn set_application_name(&mut self, name: impl Into<String>) -> Result<()> { self.set_parameter("application_name", Some(name.into())) }
     pub fn user(&self) -> Option<&str> { self.service.user() }
     pub fn auto_commit(&self) -> bool { self.auto_commit }
-    pub fn effective_timezone(&self) -> &str { self.transaction().map_or(&self.timezone, |tx| &tx.timezone) }
-    pub fn session_timezone(&self) -> &str { self.transaction().map_or(&self.timezone, |tx| &tx.session_timezone) }
-    pub fn effective_await_token(&self) -> Option<&str> { self.transaction().and_then(Transaction::await_token).or(self.await_token.as_deref()) }
+    pub fn effective_timezone(&self) -> &str { self.txn.zones().map_or(&self.timezone, |zones| &zones.timezone) }
+    pub fn session_timezone(&self) -> &str { self.txn.zones().map_or(&self.timezone, |zones| &zones.session) }
+    pub fn effective_await_token(&self) -> Option<&str> { self.txn.await_token().or(self.await_token.as_deref()) }
     pub fn connection_await_token(&self) -> (u64, Option<&str>) { (self.await_token_revision, self.await_token.as_deref()) }
     pub fn last_submitted(&self) -> Option<&LastSubmittedTx> { self.last_submitted.as_ref() }
     pub fn last_submitted_await_token(&self) -> Option<&str> {
@@ -246,15 +299,16 @@ impl SessionState {
     }
     pub fn cancellation(&self) -> &CancellationToken { &self.cancellation }
     pub fn status(&self) -> TransactionStatus {
-        match &self.lifecycle {
-            Lifecycle::Closed => TransactionStatus::Closed,
-            Lifecycle::Open(None) => TransactionStatus::Idle,
-            Lifecycle::Open(Some(tx)) if tx.failed => TransactionStatus::Failed,
-            Lifecycle::Open(Some(tx)) => match &tx.phase { Phase::Pending(_) => TransactionStatus::Pending, Phase::Reading { .. } => TransactionStatus::Reading, Phase::Writing { .. } => TransactionStatus::Writing },
+        match &self.txn {
+            TxnState::Idle => TransactionStatus::Idle,
+            TxnState::Failed(_) => TransactionStatus::Failed,
+            TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { .. }, .. }) => TransactionStatus::Reading,
+            TxnState::Reading(_) => TransactionStatus::Pending,
+            TxnState::Writing(_) => TransactionStatus::Writing,
         }
     }
-    pub fn is_read_only(&self) -> bool { matches!(self.transaction().map(|tx| &tx.phase), Some(Phase::Reading { .. } | Phase::Pending(Some(_)))) }
-    pub fn is_read_write(&self) -> bool { matches!(self.transaction().map(|tx| &tx.phase), Some(Phase::Writing { .. })) }
+    pub fn is_read_only(&self) -> bool { matches!(&self.txn, TxnState::Reading(ReadTxn { pin: ReadPin::Declared(_) | ReadPin::Pinned { .. }, .. })) }
+    pub fn is_read_write(&self) -> bool { matches!(&self.txn, TxnState::Writing(_)) }
     pub fn set_await_token(&mut self, token: Option<String>) -> Result<()> {
         self.ensure_open()?;
         let token = token.map(|token| RetainedText::new(token, self.service.memory())).transpose()?;
@@ -277,7 +331,7 @@ impl SessionState {
     }
     pub fn set_clock(&mut self, clock: SessionClock) -> Result<()> {
         self.ensure_open()?;
-        if self.transaction().is_some() {
+        if self.txn.is_open() {
             return Err(Anomaly::incorrect(
                 "rtdb/clock-time-in-transaction",
                 "SET CLOCK_TIME requires an idle session",
@@ -326,67 +380,78 @@ impl SessionState {
     }
     pub fn begin(&mut self) -> Result<()> {
         self.check_begin()?;
-        let phase = match (self.clock, self.default_access_mode) {
-            (SessionClock::Fixed(_), _) | (SessionClock::Live, Some(AccessMode::ReadOnly)) => Phase::Pending(Some(ReadOptions::default())),
-            (SessionClock::Live, Some(AccessMode::ReadWrite)) => Phase::Writing { buffer: DmlBuffer::default(), options: WriteOptions::default(), open: None },
-            (SessionClock::Live, None) => Phase::Pending(None),
+        let zones = Zones::of(&self.timezone);
+        self.txn = match (self.clock, self.default_access_mode) {
+            (SessionClock::Fixed(_), _) | (SessionClock::Live, Some(AccessMode::ReadOnly)) => TxnState::reading(ReadPin::Declared(ReadOptions::default()), zones),
+            (SessionClock::Live, Some(AccessMode::ReadWrite)) => TxnState::writing(zones),
+            (SessionClock::Live, None) => TxnState::reading(ReadPin::Undeclared, zones),
         };
-        self.lifecycle = Lifecycle::Open(Some(Transaction::new(phase, &self.timezone)));
         Ok(())
     }
     pub fn check_begin(&self) -> Result<()> {
         self.ensure_open()?;
-        if self.transaction().is_some() { return Err(Anomaly::incorrect("rtdb.session/tx-already-open", "transaction already started")); }
+        if self.txn.is_open() { return Err(Anomaly::incorrect("rtdb.session/tx-already-open", "transaction already started")); }
         Ok(())
     }
     pub fn begin_with(&mut self, settings: TransactionSettings) -> Result<()> {
         self.begin()?;
-        if let Err(error) = self.set_transaction(settings) { self.lifecycle = Lifecycle::Open(None); return Err(error); }
+        if let Err(error) = self.set_transaction(settings) { self.txn = TxnState::Idle; return Err(error); }
         Ok(())
     }
     pub fn set_transaction(&mut self, settings: TransactionSettings) -> Result<()> {
         self.ensure_open()?;
         if matches!(&settings.access, Some(AccessSettings::ReadWrite(_))) { self.require_live_clock()?; }
         if settings.access.is_none() && settings.timezone.is_unchanged() { return Ok(()); }
-        if self.transaction().is_none() && self.auto_commit { return Err(Anomaly::incorrect("rtdb.session/set-transaction-outside-tx", "SET TRANSACTION can only be used in a transaction")); }
-        if self.transaction().is_some_and(|tx| !tx.can_shape()) { return Err(Anomaly::incorrect("rtdb.session/set-transaction-after-first-statement", "SET TRANSACTION must be called before any query or write")); }
+        if !self.txn.is_open() && self.auto_commit { return Err(Anomaly::incorrect("rtdb.session/set-transaction-outside-tx", "SET TRANSACTION can only be used in a transaction")); }
+        if self.txn.is_open() && !self.txn.can_shape() {
+            let keyed = matches!(&settings.access, Some(AccessSettings::ReadWrite(ReadWriteSettings { key: Some(_), .. })));
+            let code = if keyed { LATE_KEY } else { CHARACTERISTICS_FIXED };
+            return Err(Anomaly::from_code(code, "SET TRANSACTION must be called before any query or write"));
+        }
         let memory = Arc::clone(self.service.memory());
-        let mut created = Transaction::new(Phase::Pending(None), &self.timezone);
-        let tx = self.transaction_mut().unwrap_or(&mut created);
-        let timezone = rtdb_lang::normalize_timezone(&settings.timezone.apply(&Some(tx.timezone.to_string())).unwrap_or_else(|| tx.session_timezone.to_string()))?;
-        let timezone = RetainedText::new(timezone, &memory)?;
+        let zones = self.txn.zones().cloned().unwrap_or_else(|| Zones::of(&self.timezone));
+        let timezone = rtdb_lang::normalize_timezone(&settings.timezone.apply(&Some(zones.timezone.to_string())).unwrap_or_else(|| zones.session.to_string()))?;
+        let zones = Zones { timezone: RetainedText::new(timezone, &memory)?, session: zones.session };
         let next = match &settings.access {
             None => None,
             Some(AccessSettings::ReadOnly(settings)) => {
-                let old = match &tx.phase { Phase::Pending(Some(options)) => options.clone(), _ => ReadOptions::default() };
+                if matches!(&self.txn, TxnState::Writing(WriteTxn { key: Some(_), .. })) {
+                    return Err(Anomaly::from_code(KEYED_READ_ONLY, "A transaction declared with a retry key cannot be made READ ONLY"));
+                }
+                let old = match &self.txn { TxnState::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.clone(), _ => ReadOptions::default() };
                 let options = ReadOptions { snapshot_token: update_text(&settings.snapshot_token, &old.snapshot_token, &memory)?, snapshot_time: settings.snapshot_time.apply(&old.snapshot_time),
                     clock_time: settings.clock_time.apply(&old.clock_time), await_token: update_text(&settings.await_token, &old.await_token, &memory)? };
                 if let Some(token) = &options.await_token { decode_tx_basis(token)?; }
-                Some(Phase::Pending(Some(options)))
+                Some(TxnState::reading(ReadPin::Declared(options), zones.clone()))
             }
             Some(AccessSettings::ReadWrite(settings)) => {
-                let old = match &tx.phase { Phase::Writing { options, .. } => options.clone(), _ => WriteOptions::default() };
-                Some(Phase::Writing { buffer: DmlBuffer::default(), options: WriteOptions {
+                let (old, key) = match &self.txn { TxnState::Writing(tx) => (tx.options.clone(), tx.key.clone()), _ => (WriteOptions::default(), None) };
+                Some(TxnState::Writing(WriteTxn { key: settings.key.clone().or(key), buffer: DmlBuffer::default(), options: WriteOptions {
                     system_time: settings.system_time.apply(&old.system_time), user_metadata: settings.user_metadata.apply(&old.user_metadata),
                     asynchronous: settings.asynchronous.apply(&Some(old.asynchronous)).unwrap_or(false),
-                }, open: None })
+                }, open: None, zones: zones.clone() }))
             }
         };
-        if let Some(phase) = next { tx.phase = phase; }
-        tx.timezone = timezone;
-        if self.transaction().is_none() { self.lifecycle = Lifecycle::Open(Some(created)); }
+        match next {
+            Some(next) => self.txn = next,
+            None => match self.txn.zones_mut() {
+                Some(current) => *current = zones,
+                None => self.txn = TxnState::reading(ReadPin::Undeclared, zones),
+            },
+        }
         Ok(())
     }
     pub fn set_timezone(&mut self, timezone: impl Into<String>) -> Result<()> {
         self.ensure_open()?;
         let timezone = rtdb_lang::normalize_timezone(&timezone.into())?;
         let timezone = RetainedText::new(timezone, self.service.memory())?;
-        if let Some(tx) = self.transaction_mut() {
-            if matches!(&tx.phase, Phase::Writing { buffer, open, .. } if !buffer.is_empty() || open.is_some()) {
-                return Err(Anomaly::incorrect("rtdb.session/set-tz-in-write-tx", "Cannot SET TIME ZONE in a read-write transaction with buffered writes"));
-            }
-            tx.timezone = timezone.clone(); tx.session_timezone = timezone;
-        } else { self.replace_timezone(timezone); }
+        if matches!(&self.txn, TxnState::Writing(WriteTxn { buffer, open, .. }) if !buffer.is_empty() || open.is_some()) {
+            return Err(Anomaly::incorrect("rtdb.session/set-tz-in-write-tx", "Cannot SET TIME ZONE in a read-write transaction with buffered writes"));
+        }
+        match self.txn.zones_mut() {
+            Some(zones) => { zones.timezone = timezone.clone(); zones.session = timezone; }
+            None => self.replace_timezone(timezone),
+        }
         Ok(())
     }
     fn replace_timezone(&mut self, timezone: RetainedText) {
@@ -395,19 +460,16 @@ impl SessionState {
             self.settings_revision = self.settings_revision.wrapping_add(1);
         }
     }
-    pub fn fail_transaction(&mut self) {
-        if let Some(tx) = self.transaction_mut() {
-            tx.failed = true;
-        }
-    }
-    pub fn rollback_tx(&mut self) -> Result<()> { self.ensure_open()?; self.lifecycle = Lifecycle::Open(None); Ok(()) }
+    /// Fails the open transaction, releasing its reads and buffered writes; it refuses work until it is rolled back.
+    pub fn fail_transaction(&mut self) { self.txn.fail(); }
+    pub fn rollback_tx(&mut self) -> Result<()> { self.ensure_open()?; self.txn = TxnState::Idle; Ok(()) }
     pub fn rollback(&mut self) -> Result<()> {
         if self.auto_commit { return Err(Anomaly::incorrect("rtdb.session/rollback-in-autocommit", "Cannot rollback when autoCommit is enabled")); }
         self.rollback_tx()
     }
     pub fn reset(&mut self) -> Result<()> {
         self.ensure_open()?;
-        if self.transaction().is_some() { return Err(Anomaly::incorrect("rtdb.session/discard-in-tx", "DISCARD ALL cannot run inside a transaction block")); }
+        if self.txn.is_open() { return Err(Anomaly::incorrect("rtdb.session/discard-in-tx", "DISCARD ALL cannot run inside a transaction block")); }
         Arc::make_mut(&mut self.parameters).retain(|name, _| name == "application_name");
         self.timezone = self.initial_timezone.clone();
         self.clock = SessionClock::Live;
@@ -459,33 +521,33 @@ impl SessionState {
         self.revalidate().await?;
         self.require_usable_transaction()?;
         if self.is_read_write() { return self.read_in_transaction().await; }
-        if let Some(tx) = self.transaction() {
-            match &tx.phase {
-                Phase::Writing { .. } | Phase::Pending(_) => (),
-                Phase::Reading { basis, .. } => { let mut basis = basis.basis.clone(); basis.timezone = tx.timezone.to_string(); return Ok(basis); }
-            }
+        if let TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, .. }, zones }) = &self.txn {
+            let mut basis = basis.basis.clone(); basis.timezone = zones.timezone.to_string(); return Ok(basis);
         }
-        let options = match self.transaction().map(|tx| &tx.phase) { Some(Phase::Pending(Some(options))) => options.clone(), _ => ReadOptions::default() };
+        let options = match &self.txn { TxnState::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.clone(), _ => ReadOptions::default() };
         let (basis, applied) = self.pin(&options).await?;
         let mut local_token = options.await_token;
         if let Some(token) = applied {
             if local_token.is_some() { local_token = Some(RetainedText::new(token, self.service.memory())?); }
             else { self.set_await_token(Some(token))?; }
         }
-        if self.transaction().is_some() || !self.auto_commit {
+        if self.txn.is_open() || !self.auto_commit {
             let retained = RetainedBasis::copy(&basis, self.service.memory())?;
-            if let Some(tx) = self.transaction_mut() { tx.phase = Phase::Reading { basis: retained, await_token: local_token }; }
-            else { self.lifecycle = Lifecycle::Open(Some(Transaction::new(Phase::Reading { basis: retained, await_token: None }, &self.timezone))); }
+            if !self.txn.is_open() {
+                self.txn = TxnState::reading(ReadPin::Pinned { basis: retained, await_token: None }, Zones::of(&self.timezone));
+            } else if let TxnState::Reading(tx) = &mut self.txn {
+                tx.pin = ReadPin::Pinned { basis: retained, await_token: local_token };
+            }
         }
         Ok(basis)
     }
     pub async fn prepare_basis(&self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.revalidate().await?;
         self.require_usable_transaction()?;
-        let options = match self.transaction().map(|tx| &tx.phase) {
-            Some(Phase::Pending(Some(options))) => options.clone(),
-            Some(Phase::Writing { open: Some(open), .. }) => return open.prepare_basis(self.effective_timezone().to_owned()),
-            Some(Phase::Reading { basis, await_token }) => {
+        let options = match &self.txn {
+            TxnState::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.clone(),
+            TxnState::Writing(WriteTxn { open: Some(open), .. }) => return open.prepare_basis(self.effective_timezone().to_owned()),
+            TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, await_token }, .. }) => {
                 self.service.await_client_token(await_token.as_deref().or(self.await_token.as_deref()), Duration::from_secs(60), &self.cancellation).await?;
                 let mut basis = basis.basis.clone();
                 basis.timezone = self.effective_timezone().to_owned();
@@ -496,7 +558,7 @@ impl SessionState {
         self.pin(&options).await.map(|(basis, _)| basis)
     }
     pub async fn unchecked_read_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
-        if matches!(self.transaction().map(|tx| &tx.phase), Some(Phase::Pending(Some(_)) | Phase::Reading { .. })) {
+        if matches!(&self.txn, TxnState::Reading(ReadTxn { pin: ReadPin::Declared(_) | ReadPin::Pinned { .. }, .. })) {
             self.read_basis().await
         } else {
             self.prepare_basis().await
@@ -506,7 +568,7 @@ impl SessionState {
     /// Callers revalidate the session before executing the inspection; failed transactions remain inspectable.
     pub fn inspection_basis(&self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.ensure_open()?;
-        if let Some(Transaction { phase: Phase::Reading { basis, .. }, .. }) = self.transaction() {
+        if let TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, .. }, .. }) = &self.txn {
             let mut basis = basis.basis.clone();
             basis.timezone = self.effective_timezone().to_owned();
             return Ok(basis);
@@ -551,55 +613,64 @@ impl SessionState {
         self.revalidate().await?;
         self.require_usable_transaction()?;
         self.require_live_clock()?;
-        if self.auto_commit && self.transaction().is_none() {
+        if self.auto_commit && !self.txn.is_open() {
             let options = SubmitOptions { default_tz: self.timezone.to_string(), ..SubmitOptions::default() };
             let result = self.submit_to(self.database.to_string(), vec![operation], options, CommitMode::Sync, None).await?;
             let CommitResult::Executed(result) = result else { return Err(Anomaly::fault("rtdb.node/commit-mode", "Synchronous submission returned no transaction result")); };
             if let Some(error) = result.error() { return Err(error.clone()); }
             return Ok(Some(result));
         }
-        if self.transaction().is_none() { self.lifecycle = Lifecycle::Open(Some(Transaction::new(Phase::Pending(None), &self.timezone))); }
-        let memory = Arc::clone(self.service.memory());
-        let tx = self.transaction_mut().ok_or_else(|| Anomaly::fault("rtdb.node/transaction-state", "Buffered operation has no open transaction"))?;
-        if matches!(&tx.phase, Phase::Pending(None)) { tx.phase = Phase::Writing { buffer: DmlBuffer::default(), options: WriteOptions::default(), open: None }; }
-        if !matches!(&tx.phase, Phase::Writing { .. }) {
+        let undeclared = match &self.txn {
+            TxnState::Idle => Some(Zones::of(&self.timezone)),
+            TxnState::Reading(ReadTxn { pin: ReadPin::Undeclared, zones }) => Some(zones.clone()),
+            _ => None,
+        };
+        if let Some(zones) = undeclared { self.txn = TxnState::writing(zones); }
+        if !matches!(&self.txn, TxnState::Writing(_)) {
             return Err(Anomaly::incorrect("rtdb.session/read-only-tx", "Cannot write in a read-only transaction"));
         }
+        let memory = Arc::clone(self.service.memory());
         self.open_writing().await?;
-        let tx = self.transaction_mut().ok_or_else(|| Anomaly::fault("rtdb.node/transaction-state", "Buffered operation has no open transaction"))?;
-        let Phase::Writing { buffer, open, .. } = &mut tx.phase else {
+        let TxnState::Writing(tx) = &mut self.txn else {
             return Err(Anomaly::fault("rtdb.node/transaction-state", "A write transaction stopped writing"));
         };
-        if let Some(open) = open
-            && let Err(error) = open.apply(operation.operation().clone()).await
-        {
-            tx.failed = true;
+        let applied = match &mut tx.open {
+            Some(open) => open.apply(operation.operation().clone()).await,
+            None => Ok(()),
+        };
+        if let Err(error) = applied {
+            self.txn.fail();
             return Err(error);
         }
-        buffer.append(operation, &memory)?;
+        let TxnState::Writing(tx) = &mut self.txn else {
+            return Err(Anomaly::fault("rtdb.node/transaction-state", "A write transaction stopped writing"));
+        };
+        tx.buffer.append(operation, &memory)?;
         Ok(None)
     }
     /// Opens a read-write transaction's snapshot at its first statement, where the service resolves statements as they
     /// run.
     async fn open_writing(&mut self) -> Result<()> {
-        let options = match self.transaction() {
-            Some(Transaction { phase: Phase::Writing { buffer, options, open: None }, timezone, .. }) if buffer.is_empty() => SubmitOptions {
-                default_tz: timezone.to_string(), system_time: options.system_time, user: self.service.user().map(str::to_owned), user_metadata: None,
+        let options = match &self.txn {
+            TxnState::Writing(WriteTxn { buffer, options, open: None, zones, .. }) if buffer.is_empty() => SubmitOptions {
+                default_tz: zones.timezone.to_string(), system_time: options.system_time, user: self.service.user().map(str::to_owned), user_metadata: None,
             },
             _ => return Ok(()),
         };
         self.require_live_clock()?;
         self.service.check_submission_basis(&self.database, self.await_token.as_deref(), &self.cancellation).await?;
         let opened = self.service.open_transaction(&self.database, options, &self.cancellation).await?;
-        if let Some(Transaction { phase: Phase::Writing { open, .. }, .. }) = self.transaction_mut() { *open = Some(opened); }
+        if let TxnState::Writing(tx) = &mut self.txn { tx.open = Some(opened); }
         Ok(())
     }
     /// A read inside a read-write transaction, at the snapshot its first statement read with its writes so far.
     async fn read_in_transaction(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.open_writing().await?;
-        let tx = self.transaction_mut().ok_or_else(|| Anomaly::fault("rtdb.node/transaction-state", "A transaction read has no open transaction"))?;
-        let timezone = tx.timezone.to_string();
-        let Phase::Writing { open: Some(open), .. } = &mut tx.phase else {
+        let TxnState::Writing(tx) = &mut self.txn else {
+            return Err(Anomaly::fault("rtdb.node/transaction-state", "A transaction read has no open transaction"));
+        };
+        let timezone = tx.zones.timezone.to_string();
+        let Some(open) = &mut tx.open else {
             return Err(Anomaly::incorrect("rtdb.session/queries-in-read-write-tx", "This read cannot be captured in a write transaction"));
         };
         open.read_basis(timezone)
@@ -656,7 +727,7 @@ impl SessionState {
     }
     async fn autonomous(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions, mode: CommitMode) -> Result<CommitResult> {
         self.ensure_open()?;
-        if self.transaction().is_some() { return Err(Anomaly::incorrect("rtdb.session/tx-already-in-progress", "Cannot submit a transaction while another is in progress on this connection - commit or roll back first")); }
+        if self.txn.is_open() { return Err(Anomaly::incorrect("rtdb.session/tx-already-in-progress", "Cannot submit a transaction while another is in progress on this connection - commit or roll back first")); }
         let timezone = rtdb_lang::normalize_timezone(options.default_timezone.as_deref().unwrap_or(&self.timezone))?;
         let database = options.database.unwrap_or_else(|| self.database.to_string());
         rtdb_budget::future::boxed_with(self, |this| this.submit_to(database, operations,
@@ -679,7 +750,7 @@ impl SessionState {
         if self.default_access_mode == Some(AccessMode::ReadOnly) || self.is_read_only() {
             return Err(Anomaly::incorrect("rtdb.session/read-only-tx", "Cannot reserve an ordered present in a read-only session or transaction"));
         }
-        if !self.auto_commit || self.transaction().is_some() {
+        if !self.auto_commit || self.txn.is_open() {
             return Err(Anomaly::incorrect("rtdb.session/tx-already-in-progress", "Ordered present reservation requires an idle session in autocommit mode"));
         }
         let metadata = UserMetadata::new(
@@ -700,14 +771,19 @@ impl SessionState {
     pub async fn commit_tx(&mut self, mode: Option<CommitMode>) -> Result<CommitResult> {
         self.revalidate().await?;
         self.require_usable_transaction()?;
-        let Lifecycle::Open(tx) = &mut self.lifecycle else { return Err(Anomaly::incorrect("rtdb.session/connection-closed", "Connection is closed")); };
-        let Some(tx) = tx.take() else { return Ok(CommitResult::NoTransaction); };
-        self.replace_timezone(tx.session_timezone);
-        let Phase::Writing { buffer, options, open } = tx.phase else { return Ok(CommitResult::NoTransaction); };
+        let WriteTxn { key: _, buffer, options, open, zones } = match std::mem::take(&mut self.txn) {
+            TxnState::Idle => return Ok(CommitResult::NoTransaction),
+            TxnState::Reading(ReadTxn { zones, .. }) | TxnState::Failed(FailedTxn { zones }) => {
+                self.replace_timezone(zones.session);
+                return Ok(CommitResult::NoTransaction);
+            }
+            TxnState::Writing(tx) => tx,
+        };
+        self.replace_timezone(zones.session);
         let mode = mode.unwrap_or(if options.asynchronous { CommitMode::Async } else { CommitMode::Sync });
         let (operations, reservations): (Vec<_>, Vec<_>) = buffer.operations.into_iter().map(|entry| (entry.operation, entry._reservation)).unzip();
         let result = self.submit_to(self.database.to_string(), operations, SubmitOptions {
-            default_tz: tx.timezone.to_string(), system_time: options.system_time,
+            default_tz: zones.timezone.to_string(), system_time: options.system_time,
             user: None, user_metadata: options.user_metadata,
         }, mode, open).await;
         drop(reservations);
@@ -719,7 +795,7 @@ impl SessionState {
         if let CommitResult::Executed(tx) = &result { if let Some(error) = tx.error() { return Err(error.clone()); } }
         Ok(result)
     }
-    pub fn close(&mut self) { self.cancellation.cancel(); self.lifecycle = Lifecycle::Closed; self.parameters = Arc::new(BTreeMap::new()); self.await_token = None; self.last_submitted = None; }
+    pub fn close(&mut self) { self.cancellation.cancel(); self.txn = TxnState::Idle; self.parameters = Arc::new(BTreeMap::new()); self.await_token = None; self.last_submitted = None; }
 }
 
 impl Drop for SessionState { fn drop(&mut self) { self.cancellation.cancel(); } }

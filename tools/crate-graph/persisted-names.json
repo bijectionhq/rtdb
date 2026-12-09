@@ -1044,7 +1044,6 @@
    "rtdb.session/commit-in-autocommit",
    "rtdb.session/completion-unknown",
    "rtdb.session/connection-cancelled",
-   "rtdb.session/connection-closed",
    "rtdb.session/copy-out-frontend",
    "rtdb.session/database-closed",
    "rtdb.session/database-not-granted",
@@ -1072,7 +1071,6 @@
    "rtdb.session/rollback-in-autocommit",
    "rtdb.session/root-collected",
    "rtdb.session/serialization-failure",
-   "rtdb.session/set-transaction-after-first-statement",
    "rtdb.session/set-transaction-outside-tx",
    "rtdb.session/set-tz-in-write-tx",
    "rtdb.session/tx-already-in-progress",
@@ -9752,6 +9750,13 @@
     "error.code rtdb.session/image-requires-idle"
    ],
    "reason": "nx-sessionstate: the unused designed rtdb_session::session::Session (image/restore) is replaced by the working session moved from connection; no frontend captured an image"
+  },
+  {
+   "names": [
+    "error.code rtdb.session/connection-closed",
+    "error.code rtdb.session/set-transaction-after-first-statement"
+   ],
+   "reason": "nx-sessionstate: TxnState has no closed phase (a closed session is cancelled: rtdb.session/connection-cancelled) and a late SET TRANSACTION is TransactionCharacteristicsFixed (rtdb.session/characteristics-fixed, rtdb.session/late-key), Pass N \u00a73.1"
   }
  ]
 }

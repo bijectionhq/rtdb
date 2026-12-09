@@ -150,6 +150,56 @@ invariant InvalidWindowNeverCommits {
             implies tx.window.not_before_micros < tx.window.before_micros
 }
 
+---- Session transaction state
+
+-- A session holds exactly one transaction value, swapped whole: idle, reading, writing or failed.
+-- There is no closed phase: closing a session cancels it, and a cancelled session refuses every command.
+-- A reading transaction whose access is not declared has its access fixed by its first statement: a read pins it, a write makes it writing.
+-- A writing transaction alone carries a client retry key, declared before its first statement.
+-- Every change to a transaction's characteristics after its first statement, or to a failed transaction's, is refused TransactionCharacteristicsFixed (25001), and a key declared late is told apart by its own code.
+-- Making a keyed transaction read-only is refused the same way, and never drops the key.
+-- A failed transaction holds no reads or writes: failing releases them, and it refuses work until it is rolled back.
+
+enum SessionTxnPhase {
+    idle
+    reading
+    writing
+    failed
+}
+
+entity SessionTxn {
+    phase: SessionTxnPhase
+    statements_run: Boolean
+    retry_key: writer/RetryKey?
+    buffered_ops: Integer
+
+    invariant OnlyAWritingTransactionCarriesAKey {
+        retry_key != null implies phase == writing
+    }
+
+    invariant AFailedTransactionHoldsNoWrites {
+        phase == failed implies buffered_ops == 0
+    }
+}
+
+rule DeclareRetryKey {
+    when: RetryKeyDeclared(txn, key)
+    requires: txn.phase == writing and not txn.statements_run and txn.retry_key == null
+
+    ensures:
+        txn.retry_key = key
+}
+
+rule FailSessionTransaction {
+    when: SessionTransactionFailed(txn)
+    requires: txn.phase != idle
+
+    ensures:
+        txn.phase = failed
+        txn.retry_key = null
+        txn.buffered_ops = 0
+}
+
 ---- Typed tables (rtdb.data.v1)
 
 -- A typed table is an ordinary table whose rows carry the system columns _id, _place and _units beside its declared
