@@ -5904,8 +5904,8 @@
    "DueKind::orphan",
    "DueKind::pin_expiry",
    "DueKind::register_disposal",
-   "DueKind::retry_expiry",
    "DueKind::row_deadline",
+   "DueKind::source",
    "DueKind::sweep",
    "DueKind::unbound",
    "DuePurpose::App",
@@ -10022,6 +10022,12 @@
     "proto.message rtdb.data.v1.ChangesRequest"
    ],
    "reason": "fd-interest: rtdb.data.v1 Changes is a bidi feed over a persistent interest index; the unary ChangesRequest (capped 64-selection union with wait_millis) is deleted by hard cutover; the change feed's interest memory is a new overload dimension CHANGE_FEED_BYTES"
+  },
+  {
+   "names": [
+    "serde.variant DueKind::retry_expiry"
+   ],
+   "reason": "sc-due (audit 7 S8): DueKind::retry_expiry had no armer since lifecycle receipts replaced retries; DueKind::source is the per-database source-sampling due entry that replaces the pool-wide source-watch poll"
   }
  ]
 }

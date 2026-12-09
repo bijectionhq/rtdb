@@ -21,9 +21,16 @@ pub(crate) use rtdb_cell::PoolLogs;
 pub(crate) use rtdb_cell::databases::{MemberWorkers, WriterDatabases};
 pub(crate) use rtdb_cell::decide::{LossEvidence, Outcome};
 pub(crate) use rtdb_cell::due_runner::{
-    CellDueReporter, DueRunner, DueRunnerConfig, NoSourceDuePort, NodeDueExecutor, NodeDueParts,
-    NodePoolDueWork,
+    CellDueReporter, DueRunner, DueRunnerConfig, DueRunnerParts, NoSourceDuePort, NodeDueExecutor, NodeDueParts,
+    NodePoolDueWork, ShardOwnership,
 };
+
+/// The fixture node owns every due-queue shard of its pool.
+pub struct EveryShard;
+
+impl ShardOwnership for EveryShard {
+    fn owns(&self, _rank_key: &str, _now: rtdb_store::register::Millis) -> bool { true }
+}
 pub(crate) use rtdb_cell::lifecycle::acts::{Created, LifecycleActs};
 pub(crate) use rtdb_cell::lifecycle::desk::IdClaim;
 pub(crate) use rtdb_cell::lifecycle::node_heads::NodeHeads;
@@ -748,13 +755,16 @@ pub fn node(
         sources: Arc::new(NoSourceDuePort),
         work: pool_work,
     }));
-    let due_runner = Arc::new(DueRunner::new(
+    let due_runner = Arc::new(DueRunner::new(DueRunnerParts {
         pool,
-        Arc::clone(effects.monotonic()),
-        DueRunnerConfig::default(),
-        registers.control_records(),
+        node: node_id.clone(),
+        monotonic: Arc::clone(effects.monotonic()),
+        wall: Arc::clone(effects.wall()),
+        config: DueRunnerConfig::default(),
+        registers: registers.clone(),
         executor,
-    ));
+        ownership: Arc::new(EveryShard),
+    }));
     Node { acts, seats, due_runner, log, handle }
 }
 

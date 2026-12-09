@@ -149,7 +149,7 @@ pub enum GrantClass {
     SelfOwned,
     /// Pool-scoped create-only records (e.g. pool domain binding, immutable index pages).
     PoolCreateOnly,
-    /// Pool-scoped CAS and deletable records (e.g. due reports, source watch, receipts, names).
+    /// Pool-scoped CAS and deletable records (e.g. due reports, receipts, names).
     PoolMutable,
     /// Cell-scoped create-only records (e.g. route/birth claims, terminal and quarantine evidence).
     CellCreateOnly,

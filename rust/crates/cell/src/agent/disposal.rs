@@ -181,7 +181,7 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
             genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending,
         }).await.unwrap();
         registers.timers().arm(&DueMarker {
-            pool: pool.clone(), at: 20, kind: DueKind::RetryExpiry,
+            pool: pool.clone(), at: 20, kind: DueKind::Erasure,
             id: format!("{db}.{}", token.simple()),
         }, "node").await.unwrap();
     }

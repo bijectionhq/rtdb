@@ -854,6 +854,12 @@ fn test_pool_log() -> rtdb_log::PoolLog {
     rtdb_log::PoolLog::new(Arc::new(handle), verifier, rtdb_log::CellLimits::TEST_DEFAULT, scope)
 }
 
+struct EveryShard;
+
+impl rtdb_cell::due_runner::ShardOwnership for EveryShard {
+    fn owns(&self, _rank_key: &str, _now: rtdb_store::register::Millis) -> bool { true }
+}
+
 fn due_harness() -> (
     ControlRecords,
     Arc<FakeHeads>,
@@ -880,18 +886,21 @@ fn due_harness() -> (
         cell: Cell::new("c1"),
         pool: Pool::new("p1"),
         acts: acts.clone(),
-        registers,
+        registers: registers.clone(),
         log: test_pool_log(),
         sources: sources.clone(),
         work: work.clone(),
     }));
-    let runner = Arc::new(rtdb_cell::due_runner::DueRunner::new(
-        Pool::new("p1"),
-        rtdb_effects::system::monotonic(),
-        rtdb_cell::due_runner::DueRunnerConfig::default(),
-        records.clone(),
-        executor.clone(),
-    ));
+    let runner = Arc::new(rtdb_cell::due_runner::DueRunner::new(rtdb_cell::due_runner::DueRunnerParts {
+        pool: Pool::new("p1"),
+        node: rtdb_store::register::NodeId::new("n1"),
+        monotonic: rtdb_effects::system::monotonic(),
+        wall: rtdb_effects::system::wall(),
+        config: rtdb_cell::due_runner::DueRunnerConfig::default(),
+        registers,
+        executor: executor.clone(),
+        ownership: Arc::new(EveryShard),
+    }));
     (records, heads, acts, sources, work, executor, runner)
 }
 
@@ -899,7 +908,6 @@ fn due_harness() -> (
 async fn node_due_executor_classifies_heads_gates_leases_defers_suspended_rows_and_wakes_only_cold() {
     use rtdb_cell::due::{DuePurpose, PendingRelease, Release, RowDeadlineDue, SourceDemand};
     use rtdb_cell::due_runner::{DueExecutor, FireOutcome, HeadFireState};
-    use rtdb_cell::records::SourceWatchEntry;
     use rtdb_cell::standing::{Quarantine, StandingEvent, SuspensionCut, SuspensionId};
 
     let (_records, heads, _acts, sources, _work, executor, runner) = due_harness();
@@ -971,9 +979,8 @@ async fn node_due_executor_classifies_heads_gates_leases_defers_suspended_rows_a
 
     let demand = SourceDemand { upstream_id: "pg".into(), binding: vec![1], cursor: vec![2] };
     let pos = ReportPosition::sealed(2, 10);
-    runner.apply_report(cold_db, pos, DueSet::from_iter([DuePurpose::Source(demand)])).await.unwrap();
-    let entry = SourceWatchEntry { upstream_id: "pg".into(), database: cold_db, binding: vec![1], cursor: vec![2], position: pos };
-    assert_eq!(runner.sample_source_entry(&entry).await.unwrap(), FireOutcome::Done);
+    runner.apply_report(cold_db, pos, DueSet::from_iter([DuePurpose::Source(demand.clone())])).await.unwrap();
+    assert_eq!(runner.fire_purpose(cold_db, &DuePurpose::Source(demand)).await.unwrap(), FireOutcome::Done);
     assert_eq!(*heads.wakes.lock(), vec![cold_db]);
 }
 

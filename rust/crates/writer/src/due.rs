@@ -131,7 +131,7 @@ pub enum DuePurpose {
     Collect { due_at_micros: Option<i64> },
     /// Folded history pin expiry (wakes writer).
     PinExpiry { at_micros: i64 },
-    /// Parked runnable source wake demand (projected into `source-watch/`).
+    /// Parked runnable source wake demand (sampled by its database's `source` due entry).
     Source(SourceDemand),
     /// Pool-level lease release (never wakes database; matched by `DueRunner`, X7-r').
     LeaseRelease(Release),

@@ -2,21 +2,28 @@
 //! cross-pass X7-o/c/w/k/r/r', X12/X12'/X12''/X12'''/X12''''/X12-o, and binding Amendment 7).
 //!
 //! One [`DueRunner`] per node owns:
-//! - all `due/` families and the `source-watch/` projection in [`ControlRecords`],
-//! - applying whole-set [`DueSet`] reports via [`DueReporter`] (index additions -> report record
-//!   CAS -> index removals, rolling back additions on CAS loss, and reconciling projections on
-//!   startup or shard acquisition),
-//! - firing every due purpose with bounded wake concurrency and T34 backoff -> `Escalated` at a
-//!   required non-zero ceiling,
+//! - all `due/` families in [`ControlRecords`] and the pool's due queue ([`crate::due_queue`]),
+//! - applying whole-set [`DueSet`] reports via [`DueReporter`] (time-index invitations armed before
+//!   the report record CAS; an invitation a lost CAS leaves behind is spurious, its fire finding
+//!   nothing owed),
+//! - the due-queue shards this node owns, and only those (audit 7 S8): it reconciles a shard when it
+//!   acquires it, by paging that shard's own summary and queue, never by relisting the pool, and it
+//!   stops firing a shard as soon as it no longer ranks first for it,
+//! - firing each invitation under a claim (one CAS retiring its generation), so a shard hand-off
+//!   neither loses nor double-fires a due, with bounded wake concurrency and T34 backoff ->
+//!   `Escalated` at a required non-zero ceiling,
 //! - exhaustive matching of [`Release`] (`Superseded` unconditional; `AtEnd` gated on `End{Dropped}`
 //!   by this runner before handing bare [`PendingRelease`] to pass F's core dispatch, X7-r'),
-//! - the source-watch sampler calling pass F's passive `SourceKinds::probe` without reading a head
-//!   and discarding outcomes for entries superseded in flight (X12),
+//! - source sampling as due entries: one [`DueKind::Source`](crate::due_queue::DueKind::Source)
+//!   chain per parked database with a runnable source, each fire calling pass F's passive
+//!   `SourceKinds::probe` without reading a head and discarding outcomes for entries superseded in
+//!   flight (X12),
 //! - row deadlines kept per Amendment 7 (store-µs, deferred while suspended, fire once after
 //!   Resume, destination-only after pool move, rewound on in-place restore),
 //! - in-memory non-persisted idle-park deadlines and `Reseat` items (T39a).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound::{Excluded, Included, Unbounded};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -25,10 +32,11 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_effects::Monotonic;
-use rtdb_store::register::{Db, Pool};
+use rtdb_effects::{Monotonic, WallClock};
+use rtdb_store::register::{Db, Millis, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::{Notify, Semaphore, broadcast};
+use tokio::task::JoinSet;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -37,10 +45,10 @@ use crate::due::{
     DueKey, DuePurpose, DueReporter, DueSet, PendingRelease, Release, ReportPosition,
     RowDeadlineDue, SourceDemand,
 };
-use crate::records::{
-    ApplyReportOutcome, ControlFamily, ControlRecords, DueItemState, DueReportRecord,
-    SourceWatchEntry,
-};
+use crate::due_queue::{Attempt, DueKind, DueMarker, DueRepairPage, DueShard, DueWork};
+use crate::membership::Membership;
+use crate::records::{ApplyReportOutcome, ControlRecords, DueItemState};
+use crate::registers::Registers;
 
 pub mod node_executor;
 pub(crate) mod row_deadlines;
@@ -131,8 +139,17 @@ impl LocalTimerNotices {
         subscribers.entry((pool.clone(), shard.clone())).or_insert_with(|| broadcast::channel(256).0).subscribe()
     }
 
-    pub(crate) fn unsubscribe(&self, pool: &Pool, shard: &crate::due_queue::DueShard) {
-        self.subscribers.lock().remove(&(pool.clone(), shard.clone()));
+    /// Drops `receiver`, and the shard's channel once no runner of this node listens on it, so a shard's next owner
+    /// on this node keeps its own subscription.
+    pub(crate) fn unsubscribe(
+        &self, pool: &Pool, shard: &crate::due_queue::DueShard, receiver: broadcast::Receiver<(crate::due_queue::DueWork, bool)>,
+    ) {
+        drop(receiver);
+        let mut subscribers = self.subscribers.lock();
+        let key = (pool.clone(), shard.clone());
+        if subscribers.get(&key).is_some_and(|sender| sender.receiver_count() == 0) {
+            subscribers.remove(&key);
+        }
     }
 
     pub(crate) fn emit(&self, work: crate::due_queue::DueWork, armed: bool) {
@@ -330,6 +347,57 @@ pub trait DueExecutor: Send + Sync {
     async fn fire_row_deadline(&self, db: Db, row: &RowDeadlineDue) -> Result<()>;
     /// Runs any generic pool-level or wake-based purpose (`Erase`, `Collect`, `App`, `Dispose`, ...).
     async fn run_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome>;
+    /// Retires a disposed database's cell registers, named by its `register_disposal` marker.
+    async fn dispose_registers(&self, marker: &DueMarker) -> Result<()>;
+}
+
+/// Which due-queue shards this node owns. A shard is owned by the pool member that ranks first for its rank key; the
+/// [`DueRunner`] asks before it acquires a shard and again before every batch it fires from one.
+pub trait ShardOwnership: Send + Sync {
+    fn owns(&self, rank_key: &str, now: Millis) -> bool;
+}
+
+/// [`ShardOwnership`] read from the node's view of its pool's membership.
+pub struct MemberShardOwnership {
+    membership: Arc<Membership>,
+    pool: Pool,
+    node: NodeId,
+}
+
+impl MemberShardOwnership {
+    pub fn new(membership: Arc<Membership>, pool: Pool, node: NodeId) -> Arc<Self> {
+        Arc::new(Self { membership, pool, node })
+    }
+}
+
+impl ShardOwnership for MemberShardOwnership {
+    fn owns(&self, rank_key: &str, now: Millis) -> bool {
+        self.membership.pool(&self.pool).is_some_and(|view| view.ranks_first(&self.node, rank_key, now))
+    }
+}
+
+/// How often a [`DueRunner`] reviews which shards it owns, and how often an owned shard pages its queue for invitations
+/// another node armed.
+pub const SHARD_REVIEW_EVERY: Duration = Duration::from_secs(5);
+
+/// The most invitations one owned shard fires in one batch before it asks to split.
+const FIRE_BATCH: usize = 64;
+
+/// Applies one whole-set report (T11a-I): every invitation the set calls for is armed in the time index before the
+/// report record's CAS, so the record never names an item the index lacks. An invitation armed for a CAS that is then
+/// lost stays: it may be shared with the winner's set, and its fire re-checks what is owed, so it is spurious only.
+/// A set naming a `Source` keeps the database's one [`DueKind::Source`] sampling chain armed.
+pub(crate) async fn report_due(
+    registers: &Registers, pool: &Pool, armed_by: &str, db: Db, position: ReportPosition, set: DueSet,
+) -> Result<ApplyReportOutcome> {
+    let timers = registers.timers();
+    for due in crate::due::due_commit(&set) {
+        timers.arm(&DueMarker::of_db(pool.clone(), due.at, due.kind, db), armed_by).await?;
+    }
+    if set.entries.iter().any(|purpose| matches!(purpose, DuePurpose::Source(_))) {
+        timers.arm_sole(&DueMarker::of_db(pool.clone(), 0, DueKind::Source, db), armed_by).await?;
+    }
+    registers.control_records().apply_due_report(pool, db, position, set).await
 }
 
 /// In-memory, non-persisted node work owned by [`DueRunner`] (T18, T39a).
@@ -339,42 +407,69 @@ struct InMemoryItems {
     reseats: BTreeSet<Db>,
 }
 
+/// What a [`DueRunner`] is built from.
+pub struct DueRunnerParts {
+    pub pool: Pool,
+    /// This node, recorded as the armer of what the runner arms.
+    pub node: NodeId,
+    pub monotonic: Arc<dyn Monotonic>,
+    pub wall: Arc<dyn WallClock>,
+    pub config: DueRunnerConfig,
+    pub registers: Registers,
+    pub executor: Arc<dyn DueExecutor>,
+    pub ownership: Arc<dyn ShardOwnership>,
+}
+
 /// One `DueRunner` Active Object per node (Pass C §1.5, §2, §3.3).
 pub struct DueRunner {
     pool: Pool,
+    node: NodeId,
     monotonic: Arc<dyn Monotonic>,
+    wall: Arc<dyn WallClock>,
     config: DueRunnerConfig,
-    records: ControlRecords,
+    registers: Registers,
     executor: Arc<dyn DueExecutor>,
+    ownership: Arc<dyn ShardOwnership>,
     wake_permits: Arc<Semaphore>,
     in_memory: Mutex<InMemoryItems>,
     notice: Arc<Notify>,
-    topology_changed: Arc<Notify>,
+    failures: TimerFailureCounters,
+}
+
+/// One shard this node fires, as its [`DueRunner`] holds it.
+struct HeldShard {
+    split: bool,
+    /// Tells this tenure's task apart from a later one of the same shard.
+    tenure: u64,
+    stop: CancellationToken,
 }
 
 impl DueRunner {
-    pub fn new(
-        pool: Pool,
-        monotonic: Arc<dyn Monotonic>,
-        config: DueRunnerConfig,
-        records: ControlRecords,
-        executor: Arc<dyn DueExecutor>,
-    ) -> Self {
+    pub fn new(parts: DueRunnerParts) -> Self {
+        let DueRunnerParts { pool, node, monotonic, wall, config, registers, executor, ownership } = parts;
         let wake_permits = Arc::new(Semaphore::new(config.max_wake_concurrency));
         Self {
             pool,
+            node,
             monotonic,
+            wall,
             config,
-            records,
+            registers,
             executor,
+            ownership,
             wake_permits,
             in_memory: Mutex::new(InMemoryItems::default()),
             notice: Arc::new(Notify::new()),
-            topology_changed: Arc::new(Notify::new()),
+            failures: TimerFailureCounters::default(),
         }
     }
 
     pub fn config(&self) -> DueRunnerConfig { self.config }
+
+    /// This runner's failed-attempt counters, by due kind.
+    pub fn failures(&self) -> &TimerFailureCounters { &self.failures }
+
+    fn records(&self) -> ControlRecords { self.registers.control_records() }
 
     /// Schedules an in-memory, non-persisted idle-park deadline for `db` (T18).
     pub fn schedule_idle_park(&self, db: Db, at: Instant) {
@@ -393,76 +488,14 @@ impl DueRunner {
         self.notice.notify_one();
     }
 
-    pub fn notify_topology_change(&self) {
-        self.topology_changed.notify_one();
-    }
-
-    /// Applies an incoming report following T11a-I strict order:
-    /// 1. Write `source-watch/` index additions stamped with `position`.
-    /// 2. CAS the authoritative per-database [`DueReportRecord`].
-    /// 3. If the CAS lost (`Ignored` / `Contended`), remove our additions; otherwise remove
-    ///    superseded projections and notify the runner loop.
+    /// Applies an incoming report through [`report_due`]: invitations first, then the record CAS.
     pub async fn apply_report(
         &self,
         db: Db,
         position: ReportPosition,
         set: DueSet,
     ) -> Result<ApplyReportOutcome> {
-        // Step 1: index additions before the authoritative record CAS (T11a-I).
-        let added_sources: Vec<(String, SourceWatchEntry)> = set
-            .entries
-            .iter()
-            .filter_map(|purpose| match purpose {
-                DuePurpose::Source(demand) => Some((
-                    demand.upstream_id.clone(),
-                    SourceWatchEntry {
-                        upstream_id: demand.upstream_id.clone(),
-                        database: db,
-                        binding: demand.binding.clone(),
-                        cursor: demand.cursor.clone(),
-                        position,
-                    },
-                )),
-                _ => None,
-            })
-            .collect();
-
-        let watch_reg = self.records.source_watches();
-        let mut added_tags = Vec::new();
-        for (upstream_id, entry) in &added_sources {
-            let key = self.records.source_watch_key(&self.pool, upstream_id, db)?;
-            if let rtdb_store::register::UpdateOutcome::Applied(tagged) = watch_reg
-                .cas_update(&key, rtdb_store::register::DEFAULT_CAS_BUDGET, |cur| {
-                    if cur.is_some_and(|existing| existing.position > entry.position) {
-                        Ok(None)
-                    } else {
-                        Ok(Some(entry.clone()))
-                    }
-                })
-                .await?
-            {
-                added_tags.push((key, tagged.tag));
-            }
-        }
-
-        // Step 2: authoritative per-database report record CAS.
-        let outcome = self.records.apply_due_report(&self.pool, db, position, set).await?;
-
-        // Step 3: clean up additions on loss, or remove superseded projections on win.
-        match &outcome {
-            ApplyReportOutcome::Applied { record, superseded } => {
-                self.records
-                    .remove_superseded_source_watches(&self.pool, db, superseded, record.position)
-                    .await?;
-                self.notice.notify_one();
-            }
-            ApplyReportOutcome::Ignored | ApplyReportOutcome::Contended => {
-                for (key, tag) in added_tags {
-                    let _ = watch_reg.delete_tagged(&key, &tag).await?;
-                }
-            }
-        }
-        Ok(outcome)
+        report_due(&self.registers, &self.pool, self.node.as_str(), db, position, set).await
     }
 
     /// Derives a [`DueSet`] from Pass D's pure [`rtdb_reclaim::due_items`] (`DueItem::{Erase, Collect, Dispose}`)
@@ -500,26 +533,6 @@ impl DueRunner {
         self.apply_report(Db(evidence.database), position, set).await
     }
 
-    /// Reconciles `source-watch/` projections from authoritative [`DueReportRecord`]s on startup
-    /// or shard acquisition (T11a-I).
-    pub async fn reconcile_projections(&self) -> Result<usize> {
-        let prefix = ControlFamily::DueReport.prefix(self.pool.as_str(), &[])?;
-        let keys = self.records.store().list_all(prefix.as_str()).await?;
-        let reg = self.records.due_reports();
-        let mut reconciled = 0;
-        for raw_key in keys {
-            let Some(db_str) = raw_key.rsplit('/').next() else { continue };
-            let Ok(uuid) = Uuid::parse_str(db_str) else { continue };
-            let db = Db(uuid);
-            let key = self.records.due_report_key(&self.pool, db)?;
-            if let Some(tagged) = reg.read(&key).await? {
-                self.records.project_source_watches(&self.pool, db, &tagged.value).await?;
-                reconciled += 1;
-            }
-        }
-        Ok(reconciled)
-    }
-
     /// Fires one due purpose, implementing:
     /// - Exhaustive `Release` match with `End{Dropped}` head gate on `AtEnd` only (X7-r')
     /// - Amendment 7 row deadlines (deferred while suspended, destination-only after move)
@@ -553,9 +566,7 @@ impl DueRunner {
                     }
                 }
             }
-            DuePurpose::Source(demand) => {
-                self.sample_source_demand(db, demand, None).await
-            }
+            DuePurpose::Source(_) => self.sample_sources(db).await,
             other => {
                 let _permit = if !other.is_pool_level() {
                     Some(self.wake_permits.acquire().await.expect("semaphore open"))
@@ -575,32 +586,39 @@ impl DueRunner {
         }
     }
 
-    /// Samples one `source-watch/` entry without reading a head first (X12, T11a-S, T11a-I).
-    /// Discards the outcome if the entry was superseded/removed while the probe was in flight.
-    pub async fn sample_source_entry(&self, entry: &SourceWatchEntry) -> Result<FireOutcome> {
-        let demand = SourceDemand {
-            upstream_id: entry.upstream_id.clone(),
-            binding: entry.binding.clone(),
-            cursor: entry.cursor.clone(),
-        };
-        self.sample_source_demand(entry.database, &demand, Some(entry.position)).await
+    /// One source sample of `db`: probes every `Source` entry its report record names, without reading a head first
+    /// (X12, T11a-S). `Superseded` when the record names no source, which ends the database's sampling chain.
+    async fn sample_sources(&self, db: Db) -> Result<FireOutcome> {
+        let key = self.records().due_report_key(&self.pool, db)?;
+        let Some(record) = self.records().due_reports().read(&key).await? else { return Ok(FireOutcome::Superseded) };
+        let position = record.value.position;
+        let demands: Vec<SourceDemand> = record.value.set.entries.into_iter()
+            .filter_map(|purpose| match purpose { DuePurpose::Source(demand) => Some(demand), _ => None })
+            .collect();
+        if demands.is_empty() { return Ok(FireOutcome::Superseded); }
+        let mut outcome = FireOutcome::Done;
+        for demand in &demands {
+            if let failed @ FireOutcome::Failed { .. } = self.sample_source_demand(db, demand, position).await? {
+                outcome = failed;
+            }
+        }
+        Ok(outcome)
     }
 
     async fn sample_source_demand(
         &self,
         db: Db,
         demand: &SourceDemand,
-        expected_pos: Option<ReportPosition>,
+        expected_pos: ReportPosition,
     ) -> Result<FireOutcome> {
         // Probe reads NO head (X12).
         let probed = self.executor.probe_source(&demand.binding, &demand.cursor).await;
 
         // Verify entry is still named by the authoritative report record before acting (T11a-S, T11a-I).
-        let report_key = self.records.due_report_key(&self.pool, db)?;
-        let current = self.records.due_reports().read(&report_key).await?;
+        let report_key = self.records().due_report_key(&self.pool, db)?;
+        let current = self.records().due_reports().read(&report_key).await?;
         let still_live = current.as_ref().is_some_and(|tagged| {
-            let pos_ok = expected_pos.is_none_or(|p| tagged.value.position == p);
-            pos_ok
+            tagged.value.position == expected_pos
                 && tagged
                     .value
                     .set
@@ -645,16 +663,21 @@ impl DueRunner {
             let state = DueItemState::Escalated { since_micros, last_error: error, attempts };
             (state, self.config.escalation_ceiling)
         } else {
-            let shift = (attempts - 1).min(16);
-            let delay = self
-                .config
-                .initial_backoff
-                .saturating_mul(1u32 << shift)
-                .min(self.config.escalation_ceiling);
+            let delay = self.retry_delay(attempts);
             let next_at_micros = now_micros.saturating_add(delay.as_micros() as i64);
             let state = DueItemState::Backing { attempts, next_at_micros, last_error: error };
             (state, delay)
         }
+    }
+
+    /// The wait before attempt `attempts + 1` of a failing item: exponential from the initial backoff, and the required
+    /// non-zero escalation ceiling once the item has escalated (T34).
+    fn retry_delay(&self, attempts: u32) -> Duration {
+        if attempts >= self.config.max_attempts {
+            return self.config.escalation_ceiling;
+        }
+        let shift = attempts.saturating_sub(1).min(16);
+        self.config.initial_backoff.saturating_mul(1u32 << shift).min(self.config.escalation_ceiling)
     }
 
     /// Drains due in-memory `Reseat` and idle-park items once.
@@ -681,13 +704,15 @@ impl DueRunner {
         Ok(())
     }
 
-    /// Active Object event loop selecting over next in-memory due instant, report notices, shard
-    /// topology changes, source-watch sampling interval, and cancellation (Pass C §1.5, §3.3).
+    /// Active Object event loop selecting over the next in-memory due instant, report notices, due-queue topology
+    /// changes, the shard review instant and cancellation (Pass C §1.5, §3.3). It fires no shard it does not own: each
+    /// owned shard runs as one tenure, reconciled from that shard alone when it is acquired (audit 7 S8).
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
-        let _ = self.reconcile_projections().await;
-        let mut source_tick = tokio::time::interval(self.config.source_sample_interval);
-        source_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-
+        let mut review = tokio::time::interval(SHARD_REVIEW_EVERY);
+        review.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut held: BTreeMap<DueShard, HeldShard> = BTreeMap::new();
+        let mut tenures: JoinSet<(DueShard, u64)> = JoinSet::new();
+        let mut next_tenure = 0_u64;
         loop {
             let next_idle = self
                 .in_memory
@@ -697,28 +722,22 @@ impl DueRunner {
                 .copied()
                 .min();
             tokio::select! {
-                _ = cancellation.cancelled() => return,
+                _ = cancellation.cancelled() => break,
                 _ = self.notice.notified() => {
                     let now = self.monotonic.now().into_tokio();
                     let _ = self.run_in_memory_due(now).await;
                 }
-                _ = self.topology_changed.notified() => {
-                    let _ = self.reconcile_projections().await;
+                _ = self.registers.timer_notices().topology().notified() => {
+                    self.review_shards(&mut held, &mut tenures, &mut next_tenure, &cancellation).await;
                 }
-                _ = source_tick.tick() => {
-                    if let Ok(prefix) = ControlFamily::SourceWatch.prefix(self.pool.as_str(), &[])
-                        && let Ok(keys) = self.records.store().list_all(prefix.as_str()).await
+                _ = review.tick() => {
+                    self.review_shards(&mut held, &mut tenures, &mut next_tenure, &cancellation).await;
+                }
+                Some(ended) = tenures.join_next(), if !tenures.is_empty() => {
+                    if let Ok((shard, tenure)) = ended
+                        && held.get(&shard).is_some_and(|current| current.tenure == tenure)
                     {
-                        for raw_key in keys {
-                            let parts: Vec<&str> = raw_key.rsplitn(3, '/').collect();
-                            if parts.len() >= 2
-                                && let Ok(uuid) = Uuid::parse_str(parts[0])
-                                && let Ok(key) = self.records.source_watch_key(&self.pool, parts[1], Db(uuid))
-                                && let Ok(Some(tagged)) = self.records.source_watches().read(&key).await
-                            {
-                                let _ = self.sample_source_entry(&tagged.value).await;
-                            }
-                        }
+                        held.remove(&shard);
                     }
                 }
                 _ = async {
@@ -732,7 +751,277 @@ impl DueRunner {
                 }
             }
         }
+        for shard in held.values() {
+            shard.stop.cancel();
+        }
+        while tenures.join_next().await.is_some() {}
     }
+
+    /// Starts a tenure for each shard this node now ranks first for, and stops each tenure whose shard it no longer
+    /// owns or whose split changed.
+    async fn review_shards(
+        self: &Arc<Self>,
+        held: &mut BTreeMap<DueShard, HeldShard>,
+        tenures: &mut JoinSet<(DueShard, u64)>,
+        next_tenure: &mut u64,
+        cancellation: &CancellationToken,
+    ) {
+        let shards = match self.registers.timers().shards(&self.pool).await {
+            Ok(shards) => shards,
+            Err(error) => {
+                tracing::warn!(code = %error.code, "Could not read the due queue's shards");
+                return;
+            }
+        };
+        let now = crate::wall_millis(self.wall.as_ref());
+        let owned: BTreeMap<DueShard, bool> = shards
+            .into_iter()
+            .filter(|(shard, _)| self.ownership.owns(&shard.rank_key(&self.pool), now))
+            .collect();
+        held.retain(|shard, tenure| {
+            let keep = owned.get(shard) == Some(&tenure.split) && !tenure.stop.is_cancelled();
+            if !keep {
+                tenure.stop.cancel();
+            }
+            keep
+        });
+        for (shard, split) in owned {
+            if held.contains_key(&shard) {
+                continue;
+            }
+            *next_tenure += 1;
+            let tenure = *next_tenure;
+            let stop = cancellation.child_token();
+            let (runner, stopping, owned_shard) = (Arc::clone(self), stop.clone(), shard.clone());
+            tenures.spawn(async move {
+                runner.run_shard(owned_shard.clone(), split, stopping).await;
+                (owned_shard, tenure)
+            });
+            held.insert(shard, HeldShard { split, tenure, stop });
+        }
+    }
+
+    /// One tenure of an owned shard. Acquisition reconciles this shard alone: [`DueRegisters::rebuild`] publishes what its
+    /// summary announced and pages its queue; nothing else in the pool is listed. The tenure ends when the node no longer
+    /// ranks first for the shard (asked before every batch), when a review stops it, or at cancellation. Whatever it has
+    /// not fired is still queued, so the next owner fires it.
+    ///
+    /// [`DueRegisters::rebuild`]: crate::due_queue::DueRegisters::rebuild
+    async fn run_shard(self: Arc<Self>, shard: DueShard, mut split: bool, stop: CancellationToken) {
+        let timers = self.registers.timers();
+        let notices = self.registers.timer_notices();
+        let mut invitations = notices.subscribe(&self.pool, &shard);
+        let rank_key = shard.rank_key(&self.pool);
+        let mut deadlines: BTreeMap<String, DueWork> = BTreeMap::new();
+        match timers.rebuild(&self.pool, &shard).await {
+            Ok(work) => deadlines.extend(work.into_iter().map(|work| (work.key(), work))),
+            Err(error) => tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not reconcile an acquired due shard"),
+        }
+        let mut repair = tokio::time::interval_at(self.monotonic.now().into_tokio() + SHARD_REVIEW_EVERY, SHARD_REVIEW_EVERY);
+        repair.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut cursor = None;
+        loop {
+            let next = deadlines.first_key_value().map(|(_, work)| work.marker.at);
+            tokio::select! {
+                _ = stop.cancelled() => break,
+                () = self.until_wall(next) => {
+                    let now = crate::wall_millis(self.wall.as_ref());
+                    if !self.ownership.owns(&rank_key, now) {
+                        break;
+                    }
+                    let mut ready = Vec::new();
+                    while ready.len() < FIRE_BATCH
+                        && deadlines.first_key_value().is_some_and(|(_, work)| work.marker.at <= now)
+                    {
+                        ready.extend(deadlines.pop_first().map(|(_, work)| work));
+                    }
+                    if !split && deadlines.first_key_value().is_some_and(|(_, work)| work.marker.at <= now) {
+                        split = timers.split(&self.pool, &shard).await.unwrap_or_else(|error| {
+                            tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not split a due shard");
+                            false
+                        });
+                    }
+                    for work in ready {
+                        if stop.is_cancelled() {
+                            break;
+                        }
+                        if let Err(error) = self.fire_work(&work, split).await {
+                            tracing::warn!(code = %error.code, key = %work.marker.key(), "Could not fire a due invitation");
+                        }
+                    }
+                    if let Err(error) = timers.refresh_summary(&self.pool, &shard, None).await {
+                        tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not refresh a due shard's summary");
+                    }
+                }
+                event = invitations.recv() => match event {
+                    Ok((work, armed)) => {
+                        let key = work.key();
+                        if armed {
+                            deadlines.insert(key, work);
+                        } else {
+                            deadlines.remove(&key);
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        cursor = None;
+                        repair.reset_immediately();
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break,
+                },
+                _ = repair.tick() => match timers.repair_page(&self.pool, &shard, cursor.take(), next).await {
+                    Ok(page) => {
+                        if split && page.after.is_none() && page.work.is_empty()
+                            && let Err(error) = timers.merge_if_empty(&self.pool, &shard).await
+                        {
+                            tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not merge an empty due shard");
+                        }
+                        cursor = page.through.clone();
+                        apply_repair_page(&mut deadlines, page);
+                    }
+                    Err(error) => tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not page a due shard"),
+                },
+            }
+        }
+        notices.unsubscribe(&self.pool, &shard, invitations);
+    }
+
+    /// Sleeps until the wall-clock instant `at`, or forever when nothing is due.
+    async fn until_wall(&self, at: Option<Millis>) {
+        let Some(at) = at else { return std::future::pending().await };
+        let remaining = u64::try_from(at.saturating_sub(crate::wall_millis(self.wall.as_ref()))).unwrap_or(0);
+        self.monotonic.sleep(Duration::from_millis(remaining)).await
+    }
+
+    /// Fires one invitation under a claim (audit 7 S8). The claim is a [`DueRegisters::retime`] of the invitation's
+    /// generation to one escalation ceiling ahead: only the runner whose CAS retires that generation acts, so neither an
+    /// old and a new shard owner nor two tenures of one node fire it twice, and its successor stays queued, so a runner
+    /// that stops or dies mid-fire never loses it. The act is bounded to half the claim, so the successor never comes due
+    /// while the act runs. The act's outcome then settles the successor, re-times it for the item's next occurrence, or
+    /// backs it off toward the escalation ceiling (T34).
+    ///
+    /// [`DueRegisters::retime`]: crate::due_queue::DueRegisters::retime
+    pub(crate) async fn fire_work(&self, work: &DueWork, split: bool) -> Result<()> {
+        let timers = self.registers.timers();
+        if split && timers.relocate(work).await? {
+            return Ok(());
+        }
+        if !timers.current(work).await? {
+            return Ok(());
+        }
+        let ceiling = self.config.escalation_ceiling;
+        let now = crate::wall_millis(self.wall.as_ref());
+        let Some(claim) = timers.retime(work, now.saturating_add(millis(ceiling)), Attempt::Claim).await? else {
+            return Ok(());
+        };
+        let outcome = match tokio::time::timeout(ceiling / 2, self.fire_marker(&work.marker)).await {
+            Ok(Ok(outcome)) => outcome,
+            Ok(Err(error)) => FireOutcome::Failed { error: format!("{}: {}", error.code, error.message.as_deref().unwrap_or_default()) },
+            Err(_) => FireOutcome::Failed { error: format!("The fire outlived half its {ceiling:?} claim") },
+        };
+        let now = crate::wall_millis(self.wall.as_ref());
+        match outcome {
+            FireOutcome::Done if work.marker.kind == DueKind::Source => {
+                let next = now.saturating_add(millis(self.config.source_sample_interval));
+                timers.retime(&claim.work, next, Attempt::Succeeded).await?;
+            }
+            FireOutcome::Done | FireOutcome::Superseded => timers.settle(&claim.work).await?,
+            FireOutcome::NotYet | FireOutcome::Deferred => {
+                let delay = self.retry_delay(u32::from(claim.failures) + 1);
+                timers.retime(&claim.work, now.saturating_add(millis(delay)), Attempt::Retry).await?;
+            }
+            FireOutcome::Failed { error } => {
+                let attempts = u32::from(claim.failures) + 1;
+                let delay = self.retry_delay(attempts);
+                if let Some(retried) = timers.retime(&claim.work, now.saturating_add(millis(delay)), Attempt::Retry).await? {
+                    self.failures.record(work.marker.kind, retried.failures);
+                }
+                if attempts >= self.config.max_attempts {
+                    tracing::warn!(key = %work.marker.key(), attempts, error = %error, "A due item escalated");
+                } else {
+                    tracing::debug!(key = %work.marker.key(), attempts, error = %error, "A due item backs off");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Fires what `marker` names as its due purpose (Pass C §3.3). A `source` marker samples its database's sources.
+    async fn fire_marker(&self, marker: &DueMarker) -> Result<FireOutcome> {
+        let timers = self.registers.timers();
+        let at_micros = marker.at.saturating_mul(1_000);
+        let malformed = |what: &str| Anomaly::from_code(crate::errors::DUE_KEY, format!("{} names no {what}", marker.key()));
+        let db = || marker.db().ok_or_else(|| malformed("database"));
+        let purpose = match marker.kind {
+            DueKind::Source => return self.sample_sources(db()?).await,
+            DueKind::RegisterDisposal => {
+                self.executor.dispose_registers(marker).await?;
+                return Ok(FireOutcome::Done);
+            }
+            DueKind::RowDeadline => {
+                let (db, event_id) = marker.row_deadline_subject().ok_or_else(|| malformed("row deadline"))?;
+                let Some(payload) = timers.marker_name(marker).await? else { return Ok(FireOutcome::Superseded) };
+                let timer: rtdb_fold_persisted::row_deadlines::RowDeadlineTimer =
+                    serde_json::from_str(&payload).map_err(|_| malformed("row deadline payload"))?;
+                if timer.event_id != event_id {
+                    return Err(malformed("matching row deadline payload"));
+                }
+                return self.fire_purpose(db, &DuePurpose::RowDeadline(RowDeadlineDue::from(&timer))).await;
+            }
+            DueKind::Orphan | DueKind::Fence => {
+                let subject = timers.marker_segment(marker).await?.ok_or_else(|| malformed("segment subject"))?;
+                let segment_id = u128::from_str_radix(marker.subject(), 16).map_err(|_| malformed("segment"))?;
+                let db = subject.db;
+                let segment = serde_json::to_vec(&SegmentDuePayload { segment_id, subject })
+                    .map_err(|_| malformed("encodable segment"))?;
+                let purpose = if marker.kind == DueKind::Orphan {
+                    DuePurpose::Orphan { segment, at_micros }
+                } else {
+                    DuePurpose::Fence { segment, at_micros }
+                };
+                return self.fire_purpose(db, &purpose).await;
+            }
+            DueKind::ForkEdge => {
+                let parent = timers.marker_name(marker).await?
+                    .and_then(|name| Uuid::try_parse(&name).ok())
+                    .ok_or_else(|| malformed("fork parent"))?;
+                DuePurpose::ForkEdge { parent, at_micros }
+            }
+            DueKind::ForkStaging => {
+                let attempt = timers.marker_name(marker).await?.ok_or_else(|| malformed("staging attempt"))?;
+                DuePurpose::ForkStaging { attempt, at_micros }
+            }
+            DueKind::Fork => DuePurpose::Fork { at_micros: timers.marker_deadline(marker).await?.saturating_mul(1_000) },
+            DueKind::Unbound => DuePurpose::Unbound { at_micros },
+            DueKind::Awake => DuePurpose::Awake { at_micros },
+            DueKind::Dispose => DuePurpose::Dispose { at_micros },
+            DueKind::Erasure => DuePurpose::Erase { due_at_micros: Some(at_micros) },
+            DueKind::Collect => DuePurpose::Collect { due_at_micros: Some(at_micros) },
+            DueKind::Sweep => DuePurpose::Sweep { at_micros },
+            DueKind::PinExpiry => DuePurpose::PinExpiry { at_micros },
+        };
+        self.fire_purpose(db()?, &purpose).await
+    }
+}
+
+fn millis(duration: Duration) -> Millis {
+    Millis::try_from(duration.as_millis()).unwrap_or(Millis::MAX)
+}
+
+/// Brings an owned shard's in-memory deadlines in step with one durable page of its queue: within the page's range, a
+/// deadline the queue no longer holds goes and every queued invitation is held.
+fn apply_repair_page(deadlines: &mut BTreeMap<String, DueWork>, page: DueRepairPage) {
+    let durable: BTreeMap<String, DueWork> = page.work.into_iter().map(|work| (work.key(), work)).collect();
+    let from = page.after.as_deref().map_or(Unbounded, Excluded);
+    let to = page.through.as_deref().map_or(Unbounded, Included);
+    let stale: Vec<String> = deadlines
+        .range::<str, _>((from, to))
+        .filter(|(key, _)| !durable.contains_key(*key))
+        .map(|(key, _)| key.clone())
+        .collect();
+    for key in stale {
+        deadlines.remove(&key);
+    }
+    deadlines.extend(durable);
 }
 
 impl DueReporter for DueRunner {
@@ -754,8 +1043,8 @@ impl DueReporter for DueRunner {
 
 /// Cell-side [`DueReporter`] in a node's writer ports (`cell::databases::pool_ports`).
 ///
-/// Writes authoritative Pass C `due-report` / `source-watch` records into [`ControlRecords`], arms
-/// the pool's due queue markers for `DueRunner` pickup, and arms/reconciles Amendment 7 row deadlines.
+/// Applies whole-set reports through [`report_due`] (time-index invitations, then the authoritative
+/// `due-report` record), and arms/reconciles Amendment 7 row deadlines.
 pub struct CellDueReporter {
     registers: crate::registers::Registers,
     pool: Pool,
@@ -783,21 +1072,11 @@ impl DueReporter for CellDueReporter {
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         let owned = set.clone();
         Box::pin(async move {
-            let db = Db(database);
-            let records = self.registers.control_records();
-            match records.apply_due_report(&self.pool, db, position, owned.clone()).await? {
-                ApplyReportOutcome::Applied { record, superseded } => {
-                    records.project_source_watches(&self.pool, db, &record).await?;
-                    records.remove_superseded_source_watches(&self.pool, db, &superseded, record.position).await?;
-                }
-                ApplyReportOutcome::Ignored => {}
+            match report_due(&self.registers, &self.pool, &self.armed_by, Db(database), position, owned).await? {
+                ApplyReportOutcome::Applied { .. } | ApplyReportOutcome::Ignored => {}
                 ApplyReportOutcome::Contended => {
                     return Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Due report record CAS contended"));
                 }
-            }
-            for due in crate::due::due_commit(&owned) {
-                let marker = crate::due_queue::DueMarker::of_db(self.pool.clone(), due.at, due.kind, db);
-                self.registers.timers().arm(&marker, &self.armed_by).await?;
             }
             Ok(())
         })
@@ -840,6 +1119,8 @@ mod tests {
         releases: Mutex<Vec<u64>>,
         row_fires: Mutex<Vec<Uuid>>,
         reseats: Mutex<Vec<Db>>,
+        purposes: Mutex<Vec<Db>>,
+        gate: Semaphore,
     }
 
     impl Default for MockExecutor {
@@ -852,8 +1133,35 @@ mod tests {
                 releases: Mutex::new(Vec::new()),
                 row_fires: Mutex::new(Vec::new()),
                 reseats: Mutex::new(Vec::new()),
+                purposes: Mutex::new(Vec::new()),
+                gate: Semaphore::new(1),
             }
         }
+    }
+
+    struct Owner(Mutex<bool>);
+
+    impl ShardOwnership for Owner {
+        fn owns(&self, _rank_key: &str, _now: Millis) -> bool { *self.0.lock() }
+    }
+
+    fn runner_with(exec: Arc<MockExecutor>, config: DueRunnerConfig, owner: Arc<Owner>) -> (Registers, DueRunner) {
+        let registers = Registers::in_memory();
+        let runner = DueRunner::new(DueRunnerParts {
+            pool: Pool::new("p"),
+            node: NodeId::new("n"),
+            monotonic: rtdb_effects::system::monotonic(),
+            wall: rtdb_effects::system::wall(),
+            config,
+            registers: registers.clone(),
+            executor: exec,
+            ownership: owner,
+        });
+        (registers, runner)
+    }
+
+    fn runner(exec: Arc<MockExecutor>) -> (Registers, DueRunner) {
+        runner_with(exec, DueRunnerConfig::default(), Arc::new(Owner(Mutex::new(true))))
     }
 
     impl Default for LeaseReleaseOutcome {
@@ -888,14 +1196,18 @@ mod tests {
             self.row_fires.lock().push(row.event_id);
             Ok(())
         }
-        async fn run_purpose(&self, _db: Db, _purpose: &DuePurpose) -> Result<FireOutcome> { Ok(FireOutcome::Done) }
+        async fn run_purpose(&self, db: Db, _purpose: &DuePurpose) -> Result<FireOutcome> {
+            self.purposes.lock().push(db);
+            drop(self.gate.acquire().await.expect("gate open"));
+            Ok(FireOutcome::Done)
+        }
+        async fn dispose_registers(&self, _marker: &DueMarker) -> Result<()> { Ok(()) }
     }
 
     #[tokio::test]
     async fn x7_lease_releases_gate_at_end_only_and_never_wake() {
-        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let exec = Arc::new(MockExecutor::default());
-        let runner = DueRunner::new(Pool::new("p"), rtdb_effects::system::monotonic(), DueRunnerConfig::default(), records, exec.clone());
+        let (_registers, runner) = runner(exec.clone());
         let db = Db(Uuid::from_u128(1));
         let pending = PendingRelease { generation: 9, source_kind: "postgres".into(), credential_ref: "c".into(), lease: vec![1] };
 
@@ -922,40 +1234,154 @@ mod tests {
         assert!(exec.wakes.lock().is_empty());
     }
 
+    async fn source_invitation(registers: &Registers, db: Db) -> DueWork {
+        let marker = DueMarker::of_db(Pool::new("p"), 0, DueKind::Source, db);
+        let timers = registers.timers();
+        let shard = timers.markers_of(&Pool::new("p"), &db.to_string()).await.unwrap().into_iter()
+            .find(|armed| armed.kind == DueKind::Source).expect("a source report arms one sampling chain").prefix();
+        timers.due(&Pool::new("p"), &shard, Millis::MAX, 64).await.unwrap().into_iter()
+            .find(|work| work.marker.subject() == marker.subject() && work.marker.kind == DueKind::Source).unwrap()
+    }
+
     #[tokio::test]
-    async fn x12_source_probe_wakes_on_pending_discards_superseded_and_backs_off_on_outage() {
-        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+    async fn x12_source_sampling_is_a_due_entry_that_wakes_on_pending_backs_off_on_outage_and_ends_when_superseded() {
         let exec = Arc::new(MockExecutor::default());
-        let runner = DueRunner::new(Pool::new("p"), rtdb_effects::system::monotonic(), DueRunnerConfig::default(), records.clone(), exec.clone());
+        let (registers, runner) = runner(exec.clone());
         let db = Db(Uuid::from_u128(2));
-
         let demand = SourceDemand { upstream_id: "pg".into(), binding: vec![1], cursor: vec![2] };
-        let pos = ReportPosition::sealed(1, 5);
-        runner.apply_report(db, pos, DueSet::from_iter([DuePurpose::Source(demand.clone())])).await.unwrap();
+        let report = DueSet::from_iter([DuePurpose::Source(demand)]);
+        runner.apply_report(db, ReportPosition::sealed(1, 5), report.clone()).await.unwrap();
+        runner.apply_report(db, ReportPosition::sealed(1, 5), report).await.unwrap();
+        let sources = registers.timers().markers_of(&Pool::new("p"), &db.to_string()).await.unwrap();
+        assert_eq!(sources.iter().filter(|marker| marker.kind == DueKind::Source).count(), 1);
 
-        let entry = SourceWatchEntry { upstream_id: "pg".into(), database: db, binding: vec![1], cursor: vec![2], position: pos };
-
-        // Pending wakes cold head.
+        // Pending wakes the cold head, and the chain re-arms one sample interval on.
         *exec.probe.lock() = Ok(SourceProbeOutcome::Pending);
-        assert_eq!(runner.sample_source_entry(&entry).await.unwrap(), FireOutcome::Done);
+        let first = source_invitation(&registers, db).await;
+        runner.fire_work(&first, false).await.unwrap();
         assert_eq!(*exec.wakes.lock(), vec![db]);
+        let second = source_invitation(&registers, db).await;
+        assert!(second.marker.at > first.marker.at);
+        assert!(!registers.timers().current(&first).await.unwrap());
 
-        // UpstreamOutage fails attempt without waking.
+        // An upstream outage fails the attempt without waking, and backs the sample off.
         exec.wakes.lock().clear();
         *exec.probe.lock() = Err(UpstreamOutage { site: "peek".into(), cause: "unreachable".into() });
-        assert!(matches!(runner.sample_source_entry(&entry).await.unwrap(), FireOutcome::Failed { .. }));
+        runner.fire_work(&second, false).await.unwrap();
         assert!(exec.wakes.lock().is_empty());
+        assert!(runner.failures().totals().any(|(kind, phase, total)| kind == "source" && phase == "backoff" && total == 1));
 
-        // Superseding report removes Source; stale entry probe outcome is discarded as Superseded.
+        // A report naming no source ends the chain at its next sample.
         runner.apply_report(db, ReportPosition::sealed(2, 6), DueSet::empty()).await.unwrap();
-        assert_eq!(runner.sample_source_entry(&entry).await.unwrap(), FireOutcome::Superseded);
+        *exec.probe.lock() = Ok(SourceProbeOutcome::Pending);
+        let third = source_invitation(&registers, db).await;
+        runner.fire_work(&third, false).await.unwrap();
+        assert!(exec.wakes.lock().is_empty());
+        assert!(registers.timers().markers_of(&Pool::new("p"), &db.to_string()).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_shard_hand_off_mid_fire_neither_double_fires_nor_loses_the_due() {
+        let exec = Arc::new(MockExecutor::default());
+        let old_owner = Arc::new(Owner(Mutex::new(true)));
+        let (registers, old) = runner_with(exec.clone(), DueRunnerConfig::default(), old_owner.clone());
+        let new = DueRunner::new(DueRunnerParts {
+            pool: Pool::new("p"),
+            node: NodeId::new("m"),
+            monotonic: rtdb_effects::system::monotonic(),
+            wall: rtdb_effects::system::wall(),
+            config: DueRunnerConfig::default(),
+            registers: registers.clone(),
+            executor: exec.clone(),
+            ownership: Arc::new(Owner(Mutex::new(true))),
+        });
+        let db = Db(Uuid::from_u128(77));
+        let marker = DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, db);
+        registers.timers().arm(&marker, "n").await.unwrap();
+        let work = registers.timers().due(&Pool::new("p"), &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
+
+        // The old owner claims the invitation and is mid-fire when ownership moves.
+        let gate = exec.gate.acquire().await.unwrap();
+        let firing = old.fire_work(&work, false);
+        tokio::pin!(firing);
+        tokio::select! {
+            _ = &mut firing => panic!("the held fire finished early"),
+            _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
+        }
+        *old_owner.0.lock() = false;
+
+        // The new owner acquires the shard while the old fire is in flight: the claimed generation does not fire again.
+        new.fire_work(&work, false).await.unwrap();
+        assert_eq!(*exec.purposes.lock(), vec![db]);
+        let claimed = registers.timers().markers_of(&Pool::new("p"), &db.to_string()).await.unwrap();
+        assert_eq!(claimed.len(), 1, "the claim's successor is still queued, so the due is not lost");
+
+        drop(gate);
+        firing.await.unwrap();
+        assert_eq!(*exec.purposes.lock(), vec![db], "exactly one fire");
+        assert!(registers.timers().markers_of(&Pool::new("p"), &db.to_string()).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_runner_that_stops_mid_fire_leaves_the_due_to_the_next_owner_at_its_claim() {
+        let exec = Arc::new(MockExecutor::default());
+        let (registers, old) = runner(exec.clone());
+        let db = Db(Uuid::from_u128(78));
+        let marker = DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, db);
+        registers.timers().arm(&marker, "n").await.unwrap();
+        let work = registers.timers().due(&Pool::new("p"), &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
+
+        let gate = exec.gate.acquire().await.unwrap();
+        {
+            let firing = old.fire_work(&work, false);
+            tokio::pin!(firing);
+            tokio::select! {
+                _ = &mut firing => panic!("the held fire finished early"),
+                _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
+            }
+        }
+        drop(gate);
+
+        let successor = registers.timers().markers_of(&Pool::new("p"), &db.to_string()).await.unwrap().pop()
+            .expect("a dropped fire leaves its claim's successor queued");
+        let ceiling = i64::try_from(DueRunnerConfig::default().escalation_ceiling.as_millis()).unwrap();
+        let now = crate::wall_millis(rtdb_effects::system::wall().as_ref());
+        assert!(successor.at > now + ceiling / 2, "the successor comes due only when the claim lapses");
+        let rebuilt = registers.timers().rebuild(&Pool::new("p"), &successor.prefix()).await.unwrap();
+        let next = rebuilt.into_iter().find(|work| work.marker == successor).expect("the next owner reconciles it from its shard");
+        old.fire_work(&next, false).await.unwrap();
+        assert_eq!(*exec.purposes.lock(), vec![db, db]);
+        assert!(registers.timers().markers_of(&Pool::new("p"), &db.to_string()).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_runner_fires_only_the_shards_it_owns_and_reconciles_a_shard_when_it_acquires_it() {
+        let exec = Arc::new(MockExecutor::default());
+        let owner = Arc::new(Owner(Mutex::new(false)));
+        let (registers, runner) = runner_with(exec.clone(), DueRunnerConfig::default(), owner.clone());
+        let runner = Arc::new(runner);
+        let db = Db(Uuid::from_u128(79));
+        registers.timers().arm(&DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, db), "elsewhere").await.unwrap();
+
+        let cancellation = CancellationToken::new();
+        let running = tokio::spawn(Arc::clone(&runner).run(cancellation.clone()));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(exec.purposes.lock().is_empty(), "a node that owns no shard fires nothing");
+
+        *owner.0.lock() = true;
+        registers.timer_notices().topology().notify_one();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while exec.purposes.lock().is_empty() { tokio::time::sleep(Duration::from_millis(10)).await; }
+        }).await.expect("the acquired shard's invitation was armed by another node and is fired from its reconciliation");
+        assert_eq!(*exec.purposes.lock(), vec![db]);
+        cancellation.cancel();
+        running.await.unwrap();
     }
 
     #[tokio::test]
     async fn amendment_7_row_deadlines_defer_while_suspended_and_fire_after_resume() {
-        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let exec = Arc::new(MockExecutor::default());
-        let runner = DueRunner::new(Pool::new("p"), rtdb_effects::system::monotonic(), DueRunnerConfig::default(), records, exec.clone());
+        let (_registers, runner) = runner(exec.clone());
         let db = Db(Uuid::from_u128(3));
         let event_id = Uuid::from_u128(99);
         let row = RowDeadlineDue {
@@ -982,9 +1408,8 @@ mod tests {
     fn t34_escalation_requires_non_zero_ceiling_and_caps_attempts() {
         assert!(DueRunnerConfig::new(3, Duration::from_secs(1), Duration::ZERO, 4, Duration::from_secs(1)).is_err());
         let cfg = DueRunnerConfig::new(2, Duration::from_secs(1), Duration::from_secs(30), 4, Duration::from_secs(1)).unwrap();
-        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let exec = Arc::new(MockExecutor::default());
-        let runner = DueRunner::new(Pool::new("p"), rtdb_effects::system::monotonic(), cfg, records, exec);
+        let (_registers, runner) = runner_with(exec, cfg, Arc::new(Owner(Mutex::new(true))));
 
         let (s1, d1) = runner.record_failure(None, 1_000, "err1".into());
         assert_eq!(d1, Duration::from_secs(1));
@@ -1040,9 +1465,8 @@ mod tests {
         use rtdb_reclaim::{CheckedEnding, DueEvidence};
         use rtdb_value::timestamp::Timestamp;
 
-        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let exec = Arc::new(MockExecutor::default());
-        let runner = DueRunner::new(Pool::new("p"), rtdb_effects::system::monotonic(), DueRunnerConfig::default(), records.clone(), exec);
+        let (_registers, runner) = runner(exec);
         let db = Uuid::from_u128(55);
         let evidence = DueEvidence {
             database: db,

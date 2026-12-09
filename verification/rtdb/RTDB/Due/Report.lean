@@ -14,7 +14,7 @@ Production correspondence (`shells/due-report.json`):
 - `rust/crates/cell/src/lifecycle/acts.rs`: `SealPlan::{bracketed, for_park, for_drop, unbracketed}` and the order of
   `LifecycleActs::execute_seal_plan` (cover, seal, exact).
 - `rust/crates/cell/src/due_runner.rs`: `DueRunner::fire_purpose` (`fire`), the report order of
-  `DueRunner::apply_report`, `sample_source_entry` and `record_failure`.
+  `report_due`, `sample_source_demand` and `record_failure`.
 
 A due set is a map from `DueKey` to the purpose stored under it; `DueSet::from_iter` keeps one entry per key, so the
 map is the normal form. "Covers" is the superset of keys. Instants are integers, cursors and generations naturals.

@@ -1101,8 +1101,31 @@ class ShellTests(unittest.TestCase):
              "HeadFireState::EndDropped | HeadFireState::Hot | HeadFireState::Cold => self.dispatch_lease_release(pending).await,\n                        HeadFireState::Suspended"),
             (fire, "Release::Superseded(pending) => self.dispatch_lease_release(pending).await,",
              "Release::Superseded(pending) => { let _permit = self.wake_permits.acquire().await.expect(\"semaphore open\"); self.executor.wake_if_cold(db).await?; self.dispatch_lease_release(pending).await }"),
-            ("a report writes its index additions before the record CAS and removes them when the CAS is lost",
-             "                    let _ = watch_reg.delete_tagged(&key, &tag).await?;\n", "                    let _ = (key, tag);\n"),
+            ("a report arms its invitations, and a source report its one sampling chain, before the record CAS",
+             "for due in crate::due::due_commit(&set) {", "for due in Vec::<crate::due::Due>::new() {"),
+            ("a report arms its invitations, and a source report its one sampling chain, before the record CAS",
+             "timers.arm_sole(&DueMarker::of_db(pool.clone(), 0, DueKind::Source, db), armed_by)",
+             "timers.arm(&DueMarker::of_db(pool.clone(), 0, DueKind::Source, db), armed_by)"),
+            ("an invitation fires only under a claim that retires its generation, and for at most half that claim",
+             "        if !timers.current(work).await? {\n            return Ok(());\n        }\n        let ceiling", "        let ceiling"),
+            ("an invitation fires only under a claim that retires its generation, and for at most half that claim",
+             "tokio::time::timeout(ceiling / 2,", "tokio::time::timeout(ceiling * 2,"),
+            ("an invitation fires only under a claim that retires its generation, and for at most half that claim",
+             "Attempt::Claim).await? else {", "Attempt::Claim).await.ok().flatten().or(Some(Default::default())) else {"),
+            ("a node holds only the shards it ranks first for, reconciles a shard from that shard alone when it acquires it, and fires from it only while it still ranks first",
+             ".filter(|(shard, _)| self.ownership.owns(&shard.rank_key(&self.pool), now))", ".filter(|(shard, _)| !shard.as_str().is_empty())"),
+            ("a node holds only the shards it ranks first for, reconciles a shard from that shard alone when it acquires it, and fires from it only while it still ranks first",
+             "                    if !self.ownership.owns(&rank_key, now) {\n                        break;\n                    }\n", "                    let _ = &rank_key;\n"),
+            ("a node holds only the shards it ranks first for, reconciles a shard from that shard alone when it acquires it, and fires from it only while it still ranks first",
+             "match timers.rebuild(&self.pool, &shard).await {", "match Ok::<Vec<DueWork>, Anomaly>(Vec::new()) {"),
+            ("a retime retires only the generation it was given, announces the successor before that CAS, and removes the retired invitation only after it",
+             "index.value.remove(&item).filter(|entry| entry.generation == work.generation) else {", "index.value.remove(&item) else {"),
+            ("a retime retires only the generation it was given, announces the successor before that CAS, and removes the retired invitation only after it",
+             "if !self.announce(&successor).await? { continue; }", "let _ = &successor;"),
+            ("a retime retires only the generation it was given, announces the successor before that CAS, and removes the retired invitation only after it",
+             "                self.notices.emit(successor.clone(), true);\n                self.remove_invitation(work).await?;\n", "                self.notices.emit(successor.clone(), true);\n"),
+            ("a sole kind is armed once per subject in the subject index's own CAS",
+             ".find(|(armed, _)| armed.kind == marker.kind)", ".find(|(armed, _)| armed == marker)"),
             ("a source sample superseded in flight is discarded before it acts",
              "            return Ok(FireOutcome::Superseded);\n        }\n\n        match probed {", "        }\n\n        match probed {"),
             ("a failing item escalates at the required non-zero ceiling",
@@ -1113,6 +1136,12 @@ class ShellTests(unittest.TestCase):
              "for item in rtdb_reclaim::due_items(evidence) {", "for item in Vec::<rtdb_reclaim::DueItem>::new() {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(
+            shell, "the due runner never relists the pool's due reports or keeps a pool-wide source-watch projection",
+            "        let rank_key = shard.rank_key(&self.pool);\n",
+            ("        let rank_key = shard.rank_key(&self.pool);\n        let _ = self.records().store().list_all(\"due-report\");\n",
+             "        let rank_key = shard.rank_key(&self.pool);\n        let _ = ControlFamily::DueReport.prefix(self.pool.as_str(), &[]);\n",
+             "        let rank_key = shard.rank_key(&self.pool);\n        let _ = self.records().source_watches();\n"))
         forbid_check = next(
             check for check in json.loads((RULES / "due-report.json").read_text())["checks"]
             if "obligations and row deadlines go through Pass C DueReporter instead of the deleted obligation_sink bridge" in check.get("forbid", {})

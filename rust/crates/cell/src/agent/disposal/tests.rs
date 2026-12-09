@@ -164,7 +164,6 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | crate::records::ControlFamily::DueReport
             | crate::records::ControlFamily::DueShards
             | crate::records::ControlFamily::RowDeadlinePages
-            | crate::records::ControlFamily::SourceWatch
             | crate::records::ControlFamily::Receipt
             | crate::records::ControlFamily::ReceiptWatermark
             | crate::records::ControlFamily::PoolDomain

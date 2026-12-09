@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::due::{DueKey, DuePurpose, DueSet, ReportApplied, ReportPosition};
+use crate::due::{DueKey, DueSet, ReportApplied, ReportPosition};
 use crate::name::DatabaseName;
 use crate::standing::{SuspensionCut, SuspensionId};
 
@@ -79,8 +79,6 @@ pub enum ControlFamily {
     DueItemState,
     /// Pool-scoped immutable row-deadline index pages (kept per binding Amendment 7).
     RowDeadlinePages,
-    /// Pool-scoped source-watch projection keyed `(UpstreamId, db)` (T11, T11a-I).
-    SourceWatch,
     /// Pool-scoped unified lifecycle receipt ordered by `issued_at` (T37).
     Receipt,
     /// Pool-scoped single `expired_through` receipt watermark (T37).
@@ -120,7 +118,6 @@ impl ControlFamily {
         Self::DueShards,
         Self::DueItemState,
         Self::RowDeadlinePages,
-        Self::SourceWatch,
         Self::Receipt,
         Self::ReceiptWatermark,
         Self::ForkDisposition,
@@ -166,7 +163,6 @@ impl ControlFamily {
             Self::DueShards => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "due-shards", 1),
             Self::DueItemState => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "due-item", 1),
             Self::RowDeadlinePages => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateThenDelete, "row-deadlines", 1),
-            Self::SourceWatch => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "source-watch", 1),
             Self::Receipt => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "receipt", 2),
             Self::ReceiptWatermark => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "receipt-watermark", 1),
             Self::ForkDisposition => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 1),
@@ -916,17 +912,6 @@ pub struct DueReportRecord {
     pub set: DueSet,
 }
 
-/// Pool-scope `source-watch/` projection entry keyed `(UpstreamId, db)` (T11, T11a-I).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SourceWatchEntry {
-    pub upstream_id: String,
-    pub database: Db,
-    pub binding: Vec<u8>,
-    pub cursor: Vec<u8>,
-    pub position: ReportPosition,
-}
-
 /// Per-item execution state owned by the node's `DueRunner` (T34).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DueItemState {
@@ -1120,7 +1105,6 @@ impl ControlRecords {
     pub fn membership_snapshots(&self) -> Register<PoolSnapshotRecord> { self.store.family(ControlFamily::MembershipSnapshot.declaration()) }
     pub fn due_reports(&self) -> Register<DueReportRecord> { self.store.family(ControlFamily::DueReport.declaration()) }
     pub fn due_items(&self) -> Register<DueItemState> { self.store.family(ControlFamily::DueItemState.declaration()) }
-    pub fn source_watches(&self) -> Register<SourceWatchEntry> { self.store.family(ControlFamily::SourceWatch.declaration()) }
     pub fn receipts(&self) -> Register<ReceiptRecord> { self.store.family(ControlFamily::Receipt.declaration()) }
     pub fn receipt_watermarks(&self) -> Register<i64> { self.store.family(ControlFamily::ReceiptWatermark.declaration()) }
     pub fn pool_domains(&self) -> Register<PoolDomainRecord> { self.store.family(ControlFamily::PoolDomain.declaration()) }
@@ -1681,11 +1665,6 @@ impl ControlRecords {
         ControlFamily::DueReport.key(pool.as_str(), &[&id])
     }
 
-    pub fn source_watch_key(&self, pool: &Pool, upstream_id: &str, db: Db) -> Result<RegisterKey> {
-        let id = db.to_string();
-        ControlFamily::SourceWatch.key(pool.as_str(), &[upstream_id, &id])
-    }
-
     pub fn receipt_key(&self, pool: &Pool, key: &ReceiptKey) -> Result<RegisterKey> {
         let parts = key.suffix();
         ControlFamily::Receipt.key(pool.as_str(), &[&parts[0], &parts[1], &parts[2]])
@@ -1762,57 +1741,6 @@ impl ControlRecords {
                 None => Err(Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, format!("{key} conflicted and then read as absent"))),
             },
         }
-    }
-
-    /// Projects `DuePurpose::Source` entries of `record` into `source-watch/` and removes stale
-    /// projections (T11a-I: index additions before record CAS are supported by callers; this helper
-    /// also reconciles projections on start or shard acquisition).
-    pub async fn project_source_watches(&self, pool: &Pool, db: Db, record: &DueReportRecord) -> Result<()> {
-        let reg = self.source_watches();
-        for purpose in &record.set.entries {
-            if let DuePurpose::Source(demand) = purpose {
-                let key = self.source_watch_key(pool, &demand.upstream_id, db)?;
-                let entry = SourceWatchEntry {
-                    upstream_id: demand.upstream_id.clone(),
-                    database: db,
-                    binding: demand.binding.clone(),
-                    cursor: demand.cursor.clone(),
-                    position: record.position,
-                };
-                let _ = reg
-                    .cas_update(&key, DEFAULT_CAS_BUDGET, |cur| {
-                        if cur.is_some_and(|existing| existing.position > entry.position) {
-                            Ok(None)
-                        } else {
-                            Ok(Some(entry.clone()))
-                        }
-                    })
-                    .await?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Removes superseded `Source` projections after the authoritative report record CAS succeeds.
-    pub async fn remove_superseded_source_watches(
-        &self,
-        pool: &Pool,
-        db: Db,
-        superseded: &[DueKey],
-        winning_position: ReportPosition,
-    ) -> Result<()> {
-        let reg = self.source_watches();
-        for key in superseded {
-            if let DueKey::Source { upstream_id } = key {
-                let watch_key = self.source_watch_key(pool, upstream_id, db)?;
-                if let Some(existing) = reg.read(&watch_key).await?
-                    && existing.value.position <= winning_position
-                {
-                    let _ = reg.delete_tagged(&watch_key, &existing.tag).await?;
-                }
-            }
-        }
-        Ok(())
     }
 
     /// Begins a lifecycle receipt with bounded CAS (`Absent` claim); returns existing record on conflict.
@@ -2107,21 +2035,19 @@ mod tests {
         let pool = Pool::new("p1");
         let db = Db(Uuid::from_u128(42));
 
-        let cover = DueSet::from_iter([DuePurpose::Source(crate::due::SourceDemand {
+        let cover = DueSet::from_iter([crate::due::DuePurpose::Source(crate::due::SourceDemand {
             upstream_id: "pg1".into(),
             binding: vec![1],
             cursor: vec![9],
         })]);
         let applied = records.apply_due_report(&pool, db, ReportPosition::cover(2), cover).await.unwrap();
         let ApplyReportOutcome::Applied { record, .. } = applied else { panic!("cover must apply") };
-        records.project_source_watches(&pool, db, &record).await.unwrap();
+        assert_eq!(record.position, ReportPosition::cover(2));
 
         let exact = DueSet::empty();
         let applied = records.apply_due_report(&pool, db, ReportPosition::sealed(2, 5), exact).await.unwrap();
         let ApplyReportOutcome::Applied { superseded, .. } = applied else { panic!("exact must apply") };
         assert_eq!(superseded, vec![DueKey::Source { upstream_id: "pg1".into() }]);
-        records.remove_superseded_source_watches(&pool, db, &superseded, ReportPosition::sealed(2, 5)).await.unwrap();
-        assert_eq!(records.source_watches().read(&records.source_watch_key(&pool, "pg1", db).unwrap()).await.unwrap(), None);
 
         let rkey = ReceiptKey { issued_at_millis: 500, principal: "p".into(), key: "k".into() };
         let initial = ReceiptRecord { request_fingerprint: [3; 32], planned: Some(db), outcome: None, issued_at_millis: 500 };

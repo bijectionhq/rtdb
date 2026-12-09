@@ -24,7 +24,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     databases::{MemberWorkers, WriterDatabases, worker_client_tls},
-    due_runner::{DueRunner, DueRunnerConfig, NoSourceDuePort, NodeDueExecutor, NodeDueParts, NodePoolDueWork},
+    due_runner::{DueRunner, DueRunnerConfig, DueRunnerParts, NoSourceDuePort, NodeDueExecutor, NodeDueParts, NodePoolDueWork},
     lifecycle::{
         Timing,
         acts::LifecycleActs,
@@ -376,6 +376,7 @@ impl Agent {
         let member = MemberNode::new(identity.node().to_string());
         let workers = databases.workers().unwrap_or_else(|| MemberWorkers::new(Arc::default(), pool.clone(), Arc::clone(&databases.opener().settings().wall)));
         let membership = Arc::clone(workers.membership());
+        let ownership = crate::due_runner::MemberShardOwnership::new(Arc::clone(&membership), pool.clone(), member.clone());
         let jobs = Arc::new(JobDispatcher::new(
             Arc::clone(databases.jobs()),
             workers,
@@ -431,13 +432,16 @@ impl Agent {
             sources: Arc::new(NoSourceDuePort),
             work: pool_work,
         }));
-        let due_runner = Arc::new(DueRunner::new(
+        let due_runner = Arc::new(DueRunner::new(DueRunnerParts {
             pool,
+            node: presence.node().clone(),
             monotonic,
-            DueRunnerConfig::default(),
-            registers.control_records(),
+            wall,
+            config: DueRunnerConfig::default(),
+            registers: registers.clone(),
             executor,
-        ));
+            ownership,
+        }));
         let agent = Arc::new(Self {
             residency,
             presence,

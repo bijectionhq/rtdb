@@ -537,4 +537,8 @@ impl DueExecutor for NodeDueExecutor {
             }
         }
     }
+
+    async fn dispose_registers(&self, marker: &crate::due_queue::DueMarker) -> Result<()> {
+        self.registers.fire_register_disposal(&self.cell, &self.pool, &marker.key()).await
+    }
 }

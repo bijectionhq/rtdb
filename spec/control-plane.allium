@@ -3,7 +3,8 @@
 -- receipt idempotence, passive LifecycleActs over Seats and PoolHeads, DueRunner with
 -- NodeDueExecutor, MembershipAgent and PoolMembership, restore with writer epoch handoff,
 -- fork filters (MAX_FORK_FILTER_ENTRIES = 64), row deadlines, suspension, LKVIEW-v1 pool feed,
--- and SHARD-v1 intra-database shard placement and sharded due/feed topology.
+-- SHARD-v1 intra-database shard placement and sharded due/feed topology, and due-queue shard
+-- ownership: only a shard's owner reconciles and fires it, each invitation under a claim.
 
 use "./history.allium" as history
 use "./log.allium" as log
@@ -114,6 +115,10 @@ entity ControlDatabase {
     -- SHARD-v1 intra-database shard placement and sharded due queue:
     shard_placement_epochs: Map<Integer, Integer>
     due_shard_count: Integer
+    -- Due reporting and source sampling (audit 7 S8):
+    due_invitations_armed_before_record: Boolean
+    source_sampling: Boolean
+    wake_requested: Boolean
 
     invariant SuspendedHoldsNoIdleSeat {
         -- Amendment 8: a suspended database holds no idle seat or writer; an erasure-only seat is transient for the erase only.
@@ -398,6 +403,73 @@ rule FireRowDeadline {
 
     ensures:
         db.row_deadlines[idx].fired = true
+}
+
+entity DueShardTenure {
+    -- One node's hold on one due-queue shard (audit 7 S8).
+    -- A node holds a shard only while it ranks first for the shard's rank key in its view of the pool's membership; views may briefly disagree, so two nodes may both hold one shard.
+    -- Acquiring a shard reconciles that shard alone: the node publishes what the shard summary announced and pages the shard's own queue.
+    -- No node lists every due report or source watch of its pool, at start, on a topology change, or to sample sources.
+    shard: String
+    node: String
+    ranks_first: Boolean
+    reconciled: Boolean
+    firing: Boolean
+
+    invariant FiresOnlyWhileRankingFirst {
+        -- A tenure asks whether its node still ranks first before every batch it fires, and ends when it does not.
+        firing implies (ranks_first and reconciled)
+    }
+}
+
+value DueInvitation {
+    -- One queued invitation of a due item: a generation of the item in its subject's index, and a row in the shard queue it routes to.
+    item: String
+    generation: Integer
+    indexed: Boolean
+    queued: Boolean
+    fired: Boolean
+}
+
+rule ClaimDueInvitation {
+    -- Ownership hand-off neither loses nor double-fires a due.
+    -- A fire first claims its invitation: one CAS of the subject index retires the invitation's generation and indexes a successor generation one escalation ceiling ahead.
+    -- Only the runner whose CAS retires the generation acts, so a generation is fired at most once, whichever tenures, of one node or of an old and a new owner, race for it.
+    -- The successor is announced in its shard summary before that CAS and published after it, so the item is never without an invitation; the retired row is removed only after the CAS.
+    -- The act is bounded to half the claim, so the successor never comes due while the act runs; a runner that stops or dies mid-fire leaves the successor to whichever node owns its shard when the claim lapses.
+    -- The act's outcome then settles the successor, re-times it for the item's next occurrence, or backs it off toward the escalation ceiling.
+    when: DueInvitationClaimed(tenure, invitation, successor)
+    requires: tenure.firing
+        and invitation.indexed
+        and not invitation.fired
+        and successor.item = invitation.item
+        and successor.generation != invitation.generation
+        and successor.queued
+
+    ensures:
+        invitation.indexed = false
+        invitation.fired = true
+        successor.indexed = true
+}
+
+rule ReportArmsInvitationsBeforeRecord {
+    -- A report arms every invitation its set calls for before the report record's CAS, so the record never names an item the time index lacks.
+    -- An invitation armed for a CAS that is then lost stays: it may be shared with the winning set, and its fire re-checks what is owed, so it is spurious only.
+    when: DueReported(db, position, set)
+    ensures:
+        db.due_invitations_armed_before_record = true
+}
+
+rule SampleSourceAsDueEntry {
+    -- Source sampling is a due entry, not a pool-wide poll: a report naming a Source arms its database's one source-sampling invitation, never a second.
+    -- Each fire probes every Source entry the report record names, without reading a head, wakes the database when one is pending, and re-times the invitation one sample interval on.
+    -- A probe outcome for an entry the record no longer names is discarded; a record naming no Source ends the chain at its next sample.
+    when: SourceSampleFired(db, record_names_source, pending)
+    ensures:
+        if not record_names_source:
+            db.source_sampling = false
+        else if pending:
+            db.wake_requested = true
 }
 
 rule MembershipDisplacedOnlyByForeignPresentRecord {
