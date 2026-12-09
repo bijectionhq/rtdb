@@ -9,6 +9,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use futures::{StreamExt, TryStreamExt, stream};
 pub use rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND;
 pub use rtdb_store::directory::registers::terminal::TerminalSource;
 pub use rtdb_store::register::{Cell, Db, Pool};
@@ -37,6 +38,9 @@ pub use suspension::{
 };
 
 const OWNER: Owner = rtdb_store::register_owner!();
+
+/// Most member-record reads in flight at once while listing a pool's members.
+pub const MEMBER_READS: usize = 32;
 
 /// Scope for control-plane register families whose grant class is structurally create-only for
 /// pool nodes (`cell-create` or `pool-create`).
@@ -1566,20 +1570,25 @@ impl ControlRecords {
         })
     }
 
-    /// Lists and reads all member records advertised in `pool`.
+    /// Lists and reads all member records advertised in `pool`, in no particular order.
+    ///
+    /// Member records are independent, so their reads run concurrently, at most [`MEMBER_READS`] at once.
     pub async fn list_members(&self, pool: &Pool) -> Result<Vec<MemberRecord>> {
         let prefix = ControlFamily::Member.prefix(pool.as_str(), &[])?;
-        let keys = self.store.list_all(prefix.as_str()).await?;
+        let keys = self.store.list_all(prefix.as_str()).await?
+            .into_iter()
+            .filter_map(|raw| raw.rsplit('/').next().map(|node| self.member_key(pool, &NodeId::new(node))))
+            .collect::<Result<Vec<_>>>()?;
         let reg = self.members();
-        let mut members = Vec::with_capacity(keys.len());
-        for raw in keys {
-            let Some(node_part) = raw.rsplit('/').next() else { continue };
-            let key = self.member_key(pool, &NodeId::new(node_part))?;
-            if let Some(tagged) = reg.read(&key).await? {
-                members.push(tagged.value);
-            }
-        }
-        Ok(members)
+        let reads: Vec<Option<Tagged<MemberRecord>>> = stream::iter(keys)
+            .map(|key| {
+                let reg = &reg;
+                async move { reg.read(&key).await }
+            })
+            .buffer_unordered(MEMBER_READS)
+            .try_collect()
+            .await?;
+        Ok(reads.into_iter().flatten().map(|tagged| tagged.value).collect())
     }
 
     /// Resolves a live pool node by writer key digest: checks the published snapshot first, then
@@ -2046,6 +2055,26 @@ mod tests {
         assert_eq!(records.snapshot_pools().await.unwrap(), vec![pool]);
         let legacy_snap = rtdb_store::register::encode_envelope(1, &snap).unwrap();
         assert!(ControlRecords::decode_snapshot(&legacy_snap).is_err());
+    }
+
+    #[tokio::test]
+    async fn listing_members_reads_every_record_beyond_one_batch_of_concurrent_reads() {
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let pool = Pool::new("p1");
+        let count = 3 * MEMBER_READS + 1;
+        for index in 0..count {
+            let node = NodeId::new(format!("n{index}"));
+            let record = MemberRecord {
+                node: node.clone(),
+                instance: Uuid::from_u128(index as u128),
+                zone: "z1".into(),
+                role: MemberRole::Control { addr: format!("10.0.0.1:{index}") },
+                expires_at_millis: 1_000,
+            };
+            records.members().create(&records.member_key(&pool, &node).unwrap(), &record).await.unwrap();
+        }
+        let listed: BTreeSet<_> = records.list_members(&pool).await.unwrap().into_iter().map(|record| record.node).collect();
+        assert_eq!(listed, (0..count).map(|index| NodeId::new(format!("n{index}"))).collect());
     }
 
     #[test]
