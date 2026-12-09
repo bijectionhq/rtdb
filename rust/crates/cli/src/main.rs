@@ -8,6 +8,7 @@
 //! Every process but the edge holds one key for its life and presents its node certificate on every channel (P6); the
 //! edge splices bytes and holds no key. No process keeps durable state (R2).
 
+mod errors;
 mod arguments;
 
 use std::path::Path;
@@ -19,7 +20,7 @@ use rtdb_cell::peer::{Dialer, Request, parse_db_id};
 use rtdb_deploy::config::{Config, Process};
 use rtdb_deploy::providers;
 use rtdb_host::driver::Addresses;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
 const LOCAL_PROCESS_PROTOCOL: u32 = 1;
@@ -111,8 +112,7 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
         let mut lifecycle = handle.lifecycle();
         let served = tokio::select! {
             addresses = lifecycle.serving() => addresses,
-            () = cancellation.cancelled() => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.cli/local-membership",
-                "The local process stopped before it served")),
+            () = cancellation.cancelled() => Err(Anomaly::from_code(crate::errors::LOCAL_MEMBERSHIP, "The local process stopped before it served")),
         };
         let published = served.and_then(|addresses| publish_ready(path, &ready_payload(&config.process, &addresses)));
         if let Err(error) = published {
@@ -123,9 +123,9 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
     }
     tokio::select! {
         () = cancellation.cancelled() => handle.shutdown(),
-        finished = &mut running => return finished.map_err(|error| Anomaly::fault("rtdb.cli/driver", error.to_string()))?,
+        finished = &mut running => return finished.map_err(|error| Anomaly::from_code(crate::errors::DRIVER, error.to_string()))?,
     }
-    running.await.map_err(|error| Anomaly::fault("rtdb.cli/driver", error.to_string()))?
+    running.await.map_err(|error| Anomaly::from_code(crate::errors::DRIVER, error.to_string()))?
 }
 
 fn ready_payload(process: &Process, addresses: &Addresses) -> serde_json::Value {
@@ -160,7 +160,7 @@ async fn operator_dialer(arguments: &Arguments, effects: &rtdb_effects::Effects)
 }
 
 fn print(answer: &impl serde::Serialize) -> Result<()> {
-    println!("{}", serde_json::to_string(answer).map_err(|error| Anomaly::fault("rtdb.cli/operator", error.to_string()))?);
+    println!("{}", serde_json::to_string(answer).map_err(|error| Anomaly::from_code(crate::errors::OPERATOR, error.to_string()))?);
     Ok(())
 }
 

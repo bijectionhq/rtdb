@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use rtdb_deploy::deployment::{CertificateFiles, IdentitySource};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 pub(crate) const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb --build-info\n\
@@ -103,8 +103,8 @@ impl Arguments {
     }
 }
 
-pub(crate) fn usage(message: String) -> Anomaly { Anomaly::incorrect("rtdb.cli/usage", format!("{message}\n\n{HELP}")) }
-pub(crate) fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.cli/io", error.to_string()) }
+pub(crate) fn usage(message: String) -> Anomaly { Anomaly::from_code(crate::errors::USAGE, format!("{message}\n\n{HELP}")) }
+pub(crate) fn io(error: std::io::Error) -> Anomaly { Anomaly::from_code(crate::errors::IO, error.to_string()) }
 
 #[cfg(test)]
 mod tests {
