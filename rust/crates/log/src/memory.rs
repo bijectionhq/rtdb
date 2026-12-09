@@ -14,7 +14,7 @@ use logkeeper_contract::{
     BoxFuture, Caller, CellId, IdentityVerifier, KeeperId, KeyDigest, Member, NodeId, PoolId,
     Scope, Zone,
 };
-use logkeeper_keeper::{KeeperIdentity, SegmentStore, StoreSettings};
+use logkeeper_keeper::{Held, KeeperIdentity, SegmentStore, StoreSettings};
 use logkeeper_proto::{SegReply, SegRequest};
 use logkeeper_testkit::TestIdentities;
 use parking_lot::Mutex;
@@ -106,15 +106,11 @@ impl KeeperSet {
         Arc::clone(&self.shared.identities) as Arc<dyn IdentityVerifier>
     }
 
-    /// Stops `keeper`, dropping its running store while keeping its media directory intact.
-    /// Returns `true` if `keeper` was running.
+    /// Stops `keeper`, dropping its running store while keeping its media directory intact. Its held reads decide
+    /// again at once, as a stopping keeper ends them, and find it stopped. Returns `true` if `keeper` was running.
     pub fn stop(&self, keeper: KeeperId) -> bool {
-        self.shared
-            .slots
-            .lock()
-            .get_mut(&keeper)
-            .and_then(Option::take)
-            .is_some()
+        let stopped = self.shared.slots.lock().get_mut(&keeper).and_then(Option::take);
+        stopped.inspect(SegmentStore::end_holds).is_some()
     }
 
     /// Starts `keeper` over `Retained` or `Fresh` media under the same identity, anchoring a
@@ -183,21 +179,47 @@ impl KeeperPort for InProcessKeeperPort {
         self.caller.node
     }
 
+    /// A held request ([`SegRequest::hold_bound`]) is held as a keeper connection holds it: decided, then
+    /// decided again on each of the store's wake-ups until its bound runs out, when it is decided without waiting.
+    /// Nothing polls, and dropping the call drops the wake-up.
     fn call(
         &self,
         keeper: KeeperId,
         request: SegRequest,
     ) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
         Box::pin(async move {
-            let slots = self.shared.slots.lock();
-            let store = slots
-                .get(&keeper)
-                .and_then(Option::as_ref)
-                .ok_or(PortError::Unreachable)?;
-            store
-                .step(&self.caller, request)
-                .map_err(|_| PortError::Unreachable)
+            let Some(bound) = request.hold_bound() else {
+                return self.decide(keeper, |store, caller| store.step(caller, request));
+            };
+            let deadline = tokio::time::Instant::now() + bound;
+            loop {
+                let asked = request.clone();
+                match self.decide(keeper, |store, caller| store.hold(caller, asked))? {
+                    Held::Answer(reply) => return Ok(reply),
+                    Held::Wait(wake) => {
+                        if tokio::time::timeout_at(deadline, wake).await.is_err() {
+                            return self.decide(keeper, |store, caller| store.step(caller, request));
+                        }
+                    }
+                }
+            }
         })
+    }
+}
+
+impl InProcessKeeperPort {
+    /// One decision of `keeper`'s running store, refused `Unreachable` while it is stopped.
+    fn decide<T>(
+        &self,
+        keeper: KeeperId,
+        decision: impl FnOnce(&SegmentStore, &Caller) -> std::io::Result<T>,
+    ) -> std::result::Result<T, PortError> {
+        let slots = self.shared.slots.lock();
+        let store = slots
+            .get(&keeper)
+            .and_then(Option::as_ref)
+            .ok_or(PortError::Unreachable)?;
+        decision(store, &self.caller).map_err(|_| PortError::Unreachable)
     }
 }
 
@@ -532,5 +554,50 @@ mod keeper_cell_tests {
         let cell = cell();
         cell.set_time(10_000);
         cell.set_time(9_000);
+    }
+}
+
+#[cfg(test)]
+mod held_read_tests {
+    use std::time::Duration;
+
+    use logkeeper_contract::{AdvanceStream, FeedKey, FeedKeyRange, MAX_ADVANCE_HOLD_MS};
+    use logkeeper_proto::{AdvanceHold, SegRefusal};
+
+    use super::*;
+
+    fn held_position(cell: &CellId, pool: &PoolId) -> SegRequest {
+        let stream = AdvanceStream {
+            scope: Scope { cell: cell.clone(), pool: pool.clone() },
+            range: FeedKeyRange { start: FeedKey::new(vec![0]).unwrap(), end: None },
+            birth: 1,
+        };
+        SegRequest::AdvancePosition {
+            stream, view: 1, hold: Some(AdvanceHold { generation: 1, seq: 0, bound_ms: MAX_ADVANCE_HOLD_MS }),
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_held_read_the_keeper_cannot_hold_is_answered_at_once_not_at_its_bound() {
+        let cell = CellId::new("cell").unwrap();
+        let pool = PoolId::new("pool").unwrap();
+        let (keepers, ports) = in_process(cell.clone(), 3, 3, 1_000, rtdb_effects::system::wall()).unwrap();
+        let keeper = keepers.members()[0].keeper;
+        let port = ports.boundary([1; 32], NodeId(1), pool.clone()).port;
+        let started = tokio::time::Instant::now();
+        let reply = port.call(keeper, held_position(&cell, &pool)).await.unwrap();
+        assert!(matches!(reply, SegReply::Refused(SegRefusal::Unavailable | SegRefusal::NotFound | SegRefusal::NotInScope)), "{reply:?}");
+        assert!(started.elapsed() < Duration::from_millis(u64::from(MAX_ADVANCE_HOLD_MS)), "an unowned stream is not held");
+    }
+
+    #[tokio::test]
+    async fn a_held_read_on_a_stopped_keeper_is_unreachable() {
+        let cell = CellId::new("cell").unwrap();
+        let pool = PoolId::new("pool").unwrap();
+        let (keepers, ports) = in_process(cell.clone(), 3, 3, 1_000, rtdb_effects::system::wall()).unwrap();
+        let keeper = keepers.members()[0].keeper;
+        let port = ports.boundary([1; 32], NodeId(1), pool.clone()).port;
+        assert!(keepers.stop(keeper));
+        assert_eq!(port.call(keeper, held_position(&cell, &pool)).await, Err(PortError::Unreachable));
     }
 }
