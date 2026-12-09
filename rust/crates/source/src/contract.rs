@@ -57,7 +57,7 @@ mod tests {
         CredentialRef, DecodeEnvironment, MapperSpec, OwnedBindingState, RefusalPolicy,
         SourceKindId,
     };
-    use rtdb_value::error::{Anomaly, AnomalyCategory};
+    use rtdb_value::error::Anomaly;
 
     use super::*;
     use crate::{
@@ -124,11 +124,7 @@ mod tests {
             operation: Some("probe".into()),
             detail: None,
             occurrence: Occurrence::At(0),
-            fault: CallFault::Refuse(Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb.test/source-probe-outage",
-                "injected source outage",
-            )),
+            fault: CallFault::Refuse(Anomaly::from_code(rtdb_value::error::Code::new("rtdb.test/source-probe-outage", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable)), "injected source outage")),
         });
         let det = DeterministicEffects::new(Seed(61), plan).unwrap();
         let effects = det.effects();
