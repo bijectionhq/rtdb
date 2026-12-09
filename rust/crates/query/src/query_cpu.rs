@@ -9,7 +9,7 @@ use std::{
 
 use parking_lot::Mutex;
 use rtdb_effects::{CpuMeter, Monotonic, Tick};
-use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
+use rtdb_value::error::{Anomaly, Kind, Result};
 
 #[derive(Default)]
 pub struct QueryCpu {
@@ -57,9 +57,9 @@ impl QueryCpu {
         monotonic: Arc<dyn Monotonic>,
     ) -> Result<Arc<Self>> {
         let allowance = millis_per_second.checked_mul(1_000_000).and_then(NonZeroU64::new)
-            .ok_or_else(|| Anomaly::incorrect("rtdb/query-cpu-limit", "The query CPU allowance must be positive and representable"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::QUERY_CPU_LIMIT, "The query CPU allowance must be positive and representable"))?;
         if thread_cpu_nanos(cpu.as_ref()).is_none() {
-            return Err(Anomaly::unsupported("rtdb/query-cpu-limit", "This worker cannot measure thread CPU time"));
+            return Err(Anomaly::from_code(crate::errors::CPU_TIME_UNMEASURABLE, "This worker cannot measure thread CPU time"));
         }
         Ok(Arc::new(Self {
             enabled: AtomicBool::new(true),
@@ -122,8 +122,7 @@ impl QueryCpu {
 pub(crate) fn measure<T>(counter: Arc<QueryCpu>, mut work: Pin<&mut impl Future<Output = Result<T>>>) -> impl Future<Output = Result<T>> + '_ {
     poll_fn(move |context| {
         counter.measure_poll(|| work.as_mut().poll(context)).unwrap_or_else(|| {
-            Poll::Ready(Err(Anomaly::incorrect("rtdb/query-cpu-exhausted", "The database used its query CPU allowance")
-                .with_kind(Kind::Busy(BusyKind::ResourceExhausted))))
+            Poll::Ready(Err(Anomaly::from_code(crate::errors::QUERY_CPU_EXHAUSTED, "The database used its query CPU allowance")))
         })
     })
 }
@@ -174,7 +173,7 @@ mod tests {
     impl CpuMeter for TestCpuMeter {
         fn thread_cpu(&self) -> Result<std::time::Duration> {
             self.nanos.as_ref().map(|nanos| std::time::Duration::from_nanos(nanos.load(Ordering::Relaxed)))
-                .ok_or_else(|| Anomaly::unsupported("rtdb/test-cpu", "This meter measures nothing"))
+                .ok_or_else(|| Anomaly::from_code(rtdb_value::error::Code::new("rtdb/test-cpu", rtdb_value::error::Kind::Unsupported), "This meter measures nothing"))
         }
     }
 

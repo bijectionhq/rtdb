@@ -218,7 +218,7 @@ pub async fn evaluate_fragment_retained(context: Arc<QueryContext>, fragment: &S
     let work = async {
         let database = context.catalog.database(fragment.database())?.clone();
         let [snapshot] = database.partitions() else {
-            return Err(crate::invalid("fragment-partitions", "A fragment reads a database of one partition"));
+            return Err(crate::invalid(crate::errors::FRAGMENT_PARTITIONS, "A fragment reads a database of one partition"));
         };
         let memory = Arc::clone(&context.memory);
         let mut arguments = rtdb_eval::parameters::BoundParameters::new(Vec::new(), Vec::new(), &memory)?;

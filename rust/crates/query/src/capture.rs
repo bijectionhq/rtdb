@@ -65,7 +65,7 @@ impl CommittedCapture {
         }
         self.others
             .get(name)
-            .ok_or_else(|| Anomaly::incorrect("rtdb.cell/unknown-db", format!("Unknown database: {name}")))
+            .ok_or_else(|| Anomaly::from_code(rtdb_plan::errors::UNKNOWN_DB, format!("Unknown database: {name}")))
     }
 
     pub fn databases(&self) -> impl Iterator<Item = (&str, &DatabaseCapture)> {
@@ -238,7 +238,7 @@ impl ReadCapture {
         match self {
             Self::Committed { capture, .. } => Ok(capture.database(database)?.partitions()),
             Self::Overlaid { capture, .. } if capture.database() == database => Ok(capture.partitions()),
-            Self::Overlaid { .. } => Err(Anomaly::incorrect("rtdb.cell/unknown-db", format!("Unknown database: {database}"))),
+            Self::Overlaid { .. } => Err(Anomaly::from_code(rtdb_plan::errors::UNKNOWN_DB, format!("Unknown database: {database}"))),
         }
     }
 
@@ -246,7 +246,7 @@ impl ReadCapture {
         match self {
             Self::Committed { capture, .. } => Ok(capture.database(database)?.storage()),
             Self::Overlaid { capture, .. } if capture.database() == database => Ok(capture.storage()),
-            Self::Overlaid { .. } => Err(Anomaly::incorrect("rtdb.cell/unknown-db", format!("Unknown database: {database}"))),
+            Self::Overlaid { .. } => Err(Anomaly::from_code(rtdb_plan::errors::UNKNOWN_DB, format!("Unknown database: {database}"))),
         }
     }
 
@@ -254,7 +254,7 @@ impl ReadCapture {
         match self {
             Self::Committed { capture, .. } => Ok(capture.database(database)?.cut()),
             Self::Overlaid { capture, .. } if capture.database() == database => Ok(capture.cut()),
-            Self::Overlaid { .. } => Err(Anomaly::incorrect("rtdb.cell/unknown-db", format!("Unknown database: {database}"))),
+            Self::Overlaid { .. } => Err(Anomaly::from_code(rtdb_plan::errors::UNKNOWN_DB, format!("Unknown database: {database}"))),
         }
     }
 
@@ -262,7 +262,7 @@ impl ReadCapture {
         match self {
             Self::Committed { capture, .. } => Ok(capture.database(database)?.basis()),
             Self::Overlaid { capture, .. } if capture.database() == database => Ok(capture.basis()),
-            Self::Overlaid { .. } => Err(Anomaly::incorrect("rtdb.cell/unknown-db", format!("Unknown database: {database}"))),
+            Self::Overlaid { .. } => Err(Anomaly::from_code(rtdb_plan::errors::UNKNOWN_DB, format!("Unknown database: {database}"))),
         }
     }
 

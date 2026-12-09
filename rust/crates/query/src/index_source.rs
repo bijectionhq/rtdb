@@ -31,7 +31,7 @@ impl ScanSource for IndexScanSource {
         let mut inspected = 0usize;
         let put_columns = reuse.map_or(&[][..], |reuse| reuse.put_columns());
         let mut visit_page = |page: usize, batch: &EventBatch, charge: Arc<MemoryReservation>| -> Result<bool> {
-            let page = u32::try_from(page).map_err(|error| invalid("point-page", error))?;
+            let page = u32::try_from(page).map_err(|error| invalid(crate::errors::POINT_PAGE, error))?;
             if batch.is_empty() { return Ok(true); }
             let (ordinals, filter) = (0..batch.len(), keys);
             let iids = batch.iids()?;
@@ -43,7 +43,7 @@ impl ScanSource for IndexScanSource {
                 if trie.hides(&header) { continue; }
                 matched_put |= header.op == EventOp::Put;
                 let event = PointEvent { header, origin: batch.origin(row)?, page,
-                    row: u32::try_from(row).map_err(|error| invalid("point-row", error))? };
+                    row: u32::try_from(row).map_err(|error| invalid(crate::errors::POINT_ROW, error))? };
                 if !visit(event, batch.entity_key(row)?)? { return Ok(false); }
             }
             if matched_put && let Some(reuse) = reuse {
@@ -64,7 +64,7 @@ impl ScanSource for IndexScanSource {
             }), |page, (batch, charge)| {
                 check_cancelled()?;
                 if pages[&page].1.is_some_and(|rows| rows != batch.len()) {
-                    return Err(Anomaly::fault("rtdb.query/point-page-rows", "Primary page row count differs from its metadata"));
+                    return Err(Anomaly::from_code(crate::errors::POINT_PAGE_ROWS, "Primary page row count differs from its metadata"));
                 }
                 inspected = inspected.saturating_add(batch.len());
                 visit_page(page, &batch, charge)
@@ -89,7 +89,7 @@ impl ScanSource for IndexScanSource {
             let rows = batch.len();
             match preflight_rows {
                 Some(expected) if rows != expected => {
-                    return Err(Anomaly::fault("rtdb.query/point-page-rows", "Primary page row count differs from its metadata"));
+                    return Err(Anomaly::from_code(crate::errors::POINT_PAGE_ROWS, "Primary page row count differs from its metadata"));
                 }
                 Some(_) => {}
                 None => {
@@ -173,8 +173,8 @@ async fn decode_point_page(
     Ok((EventBatch::new(batch)?, charged))
 }
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
+    Anomaly::from_code(code, message.to_string())
 }
 
 /// Visits pages up to the row limit and returns the number of rows visited.
@@ -199,10 +199,10 @@ pub async fn visit_trie_iids(
 
             check_cancelled()?;
             let (batch, _charged) = file.decode_iid_page(page, memory, metadata.as_slice()).await?;
-            let column = batch.column_by_name("_iid").ok_or_else(|| invalid("page-iid", "Arrow page has no IID field"))?;
+            let column = batch.column_by_name("_iid").ok_or_else(|| invalid(crate::errors::PAGE_IID, "Arrow page has no IID field"))?;
             let iids = IidView::new(column.as_ref())?;
             if iids.len() != page_rows {
-                return Err(invalid("page-rows", "Arrow IID count differs from the admitted page row count"));
+                return Err(invalid(crate::errors::PAGE_ROWS, "Arrow IID count differs from the admitted page row count"));
             }
             visit_iids(&check_cancelled, iids, &mut visit)?;
             rows += page_rows;

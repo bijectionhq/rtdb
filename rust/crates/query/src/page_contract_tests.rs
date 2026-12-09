@@ -15,7 +15,7 @@ struct Input { pages: VecDeque<Vec<i64>>,polls: Arc<AtomicUsize>,failure: Option
 impl BatchCursor for Input {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         let poll = self.polls.fetch_add(1,Ordering::SeqCst);
-        if self.failure == Some(poll) { return Err(rtdb_value::error::Anomaly::fault("test/page","Source page failed")); }
+        if self.failure == Some(poll) { return Err(rtdb_value::error::Anomaly::from_code(rtdb_value::error::Code::new("test/page", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "Source page failed")); }
         let Some(rows) = self.pages.pop_front() else { return Ok(None); };
         let rows: Vec<Vec<Value>> = rows.into_iter().map(|value| vec![Value::I64(value)]).collect();
         ColumnBatch::from_rows(&rows, &self.memory).map(Some)

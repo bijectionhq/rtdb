@@ -30,7 +30,7 @@ use rtdb_plan::{
     VirtualRelation, VirtualRelationFamily, VirtualRelationId, virtual_instant_type,
 };
 use rtdb_value::{
-    error::{Anomaly, AnomalyCategory, Result},
+    error::{Anomaly, Result},
     id::TableRef,
     logical::{LogicalType, ScalarType},
 };
@@ -282,10 +282,7 @@ impl CatalogColumns {
             columns.push(Column::Arrow { array, field: actual, logical });
         }
         if retained > reservation.bytes() {
-            return Err(Anomaly::fault(
-                "rtdb.query/catalog-allocation-bound",
-                "System catalog rows exceed their reserved allocation",
-            ));
+            return Err(Anomaly::from_code(crate::errors::CATALOG_ALLOCATION_BOUND, "System catalog rows exceed their reserved allocation"));
         }
         Arc::get_mut(&mut reservation)
             .expect("A catalog batch owns its allocation")
@@ -338,7 +335,7 @@ pub(crate) async fn open_virtual_scan(
         VirtualRelationFamily::Auth => {
             let Some(provider) = context.catalog.virtual_providers.auth.as_ref() else {
                 return Ok(Box::new(UnavailableVirtualCursor::new(
-                    "rtdb.query/catalog-runtime-unavailable",
+                    crate::errors::CATALOG_RUNTIME_UNAVAILABLE,
                     "Auth virtual relation provider was not supplied",
                 )));
             };
@@ -364,11 +361,7 @@ pub(crate) async fn open_virtual_scan(
                 _ => unreachable!("non-log virtual relation in LogInspection family"),
             };
             let Some(provider) = context.catalog.virtual_providers.log_inspection.as_ref() else {
-                return Err(Anomaly::new(
-                    AnomalyCategory::Unavailable,
-                    "rtdb.query/catalog-inspection-unavailable",
-                    "Log inspection provider was not supplied",
-                ));
+                return Err(Anomaly::from_code(crate::errors::CATALOG_INSPECTION_UNAVAILABLE, "Log inspection provider was not supplied"));
             };
             provider
                 .open_inspection(
@@ -384,12 +377,12 @@ pub(crate) async fn open_virtual_scan(
 }
 
 struct UnavailableVirtualCursor {
-    code: &'static str,
+    code: rtdb_value::error::Code,
     message: &'static str,
 }
 
 impl UnavailableVirtualCursor {
-    fn new(code: &'static str, message: &'static str) -> Self {
+    fn new(code: rtdb_value::error::Code, message: &'static str) -> Self {
         Self { code, message }
     }
 }
@@ -397,7 +390,7 @@ impl UnavailableVirtualCursor {
 #[async_trait]
 impl BatchCursor for UnavailableVirtualCursor {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        Err(Anomaly::new(AnomalyCategory::Unavailable, self.code, self.message))
+        Err(Anomaly::from_code(self.code.clone(), self.message))
     }
 }
 
@@ -483,7 +476,7 @@ fn catalog_pages(
         let metrics = match kind {
             VirtualRelationId::MetricsTimers | VirtualRelationId::MetricsGauges | VirtualRelationId::MetricsCounters => {
                 let provider = context.catalog.virtual_providers.metrics.as_ref().ok_or_else(|| {
-                    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.query/catalog-runtime-unavailable", "Metrics provider was not supplied")
+                    Anomaly::from_code(crate::errors::CATALOG_RUNTIME_UNAVAILABLE, "Metrics provider was not supplied")
                 })?;
                 Some(provider.sample().await?)
             }
@@ -898,7 +891,7 @@ fn catalog_pages(
             | VirtualRelationId::PgAuthMembers
             | VirtualRelationId::SourceLogMsgs
             | VirtualRelationId::ReplicaLogMsgs => {
-                Err(Anomaly::fault("rtdb.query/catalog-table", "Virtual relation dispatched to wrong provider"))?;
+                Err(Anomaly::from_code(crate::errors::CATALOG_TABLE, "Virtual relation dispatched to wrong provider"))?;
                 unreachable!()
             }
         }

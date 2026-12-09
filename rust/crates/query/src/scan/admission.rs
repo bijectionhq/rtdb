@@ -15,7 +15,7 @@ impl ScanAdmission {
         if catalog.permits_table(&scan.table.name) {
             Ok(())
         } else {
-            Err(Anomaly::incorrect("rtdb.owned/scan-scope", "The relation is outside the admitted scan scope"))
+            Err(Anomaly::from_code(crate::errors::SCAN_SCOPE, "The relation is outside the admitted scan scope"))
         }
     }
 

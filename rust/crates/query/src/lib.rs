@@ -35,8 +35,8 @@ pub use scan::{evaluate_fragment, evaluate_fragment_retained};
 pub use cursor::{PreparedQuery, QueryCursor};
 pub use query_cpu::QueryCpu;
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(code, message.to_string())
 }
 
 /// The ordinal the definition version `key` was given when its row was applied, in the registry the read's cut holds.
@@ -50,4 +50,5 @@ pub fn definition_ordinal(
 }
 
 mod index_source;
+pub mod errors;
 pub use index_source::{open_source, trie_row_count_up_to, visit_trie_iids};

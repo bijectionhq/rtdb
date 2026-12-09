@@ -32,7 +32,7 @@ fn ordinal_sort_propagates_the_first_comparator_error_and_releases_scratch() {
     let mut comparisons = 0;
     let error = sort_ordinals(4, &context, |_, _| {
         comparisons += 1;
-        Err(Anomaly::fault("test/first-comparison", "original failure"))
+        Err(Anomaly::from_code(rtdb_value::error::Code::new("test/first-comparison", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "original failure"))
     }).err().unwrap();
     assert_eq!((comparisons, error.code.as_str(), error.message.as_deref()), (1, "test/first-comparison", Some("original failure")));
     assert_eq!(context.memory.used_bytes(), 0);

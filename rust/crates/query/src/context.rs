@@ -13,7 +13,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding, VirtualCatalog};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::delivery::{PlaintextDelivery, PlaintextView};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, logical::LogicalType, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, logical::LogicalType, timestamp::Timestamp, value::Value};
 use std::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -178,7 +178,7 @@ impl DatabaseSnapshot {
     /// The iids of `table` in this database, which every partition derives under the same lineage key.
     pub fn iids(&self, table: &TableRef) -> Result<rtdb_keys::lineage::TableIids> {
         self.partitions.first()
-            .ok_or_else(|| Anomaly::fault("rtdb.query/no-partition", "A database snapshot has no partition to derive iids under"))?
+            .ok_or_else(|| Anomaly::from_code(crate::errors::NO_PARTITION, "A database snapshot has no partition to derive iids under"))?
             .id_iids(table)
     }
 
@@ -186,14 +186,14 @@ impl DatabaseSnapshot {
     /// derives under the same lineage key and placement class.
     pub fn row_iids(&self, table: &TableRef) -> Result<rtdb_keys::lineage::RowIids> {
         self.partitions.first()
-            .ok_or_else(|| Anomaly::fault("rtdb.query/no-partition", "A database snapshot has no partition to derive iids under"))?
+            .ok_or_else(|| Anomaly::from_code(crate::errors::NO_PARTITION, "A database snapshot has no partition to derive iids under"))?
             .row_iids(table)
     }
 
     /// The seeds this database's meta-file blooms are hashed under, which every partition shares with its lineage.
     pub fn stats_seed(&self) -> Result<rtdb_value::id::StatsSeed> {
         self.partitions.first().map(Snapshot::stats_seed)
-            .ok_or_else(|| Anomaly::fault("rtdb.query/no-partition", "A database snapshot has no partition to seed its statistics"))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::NO_PARTITION, "A database snapshot has no partition to seed its statistics"))
     }
 }
 
@@ -379,7 +379,7 @@ impl CatalogSnapshot {
         Ok(rtdb_observe::CatalogRows::new(self.tables(database)?, reservation))
     }
     pub fn database(&self, name: &str) -> Result<&DatabaseSnapshot> {
-        self.databases.get(name).ok_or_else(|| Anomaly::incorrect("rtdb.cell/unknown-db", format!("Unknown database: {name}")))
+        self.databases.get(name).ok_or_else(|| Anomaly::from_code(rtdb_plan::errors::UNKNOWN_DB, format!("Unknown database: {name}")))
     }
     pub(crate) fn permits_table(&self, name: &QualifiedTable) -> bool {
         !TableRef::retired_owned_schema(&name.table.schema)
@@ -424,7 +424,7 @@ fn include_table_oid(oid: &mut Option<i32>, snapshot: &Snapshot, table: &TableRe
     if let Some(entry) = snapshot.table_entry(table) {
         let next = entry.oid as i32;
         if oid.is_some_and(|previous| previous != next) {
-            return Err(Anomaly::fault("rtdb.query/partition-table-oid", "Partition catalogs disagree on table OID"));
+            return Err(Anomaly::from_code(crate::errors::PARTITION_TABLE_OID, "Partition catalogs disagree on table OID"));
         }
         *oid = Some(next);
     }
@@ -895,8 +895,7 @@ impl QueryContext {
         if self.catalog.read_lease().is_some_and(|lease| {
             lease.local_cutoff(self.effective_monotonic().as_ref()).map_or(true, |cutoff| cutoff < until)
         }) {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/unretained",
-                "The catalog lease cannot cover the exact read scope"));
+            return Err(Anomaly::from_code(crate::errors::UNRETAINED, "The catalog lease cannot cover the exact read scope"));
         }
         self.catalog.held_view().await?;
         self.check_cancelled()
@@ -954,7 +953,7 @@ impl rtdb_query_operators::keys::KeyWork for QueryContext {
     }
 }
 
-pub(crate) fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "rtdb.query-operators/query-cancelled", "Query execution was cancelled") }
+pub(crate) fn cancelled() -> Anomaly { Anomaly::from_code(rtdb_query_operators::errors::QUERY_CANCELLED, "Query execution was cancelled") }
 
 #[derive(Clone)]
 pub(crate) struct Execution {

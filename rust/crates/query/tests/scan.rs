@@ -95,7 +95,7 @@ async fn delegated_scan_refuses_a_later_erase_horizon_and_falls_back() {
 #[tokio::test]
 async fn a_delegated_scan_preserves_definite_refusals() {
     use rtdb_query_scan::{FragmentDepth, ScanFragment, ScanFragmenter};
-    use rtdb_value::error::{Anomaly, AnomalyCategory};
+    use rtdb_value::error::Anomaly;
 
     enum Answer { Declined, Unavailable, Refused(&'static str), Faulted, Corrupt }
     struct Peer(Answer);
@@ -107,9 +107,9 @@ async fn a_delegated_scan_preserves_definite_refusals() {
         async fn dispatch(&self, _: &ScanFragment) -> Result<Option<Vec<u8>>> {
             match self.0 {
                 Answer::Declined => Ok(None),
-                Answer::Unavailable => Err(Anomaly::new(AnomalyCategory::Unavailable, "test/peer-down", "The fragment's reader is down")),
-                Answer::Refused(code) => Err(Anomaly::new(AnomalyCategory::Unavailable, code, "The captured cut refused the read")),
-                Answer::Faulted => Err(Anomaly::fault("test/peer-fault", "The fragment's reader failed")),
+                Answer::Unavailable => Err(Anomaly::from_code(rtdb_value::error::Code::new("test/peer-down", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable)), "The fragment's reader is down")),
+                Answer::Refused(code) => Err(Anomaly::from_code(rtdb_value::error::Code::new(code, rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable)), "The captured cut refused the read")),
+                Answer::Faulted => Err(Anomaly::from_code(rtdb_value::error::Code::new("test/peer-fault", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "The fragment's reader failed")),
                 Answer::Corrupt => Ok(Some(vec![0, 0, 0, 0, 0, 0, 0, 4, 0xff, 0xff, 0xff, 0xff])),
             }
         }

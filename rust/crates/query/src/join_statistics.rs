@@ -91,7 +91,7 @@ impl RecordStatistics<'_> {
             .and_then(|bytes| bytes.checked_add(table.table.schema.len()))
             .and_then(|bytes| bytes.checked_add(table.table.table.len()))
             .and_then(|bytes| bytes.checked_add(column.len()))
-            .ok_or_else(|| crate::invalid("plan-size", "Join statistics size exceeds addressable memory"))?;
+            .ok_or_else(|| crate::invalid(crate::errors::PLAN_SIZE, "Join statistics size exceeds addressable memory"))?;
         self.reservation.grow_to(bytes)
     }
 }
@@ -150,13 +150,13 @@ fn partition_rows(partitions: impl IntoIterator<Item = (Option<i64>, i64)>) -> R
     for (flushed, live) in partitions {
         known |= flushed.is_some() || live != 0;
         let flushed_u64 = u64::try_from(flushed.unwrap_or(0))
-            .map_err(|_| Anomaly::fault("rtdb.query/corrupt-statistics", "Partition flushed row count is negative"))?;
+            .map_err(|_| Anomaly::from_code(crate::errors::CORRUPT_STATISTICS, "Partition flushed row count is negative"))?;
         let live_u64 = u64::try_from(live)
-            .map_err(|_| Anomaly::fault("rtdb.query/corrupt-statistics", "Partition live row count is negative"))?;
+            .map_err(|_| Anomaly::from_code(crate::errors::CORRUPT_STATISTICS, "Partition live row count is negative"))?;
         rows = rows
             .checked_add(flushed_u64)
             .and_then(|total| total.checked_add(live_u64))
-            .ok_or_else(|| Anomaly::fault("rtdb.query/corrupt-statistics", "Partition row count overflow"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::CORRUPT_STATISTICS, "Partition row count overflow"))?;
     }
     Ok(if known { Estimate::Known(rows) } else { Estimate::Unknown(UnknownEstimate::MissingTable) })
 }

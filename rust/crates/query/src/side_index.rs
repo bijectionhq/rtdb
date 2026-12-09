@@ -256,27 +256,18 @@ impl SideIndexes {
         for plugin in plugins {
             let id = plugin.descriptor.id.clone();
             if id == ENTITY_HISTORY_DESCRIPTOR.id {
-                return Err(Anomaly::incorrect(
-                    "rtdb.side-index/reserved-kind",
-                    format!("Intrinsic derived kind {id} cannot be registered as a side-index plug-in"),
-                ));
+                return Err(Anomaly::from_code(crate::errors::RESERVED_KIND, format!("Intrinsic derived kind {id} cannot be registered as a side-index plug-in")));
             }
             if plugin.spec.kind() != id
                 || plugin.claims.kind() != id
                 || plugin.reader.kind() != id
                 || plugin.builder.descriptor().id != id
             {
-                return Err(Anomaly::incorrect(
-                    "rtdb.side-index/kind-mismatch",
-                    format!("All ports of plug-in {id} must report the same kind identity"),
-                ));
+                return Err(Anomaly::from_code(crate::errors::KIND_MISMATCH, format!("All ports of plug-in {id} must report the same kind identity")));
             }
             specs.insert(id.clone(), Arc::clone(&plugin.spec));
             if by_kind.insert(id.clone(), plugin).is_some() {
-                return Err(Anomaly::incorrect(
-                    "rtdb.side-index/duplicate-kind",
-                    format!("Side-index kind {id} is registered twice"),
-                ));
+                return Err(Anomaly::from_code(crate::errors::DUPLICATE_KIND, format!("Side-index kind {id} is registered twice")));
             }
         }
         Ok(Self {
@@ -462,14 +453,14 @@ mod tests {
 
         let missing = Decline::of_read_error(
             &artefact,
-            Anomaly::fault("rtdb.store/missing", "gone").with_kind(Kind::NotFound(NotFoundKind::MissingObject)),
+            Anomaly::from_code(rtdb_value::error::Code::new("rtdb.store/missing", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)), "gone"),
         )
         .unwrap();
         assert_eq!(missing.reason_label(), "damaged_missing");
-        assert!(Decline::of_read_error(&artefact, Anomaly::fault("rtdb.io/failed", "boom")).is_err());
+        assert!(Decline::of_read_error(&artefact, Anomaly::from_code(rtdb_value::error::Code::new("rtdb.io/failed", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "boom")).is_err());
 
         // Non-decline faults always propagate to fail the query (K-17).
-        let fault = policy.decide("xtdb", &kind, &table, Err(Anomaly::fault("rtdb.io/failed", "boom")));
+        let fault = policy.decide("xtdb", &kind, &table, Err(Anomaly::from_code(rtdb_value::error::Code::new("rtdb.io/failed", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "boom")));
         assert!(fault.is_err());
 
         // Registry keeps its shared decline policy across retaining / without_acceleration (K-18).
