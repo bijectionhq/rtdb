@@ -32,7 +32,6 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Incorrect(IncorrectKind::InvalidArgBinary) => ErrorKind::IncorrectInvalidArgBinary,
         Kind::Incorrect(IncorrectKind::UnknownBasis) => ErrorKind::IncorrectUnknownBasis,
         Kind::Incorrect(IncorrectKind::LimitExceeded(_)) => ErrorKind::IncorrectLimitExceeded,
-        Kind::Incorrect(IncorrectKind::NotErasable) => ErrorKind::IncorrectNotErasable,
         Kind::Incorrect(IncorrectKind::InvalidPredicate) => ErrorKind::IncorrectInvalidPredicate,
         Kind::Incorrect(IncorrectKind::HoldConflict) => ErrorKind::IncorrectHoldConflict,
         Kind::Incorrect(IncorrectKind::OutOfWindow) => ErrorKind::IncorrectOutOfWindow,
@@ -121,7 +120,6 @@ pub fn wire_limit(limit: NativeLimit) -> WireLimit {
         NativeLimit::BatchSize => WireLimit::BatchSize,
         NativeLimit::KeySize => WireLimit::KeySize,
         NativeLimit::RowCount => WireLimit::RowCount,
-        NativeLimit::CallerLabelBytes => WireLimit::CallerLabelBytes,
         NativeLimit::RowDeadlines => WireLimit::RowDeadlines,
     }
 }
@@ -138,7 +136,6 @@ pub fn native_limit(limit: WireLimit) -> Option<NativeLimit> {
         WireLimit::BatchSize => NativeLimit::BatchSize,
         WireLimit::KeySize => NativeLimit::KeySize,
         WireLimit::RowCount => NativeLimit::RowCount,
-        WireLimit::CallerLabelBytes => NativeLimit::CallerLabelBytes,
         WireLimit::RowDeadlines => NativeLimit::RowDeadlines,
     })
 }
@@ -264,7 +261,6 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::IncorrectLimitExceeded => {
             Kind::Incorrect(IncorrectKind::LimitExceeded(limit.unwrap_or(NativeLimit::Program)))
         }
-        ErrorKind::IncorrectNotErasable => Kind::Incorrect(IncorrectKind::NotErasable),
         ErrorKind::IncorrectInvalidPredicate => Kind::Incorrect(IncorrectKind::InvalidPredicate),
         ErrorKind::IncorrectHoldConflict => Kind::Incorrect(IncorrectKind::HoldConflict),
         ErrorKind::IncorrectOutOfWindow => Kind::Incorrect(IncorrectKind::OutOfWindow),
@@ -450,7 +446,6 @@ mod tests {
     #[test]
     fn every_decision_leaf_round_trips_on_its_own_error_kind() {
         let leaves = [
-            (Kind::Incorrect(IncorrectKind::NotErasable), ErrorKind::IncorrectNotErasable),
             (Kind::Incorrect(IncorrectKind::InvalidPredicate), ErrorKind::IncorrectInvalidPredicate),
             (Kind::Incorrect(IncorrectKind::HoldConflict), ErrorKind::IncorrectHoldConflict),
             (Kind::Incorrect(IncorrectKind::OutOfWindow), ErrorKind::IncorrectOutOfWindow),
@@ -467,7 +462,6 @@ mod tests {
             (Kind::Conflict(ConflictKind::ForkNeverAdmitted), ErrorKind::ConflictForkNeverAdmitted),
             (Kind::Conflict(ConflictKind::ForkAttachSelected), ErrorKind::ConflictForkAttachSelected),
             (Kind::Conflict(ConflictKind::ForkDiscardSelected), ErrorKind::ConflictForkDiscardSelected),
-            (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::CallerLabelBytes)), ErrorKind::IncorrectLimitExceeded),
             (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::RowDeadlines)), ErrorKind::IncorrectLimitExceeded),
         ];
         let mut seen = std::collections::BTreeSet::new();

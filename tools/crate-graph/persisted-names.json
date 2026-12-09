@@ -270,6 +270,7 @@
    "rtdb.adapter/replay",
    "rtdb.adapter/row-deadline-edit",
    "rtdb.adapter/row-deadline-frame",
+   "rtdb.adapter/row-deadline-limit",
    "rtdb.adapter/seal-unavailable",
    "rtdb.adapter/submit-unsealed",
    "rtdb.adapter/subscription-cursor",
@@ -709,7 +710,6 @@
    "rtdb.multi/deployment-forbidden",
    "rtdb.multi/deployment-gone",
    "rtdb.multi/disposal-retained",
-   "rtdb.multi/drop-caller-label",
    "rtdb.multi/drop-record",
    "rtdb.multi/due-config",
    "rtdb.multi/embedded-not-served",
@@ -837,6 +837,7 @@
    "rtdb.multi/terminal-successor-unrecorded",
    "rtdb.multi/timer",
    "rtdb.multi/transaction-attachment",
+   "rtdb.multi/unauthorized",
    "rtdb.multi/unknown-database",
    "rtdb.multi/unknown-name",
    "rtdb.multi/wake-answer",
@@ -1427,7 +1428,6 @@
    "rtdb/empty-valid-time",
    "rtdb/encoded-union-leg",
    "rtdb/end-mismatch",
-   "rtdb/erase-family-forbidden",
    "rtdb/erased-since-basis",
    "rtdb/erased-under-view",
    "rtdb/extension-storage-type",
@@ -1478,7 +1478,6 @@
    "rtdb/horizon-above-holds",
    "rtdb/idempotency-conflict",
    "rtdb/idempotency-key",
-   "rtdb/idempotency-key-expired",
    "rtdb/iid-encoding",
    "rtdb/iid-index",
    "rtdb/iid-layout",
@@ -1503,7 +1502,6 @@
    "rtdb/invalid-key-range",
    "rtdb/invalid-node-id",
    "rtdb/invalid-pool-name",
-   "rtdb/invalid-predicate",
    "rtdb/invalid-range",
    "rtdb/invalid-request",
    "rtdb/invalid-requirement",
@@ -1556,7 +1554,6 @@
    "rtdb/no-writer",
    "rtdb/non-monomorphic-leg",
    "rtdb/not-disposed",
-   "rtdb/not-erasable",
    "rtdb/not-lost",
    "rtdb/null-map-key",
    "rtdb/open-writer",
@@ -5230,7 +5227,6 @@
    "rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_INVALID_ENTITY_ID=7",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_INVALID_PREDICATE=51",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_LIMIT_EXCEEDED=12",
-   "rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_NOT_ERASABLE=50",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_NUMERIC_VALUE_OUT_OF_RANGE=4",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_OUT_OF_WINDOW=53",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_PROTOCOL_VIOLATION=2",
@@ -5260,7 +5256,6 @@
    "rtdb.error.v1.ErrorKind.ERROR_KIND_UNSPECIFIED=0",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_UNSUPPORTED=13",
    "rtdb.error.v1.LimitKind.LIMIT_KIND_BATCH_SIZE=7",
-   "rtdb.error.v1.LimitKind.LIMIT_KIND_CALLER_LABEL_BYTES=10",
    "rtdb.error.v1.LimitKind.LIMIT_KIND_CONFIGURATION=2",
    "rtdb.error.v1.LimitKind.LIMIT_KIND_KEY_SIZE=8",
    "rtdb.error.v1.LimitKind.LIMIT_KIND_MEMORY_BUDGET=1",
@@ -6113,7 +6108,6 @@
    "IncorrectKind::invalid-entity-id",
    "IncorrectKind::invalid-predicate",
    "IncorrectKind::limit-exceeded",
-   "IncorrectKind::not-erasable",
    "IncorrectKind::numeric-value-out-of-range",
    "IncorrectKind::out-of-window",
    "IncorrectKind::protocol-violation",
@@ -6250,7 +6244,6 @@
    "LifecycleReadAnswer::RestoreTime",
    "LifecycleReadAnswer::Terminal",
    "LimitKind::batch-size",
-   "LimitKind::caller-label-bytes",
    "LimitKind::configuration",
    "LimitKind::key-size",
    "LimitKind::memory-budget",
@@ -10056,6 +10049,18 @@
     "serde.variant MembershipReply::Changed"
    ],
    "reason": "sc-members S9: membership gossip v2 ships the summary and log entries (MembershipReply::Advanced/Behind) instead of a whole snapshot (Changed); hard cutover of the rtdb-membership ALPN to /2"
+  },
+  {
+   "names": [
+    "error.code rtdb.multi/drop-caller-label",
+    "error.code rtdb/erase-family-forbidden",
+    "error.code rtdb/idempotency-key-expired",
+    "error.code rtdb/invalid-predicate",
+    "error.code rtdb/not-erasable",
+    "serde.variant IncorrectKind::not-erasable",
+    "serde.variant LimitKind::caller-label-bytes"
+   ],
+   "reason": "an-leaves: refusals chosen by Kind leaf; producer-less codes (drop-caller-label, erase-family-forbidden, idempotency-key-expired, invalid-predicate, not-erasable) and their leaves deleted; row-deadline limit split to rtdb.adapter/row-deadline-limit; rtdb.multi/unauthorized for a lifecycle refusal on authority"
   }
  ]
 }

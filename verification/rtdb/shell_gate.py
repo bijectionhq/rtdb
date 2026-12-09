@@ -71,9 +71,9 @@ def check_shell(root, manifest):
 # its kind, so a raise site bound through the code's name is as strong as one that spelled the text and category.
 # Each row is (shell, law, declaration, mutants); every mutant must fail the law.
 OWNER_CODES = (
-    ('suspension', 'WRITER_EPOCH_STALE is declared WRITER_EPOCH_STALE with kind Kind::Conflict(ConflictKind::Conflict)',
-     'pub const WRITER_EPOCH_STALE: Code =\n    Code::new(rtdb_value::error::WRITER_EPOCH_STALE, Kind::Conflict(ConflictKind::Conflict));',
-     ('pub const WRITER_EPOCH_STALE: Code =\n    Code::new(rtdb_value::error::WRITER_EPOCH_STALE, Kind::Fault(FaultKind::Internal));', 'pub const WRITER_EPOCH_STALE: Code =\n    Code::new("rtdb/renamed", Kind::Conflict(ConflictKind::Conflict));')),
+    ('suspension', 'WRITER_EPOCH_STALE is declared WRITER_EPOCH_STALE with kind Kind::Conflict(ConflictKind::WriterEpochStale)',
+     'pub const WRITER_EPOCH_STALE: Code =\n    Code::new(rtdb_value::error::WRITER_EPOCH_STALE, Kind::Conflict(ConflictKind::WriterEpochStale));',
+     ('pub const WRITER_EPOCH_STALE: Code =\n    Code::new(rtdb_value::error::WRITER_EPOCH_STALE, Kind::Conflict(ConflictKind::Conflict));', 'pub const WRITER_EPOCH_STALE: Code =\n    Code::new("rtdb/renamed", Kind::Conflict(ConflictKind::WriterEpochStale));')),
     ('write-kinds', 'SHARD_UNSUPPORTED is declared SHARD_UNSUPPORTED with kind Kind::Unsupported',
      'pub const SHARD_UNSUPPORTED: Code = Code::new(crate::multi::shard::SHARD_UNSUPPORTED, Kind::Unsupported);',
      ('pub const SHARD_UNSUPPORTED: Code = Code::new(crate::multi::shard::SHARD_UNSUPPORTED, Kind::Fault(FaultKind::Internal));', 'pub const SHARD_UNSUPPORTED: Code = Code::new("rtdb/renamed", Kind::Unsupported);')),

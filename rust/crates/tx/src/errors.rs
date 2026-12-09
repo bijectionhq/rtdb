@@ -22,7 +22,7 @@ pub const FORK_DEPTH_MISMATCH: Code = Code::new("rtdb/fork-depth-mismatch", Kind
 pub const FORK_HEADER: Code = Code::new("rtdb.log/fork-header", Kind::Fault(FaultKind::Internal));
 pub const FORWARDED_TRANSACTION: Code =
     Code::new("rtdb/forwarded-transaction", Kind::Incorrect(IncorrectKind::Invalid));
-pub const IDEMPOTENCY_KEY: Code = Code::new("rtdb/idempotency-key", Kind::Conflict(ConflictKind::Conflict));
+pub const IDEMPOTENCY_KEY: Code = Code::new("rtdb/idempotency-key", Kind::Conflict(ConflictKind::KeyConflict));
 pub const INCORRECT_SQL_ARG_COUNT: Code =
     Code::new("rtdb.resolve/incorrect-sql-arg-count", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INDEX_EXISTS: Code = Code::new("rtdb/index-exists", Kind::Conflict(ConflictKind::Conflict));
@@ -47,7 +47,7 @@ pub const INVALID_USER_METADATA: Code =
     Code::new("rtdb.tx/invalid-user-metadata", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_VALID_TIME: Code = Code::new("rtdb/invalid-valid-time", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_WINDOW: Code = Code::new("rtdb/invalid-window", Kind::Incorrect(IncorrectKind::Invalid));
-pub const KEY_EXPIRED: Code = Code::new("rtdb/key-expired", Kind::Incorrect(IncorrectKind::Invalid));
+pub const KEY_EXPIRED: Code = Code::new("rtdb/key-expired", Kind::NotFound(NotFoundKind::KeyExpired));
 pub const KEY_WINDOW_TOO_LONG: Code = Code::new("rtdb/key-window-too-long", Kind::Incorrect(IncorrectKind::Invalid));
 pub const LABELLED_TIME: Code = Code::new("rtdb/labelled-time", Kind::Unsupported);
 pub const METADATA_ERASURE_UNIT: Code =
@@ -78,7 +78,7 @@ pub const TIME_OVERFLOW: Code = Code::new("rtdb.value/time-overflow", Kind::Inco
 pub const TRANSACTION_ENCODING: Code = Code::new("rtdb/transaction-encoding", Kind::Incorrect(IncorrectKind::Invalid));
 pub const TRANSACTION_ROW: Code = Code::new("rtdb/transaction-row", Kind::Incorrect(IncorrectKind::Invalid));
 pub const UNKNOWN_INDEX: Code = Code::new("rtdb/unknown-index", Kind::NotFound(NotFoundKind::NotFound));
-pub const UNKNOWN_TABLE: Code = Code::new("rtdb/unknown-table", Kind::NotFound(NotFoundKind::NotFound));
+pub const UNKNOWN_TABLE: Code = Code::new("rtdb/unknown-table", Kind::NotFound(NotFoundKind::Table));
 pub const UNKNOWN_TRANSACTION: Code = Code::new("rtdb/unknown-transaction", Kind::NotFound(NotFoundKind::NotFound));
 pub const UNSTABLE_OIDS: Code = Code::new("rtdb.tx/unstable-oids", Kind::Fault(FaultKind::Internal));
 pub const VERSION_UNMAPPED: Code = Code::new("rtdb/version-unmapped", Kind::Fault(FaultKind::Internal));

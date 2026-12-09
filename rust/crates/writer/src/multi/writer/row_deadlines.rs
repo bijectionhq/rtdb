@@ -138,12 +138,11 @@ pub(super) async fn settle(log: &DatabaseLog) -> Result<()> {
 }
 
 fn refused(ordinal: u32, refusal: SlotRefusal) -> Anomaly {
-    let error = Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT,
-        format!("Row deadline mutation {ordinal} was refused: {refusal:?}"));
-    match refusal {
-        SlotRefusal::Limit => error.with_context("kind", "limit".into()),
-        _ => error,
-    }
+    let code = match refusal {
+        SlotRefusal::Limit => crate::errors::ROW_DEADLINE_LIMIT,
+        _ => crate::errors::ROW_DEADLINE_EDIT,
+    };
+    Anomaly::from_code(code, format!("Row deadline mutation {ordinal} was refused: {refusal:?}"))
 }
 
 fn log_failure(error: WriteError) -> AttemptError {

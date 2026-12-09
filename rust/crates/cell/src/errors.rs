@@ -15,10 +15,10 @@ pub const CATALOG_ALLOCATION: Code = Code::new("rtdb.node/catalog-allocation", K
 pub const CENSUS_FENCE_CONTENDED: Code = Code::new("rtdb.directory/census-fence-contended", Kind::Busy(BusyKind::Busy));
 /// The code of a create that claims a caller's id something already used: a head, a birth root, or a live
 /// concurrent claim of it. `Forbidden`: the id is another database's.
-pub const CLAIMED_ID_BOUND: Code = Code::new("rtdb.multi/claimed-id-bound", Kind::Conflict(ConflictKind::Conflict));
+pub const CLAIMED_ID_BOUND: Code = Code::new("rtdb.multi/claimed-id-bound", Kind::Forbidden(ForbiddenKind::OutOfScope));
 /// The code of a create that claims a caller's id something already used: a head, a birth root, or a live
 /// concurrent claim of it. `Forbidden`: the id is another database's.
-pub const CLAIMED_ID_TAKEN: Code = Code::new("rtdb.multi/claimed-id-taken", Kind::Forbidden(ForbiddenKind::PermissionDenied));
+pub const CLAIMED_ID_TAKEN: Code = Code::new("rtdb.multi/claimed-id-taken", Kind::Forbidden(ForbiddenKind::OutOfScope));
 pub const CONFIGURATION: Code = Code::new("rtdb.multi/configuration", Kind::Incorrect(IncorrectKind::Invalid));
 pub const CONTROL_CERTIFICATE: Code = Code::new("rtdb.multi/control-certificate", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const CONTROL_POOL: Code = Code::new("rtdb.multi/control-pool", Kind::Forbidden(ForbiddenKind::PermissionDenied));
@@ -33,13 +33,13 @@ pub const FOLLOWER_SOURCE: Code = Code::new("rtdb/follower-source", Kind::Unsupp
 pub const FOOTPRINT_ROOT: Code = Code::new("rtdb.multi/footprint-root", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FORK: Code = Code::new("rtdb.multi/fork", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FORK_AT: Code = Code::new("rtdb.cell-logs/fork-at", Kind::Incorrect(IncorrectKind::Invalid));
-pub const FORK_ATTACH_SELECTED: Code = Code::new("rtdb.multi/fork-attach-selected", Kind::Conflict(ConflictKind::Conflict));
+pub const FORK_ATTACH_SELECTED: Code = Code::new("rtdb.multi/fork-attach-selected", Kind::Conflict(ConflictKind::ForkAttachSelected));
 pub const FORK_BIRTH_PENDING: Code = Code::new("rtdb.multi/fork-birth-pending", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FORK_DISCARD_RECEIPT: Code = Code::new("rtdb.multi/fork-discard-receipt", Kind::Fault(FaultKind::Internal));
-pub const FORK_DISCARD_SELECTED: Code = Code::new("rtdb.multi/fork-discard-selected", Kind::Conflict(ConflictKind::Conflict));
+pub const FORK_DISCARD_SELECTED: Code = Code::new("rtdb.multi/fork-discard-selected", Kind::Conflict(ConflictKind::ForkDiscardSelected));
 pub const FORK_DISPOSITION_MOVED: Code = Code::new("rtdb.multi/fork-disposition-moved", Kind::Busy(BusyKind::Busy));
 pub const FORK_EVIDENCE: Code = Code::new("rtdb.multi/fork-evidence", Kind::Incorrect(IncorrectKind::Invalid));
-pub const FORK_NEVER_ADMITTED: Code = Code::new("rtdb.multi/fork-never-admitted", Kind::Conflict(ConflictKind::Conflict));
+pub const FORK_NEVER_ADMITTED: Code = Code::new("rtdb.multi/fork-never-admitted", Kind::Conflict(ConflictKind::ForkNeverAdmitted));
 pub const FORK_RETRY_TIME: Code = Code::new("rtdb.multi/fork-retry-time", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FRAME_SIZE: Code = Code::new("rtdb.peer/frame-size", Kind::Incorrect(IncorrectKind::Invalid));
 pub const GRANT_ROOTS: Code = Code::new("rtdb.directory/grant-roots", Kind::Incorrect(IncorrectKind::Invalid));
@@ -49,7 +49,7 @@ pub const HANDOFF_SUCCESSOR: Code = Code::new("rtdb.multi/handoff-successor", Ki
 pub const HEAD_CHANGING: Code = Code::new("rtdb.census/head-changing", Kind::Busy(BusyKind::Busy));
 pub const IO: Code = Code::new("rtdb.peer/io", Kind::Unavailable(UnavailableKind::Unavailable));
 /// The code a node refuses a fork, restore, rewind or declared loss of a ledger database with.
-pub const LEDGER_CLASS: Code = Code::new("rtdb.multi/ledger-class", Kind::Forbidden(ForbiddenKind::PermissionDenied));
+pub const LEDGER_CLASS: Code = Code::new("rtdb.multi/ledger-class", Kind::Forbidden(ForbiddenKind::LedgerClass));
 pub const LIFECYCLE_CONFLICT: Code = Code::new("rtdb.multi/lifecycle-conflict", Kind::Conflict(ConflictKind::Conflict));
 pub const LOSS_DURABLE: Code = Code::new("rtdb.multi/loss-durable", Kind::Fault(FaultKind::Internal));
 pub const LOSS_DURABLE_PENDING: Code = Code::new("rtdb.multi/loss-durable-pending", Kind::Unavailable(UnavailableKind::Unavailable));

@@ -8,12 +8,14 @@ pub const CREATE_SCOPE: Code = Code::new("rtdb.multi/create-scope", Kind::Fault(
 pub const CUSTODY_SEAL: Code = Code::new("rtdb.multi/custody-seal", Kind::Fault(FaultKind::Internal));
 pub const DATABASE_CLASS: Code = Code::new("rtdb.multi/database-class", Kind::Incorrect(IncorrectKind::Invalid));
 pub const DATABASE_ID: Code = Code::new("rtdb.multi/database-id", Kind::Incorrect(IncorrectKind::Invalid));
-pub const DEPLOYMENT_FORBIDDEN: Code = Code::new("rtdb.multi/deployment-forbidden", Kind::Forbidden(ForbiddenKind::PermissionDenied));
+pub const DEPLOYMENT_FORBIDDEN: Code = Code::new("rtdb.multi/deployment-forbidden", Kind::Forbidden(ForbiddenKind::OutOfScope));
 pub const DEPLOYMENT_GONE: Code = Code::new("rtdb.multi/deployment-gone", Kind::NotFound(NotFoundKind::NotFound));
 pub const DROP_RECORD: Code = Code::new("rtdb.multi/drop-record", Kind::Fault(FaultKind::Internal));
 pub const INVALID_REQUEST: Code = Code::new("rtdb.multi/invalid-request", Kind::Incorrect(IncorrectKind::Invalid));
 pub const LIMIT_EXCEEDED: Code = Code::new("rtdb.multi/limit-exceeded", Kind::Incorrect(IncorrectKind::Invalid));
-pub const NAME_TAKEN: Code = Code::new("rtdb/name-taken", Kind::Conflict(ConflictKind::Conflict));
+pub const NAME_TAKEN: Code = Code::new("rtdb/name-taken", Kind::Conflict(ConflictKind::NameTaken));
+/// The pool refused the request on the authority this node presented.
+pub const UNAUTHORIZED: Code = Code::new("rtdb.multi/unauthorized", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 /// The pool refused a feature it does not support; the `feature` context names it.
 pub const POOL_UNSUPPORTED: Code = Code::new("rtdb.multi/pool-unsupported", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PURGE_SEAL: Code = Code::new("rtdb.adapter/purge-seal", Kind::Incorrect(IncorrectKind::Invalid));

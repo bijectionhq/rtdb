@@ -13,7 +13,7 @@ use rtdb_native_api::admin::v1 as admin;
 use rtdb_trust::{access::AccessVerb, trust_roots::AdmittedCapability};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
-use crate::protocol::proto::refusal::{NameTaken, Reason};
+use crate::protocol::proto::refusal::Reason;
 use crate::protocol::proto::{self, Empty};
 use crate::protocol::{Outcome as Reply, SuspensionRead, anomaly_refusal};
 
@@ -401,6 +401,7 @@ fn admin_refusal(reason: &Reason) -> Anomaly {
             .with_context("name", taken.name.clone().into()),
         Reason::KeyConflict(_) => Anomaly::from_code(crate::errors::RETRY_KEY_REUSED, "The database id was asked for another deployment"),
         Reason::Gone(_) => Anomaly::from_code(crate::errors::DEPLOYMENT_GONE, "The deployment, or the database its id names, no longer exists"),
+        Reason::Unauthorized(_) => Anomaly::from_code(crate::errors::UNAUTHORIZED, "This node's authority does not cover the request"),
         Reason::Forbidden(_) => Anomaly::from_code(crate::errors::DEPLOYMENT_FORBIDDEN, "The database id is another deployment's, or the deployment is in a pool this node may not administer"),
         Reason::Unsupported(unsupported) => Anomaly::from_code(crate::errors::POOL_UNSUPPORTED, format!("The pool refused {}", unsupported.feature))
             .with_context("feature", unsupported.feature.clone().into()),
@@ -410,32 +411,10 @@ fn admin_refusal(reason: &Reason) -> Anomaly {
     }
 }
 
-/// The adapter refusal for an anomaly a lifecycle request raised.
+/// The adapter refusal for an anomaly a lifecycle request raised, chosen by its kind.
 pub fn refusal(error: &Anomaly) -> Reason {
-    if error.code == "rtdb.multi/fork-evidence" {
-        return Reason::InvalidRequest(Empty {});
-    }
-    if error.code == "rtdb.multi/fork-never-admitted" {
-        return Reason::ForkNeverAdmitted(Empty {});
-    }
-    if error.code == "rtdb.multi/fork-attach-selected" {
-        return Reason::ForkAttachSelected(Empty {});
-    }
-    if error.code == "rtdb.multi/fork-discard-selected" {
-        return Reason::ForkDiscardSelected(Empty {});
-    }
-    if error.code == rtdb_cell::errors::CLAIMED_ID_TAKEN.name || error.code == rtdb_cell::errors::CLAIMED_ID_BOUND.name {
-        return Reason::Forbidden(Empty {});
-    }
-    if error.code == rtdb_cell::errors::LEDGER_CLASS.name {
-        return Reason::LedgerClass(Empty {});
-    }
     if let Some(reason) = anomaly_refusal(error) {
         return reason;
-    }
-    if error.code == "rtdb/name-taken" {
-        let name = error.context.get("name").and_then(|name| name.as_str()).unwrap_or_default().to_owned();
-        return Reason::NameTaken(NameTaken { name });
     }
     match error.category() {
         AnomalyCategory::Forbidden => Reason::Forbidden(Empty {}),

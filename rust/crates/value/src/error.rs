@@ -29,21 +29,6 @@ pub const WRITER_QUARANTINED: &str = "rtdb/writer-quarantined";
 /// A terminal decision is waiting for evidence of its cut.
 pub const TERMINAL_UNSEALED: &str = "rtdb/terminal-unsealed";
 
-/// The table is not defined in the database.
-pub const UNKNOWN_TABLE: &str = "rtdb/unknown-table";
-
-/// An erase names a table that is not declared erasable.
-pub const NOT_ERASABLE: &str = "rtdb/not-erasable";
-
-/// An erase predicate has no ranges, or a range whose end is not above its start.
-pub const INVALID_PREDICATE: &str = "rtdb/invalid-predicate";
-
-/// A retry key whose request was answered once, but whose receipt is no longer retained: the request is not run again.
-pub const KEY_EXPIRED: &str = "rtdb/idempotency-key-expired";
-
-/// A family-wide erase from a database other than its lineage root.
-pub const ERASE_FAMILY_FORBIDDEN: &str = "rtdb/erase-family-forbidden";
-
 pub const REPLICA_BEHIND: &str = "rtdb.node/replica-behind";
 
 /// The code a placed node refuses a command with when it no longer holds the command's database.
@@ -116,8 +101,6 @@ pub enum LimitKind {
     BatchSize,
     KeySize,
     RowCount,
-    /// A drop's caller label is longer than a drop record holds.
-    CallerLabelBytes,
     /// A row carries more row deadlines than its head holds.
     RowDeadlines,
 }
@@ -136,8 +119,6 @@ pub enum IncorrectKind {
     InvalidArgBinary,
     UnknownBasis,
     LimitExceeded(LimitKind),
-    /// An erase names a table that is not declared erasable.
-    NotErasable,
     /// An erase predicate has no ranges, or a range whose end is not above its start.
     InvalidPredicate,
     /// A pin's name is held at another time, or a feed hold's id names a hold from another cursor.
@@ -755,11 +736,9 @@ mod tests {
     #[test]
     fn decision_leaves_keep_their_family_category_and_take_no_automatic_retry() {
         let leaves = [
-            Kind::Incorrect(IncorrectKind::NotErasable),
             Kind::Incorrect(IncorrectKind::InvalidPredicate),
             Kind::Incorrect(IncorrectKind::HoldConflict),
             Kind::Incorrect(IncorrectKind::OutOfWindow),
-            Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::CallerLabelBytes)),
             Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)),
             Kind::NotFound(NotFoundKind::KeyExpired),
             Kind::NotFound(NotFoundKind::CutRetired),

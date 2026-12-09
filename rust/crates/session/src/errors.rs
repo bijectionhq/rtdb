@@ -303,5 +303,5 @@ pub const UNAVAILABLE: Code = Code::new(
     Kind::Unavailable(UnavailableKind::Unavailable),
 );
 pub const NOT_HELD: Code = Code::new(rtdb_value::error::NOT_HELD, Kind::Unavailable(UnavailableKind::Unavailable));
-pub const UNKNOWN_TABLE: Code = Code::new(crate::feeds::UNKNOWN_TABLE, Kind::NotFound(NotFoundKind::NotFound));
-pub const INVALID_PREDICATE: Code = Code::new(crate::feeds::INVALID_PREDICATE, Kind::Incorrect(IncorrectKind::Invalid));
+pub const UNKNOWN_TABLE: Code = Code::new(crate::feeds::UNKNOWN_TABLE, Kind::NotFound(NotFoundKind::Table));
+pub const INVALID_PREDICATE: Code = Code::new(crate::feeds::INVALID_PREDICATE, Kind::Incorrect(IncorrectKind::InvalidPredicate));

@@ -27,7 +27,7 @@ use rtdb_effects::WallClock;
 use rtdb_session::feeds::{AdapterOrigin, AdapterReadDelivery, AdapterWork, TypedAnswer};
 use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::{AdapterLifecyclePort, Attachment};
-use rtdb_value::error::Anomaly;
+use rtdb_value::error::{Anomaly, Kind, NotFoundKind};
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
 
@@ -352,7 +352,7 @@ impl ReadCall {
     /// The Exact seal of the batch holding `cut`, or a refusal naming the cut.
     async fn exact_evidence(&self, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
         let exact = self.attachment().adapter_exact_seal(cut.position, &self.cancellation).await.map_err(|error| {
-            if error.code == rtdb_value::error::CUT_UNSEALABLE { unsealable_cut(cut.clone()) } else { refusal_of(&error) }
+            if error.is(&Kind::NotFound(NotFoundKind::CutUnsealable)) { unsealable_cut(cut.clone()) } else { refusal_of(&error) }
         })?;
         sealed_exactly(exact, cut)
     }
@@ -677,12 +677,10 @@ fn unsealable_cut(cut: proto::Cut) -> Reason {
 
 fn read_cut_refusal(database: DatabaseId, at: Option<u64>, error: &Anomaly) -> Reason {
     let cut = |position| proto::Cut { database_id: database.to_wire(), position, time_micros: None };
-    match (error.code.as_str(), at) {
-        (rtdb_value::error::CUT_RETIRED, Some(position)) => Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut(position)) }),
-        (rtdb_value::error::CUT_UNSEALABLE, _) => at.or_else(|| error.context.get("position").and_then(|value| value.as_u64()))
+    match (&error.kind, at) {
+        (Kind::NotFound(NotFoundKind::CutRetired), Some(position)) => Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut(position)) }),
+        (Kind::NotFound(NotFoundKind::CutUnsealable), _) => at.or_else(|| error.context.get("position").and_then(|value| value.as_u64()))
             .map_or_else(|| refusal_of(error), |position| unsealable_cut(cut(position))),
-        (rtdb_session::feeds::UNKNOWN_TABLE, _) => Reason::UnknownTable(proto::Empty {}),
-        (rtdb_session::feeds::INVALID_PREDICATE, _) => Reason::InvalidPredicate(proto::Empty {}),
         _ => refusal_of(error),
     }
 }

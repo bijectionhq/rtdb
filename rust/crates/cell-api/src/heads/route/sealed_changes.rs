@@ -1,5 +1,5 @@
 use rtdb_cell::head_access::{SealedChangesError, SealedChangesReader, SealedDatabase};
-use rtdb_session::feeds::{AdapterChanges, AdapterChangesRequest, UNKNOWN_TABLE, read_adapter_changes_from_floor, read_definition};
+use rtdb_session::feeds::{AdapterChanges, AdapterChangesRequest, read_adapter_changes_from_floor, read_definition};
 use rtdb_tx::typed::model::{Defined, TableName};
 
 use crate::adapter::{TypedChangeSource, TypedChangesRead, project_typed_changes, sealed_exactly};
@@ -64,7 +64,7 @@ impl BoundHeads {
                 let cut = page.through.clone().ok_or(Reason::IncompleteHistory(Empty {}))?;
                 if cut.position > 0 {
                     let exact = sealed.exact_seal(cut.position).await.map_err(|error| {
-                        if error.code == rtdb_value::error::CUT_UNSEALABLE {
+                        if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutUnsealable)) {
                             Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut.clone()) })
                         } else {
                             refusal(&error)
@@ -92,9 +92,7 @@ struct SealedChanges<'a> {
 #[async_trait::async_trait]
 impl TypedChangeSource for SealedChanges<'_> {
     async fn definition(&self, table: &TableName) -> crate::protocol::Outcome<Defined> {
-        read_definition(self.sealed.head(), &self.sealed.files(), table).await.map_err(|error| {
-            if error.code == UNKNOWN_TABLE { Reason::UnknownTable(Empty {}) } else { refusal(&error) }
-        })
+        read_definition(self.sealed.head(), &self.sealed.files(), table).await.map_err(|error| refusal(&error))
     }
 
     async fn touches(&self, request: AdapterChangesRequest) -> crate::protocol::Outcome<AdapterChanges> {

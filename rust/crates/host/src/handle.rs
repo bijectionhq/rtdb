@@ -17,7 +17,7 @@ use rtdb_native_api::admin::v1 as admin;
 use rtdb_native_api::deployment::DeploymentLifecycle;
 use rtdb_store::register::Pool;
 use rtdb_value::coord::DatabaseId;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 use tokio::sync::mpsc;
 
 use crate::ServerHandle;
@@ -128,7 +128,7 @@ async fn create(node: &NodeParts, name: &str) -> Result<DatabaseId> {
     match node.lifecycle.create_deployment(request).await {
         Ok(deployment) => uuid::Uuid::from_slice(&deployment.database_id).map(DatabaseId::from)
             .map_err(|_| Anomaly::from_code(rtdb_cell_api::errors::CREATED_DATABASE_ID, "The pool answered a malformed database id")),
-        Err(error) if error.code == "rtdb/name-taken" => bound(&node.registers, node.agent.pool(), name).await?
+        Err(error) if error.is(&Kind::Conflict(ConflictKind::NameTaken)) => bound(&node.registers, node.agent.pool(), name).await?
             .ok_or_else(|| not_served(name, "another pool binds the name")),
         Err(error) => Err(error),
     }

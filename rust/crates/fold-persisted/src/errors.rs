@@ -80,9 +80,9 @@ pub const PAGE_KEY: Code = Code::new("rtdb.catalog/page-key", Kind::Fault(FaultK
 pub const PAGE_METADATA: Code = Code::new("rtdb.query/page-metadata", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PAGE_SIZE: Code = Code::new("rtdb.query/page-size", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PART_CUT: Code = Code::new("rtdb.shard/part-cut", Kind::Fault(FaultKind::Internal));
-pub const PIN_CONFLICT: Code = Code::new(rtdb_value::error::PIN_CONFLICT, Kind::Incorrect(IncorrectKind::Invalid));
+pub const PIN_CONFLICT: Code = Code::new(rtdb_value::error::PIN_CONFLICT, Kind::Incorrect(IncorrectKind::HoldConflict));
 pub const PIN_OUT_OF_WINDOW: Code =
-    Code::new(rtdb_value::error::PIN_OUT_OF_WINDOW, Kind::Incorrect(IncorrectKind::Invalid));
+    Code::new(rtdb_value::error::PIN_OUT_OF_WINDOW, Kind::Incorrect(IncorrectKind::OutOfWindow));
 pub const PLACED_NOT_ID_KEYED: Code =
     Code::new("rtdb.index/placed-not-id-keyed", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PLACEMENT_IMMUTABLE: Code =

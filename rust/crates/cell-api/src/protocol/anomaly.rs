@@ -1,11 +1,14 @@
 //! The adapter refusals a route's anomaly names (Logkeeper endgame SPEC §11.1 and §9.2).
 
-use rtdb_value::error::{ADAPTER_FENCED, Anomaly, AnomalyCategory, ConflictKind, Kind, Overload, RouteRefusal, ERASE_FAMILY_FORBIDDEN, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, PIN_CONFLICT, PIN_OUT_OF_WINDOW, UNKNOWN_TABLE, WRITER_EPOCH_STALE, WRITER_QUARANTINED};
+use rtdb_value::error::{
+    Anomaly, AnomalyCategory, ConflictKind, ForbiddenKind, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
+    Overload, RouteRefusal,
+};
 
 use crate::protocol::proto::{
     Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
     refusal::{
-        Fenced, Gone, GoneCause, HeadMoved, LimitExceeded, LimitKind, OutOfWindow,
+        Fenced, Gone, GoneCause, HeadMoved, LimitExceeded, LimitKind, NameTaken, OutOfWindow,
         OverloadDimension, Overloaded, Reason, Rescope, Suspended, Undone, Unsupported,
         WriterEpochStale,
     },
@@ -29,11 +32,13 @@ fn overload_dimension(error: &Anomaly) -> Option<OverloadDimension> {
     })
 }
 
-/// The typed refusal for an anomaly a route raised before any effect: `Overloaded{dimension}` for an
-/// overload, naming the dimension its kind carries, `Gone` for `rtdb/gone`, `NotWriter` for a node without the writer
-/// writer epoch, `Unsupported` for any unsupported anomaly, naming its `feature` context or else its code,
-/// and `Fenced` for a superseded writer binding.
-/// Routes also distinguish conflicting and expired retry keys, missing cut evidence and erase and pin refusals.
+/// The typed refusal for an anomaly a route raised before any effect, chosen by its kind alone: `Overloaded{dimension}`
+/// for an overload, naming the dimension its kind carries, `Gone` for a gone route, `NotWriter` for a node without the
+/// writer epoch, `Unsupported` for any unsupported anomaly, naming its `feature` context or else its code, one refusal
+/// per decision leaf (fenced, stale writer epoch, quarantine, retry key conflict or expiry, unknown table, predicate,
+/// hold and window refusals, a taken name, a settled fork, a ledger class), `InvalidRequest` for any other incorrect
+/// request, `Unauthorized` for a refusal on authority and `Forbidden` for a target outside the caller's scope.
+/// The anomaly's context only fills the refusal's payload (scope, cut, epoch, name); it never chooses the refusal.
 pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
     if let Some(dimension) = overload_dimension(error) {
         return Some(Reason::Overloaded(Overloaded {
@@ -67,48 +72,41 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             .map_or_else(|| error.code.to_string(), str::to_owned);
         return Some(Reason::Unsupported(Unsupported { feature }));
     }
-    match error.kind {
+    Some(match error.kind {
         // A refusal relayed by its kind alone names no scope.
-        Kind::Conflict(ConflictKind::Suspended) => return Some(suspended(error).unwrap_or_else(|| Reason::Suspended(Suspended::default()))),
+        Kind::Conflict(ConflictKind::Suspended) => suspended(error).unwrap_or_else(|| Reason::Suspended(Suspended::default())),
         Kind::Conflict(ConflictKind::HeadMoved) => return head_moved(error),
         Kind::Conflict(ConflictKind::CutUndone) => return cut_undone(error),
-        Kind::Conflict(ConflictKind::KeyConflict) => return Some(Reason::KeyConflict(Empty {})),
-        _ => {}
-    }
-    match error.code.as_str() {
-        ADAPTER_FENCED => Some(Reason::Fenced(Fenced {
+        Kind::Conflict(ConflictKind::KeyConflict) => Reason::KeyConflict(Empty {}),
+        Kind::Conflict(ConflictKind::Fenced) => Reason::Fenced(Fenced {
             epoch: error.context.get("epoch").and_then(|epoch| epoch.as_u64()),
-        })),
-        WRITER_EPOCH_STALE => Some(Reason::WriterEpochStale(WriterEpochStale { current_scope: serving_scope(error) })),
-        WRITER_QUARANTINED => Some(Reason::WriterQuarantined(Empty {})),
-        UNKNOWN_TABLE => Some(Reason::UnknownTable(Empty {})),
-        NOT_ERASABLE => Some(Reason::NotErasable(Empty {})),
-        INVALID_PREDICATE => Some(Reason::InvalidPredicate(Empty {})),
-        "rtdb.auth/workload-grant" => Some(Reason::Unauthorized(Empty {})),
-        ERASE_FAMILY_FORBIDDEN => Some(Reason::Forbidden(Empty {})),
-        "rtdb/idempotency-key" => Some(Reason::KeyConflict(Empty {})),
-        KEY_EXPIRED => Some(Reason::KeyExpired(Empty {})),
-        "rtdb.multi/drop-caller-label" => Some(Reason::LimitExceeded(LimitExceeded {
-            kind: LimitKind::CallerLabelBytes.into(),
-            limit: Some(rtdb_cell::records::MAX_DROP_CALLER_LABEL_BYTES as u64),
-        })),
-        "rtdb.adapter/row-deadline-edit" => Some(match error.context.get("kind").and_then(|kind| kind.as_str()) {
-            Some("limit") => Reason::LimitExceeded(LimitExceeded {
-                kind: LimitKind::RowDeadlines.into(),
-                limit: Some(rtdb_log::deadline::row::MAX_ROW_DEADLINES as u64),
-            }),
-            _ => Reason::InvalidRequest(Empty {}),
         }),
-        "rtdb.adapter/frame-unavailable" => Some(Reason::IncompleteHistory(Empty {})),
-        PIN_CONFLICT => Some(Reason::HoldConflict(Empty {})),
-        PIN_OUT_OF_WINDOW => Some(Reason::OutOfWindow(OutOfWindow {
-            latest_until_micros: error
-                .context
-                .get("latest-until")
-                .and_then(|until| until.as_i64()),
-        })),
-        _ => None,
-    }
+        Kind::Conflict(ConflictKind::WriterEpochStale) => Reason::WriterEpochStale(WriterEpochStale { current_scope: serving_scope(error) }),
+        Kind::Conflict(ConflictKind::Quarantined) => Reason::WriterQuarantined(Empty {}),
+        Kind::Conflict(ConflictKind::NameTaken) => Reason::NameTaken(NameTaken {
+            name: error.context.get("name").and_then(|name| name.as_str()).unwrap_or_default().to_owned(),
+        }),
+        Kind::Conflict(ConflictKind::ForkNeverAdmitted) => Reason::ForkNeverAdmitted(Empty {}),
+        Kind::Conflict(ConflictKind::ForkAttachSelected) => Reason::ForkAttachSelected(Empty {}),
+        Kind::Conflict(ConflictKind::ForkDiscardSelected) => Reason::ForkDiscardSelected(Empty {}),
+        Kind::NotFound(NotFoundKind::Table) => Reason::UnknownTable(Empty {}),
+        Kind::NotFound(NotFoundKind::KeyExpired) => Reason::KeyExpired(Empty {}),
+        Kind::NotFound(NotFoundKind::IncompleteHistory) => Reason::IncompleteHistory(Empty {}),
+        Kind::Incorrect(IncorrectKind::InvalidPredicate) => Reason::InvalidPredicate(Empty {}),
+        Kind::Incorrect(IncorrectKind::HoldConflict) => Reason::HoldConflict(Empty {}),
+        Kind::Incorrect(IncorrectKind::OutOfWindow) => Reason::OutOfWindow(OutOfWindow {
+            latest_until_micros: error.context.get("latest-until").and_then(|until| until.as_i64()),
+        }),
+        Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::RowDeadlines)) => Reason::LimitExceeded(LimitExceeded {
+            kind: LimitKind::RowDeadlines.into(),
+            limit: Some(rtdb_log::deadline::row::MAX_ROW_DEADLINES as u64),
+        }),
+        Kind::Incorrect(_) => Reason::InvalidRequest(Empty {}),
+        Kind::Forbidden(ForbiddenKind::PermissionDenied) => Reason::Unauthorized(Empty {}),
+        Kind::Forbidden(ForbiddenKind::OutOfScope) => Reason::Forbidden(Empty {}),
+        Kind::Forbidden(ForbiddenKind::LedgerClass) => Reason::LedgerClass(Empty {}),
+        _ => return None,
+    })
 }
 
 fn decode_hex(hex: &str) -> Option<Vec<u8>> {
@@ -168,25 +166,25 @@ fn cut_undone(error: &Anomaly) -> Option<Reason> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::error::AnomalyCategory;
-
     use super::*;
-    const DROP_CALLER_LABEL: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.multi/drop-caller-label", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
-    const ERASE_FAMILY: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/erase-family", rtdb_value::error::Kind::Unsupported);
-    const ERASE_FAMILY_FORBIDDEN_2: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/erase-family-forbidden", rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied));
-    const FRAME_UNAVAILABLE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.adapter/frame-unavailable", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
-    const IDEMPOTENCY_KEY: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/idempotency-key", rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict));
-    const IDEMPOTENCY_KEY_EXPIRED: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/idempotency-key-expired", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
-    const NO_WRITER: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/no-writer", rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::NoWriter));
-    const PIN_CONFLICT_2: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/pin-conflict", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
-    const PIN_OUT_OF_WINDOW_2: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/pin-out-of-window", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
-    const PIPELINE_FULL: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/pipeline-full", rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Busy));
-    const ROW_DEADLINE_EDIT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.adapter/row-deadline-edit", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
-    const WRITER_QUARANTINED_2: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/writer-quarantined", rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict));
+    use rtdb_value::error::Code;
+    const CAPABILITY_REFUSED: Code = Code::new("rtdb.auth/workload-grant", Kind::Forbidden(ForbiddenKind::PermissionDenied));
+    const CLAIMED_ID_TAKEN: Code = Code::new("rtdb.multi/claimed-id-taken", Kind::Forbidden(ForbiddenKind::OutOfScope));
+    const ERASE_FAMILY: Code = Code::new("rtdb/erase-family", Kind::Unsupported);
+    const FRAME_UNAVAILABLE: Code = Code::new("rtdb.adapter/frame-unavailable", Kind::NotFound(NotFoundKind::IncompleteHistory));
+    const IDEMPOTENCY_KEY: Code = Code::new("rtdb/idempotency-key", Kind::Conflict(ConflictKind::KeyConflict));
+    const KEY_EXPIRED: Code = Code::new("rtdb/key-expired", Kind::NotFound(NotFoundKind::KeyExpired));
+    const NO_WRITER: Code = Code::new("rtdb/no-writer", Kind::Route(RouteRefusal::NoWriter));
+    const PIN_CONFLICT: Code = Code::new("rtdb/pin-conflict", Kind::Incorrect(IncorrectKind::HoldConflict));
+    const PIN_OUT_OF_WINDOW: Code = Code::new("rtdb/pin-out-of-window", Kind::Incorrect(IncorrectKind::OutOfWindow));
+    const PIPELINE_FULL: Code = Code::new("rtdb/pipeline-full", Kind::Busy(rtdb_value::error::BusyKind::Busy));
+    const ROW_DEADLINE_EDIT: Code = Code::new("rtdb.adapter/row-deadline-edit", Kind::Incorrect(IncorrectKind::Invalid));
+    const ROW_DEADLINE_LIMIT: Code = Code::new("rtdb.adapter/row-deadline-limit", Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::RowDeadlines)));
+    const WRITER_QUARANTINED: Code = Code::new("rtdb/writer-quarantined", Kind::Conflict(ConflictKind::Quarantined));
 
     #[test]
     fn quarantine_has_its_own_definite_refusal() {
-        let error = Anomaly::from_code(WRITER_QUARANTINED_2, "quarantined");
+        let error = Anomaly::from_code(WRITER_QUARANTINED, "quarantined");
         assert_eq!(anomaly_refusal(&error), Some(Reason::WriterQuarantined(Empty {})));
     }
 
@@ -214,7 +212,7 @@ mod tests {
             Some(Reason::KeyConflict(Empty {}))
         );
         assert_eq!(
-            anomaly_refusal(&Anomaly::from_code(IDEMPOTENCY_KEY_EXPIRED, "")),
+            anomaly_refusal(&Anomaly::from_code(KEY_EXPIRED, "")),
             Some(Reason::KeyExpired(Empty {}))
         );
 
@@ -335,17 +333,21 @@ mod tests {
             }))
         );
         assert_eq!(
-            anomaly_refusal(&Anomaly::from_code(ERASE_FAMILY_FORBIDDEN_2, "")),
+            anomaly_refusal(&Anomaly::from_code(CLAIMED_ID_TAKEN, "")),
             Some(Reason::Forbidden(Empty {}))
         );
         assert_eq!(
-            anomaly_refusal(&Anomaly::from_code(PIN_OUT_OF_WINDOW_2, "")),
+            anomaly_refusal(&Anomaly::from_code(CAPABILITY_REFUSED, "")),
+            Some(Reason::Unauthorized(Empty {}))
+        );
+        assert_eq!(
+            anomaly_refusal(&Anomaly::from_code(PIN_OUT_OF_WINDOW, "")),
             Some(Reason::OutOfWindow(OutOfWindow {
                 latest_until_micros: None
             }))
         );
         assert_eq!(
-            anomaly_refusal(&Anomaly::from_code(PIN_CONFLICT_2, "")),
+            anomaly_refusal(&Anomaly::from_code(PIN_CONFLICT, "")),
             Some(Reason::HoldConflict(Empty {}))
         );
         let no_writer = Anomaly::from_code(NO_WRITER, "elsewhere");
@@ -362,14 +364,7 @@ mod tests {
     #[test]
     fn limit_anomalies_produce_typed_limit_exceeded_instead_of_unsupported_strings() {
         assert_eq!(
-            anomaly_refusal(&Anomaly::from_code(DROP_CALLER_LABEL, "too long")),
-            Some(Reason::LimitExceeded(LimitExceeded {
-                kind: LimitKind::CallerLabelBytes.into(),
-                limit: Some(256),
-            }))
-        );
-        assert_eq!(
-            anomaly_refusal(&Anomaly::from_code(ROW_DEADLINE_EDIT, "limit").with_context("kind", "limit".into())),
+            anomaly_refusal(&Anomaly::from_code(ROW_DEADLINE_LIMIT, "limit")),
             Some(Reason::LimitExceeded(LimitExceeded {
                 kind: LimitKind::RowDeadlines.into(),
                 limit: Some(8),
@@ -379,5 +374,43 @@ mod tests {
             anomaly_refusal(&Anomaly::from_code(ROW_DEADLINE_EDIT, "stale")),
             Some(Reason::InvalidRequest(Empty {}))
         );
+        assert_eq!(
+            anomaly_refusal(&Anomaly::from_code(ROW_DEADLINE_EDIT, "limit").with_context("kind", "limit".into())),
+            Some(Reason::InvalidRequest(Empty {})),
+            "the context fills a payload; it never chooses the refusal"
+        );
+    }
+
+    #[test]
+    fn each_decision_leaf_names_its_refusal_whatever_the_code_text() {
+        let database = [4; 16];
+        let cases = [
+            (Kind::Conflict(ConflictKind::Fenced), Reason::Fenced(Fenced { epoch: Some(3) })),
+            (Kind::Conflict(ConflictKind::NameTaken), Reason::NameTaken(NameTaken { name: "orders".into() })),
+            (Kind::Conflict(ConflictKind::ForkNeverAdmitted), Reason::ForkNeverAdmitted(Empty {})),
+            (Kind::Conflict(ConflictKind::ForkAttachSelected), Reason::ForkAttachSelected(Empty {})),
+            (Kind::Conflict(ConflictKind::ForkDiscardSelected), Reason::ForkDiscardSelected(Empty {})),
+            (Kind::NotFound(NotFoundKind::Table), Reason::UnknownTable(Empty {})),
+            (Kind::Incorrect(IncorrectKind::InvalidPredicate), Reason::InvalidPredicate(Empty {})),
+            (Kind::Forbidden(ForbiddenKind::LedgerClass), Reason::LedgerClass(Empty {})),
+        ];
+        for (kind, reason) in cases {
+            let error = Anomaly::from_code(Code::new("rtdb.test/any-text", kind.clone()), "")
+                .with_context("epoch", 3.into())
+                .with_context("name", "orders".into());
+            assert_eq!(anomaly_refusal(&error), Some(reason), "{kind:?}");
+        }
+        let stale = Anomaly::from_code(Code::new("rtdb.test/any-text", Kind::Conflict(ConflictKind::WriterEpochStale)), "")
+            .with_context("database", "04040404040404040404040404040404".into())
+            .with_context("writer-epoch", 9.into())
+            .with_context("pool", "p".into())
+            .with_context("cell", "c".into());
+        assert_eq!(anomaly_refusal(&stale), Some(Reason::WriterEpochStale(WriterEpochStale {
+            current_scope: Some(ServingScope::placed(ScopeRef { database_id: bytes::Bytes::copy_from_slice(&database), writer_epoch: 9 }, "p", "c")),
+        })));
+        for text in [rtdb_value::error::ADAPTER_FENCED, "rtdb/name-taken", "rtdb/unknown-table", "rtdb/writer-quarantined"] {
+            let plain = Anomaly::from_code(Code::new(text, Kind::Conflict(ConflictKind::Conflict)), "");
+            assert_eq!(anomaly_refusal(&plain), None, "{text}: the code text selects nothing");
+        }
     }
 }

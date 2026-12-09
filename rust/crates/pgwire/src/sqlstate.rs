@@ -26,7 +26,6 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | IncorrectKind::InputOutOfOrder
             | IncorrectKind::InvalidEntityId
             | IncorrectKind::UnknownBasis
-            | IncorrectKind::NotErasable
             | IncorrectKind::InvalidPredicate
             | IncorrectKind::HoldConflict
             | IncorrectKind::OutOfWindow => SqlState("08P01"),
@@ -45,7 +44,6 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
                 | LimitKind::BatchSize
                 | LimitKind::KeySize
                 | LimitKind::RowCount
-                | LimitKind::CallerLabelBytes
                 | LimitKind::RowDeadlines,
             ) => SqlState("54000"),
         },
@@ -163,10 +161,10 @@ mod tests {
 
     #[test]
     fn decision_leaves_render_as_their_family_rendered_before_the_leaf() {
-        for leaf in [IncorrectKind::NotErasable, IncorrectKind::InvalidPredicate, IncorrectKind::HoldConflict, IncorrectKind::OutOfWindow] {
+        for leaf in [IncorrectKind::InvalidPredicate, IncorrectKind::HoldConflict, IncorrectKind::OutOfWindow] {
             assert_eq!(sqlstate(&Kind::Incorrect(leaf)), sqlstate(&Kind::Incorrect(IncorrectKind::Invalid)));
         }
-        for limit in [LimitKind::CallerLabelBytes, LimitKind::RowDeadlines] {
+        for limit in [LimitKind::RowDeadlines] {
             assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::LimitExceeded(limit))), SqlState("54000"));
         }
         for leaf in [NotFoundKind::KeyExpired, NotFoundKind::CutRetired, NotFoundKind::CutUnsealable, NotFoundKind::IncompleteHistory] {
