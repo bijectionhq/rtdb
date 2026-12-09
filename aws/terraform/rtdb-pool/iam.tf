@@ -1,5 +1,6 @@
-# The pool's task roles (OD-SP14, OD-SP10's split by privilege): `rtdb.<cell>.<pool>.node` and `.worker`. The role name
-# is the identity input: the issuance function maps it to the certificate's `{cell, pool}` (P6), and the cell's
+# The pool's task roles (OD-SP14, OD-SP10's split by privilege): `rtdb.<cell>.<pool>.node`, `.worker` and, when the pool
+# runs read followers, `.follower`. The role name is the identity input: the issuance function maps it to the
+# certificate's `{cell, pool}` and, for `.follower` alone, the follower role (P6, Pass M), and the cell's
 # registers bucket policy recognises every pool's node role by the pattern `rtdb.<cell>.*.node`.
 #
 # Each role carries the cell's storage grants for its process role (rtdb-cell grants.tf, passed in `cell.grants`),
@@ -40,8 +41,8 @@ resource "aws_iam_role_policy" "registers" {
   policy   = jsonencode({ Version = "2012-10-17", Statement = local.registers_policy[each.key] })
 }
 
-# The node's statements scoped to its own pool: its due signing keys in both key buckets, and its pool's retry
-# receipts. It reads every pool's reserved fork receipts, `retry/*/v3/`, a prefix whatever the pool count.
+# The node's statements scoped to its own pool: its due signing keys in both key buckets, its pool's session-state
+# key, which the first node of the pool stages (create-only) and every node opens, and its pool's retry receipts. It reads every pool's reserved fork receipts, `retry/*/v3/`, a prefix whatever the pool count.
 resource "aws_iam_role_policy" "node_pool" {
   name = "rtdb-node-pool"
   role = aws_iam_role.unit["node"].id
@@ -55,6 +56,19 @@ resource "aws_iam_role_policy" "node_pool" {
         Resource = [for home in var.cell.key_homes : "${home}/due-signing/v1/${local.cell}/${var.pool}/*"]
       },
       {
+        Sid      = "ReadPoolSessionStateKey"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = [for home in var.cell.key_homes : "${home}/session-state/v1/${local.cell}/${var.pool}/*"]
+      },
+      {
+        Sid       = "StagePoolSessionStateKey"
+        Effect    = "Allow"
+        Action    = "s3:PutObject"
+        Resource  = [for home in var.cell.key_homes : "${home}/session-state/v1/${local.cell}/${var.pool}/*"]
+        Condition = { StringEquals = { "s3:if-none-match" = "*" } }
+      },
+      {
         Sid      = "ReadReservedForkReceipts"
         Effect   = "Allow"
         Action   = "s3:GetObject"
@@ -66,6 +80,31 @@ resource "aws_iam_role_policy" "node_pool" {
         Action    = "s3:DeleteObject"
         Resource  = ["${var.cell.registers_arn}/retry/${var.pool}/v3/*"]
         Condition = { Null = { "s3:if-match" = "false" } }
+      },
+    ]
+  })
+}
+
+# The read follower's statements scoped to its own pool: it reads its pool's due signing keys and the session-state
+# key its pool's nodes staged, and creates neither.
+resource "aws_iam_role_policy" "follower_pool" {
+  count = length(local.followers)
+  name  = "rtdb-follower-pool"
+  role  = aws_iam_role.unit["follower"].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "ReadPoolDueSigningKeys"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = [for home in var.cell.key_homes : "${home}/due-signing/v1/${local.cell}/${var.pool}/*"]
+      },
+      {
+        Sid      = "ReadPoolSessionStateKey"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = [for home in var.cell.key_homes : "${home}/session-state/v1/${local.cell}/${var.pool}/*"]
       },
     ]
   })

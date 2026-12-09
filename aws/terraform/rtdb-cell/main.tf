@@ -30,7 +30,7 @@ locals {
   flight      = var.ingress.flight
   domain      = var.storage.domain
   data_root   = var.storage.prefix == null || var.storage.prefix == "" ? "data/${local.domain}" : "${trimsuffix(var.storage.prefix, "/")}/data/${local.domain}"
-  role_kinds  = toset(["node", "worker", "ingress", "control"])
+  role_kinds  = toset(["node", "worker", "follower", "ingress", "control"])
   # Every pool's node task role, `rtdb.<cell>.<pool>.node`; pool names hold no dot, so nothing else matches.
   node_pattern = "arn:${local.partition}:iam::${local.account}:role/rtdb.${var.cell}.*.node"
   task_trust = jsonencode({

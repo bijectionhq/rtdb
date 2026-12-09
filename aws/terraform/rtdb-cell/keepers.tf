@@ -19,7 +19,7 @@ module "keepers" {
   ami_id                     = var.keepers.ami_id
   image_repository_name      = var.keepers.image_repository_name
   image_digest               = var.keepers.image_digest
-  client_security_group_ids  = [aws_security_group.role["node"].id]
+  client_security_group_ids  = [aws_security_group.role["node"].id, aws_security_group.role["follower"].id]
   metrics_security_group_ids = var.keepers.metrics_security_group_ids
   registers_bucket_name      = aws_s3_bucket.registers.bucket
   pki = {

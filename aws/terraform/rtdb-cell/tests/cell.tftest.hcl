@@ -337,3 +337,36 @@ run "the_assignment_root_must_be_a_signing_key" {
   }
   expect_failures = [data.aws_kms_public_key.assignment]
 }
+
+run "a_read_follower_is_granted_the_nodes_reads_and_no_write" {
+  command = apply
+  assert {
+    condition = alltrue([for statement in jsondecode(output.pool_contract.grants.follower) :
+      statement.Effect == "Deny" || !anytrue([for action in flatten([statement.Action]) :
+        contains(["s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion", "kms:Encrypt", "kms:GenerateDataKey"], action)
+      ])
+    ])
+    error_message = "A read follower is allowed no write, delete or wrap in the data or key buckets."
+  }
+  assert {
+    condition = anytrue([for statement in jsondecode(output.pool_contract.grants.follower) :
+      statement.Sid == "FollowersNeverWrite" && statement.Effect == "Deny"
+    ])
+    error_message = "A read follower's writes and deletes are denied whatever else grants them."
+  }
+  assert {
+    condition = (
+      [for statement in jsondecode(output.pool_contract.grants.follower) : statement.Resource if statement.Sid == "KeyObjectsRead"] ==
+      [for statement in jsondecode(output.pool_contract.grants.node) : statement.Resource if statement.Sid == "KeyObjectsRead"]
+    )
+    error_message = "A read follower reads the key objects a node reads, segment keys included."
+  }
+  assert {
+    condition = (
+      output.pool_contract.security_groups.follower == aws_security_group.role["follower"].id &&
+      output.pool_contract.execution_roles.follower == aws_iam_role.execution["follower"].arn &&
+      aws_vpc_security_group_ingress_rule.follower.referenced_security_group_id == aws_security_group.role["node"].id
+    )
+    error_message = "A pool's followers share the cell's follower security group and execution role, and only nodes reach their peer listener."
+  }
+}

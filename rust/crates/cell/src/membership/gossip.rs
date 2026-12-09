@@ -225,7 +225,7 @@ mod tests {
         let wall = rtdb_effects::system::wall();
         let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let pool = Pool::new("pool");
-        let subject = NodeSubject { node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), scope: PoolAddress::new("cell", pool.as_str()).unwrap() };
+        let subject = NodeSubject { node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), scope: PoolAddress::new("cell", pool.as_str()).unwrap(), role: rtdb_identity::PoolRole::Member };
         let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let now = wall.now().as_millis().max(0);

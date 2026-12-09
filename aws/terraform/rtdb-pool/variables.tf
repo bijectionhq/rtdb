@@ -8,8 +8,8 @@ variable "cell" {
     cluster_arn               = string
     cluster_name              = string
     subnet_ids                = list(string)
-    security_groups           = object({ node = string, worker = string })
-    execution_roles           = object({ node = string, worker = string })
+    security_groups           = object({ node = string, worker = string, follower = string })
+    execution_roles           = object({ node = string, worker = string, follower = string })
     registers_arn             = string
     node_roles                = string
     domain                    = string
@@ -19,7 +19,7 @@ variable "cell" {
     launcher                  = string
     domain_storage            = string
     node_configuration_secret = optional(string)
-    grants                    = object({ node = string, worker = string, node_disposal = string })
+    grants                    = object({ node = string, worker = string, follower = string, node_disposal = string })
     client_hostname           = string
   })
 }
@@ -36,8 +36,8 @@ variable "pool" {
     error_message = "Name the pool with lowercase letters, digits or hyphens; control and keepers are reserved."
   }
   validation {
-    condition     = length("rtdb.${var.cell.cell}.${var.pool}.worker") <= 64
-    error_message = "Shorten the pool name so that rtdb.<cell>.<pool>.worker fits an IAM role name (64 characters)."
+    condition     = length("rtdb.${var.cell.cell}.${var.pool}.follower") <= 64
+    error_message = "Shorten the pool name so that rtdb.<cell>.<pool>.follower fits an IAM role name (64 characters)."
   }
 }
 
@@ -104,6 +104,24 @@ variable "worker" {
   validation {
     condition     = var.worker.min >= 1 && var.worker.max >= var.worker.min && floor(var.worker.min) == var.worker.min && floor(var.worker.max) == var.worker.max
     error_message = "Run at least one worker, with max >= min."
+  }
+}
+
+variable "follower" {
+  description = <<-EOT
+    The pool's read followers: how many run, at a fixed count, and their task size. None by default, and leave it so:
+    a follower answers a head read at its own head, which may be stale, until fd-linear bounds it (README).
+  EOT
+  type = object({
+    count  = optional(number, 0)
+    cpu    = optional(number, 1024)
+    memory = optional(number, 4096)
+  })
+  default  = {}
+  nullable = false
+  validation {
+    condition     = var.follower.count >= 0 && floor(var.follower.count) == var.follower.count
+    error_message = "Give a whole, non-negative follower count."
   }
 }
 

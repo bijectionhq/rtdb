@@ -111,6 +111,40 @@ async fn a_worker_assembled_over_memory_media_serves_with_shared_keys_and_drains
 }
 
 #[tokio::test]
+async fn a_follower_certificate_runs_only_a_follower() {
+    let media = media();
+    let Providers::Follower(follower) = media.follower_providers("pool-a").await.unwrap() else { panic!("expected follower") };
+    assert_eq!(follower.identity.role(), rtdb_identity::PoolRole::Follower);
+    let Providers::Node(node) = media.providers("pool-a").await.unwrap() else { panic!("expected node") };
+    assert_eq!(node.identity.role(), rtdb_identity::PoolRole::Member);
+    let as_worker = Providers::Worker(WorkerProviders {
+        effects: follower.effects,
+        identity: follower.identity,
+        certification: follower.certification,
+        registers: follower.registers,
+        storage: follower.storage,
+        network: follower.network,
+        observers: follower.observers,
+    });
+    let configuration = minimal_configuration();
+    let memory = configuration.execution_memory(256 << 20).unwrap();
+    let spec = ProcessSpec {
+        role: Role::Worker(WorkerSections {
+            configuration,
+            memory,
+            listen: "127.0.0.1:0".parse().unwrap(),
+            advertise_host: None,
+            zone: "local".into(),
+            peer_cache: None,
+            member_ttl: Duration::from_secs(15),
+        }),
+    };
+    let refused = assemble(spec, as_worker).await.err().unwrap();
+    assert_eq!(refused.code, crate::errors::CERTIFICATE_ROLE.name);
+    assert_eq!(refused.category(), AnomalyCategory::Forbidden);
+}
+
+#[tokio::test]
 async fn a_worker_refuses_retiring_key_providers() {
     let media = media();
     let Providers::Node(node) = media.providers("pool-a").await.unwrap() else { panic!("expected node") };

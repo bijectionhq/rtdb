@@ -87,7 +87,7 @@ impl Mover {
     }
 
     /// The peer relay to a follower the pool places `db_id`'s reads on, best placed first: a live, undrained follower
-    /// of this pool that accepts the relay. `None` when the pool's view names no follower or none accepts; this node
+    /// of this pool, certified as a follower, that accepts the relay. `None` when the pool's view names no follower or none accepts; this node
     /// then serves the read from its own followed handle.
     pub async fn read_follower(
         &self, db_id: DatabaseId, proof: rtdb_crypto::ConnectionProof, remote: Option<SocketAddr>,
@@ -99,7 +99,9 @@ impl Mover {
             let follower = candidate.key.node.as_str();
             match self.followers.request(candidate.record.addr(), &Request::Adapter { proof, client_addr: remote }).await {
                 Ok((Answer::AdapterReady, stream, peer))
-                    if peer.scope.same_pool(&self.followers.identity().scope()) && peer.node.to_string() == follower =>
+                    if peer.scope.same_pool(&self.followers.identity().scope())
+                        && peer.role == rtdb_identity::PoolRole::Follower
+                        && peer.node.to_string() == follower =>
                 {
                     return Some(Box::new(stream));
                 }

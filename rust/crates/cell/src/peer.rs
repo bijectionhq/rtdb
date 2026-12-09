@@ -156,8 +156,12 @@ impl Answer {
 
 /// Which pools may send which requests to a process of scope `own`, both of one cell. Operator tooling runs under a
 /// certificate of the cell's control pool, as the control process does. A takeover or handoff seal needs a peer of
-/// the receiver's own pool, which the receiver also finds in its pool's member registers (`relay`).
+/// the receiver's own pool, which the receiver also finds in its pool's member registers (`relay`). A read follower
+/// only answers relayed reads, so a peer certified as one sends no request.
 pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
+    if peer.role == rtdb_identity::PoolRole::Follower {
+        return false;
+    }
     match request {
         Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Adapter { .. } => !own.is_control() && peer.scope.same_pool(own),
         Request::DisposeRegisters { .. } => own.is_control() && data_pool(peer.scope.pool()).is_ok(),
@@ -420,6 +424,7 @@ mod tests {
         Certified {
             node: NodeId::new(uuid::Uuid::from_u128(1)).unwrap(),
             scope: PoolAddress::new("cell-a", pool).unwrap(),
+            role: rtdb_identity::PoolRole::Member,
             not_after: std::time::SystemTime::UNIX_EPOCH,
             key: [0; 32],
         }
@@ -434,6 +439,18 @@ mod tests {
         assert!(!admits_operator_http2(&control, &node));
         assert!(!admits_operator_http2(&control, &foreign));
         assert!(!admits_operator_http2(&node, &control));
+    }
+
+    #[test]
+    fn a_peer_certified_as_a_read_follower_sends_no_request() {
+        let own = PoolAddress::new("cell-a", "pool-a").unwrap();
+        let follower = Certified { role: rtdb_identity::PoolRole::Follower, ..certified("pool-a") };
+        let takeover = Request::Takeover { db_id: DatabaseId::from_log_number(7) };
+        assert!(admits(&own, &certified("pool-a"), &takeover));
+        assert!(!admits(&own, &follower, &takeover));
+        let seal = Request::SealHandoff { db_id: DatabaseId::from_log_number(7), handed: 3, last_writer: [0; 32] };
+        assert!(!admits(&own, &follower, &seal));
+        assert!(!admits(&own, &follower, &Request::RootsRotated { version: 1 }));
     }
 
     #[test]

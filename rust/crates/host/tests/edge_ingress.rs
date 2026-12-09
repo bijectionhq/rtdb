@@ -162,6 +162,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     let peer = Certified {
         node: CertifiedNode::new(uuid::Uuid::from_u128(2)).unwrap(),
         scope: PoolAddress::new("c", "pool-a").unwrap(),
+        role: rtdb_identity::PoolRole::Member,
         not_after: std::time::SystemTime::now() + Duration::from_secs(60),
         key: key(2),
     };

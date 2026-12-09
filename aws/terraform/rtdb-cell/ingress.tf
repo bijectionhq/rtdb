@@ -63,6 +63,15 @@ resource "aws_vpc_security_group_ingress_rule" "client" {
   to_port                      = local.client_port
 }
 
+# A read follower's peer listener: its pool's nodes relay reads to it, and nothing else reaches it.
+resource "aws_vpc_security_group_ingress_rule" "follower" {
+  security_group_id            = aws_security_group.role["follower"].id
+  referenced_security_group_id = aws_security_group.role["node"].id
+  ip_protocol                  = "tcp"
+  from_port                    = local.peer_port
+  to_port                      = local.peer_port
+}
+
 # The worker's jobs listener: nodes only (OD-SP14).
 resource "aws_vpc_security_group_ingress_rule" "jobs" {
   security_group_id            = aws_security_group.role["worker"].id

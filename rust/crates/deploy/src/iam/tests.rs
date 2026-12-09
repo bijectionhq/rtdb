@@ -185,7 +185,7 @@ fn every_section_is_rendered_in_exactly_one_root() {
         names
     };
     assert_eq!(names(Root::Cell), ["bucket", "control", "control_break_glass", "ingress"]);
-    assert_eq!(names(Root::Pool), ["node", "worker"]);
+    assert_eq!(names(Root::Pool), ["follower", "node", "worker"]);
     for principal in Principal::ALL {
         assert_eq!(Root::parse(Root::of(principal).as_str()), Some(Root::of(principal)));
     }
@@ -200,7 +200,7 @@ fn a_cell_wide_grant_over_every_pool_covers_a_pool_added_later() {
 
 #[test]
 fn a_pool_root_writes_only_its_own_pool() {
-    for name in ["node", "worker"] {
+    for name in ["node", "worker", "follower"] {
         for statement in section(Some("p1"), name) {
             let writes = strings(&statement["Action"]).iter().any(|action| matches!(action.as_str(), "s3:PutObject" | "s3:DeleteObject"));
             for resource in strings(&statement["Resource"]) {
@@ -222,4 +222,27 @@ fn each_roots_terraform_template_is_its_rendered_policy() {
             "regenerate with `rtdb iam-policy {} > {}/registers-policy.json.tftpl`", root.as_str(), root.module(),
         );
     }
+}
+
+#[test]
+fn a_follower_reads_what_a_node_reads_and_writes_only_its_own_member_record() {
+    let follower = section(Some("p1"), "follower");
+    let node = section(Some("p1"), "node");
+    let reads = |statements: &[Value]| {
+        let mut reads = statements.iter()
+            .filter(|statement| strings(&statement["Action"]).iter().any(|action| action == "s3:GetObject"))
+            .flat_map(|statement| strings(&statement["Resource"]))
+            .collect::<Vec<_>>();
+        reads.sort();
+        reads
+    };
+    assert_eq!(reads(&follower), reads(&node));
+    for statement in &follower {
+        let writes = strings(&statement["Action"]).into_iter().filter(|action| matches!(action.as_str(), "s3:PutObject" | "s3:DeleteObject")).count();
+        if writes > 0 {
+            assert_eq!(statement["Sid"], "FollowerPoolSelfWrite", "{statement}");
+            assert_eq!(strings(&statement["Resource"]), [format!("{REGISTERS}/rtdb/pool/p1/self/*/${{aws:PrincipalTag/rtdb_node}}")]);
+        }
+    }
+    assert_eq!(strings(&statement(&follower, "FollowerKeeperHeadsAndHints")["Action"]), ["s3:GetObject"]);
 }

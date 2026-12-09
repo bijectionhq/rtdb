@@ -1,7 +1,7 @@
 use std::time::SystemTime;
 
 use base64::Engine;
-use rtdb_identity::{CONTROL_POOL, Certificate, NodeSubject, PoolAddress,
+use rtdb_identity::{CONTROL_POOL, Certificate, NodeSubject, PoolAddress, PoolRole,
     issuance::{CertificateAuthority, Issuance, PlatformAttestation}};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, names::NodeId};
 use uuid::Uuid;
@@ -38,19 +38,24 @@ impl PlatformAttestation for AwsAttestation {
             .split_once('/')
             .ok_or_else(|| forbidden("Malformed caller ARN"))?;
         let parts: Vec<&str> = role_name.split('.').collect();
-        let (cell, pool) = match parts.as_slice() {
-            ["rtdb", cell, "control"] => (*cell, CONTROL_POOL),
-            ["rtdb", cell, pool, "node" | "worker"] if *pool != CONTROL_POOL && Some(*pool) != self.reserved_pool => (*cell, *pool),
+        let (cell, pool, role) = match parts.as_slice() {
+            ["rtdb", cell, "control"] => (*cell, CONTROL_POOL, PoolRole::Member),
+            ["rtdb", cell, pool, kind @ ("node" | "worker" | "follower")]
+                if *pool != CONTROL_POOL && Some(*pool) != self.reserved_pool =>
+            {
+                (*cell, *pool, if *kind == "follower" { PoolRole::Follower } else { PoolRole::Member })
+            }
             _ => return Err(forbidden("The caller's role is not an RTDB task role")),
         };
         if cell != self.cell {
             return Err(forbidden("The caller's role belongs to another cell"));
         }
         let scope = PoolAddress::new(cell, pool).map_err(|_| forbidden("The caller's role names an invalid cell or pool"))?;
-        Ok(NodeSubject {
-            node: NodeId::new(task_node(session)?)?,
-            scope,
-        })
+        let node = NodeId::new(task_node(session)?)?;
+        match role {
+            PoolRole::Member => Ok(NodeSubject::member(node, scope)),
+            PoolRole::Follower => NodeSubject::follower(node, scope),
+        }
     }
 
 }
@@ -190,13 +195,18 @@ mod tests {
     }
 
     #[test]
-    fn no_issued_certificate_has_a_role() {
+    fn only_a_follower_task_role_is_issued_a_certificate_naming_a_role() {
         let issuance = AwsAttestation::new("111122223333", "cell-a", Some("keepers"));
         for role in ["rtdb.cell-a.pool-1.node", "rtdb.cell-a.pool-2.worker", "rtdb.cell-a.control"] {
             let subject = issuance.subject(&caller(role)).unwrap();
+            assert_eq!(subject.role, PoolRole::Member, "{role}");
             let uris = rtdb_identity::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::rtdb(), &subject);
             assert!(uris.iter().all(|uri| !uri.starts_with("urn:rtdb:role:")), "{role}");
         }
+        let follower = issuance.subject(&caller("rtdb.cell-a.pool-1.follower")).unwrap();
+        assert_eq!((follower.role, follower.scope), (PoolRole::Follower, PoolAddress::new("cell-a", "pool-1").unwrap()));
+        let uris = rtdb_identity::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::rtdb(), &follower);
+        assert!(uris.contains(&"urn:rtdb:role:follower".to_owned()));
     }
 
     #[test]
@@ -211,6 +221,10 @@ mod tests {
             "rtdb.cell-a.control.node",
             "rtdb.cell-a.keepers.node",
             "rtdb.cell-a.keepers.worker",
+            "rtdb.cell-a.keepers.follower",
+            "rtdb.cell-a.control.follower",
+            "rtdb.cell-a.follower",
+            "rtdb.cell-b.pool-1.follower",
             "rtdb.cell-a.keepers",
             "rtdb.cell-a.keeper",
             "rtdb.cell-a.steward",

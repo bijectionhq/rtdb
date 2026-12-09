@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime};
 use logkeeper_contract::{CellId, NodeId as KeeperNodeId, PoolId};
 use rtdb_blob::{RegisterSpace, StorageRoot, memory::MemoryBlobStore};
 use rtdb_effects::Effects;
-use rtdb_identity::{CONTROL_POOL, ClientDomain, NodeIdentity, NodeSubject, PoolAddress, Policy, Renewal};
+use rtdb_identity::{CONTROL_POOL, ClientDomain, NodeIdentity, NodeSubject, PoolAddress, PoolRole, Policy, Renewal};
 use rtdb_identity::local::LocalAuthority;
 use rtdb_keys::memory::LocalKeyService;
 use rtdb_log::CellLimits;
@@ -112,13 +112,15 @@ impl MemoryMedia {
         self.authority.root()
     }
 
-    /// Issues and spawns renewal for a fresh node identity in `pool`.
-    async fn issue_identity(&self, pool: &str) -> Result<(NodeIdentity, Certification)> {
+    /// Issues and spawns renewal for a fresh identity in `pool`: a member's, or a read follower's.
+    async fn issue_identity(&self, pool: &str, role: PoolRole) -> Result<(NodeIdentity, Certification)> {
         let mut node = [0; 16];
         self.effects.entropy().fill_bytes(&mut node)?;
-        let subject = NodeSubject {
-            node: rtdb_value::names::NodeId::new(uuid::Builder::from_random_bytes(node).into_uuid())?,
-            scope: PoolAddress::new(MEMORY_CELL, pool)?,
+        let node = rtdb_value::names::NodeId::new(uuid::Builder::from_random_bytes(node).into_uuid())?;
+        let scope = PoolAddress::new(MEMORY_CELL, pool)?;
+        let subject = match role {
+            PoolRole::Member => NodeSubject::member(node, scope),
+            PoolRole::Follower => NodeSubject::follower(node, scope)?,
         };
         let wall = Arc::clone(self.effects.wall());
         let now = wall.now().to_system_time().unwrap_or(SystemTime::UNIX_EPOCH);
@@ -133,7 +135,7 @@ impl MemoryMedia {
     /// shared registers, a keeper boundary presenting that identity's key, and the shared storage domain, whose key
     /// service the node opens with its own retirement.
     pub async fn providers(&self, pool: &str) -> Result<Providers> {
-        let (identity, certification) = self.issue_identity(pool).await?;
+        let (identity, certification) = self.issue_identity(pool, PoolRole::Member).await?;
         let keeper_pool = PoolId::new(pool).ok_or_else(|| Anomaly::from_code(crate::errors::MEMORY_POOL_NAME, format!("{pool} is not a pool name")))?;
         let log = self.ports.boundary(identity.key().digest(), KeeperNodeId(identity.node().as_uuid().as_u128()), keeper_pool);
         let scope = identity.scope();
@@ -168,7 +170,7 @@ impl MemoryMedia {
     /// The port handles of one compaction worker of `pool`: a fresh worker identity, the shared registers, and the
     /// shared storage domain with a shared key service (no retirement).
     pub async fn worker_providers(&self, pool: &str) -> Result<Providers> {
-        let (identity, certification) = self.issue_identity(pool).await?;
+        let (identity, certification) = self.issue_identity(pool, PoolRole::Member).await?;
         let scope = identity.scope();
         let root = StorageRoot::parse(&format!("data/{MEMORY_DOMAIN}"))?;
         let (opened, _retirement) = self.objects.open_with_retirement(&root)?;
@@ -189,10 +191,11 @@ impl MemoryMedia {
         }))
     }
 
-    /// The port handles of one read follower of `pool`: a fresh identity, the shared registers, a keeper boundary
-    /// presenting that identity's key, and the shared storage domain with a shared key service (no retirement).
+    /// The port handles of one read follower of `pool`: a fresh identity certified as a follower, the shared registers,
+    /// a keeper boundary presenting that identity's key, and the shared storage domain with a shared key service (no
+    /// retirement).
     pub async fn follower_providers(&self, pool: &str) -> Result<Providers> {
-        let (identity, certification) = self.issue_identity(pool).await?;
+        let (identity, certification) = self.issue_identity(pool, PoolRole::Follower).await?;
         let keeper_pool = PoolId::new(pool).ok_or_else(|| Anomaly::from_code(crate::errors::MEMORY_POOL_NAME, format!("{pool} is not a pool name")))?;
         let log = self.ports.boundary(identity.key().digest(), KeeperNodeId(identity.node().as_uuid().as_u128()), keeper_pool);
         let scope = identity.scope();
@@ -234,7 +237,7 @@ impl MemoryMedia {
 
     /// The port handles of a control process: a fresh control-pool identity and the shared registers.
     pub async fn control_providers(&self) -> Result<Providers> {
-        let (identity, certification) = self.issue_identity(CONTROL_POOL).await?;
+        let (identity, certification) = self.issue_identity(CONTROL_POOL, PoolRole::Member).await?;
         Ok(Providers::Control(ControlProviders {
             effects: self.effects.clone(),
             identity,

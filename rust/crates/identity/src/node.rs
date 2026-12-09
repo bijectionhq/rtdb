@@ -133,6 +133,11 @@ impl NodeIdentity {
         self.inner.current.read().certified.scope.clone()
     }
 
+    /// Whether this process is a member of its pool or a read follower, as its certificate names it.
+    pub fn role(&self) -> crate::PoolRole {
+        self.inner.current.read().certified.role
+    }
+
     pub fn not_before(&self) -> SystemTime {
         self.inner.current.read().not_before
     }
@@ -313,7 +318,8 @@ mod policy_tests {
         let other_pool = PoolAddress::new("cell", "other").unwrap();
         let other_cell = PoolAddress::new("other", "data").unwrap();
         let make_peer = |scope| Certified {
-            scope, key: [0; 32], node: NodeId::new(uuid::Uuid::from_u128(1)).unwrap(), not_after: SystemTime::UNIX_EPOCH,
+            scope, key: [0; 32], node: NodeId::new(uuid::Uuid::from_u128(1)).unwrap(), role: crate::PoolRole::Member,
+            not_after: SystemTime::UNIX_EPOCH,
         };
         let cell = PeerPolicy::Cell(pool.cell.clone());
         assert!(cell.admits(&make_peer(other_pool.clone())));

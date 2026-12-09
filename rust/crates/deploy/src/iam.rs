@@ -28,18 +28,21 @@ mod tests;
 pub enum Principal {
     Node,
     Worker,
+    /// A read follower: it reads what a node reads and writes only its own member record.
+    Follower,
     Ingress,
     Control,
 }
 
 impl Principal {
-    pub const ALL: [Self; 4] = [Self::Node, Self::Worker, Self::Ingress, Self::Control];
+    pub const ALL: [Self; 5] = [Self::Node, Self::Worker, Self::Follower, Self::Ingress, Self::Control];
 
     /// The role name the deployment's process units carry.
     pub const fn role(self) -> &'static str {
         match self {
             Self::Node => "node",
             Self::Worker => "worker",
+            Self::Follower => "follower",
             Self::Ingress => "ingress",
             Self::Control => "control",
         }
@@ -49,6 +52,7 @@ impl Principal {
         match self {
             Self::Node => "Node",
             Self::Worker => "Worker",
+            Self::Follower => "Follower",
             Self::Ingress => "Ingress",
             Self::Control => "Control",
         }
@@ -132,13 +136,15 @@ pub const fn grant(principal: Principal, class: GrantClass) -> Grant {
     use Principal::*;
     use Reach::*;
     match (principal, class) {
-        (Node | Worker, SelfOwned) => Grant::write(OwnPool, Write::OwnKey, OwnPool),
+        (Node | Worker | Follower, SelfOwned) => Grant::write(OwnPool, Write::OwnKey, OwnPool),
         (Node, PoolCreateOnly) => Grant::write(EveryPool, Write::CreateOnly, OwnPool),
         (Node, PoolMutable) => Grant::write(EveryPool, Write::Conditional, OwnPool),
         (Node, CellCreateOnly) => Grant::write(Scope, Write::CreateOnly, Scope),
         (Node, CellMutable | DomainMutable) => Grant::write(Scope, Write::Conditional, Scope),
         (Node, CellAdmin) => Grant::read(Scope),
         (Worker, PoolCreateOnly | PoolMutable | CellCreateOnly | CellMutable | CellAdmin | DomainMutable) => Grant::NONE,
+        (Follower, PoolCreateOnly | PoolMutable) => Grant::read(EveryPool),
+        (Follower, CellCreateOnly | CellMutable | CellAdmin | DomainMutable) => Grant::read(Scope),
         (Ingress, SelfOwned) => Grant::read(EveryPool),
         (Ingress, CellCreateOnly | CellAdmin) => Grant::read(Scope),
         (Ingress, PoolCreateOnly | PoolMutable | CellMutable | DomainMutable) => Grant::NONE,
@@ -249,13 +255,19 @@ pub fn role_statements(principal: Principal) -> Vec<Statement> {
             ));
         }
     }
-    if principal == Principal::Node {
+    // A node writes Logkeeper's heads and hints; a follower only reads them.
+    let keeper_actions = match principal {
+        Principal::Node => Some(vec!["s3:GetObject", "s3:PutObject"]),
+        Principal::Follower => Some(vec!["s3:GetObject"]),
+        Principal::Worker | Principal::Ingress | Principal::Control => None,
+    };
+    if let Some(actions) = keeper_actions {
         statements.push(Statement::allow(
-            "NodeKeeperHeadsAndHints".into(), vec!["s3:GetObject", "s3:PutObject"], vec![Resource::Heads(Reach::EveryPool), Resource::Hints], None,
+            format!("{}KeeperHeadsAndHints", principal.sid()), actions, vec![Resource::Heads(Reach::EveryPool), Resource::Hints], None,
         ));
         let every = |kind, reach| Resource::Scoped { kind, reach, tail: "*".into() };
         statements.push(Statement::allow(
-            "NodeBucketList".into(), vec!["s3:ListBucket"], vec![Resource::Bucket],
+            format!("{}BucketList", principal.sid()), vec!["s3:ListBucket"], vec![Resource::Bucket],
             Some(Condition::Prefixes(vec![
                 every(ScopeKind::Pool, Reach::OwnPool), every(ScopeKind::Cell, Reach::Scope), every(ScopeKind::Domain, Reach::Scope), Resource::Hints,
             ])),
@@ -307,7 +319,7 @@ pub fn bucket_statements() -> Vec<Statement> {
 pub enum Root {
     /// The cell root, `aws/terraform/rtdb-cell`: the cell-wide roles and the bucket policy, over no pool.
     Cell,
-    /// A pool root, `aws/terraform/rtdb-pool`: that pool's node and worker roles, over that pool alone.
+    /// A pool root, `aws/terraform/rtdb-pool`: that pool's node, worker and follower roles, over that pool alone.
     Pool,
 }
 
@@ -329,7 +341,7 @@ impl Root {
     /// The root whose module renders `principal`'s statements.
     pub const fn of(principal: Principal) -> Self {
         match principal {
-            Principal::Node | Principal::Worker => Self::Pool,
+            Principal::Node | Principal::Worker | Principal::Follower => Self::Pool,
             Principal::Ingress | Principal::Control => Self::Cell,
         }
     }

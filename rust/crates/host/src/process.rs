@@ -412,6 +412,18 @@ pub(crate) async fn session_state_keyring(
     ))
 }
 
+/// A read follower's session-state keyring: the key its pool's nodes staged, opened and never minted, since a
+/// follower writes nothing to the key home. A follower that starts before any node of its pool fails to start and is
+/// restarted.
+pub(crate) async fn staged_session_state_keyring(
+    keys: &rtdb_unit_store::crypt::session_state::SessionStateKeys,
+) -> Result<rtdb_session::portable::SessionStateKeyring> {
+    let key = keys.open(SESSION_STATE_KEY).await.map_err(|error| Anomaly::from_code(crate::errors::KEY_HOME, format!("The pool's session-state key is not staged yet: {error}")))?;
+    Ok(rtdb_session::portable::SessionStateKeyring::new(
+        rtdb_session::portable::SessionStateKey::new(SESSION_STATE_KEY, *key.as_bytes()),
+    ))
+}
+
 async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHandle, HostDriver)> {
     // The storage domain is opened from the configuration as given, before the node's own adjustments below.
     let storage_configuration = settings.configuration.clone();

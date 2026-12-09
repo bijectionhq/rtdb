@@ -61,7 +61,7 @@ mod tests {
     }
 
     async fn identity(authority: &Arc<LocalAuthority>, cell: &str) -> NodeIdentity {
-        let subject = NodeSubject { node: NodeId::new(Uuid::new_v4()).unwrap(), scope: PoolAddress::new(cell, "pool").unwrap() };
+        let subject = NodeSubject { node: NodeId::new(Uuid::new_v4()).unwrap(), scope: PoolAddress::new(cell, "pool").unwrap(), role: rtdb_identity::PoolRole::Member };
         NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
     }
 

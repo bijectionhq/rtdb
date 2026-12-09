@@ -131,15 +131,45 @@ impl fmt::Display for ClientDomain {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result { self.0.fmt(formatter) }
 }
 
+/// What a certificate's holder is to its pool. A member holds, moves or compacts the pool's databases (a node or a
+/// worker, which no certificate tells apart); a read follower serves the reads its pool's nodes relay to it and writes
+/// nothing. The issuance function decides it from the caller's platform identity, so a process never takes it from
+/// its own configuration, and only a follower's certificate names it.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum PoolRole {
+    Member,
+    Follower,
+}
+
+/// The value a follower certificate's role URI carries.
+const FOLLOWER_ROLE: &str = "follower";
+
 /// The names a certificate carries.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NodeSubject {
     pub node: NodeId,
     pub scope: PoolAddress,
+    pub role: PoolRole,
+}
+
+impl NodeSubject {
+    /// A member of `scope`'s pool, or of the control pool.
+    pub fn member(node: NodeId, scope: PoolAddress) -> Self {
+        Self { node, scope, role: PoolRole::Member }
+    }
+
+    /// A read follower of `scope`'s data pool; the control pool has none.
+    pub fn follower(node: NodeId, scope: PoolAddress) -> Result<Self> {
+        if scope.is_control() {
+            return Err(invalid("The control pool has no read follower"));
+        }
+        Ok(Self { node, scope, role: PoolRole::Follower })
+    }
 }
 
 pub trait SubjectCodec: Send + Sync {
-    fn encode(&self, subject: &NodeSubject) -> [String; 3];
+    /// The certificate's URIs: node, cell and pool, and the role of a follower.
+    fn encode(&self, subject: &NodeSubject) -> Vec<String>;
     fn decode<'a>(&self, names: &mut dyn Iterator<Item = &'a str>) -> Result<NodeSubject>;
 }
 
@@ -158,17 +188,21 @@ impl UrnSubjectCodec {
 }
 
 impl SubjectCodec for UrnSubjectCodec {
-    fn encode(&self, subject: &NodeSubject) -> [String; 3] {
+    fn encode(&self, subject: &NodeSubject) -> Vec<String> {
         let prefix = self.prefix;
-        [
+        let mut names = vec![
             format!("{prefix}node:{}", subject.node.as_uuid().hyphenated()),
             format!("{prefix}cell:{}", subject.scope.cell),
             format!("{prefix}pool:{}", subject.scope.pool),
-        ]
+        ];
+        if subject.role == PoolRole::Follower {
+            names.push(format!("{prefix}role:{FOLLOWER_ROLE}"));
+        }
+        names
     }
 
     fn decode<'a>(&self, names: &mut dyn Iterator<Item = &'a str>) -> Result<NodeSubject> {
-        let (mut node, mut cell, mut pool) = (None, None, None);
+        let (mut node, mut cell, mut pool, mut role) = (None, None, None, None);
         for name in names {
             let Some(name) = name.strip_prefix(self.prefix) else { continue; };
             let repeated = if let Some(value) = name.strip_prefix("node:") {
@@ -182,6 +216,11 @@ impl SubjectCodec for UrnSubjectCodec {
                 cell.replace(value).is_some()
             } else if let Some(value) = name.strip_prefix("pool:") {
                 pool.replace(value).is_some()
+            } else if let Some(value) = name.strip_prefix("role:") {
+                if value != FOLLOWER_ROLE {
+                    return Err(invalid("The certificate names a role other than follower"));
+                }
+                role.replace(PoolRole::Follower).is_some()
             } else {
                 return Err(invalid("The certificate carries an unknown subject URI"));
             };
@@ -190,7 +229,13 @@ impl SubjectCodec for UrnSubjectCodec {
             }
         }
         match (node, cell, pool) {
-            (Some(node), Some(cell), Some(pool)) => Ok(NodeSubject { node, scope: PoolAddress::new(cell, pool)? }),
+            (Some(node), Some(cell), Some(pool)) => {
+                let scope = PoolAddress::new(cell, pool)?;
+                match role {
+                    None => Ok(NodeSubject::member(node, scope)),
+                    Some(_) => NodeSubject::follower(node, scope),
+                }
+            }
             _ => Err(invalid("The certificate lacks a node, cell or pool URI")),
         }
     }
@@ -201,6 +246,8 @@ impl SubjectCodec for UrnSubjectCodec {
 pub struct Certified {
     pub node: NodeId,
     pub scope: PoolAddress,
+    /// Whether the peer is a member of its pool or a read follower, as its certificate names it.
+    pub role: PoolRole,
     pub not_after: SystemTime,
     /// The peer's key digest: the identity key keepers record.
     pub key: KeyDigest,
@@ -211,6 +258,7 @@ impl Certified {
         NodeSubject {
             node: self.node,
             scope: self.scope.clone(),
+            role: self.role,
         }
     }
 }
@@ -224,7 +272,33 @@ mod tests {
     use super::*;
 
     fn subject(pool: &str) -> NodeSubject {
-        NodeSubject { node: NodeId::new(Uuid::from_u128(1)).unwrap(), scope: PoolAddress::new("cell-a", pool).unwrap() }
+        NodeSubject::member(NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::new("cell-a", pool).unwrap())
+    }
+
+    #[test]
+    fn only_a_follower_certificate_names_its_role_and_only_as_follower() {
+        let codec = UrnSubjectCodec::rtdb();
+        let member = subject("pool-a");
+        assert!(codec.encode(&member).iter().all(|uri| !uri.starts_with("urn:rtdb:role:")));
+        let follower = NodeSubject::follower(member.node, member.scope.clone()).unwrap();
+        let uris = codec.encode(&follower);
+        assert_eq!(uris.iter().filter(|uri| *uri == "urn:rtdb:role:follower").count(), 1);
+        assert_eq!(codec.decode(&mut uris.iter().map(String::as_str)).unwrap(), follower);
+
+        for other in ["urn:rtdb:role:worker", "urn:rtdb:role:node", "urn:rtdb:role:"] {
+            let mut named = codec.encode(&member);
+            named.push(other.into());
+            assert!(codec.decode(&mut named.iter().map(String::as_str)).is_err(), "{other}");
+        }
+        let mut twice = uris.clone();
+        twice.push("urn:rtdb:role:follower".into());
+        assert!(codec.decode(&mut twice.iter().map(String::as_str)).is_err());
+
+        let control = PoolAddress::control("cell-a").unwrap();
+        assert!(NodeSubject::follower(member.node, control.clone()).is_err());
+        let mut control_follower = codec.encode(&NodeSubject::member(member.node, control));
+        control_follower.push("urn:rtdb:role:follower".into());
+        assert!(codec.decode(&mut control_follower.iter().map(String::as_str)).is_err());
     }
 
     #[test]
@@ -237,7 +311,7 @@ mod tests {
         let another = UrnSubjectCodec::new("urn:other:");
         assert!(codec.decode(&mut another.encode(&subject).iter().map(String::as_str)).is_err());
 
-        let mut duplicate = uris.to_vec();
+        let mut duplicate = uris.clone();
         duplicate.push(uris[1].clone());
         assert!(codec.decode(&mut duplicate.iter().map(String::as_str)).is_err());
     }

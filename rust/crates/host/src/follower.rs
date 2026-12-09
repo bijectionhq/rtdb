@@ -1,7 +1,8 @@
 //! The read follower process (`rtdb run` with a `follower` process section): it serves the pool reads its pool's
 //! nodes relay to it (Bijection audit 7 S7). It writes, holds and moves no database.
 //!
-//! A follower advertises `MemberRole::Follower` in its pool's membership; a node places a database's reads on the
+//! A follower runs only under a certificate the issuance function issued to a read follower (`PoolRole::Follower`,
+//! checked at assembly), and advertises `MemberRole::Follower` in its pool's membership; a node places a database's reads on the
 //! pool's followers by rendezvous (`PoolView::followers`) and relays each read over the peer protocol's adapter
 //! exchange. The follower serves it from a followed handle (`rtdb_cell::pool_reads::PoolReads`): a replica folds the
 //! database's log through Logkeeper, and the read is answered at an admitted cut at or above its min cut, or refused
@@ -27,7 +28,7 @@ use tokio::net::TcpListener;
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::HostHandle;
 use crate::logkeeper_logs::LogkeeperLogs;
-use crate::process::{PoolFlight, PoolSeat, followed_attachment, follower_opener, session_state_keyring};
+use crate::process::{PoolFlight, PoolSeat, followed_attachment, follower_opener, staged_session_state_keyring};
 use crate::providers::FollowerProviders;
 use crate::spec::FollowerSections;
 use crate::{PlacedOptions, ServerDriver};
@@ -121,7 +122,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let adapter = Arc::new(FollowerAdapter { pool: pool.as_str().to_owned(), memory: Arc::clone(&memory), reads: OnceLock::new() });
     let pool_data = rtdb_data_api::PoolData { ingress: adapter.clone(), heads: Arc::clone(&heads), successor: None };
     let placed = PlacedOptions { pool_data: Some(pool_data), ..Default::default() };
-    let session_state = session_state_keyring(&session_state).await?;
+    let session_state = staged_session_state_keyring(&session_state).await?;
     let (server, server_driver) = Box::pin(ServerDriver::open_placed_application(
         configuration, allocation_limit_bytes, Arc::clone(&memory), placed, session_state, effects.clone(),
     )).await?;

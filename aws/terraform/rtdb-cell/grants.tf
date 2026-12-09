@@ -1,4 +1,4 @@
-# The storage grants of every pool's node and worker task roles (OD-SP14, OD-SP10's split by privilege), rendered
+# The storage grants of every pool's node, worker and read follower task roles (OD-SP14, OD-SP10's split by privilege), rendered
 # once by the cell and attached by each pool root to its own roles (output `pool_contract.grants`). Every statement
 # here names the cell's storage domain, never a pool, so a pool root adds no statement of its own beyond what is
 # scoped to its own pool (its due signing keys, its retry receipts, its registers).
@@ -57,6 +57,10 @@
 #             Workers read no Logkeeper log (no keeper hints or `--log`) and open no custody group: they read only
 #             lineage keys (and each lineage's `destroyed` marker), lineage KEKs, keyrings and token keys, and are denied
 #             `db/*/seg/*`, `kek/*` and `lineage/*/custody/*`.
+#   follower  a read follower (sc-follower-2): reads what a node reads to serve its pool's relayed reads, the domain's
+#             objects, the key home's lineage keys, keyrings, segment keys, KEKs and token keys, and unwraps them
+#             under the domain key. It writes, creates and deletes nothing in either bucket, and opens its pool's
+#             session-state key, which a node staged, without creating it.
 #   ingress   no domain storage and no keys.
 #   keeper    no keys and no key-home access (the Logkeeper module's role): keepers store ciphertext only.
 # Every process opens both buckets and may unwrap in either region, so every grant names both regions' buckets and
@@ -244,6 +248,31 @@ locals {
       local.key_describe,
       # Unwrap the birth pool's lineage KEK for the keyrings the worker opens or writes.
       { Sid = "LineageKekUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.domain_keys, Condition = local.key_context },
+    ], local.bucket_encryption)
+
+    # Read follower: the node's reads and nothing else. Every write and delete in the data and key buckets is denied,
+    # whatever else grants it; it unwraps keys but wraps none.
+    follower = concat([
+      local.issuance,
+      local.data_bucket,
+      local.data_list,
+      local.data_read,
+      {
+        Sid      = "FollowersNeverWrite"
+        Effect   = "Deny"
+        Action   = ["s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion", "s3:AbortMultipartUpload"]
+        Resource = concat(["${aws_s3_bucket.data.arn}/*"], [for bucket in local.key_buckets : "${bucket}/*"])
+      },
+      local.key_posture,
+      local.key_list,
+      {
+        Sid      = "KeyObjectsRead"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = concat(local.key_paths.lineage, local.key_paths.keyrings, local.key_paths.segments, local.key_paths.kek, local.key_paths.lineage_kek, local.key_paths.tokens)
+      },
+      local.key_describe,
+      { Sid = "DomainKeyUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.domain_keys, Condition = local.key_context },
     ], local.bucket_encryption)
 
     # The node's removals: disposal of dropped databases and the domain's collection, scoped to the domain's data

@@ -215,7 +215,24 @@ mod tests {
     use crate::{ClientDomain, IdentityPort, NodeIdentity, NodeSubject, PoolAddress, Policy, Renewal, UrnSubjectCodec};
 
     fn subject(pool: PoolAddress) -> NodeSubject {
-        NodeSubject { node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), scope: pool }
+        NodeSubject::member(rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), pool)
+    }
+
+    #[tokio::test]
+    async fn a_follower_identity_is_certified_as_a_follower_and_keeps_its_role_across_renewal() {
+        let authority = LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::rtdb()).unwrap();
+        let pool = PoolAddress::new("cell-a", "pool-a").unwrap();
+        let member = subject(pool.clone());
+        let follower = NodeSubject::follower(member.node, pool).unwrap();
+        let now = std::time::SystemTime::now();
+        let identity = NodeIdentity::obtain(&authority.caller(follower.clone()), authority.trust(), now).await.unwrap();
+        assert_eq!(identity.role(), crate::PoolRole::Follower);
+        assert_eq!(identity.certified().subject(), follower);
+        let renewed = authority.caller(follower).renew(identity.key()).await.unwrap();
+        identity.install(renewed, now).unwrap();
+        assert_eq!(identity.role(), crate::PoolRole::Follower);
+        let as_member = authority.caller(member).renew(identity.key()).await.unwrap();
+        assert!(identity.install(as_member, now).is_err(), "a renewal never changes a follower into a member");
     }
 
     fn serving(lifetime: Duration) -> Arc<LocalAuthority> {

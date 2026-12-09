@@ -6,13 +6,18 @@ const CODEC: UrnSubjectCodec = UrnSubjectCodec::new("urn:logkeeper:");
 
 pub struct LogkeeperSubjectCodec;
 
+/// A read follower's role name, which RTDB issues and keepers ignore (Logkeeper names no role): to a keeper a follower
+/// is an ordinary caller of its pool.
+const FOLLOWER_ROLE: &str = "urn:logkeeper:role:follower";
+
 impl SubjectCodec for LogkeeperSubjectCodec {
-    fn encode(&self, subject: &NodeSubject) -> [String; 3] {
+    fn encode(&self, subject: &NodeSubject) -> Vec<String> {
         CODEC.encode(subject)
     }
 
+    /// Logkeeper's retired role names are ignored; RTDB's follower role is read.
     fn decode<'a>(&self, names: &mut dyn Iterator<Item = &'a str>) -> Result<NodeSubject> {
-        CODEC.decode(&mut names.filter(|name| !name.starts_with("urn:logkeeper:role:")))
+        CODEC.decode(&mut names.filter(|name| *name == FOLLOWER_ROLE || !name.starts_with("urn:logkeeper:role:")))
     }
 }
 
@@ -25,11 +30,21 @@ mod tests {
 
     #[test]
     fn logkeeper_subjects_keep_the_transport_names_and_ignore_retired_role_names() {
-        let subject = NodeSubject { node: NodeId::new(Uuid::from_u128(1)).unwrap(), scope: PoolAddress::new("cell-a", "pool-a").unwrap() };
-        let mut names = LogkeeperSubjectCodec.encode(&subject).to_vec();
+        let subject = NodeSubject::member(NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::new("cell-a", "pool-a").unwrap());
+        let mut names = LogkeeperSubjectCodec.encode(&subject);
         assert!(names.iter().all(|name| name.starts_with("urn:logkeeper:")));
         names.extend(["urn:logkeeper:role:worker".into(), "urn:logkeeper:role:keeper".into()]);
         assert_eq!(LogkeeperSubjectCodec.decode(&mut names.iter().map(String::as_str)).unwrap(), subject);
         assert!(UrnSubjectCodec::rtdb().decode(&mut names.iter().map(String::as_str)).is_err());
+    }
+
+    #[test]
+    fn a_follower_is_named_in_the_logkeeper_namespace_and_read_back_as_one() {
+        let node = NodeId::new(Uuid::from_u128(1)).unwrap();
+        let follower = NodeSubject::follower(node, PoolAddress::new("cell-a", "pool-a").unwrap()).unwrap();
+        let mut names = LogkeeperSubjectCodec.encode(&follower);
+        assert!(names.contains(&FOLLOWER_ROLE.to_owned()));
+        names.push("urn:logkeeper:role:worker".into());
+        assert_eq!(LogkeeperSubjectCodec.decode(&mut names.iter().map(String::as_str)).unwrap(), follower);
     }
 }

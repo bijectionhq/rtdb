@@ -212,6 +212,8 @@ entity ReadFollowerPlacement {
     -- A node relays a client read that reached it directly to the best-ranked follower that accepts it, and serves the read itself when the pool has none or none accepts.
     -- A relayed read is never relayed again, and a follower accepts relayed reads only from its pool's current nodes.
     -- Writes and change feeds stay on the database's writer: a follower refuses them.
+    -- A follower's role is its certificate's: the issuance function certifies a follower task role as a follower, a process runs as a follower exactly when its certificate names it one, a node relays only to a peer certified as a follower, and a peer certified as a follower sends no peer request.
+    -- A follower's platform role reads what a node reads and writes nothing but its own member record.
     placed_on_drained_or_expired: Boolean
     relayed_twice: Boolean
     follower_wrote: Boolean

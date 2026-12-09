@@ -1,9 +1,9 @@
 //! P6 Identity: node certificates (SPEC §2 P6, OD-SP13).
 //!
 //! A channel's peer key belongs to the subject of an unexpired certificate
-//! under the regional root. The certificate names `{node, cell, pool}`: never
-//! a role and never a database. The control plane's certificates name the
-//! cell's [`CONTROL_POOL`]. The configured platform attestation port checks
+//! under the regional root. The certificate names `{node, cell, pool}` and,
+//! for a read follower only, its [`PoolRole`]; never a database. The control
+//! plane's certificates name the cell's [`CONTROL_POOL`]. The configured platform attestation port checks
 //! the caller and supplies the names for issuance. A process keeps one key for its life; renewal is
 //! a CSR over that same key.
 //!
@@ -36,5 +36,5 @@ pub use key::NodeKey;
 pub use node::{NodeIdentity, PeerPolicy};
 pub use port::IdentityPort;
 pub use renewal::{InstallHook, Policy, Renewal, Standing};
-pub use subject::{CONTROL_POOL, Certified, ClientDomain, NodePool, NodeSubject, PoolAddress, SubjectCodec, UrnSubjectCodec};
+pub use subject::{CONTROL_POOL, Certified, ClientDomain, NodePool, NodeSubject, PoolAddress, PoolRole, SubjectCodec, UrnSubjectCodec};
 pub use trust::{Trust, Usage};

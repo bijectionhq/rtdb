@@ -6,6 +6,7 @@ pub(crate) const ADAPTER_STARTING: Code = Code::new("rtdb.multi/adapter-starting
 pub(crate) const ATTACH_ROLE: Code = Code::new("rtdb.host/attach-role", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const AZURE_EXPORT: Code = Code::new("rtdb.metrics/azure-export", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const CELL: Code = Code::new("rtdb.multi/cell", Kind::Incorrect(IncorrectKind::Invalid));
+pub(crate) const CERTIFICATE_ROLE: Code = Code::new("rtdb.host/certificate-role", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub(crate) const CLOUDWATCH_EXPORT: Code = Code::new("rtdb.metrics/cloudwatch-export", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const CLOUDWATCH_NOT_COMPILED: Code = Code::new("rtdb.metrics/cloudwatch-not-compiled", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub(crate) const COMPONENT: Code = Code::new("rtdb.host/component", Kind::Fault(FaultKind::Internal));

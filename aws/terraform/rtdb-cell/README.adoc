@@ -43,13 +43,13 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 |===
 | Output | Meaning
 
-| `pool_contract` | The one input of every `rtdb-pool` root of this cell (its `cell` variable), passed unchanged: the ECS cluster, subnets, the node and worker security groups and execution roles, the registers bucket, the node role pattern, the storage domain and key homes, the deployment document, trust anchors and launcher, the `domainStorage` timings, the optional node engine secret, the node and worker storage grants, and the client hostname.
+| `pool_contract` | The one input of every `rtdb-pool` root of this cell (its `cell` variable), passed unchanged: the ECS cluster, subnets, the node, worker and follower security groups and execution roles, the registers bucket, the node role pattern, the storage domain and key homes, the deployment document, trust anchors and launcher, the `domainStorage` timings, the optional node engine secret, the node, worker and follower storage grants, and the client hostname.
 | `ingress_endpoint` | The client hostname, under which clients name pool `p` as `p.<host>`, and the pgwire and Flight ports.
 | `identity` | The issuance function's URL and ARN, the CA's ARN, its PEM certificate and chain, and `signing_algorithm`.
 | `registers` | The registers bucket and the control role.
 | `keepers` | The keepers' zones, security group, role and timings.
 | `storage` | The data bucket, both key buckets and both domain keys.
-| `security_groups` | The node, worker, ingress and control security groups; every pool shares the node and worker ones.
+| `security_groups` | The node, worker, follower, ingress and control security groups; every pool shares the node, worker and follower ones.
 | `ingress_task_role_arn` | The edge's task role.
 |===
 
@@ -58,10 +58,10 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 No cell-wide bucket policy, role policy or resource policy lists pools, because S3's 20 KB bucket policy limit and IAM's policy limits would cap the pool count.
 Pools are scoped structurally instead:
 
-* A pool's task roles are named `rtdb.<cell>.<pool>.node` and `.worker`; the registers bucket policy recognises every pool's node role by the ARN pattern `rtdb.<cell>.*.node` (pool names hold no dot).
+* A pool's task roles are named `rtdb.<cell>.<pool>.node`, `.worker` and `.follower`; the registers bucket policy recognises every pool's node role by the ARN pattern `rtdb.<cell>.*.node` (pool names hold no dot).
 * A cell-wide grant over every pool is the wildcard pool scope of the cell's own registers bucket: `rtdb/pool/*/…`, `head/*/*`, `retry/*/v3/*`, and `due-signing/v1/<cell>/*` in each key bucket.
-* The issuance function has no resource policy naming its callers: it is in the cell's account, where each caller's identity policy admits a function URL call, and it maps only `rtdb.<cell>.<pool>.node`, `.worker` and `rtdb.<cell>.control` to a certificate.
-* Security group rules name process roles, never pools: every pool's tasks join the cell's node or worker group.
+* The issuance function has no resource policy naming its callers: it is in the cell's account, where each caller's identity policy admits a function URL call, and it maps only `rtdb.<cell>.<pool>.node`, `.worker`, `.follower` and `rtdb.<cell>.control` to a certificate, and only a `.follower` certificate names a role, the follower role.
+* Security group rules name process roles, never pools: every pool's tasks join the cell's node, worker or follower group.
 * The edge's DNS name is one wildcard record, `*.<hostname>`.
 
 `rtdb iam-policy cell` renders this root's registers statements (ingress, control, the control role's break-glass statement and the bucket policy) into `registers-policy.json.tftpl`; its facts are the bucket, the cell, the domain and the node role pattern, and it has no pool variable.
@@ -137,6 +137,7 @@ Every bucket's policy denies enabling S3 replication: replication requires versi
 The key buckets are never versioned, and their policies also deny enabling versioning or Object Lock: a key overwritten by a tombstone must leave no readable copy.
 The module replicates no key but the domain key: a caller's KMS keys, such as the secrets keys in `secrets_kms_key_arns`, stay in their own region.
 `grants.tf` renders the node and worker storage statements once, for every pool (`pool_contract.grants`): object access to `data/` and the key home, use of both keys, deletes for nodes only, and no Logkeeper segment, KEK or custody key for workers.
+It renders the read follower's statements too: a node's reads, `kms:Decrypt` only, and an explicit deny of every write and delete in the data and key buckets.
 
 == Network
 
@@ -144,7 +145,8 @@ The load balancer admits exactly one source: the `store_client` security group, 
 No address range is admitted, because a CIDR would also admit every other workload in it, such as a guest-code sandbox subnet.
 The load balancer is internal, so only clients in the cell's VPC (or a peered one that references the group) reach it.
 Nodes accept the edge's spliced client connections on port 6432, from the ingress security group only.
-Nodes accept peer requests on port 3001 from nodes, workers and the edge, over mutual TLS.
+Nodes accept peer requests on port 3001 from nodes, workers, followers, the control process and the edge, over mutual TLS.
+A read follower accepts its pool's nodes' relayed reads on port 3001 from nodes only, and reaches the keepers as a node does.
 Workers accept jobs from nodes on port 3002.
 Nodes and workers serve their disk caches to each other on port 3003.
 

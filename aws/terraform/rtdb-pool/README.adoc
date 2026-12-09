@@ -11,25 +11,37 @@ Adding a pool applies a new root and retiring one destroys its root; neither tou
 | Input | Meaning
 
 | `cell` | The cell root's `pool_contract` output, passed unchanged.
-| `pool` | The pool's name: lowercase letters, digits or hyphens, neither `control` nor `keepers`, short enough that `rtdb.<cell>.<pool>.worker` fits an IAM role name.
+| `pool` | The pool's name: lowercase letters, digits or hyphens, neither `control` nor `keepers`, short enough that `rtdb.<cell>.<pool>.follower` fits an IAM role name.
 | `image` | The `rtdb` image the pool's nodes and workers run, by digest, as the release manifest names it.
 | `limits` | A node's `quotaBytes` and `maxRecordBytes`.
 | `pgwire` | `served` (the default) or `off`: whether the pool's nodes serve pgwire beside Flight SQL, rendered as `process.node.pgwire`. Off, a node runs no pgwire server and binds no pgwire listener; a pool reached only by typed gRPC sets it off.
 | `node`, `worker` | Each service's CPU target tracking range (`min`, `max`) and task size (`cpu`, `memory`). The node service's `max` is the pool's node bound (`maxNodes`), published with its `limits` in the pool envelope (`rtdb.cell.v1` `Cell.PoolEnvelope`).
+| `follower` | The pool's read followers: `count`, a fixed count, `0` by default, and task size (`cpu`, `memory`). Leave it at `0`; see <<followers>>.
 | `tags` | Resource tags.
 |===
 
 == Outputs
 
-`pool` names the pool, its client endpoint `<pool>.<client hostname>`, its node and worker task roles and its ECS services.
+`pool` names the pool, its client endpoint `<pool>.<client hostname>`, its task roles and its ECS services.
 
 == What a pool runs
 
 * `<pool>-node`: a node (`rtdb run`), under the task role `rtdb.<cell>.<pool>.node`. It writes, terminates client TLS on port 6432 with its own renewed identity, named `<pool>.<client hostname>`, serves pgwire and Flight from loopback, runs its pool's timers by rank, collects the domain, and drains on SIGTERM within its 90-second stop timeout.
 * `<pool>-worker`: a worker (`rtdb run`), under `rtdb.<cell>.<pool>.worker`. It runs compaction jobs from nodes, creates and reads objects, and never deletes them.
 
-Both join the cell's ECS cluster, the cell's node or worker security group and the cell's execution role for their process role, and run the cell's launcher over the cell's deployment document and their own `process` section.
+* `<pool>-follower`: read followers (`rtdb run`), under `rtdb.<cell>.<pool>.follower`, only when `follower.count` is above zero. A follower answers the reads its pool's nodes relay to it and writes nothing.
+
+Each joins the cell's ECS cluster, the cell's security group and execution role for its process role, and runs the cell's launcher over the cell's deployment document and its own `process` section.
 The issuance function maps each task role to the certificate's `{cell, pool}`.
+It certifies the follower role as a follower, and only that role's certificate names a role (Pass M).
+A follower's `process` section names no role: a process runs only as its certificate names it, so a follower certificate starts only a follower, and a node's or worker's certificate never starts one.
+
+[[followers]]
+=== Read followers are off
+
+No default deploys a read follower, and none should be enabled yet.
+Today a follower answers an unbounded head read at its own head, which may be stale (R10).
+Enable followers only once the fd-linear lane's bounded head reads land.
 No account authenticates on a node: a client's authority is a capability chain from one of the cell's grant roots, which every pool admits, so a pool registers no root of its own.
 
 == What a pool may do
@@ -38,6 +50,9 @@ Each task role carries the cell's storage grants for its process role (`cell.gra
 
 * its registers, rendered by `rtdb iam-policy pool` into `registers-policy.json.tftpl` over this pool: its own pool's self-owned, create-only and mutable registers, and reads of the cell's and every pool's registers through the wildcard pool scope;
 * its pool's due signing keys, `due-signing/v1/<cell>/<pool>/`, in both key buckets;
+* its pool's session-state key, `session-state/v1/<cell>/<pool>/`, which the first node stages create-only and every node and follower opens;
 * every pool's reserved fork receipts, `retry/*/v3/`, and deletion of its own pool's, by `If-Match` only.
+
+A follower is granted the reads a node is granted and no write but its own member record: the cell denies it every write and delete in the data and key buckets, and it creates neither pool key.
 
 A node may write the pool-scoped registers of its own pool only; the cell's bucket policy denies every pool's node role a compare-and-set or delete over the registers a node may only create.

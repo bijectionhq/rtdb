@@ -37,10 +37,10 @@ mod tests {
     use crate::{PoolAddress, UrnSubjectCodec, faulty::Faulty, local::LocalAuthority};
 
     fn test_subject() -> NodeSubject {
-        NodeSubject {
-            node: NodeId::try_from(uuid::Uuid::from_bytes([7; 16])).unwrap(),
-            scope: PoolAddress::new("cell-a", "pool-a").unwrap(),
-        }
+        NodeSubject::member(
+            NodeId::try_from(uuid::Uuid::from_bytes([7; 16])).unwrap(),
+            PoolAddress::new("cell-a", "pool-a").unwrap(),
+        )
     }
 
     #[test]

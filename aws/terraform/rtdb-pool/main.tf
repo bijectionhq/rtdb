@@ -9,7 +9,11 @@
 #                  (OD-SP12).
 #   <pool>-worker  a worker (`rtdb run`): compaction jobs from nodes. Nodes, not workers, collect the domain (R5,
 #                  OD-SP14).
-# Both join the cell's role security groups and use the cell's role execution roles; every process runs the cell's
+#   <pool>-follower  a read follower (`rtdb run`, sc-follower-2), only when `follower.count` is above zero, which no
+#                  default makes it: it answers the reads its pool's nodes relay to it and writes nothing. Its task
+#                  role, `rtdb.<cell>.<pool>.follower`, is what makes the issuance function certify it as a follower
+#                  (Pass M: the certificate, never the process's configuration, names the role).
+# All join the cell's role security groups and use the cell's role execution roles; every process runs the cell's
 # launcher over the cell's deployment document and its own `process` section.
 
 locals {
@@ -22,10 +26,19 @@ locals {
 
   # Services, keyed by process role. Each has its own task role, `rtdb.<cell>.<pool>.<process>`, which the issuance
   # function maps to a certificate naming `{node, cell, pool}` (identity issuance.rs).
-  units = {
+  members = {
     node   = { size = var.node, role_name = "rtdb.${local.cell}.${var.pool}.node" }
     worker = { size = var.worker, role_name = "rtdb.${local.cell}.${var.pool}.worker" }
   }
+  # Read followers run at a fixed count and are off unless `follower.count` asks for them (README: follower reads
+  # wait for fd-linear's bounded head reads).
+  followers = var.follower.count == 0 ? {} : {
+    follower = {
+      size      = { min = var.follower.count, max = var.follower.count, cpu = var.follower.cpu, memory = var.follower.memory }
+      role_name = "rtdb.${local.cell}.${var.pool}.follower"
+    }
+  }
+  units = merge(local.members, local.followers)
   memory_limit = { for role, unit in local.units : role => tostring(floor(unit.size.memory * 0.75) * 1048576) }
 
   # A node serving pgwire runs its pgwire server on loopback, which its client front hands `postgresql` connections to;
@@ -76,6 +89,15 @@ locals {
           peerCachePort: ${local.cache_port}
           memoryLimitBytes: ${local.memory_limit.worker}
     YAML
+    follower = <<-YAML
+      process:
+        follower:
+          peer: 0.0.0.0:${local.peer_port}
+          advertiseHost: '@ADVERTISE_HOST@'
+          zone: '@ZONE@'
+          cache: ${local.cache}
+          memoryLimitBytes: ${floor(var.follower.memory * 0.75) * 1048576}
+    YAML
   }
 
   environment = {
@@ -87,21 +109,27 @@ locals {
       RTDB_ADVERTISE = "1"
       RTDB_ENGINE    = var.cell.domain_storage
     }
+    follower = {
+      RTDB_ADVERTISE = "1"
+      RTDB_ENGINE    = var.cell.domain_storage
+    }
   }
 
   # ECS secrets, resolved by the cell's node execution role.
   secrets = {
     node   = var.cell.node_configuration_secret == null ? {} : { RTDB_ENGINE = var.cell.node_configuration_secret }
-    worker = {}
+    worker   = {}
+    follower = {}
   }
 
   ports = {
     node   = [local.peer_port, local.client_port, local.cache_port]
-    worker = [local.jobs_port, local.cache_port]
+    worker   = [local.jobs_port, local.cache_port]
+    follower = [local.peer_port]
   }
 
   # OD-SP12: a node drains its holdings within 80 s of SIGTERM (`DRAIN_WITHIN`), inside `stopTimeout = 90`.
-  stop_timeout = { node = 90, worker = 30 }
+  stop_timeout = { node = 90, worker = 30, follower = 30 }
 }
 
 resource "aws_cloudwatch_log_group" "unit" {
@@ -182,6 +210,7 @@ resource "aws_ecs_service" "unit" {
     aws_iam_role_policy.registers,
     aws_iam_role_policy.node_pool,
     aws_iam_role_policy.node_disposal,
+    aws_iam_role_policy.follower_pool,
   ]
   tags = var.tags
 }

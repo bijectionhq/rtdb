@@ -73,6 +73,7 @@ fn certified(leaf: &CertificateDer<'_>, codec: &dyn SubjectCodec) -> Result<Cert
     Ok(Certified {
         node: leaf.subject.node,
         scope: leaf.subject.scope,
+        role: leaf.subject.role,
         not_after: leaf.not_after,
         key: leaf.key,
     })

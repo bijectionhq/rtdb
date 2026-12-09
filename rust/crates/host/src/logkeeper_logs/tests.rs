@@ -51,6 +51,7 @@ async fn certified(authority: &Arc<rtdb_identity::local::LocalAuthority>) -> rtd
     let subject = rtdb_identity::NodeSubject {
         node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
         scope: rtdb_identity::PoolAddress::new("cell", "pool").unwrap(),
+        role: rtdb_identity::PoolRole::Member,
     };
     rtdb_identity::NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
 }

@@ -96,6 +96,7 @@ mod tests {
         let subject = rtdb_identity::NodeSubject {
             node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
             scope: rtdb_identity::PoolAddress::new("cell", "pool").unwrap(),
+            role: rtdb_identity::PoolRole::Member,
         };
         let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap();
         let space = RegisterStore::in_memory().space().clone();

@@ -288,11 +288,11 @@ mod tests {
         let codec = rtdb_identity::UrnSubjectCodec::rtdb();
         let clients = ClientDomain::new("cell.example.com").unwrap();
         let node = rtdb_value::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
-        let data = NodeSubject { node, scope: rtdb_identity::PoolAddress::new("cell", "orders").unwrap() };
+        let data = NodeSubject::member(node, rtdb_identity::PoolAddress::new("cell", "orders").unwrap());
         let names = alternative_names(&codec, Some(&clients), &data);
         assert_eq!(names.iter().filter_map(GeneralName::dns_name).collect::<Vec<_>>(), ["orders.cell.example.com"]);
         assert_eq!(names.iter().filter_map(GeneralName::uniform_resource_identifier).count(), 3);
-        let control = NodeSubject { node, scope: rtdb_identity::PoolAddress::control("cell").unwrap() };
+        let control = NodeSubject::member(node, rtdb_identity::PoolAddress::control("cell").unwrap());
         assert!(alternative_names(&codec, Some(&clients), &control).iter().all(|name| name.dns_name().is_none()));
         assert!(alternative_names(&codec, None, &data).iter().all(|name| name.dns_name().is_none()));
     }

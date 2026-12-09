@@ -3,12 +3,12 @@ output "pool_contract" {
     Everything a pool root of this cell takes (rtdb-pool `cell`), and nothing that names a pool: Control passes it
     unchanged to every `rtdb-pool` root it applies over this cell. `name`, `cell`, `region` and `vpc_id` place the
     pool's resources; `cluster_arn` and `cluster_name` are the ECS cluster its services join; `subnet_ids` its tasks'
-    subnets; `security_groups` and `execution_roles` the node and worker ones every pool shares; `registers_arn` the
+    subnets; `security_groups` and `execution_roles` the node, worker and follower ones every pool shares; `registers_arn` the
     registers bucket its roles' statements name; `node_roles` the pattern every pool's node role matches; `domain` the
     storage domain; `key_homes` the key home in each key bucket (a pool's due signing keys live under
     `due-signing/v1/<cell>/<pool>/`); `deployment`, `trust` and `launcher` the configuration every process runs on;
     `domain_storage` the engine's `domainStorage` timings; `node_configuration_secret` the optional node engine
-    settings; `grants` the storage statements of every pool's node and worker roles (and the node's disposal);
+    settings; `grants` the storage statements of every pool's node, worker and follower roles (and the node's disposal);
     `client_hostname` the name under which clients reach pool `p` as `p.<client_hostname>`.
   EOT
   value = {
@@ -19,8 +19,8 @@ output "pool_contract" {
     cluster_arn               = aws_ecs_cluster.cell.arn
     cluster_name              = aws_ecs_cluster.cell.name
     subnet_ids                = var.private_subnet_ids
-    security_groups           = { node = aws_security_group.role["node"].id, worker = aws_security_group.role["worker"].id }
-    execution_roles           = { node = aws_iam_role.execution["node"].arn, worker = aws_iam_role.execution["worker"].arn }
+    security_groups           = { for role in ["node", "worker", "follower"] : role => aws_security_group.role[role].id }
+    execution_roles           = { for role in ["node", "worker", "follower"] : role => aws_iam_role.execution[role].arn }
     registers_arn             = local.registers_arn
     node_roles                = local.node_pattern
     domain                    = local.domain
@@ -33,6 +33,7 @@ output "pool_contract" {
     grants = {
       node          = jsonencode(local.grants.node)
       worker        = jsonencode(local.grants.worker)
+      follower      = jsonencode(local.grants.follower)
       node_disposal = jsonencode(local.grants.node_disposal)
     }
     client_hostname = var.ingress.dns.hostname

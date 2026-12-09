@@ -12,10 +12,11 @@ variables {
     cluster_arn     = "arn:aws:ecs:eu-north-1:123456789012:cluster/rtdb-test"
     cluster_name    = "rtdb-test"
     subnet_ids      = ["subnet-11111111", "subnet-22222222"]
-    security_groups = { node = "sg-11111111", worker = "sg-22222222" }
+    security_groups = { node = "sg-11111111", worker = "sg-22222222", follower = "sg-33333333" }
     execution_roles = {
-      node   = "arn:aws:iam::123456789012:role/rtdb-test-node-execution"
-      worker = "arn:aws:iam::123456789012:role/rtdb-test-worker-execution"
+      node     = "arn:aws:iam::123456789012:role/rtdb-test-node-execution"
+      worker   = "arn:aws:iam::123456789012:role/rtdb-test-worker-execution"
+      follower = "arn:aws:iam::123456789012:role/rtdb-test-follower-execution"
     }
     registers_arn  = "arn:aws:s3:::rtdb-test-reg-123456789012-eu-north-1"
     node_roles     = "arn:aws:iam::123456789012:role/rtdb.cell-a.*.node"
@@ -28,6 +29,7 @@ variables {
     grants = {
       node          = "[{\"Sid\":\"DataRead\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
       worker        = "[{\"Sid\":\"DataRead\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
+      follower      = "[{\"Sid\":\"DataRead\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
       node_disposal = "[{\"Sid\":\"DisposalAndDestroy\",\"Effect\":\"Allow\",\"Action\":\"s3:DeleteObject\",\"Resource\":\"arn:aws:s3:::data/*\"}]"
     }
     client_hostname = "cell-a.example.com"
@@ -72,6 +74,7 @@ run "a_pool_root_writes_only_its_own_pool" {
     condition = (
       strcontains(aws_iam_role_policy.node_pool.policy, "/keys/main/due-signing/v1/cell-a/app/*") &&
       strcontains(aws_iam_role_policy.node_pool.policy, "/retry/app/v3/*") &&
+      strcontains(aws_iam_role_policy.node_pool.policy, "/keys/main/session-state/v1/cell-a/app/*") &&
       aws_iam_role_policy.storage["node"].policy == jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.grants.node) })
     )
     error_message = "A node reads its own pool's due signing keys, expires its own pool's retry receipts, and carries the cell's storage grants."
@@ -100,4 +103,56 @@ run "a_pool_whose_role_name_overflows_is_refused" {
     pool = "a-pool-name-long-enough-to-overflow-the-iam-role-name-limit"
   }
   expect_failures = [var.pool]
+}
+
+run "a_pool_runs_no_read_follower_by_default" {
+  command = apply
+  assert {
+    condition = (
+      !contains(keys(aws_ecs_service.unit), "follower") &&
+      !contains(keys(aws_iam_role.unit), "follower") &&
+      length(aws_iam_role_policy.follower_pool) == 0
+    )
+    error_message = "No default deploys a read follower: follower reads wait for fd-linear's bounded head reads."
+  }
+}
+
+run "a_pool_asked_for_followers_runs_them_under_the_follower_role_with_read_only_grants" {
+  command = apply
+  variables {
+    follower = { count = 2 }
+  }
+  assert {
+    condition = (
+      aws_iam_role.unit["follower"].name == "rtdb.cell-a.app.follower" &&
+      aws_ecs_service.unit["follower"].desired_count == 2 &&
+      aws_ecs_task_definition.unit["follower"].execution_role_arn == var.cell.execution_roles.follower &&
+      strcontains(aws_ecs_task_definition.unit["follower"].container_definitions, "follower:") &&
+      !strcontains(aws_ecs_task_definition.unit["follower"].container_definitions, "role:") &&
+      aws_iam_role_policy.storage["follower"].policy == jsonencode({ Version = "2012-10-17", Statement = jsondecode(var.cell.grants.follower) })
+    )
+    error_message = "A follower runs under rtdb.<cell>.<pool>.follower, which alone names its role, with the cell's follower grants; its configuration names no role."
+  }
+  assert {
+    condition = alltrue([for statement in jsondecode(aws_iam_role_policy.registers["follower"].policy).Statement :
+      statement.Sid == "FollowerPoolSelfWrite" ||
+      !anytrue([for action in flatten([statement.Action]) : contains(["s3:PutObject", "s3:DeleteObject"], action)])
+    ])
+    error_message = "A follower writes no register but its own member record."
+  }
+  assert {
+    condition = (
+      strcontains(aws_iam_role_policy.follower_pool[0].policy, "/keys/main/session-state/v1/cell-a/app/*") &&
+      !strcontains(aws_iam_role_policy.follower_pool[0].policy, "s3:PutObject")
+    )
+    error_message = "A follower opens its pool's staged session-state key and creates none."
+  }
+}
+
+run "a_negative_follower_count_is_refused" {
+  command = plan
+  variables {
+    follower = { count = -1 }
+  }
+  expect_failures = [var.follower]
 }

@@ -286,6 +286,7 @@ impl Cell {
         let subject = NodeSubject {
             node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
             scope: PoolAddress::new(CELL, options.pool.as_str())?,
+            role: rtdb_identity::PoolRole::Member,
         };
         let identity = NodeIdentity::obtain(&self.authority.caller(subject), self.authority.trust(), SystemTime::now()).await?;
         let me = identity.key().digest();
@@ -439,7 +440,7 @@ impl Cell {
     /// A node certificate for `{CELL, pool}` and a fresh node id over `key`, as the cell's CA issues it, and what a
     /// keeper derives from it: the names it carries and the key's digest.
     pub async fn certificate(&self, pool: &str, key: &NodeKey) -> Result<Certified> {
-        let port = self.authority.caller(NodeSubject { node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), scope: PoolAddress::new(CELL, pool)? });
+        let port = self.authority.caller(NodeSubject { node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), scope: PoolAddress::new(CELL, pool)?, role: rtdb_identity::PoolRole::Member });
         let certificate = port.obtain(key).await?;
         port.verify(certificate.chain(), SystemTime::now())
     }
