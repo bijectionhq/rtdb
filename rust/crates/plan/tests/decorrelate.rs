@@ -381,6 +381,6 @@ fn an_error_building_a_rewrite_fails_the_plan_rather_than_keeping_the_apply() {
     let relation = scalar(aggregate(customer_orders(), vec![counted(count, AggregateFunction::CountStar, None, None)]), by_customer());
     let last = values(vec![integer(u32::MAX - 1, "last")], &[&[Some(0)]]);
     let mut ids = Ids::after(&last).unwrap();
-    let error = rtdb_value::error::Anomaly::incorrect("rtdb.plan/query-too-large", "Column identifier space is exhausted");
+    let error = rtdb_value::error::Anomaly::from_code(rtdb_plan::errors::QUERY_TOO_LARGE, "Column identifier space is exhausted");
     assert_eq!(decorrelate(relation, &mut ids).unwrap_err(), error);
 }

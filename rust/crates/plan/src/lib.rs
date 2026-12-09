@@ -40,6 +40,7 @@ mod decorrelate;
 mod optimize;
 pub mod pushdown;
 mod rewrite;
+pub mod errors;
 
 pub use decorrelate::{decorrelate, filtered_left_unnest_source};
 pub use optimize::{TableStatistics, order_joins, prepare, prepare_with_statistics};

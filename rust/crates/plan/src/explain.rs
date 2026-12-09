@@ -58,12 +58,12 @@ impl ExplainPlan {
     }
 
 }
-fn invalid(code: &str, message: impl Into<String>) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message)
+fn invalid(code: rtdb_value::error::Code, message: impl Into<String>) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(code, message)
 }
-fn size_error() -> rtdb_value::error::Anomaly { invalid("explain-size", "Plan description exceeds addressable memory") }
-fn region_error() -> rtdb_value::error::Anomaly { invalid("explain-region", "Plan description belongs to a different construction region") }
-fn allocation_error() -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::incorrect("rtdb/allocation-overflow", "Execution vector allocation bound exceeds usize").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))) }
+fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::EXPLAIN_SIZE, "Plan description exceeds addressable memory") }
+fn region_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::EXPLAIN_REGION, "Plan description belongs to a different construction region") }
+fn allocation_error() -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::from_code(rtdb_budget::errors::RTDB_ALLOCATION_OVERFLOW, "Execution vector allocation bound exceeds usize") }
 fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(size_error) }
 fn array_bytes<T>(capacity: usize) -> Result<usize> { Ok(Layout::array::<T>(capacity).map_err(|_| size_error())?.size()) }
 fn map_node_bytes<K, V>() -> Result<usize> { add(size_of::<(K, V)>().checked_mul(16).ok_or_else(size_error)?, 256) }
@@ -175,7 +175,7 @@ impl<'work> WorkRows<'work> {
             let WorkState::Building { reservation, base_bytes, cumulative_buffers } = &mut *state else { return Err(region_error()); };
             if self.final_buffers > *cumulative_buffers || self.rows.iter().any(|row| row.len() != 3) || schema.len() != 3 { return Err(size_error()); }
             let target = add(*base_bytes, self.final_buffers)?;
-            if retained_bytes > target { return Err(invalid("explain-size", "Plan description exceeds its allocation bound")); }
+            if retained_bytes > target { return Err(invalid(crate::errors::EXPLAIN_SIZE, "Plan description exceeds its allocation bound")); }
             Arc::get_mut(reservation).ok_or_else(region_error)?.shrink_to(target)?;
         }
         let reservation = match self.work.state.replace(WorkState::Published) { WorkState::Building { reservation, .. } => reservation, WorkState::Published => unreachable!() };
@@ -953,7 +953,7 @@ fn temporal_literal_text(value: &Value) -> Result<String> {
         Value::IntervalMonthDayNano { months, days, nanoseconds }
         | Value::IntervalMonthDayMicro { months, days, nanoseconds } => Ok(interval(*months, *days, *nanoseconds)),
         Value::TimestampTzRange { lower, upper } => timestamp_range(*lower, *upper),
-        _ => Err(invalid("explain-literal", "Expected a temporal literal")),
+        _ => Err(invalid(crate::errors::EXPLAIN_LITERAL, "Expected a temporal literal")),
     }
 }
 

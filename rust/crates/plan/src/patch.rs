@@ -173,8 +173,5 @@ impl PatchEndpoint {
 }
 
 fn invalid_endpoint() -> Anomaly {
-    Anomaly::incorrect(
-        "rtdb.plan/patch-endpoint",
-        "Patch gap endpoints require a datetime literal, parameter or current timestamp",
-    )
+    Anomaly::from_code(crate::errors::PATCH_ENDPOINT, "Patch gap endpoints require a datetime literal, parameter or current timestamp")
 }

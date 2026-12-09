@@ -153,7 +153,7 @@ pub enum ApplyKind {
 
 impl ApplyKind {
     pub fn result_schema(self, input: &Schema, dependent: &Schema, output: Option<&Field>) -> Result<Schema> {
-        let invalid = |message| Anomaly::fault("rtdb.plan/invalid-relation", message);
+        let invalid = |message| Anomaly::from_code(crate::errors::INVALID_RELATION, message);
         match self {
             Self::Inner | Self::Left | Self::LeftUnnest | Self::Single | Self::Semi | Self::Anti => {
                 if output.is_some() { return Err(invalid("Relational apply cannot declare a scalar output")); }
@@ -281,8 +281,8 @@ impl WindowFunction {
         match self {
             Self::RowNumber => Ok(LogicalType::Scalar(ScalarType::I64)),
             Self::Lead { column, offset } | Self::Lag { column, offset } => {
-                if *offset > i64::MAX as u64 { return Err(Anomaly::incorrect("rtdb.plan/window-offset", "Window offset exceeds signed 64 bits")); }
-                input.get(*column).map(|field| field.data_type.clone().maybe()).ok_or_else(|| Anomaly::incorrect("rtdb.plan/window-column", "Window input column is absent"))
+                if *offset > i64::MAX as u64 { return Err(Anomaly::from_code(crate::errors::WINDOW_OFFSET, "Window offset exceeds signed 64 bits")); }
+                input.get(*column).map(|field| field.data_type.clone().maybe()).ok_or_else(|| Anomaly::from_code(crate::errors::WINDOW_COLUMN, "Window input column is absent"))
             }
         }
     }
@@ -545,12 +545,12 @@ impl Relation {
                     Expr::Literal(Value::I32(value)) => *value >= 0,Expr::Literal(Value::I64(value)) => *value >= 0,
                     _ => false,
                 };
-                if !valid { return Err(Anomaly::incorrect("rtdb.plan/invalid-row-count","LIMIT and OFFSET require a non-negative integer literal or parameter")); }
+                if !valid { return Err(Anomaly::from_code(crate::errors::INVALID_ROW_COUNT, "LIMIT and OFFSET require a non-negative integer literal or parameter")); }
             }
         }
         let inputs: BTreeSet<ColumnId> = if matches!(self.node, RelationNode::Scan(_)) { self.schema.ids() } else { self.children().iter().flat_map(|child| child.schema.ids()).collect() };
         for expr in self.expressions() { expr.validate_columns(&inputs)?; }
-        let invalid = |message| Err(Anomaly::fault("rtdb.plan/invalid-relation", message));
+        let invalid = |message| Err(Anomaly::from_code(crate::errors::INVALID_RELATION, message));
         match &self.node {
             RelationNode::Values { rows } => {
                 if rows.iter().any(|row| row.len() != self.schema.len()) { return invalid("VALUES row width differs from schema"); }
@@ -678,7 +678,7 @@ impl Relation {
     }
 
     pub fn explain_json(&self) -> Result<String> {
-        serde_json::to_string_pretty(self).map_err(|error| Anomaly::fault("rtdb.plan/serialization", error.to_string()))
+        serde_json::to_string_pretty(self).map_err(|error| Anomaly::from_code(crate::errors::SERIALIZATION, error.to_string()))
     }
 }
 

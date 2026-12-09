@@ -81,10 +81,7 @@ impl BoundParameters {
     /// Validates and normalizes `values` against `slots` at statement bind/open time.
     pub fn bind(slots: &[ParameterSlot], values: Vec<Value>) -> Result<Self> {
         if values.len() < slots.len() {
-            return Err(Anomaly::incorrect(
-                "rtdb.plan/missing-parameter",
-                format!("Expected at least {} parameter(s), got {}", slots.len(), values.len()),
-            ));
+            return Err(Anomaly::from_code(crate::errors::MISSING_PARAMETER, format!("Expected at least {} parameter(s), got {}", slots.len(), values.len())));
         }
         let mut bound = Vec::with_capacity(values.len());
         for (idx, value) in values.into_iter().enumerate() {
@@ -111,10 +108,7 @@ impl BoundParameters {
 
     pub fn get(&self, index: ParameterIndex) -> Result<&Value> {
         self.values.get(index.0).ok_or_else(|| {
-            Anomaly::incorrect(
-                "rtdb.plan/missing-parameter",
-                format!("Parameter ${} is not bound", index.0 + 1),
-            )
+            Anomaly::from_code(crate::errors::MISSING_PARAMETER, format!("Parameter ${} is not bound", index.0 + 1))
         })
     }
 
@@ -126,10 +120,7 @@ impl BoundParameters {
                 other => integer(other)
                     .and_then(|v| i64::try_from(v).ok())
                     .ok_or_else(|| {
-                        Anomaly::incorrect(
-                            "rtdb.plan/parameter-type",
-                            format!("Parameter ${} must be an integer", idx.0 + 1),
-                        )
+                        Anomaly::from_code(crate::errors::PARAMETER_TYPE, format!("Parameter ${} must be an integer", idx.0 + 1))
                     }),
             },
         }
@@ -141,10 +132,7 @@ impl BoundParameters {
             Fixed::Parameter(idx) => match self.get(*idx)? {
                 Value::F64(v) => Ok(*v),
                 other => number(other).ok_or_else(|| {
-                    Anomaly::incorrect(
-                        "rtdb.plan/parameter-type",
-                        format!("Parameter ${} must be numeric", idx.0 + 1),
-                    )
+                    Anomaly::from_code(crate::errors::PARAMETER_TYPE, format!("Parameter ${} must be numeric", idx.0 + 1))
                 }),
             },
         }
@@ -155,10 +143,7 @@ impl BoundParameters {
             Fixed::Literal(s) => Ok(s.as_str()),
             Fixed::Parameter(idx) => match self.get(*idx)? {
                 Value::Utf8(s) => Ok(s.as_str()),
-                _ => Err(Anomaly::incorrect(
-                    "rtdb.plan/parameter-type",
-                    format!("Parameter ${} must be text", idx.0 + 1),
-                )),
+                _ => Err(Anomaly::from_code(crate::errors::PARAMETER_TYPE, format!("Parameter ${} must be text", idx.0 + 1))),
             },
         }
     }
@@ -181,17 +166,14 @@ impl BoundParameters {
             }
             Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => {
                 let day = value.date_days().ok_or_else(|| {
-                    Anomaly::incorrect("rtdb.plan/patch-endpoint", "Invalid date parameter for PATCH endpoint")
+                    Anomaly::from_code(crate::errors::PATCH_ENDPOINT, "Invalid date parameter for PATCH endpoint")
                 })?;
                 let date = rtdb_value::calendar::CivilDate::from_epoch_day(day)?;
                 let secs = zone.start_of_day(date)?;
                 Ok(Some(Instant::new(secs, 0)?))
             }
             Value::Utf8(text) => Ok(Some(parse_query_clock(text, &zone.to_string())?)),
-            _ => Err(Anomaly::incorrect(
-                "rtdb.plan/patch-endpoint",
-                format!("Parameter ${} is not a datetime value for PATCH endpoint", index.0 + 1),
-            )),
+            _ => Err(Anomaly::from_code(crate::errors::PATCH_ENDPOINT, format!("Parameter ${} is not a datetime value for PATCH endpoint", index.0 + 1))),
         }
     }
 }
@@ -215,20 +197,14 @@ fn bind_slot(idx: usize, slot: &ParameterSlot, value: Value) -> Result<Value> {
             | Value::DateDay(_)
             | Value::DateMilli(_)
             | Value::Timestamp { .. } => Ok(value),
-            _ => Err(Anomaly::incorrect(
-                "rtdb.plan/patch-endpoint",
-                format!("PATCH endpoint parameter ${param_num} requires a datetime or NULL"),
-            )),
+            _ => Err(Anomaly::from_code(crate::errors::PATCH_ENDPOINT, format!("PATCH endpoint parameter ${param_num} requires a datetime or NULL"))),
         },
         ParameterSlot::SearchTermDf => {
             let n = integer(&value)
                 .and_then(|v| i64::try_from(v).ok())
                 .filter(|&v| v >= 0)
                 .ok_or_else(|| {
-                    Anomaly::incorrect(
-                        "rtdb.search/invalid-statistic",
-                        format!("SEARCH_SCORE term_df parameter ${param_num} must be a non-negative integer"),
-                    )
+                    Anomaly::from_code(crate::errors::INVALID_STATISTIC, format!("SEARCH_SCORE term_df parameter ${param_num} must be a non-negative integer"))
                 })?;
             Ok(Value::I64(n))
         }
@@ -237,10 +213,7 @@ fn bind_slot(idx: usize, slot: &ParameterSlot, value: Value) -> Result<Value> {
                 .and_then(|v| i64::try_from(v).ok())
                 .filter(|&v| v > 0)
                 .ok_or_else(|| {
-                    Anomaly::incorrect(
-                        "rtdb.search/invalid-statistic",
-                        format!("SEARCH_SCORE doc_count parameter ${param_num} must be a positive integer"),
-                    )
+                    Anomaly::from_code(crate::errors::INVALID_STATISTIC, format!("SEARCH_SCORE doc_count parameter ${param_num} must be a positive integer"))
                 })?;
             Ok(Value::I64(n))
         }
@@ -248,10 +221,7 @@ fn bind_slot(idx: usize, slot: &ParameterSlot, value: Value) -> Result<Value> {
             let x = number(&value)
                 .filter(|v| v.is_finite() && *v > 0.0)
                 .ok_or_else(|| {
-                    Anomaly::incorrect(
-                        "rtdb.search/invalid-statistic",
-                        format!("SEARCH_SCORE avg_doc_length parameter ${param_num} must be a positive finite number"),
-                    )
+                    Anomaly::from_code(crate::errors::INVALID_STATISTIC, format!("SEARCH_SCORE avg_doc_length parameter ${param_num} must be a positive finite number"))
                 })?;
             Ok(Value::F64(x))
         }

@@ -60,10 +60,7 @@ impl Expr {
         let arg_types: Vec<LogicalType> = args.iter().map(Self::data_type).collect();
         match catalog.select_scalar(id, &arg_types)? {
             Selected::Compute { dispatch, result_type } => Ok(Self::Call { dispatch, args, return_type: result_type }),
-            Selected::Effect { .. } => Err(Anomaly::incorrect(
-                "rtdb.plan/effect-in-expression",
-                format!("Effect callable '{}' cannot appear inside a scalar expression", id.canonical_name()),
-            )),
+            Selected::Effect { .. } => Err(Anomaly::from_code(crate::errors::EFFECT_IN_EXPRESSION, format!("Effect callable '{}' cannot appear inside a scalar expression", id.canonical_name()))),
         }
     }
 
@@ -72,7 +69,7 @@ impl Expr {
         let catalog = FunctionCatalog::shared_builtins();
         let lower = name.to_ascii_lowercase().replace('-', "_");
         let Some(Resolved::Scalar(id)) = catalog.resolve(&lower) else {
-            return Err(Anomaly::incorrect("rtdb.lang/unknown-function", format!("Unknown function: {name}")));
+            return Err(Anomaly::from_code(rtdb_lang::errors::UNKNOWN_FUNCTION, format!("Unknown function: {name}")));
         };
         Self::call_with_catalog(catalog, id, args)
     }
@@ -302,7 +299,7 @@ impl Expr {
     pub fn validate_columns(&self, columns: &BTreeSet<ColumnId>) -> Result<()> {
         validate_equality_expression(self)?;
         if let Some(missing) = self.referenced_columns().difference(columns).next() {
-            return Err(Anomaly::fault("rtdb.plan/unbound-column", format!("Column {} is outside the input schema", missing.0)));
+            return Err(Anomaly::from_code(crate::errors::UNBOUND_COLUMN, format!("Column {} is outside the input schema", missing.0)));
         }
         let catalog = FunctionCatalog::shared_builtins();
         let mut failure = None;
@@ -310,7 +307,7 @@ impl Expr {
             if let Self::RowCopy(fields) = expr {
                 let mut names = BTreeSet::new();
                 if fields.iter().any(|field| !names.insert(&field.name)) {
-                    failure = Some(Anomaly::fault("rtdb.plan/duplicate-record-field", "Raw record fields must have unique names"));
+                    failure = Some(Anomaly::from_code(crate::errors::DUPLICATE_RECORD_FIELD, "Raw record fields must have unique names"));
                 }
             }
             if let Self::Binary { op, left, right } = expr {
@@ -404,10 +401,7 @@ pub fn call_analyzer(id: ScalarId, args: &[Expr]) -> Result<rtdb_text::Analyzer>
     match rtdb_lang::analyzer_index(id, args.len()).map(|index| &args[index]) {
         None => Ok(rtdb_text::Analyzer::Simple),
         Some(Expr::Literal(Value::Utf8(analyzer))) => rtdb_text::Analyzer::require(analyzer),
-        Some(_) => Err(Anomaly::incorrect(
-            "rtdb.lang/type-error",
-            format!("The analyzer argument to `{}` must be a string literal", id.canonical_name()),
-        )),
+        Some(_) => Err(Anomaly::from_code(crate::errors::TYPE_ERROR, format!("The analyzer argument to `{}` must be a string literal", id.canonical_name()))),
     }
 }
 
@@ -451,7 +445,7 @@ pub(crate) fn is_null_only(ty: &LogicalType) -> bool {
     *ty == LogicalType::Null || ty.legs() == OrderedSet::from([LogicalType::Null])
 }
 
-pub(crate) fn decimal_scale_error() -> Anomaly { Anomaly::incorrect("rtdb.lang/overflow-error", "Decimal scale exceeds signed 32 bits") }
+pub(crate) fn decimal_scale_error() -> Anomaly { Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "Decimal scale exceeds signed 32 bits") }
 
 fn boolean_type(nullable: bool) -> LogicalType {
     let ty = LogicalType::Scalar(ScalarType::Bool);

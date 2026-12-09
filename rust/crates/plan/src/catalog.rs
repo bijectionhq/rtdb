@@ -2,7 +2,7 @@ use rtdb_format::SystemColumn;
 use rtdb_value::ordered::StructFields;
 use crate::{ColumnId, Expr};
 use rtdb_value::{
-    error::{Anomaly, Kind, NotFoundKind, Result},
+    error::{Anomaly, Result},
     id::TableRef,
     logical::{ListKind, LogicalType, ScalarType, TimeUnit},
 };
@@ -204,7 +204,7 @@ pub fn virtual_instant_type() -> LogicalType {
 }
 
 fn virtual_catalog_size() -> Anomaly {
-    Anomaly::incorrect("rtdb.plan/catalog-size", "Virtual catalog allocation exceeds addressable memory")
+    Anomaly::from_code(crate::errors::CATALOG_SIZE, "Virtual catalog allocation exceeds addressable memory")
 }
 
 /// Fixed RTDB registry of virtual schemas and relations, built once by host assembly.
@@ -321,10 +321,7 @@ impl UserColumnName {
     pub fn try_new(name: impl Into<String>) -> Result<Self> {
         let name = name.into();
         if name.is_empty() || SystemColumn::is_reserved_name(&name) {
-            return Err(Anomaly::incorrect(
-                "rtdb.plan/reserved-column",
-                format!("User column name cannot be empty or shadow a system column: {name}"),
-            ));
+            return Err(Anomaly::from_code(crate::errors::RESERVED_COLUMN, format!("User column name cannot be empty or shadow a system column: {name}")));
         }
         Ok(Self(name))
     }
@@ -428,10 +425,10 @@ pub fn resolve_table(catalog: &dyn Catalog, name: &[Identifier], search_path: &[
         }
         [database, schema, table] => {
             if catalog.transaction_scoped() && database != default_database { return Err(table_not_found(format!("A transaction resolves tables only within its own database ('{default_database}')"))); }
-            if !catalog.databases().contains(database) { return Err(Anomaly::incorrect("rtdb.cell/unknown-db", format!("Unknown database: {database}"))); }
+            if !catalog.databases().contains(database) { return Err(Anomaly::from_code(crate::errors::UNKNOWN_DB, format!("Unknown database: {database}"))); }
             vec![QualifiedTable { database: database.clone(), table: TableRef::new(schema, table) }]
         }
-        _ => return Err(Anomaly::incorrect("rtdb.sql/sql-error", "Table names have one, two, or three components")),
+        _ => return Err(Anomaly::from_code(crate::errors::SQL_ERROR, "Table names have one, two, or three components")),
     };
     let mut seen = BTreeSet::new();
     candidates.retain(|candidate| seen.insert(candidate.clone()));
@@ -443,8 +440,8 @@ pub fn resolve_table(catalog: &dyn Catalog, name: &[Identifier], search_path: &[
         }
     }
     match matches.len() {
-        1 => return matches.pop().ok_or_else(|| Anomaly::fault("rtdb.plan/name-resolution", "Resolved table disappeared")),
-        2.. => return Err(Anomaly::incorrect("rtdb.plan/ambiguous-table", format!("Ambiguous table reference: {}", normalized.join(".")))),
+        1 => return matches.pop().ok_or_else(|| Anomaly::from_code(crate::errors::NAME_RESOLUTION, "Resolved table disappeared")),
+        2.. => return Err(Anomaly::from_code(crate::errors::AMBIGUOUS_TABLE, format!("Ambiguous table reference: {}", normalized.join(".")))),
         _ => {}
     }
     let suffix = if catalog.transaction_scoped() { format!(" - a transaction resolves tables only within its own database ('{default_database}'), reading a two-part name as schema.table") } else { String::new() };
@@ -452,7 +449,7 @@ pub fn resolve_table(catalog: &dyn Catalog, name: &[Identifier], search_path: &[
 }
 
 pub fn table_not_found(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("rtdb.plan/table-not-found", message).with_kind(Kind::NotFound(NotFoundKind::Table))
+    Anomaly::from_code(crate::errors::TABLE_NOT_FOUND, message)
 }
 
 /// Identifier components are normalized before construction.
@@ -478,7 +475,7 @@ impl ColumnQualifier {
             Self::Alias(alias) => &[alias],
             Self::ScopedAlias { alias, symbol } => &[alias, symbol],
         };
-        for part in parts { bytes = bytes.checked_add(part.capacity()).ok_or_else(|| Anomaly::incorrect("rtdb.plan/qualifier-size", "Column qualifier exceeds addressable memory").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?; }
+        for part in parts { bytes = bytes.checked_add(part.capacity()).ok_or_else(|| Anomaly::from_code(crate::errors::QUALIFIER_SIZE, "Column qualifier exceeds addressable memory"))?; }
         Ok(bytes)
     }
 
@@ -520,7 +517,7 @@ impl Schema {
     pub fn new(fields: Vec<Field>) -> Result<Self> {
         let mut ids = BTreeSet::new();
         for field in &fields {
-            if !ids.insert(field.id) { return Err(Anomaly::fault("rtdb.plan/duplicate-column-id", format!("Repeated column {}", field.id.0))); }
+            if !ids.insert(field.id) { return Err(Anomaly::from_code(crate::errors::DUPLICATE_COLUMN_ID, format!("Repeated column {}", field.id.0))); }
             field.data_type.validate()?;
         }
         Ok(Self(fields))
@@ -564,8 +561,8 @@ impl Unresolved {
     pub fn into_anomaly(self, name: &[Identifier]) -> Anomaly {
         let parts = name.iter().map(Identifier::normalized).collect::<Vec<_>>().join(".");
         match self {
-            Self::Missing => Anomaly::incorrect("rtdb.plan/column-not-found", format!("Column not found: {parts}")),
-            Self::Ambiguous => Anomaly::incorrect("rtdb.plan/ambiguous-column", format!("Ambiguous column: {parts}")),
+            Self::Missing => Anomaly::from_code(crate::errors::COLUMN_NOT_FOUND, format!("Column not found: {parts}")),
+            Self::Ambiguous => Anomaly::from_code(crate::errors::AMBIGUOUS_COLUMN, format!("Ambiguous column: {parts}")),
         }
     }
 }
@@ -578,12 +575,12 @@ pub struct Binder { next_column: u32, parameter_types: BTreeMap<usize, LogicalTy
 
 impl Binder {
     pub fn after(schema: &Schema) -> Result<Self> {
-        let next_column = schema.fields().iter().map(|field| field.id.0).max().map(|id| id.checked_add(1).ok_or_else(|| Anomaly::incorrect("rtdb.plan/query-too-large", "Column identifier space is exhausted"))).transpose()?.unwrap_or(0);
+        let next_column = schema.fields().iter().map(|field| field.id.0).max().map(|id| id.checked_add(1).ok_or_else(|| Anomaly::from_code(crate::errors::QUERY_TOO_LARGE, "Column identifier space is exhausted"))).transpose()?.unwrap_or(0);
         Ok(Self { next_column, parameter_types: BTreeMap::new() })
     }
     pub fn field(&mut self, name: impl Into<String>, qualifier: Option<String>, data_type: LogicalType) -> Result<Field> {
         let id = ColumnId(self.next_column);
-        self.next_column = self.next_column.checked_add(1).ok_or_else(|| Anomaly::incorrect("rtdb.plan/query-too-large", "Column identifier space is exhausted"))?;
+        self.next_column = self.next_column.checked_add(1).ok_or_else(|| Anomaly::from_code(crate::errors::QUERY_TOO_LARGE, "Column identifier space is exhausted"))?;
         Ok(Field { id, name: name.into(), qualifier: qualifier.map(ColumnQualifier::Alias), qualified_only: false, unnamed: false, data_type })
     }
     pub fn parameter(&mut self, index: usize, data_type: LogicalType) -> Expr {
@@ -607,7 +604,7 @@ enum Lookup {
 pub struct CatalogLookups(Vec<Lookup>);
 impl CatalogLookups {
     pub fn retained_bytes(&self) -> Result<usize> {
-        let overflow = || Anomaly::incorrect("rtdb.plan/catalog-size", "Catalog lookup storage exceeds addressable memory").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)));
+        let overflow = || Anomaly::from_code(crate::errors::CATALOG_SIZE, "Catalog lookup storage exceeds addressable memory");
         let name_bytes = |name: &QualifiedTable| name.database.capacity().saturating_add(name.table.schema.capacity()).saturating_add(name.table.table.capacity());
         let table_bytes = |table: &TableBinding| -> Result<usize> {
             let mut size = name_bytes(&table.name);

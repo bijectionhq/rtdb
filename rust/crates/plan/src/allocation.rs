@@ -2,8 +2,8 @@ use rtdb_value::error::Result;
 
 use crate::{Expr, Field, Relation, RelationNode, Schema};
 
-fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(|| invalid("runtime-schema-size", "Runtime schema allocation exceeds addressable memory")) }
-fn multiply(value: usize, factor: usize) -> Result<usize> { value.checked_mul(factor).ok_or_else(|| invalid("runtime-schema-size", "Runtime schema allocation exceeds addressable memory")) }
+fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(|| invalid(crate::errors::RUNTIME_SCHEMA_SIZE, "Runtime schema allocation exceeds addressable memory")) }
+fn multiply(value: usize, factor: usize) -> Result<usize> { value.checked_mul(factor).ok_or_else(|| invalid(crate::errors::RUNTIME_SCHEMA_SIZE, "Runtime schema allocation exceeds addressable memory")) }
 fn field_bound(field: &Field) -> Result<usize> {
     let qualifier = field.qualifier.as_ref().map(|qualifier| qualifier.retained_bytes()).transpose()?.unwrap_or(0);
     add(multiply(field.data_type.retained_bytes()?, 4)?, add(multiply(add(field.name.len(), qualifier)?, 8)?, 2048)?)
@@ -104,6 +104,6 @@ pub fn relation_allocation_bound(relation: &Relation) -> Result<usize> {
     Ok(bytes)
 }
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(code, message.to_string())
 }

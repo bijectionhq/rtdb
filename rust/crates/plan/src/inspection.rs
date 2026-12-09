@@ -82,7 +82,7 @@ impl LogBoundSpec {
             let next = || {
                 value
                     .checked_add(1)
-                    .ok_or_else(|| Anomaly::incorrect("rtdb.plan/inspection-bound", "Inclusive bound exceeds signed position range"))
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::INSPECTION_BOUND, "Inclusive bound exceeds signed position range"))
             };
             let (lo, hi) = match op {
                 BinaryOp::Eq => (Some(value), Some(next()?)),
@@ -163,14 +163,11 @@ fn integer_value(value: &Value) -> Result<i64> {
 }
 
 fn invalid_bound() -> Anomaly {
-    Anomaly::incorrect("rtdb.plan/inspection-bound", "Log bounds must be integers")
+    Anomaly::from_code(crate::errors::INSPECTION_BOUND, "Log bounds must be integers")
 }
 
 fn missing_log_bounds() -> Anomaly {
-    Anomaly::incorrect(
-        "rtdb.plan/missing-log-bounds",
-        "Queries on log tables require msg_id bounds (e.g. WHERE msg_id = N or WHERE msg_id BETWEEN x AND y)",
-    )
+    Anomaly::from_code(crate::errors::MISSING_LOG_BOUNDS, "Queries on log tables require msg_id bounds (e.g. WHERE msg_id = N or WHERE msg_id BETWEEN x AND y)")
 }
 
 /// Passive port producing batches for a virtual-relation family.
