@@ -4786,6 +4786,29 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_shard_decides_a_typed_write_at_its_granted_time_and_refuses_an_expired_one_everywhere(self):
+        shell = "shard-expiry"
+        judged = ("a typed submission is judged at the time its grant assigned, so an expired row is absent at the granted time "
+                  "and never at a caller's clock (SHARD-v2 §6)")
+        answered = ("a judge refusal, an Expired among them, is an answer that writes nothing, so a cross-shard decision "
+                    "refuses it (SHARD-v2 X3)")
+        refused = ("a cross-shard decision that answers or errors, a refusal Expired among them, writes no share, so its Xact "
+                   "is a Refuse every participant copies (SHARD-v2 X3)")
+        for law, original, replacement in (
+            (judged, "Some(Ok(granted)) => Ok(granted),", "Some(Ok(_)) => Ok(now),"),
+            (answered,
+             "Err(refusal) => return Ok(Decision::Answer(answer(request, view.cut, Evidence::Unrecorded(refusal)))),",
+             "Err(refusal) => return Err(refusal.into()),"),
+            (refused,
+             "Ok(Decision::Answer(receipt)) => return Ok(Decided::Answered(Ok(receipt))),",
+             "Ok(Decision::Answer(_)) => return Ok(Decided::Missed(BTreeSet::new())),"),
+            (refused, "Err(error) => return Ok(Decided::Answered(Err(error))),", "Err(error) => return Err(error),"),
+            (refused,
+             "Ok(Decision::NotYet { retry_after }) => {\n                return Ok(Decided::Answered(Err(rtdb_tx::decide::window_pending(retry_after))));\n            }",
+             "Ok(Decision::NotYet { .. }) => {\n                return Ok(Decided::Missed(BTreeSet::new()));\n            }"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_recovered_erase_re_drives_key_publication_and_its_masking_mark(self):
         law = "a recovered erase writes any missing entry and always re-drives key publication and its masking mark"
         for original, replacement in (

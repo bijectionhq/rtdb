@@ -1330,6 +1330,53 @@ async fn a_typed_rows_page_resumes_after_its_last_row_in_either_direction() {
     }
 }
 
+/// R11 on a read at any cut (SHARD-v2 §6): a typed read answers a row only while it is live at the cut's own time. The
+/// same `read_typed_at` serves a shard's head, an exact cut, a follower and a pinned cut's rows, so each hides a row its
+/// cut's time has reached the expiry of, and an earlier cut still shows it.
+#[tokio::test]
+async fn a_typed_read_hides_a_row_expired_at_its_cut_time_and_an_earlier_cut_shows_it() {
+    use rtdb_tx::adapter_request::{Instant, Mutation, PutRow, Term};
+    use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut lasting) = notes_definition() else { unreachable!("a definition") };
+    lasting.expires = true;
+    submit_typed!(&writer, epoch, 0, vec![Mutation::Define(lasting)]);
+    let put = |id: &[u8], expires: Option<Instant>| Mutation::Put {
+        table: notes(),
+        row: PutRow {
+            id: id.to_vec(),
+            place: b"public".to_vec(),
+            units: BTreeSet::new(),
+            valid_from: None,
+            valid_to: None,
+            expires,
+            columns: [("text".to_owned(), Term::Value(rtdb_tx::typed::model::Value::Utf8("kept".into())))].into(),
+        },
+    };
+    clock.fetch_add(10, Ordering::SeqCst);
+    let short = submit_typed!(&writer, epoch, 1, vec![put(b"short", Some(Instant::At(150)))]);
+    clock.fetch_add(100, Ordering::SeqCst);
+    submit_typed!(&writer, epoch, 2, vec![put(b"plain", None)]);
+    let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+
+    let ids = |read: &rtdb_session::feeds::AdapterRows| answered_rows(read).0.iter().map(|(row, _)| row.id.clone()).collect::<Vec<_>>();
+    let (head, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, NoEvidence, &cancel).await.unwrap();
+    assert!(head.cut.system_time.0 >= 150, "the head's cut is past the expiry");
+    assert_eq!(ids(&head), vec![b"plain".to_vec()], "the head's cut hides the expired row");
+    let (earlier, _) = driver.adapter_read(vec![notes_rows(0, false, None)], Some(short.basis.position()), NoEvidence, &cancel).await.unwrap();
+    assert!(earlier.cut.system_time.0 < 150, "the earlier cut is before the expiry");
+    assert_eq!(ids(&earlier), vec![b"short".to_vec()], "the earlier cut still shows the row");
+}
+
 #[tokio::test]
 async fn an_exact_adapter_read_proves_a_cold_restore_marker() {
     use rtdb_session::feeds::AdapterReadEvidence::Exact;
