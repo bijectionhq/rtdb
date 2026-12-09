@@ -231,15 +231,14 @@ impl TransactState {
 }
 
 pub(super) fn unknown_receipt() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::NotFound,
-        "rtdb/unknown-transaction",
+    Anomaly::from_code(
+        crate::errors::UNKNOWN_TRANSACTION,
         "No transaction outcome is recorded for this key in the selected history",
     )
 }
 
 pub(super) fn conflicting_key() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, "rtdb/idempotency-key", "The key belongs to a different transaction")
+    Anomaly::from_code(crate::errors::IDEMPOTENCY_KEY, "The key belongs to a different transaction")
 }
 
 pub(super) fn replay(receipt: &Receipt) -> Receipt {
@@ -258,7 +257,7 @@ impl Receipt {
 
 pub(super) fn validate_key(key: &[u8]) -> Result<()> {
     if !(16..=64).contains(&key.len()) {
-        return Err(Anomaly::incorrect("rtdb/invalid-idempotency-key", "An idempotency key must contain 16 to 64 bytes"));
+        return Err(Anomaly::from_code(crate::errors::INVALID_IDEMPOTENCY_KEY, "An idempotency key must contain 16 to 64 bytes"));
     }
     Ok(())
 }

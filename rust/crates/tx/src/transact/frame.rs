@@ -65,5 +65,5 @@ pub struct TxKey {
 }
 
 pub(crate) fn order_error(message: &str) -> Anomaly {
-    Anomaly::fault("rtdb/transaction-order", message)
+    Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, message)
 }

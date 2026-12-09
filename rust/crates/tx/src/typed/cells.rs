@@ -47,7 +47,7 @@ pub fn decode_definition(cells: &StructFields<Stored>) -> Result<Defined> {
     }
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.typed/stored-row", message.into()) }
+fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::STORED_ROW, message.into()) }
 
 fn timestamp(micros: i64) -> Stored { Stored::Timestamp { value: micros, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) } }
 

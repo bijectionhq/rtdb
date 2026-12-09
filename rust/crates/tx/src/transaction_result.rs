@@ -28,7 +28,7 @@ impl RetainedAnomaly {
     pub fn from_json(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<Self> {
         let _transient = memory.reserve(bytes.len().checked_mul(64).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(allocation_overflow)?)?;
         let error: Anomaly = serde_json::from_slice(bytes)
-            .map_err(|error| Anomaly::incorrect("rtdb.format/invalid-anomaly", error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(crate::errors::INVALID_ANOMALY, error.to_string()))?;
         let reservation = memory.reserve(anomaly_bytes(&error)?.checked_add(bytes.len()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(allocation_overflow)?)?;
         Ok(Self(Arc::new(AnomalyAllocation { error, wire: Some(Bytes::copy_from_slice(bytes)), reservation })))
     }
@@ -39,7 +39,7 @@ impl RetainedAnomaly {
         let bound = anomaly_bytes(&self.0.error)?.checked_mul(8).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(allocation_overflow)?;
         let reservation = self.0.reservation.budget().reserve(bound)?;
         let encoded = serde_json::to_vec(&self.0.error)
-            .map_err(|error| Anomaly::fault("rtdb.format/encode-anomaly", error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(crate::errors::ENCODE_ANOMALY, error.to_string()))?;
         RetainedBytes::with_reservation(encoded, reservation)
     }
 }
@@ -90,7 +90,7 @@ fn anomaly_array_charges_the_reserved_slots() {
     fn request(capacity: usize) -> usize {
         let values = Vec::with_capacity(capacity);
         let capacity = values.capacity();
-        let anomaly = Anomaly::fault("test/error", "capacity")
+        let anomaly = Anomaly::from_code(rtdb_value::error::Code::new("test/error", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "capacity")
             .with_context("items", serde_json::Value::Array(values));
         anomaly_bytes(&anomaly).unwrap() - capacity * std::mem::size_of::<serde_json::Value>()
     }

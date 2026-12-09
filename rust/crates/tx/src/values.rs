@@ -292,7 +292,7 @@ impl ArrowArgumentTypes {
     pub fn for_readable_columns(
         schema: SchemaRef, columns: &[ArrayRef], memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
-        let invalid_layout = || Anomaly::incorrect("rtdb.tx/argument-schema", "Arrow argument columns must match their schema");
+        let invalid_layout = || Anomaly::from_code(crate::errors::ARGUMENT_SCHEMA, "Arrow argument columns must match their schema");
         if schema.fields().len() != columns.len() { return Err(invalid_layout()); }
         Self::translate(schema, memory, |index, field, logical| {
             let column = columns[index].as_ref();
@@ -328,7 +328,7 @@ impl SqlArguments {
     /// Explicit column types preserve typed nulls and the schema of an empty argument batch.
     pub fn new(types: Vec<LogicalType>, mut rows: Vec<Vec<Value>>, memory: &Arc<MemoryBudget>) -> Result<Self> {
         for ty in &types { ty.validate()?; }
-        if rows.iter().any(|row| row.len() != types.len()) { return Err(Anomaly::incorrect("rtdb.resolve/incorrect-sql-arg-count", "Argument rows have different widths")); }
+        if rows.iter().any(|row| row.len() != types.len()) { return Err(Anomaly::from_code(crate::errors::INCORRECT_SQL_ARG_COUNT, "Argument rows have different widths")); }
         for row in &mut rows { row.iter_mut().try_for_each(Value::admit_object_dates)?; }
         let mut bytes = rows.capacity().checked_mul(std::mem::size_of::<Vec<Value>>()).ok_or_else(overflow)?;
         for row in &rows {
@@ -356,7 +356,7 @@ impl SqlArguments {
     /// Retains a single argument row built with the source row writer's canonical fields and buffers.
     pub fn from_canonical_arrow_row(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
         if batch.as_record_batch().num_rows() != 1 {
-            return Err(Anomaly::incorrect("rtdb.resolve/incorrect-sql-arg-count", "Expected one canonical SQL argument row"));
+            return Err(Anomaly::from_code(crate::errors::INCORRECT_SQL_ARG_COUNT, "Expected one canonical SQL argument row"));
         }
         Self::arrow(batch, SourceArgumentLayout::CanonicalRow, memory)
     }
@@ -373,7 +373,7 @@ impl SqlArguments {
 
     fn arrow_with_types(batch: FundedBatch, source_layout: SourceArgumentLayout, admitted: ArrowArgumentTypes) -> Result<Self> {
         if !Arc::ptr_eq(batch.as_record_batch().schema_ref(), &admitted.schema) {
-            return Err(Anomaly::incorrect("rtdb.tx/argument-schema", "Arrow argument batch does not use the admitted schema"));
+            return Err(Anomaly::from_code(crate::errors::ARGUMENT_SCHEMA, "Arrow argument batch does not use the admitted schema"));
         }
         let ArrowArgumentTypes { types, reservation: schema_reservation, .. } = admitted;
         let memory = Arc::clone(schema_reservation.budget());
@@ -386,7 +386,7 @@ impl SqlArguments {
         let width = rows.first().map_or(0, Vec::len);
         let mut types = vec![LogicalType::Nothing; width];
         for row in &rows {
-            if row.len() != width { return Err(Anomaly::incorrect("rtdb.resolve/incorrect-sql-arg-count", "Argument rows have different widths")); }
+            if row.len() != width { return Err(Anomaly::from_code(crate::errors::INCORRECT_SQL_ARG_COUNT, "Argument rows have different widths")); }
             for (ty, value) in types.iter_mut().zip(row) { *ty = ty.join(&value.logical_type()); }
         }
         Self::new(types, rows, memory)
@@ -442,12 +442,12 @@ impl SqlArguments {
         let batch = self.source_columnar_batch(memory)?;
         let batch = batch.as_record_batch();
         if names.len() != batch.num_columns() {
-            return Err(Anomaly::incorrect("rtdb.tx/document-schema", "Ingest column names disagree with their Arrow pages"));
+            return Err(Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, "Ingest column names disagree with their Arrow pages"));
         }
         let fields = batch.schema_ref().fields().iter().zip(names).map(|(field, name)| field.as_ref().clone().with_name(name)).collect::<Vec<_>>();
         let options = arrow_array::RecordBatchOptions::new().with_row_count(Some(batch.num_rows()));
         let record = RecordBatch::try_new_with_options(Arc::new(Schema::new(fields)), batch.columns().to_vec(), &options)
-            .map_err(|error| Anomaly::incorrect("rtdb.tx/document-schema", error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, error.to_string()))?;
         ArrowDocuments::from_external_pages(&[&record], memory)
     }
 
@@ -497,7 +497,7 @@ impl SqlArguments {
         self.append_rows(other, self.row_count)
     }
     fn append_rows(&mut self, other: Self, start: usize) -> Result<()> {
-        if self.types.len() != other.types.len() { return Err(Anomaly::incorrect("rtdb.resolve/incorrect-sql-arg-count", "Coalesced SQL arguments have different widths")); }
+        if self.types.len() != other.types.len() { return Err(Anomaly::from_code(crate::errors::INCORRECT_SQL_ARG_COUNT, "Coalesced SQL arguments have different widths")); }
         let count = self.row_count.checked_add(other.row_count).ok_or_else(overflow)?;
         let types: Vec<_> = self.types.iter().zip(other.types.iter()).map(|(left, right)| if left == right { left.clone() } else { left.join(right) }).collect();
         let chunk_count = self.chunks.len().checked_add(other.chunks.len()).ok_or_else(overflow)?;

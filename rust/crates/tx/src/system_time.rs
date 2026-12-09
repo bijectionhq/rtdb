@@ -149,16 +149,16 @@ fn finish_assignment(assigned: i64) -> Result<i64, TimeRefusal> {
 pub fn time_refusal(reason: TimeRefusal) -> rtdb_value::error::Anomaly {
     use rtdb_value::error::Anomaly;
     match reason {
-        TimeRefusal::NotAfterPredecessor { predecessor } => Anomaly::incorrect(
-            "invalid-system-time",
+        TimeRefusal::NotAfterPredecessor { predecessor } => Anomaly::from_code(
+            crate::errors::INVALID_SYSTEM_TIME,
             "Specified system time must be later than the predecessor",
         ).with_context("predecessor-system-time-micros", predecessor.into()),
-        TimeRefusal::LeadsTooFar => Anomaly::incorrect(
-            "rtdb/system-time-lead",
+        TimeRefusal::LeadsTooFar => Anomaly::from_code(
+            crate::errors::SYSTEM_TIME_LEAD,
             "Specified system time exceeds the configured lead",
         ),
-        TimeRefusal::Exhausted => Anomaly::incorrect(
-            "rtdb.value/time-overflow",
+        TimeRefusal::Exhausted => Anomaly::from_code(
+            crate::errors::TIME_OVERFLOW,
             "System time has no addressable assignment",
         ),
     }

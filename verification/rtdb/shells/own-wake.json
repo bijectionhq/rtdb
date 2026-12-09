@@ -64,7 +64,15 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "a copied frame never drops a record": "pub\\s+fn\\s+copied_frame\\(version:\\s*rtdb_value::coord::Version,\\s*record:\\s*&Record,\\s*sections:\\s*&HistoryEntry\\)\\s*->\\s*Result<Vec<u8>>\\s*\\{\\s*let\\s+mut\\s+bytes\\s*=\\s*version\\.0\\.to_be_bytes\\(\\)\\.to_vec\\(\\);\\s*if\\s+!sections\\.is_empty\\(\\)\\s*\\{\\s*if\\s+\\*record\\s*!=\\s*Record::Beacon\\s*\\{\\s*return\\s+Err\\(Anomaly::incorrect\\(SHARD_COPIED_FRAME_AMBIGUOUS,"
+        "a copied frame never drops a record": "pub\\s+fn\\s+copied_frame\\(version:\\s*rtdb_value::coord::Version,\\s*record:\\s*&Record,\\s*sections:\\s*&HistoryEntry\\)\\s*->\\s*Result<Vec<u8>>\\s*\\{\\s*let\\s+mut\\s+bytes\\s*=\\s*version\\.0\\.to_be_bytes\\(\\)\\.to_vec\\(\\);\\s*if\\s+!sections\\.is_empty\\(\\)\\s*\\{\\s*if\\s+\\*record\\s*!=\\s*Record::Beacon\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::COPIED_FRAME_AMBIGUOUS,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/errors.rs"
+      ],
+      "require": {
+        "COPIED_FRAME_AMBIGUOUS is declared rtdb.shard/copied-frame-ambiguous with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+COPIED_FRAME_AMBIGUOUS:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.shard/copied\\-frame\\-ambiguous\",\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
       }
     }
   ]

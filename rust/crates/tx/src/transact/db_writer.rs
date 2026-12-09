@@ -25,23 +25,23 @@ use rtdb_fold_persisted::persisted::CountRange as CountKey;
 use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, anchored_receipt_id, receipt_anchor, receipts_columns};
 use rtdb_fold_core::temporal::time_map::receipts_table;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, PLACEMENT_LOCALITY, Place, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, coord::Cut as Basis, position::{TransactionKey, TxId}, value::Value},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PLACEMENT_LOCALITY, Place, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, coord::Cut as Basis, position::{TransactionKey, TxId}, value::Value},
     rtdb_keys::lineage::LineageKeys,
     rtdb_budget::memory::MemoryBudget,
     rtdb_format::SystemColumn,
 };
 
-pub(crate) const NEED_READS: &str = "rtdb.tx/need-reads";
+pub(crate) const NEED_READS: &str = crate::errors::NEED_READS.name;
 
 pub(crate) fn need_reads() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Busy, NEED_READS, "The decision reads beyond its prefetched read set")
+    Anomaly::from_code(crate::errors::NEED_READS, "The decision reads beyond its prefetched read set")
 }
 
 pub(crate) fn head_cut(head: &HeadState) -> Cut { head.cut() }
 
 pub(crate) fn tx_key(cut: Cut) -> Result<TransactionKey> {
     let position = i64::try_from(cut.basis.position())
-        .map_err(|_| Anomaly::fault("rtdb/transaction-order", "The log position does not fit a transaction id"))?;
+        .map_err(|_| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The log position does not fit a transaction id"))?;
     Ok(TransactionKey { tx_id: TxId(position), system_time: cut.system_time })
 }
 
@@ -182,7 +182,7 @@ impl<'a> Reads<'a> {
             *row = PlacedRow { iid, deleted: false, vacated: Some(row.iid) };
             return Ok(());
         }
-        Err(Anomaly::incorrect(PLACEMENT_LOCALITY, format!(
+        Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, format!(
             "One transaction writes one _id of {table} at two locality values, except as a move: a delete at the old one, then a put at the new one")))
     }
 
@@ -298,7 +298,7 @@ impl<'a> Reads<'a> {
         let Some(cells) = self.set.receipt(anchor, namespace.as_ref(), key)? else { return Ok(None); };
         match cells.get(RECEIPT_BODY) {
             Some(Value::Binary(body)) => Ok(Some(body.clone())),
-            _ => Err(Anomaly::fault("rtdb/receipt-decoding", "A receipt row has no encoded body")),
+            _ => Err(Anomaly::from_code(crate::errors::RECEIPT_DECODING, "A receipt row has no encoded body")),
         }
     }
 
@@ -413,7 +413,7 @@ pub(crate) fn stage(
     if oids(&estimate) == oids(&written) { return Ok(staged); }
     let restaged = stage_over(base, &written, cut, commit_ts, record, receipt, floor, memory, adapter_frame)?;
     if oids(&restaged.write.register_tables(catalog)?) != oids(&written) {
-        return Err(Anomaly::fault("rtdb.tx/unstable-oids", "Restaging a record changed the tables its write registers"));
+        return Err(Anomaly::from_code(crate::errors::UNSTABLE_OIDS, "Restaging a record changed the tables its write registers"));
     }
     Ok(restaged)
 }
@@ -580,7 +580,7 @@ impl ReceiptRow {
     pub(crate) fn id(&self) -> EntityId { anchored_receipt_id(self.anchor, self.namespace, &self.key) }
 
     fn from_cells(cells: &StructFields<Value>) -> Result<Self> {
-        let invalid = || Anomaly::fault("rtdb.tx/receipt-row", "A receipt-row effect lacks its namespace, key or body");
+        let invalid = || Anomaly::from_code(crate::errors::RECEIPT_ROW, "A receipt-row effect lacks its namespace, key or body");
         let namespace = match cells.get(RECEIPT_NAMESPACE) {
             Some(Value::FixedSizeBinary(bytes)) => Some(<[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| invalid())?),
             Some(Value::Null) | None => None,

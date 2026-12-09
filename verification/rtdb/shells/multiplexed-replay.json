@@ -5,7 +5,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a multiplexed frame of another stream is refused, then home's stream index takes the header's version": "if\\s*self\\.multiplexed\\s*\\{\\s*if\\s*coordinates\\.stream\\s*!=\\s*FrameStream::Home\\s*\\{\\s*return\\s*Err\\(Anomaly::fault\\(SHARD_FRAME_STALE,[\\s\\S]*?let\\s*version\\s*=\\s*self\\.streams\\.push\\(lsn,\\s*coordinates\\)\\?;[\\s\\S]*?return\\s*Ok\\(version\\);\\s*\\}\\s*let\\s*stream\\s*=\\s*coordinates\\.require_aligned\\(\\)\\?;\\s*let\\s*version\\s*=\\s*stream\\.version\\(lsn\\)\\?;",
+        "a multiplexed frame of another stream is refused, then home's stream index takes the header's version": "if\\s*self\\.multiplexed\\s*\\{\\s*if\\s*coordinates\\.stream\\s*!=\\s*FrameStream::Home\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::SHARD_FRAME_STALE,[\\s\\S]*?let\\s*version\\s*=\\s*self\\.streams\\.push\\(lsn,\\s*coordinates\\)\\?;[\\s\\S]*?return\\s*Ok\\(version\\);\\s*\\}\\s*let\\s*stream\\s*=\\s*coordinates\\.require_aligned\\(\\)\\?;\\s*let\\s*version\\s*=\\s*stream\\.version\\(lsn\\)\\?;",
         "a stream's index reads the frame's version from its own header and pushes it on its own stream": "let\\s*version\\s*=\\s*coordinates\\.version\\(lsn\\)\\?;\\s*self\\.streams\\.entry\\(coordinates\\.stream\\.ordinal\\(\\)\\)\\.or_default\\(\\)\\.push\\(lsn,\\s*version\\)\\?;\\s*Ok\\(version\\)",
         "a multiplexed frame's version is its header's, an aligned one's the stream's": "if\\s*self\\.multiplexed\\s*\\{\\s*entry\\.coordinates\\.version\\(lsn\\)\\s*\\}\\s*else\\s*\\{\\s*self\\.stream\\.version\\(lsn\\)\\s*\\}",
         "the Tx arm applies the record at the frame's own version unless the opened root holds it": "if\\s*!self\\.rooted\\(frame_version\\)\\s*\\{\\s*receipt\\s*=\\s*self\\.transactions\\.apply\\(frame_version\\.0,\\s*record\\)\\?;\\s*\\}"
@@ -20,6 +20,14 @@
         "a group takes consecutive log positions from one past the acknowledged head": "let\\s*first\\s*=\\s*HomeLog::next\\(self\\);\\s*let\\s*mut\\s*at\\s*=\\s*first;[\\s\\S]*?records\\.push\\(\\(at,\\s*prepared\\.record\\)\\);\\s*at\\s*=\\s*next\\(at\\)\\?;",
         "an acknowledged group moves next past it, and another head or an error past the head the log holds": "Ok\\(\\(head,\\s*witnessed\\)\\)\\s*if\\s*head\\s*==\\s*last\\s*=>\\s*\\{\\s*self\\.set_next\\(at\\);[\\s\\S]*?Ok\\(\\(head,\\s*_\\)\\)\\s*=>\\s*\\{\\s*self\\.set_next\\(next\\(head\\)\\?\\);[\\s\\S]*?Err\\(error\\)\\s*=>\\s*\\{[\\s\\S]*?if\\s*let\\s*Ok\\(head\\)\\s*=\\s*self\\.db_log\\.head\\(\\)\\.await\\s*\\{\\s*self\\.set_next\\(next\\(head\\)\\?\\);\\s*\\}",
         "the group answers the keepers' committed seal over its last frame": "let\\s*seal\\s*=\\s*seat\\.writer\\.committed_seal\\(last\\)\\.await\\.map_err\\(\\|error\\|\\s*segment_log_error\\(log_error\\(error\\)\\)\\)\\?;\\s*Ok\\(HomeAppended\\s*\\{\\s*seal:\\s*seal\\.chain,\\s*upper\\s*\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/errors.rs"
+      ],
+      "require": {
+        "SHARD_FRAME_STALE is declared rtdb/shard-frame-stale with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+SHARD_FRAME_STALE:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/shard\\-frame\\-stale\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);"
       }
     }
   ]

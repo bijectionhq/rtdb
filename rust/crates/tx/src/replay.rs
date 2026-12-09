@@ -28,11 +28,11 @@ use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_r
 
 /// The code of the definite refusal replay gives a frame of another shard that lies in home's log (SHARD-v2 §2): every
 /// shard other than home writes its own database, so home appends no such frame and a log holding one is not home's.
-pub const SHARD_FRAME_STALE: &str = "rtdb/shard-frame-stale";
+pub const SHARD_FRAME_STALE: &str = crate::errors::SHARD_FRAME_STALE.name;
 
 /// The code of the fault a stream's frame gives when it does not follow the stream's last frame in both its log
 /// position and its version (V1).
-pub const STREAM_REGRESSED: &str = "rtdb/stream-regressed";
+pub const STREAM_REGRESSED: &str = crate::errors::STREAM_REGRESSED.name;
 
 /// One stream's map on a log of a database of shards (SHARD-v1 §0, SHARD-v2 §2): home's stream holds the versions home
 /// took, which are not consecutive, so no one offset maps the stream's log positions to its versions. The index holds
@@ -51,7 +51,7 @@ impl StreamIndex {
     /// Records the stream's frame at `lsn`, holding `version`: both lie above the stream's last frame.
     pub fn push(&mut self, lsn: Lsn, version: Version) -> Result<()> {
         if let Some((at, last)) = self.last().filter(|&(at, last)| lsn <= at || version <= last) {
-            return Err(Anomaly::fault(STREAM_REGRESSED, format!(
+            return Err(Anomaly::from_code(crate::errors::STREAM_REGRESSED, format!(
                 "A stream's frame at log position {} holds version {}, not above its last frame's {} at {}",
                 lsn.0, version.0, last.0, at.0,
             )));
@@ -69,7 +69,7 @@ impl StreamIndex {
     /// The log position of `version`, which a frame of this stream holds. A version the stream does not hold is a
     /// fault.
     pub fn own_lsn(&self, version: Version) -> Result<Lsn> {
-        self.lsn(version).ok_or_else(|| Anomaly::fault("rtdb/version-unmapped", "A version names no record of this stream"))
+        self.lsn(version).ok_or_else(|| Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A version names no record of this stream"))
     }
 
     /// The version of the stream's frame at `lsn`, or `None` when another stream's frame is there.
@@ -145,7 +145,7 @@ impl StreamIndexes {
     /// whatever the other streams hold. A second frame at one version (a nonzero ordinal) is not built yet.
     pub fn push(&mut self, lsn: Lsn, coordinates: &FrameCoordinates) -> Result<Version> {
         if coordinates.ordinal != 0 {
-            return Err(Anomaly::unsupported(SHARD_FRAME_UNSUPPORTED, "A second frame at one version is not supported"));
+            return Err(Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, "A second frame at one version is not supported"));
         }
         let version = coordinates.version(lsn)?;
         self.streams.entry(coordinates.stream.ordinal()).or_default().push(lsn, version)?;
@@ -437,7 +437,7 @@ impl Committed {
     /// Folds the window a database is born with, ahead of its first record, so its first cut's floor trails by it.
     fn born_with_window(&mut self, window: std::time::Duration) -> Result<()> {
         let micros = u64::try_from(window.as_micros())
-            .map_err(|_| Anomaly::incorrect("rtdb.multi/history-window", "A history window exceeds the microsecond range"))?;
+            .map_err(|_| Anomaly::from_code(rtdb_fold_persisted::errors::HISTORY_WINDOW, "A history window exceeds the microsecond range"))?;
         let window = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros })?.into_untyped();
         self.transactions.fold_control(|meta| meta.fold_control(&window, meta.head().basis.position()))
     }
@@ -445,7 +445,7 @@ impl Committed {
     /// The root and fold agree on the depth of shared ancestry.
     fn require_depth(&self, cold: &rtdb_fold_persisted::placed_roots::ColdRoot) -> Result<()> {
         if self.transactions.head().meta.fork_depth() != cold.depth() {
-            return Err(Anomaly::fault("rtdb/fork-depth-mismatch", "A root's fork depth is not the one its fold carries"));
+            return Err(Anomaly::from_code(crate::errors::FORK_DEPTH_MISMATCH, "A root's fork depth is not the one its fold carries"));
         }
         Ok(())
     }
@@ -751,7 +751,7 @@ impl Committed {
             return self.stream.version(lsn);
         }
         self.streams.version(lsn)
-            .ok_or_else(|| Anomaly::fault("rtdb/version-unmapped", "A log position names no applied frame of any stream"))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A log position names no applied frame of any stream"))
     }
 
     /// The log position of the frame of the stream `ordinal` at `version`.
@@ -760,7 +760,7 @@ impl Committed {
             return self.stream.own_lsn(version);
         }
         self.streams.stream(ordinal)
-            .ok_or_else(|| Anomaly::fault("rtdb/version-unmapped", "A version names no record of this stream"))?
+            .ok_or_else(|| Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A version names no record of this stream"))?
             .own_lsn(version)
     }
 
@@ -837,7 +837,7 @@ impl Committed {
         let catalog = self.transactions.head().catalog();
         Ok(match event {
             CatalogEvent::Removed(names) => !catalog.names_any_life(names)
-                .map_err(|refusal| Anomaly::fault("rtdb/replay-removed", format!("The catalog refused a removal: {:?}", refusal.0)))?,
+                .map_err(|refusal| Anomaly::from_code(crate::errors::REPLAY_REMOVED, format!("The catalog refused a removal: {:?}", refusal.0)))?,
             // A drop the root folded records its own position on each table it named that holds statistics.
             CatalogEvent::DropSketches(tables) => {
                 let at = version;
@@ -865,7 +865,7 @@ impl Committed {
                 let rtdb_history::lineage::Restored { cap, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
                 let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = entry.sections
                     .section(<rtdb_fold_persisted::sections::CensusSnapshot as rtdb_format::schema::Schema>::NAME)
-                    .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The restore entry carries no persisted census snapshot"))?
+                    .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The restore entry carries no persisted census snapshot"))?
                     .decode()?;
                 let restore = Restore {
                     position: position.0, cap: Timestamp(cap), at: version.0, through: at.0, root,
@@ -885,7 +885,7 @@ impl Committed {
                 let edit: rtdb_fold_persisted::sections::CensusRegisterEdit = section.decode()?;
                 let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = entry.sections
                     .section(<rtdb_fold_persisted::sections::CensusSnapshot as rtdb_format::schema::Schema>::NAME)
-                    .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The census register edit carries no persisted census snapshot"))?
+                    .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The census register edit carries no persisted census snapshot"))?
                     .decode()?;
                 let shard = self.multiplexed.then_some(ShardId::HOME);
                 let census = self.transactions.head().load_edited_census(edit.previous, &edit.declaration, &snapshot.entries, shard).await?;
@@ -897,7 +897,7 @@ impl Committed {
             if !self.rooted(version) {
                 let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = entry.sections
                     .section(<rtdb_fold_persisted::sections::CensusSnapshot as rtdb_format::schema::Schema>::NAME)
-                    .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The lineage mask carries no persisted census snapshot"))?
+                    .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The lineage mask carries no persisted census snapshot"))?
                     .decode()?;
                 let census = self.transactions.head().load_lineage_mask_census(&snapshot.entries, ShardId::HOME).await?;
                 self.prepared_census = Some((version, census));
@@ -999,7 +999,7 @@ impl Committed {
         let coordinates = &entry.coordinates;
         if self.multiplexed {
             if coordinates.stream != FrameStream::Home {
-                return Err(Anomaly::fault(SHARD_FRAME_STALE, format!(
+                return Err(Anomaly::from_code(crate::errors::SHARD_FRAME_STALE, format!(
                     "A frame of another stream lies in home's log at log position {}: every shard other than home writes its own database", lsn.0,
                 )));
             }
@@ -1374,7 +1374,7 @@ fn adopted_frame(held: Version, record: &Record, sections: &rtdb_history::Entry)
 }
 
 pub(crate) fn invalid(message: &str) -> Anomaly {
-    Anomaly::fault("rtdb/multi-replay", message)
+    Anomaly::from_code(crate::errors::MULTI_REPLAY, message)
 }
 
 #[cfg(test)]

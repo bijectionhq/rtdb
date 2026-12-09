@@ -429,7 +429,7 @@ mod tests {
     #[test]
     fn per_family_outcomes_classify_not_applied_and_may_have_applied() {
         use rtdb_value::{
-            error::{AnomalyCategory, Code, InterruptedKind, Kind},
+            error::{Code, InterruptedKind, Kind},
             timestamp::Timestamp,
         };
 
@@ -449,7 +449,7 @@ mod tests {
         assert_eq!(WriteOutcome::from_anomaly(unknown.clone(), false).effect(), Some(OutcomeEffect::NotApplied));
         assert_eq!(WriteOutcome::from_anomaly(unknown.clone(), true).effect(), Some(OutcomeEffect::MayHaveApplied));
 
-        let conflict = Anomaly::new(AnomalyCategory::Conflict, "rtdb/claim-conflict", "stale claim");
+        let conflict = Anomaly::from_code(rtdb_value::error::Code::new("rtdb/claim-conflict", rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict)), "stale claim");
         assert_eq!(WriteOutcome::from_anomaly(conflict, true).effect(), Some(OutcomeEffect::NotApplied));
 
         let source = RequestOutcome::Source(SourceOutcome::from_anomaly(unknown.clone(), true));

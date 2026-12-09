@@ -39,7 +39,7 @@ pub fn decode(bytes: &[u8]) -> Result<GuardedWrite> {
 }
 
 fn invalid() -> Anomaly {
-    Anomaly::incorrect("rtdb/forwarded-transaction", "The forwarded transaction is not a peer encoding")
+    Anomaly::from_code(crate::errors::FORWARDED_TRANSACTION, "The forwarded transaction is not a peer encoding")
 }
 
 #[cfg(test)]

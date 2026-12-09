@@ -26,7 +26,7 @@ impl ValidTime {
         let bound = |bound| match bound {
             ValidTimeBound::Instant(at) => Ok(at),
             ValidTimeBound::TransactionMicros(offset) => time.0.checked_add(offset).map(Timestamp).ok_or_else(|| {
-                Anomaly::incorrect("rtdb/invalid-valid-time", "The transaction-relative valid time is out of range")
+                Anomaly::from_code(crate::errors::INVALID_VALID_TIME, "The transaction-relative valid time is out of range")
             }),
         };
         match self {

@@ -27,13 +27,13 @@ use crate::transact::{Lookup, Receipt, TxKey, db_writer::ReceiptRow};
 pub const DEFAULT_MAX_RETRY_WINDOW: Duration = Duration::from_secs(3_600);
 
 /// Anomaly code for a retry key whose `not_after` has been reached by keeper-witnessed lower time.
-pub const KEY_EXPIRED: &str = "rtdb/key-expired";
+pub const KEY_EXPIRED: &str = crate::errors::KEY_EXPIRED.name;
 
 /// Anomaly code for a retry key whose `not_after` exceeds the configured window (refused, never clamped).
-pub const KEY_WINDOW_TOO_LONG: &str = "rtdb/key-window-too-long";
+pub const KEY_WINDOW_TOO_LONG: &str = crate::errors::KEY_WINDOW_TOO_LONG.name;
 
 /// Anomaly code for a different body submitted under an already-decided `(Principal, RetryKey)`.
-pub const KEY_CONFLICT: &str = "rtdb/idempotency-key";
+pub const KEY_CONFLICT: &str = crate::errors::IDEMPOTENCY_KEY.name;
 
 const CLIENT_KEY_TAG: u8 = 0x00;
 const SESSION_KEY_TAG: u8 = 0x01;
@@ -89,8 +89,8 @@ impl RetryKey {
     /// Constructs a validated client retry key (16..=64 bytes).
     pub fn client(bytes: Vec<u8>) -> Result<Self> {
         if !(MIN_CLIENT_KEY_BYTES..=MAX_CLIENT_KEY_BYTES).contains(&bytes.len()) {
-            return Err(Anomaly::incorrect(
-                "rtdb/invalid-idempotency-key",
+            return Err(Anomaly::from_code(
+                crate::errors::INVALID_IDEMPOTENCY_KEY,
                 "An idempotency key must contain 16 to 64 bytes",
             ));
         }
@@ -177,13 +177,13 @@ impl From<SubmitRefusal> for Anomaly {
     fn from(refusal: SubmitRefusal) -> Self {
         match refusal {
             SubmitRefusal::KeyConflict { receipt } => conflicting_key_with(&receipt),
-            SubmitRefusal::KeyExpired { not_after } => Anomaly::incorrect(
-                KEY_EXPIRED,
+            SubmitRefusal::KeyExpired { not_after } => Anomaly::from_code(
+                crate::errors::KEY_EXPIRED,
                 "The retry key has reached its not_after bound",
             )
             .with_context("not-after-micros", not_after.0.into()),
-            SubmitRefusal::KeyWindowTooLong { not_after, max_window } => Anomaly::incorrect(
-                KEY_WINDOW_TOO_LONG,
+            SubmitRefusal::KeyWindowTooLong { not_after, max_window } => Anomaly::from_code(
+                crate::errors::KEY_WINDOW_TOO_LONG,
                 "The retry key not_after exceeds the configured maximum retry window",
             )
             .with_context("not-after-micros", not_after.0.into())
@@ -203,9 +203,8 @@ pub fn conflicting_key_with(receipt: &Receipt) -> Anomaly {
         crate::transaction_api::settlement::Outcome::Otherwise { .. } => "otherwise",
         crate::transaction_api::settlement::Outcome::Refused { .. } => "refused",
     };
-    let mut anomaly = Anomaly::new(
-        AnomalyCategory::Conflict,
-        KEY_CONFLICT,
+    let mut anomaly = Anomaly::from_code(
+        crate::errors::IDEMPOTENCY_KEY,
         "The key belongs to a different transaction",
     )
     .with_context("receipt-position", receipt.basis.position().into())
@@ -222,9 +221,8 @@ pub fn conflicting_key_with(receipt: &Receipt) -> Anomaly {
 
 /// Refusal returned when a retry matches a committed receipt whose comparison body was erased.
 pub fn retry_unverifiable(position: impl Into<serde_json::Value>) -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Conflict,
-        "rtdb/retry-unverifiable",
+    Anomaly::from_code(
+        crate::errors::RETRY_UNVERIFIABLE,
         "A batch with this key committed at the recorded position and its body comparison has been erased",
     )
     .with_context("position", position.into())

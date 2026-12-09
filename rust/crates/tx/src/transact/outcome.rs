@@ -23,7 +23,7 @@ impl TransactionRecord {
     pub fn encode(&self) -> Result<Bytes> {
         let Self::Tx(tx) = self;
         let Some(request) = &tx.request else {
-            return Err(Anomaly::fault("rtdb/transaction-encoding", "An admitted transaction needs its canonical request"));
+            return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admitted transaction needs its canonical request"));
         };
         let message = proto::TransactionRecord {
             fingerprint: Some(tx.fingerprint.to_vec()),
@@ -129,7 +129,7 @@ fn outcome(outcome: &Outcome) -> Result<proto::Outcome> {
             failed: failed.iter().map(|&guard| guard as u64).collect(),
         }),
         Outcome::Refused { error } => Kind::Refused(serde_json::to_vec(error)
-            .map_err(|error| Anomaly::fault("rtdb/transaction-encoding", error.to_string()))?),
+            .map_err(|error| Anomaly::from_code(crate::errors::RECORD_ENCODING, error.to_string()))?),
     };
     Ok(proto::Outcome { kind: Some(kind) })
 }
@@ -161,7 +161,7 @@ fn evidence(evidence: &Evidence) -> Result<proto::AdapterEvidence> {
         }),
         Evidence::Refused(refusal) => Kind::Refused(adapter_refusal(refusal)?),
         Evidence::Validated { .. } | Evidence::Unrecorded(_) => {
-            return Err(Anomaly::fault("rtdb/transaction-encoding", "Only a recorded adapter outcome is stored"));
+            return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "Only a recorded adapter outcome is stored"));
         }
     };
     Ok(proto::AdapterEvidence { kind: Some(kind) })
@@ -207,7 +207,7 @@ fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
         Refusal::InvalidKey => Kind::InvalidKey(proto::Empty {}),
         Refusal::EvidenceUnavailable => Kind::EvidenceUnavailable(proto::Empty {}),
         Refusal::HistoryRegressed { .. } => {
-            return Err(Anomaly::fault("rtdb/transaction-encoding", "A regressed history is answered, never recorded"));
+            return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "A regressed history is answered, never recorded"));
         }
     };
     Ok(proto::AdapterRefusal { kind: Some(kind) })
@@ -405,7 +405,7 @@ mod tests {
     #[test]
     fn a_record_without_its_request_or_binding_another_key_is_refused() {
         let unrequested = ResolvedTransact { request: None, ..record(Vec::new(), Metadata::default()) };
-        assert_eq!(TransactionRecord::Tx(unrequested).encode().unwrap_err().code, "rtdb/transaction-encoding");
+        assert_eq!(TransactionRecord::Tx(unrequested).encode().unwrap_err().code, "rtdb.tx/record-encoding");
 
         let mut rekeyed = record(Vec::new(), Metadata::default());
         rekeyed.receipt.key = b"other".to_vec();

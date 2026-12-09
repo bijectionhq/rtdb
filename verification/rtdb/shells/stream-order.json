@@ -27,7 +27,15 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a stream's index refuses a frame not above its last in both coordinates": "pub\\s+fn\\s+push\\(\\&mut\\s+self,\\s*lsn:\\s*Lsn,\\s*version:\\s*Version\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+let\\s+Some\\(\\(at,\\s*last\\)\\)\\s*=\\s*self\\.last\\(\\)\\.filter\\(\\|\\&\\(at,\\s*last\\)\\|\\s*lsn\\s*<=\\s*at\\s*\\|\\|\\s*version\\s*<=\\s*last\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::fault\\(STREAM_REGRESSED,"
+        "a stream's index refuses a frame not above its last in both coordinates": "pub\\s+fn\\s+push\\(\\&mut\\s+self,\\s*lsn:\\s*Lsn,\\s*version:\\s*Version\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+let\\s+Some\\(\\(at,\\s*last\\)\\)\\s*=\\s*self\\.last\\(\\)\\.filter\\(\\|\\&\\(at,\\s*last\\)\\|\\s*lsn\\s*<=\\s*at\\s*\\|\\|\\s*version\\s*<=\\s*last\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::STREAM_REGRESSED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/errors.rs"
+      ],
+      "require": {
+        "STREAM_REGRESSED is declared rtdb/stream-regressed with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+STREAM_REGRESSED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/stream\\-regressed\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);"
       }
     }
   ]

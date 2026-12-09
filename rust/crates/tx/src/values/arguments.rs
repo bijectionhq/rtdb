@@ -50,7 +50,7 @@ impl SqlArguments {
         }
         let options = RecordBatchOptions::new().with_row_count(Some(self.row_count()));
         let batch = RecordBatch::try_new_with_options(Arc::new(Schema::new(fields)), columns, &options)
-            .map_err(|error| Anomaly::incorrect("rtdb.tx/invalid-sql-arguments", error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(crate::errors::INVALID_SQL_ARGUMENTS, error.to_string()))?;
         // Each column already owns its funded buffers; the schema charge funds the batch's own descriptors.
         FundedBatch::admit_transport(batch, schema_charge, None)
     }

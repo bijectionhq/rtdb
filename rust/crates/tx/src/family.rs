@@ -29,10 +29,10 @@ pub(crate) mod typed;
 
 /// The code a record of the family that does not decode, or that holds a value its type does not admit, is refused
 /// with.
-pub const INVALID: &str = "rtdb.tx/invalid-family-record";
+pub const INVALID: &str = crate::errors::INVALID_FAMILY_RECORD.name;
 
 pub(crate) fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::fault(INVALID, message.into())
+    Anomaly::from_code(crate::errors::INVALID_FAMILY_RECORD, message.into())
 }
 
 /// `field`'s value, refusing its absence.

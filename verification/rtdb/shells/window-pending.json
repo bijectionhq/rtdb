@@ -6,7 +6,7 @@
       ],
       "require": {
         "the window opens only once the witnessed lower bound reaches not_before, and retry_after is the remaining gap": "pub\\s*fn\\s*check_not_before\\(not_before:\\s*Option<Timestamp>,\\s*witnessed_lo:\\s*Timestamp\\)\\s*->\\s*Option<Duration>\\s*\\{\\s*let\\s*start\\s*=\\s*not_before\\?;\\s*\\(witnessed_lo\\s*<\\s*start\\)\\.then\\(\\|\\|\\s*\\{\\s*let\\s*delay\\s*=\\s*u64::try_from\\(start\\.0\\.saturating_sub\\(witnessed_lo\\.0\\)\\)\\.unwrap_or\\(0\\);\\s*Duration::from_micros\\(delay\\)\\s*\\}\\)\\s*\\}",
-        "window-pending is a non-terminal Busy reply carrying retry_after": "pub\\s*fn\\s*window_pending\\(retry_after:\\s*Duration\\)\\s*->\\s*Anomaly\\s*\\{\\s*Anomaly::new\\(AnomalyCategory::Busy,\\s*\"rtdb/window-pending\",\\s*\"[^\"]*\"\\)\\s*\\.with_retry_after\\(retry_after\\)\\s*\\}",
+        "window-pending is a non-terminal Busy reply carrying retry_after": "pub\\s*fn\\s*window_pending\\(retry_after:\\s*Duration\\)\\s*->\\s*Anomaly\\s*\\{\\s*Anomaly::from_code\\(crate::errors::WINDOW_PENDING,\\s*\"[^\"]*\"\\)\\s*\\.with_retry_after\\(retry_after\\)\\s*\\}",
         "a window-pending resolution dispatches as NotYet": "Resolved::NotYet\\s*\\{\\s*retry_after\\s*\\}\\s*=>\\s*Dispatched::NotYet\\s*\\{\\s*retry_after\\s*\\},"
       }
     },
@@ -16,7 +16,7 @@
       ],
       "require": {
         "decide_request reads the receipt ledger before the window and judges the window on its witnessed lower bound before any position": "pub\\(crate\\)\\s*fn\\s*decide_request\\((?:(?!check_not_before)[\\s\\S])*?let\\s*stored\\s*=\\s*view\\.receipt_at\\(request\\.anchor,\\s*receipt_namespace,\\s*&request\\.key\\)\\?;(?:(?!check_not_before)[\\s\\S])*?if\\s*let\\s*Some\\(stored\\)\\s*=\\s*&stored\\s*\\{(?:(?!check_not_before)[\\s\\S])*?return\\s*Err\\(crate::ledger::conflicting_key_with\\(&stored\\.receipt\\)\\);(?:(?!check_not_before)[\\s\\S])*?return\\s*Ok\\(Decision::Answer\\(replay\\(&stored\\.receipt\\)\\)\\);(?:(?!check_not_before)[\\s\\S])*?let\\s*Window\\s*\\{\\s*not_before,\\s*before:\\s*window_before,\\s*not_after\\s*\\}\\s*=\\s*request\\.window;(?:(?!head\\.basis\\.position\\(\\))[\\s\\S])*?if\\s*not_before\\.zip\\(window_before\\)\\.is_none_or\\(\\|\\(start,\\s*end\\)\\|\\s*start\\s*<\\s*end\\)\\s*&&\\s*let\\s*Some\\(retry_after\\)\\s*=\\s*crate::decide::check_not_before\\(not_before,\\s*now\\)\\s*\\{\\s*return\\s*Ok\\(Decision::NotYet\\s*\\{\\s*retry_after\\s*\\}\\);\\s*\\}(?:(?!head\\.basis\\.position\\(\\))[\\s\\S])*?let\\s*head\\s*=\\s*view\\.cut;[\\s\\S]*?if\\s*position\\s*<=\\s*head\\.basis\\.position\\(\\)",
-        "an empty window is refused as invalid before not_before is judged": "let\\s*Window\\s*\\{\\s*not_before,\\s*before,\\s*\\.\\.\\s*\\}\\s*=\\s*request\\.window;\\s*if\\s*not_before\\.zip\\(before\\)\\.is_some_and\\(\\|\\(start,\\s*end\\)\\|\\s*start\\s*>=\\s*end\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::incorrect\\(\"rtdb/invalid-window\""
+        "an empty window is refused as invalid before not_before is judged": "let\\s*Window\\s*\\{\\s*not_before,\\s*before,\\s*\\.\\.\\s*\\}\\s*=\\s*request\\.window;\\s*if\\s*not_before\\.zip\\(before\\)\\.is_some_and\\(\\|\\(start,\\s*end\\)\\|\\s*start\\s*>=\\s*end\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::INVALID_WINDOW\\b"
       }
     },
     {
@@ -72,7 +72,7 @@
       ],
       "require": {
         "a write's deadline is judged on its decision time, the later of its witnessed lower bound and its grant's assigned time": "let\\s+decision_time\\s+=\\s+now\\.max\\(cut\\.system_time\\);[\\s\\S]*?let\\s+result\\s+=\\s+decide_ops\\(view,\\s+claims,\\s+OpsDecisionInput\\s+\\{\\s+request,\\s+cut,\\s+sample:\\s+now,\\s+time:\\s+decision_time,\\s+features,\\s+scope\\s+\\}\\);",
-        "a write at or past its deadline is refused rtdb/window-expired as a caller error": "if\\s+before\\.is_some_and\\(\\|before\\|\\s+time\\s+>=\\s+before\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Conflict,\\s+\\\"rtdb/window-expired\\\"",
+        "a write at or past its deadline is refused rtdb/window-expired as a caller error": "if\\s+before\\.is_some_and\\(\\|before\\|\\s+time\\s+>=\\s+before\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::WINDOW_EXPIRED\\b",
         "a caller refusal is decided as a receipted Refused outcome with no effects and no metadata": "Err\\(error\\)\\s+if\\s+error\\.is_caller_error\\(\\)\\s+=>\\s+\\(Outcome::Refused\\s+\\{\\s+error\\s+\\},\\s+Decided::default\\(\\)\\),",
         "no ordinary timed write reserves a terminal position, so it publishes at its own": "else\\s+if\\s+request\\.window\\.before\\.is_some\\(\\)\\s+&&\\s+!features\\.contains\\(&TIMED_TRANSACT\\)\\s+\\{\\s+return\\s+Err\\(feature_required\\(TIMED_TRANSACT\\)\\);\\s+\\}[\\s\\S]*?Cut\\s+\\{\\s+basis:\\s+Basis::new\\(head\\.basis\\.database_id\\(\\),\\s+position\\),\\s+system_time\\s+\\}"
       }
@@ -101,6 +101,16 @@
       "require": {
         "a log without a keeper round gives its newest witnessed lower bound, never above the commit time": "async\\s*fn\\s*commit_window\\(&self,\\s*fallback:\\s*Timestamp\\)\\s*->\\s*Result<\\(Timestamp,\\s*Timestamp\\)>\\s*\\{\\s*let\\s*upper\\s*=\\s*self\\.commit_time\\(fallback\\)\\.await\\?;\\s*Ok\\(\\(self\\.witnessed_lower\\(\\)\\.min\\(upper\\),\\s*upper\\)\\)\\s*\\}",
         "home's seated log takes the bound from a fresh keeper round, never below an earlier append's witness, and its commit time from the same round": "async\\s*fn\\s*commit_time\\(&self,\\s*fallback:\\s*Timestamp\\)\\s*->\\s*Result<Timestamp>\\s*\\{\\s*Ok\\(self\\.commit_window\\(fallback\\)\\.await\\?\\.1\\)\\s*\\}\\s*async\\s*fn\\s*commit_window\\(&self,\\s*_fallback:\\s*Timestamp\\)\\s*->\\s*Result<\\(Timestamp,\\s*Timestamp\\)>\\s*\\{\\s*let\\s*seat\\s*=\\s*self\\.db_log\\.seat\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?;\\s*let\\s*fresh\\s*=\\s*rtdb_log::KeeperTime::new\\(&seat\\.log\\)\\.bounded\\(\\)\\.await\\?;\\s*let\\s*fence\\s*=\\s*self\\.census_fence\\(\\)\\.await\\?\\.unwrap_or\\(Timestamp::MIN\\);\\s*(?://[^\\n]*\\s*)*Ok\\(\\(fresh\\.lower\\(\\)\\.max\\(self\\.witnessed_lower\\(\\)\\),\\s*fresh\\.upper\\(\\)\\.max\\(fence\\)\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/errors.rs"
+      ],
+      "require": {
+        "WINDOW_PENDING is declared rtdb/window-pending with kind Kind::Busy(BusyKind::Busy)": "pub\\s+const\\s+WINDOW_PENDING:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/window\\-pending\",\\s*Kind::Busy\\(BusyKind::Busy\\),?\\s*\\);",
+        "INVALID_WINDOW is declared rtdb/invalid-window with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+INVALID_WINDOW:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/invalid\\-window\",\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);",
+        "WINDOW_EXPIRED is declared rtdb/window-expired with kind Kind::Conflict(ConflictKind::Conflict)": "pub\\s+const\\s+WINDOW_EXPIRED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/window\\-expired\",\\s*Kind::Conflict\\(ConflictKind::Conflict\\),?\\s*\\);"
       }
     }
   ]

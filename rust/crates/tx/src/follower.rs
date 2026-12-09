@@ -206,7 +206,7 @@ mod tests {
         assert!(follower.head().is_none());
         assert!(follower.regressed().is_none());
 
-        let fault = Anomaly::fault("rtdb/log-regressed", "log regressed");
+        let fault = Anomaly::from_code(rtdb_value::error::Code::new("rtdb/log-regressed", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "log regressed");
         let Err(err) = follower.finish_step(Err(ReplayError::Regressed(fault.clone()))) else {
             panic!("regression should return error");
         };

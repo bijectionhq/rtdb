@@ -15,7 +15,7 @@ use rtdb_fold_persisted::{
 use rtdb_keys::claims::ClaimVerifier;
 use rtdb_value::{
     coord::{Cut as Basis, Version},
-    error::{Anomaly, AnomalyCategory, Result},
+    error::{Anomaly, Result},
     timestamp::Timestamp,
 };
 
@@ -99,7 +99,7 @@ pub fn check_not_before(not_before: Option<Timestamp>, witnessed_lo: Timestamp) 
 
 /// Non-terminal `Busy` refusal returned when `witnessed_lo < not_before`.
 pub fn window_pending(retry_after: Duration) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Busy, "rtdb/window-pending", "The transaction window has not opened")
+    Anomaly::from_code(crate::errors::WINDOW_PENDING, "The transaction window has not opened")
         .with_retry_after(retry_after)
 }
 
@@ -231,7 +231,7 @@ mod tests {
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::{
         coord::{Lsn, Version},
-        error::{Anomaly, AnomalyCategory},
+        error::Anomaly,
         id::{EntityId, TableRef},
         ordered::StructFields,
         timestamp::Timestamp,
@@ -252,7 +252,7 @@ mod tests {
 
     impl ClaimVerifier for NoClaims {
         fn verify(&self, _claim: &Claim) -> Result<ClaimEvidence> {
-            Err(Anomaly::new(AnomalyCategory::Conflict, "test/no-claim", "no claim"))
+            Err(Anomaly::from_code(rtdb_value::error::Code::new("test/no-claim", rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict)), "no claim"))
         }
     }
 

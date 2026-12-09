@@ -187,8 +187,8 @@ fn digest(bytes: Option<Vec<u8>>) -> Result<Digest> {
 }
 
 fn invalid_frame() -> Anomaly {
-    Anomaly::fault(
-        "rtdb.adapter/invalid-submit-frame",
+    Anomaly::from_code(
+        crate::errors::INVALID_SUBMIT_FRAME,
         "Invalid durable Submit frame",
     )
 }

@@ -74,7 +74,7 @@ impl Metadata {
     /// Takes the source step `step`; a transaction takes at most one.
     pub(crate) fn step_source(&mut self, step: SourceSection) -> Result<()> {
         if self.source.replace(step).is_some() {
-            return Err(Anomaly::fault("rtdb.tx/entry-metadata", "A transaction takes at most one source step"));
+            return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "A transaction takes at most one source step"));
         }
         Ok(())
     }
@@ -273,7 +273,7 @@ impl TransactionRecord {
     pub fn entry(&self, sections: &MetadataSections) -> Result<Entry> {
         let Self::Tx(tx) = self;
         if sections.metadata()? != tx.metadata {
-            return Err(Anomaly::fault("rtdb.tx/entry-metadata", "An entry's metadata sections must carry its record's metadata"));
+            return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections must carry its record's metadata"));
         }
         let batch = ResolvedTransact { metadata: Metadata::default(), appended: None, ..tx.clone() };
         let mut entry = sections.encode()?;

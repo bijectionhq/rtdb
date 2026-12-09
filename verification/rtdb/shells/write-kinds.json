@@ -80,7 +80,15 @@
       "require": {
         "a write whose not_before the window instant has not reached is not yet, with no decision": "&&\\s*let\\s+Some\\(retry_after\\)\\s*=\\s*crate::decide::check_not_before\\(not_before,\\s*now\\)\\s*\\{\\s*return\\s+Ok\\(Decision::NotYet\\s*\\{\\s*retry_after\\s*\\}\\);",
         "the decision's time is the window instant raised to the grant's time": "let\\s+decision_time\\s*=\\s*now\\.max\\(cut\\.system_time\\);",
-        "a deadline is judged at the decision's time, expired at or past it": "if\\s+before\\.is_some_and\\(\\|before\\|\\s*time\\s*>=\\s*before\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Conflict,\\s*\"rtdb/window-expired\""
+        "a deadline is judged at the decision's time, expired at or past it": "if\\s+before\\.is_some_and\\(\\|before\\|\\s*time\\s*>=\\s*before\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::WINDOW_EXPIRED\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/errors.rs"
+      ],
+      "require": {
+        "WINDOW_EXPIRED is declared rtdb/window-expired with kind Kind::Conflict(ConflictKind::Conflict)": "pub\\s+const\\s+WINDOW_EXPIRED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/window\\-expired\",\\s*Kind::Conflict\\(ConflictKind::Conflict\\),?\\s*\\);"
       }
     }
   ]

@@ -91,7 +91,7 @@ impl std::io::Write for IntentDigest {
 impl IntentDigest {
     fn put<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<()> {
         bincode::serialize_into(&mut *self, value)
-            .map_err(|error| Anomaly::fault("rtdb.tx/write-intent-digest", error.to_string()))
+            .map_err(|error| Anomaly::from_code(crate::errors::WRITE_INTENT_DIGEST, error.to_string()))
     }
 
     fn operation(&mut self, operation: &TxOp, memory: &Arc<MemoryBudget>) -> Result<()> {

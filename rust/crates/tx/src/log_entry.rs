@@ -71,7 +71,7 @@ impl RecordLog for SegmentLog {
         coordinates.version(lsn)?;
         let (payload, folds_witness, masks, header) = if !entry.sections.is_empty() {
             if !matches!(entry.record, Record::Beacon) {
-                return Err(Anomaly::incorrect("rtdb.log/mixed-entry", "An entry cannot carry both sections and a legacy record"));
+                return Err(Anomaly::from_code(crate::errors::MIXED_ENTRY, "An entry cannot carry both sections and a legacy record"));
             }
             let folds_witness = entry.sections
                 .section(<rtdb_fold_persisted::sections::RootPublish as Schema>::NAME)
@@ -101,14 +101,14 @@ impl RecordLog for SegmentLog {
                 Birth::Created { database: self.database.into(), writer_epoch: entry.epoch }, None, HistoryEntry::default(), None,
             ),
             GenesisAppend::EmptyLoss => {
-                let birth = self.fork_birth().ok_or_else(|| Anomaly::fault("rtdb.log/fork-header", "The loss successor has no authenticated birth"))?;
+                let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The loss successor has no authenticated birth"))?;
                 if !matches!(birth.origin(), rtdb_history::lineage::ForkOrigin::SucceedsLoss { start: rtdb_history::lineage::LossStart::Empty, .. }) {
                     return Err(invalid_genesis());
                 }
                 (Birth::Forked(birth), None, HistoryEntry::default(), None)
             }
             GenesisAppend::Forked { catalog, opening } => {
-                let birth = self.fork_birth().ok_or_else(|| Anomaly::fault("rtdb.log/fork-header", "The fork has no authenticated parent cut"))?;
+                let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The fork has no authenticated parent cut"))?;
                 let (fork, body) = ForkGenesis::encode(birth, *catalog, opening.as_ref())?;
                 (Birth::Forked(birth), Some(fork), body, opening.as_ref().map(|opening| &opening.filter))
             }
@@ -185,7 +185,7 @@ fn created_header_matches(database: uuid::Uuid, at: Lsn, epoch: WriterEpoch, hea
 }
 
 fn invalid_genesis() -> Anomaly {
-    Anomaly::fault("rtdb.log/plain-commitment", "The genesis entry disagrees with its signed birth")
+    Anomaly::from_code(rtdb_unit_store::errors::PLAIN_COMMITMENT, "The genesis entry disagrees with its signed birth")
 }
 
 pub fn restored_control_fields(
@@ -302,11 +302,11 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
 }
 
 /// The code of the refusal of a cross-shard share that is not one resolved transaction.
-pub const SHARD_SHARE_INVALID: &str = "rtdb.shard/share-invalid";
+pub const SHARD_SHARE_INVALID: &str = crate::errors::SHARE_INVALID.name;
 
 /// The code of the refusal to copy a frame that carries both a record other than a `Beacon` and sections: its body
 /// encodes one or the other, so copying it would drop the record.
-pub const SHARD_COPIED_FRAME_AMBIGUOUS: &str = "rtdb.shard/copied-frame-ambiguous";
+pub const SHARD_COPIED_FRAME_AMBIGUOUS: &str = crate::errors::COPIED_FRAME_AMBIGUOUS.name;
 
 /// One frame of stage 2's copied adopted tail (SHARD-v1 §8 step 2, `AdoptedTail::Copied`): the giver's frame at
 /// `version`, as its version in eight big-endian bytes and then its body's encoding (sections when non-empty, else
@@ -317,7 +317,7 @@ pub fn copied_frame(version: rtdb_value::coord::Version, record: &Record, sectio
     let mut bytes = version.0.to_be_bytes().to_vec();
     if !sections.is_empty() {
         if *record != Record::Beacon {
-            return Err(Anomaly::incorrect(SHARD_COPIED_FRAME_AMBIGUOUS,
+            return Err(Anomaly::from_code(crate::errors::COPIED_FRAME_AMBIGUOUS,
                 "A copied adopted frame carries both a record and sections; its copy would drop the record"));
         }
         bytes.extend(sections.encode()?);
@@ -330,7 +330,7 @@ pub fn copied_frame(version: rtdb_value::coord::Version, record: &Record, sectio
 /// The version, record, and sections of one frame of a copied adopted tail ([`copied_frame`]).
 pub fn decode_copied(bytes: &[u8]) -> Result<(rtdb_value::coord::Version, Record, HistoryEntry)> {
     let (version, body) = bytes.split_first_chunk::<8>()
-        .ok_or_else(|| Anomaly::incorrect(SHARD_SHARE_INVALID, "A copied adopted frame is shorter than its version"))?;
+        .ok_or_else(|| Anomaly::from_code(crate::errors::SHARE_INVALID, "A copied adopted frame is shorter than its version"))?;
     let (record, sections) = if body.is_empty() || Record::is_legacy_envelope(body) {
         (Record::decode(body)?, HistoryEntry::default())
     } else {
@@ -342,7 +342,7 @@ pub fn decode_copied(bytes: &[u8]) -> Result<(rtdb_value::coord::Version, Record
 /// The transaction a participant's share folds (SHARD-v1 §6): the resolved transaction an `Apply` carries, encoded.
 pub fn share_transaction(share: &[u8]) -> Result<TransactionRecord> {
     TransactionRecord::decode(share)
-        .map_err(|_| Anomaly::incorrect(SHARD_SHARE_INVALID, "A cross-shard share is one resolved transaction"))
+        .map_err(|_| Anomaly::from_code(crate::errors::SHARE_INVALID, "A cross-shard share is one resolved transaction"))
 }
 
 /// The transaction shard `own` folds from a cross-shard share (SHARD-v1 §6.3 step 6), its placement read from `head`:

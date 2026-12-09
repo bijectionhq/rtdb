@@ -15,7 +15,7 @@ impl MetadataErasureUnit {
     fn parse(value: &Value) -> Result<Option<Self>> {
         let Value::Struct(metadata) = value else { return Ok(None); };
         let Some(target) = metadata.get("rtdb_erasure_unit_v1") else { return Ok(None); };
-        let invalid = || Anomaly::incorrect("rtdb.tx/metadata-erasure-unit",
+        let invalid = || Anomaly::from_code(crate::errors::METADATA_ERASURE_UNIT,
             "Metadata erasure requires one table and an exact entity ID");
         let Value::Struct(fields) = target else { return Err(invalid()); };
         if fields.len() != 2 { return Err(invalid()); }
@@ -38,7 +38,7 @@ impl MetadataErasureUnit {
 pub struct UserMetadata { value: Arc<Value>, _reservation: Arc<MemoryReservation> }
 impl UserMetadata {
     pub fn new(mut value: Value, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        if !matches!(value, Value::Struct(_)) { return Err(Anomaly::incorrect("rtdb.tx/invalid-user-metadata", "Transaction metadata must be a document")); }
+        if !matches!(value, Value::Struct(_)) { return Err(Anomaly::from_code(crate::errors::INVALID_USER_METADATA, "Transaction metadata must be a document")); }
         value.admit_object_dates()?;
         MetadataErasureUnit::parse(&value)?;
         let reservation = memory.reserve(value.retained_bytes()?.checked_add(128).ok_or_else(allocation_overflow)?)?;

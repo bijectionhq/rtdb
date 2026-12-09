@@ -19,7 +19,7 @@
         "a Slot, a Settle and a Void mask nothing, and an Apply masks as its share's transaction does": "pub\\(crate\\)\\s*fn\\s*masking\\(record:\\s*&Record\\)\\s*->\\s*Result<bool>\\s*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?Record::Shard\\(ShardRecord::Slot\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Settle\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Void\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*false,\\s*Record::Shard\\(ShardRecord::Apply\\s*\\{\\s*share,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*share_transaction\\(share\\)\\?;\\s*tx\\.effects\\(\\)\\.iter\\(\\)\\.any\\(effect_masks\\)\\s*\\}",
         "a transaction's batch masks by its effects, as an Apply's share does": "Ok\\(match\\s*TransactionRecord::from_entry\\(sections\\)\\?\\s*\\{\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=>\\s*tx\\.effects\\(\\)\\.iter\\(\\)\\.any\\(effect_masks\\),\\s*None\\s*=>\\s*false,\\s*\\}\\)",
         "a Slot, a Settle and a Void commit nothing beyond erasure, and an Apply commits as its share's transaction does": "pub\\s*fn\\s*commits_beyond_erasure\\(entry:\\s*&Entry<Record>\\)\\s*->\\s*Result<bool>\\s*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?if\\s*let\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*TransactionRecord::from_entry\\(&entry\\.sections\\)\\?\\s*&&\\s*tx_commits_beyond_erasure\\(&tx\\)\\s*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?Record::Shard\\(ShardRecord::Slot\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Settle\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Void\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*false,\\s*Record::Shard\\(ShardRecord::Apply\\s*\\{\\s*share,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*share_transaction\\(share\\)\\?;\\s*tx_commits_beyond_erasure\\(&tx\\)\\s*\\}",
-        "a share that is not one resolved transaction is refused share-invalid, and the share a participant folds is decoded so": "pub\\s*fn\\s*share_transaction\\(share:\\s*&\\[u8\\]\\)\\s*->\\s*Result<TransactionRecord>\\s*\\{\\s*TransactionRecord::decode\\(share\\)\\s*\\.map_err\\(\\|_\\|\\s*Anomaly::incorrect\\(SHARD_SHARE_INVALID,\\s*\\\"[^\\\"]*\\\"\\)\\)\\s*\\}[\\s\\S]*?pub\\s*fn\\s*share_for\\((?:(?!\\n\\}\\n)[\\s\\S])*?\\{\\s*let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*share_transaction\\(share\\)\\?;"
+        "a share that is not one resolved transaction is refused share-invalid, and the share a participant folds is decoded so": "pub\\s*fn\\s*share_transaction\\(share:\\s*&\\[u8\\]\\)\\s*->\\s*Result<TransactionRecord>\\s*\\{\\s*TransactionRecord::decode\\(share\\)\\s*\\.map_err\\(\\|_\\|\\s*Anomaly::from_code\\(crate::errors::SHARE_INVALID,\\s*\\\"[^\\\"]*\\\"\\)\\)\\s*\\}[\\s\\S]*?pub\\s*fn\\s*share_for\\((?:(?!\\n\\}\\n)[\\s\\S])*?\\{\\s*let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*share_transaction\\(share\\)\\?;"
       }
     },
     {
@@ -36,6 +36,14 @@
       ],
       "require": {
         "an exact read places an Apply at its slot and folds its share there": "Record::Shard\\(ShardRecord::Apply\\s*\\{\\s*slot,\\s*share\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s*record\\s*=\\s*rtdb_tx::log_entry::share_for\\(share,\\s*state\\.head\\(\\),\\s*own\\)\\?;\\s*state\\.apply\\(\\*slot,\\s*record\\)\\?;\\s*\\}[\\s\\S]*?fn\\s*folds_at\\(frame:\\s*&CommittedFrame\\)\\s*->\\s*Version\\s*\\{\\s*match\\s*&frame\\.record\\s*\\{\\s*Record::Shard\\(ShardRecord::Apply\\s*\\{\\s*slot,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*Version\\(\\*slot\\),\\s*_\\s*=>\\s*frame\\.version,\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/errors.rs"
+      ],
+      "require": {
+        "SHARE_INVALID is declared rtdb.shard/share-invalid with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+SHARE_INVALID:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.shard/share\\-invalid\",\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
       }
     }
   ]

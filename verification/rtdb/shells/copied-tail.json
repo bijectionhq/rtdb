@@ -16,7 +16,7 @@
       "require": {
         "a copied frame carries its version ahead of its body and decodes back to it": "let\\s*mut\\s*bytes\\s*=\\s*version\\.0\\.to_be_bytes\\(\\)\\.to_vec\\(\\);[\\s\\S]*?let\\s*\\(version,\\s*body\\)\\s*=\\s*bytes\\.split_first_chunk::<8>\\(\\)[\\s\\S]*?Ok\\(\\(rtdb_value::coord::Version\\(u64::from_be_bytes\\(\\*version\\)\\),\\s*record,\\s*sections\\)\\)",
         "a unit test pins that decode_copied inverts copied_frame on records, beacons and sections entries": "#\\[test\\]\\s*fn\\s+a_copied_adopted_frame_round_trips_its_version_record_and_sections\\(\\)\\s*\\{[\\s\\S]*?for\\s*\\(version,\\s*record,\\s*sections\\)\\s*in\\s*frames\\s*\\{\\s*let\\s+bytes\\s*=\\s*copied_frame\\(version,\\s*&record,\\s*&sections\\)\\.unwrap\\(\\);\\s*assert_eq!\\(decode_copied\\(&bytes\\)\\.unwrap\\(\\),\\s*\\(version,\\s*record,\\s*sections\\)\\);",
-        "copied_frame refuses a non-Beacon record with sections, so a copied frame never drops a record": "if\\s*!sections\\.is_empty\\(\\)\\s*\\{\\s*if\\s*\\*record\\s*!=\\s*Record::Beacon\\s*\\{\\s*return\\s+Err\\(Anomaly::incorrect\\(SHARD_COPIED_FRAME_AMBIGUOUS,[\\s\\S]*?\\)\\);\\s*\\}\\s*bytes\\.extend\\(sections\\.encode\\(\\)\\?\\);\\s*\\}\\s*else\\s*\\{\\s*bytes\\.extend\\(record\\.encode\\(\\)\\?\\);\\s*\\}",
+        "copied_frame refuses a non-Beacon record with sections, so a copied frame never drops a record": "if\\s*!sections\\.is_empty\\(\\)\\s*\\{\\s*if\\s*\\*record\\s*!=\\s*Record::Beacon\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::COPIED_FRAME_AMBIGUOUS,[\\s\\S]*?\\)\\);\\s*\\}\\s*bytes\\.extend\\(sections\\.encode\\(\\)\\?\\);\\s*\\}\\s*else\\s*\\{\\s*bytes\\.extend\\(record\\.encode\\(\\)\\?\\);\\s*\\}",
         "a unit test pins that copied_frame refuses a record with sections and round-trips a Beacon with sections": "assert_eq!\\(copied_frame\\(Version\\(4\\),\\s*\\&place,\\s*\\&window\\)\\.unwrap_err\\(\\)\\.code,\\s*SHARD_COPIED_FRAME_AMBIGUOUS\\);\\s*let\\s+bytes\\s*=\\s*copied_frame\\(Version\\(4\\),\\s*\\&Record::Beacon,\\s*\\&window\\)\\.unwrap\\(\\);\\s*assert_eq!\\(decode_copied\\(\\&bytes\\)\\.unwrap\\(\\),\\s*\\(Version\\(4\\),\\s*Record::Beacon,\\s*window\\),"
       }
     },
@@ -29,6 +29,14 @@
         "the giver's database is disposed of only after its Adopted and Stream nil are durable": "let\\s*adopted\\s*=\\s*home_writer\\.append_adopted\\(handoff\\.place,\\s*shard,\\s*root,\\s*tail\\)\\.await\\?;[\\s\\S]*?let\\s*ended\\s*=\\s*retire\\(giver,\\s*home_writer\\)\\?;\\s*home\\.begin_global\\(Record::Shard\\(ShardRecord::Stream\\s*\\{\\s*shard,\\s*database:\\s*uuid::Uuid::nil\\(\\)\\s*\\}\\)\\)\\?\\.commit\\(\\)\\.await\\?;\\s*databases\\.dispose\\(port\\.database\\(\\)\\)\\.await\\?;",
         "a failover takes the own database over before home's fence": "let\\s*log\\s*=\\s*databases\\.take_over\\(database\\)\\.await\\?;[\\s\\S]*?let\\s*epoch\\s*=\\s*home\\.fence\\(shard\\)\\.await\\?;",
         "only a prepared database no Stream names is disposed of": "let\\s*named:\\s*std::collections::BTreeSet<uuid::Uuid>\\s*=\\s*placement\\.own_streams\\(\\)\\.map\\(\\|\\(_,\\s*own\\)\\|\\s*own\\.database\\(\\)\\)\\.collect\\(\\);[\\s\\S]*?for\\s*\\(_,\\s*prepared\\)\\s*in\\s*placement\\.prepared\\(\\)\\s*\\{\\s*let\\s*database\\s*=\\s*prepared\\.database\\(\\);\\s*if\\s*named\\.contains\\(\\&database\\)\\s*\\{\\s*continue;\\s*\\}\\s*match\\s*databases\\.dispose\\(database\\)\\.await\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/errors.rs"
+      ],
+      "require": {
+        "COPIED_FRAME_AMBIGUOUS is declared rtdb.shard/copied-frame-ambiguous with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+COPIED_FRAME_AMBIGUOUS:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.shard/copied\\-frame\\-ambiguous\",\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
       }
     }
   ]

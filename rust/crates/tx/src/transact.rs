@@ -4,7 +4,7 @@ use bytes::Bytes;
 pub(crate) use rtdb_fold_persisted::meta::{BranchTable, CountRange, GroupedCount, IndexDefinition, Visibility};
 use crate::transaction_api::settlement::Outcome;
 use {
-    rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Place, TableRef}, time::Interval, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
+    rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, time::Interval, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_keys::claims::{Claim, ClaimEvidence, ClaimRegion, ClaimVerifier},
     rtdb_format::SystemColumn,
 };
@@ -82,7 +82,7 @@ pub struct GuardedWrite {
 }
 
 /// The code an anchored request is refused with where only an ordinary transaction may anchor its receipt.
-pub const ANCHOR_UNSUPPORTED: &str = "rtdb.place/anchor-unsupported";
+pub const ANCHOR_UNSUPPORTED: &str = crate::errors::ANCHOR_UNSUPPORTED.name;
 
 /// Precedes an anchored request's canonical encoding, followed by its anchor place's 4 bytes. Its first byte, `0xff`,
 /// names wire type 7, which no protobuf key takes, so no `rtdb.tx.GuardedWrite` encoding begins with it.
@@ -152,14 +152,14 @@ impl GuardedWrite {
     pub fn decode_canonical_request(bytes: &[u8]) -> Result<Self> {
         let (anchor, payload) = split_anchor(bytes);
         let mut request = crate::family::proto::GuardedWrite::decode(payload)
-            .map_err(|error| Anomaly::incorrect("rtdb/transaction-encoding", error.to_string()))
+            .map_err(|error| Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, error.to_string()))
             .and_then(|message| crate::family::request::guarded_write_of(message).map_err(|error| {
-                Anomaly::incorrect("rtdb/transaction-encoding", error.message.unwrap_or_default())
+                Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, error.message.unwrap_or_default())
             }))?;
         request.anchor = anchor;
         validate_key(&request.key)?;
         if request.canonical_request()?.as_bytes() != bytes {
-            return Err(Anomaly::incorrect("rtdb/transaction-encoding", "The logged transaction request is not canonical"));
+            return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "The logged transaction request is not canonical"));
         }
         Ok(request)
     }
@@ -512,7 +512,7 @@ impl ResolvedTransact {
                 Effect::Place { .. } => true,
                 Effect::Put { table, cells, .. } => {
                     let id = cells.get("_id")
-                        .ok_or_else(|| Anomaly::incorrect("rtdb/transaction-row", "A put has no _id"))?.owned_entity_id()?;
+                        .ok_or_else(|| Anomaly::from_code(crate::errors::TRANSACTION_ROW, "A put has no _id"))?.owned_entity_id()?;
                     owns(row_place(keys, table, &class(table), &id, Some(cells))?)
                 }
                 Effect::Delete { table, id, .. } | Effect::Erase { table, id } | Effect::EraseVersions { table, id, .. } => {
@@ -581,7 +581,7 @@ impl ResolvedTransact {
     pub fn written_rows(&self) -> Result<BTreeSet<(TableRef, EntityId)>> {
         self.effects.iter().filter_map(|effect| match effect {
             Effect::Put { table, cells, .. } => Some(cells.get("_id")
-                .ok_or_else(|| Anomaly::incorrect("rtdb/transaction-row", "A put has no _id"))
+                .ok_or_else(|| Anomaly::from_code(crate::errors::TRANSACTION_ROW, "A put has no _id"))
                 .and_then(|id| id.entity_id())
                 .map(|id| (table.clone(), id))),
             Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => Some(Ok((table.clone(), id.clone()))),
@@ -617,11 +617,11 @@ impl ResolvedTransact {
 }
 
 fn invalid_record() -> Anomaly {
-    Anomaly::fault("rtdb/invalid-resolved-transaction", "The record cannot be applied at the committed position")
+    Anomaly::from_code(crate::errors::INVALID_RESOLVED_TRANSACTION, "The record cannot be applied at the committed position")
 }
 
 fn feature_required(feature: &str) -> Anomaly {
-    Anomaly::unsupported("rtdb/feature-required", format!("Required feature {feature} is unavailable"))
+    Anomaly::from_code(crate::errors::FEATURE_REQUIRED, format!("Required feature {feature} is unavailable"))
 }
 
 #[cfg(test)]

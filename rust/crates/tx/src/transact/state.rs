@@ -96,7 +96,7 @@ impl View<'_> {
 
 pub(crate) fn exact(reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
     if basis.database_id() != head.basis.database_id() || basis.position() > head.basis.position() {
-        return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-basis", "The basis is not an applied cut of this history"));
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNKNOWN_BASIS, "The basis is not an applied cut of this history"));
     }
     if basis == head.basis { return Ok(head); }
     let position = basis.position();
@@ -104,9 +104,8 @@ pub(crate) fn exact(reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
         Some(recorded) => recorded,
         None if position == 0 => Timestamp::MIN,
         None => {
-            return Err(Anomaly::new(
-                AnomalyCategory::NotFound,
-                "rtdb/unknown-basis",
+            return Err(Anomaly::from_code(
+                rtdb_fold_persisted::errors::UNKNOWN_BASIS,
                 "No retained batch time establishes the requested cut",
             ));
         }
@@ -130,7 +129,7 @@ pub(crate) fn claim_cut(meta: &DbHead, reads: &Reads<'_>, head: Cut, basis: Basi
     let Some(below) = reads.across().filter(|_| basis.database_id() == head.basis.database_id()) else {
         return exact(reads, head, basis);
     };
-    let unknown = |message: &'static str| Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-basis", message);
+    let unknown = |message: &'static str| Anomaly::from_code(rtdb_fold_persisted::errors::UNKNOWN_BASIS, message);
     if basis.position() > below {
         return Err(unknown("The basis is not below the decision's version"));
     }
@@ -160,7 +159,7 @@ pub(crate) trait Rows {
 
     fn count_at_most(&self, range: &CountRange, default_at: Timestamp) -> Result<bool> {
         let index = self.meta().table(&range.table).and_then(|table| table.indexes.get(&range.index)).cloned()
-            .ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-index", "Count guard names an unknown index"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::UNKNOWN_INDEX, "Count guard names an unknown index"))?;
         range.check(&index)?;
         let at = range.valid_at.unwrap_or(default_at);
         Ok(self.count(range, &index, at)? <= range.n)
@@ -375,7 +374,7 @@ impl TransactState {
         let record = RecordBody { metadata: &tx.metadata, effects: &effects };
         let Staged { write, meta, sections } = stage(&self.head, cut, tx.commit_ts, record, row, floor, &self.memory, tx.adapter_frame.as_deref())?;
         if tx.appended.as_ref().is_some_and(|appended| *appended != sections) {
-            return Err(Anomaly::fault("rtdb.tx/entry-metadata", "An entry's metadata sections differ from those staging its record builds"));
+            return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections differ from those staging its record builds"));
         }
         let (taints, owed) = taints(&meta, &effects, &write, cut.basis.position())?;
         self.head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);

@@ -53,8 +53,8 @@ fn assign_micros(predecessor: Option<i64>, witnessed_upper: i64) -> Result<i64> 
 }
 
 fn exhausted() -> Anomaly {
-    Anomaly::incorrect(
-        "rtdb.value/time-overflow",
+    Anomaly::from_code(
+        crate::errors::TIME_OVERFLOW,
         "System time has no addressable assignment",
     )
 }

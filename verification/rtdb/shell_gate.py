@@ -71,6 +71,42 @@ def check_shell(root, manifest):
 # its kind, so a raise site bound through the code's name is as strong as one that spelled the text and category.
 # Each row is (shell, law, declaration, mutants); every mutant must fail the law.
 OWNER_CODES = (
+    ('write-kinds', 'WINDOW_EXPIRED is declared rtdb/window-expired with kind Kind::Conflict(ConflictKind::Conflict)',
+     'pub const WINDOW_EXPIRED: Code = Code::new("rtdb/window-expired", Kind::Conflict(ConflictKind::Conflict));',
+     ('pub const WINDOW_EXPIRED: Code = Code::new("rtdb/window-expired", Kind::Fault(FaultKind::Internal));', 'pub const WINDOW_EXPIRED: Code = Code::new("rtdb/window-expired-renamed", Kind::Conflict(ConflictKind::Conflict));')),
+    ('window-pending', 'WINDOW_EXPIRED is declared rtdb/window-expired with kind Kind::Conflict(ConflictKind::Conflict)',
+     'pub const WINDOW_EXPIRED: Code = Code::new("rtdb/window-expired", Kind::Conflict(ConflictKind::Conflict));',
+     ('pub const WINDOW_EXPIRED: Code = Code::new("rtdb/window-expired", Kind::Fault(FaultKind::Internal));', 'pub const WINDOW_EXPIRED: Code = Code::new("rtdb/window-expired-renamed", Kind::Conflict(ConflictKind::Conflict));')),
+    ('window-pending', 'INVALID_WINDOW is declared rtdb/invalid-window with kind Kind::Incorrect(IncorrectKind::Invalid)',
+     'pub const INVALID_WINDOW: Code = Code::new("rtdb/invalid-window", Kind::Incorrect(IncorrectKind::Invalid));',
+     ('pub const INVALID_WINDOW: Code = Code::new("rtdb/invalid-window", Kind::Fault(FaultKind::Internal));', 'pub const INVALID_WINDOW: Code = Code::new("rtdb/invalid-window-renamed", Kind::Incorrect(IncorrectKind::Invalid));')),
+    ('window-pending', 'WINDOW_PENDING is declared rtdb/window-pending with kind Kind::Busy(BusyKind::Busy)',
+     'pub const WINDOW_PENDING: Code = Code::new("rtdb/window-pending", Kind::Busy(BusyKind::Busy));',
+     ('pub const WINDOW_PENDING: Code = Code::new("rtdb/window-pending", Kind::Fault(FaultKind::Internal));', 'pub const WINDOW_PENDING: Code = Code::new("rtdb/window-pending-renamed", Kind::Busy(BusyKind::Busy));')),
+    ('timed-global', 'WINDOW_EXPIRED is declared rtdb/window-expired with kind Kind::Conflict(ConflictKind::Conflict)',
+     'pub const WINDOW_EXPIRED: Code = Code::new("rtdb/window-expired", Kind::Conflict(ConflictKind::Conflict));',
+     ('pub const WINDOW_EXPIRED: Code = Code::new("rtdb/window-expired", Kind::Fault(FaultKind::Internal));', 'pub const WINDOW_EXPIRED: Code = Code::new("rtdb/window-expired-renamed", Kind::Conflict(ConflictKind::Conflict));')),
+    ('stream-order', 'STREAM_REGRESSED is declared rtdb/stream-regressed with kind Kind::Fault(FaultKind::Internal)',
+     'pub const STREAM_REGRESSED: Code = Code::new("rtdb/stream-regressed", Kind::Fault(FaultKind::Internal));',
+     ('pub const STREAM_REGRESSED: Code = Code::new("rtdb/stream-regressed", Kind::Unsupported);', 'pub const STREAM_REGRESSED: Code = Code::new("rtdb/stream-regressed-renamed", Kind::Fault(FaultKind::Internal));')),
+    ('placed-row-keys', 'PLACEMENT_LOCALITY is declared PLACEMENT_LOCALITY with kind Kind::Incorrect(IncorrectKind::Invalid)',
+     'pub const PLACEMENT_LOCALITY: Code =\n    Code::new(rtdb_value::id::PLACEMENT_LOCALITY, Kind::Incorrect(IncorrectKind::Invalid));',
+     ('pub const PLACEMENT_LOCALITY: Code =\n    Code::new(rtdb_value::id::PLACEMENT_LOCALITY, Kind::Fault(FaultKind::Internal));', 'pub const PLACEMENT_LOCALITY: Code =\n    Code::new("rtdb/renamed", Kind::Incorrect(IncorrectKind::Invalid));')),
+    ('multiplexed-replay', 'SHARD_FRAME_STALE is declared rtdb/shard-frame-stale with kind Kind::Fault(FaultKind::Internal)',
+     'pub const SHARD_FRAME_STALE: Code = Code::new("rtdb/shard-frame-stale", Kind::Fault(FaultKind::Internal));',
+     ('pub const SHARD_FRAME_STALE: Code = Code::new("rtdb/shard-frame-stale", Kind::Unsupported);', 'pub const SHARD_FRAME_STALE: Code = Code::new("rtdb/shard-frame-stale-renamed", Kind::Fault(FaultKind::Internal));')),
+    ('funded-clock-range', 'UNKNOWN_BASIS is declared rtdb/unknown-basis with kind Kind::Incorrect(IncorrectKind::UnknownBasis)',
+     'pub const UNKNOWN_BASIS: Code = Code::new("rtdb/unknown-basis", Kind::Incorrect(IncorrectKind::UnknownBasis));',
+     ('pub const UNKNOWN_BASIS: Code = Code::new("rtdb/unknown-basis", Kind::Fault(FaultKind::Internal));', 'pub const UNKNOWN_BASIS: Code = Code::new("rtdb/unknown-basis-renamed", Kind::Incorrect(IncorrectKind::UnknownBasis));')),
+    ('cross-fold', 'SHARE_INVALID is declared rtdb.shard/share-invalid with kind Kind::Incorrect(IncorrectKind::Invalid)',
+     'pub const SHARE_INVALID: Code = Code::new("rtdb.shard/share-invalid", Kind::Incorrect(IncorrectKind::Invalid));',
+     ('pub const SHARE_INVALID: Code = Code::new("rtdb.shard/share-invalid", Kind::Fault(FaultKind::Internal));', 'pub const SHARE_INVALID: Code = Code::new("rtdb.shard/share-invalid-renamed", Kind::Incorrect(IncorrectKind::Invalid));')),
+    ('own-wake', 'COPIED_FRAME_AMBIGUOUS is declared rtdb.shard/copied-frame-ambiguous with kind Kind::Incorrect(IncorrectKind::Invalid)',
+     'pub const COPIED_FRAME_AMBIGUOUS: Code =\n    Code::new("rtdb.shard/copied-frame-ambiguous", Kind::Incorrect(IncorrectKind::Invalid));',
+     ('pub const COPIED_FRAME_AMBIGUOUS: Code =\n    Code::new("rtdb.shard/copied-frame-ambiguous", Kind::Fault(FaultKind::Internal));', 'pub const COPIED_FRAME_AMBIGUOUS: Code =\n    Code::new("rtdb.shard/copied-frame-ambiguous-renamed", Kind::Incorrect(IncorrectKind::Invalid));')),
+    ('copied-tail', 'COPIED_FRAME_AMBIGUOUS is declared rtdb.shard/copied-frame-ambiguous with kind Kind::Incorrect(IncorrectKind::Invalid)',
+     'pub const COPIED_FRAME_AMBIGUOUS: Code =\n    Code::new("rtdb.shard/copied-frame-ambiguous", Kind::Incorrect(IncorrectKind::Invalid));',
+     ('pub const COPIED_FRAME_AMBIGUOUS: Code =\n    Code::new("rtdb.shard/copied-frame-ambiguous", Kind::Fault(FaultKind::Internal));', 'pub const COPIED_FRAME_AMBIGUOUS: Code =\n    Code::new("rtdb.shard/copied-frame-ambiguous-renamed", Kind::Incorrect(IncorrectKind::Invalid));')),
     ('seal-evidence', 'PREDECESSOR_UNSIGNED is declared rtdb/predecessor-unsigned with kind Kind::Fault(FaultKind::Internal)',
      'pub const PREDECESSOR_UNSIGNED: Code = Code::new("rtdb/predecessor-unsigned", Kind::Fault(FaultKind::Internal));',
      ('pub const PREDECESSOR_UNSIGNED: Code = Code::new("rtdb/predecessor-unsigned", Kind::Unsupported);', 'pub const PREDECESSOR_UNSIGNED: Code = Code::new("rtdb/predecessor-unsigned-renamed", Kind::Fault(FaultKind::Internal));')),
@@ -852,7 +888,7 @@ class ShellTests(unittest.TestCase):
             ("the window opens only once the witnessed lower bound reaches not_before, and retry_after is the remaining gap",
              "start.0.saturating_sub(witnessed_lo.0)", "start.0"),
             ("window-pending is a non-terminal Busy reply carrying retry_after",
-             'AnomalyCategory::Busy, "rtdb/window-pending"', 'AnomalyCategory::Conflict, "rtdb/window-pending"'),
+             'Anomaly::from_code(crate::errors::WINDOW_PENDING,', 'Anomaly::from_code(crate::errors::WINDOW_EXPIRED,'),
             (decide, "crate::decide::check_not_before(not_before, now)", "crate::decide::check_not_before(not_before, time.unwrap_or(now))"),
             (decide, stored,
              "    if let Some(retry_after) = crate::decide::check_not_before(request.window.not_before, now) {\n"
@@ -884,7 +920,7 @@ class ShellTests(unittest.TestCase):
             (judged, "let decision_time = now.max(cut.system_time);", "let decision_time = now;"),
             (judged, "time: decision_time", "time: now"),
             (expired, "|before| time >= before", "|before| sample >= before"),
-            (expired, 'AnomalyCategory::Conflict, "rtdb/window-expired"', 'AnomalyCategory::Busy, "rtdb/window-expired"'),
+            (expired, 'Anomaly::from_code(crate::errors::WINDOW_EXPIRED,', 'Anomaly::from_code(crate::errors::WINDOW_PENDING,'),
             ("a caller refusal is decided as a receipted Refused outcome with no effects and no metadata",
              "        Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Decided::default()),\n", ""),
             ("no ordinary timed write reserves a terminal position, so it publishes at its own",
@@ -2583,7 +2619,7 @@ class ShellTests(unittest.TestCase):
 
     def test_a_copied_frame_never_drops_a_record(self):
         refusal = ("        if *record != Record::Beacon {\n"
-                   "            return Err(Anomaly::incorrect(SHARD_COPIED_FRAME_AMBIGUOUS,\n"
+                   "            return Err(Anomaly::from_code(crate::errors::COPIED_FRAME_AMBIGUOUS,\n"
                    "                \"A copied adopted frame carries both a record and sections; its copy would drop the record\"));\n"
                    "        }\n")
         self.check_rejected_replacements(
@@ -3444,8 +3480,8 @@ class ShellTests(unittest.TestCase):
              "let iid = match locality.and_then(|locality| rtdb_keys::lineage::RowIids::new(keys.table(table), class).of(id, Some(locality))) {",
              "let iid = match locality.and_then(|_| Some(keys.table(table).of(id))) {"),
             (keying,
-             "None => self.view.reads.placed_iid(table, id).ok_or_else(|| Anomaly::incorrect(rtdb_value::id::PLACEMENT_LOCALITY,",
-             "None => Some(keys.table(table).of(id)).ok_or_else(|| Anomaly::incorrect(rtdb_value::id::PLACEMENT_LOCALITY,"),
+             "None => self.view.reads.placed_iid(table, id).ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,",
+             "None => Some(keys.table(table).of(id)).ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,"),
             (keying, "self.view.reads.note_keyed(table, id, iid, PlacedWrite::Delete)?;", ""),
             ("a delete by _id keys without a locality value and a DeletePlaced with its row's, each deleting at the keyed iid, else by _id",
              "Some(iid) => self.delete_at(table, row.id.clone(), iid, valid)?,",

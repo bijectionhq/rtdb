@@ -24,7 +24,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         authority.map(|authority| authority.receipt_namespace)
     );
     if !request.anchor.is_home() && request.adapter_submit().is_some() {
-        return Err(Anomaly::incorrect(ANCHOR_UNSUPPORTED, "Only an ordinary transaction may anchor its receipt at a place"));
+        return Err(Anomaly::from_code(crate::errors::ANCHOR_UNSUPPORTED, "Only an ordinary transaction may anchor its receipt at a place"));
     }
     let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;
     if let Some((principal, submit)) = request.adapter_submit() {
@@ -47,8 +47,8 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     let Window { not_before, before: window_before, not_after } = request.window;
     if let Some(not_after) = not_after {
         if window_before.is_some_and(|before| before > not_after) {
-            return Err(Anomaly::incorrect(
-                "rtdb/invalid-window",
+            return Err(Anomaly::from_code(
+                crate::errors::INVALID_WINDOW,
                 "The transaction deadline exceeds its retry not_after bound",
             ));
         }
@@ -75,7 +75,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         head
     } else {
         if position <= head.basis.position() {
-            return Err(Anomaly::fault("rtdb/transaction-order", "The append must follow the applied prefix"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The append must follow the applied prefix"));
         }
         // The grant assigned the time against the database-wide predecessor and this floor (SHARD-v1 §5).
         let system_time = match time {
@@ -140,10 +140,10 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
     }
     let Window { not_before, before, .. } = request.window;
     if not_before.zip(before).is_some_and(|(start, end)| start >= end) {
-        return Err(Anomaly::incorrect("rtdb/invalid-window", "The transaction window is empty"));
+        return Err(Anomaly::from_code(crate::errors::INVALID_WINDOW, "The transaction window is empty"));
     }
     if before.is_some_and(|before| time >= before) {
-        return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/window-expired", "The transaction window has expired"));
+        return Err(Anomaly::from_code(crate::errors::WINDOW_EXPIRED, "The transaction window has expired"));
     }
     if let Some(retry_after) = crate::decide::check_not_before(not_before, sample) {
         return Err(crate::decide::window_pending(retry_after));
@@ -152,10 +152,10 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
     let evaluate = |guard: &Guard, rows: &dyn Rows| guard.evaluate(rows, time, claims);
     for (i, requirement) in request.requires.iter().enumerate() {
         if requirement.after() {
-            return Err(Anomaly::incorrect("rtdb/invalid-requirement", "A count requirement must use the Before phase"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_REQUIREMENT, "A count requirement must use the Before phase"));
         }
         if !evaluate(requirement, view)? {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, REQUIREMENT_FAILED, format!("Requirement {i} failed")));
+            return Err(Anomaly::from_code(crate::errors::REQUIREMENT_FAILED, format!("Requirement {i} failed")));
         }
     }
 
@@ -204,7 +204,7 @@ impl Guard {
 
 fn validate_written_basis(head: Cut, basis: Basis) -> Result<()> {
     if basis.database_id() != head.basis.database_id() || basis.position() > head.basis.position() {
-        return Err(Anomaly::incorrect("rtdb/written-basis", "The written basis is not an applied cut of this history"));
+        return Err(Anomaly::from_code(crate::errors::WRITTEN_BASIS, "The written basis is not an applied cut of this history"));
     }
     Ok(())
 }
@@ -243,7 +243,7 @@ fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp) -> Re
         let range = match region {
             ClaimRegion::IndexRange { index, lower, upper, .. } => {
                 let column = meta.table(table).and_then(|definition| definition.indexes.get(index))
-                    .ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-index", "Claim names an unknown index"))?;
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::UNKNOWN_INDEX, "Claim names an unknown index"))?;
                 // A table footprint covers changes to any component of a compound key.
                 (!column.is_compound()).then(|| (column.column.clone(), lower.clone(), upper.clone()))
             }

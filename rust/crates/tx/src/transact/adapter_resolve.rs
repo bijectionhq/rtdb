@@ -22,7 +22,7 @@ use super::frame::GrantedTime;
 use crate::adapter_request::{self as adapter, ChangeError, Evidence, Head, Predecessor, Refusal, RetainedReceipt, TableChanges, UnitVersion, VersionAt};
 use crate::typed::{cells, filter::Predicate, index::{self, Index, PlaceSeeks}, model::{self as typed, Defined, TableDef, TableName}};
 
-pub const ADAPTER_CLOCK_REFUSED: &str = "rtdb.adapter/clock-refused";
+pub const ADAPTER_CLOCK_REFUSED: &str = crate::errors::CLOCK_REFUSED.name;
 
 /// Writer-internal lowered operation produced by [`lower`] for an adapter submission, in the submission's order.
 /// Keeps `EraseVersions` strictly writer-internal: no [`Effects`] branch can carry it.
@@ -568,7 +568,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     };
     let batch = match resolution {
         Resolution::Replay(_) => {
-            let stored = stored.ok_or_else(|| Anomaly::fault("rtdb.adapter/replay", "A replayed submission has no stored receipt"))?;
+            let stored = stored.ok_or_else(|| Anomaly::from_code(crate::errors::REPLAY, "A replayed submission has no stored receipt"))?;
             return Ok(Decision::Answer(replay(&stored.receipt)));
         }
         Resolution::Validated { head, branch } => {
@@ -577,7 +577,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
         Resolution::Append(batch) => batch,
     };
     let batch = batch.at_log_position(Version(position)).ok_or_else(||
-        Anomaly::fault("rtdb/transaction-order", "The adapter batch must follow the applied prefix"))?;
+        Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The adapter batch must follow the applied prefix"))?;
     let frame = batch.encode_frame()?;
     let evidence = SubmitFrame::decode(&frame)?.evidence(adapter::batch_digest(&frame));
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: batch.time() };
@@ -607,7 +607,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
 }
 
 fn clock_refused() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, ADAPTER_CLOCK_REFUSED, "The submission's requested time cannot be assigned")
+    Anomaly::from_code(crate::errors::CLOCK_REFUSED, "The submission's requested time cannot be assigned")
 }
 
 /// The batch's writes, at `position`, as table operations, in order. A row is stored at its storage key, its place and

@@ -125,7 +125,7 @@ impl<'a> Candidate<'a> {
         let class = self.placement(table);
         if class.is_home() { return Ok(()); }
         if cells.is_none() && !class.placed_by_id() {
-            return Err(Anomaly::incorrect(rtdb_value::id::PLACEMENT_LOCALITY,
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,
                 format!("A delete or erase of {table} by _id alone names no locality value")));
         }
         let iid = rtdb_fold_persisted::live::row_iid(self.view.head.snapshot().lineage_keys(), table, &class, id, cells)?;
@@ -146,7 +146,7 @@ impl<'a> Candidate<'a> {
         let keys = self.view.head.snapshot().lineage_keys();
         let iid = match locality.and_then(|locality| rtdb_keys::lineage::RowIids::new(keys.table(table), class).of(id, Some(locality))) {
             Some(iid) => iid,
-            None => self.view.reads.placed_iid(table, id).ok_or_else(|| Anomaly::incorrect(rtdb_value::id::PLACEMENT_LOCALITY,
+            None => self.view.reads.placed_iid(table, id).ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,
                 format!("A delete or erase of {table} by _id alone names no locality value")))?,
         };
         self.view.reads.note_keyed(table, id, iid, PlacedWrite::Delete)?;
@@ -164,7 +164,7 @@ impl<'a> Candidate<'a> {
         match locality.and_then(|locality| rtdb_keys::lineage::RowIids::new(keys.table(table), class).of(id, Some(locality))) {
             Some(iid) => self.view.reads.note_placed(table, id, iid),
             None if self.view.reads.placed_iid(table, id).is_some() => Ok(()),
-            None => Err(Anomaly::incorrect(rtdb_value::id::PLACEMENT_LOCALITY,
+            None => Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,
                 format!("An erase of {table} by _id alone names no locality value"))),
         }
     }
@@ -176,7 +176,7 @@ impl<'a> Candidate<'a> {
         class.validate()?;
         let held = self.placement(table);
         if held == *class { return Ok(()); }
-        let immutable = |message: String| Anomaly::incorrect(rtdb_value::id::PLACEMENT_IMMUTABLE, message);
+        let immutable = |message: String| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_IMMUTABLE, message);
         if !held.is_home() || class.is_home() {
             return Err(immutable(format!("Table {table} keeps the placement class it was declared with")));
         }
@@ -268,7 +268,7 @@ impl<'a> Candidate<'a> {
                     let (valid, cells, expires_at) = self.put_cells(table, &definition, row)?;
                     self.key_placed(table, &row.id, Some(&cells))?;
                     if *if_absent && self.present(table, &row.id, valid)? {
-                        return Err(conflict("rtdb/already-present", "The put overlaps an existing row"));
+                        return Err(Anomaly::from_code(crate::errors::ALREADY_PRESENT, "The put overlaps an existing row"));
                     }
                     self.write(table, row.id.clone(), valid, Some((cells, expires_at)))?;
                 }
@@ -360,7 +360,7 @@ impl<'a> Candidate<'a> {
             row.cells.sorted().into_iter().map(resolve).collect()
         };
         if cells.contains_key("_id") {
-            return Err(Anomaly::incorrect("rtdb/reserved-field", "The put supplies its ID separately"));
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::RESERVED_FIELD, "The put supplies its ID separately"));
         }
         definition.schema.admit_key(&row.id)?;
         validate_cells(definition, &cells)?;
@@ -472,7 +472,7 @@ impl<'a> Candidate<'a> {
         self.affected_labels.extend(labels);
         self.single_label |= definition.single_label_per_tx;
         if self.single_label && self.affected_labels.len() > 1 {
-            return Err(Anomaly::incorrect("rtdb/mixed-visibility-labels", "The transaction must use a single visibility label"));
+            return Err(Anomaly::from_code(crate::errors::MIXED_VISIBILITY_LABELS, "The transaction must use a single visibility label"));
         }
         Ok(())
     }
@@ -481,7 +481,7 @@ impl<'a> Candidate<'a> {
         validate_table(table)?;
         let definition = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
         if definition.dropped {
-            return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-table", "The table has been dropped"));
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, "The table has been dropped"));
         }
         Ok(definition)
     }
@@ -493,7 +493,7 @@ impl<'a> Candidate<'a> {
                 let Some(cells) = version.clear_cells() else { continue; };
                 declared.schema.admit_key(&id)
                     .and_then(|()| validate_cells(declared, &cells))
-                    .map_err(|error| conflict("rtdb/schema-history", format!("Existing rows do not conform to the declared schema: {}", error.message.unwrap_or_default())))?;
+                    .map_err(|error| Anomaly::from_code(crate::errors::SCHEMA_HISTORY, format!("Existing rows do not conform to the declared schema: {}", error.message.unwrap_or_default())))?;
             }
         }
         Ok(())
@@ -524,7 +524,7 @@ impl<'a> Candidate<'a> {
         let previous = self.meta.table(table).cloned();
         let mut definition = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
         if definition.dropped && !matches!(change, Declaration::Schema(_)) {
-            return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-table", "Redeclaring a dropped table requires its schema"));
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, "Redeclaring a dropped table requires its schema"));
         }
         match change {
             Declaration::Schema(columns) => {
@@ -543,11 +543,11 @@ impl<'a> Candidate<'a> {
             }
             Declaration::Index(index) => {
                 if index.name.is_empty() {
-                    return Err(Anomaly::incorrect("rtdb/invalid-index", "An index needs a name"));
+                    return Err(Anomaly::from_code(crate::errors::INVALID_INDEX, "An index needs a name"));
                 }
                 let columns = index.columns().collect::<BTreeSet<_>>();
                 if columns.len() != 1 + index.additional_columns.len() {
-                    return Err(Anomaly::incorrect("rtdb/invalid-index", "Index columns must be distinct"));
+                    return Err(Anomaly::from_code(crate::errors::INVALID_INDEX, "Index columns must be distinct"));
                 }
                 for name in columns.into_iter().filter(|name| *name != "_id") {
                     validate_column(name)?;
@@ -556,10 +556,10 @@ impl<'a> Candidate<'a> {
                     (other != table && definition.indexes.contains_key(&index.name))
                         || definition.side_indexes.contains_key(&index.name)
                 }) {
-                    return Err(conflict("rtdb/index-exists", "An index with that name already covers another table"));
+                    return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already covers another table"));
                 }
                 if definition.indexes.get(&index.name).is_some_and(|old| old != index) {
-                    return Err(conflict("rtdb/index-exists", "An index with that name already has a different definition"));
+                    return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different definition"));
                 }
                 if !index.is_compound() {
                     for (_, history) in self.entities(table)? {
@@ -577,7 +577,7 @@ impl<'a> Candidate<'a> {
                 if !(1..=16).contains(&side.columns.len())
                     || side.columns.iter().collect::<BTreeSet<_>>().len() != side.columns.len()
                 {
-                    return Err(Anomaly::incorrect("rtdb/invalid-index", "A side index requires 1 to 16 distinct stored columns"));
+                    return Err(Anomaly::from_code(crate::errors::INVALID_INDEX, "A side index requires 1 to 16 distinct stored columns"));
                 }
                 for column in side.columns.iter().chain(&side.partition_columns) {
                     validate_column(column)?;
@@ -586,7 +586,7 @@ impl<'a> Candidate<'a> {
                     definition.indexes.contains_key(&side.name)
                         || (other != table && definition.side_indexes.contains_key(&side.name))
                 }) {
-                    return Err(conflict("rtdb/index-exists", "An index with that name already has a different definition"));
+                    return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different definition"));
                 }
                 let next = rtdb_format::derived::IndexDeclaration {
                     table: table.clone(),
@@ -599,7 +599,7 @@ impl<'a> Candidate<'a> {
                 };
                 if let Some(prior) = definition.side_indexes.get(&side.name) {
                     if !prior.same_definition(&next) {
-                        return Err(conflict("rtdb/index-exists", "An index with that name already has a different definition"));
+                        return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different definition"));
                     }
                     return Ok(());
                 }
@@ -612,14 +612,14 @@ impl<'a> Candidate<'a> {
             }
             Declaration::Constraint { name, range } => {
                 if name.is_empty() {
-                    return Err(Anomaly::incorrect("rtdb/invalid-constraint", "A constraint needs a name"));
+                    return Err(Anomaly::from_code(crate::errors::INVALID_CONSTRAINT, "A constraint needs a name"));
                 }
                 if let Some(range) = range {
                     if &range.table != table || !definition.indexes.contains_key(&range.index) {
-                        return Err(Anomaly::incorrect("rtdb/invalid-constraint", "Declare the constraint's range index on the same table"));
+                        return Err(Anomaly::from_code(crate::errors::INVALID_CONSTRAINT, "Declare the constraint's range index on the same table"));
                     }
                     if definition.grouped_constraints.contains_key(name) {
-                        return Err(conflict("rtdb/constraint-exists", "The name belongs to a grouped constraint"));
+                        return Err(Anomaly::from_code(crate::errors::CONSTRAINT_EXISTS, "The name belongs to a grouped constraint"));
                     }
                     definition.constraints.insert(name.clone(), range.clone());
                 } else {
@@ -629,12 +629,12 @@ impl<'a> Candidate<'a> {
             }
             Declaration::GroupedConstraint { name, rule } => {
                 if name.is_empty() || rule.prefix_bytes == Some(0) {
-                    return Err(Anomaly::incorrect("rtdb/invalid-constraint", "A grouped constraint needs a name and a positive prefix width"));
+                    return Err(Anomaly::from_code(crate::errors::INVALID_CONSTRAINT, "A grouped constraint needs a name and a positive prefix width"));
                 }
                 validate_column(&rule.column)?;
                 for column in rule.equals.keys() { validate_column(column)?; }
                 if definition.constraints.contains_key(name) {
-                    return Err(conflict("rtdb/constraint-exists", "The name belongs to a range constraint"));
+                    return Err(Anomaly::from_code(crate::errors::CONSTRAINT_EXISTS, "The name belongs to a range constraint"));
                 }
                 definition.grouped_constraints.insert(name.clone(), rule.clone());
             }
@@ -649,7 +649,7 @@ impl<'a> Candidate<'a> {
                 if definition.ttl_micros.is_some() { return Err(labelled_time_error()); }
                 if definition.visibility.as_ref() != Some(visibility) {
                     if definition.visibility.is_some() || !self.entities(table)?.is_empty() {
-                        return Err(conflict("rtdb/visibility-declaration", "Declare a stable visibility column before writing the table"));
+                        return Err(Anomaly::from_code(crate::errors::VISIBILITY_DECLARATION, "Declare a stable visibility column before writing the table"));
                     }
                     definition.visibility = Some(visibility.clone());
                 }
@@ -658,20 +658,20 @@ impl<'a> Candidate<'a> {
             Declaration::History(access) => definition.history = *access,
             Declaration::DropIndex(name) => {
                 if definition.constraints.values().any(|range| range.index == *name) {
-                    return Err(conflict("rtdb/index-in-use", "A constraint of the table ranges over the index"));
+                    return Err(Anomaly::from_code(crate::errors::INDEX_IN_USE, "A constraint of the table ranges over the index"));
                 }
                 if definition.indexes.remove(name).is_none() && definition.side_indexes.remove(name).is_none() {
-                    return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-index", "The table has no index of that name"));
+                    return Err(Anomaly::from_code(crate::errors::UNKNOWN_INDEX, "The table has no index of that name"));
                 }
             }
-            Declaration::Place(_) => return Err(Anomaly::fault("rtdb/placement-declaration", "A placement is fixed apart from the table's definition")),
+            Declaration::Place(_) => return Err(Anomaly::from_code(crate::errors::PLACEMENT_DECLARATION, "A placement is fixed apart from the table's definition")),
             Declaration::SingleLabelPerTx => {
                 if definition.visibility.is_none() {
-                    return Err(Anomaly::incorrect("rtdb/visibility-declaration", "The table requires a visibility column"));
+                    return Err(Anomaly::from_code(crate::errors::VISIBILITY_COLUMN_REQUIRED, "The table requires a visibility column"));
                 }
                 definition.single_label_per_tx = true;
                 if self.affected_labels.len() > 1 {
-                    return Err(Anomaly::incorrect("rtdb/mixed-visibility-labels", "The transaction must use a single visibility label"));
+                    return Err(Anomaly::from_code(crate::errors::MIXED_VISIBILITY_LABELS, "The transaction must use a single visibility label"));
                 }
                 self.single_label = true;
             }
@@ -694,7 +694,7 @@ impl<'a> Candidate<'a> {
         for (_, definition) in constrained {
             for (name, range) in &definition.constraints {
                 if !self.count_at_most(range, cut.system_time)? {
-                    return Err(conflict("rtdb/count-constraint", format!("Count constraint {name} failed")));
+                    return Err(Anomaly::from_code(crate::errors::COUNT_CONSTRAINT, format!("Count constraint {name} failed")));
                 }
             }
         }
@@ -716,24 +716,24 @@ fn endpoints(history: &[Version], within: Interval) -> Vec<Timestamp> {
 fn effective_valid(valid: Option<ValidTime>, time: Timestamp) -> Result<Interval> {
     let valid = valid.map_or_else(|| Interval::new(time, Timestamp::MAX), |valid| valid.resolve(time))?;
     if valid.is_empty() {
-        return Err(Anomaly::incorrect("rtdb/empty-valid-time", "A row write needs a nonempty valid interval"));
+        return Err(Anomaly::from_code(crate::errors::EMPTY_VALID_TIME, "A row write needs a nonempty valid interval"));
     }
     Ok(valid)
 }
 
 fn validate_table(table: &TableRef) -> Result<()> {
     if crate::transaction_api::submission::is_reserved_write_schema(&table.schema) {
-        return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb/system-table", "System tables cannot be written by Transact"));
+        return Err(Anomaly::from_code(crate::errors::SYSTEM_TABLE, "System tables cannot be written by Transact"));
     }
     if table.schema.is_empty() || table.table.is_empty() {
-        return Err(Anomaly::incorrect("rtdb/invalid-table", "A table needs a schema and name"));
+        return Err(Anomaly::from_code(crate::errors::INVALID_TABLE, "A table needs a schema and name"));
     }
     Ok(())
 }
 
 fn validate_column(name: &str) -> Result<()> {
     if name.is_empty() || SystemColumn::is_reserved_name(name) {
-        return Err(Anomaly::incorrect("rtdb/reserved-field", format!("Invalid document column {name}")));
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::RESERVED_FIELD, format!("Invalid document column {name}")));
     }
     Ok(())
 }
@@ -752,7 +752,7 @@ fn validate_cells(definition: &BranchTable, cells: &StructFields<Value>) -> Resu
 
 fn validate_index_key(name: &str, cell: &Value) -> Result<()> {
     if !matches!(cell, Value::Null | Value::Undefined) && db_writer::index_key(cell).is_none() {
-        return Err(Anomaly::incorrect("rtdb/index-key", format!("Index column {name} requires a binary or text value")));
+        return Err(Anomaly::from_code(crate::errors::INDEX_KEY, format!("Index column {name} requires a binary or text value")));
     }
     Ok(())
 }
@@ -760,22 +760,19 @@ fn validate_index_key(name: &str, cell: &Value) -> Result<()> {
 fn expiry(time: Timestamp, ttl: u64) -> Result<Timestamp> {
     let duration = i64::try_from(ttl).ok().filter(|ttl| *ttl > 0);
     duration.and_then(|ttl| time.0.checked_add(ttl)).map(Timestamp).ok_or_else(|| {
-        Anomaly::incorrect("rtdb/invalid-ttl", "TTL must be a positive interval in the timestamp range")
+        Anomaly::from_code(crate::errors::INVALID_TTL, "TTL must be a positive interval in the timestamp range")
     })
 }
 
-fn conflict(code: &str, message: impl Into<String>) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, code, message)
-}
 
 fn invalid_label() -> Anomaly {
-    Anomaly::incorrect("rtdb/visibility-label", "The declared visibility column requires a nonempty binary label")
+    Anomaly::from_code(crate::errors::VISIBILITY_LABEL, "The declared visibility column requires a nonempty binary label")
 }
 
 fn write_scope_error() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Forbidden, "rtdb/write-scope", "The row operation is outside the write scope")
+    Anomaly::from_code(crate::errors::WRITE_SCOPE, "The row operation is outside the write scope")
 }
 
 fn labelled_time_error() -> Anomaly {
-    Anomaly::unsupported("rtdb/labelled-time", "Labelled rows require explicit valid time and literal cells")
+    Anomaly::from_code(crate::errors::LABELLED_TIME, "Labelled rows require explicit valid time and literal cells")
 }
