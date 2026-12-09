@@ -1,7 +1,7 @@
 use std::future::Future;
 
 use rtdb_value::{
-    error::{Anomaly, AnomalyCategory, Result},
+    error::{Anomaly, Result},
     names::{CellName, PoolName},
 };
 
@@ -82,11 +82,7 @@ impl<R: RootRegisterWrite> TrustRootAdmin<R> {
         let staged = custody.stage(version).await?.slot();
         let opened = custody.open(version).await?.slot();
         if staged != opened || opened.version() != version {
-            return Err(Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb.multi/grant-roots",
-                "The staged signing key changed when opened from custody",
-            ));
+            return Err(Anomaly::from_code(crate::errors::GRANT_ROOTS, "The staged signing key changed when opened from custody"));
         }
         let next = held.roots.apply(RootTransition::ActivateSigner(SignerActivation::new(opened)));
         self.register.publish(held.successor(next)?).await
@@ -94,11 +90,7 @@ impl<R: RootRegisterWrite> TrustRootAdmin<R> {
 }
 
 fn invalid_transition() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Forbidden,
-        "rtdb.cell/grant-root-change",
-        "The requested grant root change is not authorized at the current version",
-    )
+    Anomaly::from_code(crate::errors::GRANT_ROOT_CHANGE, "The requested grant root change is not authorized at the current version")
 }
 
 #[cfg(test)]
@@ -122,7 +114,7 @@ mod tests {
             let (next, previous) = successor.into_parts();
             let mut roots = self.0.lock().unwrap();
             if roots.version() != previous {
-                return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.cell/grant-root-write", "Register changed"));
+                return Err(Anomaly::from_code(rtdb_value::error::Code::new("rtdb.cell/grant-root-write", rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Busy)), "Register changed"));
             }
             *roots = next;
             Ok(())

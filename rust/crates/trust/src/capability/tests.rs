@@ -307,8 +307,8 @@ impl Signer for P256Signer {
         let signature = self
             .key
             .sign(&aws_lc_rs::rand::SystemRandom::new(), message)
-            .map_err(|_| Anomaly::fault("rtdb.identity/sign", "Could not sign"))?;
-        signature.as_ref().try_into().map_err(|_| Anomaly::fault("rtdb.identity/sign", "Could not sign"))
+            .map_err(|_| Anomaly::from_code(crate::errors::SIGN, "Could not sign"))?;
+        signature.as_ref().try_into().map_err(|_| Anomaly::from_code(crate::errors::SIGN, "Could not sign"))
     }
 
     fn public_key(&self) -> &PublicKey {

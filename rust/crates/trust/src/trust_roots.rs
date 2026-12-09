@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Duration};
 use rtdb_crypto::{KeyDigest, signed::Signed};
 use rtdb_effects::{Monotonic, Tick, WallTime};
 use rtdb_value::{
-    error::{Anomaly, AnomalyCategory, Result},
+    error::{Anomaly, Result},
     names::{CellName, PoolName},
     timestamp::Timestamp,
 };
@@ -331,15 +331,11 @@ impl std::fmt::Debug for AdmittedCapability {
 }
 
 pub fn unavailable() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/grant-roots", "Pool grant trust roots are unavailable")
+    Anomaly::from_code(crate::errors::GRANT_ROOTS, "Pool grant trust roots are unavailable")
 }
 
 fn invalid_grant() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Forbidden,
-        "rtdb.auth/workload-grant",
-        "The capability cannot be admitted under the observed roots",
-    )
+    Anomaly::from_code(crate::errors::WORKLOAD_GRANT, "The capability cannot be admitted under the observed roots")
 }
 
 #[cfg(test)]

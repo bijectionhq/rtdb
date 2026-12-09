@@ -12,7 +12,7 @@ use rtdb_crypto::{
     signed::{Signable, Signed},
 };
 use rtdb_value::{
-    error::{Anomaly, AnomalyCategory, Result},
+    error::{Anomaly, Result},
     key_range::{KeyRange, MAX_KEY_RANGE_BYTES},
     labels::LabelScope,
     names::{CellName, PoolName, RootId},
@@ -1048,7 +1048,7 @@ impl Signer for PoolSigner {
             .sign(message)
             .as_ref()
             .try_into()
-            .map_err(|_| Anomaly::fault("rtdb.identity/sign", "Could not produce a COSE signature"))
+            .map_err(|_| Anomaly::from_code(crate::errors::SIGN, "Could not produce a COSE signature"))
     }
 
     fn public_key(&self) -> &PublicKey {
@@ -1287,27 +1287,15 @@ pub(crate) fn decode_rule(decoder: &mut Decoder<'_>) -> Option<RootRule> {
 }
 
 fn invalid_transition() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Forbidden,
-        "rtdb.cell/grant-root-change",
-        "The requested grant root change is not authorized at the current version",
-    )
+    Anomaly::from_code(crate::errors::GRANT_ROOT_CHANGE, "The requested grant root change is not authorized at the current version")
 }
 
 fn invalid_capability() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Forbidden,
-        "rtdb.auth/workload-grant",
-        "The capability chain is invalid",
-    )
+    Anomaly::from_code(crate::errors::WORKLOAD_GRANT, "The capability chain is invalid")
 }
 
 fn invalid_attestation() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Forbidden,
-        "rtdb.identity/signature",
-        "Invalid pool signer attestation",
-    )
+    Anomaly::from_code(crate::errors::SIGNATURE, "Invalid pool signer attestation")
 }
 
 #[cfg(test)]

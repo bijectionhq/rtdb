@@ -1,0 +1,24 @@
+//! The codes this crate raises, each bound to its kind at declaration.
+
+use rtdb_value::error::{Code, FaultKind, ForbiddenKind, Kind, UnavailableKind};
+
+pub const WORKLOAD_GRANT: Code = Code::new(
+    "rtdb.auth/workload-grant",
+    Kind::Forbidden(ForbiddenKind::PermissionDenied),
+);
+pub const GRANT_ROOT_CHANGE: Code = Code::new(
+    "rtdb.cell/grant-root-change",
+    Kind::Forbidden(ForbiddenKind::PermissionDenied),
+);
+pub const SIGN: Code = Code::new(
+    "rtdb.identity/sign",
+    Kind::Fault(FaultKind::Internal),
+);
+pub const SIGNATURE: Code = Code::new(
+    "rtdb.identity/signature",
+    Kind::Forbidden(ForbiddenKind::PermissionDenied),
+);
+pub const GRANT_ROOTS: Code = Code::new(
+    "rtdb.multi/grant-roots",
+    Kind::Unavailable(UnavailableKind::Unavailable),
+);
