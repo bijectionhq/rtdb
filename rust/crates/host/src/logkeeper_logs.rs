@@ -25,13 +25,10 @@ use rtdb_identity::NodeIdentity;
 use rtdb_effects::Effects;
 use rtdb_log::{CellLimits, PoolLog};
 use rtdb_log::keeper::{KeeperBoundary, LogTier, Scale};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 #[cfg(test)]
 mod tests;
-
-/// The node's keeper port and its certificate name different keys (`LogkeeperLogs::over`).
-const WRITER_KEY_MISMATCH: &str = "rtdb.multi/writer-key-mismatch";
 
 /// The production log tier, through Logkeeper: heads in the node's registers store, segments on the cell's keepers over
 /// mTLS with the node's certificate, written under the cell's limits.
@@ -67,7 +64,7 @@ impl LogkeeperLogs {
     /// Returns how many are eligible.
     pub(crate) async fn refresh_keepers(&self) -> Result<usize> {
         self.tier.refresh_keepers(&self.own).await.map_err(|error| {
-            Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/keeper-hints", format!("The keeper hints could not be read: {error:?}"))
+            Anomaly::from_code(crate::errors::KEEPER_HINTS, format!("The keeper hints could not be read: {error:?}"))
         })
     }
 
@@ -102,15 +99,12 @@ impl LogkeeperLogs {
     ) -> Result<Arc<Self>> {
         let KeeperBoundary { port, placement } = keepers;
         if port.key() != identity.key().digest() {
-            return Err(Anomaly::fault(
-                WRITER_KEY_MISMATCH,
-                "The keepers' transport presents a key digest other than the node certificate's",
-            ));
+            return Err(Anomaly::from_code(crate::errors::WRITER_KEY_MISMATCH, "The keepers' transport presents a key digest other than the node certificate's"));
         }
         let cell = CellId::new(identity.scope().cell)
-            .ok_or_else(|| Anomaly::incorrect("rtdb.multi/cell", "The node certificate names no valid cell"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
         let own = PoolId::new(identity.scope().pool)
-            .ok_or_else(|| Anomaly::incorrect("rtdb.multi/pool", "The node certificate names no valid pool"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::POOL, "The node certificate names no valid pool"))?;
         // The tier takes its root fetch at construction (API-v1), and the root fetch reads a parent's head through the
         // tier: it reaches the tier through a cell set once the tier is built.
         let built: Arc<OnceLock<Weak<LogTier>>> = Arc::new(OnceLock::new());
@@ -200,7 +194,7 @@ impl PoolLogs for LogkeeperLogs {
     /// writes.
     fn of(&self, pool: &Pool) -> Result<PoolLog> {
         let pool = PoolId::new(pool.as_str()).ok_or_else(||
-            Anomaly::incorrect("rtdb.multi/pool", format!("{pool} is not a pool name")))?;
+            Anomaly::from_code(crate::errors::POOL, format!("{pool} is not a pool name")))?;
         let log = self.tier.log(&pool).map_err(tier_error)?;
         Ok(PoolLog::new(log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool })
             .with_scoped_heads(self.tier.scoped_heads()))
@@ -534,9 +528,9 @@ impl KeeperAdvanceSource for LogkeeperLogs {
 }
 
 fn tier_error(error: std::io::Error) -> Anomaly {
-    let category = match error.kind() {
-        std::io::ErrorKind::InvalidInput => AnomalyCategory::Incorrect,
-        _ => AnomalyCategory::Unavailable,
+    let code = match error.kind() {
+        std::io::ErrorKind::InvalidInput => crate::errors::LOG_TIER_INPUT,
+        _ => crate::errors::LOG_TIER,
     };
-    Anomaly::new(category, "rtdb.multi/log-tier", error.to_string())
+    Anomaly::from_code(code, error.to_string())
 }

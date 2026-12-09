@@ -131,7 +131,7 @@ impl ServerDriver {
 
     async fn open_mode(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions, session_state: rtdb_session::portable::SessionStateKeyring, placed_tls: Option<Tls>, effects: rtdb_effects::Effects) -> Result<(ServerHandle, Self)> {
         let options = config.node_options(allocation_limit_bytes)?;
-        if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::incorrect("rtdb.server/invalid-memory-budget", "Supplied execution budget differs from the configured allocation split")); }
+        if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::from_code(crate::errors::INVALID_MEMORY_BUDGET, "Supplied execution budget differs from the configured allocation split")); }
         let metrics = Registry::new(&config.node_id, Arc::clone(&memory), Arc::clone(effects.monotonic()))?;
         let metric_export = crate::metric_export::MetricsExporter::open(
             &config.modules,
@@ -245,7 +245,7 @@ impl ServerDriver {
             let mode = match &placed_tls {
                 Some(tls) => {
                     if !bound.ip().is_loopback() {
-                        return Err(Anomaly::incorrect("rtdb.flight-sql/development-tls", "Development Flight TLS requires a loopback address"));
+                        return Err(Anomaly::from_code(crate::errors::DEVELOPMENT_TLS, "Development Flight TLS requires a loopback address"));
                     }
                     let mut tls = tls.as_ref().clone();
                     tls.alpn_protocols = vec![b"h2".to_vec()];
@@ -377,7 +377,7 @@ impl ServerDriver {
         if !node_finished { remember(&mut failure, joined(node.await)); }
         if let Some(tracing) = tracing { tracing.close(); }
         if let Some(metric_export) = metric_export { metric_export.close(); }
-        while let Some(result) = exporters.join_next().await { if let Err(error) = result { remember(&mut failure, Err(Anomaly::fault("rtdb.tracing/task", error.to_string()))); } }
+        while let Some(result) = exporters.join_next().await { if let Err(error) = result { remember(&mut failure, Err(Anomaly::from_code(crate::errors::TRACING_TASK, error.to_string()))); } }
         if let Some(cache) = &self.handle.disk_cache { cache.close_and_wait().await; }
         drop(guard);
         failure.map_or(Ok(()), Err)
@@ -391,13 +391,13 @@ async fn bind_listener(address: SocketAddr) -> Result<tokio::net::TcpListener> {
     tokio::net::TcpListener::bind(address).await.map_err(listener_error)
 }
 fn listener_error(error: std::io::Error) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.server/listener", error.to_string())
+    Anomaly::from_code(crate::errors::SERVER_LISTENER, error.to_string())
 }
 async fn address(host: &str, port: i32) -> Result<SocketAddr> {
-    let port = u16::try_from(port).map_err(|_| Anomaly::incorrect("rtdb.server/port", "Listener port is outside the unsigned 16-bit range"))?;
-    tokio::net::lookup_host((host, port)).await.map_err(|error| Anomaly::incorrect("rtdb.server/host", error.to_string()))?.next()
-        .ok_or_else(|| Anomaly::incorrect("rtdb.server/host", "Listener hostname resolved to no addresses"))
+    let port = u16::try_from(port).map_err(|_| Anomaly::from_code(crate::errors::PORT, "Listener port is outside the unsigned 16-bit range"))?;
+    tokio::net::lookup_host((host, port)).await.map_err(|error| Anomaly::from_code(crate::errors::HOST, error.to_string()))?.next()
+        .ok_or_else(|| Anomaly::from_code(crate::errors::HOST, "Listener hostname resolved to no addresses"))
 }
-fn joined(result: std::result::Result<Result<()>, JoinError>) -> Result<()> { result.map_err(|error| Anomaly::fault("rtdb.server/task", error.to_string()))? }
-fn unexpected(component: &str) -> Anomaly { Anomaly::fault("rtdb.server/component-stopped", format!("Server {component} stopped before shutdown was requested")) }
+fn joined(result: std::result::Result<Result<()>, JoinError>) -> Result<()> { result.map_err(|error| Anomaly::from_code(crate::errors::SERVER_TASK, error.to_string()))? }
+fn unexpected(component: &str) -> Anomaly { Anomaly::from_code(crate::errors::COMPONENT_STOPPED, format!("Server {component} stopped before shutdown was requested")) }
 fn remember(first: &mut Option<Anomaly>, result: Result<()>) { if let Err(error) = result { if first.is_none() && error.category() != AnomalyCategory::Interrupted { *first = Some(error); } } }

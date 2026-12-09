@@ -10,6 +10,8 @@
 //! process; a host process embeds a node by attaching a database through its [`handle::HostHandle`].
 #![recursion_limit = "256"]
 
+#[cfg_attr(not(feature = "hosted"), allow(dead_code))]
+pub mod errors;
 #[cfg(feature = "hosted")]
 mod control;
 #[cfg(feature = "hosted")]

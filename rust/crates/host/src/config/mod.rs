@@ -286,7 +286,7 @@ fn reject_retired_compactor_setting(value: &Yaml) -> Result<()> {
 fn reject_java_keystore(value: &Yaml) -> Result<()> {
     let ssl = value.get("server").and_then(|server| server.get("ssl"));
     if let Some(key) = ["keyStore", "keyStorePassword"].into_iter().find(|key| ssl.is_some_and(|ssl| ssl.get(*key).is_some())) {
-        return Err(Anomaly::incorrect("rtdb.server/java-keystore", format!(
+        return Err(Anomaly::from_code(crate::errors::JAVA_KEYSTORE, format!(
             "server.ssl.{key} names a Java keystore, which the server does not read: convert it offline to PEM and set server.ssl.certificate and server.ssl.privateKey")));
     }
     Ok(())
@@ -467,7 +467,7 @@ fn normalize_bind_host(host: String) -> String {
 }
 fn decode_port(fields: &mut YamlFields, key: &str, default: i32) -> Result<i32> {
     let port = fields.integer(key)?.unwrap_or(default);
-    if !(-1..=65535).contains(&port) { return Err(Anomaly::incorrect("rtdb.host/illegal-arg", format!("Port value out of range: {port}")).with_context("key", key.into())); }
+    if !(-1..=65535).contains(&port) { return Err(Anomaly::from_code(crate::errors::ILLEGAL_ARG, format!("Port value out of range: {port}")).with_context("key", key.into())); }
     Ok(port)
 }
 fn positive(value: i64, key: &str) -> Result<usize> { usize::try_from(value).ok().filter(|value| *value > 0).ok_or_else(|| invalid(format!("{key} must be positive"))) }
@@ -513,7 +513,7 @@ fn duration_nanos(value: &str) -> Result<i128> {
     Ok(nanos)
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.host/invalid-node-config", message) }
+fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_NODE_CONFIG, message) }
 
 #[cfg(test)]
 mod tests {

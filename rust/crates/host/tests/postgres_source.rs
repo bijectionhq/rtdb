@@ -13,6 +13,7 @@ use rtdb_source::PgCredential;
 use rtdb_source_postgres::PgSourceSettings;
 use rtdb_source_state::{CredentialRef, MapperSpec, SourceKindId};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+const SOURCE_CREDENTIAL: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/source-credential", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
 
 /// The key home's source credentials, as a map from name to entry.
 struct Credentials(BTreeMap<String, Secret>);
@@ -24,10 +25,7 @@ impl SecretVault for Credentials {
             .get(credential)
             .map(|secret| Secret::new(secret.expose().to_vec()))
             .ok_or_else(|| {
-                Anomaly::incorrect(
-                    "rtdb/source-credential",
-                    "The credential names no key-home entry",
-                )
+                Anomaly::from_code(SOURCE_CREDENTIAL, "The credential names no key-home entry")
             })
     }
 }

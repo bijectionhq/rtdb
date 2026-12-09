@@ -10,7 +10,7 @@ use rtdb_cell::records::{ControlRecords, MemberRole};
 use rtdb_cell::registers::Registers;
 use rtdb_native_api::grant_roots::GrantRootAdmin;
 use rtdb_store::register::{Cell, NodeId, Pool};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio::net::TcpListener;
 
 use crate::driver::{Addresses, HostDriver, Supervision};
@@ -33,7 +33,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     let ControlSections { listen, advertise_host } = sections;
     let ControlProviders { effects, identity, certification, registers: store, network: _network, observers: _observers } = providers;
     if !identity.scope().is_control() {
-        return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-pool", "The control process needs a certificate of the cell's control pool"));
+        return Err(Anomaly::from_code(crate::errors::CONTROL_POOL, "The control process needs a certificate of the cell's control pool"));
     }
     let listener = TcpListener::bind(listen).await.map_err(io)?;
     let bound = listener.local_addr().map_err(io)?;
@@ -84,5 +84,5 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
 }
 
 fn io(error: std::io::Error) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/listener", error.to_string())
+    Anomaly::from_code(crate::errors::MULTI_LISTENER, error.to_string())
 }

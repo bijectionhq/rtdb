@@ -82,7 +82,7 @@ fn truncate_utf16(value: &str, units: usize) -> String {
     let mut left = units;
     value.chars().take_while(|character| { let size = character.len_utf16(); if size > left { false } else { left -= size; true } }).collect()
 }
-fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.metrics/export-size", "Metric export allocation size overflow").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))) }
+fn size_error() -> Anomaly { Anomaly::from_code(crate::errors::EXPORT_SIZE, "Metric export allocation size overflow") }
 
 #[cfg(test)]
 mod tests {

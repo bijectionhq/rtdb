@@ -9,6 +9,7 @@ use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, value::Value};
+const READ_SET_MISS: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/read-set-miss", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
 
 /// The selected rows and total row count at one captured cut.
 pub async fn visible_rows(
@@ -29,6 +30,6 @@ pub async fn visible_rows(
             rows.push((id, Arc::new(cells.clone())));
         }
     }
-    let total = reads.count(&count).ok_or_else(|| Anomaly::fault("rtdb/read-set-miss", "The count was not prefetched"))?;
+    let total = reads.count(&count).ok_or_else(|| Anomaly::from_code(READ_SET_MISS, "The count was not prefetched"))?;
     Ok((rows, total))
 }

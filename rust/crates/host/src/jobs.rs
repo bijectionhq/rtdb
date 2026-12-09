@@ -27,7 +27,7 @@ pub(crate) async fn serve(
                     connections.push(async move {
                         let served = match acceptor.accept(stream).await {
                             Ok(mut stream) => serve_connection(&mut stream, builder, cancel).await,
-                            Err(error) => Err(Anomaly::incorrect("rtdb.jobs/handshake", error.to_string())),
+                            Err(error) => Err(Anomaly::from_code(crate::errors::HANDSHAKE, error.to_string())),
                         };
                         if let Err(error) = served {
                             tracing::warn!(%peer, code = %error.code, "A job connection ended in error");
@@ -50,6 +50,8 @@ mod tests {
     use rtdb_maintenance::jobs::{JobKind, JobReply, JobRequest, JobRoot, request_job};
     use rtdb_value::{id::TableRef, names::NodeId, timestamp::Timestamp};
     use uuid::Uuid;
+    const CONNECT: rtdb_value::error::Code = rtdb_value::error::Code::new("test/connect", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
+    const HANDSHAKE: rtdb_value::error::Code = rtdb_value::error::Code::new("test/handshake", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
 
     struct Unoffered;
 
@@ -64,10 +66,10 @@ mod tests {
     }
 
     async fn ask(address: std::net::SocketAddr, tls: Arc<tokio_rustls::rustls::ClientConfig>, request: &JobRequest) -> Result<JobReply> {
-        let stream = tokio::net::TcpStream::connect(address).await.map_err(|error| Anomaly::incorrect("test/connect", error.to_string()))?;
+        let stream = tokio::net::TcpStream::connect(address).await.map_err(|error| Anomaly::from_code(CONNECT, error.to_string()))?;
         let mut stream = tokio_rustls::TlsConnector::from(tls)
             .connect(tokio_rustls::rustls::pki_types::ServerName::from(address.ip()), stream).await
-            .map_err(|error| Anomaly::incorrect("test/handshake", error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(HANDSHAKE, error.to_string()))?;
         request_job(&mut stream, request).await
     }
 

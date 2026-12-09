@@ -245,10 +245,9 @@ impl KeyHomeMedia {
 
 #[cfg(feature = "multi")]
 fn key_home_error(error: keyhome::Error) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.server/key-home",
-        format!("The domain's key home does not open: {error}"))
+    rtdb_value::error::Anomaly::from_code(crate::errors::KEY_HOME, format!("The domain's key home does not open: {error}"))
 }
 
 fn disk_error(error: std::io::Error) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.server/disk-cache", error.to_string())
+    rtdb_value::error::Anomaly::from_code(crate::errors::DISK_CACHE, error.to_string())
 }

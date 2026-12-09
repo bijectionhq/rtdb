@@ -218,7 +218,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let boundary = rtdb_log::keeper::KeeperBoundary::new(port, rtdb_log::keeper::Placement::Hints(directory));
     let refused = super::LogkeeperLogs::over(&identity, boundary, RegisterStore::in_memory().space().clone(), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), &rtdb_effects::system::effects()).err().unwrap();
-    assert_eq!(refused.code, super::WRITER_KEY_MISMATCH);
+    assert_eq!(refused.code, crate::errors::WRITER_KEY_MISMATCH.name);
 }
 
 #[tokio::test]

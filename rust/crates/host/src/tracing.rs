@@ -105,6 +105,6 @@ impl TraceExporter {
     }
 }
 impl Drop for TraceExporter { fn drop(&mut self) { self.handle.close(); } }
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.tracing/export", message) }
-fn unavailable() -> Anomaly { Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.tracing/unavailable", "OTLP endpoint was unavailable before the export deadline") }
+fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::TRACING_EXPORT, message) }
+fn unavailable() -> Anomaly { Anomaly::from_code(crate::errors::UNAVAILABLE, "OTLP endpoint was unavailable before the export deadline") }
 fn size_error() -> Anomaly { invalid("Trace exporter allocation size overflow") }

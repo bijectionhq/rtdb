@@ -13,6 +13,31 @@
 //! database), and read through pgwire on the node that writes them.
 
 use rtdb_unit_store::unit_store::UnitStore;
+const CELL_2: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/cell", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
+const CHECKPOINT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/checkpoint", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
+const CREATE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/create", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
+const FORK: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/fork", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
+const HEAD: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/head", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
+const HEAD_2: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/head", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
+const KEEPER: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/keeper", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
+const KEY_HOME: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/key-home", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
+const LOG_TIER: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/log-tier", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
+const LOG_TIER_2: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/log-tier", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
+const MOVE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/move", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
+const NOT_ACCEPTED: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/not-accepted", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
+const NOT_LOCAL: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/not-local", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
+const NO_ROOT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/no-root", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
+const OUTCOME: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/outcome", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
+const PGWIRE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/pgwire", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
+const PGWIRE_CONNECT_2: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/pgwire-connect", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
+const POOL_2: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/pool", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
+const RESTORE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/restore", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
+const ROW: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/row", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
+const SQL_2: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/sql", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
+const STORED: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/stored", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
+const WITNESS: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/witness", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
+const WITNESS_2: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.e2e/witness", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
+
 mod visible_rows;
 
 use std::collections::BTreeMap;
@@ -265,7 +290,7 @@ impl Cell {
         let identity = NodeIdentity::obtain(&self.authority.caller(subject), self.authority.trust(), SystemTime::now()).await?;
         let me = identity.key().digest();
         let cell = CellId::new(CELL).expect("a valid cell name");
-        let pool = PoolId::new(&options.pool).ok_or_else(|| Anomaly::incorrect("rtdb.e2e/pool", "not a pool name"))?;
+        let pool = PoolId::new(&options.pool).ok_or_else(|| Anomaly::from_code(POOL_2, "not a pool name"))?;
         let port: Arc<dyn KeeperPort> =
             self.keepers.port(me, KeeperNodeId(identity.node().as_uuid().as_u128()), cell.clone(), pool);
         let mut config = LogConfig::new(Q);
@@ -284,7 +309,7 @@ impl Cell {
         let parent_roots = Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached());
         let tier = LogTier::new(port, self.head_registers(), rtdb_log::keeper::Placement::Static(self.keepers.members()), cell.clone(), LIMITS.quiet_ms(), config,
             self.keepers.identities(), segment_keys, Arc::clone(&parent_roots) as Arc<dyn logkeeper_contract::RootFetch>)
-            .map_err(|error| Anomaly::fault("rtdb.e2e/log-tier", error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(LOG_TIER_2, error.to_string()))?;
         let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, cell, verifier: self.keepers.identities() });
 
         let configuration = NodeConfiguration::from_yaml_with_environment(
@@ -303,7 +328,7 @@ impl Cell {
         let workers = MemberWorkers::new(Arc::default(), pool.clone(), Arc::clone(effects.wall()));
         let (opener, collection, jobs, keyrings) = self.domain(&memory, &pool, &node_id, Arc::clone(&parent_roots)).await?;
         let databases = Arc::new(DomainDatabases { opener, collection, jobs, workers });
-        let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::fault("rtdb.e2e/pgwire", "The node has no pgwire listener"))?.address();
+        let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::from_code(PGWIRE, "The node has no pgwire listener"))?.address();
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });
         let agent = Agent::new(AgentParts {
             monotonic: Arc::clone(effects.monotonic()),
@@ -347,7 +372,7 @@ impl Cell {
             Ok(key) => Ok(SegmentKey::Present(key)),
             Err(keyhome::Error::Punctured) => Ok(SegmentKey::Retired),
             Err(keyhome::Error::Invalid(message)) if message.ends_with("does not exist") => Ok(SegmentKey::Absent),
-            Err(error) => Err(Anomaly::fault("rtdb.e2e/key-home", error.to_string())),
+            Err(error) => Err(Anomaly::from_code(KEY_HOME, error.to_string())),
         }
     }
 
@@ -406,7 +431,7 @@ impl Cell {
                     held.extend(records);
                 }
                 SegReply::Refused(refusal) => return Ok(Err(refusal)),
-                other => return Err(Anomaly::fault("rtdb.e2e/stored", format!("a read answered {other:?}"))),
+                other => return Err(Anomaly::from_code(STORED, format!("a read answered {other:?}"))),
             }
         }
     }
@@ -438,16 +463,16 @@ impl Cell {
     /// Keeper-witnessed time for the cell, as a node of `pool` asks it (`LogApi::witness`): no write, no segment.
     pub async fn witness(&self, pool: &str) -> Result<TimeWitness> {
         let cell = CellId::new(CELL).expect("a valid cell name");
-        let pool = PoolId::new(pool).ok_or_else(|| Anomaly::incorrect("rtdb.e2e/pool", "not a pool name"))?;
+        let pool = PoolId::new(pool).ok_or_else(|| Anomaly::from_code(POOL_2, "not a pool name"))?;
         let port: Arc<dyn KeeperPort> = self.keepers.port([0xE2; 32], KeeperNodeId(0), cell.clone(), pool.clone());
         let (home, kms) = self.key_home().await?;
         let log = logkeeper::Log::new(
             port, self.head_registers(), Arc::new(keyhome::SegmentKeys::new(home, kms)),
             logkeeper::KeeperSet::new(self.keepers.members()), cell.clone(), pool.clone(), LogConfig::new(Q),
             self.keepers.identities(), Arc::new(logkeeper_contract::NoRoots),
-        ).map_err(|error| Anomaly::fault("rtdb.e2e/witness", error))?;
+        ).map_err(|error| Anomaly::from_code(WITNESS_2, error))?;
         let witnessed = log.witness(&logkeeper_contract::Scope { cell, pool }, nonce()).await
-            .map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/witness", format!("{error:?}")))?;
+            .map_err(|error| Anomaly::from_code(WITNESS, format!("{error:?}")))?;
         Ok(witnessed.time)
     }
 
@@ -516,7 +541,7 @@ impl Cell {
 
     /// The domain's source credentials over the cell's key files, as each node opens them.
     fn source_credentials(&self) -> Result<Arc<dyn rtdb_keys::secret_vault::SecretVault>> {
-        let key_home = |error: keyhome::Error| Anomaly::fault("rtdb.e2e/key-home", error.to_string());
+        let key_home = |error: keyhome::Error| Anomaly::from_code(KEY_HOME, error.to_string());
         let root = &self.key_files.0;
         let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::FileKms::open(root.join("kms.key")).map_err(key_home)?);
         Ok(Arc::new(rtdb_keys::secret_vault::KeyHomeSecretVault::new(
@@ -529,7 +554,7 @@ impl Cell {
 
     /// The domain's key home over the cell's key files, as each node opens it: segment keys and lineage secrets alike.
     async fn key_home(&self) -> Result<(Arc<keyhome::KeyHome>, Arc<dyn keyhome::Kms>)> {
-        let key_home = |error: keyhome::Error| Anomaly::fault("rtdb.e2e/key-home", error.to_string());
+        let key_home = |error: keyhome::Error| Anomaly::from_code(KEY_HOME, error.to_string());
         let root = &self.key_files.0;
         let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::FileKms::open(root.join("kms.key")).map_err(key_home)?);
         let home = Arc::new(keyhome::KeyHome::open(
@@ -551,15 +576,15 @@ pub struct RawKeeper(Arc<dyn KeeperPort>);
 
 impl RawKeeper {
     fn new(keepers: &MemoryKeepers, key: [u8; 32], node: KeeperNodeId, cell: &str, pool: &str) -> Result<Self> {
-        let cell = CellId::new(cell).ok_or_else(|| Anomaly::incorrect("rtdb.e2e/cell", "not a cell name"))?;
-        let pool = PoolId::new(pool).ok_or_else(|| Anomaly::incorrect("rtdb.e2e/pool", "not a pool name"))?;
+        let cell = CellId::new(cell).ok_or_else(|| Anomaly::from_code(CELL_2, "not a cell name"))?;
+        let pool = PoolId::new(pool).ok_or_else(|| Anomaly::from_code(POOL_2, "not a pool name"))?;
         Ok(Self(keepers.port(key, node, cell, pool)))
     }
 
     /// One request to `keeper`.
     pub async fn call(&self, keeper: KeeperId, request: SegRequest) -> Result<SegReply> {
         self.0.call(keeper, request).await.map_err(|error: PortError| {
-            Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/keeper", format!("keeper {keeper:?}: {error:?}"))
+            Anomaly::from_code(KEEPER, format!("keeper {keeper:?}: {error:?}"))
         })
     }
 }
@@ -572,8 +597,8 @@ struct TierLogs {
 
 impl PoolLogs for TierLogs {
     fn of(&self, pool: &Pool) -> Result<PoolLog> {
-        let pool = PoolId::new(pool.as_str()).ok_or_else(|| Anomaly::incorrect("rtdb.e2e/pool", "not a pool name"))?;
-        let log = self.tier.log(&pool).map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/log-tier", error.to_string()))?;
+        let pool = PoolId::new(pool.as_str()).ok_or_else(|| Anomaly::from_code(POOL_2, "not a pool name"))?;
+        let log = self.tier.log(&pool).map_err(|error| Anomaly::from_code(LOG_TIER, error.to_string()))?;
         let scope = LogScope { cell: self.cell.clone(), pool };
         Ok(PoolLog::new(log, Arc::clone(&self.verifier) as Arc<dyn logkeeper_contract::IdentityVerifier>, LIMITS, scope).with_scoped_heads(self.tier.scoped_heads()))
     }
@@ -616,9 +641,9 @@ impl SegmentKeys for CreatedKeys {
 /// The entries of `directory`, none if it does not exist.
 fn read_directory(directory: &std::path::Path) -> Result<Vec<std::fs::DirEntry>> {
     match std::fs::read_dir(directory) {
-        Ok(entries) => entries.collect::<std::io::Result<Vec<_>>>().map_err(|error| Anomaly::fault("rtdb.e2e/key-home", error.to_string())),
+        Ok(entries) => entries.collect::<std::io::Result<Vec<_>>>().map_err(|error| Anomaly::from_code(KEY_HOME, error.to_string())),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(error) => Err(Anomaly::fault("rtdb.e2e/key-home", error.to_string())),
+        Err(error) => Err(Anomaly::from_code(KEY_HOME, error.to_string())),
     }
 }
 
@@ -733,7 +758,7 @@ impl Node {
     /// `db`'s head and its version, read through this node's Logkeeper log of its own pool.
     pub async fn head_version(&self, db: Db) -> Result<(Head, HeadVersion)> {
         let versioned = self.log().database(db.0).head().await
-            .map_err(|error| Anomaly::fault("rtdb.e2e/head", format!("{error:?}")))?;
+            .map_err(|error| Anomaly::from_code(HEAD, format!("{error:?}")))?;
         Ok((versioned.value, versioned.version))
     }
 
@@ -744,7 +769,7 @@ impl Node {
                 pool: self.pool(),
                 cell: self.acts().cell().clone(),
             }),
-            _ => Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.e2e/head", format!("{db} has no head"))),
+            _ => Err(Anomaly::from_code(HEAD_2, format!("{db} has no head"))),
         }
     }
 
@@ -776,11 +801,11 @@ impl Node {
         let db_name = DatabaseName::parse(name)?;
         match self.acts().move_out(db, to.pool()).await? {
             LifecycleOutcome::Moved { to_pool, .. } if to_pool == to.pool() => {}
-            other => return Err(Anomaly::fault("rtdb.e2e/move", format!("move_out answered {other:?}"))),
+            other => return Err(Anomaly::from_code(MOVE, format!("move_out answered {other:?}"))),
         }
         match to.acts().adopt(db, &db_name, self.pool()).await? {
             LifecycleOutcome::Moved { .. } => {}
-            other => return Err(Anomaly::fault("rtdb.e2e/move", format!("adopt answered {other:?}"))),
+            other => return Err(Anomaly::from_code(MOVE, format!("adopt answered {other:?}"))),
         }
         self.acts().mark_moved(db, &db_name, to.pool()).await.map(drop)
     }
@@ -804,7 +829,7 @@ impl Node {
         self.park(db).await?;
         match self.head_version(db).await?.0 {
             Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) => Ok(through),
-            other => Err(Anomaly::fault("rtdb.e2e/checkpoint", format!("the park left {other:?}"))),
+            other => Err(Anomaly::from_code(CHECKPOINT, format!("the park left {other:?}"))),
         }
     }
 
@@ -822,7 +847,7 @@ impl Node {
         let (rows, total) = visible_rows::visible_rows(capture.partitions().first().read(), cut, files.engine_files(), &docs(), &ids).await?;
         let rows = rows.into_iter().map(|(id, row)| match (id, row.get("v")) {
             (EntityId::Integer(id), Some(Value::Utf8(v))) => Ok((id, v.clone())),
-            (id, _) => Err(Anomaly::fault("rtdb.e2e/row", format!("{id:?}: {row:?}"))),
+            (id, _) => Err(Anomaly::from_code(ROW, format!("{id:?}: {row:?}"))),
         }).collect::<Result<_>>()?;
         Ok((Lsn(cut.basis.position()), rows, total))
     }
@@ -941,7 +966,7 @@ impl Node {
         };
         match self.acts().create(db, &db_name, created).await? {
             LifecycleOutcome::Created { database, .. } => Ok(database),
-            other => Err(Anomaly::fault("rtdb.e2e/create", format!("create answered {other:?}"))),
+            other => Err(Anomaly::from_code(CREATE, format!("create answered {other:?}"))),
         }
     }
 
@@ -961,7 +986,7 @@ impl Node {
         let name = DatabaseName::parse(child_name)?;
         match self.acts().fork(parent, child, &name, cut, filter, rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW).await? {
             LifecycleOutcome::Forked { child, birth_bytes, .. } => Ok((child, birth_bytes)),
-            other => Err(Anomaly::fault("rtdb.e2e/fork", format!("fork answered {other:?}"))),
+            other => Err(Anomaly::from_code(FORK, format!("fork answered {other:?}"))),
         }
     }
 
@@ -987,7 +1012,7 @@ impl Node {
         });
         match self.acts().restore(db, target_position, None, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, digest).await? {
             LifecycleOutcome::Restored { receipt, .. } => Ok(receipt.map(|r| *r)),
-            other => Err(Anomaly::fault("rtdb.e2e/restore", format!("restore answered {other:?}"))),
+            other => Err(Anomaly::from_code(RESTORE, format!("restore answered {other:?}"))),
         }
     }
 
@@ -1025,7 +1050,7 @@ impl Node {
     pub async fn session(&self, db: Db) -> Result<Session> {
         match self.wake(db).await? {
             Verdict::Accept { .. } => {}
-            other => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/not-accepted", format!("{other:?}"))),
+            other => return Err(Anomaly::from_code(NOT_ACCEPTED, format!("{other:?}"))),
         }
         Session::connect(self.pgwire, &catalog_name(DatabaseId::from(db.0))).await
     }
@@ -1066,7 +1091,7 @@ impl Node {
             other => other?,
         };
         let AdapterWriter::Local { catalog, hold } = target else {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/not-local", "The erase's writer is on another node"));
+            return Err(Anomaly::from_code(NOT_LOCAL, "The erase's writer is on another node"));
         };
         let op = RowEffect::Erase { table: docs(), ids: ids.iter().copied().map(EntityId::Integer).collect(), permit_digest: None };
         let erased = self.transact_on(&catalog, op, uuid::Uuid::new_v4().into_bytes(), Vec::new()).await.map(drop);
@@ -1081,7 +1106,7 @@ impl Node {
     async fn transact_requiring(&self, db: Db, op: impl Into<Effects>, key: [u8; 16], require: Vec<String>) -> Result<Receipt> {
         match self.wake(db).await? {
             Verdict::Accept { .. } => {}
-            other => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/not-accepted", format!("{other:?}"))),
+            other => return Err(Anomaly::from_code(NOT_ACCEPTED, format!("{other:?}"))),
         }
         self.transact_on(&catalog_name(DatabaseId::from(db.0)), op, key, require).await
     }
@@ -1127,7 +1152,7 @@ impl Node {
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/no-root", format!("No root of {db} past {after:?} within 10s")))
+        Err(Anomaly::from_code(NO_ROOT, format!("No root of {db} past {after:?} within 10s")))
     }
 
     /// How many search files the files of `docs` in `db` carry, as a linearizable read on this node sees them.
@@ -1162,14 +1187,14 @@ impl Node {
 fn docs() -> TableRef { TableRef::new("public", "docs") }
 
 fn unexpected(act: &str, outcome: &Outcome) -> Anomaly {
-    Anomaly::fault("rtdb.e2e/outcome", format!("{act} answered {outcome:?}"))
+    Anomaly::from_code(OUTCOME, format!("{act} answered {outcome:?}"))
 }
 
 /// The members of `db`'s current segment, by keeper id.
 pub async fn segment_members(log: &PoolLog, db: Db) -> Result<Vec<KeeperId>> {
     let head = log.database(db.0).head().await
-        .map_err(|error| Anomaly::fault("rtdb.e2e/head", format!("{error:?}")))?;
-    let segment = head.value.segment().ok_or_else(|| Anomaly::fault("rtdb.e2e/head", "The database is not awake"))?;
+        .map_err(|error| Anomaly::from_code(HEAD, format!("{error:?}")))?;
+    let segment = head.value.segment().ok_or_else(|| Anomaly::from_code(HEAD, "The database is not awake"))?;
     Ok(segment.members().iter().map(|member| member.keeper).collect())
 }
 
@@ -1185,7 +1210,7 @@ impl Session {
         let (client, connection) = tokio_postgres::connect(&config, tokio_postgres::NoTls).await
             .map_err(|error| {
                 let message = error.as_db_error().map_or_else(|| error.to_string(), |refusal| refusal.message().to_owned());
-                Anomaly::new(AnomalyCategory::Unavailable, PGWIRE_CONNECT, message)
+                Anomaly::from_code(PGWIRE_CONNECT_2, message)
             })?;
         let connection = tokio::spawn(async move { let _ = connection.await; });
         Ok(Self { client, connection })
@@ -1226,7 +1251,7 @@ impl Session {
         let rows = self.rows(&format!("SELECT _id, v FROM docs{clause} ORDER BY _id")).await?;
         rows.into_iter().map(|row| {
             let id = row.first().cloned().flatten().and_then(|id| id.parse().ok())
-                .ok_or_else(|| Anomaly::fault("rtdb.e2e/row", format!("{row:?}")))?;
+                .ok_or_else(|| Anomaly::from_code(ROW, format!("{row:?}")))?;
             Ok((id, row.get(1).cloned().flatten().unwrap_or_default()))
         }).collect()
     }
@@ -1244,7 +1269,7 @@ fn pg_error(error: tokio_postgres::Error) -> Anomaly {
         Some(db) => format!("{}: {}", db.code().code(), db.message()),
         None => error.to_string(),
     };
-    Anomaly::new(AnomalyCategory::Fault, "rtdb.e2e/sql", message)
+    Anomaly::from_code(SQL_2, message)
 }
 
 pub fn rfc3339(micros: i64) -> String {

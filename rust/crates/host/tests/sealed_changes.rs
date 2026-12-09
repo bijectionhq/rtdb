@@ -1,3 +1,6 @@
+
+const HTTP_2: rtdb_value::error::Code = rtdb_value::error::Code::new("test/http", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
+const POOL: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/pool", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
 #![cfg(feature = "hosted")]
 
 mod fixtures;
@@ -42,7 +45,7 @@ use rtdb_tx::{
 };
 use rtdb_unit_store::collection::CollectionRecords;
 use rtdb_value::{
-    error::{Anomaly, AnomalyCategory, Result},
+    error::{Anomaly, Result},
     timestamp::Timestamp,
 };
 use uuid::Uuid;
@@ -52,7 +55,7 @@ struct CellLogs(fixtures::cell_logs::CellLogs);
 impl PoolLogs for CellLogs {
     fn of(&self, pool: &Pool) -> Result<PoolLog> {
         if pool.as_str() != "pool" {
-            return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.test/pool", "Unknown pool"));
+            return Err(Anomaly::from_code(POOL, "Unknown pool"));
         }
         Ok(PoolLog::new(Arc::new(self.0.handle(0)), self.0.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, fixtures::cell_logs::CellLogs::scope()))
     }
@@ -63,7 +66,7 @@ struct NoHttp;
 #[async_trait::async_trait]
 impl HttpTransport for NoHttp {
     async fn request(&self, _: HttpRequest) -> Result<HttpResponse> {
-        Err(Anomaly::fault("test/http", "Unexpected HTTP request"))
+        Err(Anomaly::from_code(HTTP_2, "Unexpected HTTP request"))
     }
 }
 

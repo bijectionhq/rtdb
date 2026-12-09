@@ -9,9 +9,6 @@ use crate::handle::HostHandle;
 use crate::providers::Providers;
 use crate::spec::{ProcessSpec, Role};
 
-/// The `Providers` variant does not match the `ProcessSpec`'s `Role`.
-pub const ROLE_MISMATCH: &str = "rtdb.host/role-mismatch";
-
 /// Assembles the process `spec` describes over `providers`. Run the returned driver to run the process.
 pub async fn assemble(spec: ProcessSpec, providers: Providers) -> Result<(HostHandle, HostDriver)> {
     match (spec.role, providers) {
@@ -19,9 +16,6 @@ pub async fn assemble(spec: ProcessSpec, providers: Providers) -> Result<(HostHa
         (Role::Worker(sections), Providers::Worker(providers)) => crate::worker::start_worker(sections, providers).await,
         (Role::Ingress(sections), Providers::Ingress(providers)) => crate::process::start_ingress(sections, providers).await,
         (Role::Control(sections), Providers::Control(providers)) => crate::control::start_control(sections, providers).await,
-        (role, providers) => Err(Anomaly::incorrect(
-            ROLE_MISMATCH,
-            format!("Process role {} does not match {} providers", role.name(), providers.role_name()),
-        )),
+        (role, providers) => Err(Anomaly::from_code(crate::errors::ROLE_MISMATCH, format!("Process role {} does not match {} providers", role.name(), providers.role_name()))),
     }
 }

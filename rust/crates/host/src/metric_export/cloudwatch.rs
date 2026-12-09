@@ -50,7 +50,7 @@ fn batch_size(points: &[Point], namespace: &str) -> Result<usize> {
     if count == 0 { return Err(invalid("A CloudWatch metric exceeds the request byte limit")); }
     Ok(count)
 }
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.metrics/cloudwatch-export", message) }
+fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::CLOUDWATCH_EXPORT, message) }
 
 #[cfg(test)]
 mod tests {

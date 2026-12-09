@@ -115,11 +115,7 @@ impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>
         }) {
             return Ok(());
         }
-        Err(Anomaly::new(
-            rtdb_value::error::AnomalyCategory::Forbidden,
-            "rtdb/deployment-admin-principal",
-            "The authenticated principal has no deployment administration grant",
-        ))
+        Err(Anomaly::from_code(crate::errors::DEPLOYMENT_ADMIN_PRINCIPAL, "The authenticated principal has no deployment administration grant"))
     }
 }
 

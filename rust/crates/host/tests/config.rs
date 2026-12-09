@@ -440,7 +440,6 @@ fn search_settings_reject_removed_write_format_key() {
     assert!(decode("search: {writeFormat: 16}").is_err());
 }
 
-
 #[test]
 fn an_out_of_range_listener_port_is_the_reference_illegal_argument() {
     for (yaml, port) in [("server: {port: 99999}", 99999), ("flightSql: {port: -2}", -2), ("healthz: {port: 65536}", 65536)] {
@@ -540,7 +539,7 @@ fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_key_ret
     let refused = rtdb_host::process::node_domain(
         &configuration, media, &memory, None, &rtdb_effects::system::effects(), Default::default(), seat, roots,
     ).err().unwrap();
-    assert_eq!(refused.code, rtdb_host::process::KEY_RETIREMENT_ROLE);
+    assert_eq!(refused.code, rtdb_host::errors::KEY_RETIREMENT_ROLE.name);
 }
 
 #[cfg(feature = "multi")]

@@ -63,7 +63,7 @@ pub struct MemoryMedia {
 impl MemoryMedia {
     /// Fresh media on `effects`, every keeper started at `Skew::NONE`.
     pub fn new(effects: Effects) -> Result<Self> {
-        let cell = CellId::new(MEMORY_CELL).ok_or_else(|| Anomaly::fault("rtdb.host/memory-media", "The memory cell is not a cell name"))?;
+        let cell = CellId::new(MEMORY_CELL).ok_or_else(|| Anomaly::from_code(crate::errors::MEMORY_MEDIA, "The memory cell is not a cell name"))?;
         let (keepers, ports) = rtdb_log::memory::in_process(cell, KEEPERS, ZONES, LIMITS.quiet_ms(), Arc::clone(effects.wall()))?;
         let network = Arc::new(MemoryNetwork::new(Arc::clone(effects.wall())));
         let authority = LocalAuthority::new(Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, LogkeeperSubjectCodec)?;
@@ -135,7 +135,7 @@ impl MemoryMedia {
     /// service the node opens with its own retirement.
     pub async fn providers(&self, pool: &str) -> Result<Providers> {
         let (identity, certification) = self.issue_identity(pool).await?;
-        let keeper_pool = PoolId::new(pool).ok_or_else(|| Anomaly::incorrect("rtdb.host/memory-media", format!("{pool} is not a pool name")))?;
+        let keeper_pool = PoolId::new(pool).ok_or_else(|| Anomaly::from_code(crate::errors::MEMORY_POOL_NAME, format!("{pool} is not a pool name")))?;
         let log = self.ports.boundary(identity.key().digest(), KeeperNodeId(identity.node().as_uuid().as_u128()), keeper_pool);
         let scope = identity.scope();
         let root = StorageRoot::parse(&format!("data/{MEMORY_DOMAIN}"))?;

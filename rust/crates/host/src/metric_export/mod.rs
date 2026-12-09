@@ -57,7 +57,7 @@ impl MetricsExporter {
                     #[cfg(feature = "cloudwatch")]
                     { Arc::new(cloudwatch::CloudWatch::open(namespace, Arc::clone(&memory)).await?) }
                     #[cfg(not(feature = "cloudwatch"))]
-                    { let _ = namespace; return Err(Anomaly::unsupported("rtdb.metrics/cloudwatch-not-compiled", "CloudWatch metrics require the cloudwatch server feature")); }
+                    { let _ = namespace; return Err(Anomaly::from_code(crate::errors::CLOUDWATCH_NOT_COMPILED, "CloudWatch metrics require the cloudwatch server feature")); }
                 }
             };
             let random = entropy.draw_u64()?;
@@ -144,7 +144,7 @@ fn publish(
         (index, result)
     }.boxed()
 }
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.metrics/export", message) }
+fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::METRICS_EXPORT, message) }
 fn report(result: Result<()>) { if let Err(error) = result { ::tracing::warn!("Metric export failed: {error}"); } }
 
 #[cfg(test)]

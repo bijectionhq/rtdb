@@ -37,7 +37,7 @@ pub struct HealthDriver { listener: TcpListener, application: Arc<HealthApplicat
 impl HealthDriver {
     /// Binds without spawning; the caller runs and joins the returned driver before releasing the node.
     pub async fn bind(config: HealthConfig, node: Node, metrics: Arc<dyn CatalogMetrics>, parent: &CancellationToken) -> Result<(HealthHandle, Self)> {
-        if config.maximum_connections == 0 || config.header_timeout.is_zero() { return Err(Anomaly::incorrect("rtdb.health/invalid-config", "Health connection capacity and header timeout must be positive")); }
+        if config.maximum_connections == 0 || config.header_timeout.is_zero() { return Err(Anomaly::from_code(crate::errors::HEALTH_INVALID_CONFIG, "Health connection capacity and header timeout must be positive")); }
         let memory = Arc::clone(node.memory());
         let checks = HealthChecks::new(node);
         let listener = TcpListener::bind(config.address).await.map_err(io_error)?;
@@ -53,7 +53,7 @@ impl HealthDriver {
             tokio::select! {
                 biased;
                 _ = self.cancellation.cancelled() => break,
-                result = connections.join_next(), if !connections.is_empty() => if let Some(Err(error)) = result { failure = Some(Anomaly::fault("rtdb.health/connection-task", error.to_string())); break; },
+                result = connections.join_next(), if !connections.is_empty() => if let Some(Err(error)) = result { failure = Some(Anomaly::from_code(crate::errors::CONNECTION_TASK, error.to_string())); break; },
                 accepted = self.listener.accept() => {
                     let (socket, _) = match accepted { Ok(accepted) => accepted, Err(error) => { failure = Some(io_error(error)); break; } };
                     if connections.len() >= self.config.maximum_connections { drop(socket); continue; }
@@ -80,7 +80,7 @@ impl HealthDriver {
         }
         drop(self.listener);
         self.cancellation.cancel();
-        while let Some(result) = connections.join_next().await { if let Err(error) = result { if failure.is_none() { failure = Some(Anomaly::fault("rtdb.health/connection-task", error.to_string())); } } }
+        while let Some(result) = connections.join_next().await { if let Err(error) = result { if failure.is_none() { failure = Some(Anomaly::from_code(crate::errors::CONNECTION_TASK, error.to_string())); } } }
         failure.map_or(Ok(()), Err)
     }
 }
@@ -125,6 +125,6 @@ fn response(response: HealthResponse, memory: &Arc<MemoryBudget>) -> Result<Resp
     for (key, value) in response.headers { builder = builder.header(key, value); }
     builder.body(Full::new(Bytes::from_owner(ResponseText { text: response.body, _reservation: reservation }))).map_err(io_error)
 }
-fn io_error(error: impl std::fmt::Display) -> Anomaly { Anomaly::fault("rtdb.health/http", error.to_string()) }
+fn io_error(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::HTTP, error.to_string()) }
 
 const INDEX: &str = "<!DOCTYPE html>\n<html>\n<head><title>XTDB Healthz API</title></head>\n<body>\n  <h1>XTDB Healthz API</h1>\n  <p>See <a href=\"https://docs.xtdb.com/ops/config/monitoring.html\">Monitoring</a> and <a href=\"https://docs.xtdb.com/ops/maintenance.html\">Maintenance</a> documentation for details on using this API endpoint.</p>\n</body>\n</html>\n";

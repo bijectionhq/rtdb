@@ -85,7 +85,7 @@ impl HostLifecycle {
 }
 
 fn not_serving(message: &str) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.host/not-serving", message)
+    Anomaly::from_code(crate::errors::NOT_SERVING, message)
 }
 
 /// A request from the process's handle.
@@ -205,7 +205,7 @@ impl HostDriver {
                     Ok(Ok(())) => {}
                     Ok(Err(error)) if error.category() == AnomalyCategory::Interrupted => {}
                     Ok(Err(error)) => break HostExit::Failed(error),
-                    Err(panicked) => break HostExit::Failed(Anomaly::fault("rtdb.host/component", panicked.to_string())),
+                    Err(panicked) => break HostExit::Failed(Anomaly::from_code(crate::errors::COMPONENT, panicked.to_string())),
                 },
             }
         };

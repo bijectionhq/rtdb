@@ -17,6 +17,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
+const HTTP_2: rtdb_value::error::Code = rtdb_value::error::Code::new("test/http", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
 
 const DATABASE: Uuid = Uuid::from_u128(0x5047_5749_5245);
 /// Past the test cell's flush age, so that the next flush cuts.
@@ -24,7 +25,7 @@ const FLUSH_AGE_MICROS: i64 = 61_000_000;
 
 struct NoHttp;
 #[async_trait]
-impl HttpTransport for NoHttp { async fn request(&self, _: HttpRequest) -> Result<HttpResponse> { Err(Anomaly::fault("test/http", "Unexpected HTTP request")) } }
+impl HttpTransport for NoHttp { async fn request(&self, _: HttpRequest) -> Result<HttpResponse> { Err(Anomaly::from_code(HTTP_2, "Unexpected HTTP request")) } }
 struct Metrics;
 impl CatalogMetrics for Metrics { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 

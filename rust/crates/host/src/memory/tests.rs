@@ -7,9 +7,8 @@ use rtdb_store::register::Cell;
 use rtdb_value::error::AnomalyCategory;
 
 use super::{MEMORY_CELL, MemoryMedia};
-use crate::assemble::{ROLE_MISMATCH, assemble};
+use crate::assemble::assemble;
 use crate::driver::HostExit;
-use crate::process::KEY_RETIREMENT_ROLE;
 use crate::providers::{Keys, Providers, WorkerProviders};
 use crate::spec::{ControlSections, IngressSections, NodeSections, ProcessSpec, Role, WorkerSections};
 
@@ -137,7 +136,7 @@ async fn a_worker_refuses_retiring_key_providers() {
         }),
     };
     let refused = assemble(spec, retiring_worker).await.err().unwrap();
-    assert_eq!(refused.code, KEY_RETIREMENT_ROLE);
+    assert_eq!(refused.code, crate::errors::KEY_RETIREMENT_ROLE.name);
     assert_eq!(refused.category(), AnomalyCategory::Incorrect);
 }
 
@@ -228,7 +227,7 @@ async fn assemble_refuses_mismatched_role_and_providers() {
         (ingress_spec(), media.providers("pool-a").await.unwrap()),
     ] {
         let refused = assemble(spec, providers).await.err().unwrap();
-        assert_eq!(refused.code, ROLE_MISMATCH);
+        assert_eq!(refused.code, crate::errors::ROLE_MISMATCH.name);
         assert_eq!(refused.category(), AnomalyCategory::Incorrect);
     }
 }

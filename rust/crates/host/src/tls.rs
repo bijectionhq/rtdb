@@ -91,7 +91,7 @@ fn server(
     builder.with_single_cert(chain, key).map_err(|error| invalid_identity(error.to_string()))
 }
 
-fn invalid_identity(message: String) -> Anomaly { Anomaly::incorrect("rtdb.server/invalid-tls-identity", message) }
+fn invalid_identity(message: String) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TLS_IDENTITY, message) }
 
 /// The listener's one identity, holding the memory charge for its material.
 struct ChargedIdentity { key: Arc<CertifiedKey>, _reservation: Arc<MemoryReservation> }
@@ -112,7 +112,7 @@ pub(crate) fn private_flight_tls(directory: &std::path::Path) -> Result<rustls::
 /// Reads a regular file no group or other user can read, of at most `limit` bytes.
 fn read_private_input(path: &std::path::Path, limit: usize) -> Result<Vec<u8>> {
     let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("file");
-    let refused = |message: String| Anomaly::incorrect("rtdb.server/private-input", message);
+    let refused = |message: String| Anomaly::from_code(crate::errors::PRIVATE_INPUT, message);
     let metadata = std::fs::symlink_metadata(path).map_err(|error| refused(format!("Read private input {name}: {error}")))?;
     if !metadata.is_file() {
         return Err(refused(format!("Private input {name} must be a regular file")));

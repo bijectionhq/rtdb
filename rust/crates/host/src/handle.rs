@@ -17,14 +17,11 @@ use rtdb_native_api::admin::v1 as admin;
 use rtdb_native_api::deployment::DeploymentLifecycle;
 use rtdb_store::register::Pool;
 use rtdb_value::coord::DatabaseId;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::mpsc;
 
 use crate::ServerHandle;
 use crate::driver::{Command, HostLifecycle};
-
-/// The cell lets another node write the database.
-pub const NOT_SERVED: &str = "rtdb.multi/embedded-not-served";
 
 /// What a node's handle reaches: its serving engine, agent, pool lifecycle and the cell's registers.
 #[derive(Clone)]
@@ -72,7 +69,7 @@ impl HostHandle {
     pub async fn attach(&self, name: &str) -> Result<Attachment> {
         rtdb_cell::DatabaseName::parse(name)?;
         let node = self.node.as_ref()
-            .ok_or_else(|| Anomaly::incorrect("rtdb.host/attach-role", "Only a node attaches a database"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::ATTACH_ROLE, "Only a node attaches a database"))?;
         let agent = &node.agent;
         let db_id = match bound(&node.registers, agent.pool(), name).await? {
             Some(db_id) => db_id,
@@ -130,7 +127,7 @@ async fn create(node: &NodeParts, name: &str) -> Result<DatabaseId> {
     let request = admin::CreateDeploymentRequest { deployment: name.to_owned(), database_id: None };
     match node.lifecycle.create_deployment(request).await {
         Ok(deployment) => uuid::Uuid::from_slice(&deployment.database_id).map(DatabaseId::from)
-            .map_err(|_| Anomaly::fault("rtdb.multi/database-id", "The pool answered a malformed database id")),
+            .map_err(|_| Anomaly::from_code(crate::errors::DATABASE_ID, "The pool answered a malformed database id")),
         Err(error) if error.code == "rtdb/name-taken" => bound(&node.registers, node.agent.pool(), name).await?
             .ok_or_else(|| not_served(name, "another pool binds the name")),
         Err(error) => Err(error),
@@ -138,5 +135,5 @@ async fn create(node: &NodeParts, name: &str) -> Result<DatabaseId> {
 }
 
 fn not_served(name: &str, why: &str) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, NOT_SERVED, format!("This node does not serve {name}: {why}"))
+    Anomaly::from_code(crate::errors::NOT_SERVED, format!("This node does not serve {name}: {why}"))
 }

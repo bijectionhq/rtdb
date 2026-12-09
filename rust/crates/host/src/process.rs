@@ -29,7 +29,7 @@ use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts};
 use rtdb_cell::{CollectionParts, DomainCollection};
 use rtdb_maintenance::jobs::DomainJobs;
 use rtdb_unit_store::unit_store::UnitStore;
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_keys::lineage::LineageSecrets};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_keys::lineage::LineageSecrets};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -49,9 +49,6 @@ use rtdb_cell::zone_peers;
 
 /// How long a node's drain may take: inside ECS's `stopTimeout = 90` (SPEC §5.5).
 pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
-
-/// The process's `Keys` arm does not match its role (cross-pass X13-p).
-pub const KEY_RETIREMENT_ROLE: &str = "rtdb.host/key-retirement-role";
 
 /// A node's place in its pool, which its storage domain's databases report to and read from: the pool's registers,
 /// the pool, the node, and the cell whose terminal decisions retain roots.
@@ -86,11 +83,11 @@ pub fn node_domain(
 ) -> Result<NodeDomain> {
     let StorageMedia { domain, objects, keys, keyrings } = media;
     let Keys::Retiring(retirement) = keys else {
-        return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A process over a storage domain disposes of its key series and needs the key retirement"));
+        return Err(Anomaly::from_code(crate::errors::KEY_RETIREMENT_ROLE, "A process over a storage domain disposes of its key series and needs the key retirement"));
     };
     let OpenedObjects { opened, retirement: objects_retirement } = objects;
     let Some(objects_retirement) = objects_retirement else {
-        return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A node over a storage domain needs the provider's retirement handle"));
+        return Err(Anomaly::from_code(crate::errors::KEY_RETIREMENT_ROLE, "A node over a storage domain needs the provider's retirement handle"));
     };
     let keys = Arc::clone(retirement.service());
     let opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
@@ -136,11 +133,11 @@ pub(crate) fn worker_jobs(
 ) -> Result<Arc<DomainJobs>> {
     let StorageMedia { domain, objects, keys, keyrings } = media;
     let Keys::Shared(_) = keys else {
-        return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A worker never disposes of key series and takes only a shared key service"));
+        return Err(Anomaly::from_code(crate::errors::KEY_RETIREMENT_ROLE, "A worker never disposes of key series and takes only a shared key service"));
     };
     let OpenedObjects { opened, retirement } = objects;
     if retirement.is_some() {
-        return Err(Anomaly::incorrect(KEY_RETIREMENT_ROLE, "A worker never deletes objects and takes no provider retirement handle"));
+        return Err(Anomaly::from_code(crate::errors::KEY_RETIREMENT_ROLE, "A worker never deletes objects and takes no provider retirement handle"));
     }
     let opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
     let page_cache = rtdb_writer::page_cache(opened.settings.cache_bytes, &opened.settings.memory);
@@ -248,7 +245,7 @@ struct PoolAdapter {
 impl PoolAdapter {
     fn agent(&self) -> Result<Arc<Agent>> {
         self.agent.get().and_then(std::sync::Weak::upgrade)
-            .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/adapter-starting", "The pool node is unavailable"))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The pool node is unavailable"))
     }
 }
 
@@ -352,10 +349,7 @@ const SESSION_STATE_KEY: u32 = 1;
 async fn session_state_keyring(
     keys: &rtdb_unit_store::crypt::session_state::SessionStateKeys,
 ) -> Result<rtdb_session::portable::SessionStateKeyring> {
-    let key = keys.stage(SESSION_STATE_KEY).await.map_err(|error| Anomaly::new(
-        AnomalyCategory::Unavailable, "rtdb.server/key-home",
-        format!("The pool's session-state key does not open: {error}"),
-    ))?;
+    let key = keys.stage(SESSION_STATE_KEY).await.map_err(|error| Anomaly::from_code(crate::errors::KEY_HOME, format!("The pool's session-state key does not open: {error}")))?;
     Ok(rtdb_session::portable::SessionStateKeyring::new(
         rtdb_session::portable::SessionStateKey::new(SESSION_STATE_KEY, *key.as_bytes()),
     ))
@@ -558,7 +552,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
     Ok((HostHandle::new(commands, lifecycle, None), driver))
 }
 
-fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/listener", error.to_string()) }
+fn io(error: std::io::Error) -> Anomaly { Anomaly::from_code(crate::errors::MULTI_LISTENER, error.to_string()) }
 
 /// What one process brings to its zone's peer cache.
 pub(crate) struct PeerCache<'a> {
@@ -617,4 +611,4 @@ pub(crate) async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, t
     Ok(Some(advertised))
 }
 
-fn peer_cache_io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/peer-cache", error.to_string()) }
+fn peer_cache_io(error: std::io::Error) -> Anomaly { Anomaly::from_code(crate::errors::PEER_CACHE, error.to_string()) }

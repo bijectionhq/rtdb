@@ -18,6 +18,7 @@ use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
+const FRAGMENT_NODE_DOWN: rtdb_value::error::Code = rtdb_value::error::Code::new("test/fragment-node-down", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
 
 #[path = "support/placed.rs"]
 mod placed;
@@ -51,7 +52,7 @@ impl ScanFragmenter for Loopback {
     }
     async fn dispatch(&self, fragment: &ScanFragment) -> Result<Option<Vec<u8>>> {
         *self.last.lock() = Some(fragment.clone());
-        if self.failing.lock().contains(&fragment.prefix.to_string()) { self.failed.fetch_add(1, Ordering::Relaxed); return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "test/fragment-node-down", "The fragment's node is down")); }
+        if self.failing.lock().contains(&fragment.prefix.to_string()) { self.failed.fetch_add(1, Ordering::Relaxed); return Err(Anomaly::from_code(FRAGMENT_NODE_DOWN, "The fragment's node is down")); }
         let bytes = self.node.get().unwrap().scan_fragment(fragment, Duration::from_secs(1), &CancellationToken::new()).await?;
         self.read.fetch_add(1, Ordering::Relaxed);
         Ok(Some(bytes))

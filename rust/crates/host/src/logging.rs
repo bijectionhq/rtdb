@@ -61,7 +61,7 @@ impl LogConfig {
                 format = match value.as_str() {
                     "text" => LogFormat::Text,
                     "json" => LogFormat::Json,
-                    _ => return Err(Anomaly::incorrect("rtdb.logging/format", format!("RTDB_LOG_FORMAT must be text or json, not {value:?}"))),
+                    _ => return Err(Anomaly::from_code(crate::errors::FORMAT, format!("RTDB_LOG_FORMAT must be text or json, not {value:?}"))),
                 };
             } else if let Some(logger) = logger_of_variable(&name) {
                 levels.set(logger, parse_level(&name, &value)?);
@@ -95,7 +95,7 @@ fn parse_level(variable: &str, value: &str) -> Result<LevelFilter> {
         "INFO" => LevelFilter::INFO,
         "DEBUG" => LevelFilter::DEBUG,
         "TRACE" | "ALL" => LevelFilter::TRACE,
-        _ => return Err(Anomaly::incorrect("rtdb.logging/level", format!("{variable} names no log level: {value:?}"))),
+        _ => return Err(Anomaly::from_code(crate::errors::LEVEL, format!("{variable} names no log level: {value:?}"))),
     })
 }
 

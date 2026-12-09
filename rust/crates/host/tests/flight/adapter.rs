@@ -15,6 +15,7 @@ use rtdb_value::coord::WriterEpoch;
 use tonic::{Code, Request, Status, transport::Channel};
 
 use super::{Client, Running, support::Grpc};
+const POOL_LOG: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/pool-log", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
 
 const TENANT: DatabaseId = DatabaseId([17; 16]);
 
@@ -297,7 +298,7 @@ fn unread_heads() -> Arc<rtdb_cell_api::NodeHeads> {
 
     impl rtdb_cell::PoolLogs for NoPoolLogs {
         fn of(&self, pool: &rtdb_store::register::Pool) -> rtdb_value::error::Result<rtdb_log::PoolLog> {
-            Err(rtdb_value::error::Anomaly::fault("rtdb.test/pool-log", format!("No log of {pool} is read here")))
+            Err(rtdb_value::error::Anomaly::from_code(POOL_LOG, format!("No log of {pool} is read here")))
         }
     }
 

@@ -11,11 +11,13 @@ use logkeeper_contract::{
     HeadReads, Record, RootBasis, Scope, Sealed, SegmentReads, Versioned,
 };
 use rtdb_log::{CellLimits, DatabaseLog, checked_head, log_anomaly, memory::KeeperCell, no_writer, write_anomaly};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, recovery::Won};
 use rtdb_writer::{DatabaseOpener, WriterHandle};
+const BELOW_ROOT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.cell-logs/below-root", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
+const FORK_AT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.cell-logs/fork-at", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
 
 /// The node that only reads the register: it seals nothing, so its key is never a segment's writer.
 const OBSERVER: u8 = 0;
@@ -165,7 +167,7 @@ impl CellLogs {
     pub async fn bear_fork(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32], cut: ForkCut, window: std::time::Duration) -> Result<ColdImage> {
         let inherited = rtdb_fold_persisted::placed_roots::object_at(self.store.as_ref(), parent, Lsn(at)).await?;
         let RootBasis::Checkpoint(checkpoint) = inherited.basis.clone() else {
-            return Err(Anomaly::incorrect("rtdb.cell-logs/fork-at", "A fork inherits a root its flush checkpointed"));
+            return Err(Anomaly::from_code(FORK_AT, "A fork inherits a root its flush checkpointed"));
         };
         let depth = inherited.depth()? + 1;
         let basis = RootBasis::Fork { cap: checkpoint.through, parent: checkpoint };
@@ -284,7 +286,7 @@ impl CellLogs {
         match log.head_reads.feed(&log.db, at, 1).await.map_err(log_anomaly)? {
             Feed::Records { records, .. } => Ok(records.into_iter().find(|(position, _)| *position == at).map(|(_, record)| record)),
             Feed::History { .. } => {
-                Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.cell-logs/below-root", "The position lies under a root"))
+                Err(Anomaly::from_code(BELOW_ROOT, "The position lies under a root"))
             }
         }
     }

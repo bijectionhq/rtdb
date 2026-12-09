@@ -322,7 +322,6 @@ async fn a_waiting_change_page_answers_when_the_next_write_applies() {
 #[tokio::test]
 async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     use rtdb_tx::transact::{Declaration, Guard, Version};
-    use rtdb_tx::transaction_api::REQUIREMENT_FAILED;
     use rtdb_value::labels::LabelScope;
 
     let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
@@ -383,7 +382,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
 
     let refused = driver.write().transact_scoped(transaction.clone().into(), scope.clone(), &cancel).await.unwrap();
     assert_eq!(refused.outcome, Outcome::Refused {
-        error: Anomaly::new(AnomalyCategory::Conflict, REQUIREMENT_FAILED, "Requirement 2 failed"),
+        error: Anomaly::from_code(rtdb_tx::errors::REQUIREMENT_FAILED, "Requirement 2 failed"),
     });
     assert_eq!(refused.basis, receipt.basis);
     assert_eq!(refused.system_time, receipt.system_time);

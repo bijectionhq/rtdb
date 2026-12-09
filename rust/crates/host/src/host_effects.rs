@@ -31,10 +31,7 @@ impl ObservabilityConfig {
         let arrow_flow_sample_every = match lookup("RTDB_ARROW_FLOW_SAMPLE_EVERY") {
             Some(raw) if !raw.trim().is_empty() => {
                 let parsed = raw.trim().parse::<u64>().map_err(|_| {
-                    Anomaly::incorrect(
-                        "rtdb.host/invalid-config",
-                        format!("RTDB_ARROW_FLOW_SAMPLE_EVERY must be a positive integer: {raw}"),
-                    )
+                    Anomaly::from_code(crate::errors::HOST_INVALID_CONFIG, format!("RTDB_ARROW_FLOW_SAMPLE_EVERY must be a positive integer: {raw}"))
                 })?;
                 if parsed == 0 {
                     None
@@ -84,7 +81,7 @@ pub fn install_logging(
     output: crate::logging::LogOutput,
 ) -> Result<()> {
     tracing::subscriber::set_global_default(crate::logging::build_subscriber(config, output))
-        .map_err(|error| Anomaly::fault("rtdb.logging/installed", format!("A log subscriber is already installed: {error}")))
+        .map_err(|error| Anomaly::from_code(crate::errors::INSTALLED, format!("A log subscriber is already installed: {error}")))
 }
 
 #[cfg(test)]

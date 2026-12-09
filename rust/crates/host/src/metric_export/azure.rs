@@ -123,7 +123,7 @@ async fn read_response(response: &mut reqwest::Response, memory: &Arc<MemoryBudg
 }
 fn retryable(status: u16) -> bool { matches!(status, 408 | 429 | 439 | 500 | 502 | 503 | 504) }
 fn response_code(error: &Value) -> Result<u16> { error.get("statusCode").and_then(Value::as_u64).and_then(|code| u16::try_from(code).ok()).filter(|code| (100..=599).contains(code)).ok_or_else(|| invalid("Azure Monitor partial response has an invalid HTTP status")) }
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.metrics/azure-export", message) }
+fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::AZURE_EXPORT, message) }
 fn overflow() -> Anomaly { invalid("Azure Monitor payload allocation size overflow") }
 
 #[cfg(test)]

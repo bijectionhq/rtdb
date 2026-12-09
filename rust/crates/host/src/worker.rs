@@ -17,7 +17,7 @@ use rtdb_cell::zone_peers;
 use rtdb_identity::PeerPolicy;
 use rtdb_read_tiers::DiskCache;
 use rtdb_store::register::NodeId;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio::net::TcpListener;
 
 use crate::driver::{Addresses, HostDriver, Supervision};
@@ -129,5 +129,5 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
 }
 
 fn io(error: std::io::Error) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/listener", error.to_string())
+    Anomaly::from_code(crate::errors::MULTI_LISTENER, error.to_string())
 }

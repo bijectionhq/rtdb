@@ -2,10 +2,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use rtdb_value::error::{Anomaly, AnomalyCategory};
+use rtdb_value::error::Anomaly;
 use tokio_util::sync::CancellationToken;
 
 use super::{Addresses, Command, HostDriver, HostExit, HostStatus, Supervision};
+const TEST_FAILED: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.host/test-failed", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
+const TEST_STOPPED: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.host/test-stopped", rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::Cancelled));
+const TEST_UNREADY: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.host/test-unready", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
 
 fn addresses() -> Addresses {
     Addresses { peer: Some("127.0.0.1:1".parse().unwrap()), ..Addresses::default() }
@@ -21,7 +24,7 @@ fn pending_component(driver: &HostDriver) -> impl Future<Output = rtdb_value::er
     let cancellation = driver.cancellation();
     async move {
         cancellation.cancelled().await;
-        Err(Anomaly::new(AnomalyCategory::Interrupted, "rtdb.host/test-stopped", "stopped"))
+        Err(Anomaly::from_code(TEST_STOPPED, "stopped"))
     }
 }
 
@@ -81,7 +84,7 @@ async fn the_process_s_own_exit_request_stops_it() {
 async fn a_failed_component_stops_the_process_with_its_error() {
     let Supervision { mut driver, commands: _commands, mut lifecycle } = ready_driver();
     driver.spawn(pending_component(&driver));
-    driver.spawn(async { Err(Anomaly::fault("rtdb.host/test-failed", "failed")) });
+    driver.spawn(async { Err(Anomaly::from_code(TEST_FAILED, "failed")) });
     let error = tokio::spawn(driver.run()).await.unwrap().unwrap_err();
     assert_eq!(error.code, "rtdb.host/test-failed");
     assert!(matches!(lifecycle.stopped().await, HostExit::Failed(failed) if failed.code == "rtdb.host/test-failed"));
@@ -90,7 +93,7 @@ async fn a_failed_component_stops_the_process_with_its_error() {
 #[tokio::test]
 async fn a_process_that_fails_to_become_ready_never_serves() {
     let Supervision { mut driver, commands: _commands, mut lifecycle } = HostDriver::supervise();
-    driver.ready_with(Box::pin(async { Err(Anomaly::fault("rtdb.host/test-unready", "unready")) }));
+    driver.ready_with(Box::pin(async { Err(Anomaly::from_code(TEST_UNREADY, "unready")) }));
     let run = tokio::spawn(driver.run());
     assert_eq!(lifecycle.serving().await.unwrap_err().code, "rtdb.host/test-unready");
     assert!(run.await.unwrap().is_err());

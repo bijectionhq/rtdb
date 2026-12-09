@@ -15,6 +15,8 @@ use rtdb_tx::{SqlArguments, TxOp};
 use rtdb_pg_codec::PgType;
 use rtdb_value::{error::Anomaly, time::Interval, logical::{LogicalType, ScalarType}, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
 use tokio_util::sync::CancellationToken;
+const RECORDS_PARAM_OUTSIDE_DML: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.sql/records-param-outside-DML", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
+const SQL_ERROR: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.sql/sql-error", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
 
 fn context(state: Option<&PartitionState>, memory: &Arc<MemoryBudget>) -> Arc<QueryContext> {
     observed_context(state, memory, rtdb_query::Observation::unobserved())
@@ -879,7 +881,7 @@ fn programmatic_preparation_reports_the_direct_grammar_listener_text() {
         ("SELECT 1 +", "line 1:9 extraneous input '+' expecting {<EOF>, ';'}"),
     ] {
         let error = PreparedSql::prepare(source, &context, PrepareOptions::default()).err().unwrap();
-        assert_eq!(error, Anomaly::incorrect("rtdb.sql/sql-error", format!("Errors parsing SQL statement:\n  - {report}")), "{source}");
+        assert_eq!(error, Anomaly::from_code(SQL_ERROR, format!("Errors parsing SQL statement:\n  - {report}")), "{source}");
         assert_eq!(memory.used_bytes(), 0);
     }
 }
@@ -1177,7 +1179,7 @@ async fn records_query_unions_record_keys_and_leaves_missing_keys_null() {
         assert_eq!(rows, [vec![Value::I64(1), Value::I64(1)], vec![Value::Null, Value::F64(2.0)]], "{sql}");
     }
     let error = PreparedSql::prepare("RECORDS ?", &context, PrepareOptions::default()).err().unwrap();
-    assert_eq!(error, Anomaly::incorrect("rtdb.sql/records-param-outside-DML", "RECORDS ? not supported outside of DML"));
+    assert_eq!(error, Anomaly::from_code(RECORDS_PARAM_OUTSIDE_DML, "RECORDS ? not supported outside of DML"));
 }
 
 #[tokio::test]

@@ -1,3 +1,5 @@
+
+const MISSING_OBJECT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.storage/missing-object", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject));
 //! A side-index read whose object was collected mid-read fails `MissingObject`; the session restarts the read and the
 //! client sees the exact answer (Pass K K-18, owed back from the deleted `IndexAccess` port).
 mod fixtures;
@@ -15,7 +17,7 @@ use rtdb_format::derived::{IndexDeclaration, KindId};
 use rtdb_pgwire::ServerConfig;
 use rtdb_plan::AccessClaim;
 use rtdb_query::{DeclineCounts, DeclinePolicy, IndexReader, PartitionReadContext, ReadOutcome, SideIndexes};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Kind, NotFoundKind, Result};
+use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
 use support::{Client, Running, rows, tags};
 
 /// The search reader, failing the next read once armed as though the file it reads had been collected.
@@ -45,8 +47,7 @@ impl IndexReader for LosesAFile {
     ) -> Result<ReadOutcome> {
         if self.armed.swap(false, Ordering::SeqCst) {
             self.lost.fetch_add(1, Ordering::SeqCst);
-            return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.storage/missing-object", "collected")
-                .with_kind(Kind::NotFound(NotFoundKind::MissingObject)));
+            return Err(Anomaly::from_code(MISSING_OBJECT, "collected"));
         }
         self.inner.read(claim, declaration, partition).await
     }
