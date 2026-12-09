@@ -1,0 +1,12 @@
+//! The error codes this crate raises, each bound to its kind where it is declared.
+
+use rtdb_value::error::{Code, FaultKind, Kind, UnavailableKind};
+
+/// A domain key's KMS call failed.
+pub const DOMAIN_KEY: Code = Code::new("rtdb.crypt/domain-key", Kind::Unavailable(UnavailableKind::Unavailable));
+/// KMS answered a domain key call without the field the call requires.
+pub const DOMAIN_KEY_ANSWER: Code = Code::new("rtdb.s3/domain-key-answer", Kind::Fault(FaultKind::Internal));
+/// A key bucket's S3 call failed.
+pub const KEY_BUCKET: Code = Code::new("rtdb.crypt/key-bucket", Kind::Unavailable(UnavailableKind::Unavailable));
+/// S3 answered a key bucket call without the field the call requires.
+pub const KEY_BUCKET_ANSWER: Code = Code::new("rtdb.s3/key-bucket-answer", Kind::Fault(FaultKind::Internal));

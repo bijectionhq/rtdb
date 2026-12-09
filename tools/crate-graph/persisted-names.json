@@ -1010,6 +1010,8 @@
    "rtdb.resolve/role-membership-non-primary",
    "rtdb.resolve/transaction-cancelled",
    "rtdb.restore-cold/time",
+   "rtdb.s3/domain-key-answer",
+   "rtdb.s3/key-bucket-answer",
    "rtdb.seal/invalid-range",
    "rtdb.seal/io",
    "rtdb.search/cancelled",

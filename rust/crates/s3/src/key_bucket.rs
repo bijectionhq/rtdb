@@ -18,11 +18,11 @@ use aws_sdk_s3::{
 use rtdb_keys::bucket::{
     BucketPosture, DomainKey, EncryptionContext, KeyBucket, KeyPosture,
 };
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Code, Result};
 use zeroize::Zeroizing;
 
-fn unavailable(code: &'static str, error: impl fmt::Display) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, code, error.to_string())
+fn unavailable(code: Code, error: impl fmt::Display) -> Anomaly {
+    Anomaly::from_code(code, error.to_string())
 }
 
 /// One key bucket in one region.
@@ -50,14 +50,14 @@ impl KeyBucket for S3KeyBucket {
             .bucket(&self.bucket)
             .send()
             .await
-            .map_err(|error| unavailable("rtdb.crypt/key-bucket", error))?;
+            .map_err(|error| unavailable(crate::errors::KEY_BUCKET, error))?;
         let region = head
             .bucket_region()
             .filter(|region| !region.is_empty())
             .map(str::to_owned)
             .ok_or_else(|| {
-                Anomaly::fault(
-                    "rtdb.crypt/key-bucket",
+                Anomaly::from_code(
+                    crate::errors::KEY_BUCKET_ANSWER,
                     "S3 HeadBucket returned no bucket region header",
                 )
             })?;
@@ -67,7 +67,7 @@ impl KeyBucket for S3KeyBucket {
             .bucket(&self.bucket)
             .send()
             .await
-            .map_err(|error| unavailable("rtdb.crypt/key-bucket", error))?;
+            .map_err(|error| unavailable(crate::errors::KEY_BUCKET, error))?;
         let replication = match self
             .client
             .get_bucket_replication()
@@ -77,7 +77,7 @@ impl KeyBucket for S3KeyBucket {
         {
             Ok(_) => true,
             Err(error) if error.code() == Some("ReplicationConfigurationNotFoundError") => false,
-            Err(error) => return Err(unavailable("rtdb.crypt/key-bucket", error)),
+            Err(error) => return Err(unavailable(crate::errors::KEY_BUCKET, error)),
         };
         let object_lock = match self
             .client
@@ -91,7 +91,7 @@ impl KeyBucket for S3KeyBucket {
                 .and_then(|configuration| configuration.object_lock_enabled())
                 .is_some(),
             Err(error) if error.code() == Some("ObjectLockConfigurationNotFoundError") => false,
-            Err(error) => return Err(unavailable("rtdb.crypt/key-bucket", error)),
+            Err(error) => return Err(unavailable(crate::errors::KEY_BUCKET, error)),
         };
         Ok(BucketPosture {
             versioning_never_enabled: versioning.status().is_none(),
@@ -115,7 +115,7 @@ impl KeyBucket for S3KeyBucket {
                     .body
                     .collect()
                     .await
-                    .map_err(|error| unavailable("rtdb.crypt/key-bucket", error))?;
+                    .map_err(|error| unavailable(crate::errors::KEY_BUCKET, error))?;
                 Ok(Some(bytes.into_bytes().to_vec()))
             }
             Err(SdkError::ServiceError(error))
@@ -123,7 +123,7 @@ impl KeyBucket for S3KeyBucket {
             {
                 Ok(None)
             }
-            Err(error) => Err(unavailable("rtdb.crypt/key-bucket", error)),
+            Err(error) => Err(unavailable(crate::errors::KEY_BUCKET, error)),
         }
     }
 
@@ -140,7 +140,7 @@ impl KeyBucket for S3KeyBucket {
         {
             Ok(_) => Ok(true),
             Err(SdkError::ServiceError(error)) if error.raw().status().as_u16() == 412 => Ok(false),
-            Err(error) => Err(unavailable("rtdb.crypt/key-bucket", error)),
+            Err(error) => Err(unavailable(crate::errors::KEY_BUCKET, error)),
         }
     }
 
@@ -153,7 +153,7 @@ impl KeyBucket for S3KeyBucket {
             .send()
             .await
             .map(|_| ())
-            .map_err(|error| unavailable("rtdb.crypt/key-bucket", error))
+            .map_err(|error| unavailable(crate::errors::KEY_BUCKET, error))
     }
 }
 
@@ -189,9 +189,9 @@ impl DomainKey for KmsDomainKey {
             .key_id(&self.key_arn)
             .send()
             .await
-            .map_err(|error| unavailable("rtdb.crypt/domain-key", error))?;
+            .map_err(|error| unavailable(crate::errors::DOMAIN_KEY, error))?;
         let metadata = output.key_metadata().ok_or_else(|| {
-            Anomaly::fault("rtdb.crypt/domain-key", "KMS described no key metadata")
+            Anomaly::from_code(crate::errors::DOMAIN_KEY_ANSWER, "KMS described no key metadata")
         })?;
         let region = metadata
             .arn()
@@ -217,11 +217,11 @@ impl DomainKey for KmsDomainKey {
             .set_encryption_context(Some(Self::context(context)))
             .send()
             .await
-            .map_err(|error| unavailable("rtdb.crypt/domain-key", error))?;
+            .map_err(|error| unavailable(crate::errors::DOMAIN_KEY, error))?;
         output
             .ciphertext_blob()
             .map(|blob| blob.as_ref().to_vec())
-            .ok_or_else(|| Anomaly::fault("rtdb.crypt/domain-key", "KMS returned no ciphertext"))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::DOMAIN_KEY_ANSWER, "KMS returned no ciphertext"))
     }
 
     async fn decrypt(
@@ -237,10 +237,10 @@ impl DomainKey for KmsDomainKey {
             .set_encryption_context(Some(Self::context(context)))
             .send()
             .await
-            .map_err(|error| unavailable("rtdb.crypt/domain-key", error))?;
+            .map_err(|error| unavailable(crate::errors::DOMAIN_KEY, error))?;
         output
             .plaintext()
             .map(|blob| Zeroizing::new(blob.as_ref().to_vec()))
-            .ok_or_else(|| Anomaly::fault("rtdb.crypt/domain-key", "KMS returned no plaintext"))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::DOMAIN_KEY_ANSWER, "KMS returned no plaintext"))
     }
 }

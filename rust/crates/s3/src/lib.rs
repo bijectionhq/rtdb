@@ -5,6 +5,7 @@
 
 pub mod blob_store;
 pub mod credential_port;
+pub mod errors;
 pub mod key_bucket;
 mod version_step;
 
