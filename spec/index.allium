@@ -1,0 +1,120 @@
+-- allium: 3
+-- Index subsystem: the one index model (wave 46 I1, I5, I8; round-27 converged 1, 3, 13 and tie-breaks E1, E4).
+-- Ordered, text, spatial and vector indexes are place-partitioned derived ordered structures whose entries are a
+-- deterministic function of one row version; the kinds differ only in key, payload, group bound and residual check.
+
+use "./catalog.allium" as catalog
+
+value Projection {
+    -- The full identity: kind, columns, analyzer, dimensions, filter, partition and summed fields. Recall is not in it.
+    identity: Bytes
+    kind: String
+    vector: Boolean
+}
+
+value RowVersion {
+    place: Bytes
+    id: Bytes
+    digest: Bytes
+}
+
+value SignedEntry {
+    key: Bytes
+    version: Bytes
+    at: Integer
+    plus: Boolean
+    rows: Integer
+    length: Integer
+}
+
+entity IndexState {
+    projection: Projection
+    -- Every signed entry in the head section and in every segment section.
+    entries: List<SignedEntry>
+    -- Versions a logical erase removed.
+    erased: Set<Bytes>
+    -- Positions whose derived entries the log carries: always empty.
+    logged_entries: Set<Integer>
+    active_identity: Bytes
+    staged_identity: Bytes
+    staged_covered: Boolean
+}
+
+value PurgeLine {
+    surface: String
+    settled: Boolean
+}
+
+---- Rules
+
+rule DeriveAtApply {
+    -- E1: the writer derives a commit's entries at apply from the version it puts and the version it supersedes or
+    -- deletes: the predecessor's entries retracted, the new version's asserted. Nothing derived enters the log.
+    when: CommitApplied(state, at, before, after)
+    requires: before.id = after.id or before = null or after = null
+
+    ensures:
+        not state.logged_entries.contains(at)
+        for e in state.entries where e.at = at and not e.plus:
+            before != null and e.version = before.digest
+        for e in state.entries where e.at = at and e.plus:
+            after != null and e.version = after.digest
+}
+
+rule ReadAtCut {
+    -- Converged 3: a read at cut C sees exactly the versions visible at C. An entry counts when written at or before C and
+    -- its version is not erased; a key is present when its counted signs net to one assertion. There is no unindexed
+    -- tail, no lagging build and no decline to an exact scan.
+    when: IndexRead(state, cut, range, hits, summary_rows)
+    requires: state.active_identity = state.projection.identity
+
+    ensures:
+        for h in hits:
+            h.at <= cut and h.plus and not state.erased.contains(h.version)
+        summary_rows = sum(e in state.entries where e.at <= cut and not state.erased.contains(e.version):
+            if e.plus then e.rows else 0 - e.rows)
+}
+
+rule EraseLogically {
+    -- I8: an erase removes the erased versions from every index structure at the erase cut, statistics and summaries
+    -- included, by masking both their assertions and their retractions.
+    when: EraseCommitted(state, versions)
+
+    ensures:
+        for v in versions:
+            state.erased.contains(v)
+}
+
+rule PurgeIndexSurfaces {
+    -- I8: the physical purge rewrites every segment section holding an erased version or its retraction, releases the
+    -- head section's, and retires a vector router trained on an erased unit; the receipt lists each index surface.
+    when: PurgeReceiptIssued(state, lines)
+
+    ensures:
+        lines.any(l => l.surface = "index_sections")
+        lines.any(l => l.surface = "index_head")
+        state.projection.vector implies lines.any(l => l.surface = "index_routers")
+}
+
+rule ActivateStagedGeneration {
+    -- E4, I5: a staged define is built, including a backfill of retained history, and committed atomically with its
+    -- release. A committed schema never names an uncovered index and nothing is Building.
+    when: DefineCommitted(state, identity)
+    requires: state.staged_identity = identity and state.staged_covered
+
+    ensures:
+        state.active_identity = identity
+}
+
+---- Invariants
+
+invariant DerivedEntriesNeverLogged {
+    for s in IndexState:
+        s.logged_entries.length = 0
+}
+
+invariant CommittedIndexCovered {
+    -- A read resolves one generation per index at its cut: the active one, never the staged one.
+    for s in IndexState:
+        s.active_identity != s.staged_identity or s.staged_covered
+}

@@ -4639,6 +4639,8 @@ version = "0.1.0"
 dependencies = [
  "rtdb-budget",
  "rtdb-format",
+ "rtdb-geometry",
+ "rtdb-text",
  "rtdb-value",
  "serde",
  "sha2 0.10.9",

@@ -1,0 +1,349 @@
+//! A projection: one declared index and the pure function from one row version to its derived entries.
+
+use std::collections::BTreeMap;
+
+use rtdb_format::index_key::{FieldValue, ordered_bytes, ordered_field, ordered_place};
+use rtdb_text::Analyzer;
+use rtdb_value::error::{Anomaly, Result};
+use sha2::{Digest as _, Sha256};
+
+use super::section::{Sign, SignedEntry, Summary};
+
+/// The digest naming one row version. An erase mask names the versions it erases by it, and hides every entry and
+/// retraction carrying it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct VersionDigest(pub [u8; 32]);
+
+/// One row version as an index reads it: its place, its id, its digest and its column values.
+/// The typed store's rows and the SQL store's events both present themselves this way.
+pub trait RowImage {
+    fn place(&self) -> &[u8];
+    fn id(&self) -> &[u8];
+    fn version(&self) -> VersionDigest;
+    /// The value of `column`; `Null` where the version has none.
+    fn field(&self, column: &str) -> FieldValue<'_>;
+}
+
+/// How a vector index places a vector: a router generation committed as rows (round-27 E2), or the flat routing of a
+/// place below the minimum population, which every vector shares.
+pub trait VectorRouting {
+    /// The router generation in force; entries are keyed by it, so a new generation is a new set of entries.
+    fn generation(&self) -> u64;
+    /// The cell path of `vector`, coarsest level first. Depth grows with the place's population.
+    fn route(&self, vector: &[f32]) -> Vec<u32>;
+}
+
+/// The routing of a place with no router: one cell, generation zero.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FlatRouting;
+
+impl VectorRouting for FlatRouting {
+    fn generation(&self) -> u64 { 0 }
+
+    fn route(&self, _vector: &[f32]) -> Vec<u32> { Vec::new() }
+}
+
+/// What an index keys, and so what its entries are. The four kinds differ only in key, payload, group bound and
+/// residual check (round-27 converged 1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// One entry per version, keyed by the values of `columns` in order.
+    Ordered { columns: Vec<String> },
+    /// One document entry per version (its token count) and one term entry per distinct token (its frequency).
+    Text { column: String, analyzer: Analyzer },
+    /// One entry per version holding a point, keyed by the leaf cell of the point.
+    Spatial { column: String },
+    /// One entry per version holding a vector of `dimensions`, keyed by its router generation and cell path, with a
+    /// data-independent one-bit code as payload.
+    Vector { column: String, dimensions: u16 },
+}
+
+/// The leading byte of a text document entry's key after its place and partitions.
+pub const TEXT_DOCUMENT: u8 = 0;
+/// The leading byte of a text term entry's key after its place and partitions.
+pub const TEXT_TERM: u8 = 1;
+
+/// One declared index with its full identity (wave 46 I2): what it keys, the filter fields its entries carry for a
+/// check during the scan, the partition fields that lead its keys after the place, and the integer columns its
+/// summaries sum. A vector read's recall is a default outside the identity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Projection {
+    pub kind: Kind,
+    pub filters: Vec<String>,
+    pub partitions: Vec<String>,
+    pub sums: Vec<String>,
+}
+
+/// The entries one row version derives, before they are signed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Derived {
+    pub entries: Vec<(Vec<u8>, Vec<u8>, Summary)>,
+}
+
+impl Projection {
+    /// The digest of the projection's identity: two projections with one digest derive the same entries from every row
+    /// version. A generation is named by it.
+    pub fn identity(&self) -> [u8; 32] {
+        fn text(digest: &mut Sha256, value: &str) {
+            digest.update((value.len() as u64).to_be_bytes());
+            digest.update(value.as_bytes());
+        }
+        let mut digest = Sha256::new_with_prefix(b"rtdb.index.v1/projection\0");
+        match &self.kind {
+            Kind::Ordered { columns } => {
+                digest.update([1]);
+                digest.update((columns.len() as u64).to_be_bytes());
+                for column in columns { text(&mut digest, column); }
+            }
+            Kind::Text { column, analyzer } => {
+                digest.update([2]);
+                text(&mut digest, column);
+                text(&mut digest, analyzer.name());
+            }
+            Kind::Spatial { column } => {
+                digest.update([3]);
+                text(&mut digest, column);
+            }
+            Kind::Vector { column, dimensions } => {
+                digest.update([4]);
+                text(&mut digest, column);
+                digest.update(dimensions.to_be_bytes());
+            }
+        }
+        for fields in [&self.filters, &self.partitions, &self.sums] {
+            digest.update((fields.len() as u64).to_be_bytes());
+            for field in fields { text(&mut digest, field); }
+        }
+        digest.finalize().into()
+    }
+
+    /// The key prefix of a place's entries: the ordered place, then each partition field's ordered value. `None` where
+    /// a partition value is of a type no key holds, so the version derives no entry.
+    fn prefix(&self, row: &dyn RowImage) -> Option<Vec<u8>> {
+        let mut prefix = ordered_place(row.place());
+        for partition in &self.partitions {
+            if !ordered_field(&row.field(partition), &mut prefix) { return None; }
+        }
+        Some(prefix)
+    }
+
+    /// The payload every entry of a version starts with: each filter field's ordered value, so the scan checks a read's
+    /// filter on the entry without reading the row. A filter value no key holds is carried as null.
+    fn filter_payload(&self, row: &dyn RowImage) -> Vec<u8> {
+        let mut payload = Vec::new();
+        for filter in &self.filters {
+            if !ordered_field(&row.field(filter), &mut payload) {
+                ordered_field(&FieldValue::Null, &mut payload);
+            }
+        }
+        payload
+    }
+
+    /// The summary contribution of a version: one row, `length`, and each summed column's integer value (null and
+    /// non-integer values sum as zero).
+    fn contribution(&self, row: &dyn RowImage, length: i64) -> Summary {
+        let sums = self.sums.iter().map(|column| match row.field(column) {
+            FieldValue::Int64(value) => i128::from(value),
+            _ => 0,
+        }).collect();
+        Summary { rows: 1, length, sums }
+    }
+
+    /// The entries of one row version: a deterministic function of the version, the projection and, for a vector
+    /// index, the router generation in force. No I/O, no clock.
+    pub fn derive(&self, row: &dyn RowImage, routing: &dyn VectorRouting) -> Derived {
+        let Some(prefix) = self.prefix(row) else { return Derived::default() };
+        let filters = self.filter_payload(row);
+        let mut id = Vec::new();
+        ordered_bytes(row.id(), &mut id);
+        let keyed = |body: &[u8]| [prefix.as_slice(), body, id.as_slice()].concat();
+        let mut entries = Vec::new();
+        match &self.kind {
+            Kind::Ordered { columns } => {
+                let mut body = Vec::new();
+                for column in columns {
+                    if !ordered_field(&row.field(column), &mut body) { return Derived::default(); }
+                }
+                entries.push((keyed(&body), filters, self.contribution(row, 0)));
+            }
+            Kind::Text { column, analyzer } => {
+                let FieldValue::Utf8(text) = row.field(column) else { return Derived::default() };
+                let mut frequencies: BTreeMap<String, u32> = BTreeMap::new();
+                let mut length: u32 = 0;
+                analyzer.visit_tokens(text, |token| {
+                    *frequencies.entry(token.to_owned()).or_default() += 1;
+                    length = length.saturating_add(1);
+                });
+                entries.push((keyed(&[TEXT_DOCUMENT]), filters.clone(), self.contribution(row, i64::from(length))));
+                for (term, frequency) in frequencies {
+                    let mut body = vec![TEXT_TERM];
+                    ordered_bytes(term.as_bytes(), &mut body);
+                    let payload = [filters.as_slice(), &frequency.to_be_bytes(), &length.to_be_bytes()].concat();
+                    entries.push((keyed(&body), payload, Summary { rows: 1, length: i64::from(frequency), sums: vec![0; self.sums.len()] }));
+                }
+            }
+            Kind::Spatial { column } => {
+                let FieldValue::Point { lon, lat } = row.field(column) else { return Derived::default() };
+                if !lon.is_finite() || !lat.is_finite() { return Derived::default(); }
+                let leaf = rtdb_geometry::cells::leaf_of([lon, lat]);
+                let payload = [filters.as_slice(), &lon.to_bits().to_be_bytes(), &lat.to_bits().to_be_bytes()].concat();
+                entries.push((keyed(&leaf.raw().to_be_bytes()), payload, self.contribution(row, 0)));
+            }
+            Kind::Vector { column, dimensions } => {
+                let FieldValue::Vector(vector) = row.field(column) else { return Derived::default() };
+                if vector.len() != usize::from(*dimensions) || vector.iter().any(|component| !component.is_finite()) {
+                    return Derived::default();
+                }
+                let mut body = routing.generation().to_be_bytes().to_vec();
+                let path = routing.route(&vector);
+                body.push(u8::try_from(path.len()).unwrap_or(u8::MAX));
+                for cell in path { body.extend_from_slice(&cell.to_be_bytes()); }
+                let payload = [filters.as_slice(), &binary_code(&vector)].concat();
+                entries.push((keyed(&body), payload, self.contribution(row, 0)));
+            }
+        }
+        Derived { entries }
+    }
+
+    /// The signed entries a commit at `at` writes for one row: the retraction of every entry of the version it
+    /// supersedes or deletes (`before`), then the entries of the version it puts (`after`). A put with no predecessor
+    /// retracts nothing; a delete asserts nothing.
+    pub fn delta(
+        &self, at: u64, before: Option<&dyn RowImage>, after: Option<&dyn RowImage>, routing: &dyn VectorRouting,
+    ) -> Vec<SignedEntry> {
+        let mut signed = Vec::new();
+        for (sign, row) in [(Sign::Minus, before), (Sign::Plus, after)] {
+            let Some(row) = row else { continue };
+            let version = row.version();
+            signed.extend(self.derive(row, routing).entries.into_iter().map(|(key, payload, summary)| SignedEntry {
+                key, version, at, sign, payload, summary,
+            }));
+        }
+        signed
+    }
+
+    /// Refuses a projection whose kind has no column, or whose summed columns repeat.
+    pub fn validate(&self) -> Result<()> {
+        let empty = match &self.kind {
+            Kind::Ordered { columns } => columns.is_empty() || columns.iter().any(String::is_empty),
+            Kind::Text { column, .. } | Kind::Spatial { column } => column.is_empty(),
+            Kind::Vector { column, dimensions } => column.is_empty() || *dimensions == 0,
+        };
+        let mut sums = self.sums.clone();
+        sums.sort();
+        sums.dedup();
+        if empty || sums.len() != self.sums.len() {
+            return Err(Anomaly::from_code(crate::errors::INVALID_PROJECTION, "An index projection names no column, or sums a column twice"));
+        }
+        Ok(())
+    }
+}
+
+/// The data-independent one-bit code of a vector: one bit per component, set where the component is positive, packed
+/// most significant bit first. Exact distances are re-scored from the row; the code only orders candidates.
+pub fn binary_code(vector: &[f32]) -> Vec<u8> {
+    let mut code = vec![0u8; vector.len().div_ceil(8)];
+    for (index, component) in vector.iter().enumerate() {
+        if *component > 0.0 { code[index / 8] |= 0x80 >> (index % 8); }
+    }
+    code
+}
+
+#[cfg(test)]
+mod tests {
+    use std::borrow::Cow;
+
+    use super::*;
+
+    struct Version {
+        place: Vec<u8>,
+        id: Vec<u8>,
+        digest: u8,
+        fields: BTreeMap<&'static str, Owned>,
+    }
+
+    enum Owned {
+        Int(i64),
+        Text(&'static str),
+        Point(f64, f64),
+        Vector(Vec<f32>),
+    }
+
+    impl RowImage for Version {
+        fn place(&self) -> &[u8] { &self.place }
+        fn id(&self) -> &[u8] { &self.id }
+        fn version(&self) -> VersionDigest { VersionDigest([self.digest; 32]) }
+        fn field(&self, column: &str) -> FieldValue<'_> {
+            match self.fields.get(column) {
+                None => FieldValue::Null,
+                Some(Owned::Int(value)) => FieldValue::Int64(*value),
+                Some(Owned::Text(text)) => FieldValue::Utf8(text),
+                Some(Owned::Point(lon, lat)) => FieldValue::Point { lon: *lon, lat: *lat },
+                Some(Owned::Vector(vector)) => FieldValue::Vector(Cow::Borrowed(vector)),
+            }
+        }
+    }
+
+    fn version(digest: u8, fields: impl IntoIterator<Item = (&'static str, Owned)>) -> Version {
+        Version { place: b"tenant".to_vec(), id: b"row".to_vec(), digest, fields: fields.into_iter().collect() }
+    }
+
+    fn projection(kind: Kind) -> Projection { Projection { kind, filters: Vec::new(), partitions: Vec::new(), sums: Vec::new() } }
+
+    #[test]
+    fn an_ordered_entry_leads_with_its_place_then_its_values_then_its_id() {
+        let ordered = projection(Kind::Ordered { columns: vec!["rank".to_owned()] });
+        let low = ordered.derive(&version(1, [("rank", Owned::Int(1))]), &FlatRouting);
+        let high = ordered.derive(&version(2, [("rank", Owned::Int(2))]), &FlatRouting);
+        assert_eq!(low.entries.len(), 1);
+        assert!(low.entries[0].0.starts_with(&ordered_place(b"tenant")));
+        assert!(low.entries[0].0 < high.entries[0].0);
+    }
+
+    #[test]
+    fn a_text_version_derives_one_document_entry_and_one_entry_per_distinct_term() {
+        let text = projection(Kind::Text { column: "body".to_owned(), analyzer: Analyzer::Simple });
+        let derived = text.derive(&version(1, [("body", Owned::Text("red fox red"))]), &FlatRouting);
+        assert_eq!(derived.entries.len(), 3);
+        let document = &derived.entries[0];
+        assert_eq!(document.2.length, 3, "the document entry carries the token count");
+        let red = derived.entries.iter().find(|(key, ..)| key.windows(3).any(|bytes| bytes == b"red")).unwrap();
+        assert_eq!(red.2.length, 2, "a term entry carries its frequency");
+    }
+
+    #[test]
+    fn a_delta_retracts_the_superseded_version_and_asserts_the_new_one() {
+        let ordered = Projection { sums: vec!["rank".to_owned()], ..projection(Kind::Ordered { columns: vec!["rank".to_owned()] }) };
+        let before = version(1, [("rank", Owned::Int(4))]);
+        let after = version(2, [("rank", Owned::Int(9))]);
+        let delta = ordered.delta(7, Some(&before), Some(&after), &FlatRouting);
+        assert_eq!(delta.iter().map(|entry| (entry.sign, entry.version, entry.at)).collect::<Vec<_>>(), [
+            (Sign::Minus, VersionDigest([1; 32]), 7),
+            (Sign::Plus, VersionDigest([2; 32]), 7),
+        ]);
+        assert_eq!(delta.iter().map(SignedEntry::signed_summary).fold(Summary::zero(1), |sum, part| sum.add(&part)).sums, [5]);
+        assert!(ordered.delta(8, Some(&after), None, &FlatRouting).iter().all(|entry| entry.sign == Sign::Minus));
+    }
+
+    #[test]
+    fn spatial_and_vector_versions_without_a_usable_value_derive_nothing() {
+        let spatial = projection(Kind::Spatial { column: "at".to_owned() });
+        assert_eq!(spatial.derive(&version(1, [("at", Owned::Point(2.35, 48.85))]), &FlatRouting).entries.len(), 1);
+        assert!(spatial.derive(&version(1, [("at", Owned::Point(f64::NAN, 0.0))]), &FlatRouting).entries.is_empty());
+        let vector = projection(Kind::Vector { column: "v".to_owned(), dimensions: 2 });
+        assert_eq!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.5, -0.5]))]), &FlatRouting).entries.len(), 1);
+        assert!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.5]))]), &FlatRouting).entries.is_empty());
+        assert_eq!(binary_code(&[1.0, -1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 3.0]), vec![0b1001_0000, 0b1000_0000]);
+    }
+
+    #[test]
+    fn identity_changes_with_every_field_that_changes_entries_and_with_nothing_else() {
+        let base = projection(Kind::Text { column: "body".to_owned(), analyzer: Analyzer::Simple });
+        let other_analyzer = projection(Kind::Text { column: "body".to_owned(), analyzer: Analyzer::Standard });
+        let filtered = Projection { filters: vec!["kind".to_owned()], ..base.clone() };
+        assert_ne!(base.identity(), other_analyzer.identity());
+        assert_ne!(base.identity(), filtered.identity());
+        assert_eq!(base.identity(), base.clone().identity());
+        assert!(projection(Kind::Ordered { columns: Vec::new() }).validate().is_err());
+    }
+}

@@ -28,6 +28,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-ordered-index` |
 | `vector` | [vector.allium](../../spec/vector.allium) | `RTDB.Vector` | [vector.md](vector.md) | `rtdb-vector` |
 | `spatial` | [spatial.allium](../../spec/spatial.allium) | `RTDB.Spatial` | [spatial.md](spatial.md) | `rtdb-geometry`, `rtdb-spatial` |
+| `index` | [index.allium](../../spec/index.allium) | `RTDB.Index` | [index.md](index.md) | `rtdb-fold-core` (`index`), `rtdb-format` (`index_key`) |
 
 Query semantics (`RTDB.Query`, owned by `rtdb-sql-syntax`, `rtdb-lang`, `rtdb-plan`, `rtdb-eval`, `rtdb-sql`, `rtdb-xtql`) are hand-written Lean over bridge-translated `rtdb-plan` types with no Allium file.
 
@@ -107,7 +108,7 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 
 **Crates.** `rtdb-fold-core`, `rtdb-fold-persisted`.
 
-**Owns.** `rtdb-fold-core` calculates log-fold, temporal visibility and erase-mask decisions from supplied inputs.
+**Owns.** `rtdb-fold-core` calculates log-fold, temporal visibility and erase-mask decisions from supplied inputs, and owns the one index model (`index`): projections, signed version-exact entries derived from one row version, sections, exact additive summaries and index generations.
 `rtdb-fold-persisted` owns the installed catalog and live index, catalog pages, placed roots, persisted reads and snapshots.
 It applies fold decisions to captured heads and exposes read metadata directly through `IndexHead` and `DbHead`.
 It owns copy-on-write traversal and editing, with separate ports for reading pages and publishing each addressing scheme.
