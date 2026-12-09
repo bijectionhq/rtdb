@@ -34,9 +34,6 @@ fn json_bound(value: &serde_json::Value) -> Result<usize, Status> {
 
 impl Service {
     pub async fn action(&self, call: Call, action: Action) -> Result<Response<Output<ActionResult>>, Status> {
-        if call.session.fresh_replica && action.r#type != CLOSE_SESSION {
-            return Err(call.error(Status::permission_denied("The fresh Flight route only admits reads and release of their holds")));
-        }
         let work = Box::pin(async {
             match action.r#type.as_str() {
                 "BeginTransaction" => {

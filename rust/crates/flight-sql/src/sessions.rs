@@ -201,31 +201,23 @@ impl<D> ResourceOwner<D> {
     }
 }
 
-pub(crate) enum SessionPlacement<D> {
-    Catalog { name: String, attachment: Weak<D>, exact_only: bool },
-    ExactReplica { name: String, installation: Uuid, instance: Uuid },
+/// The catalog database a placed session is bound to, by name and the attachment it was placed on.
+pub(crate) struct SessionPlacement<D> {
+    name: String,
+    attachment: Weak<D>,
 }
 
 impl<D> SessionPlacement<D> {
-    pub fn catalog(name: String, database: &Arc<D>, exact_only: bool) -> Self {
-        Self::Catalog {
-            name,
-            attachment: Arc::downgrade(database),
-            exact_only,
-        }
+    pub fn catalog(name: String, database: &Arc<D>) -> Self {
+        Self { name, attachment: Arc::downgrade(database) }
     }
 
     pub fn name(&self) -> &str {
-        match self {
-            Self::Catalog { name, .. } | Self::ExactReplica { name, .. } => name.as_str(),
-        }
+        self.name.as_str()
     }
 
-    fn attachment(&self) -> Option<&Weak<D>> {
-        match self {
-            Self::Catalog { attachment, .. } => Some(attachment),
-            Self::ExactReplica { .. } => None,
-        }
+    fn attachment(&self) -> &Weak<D> {
+        &self.attachment
     }
 }
 
@@ -246,7 +238,6 @@ enum FlightSessionState {
 pub(crate) struct FlightClientSession {
     pub id: String,
     pub caller: Arc<Caller<Principal>>,
-    pub fresh_replica: bool,
     placement: Option<SessionPlacement<Database>>,
     state: Mutex<FlightSessionState>,
     _reservation: Arc<MemoryReservation>,
@@ -257,14 +248,12 @@ impl FlightClientSession {
         id: String,
         caller: Arc<Caller<Principal>>,
         placement: Option<SessionPlacement<Database>>,
-        fresh_replica: bool,
         reservation: Arc<MemoryReservation>,
     ) -> Self {
         Self {
             id,
             caller,
             placement,
-            fresh_replica,
             state: Mutex::new(FlightSessionState::Open {
                 connections: BTreeMap::new(),
                 catalog: None,
@@ -293,46 +282,30 @@ impl FlightClientSession {
         self.placement.as_ref().map(SessionPlacement::name)
     }
 
-    pub fn exact_read_only(&self) -> bool {
-        matches!(
-            self.placement,
-            Some(SessionPlacement::Catalog { exact_only: true, .. } | SessionPlacement::ExactReplica { .. })
-        )
-    }
-
-    pub fn exact_replica(&self) -> Option<(&str, Uuid, Uuid)> {
-        match &self.placement {
-            Some(SessionPlacement::ExactReplica { name, installation, instance }) => {
-                Some((name.as_str(), *installation, *instance))
-            }
-            _ => None,
-        }
-    }
-
     pub fn holds_attachment(&self, database: &Database) -> bool {
         self.placement
             .as_ref()
-            .and_then(SessionPlacement::attachment)
+            .map(SessionPlacement::attachment)
             .is_some_and(|attachment| std::ptr::eq(attachment.as_ptr(), database))
     }
 
     pub fn owner(&self) -> ResourceOwner<Database> {
         ResourceOwner {
             principal: self.caller.owner,
-            placement: self.placement.as_ref().and_then(SessionPlacement::attachment).cloned(),
+            placement: self.placement.as_ref().map(SessionPlacement::attachment).cloned(),
         }
     }
 
     pub fn owns(&self, owner: &ResourceOwner<Database>) -> bool {
         owner.matches(
             self.caller.owner,
-            self.placement.as_ref().and_then(SessionPlacement::attachment),
+            self.placement.as_ref().map(SessionPlacement::attachment),
         )
     }
 
     fn require_database(&self, database: &str, node: &Node) -> Result<Option<Arc<Database>>, Status> {
         match &self.placement {
-            Some(SessionPlacement::Catalog { name, .. }) => {
+            Some(SessionPlacement { name, .. }) => {
                 if database != name {
                     return Err(Status::permission_denied(
                         "This Flight SQL session belongs to another deployment",
@@ -343,14 +316,6 @@ impl FlightClientSession {
                     return Err(placement_changed());
                 }
                 Ok(Some(current))
-            }
-            Some(SessionPlacement::ExactReplica { name, .. }) => {
-                if database != name {
-                    return Err(Status::permission_denied(
-                        "This Flight SQL session belongs to another deployment",
-                    ));
-                }
-                Ok(None)
             }
             None => Ok(None),
         }

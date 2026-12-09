@@ -262,7 +262,6 @@ Progress-only requests use the same table readers, group limits, interval bounds
 A present `key_ipc`, `before_ipc`, or `after_ipc` cell carries a standalone one-row Arrow IPC stream.
 
 Default mode serves the same wire operations on local or shared logs.
-The route advertises `query.linearizable` when it can establish a fresh barrier.
 Branch selectors, timed writes and administrative actions require their corresponding feature implementations.
 
 `rtdb.admin.v1.Admin/CreateDeployment` and `/DeleteDeployment` are tonic gRPC calls on the same listener (not Flight actions), served by `rtdb-cell-api` as the cell's lifecycle create and drop through the node's lifecycle route: the node relays each to the control process, which decides it as it decides `rtdb.cell.v1` `Create` and `Drop`.

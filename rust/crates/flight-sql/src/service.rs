@@ -40,34 +40,15 @@ pub(crate) struct Inner {
     pub status: watch::Sender<ServerStatus>,
 }
 
+/// Whether a call closes its session, which a closed session still admits.
 #[derive(Clone, Copy)]
 struct RouteAdmission {
-    handshake: bool,
-    action: bool,
     session_close: bool,
 }
 
 impl RouteAdmission {
-    const ORDINARY: Self = Self {
-        handshake: false,
-        action: false,
-        session_close: false,
-    };
-
-    const HANDSHAKE: Self = Self {
-        handshake: true,
-        ..Self::ORDINARY
-    };
-
-    const ACTION: Self = Self {
-        action: true,
-        ..Self::ORDINARY
-    };
-
-    const SESSION_CLOSE: Self = Self {
-        session_close: true,
-        ..Self::ORDINARY
-    };
+    const ORDINARY: Self = Self { session_close: false };
+    const SESSION_CLOSE: Self = Self { session_close: true };
 }
 pub(crate) struct Call {
     service: Service,
@@ -254,12 +235,6 @@ impl Service {
             if session.closed() && !route.session_close {
                 return Err(session_error(bearer.is_some(), "session closed"));
             }
-            if session.fresh_replica && !(route.action || route.session_close) {
-                return Err(Status::permission_denied("The fresh Flight session only admits its read route"));
-            }
-            if session.exact_read_only() && !route.session_close {
-                return Err(Status::permission_denied("The exact-read Flight session only admits session close on Flight SQL"));
-            }
             if let Some(capability) = session.caller.principal.capability()
                 && transport.and_then(|transport| transport.origin.proof.key()) != Some(capability.subject_key())
             {
@@ -278,25 +253,15 @@ impl Service {
             let catalog = self.0.node.catalog();
             let placed_name = || requested_database.filter(|name| !name.is_empty())
                 .ok_or_else(|| Status::invalid_argument("A placed Flight SQL session requires x-xtdb-database"));
-            let (peer, verified_attachment, fresh_replica, exact_writer) = if let Some(proof) = forwarded_peer {
+            let (peer, verified_attachment) = if let Some(proof) = forwarded_peer {
                 let verifier = self.0.forwarded_peer.as_ref()
                     .ok_or_else(|| login::unauthenticated("This listener does not accept forwarded peers"))?;
                 let proof = proof.to_str().map_err(|_| login::unauthenticated("Invalid forwarded peer proof"))?;
                 let attachment = catalog.database(placed_name()?).map_err(|_| crate::state::placement_changed())?;
-                if let Some(peer) = verifier.verify_exact_writer(proof, &attachment).map_err(login::auth_error)? {
-                    if !route.handshake {
-                        return Err(Status::permission_denied("An exact-read route requires its Flight handshake"));
-                    }
-                    (Some(peer.to_string()), Some(attachment), false, true)
-                } else {
-                    let (peer, fresh_replica) = verifier.verify(proof, &attachment).map_err(login::auth_error)?;
-                    if fresh_replica && !route.handshake {
-                        return Err(Status::permission_denied("A replica route requires its fresh Flight handshake"));
-                    }
-                    (Some(peer.to_string()), Some(attachment), fresh_replica, false)
-                }
+                let peer = verifier.verify(proof, &attachment).map_err(login::auth_error)?;
+                (Some(peer.to_string()), Some(attachment))
             } else {
-                (transport.and_then(|transport| transport.origin.remote).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None, false, false)
+                (transport.and_then(|transport| transport.origin.remote).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None)
             };
             let caller = match chain {
                 Some(raw) => self.0.cancellation.run_until_cancelled(self.admit_chain(raw, &credentials, transport, peer.as_deref()))
@@ -315,11 +280,11 @@ impl Service {
                     caller.principal.authorize_right(name, Right::Read).map_err(status)?;
                     match verified_attachment { Some(attachment) => attachment, None => catalog.database(name).map_err(status)? }
                 };
-                Some(SessionPlacement::catalog(attachment.name().into(), &attachment, exact_writer))
+                Some(SessionPlacement::catalog(attachment.name().into(), &attachment))
             };
             let capacity = 1024 + placement.as_ref().map_or(0, |placement| placement.name().len());
             let session = Arc::new(FlightClientSession::new(Uuid::new_v4().to_string(), Arc::clone(&caller),
-                placement, fresh_replica,
+                placement,
                 memory.reserve(capacity).map_err(status)?));
             sessions.insert(session.id.clone(), Arc::clone(&session), self.0.transport.session_idle_timeout,
                 self.0.transport.session_unclaimed_timeout, true, session.id.len()).map_err(status)?;
@@ -439,7 +404,7 @@ impl FlightService for Service {
     type ListActionsStream = Output<flight::ActionType>;
     type DoExchangeStream = Output<flight::FlightData>;
     async fn handshake(&self, request: Request<Streaming<flight::HandshakeRequest>>) -> Result<Response<Self::HandshakeStream>, Status> {
-        let call = self.admit_call(&request, 0, RouteAdmission::HANDSHAKE).await?;
+        let call = self.admit_call(&request, 0, RouteAdmission::ORDINARY).await?;
         result_stream(call, Vec::new())
     }
     async fn list_flights(&self, request: Request<flight::Criteria>) -> Result<Response<Self::ListFlightsStream>, Status> { let call = self.call(&request, request.get_ref().encoded_len()).await?; Err(call.error(unsupported())) }
@@ -496,7 +461,7 @@ impl FlightService for Service {
     }
     async fn do_action(&self, request: Request<flight::Action>) -> Result<Response<Self::DoActionStream>, Status> {
         let name = request.get_ref().r#type.as_str();
-        let route = if name == CLOSE_SESSION { RouteAdmission::SESSION_CLOSE } else { RouteAdmission::ACTION };
+        let route = if name == CLOSE_SESSION { RouteAdmission::SESSION_CLOSE } else { RouteAdmission::ORDINARY };
         let call = rtdb_budget::future::boxed(|| self.admit_call(&request, request.get_ref().encoded_len(), route)).await?;
         rtdb_budget::future::boxed(|| self.action(call, request.into_inner())).await
     }
@@ -524,7 +489,7 @@ pub(crate) fn query_ticket(ticket: Bytes, memory: &Arc<MemoryBudget>) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{Any, MemoryBudget, RouteAdmission, TicketStatementQuery, query_ticket, wire};
+    use super::{Any, MemoryBudget, TicketStatementQuery, query_ticket, wire};
     use arrow_flight::sql::ProstMessageExt;
     use bytes::Bytes;
     use prost::Message;

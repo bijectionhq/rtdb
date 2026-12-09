@@ -149,9 +149,9 @@ async fn forwarded_handshakes_report_detached_placements_unavailable_and_rtdb_v1
     struct WriterPeer;
 
     impl rtdb_flight_sql::FlightPeerVerifier for WriterPeer {
-        fn verify(&self, proof: &str, _: &rtdb_session::node_runtime::Database) -> Result<(std::net::IpAddr, bool)> {
+        fn verify(&self, proof: &str, _: &rtdb_session::node_runtime::Database) -> Result<std::net::IpAddr> {
             assert_eq!(proof, "writer-fixture");
-            Ok((std::net::Ipv4Addr::LOCALHOST.into(), false))
+            Ok(std::net::Ipv4Addr::LOCALHOST.into())
         }
     }
 
