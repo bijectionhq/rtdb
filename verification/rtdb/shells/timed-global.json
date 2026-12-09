@@ -37,14 +37,6 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/replay.rs"
-      ],
-      "require": {
-        "a replay folds a global transaction's metadata that names no row and its declared placements": "<rtdb_fold_persisted::sections::TxBatch\\s*as\\s*rtdb_format::schema::Schema>::NAME\\s*=>\\s*\\{\\s*let\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*TransactionRecord::from_entry\\(sections\\)\\?\\s*else\\s*\\{\\s*return\\s*Err\\(invalid\\(\\\"[^\\\"]*\\\"\\)\\);\\s*\\};\\s*self\\.fold_global_metadata\\(version,\\s*\\&tx\\)\\?;\\s*\\}[\\s\\S]*?fn\\s*fold_global_metadata\\(\\&mut\\s*self,\\s*version:\\s*Version,\\s*tx:\\s*\\&crate::transact::ResolvedTransact\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.transactions\\.fold_global\\(tx\\.metadata\\(\\),\\s*version\\.0,\\s*tx\\.receipt\\(\\)\\.system_time\\)\\?;\\s*self\\.transactions\\.fold_declared_placements\\(tx\\)\\?;\\s*Ok\\(\\(\\)\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/multi/shard/writer.rs"
       ],
       "require": {
@@ -70,6 +62,14 @@
       "require": {
         "a transaction's entry is its metadata sections, then its TxBatch, and nothing else": "let\\s*mut\\s*entry\\s*=\\s*sections\\.encode\\(\\)\\?;\\s*entry\\.push\\(Framed::encode\\(&TxBatch\\s*\\{\\s*payload:\\s*Self::Tx\\(batch\\)\\.encode\\(\\)\\?\\.to_vec\\(\\),\\s*objects:\\s*Vec::new\\(\\)\\s*\\}\\)\\?\\.into_untyped\\(\\)\\);\\s*Entry::new\\(entry\\)",
         "a transaction's metadata folds on shards for a definition, a released hold or a source step": "pub\\s+fn\\s+folds_globally\\(&self\\)\\s+->\\s+bool\\s+\\{\\s*!self\\.defines\\.is_empty\\(\\)\\s+\\|\\|\\s+self\\.source\\.is_some\\(\\)\\s*\\|\\|\\s+self\\.hold\\.as_ref\\(\\)\\.is_some_and\\(\\|hold\\|\\s+matches!\\(hold\\.command,\\s+ScopedHoldCommand::Release\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/exact.rs"
+      ],
+      "require": {
+        "a replay folds a global transaction's metadata that names no row and its declared placements": "let\\s+Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*rtdb_tx::transact::TransactionRecord::from_entry\\(sections\\)\\?\\s*else\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\)\\s*\\};\\s*state\\.fold_global\\(tx\\.metadata\\(\\),\\s*version\\.0,\\s*tx\\.receipt\\(\\)\\.system_time\\)\\?;\\s*state\\.fold_declared_placements\\(&tx\\)\\?;"
       }
     }
   ]

@@ -7,7 +7,7 @@ use std::{num::NonZeroU32, sync::Arc};
 
 use rtdb_fold_persisted::catalog::UnpublishedBudget;
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_tx::{replay::FoldScope, transact::TransactState};
+use rtdb_tx::transact::TransactState;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
@@ -133,7 +133,7 @@ impl WriterCore {
         // From here home is the one appender of the log.
         self.write_state.writer = None;
         if let Some(state) = self.seat.health.ready_mut() {
-            state.read_multiplexed(FoldScope::Home);
+            state.read_multiplexed();
         }
         let factory = ShardFactory {
             home: Arc::clone(&home), shards, buffers: Arc::clone(&self.buffers), clock, claims,

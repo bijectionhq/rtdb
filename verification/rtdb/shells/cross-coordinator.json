@@ -39,7 +39,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "replay folds an Apply's share at its slot with the folding scope's receipt": "let\\s+record\\s*=\\s*crate::log_entry::share_for\\(share,\\s*self\\.transactions\\.head\\(\\),\\s*own\\)\\?;\\s*receipt\\s*=\\s*self\\.transactions\\.apply\\(\\*slot,\\s*record\\)\\?;"
+        "replay folds an Apply's share at its slot with home's receipt": "let\\s+record\\s*=\\s*crate::log_entry::share_for\\(share,\\s*self\\.transactions\\.head\\(\\),\\s*ShardId::HOME\\)\\?;\\s*receipt\\s*=\\s*self\\.transactions\\.apply\\(\\*slot,\\s*record\\)\\?;"
       }
     },
     {

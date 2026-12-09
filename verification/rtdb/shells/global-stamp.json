@@ -52,14 +52,6 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/replay.rs"
-      ],
-      "require": {
-        "a replay folds a global transaction's metadata at its version and the time it took": "fn\\s*fold_global_metadata\\(&mut\\s*self,\\s*version:\\s*Version,\\s*tx:\\s*&crate::transact::ResolvedTransact\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.transactions\\.fold_global\\(tx\\.metadata\\(\\),\\s*version\\.0,\\s*tx\\.receipt\\(\\)\\.system_time\\)\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/multi/shard/exact.rs"
       ],
       "require": {

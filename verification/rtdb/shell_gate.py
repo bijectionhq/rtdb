@@ -1041,9 +1041,6 @@ class ShellTests(unittest.TestCase):
              "metadata.fold_global(meta, version, time).map(Arc::new)", "metadata.fold_global(meta, meta.head().basis.position(), time).map(Arc::new)"),
             ("the speculative head folds a global transaction's metadata at home's version and time, durable and staged",
              "        self.durable.fold_global(metadata, version, time)?;\n", ""),
-            ("a replay folds a global transaction's metadata at its version and the time it took",
-             "self.transactions.fold_global(tx.metadata(), version.0, tx.receipt().system_time)?;",
-             "self.transactions.fold_global(tx.metadata(), self.transactions.head().cut().basis.position(), tx.receipt().system_time)?;"),
             ("an exact image folds a global transaction's metadata at its version and the time it took",
              "state.fold_global(tx.metadata(), version.0, tx.receipt().system_time)?;",
              "state.fold_global(tx.metadata(), state.head().cut().basis.position(), tx.receipt().system_time)?;"),
@@ -1465,14 +1462,14 @@ class ShellTests(unittest.TestCase):
         shell = "shard-records"
         reserve = "reserve_control refuses every shard record but Place and Adopted before reserving a position"
         group = "append_group refuses a group holding such a record before reserving any position"
-        fold = "fold_global folds Place and the stage-2 records Prepare, Stream and VersionLease and no other shard kind globally"
+        fold = "replay folds the stage-2 records Prepare, Stream and VersionLease into the placement map and no other shard kind"
         for law, original, replacement in (
             (reserve, "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let at = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.reserve()?;",
              "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Prepare { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let at = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?.reserve()?;"),
             (group, "            return Err(record.unsupported());\n        }\n        let mut writes = Vec::with_capacity(records.len());\n        for record in records {\n            writes.push(self.reserve_control(writer_epoch, record)?);\n        }",
              "        }\n        let mut writes = Vec::with_capacity(records.len());\n        for record in records {\n            writes.push(self.reserve_control(writer_epoch, record)?);\n        }"),
-            (fold, "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {\n                self.transactions.fold_control(|meta| meta.fold_shard_record(record, version.0))?;",
-             "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. } | ShardRecord::Slot { .. })) => {\n                self.transactions.fold_control(|meta| meta.fold_shard_record(record, version.0))?;"),
+            (fold, "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {\n                if !self.rooted(frame_version) {\n                    self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;",
+             "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. } | ShardRecord::Slot { .. })) => {\n                if !self.rooted(frame_version) {\n                    self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1525,7 +1522,7 @@ class ShellTests(unittest.TestCase):
         shell = "aligned-switch"
         for law, original, replacement in (
             ("an aligned home replay switches at the first multiplexing frame, before anything of it is read",
-             "            self.begin_multiplexed(lsn)?;\n", "            return Err(invalid(\"unsupported\"));\n"),
+             "            self.begin_multiplexed()?;\n", "            return Err(invalid(\"unsupported\"));\n"),
             ("the switch records every retained applied frame on home's stream at its aligned version, then reads multiplexed",
              "        for at in first..=self.head.0 {\n            self.streams.push(Lsn(at), &stream)?;\n        }\n", "        let _ = (first, stream);\n"),
             ("another stream's frame, a split's Place or Adopted, a cross-shard record and each stage-2 record multiplex",
@@ -1535,18 +1532,12 @@ class ShellTests(unittest.TestCase):
              "if cross_shard"),
             ("a root of roots or an own stream opens a home replay multiplexed",
              "|| head.meta.shard_placement().own_streams().next().is_some() {", "{"),
-            ("a replay folds a frame's witness into its fold metadata whenever it replays home's log, and never in a shard's scope",
-             "if self.scope == FoldScope::Home {\n                self.transactions.fold_control(|meta| Ok(meta.witnessed",
-             "if self.multiplexed_from.is_none_or(|from| lsn < from) {\n                self.transactions.fold_control(|meta| Ok(meta.witnessed"),
-            ("a replay folds a frame's witness into its fold metadata whenever it replays home's log, and never in a shard's scope",
-             "if self.scope == FoldScope::Home {\n                self.transactions.fold_control(|meta| Ok(meta.witnessed",
-             "if self.scope == FoldScope::Shard {\n                self.transactions.fold_control(|meta| Ok(meta.witnessed"),
-            ("the switch records every retained applied frame on home's stream at its aligned version, then reads multiplexed",
-             "        self.multiplexed_from = Some(lsn);\n", "        self.multiplexed_from = Some(Lsn(first));\n"),
-            ("a replay read multiplexed from its opening marks the log's start",
-             "        self.multiplexed_from.get_or_insert(Lsn(0));\n", ""),
-            ("an opened replay retaining a multiplexing frame turns multiplexed at its position",
-             "            state.multiplexed_from = Some(first.at);\n", ""),
+            ("a replay folds a frame's witness into its fold metadata",
+             "            self.transactions.fold_control(|meta| Ok(meta.witnessed(Timestamp(witness.lo))))?;\n        }\n        if self.witnesses.len() > 1 {",
+             "            let _ = witness;\n        }\n        if self.witnesses.len() > 1 {"),
+            ("an opened replay retaining a multiplexing frame turns multiplexed",
+             "if !state.multiplexed && decoded.iter().any(|decoded| multiplexes(&decoded.entry.0)) {",
+             "if false && decoded.iter().any(|decoded| multiplexes(&decoded.entry.0)) {"),
             ("home ships every stage-2 record to the shards",
              "ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) {\n        return true;",
              "ShardRecord::Stream { .. })) {\n        return true;"),
@@ -1605,7 +1596,7 @@ class ShellTests(unittest.TestCase):
             ("a transaction gates shard grants only by an effect that masks or places, or by a definition",
              "&& (!tx.metadata().defines().is_empty()", "&& (false"),
             ("a replay folds a global transaction's metadata that names no row and its declared placements",
-             "        self.transactions.fold_declared_placements(tx)?;\n", ""),
+             "    state.fold_declared_placements(&tx)?;\n", ""),
             ("a live shard applies a shipped transaction's metadata that names no row and its declared placements",
              "if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&global.sections)? {",
              "if let Some(TransactionRecord::Tx(tx)) = None::<TransactionRecord> {"),
@@ -1614,8 +1605,8 @@ class ShellTests(unittest.TestCase):
             ("a transaction's entry is its metadata sections, then its TxBatch, and nothing else",
              "        let mut entry = sections.encode()?;\n", "        let mut entry = Vec::new();\n"),
             ("a replay folds a global transaction's metadata that names no row and its declared placements",
-             "let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections)? else {\n                        return Err(invalid(\"A transaction batch decodes to no transaction\"));",
-             "let Some(TransactionRecord::Tx(tx)) = None::<TransactionRecord> else {\n                        return Err(invalid(\"A transaction batch decodes to no transaction\"));"),
+             "let Some(TransactionRecord::Tx(tx)) = rtdb_tx::transact::TransactionRecord::from_entry(sections)? else { return Ok(()) };",
+             "let Some(TransactionRecord::Tx(tx)) = None::<TransactionRecord> else { return Ok(()) };"),
             ("home's write that is not only puts and deletes may write a global record",
              "fn may_gate(request: &GuardedWrite) -> bool {\n    request.adapter.is_some()",
              "fn may_gate(request: &GuardedWrite) -> bool {\n    false && request.adapter.is_some()"),
@@ -2066,7 +2057,7 @@ class ShellTests(unittest.TestCase):
              "let row = if tx.receipt_elsewhere() { None }", "let row = if false { None }"),
             ("a later mark never clears an earlier one",
              "self.receipt_elsewhere = self.receipt_elsewhere || elsewhere;", "self.receipt_elsewhere = elsewhere;"),
-            ("a replay of an Adopted tail restricts each transaction to the places its shard owns by the placement at the fold",
+            ("a replay of an Adopted tail restricts each transaction to the places home owns by the placement at the fold",
              "self.transactions.apply(at.0, TransactionRecord::Tx(retained))?;", "self.transactions.apply(at.0, TransactionRecord::Tx(tx))?;"),
             ("a live receiver restricts each adopted transaction to the places it owns by the placement at the fold",
              "|place: Place| placement.owner(place).shard == own", "|_: Place| true"),
@@ -2116,16 +2107,12 @@ class ShellTests(unittest.TestCase):
 
     def test_a_replay_follows_an_adopted_reference_restricted_to_the_moved_places(self):
         shell = "adopted-replay"
-        law0 = "a replay follows the Adopted reference over its log positions, the giver's frames at or below the Place"
         law1 = 'a replay of an Adopted skips a frame the opened root or the moving cut already holds'
-        law2 = "a replay of an Adopted restricts each frame to the scope's own shard by the placement map at the fold"
+        law2 = "a replay of an Adopted restricts each frame to home's own places by the placement map at the fold"
         law3 = "a merge's Adopted drops the giver's entry from the root of roots and keeps every other"
         law4 = "a merge re-admits the root the root of roots lists under the giver and the digest, refused otherwise, at the Adopted's version"
         law5 = 'the Adopted arm folds only on a multiplexed log and only above the opened root'
-        law6 = 'the epoch check is skipped only for a frame the opened root covers'
         law7 = "a version is rooted iff it is at or below the opened root's frontier"
-        law8 = "the rooted bound is the home root's frontier, else the listed shard root's"
-        law9 = "a shard replay opens with no home root and its listed root's frontier"
         law10 = "retaining_places keeps the transaction's metadata and every placement class"
         law11 = 'retaining_places keeps a group-count effect iff Home is owned'
         law12 = "retaining_places keeps a put iff its row's place is owned"
@@ -2136,15 +2123,13 @@ class ShellTests(unittest.TestCase):
         law17 = "adopt takes the giver's frames above its root through the Place, and drops what the receiver's head holds"
         law18 = "apply_tail restricts to the moved places or those the receiver's placement map gives it"
         law19 = "a shard root's head opens its cut at the root's frontier"
-        law20 = "the merge's re-admission runs only for an unrooted Adopted of a multiplexed scope's own stream"
+        law20 = "the merge's re-admission runs only for an unrooted Adopted of home's log of a database of shards"
         for law, original, replacement in (
-            (law0, 'giver.version(Lsn(at)).filter(|held| *held <= place)',
-             'giver.version(Lsn(at))'),
             (law1, 'if self.rooted(held) || at.0 <= self.transactions.head().cut().basis.position() {',
              'if at.0 <= self.transactions.head().cut().basis.position() {'),
             (law1, 'if self.rooted(held) || at.0 <= self.transactions.head().cut().basis.position() {',
              'if self.rooted(held) {'),
-            (law2, '|at| placement.owner(at).shard == own',
+            (law2, '|at| placement.owner(at).shard == ShardId::HOME',
              '|_at| true'),
             ("home's cut time covers every adopted frame", 'self.transactions.apply(at.0, TransactionRecord::Tx(retained))?;',
              'let _ = retained;'),
@@ -2158,14 +2143,8 @@ class ShellTests(unittest.TestCase):
              'if self.multiplexed {\n                    self.fold_adopted('),
             (law5, 'if self.multiplexed && !self.rooted(frame_version) {\n                    self.fold_adopted(',
              'if !self.rooted(frame_version) {\n                    self.fold_adopted('),
-            (law6, 'if !self.rooted(coordinates.version(lsn)?) {',
-             'if true {'),
             (law7, 'self.rooted_through().is_some_and(|through| version.0 <= through)',
              'self.rooted_through().is_some_and(|through| version.0 < through)'),
-            (law8, '.or(self.shard_frontier.map(|frontier| frontier.0))',
-             ''),
-            (law9, 'state.shard_frontier = listed.as_ref().map(|root| root.frontier);',
-             'state.shard_frontier = None;'),
             (law10, 'Effect::Place { .. } => true,',
              'Effect::Place { .. } => owns(Place::Home),'),
             (law10, 'Ok(Self { effects, receipt_elsewhere, appended: None, ..self.clone() })',
@@ -2192,8 +2171,8 @@ class ShellTests(unittest.TestCase):
              'i64::try_from(0u64)'),
             (law20, 'if !self.rooted(version) {\n                let head = self.transactions.head().clone();\n                let listed',
              'if true {\n                let head = self.transactions.head().clone();\n                let listed'),
-            (law20, '&& let Record::Shard(ShardRecord::Adopted { from, root: Some(digest), .. }) = &entry.record\n            && self.folds(entry.coordinates.stream) == Folds::All',
-             '&& let Record::Shard(ShardRecord::Adopted { from, root: Some(digest), .. }) = &entry.record'),
+            (law20, 'if self.multiplexed\n            && let Record::Shard(ShardRecord::Adopted { from, root: Some(digest), .. }) = &entry.record\n        {',
+             'if let Record::Shard(ShardRecord::Adopted { from, root: Some(digest), .. }) = &entry.record\n        {'),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -2214,8 +2193,6 @@ class ShellTests(unittest.TestCase):
         law12 = "the live writer folds a global definition at home's version and the transaction's time"
         law13 = "the live writer's restore record is the section's at the global record's version, applied by restored_shard"
         law14 = 'the live writer restores its durable head through restored_shard'
-        law15 = "the replay folds a global definition at home's version and the transaction's time"
-        law16 = "the replay's restore record is the section's at the frame's version, applied by restored_shard"
         for law, original, replacement in (
             (law0, 'system_time: time };\n        let mut next = fold(&stamped)?;',
              'system_time: self.index.cut.system_time };\n        let mut next = fold(&stamped)?;'),
@@ -2253,12 +2230,6 @@ class ShellTests(unittest.TestCase):
              'at: at.0, through: at.0,'),
             (law14, 'durable.head().restored_shard(restore.clone())?',
              'durable.head().restored(restore.clone())?'),
-            (law15, 'self.transactions.fold_global(tx.metadata(), version.0, tx.receipt().system_time)?;',
-             'self.transactions.fold_global(tx.metadata(), version.0, self.transactions.cut().system_time)?;'),
-            (law16, '                        position: position.0, cap: Timestamp(cap), at: version.0, through: at.0, root,',
-             '                        position: position.0, cap: Timestamp(cap), at: at.0, through: at.0, root,'),
-            (law16, 'self.transactions.head().restored_shard(restore)?',
-             'self.transactions.head().restored(restore)?'),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -2427,16 +2398,15 @@ class ShellTests(unittest.TestCase):
 
     def test_the_park_hand_back_resumes_today_s_writer_as_stream_zero_at_the_last_frame_s_offset(self):
         shell = "multi-replay"
-        hand_back = ("a home-scope multiplexed replay hands back the aligned map at the highest version any stream holds, "
+        hand_back = ("a home replay hands back the aligned map at the highest version any stream holds, "
                      "saturated at the frame's position")
         for law, original, replacement in (
             (hand_back, "                FrameCoordinates::aligned_at(lsn, top)?\n", "                FrameCoordinates::default()\n"),
             (hand_back, "self.streams.heads().map(|(_, held)| held).max()",
              "self.streams.heads().filter(|(ordinal, _)| *ordinal == 0).map(|(_, held)| held).max()"),
-            (hand_back, "let hand_back = if self.scope == FoldScope::Home {", "let hand_back = if true {"),
             ("the hand-back is installed after the frame is pushed on its stream, and a one-stream replay keeps its fixed map",
-             "            if let Some(aligned) = hand_back {\n                self.stream = aligned;\n            }\n",
-             "            let _ = hand_back;\n"),
+             "            self.stream = aligned;\n            return Ok(version);",
+             "            let _ = aligned;\n            return Ok(version);"),
             ("today's writer resumes its sequencer at the replayed stream's version of the head",
              "Sequencer::home(writer_epoch.epoch, state.stream.version(state.head)?)",
              "Sequencer::home(writer_epoch.epoch, Version(state.head.0))"),
@@ -2743,7 +2713,7 @@ class ShellTests(unittest.TestCase):
              "open.slotted.len() != open.holds.len() || !shares_known", "!shares_known"),
             ("a share's receipt row folds only where the folding shard owns the anchor, by its placement at the fold",
              "tx.with_receipt_elsewhere(elsewhere)", "tx.with_receipt_elsewhere(false)"),
-            ("replay folds an Apply's share at its slot with the folding scope's receipt",
+            ("replay folds an Apply's share at its slot with home's receipt",
              "receipt = self.transactions.apply(*slot, record)?;", "receipt = self.transactions.apply(frame_version, record)?;"),
             ("an exact fold folds each frame at its slot through the read's version once, a share with its own receipt",
              "folds_at(frame) <= v && folds_at(frame) > folded", "frame.version <= v && folds_at(frame) > folded"),
@@ -2896,10 +2866,10 @@ class ShellTests(unittest.TestCase):
         shell = "copied-tail"
         merge = "the merge back copies the frames it applies, read from its own log, up to the Place"
         for law, original, replacement in (
-            ("a copied Adopted folds only the giver frames at or below its Place, as a referenced one",
+            ("a copied Adopted folds only the giver frames at or below its Place",
              "if held <= place {", "if true {"),
-            ("each adopted frame folds at its own version above the head, restricted to the scope's places",
-             "|at| placement.owner(at).shard == own", "|_| true"),
+            ("each adopted frame folds at its own version above the head, restricted to home's places",
+             "|at| placement.owner(at).shard == ShardId::HOME", "|_| true"),
             ("a copied frame carries its version ahead of its body and decodes back to it",
              "version.0.to_be_bytes()", "version.0.to_le_bytes()"),
             ("copied_frame refuses a non-Beacon record with sections, so a copied frame never drops a record",
@@ -3153,25 +3123,14 @@ class ShellTests(unittest.TestCase):
     def test_home_s_multiplexed_log_replays_per_stream(self):
         shell = "multiplexed-replay"
         for law, original, replacement in (
-            ("a replay folds its scope's own stream whole, home's stream for a shard through its globals, and nothing of another stream",
-             "(true, FoldScope::Shard(_), FrameStream::Home) => Folds::Global,", "(true, FoldScope::Shard(_), FrameStream::Home) => Folds::All,"),
-            ("a replay folds its scope's own stream whole, home's stream for a shard through its globals, and nothing of another stream",
-             "if own.0 == shard.get() => Folds::All,", "=> Folds::All,"),
-            ("a shard's frame names its current epoch in the placement map and home's writer epoch",
-             "if home_epoch == home.0 && current == Some(epoch) {", "if current == Some(epoch) {"),
-            ("a fresh multiplexed frame passes the epoch check, then its stream's index takes its header's version",
-             "                check_epochs(self.transactions.head().meta.shard_placement(), entry.epoch, lsn, coordinates)?;\n", ""),
+            ("a multiplexed frame of another stream is refused, then home's stream index takes the header's version",
+             "            if coordinates.stream != FrameStream::Home {", "            if false {"),
             ("a stream's index reads the frame's version from its own header and pushes it on its own stream",
              "let version = coordinates.version(lsn)?;\n        self.streams.entry(", "let version = FrameCoordinates::default().version(lsn)?;\n        self.streams.entry("),
             ("a multiplexed frame's version is its header's, an aligned one's the stream's",
              "if self.multiplexed { entry.coordinates.version(lsn) } else", "if false { entry.coordinates.version(lsn) } else"),
-            ("a frame folded for its globals or for nothing still advances the applied position",
-             "                self.fold_global(frame_version, &entry.record, &entry.sections)?;\n                self.advance(lsn, entry.epoch, entry.record, entry.sections, charge);\n",
-             "                self.fold_global(frame_version, &entry.record, &entry.sections)?;\n"),
             ("the Tx arm applies the record at the frame's own version unless the opened root holds it",
              "receipt = self.transactions.apply(frame_version.0, record)?;", "receipt = self.transactions.apply(self.stream.version(lsn)?.0, record)?;"),
-            ("fold_global skips a rooted record and folds only metadata that names no row, and the Place",
-             "self.transactions.fold_global(tx.metadata(),", "self.transactions.apply_metadata(tx.metadata(),"),
             ("home seals each frame under its writer epoch at the coordinates it placed the frame at",
              "epoch: self.epoch, record: frame.record,", "epoch: WriterEpoch(0), record: frame.record,"),
             ("an acknowledged group moves next past it, and another head or an error past the head the log holds",
@@ -3272,8 +3231,8 @@ class ShellTests(unittest.TestCase):
              "ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. })\n}",
              "ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Void { .. })\n}"),
             (fold, "receipt = self.transactions.apply(*slot, record)?;", "receipt = self.transactions.apply(frame_version.0, record)?;"),
-            (fold, "if !self.rooted(frame_version) {\n                    let own = match self.scope {\n                        FoldScope::Home => ShardId::HOME,",
-             "if !self.rooted(Version(*slot)) {\n                    let own = match self.scope {\n                        FoldScope::Home => ShardId::HOME,"),
+            (fold, "if !self.rooted(frame_version) {\n                    let record = crate::log_entry::share_for(share, self.transactions.head(), ShardId::HOME)?;",
+             "if !self.rooted(Version(*slot)) {\n                    let record = crate::log_entry::share_for(share, self.transactions.head(), ShardId::HOME)?;"),
             ("an adopted Apply is held at its giver frame's version and folds its share at its slot",
              "Some((held, Version(*slot), crate::log_entry::share_transaction(share)?))",
              "Some((held, held, crate::log_entry::share_transaction(share)?))"),

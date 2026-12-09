@@ -705,17 +705,15 @@ impl WriterCore {
         Ok(())
     }
 
-    /// The wake of a database in stage 2 (SHARD-v1 §8, §9 stage 2, V5, V7): every placed shard whose stream home's log
-    /// names in a `Stream` opens from its own Logkeeper database ([`WriterCore::shard_databases`]), and the runtime
-    /// runs in stage 2 from then on, as the database opted in before it slept.
+    /// The wake of a database of shards (SHARD-v1 §8, §9, V5, V7, SHARD-v2 §2): every placed shard whose stream home's
+    /// log names in a `Stream` opens from its own Logkeeper database ([`WriterCore::shard_databases`]).
     ///
     /// - The database is taken over, which fences the seat of the writer that ran before: nothing it appended lands
     ///   after this, so what the log holds is final.
     /// - The shard replays from the root home's root of roots lists for it, or from an empty catalog under its own id,
-    ///   plus its stream's frames above that root's frontier, read by version across the logs it lived in: home's
-    ///   through its `Stream` and its own above ([`tail_across`]), interleaved with home's global records over the
-    ///   same versions ([`ShardWriter::replay_stream`]). A root names a position of the log its last frame lies in, so
-    ///   the replay goes by versions alone.
+    ///   plus its stream's frames above that root's frontier, read from its own database by version ([`own_tail`]),
+    ///   interleaved with home's global records over the same versions ([`ShardWriter::replay_stream`]). A root names a
+    ///   position of the log its last frame lies in, so the replay goes by versions alone.
     /// - Home learns the stream's head ([`Home::resumed_own`]) and the shard's last time. Home resumed above both bounds
     ///   of the newest version lease its log holds and takes no such shard as complete through the old lease
     ///   ([`Home::resuming`]); it writes a lease of its own and owes each such shard a beacon ([`Home::beacon`]), which

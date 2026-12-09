@@ -70,15 +70,6 @@
         "the live writer's restore record is the section's at the global record's version, applied by restored_shard": "position:\\s*position\\.0,\\s*cap:\\s*Timestamp\\(cap\\),\\s*at:\\s*version\\.0,\\s*through:\\s*at\\.0,\\s*root,",
         "the live writer restores its durable head through restored_shard": "let\\s*restored\\s*=\\s*durable\\.head\\(\\)\\.restored_shard\\(restore\\.clone\\(\\)\\)\\?;"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/replay.rs"
-      ],
-      "require": {
-        "the replay folds a global definition at home's version and the transaction's time": "self\\.transactions\\.fold_global\\(tx\\.metadata\\(\\),\\s*version\\.0,\\s*tx\\.receipt\\(\\)\\.system_time\\)\\?;",
-        "the replay's restore record is the section's at the frame's version, applied by restored_shard": "position:\\s*position\\.0,\\s*cap:\\s*Timestamp\\(cap\\),\\s*at:\\s*version\\.0,\\s*through:\\s*at\\.0,\\s*root,[\\s\\S]{0,400}?let\\s+restored\\s*=\\s*self\\.transactions\\.head\\(\\)\\.restored_shard\\(restore\\)\\?;"
-      }
     }
   ]
 }

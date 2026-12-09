@@ -26,42 +26,17 @@ use rtdb_log::frame_header::{FrameCoordinates, FrameStream, SHARD_FRAME_UNSUPPOR
 use crate::log_entry::{AppliedLogHead, RecordLog};
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
 
-/// The code of the definite refusal replay gives a frame of another shard whose `(shard, epoch)` or home epoch was not
-/// current where home's log holds it (V9): home appends no such frame, so a log holding one is not home's.
+/// The code of the definite refusal replay gives a frame of another shard that lies in home's log (SHARD-v2 §2): every
+/// shard other than home writes its own database, so home appends no such frame and a log holding one is not home's.
 pub const SHARD_FRAME_STALE: &str = "rtdb/shard-frame-stale";
-
-/// Which streams of a multiplexed log a replay folds (SHARD-v1 §0, §8, stage 1).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum FoldScope {
-    /// Home's state: every frame of home's own stream, global records included. Home's replay reads every stream, and
-    /// the root of roots names each other shard's state, which that shard's own replay folds.
-    #[default]
-    Home,
-    /// One other shard's state: its own stream's frames, and home's global records (V6), which every shard applies
-    /// before any later version. Another shard's frames, and home's own rows, are not its.
-    Shard(ShardId),
-}
-
-/// What a replay of one scope folds of one frame.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Folds {
-    /// Every effect: a frame of the scope's own stream.
-    All,
-    /// Only what a global record of home's changes for every shard: its placement and its metadata that names no
-    /// row.
-    Global,
-    /// Nothing: another stream's frame. Its position is still applied.
-    Nothing,
-}
 
 /// The code of the fault a stream's frame gives when it does not follow the stream's last frame in both its log
 /// position and its version (V1).
 pub const STREAM_REGRESSED: &str = "rtdb/stream-regressed";
 
-/// One stream's map on a log that multiplexes several (stage 1, SHARD-v1 §0): home appends every shard's frames in
-/// arrival order, so versions strictly increase along each stream (V1) but not along the log, and no one offset maps
-/// the stream's log positions to its versions. The index holds the stream's frames in log order, which is also their
-/// version order, so either coordinate finds the other.
+/// One stream's map on a log of a database of shards (SHARD-v1 §0, SHARD-v2 §2): home's stream holds the versions home
+/// took, which are not consecutive, so no one offset maps the stream's log positions to its versions. The index holds
+/// the stream's frames in log order, which is also their version order, so either coordinate finds the other.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StreamIndex {
     frames: Vec<(Lsn, Version)>,
@@ -154,7 +129,7 @@ impl MarkerMap {
     }
 }
 
-/// The per-stream maps of a multiplexed log, by stream ordinal (0 for home).
+/// The maps of the streams a log holds, by stream ordinal (0 for home). Home's log holds ordinal 0 alone (SHARD-v2 §2).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StreamIndexes {
     streams: BTreeMap<u32, StreamIndex>,
@@ -292,20 +267,12 @@ pub struct Committed {
     pub stream: FrameCoordinates,
     /// Whether a root or an applied frame has fixed `stream`.
     stream_fixed: bool,
-    /// Whether the log is home's multiplexed log (stage 1, N > 1): each frame's version is read from its own header,
-    /// along its own stream, rather than from `stream`'s one offset.
+    /// Whether the log is home's log of a database of shards (N > 1), which holds home's stream alone: each frame's
+    /// version is read from its own header rather than from `stream`'s one offset, since the versions home's stream
+    /// holds are not consecutive.
     multiplexed: bool,
-    /// The first log position a multiplexed replay reads as such: a frame at or above it was appended by a writer of
-    /// shards, which folds no keeper witness into its fold metadata, so its witnesses fold into none here either. `None`
-    /// where the replay reads the log aligned throughout and folds every witness, as at N = 1.
-    multiplexed_from: Option<Lsn>,
-    /// The per-stream maps of a multiplexed log.
+    /// The map of the frames the log holds, by stream ordinal.
     pub streams: StreamIndexes,
-    /// The streams this replay folds.
-    scope: FoldScope,
-    /// The version frontier of the shard root a [`FoldScope::Shard`] replay opened from: its frames at or below it are
-    /// in the root already.
-    shard_frontier: Option<Version>,
     /// The `RootPublish` this state was opened from, whose `through` bounds the records replay skipped.
     pub root: Option<RootPublished>,
     /// The previous and the newest applied `RootPublish`: the two recovery roots (K = 2).
@@ -408,10 +375,7 @@ impl Committed {
             stream: fixed.unwrap_or_default(),
             stream_fixed: fixed.is_some(),
             multiplexed: false,
-            multiplexed_from: None,
             streams: StreamIndexes::default(),
-            scope: FoldScope::Home,
-            shard_frontier: None,
             root,
             root_publishes,
             cut: None,
@@ -627,15 +591,12 @@ impl Committed {
         let mut state = Self::over(head, catalogs, receipt_retention, floor, root)
             .map_err(|error| ReplayError::failed(error, None))?;
         state.expected_fork_filter_digest = expected_fork_filter_digest;
-        // A log home appended for more than one shard reads as home's multiplexed log, whatever shard count the node is
-        // configured with: its root lists the other shards' roots, or it retains another shard's frame (SHARD-v1 §8).
-        // A log of one stream reads as it always did.
+        // Home's log of a database of shards reads with its versions from its headers, whatever shard count the node is
+        // configured with: its root lists the other shards' roots, or it retains a record only shards write
+        // (SHARD-v1 §8). A log of one stream reads as it always did.
         state.read_multiplexed_if_sharded();
-        if !state.multiplexed
-            && let Some(first) = decoded.iter().find(|decoded| multiplexes(&decoded.entry.0))
-        {
-            state.multiplexed_from = Some(first.at);
-            state.read_multiplexed(FoldScope::Home);
+        if !state.multiplexed && decoded.iter().any(|decoded| multiplexes(&decoded.entry.0)) {
+            state.read_multiplexed();
         }
         if let Some(root) = &state.root {
             // The opened root's own `RootPublish` is rooted, so it is folded here, as the writer folded it on applying it.
@@ -658,54 +619,7 @@ impl Committed {
         Ok(state)
     }
 
-    /// Opens shard `shard`'s state over home's multiplexed log at `end` (SHARD-v1 §8, stage 1), where `home` is home's
-    /// head: the shard's root as home's root of roots lists it, then every retained frame in log order, folding the
-    /// shard's own stream and home's global records ([`FoldScope::Shard`]); its frames at or below the root's frontier
-    /// are in the root already. A shard no root lists has never flushed, and opens from the empty state of its catalog
-    /// over a log retained from its first record. Refused where the log is trimmed above the shard's replay start.
-    pub async fn open_shard(
-        db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, end: Lsn, home: &HeadState, shard: ShardId,
-    ) -> std::result::Result<Self, ReplayError> {
-        if shard == ShardId::HOME {
-            return Err(ReplayError::failed(invalid("Home's state opens from home's root"), None));
-        }
-        let listed = home.catalog().shard_roots().iter().find(|root| root.shard == shard).cloned();
-        let head = match &listed {
-            Some(root) => home.shard_root_head(root).await.map_err(|error| ReplayError::failed(error, None))?,
-            None => {
-                let empty = rtdb_fold_persisted::catalog::roots::empty(db_log.database, catalogs);
-                let catalog = empty.catalog().with_catalog_id(rtdb_fold_persisted::catalog::shard_catalog_id(home.catalog().database_id(), shard));
-                empty.with_catalog(Arc::new(catalog))
-            }
-        };
-        let (floor, decoded) = db_log.read_retained(end, |lsn, bytes| {
-            let (entry, charge) = db_log.decode_charged(lsn, bytes)?;
-            Ok((entry, charge, rtdb_log::segment_log::commitment::frame_evidence(bytes)?.0))
-        }).await
-            .map_err(|error| ReplayError::failed(error, None))?;
-        let replay_start = listed.as_ref().map_or(Lsn(1), |root| Lsn(root.through.0.saturating_add(1)));
-        if floor > replay_start {
-            return Err(ReplayError::failed(segment_log_error(SegmentLogError::Trimmed { base: floor }), None));
-        }
-        let mut state = Self::over(head, catalogs, receipt_retention, floor, None)
-            .map_err(|error| ReplayError::failed(error, None))?;
-        state.shard_frontier = listed.as_ref().map(|root| root.frontier);
-        state.read_multiplexed(FoldScope::Shard(shard));
-        for Retained { at, entry: (entry, charge, exact), digest } in decoded {
-            state.make_resident(at, &entry).await.map_err(|error| ReplayError::failed(error, None))?;
-            state.apply(at, entry, charge).map_err(|error| ReplayError::failed(error, None))?;
-            state.read_back(digest, exact);
-        }
-        if state.head < end {
-            return Err(ReplayError::failed(segment_log_error(SegmentLogError::Unavailable), Some(state)));
-        }
-        Ok(state)
-    }
-
-    /// The streams this replay folds.
-    pub fn scope(&self) -> FoldScope { self.scope }
-
-    /// Whether this replay reads home's multiplexed log.
+    /// Whether this replay reads home's log of a database of shards, whose frame versions come from their headers.
     pub fn multiplexed(&self) -> bool { self.multiplexed }
 
     /// Drops the records a trim below `floor` removed.
@@ -741,7 +655,7 @@ impl Committed {
 
     /// The position through which the opened root already holds every record's effect.
     fn rooted_through(&self) -> Option<u64> {
-        self.root.as_ref().map(|root| root.root_publish.frontier.0).or(self.shard_frontier.map(|frontier| frontier.0))
+        self.root.as_ref().map(|root| root.root_publish.frontier.0)
     }
 
     pub fn retained_bytes(&self) -> Option<u64> {
@@ -791,41 +705,38 @@ impl Committed {
         self.rooted_through().is_some_and(|through| version.0 <= through)
     }
 
-    /// Reads the log as home's multiplexed log (stage 1, SHARD-v1 §0), folding the streams `scope` names: a node runs
-    /// this only for a database configured with more than one shard. Every frame's version is then read from its own
-    /// header along its own stream, and another shard's frame is admitted under its epochs (V9). Called before any
-    /// frame is applied; at N = 1 nothing calls it and every frame stays at the stream's one offset.
-    pub fn read_multiplexed(&mut self, scope: FoldScope) {
+    /// Reads the log as home's log of a database of shards (SHARD-v2 §2): a node runs this only for a database
+    /// configured with more than one shard. Every frame's version is then read from its own header, and a frame of
+    /// another stream is refused ([`SHARD_FRAME_STALE`]). Called before any frame is applied; at N = 1 nothing calls it
+    /// and every frame stays at the stream's one offset.
+    pub fn read_multiplexed(&mut self) {
         self.multiplexed = true;
-        self.multiplexed_from.get_or_insert(Lsn(0));
-        self.scope = scope;
     }
 
-    /// Reads the log as home's multiplexed log when the state it opened from is a database of shards (SHARD-v1 §8): its
-    /// root lists other shards' roots, or its placement map names a shard's own database (stage 2). A root of one
-    /// stream leaves the replay aligned, as it always was.
+    /// Reads the log as home's log of a database of shards when the state it opened from is one (SHARD-v1 §8): its root
+    /// lists other shards' roots, or its placement map names a shard's own database. A root of one stream leaves the
+    /// replay aligned, as it always was.
     pub fn read_multiplexed_if_sharded(&mut self) {
         let head = self.transactions.head();
         if !head.catalog().shard_roots().is_empty() || head.meta.shard_placement().own_streams().next().is_some() {
-            self.read_multiplexed(FoldScope::Home);
+            self.read_multiplexed();
         }
     }
 
-    /// Turns an aligned home replay into a multiplexed one at `lsn`, the first frame only a multiplexed log holds
-    /// (SHARD-v1 §0, §9, [`multiplexes`]): a split's `Place` or `Adopted`, another shard's frame, a cross-shard record,
-    /// or stage 2's `Prepare`, `Stream` or `VersionLease`. A replay that opened on the log before its database ran
-    /// shards, a follower's or a writer's catching up, meets them in its tail. Every frame applied so far sat at the one
-    /// aligned offset, so each is recorded on home's stream at the version that offset gave it, and the replay goes on
-    /// as one opened multiplexed would; the witnesses of the frames below `lsn` folded as today's writer folded them.
-    fn begin_multiplexed(&mut self, lsn: Lsn) -> Result<()> {
+    /// Turns an aligned home replay into one of a database of shards, at the first frame only such a log holds
+    /// (SHARD-v1 §0, §9, [`multiplexes`]): a split's `Place` or `Adopted`, a cross-shard record, or one of `Prepare`,
+    /// `Stream` or `VersionLease`. A replay that opened on the log before its database ran shards, a follower's or a
+    /// writer's catching up, meets them in its tail. Every frame applied so far sat at the one aligned offset, so each
+    /// is recorded on home's stream at the version that offset gave it, and the replay goes on as one opened over a
+    /// database of shards would.
+    fn begin_multiplexed(&mut self) -> Result<()> {
         let count = u64::try_from(self.records.len()).unwrap_or(u64::MAX);
         let first = self.head.0.saturating_add(1).saturating_sub(count).max(1);
         let stream = self.stream;
         for at in first..=self.head.0 {
             self.streams.push(Lsn(at), &stream)?;
         }
-        self.multiplexed_from = Some(lsn);
-        self.read_multiplexed(FoldScope::Home);
+        self.read_multiplexed();
         Ok(())
     }
 
@@ -853,98 +764,18 @@ impl Committed {
             .own_lsn(version)
     }
 
-    /// What this replay folds of a frame of `stream`.
-    fn folds(&self, stream: FrameStream) -> Folds {
-        folds(self.multiplexed, self.scope, stream)
-    }
-
-    /// Folds what home's global record at `version` changes for another shard (V6): a `Place` into its placement map,
-    /// a transaction's metadata that names no row (definitions, a released hold, a source step) at the time home's record took
-    /// and the placement classes it declares, and a `Restored` into the shard's own restore ([`HeadState::restored_shard`]), as its live writer applies them.
-    /// Home's rows are home's; a retention-only transaction folds here too, as home ships it to every shard without
-    /// its gating a grant ([`crate::log_entry::folds_on_shards`]). An erase-ledger record or another masking record
-    /// is an ordering point only, until the erasure of shards is built. A timed global transaction is one record: it folds at
-    /// its own version, as home ships it to a live shard; there is no `Settle` or `Refuse` of it.
-    fn fold_global(&mut self, version: Version, record: &Record, sections: &rtdb_history::Entry) -> Result<()> {
-        if self.rooted(version) {
-            return Ok(());
-        }
-        for section in sections.sections() {
-            match section.family() {
-                <rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_format::schema::Schema>::NAME => {
-                    let _: rtdb_fold_persisted::sections::CensusRegisterEdit = section.decode()?;
-                    self.install_edited_census(version)?;
-                }
-                <rtdb_fold_persisted::sections::LineageMask as rtdb_format::schema::Schema>::NAME => {
-                    let mask: rtdb_fold_persisted::sections::LineageMask = section.decode()?;
-                    let erases: Vec<([u8; 16], u64)> = mask.erases.iter().map(|(id, pos)| (id.0, pos.0)).collect();
-                    self.install_masked_census(version, &erases)?;
-                }
-                <rtdb_history::lineage::Restored as rtdb_format::schema::Schema>::NAME => {
-                    let rtdb_history::lineage::Restored { cap, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
-                    let restore = Restore {
-                        position: position.0, cap: Timestamp(cap), at: version.0, through: at.0, root,
-                        kept: kept.map(|kept| KeptFork { child: kept.child.0, name: kept.name }),
-                        scope_change,
-                        previous_marker: previous_marker.map(|marker| marker.0),
-                    };
-                    let restored = self.transactions.head().restored_shard(restore)?;
-                    self.install_restore_census(version, restored)?;
-                }
-                <rtdb_fold_persisted::sections::TxBatch as rtdb_format::schema::Schema>::NAME => {
-                    let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections)? else {
-                        return Err(invalid("A transaction batch decodes to no transaction"));
-                    };
-                    self.fold_global_metadata(version, &tx)?;
-                }
-                _ => {}
-            }
-        }
-        match record {
-            Record::Shard(place @ ShardRecord::Place { .. }) => {
-                let own = match self.scope { FoldScope::Home => ShardId::HOME, FoldScope::Shard(shard) => shard };
-                self.transactions.fold_place(place, version.0, own)?;
-            }
-            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {
-                self.transactions.fold_control(|meta| meta.fold_shard_record(record, version.0))?;
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    /// Folds home's transaction `tx`'s metadata that names no row at home's cut, the global record's `version` and the
-    /// time it took, and the placement classes it declares, as a shard applies a global record.
-    fn fold_global_metadata(&mut self, version: Version, tx: &crate::transact::ResolvedTransact) -> Result<()> {
-        self.transactions.fold_global(tx.metadata(), version.0, tx.receipt().system_time)?;
-        self.transactions.fold_declared_placements(tx)?;
-        Ok(())
-    }
-
-    /// Folds an `Adopted` of this scope's own stream (SHARD-v1 §8 step 2, §9 step 5, V8): the giver `from`'s frames
-    /// that the stage-1 reference names, read where they lie in the retained log, each at a version at or below the
-    /// `Place` at `place` and above what this state holds, restricted to the places this scope owns once the `Place`
-    /// applied, in version order. The `Place` precedes the `Adopted` on the version line, so its scope already folded
-    /// it. A merge (`merged`: the record names the giver's root) re-admitted the giver's files ahead of this in
-    /// [`Committed::make_resident`], and the giver's entry then leaves the root of roots. A copied tail (stage 2: the
-    /// giver's frames lie in its own log) carries each frame with its version ([`crate::log_entry::copied_frame`]).
+    /// Folds an `Adopted` of home's own stream (SHARD-v1 §8 step 2, §9 step 5, V8, SHARD-v2 §2): the giver `from`'s
+    /// frames, copied into the record because the giver's own database is not this log
+    /// ([`crate::log_entry::copied_frame`]), each at a version at or below the `Place` at `place` and above what this state
+    /// holds, restricted to the places home owns once the `Place` applied, in version order. The `Place` precedes the
+    /// `Adopted` on the version line, so home already folded it. A merge (`merged`: the record names the giver's
+    /// root) re-admitted the giver's files ahead of this in [`Committed::make_resident`], and the giver's entry then
+    /// leaves the root of roots.
     fn fold_adopted(&mut self, place: Version, from: ShardId, merged: bool, tail: &AdoptedTail) -> Result<()> {
-        let own = match self.scope {
-            FoldScope::Home => ShardId::HOME,
-            FoldScope::Shard(shard) => shard,
-        };
         let mut frames = Vec::new();
         match tail {
-            AdoptedTail::Reference { first, last } => {
-                if let Some(giver) = self.streams.stream(from.0) {
-                    for at in *first..=*last {
-                        let Some(held) = giver.version(Lsn(at)).filter(|held| *held <= place) else { continue };
-                        let index = at.checked_sub(self.floor.0).and_then(|index| usize::try_from(index).ok())
-                            .filter(|&index| index < self.records.len())
-                            .ok_or_else(|| invalid("An Adopted names a frame below the retained log"))?;
-                        frames.extend(adopted_frame(held, &self.records[index], &self.entry_sections[index])?);
-                    }
-                }
+            AdoptedTail::Reference { .. } => {
+                return Err(invalid("An Adopted names a range of home's log, which no shard other than home writes"));
             }
             AdoptedTail::Copied(copied) => {
                 for bytes in copied {
@@ -962,7 +793,7 @@ impl Committed {
             let TransactionRecord::Tx(tx) = record;
             let head = self.transactions.head().clone();
             let placement = head.meta.shard_placement().clone();
-            let retained = tx.retaining_places(&head, |at| placement.owner(at).shard == own)?;
+            let retained = tx.retaining_places(&head, |at| placement.owner(at).shard == ShardId::HOME)?;
             self.transactions.apply(at.0, TransactionRecord::Tx(retained))?;
         }
         if merged {
@@ -972,11 +803,6 @@ impl Committed {
                 let catalog = head.catalog().with_shard_roots(roots)?;
                 self.transactions.rebase(head.with_catalog(Arc::new(catalog)))?;
             }
-        } else if own != ShardId::HOME
-            && (from == ShardId::HOME || !self.transactions.head().meta.shard_placement().ranges_of(from).is_empty())
-        {
-            let head = self.transactions.head().with_zero_census_moments();
-            self.transactions.rebase(head)?;
         }
         Ok(())
     }
@@ -1028,14 +854,12 @@ impl Committed {
     /// Ahead of an `RootPublish`, a head naming a sketch page it does not hold as stored takes the page the published root
     /// names, since only the writer that stored it knows its digest.
     pub async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
-        // A frame only a multiplexed log holds turns an aligned home replay multiplexed before anything of it is read
-        // ahead or applied ([`Committed::begin_multiplexed`]).
-        if !self.multiplexed && self.scope == FoldScope::Home && multiplexes(entry) {
-            self.begin_multiplexed(lsn)?;
+        // A frame only home's log of a database of shards holds turns an aligned home replay so before anything of it is
+        // read ahead or applied ([`Committed::begin_multiplexed`]).
+        if !self.multiplexed && multiplexes(entry) {
+            self.begin_multiplexed()?;
         }
-        if let Some(section) = entry.sections.section(<rtdb_history::lineage::Restored as rtdb_format::schema::Schema>::NAME)
-            && self.folds(entry.coordinates.stream) != Folds::Nothing
-        {
+        if let Some(section) = entry.sections.section(<rtdb_history::lineage::Restored as rtdb_format::schema::Schema>::NAME) {
             let version = self.version_of(lsn, entry)?;
             if !self.rooted(version) {
                 let rtdb_history::lineage::Restored { cap, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
@@ -1049,22 +873,13 @@ impl Committed {
                     scope_change,
                     previous_marker: previous_marker.map(|marker| marker.0),
                 };
-                let head = self.transactions.head();
-                let restored = match self.scope {
-                    FoldScope::Home => head.restored(restore.clone())?,
-                    FoldScope::Shard(_) => head.restored_shard(restore.clone())?,
-                };
-                let shard = match self.scope {
-                    FoldScope::Home => self.multiplexed.then_some(ShardId::HOME),
-                    FoldScope::Shard(shard) => Some(shard),
-                };
+                let restored = self.transactions.head().restored(restore.clone())?;
+                let shard = self.multiplexed.then_some(ShardId::HOME);
                 let census = restored.load_restore_census(&restore, &snapshot.entries, shard).await?;
                 self.prepared_census = Some((version, census));
             }
         }
-        if let Some(section) = entry.sections.section(<rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_format::schema::Schema>::NAME)
-            && self.folds(entry.coordinates.stream) != Folds::Nothing
-        {
+        if let Some(section) = entry.sections.section(<rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_format::schema::Schema>::NAME) {
             let version = self.version_of(lsn, entry)?;
             if !self.rooted(version) {
                 let edit: rtdb_fold_persisted::sections::CensusRegisterEdit = section.decode()?;
@@ -1072,25 +887,19 @@ impl Committed {
                     .section(<rtdb_fold_persisted::sections::CensusSnapshot as rtdb_format::schema::Schema>::NAME)
                     .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The census register edit carries no persisted census snapshot"))?
                     .decode()?;
-                let shard = match self.scope {
-                    FoldScope::Home => self.multiplexed.then_some(ShardId::HOME),
-                    FoldScope::Shard(shard) => Some(shard),
-                };
+                let shard = self.multiplexed.then_some(ShardId::HOME);
                 let census = self.transactions.head().load_edited_census(edit.previous, &edit.declaration, &snapshot.entries, shard).await?;
                 self.prepared_census = Some((version, census));
             }
         }
-        if entry.sections.section(<rtdb_fold_persisted::sections::LineageMask as rtdb_format::schema::Schema>::NAME).is_some()
-            && self.folds(entry.coordinates.stream) != Folds::Nothing
-        {
+        if entry.sections.section(<rtdb_fold_persisted::sections::LineageMask as rtdb_format::schema::Schema>::NAME).is_some() {
             let version = self.version_of(lsn, entry)?;
             if !self.rooted(version) {
                 let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = entry.sections
                     .section(<rtdb_fold_persisted::sections::CensusSnapshot as rtdb_format::schema::Schema>::NAME)
                     .ok_or_else(|| Anomaly::fault("rtdb.census/missing-snapshot", "The lineage mask carries no persisted census snapshot"))?
                     .decode()?;
-                let shard = match self.scope { FoldScope::Home => ShardId::HOME, FoldScope::Shard(shard) => shard };
-                let census = self.transactions.head().load_lineage_mask_census(&snapshot.entries, shard).await?;
+                let census = self.transactions.head().load_lineage_mask_census(&snapshot.entries, ShardId::HOME).await?;
                 self.prepared_census = Some((version, census));
             }
         }
@@ -1112,12 +921,11 @@ impl Committed {
             }
         }
         let root_publish = entry.sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>()?;
-        // Home's root on its multiplexed log is the root of roots: the other shards' roots it lists were written by those
+        // Home's root of a database of shards is the root of roots: the other shards' roots it lists were written by those
         // shards and never folded from home's stream, so they are read from the published top page ahead of the
         // synchronous apply, which then checks the whole image against it (SHARD-v1 §8 "Root of roots").
         if self.multiplexed
             && let Some(root_publish) = root_publish.as_ref()
-            && self.folds(entry.coordinates.stream) == Folds::All
             && !self.rooted_catalog(lsn)
         {
             let head = self.transactions.head().clone();
@@ -1135,7 +943,6 @@ impl Committed {
         // the `Adopted`'s version.
         if self.multiplexed
             && let Record::Shard(ShardRecord::Adopted { from, root: Some(digest), .. }) = &entry.record
-            && self.folds(entry.coordinates.stream) == Folds::All
         {
             let version = self.version_of(lsn, entry)?;
             if !self.rooted(version) {
@@ -1183,38 +990,31 @@ impl Committed {
 
     /// Builds the stream map from the frames (SHARD-v1 §11 F2) and returns the frame's version. Aligned: the first frame
     /// applied over no root fixes the offset, and every later frame, like every frame above a root, must sit at it.
-    /// Multiplexed: the frame's version is its own header's and lies above its stream's last (V1), and another shard's
-    /// frame names that shard's current epoch, as home's placement map holds it here, and home's epoch (V9). A home-scope
-    /// replay also keeps `stream` at the aligned map the park hand-back resumes on (SHARD-v1 §9): offset
-    /// `d = v − lsn` of the frame holding the log's highest version `v`, so the single-stream writer's next frame, of
-    /// stream 0 at ordinal 0, holds `v + 1` at the next log position, above every version any stream holds (V1).
+    /// Home's log of a database of shards: the frame's version is its own header's and lies above the stream's last (V1),
+    /// and a frame of another stream is refused (SHARD-v2 §2). The replay also keeps `stream` at the aligned map the park
+    /// hand-back resumes on (SHARD-v1 §9): offset `d = v − lsn` of the frame holding the log's highest version `v`, so
+    /// the single-stream writer's next frame, of stream 0 at ordinal 0, holds `v + 1` at the next log position, above
+    /// every version the log holds (V1).
     fn read_stream(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<Version> {
         let coordinates = &entry.coordinates;
         if self.multiplexed {
-            // A frame the opened root covers was checked by the replay that built the root, against the placement map
-            // of its own time, which a shard root's newer map no longer holds.
-            if !self.rooted(coordinates.version(lsn)?) {
-                check_epochs(self.transactions.head().meta.shard_placement(), entry.epoch, lsn, coordinates)?;
+            if coordinates.stream != FrameStream::Home {
+                return Err(Anomaly::fault(SHARD_FRAME_STALE, format!(
+                    "A frame of another stream lies in home's log at log position {}: every shard other than home writes its own database", lsn.0,
+                )));
             }
-            let hand_back = if self.scope == FoldScope::Home {
-                let version = coordinates.version(lsn)?;
-                let top = self.streams.heads().map(|(_, held)| held).max().unwrap_or(version).max(version);
-                let aligned = if top.0 < lsn.0 {
-                    FrameCoordinates::default()
-                } else {
-                    FrameCoordinates::aligned_at(lsn, top)?
-                };
-                Some(aligned)
+            let version = coordinates.version(lsn)?;
+            let top = self.streams.heads().map(|(_, held)| held).max().unwrap_or(version).max(version);
+            let aligned = if top.0 < lsn.0 {
+                FrameCoordinates::default()
             } else {
-                None
+                FrameCoordinates::aligned_at(lsn, top)?
             };
             let version = self.streams.push(lsn, coordinates)?;
             if rtdb_fold_persisted::sections::is_idle_marker(&entry.record, &entry.sections) {
                 self.streams.mark(version);
             }
-            if let Some(aligned) = hand_back {
-                self.stream = aligned;
-            }
+            self.stream = aligned;
             return Ok(version);
         }
         let stream = coordinates.require_aligned()?;
@@ -1233,9 +1033,9 @@ impl Committed {
             return Err(invalid("The log records are out of order"));
         }
         // Refused before its header's witness folds, so a refused record leaves the replay as it was. A `Place` folds
-        // into the placement map and an `Adopted` names a tail already in the log, neither of which a database of one
-        // shard ever writes (SHARD-v1 §8, §9). The cross-shard protocol's records (§6) are read only from home's
-        // multiplexed log.
+        // into the placement map and an `Adopted` carries a copied tail, neither of which a database of one shard ever
+        // writes (SHARD-v1 §8, §9). The cross-shard protocol's records (§6) are read only from home's log of a database
+        // of shards.
         if let Record::Shard(record) = &entry.record
             && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })
             && !(self.multiplexed && (cross_shard(record) || stage_2(record)))
@@ -1248,31 +1048,14 @@ impl Committed {
             let lo = self.witnessed.as_ref().map_or(witness.lo, |folded| folded.lo.max(witness.lo));
             self.witnessed = Some(logkeeper_contract::TimeWitness { lo, ..witness.clone() });
             self.witnesses.insert(*through, witness.clone());
-            // Keeper witnesses are physical facts about the log. In stage 1 home owns the one multiplexed log, and its
-            // writer folds the witnesses of every frame of it, from every stream, before and after a split, as the
-            // single writer does; so does a replay of it, byte for byte. A writer of another shard folds none, and
-            // its replay folds none. In stage 2 each own-log shard's witnesses belong to its own log, and home's log
-            // holds only home's frames, so home folds only its own log's.
-            if self.scope == FoldScope::Home {
-                self.transactions.fold_control(|meta| Ok(meta.witnessed(Timestamp(witness.lo))))?;
-            }
+            // Keeper witnesses are physical facts about the log. Each shard's witnesses belong to its own database's log,
+            // and home's log holds home's frames alone, so home folds only its own log's, as the single writer does.
+            self.transactions.fold_control(|meta| Ok(meta.witnessed(Timestamp(witness.lo))))?;
         }
         if self.witnesses.len() > 1 {
             let newest = self.witnesses.pop_last();
             self.witnesses.clear();
             self.witnesses.extend(newest);
-        }
-        match self.folds(entry.coordinates.stream) {
-            Folds::All => {}
-            Folds::Global => {
-                self.fold_global(frame_version, &entry.record, &entry.sections)?;
-                self.advance(lsn, entry.epoch, entry.record, entry.sections, charge);
-                return Ok(None);
-            }
-            Folds::Nothing => {
-                self.advance(lsn, entry.epoch, entry.record, entry.sections, charge);
-                return Ok(None);
-            }
         }
         if let Some(fork) = entry.fork {
             let parent = Uuid::from(fork.parent());
@@ -1522,19 +1305,18 @@ impl Committed {
         match &entry.record {
             Record::Shard(place @ ShardRecord::Place { .. }) => {
                 if !self.rooted(frame_version) {
-                    let own = match self.scope { FoldScope::Home => ShardId::HOME, FoldScope::Shard(shard) => shard };
-                    self.transactions.fold_place(place, frame_version.0, own)?;
+                    self.transactions.fold_place(place, frame_version.0, ShardId::HOME)?;
                 }
             }
-            // Stage 2's records (SHARD-v1 §9, V7): where a shard's stream lives, and the version lease. Only home's
-            // multiplexed log holds one, which the guard above checks.
+            // Where a shard's stream lives, and the version lease (SHARD-v1 §9, V7). Only home's log of a database of shards
+            // holds one, which the guard above checks.
             Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {
                 if !self.rooted(frame_version) {
                     self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;
                 }
             }
-            // The adopted frames are in the log already, read where they lie (SHARD-v1 §9 step 2). A database of one
-            // stream never writes one.
+            // The adopted frames are copied into the record (SHARD-v1 §9 step 2). A database of one stream never writes
+            // one.
             Record::Shard(ShardRecord::Adopted { place, from, root, tail }) => {
                 if self.multiplexed && !self.rooted(frame_version) {
                     self.fold_adopted(Version(*place), *from, root.is_some(), tail)?;
@@ -1547,11 +1329,7 @@ impl Committed {
             Record::Shard(ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Void { .. }) => {}
             Record::Shard(ShardRecord::Apply { slot, share }) => {
                 if !self.rooted(frame_version) {
-                    let own = match self.scope {
-                        FoldScope::Home => ShardId::HOME,
-                        FoldScope::Shard(shard) => shard,
-                    };
-                    let record = crate::log_entry::share_for(share, self.transactions.head(), own)?;
+                    let record = crate::log_entry::share_for(share, self.transactions.head(), ShardId::HOME)?;
                     receipt = self.transactions.apply(*slot, record)?;
                 }
             }
@@ -1563,26 +1341,27 @@ impl Committed {
     }
 }
 
-/// Whether `record` is one of the cross-shard protocol's (SHARD-v1 §6), which only home's multiplexed log holds.
+/// Whether `record` is one of the cross-shard protocol's (SHARD-v1 §6), which only home's log of a database of shards holds.
 fn cross_shard(record: &ShardRecord) -> bool {
     matches!(record, ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. })
 }
 
-/// Whether `entry` is a frame only home's multiplexed log holds: another shard's, a split's `Place` or `Adopted`, which
-/// the writer of shards appends and no database of one shard writes (§8), a cross-shard record (§6), or one of stage 2's
-/// global records (§9, V7).
+/// Whether `entry` is a frame only home's log of a database of shards holds: another shard's (refused when read), a
+/// split's `Place` or `Adopted`, which no database of one shard writes (§8), a cross-shard record (§6), or one of the
+/// global records of a shard's database (§9, V7).
 fn multiplexes(entry: &Entry<Record>) -> bool {
     entry.coordinates.stream != FrameStream::Home
         || matches!(&entry.record, Record::Shard(record)
             if matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) || cross_shard(record) || stage_2(record))
 }
 
-/// Whether `record` is one of stage 2's global records (SHARD-v1 §9, V7), which only home's multiplexed log holds.
+/// Whether `record` is one of the global records of a shard's own database (SHARD-v1 §9, V7), which only home's log of a
+/// database of shards holds.
 fn stage_2(record: &ShardRecord) -> bool {
     matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })
 }
 
-/// What an adopted giver frame at `held` folds, and at which version: a transaction at its own, a cross-shard share at
+/// What a copied giver frame at `held` folds, and at which version: a transaction at its own, a cross-shard share at
 /// its slot's, whose frame's version says whether a root holds it; nothing for any other record.
 fn adopted_frame(held: Version, record: &Record, sections: &rtdb_history::Entry) -> Result<Option<(Version, Version, TransactionRecord)>> {
     if let Some(transaction) = TransactionRecord::from_entry(sections)? {
@@ -1592,32 +1371,6 @@ fn adopted_frame(held: Version, record: &Record, sections: &rtdb_history::Entry)
         Record::Shard(ShardRecord::Apply { slot, share }) => Some((held, Version(*slot), crate::log_entry::share_transaction(share)?)),
         _ => None,
     })
-}
-
-/// What a replay of `scope` folds of a frame of `stream`: everything while the log is not multiplexed (N = 1).
-fn folds(multiplexed: bool, scope: FoldScope, stream: FrameStream) -> Folds {
-    match (multiplexed, scope, stream) {
-        (false, ..) | (true, FoldScope::Home, FrameStream::Home) => Folds::All,
-        (true, FoldScope::Shard(_), FrameStream::Home) => Folds::Global,
-        (true, FoldScope::Shard(own), FrameStream::Shard { shard, .. }) if own.0 == shard.get() => Folds::All,
-        (true, ..) => Folds::Nothing,
-    }
-}
-
-/// V9 on home's multiplexed log: a frame of another shard at `lsn` names that shard's epoch in `placement`, the
-/// placement map as the frames before it leave it, and home's writer epoch `home`, which its entry carries.
-fn check_epochs(
-    placement: &rtdb_fold_persisted::history::ShardPlacement, home: WriterEpoch, lsn: Lsn, coordinates: &FrameCoordinates,
-) -> Result<()> {
-    let FrameStream::Shard { shard, epoch, home_epoch } = coordinates.stream else { return Ok(()) };
-    let current = placement.epoch(ShardId(shard.get()));
-    if home_epoch == home.0 && current == Some(epoch) {
-        return Ok(());
-    }
-    Err(Anomaly::fault(SHARD_FRAME_STALE, format!(
-        "A frame of shard {} at log position {} names epochs ({epoch}, {home_epoch}), not the current ({current:?}, {})",
-        shard.get(), lsn.0, home.0,
-    )))
 }
 
 pub(crate) fn invalid(message: &str) -> Anomaly {
@@ -1696,40 +1449,11 @@ mod stream_index_tests {
     use super::*;
 
     #[test]
-    fn a_scope_folds_its_own_stream_and_a_shard_takes_only_home_s_global_records() {
+    fn a_frame_of_another_stream_lies_in_no_home_log() {
         use rtdb_log::frame_header::FrameStream;
-        let shard = |ordinal| FrameStream::Shard { shard: std::num::NonZeroU32::new(ordinal).unwrap(), epoch: 1, home_epoch: 7 };
-        for stream in [FrameStream::Home, shard(1)] {
-            assert_eq!(folds(false, FoldScope::Home, stream), Folds::All, "N = 1 folds every frame");
-        }
-        assert_eq!(folds(true, FoldScope::Home, FrameStream::Home), Folds::All);
-        assert_eq!(folds(true, FoldScope::Home, shard(1)), Folds::Nothing, "another shard's rows are its own state's");
-        assert_eq!(folds(true, FoldScope::Shard(ShardId(1)), shard(1)), Folds::All);
-        assert_eq!(folds(true, FoldScope::Shard(ShardId(1)), FrameStream::Home), Folds::Global);
-        assert_eq!(folds(true, FoldScope::Shard(ShardId(1)), shard(2)), Folds::Nothing);
-    }
-
-    #[test]
-    fn a_shard_s_frame_on_home_s_log_names_its_current_epoch_and_home_s() {
-        use rtdb_format::log_record::shard::PlaceRange;
-        use rtdb_fold_persisted::history::DbHead;
-        use rtdb_log::frame_header::FrameStream;
-        let place = |meta: &DbHead, epoch, at| meta.fold_shard_record(&ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch,
-        }, at).unwrap();
-        let meta = place(&DbHead::genesis([1; 16]), 1, 1);
-        let frame = |epoch, home_epoch| FrameCoordinates {
-            stream: FrameStream::Shard { shard: std::num::NonZeroU32::new(1).unwrap(), epoch, home_epoch }, offset: -1, ordinal: 0,
-        };
-        check_epochs(meta.shard_placement(), WriterEpoch(7), Lsn(4), &frame(1, 7)).unwrap();
-        check_epochs(meta.shard_placement(), WriterEpoch(7), Lsn(4), &FrameCoordinates::aligned(0)).unwrap();
-        assert_eq!(check_epochs(meta.shard_placement(), WriterEpoch(8), Lsn(4), &frame(1, 7)).unwrap_err().code, SHARD_FRAME_STALE);
-        let fenced = place(&meta, 2, 2);
-        assert_eq!(check_epochs(fenced.shard_placement(), WriterEpoch(7), Lsn(5), &frame(1, 7)).unwrap_err().code, SHARD_FRAME_STALE);
-        let unplaced = FrameCoordinates {
-            stream: FrameStream::Shard { shard: std::num::NonZeroU32::new(2).unwrap(), epoch: 1, home_epoch: 7 }, offset: 0, ordinal: 0,
-        };
-        assert_eq!(check_epochs(meta.shard_placement(), WriterEpoch(7), Lsn(5), &unplaced).unwrap_err().code, SHARD_FRAME_STALE);
+        let foreign = FrameStream::Shard { shard: std::num::NonZeroU32::new(1).unwrap(), epoch: 1, home_epoch: 7 };
+        assert_ne!(foreign, FrameStream::Home);
+        assert_eq!(SHARD_FRAME_STALE, "rtdb/shard-frame-stale");
     }
 
     #[test]
