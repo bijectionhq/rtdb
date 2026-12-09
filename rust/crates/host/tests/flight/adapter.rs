@@ -633,12 +633,57 @@ impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>
 }
 
 #[tokio::test]
-async fn deployment_admin_actions_are_not_served_on_flight_sql() {
-    let running = Running::start_with_placements(Some("secret"), FlightTransport::default(), &["tenant"]).await;
-    let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
-    let create = admin::CreateDeploymentRequest { deployment: "ledger".into(), database_id: None };
-    let refused = client.action("rtdb.admin.v1.CreateDeployment", create.encode_to_vec().into()).await.unwrap_err();
+async fn deployments_are_administered_through_the_admin_grpc_service_and_not_on_flight_sql() {
+    use rtdb_cell_api::{AdminClient, AdminRoutes};
+
+    let route = Arc::new(RecordedLifecycle::default());
+    let admin_routes = AdminRoutes { lifecycle: Some(route.clone()), authority: Some(Arc::new(Administrators)) };
+    let running = Running::start_with_grpc(
+        Some("secret"), FlightTransport::default(), FlightPorts::default(),
+        Grpc { admin: Some(admin_routes), ..Grpc::default() }, &["tenant"],
+    ).await;
+    let cell = Cell::connect(&running.server, Some("xtdb:secret")).await;
+    let channel = Channel::from_shared(format!("http://{}", running.server.address())).unwrap().connect().await.unwrap();
+    let mut client = AdminClient::new(channel);
+
+    let create = admin::CreateDeploymentRequest { deployment: "ledger".into(), database_id: Some(TENANT.to_wire().to_vec()) };
+    let created = client.create_deployment(cell.request(create.clone())).await.unwrap().into_inner();
+    assert_eq!(created, admin::Deployment {
+        deployment: "ledger".into(), basis: None, database_id: TENANT.to_wire().to_vec(), scope: Some(admin_scope()),
+    });
+    let deleted = client.delete_deployment(cell.request(admin::DeleteDeploymentRequest { deployment: "ledger".into() }))
+        .await.unwrap().into_inner();
+    assert_eq!(deleted.unreadable_by_micros, DROPPED_DEADLINE);
+    assert_eq!(*route.deployments.lock().unwrap(), ["create ledger", "delete ledger"]);
+
+    let nil = admin::CreateDeploymentRequest { database_id: Some(vec![0; 16]), ..create.clone() };
+    assert_eq!(client.create_deployment(cell.request(nil)).await.unwrap_err().code(), Code::InvalidArgument);
+    let anonymous = Cell::connect(&running.server, None).await;
+    assert_eq!(client.create_deployment(anonymous.request(create.clone())).await.unwrap_err().code(), Code::Unauthenticated);
+    assert_eq!(route.deployments.lock().unwrap().len(), 2);
+
+    let mut flight = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+    let refused = flight.action("rtdb.admin.v1.CreateDeployment", create.encode_to_vec().into()).await.unwrap_err();
     assert_eq!(refused.code(), Code::Unimplemented);
+    assert_eq!(route.deployments.lock().unwrap().len(), 2);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn deployment_administration_without_a_grant_is_unimplemented() {
+    use rtdb_cell_api::{AdminClient, AdminRoutes};
+
+    let route = Arc::new(RecordedLifecycle::default());
+    let running = Running::start_with_grpc(
+        Some("secret"), FlightTransport::default(), FlightPorts::default(),
+        Grpc { admin: Some(AdminRoutes { lifecycle: Some(route.clone()), authority: None }), ..Grpc::default() }, &["tenant"],
+    ).await;
+    let cell = Cell::connect(&running.server, Some("xtdb:secret")).await;
+    let channel = Channel::from_shared(format!("http://{}", running.server.address())).unwrap().connect().await.unwrap();
+    let mut client = AdminClient::new(channel);
+    let create = admin::CreateDeploymentRequest { deployment: "ledger".into(), database_id: None };
+    assert_eq!(client.create_deployment(cell.request(create)).await.unwrap_err().code(), Code::Unimplemented);
+    assert!(route.deployments.lock().unwrap().is_empty());
     running.stop().await;
 }
 

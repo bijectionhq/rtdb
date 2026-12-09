@@ -14,6 +14,8 @@ use std::{
 use futures::{Future, StreamExt};
 use rtdb_cell::peer::Transport;
 use rtdb_native_api::grant_roots::{self, GrantRootAdmin};
+
+use crate::admin::admin_paths;
 use rtdb_wire::admin::v1 as proto;
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf},
@@ -30,7 +32,6 @@ use tonic::{
 use tonic_prost::ProstCodec;
 use tower::Service;
 
-const GRANT_ROOT_ADMIN_SERVICE: &str = "rtdb.admin.v1.DeploymentAdmin";
 
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
@@ -38,7 +39,7 @@ type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 struct RootAdminService(Arc<dyn GrantRootAdmin>);
 
 impl NamedService for RootAdminService {
-    const NAME: &'static str = GRANT_ROOT_ADMIN_SERVICE;
+    const NAME: &'static str = admin_paths::SERVICE;
 }
 
 impl Service<http::Request<Body>> for RootAdminService {
@@ -53,7 +54,7 @@ impl Service<http::Request<Body>> for RootAdminService {
     fn call(&mut self, req: http::Request<Body>) -> Self::Future {
         let backend = Arc::clone(&self.0);
         match req.uri().path() {
-            "/rtdb.admin.v1.DeploymentAdmin/RegisterGrantRoot" => {
+            admin_paths::REGISTER_GRANT_ROOT => {
                 struct Method(Arc<dyn GrantRootAdmin>);
                 impl UnaryService<proto::RegisterGrantRootRequest> for Method {
                     type Response = proto::GrantRootsEdited;
@@ -74,7 +75,7 @@ impl Service<http::Request<Body>> for RootAdminService {
                     Ok(grpc.unary(Method(backend), req).await)
                 })
             }
-            "/rtdb.admin.v1.DeploymentAdmin/WidenGrantRoot" => {
+            admin_paths::WIDEN_GRANT_ROOT => {
                 struct Method(Arc<dyn GrantRootAdmin>);
                 impl UnaryService<proto::WidenGrantRootRequest> for Method {
                     type Response = proto::GrantRootsEdited;
@@ -95,7 +96,7 @@ impl Service<http::Request<Body>> for RootAdminService {
                     Ok(grpc.unary(Method(backend), req).await)
                 })
             }
-            "/rtdb.admin.v1.DeploymentAdmin/RemoveGrantRoot" => {
+            admin_paths::REMOVE_GRANT_ROOT => {
                 struct Method(Arc<dyn GrantRootAdmin>);
                 impl UnaryService<proto::RemoveGrantRootRequest> for Method {
                     type Response = proto::GrantRootsEdited;
@@ -240,7 +241,7 @@ mod tests {
                     rule: serde_json::to_vec(&signed).unwrap(),
                     maximum_scope: serde_json::to_vec(&narrow).unwrap(),
                 }),
-                http::uri::PathAndQuery::from_static("/rtdb.admin.v1.DeploymentAdmin/RegisterGrantRoot"),
+                http::uri::PathAndQuery::from_static(admin_paths::REGISTER_GRANT_ROOT),
                 ProstCodec::default(),
             )
             .await
@@ -256,7 +257,7 @@ mod tests {
                     version: 2,
                     maximum_scope: serde_json::to_vec(&wide).unwrap(),
                 }),
-                http::uri::PathAndQuery::from_static("/rtdb.admin.v1.DeploymentAdmin/WidenGrantRoot"),
+                http::uri::PathAndQuery::from_static(admin_paths::WIDEN_GRANT_ROOT),
                 ProstCodec::default(),
             )
             .await
@@ -267,7 +268,7 @@ mod tests {
         let remove: Response<proto::GrantRootsEdited> = client
             .unary(
                 Request::new(proto::RemoveGrantRootRequest { pool: pool.clone(), root_id, version: 3 }),
-                http::uri::PathAndQuery::from_static("/rtdb.admin.v1.DeploymentAdmin/RemoveGrantRoot"),
+                http::uri::PathAndQuery::from_static(admin_paths::REMOVE_GRANT_ROOT),
                 ProstCodec::default(),
             )
             .await

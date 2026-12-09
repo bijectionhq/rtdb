@@ -22,10 +22,6 @@ impl fmt::Debug for dyn DeploymentLifecycle {
     }
 }
 
-pub const CREATE: &str = "rtdb.admin.v1.CreateDeployment";
-pub const DELETE: &str = "rtdb.admin.v1.DeleteDeployment";
-pub const ACTIONS: [&str; 2] = [CREATE, DELETE];
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeploymentAdminAction<'a> {
     Create {
@@ -36,53 +32,13 @@ pub enum DeploymentAdminAction<'a> {
     },
 }
 
-/// Deployment authorization supplied by the host that binds the Flight listener.
+/// Deployment authorization supplied by the host that serves `rtdb.admin.v1.Admin`.
 pub trait DeploymentAdminAuthority<P: ?Sized>: std::fmt::Debug + Send + Sync {
     fn authorize(
         &self,
         principal: &P,
         action: DeploymentAdminAction<'_>,
     ) -> rtdb_value::error::Result<()>;
-}
-
-/// Apply one admitted administration action through its host capabilities.
-pub async fn dispatch_admin_action<P: ?Sized>(
-    name: &str,
-    body: Bytes,
-    principal: &P,
-    authority: &dyn DeploymentAdminAuthority<P>,
-    deployments: Option<&dyn DeploymentLifecycle>,
-) -> Result<Vec<u8>, Status> {
-    match name {
-        CREATE => {
-            let request: proto::CreateDeploymentRequest = decode_admin_body(body)?;
-            authority
-                .authorize(principal, DeploymentAdminAction::Create { deployment: &request.deployment })
-                .map_err(error::anomaly)?;
-            request.database_id.as_deref().map(deployment_id).transpose()?;
-            create_deployment(deployments, request).await
-        }
-        DELETE => {
-            let request: proto::DeleteDeploymentRequest = decode_admin_body(body)?;
-            authority
-                .authorize(principal, DeploymentAdminAction::Delete { deployment: &request.deployment })
-                .map_err(error::anomaly)?;
-            let proof = deployment_route(deployments)?.delete_deployment(request).await.map_err(error::anomaly)?;
-            Ok(proof.encode_to_vec())
-        }
-        _ => Err(error::unsupported("admin")),
-    }
-}
-
-pub async fn create_deployment(
-    deployments: Option<&dyn DeploymentLifecycle>, request: proto::CreateDeploymentRequest,
-) -> Result<Vec<u8>, Status> {
-    let created = deployment_route(deployments)?.create_deployment(request).await.map_err(error::anomaly)?;
-    Ok(created.encode_to_vec())
-}
-
-fn deployment_route(deployments: Option<&dyn DeploymentLifecycle>) -> Result<&dyn DeploymentLifecycle, Status> {
-    deployments.ok_or_else(|| error::unsupported("admin.deployments"))
 }
 
 pub fn decode_admin_body<M: Message + Default>(bytes: Bytes) -> Result<M, Status> {

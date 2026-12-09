@@ -249,8 +249,8 @@ impl ServerDriver {
             #[cfg(feature = "multi")]
             let maximum_concurrent_calls = transport.maximum_concurrent_calls;
             let (handle, driver) = rtdb_flight_sql::ServerDriver::without_listener(transport, ports, node.clone(), auth.clone())?;
-            // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data` and `rtdb.cell.v1.Cell` share the Flight SQL listener, routed by path,
-            // behind the shared gRPC admission.
+            // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell` and `rtdb.admin.v1.Admin` share the Flight SQL
+            // listener, routed by path, behind the shared gRPC admission.
             #[cfg(feature = "multi")]
             let driver = {
                 let admission = rtdb_session::admission::grpc::AdmissionLayer::new(
@@ -276,10 +276,15 @@ impl ServerDriver {
                     Some(resolver) => native.with_exact_replicas(resolver),
                     None => native,
                 };
+                let admin = rtdb_cell_api::AdminService::new(rtdb_cell_api::AdminRoutes {
+                    lifecycle: config.adapter_lifecycle.clone(),
+                    authority: config.deployment_admin.clone(),
+                });
                 driver.with_grpc(rtdb_native_api::grpc::GrpcServices {
                     native: Some(admission.admit(native)),
                     data: Some(admission.admit(data)),
                     cell: Some(admission.admit(cell)),
+                    admin: Some(admission.admit(admin)),
                 })
             };
             addresses.flight_sql = Some(handle.address());

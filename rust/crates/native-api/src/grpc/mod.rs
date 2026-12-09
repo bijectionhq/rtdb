@@ -2,7 +2,7 @@
 //! ([`NativeClient`]), and the single-listener HTTP/2 gRPC path router (`GrpcPathRouter`, Pass N §3.3).
 //!
 //! `GrpcPathRouter` routes requests by gRPC service prefix (`/rtdb.v1.Rtdb/`,
-//! `/rtdb.data.v1.Data/`, `/rtdb.cell.v1.Cell/`, or Flight SQL) on one HTTP/2 listener; every gRPC service is served
+//! `/rtdb.data.v1.Data/`, `/rtdb.cell.v1.Cell/`, `/rtdb.admin.v1.Admin/`, or Flight SQL) on one HTTP/2 listener; every gRPC service is served
 //! behind the listener's admission (`rtdb_session::admission::grpc`).
 //! An unassembled service is absent (`None`) and answers with typed `UNIMPLEMENTED`
 //! carrying `rtdb-error-bin` (Amendment 9).
@@ -69,10 +69,11 @@ pub struct GrpcServices {
     pub native: Option<AdmittedService>,
     pub data: Option<AdmittedService>,
     pub cell: Option<AdmittedService>,
+    pub admin: Option<AdmittedService>,
 }
 
-/// Multiplexes the assembled gRPC services (`rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1`) and Flight SQL onto one HTTP/2
-/// listener by gRPC path prefix. A path of an absent service is answered `UNIMPLEMENTED` with `rtdb-error-bin`.
+/// Multiplexes the assembled gRPC services (`rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.admin.v1`) and Flight SQL
+/// onto one HTTP/2 listener by gRPC path prefix. A path of an absent service is answered `UNIMPLEMENTED` with `rtdb-error-bin`.
 #[derive(Clone)]
 pub struct GrpcPathRouter<F> {
     services: GrpcServices,
@@ -109,6 +110,8 @@ where
             Some(self.services.data.clone())
         } else if path.starts_with("/rtdb.cell.v1.Cell/") {
             Some(self.services.cell.clone())
+        } else if path.starts_with("/rtdb.admin.v1.Admin/") {
+            Some(self.services.admin.clone())
         } else {
             None
         };

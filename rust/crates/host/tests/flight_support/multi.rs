@@ -70,6 +70,8 @@ pub struct Grpc {
     pub data: Option<DataRoutes>,
     /// The routes `rtdb.cell.v1.Cell` serves; absent, the service is not served.
     pub cell: Option<CellRoutes>,
+    /// What `rtdb.admin.v1.Admin` administers deployments through; absent, the service is not served.
+    pub admin: Option<rtdb_cell_api::AdminRoutes>,
     /// The trust roots capability chains are admitted against; absent, a capability chain is refused.
     pub trust_roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
 }
@@ -157,8 +159,8 @@ impl Running {
         let maximum_concurrent_calls = transport.maximum_concurrent_calls;
         let clock = Arc::new(ManualClock(AtomicI64::new(0)));
         let (server, driver) = ServerDriver::bind_with_clock(transport, setup.ports.clone(), node.clone(), auth.clone(), clock.clone()).await.unwrap();
-        // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data` and `rtdb.cell.v1.Cell` share the Flight SQL listener, routed by path,
-        // behind the shared gRPC admission.
+        // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell` and `rtdb.admin.v1.Admin` share the Flight SQL
+        // listener, routed by path, behind the shared gRPC admission.
         let driver = match setup.grpc.clone() {
             Some(grpc) => {
                 let admission = AdmissionLayer::new(
@@ -176,7 +178,8 @@ impl Running {
                         None => service,
                     })
                 });
-                driver.with_grpc(GrpcServices { native, data, cell })
+                let admin = grpc.admin.map(|routes| admission.admit(rtdb_cell_api::AdminService::new(routes)));
+                driver.with_grpc(GrpcServices { native, data, cell, admin })
             }
             None => driver,
         };

@@ -220,7 +220,7 @@ The concrete resolver and side-index plug-ins are supplied at assembly.
 
 **Owns.** Flight SQL, pgwire, `rtdb-data-api` and `rtdb-cell-api` translate wire requests and responses at session and cell ports.
 `rtdb-data-api` serves the `rtdb.data.v1` tonic gRPC protocol strictly through `rtdb-session` ports.
-`rtdb-cell-api` serves the `rtdb.cell.v1` tonic gRPC protocol strictly through `rtdb-cell` ports with constructor-injected collaborators.
+`rtdb-cell-api` serves the `rtdb.cell.v1` tonic gRPC protocol and the deployment administration of `rtdb.admin.v1` strictly through `rtdb-cell` ports with constructor-injected collaborators.
 `rtdb-adapter-api` owns the generated `rtdb.data.v1` and `rtdb.cell.v1` messages and their gRPC clients.
 `rtdb-native-api` serves the `rtdb.v1` tonic gRPC protocol strictly through `rtdb-session` ports, routes the listener's gRPC services by path beside Flight SQL, and owns the native protocol messages and the Flight SQL framing; `rtdb-adapter-api` owns the adapter protocol messages.
 Arrow Flight carries Flight SQL only.
