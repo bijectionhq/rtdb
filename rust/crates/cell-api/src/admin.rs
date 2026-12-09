@@ -1,6 +1,6 @@
 //! The passive tonic gRPC service `rtdb.admin.v1.Admin` on the pool's one HTTP/2 listener (Pass N §3.3): deployment
 //! creation and deletion through the cell's lifecycle route, behind the shared admission
-//! ([`rtdb_session::admission::grpc`]), and its client ([`AdminClient`]).
+//! ([`rtdb_session::admission::grpc`]). Its client is [`rtdb_adapter_api::AdminClient`].
 //!
 //! Each call is authorized by the host's deployment administration grant ([`DeploymentAdminAuthority`]) before it
 //! reaches the cell. The grant-root edits the package also declares run only on the cell control listener
@@ -18,11 +18,10 @@ use rtdb_auth::Principal;
 use rtdb_native_api::deployment::{DeploymentAdminAction, DeploymentAdminAuthority, deployment_id};
 use rtdb_session::admission::grpc::{Admitted, AdmittedRoutes, Route};
 use rtdb_wire::admin::v1 as proto;
+use rtdb_adapter_api::admin_paths;
 use tonic::{
-    IntoRequest, Request, Response, Status,
+    Request, Response, Status,
     body::Body,
-    client::GrpcService,
-    codegen::{Body as HttpBody, Bytes, StdError, http::uri::PathAndQuery},
     server::{Grpc, NamedService, UnaryService},
 };
 use tonic_prost::ProstCodec;
@@ -33,16 +32,6 @@ use crate::protocol::{
     status::{cancelled_status, status_from_anomaly, status_from_external, unsupported_status},
 };
 use crate::routes::AdapterLifecycleRoute;
-
-/// gRPC paths of `rtdb.admin.v1.Admin`.
-pub mod admin_paths {
-    pub const SERVICE: &str = "rtdb.admin.v1.Admin";
-    pub const CREATE_DEPLOYMENT: &str = "/rtdb.admin.v1.Admin/CreateDeployment";
-    pub const DELETE_DEPLOYMENT: &str = "/rtdb.admin.v1.Admin/DeleteDeployment";
-    pub const REGISTER_GRANT_ROOT: &str = "/rtdb.admin.v1.Admin/RegisterGrantRoot";
-    pub const REMOVE_GRANT_ROOT: &str = "/rtdb.admin.v1.Admin/RemoveGrantRoot";
-    pub const WIDEN_GRANT_ROOT: &str = "/rtdb.admin.v1.Admin/WidenGrantRoot";
-}
 
 const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
 
@@ -168,42 +157,6 @@ impl Service<http::Request<Body>> for AdminService {
                 Box::pin(async move { Ok(answer) })
             }
         }
-    }
-}
-
-/// The client of `rtdb.admin.v1.Admin`'s deployment administration, over any `GrpcService`.
-#[derive(Clone, Debug)]
-pub struct AdminClient<T> {
-    inner: tonic::client::Grpc<T>,
-}
-
-impl<T> AdminClient<T>
-where
-    T: GrpcService<Body>,
-    T::Error: Into<StdError>,
-    T::ResponseBody: HttpBody<Data = Bytes> + Send + 'static,
-    <T::ResponseBody as HttpBody>::Error: Into<StdError> + Send,
-{
-    pub fn new(inner: T) -> Self {
-        Self { inner: tonic::client::Grpc::new(inner) }
-    }
-
-    async fn ready(&mut self) -> Result<(), Status> {
-        self.inner.ready().await.map_err(|error| Status::unavailable(format!("The connection is not ready: {}", error.into())))
-    }
-
-    pub async fn create_deployment(
-        &mut self, request: impl IntoRequest<proto::CreateDeploymentRequest>,
-    ) -> Result<Response<proto::Deployment>, Status> {
-        self.ready().await?;
-        self.inner.unary(request.into_request(), PathAndQuery::from_static(admin_paths::CREATE_DEPLOYMENT), ProstCodec::default()).await
-    }
-
-    pub async fn delete_deployment(
-        &mut self, request: impl IntoRequest<proto::DeleteDeploymentRequest>,
-    ) -> Result<Response<proto::ErasureProof>, Status> {
-        self.ready().await?;
-        self.inner.unary(request.into_request(), PathAndQuery::from_static(admin_paths::DELETE_DEPLOYMENT), ProstCodec::default()).await
     }
 }
 

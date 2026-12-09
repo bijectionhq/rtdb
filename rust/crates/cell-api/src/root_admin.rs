@@ -15,7 +15,7 @@ use futures::{Future, StreamExt};
 use rtdb_cell::peer::Transport;
 use rtdb_native_api::grant_roots::{self, GrantRootAdmin};
 
-use crate::admin::admin_paths;
+use rtdb_adapter_api::admin_paths;
 use rtdb_wire::admin::v1 as proto;
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf},

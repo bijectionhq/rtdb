@@ -673,7 +673,8 @@ impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>
 
 #[tokio::test]
 async fn deployments_are_administered_through_the_admin_grpc_service_and_not_on_flight_sql() {
-    use rtdb_cell_api::{AdminClient, AdminRoutes};
+    use rtdb_adapter_api::AdminClient;
+    use rtdb_cell_api::AdminRoutes;
 
     let route = Arc::new(RecordedLifecycle::default());
     let admin_routes = AdminRoutes { lifecycle: Some(route.clone()), authority: Some(Arc::new(Administrators)) };
@@ -710,7 +711,8 @@ async fn deployments_are_administered_through_the_admin_grpc_service_and_not_on_
 
 #[tokio::test]
 async fn deployment_administration_without_a_grant_is_unimplemented() {
-    use rtdb_cell_api::{AdminClient, AdminRoutes};
+    use rtdb_adapter_api::AdminClient;
+    use rtdb_cell_api::AdminRoutes;
 
     let route = Arc::new(RecordedLifecycle::default());
     let running = Running::start_with_grpc(

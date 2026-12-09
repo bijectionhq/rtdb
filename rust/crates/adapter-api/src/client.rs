@@ -1,6 +1,7 @@
-//! The client-facing gRPC contract of `rtdb.data.v1` and `rtdb.cell.v1` (Pass N §3.3, DEVIATIONS item 10).
+//! The client-facing gRPC contract of `rtdb.data.v1`, `rtdb.cell.v1` and `rtdb.admin.v1`'s deployment administration
+//! (Pass N §3.3, DEVIATIONS item 10).
 //!
-//! Both services are tonic gRPC on one HTTP/2 connection per pool, routed by path.
+//! The services are tonic gRPC on one HTTP/2 connection per pool, routed by path.
 //! [`DataClient`] and [`CellClient`] are the clients Bijection depends on: hand-written over
 //! `tonic::client::Grpc` with the prost codec, one method per RPC, over any `GrpcService` (a `tonic` channel,
 //! or an in-process service in tests).
@@ -15,7 +16,7 @@ use tonic::{
 };
 use tonic_prost::ProstCodec;
 
-use crate::{cell::v1 as cell, data::v1 as data};
+use crate::{admin::v1 as admin, cell::v1 as cell, data::v1 as data};
 
 /// gRPC paths of `rtdb.data.v1.Data`.
 pub mod data_paths {
@@ -60,6 +61,16 @@ pub mod cell_paths {
     pub const SUSPEND: &str = "/rtdb.cell.v1.Cell/Suspend";
     pub const READ_SUSPENSION: &str = "/rtdb.cell.v1.Cell/ReadSuspension";
     pub const RESUME: &str = "/rtdb.cell.v1.Cell/Resume";
+}
+
+/// gRPC paths of `rtdb.admin.v1.Admin`.
+pub mod admin_paths {
+    pub const SERVICE: &str = "rtdb.admin.v1.Admin";
+    pub const CREATE_DEPLOYMENT: &str = "/rtdb.admin.v1.Admin/CreateDeployment";
+    pub const DELETE_DEPLOYMENT: &str = "/rtdb.admin.v1.Admin/DeleteDeployment";
+    pub const REGISTER_GRANT_ROOT: &str = "/rtdb.admin.v1.Admin/RegisterGrantRoot";
+    pub const REMOVE_GRANT_ROOT: &str = "/rtdb.admin.v1.Admin/RemoveGrantRoot";
+    pub const WIDEN_GRANT_ROOT: &str = "/rtdb.admin.v1.Admin/WidenGrantRoot";
 }
 
 macro_rules! unary {
@@ -202,6 +213,23 @@ where
     unary!(resume, cell_paths::RESUME, cell::ResumeRequest, cell::ResumeReply);
 }
 
+client!(
+    /// The client of `rtdb.admin.v1.Admin`'s deployment administration. The grant-root edits the package also
+    /// declares are served only on the cell control listener.
+    AdminClient
+);
+
+impl<T> AdminClient<T>
+where
+    T: GrpcService<tonic::body::Body>,
+    T::Error: Into<StdError>,
+    T::ResponseBody: Body<Data = Bytes> + Send + 'static,
+    <T::ResponseBody as Body>::Error: Into<StdError> + Send,
+{
+    unary!(create_deployment, admin_paths::CREATE_DEPLOYMENT, admin::CreateDeploymentRequest, admin::Deployment);
+    unary!(delete_deployment, admin_paths::DELETE_DEPLOYMENT, admin::DeleteDeploymentRequest, admin::ErasureProof);
+}
+
 #[cfg(test)]
 mod tests {
     use std::{
@@ -284,6 +312,15 @@ mod tests {
         ]);
     }
 
+    #[tokio::test]
+    async fn every_deployment_rpc_travels_on_its_own_path() {
+        let (paths, service) = recording();
+        let mut client = AdminClient::new(service);
+        client.create_deployment(admin::CreateDeploymentRequest::default()).await.unwrap_err();
+        client.delete_deployment(admin::DeleteDeploymentRequest::default()).await.unwrap_err();
+        assert_eq!(*paths.lock().unwrap(), [admin_paths::CREATE_DEPLOYMENT, admin_paths::DELETE_DEPLOYMENT]);
+    }
+
     #[test]
     fn each_path_names_its_service() {
         for path in [data_paths::READ, data_paths::SUBMIT, data_paths::CAPABILITIES] {
@@ -291,6 +328,12 @@ mod tests {
         }
         for path in [cell_paths::HEADS, cell_paths::WATCH_SESSION, cell_paths::RESUME] {
             assert!(path.starts_with(&format!("/{}/", cell_paths::SERVICE)));
+        }
+        for path in [
+            admin_paths::CREATE_DEPLOYMENT, admin_paths::DELETE_DEPLOYMENT, admin_paths::REGISTER_GRANT_ROOT,
+            admin_paths::REMOVE_GRANT_ROOT, admin_paths::WIDEN_GRANT_ROOT,
+        ] {
+            assert!(path.starts_with(&format!("/{}/", admin_paths::SERVICE)));
         }
     }
 }

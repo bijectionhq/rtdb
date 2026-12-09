@@ -22,7 +22,7 @@ pub use decode::{
     DecodedCellDatabaseId, DecodedForkFilterOpeningRequest, DecodedHeadsRequest,
     MAX_HEADS_QUERIES,
 };
-pub use admin::{AdminClient, AdminRoutes, AdminService, admin_paths};
+pub use admin::{AdminRoutes, AdminService};
 pub use heads::collaborators::CellHeadsCollaborators;
 pub use heads::route::{HeadsRoute, NodeHeads};
 pub use root_admin::serve_root_admin;
