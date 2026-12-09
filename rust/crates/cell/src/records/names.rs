@@ -6,7 +6,7 @@ use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_store::register::CasOutcome;
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{ControlFamily, ControlRecords, NameRecord};
+use super::{ControlFamily, ControlRecords, NameRecord, RouteRecord};
 
 /// Whether binding a name also claims its cell route for the binding pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,8 +85,9 @@ impl ControlRecords {
         Ok(())
     }
 
-    /// Moves `name`'s route from `from` to `to` once `to`'s name binds `db`; a retry finds it moved.
-    pub async fn move_route(&self, cell: &Cell, name: &str, from: &Pool, to: &Pool, db: Db) -> Result<()> {
+    /// Moves `name`'s route from `from` to `to` once `to`'s name binds `db`; a retry finds it moved. Answers the route
+    /// that names `to`, whose generation the move's receipt stamps.
+    pub async fn move_route(&self, cell: &Cell, name: &str, from: &Pool, to: &Pool, db: Db) -> Result<RouteRecord> {
         let Some(route) = self.read_route(cell, name).await? else {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_NAME, format!("{name} has no route")));
         };
@@ -94,15 +95,14 @@ impl ControlRecords {
             return Err(Anomaly::from_code(crate::errors::MOVE_UNBOUND, format!("{name} does not bind {db} in {to}")));
         }
         if route.value.pool == *to {
-            return Ok(());
+            return Ok(route.value);
         }
         if route.value.pool != *from {
             return Err(Anomaly::from_code(crate::errors::MOVE_CONFLICT, format!("{name} routes to {}, not {from}", route.value.pool)));
         }
-        match self.put_route(cell, name, Some(&route.tag), to).await? {
-            CasOutcome::Applied(_) => Ok(()),
-            CasOutcome::Conflict => Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{name}'s route moved; retry"))),
-        }
+        self.put_route(cell, name, Some(&route.tag), to).await?.ok_or_else(|| {
+            Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{name}'s route moved; retry"))
+        })
     }
 }
 
@@ -172,9 +172,10 @@ mod tests {
         let early = records.move_route(&cell, "orders", &from, &to, db).await.unwrap_err();
         assert_eq!(early.code, crate::errors::MOVE_UNBOUND.name);
         records.bind_name(&cell, &to, "orders", db, RouteClaim::Keep).await.unwrap();
-        records.move_route(&cell, "orders", &from, &to, db).await.unwrap();
-        records.move_route(&cell, "orders", &from, &to, db).await.unwrap();
-        assert_eq!(records.read_route(&cell, "orders").await.unwrap().unwrap().value.pool, to);
+        let moved = records.move_route(&cell, "orders", &from, &to, db).await.unwrap();
+        assert_eq!(records.move_route(&cell, "orders", &from, &to, db).await.unwrap(), moved, "a retry answers the same route");
+        assert_eq!(records.read_route(&cell, "orders").await.unwrap().unwrap().value, moved);
+        assert_eq!((moved.pool.clone(), moved.generation), (to.clone(), super::super::RouteGeneration(2)));
 
         records.mark_name_moved(&from, "orders", &to).await.unwrap();
         records.mark_name_moved(&from, "orders", &to).await.unwrap();

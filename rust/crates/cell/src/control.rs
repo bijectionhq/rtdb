@@ -392,10 +392,11 @@ impl ControlPlane {
             Request::Move { name, to_pool } => {
                 let db_name = DatabaseName::parse(&name)?;
                 peer::data_pool(to_pool.as_str())?;
-                let from_pool = self.control.route_record(&name).await?.value.pool;
-                if from_pool == to_pool {
-                    return Ok(Reply::Done);
+                let route = self.control.route_record(&name).await?.value;
+                if route.pool == to_pool {
+                    return Ok(Reply::Routed { name, pool: route.pool, route_generation: route.generation });
                 }
+                let from_pool = route.pool;
                 same_domain(self.registers(), &from_pool, &to_pool).await?;
                 let Some(db) = self.bound(&from_pool, &name).await? else { return Ok(Reply::Gone) };
                 let (now, key) = self.fresh_receipt_key();
@@ -404,9 +405,9 @@ impl ControlPlane {
                     .admit(&caller, &key, now, LifecycleRequest::MovePool { name: db_name, from_pool, to_pool, db })
                     .await?
                 {
-                    LifecycleOutcome::Moved { .. } => {
+                    LifecycleOutcome::PoolMoved { to_pool, route_generation, .. } => {
                         self.edge.forget(&name);
-                        Ok(Reply::Done)
+                        Ok(Reply::Routed { name, pool: to_pool, route_generation })
                     }
                     other => Err(unexpected_outcome(&other)),
                 }
@@ -469,9 +470,9 @@ impl ControlPlane {
                 }
             }
             Request::Route { name, pool } => {
-                self.control.route_to(&name, &pool).await?;
+                let route = self.control.route_to(&name, &pool).await?;
                 self.edge.forget(&name);
-                Ok(Reply::Done)
+                Ok(Reply::Routed { name, pool: route.pool, route_generation: route.generation })
             }
             Request::SetHistoryWindow { name, window_secs } => {
                 let db_name = DatabaseName::parse(&name)?;

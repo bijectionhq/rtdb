@@ -121,6 +121,8 @@ entity ControlDatabase {
     rebuilt_from_class: DatabaseClass?
     restored_in_place: Boolean
     pool: trust/PoolId
+    -- RTDB's route generation for the database's name (`route/<cell>/`): 1 at the route's claim, one more at every change of its pool.
+    route_generation: Integer
     storage_domain: String
     standing: Standing
     head_version: history/Version
@@ -449,11 +451,24 @@ rule RestoreDatabaseAdvancesWriterEpoch {
 rule PoolMoveWithinSameDomain {
     -- Pool moves stay within one storage domain, preserve Standing and SuspensionId if suspended, and stage destination-only row deadline firing before adopting the destination head.
     -- LifecycleDesk drives MovePool in the source pool, Adopt in the destination pool, route update to the destination pool, and MarkMoved in the source pool only after the route moves.
+    -- The move's receipt (`LifecycleOutcome::PoolMoved`, admin reply `Routed`) stamps the route generation that names dest_pool.
     when: PoolMoved(db, dest_pool, dest_domain)
-    requires: db.standing != ended and db.storage_domain == dest_domain
+    requires: db.standing != ended and db.storage_domain == dest_domain and db.pool != dest_pool
 
     ensures:
         db.pool = dest_pool
+        db.route_generation = db.route_generation + 1
+}
+
+rule RouteIsTheAuthorityForAPool {
+    -- Round 28 G3: the `head/` and `route/<cell>/` registers are the only authority for which pool holds a database.
+    -- A client's pool hint is stamped with the route generation and replaced only by a higher one, so a lazy correction never regresses.
+    -- A route is forgotten only at the stamp (claim incarnation and generation) its disposer observed.
+    when: RouteGenerationObserved(db, generation)
+    requires: generation <= db.route_generation
+
+    ensures:
+        db.route_generation >= generation
 }
 
 rule FireRowDeadline {

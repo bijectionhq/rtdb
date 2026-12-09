@@ -40,12 +40,13 @@ pub enum Request {
         keep_undone: Option<String>,
     },
     /// Move `name` to `to_pool`, in the same storage domain: a pool in another domain is refused `rtdb.multi/move-domain`.
+    /// Answers `Routed`, stamped with the route generation that names `to_pool`.
     Move { name: String, to_pool: Pool },
     /// Declare `name`'s awake database lost (two of its segment's three keepers gone). Operator only: `keepers` names
     /// at least two lost members of the segment (keeper ids in hex), `terminated` their instances, `statement` how the
     /// termination was established, and `confirmed` says they are terminated, not merely unreachable.
     DeclareLoss { name: String, keepers: Vec<String>, terminated: Vec<String>, statement: String, confirmed: bool },
-    /// Point `name`'s route at `pool`, which must bind it: repairs a route a crashed create or move left.
+    /// Point `name`'s route at `pool`, which must bind it: repairs a route a crashed create or move left. Answers `Routed`.
     Route { name: String, pool: Pool },
     /// Keep `name`'s superseded versions for `window_secs` of system time: more than 0 and at most the pool's
     /// `HistoryPolicy::max_window`. Widening applies only going forward: history the old window already let go stays gone.
@@ -82,6 +83,9 @@ pub enum Reply {
     RestorePoints { name: String, points: RestorePoints },
     /// The name no longer binds a database.
     Gone,
+    /// `name` routes to `pool` at RTDB's route generation `route_generation`: a move's or a route repair's receipt.
+    /// A client's pool hint takes it and is replaced only by a higher generation.
+    Routed { name: String, pool: Pool, route_generation: crate::records::RouteGeneration },
     /// The name and its database, when it has a current binding.
     Resolved { name: String, db: Option<Db> },
     Quarantine {
@@ -145,6 +149,14 @@ mod tests {
         assert_eq!(request, Request::Fork { parent: "x".into(), child: "y".into(), as_of_micros: None, window_secs: Some(60) });
         let request: Request = serde_json::from_str(r#"{"operation":"pool_signer","name":"x","pool":"p"}"#).unwrap();
         assert_eq!(request, Request::PoolSigner { name: "x".into(), pool: Pool::new("p") });
+    }
+
+    #[test]
+    fn a_move_receipt_names_the_pool_and_its_route_generation() {
+        let reply = Reply::Routed { name: "orders".into(), pool: Pool::new("p2"), route_generation: crate::records::RouteGeneration(3) };
+        assert_eq!(serde_json::to_value(&reply).unwrap(), serde_json::json!({
+            "outcome": "routed", "name": "orders", "pool": "p2", "route_generation": 3,
+        }));
     }
 
     #[test]

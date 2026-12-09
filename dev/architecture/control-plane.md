@@ -24,6 +24,14 @@ A reader whose log version is at or above the summary's log floor catches up fro
 Gossip ships a follower the summary and the log entries after the log version it holds; a follower older than its peer's retained log reads the checkpoint from storage, so no exchange carries a whole membership.
 Member records are read concurrently, since their order does not matter.
 
+## Where a database lives
+
+The pool's `head/` registers and the cell's `route/<cell>/` register are the only authority for which pool holds a database (round 28 G3); a client's copy is a hint.
+A route record carries its claim's `incarnation` and a `RouteGeneration`: 1 when a vacant name is claimed, one more at every change of the route's pool.
+A client stamps its hint with the generation and replaces it only with a higher one, so a lazy correction never regresses.
+A pool move's receipt (`LifecycleOutcome::PoolMoved`, answered to the operator as `Routed`) stamps the generation of the route that names the destination, as does a route repair.
+A route is forgotten only at the stamp (incarnation and generation) its disposer observed, so a stale disposal never removes a newer claim or placement.
+
 ## Suspension, row deadlines, pool feed, and shards
 
 Suspended databases hold no idle seat; an erasure-only seat is transient, the parked head advances only by ordered erase (mandatory `expected_head` CAS), admitted floor raise, or same-domain pool move preserving `SuspensionId`, and `Resume` requires `expected_head` CAS.

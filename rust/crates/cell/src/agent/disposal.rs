@@ -275,17 +275,17 @@ impl Registers {
             let route = records.read_route(cell, name).await?.filter(|route| route.value.pool == *pool);
             let Some(observed) = records.name(pool, name).await? else {
                 if let Some(route) = route.filter(|route| route.value.claimant == Some(db)) {
-                    records.forget_route(cell, name, route.value.generation).await?;
+                    records.forget_route(cell, name, route.value.stamp()).await?;
                 }
                 return Ok(());
             };
             if observed.value.database() != db { return Ok(()); }
             if let crate::records::NameRecord::Retiring { route, .. } = &observed.value {
-                if let Some(generation) = route { records.forget_route(cell, name, *generation).await?; }
+                if let Some(stamp) = route { records.forget_route(cell, name, *stamp).await?; }
                 if records.forget_name(pool, name, &observed).await? { return Ok(()); }
                 continue;
             }
-            let retiring = crate::records::NameRecord::Retiring { db, route: route.map(|route| route.value.generation) };
+            let retiring = crate::records::NameRecord::Retiring { db, route: route.map(|route| route.value.stamp()) };
             records.put_name(pool, name, Some(&observed), &retiring).await?;
         }
     }
@@ -328,10 +328,10 @@ async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
     assert!(node.fire_register_disposal(&cell, &Pool::new("other"), &disposal.key()).await.is_err());
     assert!(records.name(&pool, name).await.unwrap().is_some());
     records.forget_drop(&pool, db).await.unwrap();
-    let generation = records.read_route(&cell, name).await.unwrap().unwrap().value.generation;
+    let stamp = records.read_route(&cell, name).await.unwrap().unwrap().value.stamp();
     let observed = records.name(&pool, name).await.unwrap().unwrap();
-    records.put_name(&pool, name, Some(&observed), &NameRecord::Retiring { db, route: Some(generation) }).await.unwrap();
-    records.forget_route(&cell, name, generation).await.unwrap();
+    records.put_name(&pool, name, Some(&observed), &NameRecord::Retiring { db, route: Some(stamp) }).await.unwrap();
+    records.forget_route(&cell, name, stamp).await.unwrap();
     records.claim_route_for(&cell, name, &pool, Some(next), true).await.unwrap();
     let replacement = records.read_route(&cell, name).await.unwrap().unwrap().tag;
 

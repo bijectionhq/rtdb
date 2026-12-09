@@ -9,7 +9,7 @@ use logkeeper_contract::KeyDigest;
 use parking_lot::Mutex;
 use rtdb_budget::lru::Lru;
 use rtdb_effects::WallClock;
-use rtdb_store::register::{CasOutcome, Cell, Db, Millis, Pool, Tagged};
+use rtdb_store::register::{Cell, Db, Millis, Pool, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::decide::Outcome;
@@ -260,7 +260,8 @@ pub struct RouteControl {
 }
 
 impl RouteControl {
-    pub async fn route_to(&self, name: &str, pool: &Pool) -> Result<()> {
+    /// Points `name`'s route at `pool`, which must bind it, and answers the route that names `pool`.
+    pub async fn route_to(&self, name: &str, pool: &Pool) -> Result<RouteRecord> {
         let records = self.registers.control_records();
         let observed = records.read_route(&self.cell, name).await?;
         if records
@@ -271,16 +272,13 @@ impl RouteControl {
         {
             return Err(Anomaly::from_code(crate::errors::ROUTE, format!("{name} is not bound in {pool}")));
         }
-        if observed.as_ref().is_some_and(|route| route.value.pool == *pool) {
-            return Ok(());
+        if let Some(route) = observed.as_ref().filter(|route| route.value.pool == *pool) {
+            return Ok(route.value.clone());
         }
-        match records
+        records
             .put_route(&self.cell, name, observed.as_ref().map(|route| &route.tag), pool)
             .await?
-        {
-            CasOutcome::Applied(_) => Ok(()),
-            CasOutcome::Conflict => Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{name}'s route moved; retry"))),
-        }
+            .ok_or_else(|| Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{name}'s route moved; retry")))
     }
 
     pub async fn route_record(&self, name: &str) -> Result<Tagged<RouteRecord>> {
@@ -305,7 +303,7 @@ mod tests {
         let route_key = records.route_key(&cell, &name).unwrap();
         records
             .routes()
-            .create(&route_key, &RouteRecord { pool: Pool::new("p1"), generation: Uuid::from_u128(1), claimant: None })
+            .create(&route_key, &RouteRecord::new(Pool::new("p1")))
             .await
             .unwrap();
 

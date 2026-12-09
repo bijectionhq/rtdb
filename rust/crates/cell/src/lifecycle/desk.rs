@@ -1020,12 +1020,13 @@ impl LifecycleDesk {
                     .dispatcher
                     .dispatch(&to_pool, LifecycleAct::Adopt { name: name.clone(), db, from_pool: pool.clone() })
                     .await?;
-                if !matches!(&adopted, LifecycleOutcome::Moved { to_pool: adopted_in, .. } if *adopted_in == to_pool) {
-                    return Ok(adopted);
-                }
-                self.records.move_route(&self.cell, name.as_str(), pool, &to_pool, db).await?;
-                self.dispatcher.dispatch(pool, LifecycleAct::MarkMoved { name, db, to_pool }).await?;
-                Ok(adopted)
+                let end_position = match &adopted {
+                    LifecycleOutcome::Moved { to_pool: adopted_in, end_position, .. } if *adopted_in == to_pool => *end_position,
+                    _ => return Ok(adopted),
+                };
+                let route = self.records.move_route(&self.cell, name.as_str(), pool, &to_pool, db).await?;
+                self.dispatcher.dispatch(pool, LifecycleAct::MarkMoved { name, db, to_pool: to_pool.clone() }).await?;
+                Ok(LifecycleOutcome::PoolMoved { database: db, to_pool, end_position, route_generation: route.generation })
             }
             LifecycleAct::Attach { name, db } => self.complete_attach(pool, name, db).await,
             other => self.dispatcher.dispatch(pool, other).await,
@@ -1534,7 +1535,9 @@ mod tests {
         let key = ReceiptKey { issued_at_millis: 3_000, principal: "op".into(), key: "move-1".into() };
         let outcome = desk.admit(&CallerScope::Control { principal: "op".into() }, &key, 3_000, request).await.unwrap();
 
-        assert_eq!(outcome, LifecycleOutcome::Moved { database: db, to_pool: Pool::new("p2"), end_position: 10 });
+        assert_eq!(outcome, LifecycleOutcome::PoolMoved {
+            database: db, to_pool: Pool::new("p2"), end_position: 10, route_generation: crate::records::RouteGeneration(2),
+        }, "the move's receipt stamps the route generation that names the destination");
         let sent = dispatcher.0.lock().clone();
         assert_eq!(sent.len(), 3);
         assert_eq!(sent[0].0, Pool::new("p1"));
