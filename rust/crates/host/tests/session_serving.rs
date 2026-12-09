@@ -124,7 +124,7 @@ async fn a_scratch_database_refuses_to_run_jobs() {
 }
 
 #[tokio::test]
-async fn assigned_query_uses_the_local_cut_and_reports_a_separate_writer_head() {
+async fn a_followed_query_reads_the_replica_s_applied_cut_and_reports_the_writer_head() {
     async fn titles(context: &Arc<QueryContext>, sql: &str) -> Vec<Value> {
         let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &Default::default(), &context.memory).unwrap();
         let mut rows = PreparedQuery::from_prepared(prepared, &context.memory).unwrap()
@@ -159,31 +159,26 @@ async fn assigned_query_uses_the_local_cut_and_reports_a_separate_writer_head() 
     let first = writer.transact(initial).await.unwrap();
     let head = CapturedHead::from(writer.applied_head().await.unwrap());
     let original = head.read(head.cut(), &[TableRef::new("public", "notes")]).await.unwrap();
-    let follower = Arc::new(Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&memory)));
-    let reader = follower.assign_follower().await.unwrap();
+    let follower = Arc::new(Attachment::new(DatabaseHandle::follow(cell.reader(id).await).await.unwrap(), Arc::clone(&memory)));
+    let reader = follower.follower().unwrap();
     let second = writer.transact(write(2, "two", Some(Timestamp(20)))).await.unwrap();
     let cancellation = CancellationToken::new();
     let select = |at, progress| reader.query(at, Timestamp(10), progress, &cancellation);
 
-    for selector in [ReadSelector::at_least(second.basis), ReadSelector::exact(second.basis)] {
-        assert_eq!(select(selector, false).await.err().unwrap().code, "rtdb/basis-ahead");
-    }
+    // No reader drives the follower: its replica follows the log, and admits the writer's second write once applied.
+    let until = rtdb_effects::system::monotonic().now().saturating_add(Duration::from_secs(10));
+    follower.handle().admitted_head(second.basis.position(), until).await.unwrap();
     let (local, evidence) = select(ReadSelector::latest(), true).await.unwrap();
-    assert_eq!(local.cut().basis, first.basis);
+    assert_eq!(local.cut().basis, second.basis);
     let evidence = evidence.unwrap();
     assert_eq!(evidence.writer_head, second.basis);
-    assert_eq!(evidence.writer_head_position, evidence.applied_position + 2);
+    assert!(evidence.writer_head_position >= evidence.applied_position);
     assert_eq!(select(ReadSelector::at_least(first.basis), false).await.unwrap().0.cut().basis, second.basis);
     assert_eq!(select(ReadSelector::exact(first.basis), false).await.unwrap().0.cut().basis, first.basis);
-    let unretained = Basis::new(*id.as_bytes(), evidence.applied_position + 1);
-    assert_eq!(select(ReadSelector::exact(unretained), false).await.err().unwrap().code, "rtdb/cursor-expired");
+    let unwritten = Basis::new(*id.as_bytes(), second.basis.position() + 1);
+    assert_eq!(select(ReadSelector::at_least(unwritten), false).await.err().unwrap().code, "rtdb/basis-ahead");
     assert_eq!(select(ReadSelector::exact(Basis::new([5; 16], 0)), false).await.err().unwrap().code, "rtdb/foreign-basis");
 
-    clock.store(200, Ordering::Relaxed);
-    assert_eq!(
-        select(ReadSelector::latest(), true).await.err().unwrap().code,
-        "rtdb/follower-progress-unavailable",
-    );
     let (scope, _) = reader.query(ReadSelector::exact(first.basis), Timestamp(200), false, &cancellation).await.unwrap();
     assert_eq!(scope.cut().basis, first.basis);
     reader.check_retained_delivery(&cancellation).await.unwrap();

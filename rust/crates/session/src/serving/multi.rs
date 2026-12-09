@@ -27,8 +27,16 @@ use work_gate::{GateEntry, WritePermit, WriterWorkGate, closing_anomaly};
 
 use rtdb_cell::database_handle::read_progress::AppliedProgress;
 use crate::{AdmittedQuery, ServingScope, cut};
-use rtdb_cell::database_handle::{held_read::HeldRead, read_capture::DatabaseRead};
+use rtdb_cell::database_handle::{MinCut, held_read::HeldRead, read_capture::DatabaseRead};
 
+
+/// Where a typed read is answered: the head, an exact retained position, or the admitted cut at or above a min cut.
+#[derive(Clone, Copy)]
+enum TypedCut {
+    Head,
+    Exact(u64),
+    AtLeast(MinCut),
+}
 
 /// Explicit attachment access policy: never an `Option` meaning admit-all.
 #[derive(Clone, Debug)]
@@ -113,9 +121,9 @@ impl WriterGate {
     }
 }
 
+/// The follower read API of an attachment whose database is followed: reads admitted at the replica's applied head.
 pub struct MultiFollower {
     serving: Arc<Attachment>,
-    owner: Arc<()>,
 }
 
 impl MultiFollower {
@@ -123,8 +131,8 @@ impl MultiFollower {
         std::ptr::eq(Arc::as_ptr(&self.serving), attachment)
     }
 
-    async fn follower_head(&self) -> Result<CapturedHead> {
-        self.serving.handle.follower_head(&self.owner).await
+    fn follower_head(&self) -> Result<CapturedHead> {
+        self.serving.handle.follower_head()
     }
 
     async fn progress(&self, cut: Cut, observe: bool, cancellation: &CancellationToken)
@@ -132,7 +140,7 @@ impl MultiFollower {
         self.serving.serve(async {
             if !observe { return Ok(None); }
             cancellation.run_until_cancelled(async {
-                let (writer_head, writer_head_position) = self.serving.handle.follower_progress(&self.owner).await?;
+                let (writer_head, writer_head_position) = self.serving.handle.follower_progress().await?;
                 Ok(Some(MultiFollowerProgress::selected(cut, writer_head, writer_head_position)?))
             }).await.ok_or_else(interrupted)?
         }).await
@@ -173,10 +181,10 @@ impl MultiFollower {
         if !matches!(at.point, ReadPoint::Head | ReadPoint::Exact(_)) {
             return Err(Anomaly::from_code(crate::errors::FOLLOWER_SOURCE, "The follower selects Latest, AtLeast or Exactly"));
         }
-        let head = self.follower_head().await?;
+        let head = self.follower_head()?;
         let placement = head.shard_placement();
         if placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty()) {
-            let parts = self.serving.handle.follower_shard_heads(&self.owner).await?;
+            let parts = self.serving.handle.follower_shard_heads().await?;
             let every: BTreeSet<ShardId> = parts.iter().map(|part| part.shard).collect();
             let touched = match statements {
                 Some((database, sql)) => cut::statement_shards(&head, database, sql, &every, &self.serving.memory)?,
@@ -195,10 +203,10 @@ impl MultiFollower {
     pub async fn check_delivery(&self, basis: Basis, _now: Timestamp, cancellation: &CancellationToken) -> Result<()> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
-                let head = self.follower_head().await?;
+                let head = self.follower_head()?;
                 let placement = head.shard_placement();
                 if placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty()) {
-                    let parts = self.serving.handle.follower_shard_heads(&self.owner).await?;
+                    let parts = self.serving.handle.follower_shard_heads().await?;
                     return sharded_read::complete_cuts(parts, &self.serving.storage, ReadSelector::exact(basis)).await.map(drop);
                 }
                 rtdb_cell::database_handle::read_capture::exact(&head, &self.serving.storage, basis).await.map(drop)
@@ -209,7 +217,7 @@ impl MultiFollower {
     pub async fn check_retained_delivery(&self, cancellation: &CancellationToken) -> Result<()> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
-                self.follower_head().await.map(drop)
+                self.follower_head().map(drop)
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -221,10 +229,10 @@ impl Attachment {
         operation.await
     }
 
-    pub async fn assign_follower(self: &Arc<Self>) -> Result<MultiFollower> {
-        let owner = Arc::new(());
-        self.handle.assign_follower(&owner).await?;
-        Ok(MultiFollower { serving: Arc::clone(self), owner })
+    /// The follower read API of this attachment, whose database must be followed ([`DatabaseHandle::follow`]).
+    pub fn follower(self: &Arc<Self>) -> Result<MultiFollower> {
+        self.handle.require_follows()?;
+        Ok(MultiFollower { serving: Arc::clone(self) })
     }
 
     /// The writer this serves; the control plane drives its writer epoch through it.
@@ -677,16 +685,46 @@ impl FeedPort<'_> {
 impl Attachment {
     /// The adapter's typed queries at the head or at an applied position, with the plaintext view that fences their
     /// delivery.
+    /// Every query answered at the head, or at the exact position `at`.
     pub async fn adapter_read(
         &self, queries: Vec<rtdb_tx::typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, cancellation: &CancellationToken,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
+        let at = at.map_or(TypedCut::Head, TypedCut::Exact);
+        self.typed_read(queries, at, evidence, cancellation).await
+    }
+
+    /// Every query answered at the database's admitted cut, at or above `min_cut`: a followed database's applied head
+    /// once its replica applied the cut, waiting for it until the cut's deadline, or the writer's head. Refused
+    /// `rtdb/basis-ahead` when the head is still below the cut; never answered below it.
+    pub async fn adapter_read_at_least(
+        &self, queries: Vec<rtdb_tx::typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
+        cancellation: &CancellationToken,
+    ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
+        self.typed_read(queries, TypedCut::AtLeast(min_cut), evidence, cancellation).await
+    }
+
+    async fn typed_read(
+        &self, queries: Vec<rtdb_tx::typed::query::Query>, at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
+        cancellation: &CancellationToken,
+    ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         use crate::feeds::{AdapterReadEvidence::{self, Digest, Exact}, read_typed_at};
         self.serve(async {
-            let (rows, view) = cancellation.run_until_cancelled(
+            let (rows, view) = cancellation.run_until_cancelled(async {
+                if let TypedCut::AtLeast(min_cut) = at {
+                    self.handle.admitted_head(min_cut.position, min_cut.until).await?;
+                }
                 self.handle.protected_answer(Arc::clone(&self.memory), |head, read_ctx| async move {
                     let storage = self.storage.with_read_context(&read_ctx);
-                    let cut = rtdb_cell::database_handle::ordered_reads::adapter_read_cut(&head, &storage, at).await?;
-                    let register = match at {
+                    let exact = match at {
+                        TypedCut::Head => None,
+                        TypedCut::Exact(position) => Some(position),
+                        TypedCut::AtLeast(min_cut) => {
+                            min_cut.admits(&head)?;
+                            None
+                        }
+                    };
+                    let cut = rtdb_cell::database_handle::ordered_reads::adapter_read_cut(&head, &storage, exact).await?;
+                    let register = match exact {
                         Some(position) => head.census_register_at(position).clone(),
                         None => head.census_register().clone(),
                     };
@@ -703,8 +741,8 @@ impl Attachment {
                     };
                     let rows = read_typed_at(&head, &storage, &queries, cut, register).await?;
                     Ok::<_, Anomaly>(crate::feeds::AdapterRows { frame_digest, exact_seal, ..rows })
-                }),
-            ).await.ok_or_else(interrupted)??;
+                }).await
+            }).await.ok_or_else(interrupted)??;
             Ok((rows, view as Arc<dyn crate::feeds::AdapterReadDelivery>))
         }).await
     }

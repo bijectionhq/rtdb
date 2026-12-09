@@ -221,6 +221,9 @@ pub fn read_refusal(database: DatabaseId, reason: proto::refusal::Reason) -> pro
     proto::ReadReply { database_id: database.to_wire(), outcome: Some(outcome) }
 }
 
+/// The longest a read naming a min cut waits for its follower to apply it.
+pub const MAX_READ_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// The memory one change feed's interests may hold, charged to its call's memory.
 pub const CHANGE_FEED_BYTES: usize = 64 * 1024 * 1024;
 

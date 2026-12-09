@@ -1,0 +1,117 @@
+use std::time::Duration;
+
+use rtdb_effects::system::monotonic;
+use rtdb_fold_persisted::meta::Visibility;
+use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, GuardedWrite, Row, RowEffect, Window};
+use rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value};
+use rtdb_writer::WriterHandle;
+use uuid::Uuid;
+
+use super::*;
+use crate::test_support::placed_cell::PlacedCell;
+
+const DATABASE: Uuid = Uuid::from_u128(7);
+
+fn notes() -> TableRef {
+    TableRef::new("public", "notes")
+}
+
+fn request(key: u8, then: impl Into<Effects>) -> GuardedWrite {
+    GuardedWrite {
+        adapter: None, request_digest: None, request_memory: None, anchor: Default::default(), key: vec![key; 16],
+        require: vec![], window: Window::default(), guards: vec![], then: then.into(), otherwise: Effects::default(),
+        requires: vec![],
+    }
+}
+
+fn put(key: u8, id: i64, label: u8) -> GuardedWrite {
+    request(key, RowEffect::Put {
+        table: notes(),
+        rows: vec![Row {
+            id: EntityId::Integer(id), valid: None,
+            cells: [
+                ("title".into(), TxCell::Value(Value::Utf8(format!("note {id}")))),
+                ("label".into(), TxCell::Value(Value::Binary(vec![label]))),
+            ].into(),
+        }],
+        if_absent: false,
+    })
+}
+
+async fn cell() -> PlacedCell {
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+    cell.create(DATABASE).await;
+    cell
+}
+
+/// A replica following `DATABASE` from a read-only seat of `cell`, which it drives itself.
+async fn follow(cell: &PlacedCell) -> (WriterHandle, Arc<()>, ReplicaHandle) {
+    let reader = cell.reader(DATABASE).await;
+    let owner = Arc::new(());
+    let seed = reader.assign_follower(&owner).await.unwrap();
+    (reader, owner, ReplicaHandle::spawn(seed, monotonic()))
+}
+
+fn within(duration: Duration) -> Tick {
+    monotonic().now().saturating_add(duration)
+}
+
+#[tokio::test]
+async fn promote_ends_the_replica_and_returns_the_follower_by_value() {
+    let cell = cell().await;
+    let (_reader, _owner, handle) = follow(&cell).await;
+    let sibling = handle.clone();
+
+    let follower = handle.promote().await.unwrap();
+    assert_eq!(follower.position(), sibling.applied().position);
+
+    let err = sibling.progress().await.unwrap_err();
+    assert_eq!(err.code, "rtdb/replica-closed");
+}
+
+#[tokio::test]
+async fn a_follower_serves_a_read_at_its_admitted_cut_once_it_applied_the_min_cut() {
+    let cell = cell().await;
+    let writer = cell.writer(DATABASE, 1).await;
+    let first = writer.transact(put(1, 1, 0)).await.unwrap();
+    let (_reader, _owner, replica) = follow(&cell).await;
+
+    let second = writer.transact(put(2, 2, 0)).await.unwrap();
+    // No reader drives the replica: it follows the log itself, and admits the read once it applied the min cut.
+    let head = replica.admitted(second.basis.position(), within(Duration::from_secs(10))).await.unwrap();
+    assert!(head.cut().basis.position() >= second.basis.position());
+    assert!(head.cut().basis.position() > first.basis.position());
+    assert!(replica.applied().admits(second.basis.position()));
+}
+
+#[tokio::test]
+async fn a_follower_serves_a_database_with_visibility_history() {
+    let cell = cell().await;
+    let writer = cell.writer(DATABASE, 1).await;
+    let declared = request(1, CatalogEffect::Declare {
+        table: notes(), change: Declaration::Visibility(Visibility { column: "label".into() }),
+    });
+    writer.transact(declared).await.unwrap();
+    let labelled = writer.transact(put(2, 1, 7)).await.unwrap();
+    let (_reader, _owner, replica) = follow(&cell).await;
+
+    let head = replica.admitted(labelled.basis.position(), within(Duration::from_secs(10))).await.unwrap();
+    assert!(head.meta.has_visibility_history(), "the follower folds the table's visibility rule");
+    assert!(head.cut().basis.position() >= labelled.basis.position());
+    assert!(replica.head().is_ok(), "a labelled database is served, not refused");
+}
+
+#[tokio::test]
+async fn a_follower_refuses_a_read_whose_min_cut_lies_above_its_admitted_cut() {
+    let cell = cell().await;
+    let writer = cell.writer(DATABASE, 1).await;
+    let written = writer.transact(put(1, 1, 0)).await.unwrap();
+    let (_reader, _owner, replica) = follow(&cell).await;
+    let applied = replica.admitted(written.basis.position(), within(Duration::from_secs(10))).await.unwrap();
+
+    let unwritten = applied.cut().basis.position() + 1;
+    let refused = replica.admitted(unwritten, monotonic().now()).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_fold_persisted::errors::BASIS_AHEAD.name);
+    assert_eq!(refused.retry(), rtdb_value::error::Retry::Later, "a follower behind the min cut is retried, never answered below it");
+    assert_eq!(refused.context.get("min-cut").and_then(|cut| cut.as_u64()), Some(unwritten));
+}

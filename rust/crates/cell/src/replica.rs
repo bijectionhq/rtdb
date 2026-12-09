@@ -1,188 +1,219 @@
-//! Read-only `Replica` Active Object outside `rtdb-writer` (Pass E §3.4 Item 7, X6).
+//! The `Replica` Active Object of a followed database, outside `rtdb-writer` (Pass E §3.4 Item 7, X6).
 //!
-//! Owns a passive [`rtdb_tx::follower::Follower`] on its own task, drives log catch-up,
-//! and publishes an [`AppliedHead`] monitor via a `watch` channel for readers.
-//! On promotion, [`ReplicaHandle::promote`] ends the replica task cleanly and returns
-//! the `Follower` by value so the lifecycle Active Object can pass it into `Writer::open`.
-//! Read-only nodes use this module without depending on `rtdb-writer`.
+//! A replica owns its database's passive [`rtdb_tx::follower::Follower`] on its own task and drives it itself: it waits
+//! on the database's log for a record past the position it applied, folds the log through it, and publishes the
+//! [`AppliedHead`] Monitor readers capture from, with the database's erase masks applied. No reader drives it, so a
+//! followed head keeps pace with the log whether or not anyone reads it.
+//!
+//! A read addresses a follower by the least cut it must see ([`ReplicaHandle::admitted`]): the follower admits its
+//! applied head once that head is at or above the cut, waiting a bounded time for it, and refuses `rtdb/basis-ahead`
+//! (retryable) when it has not applied the cut by then; it never answers below the cut it was asked for. A database's
+//! visibility history is part of the head the follower folds, so a follower serves every database a writer serves.
+//!
+//! A replica follows the one writer segment its read-only seat was opened on. Once a successor writer fences that
+//! segment, or when it was opened on a parked database whose head names no segment, it follows no further and
+//! publishes that it [ended](AppliedHead::ended): its holder opens the database afresh for the next read.
+//!
+//! On promotion, [`ReplicaHandle::promote`] ends the replica task and returns the `Follower` by value so the lifecycle
+//! Active Object can pass it into `Writer::open`. Dropping every handle ends the task.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use logkeeper_contract::Lsn;
+use rtdb_effects::{Monotonic, Tick};
 use rtdb_fold_persisted::{head::HeadState, ledger::erase_ledger::ErasureReader};
+use rtdb_log::segment_log::{AppliedWatch, SegmentLog};
 use rtdb_tx::follower::Follower;
 use rtdb_value::{
     coord::{Cut as Basis, WriterEpoch},
     error::{Anomaly, Result},
 };
+use rtdb_writer::FollowerSeed;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::task::AbortOnDropHandle;
 
 const REPLICA_CAPACITY: usize = 32;
+/// How long one wait on the log for a record past the applied position lasts before the replica waits again.
+const LOG_POLL: Duration = Duration::from_secs(5);
+/// How long the replica pauses after a transient catch-up failure before it reads the log again.
+const RETRY_AFTER: Duration = Duration::from_millis(100);
 
-/// Immutable snapshot published by [`Replica`] to its [`ReplicaWatch`] monitor.
+/// Immutable snapshot published by the replica to its watchers.
 #[derive(Clone)]
 pub struct AppliedHead {
     pub position: Lsn,
     pub epoch: WriterEpoch,
     pub head: Option<HeadState>,
     pub fault: Option<Anomaly>,
+    /// The replica follows no further: a successor writer fenced its segment, or its database was parked when it
+    /// opened. Its head stays readable; a newer cut needs the database followed afresh.
+    pub ended: bool,
 }
 
 impl AppliedHead {
-    fn of(follower: &Follower, erasure: Option<&(Arc<ErasureReader>, u64)>) -> Self {
-        let head = follower.head().map(|head| match erasure {
-            Some((reader, ledger_bytes)) => {
-                let head = head.with_lineage_erasures(reader.current());
-                match reader.read_mark() {
-                    Some(ledgers) => head.with_erasure_reader(Arc::clone(reader), ledgers, *ledger_bytes),
-                    None => head,
-                }
+    fn of(follower: &Follower, erasure: &(Arc<ErasureReader>, u64), ended: bool) -> Self {
+        let (reader, ledger_bytes) = erasure;
+        let head = follower.head().map(|head| {
+            let head = head.with_lineage_erasures(reader.current());
+            match reader.read_mark() {
+                Some(ledgers) => head.with_erasure_reader(Arc::clone(reader), ledgers, *ledger_bytes),
+                None => head,
             }
-            None => head.clone(),
         });
         Self {
             position: follower.position(),
             epoch: follower.epoch(),
             head,
             fault: follower.regressed().cloned(),
+            ended,
         }
     }
-}
 
-/// Passive Monitor Object observed by readers waiting for an applied head or position.
-#[derive(Clone)]
-pub struct ReplicaWatch {
-    rx: watch::Receiver<AppliedHead>,
-}
-
-impl ReplicaWatch {
-    /// Latest published [`AppliedHead`] without blocking the replica task.
-    pub fn current(&self) -> AppliedHead {
-        self.rx.borrow().clone()
+    /// The basis position of the applied head; zero before the follower loaded any root or record.
+    pub fn cut_position(&self) -> u64 {
+        self.head.as_ref().map_or(0, |head| head.cut().basis.position())
     }
 
-    /// Marks the currently published head as seen.
-    pub fn mark_seen(&mut self) {
-        let _ = self.rx.borrow_and_update();
-    }
-
-    /// Waits until the replica publishes a newer [`AppliedHead`].
-    pub async fn changed(&mut self) -> Result<AppliedHead> {
-        self.rx.changed().await.map_err(|_| replica_closed())?;
-        Ok(self.rx.borrow().clone())
-    }
-
-    /// Waits until the replica has applied at least `target` (or surfaces a sticky fault).
-    pub async fn wait_at_least(&mut self, target: Lsn) -> Result<AppliedHead> {
-        let current = self.rx
-            .wait_for(|state| state.position >= target || state.fault.is_some())
-            .await
-            .map_err(|_| replica_closed())?
-            .clone();
-        if let Some(fault) = current.fault {
-            return Err(fault);
-        }
-        Ok(current)
+    /// Whether a read that must see `min_cut` may read this head: it has applied a cut at or above `min_cut`.
+    pub fn admits(&self, min_cut: u64) -> bool {
+        self.head.is_some() && self.cut_position() >= min_cut
     }
 }
 
 enum ReplicaCommand {
-    CatchUpHead(oneshot::Sender<Result<HeadState>>),
-    CatchUpTo {
-        end: Lsn,
-        reply: oneshot::Sender<Result<HeadState>>,
-    },
-    CatchUpProgress(oneshot::Sender<Result<(Basis, u64)>>),
-    Promote(oneshot::Sender<Result<Follower>>),
+    Progress(oneshot::Sender<Result<(Basis, u64)>>),
+    Promote(oneshot::Sender<Follower>),
 }
 
-/// Active Object driving a single database's passive [`Follower`].
-pub struct Replica {
+/// Active Object driving a single database's passive [`Follower`] over its log.
+struct Replica {
     follower: Follower,
-    erasure: Option<(Arc<ErasureReader>, u64)>,
+    erasure: (Arc<ErasureReader>, u64),
+    monotonic: Arc<dyn Monotonic>,
     applied: watch::Sender<AppliedHead>,
+    positions: watch::Sender<u64>,
     commands: mpsc::Receiver<ReplicaCommand>,
+    ended: bool,
 }
 
 impl Replica {
-    fn snapshot(&self) -> AppliedHead {
-        AppliedHead::of(&self.follower, self.erasure.as_ref())
+    fn publish(&self) {
+        let snapshot = AppliedHead::of(&self.follower, &self.erasure, self.ended);
+        let applied = snapshot.position.0;
+        self.positions.send_if_modified(|position| {
+            let moved = *position != applied;
+            *position = applied;
+            moved
+        });
+        let _ = self.applied.send_replace(snapshot);
     }
 
+    /// Follows the log until every handle is gone or the replica is promoted: each turn waits for a record past the
+    /// applied position (or a command), folds the log to its head and publishes the result. A transient failure keeps
+    /// the safe prefix and pauses before the next read; a regression latches and stops the following, never the
+    /// commands.
     async fn run(mut self) {
-        while let Some(command) = self.commands.recv().await {
-            match command {
-                ReplicaCommand::CatchUpHead(reply) => {
-                    let result = self.follower.catch_up_head().await.map(|_| ());
-                    let snapshot = self.snapshot();
-                    let head = result.and_then(|()| snapshot.head.clone().ok_or_else(replica_closed));
-                    let _ = self.applied.send_replace(snapshot);
-                    let _ = reply.send(head);
+        let mut retry_at: Option<Tick> = None;
+        loop {
+            let monotonic = Arc::clone(&self.monotonic);
+            let following = self.follower.regressed().is_none() && !self.ended;
+            let log = self.follower.db_log().clone();
+            let applied = self.follower.position();
+            let next_record = async move {
+                if let Some(at) = retry_at {
+                    monotonic.sleep_until(at).await;
                 }
-                ReplicaCommand::CatchUpTo { end, reply } => {
-                    let result = self.follower.catch_up_to(end).await.map(|_| ());
-                    let snapshot = self.snapshot();
-                    let head = result.and_then(|()| snapshot.head.clone().ok_or_else(replica_closed));
-                    let _ = self.applied.send_replace(snapshot);
-                    let _ = reply.send(head);
-                }
-                ReplicaCommand::CatchUpProgress(reply) => {
-                    let result = async {
-                        match self.follower.catch_up_head().await.map(|_| ()) {
-                            Err(error) if error.code == "rtdb/writer-fenced" && self.follower.committed().is_some() => {}
-                            other => { other?; }
+                let until = monotonic.now().saturating_add(LOG_POLL);
+                log.wait_after(applied, until.into_tokio()).await
+            };
+            tokio::select! {
+                biased;
+                command = self.commands.recv() => match command {
+                    None => return,
+                    Some(ReplicaCommand::Promote(reply)) => {
+                        let _ = reply.send(self.follower);
+                        return;
+                    }
+                    Some(ReplicaCommand::Progress(reply)) => {
+                        let result = self.progress().await;
+                        self.publish();
+                        let _ = reply.send(result);
+                    }
+                },
+                waited = next_record, if following => {
+                    retry_at = None;
+                    let caught_up = match waited {
+                        Ok(()) => self.follower.catch_up_head().await.map(drop),
+                        Err(error) => Err(error),
+                    };
+                    match caught_up {
+                        Err(error) if error.code == rtdb_log::errors::WRITER_FENCED.name => self.ended = true,
+                        Err(error) if self.follower.regressed().is_none() => {
+                            tracing::debug!(code = %error.code, "The replica could not read its log; it reads again shortly");
+                            retry_at = Some(self.monotonic.now().saturating_add(RETRY_AFTER));
                         }
-                        let committed = self.follower.committed().ok_or_else(replica_closed)?;
-                        let cut = committed.transactions.head().cut();
-                        let pos = committed.stream.version(committed.head)?.0;
-                        Ok((cut.basis, pos))
-                    }.await;
-                    let _ = self.applied.send_replace(self.snapshot());
-                    let _ = reply.send(result);
-                }
-                ReplicaCommand::Promote(reply) => {
-                    let _ = reply.send(Ok(self.follower));
-                    return;
+                        _ => {}
+                    }
+                    self.publish();
                 }
             }
         }
     }
+
+    /// Catches up to the log head now and answers the writer head's basis and stream version. A fenced log still
+    /// answers the prefix the follower holds: a successor's records are not this follower's to wait for.
+    async fn progress(&mut self) -> Result<(Basis, u64)> {
+        match self.follower.catch_up_head().await.map(drop) {
+            Err(error) if error.code == rtdb_log::errors::WRITER_FENCED.name && self.follower.committed().is_some() => {}
+            other => other?,
+        }
+        let committed = self.follower.committed().ok_or_else(replica_closed)?;
+        let cut = committed.transactions.head().cut();
+        let position = committed.stream.version(committed.head)?.0;
+        Ok((cut.basis, position))
+    }
 }
 
-/// Passive handle to a running [`Replica`] Active Object.
+/// Passive handle to a running replica Active Object; the replica ends when its last handle drops.
 #[derive(Clone)]
 pub struct ReplicaHandle {
     commands: mpsc::Sender<ReplicaCommand>,
     applied: watch::Receiver<AppliedHead>,
+    positions: watch::Receiver<u64>,
+    db_log: SegmentLog,
+    monotonic: Arc<dyn Monotonic>,
     _task: Arc<AbortOnDropHandle<()>>,
 }
 
 impl ReplicaHandle {
-    /// Spawns a [`Replica`] Active Object owning `follower`.
-    pub fn spawn(follower: Follower) -> Self {
-        Self::spawn_inner(follower, None)
-    }
-
-    /// Spawns a [`Replica`] Active Object owning `follower` and applying lineage erasure masking to published heads.
-    pub fn spawn_masked(follower: Follower, erasure_reader: Arc<ErasureReader>, erase_ledger_bytes: u64) -> Self {
-        Self::spawn_inner(follower, Some((erasure_reader, erase_ledger_bytes)))
-    }
-
-    fn spawn_inner(follower: Follower, erasure: Option<(Arc<ErasureReader>, u64)>) -> Self {
-        let initial = AppliedHead::of(&follower, erasure.as_ref());
+    /// Spawns a replica Active Object owning the seed's follower, masking every head it publishes with the
+    /// database's erase ledgers, and starts it following the log.
+    pub fn spawn(seed: FollowerSeed, monotonic: Arc<dyn Monotonic>) -> Self {
+        let FollowerSeed { follower, erasure_reader, erase_ledger_bytes } = seed;
+        let erasure = (erasure_reader, erase_ledger_bytes);
+        let ended = follower.db_log().seat().is_none();
+        let initial = AppliedHead::of(&follower, &erasure, ended);
+        let db_log = follower.db_log().clone();
+        let (positions_tx, positions_rx) = watch::channel(initial.position.0);
         let (applied_tx, applied_rx) = watch::channel(initial);
         let (commands_tx, commands_rx) = mpsc::channel(REPLICA_CAPACITY);
         let replica = Replica {
             follower,
             erasure,
+            monotonic: Arc::clone(&monotonic),
             applied: applied_tx,
+            positions: positions_tx,
             commands: commands_rx,
+            ended,
         };
         let task = tokio::spawn(replica.run());
         Self {
             commands: commands_tx,
             applied: applied_rx,
+            positions: positions_rx,
+            db_log,
+            monotonic,
             _task: Arc::new(AbortOnDropHandle::new(task)),
         }
     }
@@ -192,32 +223,50 @@ impl ReplicaHandle {
         self.applied.borrow().clone()
     }
 
-    /// Creates a [`ReplicaWatch`] monitor for readers waiting on applied positions.
-    pub fn watch(&self) -> ReplicaWatch {
-        let mut rx = self.applied.clone();
-        let _ = rx.borrow_and_update();
-        ReplicaWatch { rx }
+    /// The replica's applied head now, refused with its sticky fault once it latched one.
+    pub fn head(&self) -> Result<HeadState> {
+        let applied = self.applied();
+        if let Some(fault) = applied.fault {
+            return Err(fault);
+        }
+        applied.head.ok_or_else(replica_unloaded)
     }
 
-    /// Asks the replica to catch up to the current log head and returns the new [`HeadState`].
-    pub async fn catch_up_head(&self) -> Result<HeadState> {
-        let (tx, rx) = oneshot::channel();
-        self.commands.send(ReplicaCommand::CatchUpHead(tx)).await.map_err(|_| replica_closed())?;
-        rx.await.map_err(|_| replica_closed())?
+    /// The applied head a read that must see `min_cut` reads: the replica's head once it has applied `min_cut`,
+    /// waiting for it until `until`. Refused `rtdb/basis-ahead` when the replica has not applied `min_cut` by then, at
+    /// once when it ended below `min_cut`, and with the replica's sticky fault once it latched one; never a head below
+    /// `min_cut`.
+    pub async fn admitted(&self, min_cut: u64, until: Tick) -> Result<HeadState> {
+        let mut applied = self.applied.clone();
+        let reached = async move {
+            applied.wait_for(|state| state.fault.is_some() || state.ended || state.admits(min_cut)).await
+                .map(|state| state.clone()).map_err(|_| replica_closed())
+        };
+        let state = tokio::select! {
+            state = reached => state?,
+            () = self.monotonic.sleep_until(until) => self.applied(),
+        };
+        if let Some(fault) = state.fault {
+            return Err(fault);
+        }
+        if !state.admits(min_cut) {
+            return Err(behind(min_cut, state.cut_position()));
+        }
+        state.head.ok_or_else(replica_unloaded)
     }
 
-    /// Asks the replica to catch up through `end` and returns the new [`HeadState`].
-    pub async fn catch_up_to(&self, end: Lsn) -> Result<HeadState> {
-        let (tx, rx) = oneshot::channel();
-        self.commands.send(ReplicaCommand::CatchUpTo { end, reply: tx }).await.map_err(|_| replica_closed())?;
-        rx.await.map_err(|_| replica_closed())?
+    /// Wakes a waiter when the replica applies a position it has not marked seen, or once the log holds a record past
+    /// the applied position: the change feed's wait over a followed database.
+    pub fn watch_applied(&self) -> AppliedWatch {
+        let mut positions = self.positions.clone();
+        let _ = positions.borrow_and_update();
+        self.db_log.watch_applied(positions)
     }
 
-    /// Catches up the replica to the current log head, updates its published [`AppliedHead`],
-    /// and returns the resulting writer head basis and stream version.
-    pub async fn catch_up_progress(&self) -> Result<(Basis, u64)> {
+    /// Asks the replica to catch up to the log head now, and answers the writer head's basis and stream version.
+    pub async fn progress(&self) -> Result<(Basis, u64)> {
         let (tx, rx) = oneshot::channel();
-        self.commands.send(ReplicaCommand::CatchUpProgress(tx)).await.map_err(|_| replica_closed())?;
+        self.commands.send(ReplicaCommand::Progress(tx)).await.map_err(|_| replica_closed())?;
         rx.await.map_err(|_| replica_closed())?
     }
 
@@ -225,7 +274,7 @@ impl ReplicaHandle {
     pub async fn promote(self) -> Result<Follower> {
         let (tx, rx) = oneshot::channel();
         self.commands.send(ReplicaCommand::Promote(tx)).await.map_err(|_| replica_closed())?;
-        rx.await.map_err(|_| replica_closed())?
+        rx.await.map_err(|_| replica_closed())
     }
 }
 
@@ -233,62 +282,15 @@ fn replica_closed() -> Anomaly {
     Anomaly::from_code(crate::errors::REPLICA_CLOSED, "The replica task ended")
 }
 
-#[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-    use std::time::Duration;
-
-    use rtdb_budget::memory::MemoryBudget;
-    use rtdb_fold_persisted::{
-        catalog::{NoSuccessors, PageCache, Successors, roots::{Catalogs, FollowedSuccessors, ForkBatchTime}},
-        history::DbHead, meta::HeadLimits,
-    };
-    use rtdb_log::segment_log::SegmentLog;
-    use rtdb_unit_store::cache::BufferPool;
-    use rtdb_value::timestamp::Timestamp;
-    use uuid::Uuid;
-
-    use super::*;
-
-    struct NoneFollowed;
-    impl FollowedSuccessors for NoneFollowed {
-        fn of(&self, _: &DbHead) -> Arc<dyn Successors> { Arc::new(NoSuccessors) }
-    }
-
-    struct BatchTimes;
-    #[async_trait::async_trait]
-    impl ForkBatchTime for BatchTimes {
-        async fn batch_at(&self, head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<u64> {
-            rtdb_fold_persisted::persisted::batch_at(head, storage, time).await
-        }
-    }
-
-    fn empty_follower() -> Follower {
-        let memory = MemoryBudget::new(1 << 24);
-        let catalogs = Catalogs {
-            batch_times: Arc::new(BatchTimes),
-            monotonic: rtdb_effects::system::monotonic(),
-            store: rtdb_unit_store::memory::writer(),
-            cache: PageCache::new(memory.scope_with_limit(1 << 20)),
-            memory,
-            fold_meta_limits: HeadLimits::default(),
-            lineage_keys: rtdb_keys::memory::lineage_keys(),
-            successors: Arc::new(NoneFollowed),
-        };
-        Follower::new(SegmentLog::new(Uuid::from_u128(9)), catalogs, Duration::from_secs(60))
-    }
-
-    #[tokio::test]
-    async fn promote_ends_the_replica_and_returns_the_follower_by_value() {
-        let handle = ReplicaHandle::spawn(empty_follower());
-        let sibling = handle.clone();
-        assert_eq!(handle.applied().position, Lsn(0));
-        assert!(handle.applied().head.is_none());
-
-        let follower = handle.promote().await.unwrap();
-        assert_eq!(follower.position(), Lsn(0));
-
-        let err = sibling.catch_up_head().await.unwrap_err();
-        assert_eq!(err.code, "rtdb/replica-closed");
-    }
+fn replica_unloaded() -> Anomaly {
+    Anomaly::from_code(rtdb_writer::errors::FOLLOWER_UNAVAILABLE, "The follower has not loaded its database yet")
 }
+
+fn behind(min_cut: u64, applied: u64) -> Anomaly {
+    Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_AHEAD, "The follower has not applied the cut the read must see")
+        .with_context("min-cut", min_cut.into())
+        .with_context("applied", applied.into())
+}
+
+#[cfg(test)]
+mod tests;

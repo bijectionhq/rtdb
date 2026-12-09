@@ -38,7 +38,7 @@ impl ReaderScope {
     }
 }
 
-/// Opens an adapter reader of `db_id` at its current head, with the scope check its reads run.
+/// Follows `db_id` for adapter reads from its current head, with the scope check its reads run.
 pub async fn open_adapter_reader(
     seats: &Arc<Seats>, databases: &dyn WriterDatabases, db_id: rtdb_value::coord::DatabaseId,
 ) -> Result<DatabaseHandle> {
@@ -51,7 +51,7 @@ pub async fn open_adapter_reader(
     let opener = databases.opener();
     let buffers = opener.buffers();
     let database = opener.reader_at_head(log, head, buffers.object_store().as_ref(), None).await?;
-    Ok(DatabaseHandle::open_with_reader(database, Some(ReaderScope { seats: Arc::clone(seats), db })))
+    DatabaseHandle::followed(database, Some(ReaderScope { seats: Arc::clone(seats), db })).await
 }
 
 impl DatabaseHandle {

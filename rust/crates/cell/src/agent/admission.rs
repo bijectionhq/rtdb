@@ -116,6 +116,9 @@ pub struct AdmissionOptions {
     /// The most databases this node writes ([`max_open_for`] of the node's memory by default). Past it an activation
     /// refuses `AwakeState`, and idle parking frees slots.
     pub max_open: usize,
+    /// The most databases this node follows to serve pool reads of databases it does not write ([`max_open_for`] of
+    /// the node's memory by default). Past it the least recently read is no longer followed.
+    pub max_followed: usize,
     pub max_writes_in_flight: Option<usize>,
     /// The memory one more open database needs free: [`AWAKE_IDLE_FOOTPRINT`] by default.
     pub memory_per_open: u64,
@@ -161,6 +164,7 @@ impl AdmissionOptions {
             max_activations,
             failover_share: 0.2,
             max_open: max_open_for(memory_bytes, AWAKE_IDLE_FOOTPRINT),
+            max_followed: max_open_for(memory_bytes, AWAKE_IDLE_FOOTPRINT),
             max_writes_in_flight: None,
             memory_per_open: AWAKE_IDLE_FOOTPRINT,
             geneses_per_second: slots_for(memory_bytes, AWAKE_IDLE_FOOTPRINT) as f64,

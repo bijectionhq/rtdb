@@ -9,14 +9,16 @@ use std::collections::BTreeMap;
 use futures::StreamExt;
 use std::fmt::Debug;
 use std::sync::Arc;
+use std::time::Duration;
 
 use rtdb_cell_api::adapter::{TypedChangeSource, TypedChangesRead, project_typed_changes, sealed_exactly};
 use rtdb_cell_api::protocol::{
-    ChangeFeedPort, DataSubmitError, DatabaseId, EraseStatus, FeedHoldRequest, FeedRead, Outcome, ReadStream,
+    ChangeFeedPort, DataSubmitError, verbs, DatabaseId, EraseStatus, FeedHoldRequest, FeedRead, Outcome, ReadStream,
     RowChangeResponse, SubmitResult, WriterBinding, anomaly_refusal, lower_data_submit,
     proto::{self, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
     receipt_submit, typed_rows, typed_wire,
 };
+use rtdb_cell::database_handle::MinCut;
 use rtdb_value::coord::WriterEpoch;
 use sha2::{Digest, Sha256};
 use rtdb_auth::{Coverage, Principal, Right};
@@ -57,7 +59,8 @@ pub enum WriterTarget {
 pub(crate) enum Reading {
     /// This node's catalog attachment, which each delivered reply re-checks.
     Catalog(Arc<Database>),
-    /// Through pool ingress, a reader of a database another node may write; it serves no change feed.
+    /// Through pool ingress, the followed database a node reads when another node may write it: its reads capture the
+    /// follower's applied head.
     Reader(Arc<Attachment>),
 }
 
@@ -248,9 +251,15 @@ impl ReadCall {
             Some(proto::SealKind::Covering) => AdapterReadEvidence::Digest,
             None => AdapterReadEvidence::None,
         };
-        let (read, view) = self.attachment()
-            .adapter_read(queries, request.at, read_evidence, &self.cancellation).await
-            .map_err(|error| read_cut_refusal(database, request.at, &error))?;
+        let read = match request.min_cut {
+            Some(position) => {
+                let wait = Duration::from_millis(u64::from(request.wait_millis)).min(verbs::MAX_READ_WAIT);
+                let min_cut = MinCut { position, until: self.monotonic.now().saturating_add(wait) };
+                self.attachment().adapter_read_at_least(queries, min_cut, read_evidence, &self.cancellation).await
+            }
+            None => self.attachment().adapter_read(queries, request.at, read_evidence, &self.cancellation).await,
+        };
+        let (read, view) = read.map_err(|error| read_cut_refusal(database, request.at, &error))?;
         let position = read.cut.basis.position();
         let cut = proto::Cut {
             database_id: database.to_wire(),
@@ -980,6 +989,30 @@ mod tests {
                 assert!(matches!(&polled, Err(reason) if fenced_by(reason, successor_epoch)), "{:?}", polled.err());
                 drop(successor);
             });
+        }
+
+        /// A pool read of a database another node writes is served from its follower at an admitted cut at or above
+        /// the min cut it must see; a min cut the follower has not applied is refused, never answered below it.
+        #[tokio::test]
+        async fn a_followed_read_answers_at_its_min_cut_and_refuses_a_cut_its_follower_has_not_applied() {
+            let registers = Registers::in_memory();
+            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, _) = writer(&cell, &registers).await;
+            define(&writer).await;
+            let defined = writer.handle().current_head().await.unwrap().cut().basis.position();
+            let followed = rtdb_cell::database_handle::DatabaseHandle::follow(cell.reader(DATABASE).await).await.unwrap();
+            let follower = Arc::new(Attachment::new(followed, Arc::clone(&cell.memory)));
+            let reading = Arc::new(call(None).await.bind(Reading::Reader(follower), Right::Read).unwrap());
+
+            let at_least = ReadRequest { min_cut: Some(defined), wait_millis: 10_000, ..typed_read() };
+            let mut chunks = Arc::clone(&reading).checked_read(at_least).await.unwrap().chunks;
+            let page = chunks.next().await.expect("the follower answers").unwrap();
+            let answered = page.cut.unwrap().position;
+            assert!(answered >= defined, "answered at {answered}, below the min cut {defined}");
+
+            let ahead = ReadRequest { min_cut: Some(answered + 1), wait_millis: 0, ..typed_read() };
+            let refused = Arc::clone(&reading).checked_read(ahead).await.err();
+            assert!(matches!(refused, Some(Reason::Unavailable(_))), "a follower behind the min cut refuses, to be retried");
         }
 
         #[tokio::test]

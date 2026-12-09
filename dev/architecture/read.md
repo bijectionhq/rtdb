@@ -29,3 +29,13 @@ After a registration or an applied advance the feed reads each interested table'
 A `SealedChanges` read builds the same index from its 1 to 64 interests.
 `erase_status` answers whether the erase a typed submit recorded is purged: once the database's erase job covered its position, and otherwise pending with its legal deadline.
 Under SHARD-v1, multi-shard reads open only at one complete version and verify each shard reader's current epoch.
+
+## Followed reads
+
+A pool read of a database the serving process does not write is served from a followed handle: a read-only seat and the `rtdb-cell::replica` `Replica` Active Object that owns its `rtdb-tx` `Follower`.
+The replica waits on the database's log for a record past the position it applied, folds the log through the one replay fold, and publishes an `AppliedHead` Monitor with the database's erase masks applied; no reader drives it.
+A read names the least cut it must see (`ReadRequest.min_cut`) and is answered at the follower's admitted cut, its applied head once that head is at or above the min cut, waiting at most the read's `wait_millis` (30 s at most), and never below it; a follower still behind refuses `rtdb/basis-ahead`, answered `Unavailable`, to be retried.
+The follower folds the same head a writer does, visibility history included, so it serves every database.
+`rtdb-cell::followers::Followers` (Monitor Object) holds a process's followed databases, one replica per database shared by its readers, at most `AdmissionOptions::max_followed`, dropping the least recently read first.
+A replica follows the one writer segment it opened on: once a successor fences that segment, or when it opened on a parked database, it ends, and the next read follows the database afresh from its current head.
+

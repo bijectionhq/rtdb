@@ -1437,7 +1437,6 @@
    "rtdb/flush-chain",
    "rtdb/flush-unsettled",
    "rtdb/fold-meta-full",
-   "rtdb/follower-plain",
    "rtdb/follower-progress-unavailable",
    "rtdb/follower-source",
    "rtdb/follower-unavailable",
@@ -2798,10 +2797,12 @@
    "rtdb.data.v1.ReadRequest.at=2",
    "rtdb.data.v1.ReadRequest.database=10",
    "rtdb.data.v1.ReadRequest.database_id=1",
+   "rtdb.data.v1.ReadRequest.min_cut=12",
    "rtdb.data.v1.ReadRequest.preparation_estimate=8",
    "rtdb.data.v1.ReadRequest.queries=3",
    "rtdb.data.v1.ReadRequest.require_cut_evidence=6",
    "rtdb.data.v1.ReadRequest.seal_evidence=9",
+   "rtdb.data.v1.ReadRequest.wait_millis=13",
    "rtdb.data.v1.ReadRequest.writer_epoch=11",
    "rtdb.data.v1.Refusal.AssertFailed.guard_index=1",
    "rtdb.data.v1.Refusal.BackupErased.erase_at=1",
@@ -10028,6 +10029,12 @@
     "serde.variant DueKind::retry_expiry"
    ],
    "reason": "sc-due (audit 7 S8): DueKind::retry_expiry had no armer since lifecycle receipts replaced retries; DueKind::source is the per-database source-sampling due entry that replaces the pool-wide source-watch poll"
+  },
+  {
+   "names": [
+    "error.code rtdb/follower-plain"
+   ],
+   "reason": "rtdb/follower-plain gone: a follower folds visibility history and serves every database"
   }
  ]
 }

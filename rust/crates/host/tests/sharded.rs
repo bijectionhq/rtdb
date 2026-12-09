@@ -134,10 +134,10 @@ async fn a_full_query_at_two_shards_through_the_session() {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         let (follower, assigned, view) = loop {
             let follower = Arc::new(Attachment::new(
-                rtdb_cell::database_handle::DatabaseHandle::open(placed.cell.reader(placed.database_id("xtdb")).await),
+                rtdb_cell::database_handle::DatabaseHandle::follow(placed.cell.reader(placed.database_id("xtdb")).await).await.unwrap(),
                 Arc::clone(&placed.cell.memory),
             ));
-            let assigned = follower.assign_follower().await.unwrap();
+            let assigned = follower.follower().unwrap();
             match assigned.query(ReadSelector::at_least(fresh), node.now(), false, &cancellation).await {
                 Ok((view, _)) => break (follower, assigned, view),
                 Err(error) if error.code == "rtdb.shard/incomplete" && tokio::time::Instant::now() < deadline => {
@@ -200,10 +200,10 @@ async fn an_idle_database_s_head_is_its_last_write_and_a_follower_at_least_it_re
         reads.mark(rtdb_value::coord::Version(head.position())).await.unwrap();
 
         let follower = Arc::new(Attachment::new(
-            rtdb_cell::database_handle::DatabaseHandle::open(placed.cell.reader(placed.database_id("xtdb")).await),
+            rtdb_cell::database_handle::DatabaseHandle::follow(placed.cell.reader(placed.database_id("xtdb")).await).await.unwrap(),
             Arc::clone(&placed.cell.memory),
         ));
-        let assigned = follower.assign_follower().await.unwrap();
+        let assigned = follower.follower().unwrap();
         let (view, _) = tokio::time::timeout(
             Duration::from_secs(5),
             assigned.query(ReadSelector::at_least(head), node.now(), false, &cancellation),

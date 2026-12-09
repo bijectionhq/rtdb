@@ -19,6 +19,7 @@ pub mod visibility;
 mod adapter;
 pub use adapter::open_adapter_reader;
 mod read;
+pub use read::MinCut;
 #[cfg(test)]
 mod read_residency_tests;
 mod view_cache;
@@ -62,8 +63,16 @@ pub struct DatabaseHandle {
     jobs: std::sync::Mutex<Option<CancellationToken>>,
     source: std::sync::Mutex<Option<RunningSource>>,
     writes: Arc<WriterHandle>,
-    replica: std::sync::Mutex<Option<(std::sync::Weak<()>, crate::replica::ReplicaHandle)>>,
     reader: Option<adapter::ReaderScope>,
+    /// The replica this handle reads from when it follows the database rather than writing it.
+    follower: Option<Followed>,
+}
+
+/// A followed database: the replica its reads capture from, and the assignment that holds the read-only seat it was
+/// opened from as that replica's follower, so the seat is never promoted under it.
+struct Followed {
+    owner: Arc<()>,
+    replica: crate::replica::ReplicaHandle,
 }
 
 /// What an attachment's database reports to the node's health checks.
@@ -79,10 +88,23 @@ pub enum AttachmentHealth {
 
 impl DatabaseHandle {
     pub fn open(writes: WriterHandle) -> Self {
-        Self::open_with_reader(writes, None)
+        Self::assembled(writes, None, None)
     }
 
-    fn open_with_reader(writes: WriterHandle, reader: Option<adapter::ReaderScope>) -> Self {
+    /// Follows the database `writes` reads from a read-only seat: a replica it owns folds the database's log as the
+    /// log grows, and every read of the handle captures the replica's applied head.
+    pub async fn follow(writes: WriterHandle) -> Result<Self> {
+        Self::followed(writes, None).await
+    }
+
+    async fn followed(writes: WriterHandle, reader: Option<adapter::ReaderScope>) -> Result<Self> {
+        let owner = Arc::new(());
+        let seed = writes.assign_follower(&owner).await?;
+        let replica = crate::replica::ReplicaHandle::spawn(seed, writes.monotonic());
+        Ok(Self::assembled(writes, reader, Some(Followed { owner, replica })))
+    }
+
+    fn assembled(writes: WriterHandle, reader: Option<adapter::ReaderScope>, follower: Option<Followed>) -> Self {
         let database_id = writes.database_id();
         let monotonic = writes.monotonic();
         let wall = writes.wall();
@@ -92,8 +114,7 @@ impl DatabaseHandle {
         let exact_mirror = writes.exact_mirror();
         let writes = Arc::new(writes);
         Self {
-            writes, database_id, tokens, features, buffers, monotonic, wall, exact_mirror, reader,
-            replica: Default::default(),
+            writes, database_id, tokens, features, buffers, monotonic, wall, exact_mirror, reader, follower,
             jobs: Default::default(), source: Default::default(),
             heads: FreshViewCoalescer::default(), quorum_head: FreshViewCoalescer::default(),
         }
@@ -129,8 +150,12 @@ impl DatabaseHandle {
         Ok(self.writes.flush().await?.is_some())
     }
 
-    /// The writer's log-confirmed head, or the database's uncapped replay head while following.
+    /// The writer's log-confirmed head, a followed database's replica's applied head, or a read-only seat's
+    /// uncapped replay head.
     pub async fn current_head(&self) -> Result<CapturedHead> {
+        if let Some(followed) = &self.follower {
+            return followed.replica.head().map(CapturedHead::from);
+        }
         match self.writes.confirmed_head().await {
             Err(error) if error.is(&Kind::Route(RouteRefusal::NoWriter)) => {
                 self.writes.replayed_head().await.map(CapturedHead::from)
@@ -184,8 +209,12 @@ impl DatabaseHandle {
         }
     }
 
+    /// Wakes a waiter as the writer applies, or as a followed database's replica applies, a new log position.
     pub async fn watch_applied(&self) -> AppliedProgress {
-        AppliedProgress::watch(self.writes.watch_applied())
+        match &self.follower {
+            Some(followed) => AppliedProgress::watch(followed.replica.watch_applied()),
+            None => AppliedProgress::watch(self.writes.watch_applied()),
+        }
     }
 
     pub fn retained_log_bytes(&self) -> u64 {

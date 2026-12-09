@@ -283,6 +283,8 @@ pub struct Residency {
     sources: Arc<dyn SourceRuntime>,
     attachments: Arc<dyn LocalAttachments>,
     holdings: Mutex<Tenancies>,
+    /// The databases this node follows to serve pool reads of databases it does not write.
+    followers: crate::followers::Followers,
     rescheduled: Notify,
     admission: Admission,
     cover_failures: AtomicU64,
@@ -316,6 +318,7 @@ impl Residency {
         Self {
             me, monotonic, acts, seats, presence, standing, databases, jobs, sources, attachments,
             holdings: Default::default(),
+            followers: crate::followers::Followers::new(options.admission.max_followed),
             rescheduled: Notify::new(),
             admission,
             cover_failures: AtomicU64::new(0),
@@ -385,8 +388,10 @@ impl Residency {
         Ok(rtdb_log::feed_key::at_birth(&named.value.feed_key, db_id.uuid()))
     }
 
-    pub async fn adapter_reader(&self, db_id: DatabaseId) -> Result<DatabaseHandle> {
-        crate::database_handle::open_adapter_reader(&self.seats, self.databases.as_ref(), db_id).await
+    /// The followed handle a pool read of `db_id` is served from: one replica per database, shared by every read of
+    /// it here, which follows the database's log for as long as reads keep it among this node's followed databases.
+    pub async fn adapter_reader(&self, db_id: DatabaseId) -> Result<Arc<DatabaseHandle>> {
+        self.followers.follow(db_id, || crate::database_handle::open_adapter_reader(&self.seats, self.databases.as_ref(), db_id)).await
     }
 
     async fn tenant_access(&self, db: Db) -> Result<Option<crate::records::TenantAccess>> {

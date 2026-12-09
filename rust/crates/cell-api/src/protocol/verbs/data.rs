@@ -199,8 +199,8 @@ pub(crate) fn read(request: &proto::ReadRequest) -> Result<(), Status> {
     match &request.database_id {
         Some(bytes) => database(bytes)?,
         None => require(
-            request.at.is_none(),
-            "exact adapter reads require a database id",
+            request.at.is_none() && request.min_cut.is_none(),
+            "exact and min-cut adapter reads require a database id",
         )?,
     }
     require_limit(
@@ -213,6 +213,10 @@ pub(crate) fn read(request: &proto::ReadRequest) -> Result<(), Status> {
         table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref()))?;
         require(query.shape.is_some(), "a query names its shape")?;
     }
+    require(
+        request.at.is_none() || request.min_cut.is_none(),
+        "a read names an exact position or a min cut, not both",
+    )?;
     require(
         request.at.is_some() || request.seal_evidence() == proto::SealKind::Covering || request.require_cut_evidence,
         "an exact adapter seal is asked for with the cut evidence",

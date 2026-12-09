@@ -1,7 +1,7 @@
 -- allium: 3
 -- Read subsystem: capture, basis, visibility (Snapshot, visible, names), continuations,
--- readiness verdicts, CandidatesNarrowResolution, Undone reads, typed-table reads and feed, SHARD-v1 cross-shard reads,
--- and the read surface (CapturedRead, QueryContinuation, QueryClaim).
+-- readiness verdicts, CandidatesNarrowResolution, Undone reads, typed-table reads and feed, followed reads at a min cut,
+-- SHARD-v1 cross-shard reads, and the read surface (CapturedRead, QueryContinuation, QueryClaim).
 -- Names no RTDB.Query item; RTDB.Query imports RTDB.Read.Snapshot, visible and names (X2'(d')).
 
 use "./history.allium" as history
@@ -219,6 +219,36 @@ entity TypedChangeFeed {
 
     invariant NoInterestReadsNothing {
         live_interests == 0 implies pages_read_with_no_interest == 0
+    }
+}
+
+entity FollowedRead {
+    -- One read of a database a process follows rather than writes: its replica folds the database's log as the log
+    -- grows, driven by no reader, and the read captures the replica's applied head.
+    -- A read names the least cut it must see (min_cut); it is answered at the follower's admitted cut, its applied
+    -- head once that head is at or above min_cut, and never below it.
+    -- A follower that has not applied min_cut within the read's bounded wait refuses BasisAhead, to be retried.
+    -- The follower folds the same head a writer does, visibility history included, so it serves every database.
+    -- A replica follows the one writer segment it opened on: once a successor fences that segment, or when it opened on
+    -- a parked database, it ends, and the next read follows the database afresh from its current head.
+    min_cut: Integer
+    applied_cut: Integer
+    answered_cut: Integer?
+    refused_basis_ahead: Boolean
+    has_visibility_history: Boolean
+    refused_for_visibility_history: Boolean
+
+    invariant NeverBelowTheMinCut {
+        answered_cut != null implies (answered_cut >= min_cut and answered_cut == applied_cut)
+    }
+
+    invariant BehindRefusesBasisAhead {
+        applied_cut < min_cut implies (answered_cut == null and refused_basis_ahead)
+    }
+
+    invariant EveryDatabaseFollowed {
+        -- A database's visibility history is part of the folded head, never a reason to refuse.
+        not refused_for_visibility_history
     }
 }
 

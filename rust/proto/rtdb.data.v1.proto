@@ -881,6 +881,12 @@ message ReadRequest {
   // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
   // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
   optional uint64 writer_epoch = 11;
+  // The least cut the read must see, which addresses the read to a node that has applied it. The read is answered at
+  // the serving node's admitted cut, at or above min_cut, and never below it: a pool read is served by the
+  // database's follower, which waits up to wait_millis (at most 30 s) to apply min_cut and otherwise refuses
+  // Unavailable, to be retried. Requires a database id; exclusive with at.
+  optional uint64 min_cut = 12;
+  uint32 wait_millis = 13;
 }
 
 
