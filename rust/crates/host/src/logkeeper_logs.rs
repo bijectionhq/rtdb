@@ -8,8 +8,9 @@ use rtdb_cell::{
     lifecycle::LifecycleLogs,
     log_registers::LogRegisters,
     pool_feed::{
-        KeeperAdvance, KeeperAdvanceSource, PoolFeed as CellPoolFeed, RangeCursor, RangeId,
-        RangePage, RangePageEnd, RangeRef, ReadRangeError, ReplayGap, ReplayOutcome, ReplaySpan,
+        AdvanceWait, KeeperAdvance, KeeperAdvanceSource, PoolFeed as CellPoolFeed, RangeCursor,
+        RangeId, RangePage, RangePageEnd, RangeRef, ReadRangeError, ReplayGap, ReplayOutcome,
+        ReplaySpan,
     },
 };
 use rtdb_fold_persisted::placed_roots::cold_root_time;
@@ -57,6 +58,11 @@ const KEEPER_HINTS_EVERY: Duration = Duration::from_secs(10);
 
 /// How long a root fetch waits on a read of a database's current head.
 const ROOT_HEAD_BOUND: Duration = Duration::from_secs(5);
+
+/// How often a caught-up advance wait asks the cursor's owner for its range's tail.
+/// The pinned Logkeeper answers `AdvancePosition` at once and does not yet park it until the tail
+/// moves, so the bounded wait is made of these owner-addressed tail reads.
+const ADVANCE_TAIL_EVERY: Duration = Duration::from_millis(200);
 
 impl LogkeeperLogs {
     /// Re-reads the leaves of this node's hash points in the cell's keeper hints for each pool log, its own pool's
@@ -203,10 +209,7 @@ impl PoolLogs for LogkeeperLogs {
 
 impl LogkeeperLogs {
     pub(crate) fn pool_feed(self: &Arc<Self>) -> Arc<CellPoolFeed> {
-        Arc::new(CellPoolFeed::new(
-            Arc::clone(self) as Arc<dyn KeeperAdvanceSource>,
-            Arc::new(tokio::sync::Notify::new()),
-        ))
+        Arc::new(CellPoolFeed::new(Arc::clone(self) as Arc<dyn KeeperAdvanceSource>))
     }
 
     pub(crate) fn lifecycle_logs(self: &Arc<Self>) -> LifecycleLogs {
@@ -274,6 +277,12 @@ fn decode_cursor_token(
         delivered.insert(point.source, point.sequence);
     }
     Ok((cursor, delivered))
+}
+
+/// Whether the owner's `tail` of a stream lies past `cursor`: a later sequence, or a new owner
+/// generation whose numbering the next read translates.
+fn tail_passes(tail: &OwnerCursor, cursor: &OwnerCursor) -> bool {
+    tail.generation != cursor.generation || tail.seq > cursor.seq
 }
 
 #[async_trait::async_trait]
@@ -524,6 +533,46 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                 },
             },
         }))
+    }
+
+    async fn await_advance(
+        &self,
+        cursor: &RangeCursor,
+        bound: Duration,
+    ) -> std::result::Result<AdvanceWait, ReadRangeError> {
+        let scope = Scope { cell: self.cell_id.clone(), pool: self.own.clone() };
+        let (owner_cursor, _) = decode_cursor_token(&scope, &cursor.range_id, &cursor.at)?;
+        let log = self.tier.log(&self.own).map_err(|_| ReadRangeError::Unavailable(Refusal::Unreachable))?;
+        let range = keeper_range(&cursor.range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
+            detail: "Invalid feed key interval".into(),
+        })?;
+        let routing = log
+            .advance_routes(&range, std::slice::from_ref(&owner_cursor.stream))
+            .await
+            .map_err(ReadRangeError::Unavailable)?;
+        // A stream that left the view, or an owner that left the stream, is handed off or repaired by the next read.
+        let Some(route) = routing.routes.into_iter().find(|r| r.stream == owner_cursor.stream) else {
+            return Ok(AdvanceWait::Advanced);
+        };
+        if !route.owners.contains(&owner_cursor.owner) {
+            return Ok(AdvanceWait::Advanced);
+        }
+        let owner = [owner_cursor.owner];
+        let deadline = tokio::time::Instant::now() + bound;
+        loop {
+            let tail = log
+                .advance_position(&route.stream, routing.view, &owner)
+                .await
+                .map_err(ReadRangeError::Unavailable)?;
+            if tail_passes(&tail, &owner_cursor) {
+                return Ok(AdvanceWait::Advanced);
+            }
+            let now = tokio::time::Instant::now();
+            if now >= deadline {
+                return Ok(AdvanceWait::Elapsed);
+            }
+            tokio::time::sleep_until(deadline.min(now + ADVANCE_TAIL_EVERY)).await;
+        }
     }
 }
 

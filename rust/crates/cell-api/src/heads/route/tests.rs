@@ -121,6 +121,15 @@ impl rtdb_cell::pool_feed::KeeperAdvanceSource for EmptyAdvanceSource {
             end: rtdb_cell::pool_feed::RangePageEnd::More { next_cursor: cursor.clone() },
         }))
     }
+
+    async fn await_advance(
+        &self,
+        _cursor: &rtdb_cell::pool_feed::RangeCursor,
+        bound: std::time::Duration,
+    ) -> std::result::Result<rtdb_cell::pool_feed::AdvanceWait, rtdb_cell::pool_feed::ReadRangeError> {
+        tokio::time::sleep(bound).await;
+        Ok(rtdb_cell::pool_feed::AdvanceWait::Elapsed)
+    }
 }
 
 fn evidence_record(bytes: &[u8]) -> Record {
@@ -205,7 +214,7 @@ async fn pool_feed_is_scoped_to_its_configured_pool() {
     let access = &fixture.heads.access;
     assert!(access.feed_verifier("pool").unwrap().is_some());
     assert!(access.feed_verifier("another").unwrap().is_none());
-    assert!(access.feed_signal("another").is_none());
+    assert!(access.pool_feed("another").is_none());
 }
 
 /// A pool's log over counting keepers and a counting head register, and the directory's registers beside it.
@@ -222,8 +231,6 @@ struct Fixture {
     heads: Arc<NodeHeads>,
     roots: Arc<WatchRoots>,
 }
-
-pub(super) fn fixture_heads() -> Arc<NodeHeads> { Fixture::new().heads }
 
 #[derive(Default)]
 struct WatchRoots(std::sync::Mutex<Vec<FetchedRoot>>);
@@ -264,7 +271,7 @@ impl Fixture {
             cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), root_fetch.unwrap_or_else(|| roots.clone()),
         ).unwrap());
         scoped_heads.bind_log(&log, Some(|_| Ok(None)));
-        let feed = Arc::new(rtdb_cell::pool_feed::PoolFeed::new(source, Arc::new(tokio::sync::Notify::new())));
+        let feed = Arc::new(rtdb_cell::pool_feed::PoolFeed::new(source));
         let logs: Arc<dyn PoolLogs> = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads: Arc::clone(&scoped_heads), verifier: memory.identities() });
         let heads = NodeHeads::new(HeadAccess::new(
             registers.clone(), Arc::clone(&logs), Some((Pool::new("pool"), Arc::clone(&feed))), Cell::new("cell"),
@@ -1154,6 +1161,11 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
                     },
                 },
             }))
+        }
+
+        async fn await_advance(&self, _cursor: &RangeCursor, bound: std::time::Duration) -> std::result::Result<rtdb_cell::pool_feed::AdvanceWait, ReadRangeError> {
+            tokio::time::sleep(bound).await;
+            Ok(rtdb_cell::pool_feed::AdvanceWait::Elapsed)
         }
     }
 
@@ -2561,6 +2573,15 @@ impl rtdb_cell::pool_feed::KeeperAdvanceSource for ScriptedRanges {
                 gap: ReplayGap { range: cursor.range_id.clone(), from: cursor.at.clone(), to: self.floor.to_be_bytes().to_vec() },
             },
         })
+    }
+
+    async fn await_advance(
+        &self,
+        _cursor: &rtdb_cell::pool_feed::RangeCursor,
+        bound: std::time::Duration,
+    ) -> std::result::Result<rtdb_cell::pool_feed::AdvanceWait, rtdb_cell::pool_feed::ReadRangeError> {
+        tokio::time::sleep(bound).await;
+        Ok(rtdb_cell::pool_feed::AdvanceWait::Elapsed)
     }
 }
 

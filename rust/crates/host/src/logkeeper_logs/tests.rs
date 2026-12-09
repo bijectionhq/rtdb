@@ -246,3 +246,18 @@ async fn pool_feed_refuses_a_roll_with_a_different_predecessor_roster() {
     assert!(matches!(verifier.links_head(Some(previous.value), None, &Head::hot(genesis), false),
         Err(IncompleteHistory)));
 }
+
+#[test]
+fn an_owner_tail_passes_a_cursor_only_past_its_sequence_or_in_a_new_generation() {
+    use logkeeper_contract::{AdvanceStream, FeedKeyRange, KeeperId, OwnerCursor, Scope};
+
+    let stream = AdvanceStream {
+        scope: Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() },
+        range: FeedKeyRange { start: logkeeper_contract::FeedKey::new(vec![0u8]).unwrap(), end: None },
+        birth: 1,
+    };
+    let at = |generation, seq| OwnerCursor { stream: stream.clone(), owner: KeeperId(7), generation, seq };
+    assert!(!tail_passes(&at(1, 4), &at(1, 4)), "a caught-up cursor waits");
+    assert!(tail_passes(&at(1, 5), &at(1, 4)));
+    assert!(tail_passes(&at(2, 0), &at(1, 4)));
+}

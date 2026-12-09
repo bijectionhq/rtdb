@@ -5,7 +5,10 @@
 //!
 //! Binding LKVIEW-v1 / C5 contract:
 //! - [`PoolFeed`] and [`FeedSubscription`] read keeper advances ONLY through the passive
-//!   [`KeeperAdvanceSource`] port (`lookup`, `read`, `replay`).
+//!   [`KeeperAdvanceSource`] port (`lookup`, `read`, `replay`, `await_advance`).
+//! - A caught-up subscriber waits on the keeper itself (Pass C T29): a bounded long-poll on the
+//!   owner-addressed advance read, which answers once a range's tail passes the cursor or the
+//!   bound elapses. No node-wide broker or local signal wakes a subscriber.
 //! - [`RangeCursor`] holds `{ range_id, at }` where `at` is Logkeeper's opaque position in that
 //!   range; RTDB never assumes sequence 0 and never synthesises a start cursor.
 //! - A range is closed for a client ONLY when a page ends with [`RangePageEnd::Successors`]; a
@@ -39,12 +42,14 @@ use rtdb_log::segment_continuity::{ContinuityRefusal, SegmentContinuation};
 use rtdb_log::writer_seal::{BatchEnd, VerifiedSeal};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
-use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 use crate::standing::{Service, Standing, TerminalDecision};
 
 const POSITION_TAG: &[u8] = b"rtdb/pool-feed-pos/v1\0";
+
+/// Bound of one caught-up advance wait: the keeper answers by then even when nothing advanced.
+pub const ADVANCE_WAIT: Duration = Duration::from_secs(30);
 
 /// Identity of one Logkeeper LKVIEW-v1 stream range: `(interval, birth_view)`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -443,9 +448,18 @@ pub enum ReadRangeError {
     Unavailable(Refusal),
 }
 
+/// Answer of a bounded [`KeeperAdvanceSource::await_advance`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdvanceWait {
+    /// The range's tail passed the cursor (or its owner left the range), so a read may find advances.
+    Advanced,
+    /// The bound elapsed with the range's tail still at the cursor.
+    Elapsed,
+}
+
 /// Passive keeper advance-stream port backing [`PoolFeed`] and [`FeedSubscription`] (LKVIEW-v1).
 ///
-/// [`PoolFeed`] and [`FeedSubscription`] use ONLY these three operations.
+/// [`PoolFeed`] and [`FeedSubscription`] use ONLY these four operations.
 #[async_trait]
 pub trait KeeperAdvanceSource: Send + Sync {
     /// Returns the intersecting ranges for `interval`, plus any predecessors still held.
@@ -464,6 +478,15 @@ pub trait KeeperAdvanceSource: Send + Sync {
         cursor: &RangeCursor,
         span: &ReplaySpan,
     ) -> std::result::Result<ReplayOutcome, ReadRangeError>;
+
+    /// Bounded long-poll on the owner-addressed advance read: answers [`AdvanceWait::Advanced`]
+    /// once the tail of `cursor`'s range at `cursor`'s owner passes `cursor`, or
+    /// [`AdvanceWait::Elapsed`] once `bound` elapses with nothing past it.
+    async fn await_advance(
+        &self,
+        cursor: &RangeCursor,
+        bound: Duration,
+    ) -> std::result::Result<AdvanceWait, ReadRangeError>;
 }
 
 fn decode_advances(
@@ -500,15 +523,35 @@ fn decode_advances(
 /// The single cell pool-feed reader (Pass C §1.8, §2, §3.3, §3.5, I05-19, I09-50).
 pub struct PoolFeed {
     source: Arc<dyn KeeperAdvanceSource>,
-    advance_signal: Arc<Notify>,
 }
 
 impl PoolFeed {
-    pub fn new(source: Arc<dyn KeeperAdvanceSource>, advance_signal: Arc<Notify>) -> Self {
-        Self { source, advance_signal }
+    pub fn new(source: Arc<dyn KeeperAdvanceSource>) -> Self {
+        Self { source }
     }
 
-    pub fn advance_signal(&self) -> &Arc<Notify> { &self.advance_signal }
+    /// Waits until any live range of `position` advances past its cursor at its owner, or `bound`
+    /// elapses. A position holding no live range has nothing to wait on, so it waits out `bound`
+    /// before the next read looks its ranges up again.
+    pub async fn await_advance(
+        &self,
+        position: &FeedPosition,
+        bound: Duration,
+    ) -> std::result::Result<AdvanceWait, FeedPollError> {
+        if position.cursors.is_empty() {
+            tokio::time::sleep(bound).await;
+            return Ok(AdvanceWait::Elapsed);
+        }
+        let waits = position.cursors.iter().map(|cursor| self.source.await_advance(cursor, bound));
+        let (waited, _, _) = futures::future::select_all(waits).await;
+        match waited {
+            Ok(waited) => Ok(waited),
+            // An expired cursor is repaired by the next read.
+            Err(ReadRangeError::CursorExpired { .. }) => Ok(AdvanceWait::Advanced),
+            Err(ReadRangeError::MalformedFrame { detail }) => Err(FeedPollError::MalformedFrame { detail }),
+            Err(ReadRangeError::Unavailable(refusal)) => Err(FeedPollError::Unavailable(refusal)),
+        }
+    }
 
     /// Looks up the initial [`FeedPosition`] covering `interval` from the keeper advance source.
     pub async fn lookup(
@@ -681,6 +724,8 @@ pub struct SubscriptionConfig {
     pub initial_backoff: Duration,
     pub max_backoff: Duration,
     pub page_limit: usize,
+    /// Bound of each caught-up [`PoolFeed::await_advance`].
+    pub advance_wait: Duration,
 }
 
 impl Default for SubscriptionConfig {
@@ -690,11 +735,12 @@ impl Default for SubscriptionConfig {
             initial_backoff: Duration::from_millis(50),
             max_backoff: Duration::from_secs(5),
             page_limit: 256,
+            advance_wait: ADVANCE_WAIT,
         }
     }
 }
 
-/// Per-subscriber Active Object selecting over the keeper advance signal, bounded backoff
+/// Per-subscriber Active Object selecting over the keeper's bounded advance wait, bounded backoff
 /// deadline, and cancellation, with inline lossless repair (Pass C §2, §3.3, §3.5).
 pub struct FeedSubscription {
     feed: Arc<PoolFeed>,
@@ -720,7 +766,9 @@ impl FeedSubscription {
     ///
     /// Inline lossless repair runs inside [`PoolFeed::read_page`]. When a continuous page carries
     /// changes (backlog still draining), the next page is polled immediately; once caught up (an
-    /// empty continuous page) or after a `Reset`, the loop awaits cancellation or `advance_signal`.
+    /// empty continuous page) or after a `Reset`, the loop awaits cancellation or the keeper's
+    /// bounded [`PoolFeed::await_advance`] on the page's position, then reads again. A failed wait
+    /// counts toward the same bounded backoff as a failed read.
     pub async fn run<F, Fut>(
         mut self,
         cancellation: CancellationToken,
@@ -735,22 +783,28 @@ impl FeedSubscription {
             if cancellation.is_cancelled() {
                 return FeedEnd::Cancelled;
             }
-            match self.feed.read_page(&self.interval, self.position.as_ref(), self.config.page_limit).await {
+            let step = match self.feed.read_page(&self.interval, self.position.as_ref(), self.config.page_limit).await {
                 Ok(page) => {
-                    consecutive_failures = 0;
                     let is_reset = matches!(page.continuity, Continuity::Reset { .. });
                     let empty_continuous = page.changes.is_empty() && !is_reset;
-                    self.position = Some(page.position.clone());
+                    let position = page.position.clone();
+                    self.position = Some(position.clone());
                     if !empty_continuous && !deliver(page).await {
                         return FeedEnd::Cancelled;
                     }
                     if empty_continuous || is_reset {
                         tokio::select! {
                             _ = cancellation.cancelled() => return FeedEnd::Cancelled,
-                            _ = self.feed.advance_signal().notified() => {}
+                            waited = self.feed.await_advance(&position, self.config.advance_wait) => waited.map(|_| ()),
                         }
+                    } else {
+                        Ok(())
                     }
                 }
+                Err(error) => Err(error),
+            };
+            match step {
+                Ok(()) => consecutive_failures = 0,
                 Err(FeedPollError::MalformedFrame { detail }) => {
                     return FeedEnd::MalformedFrame { detail };
                 }
@@ -1126,6 +1180,7 @@ mod tests {
         read_log: Mutex<Vec<(RangeId, u64)>>,
         replay_log: Mutex<Vec<(RangeId, u64, Option<u64>)>>,
         scripted_errors: Mutex<VecDeque<ReadRangeError>>,
+        appended: tokio::sync::Notify,
     }
 
     impl MockSource {
@@ -1136,7 +1191,21 @@ mod tests {
                 read_log: Mutex::new(Vec::new()),
                 replay_log: Mutex::new(Vec::new()),
                 scripted_errors: Mutex::new(VecDeque::new()),
+                appended: tokio::sync::Notify::new(),
             }
+        }
+
+        /// Appends `entry` to the tail of `range`, as a keeper accepting a later seal would.
+        fn append(&self, range: &RangeId, entry: KeeperAdvance) {
+            self.ranges.lock().get_mut(range).expect("scripted range").entries.push(entry);
+            self.appended.notify_waiters();
+        }
+
+        fn tail(&self, range: &RangeId) -> Option<u64> {
+            let ranges = self.ranges.lock();
+            let range = ranges.get(range)?;
+            let visible = range.visible_len.unwrap_or(range.entries.len()).min(range.entries.len());
+            Some(range.first_seq + visible as u64)
         }
     }
 
@@ -1197,6 +1266,119 @@ mod tests {
             }
             Ok(ReplayOutcome::Page(range.serve_from(&cur.range_id, seq, span.limit)))
         }
+
+        async fn await_advance(
+            &self,
+            cur: &RangeCursor,
+            bound: Duration,
+        ) -> std::result::Result<AdvanceWait, ReadRangeError> {
+            let deadline = tokio::time::Instant::now() + bound;
+            loop {
+                let appended = self.appended.notified();
+                tokio::pin!(appended);
+                appended.as_mut().enable();
+                let tail = self
+                    .tail(&cur.range_id)
+                    .ok_or(ReadRangeError::Unavailable(Refusal::NotFound))?;
+                if tail > cursor_seq(&cur.at) {
+                    return Ok(AdvanceWait::Advanced);
+                }
+                tokio::select! {
+                    _ = appended => {}
+                    _ = tokio::time::sleep_until(deadline) => return Ok(AdvanceWait::Elapsed),
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_caught_up_subscription_receives_a_later_append() {
+        let client_interval = interval(b"", None);
+        let p = range_id(b"", None, 1);
+        let mut map = BTreeMap::new();
+        map.insert(p.clone(), MockRange::new(1, vec![advance(b"\x10", 1, 1, 1)]));
+        let src = Arc::new(MockSource::new(vec![range_ref(&p, 1)], map));
+        let feed = Arc::new(PoolFeed::new(src.clone()));
+        let sub = FeedSubscription::new(
+            feed,
+            client_interval,
+            Some(FeedPosition::new(vec![cursor(&p, 1)])),
+            SubscriptionConfig { advance_wait: Duration::from_secs(3600), ..SubscriptionConfig::default() },
+        );
+        let cancel = CancellationToken::new();
+        let (pages, mut delivered) = tokio::sync::mpsc::unbounded_channel::<FeedPage>();
+        let run = tokio::spawn(sub.run(cancel.clone(), move |page| {
+            let sent = pages.send(page).is_ok();
+            async move { sent }
+        }));
+
+        let first = tokio::time::timeout(Duration::from_secs(5), delivered.recv()).await.unwrap().unwrap();
+        assert_eq!(first.changes.iter().map(|c| c.source_seq).collect::<Vec<_>>(), vec![1]);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(src.read_log.lock().len(), 3, "the backlog read drains to the tail, one caught-up read, then the subscription waits");
+
+        src.append(&p, advance(b"\x20", 2, 1, 2));
+        let second = tokio::time::timeout(Duration::from_secs(5), delivered.recv())
+            .await
+            .expect("the append wakes the caught-up subscription long before its wait's bound")
+            .unwrap();
+        assert_eq!(second.changes.iter().map(|c| c.source_seq).collect::<Vec<_>>(), vec![2]);
+        assert_eq!(second.continuity, Continuity::Continuous);
+
+        cancel.cancel();
+        assert_eq!(tokio::time::timeout(Duration::from_secs(5), run).await.unwrap().unwrap(), FeedEnd::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn cancellation_wins_over_a_caught_up_advance_wait() {
+        let client_interval = interval(b"", None);
+        let p = range_id(b"", None, 1);
+        let mut map = BTreeMap::new();
+        map.insert(p.clone(), MockRange::new(1, Vec::new()));
+        let src = Arc::new(MockSource::new(vec![range_ref(&p, 1)], map));
+        let feed = Arc::new(PoolFeed::new(src.clone()));
+        let sub = FeedSubscription::new(
+            feed,
+            client_interval,
+            Some(FeedPosition::new(vec![cursor(&p, 1)])),
+            SubscriptionConfig { advance_wait: Duration::from_secs(3600), ..SubscriptionConfig::default() },
+        );
+        let cancel = CancellationToken::new();
+        let run = tokio::spawn(sub.run(cancel.clone(), |_| async { true }));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(src.read_log.lock().len(), 1);
+        assert!(!run.is_finished());
+
+        cancel.cancel();
+        assert_eq!(tokio::time::timeout(Duration::from_secs(5), run).await.unwrap().unwrap(), FeedEnd::Cancelled);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_elapsed_advance_wait_reads_again_without_delivering_an_empty_page() {
+        let client_interval = interval(b"", None);
+        let p = range_id(b"", None, 1);
+        let mut map = BTreeMap::new();
+        map.insert(p.clone(), MockRange::new(1, Vec::new()));
+        let src = Arc::new(MockSource::new(vec![range_ref(&p, 1)], map));
+        let feed = Arc::new(PoolFeed::new(src.clone()));
+        let sub = FeedSubscription::new(
+            feed,
+            client_interval,
+            Some(FeedPosition::new(vec![cursor(&p, 1)])),
+            SubscriptionConfig { advance_wait: Duration::from_secs(1), ..SubscriptionConfig::default() },
+        );
+        let cancel = CancellationToken::new();
+        let delivered = Arc::new(Mutex::new(0usize));
+        let delivered_cb = Arc::clone(&delivered);
+        let run = tokio::spawn(sub.run(cancel.clone(), move |_| {
+            *delivered_cb.lock() += 1;
+            async { true }
+        }));
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        assert_eq!(src.read_log.lock().len(), 3, "one read, then one per elapsed bound");
+        assert_eq!(*delivered.lock(), 0);
+        cancel.cancel();
+        assert_eq!(run.await.unwrap(), FeedEnd::Cancelled);
     }
 
     #[test]
@@ -1290,7 +1472,7 @@ mod tests {
         map.insert(outside.clone(), o_range);
 
         let src = Arc::new(MockSource::new(vec![range_ref(&parent, 1)], map));
-        let feed = PoolFeed::new(src.clone(), Arc::new(Notify::new()));
+        let feed = PoolFeed::new(src.clone());
 
         // Page limit 6 drains parent mid-page (2 entries) and continues into left (2) and mid (1),
         // skipping `outside` because it does not intersect `client_interval`.
@@ -1336,7 +1518,7 @@ mod tests {
         map.insert(merged.clone(), rm);
 
         let src = Arc::new(MockSource::new(vec![range_ref(&p1, 1), range_ref(&p2, 1)], map));
-        let feed = PoolFeed::new(src.clone(), Arc::new(Notify::new()));
+        let feed = PoolFeed::new(src.clone());
 
         // First read: P1 drains completely, P2 delivers 1 entry and stays open (`More`).
         // `merged` MUST stay in `pending_merges` and MUST NOT be read yet.
@@ -1394,7 +1576,7 @@ mod tests {
         map.insert(s2.clone(), r_s2);
 
         let src = Arc::new(MockSource::new(vec![range_ref(&pred, 1)], map));
-        let feed = Arc::new(PoolFeed::new(src.clone(), Arc::new(Notify::new())));
+        let feed = Arc::new(PoolFeed::new(src.clone()));
         let initial = FeedPosition::new(vec![cursor(&pred, 2)]);
         let sub = FeedSubscription::new(
             feed,
@@ -1444,7 +1626,7 @@ mod tests {
         map.insert(pred.clone(), r_pred);
 
         let src = Arc::new(MockSource::new(vec![range_ref(&pred, 1)], map));
-        let feed = Arc::new(PoolFeed::new(src, Arc::new(Notify::new())));
+        let feed = Arc::new(PoolFeed::new(src));
         let stuck_cursor = cursor(&pred, 3);
         let sub = FeedSubscription::new(
             feed,
@@ -1540,7 +1722,7 @@ mod tests {
         map.insert(merged.clone(), r_merged);
 
         let src = Arc::new(MockSource::new(vec![range_ref(&root, 1)], map));
-        let feed = Arc::new(PoolFeed::new(src, Arc::new(Notify::new())));
+        let feed = Arc::new(PoolFeed::new(src));
         let sub = FeedSubscription::new(
             feed,
             client_interval,
@@ -1585,7 +1767,7 @@ mod tests {
         let src = Arc::new(MockSource::new(vec![range_ref(&p, 1)], map));
         src.scripted_errors.lock().push_back(ReadRangeError::Unavailable(Refusal::Unreachable));
         src.scripted_errors.lock().push_back(ReadRangeError::Unavailable(Refusal::Unreachable));
-        let feed = Arc::new(PoolFeed::new(src, Arc::new(Notify::new())));
+        let feed = Arc::new(PoolFeed::new(src));
         let sub = FeedSubscription::new(
             feed,
             client_interval.clone(),
@@ -1595,6 +1777,7 @@ mod tests {
                 initial_backoff: Duration::from_millis(1),
                 max_backoff: Duration::from_millis(2),
                 page_limit: 10,
+                advance_wait: ADVANCE_WAIT,
             },
         );
         assert_eq!(
@@ -1609,7 +1792,7 @@ mod tests {
         src.scripted_errors
             .lock()
             .push_back(ReadRangeError::MalformedFrame { detail: "corrupt".into() });
-        let feed = Arc::new(PoolFeed::new(src, Arc::new(Notify::new())));
+        let feed = Arc::new(PoolFeed::new(src));
         let sub = FeedSubscription::new(feed, client_interval, Some(pos), SubscriptionConfig::default());
         assert_eq!(
             sub.run(CancellationToken::new(), |_| async { true }).await,
@@ -1633,7 +1816,7 @@ mod tests {
         map.insert(right.clone(), r_right);
 
         let src = Arc::new(MockSource::new(vec![range_ref(&left, 1), range_ref(&right, 1)], map));
-        let feed = PoolFeed::new(src, Arc::new(Notify::new()));
+        let feed = PoolFeed::new(src);
         let start_pos = FeedPosition::new(vec![cursor(&left, 1), cursor(&right, 2)]);
 
         // First page delivers the continuous change consumed from `left` before hitting `right`'s
@@ -1671,7 +1854,7 @@ mod tests {
             vec![advance(b"\x10", 1, 1, 1), advance(b"\x20", 2, 1, 2), advance(b"\x30", 3, 1, 3)],
         );
         let src = Arc::new(MockSource::new(vec![range_ref(&only, 1)], BTreeMap::from([(only.clone(), range)])));
-        let feed = PoolFeed::new(src, Arc::new(Notify::new()));
+        let feed = PoolFeed::new(src);
 
         let cut = feed.read_page(&client_interval, None, 2).await.unwrap();
         assert_eq!(cut.end, FeedPageEnd::More);

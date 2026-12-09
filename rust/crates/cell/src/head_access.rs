@@ -317,11 +317,6 @@ impl HeadAccess {
         Ok(Some(PoolFeedVerifier::new(self.logs.of(&Pool::new(pool))?)))
     }
 
-    pub fn feed_signal(&self, pool: &str) -> Option<FeedSignal> {
-        let feed = self.pool_feed(pool)?;
-        Some(FeedSignal(Arc::clone(feed.advance_signal())))
-    }
-
     pub async fn birth_feed_key(&self, database: Uuid) -> Result<Option<Vec<u8>>> {
         let named = self.registers.control_records().named(&self.cell, Db(database)).await?;
         Ok(named.map(|record| rtdb_log::feed_key::at_birth(&record.value.feed_key, database)))
@@ -382,12 +377,6 @@ impl HeadAccess {
         }
         history.restore_chain(&pool_log.database(database), &self.registers, from_marker, limit).await
     }
-}
-
-pub struct FeedSignal(Arc<tokio::sync::Notify>);
-
-impl FeedSignal {
-    pub async fn changed(&mut self) { self.0.notified().await; }
 }
 
 pub struct SealHistoryRead(DatabaseLog);

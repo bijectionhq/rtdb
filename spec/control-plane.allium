@@ -154,6 +154,20 @@ entity PoolFeed {
     }
 }
 
+entity FeedSubscription {
+    -- One subscriber of the pool feed (Pass C T29): no broker, notice or node-local signal wakes it.
+    caught_up: Boolean
+    cancelled: Boolean
+    waiting_on_keeper: Boolean
+    tail_past_cursor: Boolean
+    bound_elapsed: Boolean
+
+    invariant CaughtUpWaitsOnlyOnTheKeeper {
+        -- A caught-up subscriber waits on the bounded owner-addressed advance read of its own ranges, or has ended on cancellation.
+        (caught_up and not cancelled) implies waiting_on_keeper
+    }
+}
+
 entity PoolHeadReplayPage {
     -- One answer to pool_head_replay: the changes it carries, and the position after the last of them.
     undelivered_remains: Boolean
@@ -422,6 +436,28 @@ rule PoolFeedLosslessRepairOrReset {
             feed.replayed_without_skip = false
         else:
             feed.replayed_without_skip = true
+}
+
+rule FeedSubscriptionReadsAgainOnAdvance {
+    -- The keeper answers a caught-up wait once a range's tail at the cursor's owner passes the cursor, or once the wait's bound elapses.
+    -- Either answer makes the subscriber read again, so a later append is always delivered and never waits on a signal nothing fires.
+    when: AdvanceWaitAnswered(subscription)
+    requires: subscription.waiting_on_keeper
+        and not subscription.cancelled
+        and (subscription.tail_past_cursor or subscription.bound_elapsed)
+
+    ensures:
+        subscription.waiting_on_keeper = false
+        subscription.caught_up = false
+}
+
+rule FeedSubscriptionCancellationWins {
+    -- Cancellation ends a subscription at once, whether it is reading or waiting on the keeper.
+    when: FeedSubscriptionCancelled(subscription)
+
+    ensures:
+        subscription.cancelled = true
+        subscription.waiting_on_keeper = false
 }
 
 rule RouteAndNameRegistersCreateOnlyForNodes {
