@@ -32,10 +32,7 @@ impl Mark {
     /// Constructs a Kafka stream mark; refuses negative offsets as a protocol fault (D1).
     pub fn kafka_offset(offset: i64) -> Result<Self> {
         let at = u64::try_from(offset).map_err(|_| {
-            Anomaly::incorrect(
-                "rtdb/source-protocol",
-                format!("Kafka offset {offset} is negative"),
-            )
+            Anomaly::from_code(crate::errors::SOURCE_PROTOCOL, format!("Kafka offset {offset} is negative"))
         })?;
         Ok(Self::stream(at))
     }
@@ -53,10 +50,7 @@ pub enum Lane {
 impl Lane {
     pub fn partition(partition: i32) -> Result<Self> {
         if partition < 0 {
-            return Err(Anomaly::incorrect(
-                "rtdb/source-protocol",
-                format!("Kafka partition id {partition} is negative"),
-            ));
+            return Err(Anomaly::from_code(crate::errors::SOURCE_PROTOCOL, format!("Kafka partition id {partition} is negative")));
         }
         Ok(Self::Partition(partition))
     }
@@ -123,10 +117,7 @@ impl UpstreamId {
         let system_id = system_id.into();
         let database = database.into();
         if system_id.is_empty() || database.is_empty() {
-            return Err(Anomaly::incorrect(
-                "rtdb/source-protocol",
-                "Postgres upstream identity requires non-empty system_id and database",
-            ));
+            return Err(Anomaly::from_code(crate::errors::SOURCE_PROTOCOL, "Postgres upstream identity requires non-empty system_id and database"));
         }
         Ok(Self::Postgres { system_id, database })
     }
@@ -135,10 +126,7 @@ impl UpstreamId {
         let cluster_id = cluster_id.into();
         let topic_id = topic_id.into();
         if cluster_id.is_empty() || topic_id.is_empty() {
-            return Err(Anomaly::incorrect(
-                "rtdb/source-protocol",
-                "Kafka upstream identity requires non-empty cluster_id and topic_id",
-            ));
+            return Err(Anomaly::from_code(crate::errors::SOURCE_PROTOCOL, "Kafka upstream identity requires non-empty cluster_id and topic_id"));
         }
         Ok(Self::Kafka { cluster_id, topic_id })
     }
@@ -276,10 +264,7 @@ impl Frontier {
     /// by type, with no sentinel (D1, M5).
     pub fn postgres(upstream: UpstreamId, consistent_lsn: u64) -> Result<Self> {
         if upstream.kind() != SourceKindId::Postgres {
-            return Err(Anomaly::incorrect(
-                "rtdb/source-upstream-mismatch",
-                "Postgres frontier requires a Postgres upstream identity",
-            ));
+            return Err(Anomaly::from_code(crate::errors::SOURCE_UPSTREAM_MISMATCH, "Postgres frontier requires a Postgres upstream identity"));
         }
         Ok(Self {
             upstream,
@@ -349,14 +334,11 @@ impl FrontierFixed {
 }
 
 pub fn incomparable_upstream(expected: &UpstreamId, actual: &UpstreamId) -> Anomaly {
-    Anomaly::incorrect(
-        "rtdb/source-upstream-mismatch",
-        format!(
+    Anomaly::from_code(crate::errors::SOURCE_UPSTREAM_MISMATCH, format!(
             "Source position upstream {} does not match binding upstream {}",
             actual.dedupe_key(),
             expected.dedupe_key()
-        ),
-    )
+        ))
 }
 
 #[cfg(test)]

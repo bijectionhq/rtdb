@@ -9,6 +9,7 @@ pub mod fault_state;
 pub mod kind;
 pub mod position;
 pub mod register;
+pub mod errors;
 
 mod proto {
     include!(concat!(env!("OUT_DIR"), "/rtdb.source.rs"));

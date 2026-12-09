@@ -4,7 +4,7 @@ use prost::Message;
 use rtdb_format::schema::{Framed, Schema, SchemaId};
 use rtdb_history::{Register, Section};
 use rtdb_value::{
-    error::{Anomaly, AnomalyCategory, Result},
+    error::{Anomaly, Result},
     id::{Iid, TableRef},
 };
 use serde::{Deserialize, Serialize};
@@ -86,7 +86,7 @@ impl Schema for SourceSection {
     fn encode(&self) -> Result<Vec<u8>> {
         let mut payload = Vec::new();
         ciborium::into_writer(self, &mut payload).map_err(|e| {
-            Anomaly::fault("rtdb/source-encoding", format!("Failed to encode SourceSection: {e}"))
+            Anomaly::from_code(crate::errors::ENCODE, format!("Failed to encode SourceSection: {e}"))
         })?;
         Ok(proto::SourceSectionEnvelope {
             payload: Some(payload),
@@ -96,13 +96,13 @@ impl Schema for SourceSection {
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let env = proto::SourceSectionEnvelope::decode(bytes).map_err(|e| {
-            Anomaly::incorrect("rtdb/source-encoding", format!("Invalid SourceSection envelope: {e}"))
+            Anomaly::from_code(crate::errors::SOURCE_ENCODING, format!("Invalid SourceSection envelope: {e}"))
         })?;
         let payload = env.payload.ok_or_else(|| {
-            Anomaly::incorrect("rtdb/source-encoding", "Missing SourceSection payload")
+            Anomaly::from_code(crate::errors::SOURCE_ENCODING, "Missing SourceSection payload")
         })?;
         ciborium::from_reader(payload.as_slice()).map_err(|e| {
-            Anomaly::incorrect("rtdb/source-encoding", format!("Invalid SourceSection CBOR: {e}"))
+            Anomaly::from_code(crate::errors::SOURCE_ENCODING, format!("Invalid SourceSection CBOR: {e}"))
         })
     }
 }
@@ -131,7 +131,7 @@ impl Schema for SourceRegister {
     fn encode(&self) -> Result<Vec<u8>> {
         let mut payload = Vec::new();
         ciborium::into_writer(self, &mut payload).map_err(|e| {
-            Anomaly::fault("rtdb/source-encoding", format!("Failed to encode SourceRegister: {e}"))
+            Anomaly::from_code(crate::errors::ENCODE, format!("Failed to encode SourceRegister: {e}"))
         })?;
         Ok(proto::SourceSnapshotEnvelope {
             payload: Some(payload),
@@ -141,13 +141,13 @@ impl Schema for SourceRegister {
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let env = proto::SourceSnapshotEnvelope::decode(bytes).map_err(|e| {
-            Anomaly::incorrect("rtdb/source-encoding", format!("Invalid SourceRegister envelope: {e}"))
+            Anomaly::from_code(crate::errors::SOURCE_ENCODING, format!("Invalid SourceRegister envelope: {e}"))
         })?;
         let payload = env.payload.ok_or_else(|| {
-            Anomaly::incorrect("rtdb/source-encoding", "Missing SourceRegister payload")
+            Anomaly::from_code(crate::errors::SOURCE_ENCODING, "Missing SourceRegister payload")
         })?;
         ciborium::from_reader(payload.as_slice()).map_err(|e| {
-            Anomaly::incorrect("rtdb/source-encoding", format!("Invalid SourceRegister CBOR: {e}"))
+            Anomaly::from_code(crate::errors::SOURCE_ENCODING, format!("Invalid SourceRegister CBOR: {e}"))
         })
     }
 }
@@ -218,10 +218,7 @@ impl SourceRegister {
             } => {
                 decode_env.validate()?;
                 if *from_start && (cursor.is_some() || frontier.is_some() || upstream.is_some()) {
-                    return Err(Anomaly::incorrect(
-                        "rtdb/source-misconfigured",
-                        "From-start bind carries no cursor, frontier, or upstream identity",
-                    ));
+                    return Err(Anomaly::from_code(crate::errors::SOURCE_MISCONFIGURED, "From-start bind carries no cursor, frontier, or upstream identity"));
                 }
 
                 // Retire any current cursor into per-upstream replay_below.
@@ -259,7 +256,7 @@ impl SourceRegister {
                             .lease_generation_high_water
                             .checked_add(1)
                             .ok_or_else(|| {
-                                Anomaly::fault("rtdb/source-lease", "Lease generation overflow")
+                                Anomaly::from_code(crate::errors::SOURCE_LEASE, "Lease generation overflow")
                             })?;
                         Some(UpstreamLease::postgres_slot(
                             ctx.database_id,
@@ -314,10 +311,7 @@ impl SourceRegister {
                 }
                 if let Some(ff) = frontier_fixed {
                     if binding.frontier.is_some() {
-                        return Err(Anomaly::incorrect(
-                            "rtdb/source-frontier",
-                            "Frontier is already fixed for this binding",
-                        ));
+                        return Err(Anomaly::from_code(crate::errors::SOURCE_FRONTIER, "Frontier is already fixed for this binding"));
                     }
                     if ff.upstream != end.upstream {
                         return Err(incomparable_upstream(&ff.upstream, &end.upstream));
@@ -329,10 +323,7 @@ impl SourceRegister {
                 {
                     return Err(incomparable_upstream(up, &end.upstream));
                 } else if binding.upstream.is_none() {
-                    return Err(Anomaly::incorrect(
-                        "rtdb/source-frontier",
-                        "Cannot advance a from-start binding before its frontier is fixed",
-                    ));
+                    return Err(Anomaly::from_code(crate::errors::SOURCE_FRONTIER, "Cannot advance a from-start binding before its frontier is fixed"));
                 }
 
                 next.cursor = Some(match &next.cursor {
@@ -432,26 +423,15 @@ impl Register<SourceFoldContext> for SourceRegister {
 }
 
 pub fn rebound() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Conflict,
-        "rtdb/source-rebound",
-        "The source was bound again after the batch or halt was prepared",
-    )
+    Anomaly::from_code(crate::errors::SOURCE_REBOUND, "The source was bound again after the batch or halt was prepared")
 }
 
 pub fn not_running() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Conflict,
-        "rtdb/source-not-running",
-        "The database runs no external source",
-    )
+    Anomaly::from_code(crate::errors::SOURCE_NOT_RUNNING, "The database runs no external source")
 }
 
 pub fn not_owner() -> Anomaly {
-    Anomaly::incorrect(
-        "rtdb/source-not-owner",
-        "Only the database that bound the source may change it",
-    )
+    Anomaly::from_code(crate::errors::SOURCE_NOT_OWNER, "Only the database that bound the source may change it")
 }
 
 #[cfg(test)]

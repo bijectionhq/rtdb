@@ -12,10 +12,7 @@ impl CredentialRef {
     pub fn new(key_home_name: impl Into<String>) -> Result<Self> {
         let name = key_home_name.into();
         if name.is_empty() || name.contains('/') || name.chars().any(char::is_control) {
-            return Err(Anomaly::incorrect(
-                "rtdb/source-credential",
-                "A source credential reference names a single non-empty key-home entry",
-            ));
+            return Err(Anomaly::from_code(crate::errors::SOURCE_CREDENTIAL, "A source credential reference names a single non-empty key-home entry"));
         }
         Ok(Self(name))
     }

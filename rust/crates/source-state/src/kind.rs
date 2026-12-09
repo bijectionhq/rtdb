@@ -26,10 +26,7 @@ impl SourceKindId {
         match value {
             "postgres" => Ok(Self::Postgres),
             "kafka" => Ok(Self::Kafka),
-            other => Err(Anomaly::incorrect(
-                "rtdb/source-kind",
-                format!("Unknown source kind {other:?}"),
-            )),
+            other => Err(Anomaly::from_code(crate::errors::SOURCE_KIND, format!("Unknown source kind {other:?}"))),
         }
     }
 

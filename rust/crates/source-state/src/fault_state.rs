@@ -3,6 +3,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::Position;
+use rtdb_value::error::{Code, IncorrectKind, Kind};
 
 /// Whether a refused or failed source operation was guaranteed not to have applied
 /// or may have applied (binding Amendment 9, DEVIATIONS.md item 9).
@@ -206,6 +207,11 @@ impl RefusalCode {
             Self::NullNotAllowed => "rtdb/source-null-not-allowed",
             Self::SizeLimitExceeded => "rtdb/source-size-limit",
         }
+    }
+
+    /// The code a refusal is raised with as an anomaly: its text, bound to `Incorrect` at declaration.
+    pub const fn anomaly_code(self) -> Code {
+        Code::new(self.as_code(), Kind::Incorrect(IncorrectKind::Invalid))
     }
 }
 

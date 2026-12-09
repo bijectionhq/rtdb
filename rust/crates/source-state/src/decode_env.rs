@@ -138,10 +138,7 @@ impl Charset {
             "utf-16be" => Self::Utf16Be,
             "utf-16" | "utf-16le" => Self::Utf16Le,
             _ => {
-                return Err(Anomaly::incorrect(
-                    "rtdb/source-invalid-charset",
-                    format!("Charset {label:?} is not in RTDB's closed WHATWG charset set"),
-                ));
+                return Err(Anomaly::from_code(crate::errors::SOURCE_INVALID_CHARSET, format!("Charset {label:?} is not in RTDB's closed WHATWG charset set")));
             }
         };
         Ok(charset)
@@ -163,10 +160,7 @@ impl ReaderSchema {
     pub fn pinned(subject: impl Into<String>, version: i32) -> Result<Self> {
         let subject = subject.into();
         if subject.is_empty() || version <= 0 {
-            return Err(Anomaly::incorrect(
-                "rtdb/source-misconfigured",
-                "Pinned reader schema requires a non-empty subject and positive version",
-            ));
+            return Err(Anomaly::from_code(crate::errors::SOURCE_MISCONFIGURED, "Pinned reader schema requires a non-empty subject and positive version"));
         }
         Ok(Self::Pinned { subject, version })
     }
@@ -201,28 +195,19 @@ impl Default for DecodeEnvironment {
 impl DecodeEnvironment {
     pub fn validate(&self) -> Result<()> {
         if self.timezone.is_empty() {
-            return Err(Anomaly::incorrect(
-                "rtdb/source-misconfigured",
-                "DecodeEnvironment timezone must be a non-empty IANA zone name",
-            ));
+            return Err(Anomaly::from_code(crate::errors::SOURCE_MISCONFIGURED, "DecodeEnvironment timezone must be a non-empty IANA zone name"));
         }
         if let ReaderSchema::Pinned { subject, version } = &self.reader_schema
             && (subject.is_empty() || *version <= 0)
         {
-            return Err(Anomaly::incorrect(
-                "rtdb/source-misconfigured",
-                "Pinned reader schema requires a non-empty subject and positive version",
-            ));
+            return Err(Anomaly::from_code(crate::errors::SOURCE_MISCONFIGURED, "Pinned reader schema requires a non-empty subject and positive version"));
         }
         for ty in &self.text_types {
             let mut parts = ty.split('.');
             let schema = parts.next().unwrap_or("");
             let name = parts.next().unwrap_or("");
             if schema.is_empty() || name.is_empty() || parts.next().is_some() {
-                return Err(Anomaly::incorrect(
-                    "rtdb/source-misconfigured",
-                    format!("Postgres text_types entry {ty:?} must be schema-qualified as schema.type"),
-                ));
+                return Err(Anomaly::from_code(crate::errors::SOURCE_MISCONFIGURED, format!("Postgres text_types entry {ty:?} must be schema-qualified as schema.type")));
             }
         }
         Ok(())
