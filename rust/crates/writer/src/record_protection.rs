@@ -198,11 +198,10 @@ mod tests {
     async fn restore_digest_mismatch_is_a_writer_fault_and_restored_frames_are_never_punctured() {
         let primary: Arc<dyn keyhome::KeyBucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
         let secondary: Arc<dyn keyhome::KeyBucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
-        let copies = rtdb_keys::recovery_copies::KeyringCopies::new("test", Arc::clone(&primary), Arc::clone(&secondary));
         let home = keyhome::KeyHome::open("test", primary, secondary).await.unwrap();
         let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
         let lineages = Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms));
-        let keyrings = Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages, copies));
+        let keyrings = Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages));
         let db = Uuid::from_u128(1);
         let protection = LogRecordProtection {
             keys: RecordKeys::new(keyrings, LineageId([2; 16]), db),
@@ -265,11 +264,10 @@ mod tests {
 
         let primary: Arc<dyn keyhome::KeyBucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
         let secondary: Arc<dyn keyhome::KeyBucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
-        let copies = rtdb_keys::recovery_copies::KeyringCopies::new("test", Arc::clone(&primary), Arc::clone(&secondary));
         let home = keyhome::KeyHome::open("test", primary, secondary).await.unwrap();
         let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
         let lineages = Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms));
-        let keyrings = Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages, copies));
+        let keyrings = Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages));
         let db = Uuid::from_u128(1);
         let incidents = Arc::new(rtdb_observe::reclaim::ReclaimIncidents::default());
         let protection = Arc::new(LogRecordProtection {

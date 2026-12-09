@@ -23,7 +23,9 @@ RTDB does not choose it and keeps no table of it: the cell module takes it as `r
 Only the key home crosses regions.
 Every key object the domain holds (publication keyrings, lineage keys and their KEKs, Logkeeper segment keys, token-key and due-signing generations) has a copy in the primary key bucket, in the serving region, and one in the replica key bucket, in the recovery region.
 Both copies are under the domain's own multi-Region KMS key, whose replica the module creates in the recovery region; it is RTDB's key, and the only key the module replicates.
-RTDB writes and destroys both copies itself: keyhome writes the primary first and then follows the secondary, `BucketKeyService` writes and tombstones both buckets, and the erase job follows each keyring it punctured into the recovery region (`rtdb_keys::recovery_copies::KeyringCopies`).
+RTDB writes and destroys both copies itself: keyhome writes the primary first and then follows the secondary, and `BucketKeyService` writes and tombstones both buckets.
+A keyhome operation succeeds only once the secondary holds the primary's revision of what it changed, or found already changed, so a retried puncture or retirement finishes a follow an earlier attempt left undone; RTDB writes no keyring into either bucket directly (`PoolLineageKms` writes the pool KEKs it wraps lineage keys under into both buckets itself).
+`Keyrings::settle` (through `UnitKeyrings::settle`) reads the primary, follows its revision into the secondary, and answers live or retired only once the secondary holds it; RTDB asks it wherever an answer depends on the recovery region's copy.
 Both key buckets are unversioned, and their policies deny versioning, Object Lock and replication, so a tombstone or a puncture leaves no readable copy behind it.
 
 Nothing else is replicated.
@@ -37,8 +39,11 @@ A Bijection assignment, receipt or archive key stays in its own region: verifyin
 ### Erasure across regions
 
 An erase is purged only when every copy in every region is gone (spec/erasure.allium, `PurgedOnlyOnceEveryRegionCovered`).
-A pass records each keyring it is about to puncture before it swaps any, follows each recorded keyring into the recovery region, and records the set it found in step; until a pass has done so for every recorded keyring the erase answers pending, against its 30-day legal deadline.
+A pass records each keyring it is about to puncture before it swaps any, reads the punctures in its swap and audit, then settles each recorded keyring, and records the set once every one settled live or retired; until a pass has done so for every recorded keyring the erase answers pending, against its 30-day legal deadline.
+A keyring that settles behind keeps the erase pending and fails the pass (`rtdb.multi/erase-recovery-behind`); a recorded keyring the primary does not hold fails it with `rtdb/unit-key-missing`, since a keyring is only ever retired and nothing then confirms the recovery copy gone.
 A recovery region out of reach therefore shows as an overdue pending erase and a failing, paging pass, never as a receipt.
+A keyring retirement still in flight leaves the recovery copy readable, and a fallback read may serve it, so an erase counts a retired keyring only once it settles retired, and collection keeps a retired keyring's record and fails its pass until it does.
+A publication whose keyring create met a stored keyring (an earlier attempt that the recovery region did not acknowledge) settles it and seals under the stored keyring.
 A generation `BucketKeyService` destroyed only in the serving region reads `Destroying`, and a series destruction destroys it again until both buckets hold its tombstone.
 
 ### What a rebuilt cell receives

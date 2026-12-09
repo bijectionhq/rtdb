@@ -4525,6 +4525,8 @@ class ShellTests(unittest.TestCase):
     def test_an_erase_whose_recovery_copies_lag_stays_owed(self):
         for original, replacements in (
             ("behind.push((position, entry.erase_by));", ("let _ = (position, entry.erase_by);",)),
+            ("if !self.settle_recovery(marking.as_ref(), &domain, issuer, position).await? {",
+             ("if false && !self.settle_recovery(marking.as_ref(), &domain, issuer, position).await? {",)),
             ("*owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), behind.as_slice()].concat(), &[]));",
              ("*owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice()].concat(), &[]));",)),
         ):
@@ -4532,6 +4534,31 @@ class ShellTests(unittest.TestCase):
                 "page-successors", "the final owed set retains exactly failed and unfinished audits and erases whose recovery copies lag",
                 original, replacements,
             )
+
+    def test_an_erase_is_settled_only_once_every_recorded_keyring_settles_in_both_regions(self):
+        for original, replacements in (
+            ("KeyringRegions::Behind => return Ok(false),", ("KeyringRegions::Behind => {}",)),
+            ("KeyringRegions::Live | KeyringRegions::Retired => {}",
+             ("KeyringRegions::Live | KeyringRegions::Retired => return Ok(true),",)),
+            ("KeyringRegions::Absent => return Err(", ("KeyringRegions::Absent => return Ok(true), _ if false => return Err(",)),
+            ("if evidence.recovery_settled() {\n            return Ok(true);\n        }\n        for ring in &evidence.keyrings {",
+             ("if evidence.recovery_settled() {\n            return Ok(true);\n        }\n        for ring in evidence.keyrings.iter().take(1) {",)),
+        ):
+            self.check_rejected_replacements(
+                "page-successors", "an erase settles in every region only once every recorded keyring settles live or retired",
+                original, replacements,
+            )
+
+    def test_a_keyring_retired_only_in_the_serving_region_fails_the_collection_pass(self):
+        for original, replacements in (
+            ("KeyringRegions::Behind => return Err(StorageError::Remote {", ("KeyringRegions::Behind => continue, _ if false => return Err(StorageError::Remote {",)),
+            ("match keys.settle(ring).await? {", ("match KeyringRegions::Retired {",)),
+        ):
+            for law in (
+                "a keyring the serving region holds retired is destroying until settle finds its tombstone in both regions",
+                "puncture_retired aborts on unreadable keyring or head evidence before retiring a keyring",
+            ):
+                self.check_rejected_replacements("reverse-birth", law, original, replacements)
 
     def test_a_swap_cannot_puncture_a_keyring_it_did_not_record(self):
         record = "intent.record(by_ring.iter().filter(|(_, edits)| edits.iter().any(ObjectErasure::punctures)).map(|(ring, _)| *ring)).await?;"

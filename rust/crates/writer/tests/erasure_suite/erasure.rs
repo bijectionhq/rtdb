@@ -1229,12 +1229,10 @@ async fn crashing_cell() -> (Cell, Arc<std::sync::Mutex<Crash>>, Arc<std::sync::
             inner: keyhome::MemoryKeyBucket::new(name), crash: Arc::clone(&crash), crashed: Arc::clone(&crashed), last: name == "secondary",
         })
     };
-    let (primary, secondary) = (bucket("primary"), bucket("secondary"));
-    let copies = rtdb_keys::recovery_copies::KeyringCopies::new("test", Arc::clone(&primary), Arc::clone(&secondary));
-    let home = keyhome::KeyHome::open("test", primary, secondary).await.unwrap();
+    let home = keyhome::KeyHome::open("test", bucket("primary"), bucket("secondary")).await.unwrap();
     let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
     let lineages = Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms));
-    (Cell::with_keyrings(Arc::new(UnitKeyrings::new(lineages, copies))), crash, crashed)
+    (Cell::with_keyrings(Arc::new(UnitKeyrings::new(lineages))), crash, crashed)
 }
 
 /// Three rows flushed into one file and the first erased: the cell's reader, and that file's data object.
@@ -1328,10 +1326,9 @@ async fn an_erase_whose_puncture_reached_only_the_serving_region_stays_pending_u
     let refused = Arc::new(std::sync::Mutex::new(None));
     let primary = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
     let secondary = Arc::new(RecoveryRefusing { inner: keyhome::MemoryKeyBucket::new("secondary"), ring: Arc::clone(&refused) });
-    let copies = rtdb_keys::recovery_copies::KeyringCopies::new("test", primary.clone(), secondary.clone());
     let home = keyhome::KeyHome::open("test", primary.clone(), secondary.clone()).await.unwrap();
     let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
-    let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms)), copies)));
+    let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms)))));
     let (_writer, data) = erased_from_a_small_file(&cell).await;
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let ring = ring_name(&data);
@@ -1791,11 +1788,9 @@ async fn two_issuers_racing_on_one_leaf_leave_the_page_their_descendant_reads_ho
     let primary = Arc::new(HoldingBucket {
         inner: keyhome::MemoryKeyBucket::new("primary"), hold: Arc::clone(&hold), held: Arc::clone(&held), release: Arc::clone(&release),
     });
-    let secondary: Arc<dyn keyhome::KeyBucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
-    let copies = rtdb_keys::recovery_copies::KeyringCopies::new("test", primary.clone(), Arc::clone(&secondary));
-    let home = keyhome::KeyHome::open("test", primary, secondary).await.unwrap();
+    let home = keyhome::KeyHome::open("test", primary, Arc::new(keyhome::MemoryKeyBucket::new("secondary"))).await.unwrap();
     let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
-    let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms)), copies)));
+    let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms)))));
     cell.at(1_000);
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
@@ -1904,11 +1899,9 @@ async fn a_starved_erase() -> (Cell, Timestamp) {
     let primary = Arc::new(ContendingBucket {
         inner: keyhome::MemoryKeyBucket::new("primary"), rival: Arc::clone(&rival), rivalling: Default::default(), rivals: Default::default(),
     });
-    let secondary: Arc<dyn keyhome::KeyBucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
-    let copies = rtdb_keys::recovery_copies::KeyringCopies::new("test", primary.clone(), Arc::clone(&secondary));
-    let home = keyhome::KeyHome::open("test", primary, secondary).await.unwrap();
+    let home = keyhome::KeyHome::open("test", primary, Arc::new(keyhome::MemoryKeyBucket::new("secondary"))).await.unwrap();
     let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
-    let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms)), copies)));
+    let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms)))));
     let (writer, data) = erased_from_a_small_file(&cell).await;
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let rtdb_budget::kernel::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(position) else {

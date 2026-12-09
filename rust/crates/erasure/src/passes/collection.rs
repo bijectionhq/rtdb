@@ -38,6 +38,7 @@ use futures::StreamExt;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, Successors, reachable_index_pages, reachable_pages};
 use rtdb_blob::key::ObjectKey;
 use rtdb_blob::error::Error as StorageError;
+use rtdb_unit_store::keyrings::KeyringRegions;
 use rtdb_unit_store::passthrough::Passthrough;
 use rtdb_unit_store::unit_store::UnitStore;
 use {rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_budget::kernel::{KeyringId, ObjectRef, UnitSeal}};
@@ -855,7 +856,18 @@ impl Reclamation<'_> {
         }
         let mut remaining_tags = None;
         for (ring, objects) in rings {
-            let Some(named) = keys.recorded_objects(ring).await? else { continue };
+            let Some(named) = keys.recorded_objects(ring).await? else {
+                // The serving region holds the keyring retired, or none. A retirement whose follow failed leaves the
+                // recovery region's copy live: the keyring is destroying until settle finds its tombstone in both, and
+                // the pass fails meanwhile, so the record that names its objects stays and the next pass settles again.
+                match keys.settle(ring).await? {
+                    KeyringRegions::Retired | KeyringRegions::Absent | KeyringRegions::Live => continue,
+                    KeyringRegions::Behind => return Err(StorageError::Remote {
+                        key: format!("keyring {}", ring.keyring.iter().map(|byte| format!("{byte:02x}")).collect::<String>()),
+                        message: "the key home's recovery region does not yet hold the keyring's tombstone".into(),
+                    }.into()),
+                }
+            };
             for (key, seal) in objects {
                 match self.storage.units().puncture_object(key, seal).await {
                     Ok(()) | Err(StorageError::KeyPunctured { .. }) => {}

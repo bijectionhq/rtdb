@@ -182,10 +182,13 @@ rule LedgerEntryCreateOnly {
 rule PunctureReachesEveryRegion {
     -- Before a pass swaps a keyring that punctures an erased leaf, it records the keyring under the erase and publishes the record.
     -- The serving region takes a keyring swap before the recovery region does, and a retried swap over a serving copy that already holds the puncture writes nothing, so the record is how the erase still names a keyring whose recovery copy may lag.
-    -- Each pass brings the recovery copy of every recorded keyring to the serving copy's bytes, reading the recovery copy first and writing only over the copy it read, so it never rolls a copy back.
-    -- Once every recorded keyring's recovery copy holds what the serving copy holds, the pass records the set it confirmed; a keyring a later pass records reopens the erase until a pass confirms the larger set.
-    -- A pass that finds a recovery copy behind or out of reach leaves the erase pending and fails, so its timer runs it again and pages near the deadline.
-    -- RTDB alone writes the recovery region's copies; no storage replication copies them, since replication keeps object versions a puncture cannot reach.
+    -- Each pass, after its swap and audit read the punctures in the serving copy, settles every recorded keyring through the key home: the key home follows the serving copy's revision into the recovery copy and answers only once the recovery copy holds it or a later one.
+    -- Every revision of a keyring keeps every puncture before it, so a keyring that settles live holds the punctures read before in both regions, and one that settles retired holds its tombstone in both.
+    -- A keyring collection retired counts only once it settles retired: a destruction still in flight leaves the recovery copy readable, and a fallback read may still serve it.
+    -- Once every recorded keyring settles, the pass records the set it confirmed; a keyring a later pass records reopens the erase until a pass confirms the larger set.
+    -- A pass whose settle finds a recovery copy behind, or the serving region out of reach, leaves the erase pending and fails, so its timer runs it again and pages near the deadline.
+    -- A recorded keyring the serving region does not hold is key-home drift, never a purge: a keyring is only ever retired, and the key home follows only what the serving region holds, so nothing confirms the recovery copy gone; the pass fails and the erase stays pending.
+    -- The key home alone writes the recovery region's copies of keyrings; no storage replication copies them, since replication keeps object versions a puncture cannot reach.
     when: RecoveryCopiesFollowed(answer)
     ensures:
         answer.recovery_copies_punctured = true

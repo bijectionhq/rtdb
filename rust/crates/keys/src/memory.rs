@@ -136,7 +136,6 @@ pub async fn memory_keyrings(clock: Arc<dyn LeaseClock>) -> BlobResult<Arc<UnitK
         Arc::new(MemoryKeyBucket::new("primary")),
         Arc::new(MemoryKeyBucket::new("secondary")),
     );
-    let copies = crate::recovery_copies::KeyringCopies::new("memory", Arc::clone(&primary), Arc::clone(&secondary));
     let home = KeyHome::open("memory", primary, secondary)
         .await
         .map_err(|error| Error::Task(format!("The memory key home does not open: {error}")))?;
@@ -148,7 +147,7 @@ pub async fn memory_keyrings(clock: Arc<dyn LeaseClock>) -> BlobResult<Arc<UnitK
         kms,
         Arc::clone(&clock),
     ));
-    Ok(Arc::new(UnitKeyrings::with_clock(lineages, copies, clock)))
+    Ok(Arc::new(UnitKeyrings::with_clock(lineages, clock)))
 }
 
 /// Opens [`memory_keyrings`] on the boot clock for synchronous callers.

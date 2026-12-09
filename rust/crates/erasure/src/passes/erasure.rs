@@ -24,7 +24,7 @@ use rtdb_fold_persisted::catalog::Successors;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_unit_store::page_view::{PageView, PatchPage};
-use rtdb_unit_store::keyrings::{KeyringRead, PublicationKeys, Successor};
+use rtdb_unit_store::keyrings::{KeyringRead, KeyringRegions, PublicationKeys, Successor};
 use {rtdb_value::{error::{Anomaly, ConflictKind, FaultKind, Kind, Result}, timestamp::Timestamp}, rtdb_budget::kernel::{ObjectName, UnitSeal}};
 use rtdb_log::KeeperTime;
 use uuid::Uuid;
@@ -563,7 +563,7 @@ impl Collector {
                 erase_ledger::record_punctured(marking.as_ref(), &domain, issuer, position).await?;
             }
             swap.judge_punctures(marking.as_ref(), &domain, issuer, position, entry.erase_by, &mut outcome).await?;
-            if !self.follow_recovery(marking.as_ref(), &domain, issuer, position).await? {
+            if !self.settle_recovery(marking.as_ref(), &domain, issuer, position).await? {
                 tracing::error!(metric = "rtdb_erasure_recovery_behind", %issuer, position,
                     "The recovery region's copy of a keyring this erase punctured does not hold the puncture yet; the erase stays pending");
                 behind.push((position, entry.erase_by));
@@ -631,17 +631,27 @@ impl Collector {
         Ok(outcomes)
     }
 
-    /// Brings the recovery region's copy of every keyring the erase at `position` recorded, in any pass, to the serving
-    /// region's, and records the set once every copy holds what the serving region holds. Answers whether it did.
-    /// The serving region's punctures alone purge nothing: the erase stays pending until this holds (round 28 G4).
-    async fn follow_recovery(&self, marking: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<bool> {
+    /// Settles every keyring the erase at `position` recorded, in any pass, in the key home's two regions, and records
+    /// the set once each settled. Answers whether it did. Runs after this pass's swap and audit read the punctures, so a
+    /// settle that answers afterwards confirms them in the recovery region too; a keyring collection retired counts only
+    /// once both regions hold its tombstone. The serving region's punctures alone purge nothing: the erase stays pending
+    /// until this holds (round 28 G4).
+    ///
+    /// A recorded keyring the serving region does not hold refuses `rtdb/unit-key-missing`: a keyring is never deleted,
+    /// only retired, so its absence is key-home drift, and the key home follows only what the serving region holds,
+    /// leaving nothing to confirm the recovery region's copy is gone. The erase stays owed and the pass fails.
+    async fn settle_recovery(&self, marking: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<bool> {
         let evidence = crate::progress::EraseProgressRecords::new(self.storage.store().as_ref(), domain).evidence(issuer, position).await?;
         if evidence.recovery_settled() {
             return Ok(true);
         }
         for ring in &evidence.keyrings {
-            if self.storage.units().keys().follow_recovery(*ring).await? == rtdb_keys::recovery_copies::RecoveryCopy::Behind {
-                return Ok(false);
+            match self.storage.units().keys().settle(*ring).await? {
+                KeyringRegions::Live | KeyringRegions::Retired => {}
+                KeyringRegions::Behind => return Ok(false),
+                KeyringRegions::Absent => return Err(rtdb_blob::error::Error::UnitKeyMissing {
+                    key: format!("keyring {}", ring.keyring.iter().map(|byte| format!("{byte:02x}")).collect::<String>()),
+                }.into()),
             }
         }
         crate::progress::EraseProgressRecords::new(marking, domain)

@@ -19,8 +19,6 @@ use rtdb_budget::kernel::{KeyringId, LineageId, UnitSeal};
 
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 
-use crate::recovery_copies::{KeyringCopies, RecoveryCopy};
-
 /// `error`, met while sealing or opening `object`, as a storage error.
 pub fn key_error(object: &ObjectKey, error: keyhome::Error) -> Error {
     let key = object.to_string();
@@ -55,25 +53,21 @@ struct Lease {
 pub struct UnitKeyrings {
     lineages: Arc<LineageSecrets>,
     keyrings: Keyrings,
-    /// The two regional copies of the same keyrings, over the buckets `lineages`' key home opens over.
-    copies: KeyringCopies,
     clock: Arc<dyn LeaseClock>,
     leases: parking_lot::Mutex<HashMap<(LineageId, [u8; 16]), Lease>>,
     lineages_known: parking_lot::Mutex<HashSet<LineageId>>,
 }
 
 impl UnitKeyrings {
-    /// The keyrings of the key home `lineages` opens over, whose two buckets `copies` reads region by region.
-    pub fn new(lineages: Arc<LineageSecrets>, copies: KeyringCopies) -> Self {
-        Self::with_clock(lineages, copies, Arc::new(BootClock))
+    pub fn new(lineages: Arc<LineageSecrets>) -> Self {
+        Self::with_clock(lineages, Arc::new(BootClock))
     }
 
     /// Keyrings leased on `clock`, which `lineages` should share.
-    pub fn with_clock(lineages: Arc<LineageSecrets>, copies: KeyringCopies, clock: Arc<dyn LeaseClock>) -> Self {
+    pub fn with_clock(lineages: Arc<LineageSecrets>, clock: Arc<dyn LeaseClock>) -> Self {
         Self {
             keyrings: Keyrings::new(Arc::clone(&lineages)),
             lineages,
-            copies,
             clock,
             leases: parking_lot::Mutex::default(),
             lineages_known: parking_lot::Mutex::default(),
@@ -84,15 +78,21 @@ impl UnitKeyrings {
         &self.lineages
     }
 
-    /// The regional copies of these keyrings, for another view of the same key home.
-    pub fn copies(&self) -> &KeyringCopies {
-        &self.copies
-    }
-
-    /// Brings the recovery region's copy of `ring` to the serving region's, and answers where it stands: an erase
-    /// whose punctures reached only the serving region is not purged.
-    pub async fn follow_recovery(&self, ring: KeyringId) -> Result<RecoveryCopy> {
-        self.copies.follow(ring).await
+    /// Brings the recovery region's copy of `ring` up to the serving region's, through the key home, and answers where
+    /// the two stand (round 28 G4). Every revision of a keyring keeps every puncture before it, so a puncture read in
+    /// `ring` before this answers [`KeyringRegions::Live`] is in both regions; [`KeyringRegions::Retired`] means both
+    /// hold its tombstone. It reads no key material.
+    pub async fn settle(&self, ring: KeyringId) -> Result<KeyringRegions> {
+        match self.keyrings.settle(home(ring.lineage), &keyring_name(ring.keyring)).await {
+            Ok(keyhome::Settled::Live) => Ok(KeyringRegions::Live),
+            Ok(keyhome::Settled::Retired) => Ok(KeyringRegions::Retired),
+            // The serving region out of reach, the recovery region refusing the copy, or contention: either may still
+            // lag, and only a later settle tells.
+            Err(keyhome::Error::Unavailable(_) | keyhome::Error::Busy(_)) => Ok(KeyringRegions::Behind),
+            // The serving region holds no such keyring, and the key home follows only what the serving region holds.
+            Err(keyhome::Error::Invalid(_)) => Ok(KeyringRegions::Absent),
+            Err(error) => Err(Error::Task(format!("Keyring {} does not settle: {error}", hex(&ring.keyring)))),
+        }
     }
 
     /// The time on the lease clock.
@@ -336,6 +336,21 @@ impl UnitKeyrings {
     }
 }
 
+/// Where the key home's two regional copies of a keyring stand, as [`UnitKeyrings::settle`] found them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyringRegions {
+    /// The recovery region holds the serving region's revision of the keyring or a later one: every puncture read in
+    /// it before is in both regions.
+    Live,
+    /// Both regions hold the keyring's tombstone: its seeds are gone from both.
+    Retired,
+    /// The recovery region may still hold less than the serving region (a follow, puncture or retirement not yet
+    /// acknowledged there), or the serving region was out of reach: settle again.
+    Behind,
+    /// The serving region holds no such keyring.
+    Absent,
+}
+
 /// Whether a successor read is served from this node's lease of the keyring, at most [`L_KEY`] old, or read from the
 /// key home past it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -563,9 +578,23 @@ impl PublicationKeys {
             let failed = |error| key_error(object, error);
             self.keyrings.ensure_lineage(self.lineage).await.map_err(failed)?;
             let keyring = Keyring::new().map_err(failed)?;
-            self.keyrings.keyrings.create(home(self.lineage), &keyring_name(self.id), &keyring).await.map_err(failed)?;
+            let created = match self.keyrings.keyrings.create(home(self.lineage), &keyring_name(self.id), &keyring).await {
+                Ok(()) => (Arc::new(keyring), until),
+                // An earlier attempt stored the keyring and failed before the recovery region acknowledged it: settle
+                // brings it there, and the publication seals under the keyring stored, never the one just drawn.
+                Err(keyhome::Error::Conflict) => match self.keyrings.settle(self.ring()).await? {
+                    KeyringRegions::Live => self.keyrings.lease(object, self.seal(ordinal)).await?,
+                    KeyringRegions::Retired => return Err(Error::KeyPunctured { key: object.to_string() }),
+                    KeyringRegions::Behind => return Err(Error::Remote {
+                        key: object.to_string(),
+                        message: "the key home's recovery region does not yet hold this publication's keyring".into(),
+                    }),
+                    KeyringRegions::Absent => return Err(Error::UnitKeyMissing { key: object.to_string() }),
+                },
+                Err(error) => return Err(failed(error)),
+            };
             objects.created = true;
-            (Arc::new(keyring), until)
+            created
         };
         objects.ordinals.insert(name.to_owned(), ordinal);
         Ok(AssignedKeyring { seal: self.seal(ordinal), keyring, until, clock: Arc::clone(self.keyrings.clock()) })
@@ -710,12 +739,10 @@ mod tests {
             opened: Notify::new(),
             resume: Notify::new(),
         });
-        let secondary: Arc<dyn KeyBucket> = Arc::new(MemoryKeyBucket::new("secondary"));
-        let copies = KeyringCopies::new("test", bucket.clone(), Arc::clone(&secondary));
-        let home = Arc::new(KeyHome::open("test", bucket.clone(), secondary).await.unwrap());
+        let home = Arc::new(KeyHome::open("test", bucket.clone(), Arc::new(MemoryKeyBucket::new("secondary"))).await.unwrap());
         let kms = Arc::new(MemoryKms::new(Key32::new([7; 32])));
         let lineages = Arc::new(LineageSecrets::with_clock(home, kms, clock.clone()));
-        let keyrings = Arc::new(UnitKeyrings::with_clock(lineages, copies, clock.clone()));
+        let keyrings = Arc::new(UnitKeyrings::with_clock(lineages, clock.clone()));
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([2; 16]));
         let object = ObjectKey::new("~objects/leased/0").unwrap();
         let seal = publication.assign(&object).await.unwrap().seal;
@@ -883,7 +910,7 @@ mod tests {
     async fn fresh_successors_name_a_successor_another_node_recorded_within_the_lease() {
         let clock = Arc::new(ManualLeaseClock::default());
         let reader = memory_keyrings(clock.clone()).await.unwrap();
-        let writer = Arc::new(UnitKeyrings::with_clock(Arc::clone(reader.lineages()), reader.copies().clone(), clock));
+        let writer = Arc::new(UnitKeyrings::with_clock(Arc::clone(reader.lineages()), clock));
         let publication = PublicationKeys::new(Arc::clone(&reader), LineageId([6; 16]));
         let object = ObjectKey::new("~objects/a/0").unwrap();
         let seal = publication.assign(&object).await.unwrap().seal;
@@ -1006,5 +1033,112 @@ mod tests {
             puncture: None,
         };
         assert_eq!(with_puncture.merge(without_puncture).puncture(), Some(&LeafPuncture::page(0)));
+    }
+
+    /// A recovery-region bucket that refuses every keyring write while `refusing` is set, as a recovery region out of
+    /// reach for the key home's follow.
+    struct RecoveryRefusing {
+        inner: MemoryKeyBucket,
+        refusing: std::sync::atomic::AtomicBool,
+    }
+
+    impl KeyBucket for RecoveryRefusing {
+        fn name(&self) -> &str {
+            self.inner.name()
+        }
+
+        fn versioning(&self) -> BoxFuture<'_, keyhome::Result<Versioning>> {
+            self.inner.versioning()
+        }
+
+        fn get<'a>(&'a self, path: &'a str) -> BoxFuture<'a, keyhome::Result<Option<(Bytes, Tag)>>> {
+            self.inner.get(path)
+        }
+
+        fn put<'a>(&'a self, path: &'a str, bytes: Bytes, condition: Option<Precondition>) -> BoxFuture<'a, keyhome::Result<Tag>> {
+            if path.contains("/keyrings/") && self.refusing.load(Ordering::SeqCst) {
+                return Box::pin(async { Err(keyhome::Error::Unavailable("the recovery region is out of reach".into())) });
+            }
+            self.inner.put(path, bytes, condition)
+        }
+    }
+
+    /// Keyrings over a serving-region bucket and a recovery-region bucket the test can take out of reach.
+    async fn two_regions() -> (Arc<UnitKeyrings>, Arc<MemoryKeyBucket>, Arc<RecoveryRefusing>) {
+        let clock = Arc::new(ManualLeaseClock::default());
+        let serving = Arc::new(MemoryKeyBucket::new("primary"));
+        let recovery = Arc::new(RecoveryRefusing { inner: MemoryKeyBucket::new("secondary"), refusing: Default::default() });
+        let home = Arc::new(KeyHome::open("test", serving.clone(), recovery.clone()).await.unwrap());
+        let kms = Arc::new(MemoryKms::new(Key32::new([7; 32])));
+        let lineages = Arc::new(LineageSecrets::with_clock(home, kms, clock.clone()));
+        (Arc::new(UnitKeyrings::with_clock(lineages, clock)), serving, recovery)
+    }
+
+    fn keyring_path(ring: KeyringId) -> String {
+        format!("keys/test/keyrings/{}/{}", hex(&ring.lineage.0), hex(&ring.keyring))
+    }
+
+    async fn held(bucket: &MemoryKeyBucket, ring: KeyringId) -> Option<Bytes> {
+        bucket.get(&keyring_path(ring)).await.unwrap().map(|(bytes, _)| bytes)
+    }
+
+    #[tokio::test]
+    async fn a_puncture_the_recovery_region_missed_settles_behind_until_it_holds_it_then_live() {
+        let (keyrings, serving, recovery) = two_regions().await;
+        let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([8; 16]));
+        let object = ObjectKey::new("~objects/settle/0").unwrap();
+        let seal = publication.assign(&object).await.unwrap().seal;
+        publication.publish().await.unwrap();
+        assert_eq!(keyrings.settle(seal.ring()).await.unwrap(), KeyringRegions::Live);
+
+        recovery.refusing.store(true, Ordering::SeqCst);
+        assert!(keyrings.puncture_object(&object, seal).await.is_err(), "the recovery region does not acknowledge the puncture");
+        assert!(keyrings.fresh(&object, seal).await.unwrap().is_punctured(Leaf { object: 0, page: 0 }), "the serving region took it");
+        assert_ne!(held(&serving, seal.ring()).await, held(&recovery.inner, seal.ring()).await);
+        assert_eq!(keyrings.settle(seal.ring()).await.unwrap(), KeyringRegions::Behind);
+
+        recovery.refusing.store(false, Ordering::SeqCst);
+        assert_eq!(keyrings.settle(seal.ring()).await.unwrap(), KeyringRegions::Live);
+        assert_eq!(held(&serving, seal.ring()).await, held(&recovery.inner, seal.ring()).await, "the recovery region holds the puncture");
+    }
+
+    #[tokio::test]
+    async fn a_retirement_settles_retired_only_once_both_regions_hold_the_tombstone_and_no_keyring_settles_absent() {
+        let (keyrings, serving, recovery) = two_regions().await;
+        let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([9; 16]));
+        let object = ObjectKey::new("~objects/retire/0").unwrap();
+        let seal = publication.assign(&object).await.unwrap().seal;
+        publication.publish().await.unwrap();
+
+        recovery.refusing.store(true, Ordering::SeqCst);
+        assert!(keyrings.retire(seal.ring()).await.is_err(), "the recovery region does not acknowledge the tombstone");
+        assert_eq!(keyrings.recorded_objects(seal.ring()).await.unwrap(), None, "the serving region holds the keyring retired");
+        assert_eq!(keyrings.settle(seal.ring()).await.unwrap(), KeyringRegions::Behind, "the destruction is still in flight");
+
+        recovery.refusing.store(false, Ordering::SeqCst);
+        assert_eq!(keyrings.settle(seal.ring()).await.unwrap(), KeyringRegions::Retired);
+        assert_eq!(held(&serving, seal.ring()).await, held(&recovery.inner, seal.ring()).await, "both regions hold the tombstone");
+
+        let never = KeyringId { lineage: LineageId([9; 16]), keyring: [0xAB; 16] };
+        assert_eq!(keyrings.settle(never).await.unwrap(), KeyringRegions::Absent);
+    }
+
+    #[tokio::test]
+    async fn a_publication_whose_keyring_create_missed_the_recovery_region_settles_it_and_seals_under_the_stored_keyring() {
+        let (keyrings, serving, recovery) = two_regions().await;
+        let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([10; 16]));
+        let object = ObjectKey::new("~objects/created/0").unwrap();
+
+        recovery.refusing.store(true, Ordering::SeqCst);
+        assert!(publication.assign(&object).await.is_err(), "the recovery region does not acknowledge the keyring");
+        assert!(held(&serving, publication.ring()).await.is_some(), "the serving region stored it");
+        assert_eq!(held(&recovery.inner, publication.ring()).await, None);
+
+        recovery.refusing.store(false, Ordering::SeqCst);
+        let assigned = publication.assign(&object).await.unwrap();
+        assert_eq!(held(&serving, publication.ring()).await, held(&recovery.inner, publication.ring()).await,
+            "the retried create found the keyring stored and settled it into the recovery region");
+        let stored = keyrings.fresh(&object, assigned.seal).await.unwrap();
+        assert_eq!(assigned.leased().as_deref(), Some(&stored), "the publication seals under the keyring stored, not a new one");
     }
 }
