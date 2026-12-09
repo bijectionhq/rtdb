@@ -304,7 +304,7 @@ mod tests {
         let first = handshake(authority.root(), Arc::clone(&listener), "orders.cell.localhost").unwrap();
         let first_expiry = identity.not_after();
         let _renewal = Renewal::spawn(
-            identity.clone(), port as Arc<dyn IdentityPort>, Policy { expiry_lead: Duration::from_secs(1), retry: Duration::from_millis(100) },
+            identity.clone(), port as Arc<dyn IdentityPort>, Policy { expiry_lead: Duration::from_secs(1), retry_floor: Duration::from_millis(100), retry_ceiling: Duration::from_millis(400) },
             rtdb_effects::system::wall(), rtdb_effects::system::monotonic(),
         );
         // The loop renews a third of the way through the certificate's life, well before it expires.

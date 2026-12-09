@@ -1,9 +1,13 @@
 //! Renewal at `T_cert/3` and the expiry watcher (SPEC P6 failure row, O1).
 //!
 //! A certificate lives `T_cert` (24 h by default). Renewal starts a third of
-//! the way in and retries until it succeeds. If it still has not succeeded a
-//! further `T_cert/3` later, the process is alarmed: the CA or the issuance
-//! function has been unreachable for longer than P6's liveness assumption.
+//! the way in, plus a jitter of up to a twelfth of the lifetime, and retries
+//! until it succeeds, backing off from `retry_floor` to `retry_ceiling` with up
+//! to 50% jitter. Both jitters are seeded by the process key's digest, so a
+//! pool started together does not renew together and a replay renews at the
+//! same instants. If renewal still has not succeeded at two thirds of the
+//! lifetime, the process is alarmed: the CA or the issuance function has been
+//! unreachable for longer than P6's liveness assumption.
 //! `expiry_lead` before expiry the watcher tells the agent to hand off its
 //! holdings, in order, while the certificate still admits it to keepers. A
 //! certificate error never ends a writer epoch; an expired certificate only stops
@@ -32,16 +36,50 @@ use crate::{IdentityPort, NodeIdentity};
 pub struct Policy {
     /// Time before expiry at which holdings are handed off.
     pub expiry_lead: Duration,
-    /// Pause between failed renewals.
-    pub retry: Duration,
+    /// Pause after the first failed renewal; each further failure doubles it.
+    pub retry_floor: Duration,
+    /// The longest pause between failed renewals.
+    pub retry_ceiling: Duration,
 }
 
 impl Default for Policy {
     fn default() -> Self {
         Self {
             expiry_lead: Duration::from_secs(60 * 60),
-            retry: Duration::from_secs(30),
+            retry_floor: Duration::from_secs(60),
+            retry_ceiling: Duration::from_secs(30 * 60),
         }
+    }
+}
+
+impl Policy {
+    /// The pause after the `failures`-th consecutive failed renewal: `retry_floor · 2^(failures−1)`, capped at
+    /// `retry_ceiling`, less up to half of it by `spread`'s jitter for that attempt.
+    fn retry_after(&self, failures: u32, spread: Spread) -> Duration {
+        let doubled = self.retry_floor.saturating_mul(1u32 << failures.saturating_sub(1).min(16));
+        let base = doubled.min(self.retry_ceiling).max(self.retry_floor.min(self.retry_ceiling));
+        base.saturating_sub(spread.portion(base / 2, u64::from(failures)))
+    }
+}
+
+/// The process's own jitter, seeded by its key digest: fixed for the process's life and different per process.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Spread(u64);
+
+impl Spread {
+    fn of(identity: &NodeIdentity) -> Self {
+        let digest = identity.key_digest();
+        Self(u64::from_le_bytes(digest[..8].try_into().unwrap_or([0; 8])))
+    }
+
+    /// A portion of `span` in `[0, span)`, fixed for this process and `salt`.
+    fn portion(self, span: Duration, salt: u64) -> Duration {
+        // splitmix64 finalizer over the seed and the salt.
+        let mut mixed = self.0 ^ salt.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        mixed ^= mixed >> 31;
+        span.mul_f64((mixed >> 11) as f64 / (1u64 << 53) as f64)
     }
 }
 
@@ -144,12 +182,13 @@ struct Schedule {
     not_after_system: SystemTime,
 }
 
-fn schedule(validity: Validity, policy: &Policy) -> Schedule {
+fn schedule(validity: Validity, policy: &Policy, spread: Spread) -> Schedule {
     let Validity { not_before, not_after, not_after_system } = validity;
     let third = not_after.saturating_duration_since(not_before) / 3;
     let two_thirds = not_before.saturating_add(third * 2);
     Schedule {
-        renew_at: not_before.saturating_add(third),
+        // Within [1/3, 5/12) of the lifetime, well before the alarm at 2/3.
+        renew_at: not_before.saturating_add(third).saturating_add(spread.portion(third / 4, 0)),
         alarm_at: two_thirds,
         expiring_at: not_after
             .checked_sub(policy.expiry_lead)
@@ -161,7 +200,8 @@ fn schedule(validity: Validity, policy: &Policy) -> Schedule {
 }
 
 fn standing(validity: Validity, policy: &Policy, now: WallTime, failing: bool) -> Standing {
-    let schedule = schedule(validity, policy);
+    // The standing depends on the alarm and expiry instants alone, which no jitter moves.
+    let schedule = schedule(validity, policy, Spread(0));
     let not_after = schedule.not_after_system;
     if now >= schedule.not_after {
         Standing::Expired
@@ -184,7 +224,8 @@ async fn run(
     hooks: Hooks,
     mut stop: watch::Receiver<bool>,
 ) {
-    let mut failing = false;
+    let spread = Spread::of(&identity);
+    let mut failures = 0u32;
     // The validity every consumer presents: the identity's once every hook
     // has installed it.
     let mut presented = Validity::of(&identity);
@@ -193,13 +234,13 @@ async fn run(
             return;
         }
         let now = wall.now();
-        let current = standing(presented, &policy, now, failing);
+        let current = standing(presented, &policy, now, failures > 0);
         sender.send_if_modified(|previous| {
             let changed = *previous != current;
             *previous = current;
             changed
         });
-        let schedule = schedule(presented, &policy);
+        let schedule = schedule(presented, &policy, spread);
         if now < schedule.renew_at {
             let next = [schedule.renew_at, schedule.expiring_at, schedule.not_after]
                 .into_iter()
@@ -223,7 +264,7 @@ async fn run(
         };
         match renewed.and_then(|()| install(&identity, &hooks)) {
             Ok(()) => {
-                failing = false;
+                failures = 0;
                 presented = Validity::of(&identity);
                 tracing::info!(
                     node = %identity.node(),
@@ -232,7 +273,7 @@ async fn run(
                 );
             }
             Err(error) => {
-                failing = true;
+                failures = failures.saturating_add(1);
                 let now = wall.now();
                 if now >= schedule.alarm_at {
                     tracing::error!(
@@ -244,7 +285,7 @@ async fn run(
                 } else {
                     tracing::warn!(node = %identity.node(), code = %error.code, "node certificate renewal failed");
                 }
-                let retry_at = now.saturating_add(policy.retry);
+                let retry_at = now.saturating_add(policy.retry_after(failures, spread));
                 let next = [retry_at, schedule.expiring_at, schedule.not_after]
                     .into_iter()
                     .filter(|at| *at > now)
@@ -287,9 +328,9 @@ mod tests {
         };
         let policy = Policy {
             expiry_lead: Duration::from_secs(600),
-            retry: Duration::from_secs(30),
+            ..Policy::default()
         };
-        let sched = schedule(validity, &policy);
+        let sched = schedule(validity, &policy, Spread(0));
         assert_eq!(sched.renew_at, start.saturating_add(Duration::from_secs(1_200)));
         assert_eq!(sched.alarm_at, start.saturating_add(Duration::from_secs(2_400)));
         assert_eq!(sched.expiring_at, start.saturating_add(Duration::from_secs(3_000)));
@@ -299,5 +340,37 @@ mod tests {
         assert!(matches!(standing(validity, &policy, sched.alarm_at, true), Standing::Overdue { .. }));
         assert!(matches!(standing(validity, &policy, sched.expiring_at, true), Standing::Expiring { .. }));
         assert_eq!(standing(validity, &policy, end, true), Standing::Expired);
+    }
+
+    #[test]
+    fn renewal_starts_within_its_jitter_window_and_before_the_alarm() {
+        let start = WallTime::from_secs(1_700_000_000).unwrap();
+        let end = start.saturating_add(Duration::from_secs(24 * 3_600));
+        let validity = Validity { not_before: start, not_after: end, not_after_system: end.to_system_time().unwrap() };
+        let policy = Policy::default();
+        let window = (start.saturating_add(Duration::from_secs(8 * 3_600)), start.saturating_add(Duration::from_secs(10 * 3_600)));
+        let mut instants = std::collections::BTreeSet::new();
+        for seed in 0..64u64 {
+            let spread = Spread(seed.wrapping_mul(0x0123_4567_89AB_CDEF));
+            let sched = schedule(validity, &policy, spread);
+            assert!(sched.renew_at >= window.0 && sched.renew_at < window.1, "renewal within [1/3, 5/12) of the lifetime");
+            assert!(sched.renew_at < sched.alarm_at);
+            assert_eq!(schedule(validity, &policy, spread).renew_at, sched.renew_at, "a process's jitter is fixed");
+            instants.insert(sched.renew_at);
+        }
+        assert!(instants.len() > 32, "processes spread their renewals");
+    }
+
+    #[test]
+    fn failed_renewals_back_off_to_the_ceiling_with_at_most_half_jitter() {
+        let policy = Policy::default();
+        let spread = Spread(42);
+        for failures in 1..=12u32 {
+            let base = (policy.retry_floor * 2u32.pow(failures - 1)).min(policy.retry_ceiling);
+            let pause = policy.retry_after(failures, spread);
+            assert!(pause <= base && pause >= base / 2, "failure {failures}: {pause:?} against {base:?}");
+        }
+        assert!(policy.retry_after(40, spread) <= policy.retry_ceiling);
+        assert!(policy.retry_after(1, spread) >= policy.retry_floor / 2);
     }
 }

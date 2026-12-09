@@ -14,7 +14,10 @@ No application-specific issuer topology and no Store-writer fence grant live in 
 
 ## Node identity and client TLS
 
-A process keeps one key for its life and obtains its certificate from the cell's issuance function; `rtdb_identity::Renewal`, one Active Object per process, renews it over the same key at `T_cert/3` (24-hour certificates, inside the short-lived CA's 7-day limit) and installs each renewal into every consumer that copied the chain before it counts.
+A process keeps one key for its life and obtains its certificate from the cell's issuance function; `rtdb_identity::Renewal`, one Active Object per process, renews it over the same key (24-hour certificates, inside the short-lived CA's 7-day limit) and installs each renewal into every consumer that copied the chain before it counts.
+Its first attempt falls between `T_cert/3` and `5·T_cert/12`, and failures back off from 1 to 30 minutes with up to 50% jitter; both jitters are seeded by the key digest, so a pool started together spreads its renewals and a replay repeats them.
+The schedule is RTDB's own (SPEC P6: hand-off precedes expiry), and `rtdb-identity` sits below `rtdb-log`, the only crate that binds Logkeeper, so it does not take `logkeeper_net`'s renewal constants; keepers renew on Logkeeper's schedule.
+Known gaps, shared with Logkeeper: an established connection is not closed when its peer's certificate expires, and the resolver keeps presenting the last installed chain after it expires (the identity has no clock; the process has already handed off on `Expired`).
 A node presents that same identity to its clients: `NodeIdentity::client_listener_config` resolves the current chain at each handshake, with optional possession-only client authentication and no session resumption.
 `ClientDomain` is the DNS domain a cell's pools serve clients under; the issuance function (`RTDB_ISSUER_CLIENT_DOMAIN`, `PrivateCa`) and `LocalAuthority::serving` name `<pool>.<domain>` in every data pool certificate, and no control certificate.
 No deployment carries a client certificate, client key or root password: clients trust the cell CA and carry a capability chain from a registered root of the pool.

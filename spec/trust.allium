@@ -253,13 +253,16 @@ rule NodePresentsItsOwnIdentityToClients {
 }
 
 rule NodeIdentityRenewsBeforeTheCaLimit {
-    -- A node or worker certificate lives T_cert (24 hours), inside the short-lived CA's 7-day limit, and renewal over the same key starts at T_cert/3 and retries until it succeeds.
+    -- A node or worker certificate lives T_cert (24 hours), inside the short-lived CA's 7-day limit.
+    -- Renewal is over the same key; a renewed chain that changes the key or the names, ends earlier, or is not valid now is refused.
+    -- It first tries between T_cert/3 and 5·T_cert/12, at a point seeded by the process key's digest, then backs off from 1 to 30 minutes with up to 50% jitter, and alarms at 2·T_cert/3.
     -- A renewal installs into every consumer that copied the chain, the keepers' transport and the client listener among them, before it counts.
     when: RenewalDue(identity)
     requires: identity.validity <= T_cert and T_cert < ca.max_validity
 
     ensures:
-        identity.renewed_at <= identity.not_before + T_cert / 3
+        identity.first_attempt_at >= identity.not_before + T_cert / 3
+        identity.first_attempt_at < identity.not_before + 5 * T_cert / 12
 }
 
 ---- Invariants
