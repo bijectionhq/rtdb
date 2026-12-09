@@ -1,0 +1,161 @@
+//! A shard writer group-commits the writes queued at it, typed submits included (`GroupCommitQueuedWrites`): in arrival
+//! order, each decided at its granted `(version, time)` on the speculative head, as one grant and one append of the
+//! shard's own log per batch. Refusals stay per request, and a batch waits behind an open cross-shard transaction.
+
+use std::{sync::Mutex, time::Duration};
+
+use rtdb_value::id::PlacementClass;
+
+use super::*;
+
+/// What a shard writer asked of home and appended there: the number of asks of each grant, and the frames of each
+/// append that held any.
+#[derive(Default)]
+struct Tally {
+    grants: Mutex<Vec<usize>>,
+    appends: Mutex<Vec<usize>>,
+}
+
+/// A port counting what its writer sends home, and passing everything through.
+struct Counting {
+    port: Arc<dyn ShardPort>,
+    tally: Arc<Tally>,
+}
+
+#[async_trait::async_trait]
+impl ShardPort for Counting {
+    async fn grant(&self, ask: GrantAsk) -> Result<Granted> {
+        self.tally.grants.lock().unwrap().push(ask.asks.len());
+        self.port.grant(ask).await
+    }
+
+    async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
+        if !batch.frames.is_empty() {
+            self.tally.appends.lock().unwrap().push(batch.frames.len());
+        }
+        self.port.submit(batch).await
+    }
+
+    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
+        self.port.forwarded(shard, after, globals_after).await
+    }
+
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
+        self.port.stream_round(shard, epoch, home_epoch).await
+    }
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
+
+    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
+        self.port.reopen(shard, epoch, home_epoch, after, owed).await
+    }
+}
+
+/// A database whose shard 1 owns the second quarter, and a writer of `shard` reaching home through a counting port.
+async fn counted(shard: ShardId) -> (Database, ShardWriter, Arc<Tally>) {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let tally = Arc::new(Tally::default());
+    let port = Arc::new(Counting { port: database.port(shard).await, tally: Arc::clone(&tally) });
+    let epoch = if shard == ShardId::HOME { HOME_EPOCH.0 } else { 1 };
+    let writer = database.writer_on(shard, epoch, port).await;
+    (database, writer, tally)
+}
+
+fn plain_requests(keys: &[&[u8]], anchor: Place) -> Vec<ShardRequest> {
+    keys.iter().map(|key| ShardRequest::Plain(delete(key, anchor))).collect()
+}
+
+/// N writes queued at a shard writer are one grant of N asks and one append of N frames to its own log, decided in
+/// arrival order at ascending versions.
+#[tokio::test]
+async fn writes_queued_at_a_shard_writer_are_one_grant_and_one_append_in_arrival_order() {
+    let (database, mut one, tally) = counted(ShardId(1)).await;
+    let replies = one.run(&plain_requests(&[b"a", b"b", b"c", b"d"], ONE)).await;
+    let versions: Vec<u64> = replies.iter().map(version).collect();
+    assert!(versions.windows(2).all(|pair| pair[0] < pair[1]), "decided in arrival order at ascending versions: {versions:?}");
+    assert_eq!(*tally.grants.lock().unwrap(), vec![4], "one grant request for the batch, one ask per write");
+    assert_eq!(*tally.appends.lock().unwrap(), vec![4], "one append of the batch's four frames");
+    let landed = database.own_frames(ShardId(1)).iter().filter(|(_, frame)| writer::holds_transaction(&frame.sections)).count();
+    assert_eq!(landed, 4, "the shard's own log holds each write's frame");
+}
+
+/// A write refused at admission, a misrouted row, takes no version and does not fail the writes beside it.
+#[tokio::test]
+async fn a_refused_write_does_not_fail_the_writes_batched_beside_it() {
+    use rtdb_tx::transact::{Declaration, Row};
+
+    let (database, mut home, tally) = counted(ShardId::HOME).await;
+    let orders = TableRef::new("public", "orders");
+    let class = PlacementClass::PlaceBy { column: "_id".into() };
+    let declare = GuardedWrite {
+        then: vec![CatalogEffect::Declare { table: orders.clone(), change: Declaration::Place(class.clone()) }].into(),
+        ..delete(b"declare", Place::Home)
+    };
+    home.transact(&[declare]).await.remove(0).unwrap();
+    let (away, own) = {
+        let head = home.head();
+        let owner = |id: i64| head.meta.shard_placement().owner(head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(id))).shard;
+        ((0..).find(|id| owner(*id) == ShardId(1)).unwrap(), (0..).find(|id| owner(*id) == ShardId::HOME).unwrap())
+    };
+    let put = |key: &[u8], id: i64| GuardedWrite {
+        then: vec![RowEffect::Put {
+            table: orders.clone(), if_absent: false,
+            rows: vec![Row { id: EntityId::Integer(id), valid: None, cells: Default::default() }],
+        }].into(),
+        ..delete(key, Place::Home)
+    };
+    tally.grants.lock().unwrap().clear();
+    tally.appends.lock().unwrap().clear();
+
+    let requests = [put(b"before", own), put(b"misrouted", away), put(b"after", own)].map(ShardRequest::Plain);
+    let replies = home.run(&requests).await;
+    assert!(replies[0].is_ok() && replies[2].is_ok(), "the batch-mates commit: {replies:?}");
+    assert_eq!(replies[1].as_ref().unwrap_err().code, crate::multi::shard::errors::SHARD_MISROUTED.name, "the refusal is the misrouted write's alone");
+    assert!(version(&replies[0]) < version(&replies[2]), "the refused write took no version between them");
+    assert_eq!(*tally.grants.lock().unwrap(), vec![2], "the grant asks for the two admitted writes");
+    assert_eq!(*tally.appends.lock().unwrap(), vec![2], "one append of their two frames");
+    assert!(database.home.complete_through(ShardId::HOME, Version(u64::MAX)), "no granted version is left unwritten");
+}
+
+/// A batch queued behind an open cross-shard transaction takes no version above it before the participant's copy
+/// folds (SHARD-v2 §4 X4): its grant waits, and the batch is then one grant and one append above the transaction.
+#[tokio::test]
+async fn a_batch_queued_behind_an_open_xact_waits_for_the_copy_and_commits_above_it() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let ask = XactAsk {
+        shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
+        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), global: false },
+        transaction: [8; 32],
+        participants: std::collections::BTreeSet::from([ShardId::HOME, ShardId(1)]),
+    };
+    let granted = database.port(ShardId(1)).await.grant_xact(ask).await.unwrap();
+    let grant = granted.grants[0];
+    database.home.xact_ready(grant.version).await.unwrap();
+
+    let tally = Arc::new(Tally::default());
+    let port = Arc::new(Counting { port: database.port(ShardId::HOME).await, tally: Arc::clone(&tally) });
+    let mut home = database.writer_on(ShardId::HOME, HOME_EPOCH.0, port).await;
+    let running = tokio::spawn(async move { home.run(&plain_requests(&[b"a", b"b"], Place::Home)).await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!running.is_finished(), "the batch takes no version above the open transaction before its copy");
+    assert!(tally.appends.lock().unwrap().is_empty(), "and appends nothing");
+
+    let record = Record::Shard(ShardRecord::Xact {
+        v: grant.version.0, transaction: [8; 32], coordinator: ShardId(1), outcome: rtdb_format::log_record::shard::XactOutcome::Commit,
+        writes: vec![
+            rtdb_format::log_record::shard::Share { shard: ShardId::HOME, payload: vec![1, 2] },
+            rtdb_format::log_record::shard::Share { shard: ShardId(1), payload: Vec::new() },
+        ],
+    });
+    database.port(ShardId(1)).await.submit(FrameBatch {
+        terms: Default::default(), shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),
+        frames: vec![ShardFrame::record(grant.terminal.unwrap(), record)],
+    }).await.unwrap().unwrap();
+    let replies = tokio::time::timeout(Duration::from_secs(5), running).await.expect("the copy lets the batch's grant through").unwrap();
+    assert!(replies.iter().all(|reply| reply.as_ref().is_ok_and(|receipt| receipt.basis.position() > grant.version.0 + 1)),
+        "both writes commit above the transaction: {replies:?}");
+    assert_eq!(*tally.grants.lock().unwrap(), vec![2], "the batch's one grant, with an ask per write");
+    assert_eq!(*tally.appends.lock().unwrap(), vec![2], "and one append");
+}

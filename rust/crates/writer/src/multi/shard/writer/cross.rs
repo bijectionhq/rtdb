@@ -389,7 +389,7 @@ impl ShardWriter {
         let before = self.stream_applied();
         // The upper bound is enforced again on the keeper witness of the append (SHARD-v2 §6): a late `Xact` lands
         // nothing, and the `Refuse` that follows is not bound.
-        let terms = AppendTerms { admit_before: if committing { request.window.before } else { None }, alone: false };
+        let terms = AppendTerms { admit_before: if committing { request.window.before } else { None } };
         let batch = FrameBatch { terms, shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
             frames: vec![ShardFrame::record(xact_at, record)], released: Vec::new(),
         };

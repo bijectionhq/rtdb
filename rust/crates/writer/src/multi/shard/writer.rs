@@ -269,18 +269,16 @@ impl ShardWriter {
         self.run(&requests).await
     }
 
-    /// Runs `requests` and answers each, in order. A timed write is one record, judged at ordering, and ends its
-    /// batch, so no later decision of the batch assumes its judgement; an adapter submission runs alone.
+    /// Runs `requests` and answers each, in order. The writer group-commits them as the main writer does
+    /// (`GroupCommitQueuedWrites`): every request that reaches no other shard, an adapter submission included, joins
+    /// the batch in arrival order, is decided at its granted version on the speculative head after those before it,
+    /// and the batch is one grant and one append. A cross-shard transaction runs alone, after the batch before it.
     pub async fn run(&mut self, requests: &[ShardRequest]) -> Vec<Result<Receipt>> {
         let mut replies = Vec::with_capacity(requests.len());
         let mut batch = Vec::new();
         for request in requests {
-            let alone = request.alone();
-            if alone && !batch.is_empty() {
-                replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);
-            }
             let ready = self.ready(request);
-            let ends = match self.cross_participants(&ready) {
+            match self.cross_participants(&ready) {
                 // A write on several shards is a cross-shard transaction (SHARD-v1 §6), which runs alone. The batch
                 // before it decides at the head it reads.
                 Some(participants) => {
@@ -288,15 +286,10 @@ impl ShardWriter {
                         replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);
                     }
                     replies.push(self.transact_cross(&ready, participants).await);
-                    false
                 }
-                None => {
-                    let ends = alone;
-                    batch.push(ready);
-                    ends
-                }
-            };
-            if ends || batch.len() == BATCH {
+                None => batch.push(ready),
+            }
+            if batch.len() == BATCH {
                 replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);
             }
         }
@@ -378,9 +371,8 @@ impl ShardWriter {
             if !frames.is_empty() || !released.is_empty() {
                 // Where this writer's stream stood before the submission: a reopen reads what landed above it.
                 let before = self.stream_applied();
-                let alone = requests.iter().any(|ready| ready.transact.adapter_submit().is_some());
                 let batch = FrameBatch {
-                    terms: AppendTerms { admit_before: None, alone }, shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames,
+                    terms: AppendTerms { admit_before: None }, shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames,
                     released,
                 };
                 let submitted = match self.port.submit(batch).await {

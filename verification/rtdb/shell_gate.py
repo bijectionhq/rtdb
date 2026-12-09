@@ -1771,28 +1771,46 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_home_s_bounded_group_commit_and_an_adapter_submission_s_own_append(self):
+    def test_group_commit_of_queued_writes_at_home_and_at_a_shard_writer(self):
         shell = "group-commit"
-        take = ("a group is a prefix of the queue in arrival order: the first batch always, then batches within "
-                "GROUP_FRAMES, an alone batch only by itself")
+        take = "a group is a prefix of the queue in arrival order: the first batch always, then batches within GROUP_FRAMES"
+        run = ("every request that reaches one shard joins the batch in arrival order, an adapter submission included; "
+               "a cross-shard request closes the batch before it")
+        head = "            let ready = self.ready(request);\n            match self.cross_participants(&ready) {"
         for law, original, replacement in (
-            (take, "if taken > 0 && (alone || frames + queued.batch.frames.len() > GROUP_FRAMES) {",
-             "if taken > 0 && frames + queued.batch.frames.len() > GROUP_FRAMES {"),
-            (take, "if taken > 0 && (alone || frames + queued.batch.frames.len() > GROUP_FRAMES) {",
-             "if taken > 0 && alone {"),
-            (take, "        if alone {\n            break;\n        }\n", ""),
+            (take, "if taken > 0 && frames + queued.batch.frames.len() > GROUP_FRAMES {", "if taken > 0 {"),
+            (take, "        taken += 1;\n        frames += queued.batch.frames.len();\n", "        taken += 1;\n        break;\n"),
             ("a group holds at most today's group size", "const GROUP_FRAMES: usize = 64;", "const GROUP_FRAMES: usize = usize::MAX;"),
             ("a group's frames are laid out by version", "        frames.sort_by_key(|(version, ..)| *version);\n", ""),
-            ("an adapter submission runs alone", "pub(super) fn alone(&self) -> bool { self.adapter() }",
-             "pub(super) fn alone(&self) -> bool { false }"),
-            ("a batch holding an adapter submission is marked alone for home's group",
-             "let alone = requests.iter().any(|ready| ready.transact.adapter_submit().is_some());",
-             "let alone = false;"),
+            (run, head,
+             "            let ready = self.ready(request);\n            if ready.transact.adapter_submit().is_some() {\n                replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);\n            }\n            match self.cross_participants(&ready) {"),
+            (run, "                None => batch.push(ready),\n            }\n            if batch.len() == BATCH {",
+             "                None => batch.push(ready),\n            }\n            if batch.len() == 1 {"),
+            ("a batch is one grant request, one ask for each request admitted",
+             "applied_through: Version(self.pipeline.durable().cut().basis.position()), asks,\n            };\n            let granted",
+             "applied_through: Version(self.pipeline.durable().cut().basis.position()), asks: Vec::new(),\n            };\n            let granted"),
+            ("a request refused at admission is refused alone and its batch-mates go on",
+             "Err(error) => planned[index] = Some(Planned::Reply(Err(error))),\n            }\n        }\n        let mut receipts",
+             "Err(error) => return Err(error),\n            }\n        }\n        let mut receipts"),
+            ("a batch is one append to the shard's own log, its terms asking nothing of home's group",
+             "terms: AppendTerms { admit_before: None }, shard: self.shard,",
+             "terms: AppendTerms { admit_before: Some(Timestamp::MIN) }, shard: self.shard,"),
             ("on a multiplexed log the cut's position is its frame's, never through home's aligned offset",
              "        if state.sharded() {\n            return state.home.lsn(version)",
              "        if false {\n            return state.home.lsn(version)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(shell, "a batch is never cut for an adapter submission", head,
+            ("            let ready = self.ready(request);\n            let alone = false;\n            match self.cross_participants(&ready) {",))
+
+    def test_no_request_kind_runs_alone_in_a_shard_writer_s_batch(self):
+        shell = "group-commit"
+        law = "no request kind runs alone in its batch, and no batch asks home for an append of its own (SHARD-v2 GroupCommitQueuedWrites)"
+        entry = "    /// The transaction the request runs.\n    pub fn transact(&self) -> &GuardedWrite {"
+        self.check_forbidden_replacements(shell, law, entry,
+            ("    pub(super) fn alone(&self) -> bool { self.transact().adapter_submit().is_some() }\n\n" + entry,))
+        self.check_forbidden_replacements(shell, law, "    pub admit_before: Option<Timestamp>,\n",
+            ("    pub admit_before: Option<Timestamp>,\n    pub alone: bool,\n",))
 
     def test_home_s_own_timed_global_write_ships_at_its_one_record(self):
         shell = "timed-global"

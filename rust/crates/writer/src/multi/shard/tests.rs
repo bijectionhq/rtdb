@@ -23,6 +23,7 @@ mod cross;
 mod executor;
 mod failover;
 mod gate;
+mod group;
 mod lost_global;
 mod reads;
 mod stage2;
@@ -822,7 +823,7 @@ async fn home_refuses_at_its_append_a_batch_whose_decision_the_witnessed_lower_b
         DbHead::genesis([1; 16]));
     let batch = |version, admit_before| FrameBatch {
         shard: ShardId::HOME, epoch: HOME_EPOCH.0, home_epoch: HOME_EPOCH, released: Vec::new(),
-        frames: vec![ShardFrame::record(version, Record::Beacon)], terms: AppendTerms { admit_before: Some(admit_before), alone: false },
+        frames: vec![ShardFrame::record(version, Record::Beacon)], terms: AppendTerms { admit_before: Some(admit_before) },
     };
 
     let early = home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap().grants[0].version;

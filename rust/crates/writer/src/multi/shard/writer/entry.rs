@@ -23,13 +23,6 @@ impl ShardRequest {
             Self::Plain(transact) | Self::Granted { transact, .. } => transact,
         }
     }
-
-    /// Whether the request runs alone in its batch.
-    pub(super) fn alone(&self) -> bool { self.adapter() }
-
-    /// Whether the request is an adapter submission: it runs alone, and home appends its frame alone, so its Exact
-    /// seal is its own append's, as today's.
-    pub(super) fn adapter(&self) -> bool { self.transact().adapter_submit().is_some() }
 }
 
 /// A request ready to decide.

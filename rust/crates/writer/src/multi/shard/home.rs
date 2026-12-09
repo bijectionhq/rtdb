@@ -1475,22 +1475,18 @@ impl Home {
 /// The most frames one group appends, as today's group commit holds at most `CAPACITY` transactions.
 pub(super) const GROUP_FRAMES: usize = 64;
 
-/// The next group of `queue`, in arrival order: batches up to [`GROUP_FRAMES`] frames, the first always, and a batch
-/// whose terms ask it ([`AppendTerms::alone`]) on its own, so its frames end an append no other batch shares. Every
+/// The next group of `queue`, in arrival order: batches up to [`GROUP_FRAMES`] frames, the first always. A typed
+/// submit's Exact seal is the seal of the group holding its frame, as at the main writer. Every
 /// stream has at most one submission in flight, so splitting the queue reorders no stream (V1).
 fn take_group(queue: &mut Vec<Queued>) -> Vec<Queued> {
     let mut taken = 0;
     let mut frames = 0;
     for queued in queue.iter() {
-        let alone = queued.batch.terms.alone;
-        if taken > 0 && (alone || frames + queued.batch.frames.len() > GROUP_FRAMES) {
+        if taken > 0 && frames + queued.batch.frames.len() > GROUP_FRAMES {
             break;
         }
         taken += 1;
         frames += queued.batch.frames.len();
-        if alone {
-            break;
-        }
     }
     queue.drain(..taken).collect()
 }
@@ -1923,32 +1919,29 @@ mod group_tests {
     use super::super::{AppendTerms, FrameBatch, ShardFrame};
     use super::{GROUP_FRAMES, Queued, take_group};
 
-    fn queued(shard: u32, frames: usize, alone: bool) -> Queued {
+    fn queued(shard: u32, frames: usize) -> Queued {
         let frames = (0..frames).map(|offset| ShardFrame::record(Version(offset as u64 + 1), Record::Beacon)).collect();
         let batch = FrameBatch {
             shard: ShardId(shard), epoch: 1, home_epoch: WriterEpoch(7), frames, released: Vec::new(),
-            terms: AppendTerms { admit_before: None, alone },
+            terms: AppendTerms { admit_before: None },
         };
         Queued { batch, reply: oneshot::channel().0, on_behalf: false }
     }
 
     fn shards(group: &[Queued]) -> Vec<u32> { group.iter().map(|queued| queued.batch.shard.0).collect() }
 
-    /// Home's group commit takes the queue in arrival order across shards, up to today's group size, and appends an
-    /// adapter submission's batch on its own, so its Exact seal is its own append's.
+    /// Home's group commit takes the queue in arrival order across shards, up to today's group size.
     #[test]
-    fn a_group_takes_the_queue_in_arrival_order_up_to_its_size_and_an_alone_batch_by_itself() {
-        let mut queue = vec![queued(1, 2, false), queued(2, 1, false), queued(0, 1, true), queued(3, 1, false)];
-        assert_eq!(shards(&take_group(&mut queue)), vec![1, 2], "the group ends before the batch that must be alone");
-        assert_eq!(shards(&take_group(&mut queue)), vec![0], "that batch is a group of its own");
-        assert_eq!(shards(&take_group(&mut queue)), vec![3]);
+    fn a_group_takes_the_queue_in_arrival_order_up_to_its_size() {
+        let mut queue = vec![queued(1, 2), queued(2, 1), queued(0, 1), queued(3, 1)];
+        assert_eq!(shards(&take_group(&mut queue)), vec![1, 2, 0, 3], "every batch within the size is one group");
         assert!(queue.is_empty());
 
-        let mut queue = vec![queued(1, GROUP_FRAMES - 1, false), queued(2, 2, false), queued(3, 1, false)];
+        let mut queue = vec![queued(1, GROUP_FRAMES - 1), queued(2, 2), queued(3, 1)];
         assert_eq!(shards(&take_group(&mut queue)), vec![1], "a batch that would pass the group size waits for the next");
         assert_eq!(shards(&take_group(&mut queue)), vec![2, 3]);
 
-        let mut queue = vec![queued(1, GROUP_FRAMES + 5, false), queued(2, 1, false)];
+        let mut queue = vec![queued(1, GROUP_FRAMES + 5), queued(2, 1)];
         assert_eq!(shards(&take_group(&mut queue)), vec![1], "the first batch is taken whatever its size");
     }
 }

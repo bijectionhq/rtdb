@@ -5,18 +5,19 @@
         "rust/crates/writer/src/multi/shard/home.rs"
       ],
       "require": {
-        "a group is a prefix of the queue in arrival order: the first batch always, then batches within GROUP_FRAMES, an alone batch only by itself": "fn\\s+take_group\\(queue:\\s*&mut\\s+Vec<Queued>\\)\\s*->\\s*Vec<Queued>\\s*\\{\\s*let\\s+mut\\s+taken\\s*=\\s*0;\\s*let\\s+mut\\s+frames\\s*=\\s*0;\\s*for\\s+queued\\s+in\\s+queue\\.iter\\(\\)\\s*\\{\\s*let\\s+alone\\s*=\\s*queued\\.batch\\.terms\\.alone;\\s*if\\s+taken\\s*>\\s*0\\s*&&\\s*\\(alone\\s*\\|\\|\\s*frames\\s*\\+\\s*queued\\.batch\\.frames\\.len\\(\\)\\s*>\\s*GROUP_FRAMES\\)\\s*\\{\\s*break;\\s*\\}\\s*taken\\s*\\+=\\s*1;\\s*frames\\s*\\+=\\s*queued\\.batch\\.frames\\.len\\(\\);\\s*if\\s+alone\\s*\\{\\s*break;\\s*\\}\\s*\\}\\s*queue\\.drain\\(\\.\\.taken\\)\\.collect\\(\\)\\s*\\}",
         "a group holds at most today's group size": "const\\s+GROUP_FRAMES:\\s*usize\\s*=\\s*64;",
         "home drains its queue one group at a time, appending each before taking the next": "take_group\\(&mut\\s+state\\.queue\\)\\s*\\};\\s*self\\.append_group\\(queued\\)\\.await;",
-        "a group's frames are laid out by version": "frames\\.sort_by_key\\(\\|\\(version,\\s*\\.\\.\\)\\|\\s*\\*version\\);\\s*let\\s+first\\s*=\\s*self\\.log\\.next\\(\\);"
+        "a group's frames are laid out by version": "frames\\.sort_by_key\\(\\|\\(version,\\s*\\.\\.\\)\\|\\s*\\*version\\);\\s*let\\s+first\\s*=\\s*self\\.log\\.next\\(\\);",
+        "a group is a prefix of the queue in arrival order: the first batch always, then batches within GROUP_FRAMES": "fn\\s+take_group\\(queue:\\s*&mut\\s+Vec<Queued>\\)\\s*->\\s*Vec<Queued>\\s*\\{\\s*let\\s+mut\\s+taken\\s*=\\s*0;\\s*let\\s+mut\\s+frames\\s*=\\s*0;\\s*for\\s+queued\\s+in\\s+queue\\.iter\\(\\)\\s*\\{\\s*if\\s+taken\\s*>\\s*0\\s*&&\\s*frames\\s*\\+\\s*queued\\.batch\\.frames\\.len\\(\\)\\s*>\\s*GROUP_FRAMES\\s*\\{\\s*break;\\s*\\}\\s*taken\\s*\\+=\\s*1;\\s*frames\\s*\\+=\\s*queued\\.batch\\.frames\\.len\\(\\);\\s*\\}\\s*queue\\.drain\\(\\.\\.taken\\)\\.collect\\(\\)\\s*\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/entry.rs"
+        "rust/crates/writer/src/multi/shard/writer/entry.rs",
+        "rust/crates/writer/src/multi/shard/port.rs"
       ],
-      "require": {
-        "an adapter submission runs alone": "pub\\(super\\)\\s+fn\\s+alone\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*self\\.adapter\\(\\)\\s*\\}"
+      "forbid": {
+        "no request kind runs alone in its batch, and no batch asks home for an append of its own (SHARD-v2 GroupCommitQueuedWrites)": "fn\\s+alone\\(|fn\\s+adapter\\(&self\\)|pub\\s+alone:"
       }
     },
     {
@@ -24,8 +25,13 @@
         "rust/crates/writer/src/multi/shard/writer.rs"
       ],
       "require": {
-        "an alone request closes the batch before it and ends its own batch": "let\\s+alone\\s*=\\s*request\\.alone\\(\\);\\s*if\\s+alone\\s*&&\\s*!batch\\.is_empty\\(\\)\\s*\\{\\s*replies\\.extend\\(self\\.transact_batch\\(&std::mem::take\\(&mut\\s+batch\\)\\)\\.await\\);\\s*\\}[\\s\\S]*?let\\s+ends\\s*=\\s*alone;",
-        "a batch holding an adapter submission is marked alone for home's group": "let\\s+alone\\s*=\\s*requests\\.iter\\(\\)\\.any\\(\\|ready\\|\\s*ready\\.transact\\.adapter_submit\\(\\)\\.is_some\\(\\)\\);\\s*[\\s\\S]{0,200}?terms:\\s*AppendTerms\\s*\\{\\s*admit_before:\\s*None,\\s*alone\\s*\\}"
+        "every request that reaches one shard joins the batch in arrival order, an adapter submission included; a cross-shard request closes the batch before it": "for\\s+request\\s+in\\s+requests\\s*\\{\\s*let\\s+ready\\s*=\\s*self\\.ready\\(request\\);\\s*match\\s+self\\.cross_participants\\(&ready\\)\\s*\\{(?:\\s*//[^\\n]*)*\\s*Some\\(participants\\)\\s*=>\\s*\\{\\s*if\\s*!batch\\.is_empty\\(\\)\\s*\\{\\s*replies\\.extend\\(self\\.transact_batch\\(&std::mem::take\\(&mut\\s+batch\\)\\)\\.await\\);\\s*\\}\\s*replies\\.push\\(self\\.transact_cross\\(&ready,\\s*participants\\)\\.await\\);\\s*\\}\\s*None\\s*=>\\s*batch\\.push\\(ready\\),\\s*\\}\\s*if\\s+batch\\.len\\(\\)\\s*==\\s*BATCH\\s*\\{",
+        "a batch is one grant request, one ask for each request admitted": "let\\s+asks\\s*=\\s*admitted\\.iter\\(\\)\\.map\\(\\|admitted\\|\\s*\\{[\\s\\S]*?\\}\\)\\.collect\\(\\);\\s*let\\s+ask\\s*=\\s*GrantAsk\\s*\\{[^}]*?asks,\\s*\\};\\s*let\\s+granted\\s*=\\s*self\\.port\\.grant\\(ask\\)\\.await\\?;",
+        "a request refused at admission is refused alone and its batch-mates go on": "match\\s+self\\.admit_ready\\(ready\\)\\s*\\{\\s*Ok\\(\\(admission,\\s*floor\\)\\)\\s*=>\\s*admitted\\.push\\(Admitted\\s*\\{\\s*index,\\s*admission,\\s*floor\\s*\\}\\),\\s*Err\\(error\\)\\s*=>\\s*planned\\[index\\]\\s*=\\s*Some\\(Planned::Reply\\(Err\\(error\\)\\)\\),\\s*\\}",
+        "a batch is one append to the shard's own log, its terms asking nothing of home's group": "let\\s+batch\\s*=\\s*FrameBatch\\s*\\{\\s*terms:\\s*AppendTerms\\s*\\{\\s*admit_before:\\s*None\\s*\\},\\s*shard:\\s*self\\.shard,"
+      },
+      "forbid": {
+        "a batch is never cut for an adapter submission": "adapter_submit\\(\\)\\.is_some\\(\\)\\);\\s*if|let\\s+alone\\b|\\.alone\\(\\)"
       }
     },
     {
