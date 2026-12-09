@@ -9,7 +9,6 @@ use logkeeper_contract::KeyDigest;
 use parking_lot::Mutex;
 use rtdb_budget::lru::Lru;
 use rtdb_effects::WallClock;
-use rtdb_blob::Tag;
 use rtdb_store::register::{CasOutcome, Cell, Db, Millis, Pool, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -100,7 +99,7 @@ type Rings = Lru<(Pool, Db), Cached<Ring>>;
 
 #[derive(Clone)]
 struct Ring {
-    version: Tag,
+    version: u64,
     candidates: Vec<Candidate>,
 }
 
@@ -194,7 +193,7 @@ impl CellRouter {
         }
         let candidates = snapshot.rank(&db.to_string(), now, self.schemas.as_ref());
         if !candidates.is_empty() {
-            let ring = Ring { version: snapshot.version.clone(), candidates: candidates.clone() };
+            let ring = Ring { version: snapshot.version, candidates: candidates.clone() };
             self.rings.lock().insert(key, Cached { value: ring, at: now }, 1);
         }
         candidates
@@ -294,7 +293,7 @@ impl RouteControl {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::records::{MemberRole, PoolSnapshotRecord, RouteRecord};
+    use crate::records::{MemberRole, RouteRecord};
     use rtdb_store::register::NodeId;
     use uuid::Uuid;
 
@@ -334,11 +333,7 @@ mod tests {
                 },
             )
             .unwrap();
-        membership.install(PoolSnapshotRecord {
-            version: 1,
-            updated_at_millis: now,
-            refresh_by_millis: now + 30_000,
-            members: vec![MemberRecord {
+        membership.install(Arc::new(crate::membership::PoolView::published(1, now, now + 30_000, vec![MemberRecord {
                 node: NodeId::new("n1"),
                 instance: Default::default(),
                 zone: "z1".into(),
@@ -352,8 +347,7 @@ mod tests {
                 },
                 expires_at_millis: now + 30_000,
                 utilization: 0.0,
-            }],
-        });
+            }])));
 
         let port = RoutingPort::new(wall, cell, records, membership);
         assert_eq!(port.pool_of(&name).await.unwrap(), Pool::new("p1"));

@@ -9,7 +9,7 @@ use rtdb_cell::routing::CellRouter;
 use rtdb_edge::ingress::{Ingress, IngressOptions, NODE_CLIENT_PORT, serve};
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_cell::registers::Registers;
-use rtdb_cell::records::{MemberRecord, MemberRole, PoolSnapshotRecord};
+use rtdb_cell::records::{MemberRecord, MemberRole};
 use rtdb_cell::records::NameRecord;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -47,9 +47,6 @@ impl Cluster {
         let records = self.registers.control_records();
         let key = records.member_key(&pool, &node).unwrap();
         records.members().create(&key, &record).await.unwrap();
-        records.put_snapshot(&pool, None, &PoolSnapshotRecord {
-            version: 1, updated_at_millis: now, refresh_by_millis: record.expires_at_millis, members: vec![record],
-        }).await.unwrap();
     }
 
     async fn ingress(&self, node_client_port: u16) -> Arc<Ingress> {

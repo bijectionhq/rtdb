@@ -1,22 +1,32 @@
+//! Membership gossip: a follower sends the summary and log versions it holds; a peer answers with its summary and the
+//! log entries after the follower's version, or tells a follower older than its retained log to read the checkpoint
+//! from storage. No exchange carries a whole membership.
+
 use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use rtdb_effects::WallClock;
 use rtdb_identity::{Trust, Usage, PeerPolicy};
 use rtdb_blob::Tag;
-use rtdb_store::register::{Millis, Pool};
+use rtdb_store::register::{Pool, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpStream};
 use tokio_rustls::{TlsConnector, rustls::pki_types::ServerName};
 
-use super::{Membership, PoolSnapshot};
-use crate::{peer::Transport, peer_protocol::{read_frame, write_frame}, rank::Candidate};
+use super::{Membership, PoolView};
+use crate::{
+    peer::Transport,
+    peer_protocol::{read_frame, write_frame},
+    rank::Candidate,
+    records::{ControlRecords, MembershipSummaryRecord},
+};
 
-pub(crate) const ALPN: &[u8] = b"rtdb-membership/1";
-const GOSSIP_PROTOCOL_ID: &str = "rtdb.peer.gossip.v1";
+pub(crate) const ALPN: &[u8] = b"rtdb-membership/2";
+const GOSSIP_PROTOCOL_ID: &str = "rtdb.peer.gossip.v2";
 const EXCHANGE_WITHIN: Duration = Duration::from_secs(2);
-const MAXIMUM_SNAPSHOT_BYTES: usize = 128 << 20;
+/// Most bytes one body of an exchange (the summary, or the log entries) may carry.
+const MAXIMUM_EXCHANGE_BYTES: usize = 16 << 20;
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Version {
@@ -30,11 +40,37 @@ impl From<&Tag> for Version {
     }
 }
 
+impl Version {
+    fn tag(self) -> Result<Tag> {
+        Tag::provider(self.entity_tag, self.generation).ok_or_else(|| unavailable("Membership tag is missing"))
+    }
+}
+
+/// What a follower holds: its summary's publish version and the log version its membership stands at.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Held {
+    summary: u64,
+    through: u64,
+}
+
 #[derive(Serialize, Deserialize)]
 enum MembershipReply {
     Unavailable,
     Unchanged,
-    Changed { version: Version, bytes: u32 },
+    /// The peer's summary (`summary` bytes) follows, then the log entries after the follower's version (`log` bytes).
+    Advanced { version: Version, summary: u32, log: u32 },
+    /// The peer's summary (`summary` bytes) follows; the peer no longer retains the log after the follower's version.
+    Behind { version: Version, summary: u32 },
+}
+
+/// What one exchange taught a follower.
+pub(super) enum Followed {
+    /// The follower holds the peer's version.
+    Unchanged,
+    /// The follower's view, advanced by the peer's log entries to the peer's summary.
+    Advanced(PoolView),
+    /// The peer's summary, which the follower must reach through storage.
+    Behind(Tagged<MembershipSummaryRecord>),
 }
 
 pub struct MembershipClient {
@@ -54,15 +90,15 @@ impl MembershipClient {
     }
 
     pub(super) async fn follow(
-        &self, pool: &Pool, target: &Candidate, current: Option<&PoolSnapshot>, wall: &dyn WallClock,
-    ) -> Result<Option<PoolSnapshot>> {
+        &self, pool: &Pool, target: &Candidate, current: Option<&PoolView>, wall: &dyn WallClock,
+    ) -> Result<Followed> {
         tokio::time::timeout(EXCHANGE_WITHIN, self.exchange(pool, target, current, wall)).await
             .map_err(|_| unavailable("Membership exchange timed out"))?
     }
 
     async fn exchange(
-        &self, pool: &Pool, target: &Candidate, current: Option<&PoolSnapshot>, wall: &dyn WallClock,
-    ) -> Result<Option<PoolSnapshot>> {
+        &self, pool: &Pool, target: &Candidate, current: Option<&PoolView>, wall: &dyn WallClock,
+    ) -> Result<Followed> {
         let tcp = TcpStream::connect(target.record.addr()).await.map_err(unavailable)?;
         tcp.set_nodelay(true).map_err(unavailable)?;
         let name = ServerName::try_from("rtdb-peer").expect("valid peer name");
@@ -70,53 +106,77 @@ impl MembershipClient {
         let connection = stream.get_ref().1;
         if connection.alpn_protocol() != Some(ALPN) { return Err(unavailable("Peer did not negotiate membership gossip")); }
         let chain = connection.peer_certificates().ok_or_else(|| unavailable("Peer certificate is missing"))?;
-        let now_sys = wall.now().to_system_time().unwrap_or(std::time::UNIX_EPOCH);
-        let peer = self.trust.verify(chain, now_sys, Usage::Server)?;
+        let now = wall.now().as_millis().max(0);
+        let peer = self.trust.verify(chain, wall.now().to_system_time().unwrap_or(std::time::UNIX_EPOCH), Usage::Server)?;
         if peer.scope.pool() != pool.as_str() || peer.node.to_string() != target.key.node.as_str()
             || target.record.writer_key() != Some(peer.key)
         {
             return Err(unavailable("Peer certificate does not match the advertised pool member"));
         }
-        write_frame(&mut stream, GOSSIP_PROTOCOL_ID, &current.map(|view| Version::from(&view.version))).await?;
-        match read_frame(&mut stream, GOSSIP_PROTOCOL_ID).await? {
-            MembershipReply::Unchanged if current.is_some_and(|view| view.refresh_by > wall.now().as_millis().max(0)) => Ok(None),
-            MembershipReply::Changed { version, bytes } if (bytes as usize) <= MAXIMUM_SNAPSHOT_BYTES => {
-                let tag = Tag::provider(version.entity_tag, version.generation)
-                    .ok_or_else(|| unavailable("Membership tag is missing"))?;
-                let mut body = vec![0; bytes as usize];
-                stream.read_exact(&mut body).await.map_err(unavailable)?;
-                let snapshot = PoolSnapshot::decode(tag, Bytes::from(body))?;
-                if snapshot.refresh_by <= wall.now().as_millis().max(0)
-                    || current.is_some_and(|view| snapshot.refresh_by <= view.refresh_by)
-                {
-                    return Err(unavailable("Peer membership is stale"));
+        let held = current.map(|view| Held { summary: view.version, through: view.through() });
+        write_frame(&mut stream, GOSSIP_PROTOCOL_ID, &held).await?;
+        let (version, summary, log) = match read_frame(&mut stream, GOSSIP_PROTOCOL_ID).await? {
+            MembershipReply::Unchanged if current.is_some_and(|view| view.refresh_by() > now) => return Ok(Followed::Unchanged),
+            MembershipReply::Advanced { version, summary, log } => (version, summary, Some(log)),
+            MembershipReply::Behind { version, summary } => (version, summary, None),
+            _ => return Err(unavailable("Peer has no current membership version")),
+        };
+        let tag = version.tag()?;
+        let summary = ControlRecords::decode_summary(&read_body(&mut stream, summary).await?)?;
+        if summary.refresh_by_millis <= now || current.is_some_and(|view| summary.version <= view.version) {
+            return Err(unavailable("Peer membership is stale"));
+        }
+        match (current, log) {
+            (Some(view), Some(log)) => {
+                let deltas = ControlRecords::decode_deltas(&read_body(&mut stream, log).await?)?;
+                if deltas.first().is_some_and(|delta| delta.version != view.through() + 1) {
+                    return Err(unavailable("Peer log does not follow the held membership"));
                 }
-                Ok(Some(snapshot))
+                Ok(Followed::Advanced(view.advanced(tag, summary, deltas)?))
             }
-            _ => Err(unavailable("Peer has no current membership version")),
+            _ => Ok(Followed::Behind(Tagged { value: summary, tag })),
         }
     }
 }
 
+async fn read_body(stream: &mut (impl tokio::io::AsyncRead + Unpin), bytes: u32) -> Result<Bytes> {
+    if bytes as usize > MAXIMUM_EXCHANGE_BYTES { return Err(unavailable("Membership exchange exceeds the transfer limit")); }
+    let mut body = vec![0; bytes as usize];
+    stream.read_exact(&mut body).await.map_err(unavailable)?;
+    Ok(Bytes::from(body))
+}
+
 pub(crate) async fn serve(membership: &Membership, pool: &Pool, mut stream: impl Transport, wall: &dyn WallClock) {
     let _ = tokio::time::timeout(EXCHANGE_WITHIN, async {
-        let known: Option<Version> = read_frame(&mut stream, GOSSIP_PROTOCOL_ID).await?;
-        let Some(view) = membership.pool(pool).filter(|view| view.refresh_by > wall.now().as_millis().max(0)) else {
+        let held: Option<Held> = read_frame(&mut stream, GOSSIP_PROTOCOL_ID).await?;
+        let Some(view) = membership.pool(pool).filter(|view| view.refresh_by() > wall.now().as_millis().max(0)) else {
             return write_frame(&mut stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Unavailable).await;
         };
-        let version = Version::from(&view.version);
-        if known.as_ref() == Some(&version) {
+        if held.as_ref().is_some_and(|held| held.summary == view.version) {
             return write_frame(&mut stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Unchanged).await;
         }
-        let bytes = snapshot_size(view.encoded.len())?;
-        write_frame(&mut stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Changed { version, bytes }).await?;
-        stream.write_all(&view.encoded).await.map_err(unavailable)?;
+        let version = Version::from(&view.tag);
+        let summary = ControlRecords::encode_summary(&view.summary)?;
+        let log = match held.and_then(|held| view.log.since(held.through)) {
+            Some(deltas) => Some(ControlRecords::encode_deltas(&deltas)?),
+            None => None,
+        };
+        let summary_bytes = body_size(summary.len())?;
+        let reply = match &log {
+            Some(log) => MembershipReply::Advanced { version, summary: summary_bytes, log: body_size(log.len())? },
+            None => MembershipReply::Behind { version, summary: summary_bytes },
+        };
+        write_frame(&mut stream, GOSSIP_PROTOCOL_ID, &reply).await?;
+        stream.write_all(&summary).await.map_err(unavailable)?;
+        if let Some(log) = log {
+            stream.write_all(&log).await.map_err(unavailable)?;
+        }
         stream.flush().await.map_err(unavailable)
     }).await;
 }
 
-pub(super) fn snapshot_size(bytes: usize) -> Result<u32> {
-    if bytes > MAXIMUM_SNAPSHOT_BYTES { return Err(unavailable("Membership snapshot exceeds the transfer limit")); }
+fn body_size(bytes: usize) -> Result<u32> {
+    if bytes > MAXIMUM_EXCHANGE_BYTES { return Err(unavailable("Membership exchange exceeds the transfer limit")); }
     Ok(bytes as u32)
 }
 
@@ -133,8 +193,9 @@ mod tests {
 
     use super::*;
     use crate::{
+        membership::COMPACT_EVERY,
         peer::{self, Handler, Request},
-        records::{MemberRecord, MemberRole, PoolSnapshotRecord},
+        records::{MemberRecord, MemberRole},
         registers::Registers,
     };
 
@@ -149,8 +210,18 @@ mod tests {
         }
     }
 
+    async fn advertise(registers: &Registers, pool: &Pool, record: &MemberRecord) {
+        let records = registers.control_records();
+        records.members().create(&records.member_key(pool, &record.node).unwrap(), record).await.unwrap().applied().unwrap();
+    }
+
+    async fn publish(node: &GossipNode, registers: &Registers, pool: &Pool, wall: &dyn WallClock) {
+        let current = node.0.pool(pool);
+        node.0.publish(registers, pool, current.as_deref(), wall, Duration::from_secs(10)).await.unwrap();
+    }
+
     #[tokio::test]
-    async fn membership_gossips_changed_versions_to_a_keyless_client() {
+    async fn membership_gossips_log_entries_not_the_membership_to_a_keyless_client() {
         let wall = rtdb_effects::system::wall();
         let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let pool = Pool::new("pool");
@@ -175,35 +246,76 @@ mod tests {
         };
         let target = Candidate::of(target_record.clone());
         let registers = Registers::in_memory();
-        let records = registers.control_records();
         let client = MembershipClient::new("cell", authority.trust()).unwrap();
-        let members = std::iter::once(target_record.clone())
-            .chain((0..512).map(|id| MemberRecord {
-                node: rtdb_store::register::NodeId::new(format!("other-{id}")),
-                ..target_record.clone()
-            }))
-            .collect();
-        let snapshot = PoolSnapshotRecord { version: 1, updated_at_millis: now, refresh_by_millis: now + 30_000, members };
-        let tag = records.put_snapshot(&pool, None, &snapshot).await.unwrap().applied().unwrap();
+        advertise(&registers, &pool, &target_record).await;
+        for id in 0..512 {
+            let other = MemberRecord { node: rtdb_store::register::NodeId::new(format!("other-{id}")), ..target_record.clone() };
+            advertise(&registers, &pool, &other).await;
+        }
         let node = Arc::new(GossipNode(Membership::default()));
-        node.0.refresh_authority(&registers, &pool).await.unwrap();
+        publish(&node, &registers, &pool, wall.as_ref()).await;
         let cancel = CancellationToken::new();
         let serving = tokio::spawn(peer::serve(listener, identity, Arc::clone(&wall), node.clone(), cancel.clone()));
 
-        let first = client.follow(&pool, &target, None, wall.as_ref()).await.unwrap().unwrap();
-        assert_eq!(first.version, tag);
-        assert!(first.encoded.len() > 64 << 10);
-        assert!(client.follow(&pool, &target, Some(&first), wall.as_ref()).await.unwrap().is_none());
-        let next = PoolSnapshotRecord { version: 2, refresh_by_millis: snapshot.refresh_by_millis + 1, ..snapshot };
-        let next_tag = records.put_snapshot(&pool, Some(&tag), &next).await.unwrap().applied().unwrap();
-        node.0.refresh_authority(&registers, &pool).await.unwrap();
-        let second = client.follow(&pool, &target, Some(&first), wall.as_ref()).await.unwrap().unwrap();
-        assert_eq!(second.version, next_tag);
+        let Followed::Behind(summary) = client.follow(&pool, &target, None, wall.as_ref()).await.unwrap() else {
+            panic!("a follower without a view reads the checkpoint from storage");
+        };
+        assert_eq!(summary.value.through, 1);
+        assert_eq!(summary.value.leases.len(), 513);
+        let first = Membership::load(&registers.control_records(), &pool, None, summary).await.unwrap();
+        assert_eq!(first.records().len(), 513);
+        assert!(matches!(client.follow(&pool, &target, Some(&first), wall.as_ref()).await.unwrap(), Followed::Unchanged));
+
+        let joined = MemberRecord { node: rtdb_store::register::NodeId::new("joined"), ..target_record.clone() };
+        advertise(&registers, &pool, &joined).await;
+        publish(&node, &registers, &pool, wall.as_ref()).await;
+        let Followed::Advanced(second) = client.follow(&pool, &target, Some(&first), wall.as_ref()).await.unwrap() else {
+            panic!("a follower within the peer's retained log advances by its entries");
+        };
+        assert_eq!((second.version, second.through()), (node.0.pool(&pool).unwrap().version, 2));
+        assert_eq!(second.log.since(1).unwrap()[0].changes, vec![crate::records::MemberChange::Advertised(joined.advert())]);
+        assert_eq!(second.records().len(), 514);
+
         assert!(client.follow(&Pool::new("wrong-pool"), &target, None, wall.as_ref()).await.is_err());
-        node.0.replace(&pool, Some(&second), Some(first));
-        assert!(client.follow(&pool, &target, Some(&second), wall.as_ref()).await.is_err());
+        let newest = node.0.pool(&pool).unwrap();
+        node.0.replace(&pool, Some(newest.as_ref()), Some(PoolView::new(
+            first.tag.clone(), MembershipSummaryRecord::clone(&first.summary), first.adverts.clone(), first.log.clone(),
+        ).unwrap()));
+        assert!(client.follow(&pool, &target, Some(&second), wall.as_ref()).await.is_err(), "an older peer view is stale");
 
         cancel.cancel();
         serving.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_follower_older_than_the_retained_log_is_sent_to_the_checkpoint() {
+        let wall = rtdb_effects::system::wall();
+        let pool = Pool::new("pool");
+        let registers = Registers::in_memory();
+        let now = wall.now().as_millis().max(0);
+        let record = |index: u64| MemberRecord {
+            node: rtdb_store::register::NodeId::new(format!("member-{index}")),
+            instance: Default::default(),
+            zone: "a".into(),
+            role: MemberRole::Control { addr: format!("127.0.0.1:{index}") },
+            expires_at_millis: now + 600_000,
+            utilization: 0.0,
+        };
+        let node = GossipNode(Membership::default());
+        advertise(&registers, &pool, &record(0)).await;
+        publish(&node, &registers, &pool, wall.as_ref()).await;
+        let old = node.0.pool(&pool).unwrap();
+        for index in 1..=2 * COMPACT_EVERY {
+            advertise(&registers, &pool, &record(index)).await;
+            publish(&node, &registers, &pool, wall.as_ref()).await;
+        }
+        let served = node.0.pool(&pool).unwrap();
+        assert_eq!(served.through(), 2 * COMPACT_EVERY + 1);
+        assert!(served.log.since(old.through()).is_none(), "the old version is below the retained log");
+        assert!(served.log.since(served.through() - COMPACT_EVERY).is_some(), "a recent version catches up from the log");
+        let reloaded = Membership::load(&registers.control_records(), &pool, Some(old.as_ref()), Tagged {
+            value: MembershipSummaryRecord::clone(&served.summary), tag: served.tag.clone(),
+        }).await.unwrap();
+        assert_eq!(reloaded.records(), served.records());
     }
 }

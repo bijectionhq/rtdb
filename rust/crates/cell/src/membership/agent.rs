@@ -372,7 +372,6 @@ mod tests {
 
     use super::*;
     use crate::membership::pool::{MemberStatus, PoolMembership};
-    use crate::records::PoolSnapshotRecord;
 
     struct RecordingDrain(AtomicBool);
     #[async_trait]
@@ -473,7 +472,7 @@ mod tests {
             expires_at_millis: 500,
             utilization: 0.1,
         };
-        monitor.install(PoolSnapshotRecord { version: 1, updated_at_millis: 100, refresh_by_millis: 500, members: vec![live.clone()] });
+        monitor.install(Arc::new(crate::membership::PoolView::published(1, 100, 500, vec![live.clone()])));
         assert_eq!(monitor.by_writer_key([3; 32], 200), MemberStatus::Live(live));
         assert_eq!(monitor.by_writer_key([4; 32], 200), MemberStatus::Absent);
         assert_eq!(monitor.by_writer_key([3; 32], 10_000), MemberStatus::Unknown, "stale snapshot answers Unknown");

@@ -1,21 +1,36 @@
+//! Pool membership: a versioned log of advertisement changes, sharded checkpoints of it, and a summary record of
+//! every member's lease and load (Pass C §3.3; Bijection audit 7 S9).
+//!
+//! - The membership log (`ControlFamily::MembershipLog`) holds one create-only entry per log version: the members that
+//!   joined, changed their advertisement, or left. Its key is the linearization point: two refreshers that race for a
+//!   version both try to create it, one wins, and the other folds the winner's entry before it diffs again.
+//! - A checkpoint (`ControlFamily::MembershipView`) is the advertised membership at one log version, split into
+//!   [`MEMBERSHIP_VIEW_SHARDS`] create-only shards by node; a reader fetches the shards concurrently.
+//! - The summary (`ControlFamily::MembershipSummary`) is the head: the log version it stands at, the newest checkpoint,
+//!   the retained log floor, the refresh deadline, and every live member's lease and load (the pool's headroom).
+//!   Leases change at every renewal, so they live here and never enter the log.
+//! - Gossip ships a follower the summary and the log entries after the version it holds, never a whole membership.
+//!   A follower older than its peer's retained log reads the checkpoint from storage.
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bytes::Bytes;
 use futures::{StreamExt, stream};
 use parking_lot::RwLock;
 use rtdb_effects::WallClock;
 use rtdb_read_tiers::peer_cache::NodeId as CacheId;
 use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
-use rtdb_store::register::{Millis, NodeId, Pool};
-use crate::records::{ControlRecords, MemberRecord, PoolSnapshotRecord};
+use rtdb_store::register::{Millis, NodeId, Pool, RegisterRead, Tagged};
+use crate::records::{
+    ControlRecords, MEMBERSHIP_VIEW_SHARDS, MemberAdvert, MemberChange, MemberRecord, MembershipDelta,
+    MembershipSummaryRecord, membership_view_shard,
+};
 use crate::registers::Registers;
 use crate::registers::ring_position;
 use rtdb_blob::Tag;
-use rtdb_store::register::TaggedRead;
-use rtdb_value::error::Result;
+use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
 use crate::rank::{Candidate, K, MemberKey, order, placement_order};
@@ -32,18 +47,112 @@ const DISCOVER_EVERY: Duration = Duration::from_secs(10);
 const REFRESHERS: usize = 3;
 const GOSSIP_FANOUT: usize = 16;
 const CELL_REFRESH_CONCURRENCY: usize = 32;
+/// Log entries a checkpoint may trail its summary by before the refresher writes a new checkpoint.
+pub(crate) const COMPACT_EVERY: u64 = 64;
 
-/// The latest published membership versions. A node follows its own pool and a cell edge follows each pool.
+/// The latest published membership views. A node follows its own pool and a cell edge follows each pool.
 #[derive(Default)]
 pub struct Membership {
-    pools: RwLock<BTreeMap<Pool, Arc<PoolSnapshot>>>,
+    pools: RwLock<BTreeMap<Pool, Arc<PoolView>>>,
 }
 
-pub struct PoolSnapshot {
-    pub version: Tag,
-    version_number: u64,
-    refresh_by: Millis,
-    encoded: Bytes,
+/// The advertised membership at one log version, split by node into the checkpoint's shards, so applying a log entry
+/// copies only the shards it touches.
+#[derive(Clone)]
+struct Adverts {
+    shards: Vec<Arc<BTreeMap<NodeId, MemberAdvert>>>,
+}
+
+impl Adverts {
+    fn empty() -> Self {
+        Self { shards: (0..MEMBERSHIP_VIEW_SHARDS).map(|_| Arc::default()).collect() }
+    }
+
+    fn of(adverts: impl IntoIterator<Item = MemberAdvert>) -> Self {
+        let mut shards = vec![BTreeMap::new(); usize::from(MEMBERSHIP_VIEW_SHARDS)];
+        for advert in adverts {
+            shards[usize::from(membership_view_shard(&advert.node))].insert(advert.node.clone(), advert);
+        }
+        Self { shards: shards.into_iter().map(Arc::new).collect() }
+    }
+
+    fn get(&self, node: &NodeId) -> Option<&MemberAdvert> {
+        self.shards[usize::from(membership_view_shard(node))].get(node)
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &MemberAdvert> {
+        self.shards.iter().flat_map(|shard| shard.values())
+    }
+
+    fn applied(&self, delta: &MembershipDelta) -> Self {
+        let mut next = self.clone();
+        for change in &delta.changes {
+            let shard = Arc::make_mut(&mut next.shards[usize::from(membership_view_shard(change.node()))]);
+            match change {
+                MemberChange::Advertised(advert) => { shard.insert(advert.node.clone(), advert.clone()); }
+                MemberChange::Withdrawn(node) => { shard.remove(node); }
+            }
+        }
+        next
+    }
+
+    /// The changes that take this membership to exactly the advertisements of `live`.
+    fn changes_to(&self, live: &[MemberRecord]) -> Vec<MemberChange> {
+        let mut changes: Vec<MemberChange> = live.iter()
+            .map(MemberRecord::advert)
+            .filter(|advert| self.get(&advert.node) != Some(advert))
+            .map(MemberChange::Advertised)
+            .collect();
+        let present: BTreeSet<&NodeId> = live.iter().map(|record| &record.node).collect();
+        changes.extend(self.iter().filter(|advert| !present.contains(&advert.node)).map(|advert| MemberChange::Withdrawn(advert.node.clone())));
+        changes
+    }
+}
+
+/// The log entries a view retains: every entry above `floor`, through the view's log version, in order.
+#[derive(Clone)]
+struct RetainedLog {
+    floor: u64,
+    entries: Vec<Arc<MembershipDelta>>,
+}
+
+impl RetainedLog {
+    fn through(&self) -> u64 { self.floor + self.entries.len() as u64 }
+
+    fn push(&mut self, delta: MembershipDelta) -> Result<()> {
+        if delta.version != self.through() + 1 {
+            return Err(Anomaly::from_code(
+                crate::errors::MEMBERSHIP_LOG,
+                format!("Membership log entry {} does not follow {}", delta.version, self.through()),
+            ));
+        }
+        self.entries.push(Arc::new(delta));
+        Ok(())
+    }
+
+    fn raise_floor(&mut self, floor: u64) {
+        let drop = floor.saturating_sub(self.floor).min(self.entries.len() as u64);
+        self.entries.drain(..drop as usize);
+        self.floor += drop;
+    }
+
+    /// The entries after log version `after`, or `None` when this log no longer retains them.
+    fn since(&self, after: u64) -> Option<Vec<MembershipDelta>> {
+        if after < self.floor || after > self.through() { return None; }
+        Some(self.entries[(after - self.floor) as usize..].iter().map(|entry| MembershipDelta::clone(entry)).collect())
+    }
+}
+
+/// One published version of a pool's membership: its summary joined with the advertised membership the summary
+/// names, and the indexes placement and routing read. Immutable; a new summary or log entry makes a new view.
+pub struct PoolView {
+    /// The summary's publish version; a view replaces another only at a higher one.
+    pub version: u64,
+    tag: Tag,
+    summary: Arc<MembershipSummaryRecord>,
+    adverts: Adverts,
+    log: RetainedLog,
+    records: Vec<MemberRecord>,
     nodes: Vec<Candidate>,
     node_positions: BTreeMap<NodeId, usize>,
     repair_expiry: RingExpiry,
@@ -97,16 +206,25 @@ impl RingExpiry {
     }
 }
 
-impl PoolSnapshot {
-    fn decode(version: Tag, encoded: Bytes) -> Result<Self> {
-        gossip::snapshot_size(encoded.len())?;
-        let snapshot = ControlRecords::decode_snapshot(&encoded)?;
-        Ok(Self::new(version, snapshot, encoded))
-    }
-
-    fn new(version: Tag, snapshot: PoolSnapshotRecord, encoded: Bytes) -> Self {
+impl PoolView {
+    /// Joins `summary`'s leases with `adverts`, the advertised membership at the summary's log version, whose retained
+    /// entries are `log`. A member advertised without a lease, or leased without an advertisement, is not in the view.
+    fn new(tag: Tag, summary: MembershipSummaryRecord, adverts: Adverts, mut log: RetainedLog) -> Result<Self> {
+        if log.through() != summary.through || summary.log_floor > summary.checkpoint || summary.checkpoint > summary.through {
+            return Err(Anomaly::from_code(
+                crate::errors::MEMBERSHIP_LOG,
+                format!(
+                    "Membership summary {} (floor {}, checkpoint {}, through {}) does not match its log at {}",
+                    summary.version, summary.log_floor, summary.checkpoint, summary.through, log.through(),
+                ),
+            ));
+        }
+        log.raise_floor(summary.log_floor);
+        let records: Vec<MemberRecord> = summary.leases.iter()
+            .filter_map(|lease| adverts.get(&lease.node).map(|advert| MemberRecord::joined(advert, lease)))
+            .collect();
         let mut cache_zones = BTreeMap::<String, CachePeers>::new();
-        for record in &snapshot.members {
+        for record in &records {
             if record.draining() { continue; }
             let Some(addr) = record.peer_cache().and_then(|addr| addr.parse().ok()) else { continue; };
             let Ok(id) = uuid::Uuid::try_parse(record.rank_id()) else { continue; };
@@ -116,22 +234,56 @@ impl PoolSnapshot {
                 if entry.1 < expires_at { *entry = (addr, expires_at); }
             }).or_insert((addr, expires_at));
         }
-        let version_number = snapshot.version;
-        let refresh_by = snapshot.refresh_by();
         let mut nodes = Vec::new();
         let mut workers = Vec::new();
-        for record in snapshot.members {
+        for record in &records {
             if record.is_node() {
-                nodes.push(Candidate::of(record));
+                nodes.push(Candidate::of(record.clone()));
             } else if matches!(record.role, crate::records::MemberRole::Worker { .. }) {
-                workers.push(record);
+                workers.push(record.clone());
             }
         }
         nodes.sort_unstable_by(|a, b| a.key.cmp(&b.key));
         let node_positions = nodes.iter().enumerate().map(|(index, candidate)| (candidate.key.node.clone(), index)).collect();
         let repair_expiry = RingExpiry::new(&nodes);
-        Self { version, version_number, refresh_by, encoded, nodes, node_positions, repair_expiry, workers, cache_zones }
+        Ok(Self {
+            version: summary.version, tag, summary: Arc::new(summary), adverts, log, records, nodes, node_positions,
+            repair_expiry, workers, cache_zones,
+        })
     }
+
+    /// This view advanced by `deltas`, the log entries after its log version, under `summary`.
+    fn advanced(&self, tag: Tag, summary: MembershipSummaryRecord, deltas: Vec<MembershipDelta>) -> Result<Self> {
+        let mut adverts = self.adverts.clone();
+        let mut log = self.log.clone();
+        for delta in deltas {
+            adverts = adverts.applied(&delta);
+            log.push(delta)?;
+        }
+        Self::new(tag, summary, adverts, log)
+    }
+
+    /// The view `summary` names, from its checkpoint's members and the log entries after the checkpoint.
+    fn checkpointed(tag: Tag, summary: MembershipSummaryRecord, checkpoint: Vec<MemberAdvert>, deltas: Vec<MembershipDelta>) -> Result<Self> {
+        let mut adverts = Adverts::of(checkpoint);
+        let mut log = RetainedLog { floor: summary.checkpoint, entries: Vec::new() };
+        for delta in deltas {
+            adverts = adverts.applied(&delta);
+            log.push(delta)?;
+        }
+        Self::new(tag, summary, adverts, log)
+    }
+
+    /// The log version this view's advertised membership stands at.
+    pub fn through(&self) -> u64 { self.summary.through }
+
+    /// When the summary this view holds was published.
+    pub fn updated_at(&self) -> Millis { self.summary.updated_at_millis }
+
+    fn refresh_by(&self) -> Millis { self.summary.refresh_by_millis }
+
+    /// Every member with both an advertisement and a lease, nodes, workers and control members alike, by node.
+    pub fn records(&self) -> &[MemberRecord] { &self.records }
 
     pub fn live_nodes(&self, now: Millis) -> impl Iterator<Item = &Candidate> {
         self.nodes.iter().filter(move |candidate| candidate.record.expires_at_millis > now)
@@ -196,7 +348,7 @@ impl PoolSnapshot {
         admitted: &AdmittedSchemas,
         now: Millis,
     ) -> bool {
-        if self.refresh_by <= now { return false; }
+        if self.refresh_by() <= now { return false; }
         let Some(&mine) = self.node_positions.get(node) else { return false; };
         if self.nodes[mine].record.expires_at_millis <= now { return false; }
         let len = self.nodes.len();
@@ -241,11 +393,11 @@ impl PoolSnapshot {
 }
 
 impl Membership {
-    pub fn pool(&self, pool: &Pool) -> Option<Arc<PoolSnapshot>> { self.pools.read().get(pool).cloned() }
+    pub fn pool(&self, pool: &Pool) -> Option<Arc<PoolView>> { self.pools.read().get(pool).cloned() }
 
-    fn replace(&self, pool: &Pool, current: Option<&PoolSnapshot>, next: Option<PoolSnapshot>) {
+    fn replace(&self, pool: &Pool, current: Option<&PoolView>, next: Option<PoolView>) {
         let mut pools = self.pools.write();
-        if pools.get(pool).map(|view| &view.version) != current.map(|view| &view.version) { return; }
+        if pools.get(pool).map(|view| view.version) != current.map(|view| view.version) { return; }
         if let Some(next) = next {
             pools.insert(pool.clone(), Arc::new(next));
         } else {
@@ -255,16 +407,38 @@ impl Membership {
 
     pub(crate) async fn refresh_authority(&self, registers: &Registers, pool: &Pool) -> Result<()> {
         let current = self.pool(pool);
-        let known = current.as_ref().map(|view| &view.version);
-        match registers.control_records().read_snapshot_raw(pool, known).await? {
-            TaggedRead::Changed(bytes, tag) => {
-                let view = PoolSnapshot::decode(tag, bytes)?;
+        let records = registers.control_records();
+        match records.read_membership_summary(pool, current.as_ref().map(|view| &view.tag)).await? {
+            RegisterRead::Changed(summary) => {
+                if current.as_ref().is_some_and(|view| summary.value.version <= view.version) { return Ok(()); }
+                let view = Self::load(&records, pool, current.as_deref(), summary).await?;
                 self.replace(pool, current.as_deref(), Some(view));
             }
-            TaggedRead::Missing => self.replace(pool, current.as_deref(), None),
-            TaggedRead::Unchanged => {}
+            RegisterRead::Missing => self.replace(pool, current.as_deref(), None),
+            RegisterRead::Unchanged => {}
         }
         Ok(())
+    }
+
+    /// The view `summary` names: `current` caught up through the retained log when the log still holds every entry
+    /// after it, and otherwise the summary's checkpoint and the entries after that. Every read runs concurrently.
+    async fn load(
+        records: &ControlRecords, pool: &Pool, current: Option<&PoolView>, summary: Tagged<MembershipSummaryRecord>,
+    ) -> Result<PoolView> {
+        let Tagged { value: summary, tag } = summary;
+        if let Some(view) = current
+            && (summary.log_floor..=summary.through).contains(&view.through())
+            && let Some(deltas) = records.read_membership_deltas(pool, view.through(), summary.through).await?
+        {
+            return view.advanced(tag, summary, deltas);
+        }
+        let retired = || Anomaly::from_code(
+            crate::errors::MEMBERSHIP_LOG,
+            format!("Membership checkpoint {} of {pool} was retired while it was read", summary.checkpoint),
+        );
+        let checkpoint = records.read_membership_view(pool, summary.checkpoint).await?.ok_or_else(retired)?;
+        let deltas = records.read_membership_deltas(pool, summary.checkpoint, summary.through).await?.ok_or_else(retired)?;
+        PoolView::checkpointed(tag, summary, checkpoint, deltas)
     }
 
     async fn live_nodes_from(
@@ -283,15 +457,22 @@ impl Membership {
         Ok(nodes[offset..].iter().chain(&nodes[..offset]).take(count).cloned().collect())
     }
 
-    async fn gossip_with(&self, client: &MembershipClient, pool: &Pool, targets: Vec<Candidate>, wall: &dyn WallClock) -> bool {
+    async fn gossip_with(
+        &self, records: &ControlRecords, client: &MembershipClient, pool: &Pool, targets: Vec<Candidate>, wall: &dyn WallClock,
+    ) -> bool {
         let current = self.pool(pool);
         for target in targets {
-            match client.follow(pool, &target, current.as_deref(), wall).await {
-                Ok(Some(next)) => {
+            let next = match client.follow(pool, &target, current.as_deref(), wall).await {
+                Ok(gossip::Followed::Unchanged) => return true,
+                Ok(gossip::Followed::Advanced(next)) => Ok(next),
+                Ok(gossip::Followed::Behind(summary)) => Self::load(records, pool, current.as_deref(), summary).await,
+                Err(error) => Err(error),
+            };
+            match next {
+                Ok(next) => {
                     self.replace(pool, current.as_deref(), Some(next));
                     return true;
                 }
-                Ok(None) => return true,
                 Err(error) => tracing::debug!(code = %error.code, node = %target.key.node, "Could not follow pool membership peer"),
             }
         }
@@ -299,15 +480,16 @@ impl Membership {
     }
 
     async fn follow(&self, registers: &Registers, client: &MembershipClient, pool: &Pool, reader: &str, wall: &dyn WallClock) -> Result<()> {
+        let records = registers.control_records();
         let now = wall.now().as_millis().max(0);
         if let Some(view) = self.pool(pool)
-            && view.refresh_by > now
-            && self.gossip_with(client, pool, view.gossip_targets(pool, reader, now), wall).await
+            && view.refresh_by() > now
+            && self.gossip_with(&records, client, pool, view.gossip_targets(pool, reader, now), wall).await
         { return Ok(()); }
         let recovery_key = format!("{reader}/{}", now / crate::lifecycle::millis(POLL_EVERY));
-        let targets = Self::live_nodes_from(&registers.control_records(), pool, &recovery_key, REFRESHERS, now).await?;
+        let targets = Self::live_nodes_from(&records, pool, &recovery_key, REFRESHERS, now).await?;
         let targets = targets.into_iter().filter(|target| target.key.node.as_str() != reader).collect();
-        self.gossip_with(client, pool, targets, wall).await;
+        self.gossip_with(&records, client, pool, targets, wall).await;
         Ok(())
     }
 
@@ -320,7 +502,7 @@ impl Membership {
         }
         let now = wall.now().as_millis().max(0);
         let current = self.pool(pool);
-        let refreshes = if let Some(view) = current.as_ref().filter(|view| view.refresh_by > now) {
+        let refreshes = if let Some(view) = current.as_ref().filter(|view| view.refresh_by() > now) {
             view.refreshers(pool, now).any(|candidate| candidate.key.node == *node)
         } else {
             Self::live_nodes_from(&registers.control_records(), pool, pool.as_str(), REFRESHERS, now).await?
@@ -332,32 +514,67 @@ impl Membership {
         self.refresh_authority(registers, pool).await?;
         let current = self.pool(pool);
         let now = wall.now().as_millis().max(0);
-        if current.as_ref().is_some_and(|view| view.refresh_by > now && (
-            view.refresh_by > now.saturating_add(crate::lifecycle::millis(heartbeat))
+        if current.as_ref().is_some_and(|view| view.refresh_by() > now && (
+            view.refresh_by() > now.saturating_add(crate::lifecycle::millis(heartbeat))
             || view.refreshers(pool, now).next().is_none_or(|first| first.key.node != *node)
         )) { return Ok(()); }
         self.publish(registers, pool, current.as_deref(), wall, heartbeat).await
     }
 
+    /// Publishes the pool's membership as the refresher: folds any log entries past `current` (written by a refresher
+    /// whose summary lost its CAS), appends one log entry with the advertisement changes the member records show,
+    /// writes a checkpoint every [`COMPACT_EVERY`] entries, and replaces the summary with every live member's lease.
+    /// Losing the race for a log version or for the summary publishes nothing; the next round starts from the winner.
     async fn publish(
-        &self, registers: &Registers, pool: &Pool, current: Option<&PoolSnapshot>, wall: &dyn WallClock, heartbeat: Duration,
+        &self, registers: &Registers, pool: &Pool, current: Option<&PoolView>, wall: &dyn WallClock, heartbeat: Duration,
     ) -> Result<()> {
         let records = registers.control_records();
+        let (mut adverts, mut log) = current.map_or_else(
+            || (Adverts::empty(), RetainedLog { floor: 0, entries: Vec::new() }),
+            |view| (view.adverts.clone(), view.log.clone()),
+        );
+        while let Some(delta) = records.read_membership_delta(pool, log.through() + 1).await? {
+            adverts = adverts.applied(&delta);
+            log.push(delta)?;
+        }
         let mut members = records.list_members(pool).await?;
         let now = wall.now().as_millis().max(0);
         members.retain(|record| record.expires_at_millis > now);
+        let changes = adverts.changes_to(&members);
+        if !changes.is_empty() {
+            let delta = MembershipDelta { version: log.through() + 1, changes };
+            if records.append_membership_delta(pool, &delta).await?.applied().is_none() { return Ok(()); }
+            adverts = adverts.applied(&delta);
+            log.push(delta)?;
+        }
+        let through = log.through();
+        let prior = current.map(|view| view.summary.as_ref());
+        let (mut checkpoint, mut log_floor) = prior.map_or((0, 0), |summary| (summary.checkpoint, summary.log_floor));
+        let compacts = through - checkpoint >= COMPACT_EVERY;
+        if compacts {
+            records.write_membership_view(pool, through, adverts.iter().cloned()).await?;
+            log_floor = checkpoint;
+            checkpoint = through;
+        }
         let refresh_by = now.saturating_add(crate::lifecycle::millis(heartbeat).saturating_mul(2))
-            .max(current.map_or(0, |view| view.refresh_by.saturating_add(1)));
-        let snapshot = PoolSnapshotRecord {
-            version: current.map_or(1, |view| view.version_number.saturating_add(1)),
+            .max(prior.map_or(0, |summary| summary.refresh_by_millis.saturating_add(1)));
+        let mut leases: Vec<_> = members.iter().map(MemberRecord::lease).collect();
+        leases.sort_by(|a, b| a.node.cmp(&b.node));
+        let summary = MembershipSummaryRecord {
+            version: prior.map_or(1, |summary| summary.version.saturating_add(1)),
+            through,
+            checkpoint,
+            log_floor,
             updated_at_millis: now,
             refresh_by_millis: refresh_by,
-            members,
+            leases,
         };
-        let encoded = ControlRecords::encode_snapshot(&snapshot)?;
-        gossip::snapshot_size(encoded.len())?;
-        if let Some(tag) = records.put_snapshot_raw(pool, current.map(|view| &view.version), encoded.clone()).await?.applied() {
-            self.replace(pool, current, Some(PoolSnapshot::new(tag, snapshot, encoded)));
+        let Some(tag) = records.put_membership_summary(pool, current.map(|view| &view.tag), &summary).await?.applied() else {
+            return Ok(());
+        };
+        self.replace(pool, current, Some(PoolView::new(tag, summary, adverts, log)?));
+        if compacts {
+            records.retire_membership(pool, log_floor, log_floor).await?;
         }
         Ok(())
     }
@@ -385,7 +602,7 @@ pub async fn run_cell(membership: &Membership, registers: &Registers, client: &M
             tokio::select! {
                 biased;
                 _ = discovery.tick() => {
-                    match registers.control_records().snapshot_pools().await {
+                    match registers.control_records().membership_pools().await {
                         Ok(found) => {
                             pools = found.into_iter().collect();
                             membership.pools.write().retain(|pool, _| pools.contains(pool));
@@ -413,15 +630,32 @@ pub(crate) fn interval(every: Duration) -> tokio::time::Interval {
 }
 
 #[cfg(test)]
+impl PoolView {
+    /// A view whose summary is `version`, published at `updated_at` and fresh until `refresh_by`, advertising and
+    /// leasing exactly `members`.
+    pub(crate) fn published(version: u64, updated_at: Millis, refresh_by: Millis, members: Vec<MemberRecord>) -> Self {
+        let adverts = Adverts::of(members.iter().map(MemberRecord::advert));
+        let mut leases: Vec<_> = members.iter().map(MemberRecord::lease).collect();
+        leases.sort_by(|a, b| a.node.cmp(&b.node));
+        let summary = MembershipSummaryRecord {
+            version, through: 0, checkpoint: 0, log_floor: 0, updated_at_millis: updated_at, refresh_by_millis: refresh_by, leases,
+        };
+        Self::new(Tag::new(format!("summary-{version}")), summary, adverts, RetainedLog { floor: 0, entries: Vec::new() })
+            .expect("a published view at log version 0")
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use rtdb_identity::local::LocalAuthority;
     use crate::records::MemberRole;
 
     use super::*;
 
-    fn view(tag: &str, snapshot: PoolSnapshotRecord) -> PoolSnapshot {
-        let encoded = ControlRecords::encode_snapshot(&snapshot).unwrap();
-        PoolSnapshot::new(Tag::new(tag.into()), snapshot, encoded)
+    const HEARTBEAT: Duration = Duration::from_secs(10);
+
+    fn view(refresh_by: Millis, members: Vec<MemberRecord>) -> PoolView {
+        PoolView::published(1, 0, refresh_by, members)
     }
 
     fn node_record(node: &str, expires_at: Millis) -> MemberRecord {
@@ -442,15 +676,27 @@ mod tests {
         }
     }
 
-    fn snap(refresh_by: Millis, members: Vec<MemberRecord>) -> PoolSnapshotRecord {
-        PoolSnapshotRecord { version: 1, updated_at_millis: 0, refresh_by_millis: refresh_by, members }
+    async fn advertise(records: &ControlRecords, pool: &Pool, record: &MemberRecord) {
+        let key = records.member_key(pool, &record.node).unwrap();
+        let current = records.members().read(&key).await.unwrap().map(|tagged| tagged.tag);
+        records.members().cas(&key, current.as_ref(), record).await.unwrap().applied().unwrap();
+    }
+
+    async fn publish(membership: &Membership, registers: &Registers, pool: &Pool, wall: &dyn WallClock) {
+        let current = membership.pool(pool);
+        membership.publish(registers, pool, current.as_deref(), wall, HEARTBEAT).await.unwrap();
+    }
+
+    fn client(wall: &Arc<dyn WallClock>) -> MembershipClient {
+        let authority = LocalAuthority::new(Arc::clone(wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
+        MembershipClient::new("cell", authority.trust()).unwrap()
     }
 
     #[test]
     fn membership_gossip_spreads_direct_followers_over_the_ring() {
         let pool = Pool::new("p");
         let members = (0..4096).map(|id| node_record(&format!("node-{id}"), 100)).collect();
-        let view = view("first", snap(50, members));
+        let view = view(50, members);
         let refreshers: BTreeSet<_> = view.refreshers(&pool, 1).map(|candidate| candidate.key.node.clone()).collect();
         assert_eq!(refreshers.len(), REFRESHERS);
         let mut children = BTreeMap::<NodeId, usize>::new();
@@ -466,14 +712,16 @@ mod tests {
     #[tokio::test]
     async fn membership_non_refreshers_do_not_read_the_authoritative_version() {
         let wall = rtdb_effects::system::wall();
-        let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
-        let client = MembershipClient::new("cell", authority.trust()).unwrap();
+        let client = client(&wall);
         let registers = Registers::in_memory();
         let records = registers.control_records();
         let pool = Pool::new("pool");
         let now = wall.now().as_millis().max(0);
-        let snapshot = snap(now + 30_000, (0..8).map(|id| node_record(&format!("node-{id}"), now + 60_000)).collect());
-        let tag = records.put_snapshot(&pool, None, &snapshot).await.unwrap().applied().unwrap();
+        for id in 0..8 {
+            advertise(&records, &pool, &node_record(&format!("node-{id}"), now + 60_000)).await;
+        }
+        let writer = Membership::default();
+        publish(&writer, &registers, &pool, wall.as_ref()).await;
         let refresher = Membership::default();
         let follower = Membership::default();
         refresher.refresh_authority(&registers, &pool).await.unwrap();
@@ -481,36 +729,35 @@ mod tests {
         let view = follower.pool(&pool).unwrap();
         let publisher = view.refreshers(&pool, now).next().unwrap().key.node.clone();
         let reader = view.clockwise(pool.as_str()).nth(REFRESHERS).unwrap().key.node.clone();
-        let next = PoolSnapshotRecord { version: 2, refresh_by_millis: snapshot.refresh_by_millis + 1, ..snapshot };
-        let next = records.put_snapshot(&pool, Some(&tag), &next).await.unwrap().applied().unwrap();
-        follower.refresh_node(&registers, &client, &pool, &reader, wall.as_ref(), Duration::from_secs(10), false).await.unwrap();
-        refresher.refresh_node(&registers, &client, &pool, &publisher, wall.as_ref(), Duration::from_secs(10), false).await.unwrap();
+        publish(&writer, &registers, &pool, wall.as_ref()).await;
+        follower.refresh_node(&registers, &client, &pool, &reader, wall.as_ref(), HEARTBEAT, false).await.unwrap();
+        refresher.refresh_node(&registers, &client, &pool, &publisher, wall.as_ref(), HEARTBEAT, false).await.unwrap();
         assert!(Arc::ptr_eq(&view, &follower.pool(&pool).unwrap()));
-        assert_eq!(refresher.pool(&pool).unwrap().version, next);
+        assert_eq!(refresher.pool(&pool).unwrap().version, 2);
     }
 
     #[tokio::test]
-    async fn membership_recovers_from_an_expired_snapshot_using_live_advertisements() {
+    async fn membership_recovers_from_an_expired_summary_using_live_advertisements() {
         let wall = rtdb_effects::system::wall();
-        let authority = LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
-        let client = MembershipClient::new("cell", authority.trust()).unwrap();
+        let client = client(&wall);
         let registers = Registers::in_memory();
         let records = registers.control_records();
         let pool = Pool::new("pool");
         let now = wall.now().as_millis().max(0);
-        let expired = NodeId::new("expired");
+        let expired = node_record("expired", now - 1);
         let replacement = NodeId::new("live");
-        let expired_record = node_record("expired", now - 1);
-        records.members().create(&records.member_key(&pool, &expired).unwrap(), &expired_record).await.unwrap();
-        let old = snap(now - 1, vec![expired_record]);
-        let prior = records.put_snapshot(&pool, None, &old).await.unwrap().applied().unwrap();
-        let live_record = node_record("live", now + 60_000);
-        records.members().create(&records.member_key(&pool, &replacement).unwrap(), &live_record).await.unwrap();
+        advertise(&records, &pool, &expired).await;
+        let stale = MembershipSummaryRecord {
+            version: 1, through: 0, checkpoint: 0, log_floor: 0, updated_at_millis: now - 10, refresh_by_millis: now - 1,
+            leases: vec![expired.lease()],
+        };
+        records.put_membership_summary(&pool, None, &stale).await.unwrap().applied().unwrap();
+        advertise(&records, &pool, &node_record("live", now + 60_000)).await;
 
         let membership = Membership::default();
-        membership.refresh_node(&registers, &client, &pool, &replacement, wall.as_ref(), Duration::from_secs(10), false).await.unwrap();
+        membership.refresh_node(&registers, &client, &pool, &replacement, wall.as_ref(), HEARTBEAT, false).await.unwrap();
         let current = membership.pool(&pool).unwrap();
-        assert_ne!(current.version, prior);
+        assert_eq!(current.version, 2);
         assert_eq!(current.live_nodes(now).map(|node| &node.key.node).collect::<Vec<_>>(), vec![&replacement]);
     }
 
@@ -532,9 +779,9 @@ mod tests {
             expires_at_millis: 20,
             utilization: 0.0,
         };
-        let draining = view("draining", snap(10, vec![worker(true)]));
+        let draining = view(10, vec![worker(true)]);
         assert!(draining.cache_peers("a", 5).is_empty());
-        let active = view("active", snap(10, vec![worker(false)]));
+        let active = view(10, vec![worker(false)]);
         assert_eq!(active.cache_peers("a", 5), vec![(CacheId(id.as_u128()), "127.0.0.1:3003".parse().unwrap())]);
         assert!(active.cache_peers("b", 5).is_empty());
         assert!(active.cache_peers("a", 20).is_empty());
@@ -570,9 +817,9 @@ mod tests {
                 utilization: 0.0,
             },
         ];
-        let snapshot = view("snapshot", snap(10, members));
+        let snapshot = view(10, members);
         assert!(!snapshot.schema_eligible(&node, &inventory, &admitted, 5), "worker without write schema blocks eligibility");
-        assert!(!snapshot.schema_eligible(&node, &inventory, &admitted, 10), "stale snapshot blocks eligibility");
+        assert!(!snapshot.schema_eligible(&node, &inventory, &admitted, 10), "stale view blocks eligibility");
         let candidates = snapshot.rank("database", 5, None);
         assert_eq!(candidates.len(), 1);
         assert_eq!(candidates[0].key.node, node);
@@ -596,14 +843,14 @@ mod tests {
             expires_at_millis: if index < K && index % 2 == 1 { 5 } else { 20 },
             utilization: 0.0,
         }).collect();
-        let snapshot = view("snapshot", snap(10, members));
+        let snapshot = view(10, members);
         assert!(snapshot.rank(key, 5, None).is_empty());
         assert!(snapshot.ranks_first(&runner, key, 5));
         assert!(!snapshot.ranks_first(&runner, key, 20));
     }
 
     #[tokio::test]
-    async fn placement_uses_new_advertised_pressure_while_background_ownership_stays_stable() {
+    async fn placement_uses_new_headroom_from_the_summary_while_background_ownership_stays_stable() {
         let registers = Registers::in_memory();
         let records = registers.control_records();
         let wall = rtdb_effects::system::wall();
@@ -615,23 +862,23 @@ mod tests {
         let key = db.to_string();
         let now = wall.now().as_millis().max(0);
         let expires_at = now + 60_000;
-        let mut snapshot = snap(expires_at, ["a", "b"].into_iter().map(|name| node_record(name, expires_at)).collect());
-        let version = records.put_snapshot(&pool, None, &snapshot).await.unwrap().applied().unwrap();
-        membership.refresh_authority(&registers, &pool).await.unwrap();
+        for name in ["a", "b"] {
+            advertise(&records, &pool, &node_record(name, expires_at)).await;
+        }
+        publish(membership, &registers, &pool, wall.as_ref()).await;
         let first = edge.ring(&pool, db)[0].key.clone();
-        let target = snapshot.members.iter_mut().find(|member| member.node == first.node).unwrap();
-        target.utilization = 1.0;
-        snapshot.version += 1;
-        records.put_snapshot(&pool, Some(&version), &snapshot).await.unwrap().applied().unwrap();
-        membership.refresh_authority(&registers, &pool).await.unwrap();
+        advertise(&records, &pool, &MemberRecord { utilization: 1.0, ..node_record(first.node.as_str(), expires_at) }).await;
+        publish(membership, &registers, &pool, wall.as_ref()).await;
+        let view = membership.pool(&pool).unwrap();
+        assert_eq!((view.version, view.through()), (2, 1), "a load change publishes a summary and no log entry");
         assert_ne!(edge.ring(&pool, db)[0].key, first);
-        assert!(membership.pool(&pool).unwrap().ranks_first(&first.node, &key, now));
+        assert!(view.ranks_first(&first.node, &key, now));
     }
 
     #[test]
     fn connection_keys_reach_beyond_one_candidate_window() {
         let members = (0..3 * K).map(|index| node_record(&format!("node-{index}"), 20)).collect();
-        let snapshot = view("ring", snap(10, members));
+        let snapshot = view(10, members);
         let mut selected = BTreeSet::new();
         for port in 10_000..10_256 {
             let candidates = snapshot.rank(&format!("127.0.0.1:{port}"), 5, None);
@@ -645,39 +892,146 @@ mod tests {
     async fn membership_keeps_one_version_and_ranks_without_rereading_the_store() {
         let registers = Registers::in_memory();
         let records = registers.control_records();
+        let wall = rtdb_effects::system::wall();
         let pool = Pool::new("p");
         let node = NodeId::new("node");
-        let worker = NodeId::new("worker");
-        let members = vec![
-            node_record("node", 20),
-            MemberRecord {
-                node: worker,
-                instance: Default::default(),
-                zone: "a".into(),
-                role: MemberRole::Worker {
-                    addr: "localhost:1".into(), peer_cache: None, cache: None, schemas: Default::default(), draining: false,
-                },
-                expires_at_millis: 20,
-                utilization: 0.0,
+        let now = wall.now().as_millis().max(0);
+        advertise(&records, &pool, &node_record("node", now + 60_000)).await;
+        advertise(&records, &pool, &MemberRecord {
+            node: NodeId::new("worker"),
+            instance: Default::default(),
+            zone: "a".into(),
+            role: MemberRole::Worker {
+                addr: "localhost:1".into(), peer_cache: None, cache: None, schemas: Default::default(), draining: false,
             },
-        ];
-        let snapshot = snap(10, members);
-        let version = records.put_snapshot(&pool, None, &snapshot).await.unwrap().applied().unwrap();
+            expires_at_millis: now + 60_000,
+            utilization: 0.0,
+        }).await;
+        publish(&Membership::default(), &registers, &pool, wall.as_ref()).await;
         let membership = Membership::default();
         membership.refresh_authority(&registers, &pool).await.unwrap();
         let first = membership.pool(&pool).unwrap();
         membership.refresh_authority(&registers, &pool).await.unwrap();
         assert!(Arc::ptr_eq(&first, &membership.pool(&pool).unwrap()));
+        assert_eq!(first.workers.len(), 1);
         let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
         let required = AdmittedSchemas::default()
             .apply(AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap(), &inventory)
             .unwrap();
-        assert!(first.ranks_first(&node, "unknown database", 5));
-        assert!(first.rank("unknown database", 5, Some(&required)).is_empty());
-        assert!(first.rank("unknown database", 20, None).is_empty());
-        records.put_snapshot(&pool, Some(&version), &PoolSnapshotRecord { version: 2, updated_at_millis: 0, refresh_by_millis: 11, members: vec![] }).await.unwrap();
-        assert!(membership.pool(&pool).unwrap().ranks_first(&node, "unknown database", 5));
+        assert!(first.ranks_first(&node, "unknown database", now));
+        assert!(first.rank("unknown database", now, Some(&required)).is_empty());
+        assert!(first.rank("unknown database", now + 60_000, None).is_empty());
+
+        records.members().delete(&records.member_key(&pool, &node).unwrap()).await.unwrap();
+        let publisher = Membership::default();
+        publisher.refresh_authority(&registers, &pool).await.unwrap();
+        publish(&publisher, &registers, &pool, wall.as_ref()).await;
+        assert!(membership.pool(&pool).unwrap().ranks_first(&node, "unknown database", now));
         membership.refresh_authority(&registers, &pool).await.unwrap();
-        assert!(membership.pool(&pool).unwrap().rank("unknown database", 5, None).is_empty());
+        assert!(membership.pool(&pool).unwrap().rank("unknown database", now, None).is_empty());
+    }
+
+    #[tokio::test]
+    async fn concurrent_refreshers_write_each_log_version_once_and_the_loser_folds_the_winner() {
+        let registers = Registers::in_memory();
+        let records = registers.control_records();
+        let wall = rtdb_effects::system::wall();
+        let pool = Pool::new("p");
+        let now = wall.now().as_millis().max(0);
+        advertise(&records, &pool, &node_record("a", now + 60_000)).await;
+        let (first, second) = (Membership::default(), Membership::default());
+        publish(&first, &registers, &pool, wall.as_ref()).await;
+        second.refresh_authority(&registers, &pool).await.unwrap();
+
+        advertise(&records, &pool, &node_record("b", now + 60_000)).await;
+        tokio::join!(
+            publish(&first, &registers, &pool, wall.as_ref()),
+            publish(&second, &registers, &pool, wall.as_ref()),
+        );
+        let joined = records.read_membership_delta(&pool, 2).await.unwrap().unwrap();
+        assert_eq!(joined.changes, vec![MemberChange::Advertised(node_record("b", now + 60_000).advert())]);
+        assert!(records.read_membership_delta(&pool, 3).await.unwrap().is_none(), "the race wrote one log version");
+
+        for membership in [&first, &second] {
+            membership.refresh_authority(&registers, &pool).await.unwrap();
+        }
+        advertise(&records, &pool, &node_record("c", now + 60_000)).await;
+        let stale = first.pool(&pool).unwrap();
+        publish(&second, &registers, &pool, wall.as_ref()).await;
+        first.publish(&registers, &pool, Some(stale.as_ref()), wall.as_ref(), HEARTBEAT).await.unwrap();
+        assert!(records.read_membership_delta(&pool, 4).await.unwrap().is_none(), "the loser folded the winner's entry");
+        assert!(Arc::ptr_eq(&stale, &first.pool(&pool).unwrap()), "the loser's summary CAS published nothing");
+        first.refresh_authority(&registers, &pool).await.unwrap();
+        let (left, right) = (first.pool(&pool).unwrap(), second.pool(&pool).unwrap());
+        assert_eq!((left.version, left.through()), (right.version, right.through()));
+        assert_eq!(left.records(), right.records());
+        assert_eq!(left.records().iter().map(|record| record.node.as_str()).collect::<Vec<_>>(), vec!["a", "b", "c"]);
+    }
+
+    #[tokio::test]
+    async fn compaction_checkpoints_the_view_and_retires_the_log_below_the_previous_checkpoint() {
+        let registers = Registers::in_memory();
+        let records = registers.control_records();
+        let wall = rtdb_effects::system::wall();
+        let pool = Pool::new("p");
+        let now = wall.now().as_millis().max(0);
+        let publisher = Membership::default();
+        for index in 0..2 * COMPACT_EVERY {
+            advertise(&records, &pool, &node_record(&format!("node-{index}"), now + 600_000)).await;
+            publish(&publisher, &registers, &pool, wall.as_ref()).await;
+        }
+        let RegisterRead::Changed(summary) = records.read_membership_summary(&pool, None).await.unwrap() else {
+            panic!("the summary is published");
+        };
+        let summary = summary.value;
+        assert_eq!((summary.through, summary.checkpoint, summary.log_floor), (2 * COMPACT_EVERY, 2 * COMPACT_EVERY, COMPACT_EVERY));
+        assert_eq!(summary.leases.len(), 2 * COMPACT_EVERY as usize);
+        assert_eq!(records.read_membership_view(&pool, 2 * COMPACT_EVERY).await.unwrap().unwrap().len(), 2 * COMPACT_EVERY as usize);
+        assert_eq!(records.read_membership_view(&pool, COMPACT_EVERY).await.unwrap().unwrap().len(), COMPACT_EVERY as usize);
+        assert!(records.read_membership_delta(&pool, COMPACT_EVERY).await.unwrap().is_none());
+        assert!(records.read_membership_delta(&pool, COMPACT_EVERY + 1).await.unwrap().is_some());
+
+        for index in 0..=COMPACT_EVERY {
+            advertise(&records, &pool, &node_record(&format!("late-{index}"), now + 600_000)).await;
+            publish(&publisher, &registers, &pool, wall.as_ref()).await;
+        }
+        assert!(records.read_membership_view(&pool, COMPACT_EVERY).await.unwrap().is_none(), "the checkpoint two back is retired");
+        assert!(records.read_membership_delta(&pool, 2 * COMPACT_EVERY).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_reader_at_an_old_version_catches_up_from_the_log_or_from_the_checkpoint() {
+        let registers = Registers::in_memory();
+        let records = registers.control_records();
+        let wall = rtdb_effects::system::wall();
+        let pool = Pool::new("p");
+        let now = wall.now().as_millis().max(0);
+        let publisher = Membership::default();
+        advertise(&records, &pool, &node_record("first", now + 600_000)).await;
+        publish(&publisher, &registers, &pool, wall.as_ref()).await;
+        let (recent, ancient) = (Membership::default(), Membership::default());
+        recent.refresh_authority(&registers, &pool).await.unwrap();
+        ancient.refresh_authority(&registers, &pool).await.unwrap();
+        let held = ancient.pool(&pool).unwrap();
+        assert_eq!(held.through(), 1);
+
+        for index in 0..3 * COMPACT_EVERY {
+            advertise(&records, &pool, &node_record(&format!("node-{index}"), now + 600_000)).await;
+            publish(&publisher, &registers, &pool, wall.as_ref()).await;
+            if index == 2 * COMPACT_EVERY {
+                recent.refresh_authority(&registers, &pool).await.unwrap();
+            }
+        }
+        let newest = publisher.pool(&pool).unwrap();
+        assert!(newest.log.since(held.through()).is_none(), "version 1 is below every retained log entry");
+
+        recent.refresh_authority(&registers, &pool).await.unwrap();
+        ancient.refresh_authority(&registers, &pool).await.unwrap();
+        for reader in [&recent, &ancient] {
+            let caught_up = reader.pool(&pool).unwrap();
+            assert_eq!((caught_up.version, caught_up.through()), (newest.version, newest.through()));
+            assert_eq!(caught_up.records(), newest.records());
+        }
+        assert_eq!(held.records().len(), 1, "a held view never changes under its reader");
     }
 }

@@ -45,6 +45,40 @@
         "pool snapshot install delegates monotonicity to should_install_snapshot": "if\\s*should_install_snapshot\\(guard\\.as_ref\\(\\)\\.map\\(\\|cur\\|\\s*cur\\.version\\),\\s*snapshot\\.version\\)\\s*\\{\\s*\\*guard\\s*=\\s*Some\\(snapshot\\);\\s*\\}",
         "pool lookups delegate writer-key and node queries to snapshot_step": "pub\\s*fn\\s+by_writer_key\\(\\&self,\\s*writer_key:\\s*\\[u8;\\s*32\\],\\s*now_millis:\\s*i64\\)\\s*->\\s*MemberStatus\\s*\\{[\\s\\S]*?match\\s+lookup_by_writer_key\\(view,\\s*self\\.max_staleness_millis,\\s*writer_key,\\s*now_millis\\)[\\s\\S]*?pub\\s*fn\\s+by_node\\(\\&self,\\s*node:\\s*\\&NodeId,\\s*now_millis:\\s*i64\\)\\s*->\\s*MemberStatus\\s*\\{[\\s\\S]*?match\\s+lookup_by_node\\(view,\\s*self\\.max_staleness_millis,\\s*&node,\\s*now_millis\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/membership.rs"
+      ],
+      "require": {
+        "a refresher that loses the race for a log version publishes nothing": "if\\s+records\\.append_membership_delta\\(pool,\\s*&delta\\)\\.await\\?\\.applied\\(\\)\\.is_none\\(\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}",
+        "a refresher folds every log entry past its view before it diffs the member records": "while\\s+let\\s+Some\\(delta\\)\\s*=\\s*records\\.read_membership_delta\\(pool,\\s*log\\.through\\(\\)\\s*\\+\\s*1\\)\\.await\\?\\s*\\{[\\s\\S]*?\\}\\s*let\\s+mut\\s+members\\s*=\\s*records\\.list_members\\(pool\\)\\.await\\?;",
+        "the summary is replaced only by CAS on the observed tag, and a lost CAS publishes nothing": "let\\s+Some\\(tag\\)\\s*=\\s*records\\.put_membership_summary\\(pool,\\s*current\\.map\\(\\|view\\|\\s*&view\\.tag\\),\\s*&summary\\)\\.await\\?\\.applied\\(\\)\\s*else\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\};",
+        "compaction retires the log only after the summary naming its floor is published": "put_membership_summary\\([\\s\\S]*?self\\.replace\\(pool,\\s*current,\\s*Some\\(PoolView::new\\(tag,\\s*summary,\\s*adverts,\\s*log\\)\\?\\)\\);\\s*if\\s+compacts\\s*\\{\\s*records\\.retire_membership\\(pool,\\s*log_floor,\\s*log_floor\\)\\.await\\?;\\s*\\}",
+        "compaction raises the log floor to the previous checkpoint": "if\\s+compacts\\s*\\{\\s*records\\.write_membership_view\\(pool,\\s*through,\\s*adverts\\.iter\\(\\)\\.cloned\\(\\)\\)\\.await\\?;\\s*log_floor\\s*=\\s*checkpoint;\\s*checkpoint\\s*=\\s*through;\\s*\\}",
+        "a reader catches up from the log only at or above the summary's log floor": "\\(summary\\.log_floor\\.\\.=summary\\.through\\)\\.contains\\(&view\\.through\\(\\)\\)",
+        "a view's log takes only the entry after its log version": "fn\\s+push\\(&mut\\s+self,\\s*delta:\\s*MembershipDelta\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+delta\\.version\\s*!=\\s*self\\.through\\(\\)\\s*\\+\\s*1\\s*\\{\\s*return\\s+Err\\(",
+        "a view serves log entries only above its retained floor": "fn\\s+since\\(&self,\\s*after:\\s*u64\\)\\s*->\\s*Option<Vec<MembershipDelta>>\\s*\\{\\s*if\\s+after\\s*<\\s*self\\.floor\\s*\\|\\|\\s*after\\s*>\\s*self\\.through\\(\\)\\s*\\{\\s*return\\s+None;\\s*\\}",
+        "a view replaces another only at a higher summary version": "if\\s+current\\.as_ref\\(\\)\\.is_some_and\\(\\|view\\|\\s*summary\\.value\\.version\\s*<=\\s*view\\.version\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/records.rs"
+      ],
+      "require": {
+        "a membership log entry is created once, never overwritten": "pub\\s+async\\s+fn\\s+append_membership_delta\\(&self,\\s*pool:\\s*&Pool,\\s*delta:\\s*&MembershipDelta\\)\\s*->\\s*Result<CasOutcome>\\s*\\{\\s*let\\s+key\\s*=\\s*self\\.membership_log_key\\(pool,\\s*delta\\.version\\)\\?;\\s*self\\.membership_log\\(\\)\\.create\\(&key,\\s*delta\\)\\.await\\s*\\}",
+        "retirement deletes log entries at or below the floor and checkpoints below it": "\\.filter\\(\\|key\\|\\s*version_of\\(key,\\s*0\\)\\.is_some_and\\(\\|version\\|\\s*version\\s*<=\\s*log_floor\\)\\)[\\s\\S]*?\\.filter\\(\\|key\\|\\s*version_of\\(key,\\s*1\\)\\.is_some_and\\(\\|version\\|\\s*version\\s*<\\s*checkpoint_floor\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/membership/gossip.rs"
+      ],
+      "require": {
+        "gossip ships log entries after the follower's version, never a whole membership": "let\\s+log\\s*=\\s*match\\s+held\\.and_then\\(\\|held\\|\\s*view\\.log\\.since\\(held\\.through\\)\\)\\s*\\{\\s*Some\\(deltas\\)\\s*=>\\s*Some\\(ControlRecords::encode_deltas\\(&deltas\\)\\?\\),\\s*None\\s*=>\\s*None,\\s*\\};",
+        "a follower refuses a peer summary no newer than its own": "if\\s+summary\\.refresh_by_millis\\s*<=\\s*now\\s*\\|\\|\\s*current\\.is_some_and\\(\\|view\\|\\s*summary\\.version\\s*<=\\s*view\\.version\\)\\s*\\{\\s*return\\s+Err\\(unavailable\\(\\\"Peer membership is stale\\\"\\)\\);\\s*\\}"
+      }
     }
   ]
 }

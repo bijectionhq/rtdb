@@ -1,7 +1,7 @@
 -- allium: 3
 -- Control-plane subsystem: class-based registers, Standing in the head annex, LifecycleDesk
 -- receipt idempotence, passive LifecycleActs over Seats and PoolHeads, DueRunner with
--- NodeDueExecutor, MembershipAgent and PoolMembership, restore with writer epoch handoff,
+-- NodeDueExecutor, MembershipAgent and PoolMembership, the pool membership log, restore with writer epoch handoff,
 -- fork filters (MAX_FORK_FILTER_ENTRIES = 64), row deadlines, suspension, LKVIEW-v1 pool feed,
 -- SHARD-v1 intra-database shard placement and sharded due/feed topology, and due-queue shard
 -- ownership: only a shard's owner reconciles and fires it, each invitation under a claim.
@@ -164,6 +164,36 @@ entity MembershipAgent {
     displaced: Boolean
     parked_all: Boolean
     pool_view: Map<String, MemberLiveness>
+}
+
+entity MembershipLog {
+    -- One pool's published membership (Bijection audit 7 S9): create-only log entries of advertisement changes, sharded create-only checkpoints of them, and a summary replaced by CAS.
+    -- The summary names the log version through which the membership stands, the newest checkpoint, the retained log floor, and every live member's lease and load.
+    through: Integer
+    checkpoint: Integer
+    log_floor: Integer
+    summary_version: Integer
+    entries_above_floor_retained: Boolean
+    checkpoint_retained: Boolean
+    leases_change_the_log: Boolean
+
+    invariant SummaryNamesRetainedState {
+        -- A summary's checkpoint and every log entry above its floor are retained while it is the newest summary, so every reader of it finds what it names.
+        log_floor <= checkpoint and checkpoint <= through
+            and entries_above_floor_retained
+            and checkpoint_retained
+    }
+
+    invariant LeasesStayInTheSummary {
+        -- A member's expiry and load change with every renewal; they live only in the summary, and a log entry carries advertisement changes alone.
+        not leases_change_the_log
+    }
+}
+
+entity MembershipReader {
+    -- A refresher, follower or cell edge holding a view of one pool's membership at a log version and summary version.
+    through: Integer
+    summary_version: Integer
 }
 
 entity PoolFeed {
@@ -519,6 +549,60 @@ rule MembershipDisplacedOnlyByForeignPresentRecord {
             agent.own_tag = observed_tag
         else:
             agent.own_tag = null
+}
+
+rule MembershipLogVersionWrittenOnce {
+    -- Refreshers race for log version through + 1 by creating its entry; exactly one create lands.
+    -- The loser publishes nothing: its next round folds the winner's entry before it diffs the member records again.
+    when: MembershipDeltaAppended(log, version, created)
+    requires: version == log.through + 1
+
+    ensures:
+        if created:
+            log.through = version
+}
+
+rule MembershipSummaryPublished {
+    -- A refresher replaces the summary by CAS on the tag it observed: a lost CAS publishes nothing, and a summary only ever advances its version.
+    when: MembershipSummaryReplaced(log, observed_version, applied)
+    requires: observed_version == log.summary_version
+
+    ensures:
+        if applied:
+            log.summary_version = observed_version + 1
+}
+
+rule MembershipCompacted {
+    -- Every COMPACT_EVERY log entries the refresher writes a checkpoint at the log version, publishes it with the previous checkpoint as the floor, and only then retires entries at or below that floor and checkpoints below it.
+    when: MembershipCheckpointWritten(log)
+    requires: log.through - log.checkpoint >= 64
+
+    ensures:
+        log.log_floor = log.checkpoint
+        log.checkpoint = log.through
+}
+
+rule MembershipReaderCatchesUp {
+    -- A reader at or above the summary's log floor catches up from the retained log entries; an older one, however old, reads the checkpoint and the entries after it.
+    -- Either way it ends at the summary's log version, and it never installs a summary older than the one it holds.
+    when: MembershipReaderRefreshed(reader, log)
+    requires: log.summary_version > reader.summary_version
+
+    ensures:
+        reader.through = log.through
+        reader.summary_version = log.summary_version
+}
+
+rule MembershipGossipShipsLogEntries {
+    -- A peer answers a follower with its summary and the log entries after the follower's log version, never a whole membership.
+    -- A follower below the peer's retained log is sent to the checkpoint in storage.
+    when: MembershipGossiped(follower, peer_log, follower_within_retained_log)
+    requires: peer_log.summary_version > follower.summary_version
+
+    ensures:
+        if follower_within_retained_log:
+            follower.through = peer_log.through
+            follower.summary_version = peer_log.summary_version
 }
 
 rule PoolFeedExpandDrainedSuccessors {

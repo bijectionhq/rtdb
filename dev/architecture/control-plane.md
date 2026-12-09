@@ -12,6 +12,18 @@ A fork filter is a set of (table, place selector, optional id range) entries in 
 Entries of one table select disjoint, non-adjacent rows; raw key ranges are not accepted.
 `rtdb-edge` serves ingress and peer relay through cell routing ports.
 
+## Pool membership as a log
+
+A pool's published membership is three register families, not one record.
+The membership log (`membership-log`) holds one create-only entry per log version, carrying the members that joined, changed their advertisement or left; its key is the linearization point, so two refreshers racing for a version write it once, and the loser folds the winner's entry before diffing again.
+A checkpoint (`membership-view`) is the advertised membership at one log version, split by node into `MEMBERSHIP_VIEW_SHARDS` create-only shards that readers fetch concurrently.
+The summary (`membership-summary`), replaced by CAS at every refresher publish, names the log version, the newest checkpoint, the retained log floor and the refresh deadline, and holds every live member's lease and load, the pool's headroom.
+A member record splits into its advertisement (`MemberAdvert`: node, instance, zone, role), which enters the log only when it changes, and its lease (`MemberLease`: expiry and utilization), which only the summary carries.
+Every `COMPACT_EVERY` entries the refresher writes a checkpoint at the summary's log version, then retires log entries at or below the previous checkpoint and checkpoints older than it, so a reader of the previous summary still finds what it names.
+A reader whose log version is at or above the summary's log floor catches up from the log; an older one reads the checkpoint and the entries after it.
+Gossip ships a follower the summary and the log entries after the log version it holds; a follower older than its peer's retained log reads the checkpoint from storage, so no exchange carries a whole membership.
+Member records are read concurrently, since their order does not matter.
+
 ## Suspension, row deadlines, pool feed, and shards
 
 Suspended databases hold no idle seat; an erasure-only seat is transient, the parked head advances only by ordered erase (mandatory `expected_head` CAS), admitted floor raise, or same-domain pool move preserving `SuspensionId`, and `Resume` requires `expected_head` CAS.

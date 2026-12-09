@@ -763,6 +763,7 @@
    "rtdb.multi/member-displaced",
    "rtdb.multi/membership-config",
    "rtdb.multi/membership-gossip",
+   "rtdb.multi/membership-log",
    "rtdb.multi/move",
    "rtdb.multi/move-conflict",
    "rtdb.multi/move-domain",
@@ -6281,10 +6282,13 @@
    "Measurement::area",
    "Measurement::length",
    "Measurement::perimeter",
+   "MemberChange::Advertised",
+   "MemberChange::Withdrawn",
    "MemberRole::Control",
    "MemberRole::Node",
    "MemberRole::Worker",
-   "MembershipReply::Changed",
+   "MembershipReply::Advanced",
+   "MembershipReply::Behind",
    "MembershipReply::Unavailable",
    "MembershipReply::Unchanged",
    "Method::client-credentials",
@@ -10046,6 +10050,12 @@
     "error.code rtdb/follower-plain"
    ],
    "reason": "rtdb/follower-plain gone: a follower folds visibility history and serves every database"
+  },
+  {
+   "names": [
+    "serde.variant MembershipReply::Changed"
+   ],
+   "reason": "sc-members S9: membership gossip v2 ships the summary and log entries (MembershipReply::Advanced/Behind) instead of a whole snapshot (Changed); hard cutover of the rtdb-membership ALPN to /2"
   }
  ]
 }

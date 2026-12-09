@@ -19,7 +19,7 @@ use rtdb_store::register::{
     RegisterStore, ScopeKind, Tagged, UpdateAction, UpdateOutcome, WriteDiscipline,
 };
 use rtdb_blob::{RegisterSpace, Tag};
-use rtdb_store::register::{CasOutcome, TaggedRead};
+use rtdb_store::register::{CasOutcome, RegisterRead};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -67,8 +67,12 @@ pub enum ControlFamily {
     QuarantineEvidence,
     /// Pool-scoped self-owned member record (`member/<node>`, no `alias/`).
     Member,
-    /// Pool-scoped versioned membership snapshot.
-    MembershipSnapshot,
+    /// Pool-scoped create-only membership log entry: the advertisement changes of one log version.
+    MembershipLog,
+    /// Pool-scoped create-only checkpoint shard of the advertised membership at one log version.
+    MembershipView,
+    /// Pool-scoped membership summary: the log head, the newest checkpoint, and every member's lease and load.
+    MembershipSummary,
     /// Pool-scoped per-database due report record (`{position, set}` authority, T11a-I).
     DueReport,
     /// Pool-scoped due time index projection stamped with `ReportPosition`.
@@ -104,7 +108,7 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::Route,
         Self::Name,
         Self::NameBinding,
@@ -112,7 +116,9 @@ impl ControlFamily {
         Self::TerminalSealEvidence,
         Self::QuarantineEvidence,
         Self::Member,
-        Self::MembershipSnapshot,
+        Self::MembershipLog,
+        Self::MembershipView,
+        Self::MembershipSummary,
         Self::DueReport,
         Self::DueTimeIndex,
         Self::DueShards,
@@ -157,7 +163,9 @@ impl ControlFamily {
             Self::TerminalSealEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "terminal-seal", 1),
             Self::QuarantineEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "quarantine-evidence", 1),
             Self::Member => RegisterFamily::new(ScopeKind::Pool, GrantClass::SelfOwned, WriteDiscipline::CasThenDelete, OWNER, "member", 3),
-            Self::MembershipSnapshot => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "membership-snapshot", 2),
+            Self::MembershipLog => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "membership-log", 1),
+            Self::MembershipView => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "membership-view", 1),
+            Self::MembershipSummary => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "membership-summary", 1),
             Self::DueReport => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "due-report", 1),
             Self::DueTimeIndex => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "due-time", 1),
             Self::DueShards => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "due-shards", 1),
@@ -871,37 +879,111 @@ impl MemberRecord {
     }
 }
 
-/// Pool membership snapshot (`ControlFamily::MembershipSnapshot`).
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PoolSnapshotRecord {
-    pub version: u64,
-    pub updated_at_millis: i64,
-    #[serde(default)]
-    pub refresh_by_millis: i64,
-    pub members: Vec<MemberRecord>,
+impl MemberRecord {
+    /// What this member advertises, as the membership log carries it.
+    pub fn advert(&self) -> MemberAdvert {
+        MemberAdvert { node: self.node.clone(), instance: self.instance, zone: self.zone.clone(), role: self.role.clone() }
+    }
+
+    /// This member's lease and load, as the membership summary carries it.
+    pub fn lease(&self) -> MemberLease {
+        MemberLease { node: self.node.clone(), expires_at_millis: self.expires_at_millis, utilization: self.utilization }
+    }
+
+    /// The record an advertisement and its lease describe together.
+    pub fn joined(advert: &MemberAdvert, lease: &MemberLease) -> Self {
+        Self {
+            node: advert.node.clone(),
+            instance: advert.instance,
+            zone: advert.zone.clone(),
+            role: advert.role.clone(),
+            expires_at_millis: lease.expires_at_millis,
+            utilization: lease.utilization,
+        }
+    }
 }
 
-impl PoolSnapshotRecord {
-    pub fn refresh_by(&self) -> i64 {
-        if self.refresh_by_millis > 0 { self.refresh_by_millis } else { self.updated_at_millis }
-    }
+/// What a member advertises: its identity, zone and role. Changes rarely; the membership log carries it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemberAdvert {
+    pub node: NodeId,
+    pub instance: Uuid,
+    pub zone: String,
+    pub role: MemberRole,
+}
 
-    /// Leadership schema eligibility (Pass B §3.3, TB-25): `candidate` reads every schema in `admitted`,
-    /// and every unexpired member that reads `admitted` also reads every write schema of `candidate`.
-    pub fn schema_eligible(
-        &self,
-        candidate: &rtdb_history::admission::SchemaInventory,
-        admitted: &rtdb_history::admission::AdmittedSchemas,
-        now_millis: i64,
-    ) -> bool {
-        let unexpired: Vec<_> = self.members
-            .iter()
-            .filter(|m| m.expires_at_millis > now_millis)
-            .filter_map(MemberRecord::schemas)
-            .collect();
-        admitted.eligible_advertised(candidate, unexpired)
+/// A member's lease and load. Changes with every renewal; the membership summary carries it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemberLease {
+    pub node: NodeId,
+    pub expires_at_millis: i64,
+    pub utilization: f64,
+}
+
+/// One change to a pool's advertised membership.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum MemberChange {
+    /// The member joined, or its advertisement changed.
+    Advertised(MemberAdvert),
+    /// The member left: its record expired or was withdrawn.
+    Withdrawn(NodeId),
+}
+
+impl MemberChange {
+    pub fn node(&self) -> &NodeId {
+        match self {
+            Self::Advertised(advert) => &advert.node,
+            Self::Withdrawn(node) => node,
+        }
     }
+}
+
+/// Entry `version` of a pool's membership log (`ControlFamily::MembershipLog`): the changes that take the advertised
+/// membership from log version `version - 1` to `version`. Created once, by the refresher that wins its key.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MembershipDelta {
+    pub version: u64,
+    pub changes: Vec<MemberChange>,
+}
+
+/// Number of shards a membership checkpoint is split into; a member's shard is fixed by its node id.
+pub const MEMBERSHIP_VIEW_SHARDS: u16 = 16;
+
+/// The checkpoint shard a member's advertisement belongs to.
+pub fn membership_view_shard(node: &NodeId) -> u16 {
+    let digest = Sha256::digest(node.as_str().as_bytes());
+    u16::from(digest[0]) % MEMBERSHIP_VIEW_SHARDS
+}
+
+/// One shard of a pool's advertised membership at log version `version` (`ControlFamily::MembershipView`).
+/// A checkpoint is every shard `0..MEMBERSHIP_VIEW_SHARDS` at one version; each is created once and never changes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MembershipViewShard {
+    pub version: u64,
+    pub shard: u16,
+    pub members: Vec<MemberAdvert>,
+}
+
+/// A pool's membership summary (`ControlFamily::MembershipSummary`), rewritten by CAS at every refresher publish.
+///
+/// `version` counts publishes. The advertised membership is checkpoint `checkpoint` (no shards when it is 0, the
+/// empty membership) followed by log entries `checkpoint + 1 ..= through`; log entries above `log_floor` are retained,
+/// so a reader at a log version in `log_floor ..= through` catches up from the log alone.
+/// `leases` holds every live member's lease and load, the pool's headroom, sorted by node.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MembershipSummaryRecord {
+    pub version: u64,
+    pub through: u64,
+    pub checkpoint: u64,
+    pub log_floor: u64,
+    pub updated_at_millis: i64,
+    pub refresh_by_millis: i64,
+    pub leases: Vec<MemberLease>,
 }
 
 /// Authoritative per-database due report record (`ControlFamily::DueReport`, T11a-I).
@@ -1102,7 +1184,9 @@ impl ControlRecords {
     pub fn terminal_evidence(&self) -> Register<TerminalSealEvidenceRecord> { self.store.family(ControlFamily::TerminalSealEvidence.declaration()) }
     pub fn quarantine_evidence(&self) -> Register<QuarantineEvidenceRecord> { self.store.family(ControlFamily::QuarantineEvidence.declaration()) }
     pub fn members(&self) -> Register<MemberRecord> { self.store.family(ControlFamily::Member.declaration()) }
-    pub fn membership_snapshots(&self) -> Register<PoolSnapshotRecord> { self.store.family(ControlFamily::MembershipSnapshot.declaration()) }
+    pub fn membership_log(&self) -> Register<MembershipDelta> { self.store.family(ControlFamily::MembershipLog.declaration()) }
+    pub fn membership_views(&self) -> Register<MembershipViewShard> { self.store.family(ControlFamily::MembershipView.declaration()) }
+    pub fn membership_summaries(&self) -> Register<MembershipSummaryRecord> { self.store.family(ControlFamily::MembershipSummary.declaration()) }
     pub fn due_reports(&self) -> Register<DueReportRecord> { self.store.family(ControlFamily::DueReport.declaration()) }
     pub fn due_items(&self) -> Register<DueItemState> { self.store.family(ControlFamily::DueItemState.declaration()) }
     pub fn receipts(&self) -> Register<ReceiptRecord> { self.store.family(ControlFamily::Receipt.declaration()) }
@@ -1528,17 +1612,145 @@ impl ControlRecords {
         ControlFamily::Member.key(pool.as_str(), &[node.as_str()])
     }
 
-    pub fn snapshot_key(&self, pool: &Pool) -> Result<RegisterKey> {
-        ControlFamily::MembershipSnapshot.key(pool.as_str(), &["snapshot"])
+    pub fn membership_log_key(&self, pool: &Pool, version: u64) -> Result<RegisterKey> {
+        ControlFamily::MembershipLog.key(pool.as_str(), &[&format!("{version:020}")])
     }
 
-    pub fn encode_snapshot(snapshot: &PoolSnapshotRecord) -> Result<bytes::Bytes> {
-        rtdb_store::register::encode_envelope(ControlFamily::MembershipSnapshot.declaration().format(), snapshot)
+    pub fn membership_view_key(&self, pool: &Pool, checkpoint: u64, shard: u16) -> Result<RegisterKey> {
+        ControlFamily::MembershipView.key(pool.as_str(), &[&format!("{checkpoint:020}"), &format!("{shard:02}")])
+    }
+
+    pub fn membership_summary_key(&self, pool: &Pool) -> Result<RegisterKey> {
+        ControlFamily::MembershipSummary.key(pool.as_str(), &["summary"])
+    }
+
+    pub fn encode_summary(summary: &MembershipSummaryRecord) -> Result<bytes::Bytes> {
+        rtdb_store::register::encode_envelope(ControlFamily::MembershipSummary.declaration().format(), summary)
             .map(bytes::Bytes::from)
     }
 
-    pub fn decode_snapshot(bytes: &[u8]) -> Result<PoolSnapshotRecord> {
-        rtdb_store::register::decode_envelope(ControlFamily::MembershipSnapshot.declaration().format(), bytes)
+    pub fn decode_summary(bytes: &[u8]) -> Result<MembershipSummaryRecord> {
+        rtdb_store::register::decode_envelope(ControlFamily::MembershipSummary.declaration().format(), bytes)
+    }
+
+    pub fn encode_deltas(deltas: &[MembershipDelta]) -> Result<bytes::Bytes> {
+        rtdb_store::register::encode_envelope(ControlFamily::MembershipLog.declaration().format(), &deltas)
+            .map(bytes::Bytes::from)
+    }
+
+    pub fn decode_deltas(bytes: &[u8]) -> Result<Vec<MembershipDelta>> {
+        rtdb_store::register::decode_envelope(ControlFamily::MembershipLog.declaration().format(), bytes)
+    }
+
+    /// Reads the pool's membership summary, or reports it unchanged under `known`.
+    pub async fn read_membership_summary(&self, pool: &Pool, known: Option<&Tag>) -> Result<RegisterRead<MembershipSummaryRecord>> {
+        let key = self.membership_summary_key(pool)?;
+        match known {
+            Some(tag) => self.membership_summaries().read_if_changed(&key, tag).await,
+            None => Ok(self.membership_summaries().read(&key).await?.map_or(RegisterRead::Missing, RegisterRead::Changed)),
+        }
+    }
+
+    /// Replaces the pool's membership summary conditionally on the tag its writer observed.
+    pub async fn put_membership_summary(
+        &self,
+        pool: &Pool,
+        observed: Option<&Tag>,
+        summary: &MembershipSummaryRecord,
+    ) -> Result<CasOutcome> {
+        let key = self.membership_summary_key(pool)?;
+        self.membership_summaries().cas(&key, observed, summary).await
+    }
+
+    /// Creates log entry `delta.version`; `Conflict` means another refresher already wrote that version.
+    pub async fn append_membership_delta(&self, pool: &Pool, delta: &MembershipDelta) -> Result<CasOutcome> {
+        let key = self.membership_log_key(pool, delta.version)?;
+        self.membership_log().create(&key, delta).await
+    }
+
+    pub async fn read_membership_delta(&self, pool: &Pool, version: u64) -> Result<Option<MembershipDelta>> {
+        let key = self.membership_log_key(pool, version)?;
+        Ok(self.membership_log().read(&key).await?.map(|tagged| tagged.value))
+    }
+
+    /// Reads log entries `after + 1 ..= through` in log order, fetching them concurrently.
+    /// `None` when any entry is gone: a compaction retired it, and the reader must start from a checkpoint.
+    pub async fn read_membership_deltas(&self, pool: &Pool, after: u64, through: u64) -> Result<Option<Vec<MembershipDelta>>> {
+        let reads: Vec<Option<MembershipDelta>> = stream::iter(after.saturating_add(1)..=through)
+            .map(|version| self.read_membership_delta(pool, version))
+            .buffered(MEMBER_READS)
+            .try_collect()
+            .await?;
+        Ok(reads.into_iter().collect())
+    }
+
+    /// Writes checkpoint `version` as its shards, concurrently. A shard already present was written by another
+    /// refresher from the same log, so it holds the same members.
+    pub async fn write_membership_view(&self, pool: &Pool, version: u64, members: impl IntoIterator<Item = MemberAdvert>) -> Result<()> {
+        let mut shards: Vec<MembershipViewShard> = (0..MEMBERSHIP_VIEW_SHARDS)
+            .map(|shard| MembershipViewShard { version, shard, members: Vec::new() })
+            .collect();
+        for advert in members {
+            shards[usize::from(membership_view_shard(&advert.node))].members.push(advert);
+        }
+        let views = self.membership_views();
+        stream::iter(shards)
+            .map(|shard| {
+                let views = &views;
+                async move {
+                    let key = self.membership_view_key(pool, version, shard.shard)?;
+                    views.create(&key, &shard).await.map(drop)
+                }
+            })
+            .buffer_unordered(MEMBER_READS)
+            .try_collect::<Vec<()>>()
+            .await
+            .map(drop)
+    }
+
+    /// Reads checkpoint `version`'s shards concurrently; their order does not matter.
+    /// Checkpoint 0 is the empty membership. `None` when a shard is gone: a later compaction retired the checkpoint.
+    pub async fn read_membership_view(&self, pool: &Pool, version: u64) -> Result<Option<Vec<MemberAdvert>>> {
+        if version == 0 {
+            return Ok(Some(Vec::new()));
+        }
+        let views = self.membership_views();
+        let shards: Vec<Option<Tagged<MembershipViewShard>>> = stream::iter(0..MEMBERSHIP_VIEW_SHARDS)
+            .map(|shard| {
+                let views = &views;
+                async move { views.read(&self.membership_view_key(pool, version, shard)?).await }
+            })
+            .buffer_unordered(MEMBER_READS)
+            .try_collect()
+            .await?;
+        let Some(shards) = shards.into_iter().collect::<Option<Vec<_>>>() else { return Ok(None) };
+        if shards.iter().any(|shard| shard.value.version != version) {
+            return Err(Anomaly::from_code(crate::errors::MEMBERSHIP_LOG, format!("Membership checkpoint {version} of {pool} holds another version")));
+        }
+        Ok(Some(shards.into_iter().flat_map(|shard| shard.value.members).collect()))
+    }
+
+    /// Deletes log entries at or below `log_floor` and checkpoints below `checkpoint_floor`.
+    /// Run after a summary naming both floors is published, so no reader of that summary needs what goes.
+    pub async fn retire_membership(&self, pool: &Pool, log_floor: u64, checkpoint_floor: u64) -> Result<()> {
+        let log = ControlFamily::MembershipLog.prefix(pool.as_str(), &[])?;
+        let views = ControlFamily::MembershipView.prefix(pool.as_str(), &[])?;
+        let version_of = |key: &str, from_end: usize| -> Option<u64> { key.rsplit('/').nth(from_end)?.parse().ok() };
+        let mut retired: Vec<String> = self.store.list_all(log.as_str()).await?
+            .into_iter()
+            .filter(|key| version_of(key, 0).is_some_and(|version| version <= log_floor))
+            .collect();
+        retired.extend(
+            self.store.list_all(views.as_str()).await?
+                .into_iter()
+                .filter(|key| version_of(key, 1).is_some_and(|version| version < checkpoint_floor)),
+        );
+        stream::iter(retired)
+            .map(|key| async move { self.store.delete(&key).await })
+            .buffer_unordered(MEMBER_READS)
+            .try_collect::<Vec<()>>()
+            .await
+            .map(drop)
     }
 
     /// Direct single-key read of a member record at `member/<node>` (no `alias/` indirection).
@@ -1580,24 +1792,14 @@ impl ControlRecords {
         Ok(reads.into_iter().flatten().map(|tagged| tagged.value).collect())
     }
 
-    /// Resolves a live pool node by writer key digest: checks the published snapshot first, then
-    /// falls back to the pool's `member/<node>` records before the first snapshot lands.
+    /// Resolves a live pool node by writer key digest from the pool's `member/<node>` records, for a caller whose
+    /// membership view does not hold it yet.
     pub async fn member_by_writer(
         &self,
         pool: &Pool,
         writer_key: [u8; 32],
         now_millis: i64,
     ) -> Result<Option<MemberRecord>> {
-        let snap_key = self.snapshot_key(pool)?;
-        if let Some(tagged) = self.membership_snapshots().read(&snap_key).await?
-            && let Some(found) = tagged
-                .value
-                .members
-                .into_iter()
-                .find(|m| m.writer_key() == Some(writer_key) && m.expires_at_millis > now_millis)
-        {
-            return Ok(Some(found));
-        }
         Ok(self
             .list_members(pool)
             .await?
@@ -1605,46 +1807,11 @@ impl ControlRecords {
             .find(|m| m.writer_key() == Some(writer_key) && m.expires_at_millis > now_millis))
     }
 
-    pub async fn read_snapshot_raw(
-        &self,
-        pool: &Pool,
-        known: Option<&Tag>,
-    ) -> Result<TaggedRead> {
-        let key = self.snapshot_key(pool)?;
-        match known {
-            Some(tag) => self.store.read_tagged(key.as_str(), tag).await,
-            None => Ok(self
-                .store
-                .get_tagged(key.as_str())
-                .await?
-                .map_or(TaggedRead::Missing, |(bytes, tag)| TaggedRead::Changed(bytes, tag))),
-        }
-    }
-
-    pub async fn put_snapshot_raw(
-        &self,
-        pool: &Pool,
-        observed: Option<&Tag>,
-        bytes: bytes::Bytes,
-    ) -> Result<CasOutcome> {
-        let key = self.snapshot_key(pool)?;
-        self.store.cas(key.as_str(), observed, bytes).await
-    }
-
-    pub async fn put_snapshot(
-        &self,
-        pool: &Pool,
-        observed: Option<&Tag>,
-        snapshot: &PoolSnapshotRecord,
-    ) -> Result<CasOutcome> {
-        self.put_snapshot_raw(pool, observed, Self::encode_snapshot(snapshot)?).await
-    }
-
-    /// Discovers every pool that has published a `ControlFamily::MembershipSnapshot`.
-    pub async fn snapshot_pools(&self) -> Result<Vec<Pool>> {
-        let decl = ControlFamily::MembershipSnapshot.declaration();
+    /// Discovers every pool that has published a membership summary.
+    pub async fn membership_pools(&self) -> Result<Vec<Pool>> {
+        let decl = ControlFamily::MembershipSummary.declaration();
         let suffix = format!(
-            "/{}/{}/{}/snapshot",
+            "/{}/{}/{}/summary",
             decl.grant_class().as_str(),
             decl.owner().as_str(),
             decl.family()
@@ -1953,14 +2120,16 @@ mod tests {
         assert!(worker.is_worker(50));
         assert!(!worker.is_candidate(50, None));
 
-        let snap = PoolSnapshotRecord { version: 1, updated_at_millis: 50, refresh_by_millis: 100, members: vec![node, worker, control] };
-        assert!(snap.schema_eligible(&inventory, &current, 50));
-        assert!(!snap.schema_eligible(&inventory, &unknown, 50));
-        assert_eq!(snap.refresh_by(), 100);
+        let advert = node.advert();
+        let lease = node.lease();
+        assert_eq!(MemberRecord::joined(&advert, &lease), node);
+        assert_eq!((lease.expires_at_millis, lease.utilization), (100, 0.2));
+        assert_eq!(MemberRecord::joined(&worker.advert(), &worker.lease()), worker);
+        assert_eq!(MemberRecord::joined(&control.advert(), &control.lease()), control);
     }
 
     #[tokio::test]
-    async fn member_lookup_and_snapshot_discovery_use_control_families_without_aliases() {
+    async fn member_lookup_and_summary_discovery_use_control_families_without_aliases() {
         let records = ControlRecords::on(RegisterStore::in_memory());
         let pool = Pool::new("p1");
         let node = NodeId::new("n1");
@@ -1985,11 +2154,50 @@ mod tests {
         assert_eq!(records.member_by_writer(&pool, [9; 32], 500).await.unwrap(), Some(record.clone()));
         assert_eq!(records.member_by_writer(&pool, [9; 32], 1_000).await.unwrap(), None);
 
-        let snap = PoolSnapshotRecord { version: 1, updated_at_millis: 500, refresh_by_millis: 900, members: vec![record] };
-        records.put_snapshot(&pool, None, &snap).await.unwrap().applied().unwrap();
-        assert_eq!(records.snapshot_pools().await.unwrap(), vec![pool]);
-        let legacy_snap = rtdb_store::register::encode_envelope(1, &snap).unwrap();
-        assert!(ControlRecords::decode_snapshot(&legacy_snap).is_err());
+        let summary = MembershipSummaryRecord {
+            version: 1, through: 0, checkpoint: 0, log_floor: 0, updated_at_millis: 500, refresh_by_millis: 900,
+            leases: vec![record.lease()],
+        };
+        records.put_membership_summary(&pool, None, &summary).await.unwrap().applied().unwrap();
+        assert_eq!(records.membership_pools().await.unwrap(), vec![pool]);
+        let other_format = rtdb_store::register::encode_envelope(2, &summary).unwrap();
+        assert!(ControlRecords::decode_summary(&other_format).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_membership_checkpoint_reads_back_from_its_shards_and_retires_below_its_floors() {
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let pool = Pool::new("p1");
+        let adverts: Vec<MemberAdvert> = (0..40)
+            .map(|index| MemberAdvert {
+                node: NodeId::new(format!("n{index}")),
+                instance: Uuid::from_u128(index),
+                zone: "z1".into(),
+                role: MemberRole::Control { addr: format!("10.0.0.1:{index}") },
+            })
+            .collect();
+        assert_eq!(records.read_membership_view(&pool, 0).await.unwrap(), Some(Vec::new()));
+        assert_eq!(records.read_membership_view(&pool, 3).await.unwrap(), None);
+        records.write_membership_view(&pool, 3, adverts.clone()).await.unwrap();
+        records.write_membership_view(&pool, 3, adverts.clone()).await.unwrap();
+        records.write_membership_view(&pool, 7, adverts[..10].to_vec()).await.unwrap();
+        let mut read = records.read_membership_view(&pool, 3).await.unwrap().unwrap();
+        read.sort_by(|a, b| a.instance.cmp(&b.instance));
+        assert_eq!(read, adverts);
+
+        for version in 1..=7 {
+            let delta = MembershipDelta { version, changes: vec![MemberChange::Withdrawn(NodeId::new(format!("n{version}")))] };
+            records.append_membership_delta(&pool, &delta).await.unwrap().applied().unwrap();
+            assert_eq!(records.append_membership_delta(&pool, &delta).await.unwrap(), CasOutcome::Conflict);
+        }
+        let deltas = records.read_membership_deltas(&pool, 2, 7).await.unwrap().unwrap();
+        assert_eq!(deltas.iter().map(|delta| delta.version).collect::<Vec<_>>(), vec![3, 4, 5, 6, 7]);
+
+        records.retire_membership(&pool, 3, 7).await.unwrap();
+        assert_eq!(records.read_membership_deltas(&pool, 2, 7).await.unwrap(), None);
+        assert_eq!(records.read_membership_deltas(&pool, 3, 7).await.unwrap().unwrap().len(), 4);
+        assert_eq!(records.read_membership_view(&pool, 3).await.unwrap(), None);
+        assert_eq!(records.read_membership_view(&pool, 7).await.unwrap().unwrap().len(), 10);
     }
 
     #[tokio::test]

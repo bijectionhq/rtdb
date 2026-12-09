@@ -67,6 +67,7 @@ pub const MALFORMED_POSITION: Code = Code::new("rtdb.pool_feed/malformed-positio
 pub const MASKS_CHANGED: Code = Code::new("rtdb.census/masks-changed", Kind::Busy(BusyKind::Busy));
 pub const MEMBERSHIP_CONFIG: Code = Code::new("rtdb.multi/membership-config", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MEMBERSHIP_GOSSIP: Code = Code::new("rtdb.multi/membership-gossip", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const MEMBERSHIP_LOG: Code = Code::new("rtdb.multi/membership-log", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const MEMBER_DISPLACED: Code = Code::new("rtdb.multi/member-displaced", Kind::Conflict(ConflictKind::Conflict));
 pub const MOVE: Code = Code::new("rtdb.multi/move", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MOVE_CONFLICT: Code = Code::new("rtdb.multi/move-conflict", Kind::Conflict(ConflictKind::Conflict));
