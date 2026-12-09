@@ -11,7 +11,8 @@ Spec: [writer.allium](../../spec/writer.allium) · Lean namespace: `RTDB.Writer`
 
 Every write reaches the writer's Active Object through one ordered queue, typed submits and serving writes included; each queued write carries its origin, which names the order it is decided under (local, scoped, a grant, or a typed submit's bound epoch) and the reply it owes.
 A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so a later write's guards read an earlier write's staged effects, and the group's decided writes append as one batch.
-Each write keeps its own receipt; a typed submit's Exact seal is the original seal of the batch holding its frame.
+Each write keeps its own receipt; a typed submit's Exact seal is the original seal of the batch holding its frame, and its reply carries that frame's inclusion proof (`rtdb.data.v1.Applied.frame`, a `FrameEvidence`).
+Both come from one `SealedFrame` (`rtdb-log` `sealed_frame`), the frame and its path under its batch's original seal: `WriteView::cut_evidence` reads it from the log (`frame_batch`) or the seal archive (`Archive::cut`), so a submit's reply, its retries and a read at its cut carry the same evidence.
 A write whose order fails at its decision is refused before deciding and takes no position.
 Erases and validation-only writes stay alone between groups, and at N > 1 the shard writers keep an adapter submission alone (SHARD-v1).
 

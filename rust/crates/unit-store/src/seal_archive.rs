@@ -9,7 +9,7 @@ use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
 use {
     rtdb_value::error::Result,
-    rtdb_log::{seal_pack, sealed_frame::{FrameProof, SealedFrames}, writer_seal::WriterSeal},
+    rtdb_log::{seal_pack, sealed_frame::{FrameProof, SealedFrame, SealedFrames}, writer_seal::WriterSeal},
     rtdb_budget::kernel::UnitSeal,
     rtdb_blob::key::ObjectKey,
 };
@@ -245,17 +245,15 @@ impl<'a> Archive<'a> {
         Ok(Some((frame, witness)))
     }
 
-    pub async fn cut(&self, position: u64) -> Result<Option<([u8; 32], WriterSeal)>> {
+    /// The archived frame at log position `position` under its batch's original seal.
+    pub async fn cut(&self, position: u64) -> Result<Option<SealedFrame>> {
         let (manifest, _) = self.manifest().await?;
         let Some(pack) = manifest.packs.get(manifest.seek(position)).filter(|pack| pack.range.first <= position) else {
             return Ok(None);
         };
         let range = pack.range;
         let Some(mut page) = self.page(range, &self.key(range)?, position, 1).await? else { return Ok(None); };
-        let SealedFrames { witness, frames } = page.pop().ok_or_else(seal_pack::malformed)?;
-        let first = witness.seal.as_ref().ok_or_else(seal_pack::malformed)?.previous_last.0 + 1;
-        let frame = frames.get((position - first) as usize).ok_or_else(seal_pack::malformed)?;
-        Ok(Some((frame.opening.header.digest(), witness)))
+        page.pop().ok_or_else(seal_pack::malformed)?.take(logkeeper_contract::Lsn(position)).map(Some)
     }
 
     /// The contiguous archive prefix above `after`. A missing pack leaves the caller at the last signed batch.

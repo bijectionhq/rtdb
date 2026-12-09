@@ -731,7 +731,7 @@ async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
     assert!(pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::Exact, None).now_or_never().is_none());
 
     let (retried, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), adapter::SubmitSeal::Exact, None).await.unwrap();
-    seals_exactly(seal, retried.basis.position());
+    frame_sealed_exactly(seal, retried.basis.position());
     assert!(retried.replayed, "the dropped reply did not stop the original append");
     assert!(retried.system_time > before);
     assert!(matches!(retried.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })));
@@ -772,8 +772,10 @@ async fn queued_typed_submits_share_one_batch_and_each_keeps_its_receipt_and_exa
     assert!(matches!(first.adapter, Some(Evidence::Applied { .. })) && matches!(second.adapter, Some(Evidence::Applied { .. })));
     assert_eq!((first.key.clone(), second.key.clone()), (vec![1; 16], vec![2; 16]), "each submit keeps its own receipt");
     assert_eq!(second.basis.position(), first.basis.position() + 1, "decided in arrival order at consecutive positions");
-    let first_seal = seals_exactly(first_seal, first.basis.position());
-    let second_seal = seals_exactly(second_seal, second.basis.position());
+    let (first_frame, second_frame) = (first_seal.clone().unwrap().frame, second_seal.clone().unwrap().frame);
+    assert_eq!(second_frame.path.index, first_frame.path.index + 1, "each reply proves its own frame of the batch");
+    let first_seal = frame_sealed_exactly(first_seal, first.basis.position());
+    let second_seal = frame_sealed_exactly(second_seal, second.basis.position());
     assert_eq!(first_seal, second_seal, "both frames are one group's batch, so one seal holds both");
     assert_eq!(first_seal.last.0, second.basis.position(), "the batch ends at the last submit of the group");
 }
@@ -815,7 +817,7 @@ async fn a_typed_submit_bound_to_a_departed_epoch_is_fenced_without_failing_its_
     assert_eq!(stale.unwrap_err().code, ADAPTER_FENCED, "a submit applies only under its bound epoch");
     let (current, seal) = current.unwrap();
     assert!(matches!(current.adapter, Some(Evidence::Applied { .. })));
-    seals_exactly(seal, current.basis.position());
+    frame_sealed_exactly(seal, current.basis.position());
 }
 
 #[tokio::test]
@@ -833,7 +835,7 @@ async fn a_plain_write_and_a_typed_submit_queued_together_commit_in_one_batch() 
     let plain = plain.unwrap();
     let (typed, seal) = typed.unwrap();
     assert_eq!(typed.basis.position(), plain.basis.position() + 1, "the typed submit follows the write queued before it");
-    let seal = seals_exactly(seal, typed.basis.position());
+    let seal = frame_sealed_exactly(seal, typed.basis.position());
     assert!(seal.holds(logkeeper_contract::Lsn(plain.basis.position())), "one batch holds both frames");
 }
 
@@ -1194,6 +1196,16 @@ fn seals_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, position: u64
     seal
 }
 
+/// The seal of a submit's Exact evidence, after checking that its frame proof opens the submit's own frame, at
+/// `position`, under that seal.
+fn frame_sealed_exactly(exact: Option<rtdb_log::sealed_frame::SealedFrame>, position: u64) -> logkeeper_contract::BatchSeal {
+    let exact = exact.expect("the submit's own frame under the seal of the batch holding it");
+    exact.verify().expect("the frame opens under its batch's seal");
+    let at = exact.position().unwrap();
+    assert_eq!(exact.frame.opening.header.coordinates().version(at).unwrap().0, position, "the submit's own frame");
+    seals_exactly(Some(exact.witness), position)
+}
+
 #[tokio::test]
 async fn a_clamped_add_replays_the_committed_delta_and_exact_seal() {
     let cell = Cell::new();
@@ -1210,7 +1222,7 @@ async fn a_clamped_add_replays_the_committed_delta_and_exact_seal() {
     assert_eq!(adds.as_slice(), &[AddResult { mutation_ordinal: 0, effective_delta: 1 }], "the largest part of the delta inside the bounds");
     assert_eq!(counter_of(&writer, b"counter").await, Some(5));
     let at = applied.basis.position();
-    let seal = seals_exactly(writer.write_view().adapter_exact_seal(&applied).await.unwrap(), at);
+    let seal = frame_sealed_exactly(writer.write_view().adapter_exact_seal(&applied).await.unwrap(), at);
 
     let exhausted = submission(&cell, &writer, 3, vec![], vec![clamped()]);
     let zero = submit(&mut writer, epoch, exhausted).await;
@@ -1224,7 +1236,7 @@ async fn a_clamped_add_replays_the_committed_delta_and_exact_seal() {
     assert_eq!(writer.head().cut(), head);
     assert_eq!(replayed.basis, applied.basis);
     assert_eq!(replayed.adapter, applied.adapter);
-    let original = seals_exactly(writer.write_view().adapter_exact_seal(&replayed).await.unwrap(), at);
+    let original = frame_sealed_exactly(writer.write_view().adapter_exact_seal(&replayed).await.unwrap(), at);
     assert_eq!((original.last, original.chain), (seal.last, seal.chain));
 }
 
@@ -1236,7 +1248,7 @@ async fn a_submit_asking_for_an_exact_seal_always_gets_one_for_the_batch_it_ends
     for retry in 1..=3 {
         let write = submission(&cell, &writer, retry, vec![], vec![put_value(b"k", b"v")]);
         let receipt = submit(&mut writer, epoch, write).await;
-        let seal = seals_exactly(writer.write_view().adapter_exact_seal(&receipt).await.unwrap(), receipt.basis.position());
+        let seal = frame_sealed_exactly(writer.write_view().adapter_exact_seal(&receipt).await.unwrap(), receipt.basis.position());
         assert_eq!(seal.last.0, receipt.basis.position(), "the original seal of the batch it ends");
     }
 }
@@ -1319,7 +1331,7 @@ async fn a_resend_after_its_batch_left_the_writers_segment_answers_the_same_exac
     let mut writer = cell.writer(DATABASE, 1).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let stored = seals_exactly(writer.write_view().exact_seal(applied.basis.position()).await.unwrap(), applied.basis.position());
-    let signed = first.seal.unwrap();
+    let signed = first.witness.seal.unwrap();
     assert_eq!((stored.last, stored.previous_last, stored.previous, stored.chain), (signed.last, signed.previous_last, signed.previous, signed.chain),
         "the reopened writer no longer holds the batch, and the keepers serve the seal stored with it");
     let resent = submit(&mut writer, epoch, write).await;
@@ -1341,7 +1353,7 @@ async fn a_resend_after_a_rolled_submit_recovers_the_original_batch_seal() {
     let resent = submit(&mut writer, epoch, write).await;
     assert!(resent.replayed && resent.basis == applied.basis, "{resent:?}");
     let taken = writer.write_view().adapter_exact_seal(&resent).await.unwrap();
-    let seal = seals_exactly(taken.clone(), applied.basis.position());
+    let seal = frame_sealed_exactly(taken.clone(), applied.basis.position());
     assert_eq!(seal.last.0, applied.basis.position(), "the batch the submit ended");
     assert_eq!(writer.write_view().adapter_exact_seal(&resent).await.unwrap(), taken, "every resend returns the original batch seal");
 }

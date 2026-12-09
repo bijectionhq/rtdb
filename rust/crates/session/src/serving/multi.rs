@@ -736,7 +736,7 @@ impl Attachment {
                             AdapterReadEvidence::None => (None, None),
                             Digest => (Some(self.handle.adapter_frame_digest(position).await?), None),
                             Exact => self.handle.adapter_cut_evidence(position).await?
-                                .map_or((None, None), |(digest, seal)| (Some(digest), Some(seal))),
+                                .map_or((None, None), |cut| (Some(cut.digest()), Some(cut.witness))),
                         }
                     };
                     let rows = read_typed_at(&head, &storage, &queries, cut, register).await?;
@@ -793,12 +793,12 @@ impl Attachment {
         self.serve(async { self.handle.adapter_writer().await }).await
     }
 
-    /// The adapter's submit, under the writer epoch its exchange bound. An Exact request returns the original seal of
-    /// its batch.
+    /// The adapter's submit, under the writer epoch its exchange bound. An Exact request returns its own frame with its
+    /// inclusion proof under the original seal of its batch.
     pub async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter_request::Submit, seal: rtdb_tx::adapter_request::SubmitSeal,
         grant: Option<rtdb_tx::adapter_request::SubmitGrant>, cancellation: &CancellationToken,
-    ) -> Result<(rtdb_tx::adapter_request::AdapterReceipt, Option<rtdb_log::writer_seal::WriterSeal>)> {
+    ) -> Result<(rtdb_tx::adapter_request::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.serve(async {
             cancellation.run_until_cancelled(self.handle.adapter_submit(epoch, principal, submit, seal, grant))
                 .await.ok_or_else(interrupted)?

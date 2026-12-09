@@ -79,21 +79,10 @@ message GenesisStart {
   uint64 position = 3;
 }
 
-// A keyless opening of one position in SealEvidence.seal's plaintext root.
-
-message FrameEvidence {
-  // Canonical RTDB frame header bytes. Includes recorded time and a hiding digest.
-  bytes header = 1;
-  bytes record_leaf = 2;
-  uint64 batch_index = 3;
-  // 32-byte sibling digests in leaf-to-root order.
-  repeated bytes siblings = 4;
-}
-
 message SealedFrames {
   rtdb.data.v1.SealEvidence sealed = 1;
   // Every frame in the signed batch in position order.
-  repeated FrameEvidence frames = 2;
+  repeated rtdb.data.v1.FrameEvidence frames = 2;
 }
 
 message CreatedBirthEvidence {
@@ -101,14 +90,14 @@ message CreatedBirthEvidence {
   // (Predecessor::Empty, base 1, binding database_id, cell, pool and feed_key).
   rtdb.data.v1.SealEvidence sealed = 1;
   // The birth header carries the database id and birth writer epoch.
-  FrameEvidence frame = 2;
+  rtdb.data.v1.FrameEvidence frame = 2;
 }
 
 message ForkBirthEvidence {
   // The child's singleton birth batch with genesis inline.
   rtdb.data.v1.SealEvidence sealed = 1;
   // The birth header carries the child, parent cut and optional hiding filter digest.
-  FrameEvidence frame = 2;
+  rtdb.data.v1.FrameEvidence frame = 2;
 }
 
 // Every database has exactly one immutable signed singleton birth: either
@@ -193,7 +182,7 @@ message SealedRestore {
   // Exact batch seal authenticating the Restored marker frame at opening.marker_position.
   rtdb.data.v1.SealEvidence sealed = 1;
   // Keyless opening of the marker frame in sealed's plaintext root.
-  FrameEvidence frame = 2;
+  rtdb.data.v1.FrameEvidence frame = 2;
   // Keyless opening of {marker, cap, previous_marker, restore_time} against frame.header.restore_digest.
   RestoredRecordOpening opening = 3;
 }
@@ -536,7 +525,7 @@ message LastRestoreEvidence {
   // Exact batch seal authenticating the Restored marker frame at marker.position.
   rtdb.data.v1.SealEvidence sealed = 3;
   // Keyless opening of the marker frame in sealed's plaintext root.
-  FrameEvidence frame = 4;
+  rtdb.data.v1.FrameEvidence frame = 4;
   // Keyless opening of {marker, cap, previous_marker, restore_time} against frame.header.restore_digest.
   RestoredRecordOpening opening = 5;
 }

@@ -354,12 +354,22 @@ impl SealedSubmits {
         let (signer, genesis) = &self.segments[usize::try_from(time / 10).unwrap()];
         let chain = logkeeper_contract::chain_base(genesis.id());
         let last = u64::try_from(time).unwrap();
-        let seal = crate::protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last);
+        let (sealed, frame) = match self.kind.unwrap_or(request.seal_evidence()) {
+            proto::SealKind::Exact => {
+                let (sealed, frame) = crate::protocol::seal_evidence::tests::sealed_frame(signer, genesis, last - 1, last, last, 0);
+                (sealed, Some(frame))
+            }
+            kind => {
+                let seal = crate::protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last);
+                (crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), kind), None)
+            }
+        };
         Ok(SubmitResult::Applied(proto::Applied {
             cut: Some(proto::Cut { database_id: Bytes::from_static(&DATABASE), position: last, time_micros: Some(time) }),
             took_alternative: false,
             batch_digest: Bytes::from_static(&[9; 32]),
-            sealed: Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), self.kind.unwrap_or(request.seal_evidence()))),
+            sealed: Some(sealed),
+            frame,
             adds: vec![],
             row_deadlines: vec![],
             erasures: vec![],
@@ -428,6 +438,7 @@ fn an_applied_receipt_sealed_below_its_cut_is_refused() {
         took_alternative: false,
         batch_digest: Bytes::from_static(&[9; 32]),
         sealed: Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&crate::protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last)), proto::SealKind::Covering)),
+        frame: None,
         adds: vec![],
         row_deadlines: vec![],
         erasures: vec![],
@@ -439,12 +450,76 @@ fn an_applied_receipt_sealed_below_its_cut_is_refused() {
         applied.sealed.as_mut().unwrap().kind = proto::SealKind::Exact.into();
         applied
     };
-    assert!(data::applied(&exact(3), &DATABASE).is_ok(), "an exact seal of the batch ending at the cut");
-    assert!(data::applied(&exact(4), &DATABASE).is_err(), "an exact seal is of the cut's own batch");
+    assert!(data::applied(&exact(3), &DATABASE).is_err(), "an exact seal comes with its frame's proof");
     assert!(data::applied(&applied(2), &DATABASE).is_err(), "a seal of a batch end below the cut does not cover it");
     let mut other = applied(3);
     other.sealed.as_mut().unwrap().segment_id = Bytes::from_static(&[0; 16]);
     assert!(data::applied(&other, &DATABASE).is_err(), "the genesis digests to the segment id it names");
+}
+
+#[test]
+fn an_applied_exact_seal_carries_the_inclusion_proof_of_the_submits_own_frame() {
+    use crate::protocol::seal_evidence::tests::{sealed_frame, seal};
+
+    let segments = SealedSubmits::new(1);
+    let (signer, genesis) = &segments.segments[0];
+    let timed = |position: u64, time: i64| proto::Cut { time_micros: Some(time), ..cut(position) };
+    let applied = |cut: proto::Cut, (sealed, frame): (proto::SealEvidence, proto::FrameEvidence)| proto::Applied {
+        cut: Some(cut),
+        took_alternative: false,
+        batch_digest: Bytes::from_static(&[9; 32]),
+        sealed: Some(sealed),
+        frame: Some(frame),
+        adds: vec![],
+        row_deadlines: vec![],
+        erasures: vec![],
+    };
+
+    for at in 1..=3 {
+        let own = applied(timed(at, at as i64), sealed_frame(signer, genesis, 0, 3, at, 0));
+        assert!(data::applied(&own, &DATABASE).is_ok(), "frame {at} of a three-frame group's batch");
+    }
+    assert!(data::applied(&applied(timed(2, 2), sealed_frame(signer, genesis, 0, 3, 3, 0)), &DATABASE).is_err(),
+        "a neighbour's frame in the same batch is not the submit's own");
+    assert!(data::applied(&applied(timed(2, 7), sealed_frame(signer, genesis, 0, 3, 2, 0)), &DATABASE).is_err(),
+        "the frame's header carries the cut's time");
+    assert!(data::applied(&applied(timed(12, 12), sealed_frame(signer, genesis, 0, 3, 2, 10)), &DATABASE).is_ok(),
+        "the cut is the frame's version through its coordinates, not its log position");
+    assert!(data::applied(&applied(timed(2, 12), sealed_frame(signer, genesis, 0, 3, 2, 10)), &DATABASE).is_err(),
+        "a frame's log position is not its version under an offset");
+
+    let mut forged = applied(timed(2, 2), sealed_frame(signer, genesis, 0, 3, 2, 0));
+    forged.frame.as_mut().unwrap().record_leaf = Bytes::from_static(&[0; 32]);
+    assert!(data::applied(&forged, &DATABASE).is_err(), "the opening is the one the batch's root commits to");
+    let mut moved = applied(timed(2, 2), sealed_frame(signer, genesis, 0, 3, 2, 0));
+    moved.frame.as_mut().unwrap().batch_index = 0;
+    assert!(data::applied(&moved, &DATABASE).is_err(), "the path names the frame's own index");
+    let mut other_batch = applied(timed(2, 2), sealed_frame(signer, genesis, 0, 3, 2, 0));
+    let (signed_elsewhere, _) = sealed_frame(signer, genesis, 0, 2, 2, 0);
+    other_batch.sealed = Some(signed_elsewhere);
+    assert!(data::applied(&other_batch, &DATABASE).is_err(), "the proof opens under the seal it is sent with");
+
+    let mut unproven = applied(timed(2, 2), sealed_frame(signer, genesis, 0, 3, 2, 0));
+    unproven.frame = None;
+    assert!(data::applied(&unproven, &DATABASE).is_err(), "an Exact seal never comes without its frame's proof");
+    let mut covering = applied(timed(3, 3), sealed_frame(signer, genesis, 0, 3, 3, 0));
+    let chain = logkeeper_contract::chain_base(genesis.id());
+    covering.sealed = Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal(signer, genesis, 0, 3, chain, chain, 3)), proto::SealKind::Covering));
+    assert!(data::applied(&covering, &DATABASE).is_err(), "a covering seal carries no frame proof");
+}
+
+#[tokio::test]
+async fn a_submit_asking_for_an_exact_seal_gets_its_own_frames_proof_and_a_covering_one_gets_none() {
+    use proto::submit_reply::Outcome;
+
+    for kind in [proto::SealKind::Exact, proto::SealKind::Covering] {
+        let request = |time| proto::SubmitRequest { seal_evidence: kind.into(), ..submit(time) };
+        let mut output = SealedSubmits::new(1).submit_session([1, 2].map(request));
+        while let Some(reply) = output.next().await {
+            let Some(Outcome::Applied(applied)) = reply.unwrap().outcome else { panic!("every submission applies") };
+            assert_eq!(applied.frame.is_some(), kind == proto::SealKind::Exact, "{kind:?}");
+        }
+    }
 }
 
 #[tokio::test]
@@ -973,6 +1048,7 @@ fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
         took_alternative: false,
         batch_digest: Bytes::from_static(&[9; 32]),
         sealed: None,
+        frame: None,
         adds: vec![],
         row_deadlines: vec![],
         erasures: vec![],

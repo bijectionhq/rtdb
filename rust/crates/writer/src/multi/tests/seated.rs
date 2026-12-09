@@ -35,7 +35,7 @@ fn dropped<T>(read: std::result::Result<T, Refusal>) -> bool {
 }
 
 /// Reads an archived cut through the cell's unsealing unit store, matching how nodes read `KeyFamily::AdapterEvidence`.
-async fn read_kept_cut(cell: &Cell, at: Lsn) -> rtdb_value::error::Result<Option<([u8; 32], rtdb_log::writer_seal::WriterSeal)>> {
+async fn read_kept_cut(cell: &Cell, at: Lsn) -> rtdb_value::error::Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
     let units = cell.units();
     crate::read_kept_cut(units.as_ref(), "test", DATABASE, at).await
 }
@@ -652,9 +652,9 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     assert_eq!(entry.epoch.0, scope.successor_epoch);
     assert_eq!(bound, recorded.restore.scope_change.clone().unwrap());
     let Some(rtdb_history::lineage::restore::RestoreCutProof::Exact(exact)) = bound.proof else { panic!("the original cut has an Exact seal") };
-    assert_eq!(exact.frame_digest, original.0);
+    assert_eq!(exact.frame_digest, original.digest());
     let exact_witness = WriterSeal::decode(&exact.sealed).expect("archived Exact seal");
-    assert_same_batch_seal(&exact_witness, &original.1);
+    assert_same_batch_seal(&exact_witness, &original.witness);
 
     let mut retry = cell.storage.reader_state(DATABASE).await.unwrap();
     assert_eq!(retry.fork_history().recorded_restore([7; 32]).await.unwrap(), Some(recorded.clone()));
@@ -792,7 +792,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     let child = parent.sibling(CHILD);
     let mut writer = wake(&cell, &child, born).await;
     let at = Lsn(fork.through.0 + 1);
-    let (_, original) = writer.write_view().adapter_cut_evidence(at.0).await.unwrap().unwrap();
+    let original = writer.write_view().adapter_cut_evidence(at.0).await.unwrap().unwrap().witness;
     let segment = writer.db_log.seat().unwrap().segment();
     let frame = child.frame_batch(&segment, at).await.unwrap().frames.pop().unwrap();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
@@ -1154,7 +1154,7 @@ async fn a_writer_whose_member_is_lost_rolls_in_place_and_keeps_its_seat_and_eve
     assert!(matches!(writer.seat_lifecycle().roll().await.unwrap(), crate::multi::Roll::InPlace(_)), "a lost member rolls in place");
     let units = cell.units();
     let archive = rtdb_unit_store::seal_archive::Archive::new(units.as_ref(), "test", DATABASE);
-    let (_, witness) = archive.cut(degraded.genesis.base.0).await.unwrap().unwrap();
+    let witness = archive.cut(degraded.genesis.base.0).await.unwrap().unwrap().witness;
     assert_eq!(witness.genesis, degraded.genesis);
     assert!(Arc::ptr_eq(&seat, &writer.db_log.seat().unwrap().writer), "the same seat writes on");
     assert_ne!(segment(&handle).await.id, degraded.id, "onto a fresh segment");

@@ -169,20 +169,48 @@ pub(crate) fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Resul
     Ok(())
 }
 
+/// An applied submit's reply: its cut, frame digest and time, and its seal. An Exact seal comes with the inclusion
+/// proof of the submit's own frame, which opens under that seal at the frame's log position and whose header carries the
+/// cut's version and time; a covering seal, or none, comes without one.
 pub(crate) fn applied(
     applied: &proto::Applied,
     database: &[u8],
 ) -> Result<(), Status> {
     let cut = applied.cut.as_ref();
     outcome_cut(cut, database)?;
-    if applied.batch_digest.len() != 32
-        || cut.is_none_or(|cut| cut.position == 0 || cut.time_micros.is_none())
-    {
+    let Some(cut) = cut.filter(|cut| applied.batch_digest.len() == 32 && cut.position > 0 && cut.time_micros.is_some()) else {
         return Err(internal(
             "adapter commit has invalid frame identity or time",
         ));
+    };
+    let exact = applied.sealed.as_ref().filter(|sealed| sealed.kind() == proto::SealKind::Exact);
+    match (exact, applied.frame.as_ref()) {
+        (Some(exact), Some(frame)) => applied_frame(frame, exact, cut),
+        (None, None) => sealed(applied.sealed.as_ref(), cut.position),
+        (Some(_), None) | (None, Some(_)) => Err(internal(
+            "an applied submit's frame proof comes exactly with its Exact seal",
+        )),
     }
-    sealed(applied.sealed.as_ref(), cut.map_or(0, |cut| cut.position))
+}
+
+/// `frame` opens under `exact` at its own log position, its batch's predecessor end plus one plus its batch index, and
+/// its header is a committed frame at `cut`'s version and time.
+fn applied_frame(frame: &proto::FrameEvidence, exact: &proto::SealEvidence, cut: &proto::Cut) -> Result<(), Status> {
+    use crate::protocol::seal_evidence::{decode, verify_frame};
+    use rtdb_log::frame_header::FrameHeader;
+
+    let invalid = || internal("adapter frame proof does not open its cut under its Exact seal");
+    let (_, seal) = decode(exact, None).map_err(|_| invalid())?;
+    let seal = seal.ok_or_else(invalid)?;
+    let at = seal.previous_last.0.checked_add(1).and_then(|first| first.checked_add(frame.batch_index))
+        .map(logkeeper_contract::Lsn).ok_or_else(invalid)?;
+    let header = verify_frame(frame, exact, at).map_err(|_| invalid())?;
+    let FrameHeader::Continuing(header) = header else { return Err(invalid()) };
+    let version = header.coordinates.version(at).map_err(|_| invalid())?;
+    if version.0 != cut.position || header.system_time().map(|time| time.0) != cut.time_micros {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 pub(crate) fn recorded_refusal(cut: &proto::Cut, database: &[u8]) -> Result<(), Status> {

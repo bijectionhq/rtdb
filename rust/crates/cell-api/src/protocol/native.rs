@@ -38,6 +38,7 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             took_alternative: branch == tx::Branch::Alternative,
             batch_digest: Bytes::copy_from_slice(&batch_digest),
             sealed: None,
+            frame: None,
             adds: adds.into_iter().map(|add| proto::AddResult {
                 mutation_ordinal: add.mutation_ordinal,
                 effective_delta: add.effective_delta,

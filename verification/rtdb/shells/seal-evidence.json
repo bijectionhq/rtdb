@@ -99,7 +99,7 @@
       "require": {
         "a fresh exact submit faults rather than replying without evidence": "if !receipt\\.replayed && seal\\.is_none\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SUBMIT_UNSEALED,[^\\n]*\\)\\);\\s*\\}\\s*Ok\\(seal\\)",
         "exact retrieval falls back from the writer to the keeper holding the cut": "match\\s+seat\\.writer\\.committed_seal_holding\\(at\\)\\.await\\s+\\{\\s+Ok\\(seal\\)\\s+=>\\s+return\\s+sealed\\(seal\\),[\\s\\S]*?match\\s+seat\\.log\\.segments\\.seal_holding\\(holding,\\s+at\\)\\.await\\s+\\{\\s+Ok\\(seal\\)\\s+=>\\s+sealed\\(seal\\),",
-        "exact submit retries use the original receipt position": "let seal = self\\.original_cut_seal\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;"
+        "exact submit retries use the original receipt position": "let seal = self\\.cut_evidence\\(self\\.cut_lsn\\(receipt\\.basis\\.position\\(\\)\\)\\?, None\\)\\.await\\?;"
       }
     },
     {
@@ -116,8 +116,8 @@
         "rust/crates/writer/src/multi/cut_evidence.rs"
       ],
       "require": {
-        "a fresh erase faults rather than replying without evidence": "pub\\(super\\)\\s+async\\s+fn\\s+adapter_exact_seal\\(&self,\\s*receipt:\\s*&Receipt\\)\\s*->\\s*Result<Option<WriterSeal>>\\s*\\{\\s*if\\s+!matches!\\(receipt\\.adapter,\\s*Some\\(adapter::Evidence::Applied\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*let\\s+seal\\s*=\\s*self\\.original_cut_seal\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*if\\s+!receipt\\.replayed\\s*&&\\s*seal\\.is_none\\(\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::SUBMIT_UNSEALED,",
-        "an erase retries from its kept seal and returns the winning bytes": "pub\\(super\\)\\s+async\\s+fn\\s+original_cut_seal\\(&self,\\s*position:\\s*u64\\)\\s*->\\s*Result<Option<WriterSeal>>\\s*\\{\\s*let\\s+at\\s*=\\s*self\\.cut_lsn\\(position\\)\\?;\\s*if\\s+at\\s*<\\s*self\\.database\\.state\\(\\)\\.log_floor\\s*&&\\s*let\\s+Some\\(\\(_,\\s*seal\\)\\)\\s*=\\s*self\\.kept_cut\\(at\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(Some\\(seal\\)\\);\\s*\\}\\s*if\\s+let\\s+Some\\(\\(log,\\s*segment\\)\\)\\s*=\\s*self\\.cut_segment\\(at\\)\\.await\\?\\s*&&\\s*let\\s+Some\\(seal\\)\\s*=\\s*Self::original_batch_seal\\(log,\\s*&segment,\\s*at\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(Some\\(WriterSeal\\s*\\{\\s*genesis:\\s*segment\\.genesis,\\s*seal:\\s*Some\\(seal\\)\\s*\\}\\)\\);\\s*\\}\\s*Ok\\(self\\.kept_cut\\(at\\)\\.await\\?\\.map\\(\\|\\(_,\\s*seal\\)\\|\\s*seal\\)\\)"
+        "a fresh erase faults rather than replying without evidence": "pub\\(super\\)\\s+async\\s+fn\\s+adapter_exact_seal\\(&self,\\s*receipt:\\s*&Receipt\\)\\s*->\\s*Result<Option<SealedFrame>>\\s*\\{\\s*if\\s+!matches!\\(receipt\\.adapter,\\s*Some\\(adapter::Evidence::Applied\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*let\\s+seal\\s*=\\s*self\\.cut_evidence\\(self\\.cut_lsn\\(receipt\\.basis\\.position\\(\\)\\)\\?,\\s*None\\)\\.await\\?;\\s*if\\s+!receipt\\.replayed\\s*&&\\s*seal\\.is_none\\(\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::SUBMIT_UNSEALED,",
+        "an erase retries from its kept seal and returns the winning bytes": "pub\\(super\\)\\s+async\\s+fn\\s+cut_evidence\\(&self,\\s*at:\\s*Lsn,\\s*parked:\\s*Option<&DatabaseLog>\\)\\s*->\\s*Result<Option<SealedFrame>>\\s*\\{\\s*let\\s+state\\s*=\\s*self\\.database\\.state\\(\\);\\s*if\\s+\\(at\\s*<\\s*state\\.log_floor\\s*\\|\\|\\s*self\\.database\\.db_log\\.seat\\(\\)\\.is_none\\(\\)\\)\\s*&&\\s*let\\s+Some\\(kept\\)\\s*=\\s*self\\.kept_cut\\(at\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(Some\\(kept\\)\\);\\s*\\}"
       }
     },
     {
@@ -199,7 +199,7 @@
         "rust/crates/writer/src/multi/cut_evidence.rs"
       ],
       "require": {
-        "original cut evidence reads the original keeper seal or its pack": "if let Some\\(\\(log, segment\\)\\) = self\\.cut_segment\\(at\\)\\.await\\?\\s*&& let Some\\(seal\\) = Self::original_batch_seal\\(log, &segment, at\\)\\.await\\?\\s*\\{\\s*return Ok\\(Some\\(WriterSeal \\{ genesis: segment\\.genesis, seal: Some\\(seal\\) \\}\\)\\);\\s*\\}\\s*Ok\\(self\\.kept_cut\\(at\\)\\.await\\?\\.map\\(\\|\\(_, seal\\)\\| seal\\)\\)",
+        "original cut evidence reads the original keeper seal or its pack": "if let Some\\(\\(log, segment\\)\\) = holding\\.filter\\(\\|\\(log, segment\\)\\| segment\\.genesis\\.db == log\\.db\\) \\{\\s*match log\\.frame_batch\\(&segment, at\\)\\.await \\{\\s*Ok\\(batch\\) => return batch\\.take\\(at\\)\\.map\\(Some\\),\\s*Err\\(error\\) if matches!\\(error\\.category\\(\\), AnomalyCategory::NotFound \\| AnomalyCategory::Unavailable\\) => \\{\\}\\s*Err\\(error\\) => return Err\\(error\\),\\s*\\}\\s*\\}\\s*(?://[^\\n]*\\s*)*if let Some\\(kept\\) = self\\.kept_cut\\(at\\)\\.await\\? \\{\\s*return Ok\\(Some\\(kept\\)\\);\\s*\\}",
         "the pack lands before the segment key is released": "let bytes = seal_pack::encode\\(&segment\\.genesis, &seals, &openings\\)\\?;[\\s\\S]*?let pack = archive\\.keep\\(publication\\.store\\.as_ref\\(\\), range, bytes\\)\\.await\\?;\\s*publication\\.keys\\.publish\\(\\)\\.await\\?;\\s*archive\\.repair_pack_name\\(&pack, options\\.units\\.keys\\(\\), &publication\\.keys\\)\\.await\\?;\\s*archive\\.publish\\(pack\\)\\.await\\?;"
       }
     },

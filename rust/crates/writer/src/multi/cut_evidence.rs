@@ -1,9 +1,9 @@
 use rtdb_unit_store::unit_store::UnitStore;
-use logkeeper_contract::{BatchSeal, Head, Lsn, Refusal, SegmentRef, Versioned};
+use logkeeper_contract::{BatchSeal, Head, Lsn, SegmentRef, Versioned};
 use rtdb_unit_store::seal_archive::{Archive, SegmentRange};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor, segment_log::{commitment::StoredFrame, next}};
-use rtdb_log::writer_seal::WriterSeal;
+use rtdb_log::sealed_frame::SealedFrame;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
@@ -12,17 +12,17 @@ use super::writer::WriteView;
 const ARCHIVE_PAGE: usize = 128;
 pub(super) const PACK_RECORDS: u64 = 256;
 
-/// Reads an Exact cut from its segment pack.
+/// Reads an Exact cut's frame and original seal from its segment pack.
 pub async fn read_kept_cut(
     store: &UnitStore, domain: &str, database: Uuid, at: Lsn,
-) -> Result<Option<([u8; 32], WriterSeal)>> {
+) -> Result<Option<SealedFrame>> {
     Archive::new(store, domain, database).cut(at.0).await
 }
 
 impl WriteView<'_> {
-    /// Reads a retained frame's stable digest and original seal.
+    /// Reads a retained frame with its inclusion proof under its batch's original seal.
     /// `None` means the frame committed and its seal is pending.
-    pub async fn adapter_cut_evidence(&self, position: u64) -> Result<Option<([u8; 32], WriterSeal)>> {
+    pub async fn adapter_cut_evidence(&self, position: u64) -> Result<Option<SealedFrame>> {
         self.cut_evidence(self.cut_lsn(position)?, None).await
     }
 
@@ -40,7 +40,7 @@ impl WriteView<'_> {
     }
 
     /// The evidence of the cut ending at the record `at`.
-    pub(super) async fn cut_evidence(&self, at: Lsn, parked: Option<&DatabaseLog>) -> Result<Option<([u8; 32], WriterSeal)>> {
+    pub(super) async fn cut_evidence(&self, at: Lsn, parked: Option<&DatabaseLog>) -> Result<Option<SealedFrame>> {
         let state = self.database.state();
         if (at < state.log_floor || self.database.db_log.seat().is_none())
             && let Some(kept) = self.kept_cut(at).await?
@@ -59,11 +59,7 @@ impl WriteView<'_> {
         };
         if let Some((log, segment)) = holding.filter(|(log, segment)| segment.genesis.db == log.db) {
             match log.frame_batch(&segment, at).await {
-                Ok(batch) => {
-                    let seal = batch.witness.seal.as_ref().ok_or_else(invalid_evidence)?;
-                    let frame = batch.frames.get((at.0 - seal.previous_last.0 - 1) as usize).ok_or_else(invalid_evidence)?;
-                    return Ok(Some((frame.opening.header.digest(), batch.witness)));
-                }
+                Ok(batch) => return batch.take(at).map(Some),
                 Err(error) if matches!(error.category(), AnomalyCategory::NotFound | AnomalyCategory::Unavailable) => {}
                 Err(error) => return Err(error),
             }
@@ -78,26 +74,9 @@ impl WriteView<'_> {
             .with_context("position", at.0.into()))
     }
 
-    pub(super) async fn kept_cut(&self, at: Lsn) -> Result<Option<([u8; 32], WriterSeal)>> {
+    pub(super) async fn kept_cut(&self, at: Lsn) -> Result<Option<SealedFrame>> {
         let options = &self.database.options;
         read_kept_cut(self.database.store.as_ref(), &options.domain, options.database, at).await
-    }
-
-    /// The seal originally stored with the append of the cut at version `position`. A re-sign can change the signed
-    /// commit watermark.
-    pub(super) async fn original_cut_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
-        let at = self.cut_lsn(position)?;
-        if at < self.database.state().log_floor
-            && let Some((_, seal)) = self.kept_cut(at).await?
-        {
-            return Ok(Some(seal));
-        }
-        if let Some((log, segment)) = self.cut_segment(at).await?
-            && let Some(seal) = Self::original_batch_seal(log, &segment, at).await?
-        {
-            return Ok(Some(WriterSeal { genesis: segment.genesis, seal: Some(seal) }));
-        }
-        Ok(self.kept_cut(at).await?.map(|(_, seal)| seal))
     }
 
     async fn cut_segment(&self, at: Lsn) -> Result<Option<(&DatabaseLog, SegmentRef)>> {
@@ -111,14 +90,6 @@ impl WriteView<'_> {
             None => seat.log.segment_holding(at).await.map_err(log_error)?,
         };
         Ok(segment.filter(|segment| segment.genesis.db == seat.log.db).map(|segment| (&seat.log, segment)))
-    }
-
-    async fn original_batch_seal(log: &DatabaseLog, segment: &SegmentRef, at: Lsn) -> Result<Option<BatchSeal>> {
-        match log.segments.seal_holding(segment, at).await {
-            Ok(seal) => Ok(Some(seal)),
-            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(None),
-            Err(error) => Err(log_error(error)),
-        }
     }
 
     fn birth_segment(&self, segment: &SegmentRef) -> bool {

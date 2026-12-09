@@ -61,7 +61,7 @@ impl DatabaseHandle {
 
     pub async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: Submit, seal: SubmitSeal, grant: Option<rtdb_tx::adapter_request::SubmitGrant>,
-    ) -> Result<(AdapterReceipt, Option<WriterSeal>)> {
+    ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let (receipt, seal) = self.writes.adapter_submit(epoch, principal, submit, seal, grant).await?;
         Ok((AdapterReceipt {
             basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter,
@@ -84,7 +84,7 @@ impl DatabaseHandle {
         self.writes.adapter_frame_digest(position).await
     }
 
-    pub async fn adapter_cut_evidence(&self, position: u64) -> Result<Option<([u8; 32], WriterSeal)>> {
+    pub async fn adapter_cut_evidence(&self, position: u64) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
         self.writes.adapter_cut_evidence(position).await
     }
 

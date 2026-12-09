@@ -11,7 +11,7 @@ use std::fmt::Debug;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_cell_api::adapter::{TypedChangeSource, TypedChangesRead, project_typed_changes, sealed_exactly};
+use rtdb_cell_api::adapter::{TypedChangeSource, TypedChangesRead, frame_sealed_exactly, project_typed_changes, sealed_exactly};
 use rtdb_cell_api::protocol::{
     ChangeFeedPort, DataSubmitError, verbs, DatabaseId, EraseStatus, FeedHoldRequest, FeedRead, Outcome, ReadStream,
     RowChangeResponse, SubmitResult, WriterBinding, anomaly_refusal, lower_data_submit,
@@ -450,11 +450,14 @@ impl WriteCall {
         match receipt_submit(writer.database, &receipt)? {
             SubmitResult::Applied(applied) => {
                 let cut = applied.cut.clone().ok_or(Reason::Unavailable(proto::Empty {}))?;
-                let sealed = match kind {
-                    proto::SealKind::Covering => tip_evidence(self.attachment(), &self.cancellation).await,
-                    proto::SealKind::Exact => Some(sealed_exactly(exact, &cut)?),
+                let (sealed, frame) = match kind {
+                    proto::SealKind::Covering => (tip_evidence(self.attachment(), &self.cancellation).await, None),
+                    proto::SealKind::Exact => {
+                        let (sealed, frame) = frame_sealed_exactly(exact, &cut)?;
+                        (Some(sealed), Some(frame))
+                    }
                 };
-                Ok(SubmitResult::Applied(proto::Applied { sealed, ..applied }))
+                Ok(SubmitResult::Applied(proto::Applied { sealed, frame, ..applied }))
             }
             answered => Ok(answered),
         }

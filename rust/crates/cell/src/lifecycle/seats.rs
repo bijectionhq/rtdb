@@ -827,7 +827,7 @@ impl Seats {
     async fn kept_fork_seal(&self, db: Db, at: Lsn) -> Result<Option<WriterSeal>> {
         let storage = self.databases.opener();
         let kept = rtdb_writer::read_kept_cut(storage.buffers().object_store().as_ref(), storage.domain_name(), db.0, at).await?;
-        Ok(kept.map(|(_, seal)| seal))
+        Ok(kept.map(|cut| cut.witness))
     }
 
     async fn birth_origin(&self, db: Db) -> Result<Option<rtdb_log::scoped_head::BirthOrigin>> {

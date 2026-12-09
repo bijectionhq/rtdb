@@ -40,6 +40,35 @@ pub(crate) fn seal(
     BatchSeal::sign_batch(signer, genesis.id(), Lsn(last), Lsn(previous_last), previous, chain, [0; 32], Lsn(commit))
 }
 
+/// The Exact evidence of the frame at log position `at` in `genesis`'s batch `(previous_last, last]`: every frame of
+/// the batch is home's committed frame at version `lsn + offset`, timed at that version.
+pub(crate) fn sealed_frame(
+    signer: &Signer, genesis: &SegmentGenesis, previous_last: u64, last: u64, at: u64, offset: i64,
+) -> (proto::SealEvidence, proto::FrameEvidence) {
+    use rtdb_log::{
+        frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening},
+        sealed_frame::SealedFrames,
+        writer_seal::WriterSeal,
+    };
+
+    let openings = (previous_last + 1..=last).map(|lsn| FrameOpening {
+        header: FrameHeader::Continuing(ContinuingHeader {
+            time: ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(lsn as i64 + offset)),
+            coordinates: FrameCoordinates::aligned(offset),
+            digest: [lsn as u8; 32],
+            restore_digest: None,
+        }),
+        record_leaf: [lsn as u8; 32],
+    }).collect::<Vec<_>>();
+    let commits = openings.iter().map(|opening| opening.commitment().unwrap()).collect::<Vec<_>>();
+    let root = logkeeper_contract::plain_root(Lsn(previous_last + 1), commits.into_iter()).unwrap();
+    let chain = chain_base(genesis.id());
+    let batch = BatchSeal::sign_batch(signer, genesis.id(), Lsn(last), Lsn(previous_last), chain, chain, root, Lsn(last));
+    let sealed = SealedFrames::open(WriterSeal { genesis: genesis.clone(), seal: Some(batch) }, openings).unwrap()
+        .take(Lsn(at)).unwrap();
+    (seal_evidence(genesis, Some(&batch), proto::SealKind::Exact), frame_evidence(&sealed.frame).unwrap())
+}
+
 /// What a client holds of a reply: the evidence decoded against the genesis it already has, then verified.
 fn received(evidence: &proto::SealEvidence, known: Option<&SegmentGenesis>) -> (SegmentGenesis, VerifiedSeal) {
     let (genesis, seal) = decode(evidence, known).unwrap();

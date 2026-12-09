@@ -48,6 +48,43 @@ impl SealedFrames {
     }
 }
 
+impl SealedFrames {
+    /// The frame at log position `at` under its batch's seal, `at` being one of the batch's positions.
+    pub fn take(self, at: Lsn) -> Result<SealedFrame> {
+        let Self { witness, mut frames } = self;
+        let seal = witness.seal.as_ref().ok_or_else(malformed)?;
+        if !seal.holds(at) { return Err(malformed()); }
+        let index = usize::try_from(at.0 - seal.previous_last.0 - 1).map_err(|_| malformed())?;
+        if index >= frames.len() { return Err(malformed()); }
+        Ok(SealedFrame { frame: frames.swap_remove(index), witness })
+    }
+}
+
+/// One frame of a signed batch and the inclusion proof that opens it under the batch's original writer seal: the
+/// Exact evidence of a cut, which a submit's reply and a read at that cut both carry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SealedFrame {
+    pub witness: WriterSeal,
+    pub frame: FrameProof,
+}
+
+impl SealedFrame {
+    /// The frame's log position: its index in its batch above the batch's predecessor end.
+    pub fn position(&self) -> Result<Lsn> {
+        let seal = self.witness.seal.as_ref().ok_or_else(malformed)?;
+        seal.previous_last.0.checked_add(1).and_then(|first| first.checked_add(self.frame.path.index)).map(Lsn).ok_or_else(malformed)
+    }
+
+    /// The frame's authenticated hiding digest.
+    pub fn digest(&self) -> [u8; 32] {
+        self.frame.opening.header.digest()
+    }
+
+    pub fn verify(&self) -> Result<()> {
+        self.frame.verify(&self.witness, self.position()?)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SealedBirth {
     pub witness: WriterSeal,
@@ -258,7 +295,7 @@ mod tests {
     };
     use crate::writer_seal::WriterSeal;
 
-    use super::{SealedFrames, SealedRestore};
+    use super::{SealedFrame, SealedFrames, SealedRestore};
 
     fn test_genesis(signer: &Signer, base: Lsn) -> SegmentGenesis {
         let members = (1..=3)
@@ -359,5 +396,42 @@ mod tests {
         assert!(SealedRestore::decode(&wrong_version).is_err());
 
         assert!(SealedRestore::decode(&encoded[..encoded.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn a_sealed_frame_is_its_own_frame_of_the_batch_and_verifies_at_its_position() {
+        let signer = Signer::generate();
+        let genesis = test_genesis(&signer, Lsn(1));
+        let opening = |text: &[u8]| FrameOpening {
+            header: FrameHeader::Continuing(ContinuingHeader {
+                time: ContinuingTime::Untimed,
+                coordinates: FrameCoordinates::default(),
+                digest: hiding_digest(&[0x22; 32], text),
+                restore_digest: None,
+            }),
+            record_leaf: record_leaf(&[0x22; 32], text),
+        };
+        let openings = vec![opening(b"first"), opening(b"second"), opening(b"third")];
+        let commits = openings.iter().map(|opening| opening.commitment().unwrap()).collect::<Vec<_>>();
+        let root = plain_root(Lsn(1), commits.into_iter()).unwrap();
+        let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(3), Lsn(0), chain_base(genesis.id()), [9; 32], root, Lsn(3));
+        let batch = SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, openings.clone()).unwrap();
+
+        for (at, opening) in (1..=3).zip(&openings) {
+            let sealed = batch.clone().take(Lsn(at)).unwrap();
+            assert_eq!(sealed.position().unwrap(), Lsn(at));
+            assert_eq!(sealed.digest(), opening.header.digest());
+            sealed.verify().unwrap();
+        }
+        assert!(batch.clone().take(Lsn(0)).is_err(), "below the batch");
+        assert!(batch.clone().take(Lsn(4)).is_err(), "above the batch");
+
+        let mut other = batch.take(Lsn(2)).unwrap();
+        other.frame.path.index = 0;
+        assert!(other.verify().is_err(), "a path names the frame's own position");
+        let SealedFrame { mut frame, witness } = other;
+        frame.path.index = 1;
+        frame.opening = opening(b"forged");
+        assert!(SealedFrame { frame, witness }.verify().is_err(), "an opening is the batch's own");
     }
 }

@@ -1391,8 +1391,12 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     assert_eq!(first.system_time, live.cut.system_time);
     let live_digest = live.frame_digest.expect("the committed frame has a digest");
     assert_ne!(live_digest, *batch_digest);
-    assert_eq!(driver.adapter_exact_seal(position, &cancel).await.unwrap(), original);
-    assert_eq!(live.exact_seal, original);
+    let original = original.expect("an Exact submit carries its own frame");
+    original.verify().expect("the frame opens under its batch's original seal");
+    assert_eq!(original.digest(), live_digest, "the reply proves the frame a read at its cut names");
+    let original_seal = Some(original.witness.clone());
+    assert_eq!(driver.adapter_exact_seal(position, &cancel).await.unwrap(), original_seal);
+    assert_eq!(live.exact_seal, original_seal);
     driver.maintenance().flush().await.unwrap();
     driver.maintenance().pin_time("original", first.system_time, Timestamp(10_000)).await.unwrap();
 
@@ -1411,11 +1415,11 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     let (replay, seal) = reopened.adapter_submit(next_epoch, principal, initial, rtdb_tx::adapter_request::SubmitSeal::Exact, None, &cancel).await.unwrap();
     // The receipt no longer carries a replay flag: a replay is the first receipt again.
     assert_eq!((replay.basis, replay.adapter), (first.basis, first.adapter.clone()));
-    assert_eq!(seal, original);
+    assert_eq!(seal, Some(original), "a retry after the drop returns the original frame and seal from the archive");
 
     let (read, _) = reopened.adapter_read(query(), Some(position), Exact, &cancel).await.unwrap();
     assert_eq!(read.frame_digest, Some(live_digest));
-    assert_eq!(read.exact_seal, original);
+    assert_eq!(read.exact_seal, original_seal);
     assert_eq!(note_text(&answered_rows(&read).0[0].0), Some("one"));
 
     reopened.maintenance().release_pin("original").await.unwrap();

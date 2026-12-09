@@ -2165,10 +2165,6 @@
    "rtdb.cell.v1.Forked.database_id=1",
    "rtdb.cell.v1.Forked.scope=4",
    "rtdb.cell.v1.Forked.sealed=3",
-   "rtdb.cell.v1.FrameEvidence.batch_index=3",
-   "rtdb.cell.v1.FrameEvidence.header=1",
-   "rtdb.cell.v1.FrameEvidence.record_leaf=2",
-   "rtdb.cell.v1.FrameEvidence.siblings=4",
    "rtdb.cell.v1.GenesisStart.chain_base=2",
    "rtdb.cell.v1.GenesisStart.position=3",
    "rtdb.cell.v1.GenesisStart.segment_id=1",
@@ -2478,6 +2474,7 @@
    "rtdb.data.v1.Applied.batch_digest=3",
    "rtdb.data.v1.Applied.cut=1",
    "rtdb.data.v1.Applied.erasures=7",
+   "rtdb.data.v1.Applied.frame=8",
    "rtdb.data.v1.Applied.row_deadlines=6",
    "rtdb.data.v1.Applied.sealed=4",
    "rtdb.data.v1.Applied.took_alternative=2",
@@ -2603,6 +2600,10 @@
    "rtdb.data.v1.Floor.permit_digest=3",
    "rtdb.data.v1.Floor.table=1",
    "rtdb.data.v1.Floor.through=2",
+   "rtdb.data.v1.FrameEvidence.batch_index=3",
+   "rtdb.data.v1.FrameEvidence.header=1",
+   "rtdb.data.v1.FrameEvidence.record_leaf=2",
+   "rtdb.data.v1.FrameEvidence.siblings=4",
    "rtdb.data.v1.Group.key=1",
    "rtdb.data.v1.Group.measures=2",
    "rtdb.data.v1.Guard.absent=2",
@@ -4401,7 +4402,6 @@
    "rtdb.cell.v1.ForkReply",
    "rtdb.cell.v1.ForkRequest",
    "rtdb.cell.v1.Forked",
-   "rtdb.cell.v1.FrameEvidence",
    "rtdb.cell.v1.GenesisStart",
    "rtdb.cell.v1.GrantRoot",
    "rtdb.cell.v1.GrantRootSet",
@@ -4527,6 +4527,7 @@
    "rtdb.data.v1.Filter.KeysetBound",
    "rtdb.data.v1.Filter.Prefix",
    "rtdb.data.v1.Floor",
+   "rtdb.data.v1.FrameEvidence",
    "rtdb.data.v1.Group",
    "rtdb.data.v1.Guard",
    "rtdb.data.v1.Handoff",
@@ -10066,6 +10067,16 @@
     "error.code rtdb.pgwire/ingestion-stopped"
    ],
    "reason": "an-leaves: pgwire's re-route field reads the kind (NotHere, Stopping); rtdb.node/replica-behind and rtdb.pgwire/ingestion-stopped had no producer"
+  },
+  {
+   "names": [
+    "proto.field rtdb.cell.v1.FrameEvidence.batch_index=3",
+    "proto.field rtdb.cell.v1.FrameEvidence.header=1",
+    "proto.field rtdb.cell.v1.FrameEvidence.record_leaf=2",
+    "proto.field rtdb.cell.v1.FrameEvidence.siblings=4",
+    "proto.message rtdb.cell.v1.FrameEvidence"
+   ],
+   "reason": "sc-group-2 (Bijection audit 7 S6): FrameEvidence moves from rtdb.cell.v1 to rtdb.data.v1 so Applied.frame carries a submit's own frame inclusion proof; no stored data, wire hard cutover"
   }
  ]
 }

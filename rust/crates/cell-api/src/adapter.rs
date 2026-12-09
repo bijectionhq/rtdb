@@ -211,6 +211,17 @@ pub fn sealed_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, cut: &pr
     Ok(crate::protocol::seal_evidence::seal_evidence(&exact.genesis, exact.seal.as_ref(), proto::SealKind::Exact))
 }
 
+/// An applied submit's Exact evidence as its reply carries it: the seal of the batch holding its frame, genesis
+/// inlined, and the inclusion proof of the frame itself under that seal; or `SealUnavailable`.
+pub fn frame_sealed_exactly(
+    exact: Option<rtdb_log::sealed_frame::SealedFrame>, cut: &proto::Cut,
+) -> Outcome<(proto::SealEvidence, proto::FrameEvidence)> {
+    let unavailable = || Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) });
+    let exact = exact.ok_or_else(unavailable)?;
+    let frame = crate::protocol::seal_evidence::frame_evidence(&exact.frame).map_err(|_| unavailable())?;
+    Ok((sealed_exactly(Some(exact.witness), cut)?, frame))
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;

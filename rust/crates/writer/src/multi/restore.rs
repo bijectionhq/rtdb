@@ -694,8 +694,9 @@ fn invalid_restore() -> Anomaly {
     Anomaly::from_code(crate::errors::RESTORE_EVIDENCE, "The restore's head, record or receipt disagrees with its scope")
 }
 
-fn restore_seal((frame_digest, seal): ([u8; 32], rtdb_log::writer_seal::WriterSeal)) -> Result<RestoredCutSeal> {
-    let sealed = seal.bytes().ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_CUT_SEAL, "The surviving cut's Exact seal is missing"))?;
+fn restore_seal(cut: rtdb_log::sealed_frame::SealedFrame) -> Result<RestoredCutSeal> {
+    let frame_digest = cut.digest();
+    let sealed = cut.witness.bytes().ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_CUT_SEAL, "The surviving cut's Exact seal is missing"))?;
     Ok(RestoredCutSeal { frame_digest, sealed })
 }
 

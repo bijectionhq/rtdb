@@ -640,6 +640,10 @@ message Applied {
   // A covering reply may omit its seal when the writer cannot seal its tip.
   // An Exact seal always inlines the segment genesis.
   SealEvidence sealed = 4;
+  // Present exactly with an Exact seal: the inclusion proof of this submit's
+  // own frame under that seal, whose header carries cut.position (through its
+  // coordinates) and cut.time_micros. An Exact retry returns the original.
+  FrameEvidence frame = 8;
   // One result per bounded add in the selected mutation arm, in ordinal
   // order, including zero deltas. A retained retry returns the original results.
   repeated AddResult adds = 5;
@@ -766,6 +770,18 @@ message SealEvidence {
   // for EXACT.
   bytes seal = 3;
   SealKind kind = 4;
+}
+
+// A keyless opening of one position in SealEvidence.seal's plaintext root:
+// the frame at previous_last + 1 + batch_index under the batch's seal.
+
+message FrameEvidence {
+  // Canonical RTDB frame header bytes. Includes recorded time and a hiding digest.
+  bytes header = 1;
+  bytes record_leaf = 2;
+  uint64 batch_index = 3;
+  // 32-byte sibling digests in leaf-to-root order.
+  repeated bytes siblings = 4;
 }
 
 message Validated {

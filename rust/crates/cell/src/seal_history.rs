@@ -48,7 +48,7 @@ impl SealHistory {
 
     pub(crate) async fn kept_cut(&self, log: &DatabaseLog, position: u64) -> rtdb_value::error::Result<Option<WriterSeal>> {
         let archive = Archive::new(self.store.as_ref(), &self.domain, log.database());
-        Ok(archive.cut(position).await?.map(|(_, witness)| witness).filter(|witness| witness.genesis.db.same_database(&log.db)))
+        Ok(archive.cut(position).await?.map(|cut| cut.witness).filter(|witness| witness.genesis.db.same_database(&log.db)))
     }
 
     pub(crate) async fn kept_birth(&self, log: &DatabaseLog) -> rtdb_value::error::Result<Option<SealedBirth>> {
@@ -210,10 +210,10 @@ impl SealHistory {
             return Err(HistoryError::Discontinuous);
         }
         let held = match archive.cut(at.0).await? {
-            Some((_, held)) => Some(held),
+            Some(cut) => Some(cut.witness),
             None => match log.seal_holding(at).await {
                 Ok(Some((genesis, seal))) => Some(WriterSeal { genesis, seal: Some(seal) }),
-                Ok(None) | Err(Refusal::NotFound) => archive.cut(at.0).await?.map(|(_, held)| held),
+                Ok(None) | Err(Refusal::NotFound) => archive.cut(at.0).await?.map(|cut| cut.witness),
                 Err(error) => return Err(log_error(error).into()),
             },
         };

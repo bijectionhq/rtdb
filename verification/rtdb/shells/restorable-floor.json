@@ -77,7 +77,7 @@
         "rust/crates/writer/src/multi/adapter_submit.rs"
       ],
       "require": {
-        "a retry reads the original receipt position": "pub\\(super\\)\\s+async\\s+fn\\s+adapter_exact_seal\\([^\\n]*\\n\\s+if\\s+!matches!\\(receipt\\.adapter,\\s+Some\\(adapter::Evidence::Applied\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+let\\s+seal\\s+=\\s+self\\.original_cut_seal\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;"
+        "a retry reads the original receipt position": "pub\\(super\\)\\s+async\\s+fn\\s+adapter_exact_seal\\([^\\n]*\\n\\s+if\\s+!matches!\\(receipt\\.adapter,\\s+Some\\(adapter::Evidence::Applied\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+let\\s+seal\\s*=\\s*self\\.cut_evidence\\(self\\.cut_lsn\\(receipt\\.basis\\.position\\(\\)\\)\\?,\\s*None\\)\\.await\\?;"
       }
     },
     {
