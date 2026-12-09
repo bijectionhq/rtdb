@@ -90,7 +90,7 @@ impl SyntaxError {
     }
 
     pub fn into_anomaly(self) -> Anomaly {
-        Anomaly::incorrect("rtdb.sql/syntax-error", self.to_string())
+        Anomaly::from_code(crate::errors::SYNTAX_ERROR, self.to_string())
             .with_context("start", (self.span.start as i64).into())
             .with_context("end", (self.span.end as i64).into())
     }

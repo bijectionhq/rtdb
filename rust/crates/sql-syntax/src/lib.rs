@@ -10,6 +10,7 @@ pub mod diagnostic;
 pub mod lexer;
 pub mod lexicon;
 pub mod parser;
+pub mod errors;
 
 pub use budget::ParseBudget;
 pub use diagnostic::{Expected, Found, ParseError, Span, SyntaxError};
