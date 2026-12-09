@@ -214,7 +214,7 @@ fn span_of(range: &PlaceRange) -> Option<Span> {
 }
 
 /// The record of a frame of the runtime's log at `lsn`: a `Place` as the laws' global record, a workload transaction
-/// (found by its request key in `txns`) at its receipt's time, and any other frame as a marker of its stream. A frame
+/// (found by its request key in `txns`) at its receipt's time, and any other frame (a Mark, an Xact or a Copy among them, none of which the single-place workload folds) as a control frame of its stream. A frame
 /// of home's stream is under the home epoch `seals` seat at `lsn`. Any process that reads home's log builds its
 /// history with this, the seated database's included.
 pub fn frame_record(
@@ -237,10 +237,10 @@ pub fn frame_record(
         (_, Some(TransactionRecord::Tx(tx))) => {
             match txn_of(tx.admission().0, txns) {
                 Some(txn) => Body::Tx { shard, epoch, home_epoch, time: tx.receipt().system_time.0, txn: txn.clone() },
-                None => Body::Marker { shard, epoch, home_epoch },
+                None => Body::Control { shard, epoch, home_epoch },
             }
         }
-        _ => Body::Marker { shard, epoch, home_epoch },
+        _ => Body::Control { shard, epoch, home_epoch },
     };
     LogRecord::appended(lsn, coordinates, body, step)
 }

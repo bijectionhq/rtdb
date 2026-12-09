@@ -1,0 +1,56 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/model/laws.rs"
+      ],
+      "require": {
+        "V5' no owed copy or committed frame at or below a reported version lands after the report": "filter\\(\\|record\\|\\s*record\\.step\\s*>\\s*report\\.step\\)",
+        "V5' a frame at or below the reported version that landed later breaks the report": "if\\s+at\\s*<=\\s*report\\.version\\s*\\{",
+        "V7' every participant holds exactly one copy at v": "let\\s+\\[\\(copy_at,\\s*kind\\)\\]\\s*=\\s*copies\\[\\.\\.\\]\\s*else",
+        "V7' every copy is the coordinator's decision: Xact, Refuse, or Void when no Xact is durable": "if\\s+kind\\s*!=\\s*expected\\s*\\{",
+        "V7' the coordinator's Xact is the record at v + 1": "version\\(record\\)\\?\\s*==\\s*Version\\(v\\.0\\s*\\+\\s*1\\)",
+        "V7' a participant writes no frame above v before its copy": "is_frame\\(&record\\.body\\)\\s*&&\\s*version\\(record\\)\\?\\s*>\\s*v\\s*\\{",
+        "V7' a grant above v follows the participant's hold acknowledgement": "acked\\.is_none_or\\(\\|step\\|\\s*step\\s*>\\s*granted\\.step\\)",
+        "V6' a Place between a and b delays a grant to neither of the other shards": "GlobalKind::Place \\{ from, to \\} => refusal\\.shard != from && refusal\\.shard != to,",
+        "V6' no grant to a shard a gating global reaches is issued above it before it ended": "Some\\(\\(step, _\\)\\) if step <= granted\\.step => \\{\\}",
+        "V6' an erase is applied on a shard before any grant above it to that shard": "applied\\.shard == granted\\.shard && applied\\.vg == global\\.vg && applied\\.step <= granted\\.step",
+        "V6' a global that ended committed is a record of home's stream at its version": "matches!\\(record\\.body, Body::Global \\{ \\.\\. \\}\\)\\s*&&\\s*record\\.version\\(\\)\\.is_ok_and\\(\\|at\\|\\s*at\\s*==\\s*global\\.vg\\)",
+        "V9' a home epoch grants only after every shard registered it or was failed over": "registration\\.home_epoch == epoch && registration\\.shard == shard && registration\\.step <= first",
+        "V9' a shard that registered a newer home epoch accepts no grant of an older one": "registration\\.home_epoch > granted\\.home_epoch && registration\\.step <= granted\\.step",
+        "V9' no frame granted under an old epoch lands above the successor's first beacon": "if at > beacon \\{",
+        "V9' strict serializability holds in real time across failover": "real_time_order\\(history, \\\"V9'\\\"\\)",
+        "V9 a frame under an older home epoch is valid only below the successor's first beacon": "is_some_and\\(\\|beacon\\|\\s*at\\s*<\\s*beacon\\)",
+        "V10 a shard's log bytes beside other traffic are the bytes it holds alone": "if left != right \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/model/protocol.rs"
+      ],
+      "require": {
+        "the model's participant fails the coordinator over before it voids a copy (X7)": "self\\.fail_over\\(coordinator\\);\\s*let kind = self\\.xact_outcome\\(coordinator, v\\)\\.map_or\\(CopyOf::Void, copy_of\\);",
+        "the model's participant appends no frame above v before its copy (X4)": "let held = self\\.nodes\\[index\\]\\.holds\\.range\\(\\.\\.pending\\.v\\)\\.next\\(\\)\\.is_some\\(\\);",
+        "the model's Mark lists the versions at which a participant owes its copy (V5')": "let last = last_grant\\(home, shard, omit\\);",
+        "the model's reader takes the earliest Mark with w at or above v (V5')": "found\\.iter\\(\\)\\.position\\(\\|\\(w, \\.\\.\\)\\| \\*w >= v\\) else",
+        "the model's reader counts a shard complete at a frame at or above min(last_grant, v) (V5')": "vector\\.get\\(&shard\\)\\.copied\\(\\)\\.unwrap_or\\(Version\\(0\\)\\)\\.min\\(v\\);",
+        "the model's reader needs the shard's own frame at or above the need (V5')": "record\\.version\\(\\)\\.is_ok_and\\(\\|at\\| at >= need\\)",
+        "the model's shard fences its own database before it releases a grant (V5')": "let fence = !self\\.config\\.bugs\\.release_unfenced;",
+        "the model's coordinator appends its Xact only after the participants' earlier copies (X4)": "if node\\.pending\\.is_some\\(\\) \\|\\| node\\.holds\\.range\\(\\.\\.open\\.v\\)\\.next\\(\\)\\.is_some\\(\\) \\{ return; \\}",
+        "the model's participant answers Ready only once every grant below v is durable (X2)": "node\\.pending\\.as_ref\\(\\)\\.is_none_or\\(\\|pending\\| pending\\.v > \\*\\*v\\)",
+        "the model's replaced coordinator process cannot append its Xact (X7)": "if epoch != self\\.nodes\\[index\\]\\.epoch && !self\\.config\\.bugs\\.void_on_timeout \\{ return; \\}",
+        "the model's sequencer grants nothing while a new home's registration round is open (V9')": "home\\.registry\\.is_some\\(\\) && !bugs\\.grant_before_registered",
+        "the model's shard refuses a grant of an older home epoch than it registered (V9')": "\\.registered > epoch\\)",
+        "the model's deposed home grants only within its lease (V9')": "if who == Who::Zombie && !bugs\\.ignore_lease \\{ return Err\\(Denied::Wait\\); \\}",
+        "the model's sequencer withholds grants from a shard whose hold is unacknowledged (X1)": "!bugs\\.grant_before_ack && shards\\.iter\\(\\)\\.any",
+        "the model's resumed home reads the armed global back from home's installed end (\u00a77 condition 4)": "record\\.version\\(\\)\\.is_ok_and\\(\\|at\\| at == gate\\.vg\\)\\)",
+        "the model's resumed home ends a read-back global committed or abandoned by whether it landed (\u00a77 condition 4)": "let end = if landed \\{ GlobalEnd::Committed \\} else \\{ GlobalEnd::Abandoned \\};",
+        "the model's resumed home keeps the gate of a global it did not forget (\u00a77 condition 4)": "let gate = self\\.home\\.gate\\.clone\\(\\)\\?;",
+        "the model's erase gates a shard until the shard applied it (V6')": "GlobalKind::Erase => !\\(bugs\\.erase_unblocks_at_append \\|\\| self\\.applied\\.contains\\(&shard\\)\\),",
+        "the model's global is appended only after every Xact below it is decided (A20)": "node\\.holds\\.range\\(\\.\\.vg\\)\\.next\\(\\)\\.is_none\\(\\) && node\\.open\\.as_ref\\(\\)\\.is_none_or\\(\\|open\\| open\\.v > vg\\)",
+        "the model's Place gates its two shards and no other (V6')": "\\(GlobalKind::Place \\{ from, to \\}, vec!\\[from, to\\]\\)",
+        "the model's grant takes no lease, registry or gate at N = 1": "if !n1 \\{"
+      }
+    }
+  ]
+}

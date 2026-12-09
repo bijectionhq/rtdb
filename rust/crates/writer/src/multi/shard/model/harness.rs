@@ -1,4 +1,7 @@
-//! The N-shard harness (SHARD-v1 §3, §4, §9, §10): N shard writers in one process over home's single stage-1 log.
+//! The single-place N-shard harness (SHARD-v1 §3, §4, §9, §10, SHARD-v2 §2): N shard writers in one process. Each
+//! shard's stream is its own database (SHARD-v2 §2); the history's log is their merge in the order frames landed, which
+//! is the order the one in-memory `log` below holds them in. The cross-shard `Xact`, the home Mark, the V6' gate and the
+//! V9' registration round are in [`super::protocol`].
 //!
 //! - **Home** hosts the sequencer and the placement. It grants each arrived batch contiguous versions and strictly
 //!   increasing times (V1, V2), appends the global `Place` records (V6), and appends a shard's frames to the shared log
@@ -16,11 +19,10 @@
 //! every stream is complete through the fence (V5). A split hands a span to another shard with a `Place`; the receiver
 //! takes it over once every stream is complete through the `Place` (V8).
 //!
-//! Stage 1 appends the streams to home's log in arrival order (§0): versions strictly increase along each stream (V1),
-//! not along the log, and a frame carries its version as a signed offset from its log position (F2). Home refuses,
-//! definitely, only a frame whose version is not above the last one its own stream holds; another stream's later
-//! version never refuses it. This is `crate::multi::shard::Home`'s rule, so the model and the runtime refuse the same
-//! frames.
+//! The streams land in arrival order: versions strictly increase along each stream (V1), not along the merged log, and a
+//! frame carries its version as a signed offset from its log position (F2). A shard's database refuses, definitely, only
+//! a frame whose version is not above the last one its own stream holds; another stream's later version never refuses
+//! it, so the model and the runtime refuse the same frames.
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -833,7 +835,7 @@ impl Harness {
                     for span in spans { placement.assign(*span, *owner); }
                 }
                 Body::Tx { time: at, .. } => time = time.max(*at),
-                Body::Seal { .. } | Body::Marker { .. } => {}
+                _ => {}
             }
         }
         placement.set_home_epoch(epoch);
