@@ -282,6 +282,10 @@ entity TypedSubmit {
     unchanged_conflict: Boolean
     add_out_of_bounds: Boolean
     overflow: Overflow
+    -- A put or a bounded add of the selected arm writes a row already expired at the batch's commit time.
+    writes_expired_row: Boolean
+    -- The judge's rows, at the batch's commit time: those a guard matched, an add started from, or a condition read.
+    judged_expired_rows: Integer
     -- The submission counts more guards or mutations, or charges more bytes, than its envelope admits.
     exceeds_envelope: Boolean
     applied: Boolean
@@ -336,8 +340,40 @@ rule RefuseEveryPlaceGuardOutsideTheWriterEpoch {
         submit.applied = false
 }
 
+entity TypedRowLiveness {
+    -- One row as one read or one decision sees it, at that one's time: a read's cut time, or a batch's commit time,
+    -- which the writer assigns at the speculative head and no caller's clock decides.
+    expires_micros: Integer?
+    at_micros: Integer
+    -- The row takes part in the answer or the decision: a read's rows, a guard's matches, an add's base or a condition.
+    present: Boolean
+
+    invariant ExpiredIsAbsentToReadsAndDecisions {
+        -- One rule (Row::live_at) decides it for every read and every decision: a row is live strictly before its
+        -- _expires, and an expired row is absent to both whether or not a sweep has removed it yet.
+        present implies (expires_micros == null or expires_micros > at_micros)
+    }
+}
+
+invariant TheJudgeSeesNoExpiredRow {
+    -- The judge reads the predecessor's rows only through its view at the commit's time, which drops each row expired
+    -- then: an absent guard does not match it, an add starts from zero on a fresh row, and a condition reads it absent.
+    for submit in TypedSubmit:
+        submit.judged_expired_rows == 0
+}
+
+rule RefuseWriteExpiredAtItsCommit {
+    -- A put whose _expires, or a bounded add whose resulting expiry, is at or before the batch's commit time refuses the
+    -- batch Expired naming the operation; inside an add condition the same case is false and selects the alternative.
+    -- Commit time only rises, so the same write is refused again; Submit.within bounds a late write to its window.
+    when: TypedSubmitJudged(submit)
+    requires: submit.writes_expired_row
+    ensures:
+        submit.applied = false
+}
+
 rule JudgeTypedGuards {
-    -- Absent fails when a row version visible at the predecessor satisfies the predicate.
+    -- Absent fails when a row version visible at the predecessor and live at the commit's time satisfies the predicate.
     -- Absent seeks the unit's entries of the units index where its filter requires _units to contain a unit, the
     -- expiry index at its places where its filter bounds _expires above, and otherwise the rows at its places, or the
     -- whole table where it selects every place.
@@ -345,6 +381,8 @@ rule JudgeTypedGuards {
     -- after-image satisfies the predicate.
     -- Unchanged judges only the rows the change index names at its places after since, or anywhere in the table where
     -- it selects every place.
+    -- Unchanged also fails at the predecessor when a row visible and live at since's time, at its places, with an expiry
+    -- that has passed by the commit's time satisfies the predicate: the predicate's answer changed without a write.
     -- A row an erase after since hides counts by the images of its versions, so an erase fails only the guards whose
     -- predicate its rows satisfy; a restore, a new generation or a new definition of the table after since fails every
     -- guard on it.
@@ -357,6 +395,10 @@ rule JudgeTypedGuards {
 rule ApplyBoundedAdd {
     -- A refusing add out of [min, max] refuses the batch CounterBound; a clamping add applies the largest part of its
     -- delta inside the bounds and reports the effective delta.
+    -- An add reads its row live at the commit's time: a row expired then reads as absent, so the add starts from zero.
+    -- An add's expires is absolute and admitted only in a table with a lifetime: a row the add creates takes it, and a
+    -- live row's expiry becomes the later of its own and the add's, so an expiry only ever rises and a row with no
+    -- expiry keeps none.
     when: TypedSubmitJudged(submit)
     requires: submit.add_out_of_bounds and submit.overflow == refuse
     ensures:

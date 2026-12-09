@@ -421,6 +421,9 @@ impl ValidTime {
     }
 }
 
+/// Whether a row expiring at `expires` (`None`: never) is live at `at` ([`Row::live_at`]).
+pub fn expiry_live_at(expires: Option<i64>, at: i64) -> bool { expires.is_none_or(|expires| expires > at) }
+
 /// One row version: its system cells and its declared columns. An absent declared column reads as `Null`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Row {
@@ -438,6 +441,12 @@ impl Row {
     pub fn key(&self) -> Vec<u8> { row_key(&self.place, &self.id) }
 
     pub fn in_units(&self, units: &BTreeSet<Vec<u8>>) -> bool { !self.units.is_disjoint(units) }
+
+    /// Whether the row is live at `at`: it has no expiry, or its expiry lies after `at`.
+    /// This is the one liveness rule: every read answers, and the writer judges every guard, add, condition and write,
+    /// only rows live at its own time (a read's cut, a decision's commit time); an expired row is absent to both,
+    /// whether or not a sweep has removed it yet.
+    pub fn live_at(&self, at: i64) -> bool { expiry_live_at(self.expires, at) }
 
     /// The key and value bytes a submit's envelope charges each time a put names this row (`AppendEnvelope`): its
     /// storage key, its units, its valid time and expiry, and every column's name and value.
@@ -590,5 +599,18 @@ mod tests {
             ]),
         };
         assert_eq!(row.charged_bytes(), (5 + 2 + 2) + 4 + (16 + 8) + (4 + 100) + (1 + 8) + 4 + (6 + 2 + 16));
+    }
+
+    #[test]
+    fn a_row_is_live_strictly_before_its_expiry_and_always_without_one() {
+        let row = |expires| Row {
+            id: b"k".to_vec(), place: b"p".to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires, columns: BTreeMap::new(),
+        };
+        assert!(row(Some(10)).live_at(9));
+        assert!(!row(Some(10)).live_at(10), "a row is absent from its expiry on");
+        assert!(!row(Some(10)).live_at(11));
+        assert!(row(None).live_at(i64::MAX));
+        assert_eq!(row(Some(10)).live_at(9), crate::typed::filter::Filter::live_at(9).matches(&row(Some(10))));
+        assert_eq!(row(Some(10)).live_at(10), crate::typed::filter::Filter::live_at(10).matches(&row(Some(10))));
     }
 }

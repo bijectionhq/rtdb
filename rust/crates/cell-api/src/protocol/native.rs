@@ -158,6 +158,7 @@ fn submit_refusal(database: DatabaseId, refusal: tx::Refusal) -> proto::refusal:
             .map_or(Reason::IncompleteHistory(Empty {}), |mutation_index| {
                 Reason::CounterType(refusal::CounterType { mutation_index })
             }),
+        tx::Refusal::Expired { mutation } => Reason::Expired(refusal::Expired { mutation_index: index(mutation) }),
         tx::Refusal::RowDeadline { .. } => Reason::InvalidRequest(Empty {}),
         tx::Refusal::UnknownTable => Reason::UnknownTable(Empty {}),
         tx::Refusal::InvalidMutation { mutation } => index(mutation)
@@ -326,6 +327,7 @@ fn lower_add(add: &proto::BoundedAdd) -> Result<tx::BoundedAdd, Status> {
             proto::Overflow::Refuse => tx::Overflow::Refuse,
             proto::Overflow::Clamp => tx::Overflow::Clamp,
         },
+        expires: add.expires_at_micros,
     })
 }
 

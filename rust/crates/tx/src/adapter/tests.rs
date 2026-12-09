@@ -151,13 +151,13 @@ fn an_absent_guard_refuses_once_a_visible_row_satisfies_its_predicate() {
 #[test]
 fn an_unchanged_guard_conflicts_with_a_later_image_its_predicate_matches() {
     let mut view = defined();
-    view.changes.insert(table(), TableChanges { images: vec![(Version(4), row(b"a", "ada", &[]))], wholesale: None });
+    view.changes.insert(table(), TableChanges { images: vec![(Version(4), row(b"a", "ada", &[]))], wholesale: None, expiring: Vec::new() });
     let mut batch = submit(vec![put(b"b", "bob")]);
     batch.guards = vec![Guard::Unchanged { predicate: owner_is("ada"), since: 3 }];
     assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0 });
     batch.guards = vec![Guard::Unchanged { predicate: owner_is("bob"), since: 3 }];
     assert!(matches!(decide(&view, &batch), Ok(Resolution::Append(_))));
-    view.changes.insert(table(), TableChanges { images: Vec::new(), wholesale: Some(Version(5)) });
+    view.changes.insert(table(), TableChanges { images: Vec::new(), wholesale: Some(Version(5)), expiring: Vec::new() });
     assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0 }, "an erase changes the table whole");
 }
 
@@ -165,6 +165,7 @@ fn an_unchanged_guard_conflicts_with_a_later_image_its_predicate_matches() {
 fn a_clamped_add_applies_what_fits_and_a_refusing_add_refuses_past_its_bound() {
     let add = |overflow| Mutation::Add(BoundedAdd {
         table: table(), place: b"home".to_vec(), id: b"a".to_vec(), column: "balance".to_owned(), delta: 7, min: 0, max: 5, overflow,
+        expires: None,
     });
     let BatchOutcome::Writes { adds, writes, .. } = outcome(&defined(), &submit(vec![add(Overflow::Clamp)])) else { panic!("writes") };
     assert_eq!(adds, vec![AddResult { mutation_ordinal: 0, effective_delta: 5 }]);
@@ -177,7 +178,7 @@ fn a_clamped_add_applies_what_fits_and_a_refusing_add_refuses_past_its_bound() {
 fn a_failed_condition_takes_the_alternative() {
     let add = BoundedAdd {
         table: table(), place: b"home".to_vec(), id: b"a".to_vec(), column: "balance".to_owned(), delta: -1, min: 0, max: 5,
-        overflow: Overflow::Refuse,
+        overflow: Overflow::Refuse, expires: None,
     };
     let mut batch = submit(vec![put(b"a", "ada")]);
     batch.alternative = Some(Alternative {
@@ -192,6 +193,130 @@ fn a_failed_condition_takes_the_alternative() {
         on_false: Vec::new(),
     });
     assert!(matches!(decide(&defined(), &guarded), Ok(Resolution::Validated { branch: Branch::Primary, .. })));
+}
+
+fn with_lifetime() -> View {
+    View { definitions: [(table(), Defined::fresh(TableDef { expires: true, ..def() }))].into(), ..View::default() }
+}
+
+fn counter(delta: i64, expires: Option<i64>) -> BoundedAdd {
+    BoundedAdd {
+        table: table(), place: b"home".to_vec(), id: b"c".to_vec(), column: "balance".to_owned(), delta, min: 0, max: 10,
+        overflow: Overflow::Refuse, expires,
+    }
+}
+
+fn counter_row(balance: i64, expires: Option<i64>) -> Row {
+    Row {
+        id: b"c".to_vec(), place: b"home".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires,
+        columns: [("owner".to_owned(), Value::Utf8("ada".to_owned())), ("balance".to_owned(), Value::Int64(balance))].into(),
+    }
+}
+
+fn holding(row: Row) -> View {
+    let mut view = with_lifetime();
+    view.rows.insert((table(), row.key()), vec![row]);
+    view
+}
+
+fn added(view: &View, add: BoundedAdd) -> Row {
+    let BatchOutcome::Writes { writes, .. } = outcome(view, &submit(vec![Mutation::Add(add)])) else { panic!("writes") };
+    let Write::Put { row, .. } = &writes[0] else { panic!("a put") };
+    row.clone()
+}
+
+#[test]
+fn an_add_onto_an_expired_unswept_row_starts_from_zero_on_a_fresh_row() {
+    let row = added(&holding(counter_row(4, Some(110))), counter(1, Some(200)));
+    assert_eq!(row.columns, [("balance".to_owned(), Value::Int64(1))].into(), "nothing of the expired row survives");
+    assert_eq!(row.expires, Some(200));
+    let live = added(&holding(counter_row(4, Some(130))), counter(1, Some(200)));
+    assert_eq!(live.columns.get("balance"), Some(&Value::Int64(5)), "a row live at the commit continues its count");
+}
+
+#[test]
+fn an_add_expiring_at_or_before_its_commit_on_an_expired_row_refuses_expired_and_bounds_from_zero() {
+    let expired = holding(counter_row(9, Some(120)));
+    assert_eq!(decide(&expired, &submit(vec![Mutation::Add(counter(1, Some(120)))])).unwrap_err(), Refusal::Expired { mutation: 0 });
+    assert_eq!(added(&expired, counter(1, Some(121))).columns.get("balance"), Some(&Value::Int64(1)), "9 + 1 is within 10 only from zero");
+}
+
+#[test]
+fn a_counter_created_by_an_add_takes_its_expiry_and_an_expiry_only_rises() {
+    assert_eq!(added(&with_lifetime(), counter(1, Some(200))).expires, Some(200));
+    assert_eq!(added(&with_lifetime(), counter(1, None)).expires, None);
+    assert_eq!(added(&holding(counter_row(1, Some(300))), counter(1, Some(200))).expires, Some(300), "a lower expiry is ignored");
+    assert_eq!(added(&holding(counter_row(1, Some(300))), counter(1, Some(400))).expires, Some(400));
+    assert_eq!(added(&holding(counter_row(1, Some(300))), counter(1, None)).expires, Some(300));
+    assert_eq!(added(&holding(counter_row(1, None)), counter(1, Some(400))).expires, None, "no expiry is later than every instant");
+    let raised = added(&holding(counter_row(1, Some(300))), counter(0, Some(400)));
+    assert_eq!((raised.expires, raised.columns.get("balance")), (Some(400), Some(&Value::Int64(1))), "a zero add still raises it");
+}
+
+#[test]
+fn an_add_with_an_expiry_into_a_table_without_a_lifetime_is_invalid() {
+    assert_eq!(decide(&defined(), &submit(vec![Mutation::Add(counter(1, Some(200)))])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+}
+
+#[test]
+fn a_write_already_expired_at_its_commit_refuses_expired() {
+    assert_eq!(decide(&with_lifetime(), &submit(vec![Mutation::Add(counter(1, Some(120)))])).unwrap_err(), Refusal::Expired { mutation: 0 });
+    let Mutation::Put { table, mut row } = put(b"a", "ada") else { unreachable!() };
+    row.expires = Some(Instant::At(110));
+    let late = Mutation::Put { table: table.clone(), row: row.clone() };
+    assert_eq!(decide(&with_lifetime(), &submit(vec![put(b"b", "bob"), late])).unwrap_err(), Refusal::Expired { mutation: 1 });
+    row.expires = Some(Instant::CommitTime { plus_micros: 0 });
+    assert_eq!(decide(&with_lifetime(), &submit(vec![Mutation::Put { table: table.clone(), row: row.clone() }])).unwrap_err(), Refusal::Expired { mutation: 0 });
+    row.expires = Some(Instant::CommitTime { plus_micros: 1 });
+    assert!(matches!(decide(&with_lifetime(), &submit(vec![Mutation::Put { table, row }])), Ok(Resolution::Append(_))));
+}
+
+#[test]
+fn a_condition_whose_add_would_write_an_expired_row_is_false() {
+    let mut batch = submit(vec![put(b"a", "ada")]);
+    batch.alternative = Some(Alternative {
+        condition: Condition::Adds(BoundedAddGroup::new(vec![counter(1, Some(120))]).unwrap()),
+        on_false: vec![put(b"z", "zed")],
+    });
+    let BatchOutcome::Writes { branch, .. } = outcome(&with_lifetime(), &batch) else { panic!("writes") };
+    assert_eq!(branch, Branch::Alternative);
+    batch.alternative = Some(Alternative {
+        condition: Condition::Adds(BoundedAddGroup::new(vec![counter(-1, Some(200))]).unwrap()),
+        on_false: vec![put(b"z", "zed")],
+    });
+    let BatchOutcome::Writes { branch, .. } = outcome(&holding(counter_row(3, Some(110))), &batch) else { panic!("writes") };
+    assert_eq!(branch, Branch::Alternative, "an expired counter reads zero, so taking one leaves its bounds");
+}
+
+#[test]
+fn an_absent_guard_sees_a_row_expired_at_its_commit_as_absent() {
+    let mut batch = submit(vec![put(b"b", "bob")]);
+    batch.guards = vec![Guard::Absent { predicate: owner_is("ada") }];
+    assert!(matches!(decide(&holding(counter_row(1, Some(120))), &batch), Ok(Resolution::Append(_))));
+    assert_eq!(decide(&holding(counter_row(1, Some(121))), &batch).unwrap_err(), Refusal::AssertFailed { guard: 0 });
+}
+
+#[test]
+fn an_unchanged_guard_conflicts_with_a_row_that_expired_since_its_basis() {
+    let mut view = with_lifetime();
+    let mut batch = submit(vec![put(b"b", "bob")]);
+    batch.guards = vec![Guard::Unchanged { predicate: owner_is("ada"), since: 3 }];
+    view.changes.insert(table(), TableChanges { images: Vec::new(), wholesale: None, expiring: vec![counter_row(1, Some(121))] });
+    assert!(matches!(decide(&view, &batch), Ok(Resolution::Append(_))), "still live at the commit");
+    view.changes.insert(table(), TableChanges { images: Vec::new(), wholesale: None, expiring: vec![counter_row(1, Some(120))] });
+    assert_eq!(decide(&view, &batch).unwrap_err(), Refusal::AssertFailed { guard: 0 });
+    batch.guards = vec![Guard::Unchanged { predicate: owner_is("bob"), since: 3 }];
+    assert!(matches!(decide(&view, &batch), Ok(Resolution::Append(_))), "a row the predicate does not match");
+}
+
+#[test]
+fn a_delete_or_a_row_deadline_finds_no_expired_row() {
+    let expired = holding(counter_row(1, Some(110)));
+    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"c".to_vec() };
+    let BatchOutcome::Writes { writes, .. } = outcome(&expired, &submit(vec![delete.clone(), put(b"b", "bob")])) else { panic!("writes") };
+    assert!(writes.iter().all(|write| !matches!(write, Write::Delete { .. })));
+    let BatchOutcome::Writes { writes, .. } = outcome(&holding(counter_row(1, Some(130))), &submit(vec![delete])) else { panic!("writes") };
+    assert!(matches!(writes[0], Write::Delete { .. }));
 }
 
 #[test]

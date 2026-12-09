@@ -300,6 +300,7 @@ macro_rules! typed_submission_fixture {
                 min,
                 max,
                 overflow,
+                expires: None,
             })
         }
 

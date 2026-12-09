@@ -349,6 +349,7 @@ message AdapterRefusal {
     Empty invalid_key = 17;
     Empty evidence_unavailable = 18;
     Erased erased = 19;
+    uint64 expired = 20;
   }
 }
 
@@ -693,6 +694,8 @@ message BoundedAdd {
   optional sint64 min = 6;
   optional sint64 max = 7;
   optional Overflow overflow = 8;
+  // The row's absolute expiry in microseconds; absent for an add that sets none.
+  optional sint64 expires = 9;
 }
 
 message LegalHold {

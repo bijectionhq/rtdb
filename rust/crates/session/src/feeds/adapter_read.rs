@@ -229,7 +229,7 @@ pub(crate) async fn read_typed_at(
                     };
                     for (from, to) in shown {
                         let row = cells::row(defined, &id, Interval::from_micros(from, to)?, stored)?;
-                        if row.expires.is_none_or(|expires| expires > now) {
+                        if row.live_at(now) {
                             table_rows.push((row, origin));
                         }
                     }

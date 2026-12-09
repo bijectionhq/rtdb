@@ -131,6 +131,8 @@ enum ErrorKind {
   ERROR_KIND_CONFLICT_ERASED = 94;
   // The request needs a persisted schema this node cannot read yet; a node that reads it takes the request.
   ERROR_KIND_UNSUPPORTED_BEHIND_SCHEMA = 95;
+  // The write lands a row already expired at its commit time. Nothing was applied, and the same write is refused again.
+  ERROR_KIND_CONFLICT_EXPIRED = 96;
 }
 
 // The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is

@@ -143,6 +143,8 @@ pub enum Overflow {
 
 /// A store-applied add to an `Int64` column of one row; a null column reads as zero, and an absent row is created at
 /// `place` with only this column set.
+/// A row expired at the batch's commit time is absent ([`Row::live_at`](crate::typed::model::Row::live_at)): the add
+/// starts from zero and creates the row afresh.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BoundedAdd {
     pub table: TableName,
@@ -153,10 +155,9 @@ pub struct BoundedAdd {
     pub min: i64,
     pub max: i64,
     pub overflow: Overflow,
-}
-
-impl BoundedAdd {
-    fn cell(&self) -> (&TableName, &[u8], &str) { (&self.table, &self.id, &self.column) }
+    /// The row's absolute expiry in microseconds, admitted only in a table with a lifetime: a row the add creates takes
+    /// it, and a live row's expiry rises to it and never falls; no expiry is later than every instant.
+    pub expires: Option<i64>,
 }
 
 /// A standing legal hold an erase copies its versions into `sys.held` under.
@@ -438,6 +439,9 @@ pub enum Refusal {
     CounterBound { mutation: usize },
     CounterType { mutation: usize },
     RowDeadline { mutation: usize },
+    /// Operation `mutation` of the selected arm writes a row already expired at the batch's commit time: a put whose
+    /// `_expires` or an add whose resulting expiry is at or before it. Inside `Condition::Adds` the same case is false.
+    Expired { mutation: usize },
     /// A guard, mutation or condition names a table no definition holds.
     UnknownTable,
     /// A guard's predicate, a put's row or a definition does not fit its table.
@@ -531,6 +535,9 @@ pub struct UnitVersion {
 pub struct TableChanges {
     pub images: Vec<(Version, Row)>,
     pub wholesale: Option<Version>,
+    /// The versions visible at the basis that were live at its time and carry an expiry: each that the guard's
+    /// predicate matches and that has expired by the commit's time went absent since the basis without a write.
+    pub expiring: Vec<Row>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -544,6 +551,8 @@ pub enum ChangeError {
 /// The receipt view applies retention at the last assigned batch time of this predecessor.
 /// Its [`ErasedUnits`](crate::erased_units::ErasedUnits) port answers for every unit of each row the submission puts
 /// and of each row it reads, as the erases ordered at or before the head closed them.
+/// Its rows are the stored versions, whatever their `_expires`: the judge reads them only through its view at the
+/// commit's time, which applies [`Row::live_at`](crate::typed::model::Row::live_at) to every one.
 pub trait Predecessor: crate::erased_units::ErasedUnits {
     fn head(&self) -> Head;
     fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal>;
@@ -690,6 +699,7 @@ mod tests {
         let add = BoundedAdd {
             table: TableName { schema: "public".into(), name: "notes".into() },
             place: b"p".to_vec(), id: b"a".to_vec(), column: "n".into(), delta: 1, min: 0, max: 10, overflow: Overflow::Refuse,
+            expires: None,
         };
         Alternative { condition: Condition::Adds(BoundedAddGroup::new(vec![add]).unwrap()), on_false }
     }

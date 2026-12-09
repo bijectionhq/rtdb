@@ -223,6 +223,8 @@ pub enum ConflictKind {
     /// The write lands a row whose units include `unit`, which an erase at or before the write's position closed: an
     /// erased unit is never written again.
     Erased { unit: Vec<u8> },
+    /// The write lands a row already expired at its commit time; commit time only rises, so it is refused again.
+    Expired,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -426,7 +428,8 @@ impl Kind {
                 | ConflictKind::SuccessorMoved
                 | ConflictKind::LossRefuted
                 | ConflictKind::StandingState
-                | ConflictKind::Erased { .. },
+                | ConflictKind::Erased { .. }
+                | ConflictKind::Expired,
             ) => Retry::Never,
             Self::Busy(BusyKind::Overloaded(_)) => Retry::Now,
             Self::Busy(
@@ -907,6 +910,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::LossRefuted), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::StandingState), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::Erased { unit: b"u".to_vec() }), Kind::Conflict(ConflictKind::Conflict)),
+            (Kind::Conflict(ConflictKind::Expired), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Busy(BusyKind::FlushPressure), Kind::Busy(BusyKind::Busy)),
             (Kind::Busy(BusyKind::LogFull), Kind::Busy(BusyKind::Busy)),
             (Kind::Busy(BusyKind::NeedReads), Kind::Busy(BusyKind::Busy)),

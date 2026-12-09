@@ -129,6 +129,7 @@ rule GroupCommitQueuedWrites {
     -- A snapshot is brought forward only while the head is that snapshot plus decisions staged at the positions after it; a withdrawal, a recovered or folded record, new lineage erasures or any other change to the durable head ends it, and the write is read wholly at the writer's head.
     -- The decision is the one the writer would take reading every key at its head.
     -- A decision that lands a row carrying a unit reads that unit's erased-unit marker (erasure.allium ErasedUnitsStayClosed); an erase staged since the snapshot touched it, so a write prefetched before the erase is refused Erased, alone, while its batch-mates decide as before.
+    -- A typed submit's decision judges every row it reads live or expired at its own commit time, assigned at the speculative head (transaction TheJudgeSeesNoExpiredRow): the reads fetch stored rows, which time alone never changes, so expiry touches no key and a brought-forward snapshot decides as the head would.
     when: QueuedGroupAppended(writer, decided, refused_before_decision)
     requires: writer.active
         and not writer.seat.fenced

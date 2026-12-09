@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_budget::kernel::Digest, rtdb_value::coord::Version};
 use rtdb_value::timestamp::Timestamp;
-use crate::adapter_request::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Lineage, Mutation, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
-use crate::typed::{cells, model::{held_table, hold_unit, ColumnType, Row, TableDef, TableName, ValidTime, Value}};
+use crate::adapter_request::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Lineage, Mutation, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineEdit, RowDeadlineEdited, Submit, TableChanges, Term, VersionAt, Write};
+use crate::typed::{cells, filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, Row, TableDef, TableName, ValidTime, Value}};
 use rtdb_format::place::row_key;
 use sha2::{Digest as _, Sha256};
 
@@ -113,8 +113,42 @@ fn retired(index: usize) -> impl Fn(ChangeError) -> Refusal {
     }
 }
 
+/// The predecessor as a batch judges it, at its commit time: every row it answers is live then ([`Row::live_at`]), so
+/// no guard, add base, condition or write of the batch sees a row expired at its commit, swept or not.
+/// The judge reads the predecessor's rows through this view alone.
+struct AtCommit<'v, V> {
+    view: &'v V,
+    /// The batch's assigned history time.
+    time: i64,
+}
+
+impl<'v, V: Predecessor> AtCommit<'v, V> {
+    fn definition(&self, table: &TableName) -> Result<Option<&'v Defined>, Refusal> { self.view.definition(table) }
+
+    /// The row at storage key `key` live at the commit's time.
+    fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<&'v Row>, Refusal> {
+        Ok(self.view.row(table, key)?.filter(|row| row.live_at(self.time)))
+    }
+
+    /// The row at storage key `key` as stored, live or expired: only an erase, which erases stored versions, reads it.
+    fn stored_row(&self, table: &TableName, key: &[u8]) -> Result<Option<&'v Row>, Refusal> { self.view.row(table, key) }
+
+    /// The versions a guard's predicate may match that are live at the commit's time.
+    fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&'v Row>, Refusal> {
+        Ok(self.view.visible(table, predicate)?.into_iter().filter(|row| row.live_at(self.time)).collect())
+    }
+
+    /// Whether a version that was live at a guard's basis and that `predicate` matches has expired by the commit's
+    /// time: the predicate's answer changed without a write.
+    fn expired_since(&self, changes: &TableChanges, predicate: &Predicate) -> bool {
+        changes.expiring.iter().any(|row| predicate.matches(row) && !row.live_at(self.time))
+    }
+}
+
 /// The first position in `(since, head]` that conflicts with `guard`, or `None` when it holds.
-fn guard_conflict(view: &impl Predecessor, head: Head, guard: &Guard, index: usize) -> Result<Option<Version>, Refusal> {
+/// A row expired at the commit's time is absent to an `absent` guard, and one that expired since an `unchanged`
+/// guard's basis conflicts with it at the head.
+fn guard_conflict<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, guard: &Guard, index: usize) -> Result<Option<Version>, Refusal> {
     let predicate = guard.predicate();
     let def = &view.definition(&predicate.table)?.ok_or(Refusal::UnknownTable)?.def;
     predicate.check(def).map_err(|_| Refusal::InvalidMutation { mutation: index })?;
@@ -129,7 +163,7 @@ fn guard_conflict(view: &impl Predecessor, head: Head, guard: &Guard, index: usi
             if let Err(predecessor) = judge_step::check_unchanged_basis(predecessor.0, since.0) {
                 return Err(Refusal::BasisAfterPredecessor { guard: index, predecessor: Version(predecessor) });
             }
-            let changes = view.changes(predicate, since).map_err(retired(index))?;
+            let changes = view.view.changes(predicate, since).map_err(retired(index))?;
             if changes.images.iter().any(|(at, _)| *at > predecessor) || changes.wholesale.is_some_and(|at| at > predecessor) {
                 return Err(Refusal::EvidenceUnavailable);
             }
@@ -139,6 +173,7 @@ fn guard_conflict(view: &impl Predecessor, head: Head, guard: &Guard, index: usi
                 .filter(|(at, row)| since < *at && predicate.matches(row))
                 .map(|(at, _)| *at)
                 .chain(changes.wholesale.filter(|at| since < *at))
+                .chain(view.expired_since(changes, predicate).then_some(predecessor))
                 .min())
         }
     }
@@ -171,9 +206,28 @@ fn effective_delta(current: i64, requested: i64, min: i64, max: i64) -> i64 {
     delta as i64
 }
 
-/// The row an add writes: the current row with the column moved, or a fresh row at the add's place.
-fn added_row(current: Option<&Row>, add: &BoundedAdd, next: i64) -> Row {
-    let mut row = current.cloned().unwrap_or_else(|| Row {
+/// An add's checks against its table: an `Int64` column, ordered bounds, and an expiry only in a table with a lifetime.
+fn checked_add(def: &TableDef, add: &BoundedAdd, mutation: usize) -> Result<(), Refusal> {
+    int64_column(def, &add.column, mutation)?;
+    if add.min > add.max { return Err(Refusal::CounterBound { mutation }); }
+    if add.expires.is_some() && !def.expires { return Err(Refusal::InvalidMutation { mutation }); }
+    Ok(())
+}
+
+/// The expiry of the row an add writes over `live`, the row live at the commit's time: a created row takes the add's,
+/// and a live row keeps the later of its own and the add's, so an expiry only ever rises; no expiry is later than every
+/// instant.
+fn added_expiry(live: Option<&Row>, requested: Option<i64>) -> Option<i64> {
+    match live {
+        None => requested,
+        Some(Row { expires: None, .. }) => None,
+        Some(Row { expires: Some(stored), .. }) => Some(requested.map_or(*stored, |requested| (*stored).max(requested))),
+    }
+}
+
+/// The row an add writes: the live row with the column moved, or a fresh row at the add's place, expiring at `expires`.
+fn added_row(live: Option<&Row>, add: &BoundedAdd, next: i64, expires: Option<i64>) -> Row {
+    let mut row = live.cloned().unwrap_or_else(|| Row {
         id: add.id.clone(),
         place: add.place.clone(),
         units: Default::default(),
@@ -181,25 +235,29 @@ fn added_row(current: Option<&Row>, add: &BoundedAdd, next: i64) -> Row {
         expires: None,
         columns: Default::default(),
     });
+    row.expires = expires;
     row.columns.insert(add.column.clone(), Value::Int64(next));
     row
 }
 
-fn conditional_adds(view: &impl Predecessor, adds: &[BoundedAdd]) -> Result<Option<Vec<Write>>, Refusal> {
+/// The writes of a `Condition::Adds`, or `None` when it is false: an add leaves its bounds, or would write a row already
+/// expired at the commit's time.
+fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, adds: &[BoundedAdd]) -> Result<Option<Vec<Write>>, Refusal> {
     let mut writes = Vec::with_capacity(adds.len());
     for (mutation, add) in adds.iter().enumerate() {
         let def = &view.definition(&add.table)?.ok_or(Refusal::UnknownTable)?.def;
-        int64_column(def, &add.column, mutation)?;
-        if add.min > add.max { return Err(Refusal::CounterBound { mutation }); }
-        let current = view.row(&add.table, &row_key(&add.place, &add.id))?;
-        let previous = counter_value(current, &add.column, mutation)?;
+        checked_add(def, add, mutation)?;
+        let live = view.row(&add.table, &row_key(&add.place, &add.id))?;
+        let previous = counter_value(live, &add.column, mutation)?;
         let Some(next) = bounded_add::checked(previous, add.delta, add.min, add.max) else { return Ok(None) };
-        writes.push(Write::Put { table: add.table.clone(), row: added_row(current, add, next) });
+        let expires = added_expiry(live, add.expires);
+        if !expiry_live_at(expires, view.time) { return Ok(None); }
+        writes.push(Write::Put { table: add.table.clone(), row: added_row(live, add, next, expires) });
     }
     Ok(Some(writes))
 }
 
-fn conditional_assertions(view: &impl Predecessor, head: Head, assertions: &[Guard], first_index: usize) -> Result<Option<Vec<Write>>, Refusal> {
+fn conditional_assertions<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, assertions: &[Guard], first_index: usize) -> Result<Option<Vec<Write>>, Refusal> {
     let mut passed = true;
     for (offset, assertion) in assertions.iter().enumerate() {
         passed &= guard_conflict(view, head, assertion, first_index + offset)?.is_none();
@@ -207,7 +265,7 @@ fn conditional_assertions(view: &impl Predecessor, head: Head, assertions: &[Gua
     Ok(passed.then(Vec::new))
 }
 
-fn selected<'a>(view: &impl Predecessor, head: Head, submit: &'a Submit) -> Result<(Branch, Vec<Write>, &'a [Mutation]), Refusal> {
+fn selected<'a, V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &'a Submit) -> Result<(Branch, Vec<Write>, &'a [Mutation]), Refusal> {
     let mut checks = Vec::with_capacity(submit.guards.len());
     for (index, guard) in submit.guards.iter().enumerate() {
         match guard_conflict(view, head, guard, index) {
@@ -323,9 +381,10 @@ impl BatchIdentity<'_> {
     }
 }
 
-/// The batch's view of definitions and rows: the predecessor overlaid with the batch's earlier writes.
+/// The batch's view of definitions and rows: the predecessor at the commit's time overlaid with the batch's earlier
+/// writes.
 struct Overlay<'v, V> {
-    view: &'v V,
+    view: &'v AtCommit<'v, V>,
     defs: BTreeMap<TableName, Option<(TableDef, Lineage)>>,
     /// Tables this batch dropped or defined anew, which start empty.
     fresh: BTreeSet<TableName>,
@@ -351,15 +410,20 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
 
     fn defined(&self, table: &TableName) -> Result<TableDef, Refusal> { self.definition(table)?.ok_or(Refusal::UnknownTable) }
 
-    /// The visible row at storage key `key`.
+    /// The row at storage key `key` live at the commit's time.
     fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
+        Ok(self.stored(table, key)?.filter(|row| row.live_at(self.view.time)))
+    }
+
+    /// The row at storage key `key` as stored, live or expired.
+    fn stored(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
         if self.fresh.contains(table) && !self.rows.contains_key(&(table.clone(), key.to_vec())) {
             // A table defined anew or dropped in this batch starts empty.
             return Ok(None);
         }
         match self.rows.get(&(table.clone(), key.to_vec())) {
             Some(row) => Ok(row.clone()),
-            None => Ok(self.view.row(table, key)?.cloned()),
+            None => Ok(self.view.stored_row(table, key)?.cloned()),
         }
     }
 
@@ -446,8 +510,11 @@ fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write,
     })
 }
 
-fn materialize(view: &impl Predecessor, branch: Branch, initial: Vec<Write>, ops: &[Mutation], identity: BatchIdentity<'_>) -> Result<BatchOutcome, Refusal> {
-    let mut overlay = Overlay { view, defs: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(), rows: BTreeMap::new() };
+fn materialize<'v, V: Predecessor>(
+    judged: &'v AtCommit<'v, V>, branch: Branch, initial: Vec<Write>, ops: &[Mutation], identity: BatchIdentity<'_>,
+) -> Result<BatchOutcome, Refusal> {
+    let view = judged.view;
+    let mut overlay = Overlay { view: judged, defs: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(), rows: BTreeMap::new() };
     let closing: BTreeSet<Vec<u8>> = ops.iter().filter_map(|op| match op {
         Mutation::Erase(erase) => Some(erase.units.iter().cloned()),
         _ => None,
@@ -501,7 +568,9 @@ fn materialize(view: &impl Predecessor, branch: Branch, initial: Vec<Write>, ops
             }
             Mutation::Put { table, row } => {
                 let def = overlay.defined(table)?;
-                emitted.push(Write::Put { table: table.clone(), row: identity.row(&def, row, mutation)? });
+                let row = identity.row(&def, row, mutation)?;
+                if !row.live_at(identity.time.0) { return Err(Refusal::Expired { mutation }); }
+                emitted.push(Write::Put { table: table.clone(), row });
             }
             Mutation::Delete { table, place, id } => {
                 overlay.defined(table)?;
@@ -512,9 +581,10 @@ fn materialize(view: &impl Predecessor, branch: Branch, initial: Vec<Write>, ops
             }
             Mutation::Add(add) => {
                 let def = overlay.defined(&add.table)?;
-                int64_column(&def, &add.column, mutation)?;
-                if add.min > add.max { return Err(Refusal::CounterBound { mutation }); }
+                checked_add(&def, add, mutation)?;
                 let current = overlay.row(&add.table, &row_key(&add.place, &add.id))?;
+                let expires = added_expiry(current.as_ref(), add.expires);
+                if !expiry_live_at(expires, identity.time.0) { return Err(Refusal::Expired { mutation }); }
                 let before = counter_value(current.as_ref(), &add.column, mutation)?;
                 let delta = match add.overflow {
                     Overflow::Refuse => {
@@ -524,8 +594,8 @@ fn materialize(view: &impl Predecessor, branch: Branch, initial: Vec<Write>, ops
                     Overflow::Clamp => effective_delta(before, add.delta, add.min, add.max),
                 };
                 adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: delta });
-                if delta != 0 || current.is_none() {
-                    emitted.push(Write::Put { table: add.table.clone(), row: added_row(current.as_ref(), add, before + delta) });
+                if delta != 0 || current.as_ref().is_none_or(|row| row.expires != expires) {
+                    emitted.push(Write::Put { table: add.table.clone(), row: added_row(current.as_ref(), add, before + delta, expires) });
                 }
             }
             Mutation::Erase(erase) => {
@@ -543,7 +613,7 @@ fn materialize(view: &impl Predecessor, branch: Branch, initial: Vec<Write>, ops
                     units.extend(source.row.units.intersection(&erase.units).cloned());
                 }
                 for ((table, key), (versions, units)) in rows {
-                    let ends_visible = overlay.row(&table, &key)?.is_some_and(|row| row.in_units(&erase.units));
+                    let ends_visible = overlay.stored(&table, &key)?.is_some_and(|row| row.in_units(&erase.units));
                     emitted.push(Write::Erase {
                         table, key, permit: erase.permit, units, versions: versions.into_iter().collect(), ends_visible,
                     });
@@ -670,12 +740,14 @@ impl SubmitJudge {
                 outcome: BatchOutcome::Refused(Refusal::OutsideWindow(side.into())),
             }));
         }
-        let (branch, writes, ops) = selected(view, head, submit)?;
+        // Every row the batch's guards, adds, condition and writes read is judged live or expired at its own time.
+        let judged = AtCommit { view, time: time.0 };
+        let (branch, writes, ops) = selected(&judged, head, submit)?;
         if writes.is_empty() && ops.is_empty() {
             return Ok(Resolution::Validated { head, branch });
         }
         let outcome = materialize(
-            view,
+            &judged,
             branch,
             writes,
             ops,

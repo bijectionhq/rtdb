@@ -436,6 +436,7 @@ fn bounded_add(add: &BoundedAdd) -> proto::BoundedAdd {
             Overflow::Refuse => proto::Overflow::Refuse,
             Overflow::Clamp => proto::Overflow::Clamp,
         }) as i32),
+        expires: add.expires,
     }
 }
 
@@ -453,6 +454,7 @@ fn bounded_add_of(add: proto::BoundedAdd) -> Result<BoundedAdd> {
             Ok(proto::Overflow::Clamp) => Overflow::Clamp,
             Ok(proto::Overflow::Unspecified) | Err(_) => return Err(invalid("A tx outcome record names no overflow")),
         },
+        expires: add.expires,
     })
 }
 
@@ -831,6 +833,7 @@ mod tests {
         };
         let add = BoundedAdd {
             table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), column: "n".into(), delta: -2, min: 0, max: 10, overflow: Overflow::Refuse,
+            expires: Some(90),
         };
         Submit {
             database_id: [3; 32],

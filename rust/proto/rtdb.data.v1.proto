@@ -360,7 +360,9 @@ enum Overflow {
 }
 
 // A store-applied add to an Int64 column of one row. A null column reads as
-// zero; an absent row is created at place with only this column set.
+// zero; an absent row is created at place with only this column set. A row
+// whose _expires is at or before the batch's commit time is absent: the add
+// starts from zero and creates the row afresh.
 message BoundedAdd {
   Table table = 1;
   bytes place = 2;
@@ -370,6 +372,14 @@ message BoundedAdd {
   sint64 min = 6;
   sint64 max = 7;
   Overflow overflow = 8;
+  // The row's absolute _expires in UTC microseconds, admitted only in a table
+  // with a lifetime (InvalidMutation otherwise). A row the add creates takes
+  // it; a live row's expiry rises to it and never falls, and a row with no
+  // expiry keeps none. An add whose resulting expiry is at or before the
+  // batch's commit time refuses Expired, and is false inside a condition.
+  // Bound the commit time with Submit.within to keep a late add inside its
+  // window.
+  optional sint64 expires_at_micros = 9;
 }
 
 // A standing legal hold an erase copies its versions into sys.held under.
@@ -1891,6 +1901,14 @@ message Refusal {
     optional uint32 mutation_index = 1;
     bytes unit = 2;
   }
+  // DEFINITE (NOT_APPLIED): the request writes a row already expired at its
+  // commit time: a put whose _expires, or a bounded add whose resulting
+  // expiry, is at or before it. Commit time only rises, so the same request is
+  // refused again. mutation_index names the selected arm's operation, when the
+  // refusal is a typed submit's.
+  message Expired {
+    optional uint32 mutation_index = 1;
+  }
 
   enum RetiredCause {
     RETIRED_CAUSE_UNSPECIFIED = 0;
@@ -2207,6 +2225,7 @@ message Refusal {
     Empty ledger_class = 67;
     Moved moved = 68;
     Erased erased = 69;
+    Expired expired = 70;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

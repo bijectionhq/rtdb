@@ -197,6 +197,7 @@ fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
         Refusal::AssertFailed { guard } => Kind::AssertFailed(guard as u64),
         Refusal::CounterBound { mutation } => Kind::CounterBound(mutation as u64),
         Refusal::CounterType { mutation } => Kind::CounterType(mutation as u64),
+        Refusal::Expired { mutation } => Kind::Expired(mutation as u64),
         Refusal::RowDeadline { mutation } => Kind::RowDeadline(mutation as u64),
         Refusal::UnknownTable => Kind::UnknownTable(proto::Empty {}),
         Refusal::InvalidMutation { mutation } => Kind::InvalidMutation(mutation as u64),
@@ -236,6 +237,7 @@ fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refusal> {
         Kind::AssertFailed(guard) => Refusal::AssertFailed { guard: index(guard, "failed assertion")? },
         Kind::CounterBound(mutation) => Refusal::CounterBound { mutation: index(mutation, "refused mutation")? },
         Kind::CounterType(mutation) => Refusal::CounterType { mutation: index(mutation, "refused mutation")? },
+        Kind::Expired(mutation) => Refusal::Expired { mutation: index(mutation, "refused mutation")? },
         Kind::RowDeadline(mutation) => Refusal::RowDeadline { mutation: index(mutation, "refused mutation")? },
         Kind::UnknownTable(_) => Refusal::UnknownTable,
         Kind::InvalidMutation(mutation) => Refusal::InvalidMutation { mutation: index(mutation, "refused mutation")? },
@@ -446,6 +448,7 @@ mod tests {
             applied,
             Evidence::Refused(Refusal::BasisRetired { guard: 1, floor: LogVersion(4) }),
             Evidence::Refused(Refusal::Erased { mutation: 2, unit: b"subject".to_vec() }),
+            Evidence::Refused(Refusal::Expired { mutation: 2 }),
         ] {
             let stored = Receipt { adapter: Some(adapter), ..record(Vec::new(), Metadata::default()).receipt };
             assert_eq!(receipt_of(Some(receipt(&stored).unwrap())).unwrap(), stored);

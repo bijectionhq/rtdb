@@ -516,6 +516,9 @@ fn place_changes(view: &View<'_>, defined: &Defined, predicate: &Predicate, sinc
         let before = cells::visible_rows(defined, id, events.iter().copied().filter(|event| event.system_from <= after))?;
         changes.images.extend(before.into_iter().map(|row| (first, row)));
     }
+    if def.expires {
+        changes.expiring = expiring_rows(view, defined, predicate, after)?;
+    }
     let restored = view.meta().restores().iter().any(|restore| restore.at > since.0);
     let regenerated = view.meta().table(&table).is_some_and(|definition| definition.generation > since.0);
     // An evolving definition keeps the table's generation, so its registry row says when the schema last changed.
@@ -526,6 +529,22 @@ fn place_changes(view: &View<'_>, defined: &Defined, predicate: &Predicate, sinc
         changes.wholesale = Some(latest);
     }
     Ok(Ok(changes))
+}
+
+/// The versions at a predicate's places, or at every place, that were visible at the basis time `after` and still live
+/// then with an expiry: those whose expiry by a commit's time takes them out of the predicate's answer without a write.
+fn expiring_rows(view: &View<'_>, defined: &Defined, predicate: &Predicate, after: Timestamp) -> Result<Vec<typed::Row>> {
+    let def = &defined.def;
+    let table = def.table.table_ref();
+    let keys = seeks(view, &Index::Expires.of(&def.table), PlaceSeeks::of(predicate).expiry_ranges())?.into_iter().flatten()
+        .filter_map(|(key, _)| index::entry_row(key, 8)).collect();
+    let mut rows = Vec::new();
+    for (id, events) in points(view, &table, keys)? {
+        let at_basis: Vec<StoredEvent> = unmasked(view, &table, events).into_iter().filter(|event| event.system_from <= after).collect();
+        rows.extend(cells::visible_rows(defined, &id, at_basis.iter())?.into_iter()
+            .filter(|row| predicate.admits_place(&row.place) && row.expires.is_some() && row.live_at(after.0)));
+    }
+    Ok(rows)
 }
 
 /// Every stored version, in every typed table, that carries one of `units` and that no erase already hides, over the

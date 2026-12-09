@@ -118,7 +118,7 @@ pub async fn project_typed_changes<A>(
             let row = match &touch.change {
                 AdapterChange::Put { cells, valid } => {
                     let row = rtdb_tx::typed::cells::row(def, &touch.key, *valid, cells).map_err(|_| incomplete())?;
-                    let live = row.expires.is_none_or(|expires| times.get(&touch.at).is_none_or(|time| expires > time.0));
+                    let live = times.get(&touch.at).is_none_or(|time| row.live_at(time.0));
                     if !live { continue; }
                     Some(row)
                 }

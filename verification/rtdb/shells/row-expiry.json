@@ -1,0 +1,55 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/model.rs"
+      ],
+      "require": {
+        "a row is live strictly before its expiry and always without one, by one rule": "pub\\s+fn\\s+expiry_live_at\\(expires:\\s*Option<i64>,\\s*at:\\s*i64\\)\\s*->\\s*bool\\s*\\{\\s*expires\\.is_none_or\\(\\|expires\\|\\s*expires\\s*>\\s*at\\)\\s*\\}",
+        "a row's liveness is the one expiry rule": "pub\\s+fn\\s+live_at\\(&self,\\s*at:\\s*i64\\)\\s*->\\s*bool\\s*\\{\\s*expiry_live_at\\(self\\.expires,\\s*at\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/adapter.rs"
+      ],
+      "require": {
+        "the judge reads the predecessor's rows only live at the commit's time": "fn\\s+row\\(&self,\\s*table:\\s*&TableName,\\s*key:\\s*&\\[u8\\]\\)\\s*->\\s*Result<Option<&'v\\s+Row>,\\s*Refusal>\\s*\\{\\s*Ok\\(self\\.view\\.row\\(table,\\s*key\\)\\?\\.filter\\(\\|row\\|\\s*row\\.live_at\\(self\\.time\\)\\)\\)\\s*\\}[\\s\\S]*?fn\\s+visible\\(&self,\\s*table:\\s*&TableName,\\s*predicate:\\s*&Predicate\\)\\s*->\\s*Result<Vec<&'v\\s+Row>,\\s*Refusal>\\s*\\{\\s*Ok\\(self\\.view\\.visible\\(table,\\s*predicate\\)\\?\\.into_iter\\(\\)\\.filter\\(\\|row\\|\\s*row\\.live_at\\(self\\.time\\)\\)\\.collect\\(\\)\\)\\s*\\}",
+        "the judge's view is at the batch's assigned time": "let\\s+time\\s*=\\s*assign_time\\(previous\\)\\?;[\\s\\S]*?let\\s+judged\\s*=\\s*AtCommit\\s*\\{\\s*view,\\s*time:\\s*time\\.0\\s*\\};\\s*let\\s+\\(branch,\\s*writes,\\s*ops\\)\\s*=\\s*selected\\(&judged,\\s*head,\\s*submit\\)\\?;[\\s\\S]*?materialize\\(\\s*&judged,",
+        "the batch's overlay answers a row only live at the commit's time": "fn\\s+row\\(&self,\\s*table:\\s*&TableName,\\s*key:\\s*&\\[u8\\]\\)\\s*->\\s*Result<Option<Row>,\\s*Refusal>\\s*\\{\\s*Ok\\(self\\.stored\\(table,\\s*key\\)\\?\\.filter\\(\\|row\\|\\s*row\\.live_at\\(self\\.view\\.time\\)\\)\\)\\s*\\}",
+        "an unchanged guard conflicts at the head with a matching row expired since its basis": "\\.chain\\(changes\\.wholesale\\.filter\\(\\|at\\|\\s*since\\s*<\\s*\\*at\\)\\)\\s*\\.chain\\(view\\.expired_since\\(changes,\\s*predicate\\)\\.then_some\\(predecessor\\)\\)\\s*\\.min\\(\\)\\)",
+        "an add's expiry only rises: a created row takes the add's, a live row the later of both": "fn\\s+added_expiry\\(live:\\s*Option<&Row>,\\s*requested:\\s*Option<i64>\\)\\s*->\\s*Option<i64>\\s*\\{\\s*match\\s+live\\s*\\{\\s*None\\s*=>\\s*requested,\\s*Some\\(Row\\s*\\{\\s*expires:\\s*None,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*None,\\s*Some\\(Row\\s*\\{\\s*expires:\\s*Some\\(stored\\),\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*Some\\(requested\\.map_or\\(\\*stored,\\s*\\|requested\\|\\s*\\(\\*stored\\)\\.max\\(requested\\)\\)\\),\\s*\\}\\s*\\}",
+        "an add writes its row expiring at its resulting expiry": "row\\.expires\\s*=\\s*expires;\\s*row\\.columns\\.insert\\(add\\.column\\.clone\\(\\),\\s*Value::Int64\\(next\\)\\);",
+        "an add's expiry is admitted only in a table with a lifetime": "if\\s+add\\.expires\\.is_some\\(\\)\\s*&&\\s*!def\\.expires\\s*\\{\\s*return\\s+Err\\(Refusal::InvalidMutation\\s*\\{\\s*mutation\\s*\\}\\);\\s*\\}",
+        "a condition whose add would write a row expired at the commit is false": "let\\s+expires\\s*=\\s*added_expiry\\(live,\\s*add\\.expires\\);\\s*if\\s*!expiry_live_at\\(expires,\\s*view\\.time\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}",
+        "a put already expired at the commit refuses Expired": "let\\s+row\\s*=\\s*identity\\.row\\(&def,\\s*row,\\s*mutation\\)\\?;\\s*if\\s*!row\\.live_at\\(identity\\.time\\.0\\)\\s*\\{\\s*return\\s+Err\\(Refusal::Expired\\s*\\{\\s*mutation\\s*\\}\\);\\s*\\}",
+        "an add whose row would be expired at the commit refuses Expired": "let\\s+expires\\s*=\\s*added_expiry\\(current\\.as_ref\\(\\),\\s*add\\.expires\\);\\s*if\\s*!expiry_live_at\\(expires,\\s*identity\\.time\\.0\\)\\s*\\{\\s*return\\s+Err\\(Refusal::Expired\\s*\\{\\s*mutation\\s*\\}\\);\\s*\\}",
+        "a row the predicate matches that has expired by the commit went absent since the basis": "fn\\s+expired_since\\(&self,\\s*changes:\\s*&TableChanges,\\s*predicate:\\s*&Predicate\\)\\s*->\\s*bool\\s*\\{\\s*changes\\.expiring\\.iter\\(\\)\\.any\\(\\|row\\|\\s*predicate\\.matches\\(row\\)\\s*&&\\s*!row\\.live_at\\(self\\.time\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "an unchanged guard's changes carry the rows live with an expiry at its basis": "if\\s+def\\.expires\\s*\\{\\s*changes\\.expiring\\s*=\\s*expiring_rows\\(view,\\s*defined,\\s*predicate,\\s*after\\)\\?;\\s*\\}[\\s\\S]*?fn\\s+expiring_rows\\([\\s\\S]*?\\.filter\\(\\|event\\|\\s*event\\.system_from\\s*<=\\s*after\\)[\\s\\S]*?\\.filter\\(\\|row\\|\\s*predicate\\.admits_place\\(&row\\.place\\)\\s*&&\\s*row\\.expires\\.is_some\\(\\)\\s*&&\\s*row\\.live_at\\(after\\.0\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-api/src/adapter.rs"
+      ],
+      "require": {
+        "a typed change read drops a row expired at its batch's time": "let\\s+live\\s*=\\s*times\\.get\\(&touch\\.at\\)\\.is_none_or\\(\\|time\\|\\s*row\\.live_at\\(time\\.0\\)\\);\\s*if\\s*!live\\s*\\{\\s*continue;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/feeds/adapter_read.rs"
+      ],
+      "require": {
+        "a typed read answers only rows live at its cut": "if\\s+row\\.live_at\\(now\\)\\s*\\{\\s*table_rows\\.push"
+      }
+    }
+  ]
+}
