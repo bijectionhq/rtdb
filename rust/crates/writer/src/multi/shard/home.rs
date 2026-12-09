@@ -222,6 +222,9 @@ impl HomeState {
             return;
         }
         if let Some(frame) = landed {
+            if let Some(takeover) = self.takeover.as_mut() {
+                takeover.committed(version);
+            }
             self.fold_home_meta(version, &frame.record, &frame.sections);
             if ships_to_shards(&frame.record, &frame.sections) && !self.globals.iter().any(|global| global.version == version) {
                 let at = self.globals.partition_point(|global| global.version < version);
@@ -339,6 +342,22 @@ pub struct HomeResume {
 }
 
 impl HomeResume {
+    /// `self` with [`Self::gating`] rebuilt from home's installed end (SHARD-v2 §7 condition 4, A21): `assigned`, the
+    /// versions of the visible-class globals ([`reach_of`]) the old home took and had not committed, less each one `frames`,
+    /// every frame of home's log, hold, which is committed and durable. Each version left is a global the old home never
+    /// landed, or whose landing is not yet read back, and a frame granted above it is void. A lone home takes no
+    /// such version, so the set is empty at N = 1.
+    pub fn gating_over(mut self, assigned: impl IntoIterator<Item = Version>, frames: &[(Lsn, LoggedFrame)]) -> Result<Self> {
+        let mut landed = BTreeSet::new();
+        for (lsn, frame) in frames {
+            if matches!(frame.coordinates.stream, FrameStream::Home) {
+                landed.insert(frame.version(*lsn)?);
+            }
+        }
+        self.gating = assigned.into_iter().filter(|version| !landed.contains(version)).collect();
+        Ok(self)
+    }
+
     /// A home over a log that holds nothing above `last`, whose last transaction took `last_time`.
     pub fn after(last: Version, last_time: Option<Timestamp>) -> Self {
         Self {
@@ -562,6 +581,16 @@ impl Home {
             placement.own_streams().map(|(shard, _)| shard)
                 .filter(|shard| placement.epoch(*shard).is_some() && !placement.ranges_of(*shard).is_empty()).collect()
         };
+        // SHARD-v2 §7 condition 4, A21: a gating global above the stream's installed end may still land, so it keeps the
+        // gate shut, as a lost append does, until home reads its stream back ([`Home::recover_lost`]). One below the
+        // end never lands: home appends a stream only in version order (V1). Either way no frame above it is valid.
+        let installed = home_stream.unwrap_or(Version(0));
+        let mut armed = Armed::default();
+        let mut lost_globals = BTreeMap::new();
+        for version in gating.iter().copied().filter(|version| *version > installed) {
+            armed.insert(version, Reach::Visible);
+            lost_globals.insert(version, LostGlobal { after: installed });
+        }
         let takeover = lease.map(|lease| failover::Takeover::new(Version(lease.through_version), Timestamp(lease.through_micros), gating));
         let unknown_through = match lease {
             Some(lease) => meta.shard_placement().own_streams().map(|(shard, _)| (shard, Version(lease.through_version))).collect(),
@@ -579,9 +608,9 @@ impl Home {
                 appended: last,
                 streams: home_stream.map(|version| (ShardId::HOME, version)).into_iter().collect(),
                 outstanding: BTreeMap::new(),
-                armed: Armed::default(),
+                armed,
                 begun: BTreeSet::new(),
-                lost_globals: BTreeMap::new(),
+                lost_globals,
                 globals,
                 globals_applied: BTreeMap::new(),
                 forwarded: BTreeMap::new(),
@@ -621,6 +650,10 @@ impl Home {
     pub(super) async fn census_fence(&self) -> Result<Option<Timestamp>> {
         self.log.census_fence().await
     }
+
+    /// The versions of the visible-class global records home began and has not committed, among them those whose append's
+    /// outcome was lost: what a home that replaces this one resumes with ([`HomeResume::gating_over`]).
+    pub fn uncommitted_globals(&self) -> BTreeSet<Version> { self.lock().armed.visible_versions() }
 
     /// The placement map as of home's committed global records.
     pub fn placement(&self) -> ShardPlacement { self.lock().meta.shard_placement().clone() }

@@ -63,6 +63,12 @@ impl Armed {
 
     pub(super) fn contains(&self, version: &Version) -> bool { self.versions.contains_key(version) }
 
+    /// The armed versions of the visible class: the globals that hold back every shard other than home, which a failover
+    /// condition-4 check reads (SHARD-v2 §7).
+    pub(super) fn visible_versions(&self) -> BTreeSet<Version> {
+        self.versions.iter().filter(|(_, reach)| **reach == Reach::Visible).map(|(version, _)| *version).collect()
+    }
+
     pub(super) fn len(&self) -> usize { self.versions.len() }
 
     /// The oldest armed version that holds back grants to `shard`: none for home, which speculates past every global.
@@ -156,6 +162,16 @@ mod tests {
         armed.insert(Version(1), Reach::Visible);
         armed.remove(&Version(1));
         assert!(armed.may_open(false));
+    }
+
+    #[test]
+    fn the_visible_versions_leave_out_a_place() {
+        let mut armed = Armed::default();
+        armed.insert(Version(3), shards(&[1]));
+        armed.insert(Version(5), Reach::Visible);
+        assert_eq!(armed.visible_versions(), BTreeSet::from([Version(5)]));
+        armed.remove(&Version(5));
+        assert!(armed.visible_versions().is_empty());
     }
 
     #[test]

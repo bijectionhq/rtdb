@@ -23,7 +23,9 @@
 //! 2. its shard's own Logkeeper epoch is current;
 //! 3. no grant above `lease_v` was ever issued (the lease is durable in a Mark before any grant above it, so this holds
 //!    of the old home by construction: [`Home::check_lease`] takes no grant past the lease the landed Mark names);
-//! 4. no grant to a shard other than home was issued above an uncommitted gating global (SHARD-v2 §5);
+//! 4. no grant to a shard other than home was issued above an uncommitted gating global (SHARD-v2 §5): the visible-class
+//!    globals the old home took and the installed end does not hold ([`HomeResume::gating_over`](super::HomeResume::gating_over)),
+//!    which also arm the resumed gate until the new home reads its stream back (A21, [`Home::recover_lost`]);
 //! 5. any `Xact` it depends on is not void: the new home decided every transaction its Marks name through the
 //!    coordinator's installed end ([`Home::resolve_resumed`]), and refuses a frame of a voided one.
 //!
@@ -91,6 +93,10 @@ pub(super) struct Takeover {
 
 impl Takeover {
     pub(super) fn new(lease_v: Version, lease_t: Timestamp, gating: BTreeSet<Version>) -> Self { Self { lease_v, lease_t, gating } }
+
+    /// The global at `version` landed: the readback found it in the log, so a frame above it is no longer above an
+    /// uncommitted one (A21).
+    pub(super) fn committed(&mut self, version: Version) { self.gating.remove(&version); }
 
     /// Whether a frame of the old home's at `version`, whose transaction took `time` if it took one, is valid across the
     /// failover (conditions 1 and 4).

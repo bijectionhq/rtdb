@@ -3095,6 +3095,11 @@ class ShellTests(unittest.TestCase):
         fails_over = law("V9': a failed-over shard's successor registers")
         lands_first = law("V9': a frame of an older home epoch lands before")
         wakes = law("V9': a woken shard registers its epoch")
+        arms = law("V9': the gating globals the old home never committed arm")
+        committed = law("V9': a gating global the readback finds is committed")
+        rebuilt = law("V9': a resume's gating set is the assigned")
+        reads_back = law("V9': the new home reads back the old home's possibly-landed")
+        reseated = law("V9': a reseated home resumes with the visible-class globals")
         writer = law("V9': a shard refuses a new grant of an older home epoch than the one it registered")
         for law_text, original, replacement in (
             (valid, "if version > self.lease_v {", "if version >= self.lease_v {"),
@@ -3123,6 +3128,14 @@ class ShellTests(unittest.TestCase):
             (fails_over, "home.successor_registered(shard)?;", ""),
             (lands_first, "if batch.home_epoch >= home.home_epoch() {", "if true {"),
             (wakes, "home.registered(shard);\n            sharded.writers.insert(shard, writer);", "sharded.writers.insert(shard, writer);"),
+            (arms, ".filter(|version| *version > installed) {", ".filter(|version| *version > Version(u64::MAX)) {"),
+            (arms, "armed.insert(version, Reach::Visible);\n            lost_globals.insert(version, LostGlobal { after: installed });", "lost_globals.insert(version, LostGlobal { after: installed });"),
+            (arms, "lost_globals.insert(version, LostGlobal { after: installed });\n        }\n        let takeover", "}\n        let takeover"),
+            (committed, "takeover.committed(version);", "let _ = takeover;"),
+            (rebuilt, ".filter(|version| !landed.contains(version))", ".filter(|version| landed.contains(version))"),
+            (rebuilt, "self.gating = assigned.into_iter()", "self.gating = Vec::<Version>::new().into_iter()"),
+            (reads_back, "Arc::clone(self).recover_lost().await;", "let _ = Arc::clone(self);"),
+            (reseated, "resume.gating_over(previous.uncommitted_globals(), &log.frames())?", "resume.gating_over([], &log.frames())?"),
             (writer, "self.home_epoch = self.home_epoch.max(home_epoch);", "self.home_epoch = home_epoch;"),
             (writer, "(grant.shard, grant.epoch, grant.home_epoch) != (self.shard, self.epoch, self.home_epoch)",
              "(grant.shard, grant.epoch) != (self.shard, self.epoch)"),

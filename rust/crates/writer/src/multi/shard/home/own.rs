@@ -209,6 +209,9 @@ impl Home {
     pub async fn beacon(self: &Arc<Self>) -> Result<()> {
         self.resolve_resumed().await?;
         self.ensure_lease().await?;
+        // SHARD-v2 §7 condition 4, A21: a gating global the old home began and the installed end does not hold keeps its
+        // gate shut until home reads its stream back.
+        Arc::clone(self).recover_lost().await;
         let mut state = self.lock();
         let shards: Vec<ShardId> = state.meta.shard_placement().own_streams()
             .filter_map(|(shard, _)| state.meta.shard_placement().epoch(shard).map(|_| shard)).collect();

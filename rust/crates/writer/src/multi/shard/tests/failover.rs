@@ -2,7 +2,7 @@
 //! over, a shard refuses a new grant of an older home epoch, and a frame the old home granted stays valid across the
 //! failover only while the frame-validity conditions hold.
 
-use std::{collections::{BTreeMap, BTreeSet}, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, sync::atomic::{AtomicBool, Ordering}, time::Duration};
 
 use super::*;
 
@@ -193,4 +193,107 @@ async fn a_frame_that_fails_a_validity_condition_is_void() {
     port.follow(Arc::clone(&gated));
     let void = port.submit(granted_before(1, 1, granted.version)).await.unwrap_err();
     assert!(is_stale(&void), "a frame above an uncommitted gating global is void");
+}
+
+/// Home's ask for one transaction that may write a visible-class global record.
+fn global_ask(epoch: WriterEpoch) -> GrantAsk {
+    let mut asks = ask(ShardId::HOME, epoch.0, epoch);
+    asks.asks = vec![Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), global: true }];
+    asks
+}
+
+/// Home's log that reads nothing back until `readable`: a log whose readback of the old home's last frames is not yet
+/// possible.
+struct Unreadable {
+    inner: Arc<MemoryHomeLog>,
+    readable: Arc<AtomicBool>,
+}
+
+#[async_trait::async_trait]
+impl HomeLog for Unreadable {
+    fn next(&self) -> logkeeper_contract::Lsn { self.inner.next() }
+
+    async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> { self.inner.append(frames).await }
+
+    async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
+        if !self.readable.load(Ordering::SeqCst) {
+            return Err(Anomaly::from_code(super::TEST_UNREADABLE, "The log cannot be read yet"));
+        }
+        self.inner.stream_end(shard, after).await
+    }
+}
+
+/// A home that took a visible-class global and died before it landed: the frame the old home granted below it survives
+/// the failover, the one above it is void and its shard re-admits the work at a fresh version (§7 condition 4).
+#[tokio::test]
+async fn a_frame_above_the_gating_global_a_dead_home_never_committed_is_void_and_one_below_survives() {
+    let (database, _, ports) = staged(2).await;
+    let port = &ports[&ShardId(1)];
+    let below = port.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
+    let gating = database.home.grant(global_ask(HOME_EPOCH)).await.unwrap().grants[0].version;
+    assert!(gating > below);
+    let (through, _) = database.home.version_lease().unwrap();
+    let above = Version(gating.0 + 1);
+    assert!(above <= through, "the frame above the global lies within the lease: only the gating global voids it");
+    assert_eq!(database.home.uncommitted_globals(), BTreeSet::from([gating]), "the old home began the global and never committed it");
+
+    let new_home = reseated(&database);
+    port.follow(Arc::clone(&new_home));
+    assert!(port.submit(granted_before(1, 1, below)).await.unwrap().is_some(), "a frame below the gating global survives");
+    let void = port.submit(granted_before(1, 1, above)).await.unwrap_err();
+    assert!(is_stale(&void), "a frame above the uncommitted gating global is void");
+
+    // The shard re-admits the work: the new home grants it a fresh version above the lease, and that frame lands.
+    new_home.beacon().await.unwrap();
+    let epoch = new_home.home_epoch();
+    let fresh = tokio::time::timeout(Duration::from_secs(5), port.grant(ask(ShardId(1), 1, epoch))).await
+        .expect("home read the global back, never landed, and its gate opened").unwrap().grants[0].version;
+    assert!(fresh > through);
+    let batch = FrameBatch { home_epoch: epoch, ..granted_before(1, 1, fresh) };
+    assert!(port.submit(batch).await.unwrap().is_some(), "the re-admitted work lands at its fresh version");
+}
+
+/// A gating global whose landing the resumed home cannot read back yet keeps every other shard's grants shut, and a frame
+/// above it void, until the readback; one never found leaves the gate and still voids what lies above it.
+#[tokio::test]
+async fn a_possibly_landed_global_keeps_gating_until_the_readback() {
+    let (database, _, ports) = staged(2).await;
+    let port = &ports[&ShardId(1)];
+    let gating = database.home.grant(global_ask(HOME_EPOCH)).await.unwrap().grants[0].version;
+
+    let readable = Arc::new(AtomicBool::new(false));
+    let log = Arc::new(Unreadable { inner: Arc::clone(&database.log), readable: Arc::clone(&readable) });
+    let frames = database.log.frames();
+    let (resume, meta) = HomeResume::of_frames(&frames, DbHead::genesis([1; 16])).unwrap();
+    let resume = resume.gating_over(database.home.uncommitted_globals(), &frames).unwrap();
+    assert_eq!(resume.gating, BTreeSet::from([gating]), "the installed end does not hold the global");
+    let epoch = WriterEpoch(database.home.home_epoch().0 + 1);
+    let new_home = Home::resuming(log as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), epoch, meta, resume).unwrap();
+    port.follow(Arc::clone(&new_home));
+    new_home.beacon().await.unwrap();
+
+    let waiting = tokio::time::timeout(Duration::from_millis(100), port.grant(ask(ShardId(1), 1, epoch))).await;
+    assert!(waiting.is_err(), "no shard is granted above a global that may have landed, before home reads it back");
+
+    readable.store(true, Ordering::SeqCst);
+    Arc::clone(&new_home).recover_lost().await;
+    tokio::time::timeout(Duration::from_secs(5), port.grant(ask(ShardId(1), 1, epoch))).await
+        .expect("the readback found no global, so the gate opened").unwrap();
+    let void = port.submit(granted_before(1, 1, Version(gating.0 + 1))).await.unwrap_err();
+    assert!(is_stale(&void), "a global that never landed is never committed: a frame above it stays void");
+}
+
+/// What the installed end holds is committed and durable, so it gates nothing; a lone home takes no gating global.
+#[tokio::test]
+async fn the_installed_end_holds_what_it_committed_and_a_lone_home_gates_nothing() {
+    let (database, _, _) = staged(2).await;
+    let frames = database.log.frames();
+    let held = frames[0].1.version(frames[0].0).unwrap();
+    let (resume, _) = HomeResume::of_frames(&frames, DbHead::genesis([1; 16])).unwrap();
+    let resume = resume.gating_over([held, Version(held.0 + 1_000)], &frames).unwrap();
+    assert_eq!(resume.gating, BTreeSet::from([Version(held.0 + 1_000)]), "a global the log holds is committed");
+
+    let lone = Database::new();
+    assert!(lone.home.uncommitted_globals().is_empty(), "no global is uncommitted at rest");
+    assert!(HomeResume::after(Version(0), None).gating.is_empty(), "N = 1: a resume starts with no gating set");
 }

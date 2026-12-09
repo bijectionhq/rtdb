@@ -110,6 +110,9 @@ pub fn in_memory_home(home_epoch: WriterEpoch, meta: DbHead) -> (Arc<Home>, Arc<
 /// stream (V6).
 pub fn reseat_in_memory_home(previous: &Home, log: &Arc<MemoryHomeLog>, meta: DbHead) -> Result<Arc<Home>> {
     let (resume, meta) = HomeResume::of_frames(&log.frames(), meta)?;
+    // SHARD-v2 §7 condition 4: the visible-class globals `previous` took and the installed end does not hold gate every
+    // frame granted above them.
+    let resume = resume.gating_over(previous.uncommitted_globals(), &log.frames())?;
     // The Marks of the log name the participants of the transactions no record of it names (SHARD-v2 §3): `of_frames` read
     // them, and `Home::beacon` decides each through its coordinator's stream.
     let epoch = WriterEpoch(previous.home_epoch().0.max(resume.home_epoch).saturating_add(1));
