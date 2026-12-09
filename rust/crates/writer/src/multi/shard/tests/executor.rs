@@ -470,6 +470,7 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
         claims: Arc::new(NoClaims),
         clock: Arc::new(|| Timestamp(1_000)),
         globals_through: frontier,
+        family: crate::multi::shard::FamilyClosure::alone(),
     }).unwrap();
     adopt_own(&database.home, database.log.as_ref(), database.log.as_ref(), &split_handoff, &mut shard1, frontier, 16 << 20).await.unwrap();
     registry.join(&mut shard1);
@@ -521,6 +522,7 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
         claims: Arc::new(NoClaims),
         clock: Arc::new(|| Timestamp(1_000)),
         globals_through: frontier2,
+        family: crate::multi::shard::FamilyClosure::alone(),
     }).unwrap();
     adopt_own(&database.home, database.log.as_ref(), database.log.as_ref(), &split2, &mut shard2, frontier2, 16 << 20).await.unwrap();
     registry.join(&mut shard2);
@@ -955,6 +957,101 @@ async fn a_cross_shard_write_with_an_erased_unit_at_one_participant_is_a_refuse_
     assert_eq!(database.home.xact_end(Version(v)).await.unwrap(), XactEnd::Refuse);
     let (xacts, copies, voids) = streams_of(&database, v);
     assert_eq!((xacts, copies, voids), (vec![1], vec![0], Vec::new()), "the coordinator's Refuse, copied by home");
+    for writer in &mut writers {
+        writer.catch_up().await.unwrap();
+    }
+    assert!(!written(&writers[0], ids[0]).await && !written(&writers[1], ids[1]).await, "no shard wrote its row");
+}
+
+/// The ledger bytes a family test's readers may hold.
+const FAMILY_LEDGER_BYTES: u64 = 1 << 20;
+
+/// `own`'s fork family whose root `root` has erased nothing yet, as `own`'s database read the chain's ledgers once
+/// before the erase (home's refresh): the closure every shard writer of `own` decides under, and the root's marks.
+async fn family_before_erase(
+    database: &Database, own: uuid::Uuid, root: uuid::Uuid,
+) -> (Arc<FamilyClosure>, rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks) {
+    use rtdb_fold_persisted::ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks};
+    let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+    let marks = MaskingMarks::new(rtdb_store::directory::Registers::in_memory(), "test".into(), clock);
+    let reader = Arc::new(ErasureReader::new(Arc::clone(&database.store), "test".into(), own, Some(marks.clone())));
+    reader.refresh(&[own, root], FAMILY_LEDGER_BYTES, AncestorMarks::Fresh).await.unwrap();
+    (FamilyClosure::over(reader, Arc::clone(&database.store), own, FAMILY_LEDGER_BYTES), marks)
+}
+
+/// The family root's erase by unit of `units`: its ledger entry written and its masking mark raised, the order that
+/// precedes the erase's acknowledgement.
+async fn root_erases(
+    database: &Database, marks: &rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks, root: uuid::Uuid, units: &[&[u8]],
+) {
+    use rtdb_fold_persisted::ledger::erase_ledger::{EraseLedger, OwedEntry};
+    let digests: Vec<[u8; 32]> = units.iter().map(|unit| rtdb_tx::erased_units::UnitDigest::of(unit).0).collect();
+    let ledger = EraseLedger::new(Arc::clone(&database.store), database.store.as_ref().clone(), "test".into(), root, Some(marks.clone()));
+    ledger.write(database.store.as_ref(), OwedEntry {
+        position: 4, t_e: Timestamp(40), erase_by: Timestamp(80), erased: &[], versions: &[], units: &digests, scope: vec![root],
+        source_cursor: None, inflight: rtdb_fold_core::erasure::EraseInflight::default(),
+    }).await.unwrap();
+    ledger.publish_and_mark(4).await.unwrap();
+}
+
+/// R5b on a shard other than home: the family root erased `gone` after the shard's database read the chain, so no
+/// marker and no shard ledger of the shard's holds it, and a write carrying it is refused `Erased{unit}` from the
+/// root's ledger alone, read afresh before the batch; the batch-mate without the unit commits.
+async fn a_family_closed_unit_is_refused_on_a_shard_other_than_home(own: uuid::Uuid, root: uuid::Uuid) {
+    let (database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
+    let (family, marks) = family_before_erase(&database, own, root).await;
+    for writer in &mut writers {
+        writer.with_family(Arc::clone(&family));
+    }
+    let carrier = id_on(&writers[1], ShardId(1));
+    let earlier = (carrier + 1..).find(|id| id_on_shard(&writers[1], *id) == ShardId(1)).unwrap();
+    let mate = (earlier + 1..).find(|id| id_on_shard(&writers[1], *id) == ShardId(1)).unwrap();
+    let open = writers[1].transact(&[put_carrying(b"before", ONE, earlier, &[b"gone"])]).await.remove(0);
+    assert!(open.is_ok(), "before the root's erase the unit is open: {open:?}");
+
+    root_erases(&database, &marks, root, &[b"gone"]).await;
+    let requests = [
+        put_carrying(b"carries", ONE, carrier, &[b"kept", b"gone"]),
+        put_carrying(b"mate", ONE, mate, &[b"kept"]),
+    ].map(ShardRequest::Plain);
+    let replies = writers[1].run(&requests).await;
+    assert_eq!(erased_unit_of(&replies[0]).as_deref(), Some(&b"gone"[..]), "{replies:?}");
+    assert!(replies[1].is_ok(), "the batch-mate without the unit commits: {replies:?}");
+    assert!(!written(&writers[1], carrier).await && written(&writers[1], mate).await, "the refused write landed nothing");
+}
+
+/// R5b: a fork taken before the root's erase by unit refuses the unit on a shard other than home.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fork_taken_before_an_erase_by_unit_refuses_the_unit_on_a_non_home_shard() {
+    a_family_closed_unit_is_refused_on_a_shard_other_than_home(uuid::Uuid::from_u128(0xf0), uuid::Uuid::from_u128(0xf1)).await;
+}
+
+/// R5b: a restore incarnation, whose chain runs through the lost id of the incarnation that erased, refuses the unit on a
+/// shard other than home.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restore_incarnation_refuses_a_unit_its_lost_id_erased_on_a_non_home_shard() {
+    a_family_closed_unit_is_refused_on_a_shard_other_than_home(uuid::Uuid::from_u128(0xe0), uuid::Uuid::from_u128(0xe1)).await;
+}
+
+/// R5b with X2, X3: a cross-shard write one of whose rows carries a unit the family root closed is decided by the
+/// coordinator under the family's closure and refuses as a `Refuse` every participant copies, with no row written.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cross_shard_write_with_a_family_closed_unit_is_a_refuse_everywhere() {
+    let (database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
+    let (own, root) = (uuid::Uuid::from_u128(0xd0), uuid::Uuid::from_u128(0xd1));
+    let (family, marks) = family_before_erase(&database, own, root).await;
+    for writer in &mut writers {
+        writer.with_family(Arc::clone(&family));
+    }
+    root_erases(&database, &marks, root, &[b"gone"]).await;
+    let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
+    let mut write = put(b"across-family-erased", ONE, &ids);
+    carry_units(&mut write, &[b"gone"]);
+
+    let reply = writers[1].transact(&[write]).await.remove(0);
+    assert_eq!(erased_unit_of(&reply).as_deref(), Some(&b"gone"[..]), "{reply:?}");
+    let v = first_xact(&database);
+    assert_eq!(database.home.xact_end(Version(v)).await.unwrap(), XactEnd::Refuse);
     for writer in &mut writers {
         writer.catch_up().await.unwrap();
     }

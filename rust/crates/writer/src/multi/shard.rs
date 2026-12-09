@@ -30,6 +30,7 @@
 mod catalog_flush;
 mod claims;
 mod exact;
+mod family;
 mod flush;
 mod fork;
 mod gate;
@@ -80,6 +81,7 @@ pub use marks::{MarkVector, Marks};
 pub use stream_merge::{FollowerMerge, StreamRead, fences, merge_streams};
 pub use catalog_flush::CatalogFlush;
 pub use claims::{ClaimOpener, SHARD_CROSS_SHARD, TokenClaims};
+pub use family::FamilyClosure;
 pub use exact::{SHARD_EXACT_ROOT_MISSING, fold_exact};
 pub use flush::{ShardFlush, Unpublished, UnpublishedGate};
 pub use fork::{FORK_UNFLUSHED, child_catalog, restore, roots_for_fork, shards_to_flush};

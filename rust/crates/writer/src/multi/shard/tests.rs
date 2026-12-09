@@ -204,6 +204,7 @@ impl Database {
             claims,
             clock: Arc::new(move || clock_start),
             globals_through: Version(0),
+            family: crate::multi::shard::FamilyClosure::alone(),
         }).await.unwrap()
     }
 }

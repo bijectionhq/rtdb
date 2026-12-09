@@ -265,6 +265,7 @@ impl ShardWriter {
     /// §4) and answers it. A definite `Stale` re-admits it after catching up, as a batch's does; a write miss retries
     /// it naming the shards its decision wrote, and every shard after two misses.
     pub(super) async fn transact_cross(&mut self, ready: &Ready<'_>, participants: BTreeSet<ShardId>) -> Result<Receipt> {
+        self.hold_family().await?;
         let mut participants = participants;
         let mut readmissions = 0;
         let mut misses = 0;

@@ -604,6 +604,7 @@ impl Runtime {
             claims: Arc::new(NoClaims),
             clock: Arc::new(move || Timestamp(clock.fetch_add(1, Ordering::SeqCst))),
             globals_through,
+            family: crate::multi::shard::FamilyClosure::alone(),
         }
     }
 

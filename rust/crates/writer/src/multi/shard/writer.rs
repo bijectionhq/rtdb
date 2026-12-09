@@ -60,7 +60,9 @@ pub use cross::PeerReads;
 pub use entry::ShardRequest;
 use entry::{Kind, Ready};
 
+use super::family::FamilyClosure;
 use super::read::{ShardProgress, ShardReader};
+use rtdb_fold_core::erasure::LineageErasures;
 use super::port::{
     AppendTerms, Ask, FrameBatch, GlobalRecord, GrantAsk, Granted, ShardFrame, ShardGrant, ShardPort, is_definite, is_stale,
     home_only_anchor_elsewhere, misrouted, moved, stale,
@@ -91,6 +93,8 @@ pub struct ShardWriterParts {
     pub clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     /// The highest global record the durable state has applied.
     pub globals_through: Version,
+    /// Where the writer reads its database's lineage erasures: the fork family's closure (SHARD-v2 §12 as built).
+    pub family: Arc<FamilyClosure>,
 }
 
 pub struct ShardWriter {
@@ -118,6 +122,10 @@ pub struct ShardWriter {
     /// The other shards' read sides, which a decision reads at the version below its own (SHARD-v1 §6.3 step 3); `None`
     /// reads this shard's own places only, as at N = 1.
     peers: Option<Arc<dyn PeerReads>>,
+    /// The fork family's closure every decision reads under, re-read before each batch (SHARD-v2 §12 as built).
+    family: Arc<FamilyClosure>,
+    /// The lineage erasures the pipeline decides under now.
+    erasures: Arc<LineageErasures>,
 }
 
 /// One request of a batch, admitted and granted.
@@ -135,16 +143,20 @@ enum Planned {
 
 impl ShardWriter {
     pub fn new(parts: ShardWriterParts) -> Result<Self> {
-        let ShardWriterParts { shard, epoch, home_epoch, durable, unpublished, buffers, port, claims, clock, globals_through } = parts;
+        let ShardWriterParts { shard, epoch, home_epoch, durable, unpublished, buffers, port, claims, clock, globals_through, family } = parts;
         let applied = Version(durable.cut().basis.position());
         let progress = ShardProgress::new(applied, epoch);
         progress.publish(durable.head(), applied);
+        let mut pipeline = SpeculativeHead::new(durable, BATCH)?;
+        let erasures = family.current();
+        pipeline.set_lineage_erasures(Arc::clone(&erasures));
         Ok(Self {
             shard, epoch, home_epoch,
-            pipeline: SpeculativeHead::new(durable, BATCH)?,
+            pipeline,
             unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(), progress, last_frame: None,
             uncertain: false,
             peers: None,
+            family, erasures,
         })
     }
 
@@ -300,6 +312,9 @@ impl ShardWriter {
     }
 
     async fn transact_batch(&mut self, requests: &[Ready<'_>]) -> Vec<Result<Receipt>> {
+        if let Err(error) = self.hold_family().await {
+            return requests.iter().map(|_| Err(error.clone())).collect();
+        }
         let mut readmissions = 0;
         loop {
             match self.attempt(requests).await {
@@ -319,6 +334,30 @@ impl ShardWriter {
                 }
             }
         }
+    }
+
+    /// Holds the fork family's closure before a decision (SHARD-v2 §12 as built), as the unsharded writer does before
+    /// each write decision: where the database's chain holds another ledger, every other ledger's masking mark is read
+    /// afresh first, so a decision begun after the family root acknowledged an erase by unit holds its closure. Every
+    /// decision of the batch, a cross-shard coordinator's included, then reads its pipeline's lineage erasures. Nothing
+    /// was submitted, so a failure here leaves no outcome unknown.
+    pub(super) async fn hold_family(&mut self) -> Result<()> {
+        let ancestors = self.pipeline.durable().head().meta.ancestors().iter()
+            .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
+        let erasures = self.family.hold(ancestors).await?;
+        if !Arc::ptr_eq(&erasures, &self.erasures) {
+            self.pipeline.set_lineage_erasures(Arc::clone(&erasures));
+            self.erasures = erasures;
+        }
+        Ok(())
+    }
+
+    /// Reads its decisions under `family` from now on, as a writer built over it does.
+    #[cfg(test)]
+    pub(crate) fn with_family(&mut self, family: Arc<FamilyClosure>) {
+        self.erasures = family.current();
+        self.pipeline.set_lineage_erasures(Arc::clone(&self.erasures));
+        self.family = family;
     }
 
     /// One attempt at a batch: admits each request, asks one grant for those admitted, applies the global records the

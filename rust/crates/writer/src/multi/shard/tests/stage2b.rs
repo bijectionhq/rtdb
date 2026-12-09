@@ -31,6 +31,7 @@ pub(super) fn parts_on(database: &Database, shard: ShardId, epoch: u64, port: Ar
         claims: Arc::new(NoClaims),
         clock: Arc::new(|| Timestamp(1_000)),
         globals_through: Version(0),
+        family: crate::multi::shard::FamilyClosure::alone(),
     }
 }
 

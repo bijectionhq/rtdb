@@ -12,7 +12,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
 use super::super::{Role, WriterCore};
-use super::{ClaimOpener, Home, HomeLog, HomeResume, SHARD_UNSUPPORTED, SegmentHomeLog, ShardPort, ShardWriter, ShardWriterParts, TokenClaims};
+use super::{ClaimOpener, FamilyClosure, Home, HomeLog, HomeResume, SHARD_UNSUPPORTED, SegmentHomeLog, ShardPort, ShardWriter, ShardWriterParts, TokenClaims};
 
 /// Home over the database's seated log, home's own shard writer, and what every other shard's writer is built from.
 pub struct ShardRuntime {
@@ -32,6 +32,8 @@ pub(crate) struct ShardFactory {
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     /// Opens every shard writer's claims with the database's token authority.
     claims: Arc<dyn ClaimOpener>,
+    /// Every shard writer's read of the database's fork family closure.
+    family: Arc<FamilyClosure>,
 }
 
 impl ShardRuntime {
@@ -72,6 +74,7 @@ impl ShardFactory {
             claims: Arc::clone(&self.claims),
             clock: Arc::clone(&self.clock),
             globals_through,
+            family: Arc::clone(&self.family),
         })
     }
 }
@@ -118,6 +121,9 @@ impl WriterCore {
         // Production shard grants derive system time strictly from keeper-witnessed bounds (`Home::grant_for`),
         // never from a local wall clock.
         let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(|| Timestamp::MIN);
+        let family = FamilyClosure::over(
+            Arc::clone(&self.erasure_reader), Arc::clone(&self.options.domain_objects), self.options.database, self.options.erase_ledger_bytes,
+        );
         let home_writer = ShardWriter::new(ShardWriterParts {
             shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch, durable,
             unpublished: Arc::clone(&self.write_state.unpublished),
@@ -126,6 +132,7 @@ impl WriterCore {
             claims: Arc::clone(&claims),
             clock: Arc::clone(&clock),
             globals_through: last,
+            family: Arc::clone(&family),
         })?;
         // From here home is the one appender of the log.
         self.write_state.writer = None;
@@ -133,7 +140,7 @@ impl WriterCore {
             state.read_sharded();
         }
         let factory = ShardFactory {
-            home: Arc::clone(&home), shards, buffers: Arc::clone(&self.buffers), clock, claims,
+            home: Arc::clone(&home), shards, buffers: Arc::clone(&self.buffers), clock, claims, family,
         };
         Ok(ShardRuntime { home, log, home_writer, factory })
     }
