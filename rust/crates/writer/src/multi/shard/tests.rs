@@ -1256,3 +1256,34 @@ async fn a_released_grant_lowers_the_next_mark_and_its_frame_is_refused_for_good
     let late = port.submit(batch(vec![ShardFrame::record(second, Record::Beacon)], Vec::new())).await.unwrap_err();
     assert!(is_stale(&late), "a frame at a released version is refused, so no reader that passed it is wrong");
 }
+
+/// SHARD-v2 §3: a follower or feed registers with home through the shard port, not through home's process: the
+/// registration holds home's backstop Mark while it lives, and is a lease that a renewal extends without an append.
+#[tokio::test]
+async fn a_registration_through_the_port_holds_the_backstop_mark_and_is_a_lease_that_renews() {
+    use crate::multi::shard::{ATTACH_TTL, HomeRegistration};
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    database.home.set_mark_backstop(std::time::Duration::from_millis(20));
+    let port = database.port(ShardId(1)).await;
+    let mut one = database.writer(ShardId(1), 1).await;
+    one.transact(&[delete(b"a", ONE)]).await.remove(0).unwrap();
+    assert!(database.home.unaccounted());
+
+    let registered = HomeRegistration::open(Arc::clone(&port)).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while database.home.unaccounted() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    }).await.expect("the backstop accounts for the grant while a registration through the port is live");
+    drop(registered);
+
+    let first = port.register(None).await.unwrap();
+    assert_eq!(first.ttl, ATTACH_TTL, "the registration is a lease of ATTACH_TTL");
+    assert_eq!(port.register(Some(first.id)).await.unwrap().id, first.id, "a renewal keeps the registration");
+    let appended = database.log.frames().len();
+    port.register(Some(first.id)).await.unwrap();
+    assert_eq!(database.log.frames().len(), appended, "renewing a registration appends nothing");
+    let unknown = port.register(Some(first.id + 1_000)).await.unwrap();
+    assert_ne!(unknown.id, first.id + 1_000, "home answers a new registration for one it does not hold");
+}

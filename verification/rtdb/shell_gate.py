@@ -2974,6 +2974,18 @@ class ShellTests(unittest.TestCase):
             ("a Mark owes a predicted participant until its copy lands, the coordinator excepted",
              "open.coordinator != shard && open.participants.contains(&shard) && !open.copied.contains(&shard))",
              "open.coordinator != shard && open.participants.contains(&shard))"),
+            ("a renewal keeps a registration home holds, and only an unknown id takes a new one",
+             "let renewed = held.filter(|id| state.marks.attached.contains_key(id));", "let renewed = None::<u64>;"),
+            ("every call that names a registration extends its lease by ATTACH_TTL and appends nothing",
+             "state.marks.attached.insert(id, Instant::now() + ATTACH_TTL);", "state.marks.attached.insert(id, Instant::now());"),
+            ("home registers a reader through the shard port with the lease of its marks ledger",
+             "Ok(home.register_lease(held))", "Ok(Registration { id: 0, ttl: std::time::Duration::MAX })"),
+            ("a shard's own-log port registers a reader with home",
+             "self.home().register(held).await }", "Ok(Registration { id: 0, ttl: std::time::Duration::MAX }) }"),
+            ("the unpublished gate passes a registration through to its port",
+             "self.port.register(held).await }", "Ok(Registration { id: 0, ttl: std::time::Duration::MAX }) }"),
+            ("a registration renews through its port every third of the lease home answered",
+             "let period = (first.ttl / 3).clamp(", "let period = (first.ttl * 3).clamp("),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

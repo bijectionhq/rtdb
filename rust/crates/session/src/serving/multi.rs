@@ -534,6 +534,9 @@ impl FeedPort<'_> {
             if let Some(reads) = self.0.handle.shard_reads().await? {
                 // Any shard's progress wakes the poll: home's applied position, or a shard writer applying a version.
                 let reads = &reads;
+                // SHARD-v2 §3: home writes its backstop Mark while this feed is registered; a feed that cannot reach home
+                // is no worse off than one unregistered, which still asks for a Mark on demand.
+                let _registered = reads.attach().await.ok();
                 let watch = async move { self.0.watch_applied().await.with_shards(reads.readers.values().cloned()) };
                 return request.poll_attachment(watch, || self.0.runtime_now(), cancellation, interrupted,
                     || async move { self.merged_changes(reads, request, &self.0.storage).await }).await;
@@ -556,6 +559,9 @@ impl FeedPort<'_> {
             let request = &request;
             if let Some(reads) = self.0.handle.shard_reads().await? {
                 let reads = &reads;
+                // SHARD-v2 §3: home writes its backstop Mark while this feed is registered; a feed that cannot reach home
+                // is no worse off than one unregistered, which still asks for a Mark on demand.
+                let _registered = reads.attach().await.ok();
                 let watch = async move { self.0.watch_applied().await.with_shards(reads.readers.values().cloned()) };
                 return request.poll_attachment(watch, || self.0.runtime_now(), cancellation, interrupted,
                     || async move { self.merged_changes(reads, request, storage).await }).await;

@@ -13,7 +13,9 @@
 //! **When it is written.** Home folds a Mark into its own batch, one at a time (a Mark in flight answers every trigger
 //! that falls inside it): on demand, when a reader or a feed asks ([`Home::mark_through`]); at lease extension
 //! ([`Home::renew_lease`]); and as a backstop every `mark_backstop` while a follower or feed registration is live and
-//! some grant is unaccounted for ([`Home::attach`]). Never while home is idle, and never at N = 1, where no Home runs.
+//! some grant is unaccounted for ([`Home::attach`]). A reader or a feed asks, and registers, through the shard port
+//! ([`ShardPort::mark`](super::super::ShardPort::mark), [`ShardPort::register`](super::super::ShardPort::register)), so
+//! both reach home wherever the port does; a registration is a lease that a renewal extends without an append. Never while home is idle, and never at N = 1, where no Home runs.
 //!
 //! A Mark is a control frame of home's own stream, which folds nothing and names no state, so a reader never counts it
 //! as home's frame when it asks whether home's copy of a transaction landed (`StreamRead::reached`): the Mark that lists
@@ -27,6 +29,7 @@ use rtdb_format::log_record::{Record, shard::{LastGrant, MarkGrant, ShardId, Sha
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
 use super::super::super::sequencer::{GlobalGate, GrantRequest, Seat};
+use super::super::port::Registration;
 use super::super::xacts::XactLedger;
 use super::{Bound, Home, HomeState, PendingGlobal, own::Lease};
 
@@ -309,18 +312,30 @@ impl Home {
         }
     }
 
-    /// Registers a follower or a feed (SHARD-v2 §3): while any registration is live and some grant is unaccounted
-    /// for, home writes a backstop Mark every `mark_backstop`. The registration expires after [`ATTACH_TTL`] unless
-    /// touched, and ends when the handle drops.
-    pub fn attach(self: &Arc<Self>) -> Attached {
+    /// Registers a follower or a feed with home (SHARD-v2 §3): while any registration is live and some grant is
+    /// unaccounted for, home writes a backstop Mark every `mark_backstop`. The registration is a lease of [`ATTACH_TTL`]:
+    /// `held`, the id of one this caller holds, is renewed by it, which costs a map entry and no append; with `None`, or
+    /// an id home does not hold (it expired, or home was reseated), a new registration is taken and its id answered.
+    /// This is what [`ShardPort::register`](super::super::ShardPort::register) answers in process and over the wire.
+    pub(super) fn register_lease(self: &Arc<Self>, held: Option<u64>) -> Registration {
         let id = {
             let mut state = self.lock();
-            state.marks.next_attached += 1;
-            let id = state.marks.next_attached;
+            let renewed = held.filter(|id| state.marks.attached.contains_key(id));
+            let id = renewed.unwrap_or_else(|| {
+                state.marks.next_attached += 1;
+                state.marks.next_attached
+            });
             state.marks.attached.insert(id, Instant::now() + ATTACH_TTL);
             id
         };
         self.start_backstop();
+        Registration { id, ttl: ATTACH_TTL }
+    }
+
+    /// Registers a follower or a feed that runs in home's process: the lease of [`Self::register_lease`], renewed by
+    /// [`Attached::touch`] and ended when the handle drops.
+    pub fn attach(self: &Arc<Self>) -> Attached {
+        let Registration { id, .. } = self.register_lease(None);
         Attached { home: Arc::downgrade(self), id }
     }
 

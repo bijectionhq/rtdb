@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use super::home::{admit_terms, coordinates};
 use super::home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog};
-use super::port::{Bound, CommittedFrame, FrameBatch, Forwarded, GrantAsk, Granted, Reopened, ShardPort, StreamRound, XactAsk, stale};
+use super::port::{Bound, CommittedFrame, FrameBatch, Forwarded, GrantAsk, Granted, Registration, Reopened, ShardPort, StreamRound, XactAsk, stale};
 use super::xacts::XactEnd;
 use super::{FailedOver, GIVER_INCOMPLETE, Home, Merged, ShardWriter, StreamTail, give_back, retire, successor_node};
 
@@ -310,6 +310,8 @@ impl ShardPort for OwnLogPort {
     fn witnessed_lower(&self) -> Timestamp { self.log().witnessed_lower() }
 
     async fn mark(&self, through: Version) -> Result<Version> { self.home().mark(through).await }
+
+    async fn register(&self, held: Option<u64>) -> Result<Registration> { self.home().register(held).await }
 
     /// Takes the shard's own database over, so nothing appended through the old seat lands after this, reads its
     /// stream's frames above `after` where they lie, and reports them to home with the versions it is granted again.

@@ -15,7 +15,7 @@ use rtdb_format::{log_record::shard::ShardId, schema::Schema};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_value::{error::Result, coord::{Lsn, Version}};
 
-use super::{Bound, FrameBatch, Forwarded, GrantAsk, Granted, Reopened, ShardPort, ShardWriter, StreamRound};
+use super::{Bound, FrameBatch, Forwarded, GrantAsk, Granted, Registration, Reopened, ShardPort, ShardWriter, StreamRound};
 
 /// Flushes one shard writer into its own catalog (SHARD-v1 §8 "Flush").
 #[async_trait::async_trait]
@@ -121,6 +121,8 @@ impl ShardPort for UnpublishedGate {
     fn witnessed_lower(&self) -> rtdb_value::timestamp::Timestamp { self.port.witnessed_lower() }
 
     async fn mark(&self, through: Version) -> Result<Version> { self.port.mark(through).await }
+
+    async fn register(&self, held: Option<u64>) -> Result<Registration> { self.port.register(held).await }
 
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.port.reopen(shard, epoch, home_epoch, after, owed).await

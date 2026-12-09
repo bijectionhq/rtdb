@@ -250,6 +250,54 @@
       "require": {
         "a Mark owes a predicted participant until its copy lands, the coordinator excepted": "open\\.coordinator\\s*!=\\s*shard\\s*&&\\s*open\\.participants\\.contains\\(&shard\\)\\s*&&\\s*!open\\.copied\\.contains\\(&shard\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/mark.rs"
+      ],
+      "require": {
+        "a renewal keeps a registration home holds, and only an unknown id takes a new one": "let\\s+renewed\\s*=\\s*held\\.filter\\(\\|id\\|\\s*state\\.marks\\.attached\\.contains_key\\(id\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/mark.rs"
+      ],
+      "require": {
+        "every call that names a registration extends its lease by ATTACH_TTL and appends nothing": "state\\.marks\\.attached\\.insert\\(id,\\s*Instant::now\\(\\)\\s*\\+\\s*ATTACH_TTL\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "home registers a reader through the shard port with the lease of its marks ledger": "Ok\\(home\\.register_lease\\(held\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/own_log.rs"
+      ],
+      "require": {
+        "a shard's own-log port registers a reader with home": "async\\s+fn\\s+register\\(&self,\\s*held:\\s*Option<u64>\\)\\s*->\\s*Result<Registration>\\s*\\{\\s*self\\.home\\(\\)\\.register\\(held\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/flush.rs"
+      ],
+      "require": {
+        "the unpublished gate passes a registration through to its port": "async\\s+fn\\s+register\\(&self,\\s*held:\\s*Option<u64>\\)\\s*->\\s*Result<Registration>\\s*\\{\\s*self\\.port\\.register\\(held\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/read.rs"
+      ],
+      "require": {
+        "a registration renews through its port every third of the lease home answered": "let\\s+period\\s*=\\s*\\(first\\.ttl\\s*/\\s*3\\)\\.clamp\\("
+      }
     }
   ]
 }

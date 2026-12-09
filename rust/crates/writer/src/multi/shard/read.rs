@@ -153,6 +153,39 @@ impl Drop for GrantRequested {
     }
 }
 
+/// A follower's or a feed's registration with home (SHARD-v2 §3), opened through a [`ShardPort`], so that it reaches
+/// a home on another pool node wherever the port does. While it lives, home writes the backstop Mark whenever some grant
+/// is unaccounted for, which a reader that sees only logs cannot otherwise advance past. It renews itself every third
+/// of the lease home answers (one small call that appends nothing); a renewal that fails is tried again at the next, and
+/// the lease lapsing at home is what ends it: when the handle drops, or the node cannot reach home, home stops writing.
+#[derive(Debug)]
+pub struct HomeRegistration {
+    renewing: tokio::task::JoinHandle<()>,
+}
+
+impl HomeRegistration {
+    /// Registers through `port` now, then renews in the background.
+    pub async fn open(port: Arc<dyn ShardPort>) -> Result<Self> {
+        let first = port.register(None).await?;
+        let period = (first.ttl / 3).clamp(Duration::from_millis(1), Duration::from_secs(3600));
+        let renewing = tokio::spawn(async move {
+            let mut held = first.id;
+            loop {
+                tokio::time::sleep(period).await;
+                match port.register(Some(held)).await {
+                    Ok(renewed) => held = renewed.id,
+                    Err(error) => tracing::debug!(%error, "A registration with home was not renewed"),
+                }
+            }
+        });
+        Ok(Self { renewing })
+    }
+}
+
+impl Drop for HomeRegistration {
+    fn drop(&mut self) { self.renewing.abort(); }
+}
+
 /// The read side of one shard writer: what a fresh read on its places needs, cheap to clone and usable while the
 /// writer runs a batch. It reads the writer's epoch from the writer's progress at each read, so a reader taken before
 /// the writer fenced its own stream reads under the fence's epoch, never under the fenced one (V9).
@@ -185,6 +218,10 @@ impl ShardReader {
     /// only logs waits for before it proves this shard complete through `through`. Returns the `w` of the newest durable
     /// Mark.
     pub async fn mark(&self, through: Version) -> Result<Version> { self.port.mark(through).await }
+
+    /// Registers a follower or a feed that reads through this reader with home (SHARD-v2 §3), through the port the
+    /// shard writer reaches home by, and keeps the registration alive until the handle drops.
+    pub async fn attach(&self) -> Result<HomeRegistration> { HomeRegistration::open(Arc::clone(&self.port)).await }
 
     /// Waits until the writer applies a version above `seen`: what wakes a change feed's long poll on this shard's
     /// progress (SHARD-v1 §4).
@@ -350,6 +387,14 @@ impl ShardReads {
     pub async fn mark(&self, through: Version) -> Result<Version> {
         let reader = self.readers.values().next().ok_or_else(|| not_running(ShardId::HOME))?;
         reader.mark(through).await
+    }
+
+    /// Registers the feed or follower reading through these readers with home (SHARD-v2 §3), through the port of a
+    /// writer running here: home writes its backstop Mark while the registration lives. Refused Busy
+    /// ([`SHARD_INCOMPLETE`]) where no writer runs here to reach home through.
+    pub async fn attach(&self) -> Result<HomeRegistration> {
+        let reader = self.readers.values().next().ok_or_else(|| not_running(ShardId::HOME))?;
+        reader.attach().await
     }
 
     /// A fresh read of `shards` ([`fresh_across`]): the version every one answers at, and the state each published once

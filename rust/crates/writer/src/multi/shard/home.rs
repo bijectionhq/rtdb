@@ -52,7 +52,7 @@ use super::super::sequencer::{GlobalGate, GrantRequest, Predecessor, Seat, Seque
 use super::gate::{Armed, Reach};
 use super::home_log::{HomeAppended, HomeLog, LoggedFrame};
 use super::port::{
-    Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, ShardFrame, ShardGrant, ShardPort, XactAsk,
+    Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Registration, Reopened, ShardFrame, ShardGrant, ShardPort, XactAsk,
     StreamRound, stale,
 };
 use super::xacts::{Owed, Predicted, XactEnd, XactLedger};
@@ -1818,6 +1818,11 @@ impl ShardPort for Home {
     async fn mark(&self, through: Version) -> Result<Version> {
         let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a reader asked for a Mark"))?;
         home.mark_through(through).await
+    }
+
+    async fn register(&self, held: Option<u64>) -> Result<Registration> {
+        let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a reader registered"))?;
+        Ok(home.register_lease(held))
     }
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> {

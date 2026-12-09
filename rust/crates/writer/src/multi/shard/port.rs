@@ -2,7 +2,7 @@
 //! committed frames. Its one implementation today is home in the same process ([`super::Home`]); the same calls can go
 //! over the network later.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, time::Duration};
 
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::ShardId};
@@ -266,6 +266,16 @@ pub struct Reopened {
     pub landed: Vec<CommittedFrame>,
 }
 
+/// A follower's or feed's registration with home (SHARD-v2 §3): while one is live and some grant is unaccounted for,
+/// home writes the backstop Mark. It is a lease: it expires `ttl` after the last call that named it, so a node that went
+/// away or cannot reach home any more stops costing home appends, and renewing it is one small call that appends nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Registration {
+    /// What a renewal names. A port or a home that does not hold it answers a new one.
+    pub id: u64,
+    pub ttl: Duration,
+}
+
 /// The calls a shard writer makes on home.
 #[async_trait::async_trait]
 pub trait ShardPort: Send + Sync {
@@ -304,6 +314,16 @@ pub trait ShardPort: Send + Sync {
     /// `through` is then accounted for in home's log, which a reader that sees only logs proves a shard complete from
     /// (V5'). Returns the `w` of the newest durable Mark. A port that writes no Mark answers at once.
     async fn mark(&self, through: Version) -> Result<Version> { Ok(through) }
+
+    /// Registers a follower or a feed with home, or renews its registration `held` (SHARD-v2 §3): the expiring
+    /// registration home's backstop Mark waits on. A reader that sees only logs on a node other than home's calls this
+    /// before it waits on a Mark, and again every third of the answered `ttl`; [`ShardPort::mark`] is its on-demand ask.
+    /// Neither appends by itself: home coalesces every ask into the one Mark of its round. A port that writes no Mark
+    /// holds no registration and answers one that never expires.
+    async fn register(&self, held: Option<u64>) -> Result<Registration> {
+        let _ = held;
+        Ok(Registration { id: 0, ttl: Duration::MAX })
+    }
 
     /// Reopens `shard`'s stream after a submission whose outcome its writer does not know, or whose versions home
     /// released (SHARD-v1 §3, V9), as today's writer re-reads the log after an `Unknown`: home fences `(shard, epoch)`
