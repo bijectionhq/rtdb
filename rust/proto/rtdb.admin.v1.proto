@@ -16,7 +16,11 @@ service Admin {
   // ErasureProof for 24 hours; after that, a deleted deployment is refused NOT_FOUND. Only a principal the host's
   // deployment administration grant admits may delete, even a deployment it created.
   rpc DeleteDeployment(DeleteDeploymentRequest) returns (ErasureProof);
-  // Root edits run at the cell control listener over HTTP/2 with a control-pool client certificate.
+  // Root reads and edits run at the cell control listener over HTTP/2 with a control-pool client certificate, which
+  // the cell's issuance function issues to a holder of the cell's control role: no stored secret authorizes them.
+  // Each edit names the next version of the pool's root set, so an operator reads it first and a concurrent edit is
+  // refused.
+  rpc ReadGrantRoots(ReadGrantRootsRequest) returns (GrantRootSet);
   rpc RegisterGrantRoot(RegisterGrantRootRequest) returns (GrantRootsEdited);
   rpc RemoveGrantRoot(RemoveGrantRootRequest) returns (GrantRootsEdited);
   rpc WidenGrantRoot(WidenGrantRootRequest) returns (GrantRootsEdited);
@@ -54,6 +58,27 @@ message ErasureProof {
   // The legal deadline by which the deployment's data is unreadable: the keepers' witnessed time the drop was admitted
   // plus the legal erasure bound of 30 days, as Dropped.unreadable_by_micros.
   sint64 unreadable_by_micros = 3;
+}
+
+message ReadGrantRootsRequest {
+  string pool = 1;
+}
+
+// A pool's published grant root set; version 0 with no roots when the pool has published none.
+message GrantRootSet {
+  string pool = 1;
+  uint64 version = 2;
+  // The pool signer, once activated, as root "pool-signer", then each registered root in root id order.
+  repeated GrantRoot roots = 3;
+}
+
+message GrantRoot {
+  string root_id = 1;
+  // The root set version that installed this root's current definition.
+  uint64 version = 2;
+  // UTF-8 JSON, as RegisterGrantRootRequest carries them.
+  bytes rule = 3;
+  bytes maximum_scope = 4;
 }
 
 message RegisterGrantRootRequest {

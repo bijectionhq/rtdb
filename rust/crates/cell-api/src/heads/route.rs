@@ -178,7 +178,7 @@ impl BoundHeads {
         let mut roots = Vec::with_capacity(held.roots().len() + usize::from(held.pool_signer().is_some()));
         if let Some(slot) = held.pool_signer() {
             roots.push(proto::GrantRoot {
-                root_id: "pool-signer".into(),
+                root_id: rtdb_native_api::grant_roots::POOL_SIGNER_ROOT.into(),
                 version: slot.version(),
                 rule: serde_json::to_vec(&slot.rule()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
                 maximum_scope: serde_json::to_vec(&slot.ceiling()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),

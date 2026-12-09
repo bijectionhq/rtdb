@@ -174,6 +174,12 @@ impl ControlPlane {
         (now, ReceiptKey { issued_at_millis: now, principal: "operator".into(), key: Uuid::new_v4().to_string() })
     }
 
+    /// `pool`'s published grant root set, [`rtdb_trust::capability::RootSet::genesis`] when it has published none.
+    pub async fn grant_root_set(&self, pool: &str) -> Result<rtdb_trust::capability::RootSet> {
+        let pool = peer::data_pool(pool)?;
+        Ok(self.grant_roots.current(&pool).await?.unwrap_or_else(rtdb_trust::capability::RootSet::genesis))
+    }
+
     pub async fn edit_grant_root(&self, pool: &str, version: u64, transition: rtdb_trust::capability::RootTransition) -> Result<()> {
         let pool = peer::data_pool(pool)?;
         self.grant_roots.apply(&pool, version, transition).await?;

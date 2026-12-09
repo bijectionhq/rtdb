@@ -2,14 +2,15 @@
 
 //! The RTDB cell processes (SPEC §6.1, SPEC r4 §3.3): `rtdb run --config FILE` runs the node, worker, ingress (the
 //! edge) or control process its configuration document names, plus the operator's requests: `admin` to the control
-//! process, and `move` and `drain` to one node, each sent over the peer protocol under a certificate of the cell's
-//! control pool (task role `rtdb.<cell>.control`).
+//! process, and `move` and `drain` to one node, each sent over the peer protocol, and `grant-root` to the control
+//! process over `rtdb.admin.v1`, all under a certificate of the cell's control pool (task role `rtdb.<cell>.control`).
 //!
 //! Every process but the edge holds one key for its life and presents its node certificate on every channel (P6); the
 //! edge splices bytes and holds no key. No process keeps durable state (R2).
 
 mod errors;
 mod arguments;
+mod grant_root;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -63,6 +64,13 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         }
         print!("{}", rtdb_deploy::iam::terraform_template());
         return Ok(());
+    }
+    if command == "grant-root" {
+        let Some(action) = arguments.get(1).filter(|action| grant_root::ACTIONS.contains(&action.as_str())) else {
+            return Err(usage(format!("grant-root takes one of {}", grant_root::ACTIONS.join(", "))));
+        };
+        let parsed = Arguments::parse(&format!("grant-root {action}"), &arguments[2..])?;
+        return grant_root::grant_root(action, &parsed, &rtdb_effects::system::effects()).await;
     }
     let arguments = Arguments::parse(&command, &arguments[1..])?;
     let effects = rtdb_effects::system::effects();

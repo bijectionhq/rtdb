@@ -36,6 +36,14 @@ Every link of a chain under it carries an access field (Read 1, Write 2, Shape 4
 `rtdb_trust::access::Access` narrows the leaf's rights per verb: Read keeps reads and feeds, Write keeps appends and handoff, Shape keeps feeds of the assigned interval, forks and splits, and Recover keeps lifecycle Create, Fork, Restore and Drop.
 A feed-key interval leaf admits a database request only when the named database's birth feed key lies inside it.
 
+## Grant-root administration
+
+A pool's roots live in its grant-root register, published only by `rtdb_trust::admin::TrustRootAdmin` (read, `RootSet::apply`, publish over the read tag).
+The operator reaches it at the cell control listener: `rtdb grant-root show | register | widen | remove` opens one HTTP/2 connection there (`Dialer::dial_operator_http2`, ALPN `h2`) under a control-pool certificate and calls `rtdb.admin.v1` `ReadGrantRoots`, `RegisterGrantRoot`, `WidenGrantRoot` or `RemoveGrantRoot` (`rtdb_cell_api::root_admin::OperatorRootAdmin`, `rtdb_adapter_api::RootAdminClient`).
+The control listener hands an `h2` connection to the root-admin service only for a certificate of its own cell's control pool, and each edit names the set's next version, so concurrent edits are refused rather than merged.
+Bootstrap needs no stored secret: the issuance function issues the control-pool certificate to whoever holds the cell's control role (`rtdb.<cell>.control`, or a `control_principals` entry in `aws/terraform/rtdb-cluster`), and that tenure is what registers a pool's first root.
+A pool's own signer enters the set only through `rtdb due-signing-key`, which stages and re-opens the key through its custody before activation; a rotation signed under a root's current rule arrives as the admin request `rotate_grant_root`.
+
 ## Chain admission
 
 pgwire and Flight SQL admit a chain under the node's trust roots whether or not `authn` has a rule for the connection, so a node whose `authn` names no account admits exactly the chains of its pool's registered roots.

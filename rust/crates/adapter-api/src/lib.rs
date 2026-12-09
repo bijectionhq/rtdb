@@ -7,4 +7,4 @@ pub use rtdb_wire::{admin, cell, data};
 
 pub mod client;
 
-pub use client::{AdminClient, CellClient, DataClient, admin_paths, cell_paths, data_paths};
+pub use client::{AdminClient, CellClient, DataClient, RootAdminClient, admin_paths, cell_paths, data_paths};

@@ -66,6 +66,9 @@ No client certificate, key or password is stored anywhere.
 Clients trust the cell CA (`multi_identity.ca_certificate`), or the regional root when the CA is `SUBORDINATE`, and name pool `p` as `p.<hostname>`; one wildcard record, `*.<hostname>`, points every such name at the edge.
 No account authenticates on a node (`authn` has no users and no rules): a client's authority is a capability chain from one of its pool's registered roots, carried in each protocol's chain slot and admitted against the key its TLS connection proved (possession-only client authentication).
 A deployment that wants accounts supplies them in `node_configuration_secret`.
+An operator registers a client issuer (an application gateway's key, a managed issuer or a threshold of keys) as a root of a pool once the cell runs, under the `control` role and no stored secret: assume `rtdb.<cell>.control` (an ECS task or a principal in `multi.control_principals`), then run `rtdb grant-root show` to read the pool's root set version and `rtdb grant-root register --version <next> --root <id> --rule <file> --ceiling <file>` with `--identity-url` and `--trust` set to the issuance function's URL and `multi_identity.ca_certificate`, and `--control` to the control process's peer address.
+`rtdb grant-root widen` raises a root's ceiling and `rtdb grant-root remove` retires it; each names the set's next version, so concurrent edits are refused.
+The module registers no root itself: a root can only be registered once the cell's control process runs, and Terraform holds no channel to it.
 Flight clients reuse one HTTP/2 connection per pool and name the database and serving scope on each exchange.
 If a node refuses the ClientHello, the edge tries the next pool candidate.
 pgwire clients connect with direct TLS (`sslnegotiation=direct`, libpq 17 or later); a client that opens with an `SSLRequest` is refused.
@@ -188,7 +191,7 @@ Nodes now serve through the Logkeeper adapter: `multi.logkeeper.zones` names the
 
 `multi.client_tls` and the root password are gone, and `multi.ingress.dns` is required: nodes present their own identity under `<pool>.<hostname>`, and the record becomes `*.<hostname>`.
 Multi mode refuses `root_password_secret`.
-Clients must trust the cell CA instead of the old client certificate's issuer and present a capability chain instead of the root password; register their issuer as a root of each pool before applying.
+Clients must trust the cell CA instead of the old client certificate's issuer and present a capability chain instead of the root password; once the cell runs, register their issuer as a root of each pool with `rtdb grant-root register`, and cut clients over to chains from it.
 Delete the old client certificate, key and password secrets afterwards.
 
 === Applying over a cell with a keeper roster

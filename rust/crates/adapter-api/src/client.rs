@@ -68,6 +68,7 @@ pub mod admin_paths {
     pub const SERVICE: &str = "rtdb.admin.v1.Admin";
     pub const CREATE_DEPLOYMENT: &str = "/rtdb.admin.v1.Admin/CreateDeployment";
     pub const DELETE_DEPLOYMENT: &str = "/rtdb.admin.v1.Admin/DeleteDeployment";
+    pub const READ_GRANT_ROOTS: &str = "/rtdb.admin.v1.Admin/ReadGrantRoots";
     pub const REGISTER_GRANT_ROOT: &str = "/rtdb.admin.v1.Admin/RegisterGrantRoot";
     pub const REMOVE_GRANT_ROOT: &str = "/rtdb.admin.v1.Admin/RemoveGrantRoot";
     pub const WIDEN_GRANT_ROOT: &str = "/rtdb.admin.v1.Admin/WidenGrantRoot";
@@ -223,8 +224,8 @@ where
 }
 
 client!(
-    /// The client of `rtdb.admin.v1.Admin`'s deployment administration. The grant-root edits the package also
-    /// declares are served only on the cell control listener.
+    /// The client of `rtdb.admin.v1.Admin`'s deployment administration, on a pool's listener. The grant-root reads
+    /// and edits the package also declares are [`RootAdminClient`]'s.
     AdminClient
 );
 
@@ -237,6 +238,26 @@ where
 {
     unary!(create_deployment, admin_paths::CREATE_DEPLOYMENT, admin::CreateDeploymentRequest, admin::Deployment);
     unary!(delete_deployment, admin_paths::DELETE_DEPLOYMENT, admin::DeleteDeploymentRequest, admin::ErasureProof);
+}
+
+client!(
+    /// The client of `rtdb.admin.v1.Admin`'s grant-root administration, served only on the cell control listener to
+    /// a connection that presents a certificate of the cell's control pool: how an operator registers, widens and
+    /// removes the roots whose chains a pool admits (Pass M §3.2 `TrustRootAdmin`).
+    RootAdminClient
+);
+
+impl<T> RootAdminClient<T>
+where
+    T: GrpcService<tonic::body::Body>,
+    T::Error: Into<StdError>,
+    T::ResponseBody: Body<Data = Bytes> + Send + 'static,
+    <T::ResponseBody as Body>::Error: Into<StdError> + Send,
+{
+    unary!(read_grant_roots, admin_paths::READ_GRANT_ROOTS, admin::ReadGrantRootsRequest, admin::GrantRootSet);
+    unary!(register_grant_root, admin_paths::REGISTER_GRANT_ROOT, admin::RegisterGrantRootRequest, admin::GrantRootsEdited);
+    unary!(widen_grant_root, admin_paths::WIDEN_GRANT_ROOT, admin::WidenGrantRootRequest, admin::GrantRootsEdited);
+    unary!(remove_grant_root, admin_paths::REMOVE_GRANT_ROOT, admin::RemoveGrantRootRequest, admin::GrantRootsEdited);
 }
 
 #[cfg(test)]
@@ -333,6 +354,20 @@ mod tests {
         assert_eq!(*paths.lock().unwrap(), [admin_paths::CREATE_DEPLOYMENT, admin_paths::DELETE_DEPLOYMENT]);
     }
 
+    #[tokio::test]
+    async fn every_grant_root_rpc_travels_on_its_own_path() {
+        let (paths, service) = recording();
+        let mut client = RootAdminClient::new(service);
+        client.read_grant_roots(admin::ReadGrantRootsRequest::default()).await.unwrap_err();
+        client.register_grant_root(admin::RegisterGrantRootRequest::default()).await.unwrap_err();
+        client.widen_grant_root(admin::WidenGrantRootRequest::default()).await.unwrap_err();
+        client.remove_grant_root(admin::RemoveGrantRootRequest::default()).await.unwrap_err();
+        assert_eq!(*paths.lock().unwrap(), [
+            admin_paths::READ_GRANT_ROOTS, admin_paths::REGISTER_GRANT_ROOT, admin_paths::WIDEN_GRANT_ROOT,
+            admin_paths::REMOVE_GRANT_ROOT,
+        ]);
+    }
+
     #[test]
     fn each_path_names_its_service() {
         for path in [data_paths::READ, data_paths::SUBMIT, data_paths::CAPABILITIES] {
@@ -342,8 +377,8 @@ mod tests {
             assert!(path.starts_with(&format!("/{}/", cell_paths::SERVICE)));
         }
         for path in [
-            admin_paths::CREATE_DEPLOYMENT, admin_paths::DELETE_DEPLOYMENT, admin_paths::REGISTER_GRANT_ROOT,
-            admin_paths::REMOVE_GRANT_ROOT, admin_paths::WIDEN_GRANT_ROOT,
+            admin_paths::CREATE_DEPLOYMENT, admin_paths::DELETE_DEPLOYMENT, admin_paths::READ_GRANT_ROOTS,
+            admin_paths::REGISTER_GRANT_ROOT, admin_paths::REMOVE_GRANT_ROOT, admin_paths::WIDEN_GRANT_ROOT,
         ] {
             assert!(path.starts_with(&format!("/{}/", admin_paths::SERVICE)));
         }

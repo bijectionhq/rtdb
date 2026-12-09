@@ -252,6 +252,17 @@ rule NodePresentsItsOwnIdentityToClients {
         node.client_listener.presents = node.identity.current_certificate
 }
 
+rule GrantRootEditsRunUnderControlTenure {
+    -- A pool's grant roots are read, registered, widened and removed only at the cell control listener over `rtdb.admin.v1`, by a connection whose certificate names the cell's control pool.
+    -- The issuance function issues that certificate to whoever holds the cell's control role at the time, so authority over a pool's roots, its first root included, is that live tenure: no stored secret, password or bootstrap token grants it.
+    -- Each edit names the root set's next version; the control process reads the set, applies the one transition, and publishes the successor only over the version it read, so a concurrent edit is refused and never merged.
+    when: GrantRootEditRequested(operator, pool, version, transition)
+    requires: operator.certificate.pool == "control" and operator.certificate.cell == pool.cell and version == pool.roots.version + 1
+
+    ensures:
+        pool.roots = pool.roots.apply(transition)
+}
+
 rule ChainNeedsNoLoginRule {
     -- A capability chain is authority, not a login: on pgwire (`rtdb.capability_chain`) and Flight SQL (`x-rtdb-capability-chain`) it is admitted under the node's trust roots against the key the connection proved, whether or not `authn` has a rule matching the connection.
     -- With no matching rule, or a rule that only names an account, the principal is key-only; a matched rule whose method proves an account makes that account the chain's bearer, and a matched rule whose method fails refuses the connection.

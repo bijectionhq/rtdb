@@ -3,7 +3,7 @@
 //! ([`rtdb_session::admission::grpc`]). Its client is [`rtdb_adapter_api::AdminClient`].
 //!
 //! Each call is authorized by the host's deployment administration grant ([`DeploymentAdminAuthority`]) before it
-//! reaches the cell. The grant-root edits the package also declares run only on the cell control listener
+//! reaches the cell. The grant-root reads and edits the package also declares run only on the cell control listener
 //! ([`crate::root_admin`]), so this listener answers them `UNIMPLEMENTED`.
 
 use std::{
@@ -104,11 +104,13 @@ impl AdmittedRoutes for AdminService {
     }
 }
 
-/// The answer to a path this listener does not serve: the grant-root edits run on the cell control listener.
+/// The answer to a path this listener does not serve: the grant-root reads and edits run on the cell control listener.
 fn unimplemented(path: &str) -> http::Response<Body> {
     let message = match path {
-        admin_paths::REGISTER_GRANT_ROOT | admin_paths::REMOVE_GRANT_ROOT | admin_paths::WIDEN_GRANT_ROOT =>
-            "Grant-root edits are served on the cell control listener",
+        admin_paths::READ_GRANT_ROOTS
+        | admin_paths::REGISTER_GRANT_ROOT
+        | admin_paths::REMOVE_GRANT_ROOT
+        | admin_paths::WIDEN_GRANT_ROOT => "Grant-root reads and edits are served on the cell control listener",
         _ => "Unknown rtdb.admin.v1.Admin method",
     };
     unsupported_status("admin.method", message).into_http()
@@ -168,7 +170,10 @@ mod tests {
     fn only_the_deployment_rpcs_are_admitted_on_the_pool_listener() {
         assert_eq!(AdminService::route(admin_paths::CREATE_DEPLOYMENT), Some(Route::Ordinary));
         assert_eq!(AdminService::route(admin_paths::DELETE_DEPLOYMENT), Some(Route::Ordinary));
-        for path in [admin_paths::REGISTER_GRANT_ROOT, admin_paths::REMOVE_GRANT_ROOT, admin_paths::WIDEN_GRANT_ROOT] {
+        for path in [
+            admin_paths::READ_GRANT_ROOTS, admin_paths::REGISTER_GRANT_ROOT, admin_paths::REMOVE_GRANT_ROOT,
+            admin_paths::WIDEN_GRANT_ROOT,
+        ] {
             assert_eq!(AdminService::route(path), None, "{path}");
             let answer = unimplemented(path);
             assert_eq!(answer.headers()["grpc-status"], (tonic::Code::Unimplemented as i32).to_string().as_str());

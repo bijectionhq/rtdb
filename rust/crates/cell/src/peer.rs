@@ -213,6 +213,32 @@ impl Dialer {
         }).await.map_err(|_| unreachable(addr))?
     }
 
+    /// An HTTP/2 channel to the control process at `addr`, for the operator's `rtdb.admin.v1` grant-root
+    /// administration: offered ALPN `h2`, which the control listener accepts only from a certificate of its own cell's
+    /// control pool. Refused unless this dialer holds a control-pool identity and the peer is the cell's control
+    /// process and agreed to `h2`.
+    pub async fn dial_operator_http2(&self, addr: &str) -> Result<PeerStream> {
+        if !self.identity.scope().is_control() {
+            return Err(unauthenticated());
+        }
+        let mut config = self.identity.client_config(PeerPolicy::Cell(self.identity.scope().cell))?;
+        Arc::make_mut(&mut config).alpn_protocols = vec![b"h2".to_vec()];
+        let connector = TlsConnector::from(config);
+        tokio::time::timeout(self.timeout, async {
+            let tcp = TcpStream::connect(addr).await.map_err(io)?;
+            let _ = tcp.set_nodelay(true);
+            let name = ServerName::try_from(PEER_SERVER_NAME).expect("a valid server name");
+            let stream = connector.connect(name, tcp).await.map_err(io)?;
+            let chain = stream.get_ref().1.peer_certificates().ok_or_else(unauthenticated)?.to_vec();
+            let now = self.wall.now().to_system_time().unwrap_or(std::time::UNIX_EPOCH);
+            let peer = self.identity.peer(&chain, now, Usage::Server)?;
+            if !admits_operator_http2(&peer.scope, &self.identity.scope()) || stream.get_ref().1.alpn_protocol() != Some(b"h2") {
+                return Err(unauthenticated());
+            }
+            Ok(stream)
+        }).await.map_err(|_| unreachable(addr))?
+    }
+
     /// Sends one typed per-protocol request over the shared framed channel (`peer_protocol`).
     pub async fn request_protocol<P: crate::peer_protocol::PeerProtocol>(
         &self, addr: &str, request: &P::Request,

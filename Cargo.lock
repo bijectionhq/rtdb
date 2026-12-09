@@ -4274,6 +4274,7 @@ dependencies = [
  "bytes",
  "futures",
  "http 1.5.0",
+ "hyper-util",
  "keyhome",
  "logkeeper",
  "logkeeper-contract",
@@ -4323,8 +4324,10 @@ dependencies = [
 name = "rtdb-cli"
 version = "0.1.0"
 dependencies = [
+ "rtdb-adapter-api",
  "rtdb-budget",
  "rtdb-cell",
+ "rtdb-cell-api",
  "rtdb-deploy",
  "rtdb-effects",
  "rtdb-host",

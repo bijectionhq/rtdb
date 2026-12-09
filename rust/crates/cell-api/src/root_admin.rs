@@ -1,7 +1,8 @@
 //! Tonic gRPC root-admin transport on admitted mTLS control connections.
 //!
-//! Serves `rtdb.admin.v1` grant-root mutations (`RegisterGrantRoot`, `WidenGrantRoot`,
-//! `RemoveGrantRoot`) over native tonic HTTP/2 without `arrow-flight`.
+//! Serves `rtdb.admin.v1` grant-root administration (`ReadGrantRoots`, `RegisterGrantRoot`, `WidenGrantRoot`,
+//! `RemoveGrantRoot`) over native tonic HTTP/2 without `arrow-flight`, and opens the operator's channel to it
+//! ([`operator_client`]) under a certificate of the cell's control pool.
 
 use std::{
     convert::Infallible,
@@ -53,6 +54,23 @@ impl Service<http::Request<Body>> for RootAdminService {
     fn call(&mut self, req: http::Request<Body>) -> Self::Future {
         let backend = Arc::clone(&self.0);
         match req.uri().path() {
+            admin_paths::READ_GRANT_ROOTS => {
+                struct Method(Arc<dyn GrantRootAdmin>);
+                impl UnaryService<proto::ReadGrantRootsRequest> for Method {
+                    type Response = proto::GrantRootSet;
+                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
+                    fn call(&mut self, request: Request<proto::ReadGrantRootsRequest>) -> Self::Future {
+                        let backend = Arc::clone(&self.0);
+                        Box::pin(async move {
+                            Ok(Response::new(grant_roots::read(backend.as_ref(), request.into_inner()).await?))
+                        })
+                    }
+                }
+                Box::pin(async move {
+                    let mut grpc = Grpc::new(ProstCodec::default());
+                    Ok(grpc.unary(Method(backend), req).await)
+                })
+            }
             admin_paths::REGISTER_GRANT_ROOT => {
                 struct Method(Arc<dyn GrantRootAdmin>);
                 impl UnaryService<proto::RegisterGrantRootRequest> for Method {
@@ -154,6 +172,69 @@ impl AsyncWrite for OperatorConnection {
     }
 }
 
+/// The operator's grant-root administration of one cell (Pass M §3.2 `TrustRootAdmin`, reached over `rtdb.admin.v1`):
+/// one HTTP/2 connection to the control process, over the TLS channel a [`rtdb_cell::peer::Dialer`] opens under its
+/// control-pool certificate (`Dialer::dial_operator_http2`). The control listener hands that connection to
+/// [`serve_root_admin`] only for a certificate of its own cell's control pool. Refusals come back as the control
+/// process's typed anomalies.
+pub struct OperatorRootAdmin {
+    client: rtdb_adapter_api::RootAdminClient<tonic::transport::Channel>,
+}
+
+impl OperatorRootAdmin {
+    pub async fn connect(dialer: &rtdb_cell::peer::Dialer, control: &str) -> rtdb_value::error::Result<Self> {
+        let stream = std::sync::Mutex::new(Some(dialer.dial_operator_http2(control).await?));
+        let connector = tower::service_fn(move |_: http::Uri| {
+            let stream = stream.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
+            async move {
+                stream
+                    .map(hyper_util::rt::TokioIo::new)
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "The operator channel opens one connection"))
+            }
+        });
+        let channel = tonic::transport::Endpoint::from_static("http://control.rtdb")
+            .connect_with_connector(connector)
+            .await
+            .map_err(|error| rtdb_value::error::Anomaly::from_code(crate::errors::ROOT_ADMIN, error.to_string()))?;
+        Ok(Self { client: rtdb_adapter_api::RootAdminClient::new(channel) })
+    }
+
+    /// `pool`'s published root set: its version is the one the next edit names plus one.
+    pub async fn read(&mut self, pool: &str) -> rtdb_value::error::Result<proto::GrantRootSet> {
+        let request = proto::ReadGrantRootsRequest { pool: pool.to_owned() };
+        self.client.read_grant_roots(request).await.map(Response::into_inner).map_err(refusal)
+    }
+
+    /// Registers `root_id` under `rule` (JSON) with the ceiling `maximum_scope` (JSON) as `pool`'s root set `version`.
+    pub async fn register(
+        &mut self, pool: &str, version: u64, root_id: &str, rule: Vec<u8>, maximum_scope: Vec<u8>,
+    ) -> rtdb_value::error::Result<proto::GrantRootsEdited> {
+        let request = proto::RegisterGrantRootRequest {
+            pool: pool.to_owned(), version, root_id: root_id.to_owned(), rule, maximum_scope,
+        };
+        self.client.register_grant_root(request).await.map(Response::into_inner).map_err(refusal)
+    }
+
+    /// Widens `root_id`'s ceiling to `maximum_scope` (JSON), strictly wider, as `pool`'s root set `version`.
+    pub async fn widen(
+        &mut self, pool: &str, version: u64, root_id: &str, maximum_scope: Vec<u8>,
+    ) -> rtdb_value::error::Result<proto::GrantRootsEdited> {
+        let request = proto::WidenGrantRootRequest { pool: pool.to_owned(), version, root_id: root_id.to_owned(), maximum_scope };
+        self.client.widen_grant_root(request).await.map(Response::into_inner).map_err(refusal)
+    }
+
+    /// Removes `root_id` as `pool`'s root set `version`: every chain from it stops admitting once nodes observe it.
+    pub async fn remove(&mut self, pool: &str, version: u64, root_id: &str) -> rtdb_value::error::Result<proto::GrantRootsEdited> {
+        let request = proto::RemoveGrantRootRequest { pool: pool.to_owned(), version, root_id: root_id.to_owned() };
+        self.client.remove_grant_root(request).await.map(Response::into_inner).map_err(refusal)
+    }
+}
+
+fn refusal(status: Status) -> rtdb_value::error::Anomaly {
+    rtdb_native_api::error::decode_status_anomaly(&status)
+        .unwrap_or_else(|| rtdb_value::error::Anomaly::from_code(crate::errors::ROOT_ADMIN, status.message().to_owned()))
+}
+
 /// Serves grant-root admin RPCs on the connections admitted by the control listener's mTLS boundary.
 pub async fn serve_root_admin(
     backend: Arc<dyn GrantRootAdmin>,
@@ -187,6 +268,11 @@ mod tests {
 
     #[tonic::async_trait]
     impl GrantRootAdmin for Grants {
+        async fn current(&self, pool: &str) -> rtdb_value::error::Result<RootSet> {
+            assert_eq!(pool, "pool");
+            Ok(self.0.lock().unwrap().clone())
+        }
+
         async fn edit(&self, pool: &str, version: u64, transition: RootTransition) -> rtdb_value::error::Result<()> {
             assert_eq!(pool, "pool");
             let mut roots = self.0.lock().unwrap();
@@ -242,6 +328,20 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(reg.into_inner(), proto::GrantRootsEdited { pool: pool.clone(), version: 1 });
+
+        client.ready().await.unwrap();
+        let read: Response<proto::GrantRootSet> = client
+            .unary(
+                Request::new(proto::ReadGrantRootsRequest { pool: pool.clone() }),
+                http::uri::PathAndQuery::from_static(admin_paths::READ_GRANT_ROOTS),
+                ProstCodec::default(),
+            )
+            .await
+            .unwrap();
+        let read = read.into_inner();
+        assert_eq!((read.pool.as_str(), read.version), ("pool", 1));
+        assert_eq!(read.roots.iter().map(|root| root.root_id.as_str()).collect::<Vec<_>>(), [root_id.as_str()]);
+        assert_eq!(serde_json::from_slice::<RootCeiling>(&read.roots[0].maximum_scope).unwrap(), narrow);
 
         client.ready().await.unwrap();
         let widen: Response<proto::GrantRootsEdited> = client
