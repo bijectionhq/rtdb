@@ -15,6 +15,7 @@ pub mod program;
 pub mod regex_cache;
 pub mod run;
 pub mod selection;
+pub mod errors;
 
 pub use fold::fold_unconditional_immutable;
 pub use parameters::{ParameterValues, Parameters};

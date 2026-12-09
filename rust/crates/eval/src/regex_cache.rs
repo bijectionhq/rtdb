@@ -19,10 +19,7 @@ pub fn compile_like_pattern(
     while let Some(ch) = chars.next() {
         if escape == Some(ch) {
             let escaped = chars.next().ok_or_else(|| {
-                Anomaly::incorrect(
-                    "rtdb.lang/invalid-escape-sequence",
-                    "LIKE pattern ends with a dangling escape character",
-                )
+                Anomaly::from_code(crate::errors::INVALID_ESCAPE_SEQUENCE, "LIKE pattern ends with a dangling escape character")
             })?;
             out.push_str(&regex::escape(&escaped.to_string()));
         } else {
@@ -39,10 +36,7 @@ pub fn compile_like_pattern(
         .size_limit(REGEX_SIZE_LIMIT)
         .build()
         .map_err(|err| {
-            Anomaly::incorrect(
-                "rtdb.lang/invalid-regex",
-                format!("Invalid LIKE pattern: {err}"),
-            )
+            Anomaly::from_code(crate::errors::INVALID_REGEX, format!("Invalid LIKE pattern: {err}"))
         })
 }
 
@@ -53,9 +47,6 @@ pub fn compile_regex(pattern: &str, case_insensitive: bool) -> Result<Regex> {
         .size_limit(REGEX_SIZE_LIMIT)
         .build()
         .map_err(|err| {
-            Anomaly::incorrect(
-                "rtdb.lang/invalid-regex",
-                format!("Invalid regular expression: {err}"),
-            )
+            Anomaly::from_code(crate::errors::INVALID_REGEX, format!("Invalid regular expression: {err}"))
         })
 }

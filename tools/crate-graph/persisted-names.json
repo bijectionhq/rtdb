@@ -543,7 +543,6 @@
    "rtdb.format/shard-record-unsupported",
    "rtdb.format/temporal-text",
    "rtdb.format/term-sequence-overflow",
-   "rtdb.format/transit-value-depth",
    "rtdb.format/unparseable-arrow-file",
    "rtdb.format/unresolvable-object-name",
    "rtdb.health/connection-task",
@@ -976,6 +975,9 @@
    "rtdb.query/decimal-sum-input",
    "rtdb.query/empty-effect-dispatch",
    "rtdb.query/expected-number",
+   "rtdb.query/explain-literal",
+   "rtdb.query/explain-region",
+   "rtdb.query/explain-size",
    "rtdb.query/expression-size",
    "rtdb.query/fixed-list-layout",
    "rtdb.query/fixed-list-span",
@@ -993,10 +995,13 @@
    "rtdb.query/missing-monotonic",
    "rtdb.query/no-partition",
    "rtdb.query/ordinality-overflow",
+   "rtdb.query/parameter-size",
+   "rtdb.query/parameter-width",
    "rtdb.query/partition-table-oid",
    "rtdb.query/percentile-rank",
    "rtdb.query/point-page-rows",
    "rtdb.query/row-size",
+   "rtdb.query/runtime-schema-size",
    "rtdb.query/shared-plan-size",
    "rtdb.query/small-integer-sum",
    "rtdb.query/sort-size",
@@ -9806,6 +9811,12 @@
     "error.code rtdb.session/invalid-timeout"
    ],
    "reason": "nx-settings: rtdb.session/invalid-clock and invalid-timeout fold into rtdb.session/invalid-setting with the typed SessionSettings (Pass N SessionSettings row)"
+  },
+  {
+   "names": [
+    "error.code rtdb.format/transit-value-depth"
+   ],
+   "reason": "an-g3: rtdb-plan and rtdb-eval declare their codes; codes their helpers built with format! are now literal declarations (pass N 3.2)"
   }
  ]
 }

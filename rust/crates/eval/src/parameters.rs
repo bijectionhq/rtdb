@@ -100,10 +100,7 @@ impl ParameterValues for BoundParameters {
         self.get(index.as_usize())?
             .cloned()
             .ok_or_else(|| {
-                Anomaly::incorrect(
-                    "rtdb.plan/missing-parameter",
-                    format!("Parameter ${} is not bound", index.as_usize() + 1),
-                )
+                Anomaly::from_code(rtdb_plan::errors::MISSING_PARAMETER, format!("Parameter ${} is not bound", index.as_usize() + 1))
             })
     }
 }
@@ -113,10 +110,7 @@ impl ParameterValues for [Value] {
         self.get(index.as_usize())
             .cloned()
             .ok_or_else(|| {
-                Anomaly::incorrect(
-                    "rtdb.plan/missing-parameter",
-                    format!("Parameter ${} is not bound", index.as_usize() + 1),
-                )
+                Anomaly::from_code(rtdb_plan::errors::MISSING_PARAMETER, format!("Parameter ${} is not bound", index.as_usize() + 1))
             })
     }
 }
@@ -502,7 +496,7 @@ impl BoundParameters {
     ) -> Result<Self> {
         if values.len() != types.len() {
             return Err(invalid(
-                "parameter-width",
+                crate::errors::PARAMETER_WIDTH,
                 "Parameter values and declared types have different widths",
             ));
         }
@@ -522,7 +516,7 @@ impl BoundParameters {
     ) -> Result<Self> {
         if batch.as_record_batch().num_columns() != types.len() || row >= batch.as_record_batch().num_rows() {
             return Err(invalid(
-                "parameter-width",
+                crate::errors::PARAMETER_WIDTH,
                 "The Arrow parameter position and declared types must match the batch",
             ));
         }
@@ -659,12 +653,12 @@ fn overlay_bytes(values: &Vec<(usize, OverlayValue)>, fixed: usize) -> Result<us
     )
 }
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
+    Anomaly::from_code(code, message.to_string())
 }
 
 fn size_error() -> Anomaly {
-    invalid("parameter-size", "Parameter metadata exceeds addressable memory")
+    invalid(crate::errors::PARAMETER_SIZE, "Parameter metadata exceeds addressable memory")
 }
 
 #[cfg(test)]

@@ -62,19 +62,19 @@ impl EvalInput<'_> {
         match self {
             Self::Batch(batch) => {
                 let col = batch.columns.get(col_idx).ok_or_else(|| {
-                    Anomaly::fault("rtdb.eval/column-index", "Column index out of batch bounds")
+                    Anomaly::from_code(crate::errors::COLUMN_INDEX, "Column index out of batch bounds")
                 })?;
                 read_column_row(col, row)
             }
             Self::Row(ExpressionRow::Values(values)) => {
                 values.get(col_idx).cloned().ok_or_else(|| {
-                    Anomaly::fault("rtdb.eval/column-index", "Column index out of row bounds")
+                    Anomaly::from_code(crate::errors::COLUMN_INDEX, "Column index out of row bounds")
                 })
             }
             Self::Row(ExpressionRow::Borrowed(input)) => input
                 .value(col_idx, Some(ctx.allocation))?
                 .ok_or_else(|| {
-                    Anomaly::fault("rtdb.eval/column-index", "Column index out of row bounds")
+                    Anomaly::from_code(crate::errors::COLUMN_INDEX, "Column index out of row bounds")
                 }),
         }
     }
@@ -156,10 +156,7 @@ impl<'a> ProgramRun<'a> {
                 Value::Bool(b) => out.push(Some(b)),
                 Value::Null | Value::Undefined => out.push(None),
                 _ => {
-                    return Err(Anomaly::incorrect(
-                        "rtdb.lang/function-type-mismatch",
-                        "Predicate must evaluate to a boolean",
-                    ));
+                    return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "Predicate must evaluate to a boolean"));
                 }
             }
         }
@@ -319,10 +316,7 @@ impl<'a> ProgramRun<'a> {
                     .parameters
                     .correlated_value(*depth, *id)?
                     .ok_or_else(|| {
-                        Anomaly::fault(
-                            "rtdb.eval/missing-correlated-column",
-                            "Correlated row is unavailable",
-                        )
+                        Anomaly::from_code(crate::errors::MISSING_CORRELATED_COLUMN, "Correlated row is unavailable")
                     })?;
                 Ok(vec![value; mask.len()])
             }
@@ -396,10 +390,7 @@ impl<'a> ProgramRun<'a> {
                         continue;
                     }
                     let Some(idx) = integer(idx_val) else {
-                        return Err(Anomaly::incorrect(
-                            "rtdb.lang/function-type-mismatch",
-                            "Subscript index must be an integer",
-                        ));
+                        return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "Subscript index must be an integer"));
                     };
                     // SQL array subscripts are 1-based; out-of-range returns NULL.
                     if idx < 1 {
@@ -487,10 +478,7 @@ impl<'a> ProgramRun<'a> {
                                     out.push(Value::Bool(if *negated { !matched } else { matched }));
                                 }
                                 _ => {
-                                    return Err(Anomaly::incorrect(
-                                        "rtdb.lang/function-type-mismatch",
-                                        "LIKE requires text operand",
-                                    ));
+                                    return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "LIKE requires text operand"));
                                 }
                             }
                         }
@@ -503,10 +491,7 @@ impl<'a> ProgramRun<'a> {
                                 continue;
                             }
                             let (Value::Utf8(text), Value::Utf8(pat)) = (v, p) else {
-                                return Err(Anomaly::incorrect(
-                                    "rtdb.lang/function-type-mismatch",
-                                    "LIKE requires text operands",
-                                ));
+                                return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "LIKE requires text operands"));
                             };
                             let re = compile_like_pattern(pat, *escape, *case_insensitive)?;
                             let matched = re.is_match(text);
@@ -717,10 +702,7 @@ impl<'a> ProgramRun<'a> {
                         Value::Bool(false) => results[pos] = Value::Bool(false),
                         Value::Bool(true) | Value::Null | Value::Undefined => need_right.push(pos),
                         _ => {
-                            return Err(Anomaly::incorrect(
-                                "rtdb.lang/function-type-mismatch",
-                                "AND requires boolean operands",
-                            ));
+                            return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "AND requires boolean operands"));
                         }
                     }
                 }
@@ -733,10 +715,7 @@ impl<'a> ProgramRun<'a> {
                             (Value::Bool(true), Value::Bool(true)) => Value::Bool(true),
                             (_, Value::Bool(true) | Value::Null | Value::Undefined) => Value::Null,
                             _ => {
-                                return Err(Anomaly::incorrect(
-                                    "rtdb.lang/function-type-mismatch",
-                                    "AND requires boolean operands",
-                                ));
+                                return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "AND requires boolean operands"));
                             }
                         };
                     }
@@ -753,10 +732,7 @@ impl<'a> ProgramRun<'a> {
                         Value::Bool(true) => results[pos] = Value::Bool(true),
                         Value::Bool(false) | Value::Null | Value::Undefined => need_right.push(pos),
                         _ => {
-                            return Err(Anomaly::incorrect(
-                                "rtdb.lang/function-type-mismatch",
-                                "OR requires boolean operands",
-                            ));
+                            return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "OR requires boolean operands"));
                         }
                     }
                 }
@@ -769,10 +745,7 @@ impl<'a> ProgramRun<'a> {
                             (Value::Bool(false), Value::Bool(false)) => Value::Bool(false),
                             (_, Value::Bool(false) | Value::Null | Value::Undefined) => Value::Null,
                             _ => {
-                                return Err(Anomaly::incorrect(
-                                    "rtdb.lang/function-type-mismatch",
-                                    "OR requires boolean operands",
-                                ));
+                                return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "OR requires boolean operands"));
                             }
                         };
                     }
@@ -894,7 +867,7 @@ fn select_leg_handle(
         }
     }
     legs.first().map(|(_, h)| *h).ok_or_else(|| {
-        Anomaly::fault("rtdb.eval/empty-per-leg", "Empty PerLeg compute dispatch")
+        Anomaly::from_code(crate::errors::EMPTY_PER_LEG, "Empty PerLeg compute dispatch")
     })
 }
 
@@ -913,16 +886,13 @@ fn eval_unary(
         UnaryOp::Not => match val {
             Value::Null | Value::Undefined => Ok(Value::Null),
             Value::Bool(b) => Ok(Value::Bool(!b)),
-            _ => Err(Anomaly::incorrect(
-                "rtdb.lang/function-type-mismatch",
-                "NOT requires a boolean operand",
-            )),
+            _ => Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "NOT requires a boolean operand")),
         },
         UnaryOp::Negate => {
             let Selected::Compute { dispatch: ComputeDispatch::Single(h), result_type } =
                 catalog.select_scalar(rtdb_lang::ScalarId::Negate, &[val.logical_type()])?
             else {
-                return Err(Anomaly::fault("rtdb.eval/negate", "Negate must be compute"));
+                return Err(Anomaly::from_code(crate::errors::NEGATE, "Negate must be compute"));
             };
             catalog
                 .compute_overload(h)?
@@ -933,7 +903,7 @@ fn eval_unary(
             let Selected::Compute { dispatch: ComputeDispatch::Single(h), result_type } =
                 catalog.select_scalar(rtdb_lang::ScalarId::BitNot, &[val.logical_type()])?
             else {
-                return Err(Anomaly::fault("rtdb.eval/bitnot", "BitNot must be compute"));
+                return Err(Anomaly::from_code(crate::errors::BITNOT, "BitNot must be compute"));
             };
             catalog
                 .compute_overload(h)?
@@ -951,11 +921,11 @@ fn eval_binary(
     ctx: &EvalContext<'_>,
 ) -> Result<Value> {
     let Some(scalar) = crate::program::binary_op_to_scalar(op) else {
-        return Err(Anomaly::fault("rtdb.eval/binary-op", "Logical binary op must lower to Selection"));
+        return Err(Anomaly::from_code(crate::errors::BINARY_OP, "Logical binary op must lower to Selection"));
     };
     let arg_types = [left.logical_type(), right.logical_type()];
     let Selected::Compute { dispatch, result_type } = catalog.select_scalar(scalar, &arg_types)? else {
-        return Err(Anomaly::fault("rtdb.eval/binary-effect", "Binary operator cannot be an effect"));
+        return Err(Anomaly::from_code(crate::errors::BINARY_EFFECT, "Binary operator cannot be an effect"));
     };
     let handle = match dispatch {
         ComputeDispatch::Single(h) => h,

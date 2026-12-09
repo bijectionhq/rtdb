@@ -241,7 +241,7 @@ pub fn is_compute_expr(_expr: &Expr) -> bool {
 }
 
 fn program_size_error() -> Anomaly {
-    Anomaly::incorrect("rtdb.eval/program-size", "Bound program exceeds addressable memory")
+    Anomaly::from_code(crate::errors::PROGRAM_SIZE, "Bound program exceeds addressable memory")
 }
 
 fn node_retained_bytes(node: &ProgramNode) -> Result<usize> {
@@ -497,10 +497,7 @@ impl<'a> ProgramBinder<'a> {
 
             Expr::DurationLiteral(lit) => {
                 let micros = i64::try_from(lit.nanoseconds() / 1_000).map_err(|_| {
-                    Anomaly::incorrect(
-                        "rtdb.lang/overflow-error",
-                        "Duration literal exceeds microsecond range",
-                    )
+                    Anomaly::from_code(rtdb_plan::errors::OVERFLOW_ERROR, "Duration literal exceeds microsecond range")
                 })?;
                 let value = Value::Duration {
                     value: micros,
@@ -521,10 +518,7 @@ impl<'a> ProgramBinder<'a> {
 
             Expr::Column { id, data_type } => {
                 let index = self.schema.position(*id).ok_or_else(|| {
-                    Anomaly::fault(
-                        "rtdb.eval/missing-column",
-                        format!("Column {:?} is absent from input schema", id),
-                    )
+                    Anomaly::from_code(crate::errors::MISSING_COLUMN, format!("Column {:?} is absent from input schema", id))
                 })?;
                 Ok((
                     ProgramNode::Lowered(LoweredNode::Column {
@@ -637,13 +631,10 @@ impl<'a> ProgramBinder<'a> {
                     match self.catalog.select_scalar(dispatch.scalar_id(), &arg_types)? {
                         Selected::Compute { dispatch, result_type } => (dispatch, result_type),
                         Selected::Effect { .. } => {
-                            return Err(Anomaly::fault(
-                                "rtdb.eval/effect-in-program",
-                                format!(
+                            return Err(Anomaly::from_code(crate::errors::EFFECT_IN_PROGRAM, format!(
                                     "Effect callable '{}' cannot run in Program::bind",
                                     dispatch.scalar_id().canonical_name()
-                                ),
-                            ));
+                                )));
                         }
                     }
                 } else {
@@ -851,10 +842,7 @@ impl<'a> ProgramBinder<'a> {
                 let mut columns = Vec::with_capacity(fields.len());
                 for field in fields {
                     let idx = self.schema.position(field.id).ok_or_else(|| {
-                        Anomaly::fault(
-                            "rtdb.eval/missing-column",
-                            format!("RowCopy column {:?} is absent from input schema", field.id),
-                        )
+                        Anomaly::from_code(crate::errors::MISSING_COLUMN, format!("RowCopy column {:?} is absent from input schema", field.id))
                     })?;
                     columns.push((idx, field.name.clone(), field.data_type.clone()));
                 }
