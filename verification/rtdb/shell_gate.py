@@ -2781,13 +2781,32 @@ class ShellTests(unittest.TestCase):
              "endpoint.grant_batch(key(q.key.as_ref())?, ask, reports).await?",
              "endpoint.grant_batch(CallKey::default(), ask, reports).await?"),
             ("a batch's reports must name the caller's own shard",
-             "            role.owns(batch.shard.0)?;\n        }\n    }\n    let answer", "        }\n    }\n    let answer"),
+             "            role.owns(batch.shard.0)?;\n        }\n    }\n    Ok(())", "        }\n    }\n    Ok(())"),
             ("a port keys each cross-shard grant under its own call number",
              "self.keyed(|key| home.grant_xact(key, ask.clone())).await?", "home.grant_xact(CallKey::default(), ask.clone()).await?"),
             ("a keyed call names the oldest call still in flight",
              "CallKey { id, after: flying.first().copied().unwrap_or(id) }", "CallKey { id, after: id }"),
             ("what home was not told goes first at the port's next call",
              "async fn deliver(&self) -> Result<()> {\n        self.flush().await?;\n", "async fn deliver(&self) -> Result<()> {\n"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_submit_is_one_call_to_home_before_its_append(self):
+        shell = "remote-port"
+        one_call = "a submit's owed, epoch, fence and admission are one call: the reports first, then what home owes, the fence, the admission"
+        for law, original, replacement in (
+            ("a lost submit is repeated",
+             "resending(self.attempts, || self.inner.submit_batch(batch.clone(), reports.clone())).await",
+             "self.inner.submit_batch(batch, reports).await"),
+            (one_call,
+             "    let owing = home.owed(shard).await?;\n    if owing.lost_floor.is_some() {\n        return Ok(SubmitAnswer",
+             "    let owing = Owing::default();\n    if owing.lost_floor.is_some() {\n        return Ok(SubmitAnswer"),
+            (one_call,
+             "    if let Some(fence) = home.census_fence().await? {", "    if let Some(fence) = None::<Timestamp> {"),
+            (one_call,
+             "    home.admit(&batch, false).await?;\n    Ok(SubmitAnswer::default())", "    Ok(SubmitAnswer::default())"),
+            ("a port submits through the one call and asks again after what home owes first",
+             "match self.submitting(&home, &batch).await {", "match Ok::<SubmitAnswer, Anomaly>(SubmitAnswer::default()) {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -3954,7 +3973,7 @@ class ShellTests(unittest.TestCase):
             (refused, "home_epoch == home &&", "home_epoch <= home &&"),
             (follows, "home.registered(self.shard);", "let _ = &home;"),
             (fails_over, "home.successor_registered(shard)?;", ""),
-            (lands_first, "if batch.home_epoch >= home.home_epoch().await? {", "if true {"),
+            (lands_first, "if owing.owes && batch.home_epoch >= home.home_epoch().await? {", "if owing.owes {"),
             (wakes, "home.registered(shard);\n            sharded.writers.insert(shard, writer);", "sharded.writers.insert(shard, writer);"),
             (arms, ".filter(|version| *version > installed) {", ".filter(|version| *version > Version(u64::MAX)) {"),
             (arms, "armed.insert(version, Reach::Visible);\n            lost_globals.insert(version, LostGlobal { after: installed });", "lost_globals.insert(version, LostGlobal { after: installed });"),

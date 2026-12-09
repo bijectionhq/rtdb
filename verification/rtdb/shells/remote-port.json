@@ -16,6 +16,8 @@
         "a batch grant answers the grant already made under its key before anything else": "let remembered = self\\.remembered\\(ask\\.shard, key\\);\\s*grant_batch_over\\(self, key, ask, reports, remembered\\)",
         "a batch grant makes its grant under its key": "granted: home\\.grant\\(key, ask\\)\\.await\\?",
         "a lost batch grant is repeated with the same key": "resending\\(self\\.attempts, \\|\\| self\\.inner\\.grant_batch\\(key, ask\\.clone\\(\\), reports\\.clone\\(\\)\\)\\)",
+        "a lost submit is repeated": "resending\\(self\\.attempts, \\|\\| self\\.inner\\.submit_batch\\(batch\\.clone\\(\\), reports\\.clone\\(\\)\\)\\)",
+        "a submit's owed, epoch, fence and admission are one call: the reports first, then what home owes, the fence, the admission": "report\\.send\\(home, shard\\)\\.await\\?;\\s*\\}\\s*let owing = home\\.owed\\(shard\\)\\.await\\?;[\\s\\S]*?home\\.census_fence\\(\\)\\.await\\?[\\s\\S]*?home\\.admit\\(&batch, false\\)\\.await\\?;",
         "only a lost call is repeated": "Err\\(error\\) if is_peer_lost\\(&error\\) && tried < attempts"
       }
     },
@@ -27,6 +29,7 @@
         "a port keys each batch grant under its own call number": "self\\.keyed\\(\\|key\\| home\\.grant_batch\\(key, ask\\.clone\\(\\), reports\\)\\)",
         "a port keys each cross-shard grant under its own call number": "self\\.keyed\\(\\|key\\| home\\.grant_xact\\(key, ask\\.clone\\(\\)\\)\\)",
         "a keyed call names the oldest call still in flight": "after: flying\\.first\\(\\)\\.copied\\(\\)\\.unwrap_or\\(id\\)",
+        "a port submits through the one call and asks again after what home owes first": "self\\.submitting\\(&home, &batch\\)\\.await",
         "what home was not told goes first at the port's next call": "async fn deliver\\(&self\\) -> Result<\\(\\)> \\{\\s*self\\.flush\\(\\)\\.await\\?;"
       }
     },

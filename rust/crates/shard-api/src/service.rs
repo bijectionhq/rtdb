@@ -112,12 +112,9 @@ async fn grant(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::GrantReques
     Ok(pb::GrantReply { granted: granted.as_ref().map(codec::granted).transpose()?, error: None })
 }
 
-async fn grant_batch(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::GrantBatchRequest) -> Result<pb::GrantBatchReply> {
-    let ask = codec::grant_ask_from(q.ask.as_ref().ok_or_else(|| malformed("ask"))?)?;
-    role.owns(ask.shard.0)?;
-    let reports = codec::reports_from(&q.reports)?;
-    // A report is the shard's own: one that names a batch of another shard is refused before home applies any.
-    for report in &reports {
+/// A report is the shard's own: one that names a batch of another shard is refused before home applies any.
+fn owned_reports(role: &CallerRole, reports: &[Report]) -> Result<()> {
+    for report in reports {
         let named = match report {
             Report::Refused(batch) => std::slice::from_ref(batch),
             Report::Remail(batches) | Report::LostMail(batches) => batches.as_slice(),
@@ -127,8 +124,25 @@ async fn grant_batch(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::Grant
             role.owns(batch.shard.0)?;
         }
     }
+    Ok(())
+}
+
+async fn grant_batch(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::GrantBatchRequest) -> Result<pb::GrantBatchReply> {
+    let ask = codec::grant_ask_from(q.ask.as_ref().ok_or_else(|| malformed("ask"))?)?;
+    role.owns(ask.shard.0)?;
+    let reports = codec::reports_from(&q.reports)?;
+    owned_reports(&role, &reports)?;
     let answer = endpoint.grant_batch(key(q.key.as_ref())?, ask, reports).await?;
     codec::batch_granted(&answer)
+}
+
+async fn submit_batch(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::SubmitBatchRequest) -> Result<pb::SubmitBatchReply> {
+    let batch = batch_of(q.batch.as_ref())?;
+    role.owns(batch.shard.0)?;
+    let reports = codec::reports_from(&q.reports)?;
+    owned_reports(&role, &reports)?;
+    let answer = endpoint.submit_batch(batch, reports).await?;
+    codec::submit_answer(&answer)
 }
 
 async fn grant_xact(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::XactGrantRequest) -> Result<pb::GrantReply> {
@@ -331,6 +345,7 @@ impl Service<http::Request<Body>> for ShardService {
         match path.as_str() {
             paths::GRANT => call!(grant, role),
             paths::GRANT_BATCH => call!(grant_batch, role),
+            paths::SUBMIT_BATCH => call!(submit_batch, role),
             paths::GRANT_XACT => call!(grant_xact, role),
             paths::XACT_READY => call!(xact_ready),
             paths::XACT_END => call!(xact_end),

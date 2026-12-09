@@ -69,7 +69,7 @@ pub use own_log::{
 };
 pub use own_db::LogShardDatabases;
 pub use remote_topology::{ReadTail, Seat, adopt_over, complete_registration, fail_over_remote, prepare_own, split_remote};
-pub use home_side::{BatchGranted, CallKey, DropReplies, HomeEndpoint, HomeSide, LocalHome, LossyHome, Owing, RemoteShardPort, Report, Resending, grant_batch_over, is_peer_lost, peer_lost, resending};
+pub use home_side::{BatchGranted, CallKey, DropReplies, HomeEndpoint, HomeSide, LocalHome, LossyHome, Owing, RemoteShardPort, Report, Resending, SubmitAnswer, grant_batch_over, submit_over, is_peer_lost, peer_lost, resending};
 pub use home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use port::{
     AppendTerms, Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Registration, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,

@@ -60,6 +60,18 @@ fn a_grant_ask_and_a_frame_batch_survive_the_wire() {
     assert_eq!(codec::committed_from(&codec::committed(&frame).unwrap()).unwrap(), frame);
 }
 
+#[test]
+fn a_submit_answer_survives_the_wire() {
+    let batch = FrameBatch {
+        shard: ShardId(3), epoch: 2, home_epoch: WriterEpoch(1), released: Vec::new(),
+        terms: rtdb_writer::shard::AppendTerms { admit_before: None },
+        frames: vec![ShardFrame::record(Version(9), Record::Beacon)],
+    };
+    let answer = rtdb_writer::shard::SubmitAnswer { mail: vec![batch], lost_floor: Some(Version(7)) };
+    assert_eq!(codec::submit_answer_from(&codec::submit_answer(&answer).unwrap()).unwrap(), answer);
+    assert!(rtdb_writer::shard::SubmitAnswer::default().admitted());
+}
+
 #[tokio::test]
 async fn a_follower_marks_and_registers_over_the_wire() {
     let endpoint = endpoint();

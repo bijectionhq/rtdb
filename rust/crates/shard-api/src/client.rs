@@ -16,7 +16,7 @@ use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timest
 use rtdb_wire::{error_codec::decode_anomaly, shard::v1 as pb};
 use rtdb_writer::shard::{
     BatchGranted, CallKey, CommittedFrame, Forwarded, FrameBatch, GrantAsk, Granted, HomeLog, HomeSide, Owing, Registration, Resending,
-    Report, StreamRound, XactAsk, XactEnd, peer_lost,
+    Report, SubmitAnswer, StreamRound, XactAsk, XactEnd, peer_lost,
 };
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tonic::{Code, Request, Status, transport::{Channel, Endpoint, server::Connected}};
@@ -136,6 +136,13 @@ impl HomeSide for GrpcHome {
             pb::GrantBatchRequest { key: call_of(key), ask: Some(codec::grant_ask(&ask)), reports: codec::reports(&reports)? },
         ).await?;
         codec::batch_granted_from(&reply)
+    }
+
+    async fn submit_batch(&self, batch: FrameBatch, reports: Vec<Report>) -> Result<SubmitAnswer> {
+        let reply: pb::SubmitBatchReply = self.call(
+            paths::SUBMIT_BATCH, pb::SubmitBatchRequest { batch: Some(codec::batch(&batch)?), reports: codec::reports(&reports)? },
+        ).await?;
+        codec::submit_answer_from(&reply)
     }
 
     async fn grant_xact(&self, key: CallKey, ask: XactAsk) -> Result<Option<Granted>> {

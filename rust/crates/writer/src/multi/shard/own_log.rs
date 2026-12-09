@@ -24,8 +24,8 @@ use uuid::Uuid;
 
 use super::home::{admit_terms, coordinates};
 use super::home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog};
-use super::home_side::{BatchGranted, CallKey, HomeSide, LocalHome, Report, is_peer_lost};
-use super::port::{Bound, CommittedFrame, FrameBatch, Forwarded, GrantAsk, Granted, Registration, Reopened, ShardPort, StreamRound, XactAsk, stale};
+use super::home_side::{BatchGranted, CallKey, HomeSide, LocalHome, Report, SubmitAnswer, is_peer_lost};
+use super::port::{Bound, CommittedFrame, FrameBatch, Forwarded, GrantAsk, Granted, Registration, Reopened, ShardPort, StreamRound, XactAsk};
 use super::xacts::XactEnd;
 use super::{FailedOver, Home, Merged, ShardWriter, StreamTail, give_back, retire, successor_node};
 
@@ -176,6 +176,20 @@ impl OwnLogPort {
         let reports: Vec<Report> = locked(&self.outbox).iter().cloned().collect();
         let carried = reports.len();
         let answer = self.keyed(|key| home.grant_batch(key, ask.clone(), reports)).await?;
+        let mut outbox = locked(&self.outbox);
+        for _ in 0..carried {
+            outbox.pop_front();
+        }
+        Ok(answer)
+    }
+
+    /// One [`HomeSide::submit_batch`] carrying the reports queued so far; those it carried are sent once it answers, and
+    /// stay queued if it fails.
+    async fn submitting(&self, home: &Arc<dyn HomeSide>, batch: &FrameBatch) -> Result<SubmitAnswer> {
+        let _flushing = self.flushing.lock().await;
+        let reports: Vec<Report> = locked(&self.outbox).iter().cloned().collect();
+        let carried = reports.len();
+        let answer = home.submit_batch(batch.clone(), reports).await?;
         let mut outbox = locked(&self.outbox);
         for _ in 0..carried {
             outbox.pop_front();
@@ -359,27 +373,17 @@ impl ShardPort for OwnLogPort {
     /// at its next call.
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
         let _appending = self.appending.lock().await;
-        self.flush().await?;
         let home = self.home();
-        self.recover_held(&home).await?;
-        // SHARD-v2 §7: a frame the old home granted lies below the new home's beacon, which the stream's version order
-        // then refuses it after: it lands before what home owes the shard, or not at all.
-        if batch.home_epoch >= home.home_epoch().await? {
-            self.deliver_held(&home, None).await?;
-        }
-        let shard = batch.shard;
         let versions: Vec<Version> = batch.frames.iter().map(|frame| frame.version).chain(batch.released.iter().copied()).collect();
-        let fence = home.census_fence().await;
-        let fence_verdict = match fence {
-            Ok(Some(fence)) if batch.frames.iter().any(|frame| {
-                super::super::writer::record_min_commit_ts(&frame.record, &frame.sections).is_some_and(|ts| ts < fence)
-            }) => Err(stale("The census read fence advanced past the grant's commit time")),
-            Ok(_) => Ok(()),
-            Err(error) => Err(error),
-        };
-        let admitted = match fence_verdict {
-            Ok(()) => home.admit(&batch, false).await.and_then(|()| admit_terms(&batch, self.log().witnessed_lower())),
-            Err(error) => Err(error),
+        // One call to home carries what the port owes it, and answers what home owes the shard first, the census fence
+        // and the admission; the lost appends and the mail it names are dealt with here, and the batch is asked again.
+        let admitted = loop {
+            match self.submitting(&home, &batch).await {
+                Err(error) => break Err(error),
+                Ok(answer) if answer.lost_floor.is_some() => self.recover_held(&home).await?,
+                Ok(answer) if !answer.mail.is_empty() => self.deliver_held(&home, Some(answer.mail)).await?,
+                Ok(_) => break admit_terms(&batch, self.log().witnessed_lower()),
+            }
         };
         if let Err(error) = admitted {
             drop(self.report(Report::Release(versions)).await);

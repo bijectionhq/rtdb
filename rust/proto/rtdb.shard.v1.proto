@@ -10,6 +10,8 @@ import "rtdb.error.v1.proto";
 //
 // Every call goes from a shard to home. Home's mail (the copies and holds it owes a participant) is pulled by Mail, so
 // no shard listens. Each call is safe under a lost reply:
+//   - SubmitBatch is idempotent by content: reports settle once, the owed reads and the fence are reads, and an admission
+//     before the append is the same verdict;
 //   - Grant, GrantBatch and GrantXact carry a Call key, and home answers a repeated key with the grant it made;
 //   - Mail hands again every batch no report settled, and a repeated report finds its batch settled;
 //   - the remaining calls are reads, set insertions keyed by version, or monotone raises.
@@ -319,6 +321,21 @@ message GrantBatchReply {
   rtdb.error.v1.Error error = 15;
 }
 
+// One call per submitted batch, before the shard appends it: the reports the shard owes, then what home owes the shard
+// first (mail, lost_floor, as in GrantBatchReply), the census fence and the admission of batch. Neither mail nor
+// lost_floor set means home admitted the batch; a refusal (stale, late) travels in error, definite. Idempotent by content,
+// so it carries no key: a repeat after a lost reply answers what the first did.
+message SubmitBatchRequest {
+  FrameBatch batch = 1;
+  repeated Report reports = 2;
+}
+
+message SubmitBatchReply {
+  repeated FrameBatch mail = 1;
+  optional uint64 lost_floor = 2;
+  rtdb.error.v1.Error error = 15;
+}
+
 message Empty {}
 
 message CensusFenceReply {
@@ -338,6 +355,7 @@ message PushedAfterRequest {
 service ShardPort {
   rpc Grant(GrantRequest) returns (GrantReply);
   rpc GrantBatch(GrantBatchRequest) returns (GrantBatchReply);
+  rpc SubmitBatch(SubmitBatchRequest) returns (SubmitBatchReply);
   rpc GrantXact(XactGrantRequest) returns (GrantReply);
   rpc XactReady(VersionRequest) returns (Done);
   rpc XactEnd(VersionRequest) returns (XactEndReply);

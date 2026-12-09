@@ -10,7 +10,7 @@ use rtdb_tx::system_time::{TimeReq, TimeRefusal};
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_wire::shard::v1 as pb;
 use rtdb_writer::shard::{
-    AppendTerms, Ask, BatchGranted, Report, CommittedFrame, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, Owing, Registration, ShardFrame,
+    AppendTerms, Ask, BatchGranted, Report, SubmitAnswer, CommittedFrame, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, Owing, Registration, ShardFrame,
     ShardGrant, StreamRound, XactAsk, XactEnd,
 };
 
@@ -249,6 +249,14 @@ pub fn batch_granted_from(wire: &pb::GrantBatchReply) -> Result<BatchGranted> {
         granted: wire.granted.as_ref().map(granted_from).transpose()?, mail: batches_from(&wire.mail)?,
         lost_floor: wire.lost_floor.map(Version),
     })
+}
+
+pub fn submit_answer(answer: &SubmitAnswer) -> Result<pb::SubmitBatchReply> {
+    Ok(pb::SubmitBatchReply { mail: batches(&answer.mail)?, lost_floor: answer.lost_floor.map(|floor| floor.0), error: None })
+}
+
+pub fn submit_answer_from(wire: &pb::SubmitBatchReply) -> Result<SubmitAnswer> {
+    Ok(SubmitAnswer { mail: batches_from(&wire.mail)?, lost_floor: wire.lost_floor.map(Version) })
 }
 
 pub fn round(round: StreamRound) -> pb::StreamRoundReply { pb::StreamRoundReply { head: round.head.map(|head| head.0), error: None } }

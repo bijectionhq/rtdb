@@ -128,6 +128,52 @@ pub async fn grant_batch_over<H: HomeSide + ?Sized>(
     Ok(BatchGranted { granted: home.grant(key, ask).await?, ..BatchGranted::default() })
 }
 
+/// What one [`HomeSide::submit_batch`] answers: `mail` and `lost_floor` are what home owes the shard that its port
+/// delivers or resolves before the batch lands, and then asks again; neither means the batch is admitted.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SubmitAnswer {
+    pub mail: Vec<FrameBatch>,
+    pub lost_floor: Option<Version>,
+}
+
+impl SubmitAnswer {
+    /// Whether home admitted the batch.
+    pub fn admitted(&self) -> bool { self.mail.is_empty() && self.lost_floor.is_none() }
+}
+
+/// The one call per submitted batch (SHARD-v2 R4): `reports` are applied in order, then home answers what it owes the
+/// shard first (the lowest lost append, or the mail that lands below the batch), and otherwise reads the census fence,
+/// refuses a frame decided below it, and admits the batch. Every step is idempotent (reports settle once, the owed reads
+/// and the fence are reads, an admission before the append is the same verdict), so the call needs no key and a repeat
+/// after a lost reply answers what the first did.
+pub async fn submit_over<H: HomeSide + ?Sized>(home: &H, batch: FrameBatch, reports: Vec<Report>) -> Result<SubmitAnswer> {
+    let shard = batch.shard;
+    for report in reports {
+        report.send(home, shard).await?;
+    }
+    let owing = home.owed(shard).await?;
+    if owing.lost_floor.is_some() {
+        return Ok(SubmitAnswer { lost_floor: owing.lost_floor, ..SubmitAnswer::default() });
+    }
+    // SHARD-v2 §7: a frame the old home granted lies below the new home's beacon, so what home owes lands first only for
+    // a batch of this home's epoch.
+    if owing.owes && batch.home_epoch >= home.home_epoch().await? {
+        let mail = home.mail(shard).await?;
+        if !mail.is_empty() {
+            return Ok(SubmitAnswer { mail, ..SubmitAnswer::default() });
+        }
+    }
+    if let Some(fence) = home.census_fence().await? {
+        if batch.frames.iter().any(|frame| {
+            super::super::writer::record_min_commit_ts(&frame.record, &frame.sections).is_some_and(|ts| ts < fence)
+        }) {
+            return Err(super::port::stale("The census read fence advanced past the grant's commit time"));
+        }
+    }
+    home.admit(&batch, false).await?;
+    Ok(SubmitAnswer::default())
+}
+
 /// The error of a call whose reply never arrived, or whose request was refused by the transport before home saw it. The
 /// call may or may not have run; repeating it with its key is safe.
 pub fn peer_lost(message: impl Into<String>) -> Anomaly {
@@ -147,6 +193,11 @@ pub trait HomeSide: Send + Sync {
     /// with the mail home owes when it grants nothing ([`grant_batch_over`]). Keyed like [`HomeSide::grant`].
     async fn grant_batch(&self, key: CallKey, ask: GrantAsk, reports: Vec<Report>) -> Result<BatchGranted> {
         grant_batch_over(self, key, ask, reports, None).await
+    }
+    /// A shard batch's whole exchange with home before it appends, in one call: the queued `reports`, what home owes the
+    /// shard first, the census fence and the admission ([`submit_over`]). A refusal is the call's error, definite.
+    async fn submit_batch(&self, batch: FrameBatch, reports: Vec<Report>) -> Result<SubmitAnswer> {
+        submit_over(self, batch, reports).await
     }
     /// A cross-shard transaction's framed grant `(v, v + 1)` (X1).
     async fn grant_xact(&self, key: CallKey, ask: XactAsk) -> Result<Option<Granted>>;
@@ -500,6 +551,9 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     async fn grant_batch(&self, key: CallKey, ask: GrantAsk, reports: Vec<Report>) -> Result<BatchGranted> {
         resending(self.attempts, || self.inner.grant_batch(key, ask.clone(), reports.clone())).await
     }
+    async fn submit_batch(&self, batch: FrameBatch, reports: Vec<Report>) -> Result<SubmitAnswer> {
+        resending(self.attempts, || self.inner.submit_batch(batch.clone(), reports.clone())).await
+    }
     async fn grant_xact(&self, key: CallKey, ask: XactAsk) -> Result<Option<Granted>> {
         resending(self.attempts, || self.inner.grant_xact(key, ask.clone())).await
     }
@@ -658,6 +712,9 @@ impl HomeSide for LossyHome {
     async fn grant_batch(&self, key: CallKey, ask: GrantAsk, reports: Vec<Report>) -> Result<BatchGranted> {
         self.plan.saw(key);
         lossy!(self, "grant_batch", self.inner.grant_batch(key, ask, reports))
+    }
+    async fn submit_batch(&self, batch: FrameBatch, reports: Vec<Report>) -> Result<SubmitAnswer> {
+        lossy!(self, "submit_batch", self.inner.submit_batch(batch, reports))
     }
     async fn grant_xact(&self, key: CallKey, ask: XactAsk) -> Result<Option<Granted>> {
         self.plan.saw(key);
