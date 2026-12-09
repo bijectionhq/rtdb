@@ -24,6 +24,7 @@ pub const INVALID_TYPED_RANGE: Code =
 pub const NO_STAGED_INDEX: Code = Code::new("rtdb.index/no-staged-generation", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RECORDED_ERASE_INFLIGHT: Code =
     Code::new("rtdb.fold-core/recorded-erase-inflight", Kind::Fault(FaultKind::Internal));
+pub const SECTION_MISSING: Code = Code::new("rtdb.index/section-missing", Kind::Fault(FaultKind::Internal));
 pub const STAGED_INDEX_UNCOVERED: Code =
     Code::new("rtdb.index/staged-uncovered", Kind::Busy(BusyKind::Busy));
 pub const TEMPORAL_CEILING: Code = Code::new("rtdb/temporal-ceiling", Kind::Fault(FaultKind::Internal));

@@ -801,14 +801,18 @@ impl FlushRead<'_> {
     }
 
     pub(super) fn compaction_horizon(&self) -> Timestamp {
-        self.database.state().compaction_horizon()
+        let horizon = self.database.state().compaction_horizon();
+        self.database.pinned_floor_time().map_or(horizon, |pin| horizon.min(pin))
     }
 
     fn reader_lease_floor(&self, meta: &DbHead) -> Timestamp {
         let head = self.database.state().transactions.head();
         let mut history = head.catalog().fold().clone();
         history.fold_publish(meta.head().system_time, meta.readable_window(), None);
-        history.read_floor()
+        // A pinned read holds the floor at the time it reads at (SHARD-v2 ix-interface 2). Lower than the unpinned floor is
+        // what replay accepts, and what the root retirement and the compaction horizon then keep.
+        let floor = history.read_floor();
+        self.database.pinned_floor_time().map_or(floor, |pin| floor.min(pin))
     }
 
     /// The root a writer plans jobs at: its newest published one.

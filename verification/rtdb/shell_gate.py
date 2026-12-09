@@ -2335,6 +2335,52 @@ class ShellTests(unittest.TestCase):
             "pub(crate) fn verify<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",
             ("pub(crate) fn verify_cose<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",))
 
+    def test_a_pinned_read_holds_the_floors_and_pin_cut_exists_for_every_shard_count(self):
+        shell = "pin-floor"
+        floor = "a flush's history floor never rises above the lowest pinned read's time (SHARD-v2 ix-interface 2)"
+        horizon = "a compaction's horizon never rises above the lowest pinned read's time"
+        self.check_rejected_replacements(
+            shell, floor, "self.database.pinned_floor_time().map_or(floor, |pin| floor.min(pin))",
+            ("floor", "self.database.pinned_floor_time().map_or(floor, |pin| floor.max(pin))"))
+        self.check_rejected_replacements(
+            shell, horizon, "self.database.pinned_floor_time().map_or(horizon, |pin| horizon.min(pin))",
+            ("horizon", "self.database.pinned_floor_time().map_or(horizon, |pin| horizon.max(pin))"))
+        self.check_forbidden_replacements(
+            shell, "no pinned read's time raises a floor",
+            "self.database.pinned_floor_time().map_or(horizon, |pin| horizon.min(pin))",
+            ("self.database.pinned_floor_time().map_or(horizon, |pin| horizon.max(pin))",))
+        self.check_rejected_replacements(
+            shell, "pin_cut exists for every N: across shards it delegates to ShardReads::pin_cut_for",
+            "return reads.pin_cut_for(places, at).await;",
+            ("return reads.pin_cut(&BTreeSet::new(), at).await;",))
+        self.check_rejected_replacements(
+            shell, "pin_cut at one shard is home's single part over the writer's pinned state",
+            "let (pin, head) = self.writes.pin_read(at).await?;",
+            ("let (pin, head) = self.writes.applied_head().await.map(|head| (head.clone(), head))?;",))
+        self.check_rejected_replacements(
+            shell, "a database's pinned floor is the lowest of its own pins and home's",
+            "sharded.pinned_floor_time(ShardId::HOME))]\n            .into_iter().flatten().min()",
+            ("sharded.pinned_floor_time(ShardId::HOME))]\n            .into_iter().flatten().max()",))
+        self.check_rejected_replacements(
+            shell, "a pin at one shard holds the head's time at the head and every time below it",
+            "let time = if cut.basis.position() == at.0 { cut.system_time } else { rtdb_value::timestamp::Timestamp::MIN };",
+            ("let time = cut.system_time;",
+             "let time = if cut.basis.position() <= at.0 { cut.system_time } else { rtdb_value::timestamp::Timestamp::MIN };"))
+
+    def test_a_visible_segment_without_a_section_refuses_and_never_reads_as_empty(self):
+        shell = "pin-floor"
+        original = 'source.segment_section(segment).ok_or_else(|| section_missing("A segment is"))?'
+        mutants = ("source.segment_section(segment).unwrap_or_default()",
+                   "source.segment_section(segment).unwrap_or_else(|| Section::new(Vec::new()))")
+        self.check_rejected_replacements(
+            shell, "a segment visible at the cut with no section refuses rtdb.index/section-missing", original, mutants)
+        self.check_forbidden_replacements(
+            shell, "no empty fallback stands for a missing section", original, mutants)
+        self.check_rejected_replacements(
+            shell, "the head section of unflushed rows refuses the same",
+            'source.head_section(head, cut).ok_or_else(|| section_missing("The head section\'s rows are"))?',
+            ("source.head_section(head, cut).unwrap_or_default()",))
+
     def test_a_place_range_boundary_is_always_prefix_aligned(self):
         shell = "place-aligned"
         aligned = "a place is never split: a Place range boundary is the whole four-byte prefix the record names (SHARD-v2 ix-interface 5)"

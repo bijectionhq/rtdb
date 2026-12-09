@@ -611,6 +611,7 @@
    "rtdb.index/read-admission",
    "rtdb.index/relation-frontier",
    "rtdb.index/schema-size",
+   "rtdb.index/section-missing",
    "rtdb.index/snapshot-size",
    "rtdb.index/staged-uncovered",
    "rtdb.index/suffix-cut",

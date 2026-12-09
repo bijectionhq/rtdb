@@ -17,11 +17,11 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicU64, Ord
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
-use rtdb_value::coord::WriterEpoch;
+use rtdb_value::{coord::WriterEpoch, timestamp::Timestamp};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 use tokio::sync::watch;
 
-use super::port::ShardPort;
+use super::{port::ShardPort, read_pins::{ReadPin, ReadPins}};
 
 /// The code of the refusal of a fresh read whose shard was not complete through the read's version within the read's
 /// patience: a shard whose writer died stays incomplete until home fences its epoch (V9).
@@ -60,31 +60,33 @@ pub struct ShardProgress {
     epoch: AtomicU64,
     /// The versions pinned readers hold, with how many hold each: the retention floor of this shard's database
     /// ([`ReadPin`]).
-    pins: std::sync::Mutex<BTreeMap<Version, usize>>,
+    pins: Arc<ReadPins>,
 }
 
 impl ShardProgress {
     pub fn new(applied: Version, epoch: u64) -> Arc<Self> {
         Arc::new(Self {
             progress: watch::channel(Progress { applied, ..Progress::default() }).0, published: watch::channel(None).0,
-            epoch: AtomicU64::new(epoch), pins: std::sync::Mutex::new(BTreeMap::new()),
+            epoch: AtomicU64::new(epoch), pins: Arc::new(ReadPins::default()),
         })
     }
 
     /// Holds retention at `at` on this shard until the returned pin drops: its log and files are neither trimmed nor
-    /// flushed away while any pin is held ([`ShardProgress::pinned_floor`]).
+    /// flushed away while any pin is held ([`ShardProgress::pinned_floor`]), and the shard's history floor stays at or
+    /// below the pinned version's system time ([`ShardProgress::pinned_floor_time`]).
     pub fn pin(self: &Arc<Self>, at: Version) -> ReadPin {
-        *self.pins_lock().entry(at).or_insert(0) += 1;
-        ReadPin { progress: Arc::clone(self), at }
+        let time = self.published.borrow().as_ref().map(|head| head.meta.head())
+            .filter(|cut| cut.basis.position() <= at.0).map_or(Timestamp::MIN, |cut| cut.system_time);
+        self.pins.pin(at, time)
     }
 
     /// The lowest version a pinned reader holds on this shard, `None` while none does: what the shard's trim and
     /// flush consult before dropping anything a two-phase read may still read.
-    pub fn pinned_floor(&self) -> Option<Version> { self.pins_lock().keys().next().copied() }
+    pub fn pinned_floor(&self) -> Option<Version> { self.pins.floor() }
 
-    fn pins_lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<Version, usize>> {
-        self.pins.lock().unwrap_or_else(|error| error.into_inner())
-    }
+    /// The lowest system time a pinned reader holds on this shard, `None` while none does: the bound the shard's history
+    /// floor (`reader_lease_floor`) and compaction horizon stay at or below.
+    pub fn pinned_floor_time(&self) -> Option<Timestamp> { self.pins.floor_time() }
 
     /// The epoch the writer holds now.
     pub fn epoch(&self) -> u64 { self.epoch.load(Ordering::Acquire) }
@@ -152,33 +154,6 @@ impl ShardProgress {
         let mut progress = self.progress.subscribe();
         // The sender lives as long as `self`, so the wait ends only once the predicate holds.
         drop(progress.wait_for(|progress| progress.unsettled.first().is_none_or(|first| *first >= issued)).await);
-    }
-}
-
-/// A reader's hold on a shard's retention at one version (SHARD-v2 ix-interface 2): while it lives, the shard's own log is
-/// not trimmed and its history is not flushed away below the pinned version, so a read in two phases cannot straddle a
-/// trim. It releases when it drops.
-#[must_use]
-#[derive(Debug)]
-pub struct ReadPin {
-    progress: Arc<ShardProgress>,
-    at: Version,
-}
-
-impl ReadPin {
-    /// The version this pin holds.
-    pub fn at(&self) -> Version { self.at }
-}
-
-impl Drop for ReadPin {
-    fn drop(&mut self) {
-        let mut pins = self.progress.pins_lock();
-        if let Some(count) = pins.get_mut(&self.at) {
-            *count -= 1;
-            if *count == 0 {
-                pins.remove(&self.at);
-            }
-        }
     }
 }
 
@@ -261,6 +236,9 @@ impl ShardReader {
 
     /// Holds this shard's retention at `at` until the pin drops ([`ShardProgress::pin`]).
     pub fn pin(&self, at: Version) -> ReadPin { self.progress.pin(at) }
+
+    /// The lowest system time a pinned reader holds on this shard ([`ShardProgress::pinned_floor_time`]).
+    pub fn pinned_floor_time(&self) -> Option<Timestamp> { self.progress.pinned_floor_time() }
 
     /// Whether any reader holds this shard's retention: its trim waits while one does.
     pub fn pinned(&self) -> bool { self.progress.pinned_floor().is_some() }

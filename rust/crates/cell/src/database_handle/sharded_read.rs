@@ -26,6 +26,21 @@ impl DatabaseHandle {
     }
 }
 
+impl DatabaseHandle {
+    /// The pinned cut of `places` at `at`, for every shard count (SHARD-v2 ix-interface 2): the one API a two-phase index
+    /// read opens its snapshot through. Across shards it delegates to [`ShardReads::pin_cut_for`]. At one shard it is home's
+    /// single part over the state the writer holds at `at`, its retention pinned through the same floors (the history floor
+    /// and the compaction horizon), refused Busy `rtdb.shard/incomplete` for a version the writer has not applied. The pin
+    /// is opt-in: no read that does not open one changes.
+    pub async fn pin_cut(&self, places: &BTreeSet<rtdb_value::id::Place>, at: rtdb_value::coord::Version) -> Result<PinnedCut> {
+        if let Some(reads) = self.shard_reads().await? {
+            return reads.pin_cut_for(places, at).await;
+        }
+        let (pin, head) = self.writes.pin_read(at).await?;
+        Ok(PinnedCut::single(at, head, pin))
+    }
+}
+
 /// One shard's part of a read across shards: the head it published and the cut it reads at.
 #[derive(Clone, Debug)]
 pub struct ShardCut {

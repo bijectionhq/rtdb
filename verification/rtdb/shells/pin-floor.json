@@ -1,0 +1,46 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/flush.rs"
+      ],
+      "require": {
+        "a flush's history floor never rises above the lowest pinned read's time (SHARD-v2 ix-interface 2)": "self\\.database\\.pinned_floor_time\\(\\)\\.map_or\\(floor,\\s*\\|pin\\|\\s*floor\\.min\\(pin\\)\\)",
+        "a compaction's horizon never rises above the lowest pinned read's time": "self\\.database\\.pinned_floor_time\\(\\)\\.map_or\\(horizon,\\s*\\|pin\\|\\s*horizon\\.min\\(pin\\)\\)"
+      },
+      "forbid": {
+        "no pinned read's time raises a floor": "pinned_floor_time\\(\\)[^;]*\\.max\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/database_handle/sharded_read.rs"
+      ],
+      "require": {
+        "pin_cut exists for every N: across shards it delegates to ShardReads::pin_cut_for": "return reads\\.pin_cut_for\\(places,\\s*at\\)\\.await;",
+        "pin_cut at one shard is home's single part over the writer's pinned state": "let \\(pin,\\s*head\\)\\s*=\\s*self\\.writes\\.pin_read\\(at\\)\\.await\\?;\\s*Ok\\(PinnedCut::single\\(at,\\s*head,\\s*pin\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "a database's pinned floor is the lowest of its own pins and home's": "\\[self\\.read_pins\\.floor_time\\(\\),\\s*self\\.sharded\\(\\)\\.and_then\\(\\|sharded\\|\\s*sharded\\.pinned_floor_time\\(ShardId::HOME\\)\\)\\]\\s*\\.into_iter\\(\\)\\.flatten\\(\\)\\.min\\(\\)",
+        "a pin at one shard holds the head's time at the head and every time below it": "let time = if cut\\.basis\\.position\\(\\) == at\\.0 \\{ cut\\.system_time \\} else \\{ rtdb_value::timestamp::Timestamp::MIN \\};\\s*Ok\\(\\(self\\.read_pins\\.pin\\(at,\\s*time\\),\\s*head\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/index_read.rs"
+      ],
+      "require": {
+        "a segment visible at the cut with no section refuses rtdb.index/section-missing": "source\\.segment_section\\(segment\\)\\.ok_or_else\\(\\|\\|\\s*section_missing\\(\"A segment is\"\\)\\)\\?",
+        "the head section of unflushed rows refuses the same": "source\\.head_section\\(head,\\s*cut\\)\\.ok_or_else\\(\\|\\|\\s*section_missing\\(\"The head section's rows are\"\\)\\)\\?"
+      },
+      "forbid": {
+        "no empty fallback stands for a missing section": "(?:Section::default\\(\\)|Section::new\\(\\s*(?:Vec::new\\(\\)|vec!\\[\\]|Default::default\\(\\))\\s*\\)|unwrap_or_default\\(\\)|unwrap_or_else\\(\\|\\|\\s*Section)"
+      }
+    }
+  ]
+}

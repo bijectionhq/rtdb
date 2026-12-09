@@ -287,6 +287,8 @@ pub(crate) struct WriterCore {
     on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
     /// The stage-1 shard runtime, while the seated writer runs more than one shard (SHARD-v1 §0); `None` at N = 1.
     sharded: Option<Box<shard::Sharded>>,
+    /// The reads pinned on this database's retention at N = 1 (SHARD-v2 ix-interface 2); at N > 1 each shard holds its own.
+    read_pins: Arc<shard::ReadPins>,
 }
 
 impl WriterCore {
@@ -337,6 +339,7 @@ impl WriterCore {
             applied: tokio::sync::watch::channel(0).0,
             on_progress: Arc::new(std::sync::Mutex::new(None)),
             sharded: None,
+            read_pins: Arc::default(),
         })
     }
 

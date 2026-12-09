@@ -18,7 +18,9 @@ use rtdb_fold_persisted::head::HeadState;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::Result, id::Place};
 
-use super::read::{ReadPin, ShardReader, ShardReads, not_running};
+use super::index_read::{IndexSections, SectionSource, index_sections};
+use super::read::{ShardReader, ShardReads, not_running};
+use super::read_pins::ReadPin;
 
 /// One shard's part of a [`PinnedCut`]: its reader, pinned at the cut's version, and the state the shard published once
 /// it was complete through it. The state holds every frame of the shard's stream at or below the version, and may hold
@@ -27,7 +29,7 @@ pub struct PinnedShard {
     shard: ShardId,
     version: Version,
     head: HeadState,
-    reader: ShardReader,
+    reader: Option<ShardReader>,
     _pin: ReadPin,
 }
 
@@ -40,8 +42,16 @@ impl PinnedShard {
     /// The state both phases read from: the same value for as long as the cut lives.
     pub fn head(&self) -> &HeadState { &self.head }
 
-    /// The shard's reader, for what the part needs of the live shard (its epoch, its feed wake).
-    pub fn reader(&self) -> &ShardReader { &self.reader }
+    /// The shard's reader, for what the part needs of the live shard (its epoch, its feed wake); `None` for the part of a
+    /// database of one shard, which has no shard runtime.
+    pub fn reader(&self) -> Option<&ShardReader> { self.reader.as_ref() }
+
+    /// The index sections the part reads at the cut's version: the head section and the section of every segment visible
+    /// there, under the same pin, so neither a flush, a compaction nor a trim drops one while the cut lives. Refused
+    /// `rtdb.index/section-missing` for a visible segment `source` holds no section of (no empty fallback).
+    pub async fn index(&self, source: &dyn SectionSource) -> Result<IndexSections> {
+        index_sections(&self.head, self.version, source).await
+    }
 }
 
 /// A read's snapshot across the shards that own its places, at one version, holding their retention while it lives.
@@ -56,6 +66,13 @@ impl PinnedCut {
 
     /// The shards the cut holds, in shard order.
     pub fn shards(&self) -> impl Iterator<Item = ShardId> + '_ { self.parts.keys().copied() }
+
+    /// The cut of a database of one shard: home's single part at `at`, over the state the writer read it from, holding
+    /// the writer's retention through `pin` ([`ReadPin`]). It never waits: at N = 1 a version the writer applied is complete.
+    pub fn single(at: Version, head: HeadState, pin: ReadPin) -> Self {
+        let part = PinnedShard { shard: ShardId::HOME, version: at, head, reader: None, _pin: pin };
+        Self { version: at, parts: BTreeMap::from([(ShardId::HOME, part)]) }
+    }
 
     /// The part of `shard`, `None` for a shard the cut does not hold.
     pub fn part(&self, shard: ShardId) -> Option<&PinnedShard> { self.parts.get(&shard) }
@@ -80,7 +97,7 @@ impl ShardReads {
         for (reader, pin) in readers.into_iter().zip(pins) {
             let head = reader.head().ok_or_else(|| not_running(reader.shard()))?;
             let shard = reader.shard();
-            parts.insert(shard, PinnedShard { shard, version: at, head, reader, _pin: pin });
+            parts.insert(shard, PinnedShard { shard, version: at, head, reader: Some(reader), _pin: pin });
         }
         Ok(PinnedCut { version: at, parts })
     }

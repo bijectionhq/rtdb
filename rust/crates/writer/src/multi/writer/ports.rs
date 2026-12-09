@@ -41,6 +41,7 @@ pub(super) enum WriterControl {
     TxStatusAt { key: Vec<u8>, anchor: rtdb_value::id::Place, reply: Reply<Receipt> },
     TxStatusScoped { key: Vec<u8>, labels: LabelScope, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
     AppliedHead(Reply<HeadState>),
+    PinRead { at: Version, reply: Reply<(super::super::shard::ReadPin, HeadState)> },
     ReplayedHead(Reply<HeadState>),
     AssignFollower { owner: Arc<()>, reply: Reply<super::super::FollowerSeed> },
     FollowerShardHeads {
@@ -188,6 +189,10 @@ impl WriterControl {
                     .writes()
                     .tx_status_scoped(&key, ScopedTransact { labels: &labels, receipt_namespace })
                     .await;
+                finish(db, status, reply, result);
+            }
+            Self::PinRead { at, reply } => {
+                let result = db.pin_read(at);
                 finish(db, status, reply, result);
             }
             Self::AppliedHead(reply) => {
@@ -556,6 +561,12 @@ impl WriterHandle {
     pub async fn tx_status_scoped(&self, key: &[u8], labels: &LabelScope, receipt_namespace: [u8; 32]) -> Result<Receipt> {
         let (key, labels) = (key.to_vec(), labels.clone());
         self.call_control(|reply| WriterControl::TxStatusScoped { key, labels, receipt_namespace, reply }).await
+    }
+
+    /// Pins the retention of a database of one shard at `at` and returns the state it reads there
+    /// ([`WriterCore::pin_read`](super::super::WriterCore::pin_read)).
+    pub async fn pin_read(&self, at: Version) -> Result<(super::super::shard::ReadPin, HeadState)> {
+        self.call_control(|reply| WriterControl::PinRead { at, reply }).await
     }
 
     pub async fn applied_head(&self) -> Result<HeadState> {

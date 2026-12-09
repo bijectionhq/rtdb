@@ -1447,6 +1447,56 @@ async fn a_collector_judging_pins_on_its_own_logs_witness_retires_an_expired_pin
 }
 
 #[tokio::test]
+async fn a_pinned_read_holds_the_history_floor_and_the_compaction_horizon_until_it_drops() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    cell.at(1_000_000);
+    let first = writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    let at = rtdb_value::coord::Version(first.basis.position());
+    let (pin, held) = writer.pin_read(at).unwrap();
+    assert_eq!(pin.time(), first.system_time, "a pin at the head holds the head's system time");
+
+    for key in 2..=5u8 {
+        cell.at(i64::from(key) * 1_000_000);
+        writer.apply_transaction(&put(key, i64::from(key), "after the pin")).await.unwrap();
+        writer.flush_writer().flush().await.unwrap();
+    }
+    let follower = cell.reader(DATABASE).await;
+    let newest = follower.state().newest_root().unwrap();
+    assert!(newest.root_publish.reader_lease_floor <= first.system_time, "the flush's history floor honours the pin");
+    assert!(writer.flush_read().compaction_horizon() <= first.system_time, "no compaction drops what the pin reads");
+    assert_eq!(held.cut().basis.position(), at.0, "the pinned state is the one the pin opened on");
+    drop(follower);
+
+    drop(pin);
+    cell.at(6_000_000);
+    writer.apply_transaction(&put(6, 6, "after the release")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    assert!(writer.flush_read().compaction_horizon() > first.system_time, "the floor rises once the pin drops");
+}
+
+#[tokio::test]
+async fn at_one_shard_a_pin_holds_one_snapshot_across_writes_and_a_flush_and_a_future_version_is_busy() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    cell.at(1_000_000);
+    let first = writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+    let at = rtdb_value::coord::Version(first.basis.position());
+    let (_pin, held) = writer.pin_read(at).unwrap();
+    cell.at(2_000_000);
+    writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    assert_eq!(held.cut().basis.position(), at.0, "both phases read the head the pin opened on");
+    assert!(writer.head().cut().basis.position() > at.0);
+    let error = writer.pin_read(rtdb_value::coord::Version(at.0 + 1_000)).err().unwrap();
+    assert_eq!(error.code, crate::errors::INCOMPLETE.name);
+}
+
+#[tokio::test]
 async fn an_expired_pin_releases_roots_while_a_live_pin_still_holds_the_floor() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

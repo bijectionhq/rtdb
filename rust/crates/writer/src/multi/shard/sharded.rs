@@ -126,6 +126,13 @@ impl Sharded {
             .is_some_and(|reader| reader.pinned())
     }
 
+    /// The lowest system time a pinned reader holds on `shard`, `None` while none does ([`super::ShardProgress::pinned_floor_time`]).
+    pub fn pinned_floor_time(&self, shard: ShardId) -> Option<rtdb_value::timestamp::Timestamp> {
+        self.writers.get(&shard).map(|writer| writer.reader())
+            .or_else(|| self.lanes.get(&shard).map(|lane| lane.reader()))
+            .and_then(|reader| reader.pinned_floor_time())
+    }
+
     /// The shards running here, home included, at rest or as tasks.
     pub fn shards(&self) -> BTreeSet<ShardId> { self.writers.keys().chain(self.lanes.keys()).copied().collect() }
 
@@ -795,6 +802,28 @@ impl WriterCore {
 
     /// What the serving layer reads a database of shards through ([`Sharded::reads`]); `None` while it runs one shard.
     pub fn shard_reads(&self) -> Option<ShardReads> { self.sharded().map(Sharded::reads) }
+
+    /// The lowest system time a pinned reader holds on this database's own retention: the bound its history floor and
+    /// compaction horizon stay at or below. A database of shards holds home's pins here; each other shard's own
+    /// database drops nothing a pin names (its roots publish the lowest floor).
+    pub fn pinned_floor_time(&self) -> Option<rtdb_value::timestamp::Timestamp> {
+        [self.read_pins.floor_time(), self.sharded().and_then(|sharded| sharded.pinned_floor_time(ShardId::HOME))]
+            .into_iter().flatten().min()
+    }
+
+    /// Pins this database's retention at `at` and returns the state it reads there: a database of one shard's
+    /// [`ShardReads::pin_cut`] (SHARD-v2 ix-interface 2). Refused Busy `rtdb.shard/incomplete` while the writer has not
+    /// applied `at`. The pin holds the system time of the head when it is the head `at` names, and every time otherwise.
+    pub fn pin_read(&self, at: Version) -> Result<(super::ReadPin, rtdb_fold_persisted::head::HeadState)> {
+        let head = self.head();
+        let cut = head.meta.head();
+        if cut.basis.position() < at.0 {
+            return Err(Anomaly::from_code(crate::errors::INCOMPLETE, "The writer has not applied the version a pin names")
+                .with_context("version", at.0.into()));
+        }
+        let time = if cut.basis.position() == at.0 { cut.system_time } else { rtdb_value::timestamp::Timestamp::MIN };
+        Ok((self.read_pins.pin(at, time), head))
+    }
 
     fn sharded_or_refuse(&mut self) -> Result<&mut Sharded> {
         self.sharded.as_deref_mut()
