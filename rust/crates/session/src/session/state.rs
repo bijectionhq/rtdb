@@ -797,7 +797,9 @@ impl SessionState {
         if let CommitResult::Executed(tx) = &result { if let Some(error) = tx.error() { return Err(error.clone()); } }
         Ok(result)
     }
-    pub fn close(&mut self) { self.cancellation.cancel(); self.txn = TxnState::Idle; self.parameters = Arc::new(BTreeMap::new()); self.await_token = None; self.last_submitted = None; }
+    /// Ends the session: cancels its token, so work started under it stops, and releases its transaction and
+    /// settings. A closed session is gone, so no verb can run on it.
+    pub fn close(self) { self.cancellation.cancel(); }
 }
 
 impl Drop for SessionState { fn drop(&mut self) { self.cancellation.cancel(); } }

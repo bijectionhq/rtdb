@@ -531,7 +531,7 @@ unsafe extern "C" fn session_configure(
 
             let session_handle = Arc::clone(&session);
             session.region.run(move || async move {
-                let mut native = session_handle.state.lock().await;
+                let mut native = session_handle.session().await?;
                 token
                     .run_until_cancelled(async {
                         native.state().revalidate().await?;
@@ -652,7 +652,7 @@ unsafe extern "C" fn session_action(handle: u64, operation: u64, action: u32, er
             let token = handles::cancellation(operation, &session)?;
             let session_handle = Arc::clone(&session);
             session.region.run(move || async move {
-                let mut state = session_handle.state.lock().await;
+                let mut state = session_handle.session().await?;
                 token
                     .run_until_cancelled(async {
                         state.state().revalidate().await?;
@@ -708,7 +708,7 @@ unsafe extern "C" fn session_commit_result(
             let token = handles::cancellation(operation, &session)?;
             let session_handle = Arc::clone(&session);
             let result = session.region.run(move || async move {
-                let mut state = session_handle.state.lock().await;
+                let mut state = session_handle.session().await?;
                 token
                     .run_until_cancelled(state.state_mut().commit_tx(Some(mode)))
                     .await

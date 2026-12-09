@@ -468,7 +468,7 @@ fn adbc_session_show_survives_failed_transaction_while_queries_and_pgwire_show_r
     let session = handles::session(native.session).unwrap();
     let token = handles::cancellation(operation, &session).unwrap();
     {
-        let mut connection = session.state.blocking_lock();
+        let mut connection = session.blocking_session().unwrap();
         connection.state_mut().set_parameter("application_name", Some("inspectable".into())).unwrap();
         connection.state_mut().begin().unwrap();
         connection.state_mut().fail_transaction();
@@ -486,11 +486,11 @@ fn adbc_session_show_survives_failed_transaction_while_queries_and_pgwire_show_r
         let session_handle = Arc::clone(&session);
         let token = token.clone();
         session.region.run(move || async move {
-            session_handle.state.lock().await.execute_control_with(&rtdb_plan::ControlStatement::Show { name: "application_name".into() }, &[], &token, rtdb_session::connection::ControlExecutionOptions { implicit_transaction: false, allow_failed_inspection: false }).await.map(|_| ())
+            session_handle.session().await?.execute_control_with(&rtdb_plan::ControlStatement::Show { name: "application_name".into() }, &[], &token, rtdb_session::connection::ControlExecutionOptions { implicit_transaction: false, allow_failed_inspection: false }).await.map(|_| ())
         })
     }.unwrap_err();
     assert_eq!(error.code, "rtdb.session/tx-failed");
-    assert_eq!(session.state.blocking_lock().state().status(), rtdb_session::session::TransactionStatus::Failed);
+    assert_eq!(session.blocking_session().unwrap().state().status(), rtdb_session::session::TransactionStatus::Failed);
 }
 
 #[test]
@@ -1105,7 +1105,7 @@ fn adbc_set_query_rejection_has_no_side_effect_and_show_schema_requires_prepare(
     let set = native.statement("SET application_name = 'changed'");
     let set = handles::statement(set).unwrap();
     assert!(matches!(set.query(&token), Err(error) if error.code == "rtdb.ffi/not-a-query"));
-    assert_eq!(session.state.blocking_lock().state().parameter("application_name"), None);
+    assert_eq!(session.blocking_session().unwrap().state().parameter("application_name"), None);
     assert!(set.schema(true, &token).unwrap().schema.fields().is_empty());
     let show = native.statement("SHOW application_name");
     let show = handles::statement(show).unwrap();
@@ -1247,7 +1247,7 @@ fn adbc_prepared_schemas_admit_positional_fields_and_unknown_binding_types() {
         let token = token.clone();
         let catalog = native.catalog();
         session.region.run(move || async move {
-            let mut connection = session_handle.state.lock().await;
+            let mut connection = session_handle.session().await?;
             connection.prepare_context_for(&catalog, &token).await
         })
     }.unwrap();
@@ -1374,7 +1374,7 @@ fn show_latest_submitted_after_async_submit_does_not_await_a_future_token() {
         let session_handle = Arc::clone(&session);
         let catalog = native.catalog();
         session.region.run(move || async move {
-            let mut session = session_handle.state.lock().await;
+            let mut session = session_handle.session().await?;
             session.state_mut().submit_tx(vec![rtdb_tx::TxOp::Sql { sql: "INSERT INTO docs (_id) VALUES (1)".into(), args: None }.into()], Default::default()).await?;
             let future = rtdb_format::basis::encode_tx_basis(&rtdb_value::position::TxBasis { databases: std::collections::BTreeMap::from([(catalog, vec![rtdb_value::position::TxId(i64::MAX)])]) });
             session.state_mut().set_await_token(Some(future))

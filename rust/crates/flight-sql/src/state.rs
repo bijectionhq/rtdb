@@ -10,7 +10,7 @@ use rtdb_native_api::flight::wire::BoundParameters;
 use crate::sessions::ResourceOwner;
 
 pub(crate) struct ConnectionResource {
-    pub native: tokio::sync::Mutex<Session>,
+    native: tokio::sync::Mutex<Option<Session>>,
     pub cancellation: CancellationToken,
     closed: AtomicBool,
 }
@@ -19,13 +19,13 @@ impl ConnectionResource {
     pub fn new(native: Session) -> Arc<Self> {
         let cancellation = native.state().cancellation().clone();
         Arc::new(Self {
-            native: tokio::sync::Mutex::new(native),
+            native: tokio::sync::Mutex::new(Some(native)),
             cancellation,
             closed: AtomicBool::new(false),
         })
     }
 
-    pub async fn borrow(&self) -> Result<tokio::sync::MutexGuard<'_, Session>, Status> {
+    pub async fn borrow(&self) -> Result<tokio::sync::MappedMutexGuard<'_, Session>, Status> {
         let guard = self
             .cancellation
             .run_until_cancelled(self.native.lock())
@@ -34,7 +34,7 @@ impl ConnectionResource {
         if self.closed.load(Ordering::Acquire) {
             return Err(Status::not_found("connection closed"));
         }
-        Ok(guard)
+        tokio::sync::MutexGuard::try_map(guard, Option::as_mut).map_err(|_| Status::not_found("connection closed"))
     }
 }
 
@@ -42,15 +42,17 @@ impl Leased for ConnectionResource {
     fn close(&self) {
         self.closed.store(true, Ordering::Release);
         self.cancellation.cancel();
-        if let Ok(mut native) = self.native.try_lock() {
-            native.state_mut().close();
+        if let Some(native) = self.native.try_lock().ok().and_then(|mut native| native.take()) {
+            native.close();
         }
     }
 }
 
 impl Drop for ConnectionResource {
     fn drop(&mut self) {
-        self.native.get_mut().state_mut().close();
+        if let Some(native) = self.native.get_mut().take() {
+            native.close();
+        }
     }
 }
 

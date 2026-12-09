@@ -20,7 +20,7 @@ use rtdb_tx::TxOp;
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_session::session::TxnState;
 use rtdb_session::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY};
-use rtdb_value::{error::{IncorrectKind, InterruptedKind, Kind, Result}, position::{TxBasis, TxId}, timestamp::Timestamp};
+use rtdb_value::{error::{IncorrectKind, Kind, Result}, position::{TxBasis, TxId}, timestamp::Timestamp};
 
 #[path = "support/placed.rs"]
 mod placed;
@@ -77,13 +77,10 @@ async fn a_failed_transaction_refuses_work_until_rollback_and_close_ends_the_ses
     assert_eq!(state.status(), TransactionStatus::Idle);
     state.begin().unwrap();
     state.execute_operation(insert()).await.unwrap();
-    state.close();
-    assert_eq!(state.status(), TransactionStatus::Idle);
-    assert!(state.last_submitted().is_none());
-    let refused = state.execute_operation(insert()).await.unwrap_err();
-    assert_eq!(refused.code, "rtdb.session/connection-cancelled");
-    assert_eq!(refused.kind, Kind::Interrupted(InterruptedKind::Cancelled));
-    drop(session);
+    let cancellation = state.cancellation().clone();
+    assert!(!cancellation.is_cancelled());
+    session.close();
+    assert!(cancellation.is_cancelled(), "closing the session cancels the work started under it");
     placed.stop().await;
 }
 

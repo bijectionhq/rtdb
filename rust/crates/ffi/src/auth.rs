@@ -194,7 +194,7 @@ pub(crate) unsafe extern "C" fn session_user_id(handle: u64, out: *mut u64, erro
         let session = handles::session(handle)?;
         let _admitted = session.region.enter()?;
         session.ensure_open()?;
-        let state = session.state.blocking_lock();
+        let state = session.blocking_session()?;
         if let Some(user) = state.state().user() { *out = owned_text(user, session.region.memory())?; }
         Ok(())
     }) }

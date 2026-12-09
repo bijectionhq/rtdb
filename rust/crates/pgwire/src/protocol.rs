@@ -260,7 +260,7 @@ impl ProtocolSession {
     pub fn expire_portals(&mut self, now: tokio::time::Instant) {
         self.portals.retain(|_, portal| portal.retention_deadline().is_none_or(|deadline| deadline > now));
     }
-    pub fn close(&mut self) { self.copy = CopyMode::Idle; self.portals.clear(); self.retired.clear(); self.statements.clear(); self.environment_cache = None; self.session.state_mut().close(); }
+    pub fn close(self) { self.session.close(); }
     fn environment(&mut self) -> Result<Arc<SessionEnvironment>> {
         let state = self.session.state();
         let timezone = state.effective_timezone();
@@ -2275,7 +2275,6 @@ mod tests {
         assert!(old_statement.upgrade().is_none());
         frontend.close();
         assert_eq!(memory.used_bytes(), baseline);
-        drop(frontend);
         driver.close_without_run().await.unwrap();
     }
 
@@ -2330,7 +2329,6 @@ mod tests {
         assert_eq!(writer.into_inner(), b"C\0\0\0\x0cPREPARE\0\x33\0\0\0\x04");
         frontend.close();
         assert_eq!(memory.used_bytes(), baseline);
-        drop(frontend);
         driver.close_without_run().await.unwrap();
     }
 
@@ -2368,7 +2366,6 @@ mod tests {
         // cache keeps the compiled query until the node itself drops.
         frontend.close();
         assert!(memory.used_bytes() < argument.len(), "closing releases the bound arguments: {}", memory.used_bytes());
-        drop(frontend);
         driver.close_without_run().await.unwrap();
         assert_eq!(memory.used_bytes(), 0);
     }
@@ -2420,7 +2417,6 @@ mod tests {
         drop((first, styled, zoned, reset));
         frontend.close();
         assert_eq!(memory.used_bytes(), baseline);
-        drop(frontend);
         driver.close_without_run().await.unwrap();
     }
 

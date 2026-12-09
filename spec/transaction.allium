@@ -153,7 +153,8 @@ invariant InvalidWindowNeverCommits {
 ---- Session transaction state
 
 -- A session holds exactly one transaction value, swapped whole: idle, reading, writing or failed.
--- There is no closed phase: closing a session cancels it, and a cancelled session refuses every command.
+-- There is no closed phase: closing consumes the session, so no command can reach a closed one, and cancels its token, so work already started under it stops.
+-- A frontend whose handle outlives the session (a Flight lease, an ffi handle) holds no session once it is closed and refuses calls on that handle as closed.
 -- A reading transaction whose access is not declared has its access fixed by its first statement: a read pins it, a write makes it writing.
 -- A writing transaction alone carries a client retry key, declared before its first statement.
 -- A writing transaction's commit is sent to the writer under its client key with that key's not_after; a keyless commit is sent under a session key minted for that commit call, whose not_after is the commit start plus its resubmission budget, and which never leaves the call.

@@ -38,6 +38,9 @@ impl Session {
 
     pub fn shared_plans(&self) -> Option<&Arc<crate::SharedPlans>> { Some(self.service.shared_plans()) }
 
+    /// Ends the session (see [`SessionState::close`]).
+    pub fn close(self) { self.state.close(); }
+
     pub fn state(&self) -> &SessionState { &self.state }
     pub fn state_mut(&mut self) -> &mut SessionState { &mut self.state }
 

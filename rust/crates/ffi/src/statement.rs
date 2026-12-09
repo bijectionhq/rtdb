@@ -17,7 +17,7 @@ use crate::{arrow::BoundArguments, region::EmbeddedRegion};
 
 pub(crate) struct SessionHandle {
     pub(crate) region: Arc<EmbeddedRegion>,
-    pub(crate) state: Mutex<Session>,
+    state: Mutex<Option<Session>>,
     pub(crate) cancellation: CancellationToken,
     _reservation: Arc<MemoryReservation>,
 }
@@ -39,7 +39,7 @@ impl SessionHandle {
         let cancellation = session.state().cancellation().clone();
         Ok(Arc::new(Self {
             region,
-            state: Mutex::new(session),
+            state: Mutex::new(Some(session)),
             cancellation,
             _reservation: reservation,
         }))
@@ -47,18 +47,26 @@ impl SessionHandle {
     /// Tears down the session, rolling back any active transaction and reporting teardown failures (I09-62).
     pub(crate) fn close(&self) -> Result<()> {
         self.cancellation.cancel();
-        let mut session = self.state.blocking_lock();
+        let Some(mut session) = self.state.blocking_lock().take() else { return Ok(()) };
         let teardown = if session.state().status() != rtdb_session::session::TransactionStatus::Idle {
             session.state_mut().rollback()
         } else {
             Ok(())
         };
-        session.state_mut().close();
+        session.close();
         teardown
+    }
+    /// The open session, waiting for the call holding it; refused once the handle is closed.
+    pub(crate) async fn session(&self) -> Result<tokio::sync::MappedMutexGuard<'_, Session>> {
+        tokio::sync::MutexGuard::try_map(self.state.lock().await, Option::as_mut).map_err(|_| super::closed())
+    }
+    /// [`Self::session`] from a thread outside the runtime.
+    pub(crate) fn blocking_session(&self) -> Result<tokio::sync::MappedMutexGuard<'_, Session>> {
+        tokio::sync::MutexGuard::try_map(self.state.blocking_lock(), Option::as_mut).map_err(|_| super::closed())
     }
     pub(crate) fn ensure_open(&self) -> Result<()> { if self.cancellation.is_cancelled() { Err(super::closed()) } else { Ok(()) } }
 }
-impl Drop for SessionHandle { fn drop(&mut self) { self.cancellation.cancel(); self.state.get_mut().state_mut().close(); } }
+impl Drop for SessionHandle { fn drop(&mut self) { self.cancellation.cancel(); if let Some(session) = self.state.get_mut().take() { session.close(); } } }
 
 const SOURCE_ALLOCATION_OVERHEAD: usize = 256;
 
@@ -78,7 +86,7 @@ pub(crate) struct StatementHandle {
 impl StatementHandle {
     pub(crate) fn new(session: Arc<SessionHandle>, source: &str, bulk: bool) -> Result<Arc<Self>> {
         session.ensure_open()?;
-        let connection = session.state.blocking_lock();
+        let connection = session.blocking_session()?;
         let reservation = session.region.memory().reserve(super::add(std::mem::size_of::<Self>() + 1024, connection.state().database().len())?)?;
         let creation_database = connection.state().database().to_owned();
         drop(connection);
@@ -132,7 +140,7 @@ impl StatementHandle {
         self.session.region.run(move || async move {
             let mut locked = statement.state.lock().await;
             let state = locked.as_mut().ok_or_else(super::closed)?;
-            let mut session = statement.session.state.lock().await;
+            let mut session = statement.session.session().await?;
             match &mut state.source {
                 Source::Sql { text, prepared, .. } => {
                     if text.is_empty() { return Err(Anomaly::incorrect("rtdb.ffi/no-sql", "SQL query not set")); }
@@ -157,7 +165,7 @@ impl StatementHandle {
         self.session.region.run(move || async move {
             let locked = statement.state.lock().await;
             let state = locked.as_ref().ok_or_else(super::closed)?;
-            let mut session = statement.session.state.lock().await;
+            let mut session = statement.session.session().await?;
             match &state.source {
                 Source::Sql { prepared, .. } => {
                     let prepared = prepared.as_ref().ok_or_else(not_prepared)?;
@@ -194,7 +202,7 @@ impl StatementHandle {
         let cursor = self.session.region.run(move || async move {
             let mut locked = statement.state.lock().await;
             let state = locked.as_mut().ok_or_else(super::closed)?;
-            let mut session = statement.session.state.lock().await;
+            let mut session = statement.session.session().await?;
             let args = state.bound.as_ref().map(|bound| &bound.arguments);
             match &mut state.source {
                 Source::Sql { text, prepared, .. } => {
@@ -235,7 +243,7 @@ impl StatementHandle {
         self.session.region.run(move || async move {
             let mut locked = statement.state.lock().await;
             let state = locked.as_mut().ok_or_else(super::closed)?;
-            let mut session = statement.session.state.lock().await;
+            let mut session = statement.session.session().await?;
             session.state().revalidate().await?;
             match &mut state.source {
                 Source::Sql { text, prepared, .. } => {
