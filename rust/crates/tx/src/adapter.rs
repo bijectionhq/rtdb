@@ -468,10 +468,30 @@ fn append<V: Predecessor>(overlay: &mut Overlay<'_, V>, writes: &mut Vec<Write>,
     Ok(())
 }
 
+/// Refuses `Erased` for a put of operation `mutation` that carries a unit this batch's own erases close, in either
+/// order, or one an erase ordered at or before the predecessor closed ([`crate::erased_units`]).
+fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write, mutation: usize) -> Result<(), Refusal> {
+    let Write::Put { row, .. } = write else { return Ok(()) };
+    if let Some(unit) = row.units.intersection(closing).next() {
+        return Err(Refusal::Erased { mutation, unit: unit.clone() });
+    }
+    crate::erased_units::check_units(view, row.units.iter().map(Vec::as_slice)).map_err(|error| match error.erased_unit() {
+        Some(unit) => Refusal::Erased { mutation, unit: unit.to_vec() },
+        None => Refusal::EvidenceUnavailable,
+    })
+}
+
 fn materialize(view: &impl Predecessor, branch: Branch, initial: Vec<Write>, ops: &[Mutation], identity: BatchIdentity<'_>) -> Result<BatchOutcome, Refusal> {
     let mut overlay = Overlay { view, defs: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(), rows: BTreeMap::new() };
+    let closing: BTreeSet<Vec<u8>> = ops.iter().filter_map(|op| match op {
+        Mutation::Erase(erase) => Some(erase.units.iter().cloned()),
+        _ => None,
+    }).flatten().collect();
     let mut writes = Vec::with_capacity(initial.len());
-    for write in initial { append(&mut overlay, &mut writes, write)?; }
+    for (mutation, write) in initial.into_iter().enumerate() {
+        unerased(view, &closing, &write, mutation)?;
+        append(&mut overlay, &mut writes, write)?;
+    }
     let mut adds = Vec::new();
     let mut row_deadlines = Vec::new();
     let mut erasures = Vec::new();
@@ -568,6 +588,7 @@ fn materialize(view: &impl Predecessor, branch: Branch, initial: Vec<Write>, ops
             }
         }
         for write in emitted {
+            unerased(view, &closing, &write, mutation)?;
             append(&mut overlay, &mut writes, write)?;
         }
     }

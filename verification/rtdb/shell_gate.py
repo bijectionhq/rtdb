@@ -2007,6 +2007,51 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_write_carrying_an_erased_unit_is_refused_on_every_path(self):
+        shell = "erased-units"
+        for law, original, replacement in (
+            ("the erased-unit check refuses Erased naming the first closed unit and passes a port failure through",
+             "if ledger.is_erased(unit)? {", "if false && ledger.is_erased(unit)? {"),
+            ("the erased-unit check refuses Erased naming the first closed unit and passes a port failure through",
+             "if ledger.is_erased(unit)? {", "if ledger.is_erased(unit).unwrap_or(false) {"),
+            ("a unit's marker lives in the reserved xt schema, keyed by a domain-separated digest of the unit",
+             'TableRef::new("xt", "erased_units")', 'TableRef::new("public", "erased_units")'),
+            ("a unit's marker lives in the reserved xt schema, keyed by a domain-separated digest of the unit",
+             '    digest.update(b"rtdb.erased-unit.v1\\0");\n', ""),
+            ("no transaction writes the xt schema, so only an erase by unit closes a unit",
+             'matches!(schema, "xt" | ', 'matches!(schema, '),
+            ("every row a decision puts is checked against the units closed at its head before it is written",
+             "                    erased_units::check_units(&*self, units.iter().map(Vec::as_slice))?;\n", ""),
+            ("every row a decision puts is checked against the units closed at its head before it is written",
+             "erased_units::check_units(&*self, units.iter().map(Vec::as_slice))?;",
+             "let _ = erased_units::check_units(&*self, units.iter().map(Vec::as_slice));"),
+            ("a unit is closed once its marker holds a version at the decision's head or in its own writes",
+             ".iter().any(|version| version.cells.is_some()))\n    }\n}\n\nimpl<'a> Candidate<'a> {",
+             ".iter().all(|version| version.cells.is_some()))\n    }\n}\n\nimpl<'a> Candidate<'a> {"),
+            ("an erase by unit closes each of its units in its own decision",
+             "                        self.close_unit(unit)?;\n", "                        let _ = unit;\n"),
+            ("a submit's erases close their units before any of its rows are lowered",
+             "        ops.push(LoweredOp::CloseUnits(closed.clone()));\n", ""),
+            ("a typed submit reads the marker of every unit it puts in its first round",
+             "    for unit in submit.put_units() {\n        keys.insert(",
+             "    for unit in Vec::<Vec<u8>>::new() {\n        keys.insert("),
+            ("the typed judge refuses a put carrying a unit its batch or an earlier erase closed, initial writes included",
+             "        unerased(view, &closing, &write, mutation)?;\n        append(&mut overlay, &mut writes, write)?;\n    }",
+             "        append(&mut overlay, &mut writes, write)?;\n    }"),
+            ("the typed judge refuses a put carrying a unit its batch or an earlier erase closed, every emitted write included",
+             "            unerased(view, &closing, &write, mutation)?;\n            append(&mut overlay, &mut writes, write)?;",
+             "            append(&mut overlay, &mut writes, write)?;"),
+            ("a put whose units meet the batch's own erases is refused whatever the order",
+             "if let Some(unit) = row.units.intersection(closing).next() {",
+             "if let Some(unit) = row.units.intersection(closing).next().filter(|_| false) {"),
+            ("a plain or SQL put reads the marker of every unit its row carries in its first round, so a staged erase touches it",
+             "                            keys.extend(unit_markers(lineage_keys, Some(units)));\n", ""),
+            ("a source step reads the marker of every unit its rows carry in its first round",
+             "        keys.extend(unit_markers(head.snapshot().lineage_keys(), cells.and_then(|cells| cells.get(crate::typed::model::UNITS))));\n",
+             ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_group_commit_of_queued_writes_at_home_and_at_a_shard_writer(self):
         shell = "group-commit"
         take = "a group is a prefix of the queue in arrival order: the first batch always, then batches within GROUP_FRAMES"

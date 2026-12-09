@@ -372,6 +372,16 @@ impl Submit {
         }).flatten().collect()
     }
 
+    /// Every unit a row either branch puts carries: each put row's, and each erase's hold unit, which its held copies
+    /// carry. The rows an add moves carry their current units, which the add reads at the head.
+    pub fn put_units(&self) -> BTreeSet<Vec<u8>> {
+        self.all_ops().flat_map(|op| match op {
+            Mutation::Put { row, .. } => row.units.iter().cloned().collect::<Vec<_>>(),
+            Mutation::Erase(EraseUnits { hold: Some(hold), .. }) => vec![crate::typed::model::hold_unit(&hold.id)],
+            _ => Vec::new(),
+        }).collect()
+    }
+
     /// Every row a deadline edit, an add, a put or a delete reads at the head, by storage key.
     pub fn rows(&self) -> BTreeSet<(TableName, Vec<u8>)> {
         let mut rows: BTreeSet<_> = self.all_adds().map(|add| (add.table.clone(), row_key(&add.place, &add.id))).collect();
@@ -416,7 +426,7 @@ pub enum Branch {
     Alternative,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Refusal {
     OutsideWindow(WindowSide),
     NotAfterPredecessor { predecessor: Timestamp },
@@ -438,6 +448,9 @@ pub enum Refusal {
     KeyConflict,
     KeyExpired,
     InvalidKey,
+    /// The selected arm's operation `mutation` puts a row whose units include `unit`, which an erase at or before the
+    /// batch's position closed, its own erases included ([`crate::erased_units`]).
+    Erased { mutation: usize, unit: Vec<u8> },
     #[serde(skip)]
     HistoryRegressed { head: Head },
     EvidenceUnavailable,
@@ -529,7 +542,9 @@ pub enum ChangeError {
 /// The immutable authorized view of one confirmed predecessor.
 /// `changes` certifies complete coverage of `(after, head]` at the predicate's places or returns an error.
 /// The receipt view applies retention at the last assigned batch time of this predecessor.
-pub trait Predecessor {
+/// Its [`ErasedUnits`](crate::erased_units::ErasedUnits) port answers for every unit of each row the submission puts
+/// and of each row it reads, as the erases ordered at or before the head closed them.
+pub trait Predecessor: crate::erased_units::ErasedUnits {
     fn head(&self) -> Head;
     fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal>;
     /// The table's definition at the head; `None` for a table never defined or dropped.
@@ -570,7 +585,7 @@ impl Evidence {
                 head, branch: *branch, batch_digest: *batch_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
                 erasures: erasures.clone(),
             }),
-            Self::Refused(cause) => Some(Recorded::Refused { head, cause: *cause }),
+            Self::Refused(cause) => Some(Recorded::Refused { head, cause: cause.clone() }),
             Self::Validated { .. } | Self::Unrecorded(_) => None,
         }
     }

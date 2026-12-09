@@ -8,7 +8,7 @@ use rtdb_value::error::{
 use crate::protocol::proto::{
     Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
     refusal::{
-        Fenced, Gone, GoneCause, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
+        Erased, Fenced, Gone, GoneCause, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
         OverloadDimension, Overloaded, Reason, Suspended, Undone, Unsupported,
         WriterEpochStale,
     },
@@ -87,6 +87,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::ForkNeverAdmitted) => Reason::ForkNeverAdmitted(Empty {}),
         Kind::Conflict(ConflictKind::ForkAttachSelected) => Reason::ForkAttachSelected(Empty {}),
         Kind::Conflict(ConflictKind::ForkDiscardSelected) => Reason::ForkDiscardSelected(Empty {}),
+        Kind::Conflict(ConflictKind::Erased { ref unit }) => Reason::Erased(Erased { mutation_index: None, unit: unit.clone().into() }),
         Kind::NotFound(NotFoundKind::Table) => Reason::UnknownTable(Empty {}),
         Kind::NotFound(NotFoundKind::KeyExpired) => Reason::KeyExpired(Empty {}),
         Kind::NotFound(NotFoundKind::IncompleteHistory) => Reason::IncompleteHistory(Empty {}),
@@ -386,6 +387,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::ForkNeverAdmitted), Reason::ForkNeverAdmitted(Empty {})),
             (Kind::Conflict(ConflictKind::ForkAttachSelected), Reason::ForkAttachSelected(Empty {})),
             (Kind::Conflict(ConflictKind::ForkDiscardSelected), Reason::ForkDiscardSelected(Empty {})),
+            (Kind::Conflict(ConflictKind::Erased { unit: b"subject".to_vec() }), Reason::Erased(Erased { mutation_index: None, unit: b"subject".to_vec().into() })),
             (Kind::NotFound(NotFoundKind::Table), Reason::UnknownTable(Empty {})),
             (Kind::Incorrect(IncorrectKind::InvalidPredicate), Reason::InvalidPredicate(Empty {})),
             (Kind::Forbidden(ForbiddenKind::LedgerClass), Reason::LedgerClass(Empty {})),

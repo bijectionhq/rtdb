@@ -1689,6 +1689,15 @@ message Refusal {
     // Diagnostic index within the ordered condition or the selected mutation arm.
     uint32 mutation_index = 1;
   }
+  // DEFINITE (NOT_APPLIED): the request writes a row whose units include
+  // unit, which an erase at or before the request's position closed. An
+  // erased unit is never written again, so the same request is refused again.
+  // mutation_index names the selected arm's put or add that carries it, when
+  // the refusal is a typed submit's.
+  message Erased {
+    optional uint32 mutation_index = 1;
+    bytes unit = 2;
+  }
 
   enum RetiredCause {
     RETIRED_CAUSE_UNSPECIFIED = 0;
@@ -2004,6 +2013,7 @@ message Refusal {
     // database's state from an earlier cut; nothing was applied.
     Empty ledger_class = 67;
     Moved moved = 68;
+    Erased erased = 69;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

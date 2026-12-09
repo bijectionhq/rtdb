@@ -1768,3 +1768,115 @@ async fn a_seek_at_the_head_holds_the_visible_versions_and_answers_as_the_retain
     assert_eq!(counter_of(&writer, b"hot").await, Some(32));
     assert_eq!(held(b"back"), Some(1), "a put after the erase is the newest version");
 }
+
+/// A plain put of the docs row `id` whose `_units` cell carries `units`.
+fn put_carrying(key: u8, id: i64, units: &[&[u8]]) -> GuardedWrite {
+    let mut transact = put(key, id, "carried");
+    let RowEffect::Put { rows, .. } = &mut transact.then.rows[0] else { unreachable!() };
+    let units = rtdb_value::list_value::ListValue::try_from_cells(units.iter().map(|unit| Ok(Value::Binary(unit.to_vec())))).unwrap();
+    rows[0].cells.insert(rtdb_tx::typed::model::UNITS.into(), rtdb_tx::transact::Cell::Value(Value::List(units)));
+    transact
+}
+
+fn refused_erased(receipt: &Receipt) -> Option<Vec<u8>> {
+    match &receipt.adapter {
+        Some(Evidence::Unrecorded(Refusal::Erased { mutation: 0, unit })) => Some(unit.clone()),
+        _ => None,
+    }
+}
+
+/// R5: once an erase by unit closes a unit, no later typed submit lands a row carrying it, and the refusal names the
+/// unit; a row carrying only units no erase closed still writes.
+#[tokio::test]
+async fn a_typed_put_carrying_an_erased_unit_is_refused_and_an_unrelated_unit_still_writes() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let erase = submission(&cell, &writer, 1, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut writer, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+
+    let late = submission(&cell, &writer, 2, vec![], vec![put_unit(b"late", b"resurrected", UNIT)]);
+    let refused = submit(&mut writer, epoch, late).await;
+    assert_eq!(refused_erased(&refused).as_deref(), Some(UNIT), "{refused:?}");
+
+    let other = submission(&cell, &writer, 3, vec![], vec![put_unit(b"other", b"kept", b"unit/other")]);
+    assert!(matches!(submit(&mut writer, epoch, other).await.adapter, Some(Evidence::Applied { .. })));
+    assert_eq!(adapter_rows(&writer).await, [(b"other".to_vec(), b"kept".to_vec())], "the refused put landed nothing");
+}
+
+/// R5: the rule binds every write path, not only typed submits: a plain (SQL DML) put whose `_units` carry an erased
+/// unit is recorded refused `Erased{unit}`, and one carrying an unrelated unit applies.
+#[tokio::test]
+async fn a_plain_put_carrying_an_erased_unit_is_refused_erased_naming_the_unit() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let erase = submission(&cell, &writer, 1, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut writer, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+
+    let refused = writer.apply_transaction(&put_carrying(20, 20, &[b"unit/other", UNIT])).await.unwrap();
+    let Outcome::Refused { error } = &refused.outcome else { panic!("expected a refused outcome: {refused:?}") };
+    assert_eq!(error.erased_unit(), Some(UNIT));
+    assert_eq!(error.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Erased { unit: UNIT.to_vec() }));
+
+    let applied = writer.apply_transaction(&put_carrying(21, 21, &[b"unit/other"])).await.unwrap();
+    assert_eq!(applied.outcome, Outcome::Then, "{applied:?}");
+}
+
+/// R5 on the group-commit path: a put whose reads were prefetched at a snapshot taken before an erase of its unit was
+/// staged is decided after the erase on the speculative head, and the snapshot's stale "not erased" read is brought
+/// forward (the erase's marker put touches the put's marker read), so the put is refused. A put decided before the
+/// erase writes, and the erase then erases it: the order of decision is the order of effect.
+#[tokio::test]
+async fn an_erase_staged_after_a_puts_snapshot_refuses_the_put_and_a_put_ordered_before_it_is_erased() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, _epoch) = writer_with_history(&cell).await;
+    let claims = rtdb_unit_store::crypt::tokens::verify_claims_in(
+        writer.options.database, writer.tokens.as_ref(), std::iter::empty(), None,
+    ).await;
+    let typed = |submit| GuardedWrite::adapter(PRINCIPAL, submit);
+
+    let before = typed(submission(&cell, &writer, 1, vec![], vec![put_unit(b"before", b"first", UNIT)]));
+    let crate::multi::writer::Planned::Append(before) = writer.writes().decide_one(&before, None, &claims, None).await.unwrap()
+        else { panic!("a put ordered before the erase appends") };
+    let writer_epoch = writer.authority().unwrap();
+    writer.writes().commit_group(writer_epoch, vec![before]).await.unwrap();
+
+    let late = typed(submission(&cell, &writer, 2, vec![], vec![put_unit(b"late", b"second", UNIT)]));
+    let unrelated = typed(submission(&cell, &writer, 3, vec![], vec![put_unit(b"unrelated", b"third", b"unit/other")]));
+    let late_reads = writer.writes().prefetch_at_snapshot(&late, &claims).await.unwrap();
+    let unrelated_reads = writer.writes().prefetch_at_snapshot(&unrelated, &claims).await.unwrap();
+
+    let erase = typed(submission(&cell, &writer, 4, vec![], vec![erase_unit(UNIT)]));
+    let crate::multi::writer::Planned::Append(erased) = writer.writes().decide_one(&erase, None, &claims, None).await.unwrap()
+        else { panic!("the erase appends") };
+
+    let crate::multi::writer::Planned::Answer(refused) = writer.writes().decide_one(&late, None, &claims, Some(late_reads)).await.unwrap()
+        else { panic!("the late put is answered refused, appending nothing") };
+    assert_eq!(refused_erased(&refused).as_deref(), Some(UNIT), "{refused:?}");
+    let crate::multi::writer::Planned::Append(unrelated) = writer.writes().decide_one(&unrelated, None, &claims, Some(unrelated_reads)).await.unwrap()
+        else { panic!("a put of an unrelated unit is unaffected by the erase staged since its snapshot") };
+
+    writer.writes().commit_group(writer_epoch, vec![erased, unrelated]).await.unwrap();
+    assert_eq!(adapter_rows(&writer).await, [(b"unrelated".to_vec(), b"third".to_vec())],
+        "the put ordered before the erase was erased by it, and the late put never landed");
+}
+
+/// R5 within one decision: a submit that erases a unit and puts a row carrying it is refused whichever comes first,
+/// and the submit's other effects do not land.
+#[tokio::test]
+async fn a_submit_never_puts_a_unit_its_own_erase_closes() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    for (retry, ops) in [
+        (1, vec![erase_unit(UNIT), put_unit(b"same", b"after", UNIT)]),
+        (2, vec![put_unit(b"same", b"before", UNIT), erase_unit(UNIT)]),
+    ] {
+        let both = submission(&cell, &writer, retry, vec![], ops);
+        let receipt = submit(&mut writer, epoch, both).await;
+        assert!(matches!(&receipt.adapter, Some(Evidence::Unrecorded(Refusal::Erased { unit, .. })) if unit == UNIT), "{receipt:?}");
+    }
+    assert!(adapter_rows(&writer).await.is_empty());
+}

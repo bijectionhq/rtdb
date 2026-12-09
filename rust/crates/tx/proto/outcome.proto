@@ -324,6 +324,11 @@ message AdapterRefusal {
     optional uint64 guard = 1;
     optional uint64 version = 2;
   }
+  // The put of operation `mutation` carries `unit`, which an erase at or before the batch closed.
+  message Erased {
+    optional uint64 mutation = 1;
+    optional bytes unit = 2;
+  }
   oneof kind {
     WindowSide outside_window = 1;
     sint64 not_after_predecessor = 2;
@@ -343,6 +348,7 @@ message AdapterRefusal {
     Empty key_expired = 16;
     Empty invalid_key = 17;
     Empty evidence_unavailable = 18;
+    Erased erased = 19;
   }
 }
 

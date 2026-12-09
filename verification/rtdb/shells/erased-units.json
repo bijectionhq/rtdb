@@ -1,0 +1,59 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/erased_units.rs"
+      ],
+      "require": {
+        "the erased-unit check refuses Erased naming the first closed unit and passes a port failure through": "for\\s+unit\\s+in\\s+units\\s*\\{\\s*if\\s+ledger\\.is_erased\\(unit\\)\\?\\s*\\{\\s*return\\s+Err\\(Anomaly::erased\\(unit\\.to_vec\\(\\)\\)\\);\\s*\\}\\s*\\}\\s*Ok\\(\\(\\)\\)",
+        "a unit's marker lives in the reserved xt schema, keyed by a domain-separated digest of the unit": "pub\\s+fn\\s+marker_table\\(\\)\\s*->\\s*TableRef\\s*\\{\\s*TableRef::new\\(\\\"xt\\\",\\s*\\\"erased_units\\\"\\)\\s*\\}[\\s\\S]*?digest\\.update\\(b\\\"rtdb\\.erased-unit\\.v1\\\\0\\\"\\);\\s*digest\\.update\\(unit\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transaction_api/submission.rs"
+      ],
+      "require": {
+        "no transaction writes the xt schema, so only an erase by unit closes a unit": "matches!\\(schema,\\s*\\\"xt\\\"\\s*\\|"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/candidate.rs"
+      ],
+      "require": {
+        "every row a decision puts is checked against the units closed at its head before it is written": "self\\.key_placed\\(table,\\s*&row\\.id,\\s*Some\\(&cells\\)\\)\\?;(?:\\s*//[^\\n]*)*\\s*let\\s+units\\s*=\\s*erased_units::row_units\\(cells\\.get\\(crate::typed::model::UNITS\\)\\);\\s*erased_units::check_units\\(&\\*self,\\s*units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;",
+        "a unit is closed once its marker holds a version at the decision's head or in its own writes": "impl\\s+erased_units::ErasedUnits\\s+for\\s+Candidate<'_>\\s*\\{\\s*fn\\s+is_erased\\(&self,\\s*unit:\\s*&\\[u8\\]\\)\\s*->\\s*Result<bool>\\s*\\{\\s*Ok\\(self\\.history\\(&erased_units::marker_table\\(\\),\\s*&erased_units::marker_id\\(unit\\)\\)\\?\\.iter\\(\\)\\.any\\(\\|version\\|\\s*version\\.cells\\.is_some\\(\\)\\)\\)",
+        "an erase by unit closes each of its units in its own decision": "LoweredOp::CloseUnits\\(units\\)\\s*=>\\s*\\{\\s*for\\s+unit\\s+in\\s+units\\s*\\{\\s*self\\.close_unit\\(unit\\)\\?;\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "a submit's erases close their units before any of its rows are lowered": "let\\s+mut\\s+ops\\s*=\\s*Vec::with_capacity\\(writes\\.len\\(\\)\\s*\\+\\s*1\\);\\s*if\\s*!closed\\.is_empty\\(\\)\\s*\\{\\s*ops\\.push\\(LoweredOp::CloseUnits\\(closed\\.clone\\(\\)\\)\\);\\s*\\}",
+        "a typed submit reads the marker of every unit it puts in its first round": "for\\s+unit\\s+in\\s+submit\\.put_units\\(\\)\\s*\\{\\s*keys\\.insert\\(point\\(lineage_keys,\\s*&erased_units::marker_table\\(\\),\\s*&erased_units::marker_id\\(&unit\\)\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/adapter.rs"
+      ],
+      "require": {
+        "the typed judge refuses a put carrying a unit its batch or an earlier erase closed, initial writes included": "for\\s*\\(mutation,\\s*write\\)\\s+in\\s+initial\\.into_iter\\(\\)\\.enumerate\\(\\)\\s*\\{\\s*unerased\\(view,\\s*&closing,\\s*&write,\\s*mutation\\)\\?;\\s*append\\(",
+        "the typed judge refuses a put carrying a unit its batch or an earlier erase closed, every emitted write included": "for\\s+write\\s+in\\s+emitted\\s*\\{\\s*unerased\\(view,\\s*&closing,\\s*&write,\\s*mutation\\)\\?;\\s*append\\(",
+        "a put whose units meet the batch's own erases is refused whatever the order": "if\\s+let\\s+Some\\(unit\\)\\s*=\\s*row\\.units\\.intersection\\(closing\\)\\.next\\(\\)\\s*\\{\\s*return\\s+Err\\(Refusal::Erased\\s*\\{\\s*mutation,\\s*unit:\\s*unit\\.clone\\(\\)\\s*\\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "a plain or SQL put reads the marker of every unit its row carries in its first round, so a staged erase touches it": "for\\s+row\\s+in\\s+put\\s*\\{\\s*if\\s+let\\s+Some\\(Cell::Value\\(units\\)\\)\\s*=\\s*row\\.cells\\.get\\(crate::typed::model::UNITS\\)\\s*\\{\\s*keys\\.extend\\(unit_markers\\(lineage_keys,\\s*Some\\(units\\)\\)\\);\\s*\\}\\s*\\}",
+        "a source step reads the marker of every unit its rows carry in its first round": "keys\\.extend\\(unit_markers\\(head\\.snapshot\\(\\)\\.lineage_keys\\(\\),\\s*cells\\.and_then\\(\\|cells\\|\\s*cells\\.get\\(crate::typed::model::UNITS\\)\\)\\)\\);"
+      }
+    }
+  ]
+}

@@ -111,6 +111,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Conflict(ConflictKind::SuccessorMoved) => ErrorKind::ConflictSuccessorMoved,
         Kind::Conflict(ConflictKind::LossRefuted) => ErrorKind::ConflictLossRefuted,
         Kind::Conflict(ConflictKind::StandingState) => ErrorKind::ConflictStandingState,
+        Kind::Conflict(ConflictKind::Erased { .. }) => ErrorKind::ConflictErased,
         Kind::Busy(BusyKind::FlushPressure) => ErrorKind::BusyFlushPressure,
         Kind::Busy(BusyKind::LogFull) => ErrorKind::BusyLogFull,
         Kind::Busy(BusyKind::NeedReads) => ErrorKind::BusyNeedReads,
@@ -260,6 +261,7 @@ pub fn encode_anomaly(native: &Anomaly) -> Error {
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned),
         overload: native.overload().map(|dimension| wire_overload(dimension) as i32),
+        erased_unit: native.erased_unit().map(<[u8]>::to_vec),
     }
 }
 
@@ -374,6 +376,11 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::ConflictSuccessorMoved => Kind::Conflict(ConflictKind::SuccessorMoved),
         ErrorKind::ConflictLossRefuted => Kind::Conflict(ConflictKind::LossRefuted),
         ErrorKind::ConflictStandingState => Kind::Conflict(ConflictKind::StandingState),
+        // An Erased kind without its unit is malformed, read like an unknown kind.
+        ErrorKind::ConflictErased => match &wire.erased_unit {
+            Some(unit) => Kind::Conflict(ConflictKind::Erased { unit: unit.clone() }),
+            None => Kind::Fault(FaultKind::Internal),
+        },
         ErrorKind::BusyFlushPressure => Kind::Busy(BusyKind::FlushPressure),
         ErrorKind::BusyLogFull => Kind::Busy(BusyKind::LogFull),
         ErrorKind::BusyNeedReads => Kind::Busy(BusyKind::NeedReads),
@@ -505,6 +512,19 @@ mod tests {
         );
         assert_eq!(decode_anomaly(&wire).moved_to(), Some(("pool-b", 7)));
         let bare = Error { route: None, ..wire };
+        assert_eq!(decode_anomaly(&bare).kind, Kind::Fault(FaultKind::Internal));
+    }
+
+    #[test]
+    fn an_erased_refusal_carries_its_unit_and_is_malformed_without_it() {
+        let wire = encode_anomaly(&Anomaly::erased(b"subject".to_vec()));
+        assert_eq!(wire.kind, ErrorKind::ConflictErased as i32);
+        assert_eq!(wire.erased_unit.as_deref(), Some(&b"subject"[..]));
+        assert_eq!(encode_anomaly(&Anomaly::moved("pool-b", 7)).erased_unit, None, "only an Erased kind names a unit");
+        let decoded = decode_anomaly(&wire);
+        assert_eq!(decoded.erased_unit(), Some(&b"subject"[..]));
+        assert_eq!(decoded.retry(), rtdb_value::error::Retry::Never);
+        let bare = Error { erased_unit: None, ..wire };
         assert_eq!(decode_anomaly(&bare).kind, Kind::Fault(FaultKind::Internal));
     }
 

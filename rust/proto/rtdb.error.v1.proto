@@ -126,7 +126,9 @@ enum ErrorKind {
   ERROR_KIND_FAULT_NON_ERASE_RECORD = 91;
   ERROR_KIND_FAULT_DISPOSED_MARK_LOST = 92;
   ERROR_KIND_FAULT_ERASURE_INCIDENT = 93;
-  // 94 is ERROR_KIND_CONFLICT_ERASED (lane er-units).
+  // The write lands a row whose units include a unit an erase at or before its position closed; Error.erased_unit
+  // names it. Nothing was applied, and the same write is refused again.
+  ERROR_KIND_CONFLICT_ERASED = 94;
   // The request needs a persisted schema this node cannot read yet; a node that reads it takes the request.
   ERROR_KIND_UNSUPPORTED_BEHIND_SCHEMA = 95;
 }
@@ -189,4 +191,6 @@ message Error {
   optional string feature = 6;
   // Present exactly when kind is ERROR_KIND_BUSY_OVERLOADED.
   optional OverloadDimension overload = 7;
+  // Present exactly when kind is ERROR_KIND_CONFLICT_ERASED: the erased unit the refused write's row carries.
+  optional bytes erased_unit = 8;
 }

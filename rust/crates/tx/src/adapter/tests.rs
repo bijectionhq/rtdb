@@ -15,6 +15,11 @@ struct View {
     changes: BTreeMap<TableName, TableChanges>,
     unit_versions: Vec<UnitVersion>,
     forked: bool,
+    erased: BTreeSet<Vec<u8>>,
+}
+
+impl crate::erased_units::ErasedUnits for View {
+    fn is_erased(&self, unit: &[u8]) -> rtdb_value::error::Result<bool> { Ok(self.erased.contains(unit)) }
 }
 
 fn head() -> Head {
@@ -362,4 +367,67 @@ fn a_batch_s_definitions_take_effect_at_its_start_so_a_put_then_define_of_one_ta
         Write::Put { table: table(), row: row(b"a", "ada", &[]) },
         Write::Define { def: other, lineage: Lineage::Fresh },
     ]);
+}
+
+fn put_in(id: &[u8], units: &[&[u8]]) -> Mutation {
+    let Mutation::Put { table, mut row } = put(id, "ada") else { unreachable!("a put") };
+    row.units = units.iter().map(|unit| unit.to_vec()).collect();
+    Mutation::Put { table, row }
+}
+
+fn erase_of(unit: &[u8]) -> Mutation {
+    Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [1; 32], hold: None })
+}
+
+#[test]
+fn a_put_carrying_a_unit_an_earlier_erase_closed_is_refused_naming_its_mutation_and_unit() {
+    let view = View { erased: [b"subject".to_vec()].into(), ..defined() };
+    assert_eq!(
+        decide(&view, &submit(vec![put(b"a", "ada"), put_in(b"b", &[b"kept", b"subject"])])).unwrap_err(),
+        Refusal::Erased { mutation: 1, unit: b"subject".to_vec() },
+    );
+}
+
+#[test]
+fn a_put_carrying_only_units_no_erase_closed_writes() {
+    let view = View { erased: [b"subject".to_vec()].into(), ..defined() };
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![put_in(b"a", &[b"kept"])])) else { panic!("writes") };
+    assert_eq!(writes, vec![Write::Put { table: table(), row: row(b"a", "ada", &[b"kept"]) }]);
+}
+
+#[test]
+fn a_batch_never_puts_a_unit_its_own_erase_closes_in_either_order() {
+    for ops in [vec![erase_of(b"subject"), put_in(b"a", &[b"subject"])], vec![put_in(b"a", &[b"subject"]), erase_of(b"subject")]] {
+        let put_at = ops.iter().position(|op| matches!(op, Mutation::Put { .. })).unwrap();
+        assert_eq!(decide(&defined(), &submit(ops)).unwrap_err(), Refusal::Erased { mutation: put_at, unit: b"subject".to_vec() });
+    }
+    assert!(matches!(decide(&defined(), &submit(vec![erase_of(b"subject"), put_in(b"a", &[b"kept"])])), Ok(Resolution::Append(_))),
+        "a unit the batch does not erase is unaffected");
+}
+
+#[test]
+fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable() {
+    struct Unread(View);
+    impl crate::erased_units::ErasedUnits for Unread {
+        fn is_erased(&self, _: &[u8]) -> rtdb_value::error::Result<bool> {
+            Err(rtdb_value::error::Anomaly::from_code(crate::errors::NEED_READS, "unread"))
+        }
+    }
+    impl Predecessor for Unread {
+        fn head(&self) -> Head { self.0.head() }
+        fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal> { self.0.receipt(principal, key) }
+        fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { self.0.definition(table) }
+        fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<&Row>, Refusal> { self.0.row(table, id) }
+        fn versions(&self, table: &TableName, id: &[u8]) -> Result<&[Row], Refusal> { self.0.versions(table, id) }
+        fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&Row>, Refusal> { self.0.visible(table, predicate) }
+        fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError> { self.0.changes(predicate, after) }
+        fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { self.0.unit_versions() }
+        fn family_root(&self) -> bool { self.0.family_root() }
+    }
+    assert_eq!(decide_with(&Unread(defined()), &submit(vec![put_in(b"a", &[b"u"])])).unwrap_err(), Refusal::EvidenceUnavailable);
+    assert!(matches!(decide_with(&Unread(defined()), &submit(vec![put(b"a", "ada")])), Ok(Resolution::Append(_))), "a row without units reads no unit");
+}
+
+fn decide_with(view: &impl Predecessor, submit: &Submit) -> Result<Resolution, Refusal> {
+    SubmitJudge::judge_at(view, PRINCIPAL, submit, Timestamp(120), |_| Ok(Timestamp(120)))
 }

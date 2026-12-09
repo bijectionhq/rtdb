@@ -206,6 +206,7 @@ fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
         Refusal::KeyExpired => Kind::KeyExpired(proto::Empty {}),
         Refusal::InvalidKey => Kind::InvalidKey(proto::Empty {}),
         Refusal::EvidenceUnavailable => Kind::EvidenceUnavailable(proto::Empty {}),
+        Refusal::Erased { mutation, ref unit } => Kind::Erased(proto::adapter_refusal::Erased { mutation: Some(mutation as u64), unit: Some(unit.clone()) }),
         Refusal::HistoryRegressed { .. } => {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "A regressed history is answered, never recorded"));
         }
@@ -244,6 +245,10 @@ fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refusal> {
         Kind::KeyExpired(_) => Refusal::KeyExpired,
         Kind::InvalidKey(_) => Refusal::InvalidKey,
         Kind::EvidenceUnavailable(_) => Refusal::EvidenceUnavailable,
+        Kind::Erased(erased) => Refusal::Erased {
+            mutation: index(required(erased.mutation, "an erased unit's mutation")?, "refused mutation")?,
+            unit: required(erased.unit, "an erased unit")?,
+        },
     })
 }
 
@@ -437,7 +442,11 @@ mod tests {
             }],
             erasures: vec![[1; 16]],
         };
-        for adapter in [applied, Evidence::Refused(Refusal::BasisRetired { guard: 1, floor: LogVersion(4) })] {
+        for adapter in [
+            applied,
+            Evidence::Refused(Refusal::BasisRetired { guard: 1, floor: LogVersion(4) }),
+            Evidence::Refused(Refusal::Erased { mutation: 2, unit: b"subject".to_vec() }),
+        ] {
             let stored = Receipt { adapter: Some(adapter), ..record(Vec::new(), Metadata::default()).receipt };
             assert_eq!(receipt_of(Some(receipt(&stored).unwrap())).unwrap(), stored);
         }

@@ -90,7 +90,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::ClockRefused
             | ConflictKind::SuccessorMoved
             | ConflictKind::LossRefuted
-            | ConflictKind::StandingState => SqlState("XX000"),
+            | ConflictKind::StandingState
+            | ConflictKind::Erased { .. } => SqlState("XX000"),
         },
         Kind::Busy(leaf) => match leaf {
             BusyKind::ErasurePending => SqlState("40001"),
@@ -226,6 +227,7 @@ mod tests {
             ConflictKind::ForkNeverAdmitted, ConflictKind::ForkAttachSelected, ConflictKind::ForkDiscardSelected,
             ConflictKind::SourceStale, ConflictKind::ReadFenceAdvanced, ConflictKind::LedgerOvertaken,
             ConflictKind::ClockRefused, ConflictKind::SuccessorMoved, ConflictKind::LossRefuted, ConflictKind::StandingState,
+            ConflictKind::Erased { unit: b"u".to_vec() },
         ] {
             assert_eq!(sqlstate(&Kind::Conflict(leaf)), sqlstate(&Kind::Conflict(ConflictKind::Conflict)));
         }

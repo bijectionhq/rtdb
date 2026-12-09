@@ -2632,6 +2632,21 @@ async fn project_scoped_receipt(
     Ok(receipt)
 }
 
+#[cfg(test)]
+impl Writes<'_> {
+    /// `request`'s reads prefetched at a [`DecisionSnapshot`] of the speculative head as it stands now, as
+    /// [`WriterHandle::order`] prefetches them on its caller's task: a test stages decisions between the snapshot and the
+    /// write's own decision.
+    pub(super) async fn prefetch_at_snapshot(&self, request: &GuardedWrite, claims: &(dyn ClaimVerifier + Sync)) -> Result<Prefetched> {
+        let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
+        let snapshot = writer.pipeline.decision_snapshot()?;
+        let mut admission = Admission::read(&self.database.options.memory)?;
+        let features = self.database.write_view().write_features();
+        let reads = snapshot.prefetch(request, features, claims, &self.database.buffers, &mut admission).await?;
+        Ok(Prefetched { mark: snapshot.mark, reads, admission })
+    }
+}
+
 /// The request kind a transaction is admitted as, read from its decoded operations and never from a client flag
 /// (pass E §141: a suspension admits exactly [`RequestKind::Erasure`]). A typed submit is the erasure kind iff
 /// [`rtdb_tx::adapter_request::erases_only`] holds of its branches, the one classification pool ingress also wakes a

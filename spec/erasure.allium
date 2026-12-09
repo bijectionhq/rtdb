@@ -51,6 +51,27 @@ entity UnitErase {
     }
 }
 
+entity ClosedUnitWrite {
+    -- A write decided after an erase by unit, one of whose rows carries a unit.
+    -- An erase by unit closes each of its units at its own decision: no write ordered after it lands a row carrying one.
+    -- The rule binds every write path: a typed submit, a plain or SQL write, a grouped write and a source step.
+    carries_closed_unit: Boolean
+    landed: Boolean
+    refused_erased: Boolean
+    batch_mates_affected: Boolean
+
+    invariant ErasedUnitsStayClosed {
+        -- A write whose row carries a unit an erase at or before its decision closed lands nothing and is refused
+        -- Erased, naming that unit.
+        not carries_closed_unit or (not landed and refused_erased)
+    }
+
+    invariant RefusalIsPerWrite {
+        -- The refusal is the write's own: a grouped write's batch-mates are decided as if it had not been submitted.
+        not batch_mates_affected
+    }
+}
+
 entity MaskedVersion {
     -- A version as every database of the fork family reads it once the erase's ledger entry is read.
     version: ErasedVersion
@@ -157,6 +178,30 @@ rule EraseByUnit {
     when: TypedUnitsErased(submit)
     ensures:
         submit.applied = true
+}
+
+rule ErasedUnitsStayClosed {
+    -- An erase by unit closes each unit it erases, in its own decision, by putting the unit's marker: a row of the
+    -- reserved xt.erased_units table keyed by a domain-separated SHA-256 digest of the unit, so no plaintext unit is
+    -- stored.
+    -- No transaction writes the xt schema, so only an erase by unit closes a unit.
+    -- Every decision that lands a row reads, for each unit the row's units cell names, that unit's marker at the head it
+    -- decides at, its own writes included: one point read per unit, never a scan.
+    -- A unit whose marker holds a version there is closed, and the write is refused Erased naming the unit: a typed
+    -- submit answers the Erased refusal with its mutation index and records nothing, and a plain, SQL or source write
+    -- records the refusal as its outcome.
+    -- Within one submit an erase closes its units for every put of the submit, whichever comes first.
+    -- A grouped write whose reads were fetched at a snapshot reads its markers again when a decision staged since the
+    -- snapshot put them, so an erase staged between the snapshot and the decision refuses it.
+    -- A shard writer applies the same check against its own record of closed units at the version below its batch, and
+    -- a cross-shard transaction one of whose participants refuses Erased is refused whole.
+    -- A database forked after an erase inherits its markers; one forked before it masks the erased versions through the
+    -- ledger, but its own later writes of the unit are not refused (DEVIATIONS: er-units).
+    when: WriteCarryingUnitDecided(write)
+    requires: write.carries_closed_unit
+    ensures:
+        write.refused_erased = true
+        write.landed = false
 }
 
 rule LedgerCarriesExactVersions {

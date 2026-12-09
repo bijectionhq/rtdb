@@ -95,7 +95,7 @@ pub fn receipt_submit(
                 took_alternative: *branch == tx::Branch::Alternative,
             }))
         }
-        Some(tx::Evidence::Unrecorded(refusal)) => Err(submit_refusal(database, *refusal)),
+        Some(tx::Evidence::Unrecorded(refusal)) => Err(submit_refusal(database, refusal.clone())),
         Some(evidence) => evidence
             .recorded(applied)
             .map(|recorded| complete_submit(database, recorded))
@@ -175,6 +175,7 @@ fn submit_refusal(database: DatabaseId, refusal: tx::Refusal) -> proto::refusal:
         }
         tx::Refusal::KeyConflict => Reason::KeyConflict(Empty {}),
         tx::Refusal::KeyExpired => Reason::KeyExpired(Empty {}),
+        tx::Refusal::Erased { mutation, unit } => Reason::Erased(refusal::Erased { mutation_index: index(mutation), unit: unit.into() }),
         tx::Refusal::InvalidKey | tx::Refusal::EvidenceUnavailable => {
             Reason::IncompleteHistory(Empty {})
         }

@@ -569,6 +569,11 @@ pub(super) fn read_keys(
                         });
                         written(table, &row.id, locality.as_ref())
                     }));
+                    for row in put {
+                        if let Some(Cell::Value(units)) = row.cells.get(crate::typed::model::UNITS) {
+                            keys.extend(unit_markers(lineage_keys, Some(units)));
+                        }
+                    }
                     constrained(meta, table, &mut keys);
                 }
                 RowEffect::Delete { table, ids, .. } | RowEffect::Erase { table, ids, .. } => {
@@ -600,9 +605,17 @@ pub(crate) fn source_read_keys(
         if let Ok(iid) = head.snapshot().row_iid(table, id, cells) {
             keys.insert(ReadKey::Point { table: table.clone(), iid });
         }
+        keys.extend(unit_markers(head.snapshot().lineage_keys(), cells.and_then(|cells| cells.get(crate::typed::model::UNITS))));
         constrained(&head.meta, table, &mut keys);
     }
     keys
+}
+
+/// The marker reads of the units a put's `_units` cell names, which the erased-unit rule reads
+/// ([`crate::erased_units::check_units`]).
+fn unit_markers<'k>(lineage_keys: &'k rtdb_keys::lineage::LineageKeys, units: Option<&Value>) -> impl Iterator<Item = ReadKey> + 'k {
+    crate::erased_units::row_units(units).into_iter()
+        .map(move |unit| point(lineage_keys, &crate::erased_units::marker_table(), &crate::erased_units::marker_id(&unit)))
 }
 
 /// A range constraint is a count; a grouped one is the fold's own count, read from the metadata.

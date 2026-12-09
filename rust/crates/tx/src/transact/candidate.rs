@@ -5,6 +5,7 @@ use super::db_writer::{Effect, DbHead, PlacedWrite, Reads, Version, visible};
 use rtdb_source_state::register::SourceSection;
 use super::state::{Rows, View, current_generation};
 use super::*;
+use crate::erased_units;
 
 mod tally;
 
@@ -96,6 +97,14 @@ impl Rows for Candidate<'_> {
             };
         }
         Ok(count)
+    }
+}
+
+/// The erases ordered at or before this decision, its own included: a unit is closed once its marker row holds a
+/// version at the speculative head this decision reads, or in this decision's own writes.
+impl erased_units::ErasedUnits for Candidate<'_> {
+    fn is_erased(&self, unit: &[u8]) -> Result<bool> {
+        Ok(self.history(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some()))
     }
 }
 
@@ -255,9 +264,22 @@ impl<'a> Candidate<'a> {
                     });
                     self.touched.insert(table.clone());
                 }
+                super::adapter_resolve::LoweredOp::CloseUnits(units) => {
+                    for unit in units {
+                        self.close_unit(unit)?;
+                    }
+                }
             }
         }
         self.fold_tallies()
+    }
+
+    /// Marks `unit` closed at this decision: every later decision, and every later put of this one, that lands a row
+    /// carrying it is refused `Erased` ([`erased_units`]).
+    fn close_unit(&mut self, unit: &[u8]) -> Result<()> {
+        let id = erased_units::marker_id(unit);
+        let cells = StructFields::from([("_id".to_owned(), id.as_value())]);
+        self.write(&erased_units::marker_table(), id, Interval::ALL, Some((cells, None)))
     }
 
     fn execute_row(&mut self, effect: &RowEffect, cut: Cut) -> Result<()> {
@@ -267,6 +289,9 @@ impl<'a> Candidate<'a> {
                 for row in rows {
                     let (valid, cells, expires_at) = self.put_cells(table, &definition, row)?;
                     self.key_placed(table, &row.id, Some(&cells))?;
+                    // No write lands a row carrying a unit an erase ordered at or before this decision closed.
+                    let units = erased_units::row_units(cells.get(crate::typed::model::UNITS));
+                    erased_units::check_units(&*self, units.iter().map(Vec::as_slice))?;
                     if *if_absent && self.present(table, &row.id, valid)? {
                         return Err(Anomaly::from_code(crate::errors::ALREADY_PRESENT, "The put overlaps an existing row"));
                     }

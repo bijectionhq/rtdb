@@ -144,7 +144,7 @@ impl SubmitFrame {
                 branch: *branch, batch_digest: frame_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
                 erasures: erasures.clone(),
             },
-            BatchOutcome::Refused(cause) => Evidence::Refused(*cause),
+            BatchOutcome::Refused(cause) => Evidence::Refused(cause.clone()),
         }
     }
 

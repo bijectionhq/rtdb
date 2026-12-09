@@ -27,6 +27,9 @@ pub const WRITER_EPOCH_STALE: &str = "rtdb/writer-epoch-stale";
 /// (`fence-position`, `fence-time`).
 pub const SUSPENDED: &str = "rtdb/suspended";
 
+/// A write lands a row whose units include a unit an erase closed ([`ConflictKind::Erased`]).
+pub const ERASED_UNIT: &str = "rtdb/erased-unit";
+
 /// A writer equivocated and the database is awaiting operator resolution.
 pub const WRITER_QUARANTINED: &str = "rtdb/writer-quarantined";
 
@@ -174,7 +177,7 @@ pub enum ForbiddenKind {
     LedgerClass,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ConflictKind {
     Conflict,
@@ -217,6 +220,9 @@ pub enum ConflictKind {
     LossRefuted,
     /// The database's standing state does not admit the act: it has ended, or is not in the state the act needs.
     StandingState,
+    /// The write lands a row whose units include `unit`, which an erase at or before the write's position closed: an
+    /// erased unit is never written again.
+    Erased { unit: Vec<u8> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -419,7 +425,8 @@ impl Kind {
                 | ConflictKind::ClockRefused
                 | ConflictKind::SuccessorMoved
                 | ConflictKind::LossRefuted
-                | ConflictKind::StandingState,
+                | ConflictKind::StandingState
+                | ConflictKind::Erased { .. },
             ) => Retry::Never,
             Self::Busy(BusyKind::Overloaded(_)) => Retry::Now,
             Self::Busy(
@@ -573,6 +580,21 @@ impl Anomaly {
         let pool = pool.into();
         let message = format!("The database moved to pool {pool} (route generation {generation})");
         Self::route(RouteRefusal::Moved { pool, generation }, message)
+    }
+
+    /// The write lands a row whose units include `unit`, which an erase at or before its position closed.
+    pub fn erased(unit: Vec<u8>) -> Self {
+        let hex: String = unit.iter().map(|byte| format!("{byte:02x}")).collect();
+        let message = format!("The unit {hex} was erased; no write may land a row carrying it");
+        Self::of_kind(Kind::Conflict(ConflictKind::Erased { unit }), ERASED_UNIT, Some(message))
+    }
+
+    /// The unit an `Erased` refusal names.
+    pub fn erased_unit(&self) -> Option<&[u8]> {
+        match &self.kind {
+            Kind::Conflict(ConflictKind::Erased { unit }) => Some(unit),
+            _ => None,
+        }
     }
 
     /// The pool and route generation of a `Moved` refusal.
@@ -825,6 +847,19 @@ mod tests {
     }
 
     #[test]
+    fn an_erased_refusal_names_its_unit_in_its_kind_and_is_never_retried() {
+        let erased = Anomaly::erased(b"subject".to_vec());
+        assert_eq!(erased.code, ERASED_UNIT);
+        assert_eq!(erased.erased_unit(), Some(&b"subject"[..]));
+        assert_eq!((erased.category(), erased.retry(), erased.effect()), (AnomalyCategory::Conflict, Retry::Never, OutcomeEffect::NotApplied));
+        assert!(erased.is_caller_error(), "a decision records an erased refusal as the request's refused outcome");
+        assert_eq!(Anomaly::erased(b"other".to_vec()).erased_unit(), Some(&b"other"[..]));
+        assert_eq!(Anomaly::gone("ended").erased_unit(), None);
+        let json = serde_json::to_value(&erased.kind).unwrap();
+        assert_eq!(serde_json::from_value::<Kind>(json).unwrap(), erased.kind);
+    }
+
+    #[test]
     fn decision_leaves_keep_their_family_category_and_take_no_automatic_retry() {
         let leaves = [
             Kind::Incorrect(IncorrectKind::InvalidPredicate),
@@ -871,6 +906,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::SuccessorMoved), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::LossRefuted), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::StandingState), Kind::Conflict(ConflictKind::Conflict)),
+            (Kind::Conflict(ConflictKind::Erased { unit: b"u".to_vec() }), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Busy(BusyKind::FlushPressure), Kind::Busy(BusyKind::Busy)),
             (Kind::Busy(BusyKind::LogFull), Kind::Busy(BusyKind::Busy)),
             (Kind::Busy(BusyKind::NeedReads), Kind::Busy(BusyKind::Busy)),
