@@ -23,7 +23,8 @@
 //! once per `gate_window_gap` rounds. Each committed global record is shipped with the next grant to every shard.
 //!
 //! V9: a grant or a frame whose `(shard, epoch)` is not the placement map's current one, or whose home epoch is not
-//! home's, is refused [`SHARD_STALE`](super::SHARD_STALE). A shard's failover is a unilateral `Place` that bumps its
+//! home's, is refused [`SHARD_STALE`](super::SHARD_STALE). V9′ (SHARD-v2 §7, `home/failover.rs`) keeps that refusal for
+//! new grants and relaxes it for frames the old home granted: they stay valid across a failover under five conditions. A shard's failover is a unilateral `Place` that bumps its
 //! epoch ([`Home::fence`]); the old epoch's unwritten versions are holes that need no record.
 //!
 //! V5: a batch home refuses releases its versions at once, so `last_grant` and completeness go on past them. A
@@ -33,6 +34,9 @@
 //! `home/own.rs`: a shard's own frames are appended by its own writer; home admits each of its batches before the
 //! append and records what landed, grants it versions and times only below the lease of a Mark durable in home's log
 //! (V7), and delivers to its writer the frames home owes it.
+//!
+//! `home/failover.rs`: V9′, the registration round a resumed home runs before it grants anything, and the frames of the
+//! old home that stay valid.
 //!
 //! `home/mark.rs`: the Mark (SHARD-v2 §3), home's completeness record, which carries the lease and each shard's last
 //! grant, and replaces the idle markers.
@@ -57,6 +61,7 @@ use super::port::{
 };
 use super::xacts::{Owed, Predicted, XactEnd, XactLedger};
 
+mod failover;
 mod mark;
 mod own;
 
@@ -122,6 +127,11 @@ struct HomeState {
     own: own::OwnStreams,
     /// The Marks home wrote (SHARD-v2 §3).
     marks: mark::MarkLedger,
+    /// The shards that have not registered this home's epoch (SHARD-v2 §7): home grants nothing while one has not.
+    registry: failover::Registry,
+    /// What a resumed home knows of the old home's grants, which decides the frames it granted before the failover
+    /// (SHARD-v2 §7); `None` for a home that resumed over no lease.
+    takeover: Option<failover::Takeover>,
 }
 
 /// A restore or placement record refused because a participant it involves has an open cross-shard transaction: it
@@ -323,6 +333,9 @@ pub struct HomeResume {
     /// owed; those only its Marks name stay undecided until their coordinators' installed ends are read (SHARD-v2 §4 X7,
     /// [`Home::resolve_resumed`]).
     pub(super) xacts: XactLedger,
+    /// The versions of visible-class global records the old home began and had not committed, as far as the new home
+    /// learned them: a frame the old home granted above one is void (SHARD-v2 §7 condition 4).
+    pub gating: BTreeSet<Version>,
 }
 
 impl HomeResume {
@@ -330,7 +343,7 @@ impl HomeResume {
     pub fn after(last: Version, last_time: Option<Timestamp>) -> Self {
         Self {
             last, last_time, last_commit_ts: Timestamp::MIN, stream: None, globals: Vec::new(), home_epoch: 0,
-            xacts: XactLedger::default(),
+            xacts: XactLedger::default(), gating: BTreeSet::new(),
         }
     }
 
@@ -530,7 +543,7 @@ impl Home {
     }
 
     fn open(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, meta: DbHead, resume: HomeResume) -> Arc<Self> {
-        let HomeResume { last, last_time, last_commit_ts, stream: home_stream, globals, xacts, .. } = resume;
+        let HomeResume { last, last_time, last_commit_ts, stream: home_stream, globals, xacts, gating, .. } = resume;
         // V7: a home over a log whose Marks hold a version lease resumes above both its bounds, since a shard writing its own
         // log may hold any version and time below them, and takes no such shard as complete through the old lease
         // until its stream holds a frame above it. It writes a lease of its own before granting any such shard.
@@ -542,6 +555,14 @@ impl Home {
         };
         let commit_ts = meta.census_fold().moment_time().max(last_commit_ts);
         let meta_mark_w = meta.shard_placement().mark_w().unwrap_or(0);
+        // SHARD-v2 §7: a resumed home registers no grant until every shard that writes its own log has registered its
+        // epoch or been failed over, and decides the frames the old home granted against the lease it resumed above.
+        let awaiting: BTreeSet<ShardId> = {
+            let placement = meta.shard_placement();
+            placement.own_streams().map(|(shard, _)| shard)
+                .filter(|shard| placement.epoch(*shard).is_some() && !placement.ranges_of(*shard).is_empty()).collect()
+        };
+        let takeover = lease.map(|lease| failover::Takeover::new(Version(lease.through_version), Timestamp(lease.through_micros), gating));
         let unknown_through = match lease {
             Some(lease) => meta.shard_placement().own_streams().map(|(shard, _)| (shard, Version(lease.through_version))).collect(),
             None => BTreeMap::new(),
@@ -570,6 +591,8 @@ impl Home {
                 xacts,
                 own: own::OwnStreams { unknown_through, ..Default::default() },
                 marks: mark::MarkLedger::resumed(Version(meta_mark_w)),
+                registry: failover::Registry::seeded(awaiting),
+                takeover,
             }),
             globals_committed: watch::channel(0).0,
             idle: Notify::new(),
@@ -1425,8 +1448,12 @@ impl Home {
 
     /// V9 and V1: a batch is appended only while its epochs are current under `meta`, every frame holds a version its
     /// shard was granted and has not written, in version order, and above the last version appended for its stream.
-    /// Another stream's versions do not bound it.
+    /// Another stream's versions do not bound it. A batch of an older home epoch is a frame the old home granted: it is
+    /// admitted only where it survives the failover (SHARD-v2 §7, `home/failover.rs`).
     fn admit_batch(state: &HomeState, meta: &DbHead, batch: &FrameBatch) -> Result<()> {
+        if batch.home_epoch != state.sequencer.home_epoch() {
+            return state.admit_granted_before(meta, batch);
+        }
         if !Self::current(state, meta, batch.shard, batch.epoch, batch.home_epoch) {
             return Err(stale("The frame's shard epoch or home epoch is no longer current"));
         }
@@ -1531,6 +1558,10 @@ impl Home {
                 if own && Self::owes_frames(&state, ask.shard) {
                     return Ok(None);
                 }
+                // SHARD-v2 §7 step 4: a resumed home grants nothing until every shard registered its epoch or was failed over.
+                if state.registry.holds() {
+                    break 'step false;
+                }
                 let gate = if ask.shard == ShardId::HOME {
                     GlobalGate::Owner
                 } else {
@@ -1622,6 +1653,10 @@ impl Home {
                 }
                 if own && Self::owes_frames(&state, ask.shard) {
                     return Ok(None);
+                }
+                // SHARD-v2 §7 step 4: as in `grant_for`.
+                if state.registry.holds() {
+                    break 'step (None, false);
                 }
                 let gate = if ask.shard == ShardId::HOME {
                     GlobalGate::Owner

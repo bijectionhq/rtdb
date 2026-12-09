@@ -210,20 +210,28 @@ impl Home {
         self.resolve_resumed().await?;
         self.ensure_lease().await?;
         let mut state = self.lock();
-        let home_epoch = state.sequencer.home_epoch();
-        let shards: Vec<(ShardId, u64)> = state.meta.shard_placement().own_streams()
-            .filter_map(|(shard, _)| state.meta.shard_placement().epoch(shard).map(|epoch| (shard, epoch))).collect();
-        for (shard, epoch) in shards {
-            let seat = super::Seat { shard, epoch };
-            let ask = [super::GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];
-            let version = self.take(&mut state, seat, super::GlobalGate::Owner, &ask, false)?[0].version;
-            state.own.mail.entry(shard).or_default().push(FrameBatch {
-                terms: Default::default(), shard, epoch, home_epoch,
-                frames: vec![super::ShardFrame::record(version, Record::Beacon)], released: Vec::new(),
-            });
+        let shards: Vec<ShardId> = state.meta.shard_placement().own_streams()
+            .filter_map(|(shard, _)| state.meta.shard_placement().epoch(shard).map(|_| shard)).collect();
+        for shard in shards {
+            self.owe_beacon(&mut state, shard)?;
         }
         drop(state);
         self.pushed.send_modify(|count| *count = count.wrapping_add(1));
+        Ok(())
+    }
+
+    /// Owes `shard` one beacon at a fresh version, under its current epoch and this home's epoch: what a successor of a
+    /// shard that never appended its beacon is owed again ([`Home::successor_registered`]).
+    pub(super) fn owe_beacon(&self, state: &mut HomeState, shard: ShardId) -> Result<()> {
+        let home_epoch = state.sequencer.home_epoch();
+        let Some(epoch) = state.meta.shard_placement().epoch(shard) else { return Ok(()) };
+        let seat = super::Seat { shard, epoch };
+        let ask = [super::GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];
+        let version = self.take(state, seat, super::GlobalGate::Owner, &ask, false)?[0].version;
+        state.own.mail.entry(shard).or_default().push(FrameBatch {
+            terms: Default::default(), shard, epoch, home_epoch,
+            frames: vec![super::ShardFrame::record(version, Record::Beacon)], released: Vec::new(),
+        });
         Ok(())
     }
 

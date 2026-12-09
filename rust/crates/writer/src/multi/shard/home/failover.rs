@@ -1,0 +1,218 @@
+//! Home failover (SHARD-v2 §7, V9′): what a new home does before it grants anything, and which frames of the old home
+//! stay valid across it.
+//!
+//! **The new home, in order.**
+//! 1. It reads its installed end: [`HomeResume::of_frames`](super::HomeResume::of_frames) over the log it holds.
+//! 2. It resumes above `lease_v` and `lease_t` of the last durable Mark ([`Home::resuming`](super::Home::resuming)).
+//! 3. It beacons every shard with its new home epoch ([`Home::beacon`]).
+//! 4. It grants nothing until every shard that writes its own log has registered the new home epoch or been failed over
+//!    ([`Registry`]): a grant waits in [`Home::grant_for`](super::Home) while the registry holds. A shard registers when
+//!    its port turns to the new home ([`OwnLogPort::follow`](super::super::OwnLogPort::follow)), and its successor
+//!    registers once the Logkeeper head CAS that installed it completed ([`Home::successor_registered`]). A shard that
+//!    has not registered within one detection interval is the caller's to fail over ([`Home::await_registration`]).
+//!
+//! Every shard must register, not each as it comes. A deposed home may still hold unused versions inside its lease: were
+//! the new home to acknowledge `T1` above `lease_v` while one shard had not registered, the zombie could grant `T2` at a
+//! version below `lease_v` on that shard and acknowledge it after `T1`, which breaks strict serializability.
+//!
+//! **New grants and frames already granted.** A shard refuses a new grant carrying an older home epoch
+//! ([`ShardWriter::register_home`](super::super::ShardWriter)); stage 1's refusal of every frame of an old home epoch is
+//! gone. A frame the old home granted before its shard registered stays valid across the failover iff [`Takeover::admits`]
+//! and the checks around it hold:
+//! 1. its version is at or below `lease_v` and its time at or below `lease_t`;
+//! 2. its shard's own Logkeeper epoch is current;
+//! 3. no grant above `lease_v` was ever issued (the lease is durable in a Mark before any grant above it, so this holds
+//!    of the old home by construction: [`Home::check_lease`] takes no grant past the lease the landed Mark names);
+//! 4. no grant to a shard other than home was issued above an uncommitted gating global (SHARD-v2 §5);
+//! 5. any `Xact` it depends on is not void: the new home decided every transaction its Marks name through the
+//!    coordinator's installed end ([`Home::resolve_resumed`]), and refuses a frame of a voided one.
+//!
+//! A frame that fails a condition is void: its batch is refused definitely, its versions are released, and its shard
+//! re-admits the work at fresh versions.
+
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
+
+use rtdb_format::log_record::{Record, shard::ShardId};
+use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
+
+use super::super::port::{FrameBatch, ShardFrame};
+use super::super::xacts::XactEnd;
+use super::{Home, HomeResume, HomeState};
+
+/// The shards that write their own logs and have neither registered a resumed home's epoch nor been failed over.
+#[derive(Default)]
+pub(super) struct Registry {
+    awaiting: BTreeSet<ShardId>,
+}
+
+impl Registry {
+    /// The registry of a home that resumed with `shards` writing their own logs: a fresh home awaits none.
+    pub(super) fn seeded(shards: BTreeSet<ShardId>) -> Self { Self { awaiting: shards } }
+
+    /// Whether some shard has not registered: home grants nothing.
+    pub(super) fn holds(&self) -> bool { !self.awaiting.is_empty() }
+
+    /// The shards that have not registered.
+    pub(super) fn awaiting(&self) -> Vec<ShardId> { self.awaiting.iter().copied().collect() }
+
+    /// Records that `shard` registered. Returns whether it was awaited.
+    pub(super) fn register(&mut self, shard: ShardId) -> bool { self.awaiting.remove(&shard) }
+}
+
+/// Why the new home voids a frame the old home granted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Void {
+    /// Its version lies above `lease_v` (condition 1).
+    AboveLeaseVersion,
+    /// Its time lies above `lease_t` (condition 1).
+    AboveLeaseTime,
+    /// It lies above a gating global the old home had not committed (condition 4).
+    AboveGatingGlobal(Version),
+}
+
+impl Void {
+    fn message(self) -> String {
+        match self {
+            Self::AboveLeaseVersion => "The frame's version lies above the lease the old home held".to_owned(),
+            Self::AboveLeaseTime => "The frame's time lies above the lease the old home held".to_owned(),
+            Self::AboveGatingGlobal(global) => format!("The frame lies above the gating global at version {}, which the old home had not committed", global.0),
+        }
+    }
+}
+
+/// What a resumed home knows of the grants the old home made (SHARD-v2 §7): the lease of the last durable Mark, and the
+/// gating globals the old home had begun and its installed end does not hold.
+pub(super) struct Takeover {
+    lease_v: Version,
+    lease_t: Timestamp,
+    /// The versions of visible-class globals the old home began and had not committed.
+    gating: BTreeSet<Version>,
+}
+
+impl Takeover {
+    pub(super) fn new(lease_v: Version, lease_t: Timestamp, gating: BTreeSet<Version>) -> Self { Self { lease_v, lease_t, gating } }
+
+    /// Whether a frame of the old home's at `version`, whose transaction took `time` if it took one, is valid across the
+    /// failover (conditions 1 and 4).
+    pub(super) fn admits(&self, version: Version, time: Option<Timestamp>) -> std::result::Result<(), Void> {
+        if version > self.lease_v {
+            return Err(Void::AboveLeaseVersion);
+        }
+        if time.is_some_and(|time| time > self.lease_t) {
+            return Err(Void::AboveLeaseTime);
+        }
+        match self.gating.iter().find(|global| **global < version) {
+            Some(global) => Err(Void::AboveGatingGlobal(*global)),
+            None => Ok(()),
+        }
+    }
+}
+
+/// The definite refusal of a frame the failover voids: its shard re-admits it.
+fn void_frame(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::SHARD_STALE, message.to_owned()) }
+
+/// The time `frame` took, if it is a transaction, as a resume reads it.
+fn frame_time(frame: &ShardFrame) -> Result<Option<Timestamp>> {
+    let mut read = HomeResume::after(Version(0), None);
+    read.observe(&frame.record, &frame.sections)?;
+    Ok(read.last_time)
+}
+
+impl HomeState {
+    /// Admits the frames of `batch`, which the old home granted (its home epoch is below this home's), under SHARD-v2 §7
+    /// (see the module). The shard's own epoch is current (condition 2), each version lies above the last one appended
+    /// for its stream (V1) and within the old lease with its time (1), and none lies above a gating global (4). Home's own
+    /// stream has no such frame: its writer is replaced with it.
+    pub(super) fn admit_granted_before(&self, meta: &rtdb_fold_persisted::history::DbHead, batch: &FrameBatch) -> Result<()> {
+        let home = self.sequencer.home_epoch();
+        let takeover = self.takeover.as_ref()
+            .filter(|_| batch.home_epoch < home && batch.shard != ShardId::HOME)
+            .ok_or_else(|| void_frame("The frame's home epoch is no longer current"))?;
+        if meta.shard_placement().epoch(batch.shard) != Some(batch.epoch) {
+            return Err(void_frame("The frame's shard epoch is no longer current"));
+        }
+        let mut previous = self.streams.get(&batch.shard).copied();
+        for frame in &batch.frames {
+            if previous.is_some_and(|previous| frame.version <= previous) {
+                return Err(void_frame("The frame's version is not above the last one appended for its stream"));
+            }
+            previous = Some(frame.version);
+            if let Record::Shard(rtdb_format::log_record::shard::ShardRecord::Xact { v, .. }) = &frame.record
+                && self.xacts.end(Version(*v)) == Some(XactEnd::Void)
+            {
+                return Err(void_frame("The frame's cross-shard transaction was voided"));
+            }
+            takeover.admits(frame.version, frame_time(frame)?).map_err(|void| void_frame(&void.message()))?;
+        }
+        Ok(())
+    }
+}
+
+impl Home {
+    /// Records that `shard`, a shard that writes its own log, registered this home's epoch: its port turned to this home.
+    /// A grant waiting on the registry asks again once the last one did.
+    pub(crate) fn registered(&self, shard: ShardId) {
+        let registered = self.lock().registry.register(shard);
+        if registered {
+            self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+        }
+    }
+
+    /// The shards that have not registered this home's epoch, nor been failed over.
+    pub fn unregistered(&self) -> Vec<ShardId> { self.lock().registry.awaiting() }
+
+    /// Waits at most `detection` for every shard to register this home's epoch (SHARD-v2 §7 step 4, after
+    /// [`Home::beacon`]), and answers the shards that did not within it: the caller fails each over, whose successor
+    /// registers ([`Home::successor_registered`]) before it accepts a grant. No grant is made meanwhile.
+    pub async fn await_registration(self: &Arc<Self>, detection: Duration) -> Result<Vec<ShardId>> {
+        let mut committed = self.globals_committed.subscribe();
+        let wait = async {
+            loop {
+                if !self.lock().registry.holds() {
+                    return Ok(());
+                }
+                if committed.changed().await.is_err() {
+                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while shards registered".to_owned()));
+                }
+            }
+        };
+        match tokio::time::timeout(detection, wait).await {
+            Ok(done) => done.map(|()| Vec::new()),
+            Err(_) => Ok(self.unregistered()),
+        }
+    }
+
+    /// Records that `shard`'s successor registered: the Logkeeper head CAS that installed it completed, and its port is
+    /// this home's. The beacon owed under the dead seat's epoch is refused by the successor's epoch, so it is released
+    /// and a fresh one owed where the shard still lies below the old lease (V7).
+    pub(crate) fn successor_registered(self: &Arc<Self>, shard: ShardId) -> Result<()> {
+        let released: Vec<Version> = {
+            let mut state = self.lock();
+            let epoch = state.meta.shard_placement().epoch(shard);
+            let mut released = Vec::new();
+            if let Some(mail) = state.own.mail.get_mut(&shard) {
+                mail.retain(|batch| {
+                    let stale_beacon = Some(batch.epoch) != epoch
+                        && batch.frames.iter().all(|frame| matches!(frame.record, Record::Beacon));
+                    if stale_beacon {
+                        released.extend(batch.frames.iter().map(|frame| frame.version));
+                    }
+                    !stale_beacon
+                });
+            }
+            released
+        };
+        if !released.is_empty() {
+            self.release(shard, &released);
+        }
+        {
+            let mut state = self.lock();
+            if state.own.unknown_through.contains_key(&shard) {
+                self.owe_beacon(&mut state, shard)?;
+            }
+        }
+        self.registered(shard);
+        self.pushed.send_modify(|count| *count = count.wrapping_add(1));
+        Ok(())
+    }
+}

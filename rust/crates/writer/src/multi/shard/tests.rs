@@ -21,6 +21,7 @@ use super::*;
 
 mod cross;
 mod executor;
+mod failover;
 mod gate;
 mod lost_global;
 mod reads;

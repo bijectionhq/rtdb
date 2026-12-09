@@ -93,9 +93,11 @@ impl OwnLogPort {
     pub fn database(&self) -> Uuid { self.database }
 
     /// Turns to `home`, the home that took over (V7): it owes this shard a beacon, which the port's next call appends.
+    /// The shard registers the new home's epoch with it (SHARD-v2 §7): home grants nothing until every shard did.
     pub fn follow(&self, home: Arc<Home>) {
         home.read_own_log(self.shard, self.log());
-        *self.home.lock().unwrap_or_else(|error| error.into_inner()) = home;
+        *self.home.lock().unwrap_or_else(|error| error.into_inner()) = Arc::clone(&home);
+        home.registered(self.shard);
     }
 
     fn home(&self) -> Arc<Home> { Arc::clone(&self.home.lock().unwrap_or_else(|error| error.into_inner())) }
@@ -255,7 +257,11 @@ impl ShardPort for OwnLogPort {
         let _appending = self.appending.lock().await;
         let home = self.home();
         self.recover_held(&home).await?;
-        self.deliver_held(&home).await?;
+        // SHARD-v2 §7: a frame the old home granted lies below the new home's beacon, which the stream's version order
+        // then refuses it after: it lands before what home owes the shard, or not at all.
+        if batch.home_epoch >= home.home_epoch() {
+            self.deliver_held(&home).await?;
+        }
         let shard = batch.shard;
         let versions: Vec<Version> = batch.frames.iter().map(|frame| frame.version).chain(batch.released.iter().copied()).collect();
         let fence = home.census_fence().await;
@@ -365,6 +371,9 @@ pub async fn fail_over_own(
     let floor = home.lost_floor(shard);
     let port = OwnLogPort::new(shard, Arc::clone(home), databases, database, Arc::clone(&log));
     let epoch = home.fence(shard).await?;
+    // The head CAS that installed the successor completed: it registers this home's epoch before it accepts a grant
+    // (SHARD-v2 §7), and is owed the beacon its dead seat never appended.
+    home.successor_registered(shard)?;
     // The dead writer never reopens: what it lost is resolved by the takeover and the fence (V9), read back from the
     // log whose end they fixed.
     if let Some(floor) = floor {

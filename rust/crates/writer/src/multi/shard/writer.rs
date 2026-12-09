@@ -682,6 +682,14 @@ impl ShardWriter {
         self.progress.hold_epoch(epoch);
     }
 
+    /// Registers the epoch of the home that took over (SHARD-v2 §7): from now on a grant of an older home epoch is
+    /// refused by [`ShardWriter::check_grant`], so a deposed home that still grants cannot place a version below the
+    /// new home's first acknowledged one on this shard. Frames this writer already holds granted are admitted by home
+    /// under the frame-validity conditions of §7, never by this epoch.
+    pub fn register_home(&mut self, home_epoch: WriterEpoch) {
+        self.home_epoch = self.home_epoch.max(home_epoch);
+    }
+
     /// A grant names this shard and its epochs (V9).
     fn check_grant(&self, grant: &ShardGrant) -> Result<()> {
         if (grant.shard, grant.epoch, grant.home_epoch) != (self.shard, self.epoch, self.home_epoch) {

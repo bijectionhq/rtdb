@@ -2992,6 +2992,70 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_home_failover_registers_every_shard_before_it_grants_and_keeps_only_valid_frames(self):
+        shell = "home-failover"
+        keys = [law for check in json.loads((RULES / f"{shell}.json").read_text())["checks"] for law in check["require"]]
+
+        def law(prefix):
+            matches = [key for key in keys if key.startswith(prefix)]
+            self.assertEqual(len(matches), 1, prefix)
+            return matches[0]
+
+        valid = law("V9': a frame the old home granted is valid only at or below")
+        epoch = law("V9': a frame of an older home epoch is admitted only for a shard other than home")
+        voided = law("V9': a frame of a transaction the new home voided")
+        holds = law("V9': home grants nothing while some shard has not registered")
+        registered = law("V9': a shard registers by being taken out")
+        successor = law("V9': a successor drops the beacon")
+        straggler = law("V9': a straggler is the shard still awaited")
+        resumed = law("V9': a resumed home awaits every shard")
+        waits = law("V9': a grant waits while a shard has not registered")
+        refused = law("V9': a new grant of an older home epoch stays refused")
+        follows = law("V9': a shard registers with the home its port turns to")
+        fails_over = law("V9': a failed-over shard's successor registers")
+        lands_first = law("V9': a frame of an older home epoch lands before")
+        wakes = law("V9': a woken shard registers its epoch")
+        writer = law("V9': a shard refuses a new grant of an older home epoch than the one it registered")
+        for law_text, original, replacement in (
+            (valid, "if version > self.lease_v {", "if version >= self.lease_v {"),
+            (valid, "if version > self.lease_v {", "if false {"),
+            (valid, "if time.is_some_and(|time| time > self.lease_t) {", "if time.is_some_and(|time| time >= self.lease_t) {"),
+            (valid, "if time.is_some_and(|time| time > self.lease_t) {", "if false {"),
+            (valid, "find(|global| **global < version)", "find(|global| **global > version)"),
+            (epoch, "batch.home_epoch < home && batch.shard != ShardId::HOME", "batch.home_epoch != home"),
+            (epoch, "meta.shard_placement().epoch(batch.shard) != Some(batch.epoch)", "meta.shard_placement().epoch(batch.shard) == Some(batch.epoch)"),
+            (epoch, "frame.version <= previous", "frame.version < previous"),
+            (voided, "self.xacts.end(Version(*v)) == Some(XactEnd::Void)", "self.xacts.end(Version(*v)) != Some(XactEnd::Void)"),
+            (holds, "{ !self.awaiting.is_empty() }", "{ false }"),
+            (registered, "if registered {", "if false {"),
+            (successor, "Some(batch.epoch) != epoch", "Some(batch.epoch) == epoch"),
+            (successor, "self.release(shard, &released);", "let _ = &released;"),
+            (successor, "self.owe_beacon(&mut state, shard)?;", "let _ = &mut state;"),
+            (successor, "self.registered(shard);", "let _ = shard;"),
+            (straggler, "Err(_) => Ok(self.unregistered())", "Err(_) => Ok(Vec::new())"),
+            (resumed, "!placement.ranges_of(*shard).is_empty()", "true"),
+            (resumed, "placement.epoch(*shard).is_some() &&", ""),
+            (resumed, "failover::Takeover::new(Version(lease.through_version)", "failover::Takeover::new(Version(u64::MAX)"),
+            (waits, "if state.registry.holds() {\n                    break 'step false;", "if false {\n                    break 'step false;"),
+            (waits, "if state.registry.holds() {\n                    break 'step (None, false);", "if false {\n                    break 'step (None, false);"),
+            (refused, "home_epoch == home &&", "home_epoch <= home &&"),
+            (follows, "home.registered(self.shard);", "let _ = &home;"),
+            (fails_over, "home.successor_registered(shard)?;", ""),
+            (lands_first, "if batch.home_epoch >= home.home_epoch() {", "if true {"),
+            (wakes, "home.registered(shard);\n            sharded.writers.insert(shard, writer);", "sharded.writers.insert(shard, writer);"),
+            (writer, "self.home_epoch = self.home_epoch.max(home_epoch);", "self.home_epoch = home_epoch;"),
+            (writer, "(grant.shard, grant.epoch, grant.home_epoch) != (self.shard, self.epoch, self.home_epoch)",
+             "(grant.shard, grant.epoch) != (self.shard, self.epoch)"),
+        ):
+            self.check_rejected_replacements(shell, law_text, original, (replacement,))
+        self.check_rejected_replacements(
+            "version-lease", "an owed beacon takes a fresh version and is mailed under the shard's current epoch and this home's",
+            "let version = self.take(state, seat, super::GlobalGate::Owner, &ask, false)?[0].version;",
+            ("let version = Version(0);",))
+        self.check_rejected_replacements(
+            "shard-fence", "admit_batch refuses a batch whose epochs are not current, stale",
+            "return state.admit_granted_before(meta, batch);", ("return Ok(());",))
+
     def test_the_version_lease_and_the_beacon(self):
         shell = "version-lease"
         for law, original, replacement in (

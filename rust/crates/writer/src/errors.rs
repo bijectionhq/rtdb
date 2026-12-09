@@ -75,6 +75,7 @@ pub const ROW_DEADLINE_EDIT: Code =
     Code::new("rtdb.adapter/row-deadline-edit", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ROW_DEADLINE_FRAME: Code = Code::new("rtdb.adapter/row-deadline-frame", Kind::Fault(FaultKind::Internal));
 pub const ROW_DEADLINE_TIMER: Code = Code::new("rtdb.cell/row-deadline-timer", Kind::Unsupported);
+pub const SHARD_STALE: Code = Code::new(crate::multi::shard::SHARD_STALE, Kind::Conflict(ConflictKind::Conflict));
 pub const SHARD_UNSUPPORTED: Code = Code::new(crate::multi::shard::SHARD_UNSUPPORTED, Kind::Unsupported);
 pub const SPECULATIVE_WRITE_WITHDRAWN: Code =
     Code::new("rtdb/speculative-write-withdrawn", Kind::Interrupted(InterruptedKind::Cancelled));

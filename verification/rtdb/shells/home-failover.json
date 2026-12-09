@@ -1,0 +1,54 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/failover.rs"
+      ],
+      "require": {
+        "V9': a frame the old home granted is valid only at or below the lease's version and time, and below no uncommitted gating global (SHARD-v2 \u00a77 conditions 1 and 4)": "if\\s*version\\s*>\\s*self\\.lease_v\\s*\\{\\s*return\\s*Err\\(Void::AboveLeaseVersion\\);\\s*\\}\\s*if\\s*time\\.is_some_and\\(\\|time\\|\\s*time\\s*>\\s*self\\.lease_t\\)\\s*\\{\\s*return\\s*Err\\(Void::AboveLeaseTime\\);\\s*\\}\\s*match\\s*self\\.gating\\.iter\\(\\)\\.find\\(\\|global\\|\\s*\\*\\*global\\s*<\\s*version\\)\\s*\\{\\s*Some\\(global\\)\\s*=>\\s*Err\\(Void::AboveGatingGlobal\\(\\*global\\)\\)",
+        "V9': a frame of an older home epoch is admitted only for a shard other than home, under its current shard epoch, above its stream's last version (SHARD-v2 \u00a77 condition 2)": "\\.filter\\(\\|_\\|\\s*batch\\.home_epoch\\s*<\\s*home\\s*&&\\s*batch\\.shard\\s*!=\\s*ShardId::HOME\\)[\\s\\S]*?meta\\.shard_placement\\(\\)\\.epoch\\(batch\\.shard\\)\\s*!=\\s*Some\\(batch\\.epoch\\)[\\s\\S]*?previous\\.is_some_and\\(\\|previous\\|\\s*frame\\.version\\s*<=\\s*previous\\)",
+        "V9': a frame of a transaction the new home voided is void (SHARD-v2 \u00a77 condition 5)": "self\\.xacts\\.end\\(Version\\(\\*v\\)\\)\\s*==\\s*Some\\(XactEnd::Void\\)",
+        "V9': home grants nothing while some shard has not registered": "pub\\(super\\)\\s*fn\\s*holds\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*!self\\.awaiting\\.is_empty\\(\\)\\s*\\}",
+        "V9': a shard registers by being taken out of the awaiting set, and a grant waiting on the registry wakes": "let\\s*registered\\s*=\\s*self\\.lock\\(\\)\\.registry\\.register\\(shard\\);\\s*if\\s*registered\\s*\\{\\s*self\\.globals_committed\\.send_modify",
+        "V9': a successor drops the beacon owed under its dead seat's epoch, is owed a fresh one, and registers after it": "let\\s*stale_beacon\\s*=\\s*Some\\(batch\\.epoch\\)\\s*!=\\s*epoch[\\s\\S]*?self\\.release\\(shard,\\s*&released\\);[\\s\\S]*?self\\.owe_beacon\\(&mut\\s*state,\\s*shard\\)\\?;[\\s\\S]*?self\\.registered\\(shard\\);",
+        "V9': a straggler is the shard still awaited after one detection interval, never decided by a clock otherwise": "tokio::time::timeout\\(detection,\\s*wait\\)\\.await\\s*\\{\\s*Ok\\(done\\)\\s*=>\\s*done\\.map\\(\\|\\(\\)\\|\\s*Vec::new\\(\\)\\),\\s*Err\\(_\\)\\s*=>\\s*Ok\\(self\\.unregistered\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "V9': a resumed home awaits every shard that writes its own log under an epoch and holds ranges, and decides the old home's frames against the lease it resumed above": "let\\s*awaiting:\\s*BTreeSet<ShardId>\\s*=\\s*\\{[\\s\\S]*?placement\\.epoch\\(\\*shard\\)\\.is_some\\(\\)\\s*&&\\s*!placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)[\\s\\S]*?let\\s*takeover\\s*=\\s*lease\\.map\\(\\|lease\\|\\s*failover::Takeover::new\\(Version\\(lease\\.through_version\\),\\s*Timestamp\\(lease\\.through_micros\\),\\s*gating\\)\\);",
+        "V9': a grant waits while a shard has not registered (the grant of any shard, home's included)": "if\\s*state\\.registry\\.holds\\(\\)\\s*\\{\\s*break\\s*'step\\s*false;\\s*\\}[\\s\\S]*?if\\s*state\\.registry\\.holds\\(\\)\\s*\\{\\s*break\\s*'step\\s*\\(None,\\s*false\\);\\s*\\}",
+        "V9': a new grant of an older home epoch stays refused: a grant is answered only under home's current epoch": "fn\\s*current\\(state:\\s*&HomeState,\\s*meta:\\s*&DbHead,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64,\\s*home_epoch:\\s*WriterEpoch\\)\\s*->\\s*bool\\s*\\{\\s*let\\s*home\\s*=\\s*state\\.sequencer\\.home_epoch\\(\\);\\s*home_epoch\\s*==\\s*home"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/own_log.rs"
+      ],
+      "require": {
+        "V9': a shard registers with the home its port turns to": "\\*self\\.home\\.lock\\(\\)\\.unwrap_or_else\\(\\|error\\|\\s*error\\.into_inner\\(\\)\\)\\s*=\\s*Arc::clone\\(&home\\);\\s*home\\.registered\\(self\\.shard\\);",
+        "V9': a failed-over shard's successor registers once the fence is installed, before it accepts a grant": "let\\s*epoch\\s*=\\s*home\\.fence\\(shard\\)\\.await\\?;[\\s\\S]*?home\\.successor_registered\\(shard\\)\\?;",
+        "V9': a frame of an older home epoch lands before what the new home owes the shard, never after its beacon": "if\\s*batch\\.home_epoch\\s*>=\\s*home\\.home_epoch\\(\\)\\s*\\{\\s*self\\.deliver_held\\(&home\\)\\.await\\?;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "V9': a woken shard registers its epoch once its database is taken over and its writer is open": "home\\.registered\\(shard\\);\\s*sharded\\.writers\\.insert\\(shard,\\s*writer\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer.rs"
+      ],
+      "require": {
+        "V9': a shard refuses a new grant of an older home epoch than the one it registered": "pub\\s*fn\\s*register_home\\(&mut\\s*self,\\s*home_epoch:\\s*WriterEpoch\\)\\s*\\{\\s*self\\.home_epoch\\s*=\\s*self\\.home_epoch\\.max\\(home_epoch\\);\\s*\\}[\\s\\S]*?fn\\s*check_grant\\(&self,\\s*grant:\\s*&ShardGrant\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*\\(grant\\.shard,\\s*grant\\.epoch,\\s*grant\\.home_epoch\\)\\s*!=\\s*\\(self\\.shard,\\s*self\\.epoch,\\s*self\\.home_epoch\\)"
+      }
+    }
+  ]
+}

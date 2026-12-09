@@ -767,6 +767,8 @@ impl WriterCore {
                 sharded.flush.rooted(shard, image);
                 sharded.roots.insert(shard, root);
             }
+            // The shard's database was taken over and its writer opened under this home's epoch: it registered (SHARD-v2 §7).
+            home.registered(shard);
             sharded.writers.insert(shard, writer);
             sharded.own_ports.insert(shard, port);
         }
