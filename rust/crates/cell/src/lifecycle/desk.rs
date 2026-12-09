@@ -13,6 +13,7 @@
 //!
 //! It NEVER reads or seals a database head.
 
+use super::shard_topology::ShardSplit;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -82,6 +83,8 @@ pub enum LifecycleVerb {
     EditCensusRegister,
     BindSource,
     UnbindSource,
+    SplitShard,
+    MergeShard,
     /// Any [`LifecycleRead`]: it changes nothing, so it carries no receipt.
     Read,
 }
@@ -247,6 +250,20 @@ pub enum LifecycleRequest {
         pool: Pool,
         db: Db,
     },
+    /// An operator's split of the database's shards (SHARD-v2 R4).
+    SplitShard {
+        name: DatabaseName,
+        pool: Pool,
+        db: Db,
+        split: ShardSplit,
+    },
+    /// An operator's merge of the shard `shard` back into home.
+    MergeShard {
+        name: DatabaseName,
+        pool: Pool,
+        db: Db,
+        shard: u32,
+    },
 }
 
 impl LifecycleRequest {
@@ -265,7 +282,9 @@ impl LifecycleRequest {
             | Self::DeclareLost { name, .. }
             | Self::EditCensusRegister { name, .. }
             | Self::BindSource { name, .. }
-            | Self::UnbindSource { name, .. } => name,
+            | Self::UnbindSource { name, .. }
+            | Self::SplitShard { name, .. }
+            | Self::MergeShard { name, .. } => name,
             Self::PrepareFork { parent, .. } => parent,
             Self::Fork { child, .. } | Self::DiscardFork { child, .. } => child,
         }
@@ -288,7 +307,9 @@ impl LifecycleRequest {
             | Self::DeclareLost { pool, .. }
             | Self::EditCensusRegister { pool, .. }
             | Self::BindSource { pool, .. }
-            | Self::UnbindSource { pool, .. } => pool,
+            | Self::UnbindSource { pool, .. }
+            | Self::SplitShard { pool, .. }
+            | Self::MergeShard { pool, .. } => pool,
             Self::MovePool { from_pool, .. } => from_pool,
         }
     }
@@ -311,6 +332,8 @@ impl LifecycleRequest {
             Self::EditCensusRegister { .. } => LifecycleVerb::EditCensusRegister,
             Self::BindSource { .. } => LifecycleVerb::BindSource,
             Self::UnbindSource { .. } => LifecycleVerb::UnbindSource,
+            Self::SplitShard { .. } => LifecycleVerb::SplitShard,
+            Self::MergeShard { .. } => LifecycleVerb::MergeShard,
         }
     }
 
@@ -364,6 +387,8 @@ impl LifecycleRequest {
             Self::EditCensusRegister { .. } => 13,
             Self::BindSource { .. } => 14,
             Self::UnbindSource { .. } => 15,
+            Self::SplitShard { .. } => 18,
+            Self::MergeShard { .. } => 19,
             Self::PrepareFork { .. } => 16,
             Self::Attach { .. } => 17,
         };
@@ -474,6 +499,14 @@ impl LifecycleRequest {
             Self::UnbindSource { db, .. } => {
                 h.update(db.0.as_bytes());
             }
+            Self::SplitShard { db, split, .. } => {
+                h.update(db.0.as_bytes());
+                json(&mut h, split)?;
+            }
+            Self::MergeShard { db, shard, .. } => {
+                h.update(db.0.as_bytes());
+                h.update(shard.to_be_bytes());
+            }
             Self::PrepareFork { parent_db, child, cut, evidence, filter, feed_key, history_window, expires_at, .. } => {
                 h.update(parent_db.0.as_bytes());
                 h.update(child.0.as_bytes());
@@ -556,6 +589,11 @@ pub enum LifecycleAct {
     BindSource { name: DatabaseName, db: Db, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<Cursor> },
     /// `retry_key` is the request's fingerprint: the writer's own `UnbindSource` is idempotent under it.
     UnbindSource { name: DatabaseName, db: Db, retry_key: Vec<u8> },
+    /// Splits the database's shards on the node that writes it (SHARD-v2 R4): the `Place` that gives the receiver its ranges
+    /// seats its writer in the same record.
+    SplitShard { name: DatabaseName, db: Db, split: ShardSplit },
+    /// Merges the shard `shard` back into home.
+    MergeShard { name: DatabaseName, db: Db, shard: u32 },
 }
 
 impl LifecycleAct {
@@ -577,7 +615,7 @@ impl LifecycleAct {
             | Self::MovePool { db, .. } | Self::Adopt { db, .. } | Self::MarkMoved { db, .. }
             | Self::EditHistoryWindow { db, .. } | Self::ClearQuarantine { db, .. } | Self::SealTerminal { db, .. }
             | Self::DeclareLost { db, .. } | Self::EditCensusRegister { db, .. } | Self::BindSource { db, .. }
-            | Self::UnbindSource { db, .. } => *db,
+            | Self::UnbindSource { db, .. } | Self::SplitShard { db, .. } | Self::MergeShard { db, .. } => *db,
             Self::PrepareFork { child, .. } | Self::DiscardFork { child, .. } => *child,
         }
     }
@@ -876,6 +914,16 @@ impl LifecycleDesk {
             },
             LifecycleRequest::UnbindSource { name, db, .. } => {
                 LifecycleAct::UnbindSource { name: name.clone(), db: *db, retry_key: fingerprint.to_vec() }
+            }
+            LifecycleRequest::SplitShard { name, db, split, .. } => {
+                split.place_ranges()?;
+                LifecycleAct::SplitShard { name: name.clone(), db: *db, split: split.clone() }
+            }
+            LifecycleRequest::MergeShard { name, db, shard, .. } => {
+                if *shard == 0 {
+                    return Err(Anomaly::from_code(crate::errors::SHARD_TOPOLOGY, "Home never merges into another shard"));
+                }
+                LifecycleAct::MergeShard { name: name.clone(), db: *db, shard: *shard }
             }
         };
 
@@ -1706,6 +1754,66 @@ mod tests {
         let answer = desk.read(&caller, request).await.unwrap();
         assert_eq!(answer, LifecycleReadAnswer::ForkTime { lo_micros: 1, hi_micros: 2 });
         assert_eq!(*dispatcher.0.lock(), vec![(Pool::new("p1"), LifecycleRead::ForkTime)]);
+    }
+
+    struct ShardDispatcher(parking_lot::Mutex<Vec<LifecycleAct>>);
+    #[async_trait]
+    impl ActDispatcher for ShardDispatcher {
+        async fn read(&self, _pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+            panic!("unexpected read {read:?}")
+        }
+        async fn dispatch(&self, _pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+            self.0.lock().push(act.clone());
+            match act {
+                LifecycleAct::SplitShard { db, split, .. } => {
+                    Ok(LifecycleOutcome::ShardSplit { database: db, receiver: split.receiver, place: 7, epoch: 1 })
+                }
+                LifecycleAct::MergeShard { db, shard, .. } => Ok(LifecycleOutcome::ShardMerged { database: db, shard, place: 12 }),
+                other => panic!("unexpected act {other:?}"),
+            }
+        }
+    }
+
+    fn split_of(receiver: u32) -> ShardSplit {
+        ShardSplit {
+            giver: 0, receiver, places: vec![super::super::shard_topology::PrefixRange { start: 0x4000_0000, end: Some(0x8000_0000) }],
+            node: Some("node-b".into()), shards: receiver + 1, database: Db(Uuid::from_u128(500 + u128::from(receiver))),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_operator_split_and_merge_reach_the_writer_as_acts_and_a_repeat_under_the_same_key_is_answered_not_redone() {
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+        let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
+        let dispatcher = Arc::new(ShardDispatcher(parking_lot::Mutex::new(Vec::new())));
+        let desk = LifecycleDesk::new(Cell::new("c1"), records, policy, 30_000, Arc::new(AllowAll), dispatcher.clone());
+        let caller = CallerScope::Control { principal: "operator".into() };
+        let db = Db(Uuid::from_u128(90));
+        let name = DatabaseName::parse("orders").unwrap();
+        let split = LifecycleRequest::SplitShard { name: name.clone(), pool: Pool::new("p1"), db, split: split_of(1) };
+        let key = ReceiptKey { issued_at_millis: 1_000, principal: "operator".into(), key: "split-1".into() };
+        let placed = desk.admit(&caller, &key, 1_000, split.clone()).await.unwrap();
+        assert_eq!(placed, LifecycleOutcome::ShardSplit { database: db, receiver: 1, place: 7, epoch: 1 });
+        assert_eq!(desk.admit(&caller, &key, 1_001, split.clone()).await.unwrap(), placed);
+        assert_eq!(dispatcher.0.lock().len(), 1, "a repeated key is answered from its receipt, not dispatched again");
+        let other = LifecycleRequest::SplitShard { name: name.clone(), pool: Pool::new("p1"), db, split: split_of(2) };
+        assert_eq!(desk.admit(&caller, &key, 1_002, other).await.unwrap_err().code.name, "rtdb.multi/retry-conflict",
+            "a key names one request");
+
+        let merge = LifecycleRequest::MergeShard { name: name.clone(), pool: Pool::new("p1"), db, shard: 1 };
+        let key = ReceiptKey { issued_at_millis: 1_000, principal: "operator".into(), key: "merge-1".into() };
+        assert_eq!(desk.admit(&caller, &key, 1_003, merge.clone()).await.unwrap(), LifecycleOutcome::ShardMerged { database: db, shard: 1, place: 12 });
+        desk.admit(&caller, &key, 1_004, merge).await.unwrap();
+        assert_eq!(dispatcher.0.lock().len(), 2);
+        assert!(matches!(dispatcher.0.lock()[0], LifecycleAct::SplitShard { .. }));
+
+        let empty = LifecycleRequest::SplitShard { name: name.clone(), pool: Pool::new("p1"), db, split: ShardSplit { places: Vec::new(), ..split_of(1) } };
+        let key = ReceiptKey { issued_at_millis: 1_000, principal: "operator".into(), key: "split-2".into() };
+        assert_eq!(desk.admit(&caller, &key, 1_005, empty).await.unwrap_err().code, crate::errors::SHARD_TOPOLOGY);
+        let home = LifecycleRequest::MergeShard { name, pool: Pool::new("p1"), db, shard: 0 };
+        let key = ReceiptKey { issued_at_millis: 1_000, principal: "operator".into(), key: "merge-2".into() };
+        assert_eq!(desk.admit(&caller, &key, 1_006, home).await.unwrap_err().code, crate::errors::SHARD_TOPOLOGY);
+        assert_eq!(dispatcher.0.lock().len(), 2, "a refused request reaches no node");
     }
 
     struct BindingDispatcher(parking_lot::Mutex<Vec<LifecycleAct>>);

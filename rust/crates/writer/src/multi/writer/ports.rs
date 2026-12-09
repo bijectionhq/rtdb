@@ -117,8 +117,11 @@ pub(super) enum WriterControl {
         giver: rtdb_format::log_record::shard::ShardId,
         receiver: rtdb_format::log_record::shard::ShardId,
         places: Vec<rtdb_format::log_record::shard::PlaceRange>,
+        database: Uuid,
+        node: Option<String>,
         reply: Reply<super::super::shard::Handoff>,
     },
+    MergeShard { shard: rtdb_format::log_record::shard::ShardId, reply: Reply<rtdb_value::coord::Version> },
 }
 
 /// Typed control operations that wait for any in-flight flush cut upload to finish before running.
@@ -477,16 +480,19 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::StartShardsWith { shards, reply } => {
-                db.options.shards = shards;
-                let result = db.start_shards().await;
+                let result = db.start_shards_with(shards).await;
                 finish(db, status, reply, result);
             }
             Self::ShardEndpoint { reply } => {
                 let result = Ok(db.shard_endpoint());
                 finish(db, status, reply, result);
             }
-            Self::SplitShard { giver, receiver, places, reply } => {
-                let result = db.split_shard(giver, receiver, places).await;
+            Self::SplitShard { giver, receiver, places, database, node, reply } => {
+                let result = db.split_shard(giver, receiver, places, database, node).await;
+                finish(db, status, reply, result);
+            }
+            Self::MergeShard { shard, reply } => {
+                let result = db.merge_shard_back(shard).await;
                 finish(db, status, reply, result);
             }
         }
@@ -902,12 +908,35 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::ShardEndpoint { reply }).await
     }
 
+    /// Whether the shard runtime runs (the database has more than one shard).
+    pub fn is_sharded(&self) -> bool { self.sharded.load(std::sync::atomic::Ordering::Acquire) }
+
+    /// Splits `places` off `giver` to the new shard `receiver`, whose writer runs in this process.
     pub async fn split_shard(
         &self,
         giver: rtdb_format::log_record::shard::ShardId,
         receiver: rtdb_format::log_record::shard::ShardId,
         places: Vec<rtdb_format::log_record::shard::PlaceRange>,
     ) -> Result<super::super::shard::Handoff> {
-        self.call_control(|reply| WriterControl::SplitShard { giver, receiver, places, reply }).await
+        self.split_shard_to(giver, receiver, places, Uuid::new_v4(), None).await
+    }
+
+    /// Splits `places` off `giver` to the new shard `receiver`: its writer runs on `node` (another node, which the `Place`
+    /// seats it on, `database` its database) or, with `None` or this node's own, in this process. Idempotent: asked again,
+    /// it answers the handoff of the `Place` it made.
+    pub async fn split_shard_to(
+        &self,
+        giver: rtdb_format::log_record::shard::ShardId,
+        receiver: rtdb_format::log_record::shard::ShardId,
+        places: Vec<rtdb_format::log_record::shard::PlaceRange>,
+        database: Uuid,
+        node: Option<String>,
+    ) -> Result<super::super::shard::Handoff> {
+        self.call_control(|reply| WriterControl::SplitShard { giver, receiver, places, database, node, reply }).await
+    }
+
+    /// Merges `shard` back into home, answering the version of the `Place` that gave its places back: idempotent.
+    pub async fn merge_shard(&self, shard: rtdb_format::log_record::shard::ShardId) -> Result<rtdb_value::coord::Version> {
+        self.call_control(|reply| WriterControl::MergeShard { shard, reply }).await
     }
 }

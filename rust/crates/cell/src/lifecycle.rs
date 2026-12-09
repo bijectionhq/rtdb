@@ -18,6 +18,7 @@ pub mod pool_heads;
 pub mod receipt_step;
 pub mod restore_points;
 pub mod seats;
+pub mod shard_topology;
 pub mod source_declaration;
 
 pub(crate) use seats::{keep_parked_fence, keep_parked_seal, sealed_at_park};

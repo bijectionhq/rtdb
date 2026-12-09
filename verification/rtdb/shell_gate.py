@@ -3178,6 +3178,36 @@ class ShellTests(unittest.TestCase):
              "            let end = end >> 8;\n            carve(&mut next, start, end);",
              "            let start = u32::try_from(end as u16).unwrap_or(start);\n            carve(&mut next, start, end);"))
 
+    def test_a_shard_s_writer_seat_is_recorded_in_the_same_record_as_its_place(self):
+        shell = "shard-seat"
+        for law, original, replacement in (
+            ("a Place's seat is recorded by the fold of the Place, in the same record as its ranges and epoch",
+             "                if let Some(seat) = seat {\n                    next.seat(*shard, seat)?;\n                }\n", ""),
+            ("a seat names a node and a placed shard other than home",
+             "if shard == ShardId::HOME || node.is_empty() || !self.epochs.contains_key(&shard.0) {",
+             "if node.is_empty() {"),
+            ("a split seats the receiver's writer in the Place that gives it its ranges",
+             "home.place_seated(places.clone(), receiver, epoch, seat.to_owned())", "home.place(places.clone(), receiver, epoch)"),
+            ("a failover seats the successor's node in the Place that bumps the epoch",
+             "home.fence(shard, node.clone())", "home.fence(shard, None)"),
+            ("a seated Place is the one record that carries the seat",
+             "self.place_record(places, shard, epoch, Some(seat), true).await", "self.place_record(places, shard, epoch, None, true).await"),
+            ("a split that runs here seats its receiver on this node in its Place",
+             "split_seated(&self.home, giving, receiver, places.clone(), self.node.clone())",
+             "split_seated(&self.home, giving, receiver, places.clone(), None)"),
+            ("a split to another node is home's side of the receiver's birth, then the seating Place",
+             "prepare_own(&self.home, receiver, self.own.as_ref(), database).await?;\n",
+             ""),
+            ("a node starts only the shards placement seats on it or on no node",
+             "if sharded.runs_elsewhere(&placement, shard) {\n                continue;\n            }\n", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(
+            shell, "split and merge are operator-only: the client-facing cell.v1 carries neither",
+            "  rpc UnbindSource(UnbindSourceRequest) returns (UnbindSourceReply);",
+            ("  rpc UnbindSource(UnbindSourceRequest) returns (UnbindSourceReply);\n  rpc SplitShard(SplitShardRequest) returns (SplitShardReply);",
+             "  rpc UnbindSource(UnbindSourceRequest) returns (UnbindSourceReply);\n  rpc Merge(MergeRequest) returns (MergeReply);"))
+
     def test_only_the_fence_places_without_waiting_on_home_s_slot(self):
         shell = "fence-place"
         only = "only the fence places without waiting on home's slot: a place_record outside fn fence passes false"
@@ -3502,8 +3532,8 @@ class ShellTests(unittest.TestCase):
              'let owner = placement.owner(request.anchor);\n        if false {'),
             (law6, '{ self.flush_shard(giver).await?.frontier };\n        let database',
              '{ Version(0) };\n        let database'),
-            (law7, '        let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;\n        let base = giving.head().clone();\n        let handoff = split(&self.home, giving, receiver, places.clone()).await?;',
-             '        let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;\n        let handoff = split(&self.home, giving, receiver, places.clone()).await?;\n        let base = self.writers.get(&giver).ok_or_else(|| invalid("giver"))?.head().clone();'),
+            (law7, '        let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;\n        let base = giving.head().clone();\n        let handoff = split_seated(&self.home, giving, receiver, places.clone(), self.node.clone()).await?;',
+             '        let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;\n        let handoff = split_seated(&self.home, giving, receiver, places.clone(), self.node.clone()).await?;\n        let base = self.writers.get(&giver).ok_or_else(|| invalid("giver"))?.head().clone();'),
             (law8, '.with_catalog_id(catalog_id(self.database, receiver))\n            .with_places(Some(places))?\n            .with_shard_roots(Vec::new())?;\n        let base = base.with_catalog(Arc::new(catalog));\n        let durable = TransactState::new(base, Arc::clone(&self.memory));\n        let parts = self.own_parts(',
              '.with_catalog_id(catalog_id(self.database, giver))\n            .with_places(Some(places))?\n            .with_shard_roots(Vec::new())?;\n        let base = base.with_catalog(Arc::new(catalog));\n        let durable = TransactState::new(base, Arc::clone(&self.memory));\n        let mut writer = ShardWriter::new(self.parts('),
             (law9, '&handoff, &mut writer, frontier, self.limits.unpublished_bytes).await?;',

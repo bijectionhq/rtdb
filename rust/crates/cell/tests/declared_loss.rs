@@ -4,6 +4,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_cell::decide::{LossEvidence, Outcome, Place};
 use rtdb_cell::due::{Disposition, DueReporter, DueSet, ReportPosition};
+use rtdb_cell::lifecycle::shard_topology::ShardSplit;
 use rtdb_cell::lifecycle::acts::{
     BindSource, BirthPlan, Born, HeadAuthority, LifecycleActs, PreparedFork, SealOp, SealOutcome,
     WriterSeat,
@@ -92,6 +93,8 @@ impl HeadAuthority for QuietHeads {
     async fn derive(&self, _: Db, _: Disposition) -> Result<DueSet> { Ok(DueSet::default()) }
     async fn append_history_window(&self, _: Db, _: Duration) -> Result<u64> { Ok(0) }
     async fn edit_census_register(&self, _: Db, _: CensusRegister) -> Result<()> { Ok(()) }
+    async fn split_shards(&self, _: Db, _: &ShardSplit) -> Result<(u64, u64)> { Ok((7, 1)) }
+    async fn merge_shard(&self, _: Db, _: u32) -> Result<u64> { Ok(12) }
     async fn bind_source(&self, _: Db, _: BindSource, _: WriterSeat) -> Result<u64> { Ok(0) }
     async fn unbind_source(&self, _: Db, _: Vec<u8>) -> Result<()> { Ok(()) }
     async fn restore_points(&self, _: Db) -> Result<RestorePoints> { unreachable!() }

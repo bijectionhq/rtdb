@@ -41,7 +41,8 @@ use super::runtime::ShardFactory;
 use super::{
     Bound, CatalogFlush, FailedOver, Handoff, Home, HomeLog, Merged, OwnLogPort, SegmentHomeLog, ShardDatabases, ShardFlush,
     ShardPort, ShardReads, ShardRequest, ShardWriter, ShardWriterParts, UnpublishedGate, adopt_own, child_catalog,
-    dispose_prepared, fail_over_own, merge_own_into_home, own_tail, parks_as_one, restore, roots_for_fork, split,
+    appended_split, merged_at, dispose_prepared, fail_over_own, merge_own_into_home, own_tail, parks_as_one, prepare_own, restore,
+    roots_for_fork, split_remote, split_seated,
 };
 
 /// Chooses the splits a database of shards makes (SHARD-v1 §9 step 1). Stage 1 runs it only when asked
@@ -99,11 +100,29 @@ pub struct Sharded {
     /// serves them asks ([`Sharded::endpoint`]), never by a database whose shards all run here, and never at N = 1,
     /// which builds no `Sharded` at all.
     endpoint: std::sync::OnceLock<Arc<super::HomeEndpoint>>,
+    /// The node this runtime runs on (SHARD-v2 R4): the seat a shard it runs in this process is recorded under, and the
+    /// bound between the shards it runs and the ones other nodes run. `None` runs every shard here, seatless.
+    node: Option<String>,
 }
 
 fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, message.to_owned()) }
 
 impl Sharded {
+    /// The shards this runtime is configured for, home included.
+    pub fn shard_count(&self) -> std::num::NonZeroU32 { self.factory.shards() }
+
+    /// The placement map home holds.
+    pub fn placement(&self) -> ShardPlacement { self.home.placement() }
+
+    /// Whether `placement` seats `shard`'s writer on a node other than this one. A runtime that names no node runs every
+    /// shard here.
+    fn runs_elsewhere(&self, placement: &rtdb_fold_persisted::history::ShardPlacement, shard: ShardId) -> bool {
+        match (&self.node, placement.seat_of(shard)) {
+            (Some(node), Some(seat)) => node != seat,
+            _ => false,
+        }
+    }
+
     /// Home's endpoint for peers that run a shard of this database on another machine, or a follower that holds no
     /// writer of it: the one [`HomeEndpoint`](super::HomeEndpoint) over this home and the shards' databases, whose memo
     /// and mail ledger every peer connection shares.
@@ -251,6 +270,12 @@ impl Sharded {
     pub async fn split(&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {
         let databases = Arc::clone(&self.own);
         self.rest().await?;
+        // A repeat of a split that ran answers the handoff its `Place` made (an act is repeated after a lost reply).
+        if let Some(done) = appended_split(&self.home.placement(), giver, receiver, &places)
+            && self.writers.contains_key(&receiver)
+        {
+            return Ok(done);
+        }
         if receiver == ShardId::HOME || receiver.0 >= self.factory.shards().get() || self.writers.contains_key(&receiver) {
             return Err(invalid("A split gives places to a configured shard that runs no writer yet"));
         }
@@ -262,7 +287,7 @@ impl Sharded {
         let port = Arc::new(super::own_log::stream_to_own(&self.home, receiver, databases, database).await?);
         let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;
         let base = giving.head().clone();
-        let handoff = split(&self.home, giving, receiver, places.clone()).await?;
+        let handoff = split_seated(&self.home, giving, receiver, places.clone(), self.node.clone()).await?;
         let ranges = places.iter().map(PlacedRange::from).collect::<Vec<_>>();
         let base = base.census_for_split_receiver(|place| ranges.iter().any(|range| range.holds(place)))?;
         let catalog = base.catalog().with_catalog_id(catalog_id(self.database, receiver))
@@ -285,6 +310,32 @@ impl Sharded {
         self.flush_shard(receiver).await?;
         if giver != ShardId::HOME {
             self.flush_shard(giver).await?;
+        }
+        self.publish().await?;
+        Ok(handoff)
+    }
+
+    /// Splits `places`, which `giver` owns, off to the new shard `receiver` whose writer runs on `node`, another machine
+    /// (SHARD-v2 §2, R4): home's side of the receiver's birth ([`prepare_own`], the receiver's database `database` and its
+    /// `Stream`), then the `Place` that gives the ranges and seats the writer on `node` in one record ([`split_remote`]).
+    /// The giver applies the `Place` here; the receiver's node adopts the giver's tail ([`super::adopt_over`]) when it
+    /// starts from the placement. Each step is skipped once done, so a repeat after a lost reply answers the `Place` made.
+    pub async fn split_to_node(
+        &mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, database: uuid::Uuid, node: &str,
+    ) -> Result<Handoff> {
+        self.rest().await?;
+        if receiver.0 >= self.factory.shards().get() || self.writers.contains_key(&receiver) {
+            return Err(invalid("A split gives places to a configured shard that runs no writer here"));
+        }
+        if !self.writers.contains_key(&giver) {
+            return Err(invalid("No writer of that shard runs here"));
+        }
+        // The giver's tail the receiver adopts stays at most `U`: it flushes first, as a split here does.
+        if giver == ShardId::HOME { self.publish().await?; } else { self.flush_shard(giver).await?; }
+        prepare_own(&self.home, receiver, self.own.as_ref(), database).await?;
+        let handoff = split_remote(&self.home, giver, receiver, places, node).await?;
+        if let Some(giving) = self.writers.get_mut(&giver) {
+            giving.catch_up().await?;
         }
         self.publish().await?;
         Ok(handoff)
@@ -723,6 +774,7 @@ impl WriterCore {
             roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
             memory: Arc::clone(&self.options.memory), limits: self.options.limits,
             own: databases, own_ports: BTreeMap::new(), trimmed: BTreeMap::new(), endpoint: std::sync::OnceLock::new(),
+            node: self.options.node.clone(),
         };
         // The shards' flushes mask under the ledgers as last read; every later refresh hands them the new reading.
         sharded.erasures(self.erasure_reader.current(), self.erasure_reader.read_mark());
@@ -760,6 +812,11 @@ impl WriterCore {
             .map(|(shard, stream)| (shard, stream.database(), Version(stream.since))).collect();
         for (shard, database, since) in own {
             let Some(epoch) = placement.epoch(shard).filter(|_| !placement.ranges_of(shard).is_empty()) else { continue };
+            // A shard placement seats on another node runs there (SHARD-v2 R4): this node starts only the shards it is
+            // seated for, and the ones no node was recorded for.
+            if sharded.runs_elsewhere(&placement, shard) {
+                continue;
+            }
             let listed = home_head.catalog().shard_roots().iter().find(|root| root.shard == shard).cloned();
             let head = match &listed {
                 Some(root) => home_head.shard_root_head(root).await?,
@@ -1036,14 +1093,47 @@ impl WriterCore {
         Ok(())
     }
 
-    /// Splits `places` off `giver` to the new shard `receiver`, which gets a database of its own ([`Sharded::split`]).
-    pub async fn split_shard(&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {
-        self.sharded_or_refuse()?.split(giver, receiver, places).await
+    /// Starts the shard runtime of this seated writer for a database of `shards` shards, home included: the one
+    /// constructor of it, which tests, the host's start from placement and an operator's first split all call
+    /// (SHARD-v2 R4). Asked again with the count it runs, it is done; with another, it is refused.
+    pub async fn start_shards_with(&mut self, shards: std::num::NonZeroU32) -> Result<()> {
+        if let Some(running) = self.sharded() {
+            return if running.shard_count() == shards {
+                Ok(())
+            } else {
+                Err(Anomaly::from_code(crate::multi::shard::errors::RUNTIME_RUNNING, "The shard runtime runs another number of shards"))
+            };
+        }
+        self.options.shards = shards;
+        self.start_shards().await
+    }
+
+    /// Splits `places` off `giver` to the new shard `receiver`, which gets a database of its own. A receiver whose writer
+    /// runs on `node`, another node, is seated there by the `Place` ([`Sharded::split_to_node`], `database` its database);
+    /// any other runs here ([`Sharded::split`]). Asked again after it ran, it answers its handoff.
+    pub async fn split_shard(
+        &mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, database: uuid::Uuid, node: Option<String>,
+    ) -> Result<Handoff> {
+        let elsewhere = node.filter(|node| self.options.node.as_deref() != Some(node.as_str()));
+        let sharded = self.sharded_or_refuse()?;
+        match elsewhere {
+            Some(node) => sharded.split_to_node(giver, receiver, places, database, &node).await,
+            None => sharded.split(giver, receiver, places).await,
+        }
     }
 
     /// Merges `shard` into home ([`Sharded::merge`]).
     pub async fn merge_shard(&mut self, shard: ShardId) -> Result<Merged> {
         self.sharded_or_refuse()?.merge(shard).await
+    }
+
+    /// The version of the `Place` that gave `shard`'s places back to home, merging it first if it still holds some. A shard
+    /// merged already answers that `Place` (an act is repeated after a lost reply).
+    pub async fn merge_shard_back(&mut self, shard: ShardId) -> Result<Version> {
+        if let Some(done) = merged_at(&self.sharded_or_refuse()?.placement(), shard) {
+            return Ok(done);
+        }
+        self.merge_shard(shard).await.map(|merged| merged.handoff.place)
     }
 
     /// Fails over `shard`, whose writer on `failed` died ([`Sharded::fail_over`]).

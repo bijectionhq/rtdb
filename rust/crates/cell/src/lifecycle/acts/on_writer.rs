@@ -17,6 +17,7 @@ use rtdb_value::error::{Anomaly, Result};
 use super::{BindSource, LifecycleActs, SealOutcome, WriterSeat};
 use crate::decide::Outcome;
 use crate::lifecycle::restore_points::RestorePoints;
+use crate::lifecycle::shard_topology::ShardSplit;
 use crate::lifecycle::seats::SeatKind;
 use crate::records::LifecycleOutcome;
 use crate::residency::Tenancy;
@@ -47,6 +48,20 @@ impl LifecycleActs {
     pub async fn edit_census_register(&self, db: Db, declaration: CensusRegister) -> Result<LifecycleOutcome> {
         self.on_writer(db, |_| self.heads.edit_census_register(db, declaration)).await?;
         Ok(LifecycleOutcome::CensusRegisterEdited { database: db })
+    }
+
+    /// An admitted operator split (SHARD-v2 R4), on the writer: the `Place` that gives the receiver its ranges and seats its
+    /// writer. Repeated by the desk's due-driven retry, it answers the `Place` it made.
+    pub async fn split_shards(&self, db: Db, split: ShardSplit) -> Result<LifecycleOutcome> {
+        let receiver = split.receiver;
+        let (place, epoch) = self.on_writer(db, |_| self.heads.split_shards(db, &split)).await?;
+        Ok(LifecycleOutcome::ShardSplit { database: db, receiver, place, epoch })
+    }
+
+    /// An admitted operator merge, on the writer: the shard's places go back to home by one `Place`.
+    pub async fn merge_shard(&self, db: Db, shard: u32) -> Result<LifecycleOutcome> {
+        let place = self.on_writer(db, |_| self.heads.merge_shard(db, shard)).await?;
+        Ok(LifecycleOutcome::ShardMerged { database: db, shard, place })
     }
 
     /// Binds `db`'s external source: the writer's own `BindSource`, answering the position that bound it.

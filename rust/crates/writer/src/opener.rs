@@ -92,6 +92,8 @@ pub struct PoolPorts {
     pub census_fence_reader: Option<Arc<dyn CensusFenceReader>>,
     /// Where the writers stage Amendment 7 row-deadline index pages.
     pub row_deadline_store: Option<RegisterStore>,
+    /// The node the opener's writers run on, which `MultiOptions::node` names (SHARD-v2 R4).
+    pub shard_node: Option<String>,
 }
 
 /// What an opener is built from: each field is the assembly's.
@@ -253,6 +255,7 @@ impl DatabaseOpener {
             adapter_receipt_retention: self.settings.adapter_receipt_retention,
             erase_inflight: self.settings.erase_inflight,
             shards: std::num::NonZeroU32::MIN,
+            node: self.ports.shard_node.clone(),
         };
         let db_log = SegmentLog::new(db_id).with_record_protection(Arc::new(options.record_keys.protection(db_id, founder)));
         WriterCore::open(options, db_log)

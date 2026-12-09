@@ -1190,6 +1190,20 @@ pub enum LifecycleOutcome {
         code: String,
         message: String,
     },
+    /// An operator's split: the `Place` at `place` gave the new shard `receiver` its ranges under `epoch`, and seated its
+    /// writer in the same record.
+    ShardSplit {
+        database: Db,
+        receiver: u32,
+        place: u64,
+        epoch: u64,
+    },
+    /// An operator's merge: the `Place` at `place` gave `shard`'s places back to home.
+    ShardMerged {
+        database: Db,
+        shard: u32,
+        place: u64,
+    },
 }
 
 impl LifecycleOutcome {

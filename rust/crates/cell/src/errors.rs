@@ -43,6 +43,7 @@ pub const FORK_DISPOSITION_MOVED: Code = Code::new("rtdb.multi/fork-disposition-
 pub const FORK_EVIDENCE: Code = Code::new("rtdb.multi/fork-evidence", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FORK_NEVER_ADMITTED: Code = Code::new("rtdb.multi/fork-never-admitted", Kind::Conflict(ConflictKind::ForkNeverAdmitted));
 pub const FORK_RETRY_TIME: Code = Code::new("rtdb.multi/fork-retry-time", Kind::Incorrect(IncorrectKind::Invalid));
+pub const SHARD_TOPOLOGY: Code = Code::new("rtdb.multi/shard-topology", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FRAME_SIZE: Code = Code::new("rtdb.peer/frame-size", Kind::Incorrect(IncorrectKind::Invalid));
 pub const GRANT_ROOTS: Code = Code::new("rtdb.directory/grant-roots", Kind::Incorrect(IncorrectKind::Invalid));
 pub const GRANT_ROOT_WRITE: Code = Code::new("rtdb.cell/grant-root-write", Kind::Busy(BusyKind::Busy));

@@ -10,6 +10,7 @@
 //! 4. Exact report (ALWAYS before returning the outcome so it precedes the request's receipt)
 //! 5. Hygiene steps (propagating all read errors; I05-07, I05-08).
 
+use super::shard_topology::ShardSplit;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -240,6 +241,13 @@ pub trait HeadAuthority: Send + Sync {
     async fn append_history_window(&self, db: Db, window: Duration) -> Result<u64>;
     /// Edits the census register on the writer this node holds of `db`.
     async fn edit_census_register(&self, db: Db, declaration: CensusRegister) -> Result<()>;
+    /// Splits `db`'s shards on the writer this node holds (SHARD-v2 R4): starts the shard runtime if it is not running,
+    /// then appends the `Place` that gives the receiver its ranges and seats its writer. Answers the `Place`'s version
+    /// and the receiver's epoch; asked again after it ran, it answers the same.
+    async fn split_shards(&self, db: Db, split: &ShardSplit) -> Result<(u64, u64)>;
+    /// Merges the shard `shard` of `db` back into home on the writer this node holds, answering the version of the `Place`
+    /// that gave its places back; asked again after it ran, it answers the same.
+    async fn merge_shard(&self, db: Db, shard: u32) -> Result<u64>;
     /// Records `bind` as the writer's own `BindSource` on the writer this node holds of `db`, answering the
     /// position of the record that bound it. A [`WriterSeat::Serving`] writer starts supervising the source; a
     /// [`WriterSeat::Transient`] one only records it, and the park's report carries its watch.
@@ -760,6 +768,16 @@ mod tests {
         async fn edit_census_register(&self, _db: Db, _declaration: CensusRegister) -> Result<()> {
             self.events.lock().push("census".into());
             Ok(())
+        }
+
+        async fn split_shards(&self, _db: Db, split: &ShardSplit) -> Result<(u64, u64)> {
+            self.events.lock().push(format!("split:{}", split.receiver));
+            Ok((7, 1))
+        }
+
+        async fn merge_shard(&self, _db: Db, shard: u32) -> Result<u64> {
+            self.events.lock().push(format!("merge:{shard}"));
+            Ok(12)
         }
 
         async fn bind_source(&self, _db: Db, bind: BindSource, seat: WriterSeat) -> Result<u64> {

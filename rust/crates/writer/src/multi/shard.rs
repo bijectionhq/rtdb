@@ -103,7 +103,8 @@ pub(crate) use lane::Reply as ShardReply;
 pub use sharded::{PlacementPolicy, ProposedSplit, Sharded};
 pub use park::parks_as_one;
 pub use topology::{
-    FailedOver, GIVER_INCOMPLETE, Handoff, Merged, StreamTail, TOPOLOGY_INVALID, give_back, retire, split, stream_shard, successor_node,
+    FailedOver, GIVER_INCOMPLETE, Handoff, Merged, StreamTail, TOPOLOGY_INVALID, appended_split, give_back, merged_at, retire, split, split_seated,
+    stream_shard, successor_node,
 };
 pub use writer::{PeerReads, SHARD_TAIL_BELOW_HEAD, ShardRequest, ShardWriter, ShardWriterParts};
 

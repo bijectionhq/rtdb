@@ -5,6 +5,7 @@ use rtdb_store::register::{Db, Pool};
 use serde::{Deserialize, Serialize};
 
 use crate::lifecycle::restore_points::RestorePoints;
+pub use crate::lifecycle::shard_topology::PrefixRange;
 
 /// An operator's admin request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,7 +66,26 @@ pub enum Request {
     /// The pool-signer entry of `pool`'s current grant root set, which verifies the pool's signed births, restore
     /// markers and purge receipts. `name` is the database the operator binds under it; the answer echoes it.
     PoolSigner { name: String, pool: Pool },
+    /// Give `ranges`, whole four-byte prefixes `giver` owns (home, shard 0, by default), to the new shard `receiver`
+    /// (SHARD-v2 R4). `node` is the node that holds the receiver's writer seat, recorded by the same `Place`; without it
+    /// the receiver runs on the node that writes the database. `shards` is the number of shards the database runs, home
+    /// included, if this split starts its shard runtime; it defaults to `receiver + 1`. Operator only.
+    Split {
+        name: String,
+        #[serde(default, skip_serializing_if = "is_home")]
+        giver: u32,
+        receiver: u32,
+        ranges: Vec<PrefixRange>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        node: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shards: Option<u32>,
+    },
+    /// Give every place of the shard `shard` back to home and end it. Operator only.
+    Merge { name: String, shard: u32 },
 }
+
+fn is_home(shard: &u32) -> bool { *shard == 0 }
 
 /// The answer to an admin request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,6 +116,10 @@ pub enum Reply {
     },
     /// The pool-signer entry of a pool's current grant root set, for the database `name`.
     PoolSigner { name: String, pool_signer: PublishedPoolSigner },
+    /// The split landed: the `Place` at `place` gave the shard `receiver` its ranges under `epoch`.
+    Split { name: String, receiver: u32, place: u64, epoch: u64 },
+    /// The merge landed: the `Place` at `place` gave the shard's places back to home.
+    Merged { name: String, shard: u32, place: u64 },
 }
 
 /// The pool-signer entry of a pool's published grant root set: its cell, pool, activation version and key
@@ -151,6 +175,20 @@ mod tests {
         assert_eq!(request, Request::Fork { parent: "x".into(), child: "y".into(), as_of_micros: None, window_secs: Some(60) });
         let request: Request = serde_json::from_str(r#"{"operation":"pool_signer","name":"x","pool":"p"}"#).unwrap();
         assert_eq!(request, Request::PoolSigner { name: "x".into(), pool: Pool::new("p") });
+    }
+
+    #[test]
+    fn split_and_merge_read_as_operators_write_them() {
+        let request: Request = serde_json::from_str(
+            r#"{"operation":"split","name":"orders","receiver":1,"ranges":[{"start":1073741824,"end":2147483648}],"node":"node-b"}"#).unwrap();
+        assert_eq!(request, Request::Split {
+            name: "orders".into(), giver: 0, receiver: 1, ranges: vec![PrefixRange { start: 0x4000_0000, end: Some(0x8000_0000) }],
+            node: Some("node-b".into()), shards: None,
+        });
+        let request: Request = serde_json::from_str(r#"{"operation":"merge","name":"orders","shard":1}"#).unwrap();
+        assert_eq!(request, Request::Merge { name: "orders".into(), shard: 1 });
+        assert!(serde_json::from_str::<Request>(r#"{"operation":"split","name":"o","receiver":1,"ranges":[],"bytes":1}"#).is_err());
+        assert!(serde_json::from_str::<Request>(r#"{"operation":"merge","name":"o"}"#).is_err(), "a merge names its shard");
     }
 
     #[test]

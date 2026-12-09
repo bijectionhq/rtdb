@@ -86,6 +86,26 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 .request_admin(arguments.required("control")?, request).await?;
             print(&reply)
         }
+        "split" => {
+            let request = rtdb_cell::admin::Request::Split {
+                name: arguments.required("name")?.to_owned(),
+                giver: arguments.optional("giver").map_or(Ok(0), |_| arguments.required_number("giver"))?,
+                receiver: arguments.required_number("receiver")?,
+                ranges: arguments.ranges()?,
+                node: arguments.optional("node").map(str::to_owned),
+                shards: arguments.optional("shards").map(|_| arguments.required_number("shards")).transpose()?,
+            };
+            let reply = operator_dialer(&arguments, &effects).await?.request_admin(arguments.required("control")?, request).await?;
+            print(&reply)
+        }
+        "merge" => {
+            let request = rtdb_cell::admin::Request::Merge {
+                name: arguments.required("name")?.to_owned(),
+                shard: arguments.required_number("shard")?,
+            };
+            let reply = operator_dialer(&arguments, &effects).await?.request_admin(arguments.required("control")?, request).await?;
+            print(&reply)
+        }
         "move" => {
             let to = arguments.optional("to").map(str::to_owned);
             let db_id = parse_db_id(arguments.required("db-id")?)?;

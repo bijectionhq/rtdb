@@ -18,6 +18,7 @@ use rtdb_format::census::CensusRegister;
 use super::acts::{BindSource, BirthPlan, Born, HeadAuthority, PreparedFork, SealOp, SealOutcome, WriterSeat};
 use super::desk::HeadView;
 use super::restore_points::RestorePoints;
+use super::shard_topology::ShardSplit;
 use rtdb_value::coord::TerminalCut;
 use super::pool_heads::{PoolHeads, RetireOutcome};
 use super::seats::{Reopening, Rolled, Seats};
@@ -150,6 +151,14 @@ impl HeadAuthority for NodeHeads {
 
     async fn edit_census_register(&self, db: Db, declaration: CensusRegister) -> Result<()> {
         self.seats.edit_census_register(db, declaration).await
+    }
+
+    async fn split_shards(&self, db: Db, split: &ShardSplit) -> Result<(u64, u64)> {
+        self.seats.split_shards(db, split).await
+    }
+
+    async fn merge_shard(&self, db: Db, shard: u32) -> Result<u64> {
+        self.seats.merge_shard(db, shard).await
     }
 
     async fn bind_source(&self, db: Db, bind: BindSource, seat: WriterSeat) -> Result<u64> {

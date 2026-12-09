@@ -1,0 +1,48 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "a Place's seat is recorded by the fold of the Place, in the same record as its ranges and epoch": "next\\.place\\(&places\\.iter\\(\\)\\.map\\(PlacedRange::from\\)\\.collect::<Vec<_>>\\(\\),\\s+\\*shard,\\s+\\*epoch,\\s+at\\)\\?;\\s*if\\s+let\\s+Some\\(seat\\)\\s+=\\s+seat\\s+\\{\\s*next\\.seat\\(\\*shard,\\s+seat\\)\\?;\\s*\\}",
+        "a seat names a node and a placed shard other than home": "if\\s+shard\\s+==\\s+ShardId::HOME\\s+\\|\\|\\s+node\\.is_empty\\(\\)\\s+\\|\\|\\s+!self\\.epochs\\.contains_key\\(&shard\\.0\\)\\s+\\{\\s*return\\s+Err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/remote_topology.rs"
+      ],
+      "require": {
+        "a split seats the receiver's writer in the Place that gives it its ranges": "home\\.place_seated\\(places\\.clone\\(\\),\\s*receiver,\\s*epoch,\\s*seat\\.to_owned\\(\\)\\)",
+        "a failover seats the successor's node in the Place that bumps the epoch": "home\\.fence\\(shard,\\s*node\\.clone\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "a seated Place is the one record that carries the seat": "pub\\s+async\\s+fn\\s+place_seated\\([^)]*\\)\\s*->\\s*Result<Bound>\\s*\\{\\s*self\\.place_record\\(places,\\s*shard,\\s*epoch,\\s*Some\\(seat\\),\\s*true\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "a split that runs here seats its receiver on this node in its Place": "split_seated\\(&self\\.home,\\s*giving,\\s*receiver,\\s*places\\.clone\\(\\),\\s*self\\.node\\.clone\\(\\)\\)",
+        "a split to another node is home's side of the receiver's birth, then the seating Place": "prepare_own\\(&self\\.home,\\s*receiver,\\s*self\\.own\\.as_ref\\(\\),\\s*database\\)\\.await\\?;\\s*let\\s+handoff\\s*=\\s*split_remote\\(&self\\.home,\\s*giver,\\s*receiver,\\s*places,\\s*node\\)\\.await\\?;",
+        "a node starts only the shards placement seats on it or on no node": "if\\s+sharded\\.runs_elsewhere\\(&placement,\\s*shard\\)\\s*\\{\\s*continue;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/proto/rtdb.cell.v1.proto"
+      ],
+      "forbid": {
+        "split and merge are operator-only: the client-facing cell.v1 carries neither": "\\n\\s*rpc\\s+\\w*(Split|Merge)\\w*\\s*\\("
+      }
+    }
+  ]
+}

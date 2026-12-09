@@ -12,6 +12,8 @@ pub(crate) const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb --build-info\n\
        rtdb run --config FILE [--ready-file FILE] [--parent-stdin]\n\
        rtdb admin OPERATOR --control ADDR --request JSON\n\
+       rtdb split OPERATOR --control ADDR --name NAME --receiver N --ranges START:END[,...] [--giver N] [--node NODE-ID] [--shards N]\n\
+       rtdb merge OPERATOR --control ADDR --name NAME --shard N\n\
        rtdb move OPERATOR --node ADDR --db-id UUID [--to NODE-ID]\n\
        rtdb drain OPERATOR --node ADDR\n\
        rtdb grant-root show OPERATOR --control ADDR\n\
@@ -40,6 +42,10 @@ An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P}
 (tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed),\n\
 route, set_history_window (window_secs, bounded by the pool's HistoryPolicy)\n\
 resolve, restore_points or pool_signer (pool); see `admin::Request`.\n\
+`split` and `merge` are the admin requests of the same names: `split` gives whole four-byte iid prefixes START:END (END\n\
+empty reaches the top of the prefix space; numbers decimal or 0x hex) that shard GIVER (default 0, home) owns to the new\n\
+shard RECEIVER, whose writer seat the same record puts on NODE-ID (default: the node that writes the database); `merge`\n\
+gives all of SHARD's places back to home.\n\
 grant-root administers the cell's roots, whose capability chains every pool of the cell admits; a node's authn names no\n\
 account, so a client's authority is a chain from one of them. `show` prints the cell's root set; each edit names VERSION, the set's\n\
 next version (shown version + 1), and is refused if another edit landed first. RULE is the JSON signature rule\n\
@@ -65,6 +71,8 @@ impl Arguments {
             "help" | "--help" | "-h" => (&[], false),
             "run" => (&["config", "ready-file", "parent-stdin"], false),
             "admin" => (&["control", "request"], true),
+            "split" => (&["control", "name", "giver", "receiver", "ranges", "node", "shards"], true),
+            "merge" => (&["control", "name", "shard"], true),
             "move" => (&["node", "db-id", "to"], true),
             "drain" => (&["node"], true),
             "grant-root show" => (&["control"], true),
@@ -94,6 +102,22 @@ impl Arguments {
 
     pub(crate) fn required_number<T: std::str::FromStr>(&self, name: &str) -> Result<T> {
         self.required(name)?.parse().map_err(|_| usage(format!("--{name} must be a number")))
+    }
+
+    /// The ranges of `--ranges START:END[,START:END...]`, each bound a decimal or `0x` hex number of a four-byte prefix, an
+    /// empty END reaching the top of the prefix space.
+    pub(crate) fn ranges(&self) -> Result<Vec<rtdb_cell::admin::PrefixRange>> {
+        fn number(text: &str) -> Result<u32> {
+            let parsed = match text.strip_prefix("0x") {
+                Some(hex) => u32::from_str_radix(hex, 16),
+                None => text.parse(),
+            };
+            parsed.map_err(|_| usage(format!("--ranges names a prefix that is not a four-byte number: {text}")))
+        }
+        self.required("ranges")?.split(',').map(|range| {
+            let (start, end) = range.split_once(':').ok_or_else(|| usage(format!("--ranges takes START:END, not {range}")))?;
+            Ok(rtdb_cell::admin::PrefixRange { start: number(start)?, end: if end.is_empty() { None } else { Some(number(end)?) } })
+        }).collect()
     }
 
     /// The configuration document `--config` names, resolving `SecretRef::Env` fields against the process environment.
@@ -141,8 +165,20 @@ mod tests {
     }
 
     #[test]
+    fn split_and_merge_take_the_fields_of_their_admin_requests() {
+        let split = parsed("split", &["--trust", "/t.pem", "--identity-url", "u", "--control", "a:1", "--name", "orders", "--receiver", "1",
+            "--ranges", "0x40000000:0x80000000,3221225472:"]).unwrap();
+        assert_eq!(split.ranges().unwrap(), vec![
+            rtdb_cell::admin::PrefixRange { start: 0x4000_0000, end: Some(0x8000_0000) },
+            rtdb_cell::admin::PrefixRange { start: 0xc000_0000, end: None },
+        ]);
+        assert!(parsed("split", &["--ranges", "5"]).unwrap().ranges().is_err(), "a range names both bounds");
+        assert!(parsed("merge", &["--shard", "1", "--giver", "0"]).is_err(), "a merge has no giver");
+    }
+
+    #[test]
     fn a_retired_follower_flag_is_refused_by_name_with_no_alias() {
-        for command in ["run", "admin", "move", "drain"] {
+        for command in ["run", "admin", "split", "merge", "move", "drain"] {
             let refused = parsed(command, &["--native-follower"]).err().unwrap();
             assert_eq!(refused.code.name, "rtdb.cli/usage", "{command}");
             assert!(refused.message.as_deref().unwrap_or_default().starts_with(&format!("Unknown {command} option --native-follower")), "{refused:?}");

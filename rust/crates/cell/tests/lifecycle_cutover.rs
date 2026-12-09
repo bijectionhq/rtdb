@@ -11,6 +11,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_cell::decide::Place;
 use rtdb_cell::due::{Disposition, DueReporter, DueSet, ReportPosition};
+use rtdb_cell::lifecycle::shard_topology::ShardSplit;
 use rtdb_cell::lifecycle::acts::{
     BindSource, BirthPlan, Born, HeadAuthority, LifecycleActs, PreparedFork, SealOp, SealOutcome, WriterSeat,
 };
@@ -189,6 +190,8 @@ impl HeadAuthority for FakeHeads {
 
     async fn append_history_window(&self, _db: Db, _window: Duration) -> Result<u64> { Ok(1) }
     async fn edit_census_register(&self, _db: Db, _declaration: CensusRegister) -> Result<()> { Ok(()) }
+    async fn split_shards(&self, _: Db, _: &ShardSplit) -> Result<(u64, u64)> { Ok((7, 1)) }
+    async fn merge_shard(&self, _: Db, _: u32) -> Result<u64> { Ok(12) }
     async fn bind_source(&self, _db: Db, _bind: BindSource, _seat: WriterSeat) -> Result<u64> { Ok(1) }
     async fn unbind_source(&self, _db: Db, _retry_key: Vec<u8>) -> Result<()> { Ok(()) }
     async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {

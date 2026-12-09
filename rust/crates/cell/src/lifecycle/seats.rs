@@ -46,6 +46,7 @@ use rtdb_format::census::CensusRegister;
 use rtdb_tx::ingest::SourceRuntime;
 use super::acts::{BindSource, SealOutcome, WriterSeat};
 use super::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
+use super::shard_topology::ShardSplit;
 use super::source_declaration::SourceDeclaration;
 use crate::database_handle::DatabaseHandle;
 use crate::databases::WriterDatabases;
@@ -1145,6 +1146,28 @@ impl Seats {
     /// Edits the census register on the writer this node holds.
     pub async fn edit_census_register(&self, db: Db, declaration: CensusRegister) -> Result<()> {
         self.writer_for(db)?.writer().edit_census_register(declaration).await
+    }
+
+    /// Splits `db`'s shards on the writer this node holds (SHARD-v2 R4): the shard runtime is started by the one constructor,
+    /// [`rtdb_writer::WriterHandle::start_shards_with`], if the database still runs one shard, then the receiver is placed.
+    pub async fn split_shards(&self, db: Db, split: &ShardSplit) -> Result<(u64, u64)> {
+        use rtdb_format::log_record::shard::ShardId;
+        let places = split.place_ranges()?;
+        let shards = std::num::NonZeroU32::new(split.shards)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_TOPOLOGY, "A database runs at least one shard"))?;
+        let serving = self.writer_for(db)?;
+        let writer = serving.writer();
+        writer.start_shards_with(shards).await?;
+        let handoff = writer
+            .split_shard_to(ShardId(split.giver), ShardId(split.receiver), places, split.database.0, split.node.clone())
+            .await?;
+        Ok((handoff.place.0, handoff.epoch))
+    }
+
+    /// Merges the shard `shard` of `db` back into home on the writer this node holds.
+    pub async fn merge_shard(&self, db: Db, shard: u32) -> Result<u64> {
+        let place = self.writer_for(db)?.writer().merge_shard(rtdb_format::log_record::shard::ShardId(shard)).await?;
+        Ok(place.0)
     }
 
     /// Records `bind` as the writer's own `BindSource` on the writer this node holds, answering the position that

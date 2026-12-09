@@ -81,12 +81,42 @@ pub struct Handoff {
     pub place: Version,
 }
 
+/// The handoff of the split of `places` from `giver` to `receiver` that `placement` already holds, `None` before it ran:
+/// what a repeated split, asked again after a lost reply, answers instead of a second `Place`.
+pub fn appended_split(placement: &ShardPlacement, giver: ShardId, receiver: ShardId, places: &[PlaceRange]) -> Option<Handoff> {
+    let named: Vec<PlacedRange> = places.iter().map(PlacedRange::from).collect();
+    let epoch = 1;
+    placement.changes(0, placement.version()).into_iter()
+        .find(|change| change.to.shard == receiver && change.to.epoch == Some(epoch))
+        .filter(|change| change.places == named && change.from.len() == 1 && change.from.contains(&giver))
+        .map(|change| Handoff { giver, receiver, places: places.to_vec(), epoch, place: Version(change.version) })
+}
+
+/// The version of the `Place` that gave every place of `shard` back to home, once `placement` shows it merged (it owns no
+/// place and its stream no longer lives in a database of its own); `None` while it holds a place, and for a shard no
+/// `Place` ever gave places away.
+pub fn merged_at(placement: &ShardPlacement, shard: ShardId) -> Option<Version> {
+    if shard == ShardId::HOME || placement.epoch(shard).is_none() || !placement.ranges_of(shard).is_empty() {
+        return None;
+    }
+    placement.changes(0, placement.version()).into_iter().rev()
+        .find(|change| change.to.shard == ShardId::HOME && change.from.contains(&shard))
+        .map(|change| Version(change.version))
+}
+
 /// Splits `places`, which `giver` owns, off to the new shard `receiver` under its first epoch (SHARD-v1 §9 steps 3 and
 /// 4): home appends the global `Place`, and `giver`, which is idle while borrowed here, applies it at once, so from the
 /// `Place`'s version on it answers `Moved` for the moved places and their versions above it are holes.
 ///
 /// `Home` never moves, and a split gives places only to a shard no `Place` has named.
 pub async fn split(home: &Arc<Home>, giver: &mut ShardWriter, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {
+    split_seated(home, giver, receiver, places, None).await
+}
+
+/// [`split`] for a receiver whose writer runs on `seat`: the `Place` records the node in the same record (SHARD-v2 R4).
+pub async fn split_seated(
+    home: &Arc<Home>, giver: &mut ShardWriter, receiver: ShardId, places: Vec<PlaceRange>, seat: Option<String>,
+) -> Result<Handoff> {
     let placement = home.placement();
     if receiver == ShardId::HOME || placement.epoch(receiver).is_some() {
         return Err(invalid("A split gives places to a new shard"));
@@ -95,7 +125,10 @@ pub async fn split(home: &Arc<Home>, giver: &mut ShardWriter, receiver: ShardId,
         return Err(invalid("A split gives only prefix ranges its giver owns"));
     }
     let epoch = 1;
-    let Bound { through, .. } = home.place(places.clone(), receiver, epoch).await?;
+    let Bound { through, .. } = match seat {
+        Some(seat) => home.place_seated(places.clone(), receiver, epoch, seat).await?,
+        None => home.place(places.clone(), receiver, epoch).await?,
+    };
     giver.catch_up().await?;
     Ok(Handoff { giver: giver.shard(), receiver, places, epoch, place: through })
 }

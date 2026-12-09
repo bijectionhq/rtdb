@@ -586,6 +586,34 @@ impl ControlPlane {
                     other => Err(unexpected_outcome(&other)),
                 }
             }
+            Request::Split { name, giver, receiver, ranges, node, shards } => {
+                let db_name = DatabaseName::parse(&name)?;
+                let pool = self.edge.route(&name).await?;
+                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
+                let split = crate::lifecycle::shard_topology::ShardSplit {
+                    giver,
+                    receiver,
+                    places: ranges,
+                    node,
+                    shards: shards.unwrap_or_else(|| receiver.saturating_add(1)),
+                    database: crate::lifecycle::shard_topology::database_of(db, receiver),
+                };
+                let (now, key) = self.fresh_receipt_key();
+                match self.desk.admit(&caller, &key, now, LifecycleRequest::SplitShard { name: db_name, pool, db, split }).await? {
+                    LifecycleOutcome::ShardSplit { receiver, place, epoch, .. } => Ok(Reply::Split { name, receiver, place, epoch }),
+                    other => Err(unexpected_outcome(&other)),
+                }
+            }
+            Request::Merge { name, shard } => {
+                let db_name = DatabaseName::parse(&name)?;
+                let pool = self.edge.route(&name).await?;
+                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
+                let (now, key) = self.fresh_receipt_key();
+                match self.desk.admit(&caller, &key, now, LifecycleRequest::MergeShard { name: db_name, pool, db, shard }).await? {
+                    LifecycleOutcome::ShardMerged { shard, place, .. } => Ok(Reply::Merged { name, shard, place }),
+                    other => Err(unexpected_outcome(&other)),
+                }
+            }
             Request::PoolSigner { name, pool } => {
                 let pool = peer::data_pool(pool.as_str())?;
                 let slot = self.grant_roots.signer(&pool).await?.ok_or_else(|| {

@@ -140,6 +140,10 @@ pub struct MultiOptions {
     /// no shard runtime is built; above 1, [`WriterCore::shard_runtime`] hands the seated log to home, which appends
     /// every shard's frames (stage 1).
     pub shards: std::num::NonZeroU32,
+    /// The node this database's writer runs on (SHARD-v2 R4), which a shard's seat names. A node that names itself runs in
+    /// this process the shards whose seat is it or that have none, and leaves the shards seated on other nodes to those
+    /// nodes. `None`, which tests and a process of no pool use, runs every shard in this process.
+    pub node: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
