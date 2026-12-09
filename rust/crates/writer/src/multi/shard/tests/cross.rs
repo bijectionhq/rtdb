@@ -1,6 +1,6 @@
-//! Home's side of a cross-shard transaction (SHARD-v2 §4, stage 1): the framed grant, the coordinator's `Xact`, each
-//! other participant's copy appended on its behalf in stream order, the participants held until their copies land, and
-//! the installed end deciding a transaction its coordinator never decided (X7).
+//! Home's side of a cross-shard transaction (SHARD-v2 §4): the framed grant, the coordinator's `Xact` in its own
+//! database, each other participant's copy appended in its own stream in order, the participants held until their copies
+//! land, and the installed end deciding a transaction its coordinator never decided (X7).
 
 use std::{collections::{BTreeMap, BTreeSet}, time::Duration};
 
@@ -16,26 +16,35 @@ const TRANSACTION: [u8; 32] = [8; 32];
 async fn opened() -> (Database, ShardGrant) {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
+    granted(database).await
+}
+
+/// The transaction shard 1 coordinates over itself and home, granted through its own port.
+async fn granted(database: Database) -> (Database, ShardGrant) {
     let ask = XactAsk {
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), global: false },
         transaction: TRANSACTION,
         participants: BTreeSet::from([ShardId::HOME, PARTICIPANT]),
     };
-    let granted = database.home.grant_xact(ask).await.unwrap();
+    let granted = database.port(PARTICIPANT).await.grant_xact(ask).await.unwrap();
     let [grant] = granted.grants.as_slice() else { panic!("one grant") };
     (database, *grant)
 }
 
-/// The cross-shard records the log holds, as `(stream, version, record)`.
+/// The cross-shard records the database's logs hold (home's, and each shard's own), as `(stream, version, record)`.
 fn cross_frames(database: &Database) -> Vec<(u32, Version, ShardRecord)> {
-    database.log.frames().into_iter().filter_map(|(lsn, frame)| {
-        let (stream, at) = (frame.coordinates.stream.ordinal(), frame.version(lsn).unwrap());
-        match frame.record {
-            Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => Some((stream, at, record)),
-            _ => None,
+    let logs = std::iter::once((0, database.log.frames())).chain((1..4).map(|shard| (shard, database.own_frames(ShardId(shard)))));
+    let mut frames = Vec::new();
+    for (stream, logged) in logs {
+        for (lsn, frame) in logged {
+            let at = frame.version(lsn).unwrap();
+            if let Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) = frame.record {
+                frames.push((stream, at, record));
+            }
         }
-    }).collect()
+    }
+    frames
 }
 
 /// An `Xact` of the transaction at `grant`, naming home and the coordinator with the writes `home` and `own`.
@@ -47,7 +56,7 @@ fn xact_of(grant: ShardGrant, transaction: [u8; 32], outcome: XactOutcome, home:
 }
 
 async fn submit_xact(database: &Database, grant: ShardGrant, record: Record) -> Result<Option<Bound>> {
-    database.home.submit(FrameBatch {
+    database.port(PARTICIPANT).await.submit(FrameBatch {
         terms: Default::default(), shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),
         frames: vec![ShardFrame::record(grant.terminal.unwrap(), record)],
     }).await
@@ -145,7 +154,7 @@ async fn an_xact_from_another_shard_or_epoch_or_transaction_is_refused_stale_and
     database.home.xact_ready(grant.version).await.unwrap();
     let foreign = submit_xact(&database, grant, xact_of(grant, [9; 32], XactOutcome::Refuse, Vec::new(), Vec::new())).await.unwrap_err();
     assert_eq!(foreign.code, SHARD_STALE, "an Xact names its transaction");
-    let copy = database.home.submit(FrameBatch {
+    let copy = database.port(PARTICIPANT).await.submit(FrameBatch {
         terms: Default::default(), shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),
         frames: vec![ShardFrame::record(grant.terminal.unwrap(), Record::Shard(ShardRecord::Copy { v: grant.version.0, kind: CopyKind::Void }))],
     }).await.unwrap_err();
@@ -165,6 +174,9 @@ async fn a_fenced_coordinator_s_undecided_transaction_is_voided_on_every_partici
     database.home.xact_ready(grant.version).await.unwrap();
     database.home.fence(PARTICIPANT).await.unwrap();
     assert_eq!(database.home.xact_end(grant.version).await.unwrap(), XactEnd::Void);
+    // The coordinator's port appends the `Void` copy home owes it, as its idle lane does.
+    database.port(PARTICIPANT).await.forwarded(PARTICIPANT, Version(0), Version(0)).await.unwrap();
+    database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap();
     let voids: Vec<u32> = cross_frames(&database).into_iter()
         .filter(|(_, _, record)| matches!(record, ShardRecord::Copy { v, kind: CopyKind::Void } if *v == grant.version.0))
         .map(|(stream, ..)| stream).collect();
@@ -184,6 +196,7 @@ async fn a_reseated_home_voids_the_transactions_its_log_holds_no_xact_for() {
     let predicted = BTreeMap::from([(grant.version, Predicted {
         coordinator: PARTICIPANT, participants: BTreeSet::from([ShardId::HOME, PARTICIPANT]),
     })]);
+    assert_eq!(database.home.predictions(), predicted, "the open transaction's participants are what the Mark lists");
     let resume = resume.predicting(predicted);
     let epoch = WriterEpoch(database.home.home_epoch().0 + 1);
     let reseated = Home::resuming(Arc::clone(&database.log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), epoch, meta, resume).unwrap();
@@ -227,14 +240,7 @@ async fn lost_copy(lands: bool) -> (Database, ShardGrant) {
     let home = Home::new(log as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
     let database = Database::over(home, inner);
     database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
-    let ask = XactAsk {
-        shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
-        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), global: false },
-        transaction: TRANSACTION,
-        participants: BTreeSet::from([ShardId::HOME, PARTICIPANT]),
-    };
-    let granted = database.home.grant_xact(ask).await.unwrap();
-    let grant = granted.grants[0];
+    let (database, grant) = granted(database).await;
     database.home.xact_ready(grant.version).await.unwrap();
     commit(&database, grant).await.unwrap().unwrap();
     (database, grant)

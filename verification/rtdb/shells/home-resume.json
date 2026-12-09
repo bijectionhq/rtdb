@@ -28,7 +28,7 @@
         "rust/crates/writer/src/multi/shard.rs"
       ],
       "require": {
-        "a reseated home runs above the old home's epoch and every epoch the log names": "let\\s*\\(resume,\\s*meta\\)\\s*=\\s*HomeResume::of_frames\\(\\&log\\.frames\\(\\),\\s*meta\\)\\?;\\s*let\\s*epoch\\s*=\\s*WriterEpoch\\(previous\\.home_epoch\\(\\)\\.0\\.max\\(resume\\.home_epoch\\)\\.saturating_add\\(1\\)\\);\\s*Home::resuming\\("
+        "a reseated home runs above the old home's epoch and every epoch the log names": "let\\s*\\(resume,\\s*meta\\)\\s*=\\s*HomeResume::of_frames\\(\\&log\\.frames\\(\\),\\s*meta\\)\\?;[\\s\\S]*?let\\s*resume\\s*=\\s*resume\\.predicting\\(previous\\.predictions\\(\\)\\);\\s*let\\s*epoch\\s*=\\s*WriterEpoch\\(previous\\.home_epoch\\(\\)\\.0\\.max\\(resume\\.home_epoch\\)\\.saturating_add\\(1\\)\\);\\s*Home::resuming\\("
       }
     },
     {

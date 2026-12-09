@@ -3119,7 +3119,7 @@ class ShellTests(unittest.TestCase):
         law = "an abandoned transaction's Refuse that does not land is warned of, and leaves the writer uncertain unless home refused it definitely"
         lost = "\"A refusing Xact of an abandoned transaction did not land\");\n                "
         for original, replacement in (
-            ("self.uncertain = true;", "self.uncertain = false;"),
+            ("an abandoned transaction\");\n                self.uncertain = true;", "an abandoned transaction\");\n                self.uncertain = false;"),
             (lost + "self.uncertain |= !is_definite(&error);", lost + "self.uncertain |= false;"),
             ("Ok(None) => {\n                tracing::warn!(shard = self.shard.0, v = v.0, \"Home appended no refusing Xact of an abandoned transaction\");",
              "Ok(None) => {"),

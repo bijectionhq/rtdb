@@ -106,6 +106,9 @@ pub fn in_memory_home(home_epoch: WriterEpoch, meta: DbHead) -> (Arc<Home>, Arc<
 /// stream (V6).
 pub fn reseat_in_memory_home(previous: &Home, log: &Arc<MemoryHomeLog>, meta: DbHead) -> Result<Arc<Home>> {
     let (resume, meta) = HomeResume::of_frames(&log.frames(), meta)?;
+    // The Mark (SHARD-v2 §3) names the participants of the transactions no record of the log names; the previous home's
+    // open transactions stand in for it.
+    let resume = resume.predicting(previous.predictions());
     let epoch = WriterEpoch(previous.home_epoch().0.max(resume.home_epoch).saturating_add(1));
     Home::resuming(Arc::clone(log) as Arc<dyn HomeLog>, FrameCoordinates::default(), epoch, meta, resume)
 }

@@ -121,6 +121,12 @@ impl XactLedger {
         self.open.get(&v).map(|open| open.participants.clone())
     }
 
+    /// What the Mark (SHARD-v2 §3) persists of every open transaction: its coordinator and its predicted participants, from
+    /// which a home that resumes over a log holding no record of them voids and copies each ([`XactLedger::resumed`]).
+    pub(super) fn predictions(&self) -> BTreeMap<Version, Predicted> {
+        self.open.iter().map(|(v, open)| (*v, Predicted { coordinator: open.coordinator, participants: open.participants.clone() })).collect()
+    }
+
     /// Whether `shard` takes no version now: it is a participant of an open transaction whose copy it has not written.
     /// Its later work waits for the copy, which folds below it (X4, X5).
     pub(super) fn holds(&self, shard: ShardId) -> bool {

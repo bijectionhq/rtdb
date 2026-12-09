@@ -1647,6 +1647,9 @@ impl Home {
         }
     }
 
+    /// What the Mark (SHARD-v2 §3) would persist of the transactions open now ([`XactLedger::predictions`]).
+    pub(super) fn predictions(&self) -> BTreeMap<Version, super::xacts::Predicted> { self.lock().xacts.predictions() }
+
     /// Whether home owes `shard` something its own port delivers: a frame of its own log (V7, X4), or a hold to
     /// acknowledge (X1).
     fn owes_frames(state: &HomeState, shard: ShardId) -> bool {
