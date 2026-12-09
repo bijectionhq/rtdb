@@ -1744,6 +1744,7 @@ impl Writes<'_> {
         if let Some(receipt) = self.database.write_view().retry_source(retry).await? {
             return Ok(receipt);
         }
+        self.database.erasure_work().hold_family_closure().await?;
         let mut admission = self.database.write_view().admit_source(step)?;
         let authority = self.database.authority()?;
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
@@ -1792,6 +1793,7 @@ impl Writes<'_> {
         if request.uses_erasure() {
             self.database.erasure_work().finish_owed_erasure().await?;
         }
+        self.database.erasure_work().hold_family_closure().await?;
         let mut admission = self.database.write_view().admit(request)?;
         let buffers = Arc::clone(&self.database.buffers);
         let witnessed = self.database.write_view().write_witness(request).await?;
@@ -1862,6 +1864,9 @@ impl Writes<'_> {
         let features = self.database.write_view().write_features();
         let buffers = Arc::clone(&self.database.buffers);
         let mut decisions = Vec::with_capacity(requests.len());
+        if let Err(error) = self.database.erasure_work().hold_family_closure().await {
+            return requests.iter().map(|_| Err(error.clone())).collect();
+        }
         let mut group_commit_time = None;
         for (request, prefetched) in requests {
             let request = &request;

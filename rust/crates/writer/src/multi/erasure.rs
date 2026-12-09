@@ -84,6 +84,19 @@ impl ErasureWork<'_> {
         self.refresh_ledgers_reading(rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Fresh).await
     }
 
+    /// Holds the fork family's closure before a write decision: re-reads afresh the masking mark of every other
+    /// database of this database's lineage chain, its ancestors and the lost ids it succeeds, and their ledgers where a
+    /// mark moved, so the decision reads every erase by unit the family root acknowledged before it (its entry is
+    /// written and its mark raised ahead of the acknowledgement). A database whose chain is itself alone reads its own
+    /// closures from its own log's markers and reads nothing here.
+    pub(crate) async fn hold_family_closure(&mut self) -> Result<()> {
+        let own = *self.database.options.database.as_bytes();
+        if self.database.erasure_reader.read_mark().is_some_and(|mark| mark.0.iter().all(|(database, _)| *database == own)) {
+            return Ok(());
+        }
+        self.refresh_ledgers_now().await
+    }
+
     async fn refresh_ledgers_reading(&mut self, ancestor_marks: rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks) -> Result<()> {
         let ancestors = self.database.seat.health.prefix().map(|state| state.transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
@@ -195,7 +208,7 @@ impl ErasureView<'_> {
         let source_cursor = self.database.state().transactions.head().meta.source_cursor().cloned();
         let publication = self.database.flush_read().publications()?.publication();
         ledger.write(publication.store.as_ref(), rtdb_fold_persisted::ledger::erase_ledger::OwedEntry {
-            position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), scope,
+            position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), units: owed.units(), scope,
             source_cursor, inflight: self.database.options.erase_inflight,
         }).await
     }

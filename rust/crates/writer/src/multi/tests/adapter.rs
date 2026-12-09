@@ -1880,3 +1880,103 @@ async fn a_submit_never_puts_a_unit_its_own_erase_closes() {
     }
     assert!(adapter_rows(&writer).await.is_empty());
 }
+
+/// A writer of `child`, a fork of `parent` taken from `from` and born now, with its adapter epoch.
+async fn forked_writer(cell: &Cell, parent: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom) -> (WriterCore, u64) {
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::put_birth_root};
+    let origin = parent.forks().fork_root(child, from).await.unwrap();
+    let birth = parent.forks().shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
+    put_birth_root(cell.store.as_ref(), child, &birth).await.unwrap();
+    cell.logs.observer(child).adopt_fork(birth.root, birth.basis).await.unwrap();
+    let mut writer = cell.writer(child, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    (writer, epoch)
+}
+
+/// Whether a typed put of a row carrying `unit` on `writer` is refused `Erased` naming it; a put that applies answers
+/// false.
+async fn put_refused(cell: &Cell, writer: &mut WriterCore, epoch: u64, retry: u8, id: &[u8], unit: &[u8]) -> bool {
+    let put = submission(cell, writer, retry, vec![], vec![put_unit(id, b"late", unit)]);
+    let receipt = submit(writer, epoch, put).await;
+    match refused_erased(&receipt) {
+        Some(refused) => { assert_eq!(refused, unit); true }
+        None => { assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}"); false }
+    }
+}
+
+/// R5b: an erase by unit at the family root closes the unit for the whole fork family. A fork taken before the erase
+/// inherits no marker, yet refuses its own later write of the unit, learning the closure from the root's ledger
+/// entry; a fork taken after it refuses too; and an unrelated unit writes in both and at the root.
+#[tokio::test]
+async fn a_fork_taken_before_or_after_a_root_erase_refuses_its_later_writes_of_the_unit() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let (mut before, before_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    assert!(!put_refused(&cell, &mut before, before_epoch, 1, b"early", UNIT).await, "before the erase the unit is open");
+
+    let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let (mut after, after_epoch) = forked_writer(&cell, &mut root, OTHER, ForkFrom::Head).await;
+
+    assert!(put_refused(&cell, &mut before, before_epoch, 2, b"late", UNIT).await, "a fork taken before the erase refuses");
+    assert!(put_refused(&cell, &mut after, after_epoch, 1, b"late", UNIT).await, "a fork taken after the erase refuses");
+    assert!(put_refused(&cell, &mut root, root_epoch, 2, b"late", UNIT).await, "the root refuses");
+    assert!(!put_refused(&cell, &mut before, before_epoch, 3, b"free", b"unit/other").await, "an unrelated unit writes");
+    assert!(!put_refused(&cell, &mut after, after_epoch, 2, b"free", b"unit/other").await);
+    assert!(!put_refused(&cell, &mut root, root_epoch, 3, b"free", b"unit/other").await);
+    assert!(!adapter_rows(&before).await.iter().any(|(id, _)| id == b"late"), "the refused put landed nothing");
+}
+
+/// R5b: a fork created after the erase from a cut before it holds no marker in the history it inherits, and still
+/// refuses the unit.
+#[tokio::test]
+async fn a_fork_created_after_the_erase_from_a_cut_before_it_refuses_the_unit() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let earlier = submission(&cell, &root, 1, vec![], vec![put_value(b"kept", b"value")]);
+    let cut = submit(&mut root, root_epoch, earlier).await.system_time;
+    let erase = submission(&cell, &root, 2, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+
+    let (mut fork, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::AsOf(cut)).await;
+    assert!(put_refused(&cell, &mut fork, epoch, 1, b"late", UNIT).await);
+    assert!(!put_refused(&cell, &mut fork, epoch, 2, b"free", b"unit/other").await);
+}
+
+/// R5b: a restore of the root to a cut before its erase rewinds past the unit's marker, and the restored incarnation
+/// still refuses the unit through the erase ledger; an unrelated unit writes.
+#[tokio::test]
+async fn a_restore_chain_incarnation_rewound_past_the_erase_refuses_the_unit() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    let earlier = submission(&cell, &root, 1, vec![], vec![put_value(b"kept", b"value")]);
+    let earlier = submit(&mut root, epoch, earlier).await;
+    let erase = submission(&cell, &root, 2, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+
+    root.forks().restore_to(earlier.system_time, None).await.unwrap();
+    assert!(put_refused(&cell, &mut root, epoch, 3, b"late", UNIT).await);
+    assert!(!put_refused(&cell, &mut root, epoch, 4, b"free", b"unit/other").await);
+}
+
+/// R5b: an erase by unit that reaches no version still closes its unit for the family: its record owes an erase
+/// ledger entry naming the unit's digest, which a fork taken before it reads.
+#[tokio::test]
+async fn an_erase_of_a_unit_no_row_carries_yet_closes_it_for_a_fork_taken_before_it() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let (mut fork, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(b"unit/unwritten")]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let entry = rtdb_fold_persisted::ledger::erase_ledger::listed(root.store.as_ref(), &root.options.domain, DATABASE).await.unwrap();
+    let entry = rtdb_fold_persisted::ledger::erase_ledger::entry(root.store.as_ref(), &root.options.domain, DATABASE, *entry.last().unwrap()).await.unwrap();
+    assert_eq!(entry.units, vec![rtdb_tx::erased_units::UnitDigest::of(b"unit/unwritten").0], "the entry names the unit by digest alone");
+    assert!(put_refused(&cell, &mut fork, epoch, 1, b"late", b"unit/unwritten").await);
+}

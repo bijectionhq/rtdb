@@ -11,6 +11,12 @@ Spec: [storage.allium](../../spec/storage.allium) · Lean namespace: `RTDB.Stora
 A `UnitStore` opened with a disk cache keeps the sealed pages a scan reads of its units, so a merge or range scan reads a large unit in windows through the cache rather than spilling a second copy.
 `rtdb-store` owns conditional directory registers: a `RegisterStore` holds one provider `RegisterSpace` (create-only `create`, tag-CAS `replace`, tagged delete), opened from a leaf provider (`rtdb-store-fs`, `rtdb-s3`, `rtdb-gcs`, `rtdb-azure`) wired only at Roots.
 
+### Closed units in the erase ledger
+
+An erase ledger entry (`fold-persisted` `erase_ledger::Entry`) names, beside the subjects and versions it masks, the units an erase by unit closed, each only by its domain-separated SHA-256 digest (`Entry.units`, the 32 bytes of `rtdb_tx::erased_units::UnitDigest`), so the store keeps no plaintext unit.
+The root's entries are the fork family's one record of the closure: every family member's `ErasureReader` reads its chain's ledgers into `LineageErasures`, whose closed digests refuse a later write of the unit (spec/erasure.allium, `ErasedUnitsStayClosed`).
+The entry is written and the masking mark raised past it before the erase is acknowledged, and a family member reads the chain's marks afresh before it decides a write.
+
 ## Recovery region
 
 A cell has one recovery region, a second AWS region beside its serving region.

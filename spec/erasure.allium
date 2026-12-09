@@ -195,8 +195,21 @@ rule ErasedUnitsStayClosed {
     -- snapshot put them, so an erase staged between the snapshot and the decision refuses it.
     -- A shard writer applies the same check against its own record of closed units at the version below its batch, and
     -- a cross-shard transaction one of whose participants refuses Erased is refused whole.
-    -- A database forked after an erase inherits its markers; one forked before it masks the erased versions through the
-    -- ledger, but its own later writes of the unit are not refused (DEVIATIONS: er-units).
+    -- An erase by unit is issued at the root of its fork family and closes its units for the whole family: the root,
+    -- every fork whether taken before or after the erase, every fork created later from any cut, and every incarnation
+    -- of a restore chain, including one rewound past the marker.
+    -- The family's one record of the closure is the root's erase ledger entry, which names each closed unit by the same
+    -- digest as its marker, and which an erase that reached no version still owes.
+    -- Every database of the family reads its lineage chain's ledgers, those of its ancestors and of the lost ids it
+    -- succeeds, and a unit any of them names is closed for its decisions as its marker is.
+    -- The order is: the erase commits with its markers, so the root's own later decisions refuse the unit; its writer
+    -- writes the ledger entry; it raises its masking mark past the entry; only then is the erase acknowledged.
+    -- A crash anywhere before the acknowledgement leaves the entry owed, and the restarted writer writes it and raises
+    -- the mark before it acknowledges the erase or opens writes.
+    -- Before deciding a write, every database whose chain holds another ledger reads that ledger's masking mark
+    -- afresh, and the ledger itself where the mark moved, so a decision begun after the acknowledgement holds the
+    -- closure.
+    -- A write a family member decided before the mark was raised is concurrent with the erase.
     when: WriteCarryingUnitDecided(write)
     requires: write.carries_closed_unit
     ensures:
@@ -207,7 +220,7 @@ rule ErasedUnitsStayClosed {
 rule LedgerCarriesExactVersions {
     -- The batch stages no event for an erase by unit.
     -- The erase ledger entry it owes names each erased version by table, iid, system time and ordinal, beside the whole
-    -- subjects of other erases, and is written before the erase is acknowledged.
+    -- subjects of other erases, and the digest of each unit it closed, and is written before the erase is acknowledged.
     -- Every database of the fork family masks exactly those versions once it reads the entry.
     when: UnitEraseCommitted(erase)
     ensures:

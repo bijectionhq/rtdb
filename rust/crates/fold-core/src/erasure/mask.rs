@@ -7,6 +7,9 @@
 //!
 //! An erase by unit names exact versions instead: each version it erased, by its own `(system time, ordinal)`, reads as a
 //! tombstone over its own valid-time slice, and every other version of its entity reads as before.
+//!
+//! An erase by unit also closes its units for the whole fork family: the units every erase the chain's ledgers hold
+//! closed, by digest, refuse every later write of a row carrying one, in every database that reads those ledgers.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -77,6 +80,9 @@ impl ErasedSubjects {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LineageErasures {
     tables: BTreeMap<TableRef, ErasedIids>,
+    /// The units the chain's erases by unit closed, each by its domain-separated digest
+    /// (`rtdb_tx::erased_units::UnitDigest`): no database reading these erasures lands a row carrying one.
+    closed: BTreeSet<[u8; 32]>,
     /// The tables an erase issued by another database of the chain names, each with the latest such erase's `t_e`: no
     /// `Erase` of this database's own log drops their column sketches, which may hold its subjects' values.
     inherited: BTreeMap<TableRef, Timestamp>,
@@ -198,6 +204,14 @@ impl LineageErasures {
         }
     }
 
+    /// Closes `units`, the digests of the units one erase by unit erased.
+    pub fn close_units(&mut self, units: impl IntoIterator<Item = [u8; 32]>) {
+        self.closed.extend(units);
+    }
+
+    /// Whether an erase of the chain closed the unit whose digest is `unit`.
+    pub fn closes(&self, unit: &[u8; 32]) -> bool { self.closed.contains(unit) }
+
     /// Masks exactly the version of `iid` in `table` at `version`, erased by an erase admitted at `t_e`; the earliest
     /// such erase is kept.
     pub fn erase_version(&mut self, table: &TableRef, iid: Iid, version: EraseMark, t_e: Timestamp) {
@@ -213,6 +227,7 @@ impl LineageErasures {
 
     /// Adds every erase `other` holds.
     pub fn extend(&mut self, other: &Self) {
+        self.closed.extend(other.closed.iter().copied());
         for (t_e, until) in &other.inflight_until {
             self.record_inflight_until(*t_e, *until);
         }
@@ -332,11 +347,13 @@ impl LineageErasures {
         self.table(table).is_some_and(|iids| iids.explain(page))
     }
 
-    pub fn is_empty(&self) -> bool { self.tables.values().all(ErasedIids::is_empty) }
+    pub fn is_empty(&self) -> bool { self.tables.values().all(ErasedIids::is_empty) && self.closed.is_empty() }
 
-    /// How many `(table, iid)` subjects and exact versions its erases name.
+    /// How many `(table, iid)` subjects, exact versions and closed units its erases name: what a database's read of its
+    /// chain's ledgers holds.
     pub fn subjects(&self) -> usize {
-        self.tables.values().map(|iids| iids.erased.len() + iids.versions.values().map(BTreeMap::len).sum::<usize>()).sum()
+        let masked: usize = self.tables.values().map(|iids| iids.erased.len() + iids.versions.values().map(BTreeMap::len).sum::<usize>()).sum();
+        masked + self.closed.len()
     }
 
     /// One table's erases grouped by mark, each the set of iids whose latest erase it is.
@@ -387,6 +404,24 @@ mod tests {
             (EraseMark { time: Timestamp(30), ordinal: u64::MAX }, BTreeSet::from([Iid([2; 16])])),
         ]));
         assert!(LineageErasures::none().is_empty());
+    }
+
+    #[test]
+    fn a_unit_an_ancestors_erase_closed_is_closed_for_every_reader_of_its_ledger_and_no_other_unit_is() {
+        let (gone, kept) = ([1; 32], [2; 32]);
+        let mut root = LineageErasures::default();
+        root.close_units([gone]);
+        assert!(root.closes(&gone));
+        assert!(!root.closes(&kept));
+        assert!(!root.is_empty(), "an erase that reached no version still closes its unit");
+        assert_eq!(root.subjects(), 1, "a closed unit counts toward the read's bound");
+        let mut fork = LineageErasures::default();
+        fork.extend_inherited(&root);
+        assert!(fork.closes(&gone), "a descendant reading the issuer's ledger holds the closure");
+        assert!(!fork.closes(&kept));
+        let mut own = LineageErasures::default();
+        own.extend(&root);
+        assert!(own.closes(&gone), "the issuer's own ledger closes it too");
     }
 
     #[test]

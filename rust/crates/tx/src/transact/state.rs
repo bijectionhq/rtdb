@@ -483,7 +483,8 @@ impl TransactState {
 /// merge (DEC-E8), with the notice its erase owes: every table it erases rows of and, for a custody group it revokes, the
 /// revocation, which taints each file whose custody index may hold the group's protected rows, whose clear columns the
 /// revocation does not destroy. `after` is the fold metadata the record leaves and `write` the rows it stages, whose
-/// erase events name the subjects with the ordinals the fold orders them by.
+/// erase events name the subjects with the ordinals the fold orders them by. The units an erase by unit closes, its
+/// marker puts, are owed too, even by an erase that reached no version: the entry is how its fork family learns them.
 fn taints(
     after: &DbHead, effects: &[Effect], write: &StagedWrite, position: u64,
 ) -> Result<(Vec<(rtdb_value::coord::Version, CatalogEvent)>, Option<OwedNotice>)> {
@@ -497,6 +498,8 @@ fn taints(
     let (mut taints, owed) = Taint::erased(at, t_e, erased);
     let (exact, owed) = OwedNotice::with_versions(owed, at, t_e, versions);
     taints.extend(exact);
+    let units = crate::erased_units::closed_by(effects).into_iter().map(|digest| digest.0).collect();
+    let owed = OwedNotice::with_units(owed, at, t_e, units);
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
 }
 

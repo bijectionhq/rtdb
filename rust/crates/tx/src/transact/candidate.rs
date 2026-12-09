@@ -101,12 +101,20 @@ impl Rows for Candidate<'_> {
 }
 
 /// The erases ordered at or before this decision, its own included: a unit is closed once its marker row holds a
-/// version at the speculative head this decision reads, or in this decision's own writes.
+/// version at the speculative head this decision reads, or in this decision's own writes; once a shard's ledger holds
+/// it; or once an erase ledger of the database's fork family, as the decision's head read them, names it.
 impl erased_units::ErasedUnits for Candidate<'_> {
     fn is_erased(&self, unit: &[u8]) -> Result<bool> {
+        let digest = erased_units::UnitDigest::of(unit).0;
+        // An erase by unit is issued at the family root and closes the unit for the whole family: a database forked
+        // before it, or a restore-chain incarnation that rewound past its marker, holds no marker row and learns the
+        // closure from the root's ledger entry, which every family member reads before it decides a write.
+        if self.view.head.snapshot().lineage_erasures().closes(&digest) {
+            return Ok(true);
+        }
         // A shard other than home holds no marker row (the table is home's): it learns an erase from the global record
         // at its stamped version, which its ledger holds before any later decision (SHARD-v2 A13).
-        if self.meta.shard_placement().is_unit_erased(&erased_units::UnitDigest::of(unit).0) {
+        if self.meta.shard_placement().is_unit_erased(&digest) {
             return Ok(true);
         }
         Ok(self.history(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some()))

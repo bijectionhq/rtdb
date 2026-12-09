@@ -1,6 +1,12 @@
 //! A database's erase ledger (IDEAL §6.2 step 1): one create-only entry per erase it admitted, naming the subjects'
 //! `iid`s by table, each with the event ordinal its erase took, the admission time `t_e` and the legal deadline
-//! `erase_by`. Its writer writes an entry before the erase is acknowledged.
+//! `erase_by`, and the digests of the units an erase by unit closed. Its writer writes an entry before the erase is
+//! acknowledged.
+//!
+//! The entries of a fork family's root are the family's one record of which units are closed: every database of the
+//! family, a fork taken before the erase, one taken after it and every restore-chain incarnation alike, reads them
+//! (`ErasureReader`) before it decides a write, so none lands a row carrying a closed unit once the erase is
+//! acknowledged. The entry is written, and the masking mark raised past it, before the acknowledgement.
 //!
 //! Nothing copies an entry. The issuer's compaction masks its own entries; a descendant reads every ancestor's entries
 //! by reference; the issuer's erase job reads its own to find what each erase reached in it and in every descendant.
@@ -64,6 +70,10 @@ pub struct Entry {
     /// `T_INFLIGHT` when the erase was recorded, in microseconds: the bound its receipt states and every read of work
     /// opened before it is held to, whatever the cell's bound is later.
     pub inflight_micros: u64,
+    /// The units an erase by unit closed, each by its domain-separated digest (`rtdb_tx::erased_units::UnitDigest`), so
+    /// the ledger holds no plaintext unit: every database of the fork family refuses a later write of a row carrying
+    /// one. Empty for an erase of whole subjects.
+    pub units: Vec<[u8; 32]>,
 }
 
 impl Entry {
@@ -383,7 +393,7 @@ pub async fn subjects(store: &UnitStore, domain: &str, issuer: Uuid, position: u
 #[allow(clippy::too_many_arguments)]
 async fn write(
     sealing: &UnitStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
-    erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], scope: &[Uuid],
+    erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], units: &[[u8; 32]], scope: &[Uuid],
     source_cursor: Option<Cursor>, inflight: EraseInflight,
 ) -> Result<()> {
     type Subjects = (BTreeMap<Iid, u64>, BTreeSet<(Iid, EraseMark)>);
@@ -413,7 +423,8 @@ async fn write(
     let mut bytes = Vec::new();
     let scope = scope.iter().map(|database| *database.as_bytes()).collect();
     let inflight_micros = u64::try_from(inflight.duration().as_micros()).map_err(corrupt)?;
-    ciborium::into_writer(&Entry { tables, t_e, erase_by, scope, source_cursor, inflight_micros }, &mut bytes).map_err(corrupt)?;
+    let units = units.iter().copied().collect::<BTreeSet<_>>().into_iter().collect();
+    ciborium::into_writer(&Entry { tables, t_e, erase_by, scope, source_cursor, inflight_micros, units }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, entry_key(domain, issuer, position)?, Bytes::from(bytes)).await {
         // The entry is create-only: one a racing writer sealed first stands, and every read takes its bound and scope.
         Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
@@ -429,6 +440,8 @@ pub struct OwedEntry<'a> {
     pub erase_by: Timestamp,
     pub erased: &'a [(TableRef, Iid, u64)],
     pub versions: &'a [(TableRef, Iid, EraseMark)],
+    /// The digests of the units an erase by unit closed.
+    pub units: &'a [[u8; 32]],
     /// The issuer and every descendant its lineage manifests name now.
     pub scope: Vec<Uuid>,
     pub source_cursor: Option<Cursor>,
@@ -466,8 +479,8 @@ impl EraseLedger {
     /// rewrites the same entry, and one a racing writer sealed first stands.
     pub async fn write(&self, sealing: &UnitStore, owed: OwedEntry<'_>) -> Result<()> {
         write(
-            sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, &owed.scope,
-            owed.source_cursor, owed.inflight,
+            sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units,
+            &owed.scope, owed.source_cursor, owed.inflight,
         ).await
     }
 
@@ -589,6 +602,7 @@ impl ErasureReader {
             for position in positions {
                 let (entry, subjects) = subjects(store, domain, *db, position).await?;
                 erased.add(&subjects);
+                erased.close_units(entry.units.iter().copied());
                 erased.record_inflight_until(entry.t_e, entry.inflight()?.deadline(entry.t_e));
                 within(erased.subjects(), limit)?;
             }
@@ -637,7 +651,9 @@ impl ErasureReader {
             if mark.erase > *newest {
                 moved = true;
                 for position in listed(store, domain, db).await?.into_iter().filter(|position| Some(*position) > *newest) {
-                    delta.add(&subjects(store, domain, db, position).await?.1);
+                    let (entry, subjects) = subjects(store, domain, db, position).await?;
+                    delta.add(&subjects);
+                    delta.close_units(entry.units.iter().copied());
                     within(delta.subjects(), limit)?;
                 }
             }
@@ -678,7 +694,9 @@ pub async fn chain_erasures(store: &UnitStore, domain: &str, chain: &[Uuid], mar
         }
         for position in listed(store, domain, *db).await? {
             if through.is_none_or(|through| position > through) { continue; }
-            erased.add(&subjects(store, domain, *db, position).await?.1);
+            let (entry, subjects) = subjects(store, domain, *db, position).await?;
+            erased.add(&subjects);
+            erased.close_units(entry.units.iter().copied());
             within(erased.subjects(), limit)?;
         }
     }
@@ -694,7 +712,7 @@ mod tests {
         let store = rtdb_unit_store::memory::writer();
         let (docs, issuer) = (TableRef::new("public", "docs"), Uuid::from_u128(1));
         let erased = [(docs.clone(), Iid([1; 16]), 3), (docs.clone(), Iid([2; 16]), 0), (docs.clone(), Iid([1; 16]), 5)];
-        write(store.as_ref(), "test", issuer, 7, Timestamp(10), Timestamp(20), &erased, &[], &[issuer], None, EraseInflight::default())
+        write(store.as_ref(), "test", issuer, 7, Timestamp(10), Timestamp(20), &erased, &[], &[], &[issuer], None, EraseInflight::default())
             .await.unwrap();
         let (_, recorded) = subjects(store.as_ref(), "test", issuer, 7).await.unwrap();
         assert_eq!(recorded.of(&docs), Some(&BTreeMap::from([(Iid([1; 16]), 5), (Iid([2; 16]), 0)])),
@@ -709,7 +727,7 @@ mod tests {
         put_unit(store.as_ref(), page_key("test", issuer, 8, 0, 0).unwrap(), Bytes::from(page)).await.unwrap();
         let entry = Entry {
             tables: vec![(docs, 1)], t_e: Timestamp(30), erase_by: Timestamp(40), scope: vec![*issuer.as_bytes()],
-            source_cursor: None, inflight_micros: 3_600_000_000,
+            source_cursor: None, inflight_micros: 3_600_000_000, units: Vec::new(),
         };
         let mut bytes = Vec::new();
         ciborium::into_writer(&entry, &mut bytes).unwrap();
@@ -770,10 +788,10 @@ mod tests {
         let erased = [(TableRef::new("public", "docs"), Iid([1; 16]), 0)];
         let first = EraseInflight::DEFAULT;
         let racing = EraseInflight::recorded(Duration::from_secs(2 * 60 * 60)).unwrap();
-        write(sealing.as_ref(), "test", issuer, 5, Timestamp(50), Timestamp(90), &erased, &[], &[issuer], None, first)
+        write(sealing.as_ref(), "test", issuer, 5, Timestamp(50), Timestamp(90), &erased, &[], &[], &[issuer], None, first)
             .await.unwrap();
         keys.publish().await.unwrap();
-        write(sealing.as_ref(), "test", issuer, 5, Timestamp(50), Timestamp(90), &erased, &[], &[issuer, forked], None, racing)
+        write(sealing.as_ref(), "test", issuer, 5, Timestamp(50), Timestamp(90), &erased, &[], &[], &[issuer, forked], None, racing)
             .await.unwrap();
 
         let standing = entry(units.as_ref(), "test", issuer, 5).await.unwrap();
@@ -790,7 +808,7 @@ mod tests {
         let ledger = EraseLedger::new(Arc::clone(&units) as Arc<UnitStore>, units.as_ref().clone(), "test".into(), issuer, None);
         let erased = [(TableRef::new("public", "docs"), Iid([3; 16]), 2)];
         ledger.write(sealing.as_ref(), OwedEntry {
-            position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &erased, versions: &[],
+            position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &erased, versions: &[], units: &[[9; 32], [9; 32]],
             scope: vec![issuer], source_cursor: None, inflight: EraseInflight::DEFAULT,
         }).await.unwrap();
         assert_eq!(ledger.publish_and_mark(9).await.unwrap(), 9, "without masking marks the published position is named");
@@ -798,6 +816,7 @@ mod tests {
         let (standing, subjects) = super::subjects(units.as_ref(), "test", issuer, 9).await.unwrap();
         assert_eq!((standing.t_e, standing.erase_by, standing.scope()), (Timestamp(60), Timestamp(95), vec![issuer]));
         assert_eq!(subjects.of(&TableRef::new("public", "docs")), Some(&BTreeMap::from([(Iid([3; 16]), 2)])));
+        assert_eq!(standing.units, vec![[9; 32]], "the entry names each closed unit once, by digest");
     }
 
     #[tokio::test]
@@ -883,7 +902,7 @@ mod tests {
         let docs = TableRef::new("public", "docs");
         let first = Iid([1; 16]);
         let second = Iid([2; 16]);
-        write(store.as_ref(), "test", parent, 1, Timestamp(10), Timestamp(20), &[(docs.clone(), first, 0)], &[], &[parent, child], None, EraseInflight::default())
+        write(store.as_ref(), "test", parent, 1, Timestamp(10), Timestamp(20), &[(docs.clone(), first, 0)], &[], &[], &[parent, child], None, EraseInflight::default())
             .await.unwrap();
         marks.advance(parent, MaskingMark { erase: Some(1) }).await.unwrap();
 
@@ -894,12 +913,68 @@ mod tests {
         assert!(!erasures.erases(&docs, second, Timestamp(15), 0));
         assert!(reader.remasked(&captured, &erasures, 1024 * SUBJECT_BYTES).await.unwrap().is_none());
 
-        write(store.as_ref(), "test", parent, 2, Timestamp(15), Timestamp(25), &[(docs.clone(), second, 0)], &[], &[parent, child], None, EraseInflight::default())
+        write(store.as_ref(), "test", parent, 2, Timestamp(15), Timestamp(25), &[(docs.clone(), second, 0)], &[], &[], &[parent, child], None, EraseInflight::default())
             .await.unwrap();
         marks.advance(parent, MaskingMark { erase: Some(2) }).await.unwrap();
 
         let remasked = reader.remasked(&captured, &erasures, 1024 * SUBJECT_BYTES).await.unwrap().unwrap();
         assert!(remasked.erases(&docs, first, Timestamp(10), 0));
         assert!(remasked.erases(&docs, second, Timestamp(15), 0));
+    }
+
+    /// The fork family's closure: a unit the root's erase by unit closed is closed for a fork taken before the erase, a
+    /// fork taken after it and a restore-chain incarnation alike, each reading the root's ledger; an unrelated unit is
+    /// closed for none.
+    #[tokio::test]
+    async fn every_reader_of_the_roots_ledger_holds_its_closed_units_whenever_it_was_forked() {
+        let store = rtdb_unit_store::memory::writer();
+        let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
+        let (root, before, after, restored) = (Uuid::from_u128(70), Uuid::from_u128(71), Uuid::from_u128(72), Uuid::from_u128(73));
+        let (gone, kept) = ([0xaa; 32], [0xbb; 32]);
+        let early = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), before, Some(marks.clone()));
+        assert!(!early.refresh(&[before, root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await.unwrap().closes(&gone));
+
+        write(store.as_ref(), "test", root, 4, Timestamp(40), Timestamp(80), &[], &[], &[gone], &[root, before], None, EraseInflight::default())
+            .await.unwrap();
+        marks.advance(root, MaskingMark { erase: Some(4) }).await.unwrap();
+
+        let forked_before = early.refresh(&[before, root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await.unwrap();
+        assert!(forked_before.closes(&gone), "a fork taken before the erase learns the closure from the root's entry");
+        assert!(!forked_before.closes(&kept));
+        let late = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), after, Some(marks.clone()));
+        assert!(late.refresh(&[after, root], 1024 * SUBJECT_BYTES, AncestorMarks::Leased).await.unwrap().closes(&gone));
+        let incarnation = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), restored, Some(marks.clone()));
+        let chain = incarnation.refresh(&[restored, root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await.unwrap();
+        assert!(chain.closes(&gone), "a restore-chain incarnation reads the lost id's ledger");
+        assert!(!chain.closes(&kept));
+        let own = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), root, Some(marks.clone()));
+        assert!(own.refresh(&[root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await.unwrap().closes(&gone));
+        let planned = mark(store.as_ref(), "test", &[root]).await.unwrap();
+        assert!(chain_erasures(store.as_ref(), "test", &[root], &planned, 1024 * SUBJECT_BYTES).await.unwrap().closes(&gone));
+    }
+
+    /// The order an erase acknowledgement follows: entry, then masking mark, then the acknowledgement. Before the mark
+    /// is raised, a family member reading its marks afresh may still accept the unit, and the erase is not acknowledged:
+    /// a crash there leaves the entry owed, and the restarted writer raises the mark before it acknowledges or opens
+    /// writes. Once the mark is raised, every fresh read holds the closure.
+    #[tokio::test]
+    async fn a_family_member_holds_the_closure_from_the_mark_raise_that_precedes_the_acknowledgement() {
+        let store = rtdb_unit_store::memory::writer();
+        let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
+        let (root, fork) = (Uuid::from_u128(80), Uuid::from_u128(81));
+        let gone = [0xcc; 32];
+        let member = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), fork, Some(marks.clone()));
+        member.refresh(&[fork, root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await.unwrap();
+
+        write(store.as_ref(), "test", root, 6, Timestamp(60), Timestamp(90), &[], &[], &[gone], &[root, fork], None, EraseInflight::default())
+            .await.unwrap();
+        let unraised = member.refresh(&[fork, root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await.unwrap();
+        assert!(!unraised.closes(&gone), "the entry alone, its mark unraised, is not yet the family's closure");
+
+        marks.advance(root, MaskingMark { erase: Some(6) }).await.unwrap();
+        let raised = member.refresh(&[fork, root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await.unwrap();
+        assert!(raised.closes(&gone), "once the mark is raised, ahead of the acknowledgement, the member refuses the unit");
     }
 }

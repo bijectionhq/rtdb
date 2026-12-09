@@ -262,9 +262,11 @@ impl erased_units::ErasedUnits for ViewPredecessor {
     }
 }
 
-/// Whether an erase at or before the view's head closed `unit`: its marker row holds a version.
+/// Whether an erase at or before the view's head closed `unit`: an erase ledger of the fork family names it, a shard's
+/// ledger holds it, or its marker row holds a version.
 pub(super) fn erased_unit(view: &View<'_>, unit: &[u8]) -> Result<bool> {
-    if view.meta().shard_placement().is_unit_erased(&erased_units::UnitDigest::of(unit).0) {
+    let digest = erased_units::UnitDigest::of(unit).0;
+    if view.head.snapshot().lineage_erasures().closes(&digest) || view.meta().shard_placement().is_unit_erased(&digest) {
         return Ok(true);
     }
     Ok(view.reads.history(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some()))

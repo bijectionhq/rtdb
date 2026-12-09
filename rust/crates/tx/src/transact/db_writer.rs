@@ -459,6 +459,11 @@ fn stage_over(
             // A marker row is addressed by its receipt IID, which `_id` alone would not derive.
             Effect::Put { table, cells, .. } if *table == receipts_table() => ReceiptRow::from_cells(cells)?.append(cut, &mut buffer)?,
             Effect::Put { table, valid, cells } => {
+                // A unit's marker is an erase by unit's closure: the record owes an erase ledger entry naming the unit,
+                // so its erase has a legal deadline even where it reached no version.
+                if *table == crate::erased_units::marker_table() {
+                    meta = meta.record_erase()?;
+                }
                 if let Some(label) = meta.table(table).and_then(|definition| definition.visibility.as_ref()?.label(cells)) {
                     labels.push(label.to_vec());
                 }

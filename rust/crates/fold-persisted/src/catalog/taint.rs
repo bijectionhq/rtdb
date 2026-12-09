@@ -27,6 +27,9 @@ pub struct OwedNotice {
     erased: Vec<(TableRef, Iid, u64)>,
     /// The versions an erase by unit erased exactly, each by its system time and event ordinal.
     versions: Vec<(TableRef, Iid, EraseMark)>,
+    /// The units an erase by unit closed, each by its digest (`rtdb_tx::erased_units::UnitDigest`): what every database
+    /// of its fork family refuses a later write of.
+    units: Vec<[u8; 32]>,
 }
 
 impl OwedNotice {
@@ -34,6 +37,16 @@ impl OwedNotice {
     pub fn t_e(&self) -> Timestamp { self.t_e }
     pub fn erased(&self) -> &[(TableRef, Iid, u64)] { &self.erased }
     pub fn versions(&self) -> &[(TableRef, Iid, EraseMark)] { &self.versions }
+    pub fn units(&self) -> &[[u8; 32]] { &self.units }
+
+    /// `owed`, the notice of an erase at `at` admitted at `t_e`, owing an entry for the `units` an erase by unit closed
+    /// too: an erase that reached no version owes one for its units alone. Taints no table: a closure rewrites no file.
+    pub fn with_units(owed: Option<Self>, at: Version, t_e: Timestamp, units: Vec<[u8; 32]>) -> Option<Self> {
+        if units.is_empty() { return owed; }
+        let mut owed = owed.unwrap_or(Self { at, t_e, erased: Vec::new(), versions: Vec::new(), units: Vec::new() });
+        owed.units = units;
+        Some(owed)
+    }
 
     /// `owed`, the notice of an erase at `at` admitted at `t_e`, owing an entry for the exact `versions` an erase by unit
     /// erased too, with a taint of each table they lie in that `owed` does not taint already.
@@ -44,7 +57,7 @@ impl OwedNotice {
         let tainted: BTreeSet<&TableRef> = owed.iter().flat_map(|owed| owed.erased.iter().map(|(table, _, _)| table)).collect();
         let tables: BTreeSet<TableRef> = versions.iter().map(|(table, _, _)| table).filter(|table| !tainted.contains(table)).cloned().collect();
         let taints = tables.into_iter().map(|table| CatalogEvent::Erase(Taint { table, at })).collect();
-        let mut owed = owed.unwrap_or(Self { at, t_e, erased: Vec::new(), versions: Vec::new() });
+        let mut owed = owed.unwrap_or(Self { at, t_e, erased: Vec::new(), versions: Vec::new(), units: Vec::new() });
         owed.versions = versions;
         (taints, Some(owed))
     }
@@ -60,7 +73,7 @@ impl Taint {
         if erased.is_empty() { return (Vec::new(), None); }
         let tables: BTreeSet<TableRef> = erased.iter().map(|(table, _, _)| table.clone()).collect();
         let taints = tables.into_iter().map(|table| CatalogEvent::Erase(Taint { table, at })).collect();
-        (taints, Some(OwedNotice { at, t_e, erased, versions: Vec::new() }))
+        (taints, Some(OwedNotice { at, t_e, erased, versions: Vec::new(), units: Vec::new() }))
     }
 }
 
@@ -74,11 +87,23 @@ mod tests {
         let erased = vec![(docs.clone(), Iid([1; 16]), 0), (notes.clone(), Iid([2; 16]), 1), (docs.clone(), Iid([3; 16]), 2)];
         let (taints, owed) = Taint::erased(Version(7), Timestamp(70), erased.clone());
         assert_eq!(taints, [docs, notes].map(|table| CatalogEvent::Erase(Taint { table, at: Version(7) })));
-        assert_eq!(owed, Some(OwedNotice { at: Version(7), t_e: Timestamp(70), erased: erased.clone(), versions: Vec::new() }));
+        assert_eq!(owed, Some(OwedNotice { at: Version(7), t_e: Timestamp(70), erased: erased.clone(), versions: Vec::new(), units: Vec::new() }));
         let version = EraseMark { time: Timestamp(40), ordinal: 2 };
         let (more, exact) = OwedNotice::with_versions(owed, Version(7), Timestamp(70), vec![(TableRef::new("public", "docs"), Iid([4; 16]), version), (TableRef::new("public", "tags"), Iid([5; 16]), version)]);
         assert_eq!(more, [CatalogEvent::Erase(Taint { table: TableRef::new("public", "tags"), at: Version(7) })], "a table the erase tainted already is not tainted twice");
         assert_eq!(exact.unwrap().versions().len(), 2);
         assert_eq!(Taint::erased(Version(7), Timestamp(70), Vec::new()), (Vec::new(), None));
+    }
+
+    #[test]
+    fn an_erase_by_unit_owes_its_closed_units_even_where_it_reached_no_version() {
+        let alone = OwedNotice::with_units(None, Version(9), Timestamp(90), vec![[1; 32]]).expect("a closure alone owes an entry");
+        assert_eq!((alone.at(), alone.t_e(), alone.units()), (Version(9), Timestamp(90), &[[1; 32]][..]));
+        assert!(alone.erased().is_empty() && alone.versions().is_empty());
+        let version = EraseMark { time: Timestamp(40), ordinal: 2 };
+        let (_, exact) = OwedNotice::with_versions(None, Version(9), Timestamp(90), vec![(TableRef::new("public", "docs"), Iid([4; 16]), version)]);
+        let both = OwedNotice::with_units(exact, Version(9), Timestamp(90), vec![[1; 32], [2; 32]]).unwrap();
+        assert_eq!((both.versions().len(), both.units().len()), (1, 2));
+        assert_eq!(OwedNotice::with_units(None, Version(9), Timestamp(90), Vec::new()), None, "no closure, no entry");
     }
 }
