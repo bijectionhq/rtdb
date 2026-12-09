@@ -33,5 +33,5 @@ pub use registry::{
 pub use successors::{NoSuccessors, Successors};
 pub use taint::{OwedNotice, Taint};
 pub use trie_catalog::{
-    CatalogTrie, PublishedObject, RestoringIndexes, Shard, TrieCatalog, TrieObjects, TrieState,
+    CatalogTrie, PublishedObject, RestoringIndexes, Shard, TrieCatalog, TrieObjects, TrieSections, TrieState,
 };

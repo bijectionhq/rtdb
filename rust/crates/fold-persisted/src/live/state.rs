@@ -704,6 +704,8 @@ pub struct StagedWrite {
     renewed: std::collections::BTreeSet<TableRef>,
     /// Side-index declarations added/updated (`Some`) or dropped (`None`) by this batch, keyed `(table, name)`.
     index_changes: BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>>,
+    /// The signed index entries this write derives, which applying it adds to the head sections.
+    index: crate::index::IndexDelta,
     segments: OnceLock<BTreeMap<TableRef, Arc<LiveTable>>>,
 }
 impl StagedWrite {
@@ -728,6 +730,7 @@ impl StagedWrite {
             labels: Vec::new(),
             renewed: Default::default(),
             index_changes: BTreeMap::new(),
+            index: BTreeMap::new(),
             segments: OnceLock::new(),
         })
     }
@@ -763,6 +766,15 @@ impl StagedWrite {
 
     /// Whether applying this batch renews a dropped table under a fresh oid.
     pub fn renews_tables(&self) -> bool { !self.renewed.is_empty() }
+
+    /// Records the signed index entries this write derives (wave 46 I1): a key for every index of every typed table it
+    /// writes, empty where it derives no entry, so the segment its rows go to holds a section of each.
+    pub fn with_index(mut self, index: crate::index::IndexDelta) -> Self {
+        self.index = index;
+        self
+    }
+
+    pub fn index(&self) -> &crate::index::IndexDelta { &self.index }
 
     /// `catalog` with the oids, placements, and side-index declarations applying this batch updates.
     pub fn register_tables(&self, catalog: &crate::catalog::TableCatalog) -> Result<crate::catalog::TableCatalog> {
@@ -831,6 +843,10 @@ impl StagedWrite {
             return Err(invalid("Prepared generation differs from the ordered transaction"));
         }
         let effect_count = prepared.row_count()?;
+        // Index entries name their versions by event ordinal, which installing shifts: a write deriving any is staged whole.
+        if !self.index.is_empty() || !prepared.index.is_empty() {
+            return Err(invalid("A prepared generation shifts the ordinals its index entries name"));
+        }
         self.segments.take();
         self.shift_event_ordinals(effect_count, memory)?;
         self.tables.extend(prepared.tables);
@@ -904,6 +920,8 @@ struct LiveSegment {
     span: Option<(TransactionKey, TransactionKey)>,
     rows: u64,
     tables: imbl::OrdMap<TableRef, Arc<LiveTable>>,
+    /// The head section of each index whose table's rows this segment holds: the signed entries its writes derived.
+    sections: imbl::OrdMap<crate::index::SectionKey, crate::index::HeadSection>,
 }
 
 impl LiveSegment {
@@ -918,10 +936,16 @@ pub struct FrozenLive {
     flushed: Option<TransactionKey>,
     hi: TransactionKey,
     tables: imbl::OrdMap<TableRef, Arc<LiveTable>>,
+    sections: imbl::OrdMap<crate::index::SectionKey, crate::index::HeadSection>,
     batches: BTreeMap<u64, LiveBatch>,
 }
 
 impl FrozenLive {
+    /// The head sections of `table`'s indexes, each written beside the file the flush publishes for the table.
+    pub fn sections<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = (&'a crate::index::SectionKey, &'a crate::index::HeadSection)> + 'a {
+        self.sections.iter().filter(move |(key, _)| key.table == *table)
+    }
+
     pub fn hi(&self) -> TransactionKey { self.hi }
     /// The cut the frozen rows sit above.
     pub fn flushed(&self) -> Option<TransactionKey> { self.flushed }
@@ -939,7 +963,8 @@ impl FrozenLive {
                 tables.insert(table.clone(), Arc::new(rebuilt));
             }
         }
-        Ok(Self { tables, ..self.clone() })
+        let sections = self.sections.iter().map(|(key, head)| (key.clone(), head.masking(&key.table, erased))).collect();
+        Ok(Self { tables, sections, ..self.clone() })
     }
 
     /// These rows with every version their own erases hide masked: each erase event hides its iid's non-erase versions
@@ -977,6 +1002,12 @@ impl LiveIndex {
     pub fn table_segments<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a Arc<LiveTable>> + 'a {
         std::iter::once(&self.active).chain(self.sealed.iter().rev()).filter_map(move |segment| segment.tables.get(table))
     }
+    /// The head section of `key`'s index in each live segment that holds one, oldest first. A segment with none holds
+    /// no row of the index's table written under its generation, so it holds none of its entries.
+    pub fn head_sections<'a>(&'a self, key: &'a crate::index::SectionKey) -> impl Iterator<Item = &'a crate::index::HeadSection> + 'a {
+        self.segments().filter_map(move |segment| segment.sections.get(key))
+    }
+
     /// Every table with live rows, once each.
     pub fn table_names(&self) -> impl Iterator<Item = &TableRef> {
         let mut seen = std::collections::BTreeSet::new();
@@ -1016,6 +1047,10 @@ impl LiveIndex {
             next.active.tables.insert(table.clone(), Arc::new(updated));
             next.last_writes.insert(table.clone(), staged.tx_key);
         }
+        for (key, delta) in &staged.index {
+            let head = next.active.sections.get(key).cloned().unwrap_or_default().applied(delta);
+            next.active.sections.insert(key.clone(), head);
+        }
         next.active.rows = next.active.rows.checked_add(staged.row_count()?).ok_or_else(|| invalid("Live row count overflow"))?;
         next.active.span = Some((self.active.span.map_or(staged.tx_key, |(first, _)| first), staged.tx_key));
         let at = position(staged.tx_key)?;
@@ -1049,7 +1084,12 @@ impl LiveIndex {
             return Err(invalid("A flush cut cannot lie above the live head"));
         }
         let batches = self.batches.range(..=position(hi)?).map(|(position, batch)| (*position, batch.clone())).collect();
-        Ok(FrozenLive { flushed: self.flushed, hi, tables: frozen.map(|segment| segment.tables.clone()).unwrap_or_default(), batches })
+        Ok(FrozenLive {
+            flushed: self.flushed, hi,
+            tables: frozen.map(|segment| segment.tables.clone()).unwrap_or_default(),
+            sections: frozen.map(|segment| segment.sections.clone()).unwrap_or_default(),
+            batches,
+        })
     }
 
     /// Drops exactly the rows at or below `hi` (FL-1, FL-2); rows above stay.

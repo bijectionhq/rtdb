@@ -5,8 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use {rtdb_budget::kernel::Digest, rtdb_value::coord::Version};
 use rtdb_value::timestamp::Timestamp;
 use crate::adapter_request::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Lineage, Mutation, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
-use crate::adapter_request::{IndexWrite, UnitVersion};
-use crate::typed::{cells, index, model::{held_table, hold_unit, ColumnType, Row, TableDef, TableName, ValidTime, Value}};
+use crate::typed::{cells, model::{held_table, hold_unit, ColumnType, Row, TableDef, TableName, ValidTime, Value}};
 use rtdb_format::place::row_key;
 use sha2::{Digest as _, Sha256};
 
@@ -388,7 +387,6 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
             Write::Delete { table, key } => { self.rows.insert((table.clone(), key.clone()), None); }
             Write::Erase { table, key, ends_visible: true, .. } => { self.rows.insert((table.clone(), key.clone()), None); }
             Write::Erase { .. } => {}
-            Write::Index(_) => {}
         }
     }
 }
@@ -422,49 +420,16 @@ fn held_copy(hold: &crate::adapter_request::Hold, source: &crate::adapter_reques
     }
 }
 
-/// The entries a put writes in its table's declared ordered indexes under `def`, the table's definition then.
-fn index_puts(def: Option<&TableDef>, write: &Write) -> Vec<Write> {
-    let (Some(def), Write::Put { table, row }) = (def, write) else { return Vec::new() };
-    index::ordered_indexes(def).filter_map(|(name, columns)| {
-        let key = index::ordered_entry(columns, row)?;
-        Some(Write::Index(IndexWrite::Put { table: table.clone(), index: name.to_owned(), key, row: row.key() }))
-    }).collect()
+/// The identities of the indexes the typed store maintains for `def` ([`crate::typed::derive::projection`]).
+fn maintained(def: &TableDef) -> BTreeSet<[u8; 32]> {
+    crate::typed::derive::section_keys(def, 0).map(|(_, projection, _)| projection.identity()).collect()
 }
 
-/// The entries an erase by `units` of the row at `key` erases from its table's declared ordered indexes: those the puts
-/// of its versions carrying an erased unit wrote.
-fn index_erases(
-    def: Option<&TableDef>, versions: &[UnitVersion], table: &TableName, key: &[u8], units: &BTreeSet<Vec<u8>>, permit: [u8; 32],
-) -> Vec<Write> {
-    let Some(def) = def else { return Vec::new() };
-    let mut entries = BTreeSet::new();
-    for version in versions.iter().filter(|version| version.table == *table && version.row.key() == key && version.row.in_units(units)) {
-        for (name, columns) in index::ordered_indexes(def) {
-            entries.extend(index::ordered_entry(columns, &version.row).map(|entry| (name.to_owned(), entry)));
-        }
-    }
-    entries.into_iter().map(|(index, key)| Write::Index(IndexWrite::Erase { table: table.clone(), index, key, permit })).collect()
-}
-
-/// The declared ordered indexes of `current` that `next` no longer declares alike, which drop with their entries; every
-/// one where the table itself drops.
-fn index_drops(current: &TableDef, next: Option<&TableDef>) -> Vec<Write> {
-    index::ordered_indexes(current)
-        .filter(|(name, _)| next.and_then(|next| next.index(name)) != current.index(name))
-        .map(|(name, _)| Write::Index(IndexWrite::Drop { table: current.table.clone(), index: name.to_owned() }))
-        .collect()
-}
-
-/// Records `write` in the overlay and appends it, then the ordered index entries a put writes beside it.
+/// Records `write` in the overlay and appends it. The index entries it derives are the staged write's, derived where it
+/// is staged ([`crate::typed::derive`]), never written.
 fn append<V: Predecessor>(overlay: &mut Overlay<'_, V>, writes: &mut Vec<Write>, write: Write) -> Result<(), Refusal> {
     overlay.record(&write);
-    let def = match &write {
-        Write::Put { table, .. } => overlay.definition(table)?,
-        _ => None,
-    };
-    let entries = index_puts(def.as_ref(), &write);
     writes.push(write);
-    writes.extend(entries);
     Ok(())
 }
 
@@ -518,7 +483,11 @@ fn materialize(view: &impl Predecessor, branch: Branch, initial: Vec<Write>, ops
                                 Lineage::Fresh => Lineage::Evolves { added: BTreeMap::new(), adds },
                                 Lineage::Evolves { added, adds: earlier } => Lineage::Evolves { added, adds: earlier.into_iter().chain(adds).collect() },
                             };
-                            emitted.extend(index_drops(&current, Some(&next)));
+                            // An index an evolving definition adds or changes holds no entry of the rows written
+                            // before it: until a staged generation backfills it (wave 46 I5), it is refused.
+                            if !maintained(&next).is_subset(&maintained(&current)) {
+                                return Err(Refusal::IncompatibleDefinition { mutation });
+                            }
                             emitted.push(Write::Define { def: next, lineage });
                         }
                     }
@@ -526,9 +495,8 @@ fn materialize(view: &impl Predecessor, branch: Branch, initial: Vec<Write>, ops
                 }
             }
             Mutation::DropTable { table, .. } => {
-                let current = overlay.defined(table)?;
+                overlay.defined(table)?;
                 if *table == held_table().table { return Err(Refusal::InvalidMutation { mutation }); }
-                emitted.extend(index_drops(&current, None));
                 emitted.push(Write::Drop(table.clone()));
             }
             Mutation::Put { table, row } => {
@@ -576,7 +544,6 @@ fn materialize(view: &impl Predecessor, branch: Branch, initial: Vec<Write>, ops
                 }
                 for ((table, key), (versions, units)) in rows {
                     let ends_visible = overlay.row(&table, &key)?.is_some_and(|row| row.in_units(&erase.units));
-                    emitted.extend(index_erases(overlay.definition(&table)?.as_ref(), view.unit_versions()?, &table, &key, &erase.units, erase.permit));
                     emitted.push(Write::Erase {
                         table, key, permit: erase.permit, units, versions: versions.into_iter().collect(), ends_visible,
                     });

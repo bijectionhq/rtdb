@@ -148,11 +148,21 @@ fn replay_scan_failure(error: ScanError, resume: Option<Committed>) -> ReplayErr
     }
 }
 
+/// The bytes the reads one replayed record derives its index entries from may hold: the histories of the rows it writes
+/// in typed tables, and the definition registry.
+const INDEX_READ_BYTES: u64 = 64 << 20;
+
+/// The buffers those reads go through.
+const INDEX_READ_BUFFER_BYTES: usize = 4 << 20;
+
 /// The folded writer state through `head`: the transaction state over the head (live index, bounded catalog, fold metadata) and the control state of the retained log.
 /// Its memory is bounded by the unpublished budget: the live index holds only rows above the newest absorb, and `records` only the log above the trim floor, which trails the newest `RootPublish` by at most one flush cut.
 pub struct Committed {
     pub transactions: TransactState,
     prepared_census: Option<(Version, rtdb_fold_persisted::census::CensusFold)>,
+    /// The buffers the reads a record derives its index entries from are prefetched through
+    /// ([`Committed::prepare_index_reads`]).
+    buffers: Arc<rtdb_unit_store::cache::BufferPool>,
     pub floor: Lsn,
     pub log_floor: Lsn,
     pub head: Lsn,
@@ -262,6 +272,9 @@ impl Committed {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
                 .with_adapter_receipt_retention(receipt_retention),
             prepared_census: None,
+            buffers: Arc::new(rtdb_unit_store::cache::BufferPool::new(
+                Arc::clone(&catalogs.store), INDEX_READ_BUFFER_BYTES, Arc::clone(&catalogs.monotonic),
+            )),
             floor,
             log_floor: floor,
             head: Lsn(floor.0 - 1),
@@ -851,6 +864,34 @@ impl Committed {
             let adopted = head.with_adopted_sketches(root).await?;
             self.transactions.rebase(adopted)?;
         }
+        // Last, at the head the record applies to: the reads its index entries derive from (wave 46 I1).
+        if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_format::schema::Schema>::NAME).is_some()
+            && !self.rooted(self.version_of(lsn, entry)?)
+            && let Some(record) = TransactionRecord::from_entry(&entry.sections)?
+        {
+            self.prepare_index_reads(&record).await?;
+        }
+        if let Record::Shard(shard_record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) = &entry.record
+            && let Some((_, share)) = shard_record.share_of()
+            && !self.rooted(self.version_of(lsn, entry)?)
+        {
+            let record = crate::log_entry::share_for(share, self.transactions.head(), ShardId::HOME)?;
+            self.prepare_index_reads(&record).await?;
+        }
+        Ok(())
+    }
+
+    /// Prefetches at the head the reads `record` derives its index entries from ([`TransactState::index_reads`]) and
+    /// hands them to the synchronous apply: a replica derives the entries the leader derived from the same log, and
+    /// nothing derived is logged.
+    async fn prepare_index_reads(&mut self, record: &TransactionRecord) -> Result<()> {
+        let keys = self.transactions.index_reads(record);
+        if keys.is_empty() {
+            return Ok(());
+        }
+        let head = self.transactions.head();
+        let reads = rtdb_fold_persisted::persisted::read_with_limit(head, &self.buffers, &keys, head.cut(), INDEX_READ_BYTES).await?;
+        self.transactions.with_index_reads(reads);
         Ok(())
     }
 

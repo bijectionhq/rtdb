@@ -58,13 +58,14 @@ impl Summary {
     }
 }
 
-/// One signed entry: its key, the version it derives from, the commit position that wrote it, its sign, the payload
-/// the scan checks (filter fields and the kind's residual input), and its summary contribution.
+/// One signed entry: its key, the version it derives from, the commit position and system time that wrote it, its sign,
+/// the payload the scan checks (filter fields and the kind's residual input), and its summary contribution.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SignedEntry {
     pub key: Vec<u8>,
     pub version: VersionId,
     pub at: u64,
+    pub time: i64,
     pub sign: Sign,
     pub payload: Vec<u8>,
     pub summary: Summary,
@@ -154,6 +155,7 @@ impl Section {
             out.extend_from_slice(&entry.key);
             entry.version.encode(&mut out);
             out.extend_from_slice(&entry.at.to_be_bytes());
+            out.extend_from_slice(&entry.time.to_be_bytes());
             out.push(match entry.sign { Sign::Minus => 0, Sign::Plus => 1 });
             out.extend_from_slice(&(entry.payload.len() as u32).to_be_bytes());
             out.extend_from_slice(&entry.payload);
@@ -175,6 +177,7 @@ impl Section {
             let key = take_bytes(&mut rest)?;
             let version = VersionId::decode(&take::<{ VersionId::ENCODED }>(&mut rest)?);
             let at = u64::from_be_bytes(take::<8>(&mut rest)?);
+            let time = i64::from_be_bytes(take::<8>(&mut rest)?);
             let sign = match take::<1>(&mut rest)? {
                 [0] => Sign::Minus,
                 [1] => Sign::Plus,
@@ -185,7 +188,7 @@ impl Section {
             let length = i64::from_be_bytes(take::<8>(&mut rest)?);
             let width = u32::from_be_bytes(take::<4>(&mut rest)?);
             let sums = (0..width).map(|_| take::<16>(&mut rest).map(i128::from_be_bytes)).collect::<Result<Vec<_>>>()?;
-            entries.push(SignedEntry { key, version, at, sign, payload, summary: Summary { rows, length, sums } });
+            entries.push(SignedEntry { key, version, at, time, sign, payload, summary: Summary { rows, length, sums } });
         }
         if !rest.is_empty() { return Err(corrupt("An index section has bytes past its last entry")); }
         if entries.windows(2).any(|pair| pair[0].order() > pair[1].order()) {
@@ -202,9 +205,9 @@ impl Section {
     }
 
     /// Merges sections in key order (compaction). An assertion and its retraction cancel only where both were written
-    /// at or before `floor`, the oldest cut any reader may still take; above it both stay, so every retained cut reads
-    /// as before. A version asserted or retracted twice is a fault.
-    pub fn merge(sections: impl IntoIterator<Item = Section>, floor: u64) -> Result<Section> {
+    /// at or before `horizon`, the system time below which no reader takes a cut; above it both stay, so every retained
+    /// cut reads as before. A version asserted or retracted twice is a fault.
+    pub fn merge(sections: impl IntoIterator<Item = Section>, horizon: i64) -> Result<Section> {
         let mut all: Vec<SignedEntry> = sections.into_iter().flat_map(|section| section.entries).collect();
         all.sort_by(|left, right| left.order().cmp(&right.order()));
         let mut kept = Vec::with_capacity(all.len());
@@ -217,7 +220,7 @@ impl Section {
             if pluses > 1 || minuses > 1 {
                 return Err(Anomaly::from_code(crate::errors::DUPLICATE_INDEX_ENTRY, "An index version was asserted or retracted twice"));
             }
-            let settled = pluses == 1 && minuses == 1 && group.iter().all(|entry| entry.at <= floor);
+            let settled = pluses == 1 && minuses == 1 && group.iter().all(|entry| entry.time <= horizon);
             if !settled { kept.extend_from_slice(group); }
             index = end;
         }
@@ -287,7 +290,8 @@ mod tests {
 
     fn entry(key: &[u8], version: u8, at: u64, sign: Sign, rows_sum: i128) -> SignedEntry {
         SignedEntry {
-            key: key.to_vec(), version: VersionId { iid: [version; 16], system_from: i64::from(version), ordinal: 0 }, at, sign, payload: Vec::new(),
+            key: key.to_vec(), version: VersionId { iid: [version; 16], system_from: i64::from(version), ordinal: 0 }, at,
+            time: i64::try_from(at).unwrap_or(i64::MAX) * 10, sign, payload: Vec::new(),
             summary: Summary { rows: 1, length: 0, sums: vec![rows_sum] },
         }
     }
@@ -337,8 +341,8 @@ mod tests {
     fn a_merge_cancels_a_pair_only_below_the_floor_and_refuses_a_twice_asserted_version() {
         let older = Section::new(vec![entry(b"a1", 1, 5, Sign::Plus, 0)]);
         let newer = Section::new(vec![entry(b"a1", 1, 9, Sign::Minus, 0)]);
-        assert_eq!(Section::merge([older.clone(), newer.clone()], 8).unwrap().entries().len(), 2);
-        assert!(Section::merge([older.clone(), newer], 9).unwrap().is_empty());
-        assert!(Section::merge([older.clone(), older], 9).is_err());
+        assert_eq!(Section::merge([older.clone(), newer.clone()], 80).unwrap().entries().len(), 2);
+        assert!(Section::merge([older.clone(), newer], 90).unwrap().is_empty());
+        assert!(Section::merge([older.clone(), older], 90).is_err());
     }
 }

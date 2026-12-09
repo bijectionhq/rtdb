@@ -643,8 +643,6 @@ impl Lineage {
 /// One typed write a decided batch makes.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Write {
-    /// Writes an entry of a declared ordered index beside the row writes it follows.
-    Index(IndexWrite),
     /// Records the definition, with the table's [`Lineage`].
     Define { def: TableDef, lineage: Lineage },
     Drop(TableName),
@@ -663,25 +661,11 @@ impl Write {
     /// The row the write makes visible or ends, if it names one.
     pub fn row_key(&self) -> Option<(&TableName, Vec<u8>)> {
         match self {
-            Self::Index(_) => None,
             Self::Put { table, row } => Some((table, row.key())),
             Self::Delete { table, key } | Self::Erase { table, key, .. } => Some((table, key.clone())),
             Self::Define { .. } | Self::Drop(_) => None,
         }
     }
-}
-
-/// One write to the entries of a declared ordered index of a typed table ([`crate::typed::index::ordered_of`]).
-/// The judge emits them from the definitions and versions it read, so the frame names every entry its record writes.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum IndexWrite {
-    /// Puts the entry at `key` ([`crate::typed::index::ordered_entry`]) naming the row at storage key `row`: one for each
-    /// version a batch puts.
-    Put { table: TableName, index: String, key: Vec<u8>, row: Vec<u8> },
-    /// Erases the entry at `key` of a version an erase by unit erases, under the erase's permit.
-    Erase { table: TableName, index: String, key: Vec<u8>, permit: [u8; 32] },
-    /// Drops the index's entries: its table is dropped, or an evolving definition removes or changes the index.
-    Drop { table: TableName, index: String },
 }
 
 #[cfg(test)]

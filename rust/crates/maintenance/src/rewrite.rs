@@ -37,7 +37,8 @@ pub async fn rewrite(
         let mut descriptor = descriptor.as_ref().clone();
         let objects = descriptor.data.iter_mut().map(|object| (ObjectForm::ArrowIpc, object))
             .chain(descriptor.metadata.iter_mut().map(|object| (ObjectForm::Opaque, object)))
-            .chain(descriptor.artefacts.iter_mut().filter_map(|artefact| artefact.object.as_mut()).map(|object| (ObjectForm::Opaque, object)));
+            .chain(descriptor.artefacts.iter_mut().filter_map(|artefact| artefact.object.as_mut()).map(|object| (ObjectForm::Opaque, object)))
+            .chain(descriptor.sections.iter_mut().filter_map(|section| section.object.as_mut()).map(|object| (ObjectForm::Opaque, object)));
         for (form, object) in objects {
             if cancellation.is_cancelled() {
                 return Err(crate::closed());

@@ -15,6 +15,8 @@ use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::live::{BlockPages, FrozenLive, LiveTable, TableWrite};
+use rtdb_fold_persisted::index::SectionKey;
+use rtdb_fold_core::index::section::Section;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::StoredUnit;
@@ -129,10 +131,10 @@ pub async fn flush_cut(
         }
         let table_oid = catalog.table_catalog().require_entry(table)?.oid;
         let part = if catalog.table_catalog().placement(table).is_home() { Vec::new() } else { places.clone() };
-        let file = write_l0(
-            live, part, through, &stores.publication(table), memory, seed, &mut names,
-        )
-        .await?;
+        let store = stores.publication(table);
+        let mut file = write_l0(live, part, through, &store, memory, seed, &mut names).await?;
+        // The table's index sections, frozen with its rows, are written beside its file and sealed with it (wave 46 I1).
+        file.sections = write_sections(frozen.sections(table).map(|(key, head)| (key, head.section())), &store, &mut names).await?;
         let publication = Publication {
             table_oid,
             // Planned at the catalog position of the cut's own record, which at one stream is the version `through`.
@@ -286,6 +288,25 @@ pub(crate) async fn write_l0(
         run_index: Some(run_index.into()),
         ..Default::default()
     })
+}
+
+/// Writes each index section beside the file it is published with (wave 46 I1, `dev/architecture/index.md`): one opaque
+/// object each, named under the cut's fresh names and recorded in the file's descriptor under its projection identity
+/// and table generation. A section with no entry is written too: the file then provably holds none of the index's.
+pub(crate) async fn write_sections<'a>(
+    sections: impl IntoIterator<Item = (&'a SectionKey, Section)>, store: &Arc<UnitStore>, names: &mut FreshNames,
+) -> Result<Vec<publication::IndexSection>> {
+    let mut written = Vec::new();
+    for (key, section) in sections {
+        let name = names.next();
+        let stored = store
+            .put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, ObjectForm::Opaque, Bytes::from(section.encode()))
+            .await?;
+        written.push(publication::IndexSection {
+            identity: Some(key.identity.to_vec()), generation: Some(key.generation), object: Some(physical(name, stored)),
+        });
+    }
+    Ok(written)
 }
 
 /// Names under a producer database id drawn for this cut alone, so no two cuts, nor a retried cut, reuse a name.

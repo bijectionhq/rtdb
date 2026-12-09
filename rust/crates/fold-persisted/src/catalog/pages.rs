@@ -77,7 +77,7 @@ use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
-const PAGE_FORMAT: u32 = 25;
+const PAGE_FORMAT: u32 = 26;
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
@@ -958,6 +958,7 @@ impl LeafPage {
             let descriptor = publication::File::decode_descriptor_body(body)?;
             for object in [descriptor.data.as_ref(), descriptor.metadata.as_ref()].into_iter()
                 .chain(descriptor.artefacts.iter().map(|file| file.object.as_ref()))
+                .chain(descriptor.sections.iter().map(|section| section.object.as_ref()))
             {
                 let object = object.ok_or_else(|| corrupt("A live catalog descriptor lacks an object"))?;
                 let name: ObjectName = object.name.clone()

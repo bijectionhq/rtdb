@@ -1037,31 +1037,6 @@ message Lineage {
   }
 }
 
-// One write to the entries of a declared ordered index.
-message IndexWrite {
-  message PutEntry {
-    optional TypedTable table = 1;
-    optional string index = 2;
-    optional bytes key = 3;
-    optional bytes row = 4;
-  }
-  message EraseEntry {
-    optional TypedTable table = 1;
-    optional string index = 2;
-    optional bytes key = 3;
-    optional bytes permit = 4;
-  }
-  message DropIndex {
-    optional TypedTable table = 1;
-    optional string index = 2;
-  }
-  oneof kind {
-    PutEntry put = 1;
-    EraseEntry erase = 2;
-    DropIndex drop = 3;
-  }
-}
-
 // One typed write a decided batch makes.
 message Write {
   message Define {
@@ -1084,8 +1059,11 @@ message Write {
     repeated VersionAt versions = 5;
     optional bool ends_visible = 6;
   }
+  // A write to a declared ordered index's entries (wave 46 I1 removed it: a write's index entries are derived where it is
+  // staged, never logged).
+  reserved 1;
+  reserved "index";
   oneof kind {
-    IndexWrite index = 1;
     Define define = 2;
     TypedTable drop = 3;
     Put put = 4;

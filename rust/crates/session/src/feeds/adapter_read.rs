@@ -7,10 +7,11 @@
 //!
 //! A query whose filter requires `_units` to contain a unit ([`index::sought_unit`]) seeks that unit's `units` entries
 //! instead, at every place at once, then reads by point the rows they name at its places.
-//! Otherwise a query whose filter pins the leading columns of a seekable declared ordered index by equality or
-//! membership ([`index::read_seek`]) seeks that index's entries at its places, then reads the rows they name by point.
-//! An entry may name a row that no longer holds its values, and every query applies its whole filter, so an answer is
-//! the one the place seek gives.
+//! Otherwise a query whose filter pins the leading columns of a declared ordered index by equality or membership
+//! ([`index::read_seek`]) reads that index's entries asserted at the cut at its places (its head and file sections, the
+//! one read path, `rtdb_fold_persisted::index::sections_at`), then reads the rows they name by point. An entry names
+//! exactly a version visible at the cut, and every query applies its whole filter, so an answer is the one the place
+//! seek gives.
 //!
 //! The lineage's erase ledgers apply as they do to every read: an erased version reads as absent. A row whose
 //! `_expires` has passed at the cut reads as absent.
@@ -29,7 +30,7 @@ use crate::{feeds::{AdapterChanges, AdapterChangesRequest}};
 use rtdb_format::event::StoredOperation;
 use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_cell::database_handle::ordered_reads::{OrderedRanges, OrderedSeek};
+use rtdb_cell::database_handle::ordered_reads::{OrderedRanges, OrderedSeek, SectionKey};
 use rtdb_cell::database_handle::delivery::{AnswerRead, DeliveryGrant};
 use rtdb_cell::database_handle::read_files::{DatabaseFiles, ReadBudget};
 use rtdb_tx::typed::{cells, index::{self, Index, ReadSeek}, model::{Defined, Row, TableDef, TableName, held_table}, query::{Answer, Query}};
@@ -123,8 +124,9 @@ pub(crate) async fn read_typed_at(
     let definitions = registered(&captured, &mut admission).await?;
     let own = cut.basis.database_id();
     let now = cut.system_time.0;
-    let seeks = ordered_seeks(head, storage, cut, queries, &definitions, &mut admission).await?;
-    let entry_tables: BTreeSet<TableRef> = seeks.values().flatten().flatten().map(|seek| seek.table.clone()).collect();
+    let seeks = ordered_seeks(&captured, queries, &definitions);
+    let entry_tables: BTreeSet<TableRef> = seeks.values().flatten().flatten()
+        .filter_map(|seek| match &seek.key { EntryKey::Units { .. } => Some(seek.table.clone()), EntryKey::Ordered { .. } => None }).collect();
     let indexed = if entry_tables.is_empty() { None } else { Some(OrderedRanges::open(head, storage, cut, &entry_tables).await?) };
     let mut rows: BTreeMap<TableName, Vec<AdapterRow>> = BTreeMap::new();
     let mut work = BTreeMap::new();
@@ -151,7 +153,7 @@ pub(crate) async fn read_typed_at(
         // an index serves reads, at the places no such query reads whole, the rows its entries name.
         let mut places = BTreeSet::new();
         let mut every = false;
-        let mut entry_ranges: BTreeMap<TableRef, (EntryKey, BTreeSet<KeyRange>)> = BTreeMap::new();
+        let mut entry_ranges: BTreeMap<(TableRef, Option<SectionKey>), (EntryKey, BTreeSet<KeyRange>)> = BTreeMap::new();
         let mut unit_places: Vec<&rtdb_tx::typed::filter::Predicate> = Vec::new();
         let planned = seeks.get(name).map_or(&[][..], Vec::as_slice);
         for (predicate, seek) in selected.iter().zip(planned) {
@@ -161,7 +163,8 @@ pub(crate) async fn read_typed_at(
                 None if predicate.every_place() => every = true,
                 None => places.extend(at),
                 Some(seek) => {
-                    let (_, ranges) = entry_ranges.entry(seek.table.clone()).or_insert_with(|| (seek.key.clone(), BTreeSet::new()));
+                    let (_, ranges) = entry_ranges.entry((seek.table.clone(), seek.key.section().cloned()))
+                        .or_insert_with(|| (seek.key.clone(), BTreeSet::new()));
                     match &seek.key {
                         EntryKey::Ordered { prefixes, .. } => for place in at {
                             ranges.extend(prefixes.iter().filter_map(|prefix| index::ordered_prefix(&place, prefix)));
@@ -177,15 +180,20 @@ pub(crate) async fn read_typed_at(
         let read_whole = |place: &[u8]| every || places.contains(place);
         let mut named = BTreeSet::new();
         // A table read whole holds every row an entry could name.
-        for (index_table, (key, ranges)) in entry_ranges.into_iter().filter(|_| !every) {
-            let Some(indexed) = &indexed else { break };
-            let entries = seek_ranges(indexed, &index_table, ranges.into_iter().collect(), &mut admission).await?;
-            (pages, versions) = (pages.saturating_add(entries.pages), versions.saturating_add(entries.versions));
-            for (id, events) in entries.entries.into_iter().flatten() {
-                let EntityId::Binary(entry) = id else { continue };
-                if indexed.visible(&index_table, &events).is_none() { continue; }
+        for ((index_table, _), (key, ranges)) in entry_ranges.into_iter().filter(|_| !every) {
+            let entries: Vec<Vec<u8>> = match &key {
+                EntryKey::Ordered { section, .. } => captured.index_entries(section, &ranges.into_iter().collect::<Vec<_>>()).await?,
+                EntryKey::Units { .. } => {
+                    let Some(indexed) = &indexed else { continue };
+                    let found = seek_ranges(indexed, &index_table, ranges.into_iter().collect(), &mut admission).await?;
+                    (pages, versions) = (pages.saturating_add(found.pages), versions.saturating_add(found.versions));
+                    found.entries.into_iter().flatten().filter(|(_, events)| indexed.visible(&index_table, events).is_some())
+                        .filter_map(|(id, _)| match id { EntityId::Binary(entry) => Some(entry), _ => None }).collect()
+                }
+            };
+            for entry in entries {
                 let row = match &key {
-                    EntryKey::Ordered { arity, .. } => index::ordered_row(&entry, *arity),
+                    EntryKey::Ordered { arity, .. } => rtdb_tx::typed::derive::entry_row(&entry, *arity),
                     // A unit's entries span every place: only the rows at a place some unit query selects are read.
                     EntryKey::Units { .. } => index::unit_row(&entry).filter(|row| split_key(row)
                         .is_some_and(|(place, _)| unit_places.iter().any(|predicate| predicate.admits_place(place)))),
@@ -239,7 +247,8 @@ pub(crate) async fn read_typed_at(
     Ok(AdapterRows { cut, register, answers, frame_digest: None, exact_seal: None, work })
 }
 
-/// A query's seek through an index: the index's entries table and what is sought in it.
+/// A query's seek through an index: the table its entries are of (the `units` index table, or the typed table whose
+/// ordered index's sections hold them) and what is sought in it.
 struct IndexSeek {
     table: TableRef,
     key: EntryKey,
@@ -248,54 +257,43 @@ struct IndexSeek {
 /// What a query seeks in an index, and so how an entry names its row.
 #[derive(Clone)]
 enum EntryKey {
-    /// The leading values `prefixes` of an ordered index over `arity` columns, at each of the query's places.
-    Ordered { arity: usize, prefixes: Vec<Vec<rtdb_tx::typed::model::Value>> },
+    /// The leading values `prefixes` of the ordered index over `arity` columns whose sections `section` names, at each
+    /// of the query's places.
+    Ordered { section: SectionKey, arity: usize, prefixes: Vec<Vec<rtdb_tx::typed::model::Value>> },
     /// The `units` entries of `unit`, at every place.
     Units { unit: Vec<u8> },
 }
 
+impl EntryKey {
+    fn section(&self) -> Option<&SectionKey> {
+        match self {
+            Self::Ordered { section, .. } => Some(section),
+            Self::Units { .. } => None,
+        }
+    }
+}
+
 /// How each query of each table is sought, in query order ([`index::predicate_seek`]): `None` at every row of its
 /// places (of the table, where it selects every place), through the `units` index for the unit its filter requires, or
-/// through the ordered index its filter pins. Only an ordered index marked [`index::SEEKABLE`] at the cut is sought; the
-/// markers are read only for the indexes some query could seek.
-async fn ordered_seeks(
-    head: &CapturedHead, storage: &DatabaseFiles, cut: Cut, queries: &[Query], definitions: &BTreeMap<TableName, Defined>,
-    admission: &mut ReadBudget,
-) -> Result<BTreeMap<TableName, Vec<Option<IndexSeek>>>> {
-    let mut candidates = BTreeSet::new();
-    for query in queries {
-        let Some(Defined { def, .. }) = definitions.get(&query.predicate.table) else { continue };
-        for (name, _) in index::ordered_indexes(def) {
-            if let ReadSeek::Ordered { .. } = index::predicate_seek(def, |candidate| candidate == name, &query.predicate) {
-                candidates.insert(index::ordered_of(&def.table, name));
-            }
-        }
-    }
-    let mut seekable = BTreeSet::new();
-    if !candidates.is_empty() {
-        let markers = OrderedRanges::open(head, storage, cut, &candidates).await?;
-        for table in &candidates {
-            let found = seek_ranges(&markers, table, vec![index::seekable_entry()], admission).await?;
-            if found.entries.iter().flatten().any(|(_, events)| markers.visible(table, events).is_some()) {
-                seekable.insert(table.clone());
-            }
-        }
-    }
+/// through the sections of the ordered index its filter pins, under the table's generation at the cut.
+fn ordered_seeks(
+    captured: &OrderedRanges<'_>, queries: &[Query], definitions: &BTreeMap<TableName, Defined>,
+) -> BTreeMap<TableName, Vec<Option<IndexSeek>>> {
     let mut seeks: BTreeMap<TableName, Vec<Option<IndexSeek>>> = BTreeMap::new();
     for query in queries {
         let name = &query.predicate.table;
-        let seek = definitions.get(name).and_then(|Defined { def, .. }| {
-            match index::predicate_seek(def, |index| seekable.contains(&index::ordered_of(name, index)), &query.predicate) {
-                ReadSeek::Places => None,
-                ReadSeek::Units { unit } => Some(IndexSeek { table: Index::Units.of(name), key: EntryKey::Units { unit } }),
-                ReadSeek::Ordered { index, arity, prefixes } => {
-                    Some(IndexSeek { table: index::ordered_of(name, &index), key: EntryKey::Ordered { arity, prefixes } })
-                }
+        let seek = definitions.get(name).and_then(|Defined { def, .. }| match index::predicate_seek(def, &query.predicate) {
+            ReadSeek::Places => None,
+            ReadSeek::Units { unit } => Some(IndexSeek { table: Index::Units.of(name), key: EntryKey::Units { unit } }),
+            ReadSeek::Ordered { index, arity, prefixes } => {
+                let table = name.table_ref();
+                let section = rtdb_tx::typed::derive::section_key(def, &index, captured.generation(&table))?;
+                Some(IndexSeek { table, key: EntryKey::Ordered { section, arity, prefixes } })
             }
         });
         seeks.entry(name.clone()).or_default().push(seek);
     }
-    Ok(seeks)
+    seeks
 }
 
 /// The typed tables defined at the captured cut, with the built-in `sys.held`.

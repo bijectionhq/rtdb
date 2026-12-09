@@ -67,6 +67,9 @@ pub struct TransactState {
     owed_notice: Option<OwedNotice>,
     /// How long an adapter receipt answers a retry, before the readable history window caps it.
     adapter_receipt_retention: std::time::Duration,
+    /// The reads the next record applied derives its index entries from, prefetched at this head ahead of its
+    /// synchronous apply ([`Self::index_reads`]).
+    index_reads: Option<ReadSet>,
 }
 
 /// A decision's view of the state it decides at: the (speculative) head and the reads fetched for it.
@@ -199,8 +202,41 @@ impl TransactState {
         Self {
             head, memory, owed_notice: None,
             adapter_receipt_retention: super::ADAPTER_RECEIPT_RETENTION,
+            index_reads: None,
         }
     }
+
+    /// The reads applying `record` derives its index entries from (wave 46 I1, `dev/architecture/index.md`): the
+    /// definition registry and the history of every row it writes in a typed table, none for a record writing no typed
+    /// table. A follower and a replay prefetch them at the head and hand them over ([`Self::with_index_reads`]) before
+    /// the record applies, so nothing derived is logged.
+    pub fn index_reads(&self, record: &TransactionRecord) -> BTreeSet<ReadKey> {
+        let TransactionRecord::Tx(tx) = record;
+        let snapshot = self.head.snapshot();
+        let mut keys = BTreeSet::new();
+        for effect in &tx.effects {
+            let Some(table) = effect.written_table() else { continue };
+            if crate::typed::model::TableName::new(&table.schema, &table.table).is_none() { continue; }
+            let iid = match effect {
+                Effect::Put { cells, .. } => cells.get("_id").and_then(|id| id.owned_entity_id().ok())
+                    .and_then(|id| snapshot.row_iid(table, &id, Some(cells)).ok()),
+                Effect::Delete { id, .. } | Effect::Erase { id, .. } => snapshot.row_iid(table, id, None).ok(),
+                Effect::EraseIid { iid, .. } | Effect::DeletePlaced { iid, .. } => Some(*iid),
+                // An erase by unit stages no event: the erase ledger masks the entries of the versions it names.
+                Effect::EraseVersions { .. } | Effect::Place { .. } | Effect::CountGroup { .. } | Effect::CensusIndex { .. } => None,
+            };
+            keys.extend(iid.map(|iid| ReadKey::Point { table: table.clone(), iid }));
+        }
+        if !keys.is_empty() {
+            keys.insert(whole_table(&crate::typed::cells::definitions()));
+        }
+        keys
+    }
+
+    /// Hands over the reads ([`Self::index_reads`]) the record applied next derives its index entries from, read at
+    /// this state's head. A record writing a typed table with none read there refuses `rtdb/read-set-miss`: no entry is
+    /// derived from a guess.
+    pub fn with_index_reads(&mut self, reads: ReadSet) { self.index_reads = Some(reads); }
 
     /// This state, keeping adapter receipts for `retention` instead of [`super::ADAPTER_RECEIPT_RETENTION`].
     pub fn with_adapter_receipt_retention(mut self, retention: std::time::Duration) -> Self {
@@ -372,7 +408,10 @@ impl TransactState {
         // the metadata sections that entry carries: the same definitions, hold address and source step.
         let floor = tx.appended.as_ref().and_then(super::MetadataSections::floor).unwrap_or_else(|| self.head.catalog().fold().read_floor());
         let record = RecordBody { metadata: &tx.metadata, effects: &effects };
-        let Staged { write, meta, sections } = stage(&self.head, cut, tx.commit_ts, record, row, floor, &self.memory, tx.adapter_frame.as_deref())?;
+        let head_at = self.head.cut();
+        let reads = self.index_reads.take().filter(|reads| reads.cut() == head_at).unwrap_or_else(|| ReadSet::empty(head_at));
+        let Staged { write, meta, sections } =
+            stage(&self.head, cut, tx.commit_ts, record, row, floor, &self.memory, tx.adapter_frame.as_deref(), &reads)?;
         if tx.appended.as_ref().is_some_and(|appended| *appended != sections) {
             return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections differ from those staging its record builds"));
         }
@@ -492,7 +531,14 @@ pub(crate) fn prepare(
             let row = stored.row(tx.receipt_namespace)?;
             let floor = head.catalog().fold().read_floor();
             let record = RecordBody { metadata: &tx.metadata, effects: &tx.effects };
-            let Staged { write, meta, sections } = stage(head, cut, tx.commit_ts, record, Some(row), floor, memory, tx.adapter_frame.as_deref())?;
+            // The write's index entries derive from the histories of the rows it writes: one the decision did not read is
+            // prefetched, and the request decides again.
+            let staged = stage(head, cut, tx.commit_ts, record, Some(row), floor, memory, tx.adapter_frame.as_deref(), &reads);
+            let misses = reads.misses();
+            if !misses.is_empty() {
+                return Ok(Resolved::NeedReads(misses));
+            }
+            let Staged { write, meta, sections } = staged?;
             let record = TransactionRecord::Tx(tx);
             Ok(Resolved::Decided(PreparedAppend { position, record, meta, sections, cut }, write))
         }

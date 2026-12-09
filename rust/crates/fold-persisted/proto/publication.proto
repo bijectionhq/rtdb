@@ -96,6 +96,16 @@ message Publication {
         optional Summary summary = 5;
         optional rtdb.format.trie.RunIndex run_index = 6;
         repeated DerivedFile artefacts = 7;
+        // The section of each index of the table beside the rows (wave 46 I1): written with the file, sealed with it,
+        // and retired with it.
+        repeated IndexSection sections = 8;
+    }
+
+    // One index section: the projection identity (32 bytes) and table generation it holds the entries of, and its object.
+    message IndexSection {
+        optional bytes identity = 1;
+        optional uint64 generation = 2;
+        optional PhysicalObject object = 3;
     }
 
     // Derived files built over a trie that is already live: the trie's data and metadata objects are unchanged.

@@ -231,12 +231,16 @@ rule FailSessionTransaction {
 -- as one range, and admission grants it only to the database's writer epoch.
 -- A guard or read whose filter's top-level conjunction requires _units to contain a unit seeks that unit's entries of
 -- the units index, at every place at once, and reads by key the rows they name at its places.
--- Each declared ordered index is one more table beside it, keyed by place, the indexed values and the row's id.
--- The judge names its entries in the batch: each put writes the entry of the version it puts, and each erase by unit
--- erases the entries of the versions it erases; a delete leaves them, and a read applies its whole filter to the rows
--- an entry names.
--- Defining a table anew marks each of its ordered indexes seekable; dropping the table, or an evolving definition that
--- removes or changes an index, drops that index's entries.
+-- Each declared ordered index is a projection of the one index model (index DeriveAtApply, DerivedEntriesNeverLogged): its entries,
+-- keyed by place, the indexed values and the row's id, are derived where the batch is staged from the versions it
+-- writes and the versions they end, and are never logged.
+-- A put asserts the entries of the version it puts; a put, delete or erase that leaves an earlier version with no
+-- visible valid time retracts that version's entries; an erase by unit hides the entries of the versions it erases
+-- through the erase ledger.
+-- A leader derives them from the histories its decision read, and a follower or a replay from the same histories read
+-- at its head before it applies the record, so every replica holds the same entries.
+-- A table defined anew starts a generation whose sections hold every version put since, so every index is sought;
+-- dropping the table leaves its sections unread, and an evolving definition that removes an index stops reading it.
 -- Typed tables are served by the gRPC service rtdb.data.v1.Data on the pool's one listener, routed by path.
 -- A database request names its database's current name, and the writer epoch it is bound to, in typed request fields.
 -- A Submit call is one session: its first request binds the session's database and writer epoch, and a later request
@@ -362,7 +366,7 @@ rule ApplyBoundedAdd {
 rule DefineTypedTable {
     -- An identical definition changes nothing. One that evolves the defined table keeps its rows and generation: it
     -- keeps every column with its type and backfill, relaxes columns to nullable, adds nullable or backfilled columns,
-    -- adds a lifetime or changes indexes.
+    -- adds a lifetime, or removes indexes.
     -- Only the define that adds a column sets its backfill; a later define repeats it unchanged or omits it, which keeps
     -- it.
     -- The registry records the position of the define that added each column an evolving define added.
@@ -373,7 +377,9 @@ rule DefineTypedTable {
     -- A batch's definitions take effect at its start: its entry carries them ahead of its rows (history
     -- TransactionEntryLeadsWithItsMetadata), so a define and a put of another table keep their meaning in either order.
     -- Defining an undefined table starts a new generation.
-    -- An ordered index an evolving definition adds misses the rows put before it, so it is kept but never sought.
+    -- An evolving definition that adds or changes an ordered index is refused IncompatibleDefinition: the index would
+    -- miss the rows put before it, and no read is ever served from an index that does not cover its table (until a
+    -- staged generation backfills one, index ActivateStagedGeneration).
     when: TypedTableDefined(table, fresh, position)
     ensures:
         table.defined = true

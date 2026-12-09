@@ -3,14 +3,14 @@
   "rtdb.fold.CatalogHeadSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogHead",
-   "schema_id": "proto:bdb328d935d0776c026344069dffdbd7ea1473bda519ec1b3aadd45ead9298a9",
+   "schema_id": "proto:d0d8ba9efa71e8b4a1b3c143cd45d539760de6496200c7cf10ff4fcf97efac21",
    "ancestors": [],
    "proto_scope": "rtdb.fold.CatalogHeadSnapshot"
   },
   "rtdb.fold.CatalogPublish": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogPublish",
-   "schema_id": "proto:d4a3c0afb9eaa60354d8284d41853372103ed4ab079e9cc8021ac13752da947a",
+   "schema_id": "proto:1b0ac1a10ea77b6a11f945b8ab0819e5e6c8141bfcfc316b9da9ccbec71df630",
    "ancestors": [],
    "proto_scope": "rtdb.fold.CatalogPublish"
   },
@@ -38,35 +38,35 @@
   "rtdb.fold.DefinitionsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Definitions",
-   "schema_id": "proto:bdb328d935d0776c026344069dffdbd7ea1473bda519ec1b3aadd45ead9298a9",
+   "schema_id": "proto:d0d8ba9efa71e8b4a1b3c143cd45d539760de6496200c7cf10ff4fcf97efac21",
    "ancestors": [],
    "proto_scope": "rtdb.fold.DefinitionsSnapshot"
   },
   "rtdb.fold.ErasureSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Erasure",
-   "schema_id": "proto:bdb328d935d0776c026344069dffdbd7ea1473bda519ec1b3aadd45ead9298a9",
+   "schema_id": "proto:d0d8ba9efa71e8b4a1b3c143cd45d539760de6496200c7cf10ff4fcf97efac21",
    "ancestors": [],
    "proto_scope": "rtdb.fold.ErasureSnapshot"
   },
   "rtdb.fold.FlushCut": {
    "crate": "rtdb-fold-persisted",
    "type": "FlushCut",
-   "schema_id": "proto:d4a3c0afb9eaa60354d8284d41853372103ed4ab079e9cc8021ac13752da947a",
+   "schema_id": "proto:1b0ac1a10ea77b6a11f945b8ab0819e5e6c8141bfcfc316b9da9ccbec71df630",
    "ancestors": [],
    "proto_scope": "rtdb.fold.FlushCut"
   },
   "rtdb.fold.HeadCutSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadCut",
-   "schema_id": "proto:bdb328d935d0776c026344069dffdbd7ea1473bda519ec1b3aadd45ead9298a9",
+   "schema_id": "proto:d0d8ba9efa71e8b4a1b3c143cd45d539760de6496200c7cf10ff4fcf97efac21",
    "ancestors": [],
    "proto_scope": "rtdb.fold.HeadCutSnapshot"
   },
   "rtdb.fold.HeadWitnessSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadWitness",
-   "schema_id": "proto:bdb328d935d0776c026344069dffdbd7ea1473bda519ec1b3aadd45ead9298a9",
+   "schema_id": "proto:d0d8ba9efa71e8b4a1b3c143cd45d539760de6496200c7cf10ff4fcf97efac21",
    "ancestors": [],
    "proto_scope": "rtdb.fold.HeadWitnessSnapshot"
   },
@@ -101,7 +101,7 @@
   "rtdb.fold.LineageSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Lineage",
-   "schema_id": "proto:bdb328d935d0776c026344069dffdbd7ea1473bda519ec1b3aadd45ead9298a9",
+   "schema_id": "proto:d0d8ba9efa71e8b4a1b3c143cd45d539760de6496200c7cf10ff4fcf97efac21",
    "ancestors": [],
    "proto_scope": "rtdb.fold.LineageSnapshot"
   },
@@ -122,28 +122,28 @@
   "rtdb.fold.Removed": {
    "crate": "rtdb-fold-persisted",
    "type": "Removed",
-   "schema_id": "proto:d4a3c0afb9eaa60354d8284d41853372103ed4ab079e9cc8021ac13752da947a",
+   "schema_id": "proto:1b0ac1a10ea77b6a11f945b8ab0819e5e6c8141bfcfc316b9da9ccbec71df630",
    "ancestors": [],
    "proto_scope": "rtdb.fold.Removed"
   },
   "rtdb.fold.RetentionSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Retention",
-   "schema_id": "proto:bdb328d935d0776c026344069dffdbd7ea1473bda519ec1b3aadd45ead9298a9",
+   "schema_id": "proto:d0d8ba9efa71e8b4a1b3c143cd45d539760de6496200c7cf10ff4fcf97efac21",
    "ancestors": [],
    "proto_scope": "rtdb.fold.RetentionSnapshot"
   },
   "rtdb.fold.RootPublish": {
    "crate": "rtdb-fold-persisted",
    "type": "RootPublish",
-   "schema_id": "proto:d4a3c0afb9eaa60354d8284d41853372103ed4ab079e9cc8021ac13752da947a",
+   "schema_id": "proto:1b0ac1a10ea77b6a11f945b8ab0819e5e6c8141bfcfc316b9da9ccbec71df630",
    "ancestors": [],
    "proto_scope": "rtdb.fold.RootPublish"
   },
   "rtdb.fold.ScopedHoldEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "ScopedHoldEdit",
-   "schema_id": "proto:8b3b4c7a3b0cec7a29f583aeb2a2c26788f364b405c87e565812624725085b3e",
+   "schema_id": "proto:5c73ffcbc0b1122dff0be7309012aa4c13464e93690427ec642443ac126669d0",
    "ancestors": [],
    "proto_scope": "rtdb.fold.ScopedHoldEdit"
   },
@@ -157,14 +157,14 @@
   "rtdb.fold.SketchesDropped": {
    "crate": "rtdb-fold-persisted",
    "type": "SketchesDropped",
-   "schema_id": "proto:d4a3c0afb9eaa60354d8284d41853372103ed4ab079e9cc8021ac13752da947a",
+   "schema_id": "proto:1b0ac1a10ea77b6a11f945b8ab0819e5e6c8141bfcfc316b9da9ccbec71df630",
    "ancestors": [],
    "proto_scope": "rtdb.fold.SketchesDropped"
   },
   "rtdb.fold.TableDefinitions": {
    "crate": "rtdb-fold-persisted",
    "type": "TableDefinitions",
-   "schema_id": "proto:8b3b4c7a3b0cec7a29f583aeb2a2c26788f364b405c87e565812624725085b3e",
+   "schema_id": "proto:5c73ffcbc0b1122dff0be7309012aa4c13464e93690427ec642443ac126669d0",
    "ancestors": [],
    "proto_scope": "rtdb.fold.TableDefinitions"
   },
@@ -3581,8 +3581,12 @@
    "rtdb.fold.catalog.Publication.File.metadata=2",
    "rtdb.fold.catalog.Publication.File.pair_sha256=3",
    "rtdb.fold.catalog.Publication.File.run_index=6",
+   "rtdb.fold.catalog.Publication.File.sections=8",
    "rtdb.fold.catalog.Publication.File.summary=5",
    "rtdb.fold.catalog.Publication.File.trie_key=4",
+   "rtdb.fold.catalog.Publication.IndexSection.generation=2",
+   "rtdb.fold.catalog.Publication.IndexSection.identity=1",
+   "rtdb.fold.catalog.Publication.IndexSection.object=3",
    "rtdb.fold.catalog.Publication.ObjectName.database_id=1",
    "rtdb.fold.catalog.Publication.ObjectName.sequence=2",
    "rtdb.fold.catalog.Publication.OverlaidPage.page=1",
@@ -4122,19 +4126,6 @@
    "rtdb.tx.IndexDefinition.additional_columns=3",
    "rtdb.tx.IndexDefinition.column=2",
    "rtdb.tx.IndexDefinition.name=1",
-   "rtdb.tx.IndexWrite.DropIndex.index=2",
-   "rtdb.tx.IndexWrite.DropIndex.table=1",
-   "rtdb.tx.IndexWrite.EraseEntry.index=2",
-   "rtdb.tx.IndexWrite.EraseEntry.key=3",
-   "rtdb.tx.IndexWrite.EraseEntry.permit=4",
-   "rtdb.tx.IndexWrite.EraseEntry.table=1",
-   "rtdb.tx.IndexWrite.PutEntry.index=2",
-   "rtdb.tx.IndexWrite.PutEntry.key=3",
-   "rtdb.tx.IndexWrite.PutEntry.row=4",
-   "rtdb.tx.IndexWrite.PutEntry.table=1",
-   "rtdb.tx.IndexWrite.drop=3",
-   "rtdb.tx.IndexWrite.erase=2",
-   "rtdb.tx.IndexWrite.put=1",
    "rtdb.tx.IngestBatch.advance=1",
    "rtdb.tx.IngestBatch.quarantine=3",
    "rtdb.tx.IngestBatch.rows=2",
@@ -4488,7 +4479,6 @@
    "rtdb.tx.Write.delete=5",
    "rtdb.tx.Write.drop=3",
    "rtdb.tx.Write.erase=6",
-   "rtdb.tx.Write.index=1",
    "rtdb.tx.Write.put=4",
    "rtdb.v1.Anchor.group=1",
    "rtdb.v1.Anchor.locality=2",
@@ -5085,6 +5075,7 @@
    "rtdb.fold.catalog.Publication.DerivedFile",
    "rtdb.fold.catalog.Publication.DerivedRetirement",
    "rtdb.fold.catalog.Publication.File",
+   "rtdb.fold.catalog.Publication.IndexSection",
    "rtdb.fold.catalog.Publication.ObjectName",
    "rtdb.fold.catalog.Publication.OverlaidPage",
    "rtdb.fold.catalog.Publication.PageOverlay",
@@ -5261,10 +5252,6 @@
    "rtdb.tx.HoldRetain",
    "rtdb.tx.HoldStep",
    "rtdb.tx.IndexDefinition",
-   "rtdb.tx.IndexWrite",
-   "rtdb.tx.IndexWrite.DropIndex",
-   "rtdb.tx.IndexWrite.EraseEntry",
-   "rtdb.tx.IndexWrite.PutEntry",
    "rtdb.tx.IngestBatch",
    "rtdb.tx.IngestRow",
    "rtdb.tx.Instant",
@@ -10587,6 +10574,28 @@
     "error.code rtdb.log/keeper-partitioned"
    ],
    "reason": "Pass N owner-declared anomaly codes in rtdb-query/query-operators/query-scan/xtql and test-scoping test-only rtdb.log/keeper-partitioned"
+  },
+  {
+   "names": [
+    "proto.field rtdb.tx.IndexWrite.DropIndex.index=2",
+    "proto.field rtdb.tx.IndexWrite.DropIndex.table=1",
+    "proto.field rtdb.tx.IndexWrite.EraseEntry.index=2",
+    "proto.field rtdb.tx.IndexWrite.EraseEntry.key=3",
+    "proto.field rtdb.tx.IndexWrite.EraseEntry.permit=4",
+    "proto.field rtdb.tx.IndexWrite.EraseEntry.table=1",
+    "proto.field rtdb.tx.IndexWrite.PutEntry.index=2",
+    "proto.field rtdb.tx.IndexWrite.PutEntry.key=3",
+    "proto.field rtdb.tx.IndexWrite.PutEntry.row=4",
+    "proto.field rtdb.tx.IndexWrite.PutEntry.table=1",
+    "proto.field rtdb.tx.IndexWrite.drop=3",
+    "proto.field rtdb.tx.IndexWrite.erase=2",
+    "proto.field rtdb.tx.IndexWrite.put=1",
+    "proto.message rtdb.tx.IndexWrite",
+    "proto.message rtdb.tx.IndexWrite.DropIndex",
+    "proto.message rtdb.tx.IndexWrite.EraseEntry",
+    "proto.message rtdb.tx.IndexWrite.PutEntry"
+   ],
+   "reason": "wave 46 I1 ix-model-3: a typed write's ordered index entries are derived where it is staged and never logged; rtdb.tx.IndexWrite and Write.index are deleted (field 1 reserved), and a published file carries its index sections (Publication.File.sections, IndexSection; PAGE_FORMAT 26)"
   }
  ]
 }

@@ -21,6 +21,7 @@ use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_fold_persisted::catalog::TableCatalog;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
+use crate::typed::derive::RowHistories;
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
 use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, anchored_receipt_id, receipt_anchor, receipts_columns};
 use rtdb_fold_core::temporal::time_map::receipts_table;
@@ -146,6 +147,16 @@ pub(crate) struct Reads<'a> {
     /// Where the decision keyed each placed row from its locality value, by table and `_id`.
     placed: RefCell<BTreeMap<(TableRef, EntityId), PlacedRow>>,
     misses: RefCell<BTreeSet<ReadKey>>,
+}
+
+/// A leader's decision derives its write's index entries from the histories it read: a history it did not read is a
+/// miss, and the decision prefetches it and decides again.
+impl RowHistories for Reads<'_> {
+    fn history(&self, table: &TableRef, iid: Iid) -> Result<Vec<StoredEvent>> { Ok(self.point(table, iid)?.to_vec()) }
+
+    fn registry(&self) -> Result<Vec<Vec<StoredEvent>>> {
+        Ok(self.range(&crate::typed::cells::definitions(), &[], &[])?.iter().map(|(_, events)| events.clone()).collect())
+    }
 }
 
 impl<'a> Reads<'a> {
@@ -361,7 +372,7 @@ impl Effect {
     }
 
     /// The table a row or placement class this effect writes lives in.
-    fn written_table(&self) -> Option<&TableRef> {
+    pub(crate) fn written_table(&self) -> Option<&TableRef> {
         match self {
             Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } | Self::EraseIid { table, .. }
             | Self::DeletePlaced { table, .. } | Self::EraseVersions { table, .. } | Self::Place { table, .. } => Some(table),
@@ -396,25 +407,28 @@ pub(crate) struct RecordBody<'a> {
 /// A hold names its publication row by its table's oid. A table the record writes for the first time
 /// takes its oid from the whole staged write, the system tables staging adds included, so such a record is staged
 /// over an estimate first and again over the oids its write gives when the estimate missed.
+///
+/// The staged write carries the signed index entries it derives ([`crate::typed::derive::derive_write`]) over the row
+/// versions `histories` holds at `base`: the leader's decision reads, or a follower's prefetch of the entry it applies.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stage(
     base: &HeadState, cut: Cut, commit_ts: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>, floor: Timestamp,
-    memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>,
+    memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
     let catalog = base.snapshot().table_catalog();
     let addressed: BTreeSet<&TableRef> = record.metadata.addressed_table().into_iter().collect();
     let renewed = renewed_tables(&base.meta, record.metadata);
     if renewed.is_empty() && addressed.iter().all(|table| catalog.entry(table).is_some()) {
-        return stage_over(base, catalog, cut, commit_ts, record, receipt, floor, memory, adapter_frame);
+        return stage_over(base, catalog, cut, commit_ts, record, receipt, floor, memory, adapter_frame, histories);
     }
     let oids = |catalog: &TableCatalog| addressed.iter().map(|table| catalog.entry(table).map(|entry| entry.oid)).collect::<Vec<_>>();
     let defined = record.metadata.defines().iter().map(|(table, _)| table);
     let estimate = catalog.with_renewed_oids(&renewed)?
         .with_entries_for(defined.chain(record.effects.iter().filter_map(Effect::written_table)).chain(addressed.iter().copied()).cloned())?;
-    let staged = stage_over(base, &estimate, cut, commit_ts, record, receipt.clone(), floor, memory, adapter_frame)?;
+    let staged = stage_over(base, &estimate, cut, commit_ts, record, receipt.clone(), floor, memory, adapter_frame, histories)?;
     let written = staged.write.register_tables(catalog)?;
     if oids(&estimate) == oids(&written) { return Ok(staged); }
-    let restaged = stage_over(base, &written, cut, commit_ts, record, receipt, floor, memory, adapter_frame)?;
+    let restaged = stage_over(base, &written, cut, commit_ts, record, receipt, floor, memory, adapter_frame, histories)?;
     if oids(&restaged.write.register_tables(catalog)?) != oids(&written) {
         return Err(Anomaly::from_code(crate::errors::UNSTABLE_OIDS, "Restaging a record changed the tables its write registers"));
     }
@@ -424,7 +438,7 @@ pub(crate) fn stage(
 #[allow(clippy::too_many_arguments)]
 fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, commit_ts: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>,
-    floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>,
+    floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
     let RecordBody { metadata, effects } = record;
     let adapter_batch = adapter_frame.is_some();
@@ -550,6 +564,9 @@ fn stage_over(
             }
         }
     }
+    let generation = |table: &TableRef| meta.table(table).map_or(0, |definition| definition.generation);
+    let index = crate::typed::derive::derive_write(&write, cut.basis.position(), generation, histories, base.snapshot().lineage_erasures())?;
+    let write = write.with_index(index);
     Ok(Staged { write: Arc::new(write), meta: Arc::new(meta), sections })
 }
 

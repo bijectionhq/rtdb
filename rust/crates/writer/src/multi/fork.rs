@@ -127,6 +127,16 @@ impl Forks<'_> {
         let memory = &self.database.catalogs.memory;
         let meta = head.meta.materialized_through(fork.at).truncate_census_registers(cut.basis.position());
         let mut birth_census = census::MaterializedCensus::new(&meta, cut);
+        // The typed definitions the child is born with, whose indexes' sections each birth file carries (wave 46 I1).
+        let registry = rtdb_tx::typed::cells::definitions();
+        let definitions = if head.catalog().tables().any(|table| *table == registry) {
+            let rows = rtdb_fold_persisted::persisted::filtered_fork_rows(
+                &head, &self.database.buffers, memory, &registry, filter, cut.basis.position(), cut.system_time,
+            ).await?;
+            rtdb_tx::typed::derive::registry_definitions(rtdb_tx::typed::derive::live_events(&rows)?)?
+        } else {
+            std::collections::BTreeMap::new()
+        };
         for table in head.catalog().tables() {
             if *table == rtdb_fold_core::temporal::time_map::receipts_table() {
                 continue;
@@ -137,7 +147,14 @@ impl Forks<'_> {
             if rows.row_count() == 0 { continue; }
             birth_census.add(&head.meta, head.snapshot().lineage_keys(), &rows, memory)?;
             let (keys, output) = units.publication(tag.clone());
-            let file = crate::flush_cut::write_l0(&rows, Vec::new(), through, &output, memory, head.snapshot().stats_seed(), &mut crate::flush_cut::FreshNames::new()).await?;
+            let mut names = crate::flush_cut::FreshNames::new();
+            let mut file = crate::flush_cut::write_l0(&rows, Vec::new(), through, &output, memory, head.snapshot().stats_seed(), &mut names).await?;
+            if let Some(defined) = rtdb_tx::typed::model::TableName::new(&table.schema, &table.table).and_then(|name| definitions.get(&name)) {
+                let generation = head.meta.table(table).map_or(0, |definition| definition.generation);
+                let sections = rtdb_tx::typed::derive::derive_rows(defined, table, generation, rtdb_tx::typed::derive::live_events(&rows)?)?;
+                let sections = sections.into_iter().map(|(key, entries)| (key, rtdb_fold_core::index::section::Section::new(entries))).collect::<Vec<_>>();
+                file.sections = crate::flush_cut::write_sections(sections.iter().map(|(key, section)| (key, section.clone())), &output, &mut names).await?;
+            }
             keys.publish().await?;
             catalog = catalog.with_fork_file(table, file, rows.row_count())?;
         }

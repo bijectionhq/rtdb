@@ -13,7 +13,7 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
 use crate::adapter_request::{
     AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, EraseUnits, Guard,
-    HistoryWindow, Hold, IndexWrite, Instant, Key, Lineage, Mutation, Overflow, PutRow, RowDeadlineAddress,
+    HistoryWindow, Hold, Instant, Key, Lineage, Mutation, Overflow, PutRow, RowDeadlineAddress,
     RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write,
 };
 use crate::typed::{
@@ -752,45 +752,10 @@ fn version_at_of(version: proto::VersionAt) -> Result<VersionAt> {
     })
 }
 
-fn index_write(write: &IndexWrite) -> proto::IndexWrite {
-    use proto::index_write::{DropIndex, EraseEntry, Kind, PutEntry};
-    proto::IndexWrite {
-        kind: Some(match write {
-            IndexWrite::Put { table: written, index, key, row } => Kind::Put(PutEntry {
-                table: Some(table(written)), index: Some(index.clone()), key: Some(key.clone()), row: Some(row.clone()),
-            }),
-            IndexWrite::Erase { table: written, index, key, permit } => Kind::Erase(EraseEntry {
-                table: Some(table(written)), index: Some(index.clone()), key: Some(key.clone()), permit: Some(permit.to_vec()),
-            }),
-            IndexWrite::Drop { table: written, index } => Kind::Drop(DropIndex { table: Some(table(written)), index: Some(index.clone()) }),
-        }),
-    }
-}
-
-fn index_write_of(write: proto::IndexWrite) -> Result<IndexWrite> {
-    use proto::index_write::Kind;
-    Ok(match required(write.kind, "an index write's kind")? {
-        Kind::Put(put) => IndexWrite::Put {
-            table: table_name_of(put.table)?,
-            index: required(put.index, "an index entry's index")?,
-            key: required(put.key, "an index entry's key")?,
-            row: required(put.row, "an index entry's row")?,
-        },
-        Kind::Erase(erase) => IndexWrite::Erase {
-            table: table_name_of(erase.table)?,
-            index: required(erase.index, "an erased entry's index")?,
-            key: required(erase.key, "an erased entry's key")?,
-            permit: array(required(erase.permit, "an erased entry's permit")?, "index erase permit")?,
-        },
-        Kind::Drop(drop) => IndexWrite::Drop { table: table_name_of(drop.table)?, index: required(drop.index, "a dropped index")? },
-    })
-}
-
 /// `write` as a submit frame carries it.
 pub(crate) fn write(write: &Write) -> proto::Write {
     use proto::write::{Define, Delete, Erase, Kind, Put};
     let kind = match write {
-        Write::Index(entry) => Kind::Index(index_write(entry)),
         Write::Define { def, lineage: stands } => Kind::Define(Define { def: Some(table_def(def)), lineage: Some(lineage(stands)) }),
         Write::Drop(dropped) => Kind::Drop(table(dropped)),
         Write::Put { table: written, row: version } => Kind::Put(Put { table: Some(table(written)), row: Some(row(version)) }),
@@ -810,7 +775,6 @@ pub(crate) fn write(write: &Write) -> proto::Write {
 pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
     use proto::write::Kind;
     Ok(match required(write.kind, "a write's kind")? {
-        Kind::Index(entry) => Write::Index(index_write_of(entry)?),
         Kind::Define(define) => Write::Define { def: table_def_of(define.def)?, lineage: lineage_of(define.lineage)? },
         Kind::Drop(dropped) => Write::Drop(table_name_of(Some(dropped))?),
         Kind::Put(put) => Write::Put { table: table_name_of(put.table)?, row: row_of(put.row)? },

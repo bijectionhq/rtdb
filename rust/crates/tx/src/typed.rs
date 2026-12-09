@@ -2,6 +2,7 @@
 //! native valid time, with the predicates, queries and stored form the typed data verbs share.
 
 pub mod cells;
+pub mod derive;
 pub mod filter;
 pub mod index;
 pub mod model;

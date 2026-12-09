@@ -55,6 +55,7 @@ impl publication::File {
             .into_iter()
             .flatten()
             .chain(self.artefacts.iter().filter_map(|artefact| artefact.object.as_ref()))
+            .chain(self.sections.iter().filter_map(|section| section.object.as_ref()))
     }
 
     fn check(&self) -> Result<()> {

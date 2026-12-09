@@ -279,43 +279,40 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
 }
 
 #[test]
-fn a_put_writes_its_ordered_index_entries_an_erase_erases_those_of_its_versions_and_a_drop_drops_the_index() {
+fn an_indexed_table_writes_only_rows_and_an_evolving_definition_may_drop_but_not_add_or_change_an_index() {
     let mut indexed = def();
     indexed.indexes = vec![crate::typed::model::IndexDef {
         name: "by_owner".to_owned(), kind: crate::typed::model::IndexKind::Ordered { columns: vec!["owner".to_owned()] },
     }];
     let mut view = View { definitions: [(table(), Defined::fresh(indexed.clone()))].into(), ..View::default() };
-    let entry = |row: &Row| crate::typed::index::ordered_entry(&["owner".to_owned()], row).unwrap();
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![put(b"a", "ada")])) else { panic!("writes") };
-    let ada = row(b"a", "ada", &[]);
-    assert_eq!(writes, vec![
-        Write::Put { table: table(), row: ada.clone() },
-        Write::Index(IndexWrite::Put { table: table(), index: "by_owner".to_owned(), key: entry(&ada), row: ada.key() }),
-    ]);
+    assert_eq!(writes, vec![Write::Put { table: table(), row: row(b"a", "ada", &[]) }], "an index entry is derived where the write is staged");
 
     let erased = row(b"b", "old", &[b"subject"]);
-    let survivor = row(b"b", "old", &[]);
-    view.rows.insert((table(), survivor.key()), vec![survivor.clone()]);
+    view.rows.insert((table(), erased.key()), vec![erased.clone()]);
     view.unit_versions = vec![UnitVersion {
-        table: table(), version: VersionAt { system_from: Timestamp(50), ordinal: 0 }, row: erased.clone(), origin: 2,
+        table: table(), version: VersionAt { system_from: Timestamp(50), ordinal: 0 }, row: erased, origin: 2,
     }];
     let erase = Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [1; 32], hold: None });
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
-    let index_writes: Vec<&Write> = writes.iter().filter(|write| matches!(write, Write::Index(_))).collect();
-    assert_eq!(index_writes, vec![&Write::Index(IndexWrite::Erase {
-        table: table(), index: "by_owner".to_owned(), key: entry(&erased), permit: [1; 32],
-    })], "only the erased version's entry is erased");
-    assert_ne!(entry(&erased), entry(&survivor), "a version with the same values and no erased unit keeps its own entry");
+    assert!(writes.iter().all(|write| matches!(write, Write::Erase { .. })), "an erase masks the entries of the versions it erases");
 
     let drop = Mutation::DropTable { table: table(), permit: [4; 32] };
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![drop])) else { panic!("writes") };
-    assert_eq!(writes, vec![Write::Index(IndexWrite::Drop { table: table(), index: "by_owner".to_owned() }), Write::Drop(table())]);
+    assert_eq!(writes, vec![Write::Drop(table())]);
 
-    let mut evolved = indexed.clone();
-    evolved.indexes[0].kind = crate::typed::model::IndexKind::Ordered { columns: vec!["owner".to_owned(), "balance".to_owned()] };
-    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Mutation::Define(evolved)])) else { panic!("writes") };
-    assert!(matches!(writes.as_slice(), [Write::Index(IndexWrite::Drop { .. }), Write::Define { lineage: Lineage::Evolves { .. }, .. }]),
-        "a changed index drops its entries and is declared anew");
+    let mut changed = indexed.clone();
+    changed.indexes[0].kind = crate::typed::model::IndexKind::Ordered { columns: vec!["owner".to_owned(), "balance".to_owned()] };
+    assert_eq!(decide(&view, &submit(vec![Mutation::Define(changed)])).unwrap_err(), Refusal::IncompatibleDefinition { mutation: 0 },
+        "a changed index would miss the rows written before it");
+    let mut added = def();
+    added.indexes = indexed.indexes.clone();
+    let plain = View { definitions: [(table(), Defined::fresh(def()))].into(), ..View::default() };
+    assert_eq!(decide(&plain, &submit(vec![Mutation::Define(added)])).unwrap_err(), Refusal::IncompatibleDefinition { mutation: 0 });
+    let mut removed = indexed;
+    removed.indexes.clear();
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Mutation::Define(removed)])) else { panic!("writes") };
+    assert!(matches!(writes.as_slice(), [Write::Define { lineage: Lineage::Evolves { .. }, .. }]), "a removed index's sections are no longer read");
 }
 
 fn with_count(backfill: Option<Value>) -> TableDef {

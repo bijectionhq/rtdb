@@ -167,8 +167,8 @@ rule EraseByUnit {
     -- It finds the rows it reaches through each table's unit index, and every version of them that carries an erased unit.
     -- It ends the unit index entries of the erased units and records a change at each reached row's place, so guards
     -- conflict only there.
-    -- It erases the declared ordered index entries of every version it erases, which are keyed by the version's units,
-    -- so no indexed value of an erased version survives in a key and no other version loses its entry.
+    -- The erase ledger entry it owes hides the declared ordered index entries of every version it erases, assertions and
+    -- retractions alike, from its cut on (index EraseLogically); no other version loses its entry.
     -- Each erased version is first copied to sys.held under the erase's hold, carrying the hold's unit.
     -- A reached row whose version visible at the batch carries an erased unit reads as absent at the batch, and its row
     -- deadlines clear.

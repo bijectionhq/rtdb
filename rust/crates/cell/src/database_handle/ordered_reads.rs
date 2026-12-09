@@ -1,7 +1,9 @@
 use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
-use rtdb_fold_persisted::{HeadState, persisted::{KeySeek, range_work}};
+use rtdb_fold_persisted::{HeadState, index::sections_at, persisted::{KeySeek, range_work}};
+pub use rtdb_fold_persisted::index::SectionKey;
+use rtdb_format::index_key::KeyRange;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef, TypedRange}, timestamp::Timestamp, coord::Cut as Basis},
@@ -67,6 +69,23 @@ impl<'a> OrderedRanges<'a> {
             .filter(|event| event.system_from <= self.cut.system_time && !erased_from.covers(event))
             .filter_map(|event| rtdb_fold_persisted::snapshot::masked_stored_event(&self.erasures, table, event.clone()))
             .collect()
+    }
+
+    /// The generation of `table` at the cut: the one its index sections are keyed under.
+    pub fn generation(&self, table: &TableRef) -> u64 {
+        self.head.meta.definitions().definition_at(table, self.cut.system_time).map_or(0, |definition| definition.generation)
+    }
+
+    /// The keys of the entries of `key`'s index within `ranges` asserted at the cut, in key order within each range
+    /// (wave 46 I1, `dev/architecture/index.md`): every live segment's head section and the section beside every live
+    /// file of the table, read through the one read path ([`sections_at`]), with every version the lineage's erase
+    /// ledgers hide masked. Coverage is exact: a visible file with no section refuses `rtdb.index/section-missing`.
+    pub async fn index_entries(&self, key: &SectionKey, ranges: &[KeyRange]) -> Result<Vec<Vec<u8>>> {
+        let Some(lo) = ranges.iter().map(|(lo, _)| lo.clone()).min() else { return Ok(Vec::new()) };
+        let hi = if ranges.iter().any(|(_, hi)| hi.is_empty()) { Vec::new() } else { ranges.iter().map(|(_, hi)| hi.clone()).max().unwrap_or_default() };
+        let sections = sections_at(self.head.snapshot(), self.storage.engine_files(), key, &(lo, hi), self.cut.basis.position()).await?;
+        let read = sections.read();
+        Ok(ranges.iter().flat_map(|range| read.scan(range)).map(|entry| entry.key.clone()).collect())
     }
 
     pub async fn written_at(&self, time: Timestamp) -> Result<u64> {

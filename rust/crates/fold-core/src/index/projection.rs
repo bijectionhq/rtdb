@@ -227,18 +227,18 @@ impl Projection {
         Derived { entries }
     }
 
-    /// The signed entries a commit at `at` writes for one row: the retraction of every entry of the version it
-    /// supersedes or deletes (`before`), then the entries of the version it puts (`after`). A put with no predecessor
-    /// retracts nothing; a delete asserts nothing.
+    /// The signed entries a commit at position `at` and system time `time` writes for one row: the retraction of every
+    /// entry of the version it supersedes or deletes (`before`), then the entries of the version it puts (`after`). A
+    /// put with no predecessor retracts nothing; a delete asserts nothing.
     pub fn delta(
-        &self, at: u64, before: Option<&dyn RowImage>, after: Option<&dyn RowImage>, routing: &dyn VectorRouting,
+        &self, (at, time): (u64, i64), before: Option<&dyn RowImage>, after: Option<&dyn RowImage>, routing: &dyn VectorRouting,
     ) -> Vec<SignedEntry> {
         let mut signed = Vec::new();
         for (sign, row) in [(Sign::Minus, before), (Sign::Plus, after)] {
             let Some(row) = row else { continue };
             let version = row.version();
             signed.extend(self.derive(row, routing).entries.into_iter().map(|(key, payload, summary)| SignedEntry {
-                key, version, at, sign, payload, summary,
+                key, version, at, time, sign, payload, summary,
             }));
         }
         signed
@@ -338,13 +338,13 @@ mod tests {
         let ordered = Projection { sums: vec!["rank".to_owned()], ..projection(Kind::Ordered { columns: vec!["rank".to_owned()] }) };
         let before = version(1, [("rank", Owned::Int(4))]);
         let after = version(2, [("rank", Owned::Int(9))]);
-        let delta = ordered.delta(7, Some(&before), Some(&after), &FlatRouting);
+        let delta = ordered.delta((7, 70), Some(&before), Some(&after), &FlatRouting);
         assert_eq!(delta.iter().map(|entry| (entry.sign, entry.version, entry.at)).collect::<Vec<_>>(), [
             (Sign::Minus, VersionId { iid: [1; 16], system_from: 1, ordinal: 0 }, 7),
             (Sign::Plus, VersionId { iid: [2; 16], system_from: 2, ordinal: 0 }, 7),
         ]);
         assert_eq!(delta.iter().map(SignedEntry::signed_summary).fold(Summary::zero(1), |sum, part| sum.add(&part)).sums, [5]);
-        assert!(ordered.delta(8, Some(&after), None, &FlatRouting).iter().all(|entry| entry.sign == Sign::Minus));
+        assert!(ordered.delta((8, 80), Some(&after), None, &FlatRouting).iter().all(|entry| entry.sign == Sign::Minus));
     }
 
     #[test]

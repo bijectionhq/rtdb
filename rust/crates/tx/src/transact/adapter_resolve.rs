@@ -674,7 +674,6 @@ pub(super) fn lower(writes: &[adapter::Write], closed: &BTreeSet<Vec<u8>>, posit
     };
     for write in writes {
         match write {
-            adapter::Write::Index(write) => ops.push(lower_index(write)),
             adapter::Write::Define { def, lineage } => {
                 let table = def.table.table_ref();
                 ops.push(LoweredOp::Catalog(CatalogEffect::Declare { table: table.clone(), change: Declaration::Schema(system_schema()) }));
@@ -683,7 +682,6 @@ pub(super) fn lower(writes: &[adapter::Write], closed: &BTreeSet<Vec<u8>>, posit
                     ops.push(LoweredOp::Catalog(CatalogEffect::Declare { table: kind.of(&def.table), change: Declaration::Schema(index_schema()) }));
                     ops.push(LoweredOp::Catalog(CatalogEffect::Declare { table: kind.of(&def.table), change: Declaration::Erasable }));
                 }
-                ops.extend(ordered_declarations(def, lineage.evolves()));
                 let id = cells::definition_id(&def.table);
                 ops.push(LoweredOp::Row(put(registry.clone(), &id, StructFields::from([(cells::DEFINITION_CELL.to_owned(), cells::encode_definition(&lineage.defined(def.clone(), position))?)]))));
             }
@@ -721,46 +719,6 @@ pub(super) fn lower(writes: &[adapter::Write], closed: &BTreeSet<Vec<u8>>, posit
         }
     }
     Ok(ops)
-}
-
-/// The declarations of `def`'s declared ordered indexes ([`index::ordered_of`]), each erasable. A definition that starts
-/// the table anew marks each [`index::SEEKABLE`]: every version put from then on writes its entry. An evolving one
-/// marks none, so an index it adds, missing the rows put before it, is never sought.
-fn ordered_declarations(def: &TableDef, evolves: bool) -> Vec<LoweredOp> {
-    let mut ops = Vec::new();
-    for (name, _) in index::ordered_indexes(def) {
-        let table = index::ordered_of(&def.table, name);
-        ops.push(LoweredOp::Catalog(CatalogEffect::Declare { table: table.clone(), change: Declaration::Schema(index_schema()) }));
-        ops.push(LoweredOp::Catalog(CatalogEffect::Declare { table: table.clone(), change: Declaration::Erasable }));
-        if !evolves {
-            ops.push(LoweredOp::Row(RowEffect::Put {
-                table,
-                rows: vec![Row {
-                    id: entity_id(index::SEEKABLE), valid: None,
-                    cells: StructFields::from([(index::ROW_CELL.to_owned(), Cell::Value(Value::Binary(Vec::new())))]),
-                }],
-                if_absent: false,
-            }));
-        }
-    }
-    ops
-}
-
-/// One write to a declared ordered index's entries as a table operation.
-fn lower_index(write: &adapter::IndexWrite) -> LoweredOp {
-    match write {
-        adapter::IndexWrite::Put { table, index, key, row } => LoweredOp::Row(RowEffect::Put {
-            table: index::ordered_of(table, index),
-            rows: vec![Row { id: entity_id(key), valid: None, cells: StructFields::from([(index::ROW_CELL.to_owned(), Cell::Value(Value::Binary(row.clone())))]) }],
-            if_absent: false,
-        }),
-        adapter::IndexWrite::Erase { table, index, key, permit } => LoweredOp::Row(
-            RowEffect::Erase { table: index::ordered_of(table, index), ids: vec![entity_id(key)], permit_digest: Some(*permit) },
-        ),
-        adapter::IndexWrite::Drop { table, index } => {
-            LoweredOp::Catalog(CatalogEffect::Declare { table: index::ordered_of(table, index), change: Declaration::Drop })
-        }
-    }
 }
 
 /// The system columns every typed table declares, which redeclare a dropped table.
@@ -1027,7 +985,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fresh_definition_marks_its_ordered_indexes_seekable_and_index_writes_lower_to_their_entries() {
+    fn a_definition_with_an_ordered_index_declares_no_table_for_it_and_writes_no_entry() {
         let def = TableDef {
             table: table(),
             columns: vec![typed::ColumnDef { name: "part".to_owned(), ty: typed::ColumnType::Binary, nullable: false, backfill: None }],
@@ -1035,22 +993,13 @@ mod tests {
             valid_time: false,
             expires: false,
         };
-        let by_part = index::ordered_of(&table(), "by_part");
-        let declared = |ops: &[LoweredOp]| ops.iter().any(|op| matches!(op, LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Schema(_) }) if *table == by_part));
-        let fresh = lower(&[adapter::Write::Define { def: def.clone(), lineage: adapter::Lineage::Fresh }], &BTreeSet::new(), 3).unwrap();
-        assert!(declared(&fresh));
-        assert!(written(&fresh).contains(&(by_part.clone(), index::SEEKABLE.to_vec(), 0)));
-        let lineage = adapter::Lineage::Evolves { added: BTreeMap::new(), adds: BTreeSet::new() };
-        let evolved = lower(&[adapter::Write::Define { def, lineage }], &BTreeSet::new(), 4).unwrap();
-        assert!(declared(&evolved));
-        assert!(!written(&evolved).iter().any(|(table, _, _)| *table == by_part), "an evolving definition marks no index seekable");
-        let key = row(b"a", &[], None).key();
-        let writes = [
-            adapter::Write::Index(adapter::IndexWrite::Put { table: table(), index: "by_part".to_owned(), key: b"entry".to_vec(), row: key.clone() }),
-            adapter::Write::Index(adapter::IndexWrite::Erase { table: table(), index: "by_part".to_owned(), key: b"old".to_vec(), permit: [2; 32] }),
-        ];
-        assert_eq!(written(&lower(&writes, &BTreeSet::new(), 5).unwrap()), BTreeSet::from([(by_part.clone(), b"entry".to_vec(), 0), (by_part.clone(), b"old".to_vec(), 2)]));
-        let dropped = lower(&[adapter::Write::Index(adapter::IndexWrite::Drop { table: table(), index: "by_part".to_owned() })], &BTreeSet::new(), 6).unwrap();
-        assert!(matches!(dropped.as_slice(), [LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Drop })] if *table == by_part));
+        let fixed: BTreeSet<TableRef> = Index::ALL.iter().map(|kind| kind.of(&table())).chain([table().table_ref()]).collect();
+        let fresh = lower(&[adapter::Write::Define { def, lineage: adapter::Lineage::Fresh }], &BTreeSet::new(), 3).unwrap();
+        for op in &fresh {
+            if let LoweredOp::Catalog(CatalogEffect::Declare { table, .. }) = op {
+                assert!(fixed.contains(table), "{table} is declared beside the typed table");
+            }
+        }
+        assert!(written(&fresh).iter().all(|(table, _, _)| *table == cells::definitions()), "a definition writes its registry row alone");
     }
 }

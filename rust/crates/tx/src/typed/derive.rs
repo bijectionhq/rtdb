@@ -1,0 +1,406 @@
+//! The index entries typed rows derive (wave 46 I1, round-27 E1; `dev/architecture/index.md`).
+//!
+//! Each declared ordered index of a typed table is a [`Projection`]. A staged write derives, for every index of every
+//! typed table it writes, the signed entries of its events ([`derive_write`]): an event retracts the entries of each
+//! version it leaves with no visible valid time (a put or a delete covering it, an erase ending the row), and a put
+//! asserts its own. The versions a write starts from are read from the row's history at the write's basis
+//! ([`RowHistories`]): the leader reads them in the decision's read set, a follower and a replay prefetch them for the
+//! entry they apply, so nothing derived is logged.
+//!
+//! A version an erase by unit named exactly is read as a delete over its own slice, as every read takes it: its entries
+//! were asserted when it was put and are hidden by the erase from then on, never retracted.
+//! A version written before its table's generation belongs to an earlier table, whose entries a reader never reads.
+
+use std::collections::BTreeMap;
+
+use rtdb_fold_core::{
+    erasure::{LineageErasures, Slot},
+    index::{projection::{FlatRouting, Kind, Projection, RowImage, VersionId}, section::SignedEntry},
+};
+use rtdb_fold_persisted::{index::{IndexDelta, SectionKey}, live::StagedWrite};
+use rtdb_format::{event::{StoredEvent, StoredOperation}, index_key::FieldValue};
+use rtdb_value::{
+    error::{Anomaly, Result},
+    id::{Iid, TableRef},
+    time::Interval,
+    value::Value as Stored,
+};
+
+use super::{cells, model::{Defined, ID, IndexKind, Row, TableDef, TableName}};
+
+/// The projection the typed store maintains for a declared index of `kind`: one for each ordered index. Text, vector and
+/// spatial indexes are ranked by their own readers (wave 46 I3, I4), whose projections arrive as staged generations.
+pub fn projection(kind: &IndexKind) -> Option<Projection> {
+    match kind {
+        IndexKind::Ordered { columns } => Some(Projection {
+            kind: Kind::Ordered { columns: columns.clone() }, filters: Vec::new(), partitions: Vec::new(), sums: Vec::new(),
+        }),
+        IndexKind::Text { .. } | IndexKind::Vector { .. } | IndexKind::Spatial { .. } => None,
+    }
+}
+
+/// Every maintained index of `def`, by name, with its section key under the table's `generation`.
+pub fn section_keys(def: &TableDef, generation: u64) -> impl Iterator<Item = (&str, Projection, SectionKey)> + '_ {
+    let table = def.table.table_ref();
+    def.indexes.iter().filter_map(move |index| {
+        let projection = projection(&index.kind)?;
+        let key = SectionKey { table: table.clone(), identity: projection.identity(), generation };
+        Some((index.name.as_str(), projection, key))
+    })
+}
+
+/// The section key `def`'s index `name` is read under at `generation`, where the typed store maintains it.
+pub fn section_key(def: &TableDef, name: &str, generation: u64) -> Option<SectionKey> {
+    section_keys(def, generation).find(|(index, ..)| *index == name).map(|(.., key)| key)
+}
+
+/// The storage key of the row an ordered index entry over `arity` columns names: its place, then after the values, its
+/// ordered id.
+pub fn entry_row(entry: &[u8], arity: usize) -> Option<Vec<u8>> {
+    let (place, mut rest) = rtdb_format::index_key::split_ordered_place(entry)?;
+    for _ in 0..arity {
+        rest = rtdb_format::index_key::skip_ordered_field(rest)?;
+    }
+    let (id, trailing) = rtdb_format::index_key::split_ordered_place(rest)?;
+    (trailing.is_empty() && !id.is_empty()).then(|| rtdb_format::place::row_key(&place, &id))
+}
+
+/// Where a write's derivation reads the versions it starts from.
+pub trait RowHistories {
+    /// Every event of the entity `iid` of `table` at the write's basis, newest first.
+    fn history(&self, table: &TableRef, iid: Iid) -> Result<Vec<StoredEvent>>;
+
+    /// Each row of the definition registry ([`cells::definitions`]) at the write's basis, its events newest first.
+    fn registry(&self) -> Result<Vec<Vec<StoredEvent>>>;
+}
+
+/// A follower's or a replay's prefetch of the reads a record derives its entries from
+/// ([`crate::transact::TransactState::index_reads`]): a history it does not hold refuses `rtdb/read-set-miss`.
+impl RowHistories for rtdb_fold_persisted::persisted::ReadSet {
+    fn history(&self, table: &TableRef, iid: Iid) -> Result<Vec<StoredEvent>> { Ok(self.point(table, iid)?.to_vec()) }
+
+    fn registry(&self) -> Result<Vec<Vec<StoredEvent>>> {
+        Ok(self.range(&cells::definitions(), &[], &[])?.iter().map(|(_, events)| events.clone()).collect())
+    }
+}
+
+/// The version a stored put holds, as an index reads it.
+struct Image {
+    row: Row,
+    version: VersionId,
+}
+
+impl RowImage for Image {
+    fn place(&self) -> &[u8] { &self.row.place }
+    fn id(&self) -> &[u8] { &self.row.id }
+    fn version(&self) -> VersionId { self.version }
+    fn field(&self, column: &str) -> FieldValue<'_> { self.row.columns.get(column).map_or(FieldValue::Null, |value| value.field()) }
+}
+
+/// A version whose entries are asserted: what is left of its valid time.
+struct Asserted {
+    image: Image,
+    remaining: Vec<(i64, i64)>,
+}
+
+fn version_of(event: &StoredEvent) -> VersionId {
+    VersionId { iid: event.iid.0, system_from: event.system_from.0, ordinal: event.header().ordinal() }
+}
+
+fn span(valid: &Interval) -> (i64, i64) { (valid.lower().0, valid.upper().0) }
+
+/// What is left of `remaining` outside `[lo, hi)`.
+fn outside(remaining: &[(i64, i64)], (lo, hi): (i64, i64)) -> Vec<(i64, i64)> {
+    remaining.iter().flat_map(|&(start, end)| {
+        [(start, end.min(lo)), (start.max(hi), end)].into_iter().filter(|(from, to)| from < to)
+    }).collect()
+}
+
+/// The image of a stored put of `defined`'s table.
+fn image(defined: &Defined, event: &StoredEvent, cells: &rtdb_value::ordered::StructFields<Stored>) -> Result<Image> {
+    let Some(Stored::Binary(key)) = cells.get(ID) else {
+        return Err(Anomaly::from_code(crate::errors::STORED_ROW, format!("A row of {} has no binary _id", defined.def.table)));
+    };
+    Ok(Image { row: cells::row(defined, key, event.valid_time, cells)?, version: version_of(event) })
+}
+
+/// The versions of one row whose entries are asserted at the head of `history` (newest first), as every read takes it:
+/// a version hidden by the lineage's erase ledgers is gone and one named exactly is a delete over its own slice, a put
+/// before the table's `generation` belongs to an earlier table, and nothing before an erase stays.
+fn asserted(
+    defined: &Defined, table: &TableRef, generation: u64, history: &[StoredEvent], erasures: &LineageErasures,
+) -> Result<Vec<Asserted>> {
+    let mut covered: Vec<(i64, i64)> = Vec::new();
+    let mut asserted = Vec::new();
+    for event in history {
+        let slot = erasures.slot(table, event.iid, event.system_from, event.header().ordinal());
+        if !matches!(event.operation, StoredOperation::Erase) && slot == Some(Slot::Erased) { continue; }
+        let stored = match &event.operation {
+            StoredOperation::Put(stored) if generation > 0 && cells::written_position(stored).is_none_or(|at| at < generation) => continue,
+            StoredOperation::Put(stored) if slot.is_none() => Some(stored),
+            StoredOperation::Put(_) | StoredOperation::Delete | StoredOperation::Redacted => None,
+            StoredOperation::Erase => break,
+        };
+        let (lo, hi) = span(&event.valid_time);
+        if let Some(stored) = stored {
+            let remaining = cells::uncovered(&covered, lo, hi);
+            if !remaining.is_empty() {
+                asserted.push(Asserted { image: image(defined, event, stored)?, remaining });
+            }
+        }
+        cells::cover(&mut covered, lo, hi);
+    }
+    Ok(asserted)
+}
+
+/// The typed definitions at the write's basis, with those the write itself puts or deletes in the registry.
+fn definitions(write: &StagedWrite, histories: &dyn RowHistories) -> Result<BTreeMap<TableName, Defined>> {
+    let mut definitions = BTreeMap::new();
+    let mut named: BTreeMap<Iid, TableName> = BTreeMap::new();
+    for events in histories.registry()? {
+        if let Some(event) = events.first() && let StoredOperation::Put(stored) = &event.operation {
+            let defined = cells::decode_definition(stored)?;
+            named.insert(event.iid, defined.def.table.clone());
+            definitions.insert(defined.def.table.clone(), defined);
+        }
+    }
+    let Some(batch) = write.tables().get(&cells::definitions()).and_then(|registry| registry.batch()) else { return Ok(definitions) };
+    for row in 0..batch.len() {
+        let event = batch.view().read_event(row)?;
+        match &event.operation {
+            StoredOperation::Put(stored) => {
+                let defined = cells::decode_definition(stored)?;
+                named.insert(event.iid, defined.def.table.clone());
+                definitions.insert(defined.def.table.clone(), defined);
+            }
+            StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => {
+                if let Some(table) = named.remove(&event.iid) { definitions.remove(&table); }
+            }
+        }
+    }
+    Ok(definitions)
+}
+
+/// The signed entries `write`, committed at position `at`, derives for every index of every typed table it writes,
+/// keyed by section under each table's generation (`generation`). Each table's events apply in their order over the
+/// versions `histories` holds at the write's basis.
+pub fn derive_write(
+    write: &StagedWrite, at: u64, generation: impl Fn(&TableRef) -> u64, histories: &dyn RowHistories,
+    erasures: &LineageErasures,
+) -> Result<IndexDelta> {
+    let typed: Vec<&TableRef> = write.tables().keys().filter(|table| TableName::new(&table.schema, &table.table).is_some()).collect();
+    if typed.is_empty() { return Ok(IndexDelta::new()); }
+    let definitions = definitions(write, histories)?;
+    let time = write.tx_key().system_time.0;
+    let mut delta = IndexDelta::new();
+    for table in typed {
+        let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
+        let Some(defined) = definitions.get(&name) else { continue };
+        let generation = generation(table);
+        let indexes: Vec<(Projection, SectionKey)> = section_keys(&defined.def, generation).map(|(_, projection, key)| (projection, key)).collect();
+        if indexes.is_empty() { continue; }
+        for (_, key) in &indexes { delta.entry(key.clone()).or_default(); }
+        let Some(batch) = write.tables().get(table).and_then(|written| written.batch()) else { continue };
+        let mut rows: BTreeMap<Iid, Vec<Asserted>> = BTreeMap::new();
+        for row in 0..batch.len() {
+            let event = batch.view().read_event(row)?;
+            if !rows.contains_key(&event.iid) {
+                let history = histories.history(table, event.iid)?;
+                rows.insert(event.iid, asserted(defined, table, generation, &history, erasures)?);
+            }
+            let held = rows.get_mut(&event.iid).unwrap_or_else(|| unreachable!("inserted above"));
+            let mut ended = Vec::new();
+            match &event.operation {
+                StoredOperation::Erase => ended.append(held),
+                StoredOperation::Put(_) | StoredOperation::Delete | StoredOperation::Redacted => {
+                    let valid = span(&event.valid_time);
+                    for mut version in std::mem::take(held) {
+                        version.remaining = outside(&version.remaining, valid);
+                        if version.remaining.is_empty() { ended.push(version) } else { held.push(version) }
+                    }
+                }
+            }
+            let put = match &event.operation {
+                StoredOperation::Put(stored) => Some(image(defined, &event, stored)?),
+                _ => None,
+            };
+            for (projection, key) in &indexes {
+                let entries = delta.entry(key.clone()).or_default();
+                for version in &ended {
+                    entries.extend(projection.delta((at, time), Some(&version.image), None, &FlatRouting));
+                }
+                if let Some(put) = &put {
+                    entries.extend(projection.delta((at, time), None, Some(put), &FlatRouting));
+                }
+            }
+            if let Some(put) = put {
+                held.push(Asserted { remaining: vec![span(&event.valid_time)], image: put });
+            }
+        }
+    }
+    Ok(delta)
+}
+
+/// Every event `live` holds, in its batches' order.
+pub fn live_events(live: &rtdb_fold_persisted::live::LiveTable) -> Result<Vec<StoredEvent>> {
+    let mut events = Vec::new();
+    for batch in live.batches() {
+        for row in 0..batch.len() {
+            events.push(batch.view().read_event(row)?);
+        }
+    }
+    Ok(events)
+}
+
+/// The typed definitions the definition registry's `events` hold: the newest event of each registry row, where it is a
+/// put.
+pub fn registry_definitions(events: Vec<StoredEvent>) -> Result<BTreeMap<TableName, Defined>> {
+    let mut newest: BTreeMap<Iid, StoredEvent> = BTreeMap::new();
+    for event in events {
+        let order = |event: &StoredEvent| (event.system_from, event.header().ordinal());
+        if newest.get(&event.iid).is_none_or(|held| order(held) < order(&event)) {
+            newest.insert(event.iid, event);
+        }
+    }
+    let mut definitions = BTreeMap::new();
+    for event in newest.into_values() {
+        if let StoredOperation::Put(stored) = &event.operation {
+            let defined = cells::decode_definition(stored)?;
+            definitions.insert(defined.def.table.clone(), defined);
+        }
+    }
+    Ok(definitions)
+}
+
+/// The entries of one segment's rows alone (`events`, each committed at its own position and system time, applied in
+/// commit order), as a filtered fork's birth file holds them: every put asserts its version and every later event of
+/// its row retracts what it leaves with no visible valid time.
+pub fn derive_rows(
+    defined: &Defined, table: &TableRef, generation: u64, mut events: Vec<StoredEvent>,
+) -> Result<BTreeMap<SectionKey, Vec<SignedEntry>>> {
+    events.sort_by_key(|event| (event.system_from, event.header().ordinal()));
+    let indexes: Vec<(Projection, SectionKey)> = section_keys(&defined.def, generation).map(|(_, projection, key)| (projection, key)).collect();
+    let mut delta: BTreeMap<SectionKey, Vec<SignedEntry>> = indexes.iter().map(|(_, key)| (key.clone(), Vec::new())).collect();
+    if indexes.is_empty() { return Ok(delta); }
+    let mut rows: BTreeMap<Iid, Vec<Asserted>> = BTreeMap::new();
+    for event in events {
+        let at = event.position.map_or(0, |position| u64::try_from(position.transaction.0).unwrap_or(0));
+        let time = event.system_from.0;
+        let held = rows.entry(event.iid).or_default();
+        let mut ended = Vec::new();
+        match &event.operation {
+            StoredOperation::Erase => ended.append(held),
+            _ => {
+                let valid = span(&event.valid_time);
+                for mut version in std::mem::take(held) {
+                    version.remaining = outside(&version.remaining, valid);
+                    if version.remaining.is_empty() { ended.push(version) } else { held.push(version) }
+                }
+            }
+        }
+        let put = match &event.operation {
+            StoredOperation::Put(stored) if generation == 0 || cells::written_position(stored).is_some_and(|written| written >= generation) => {
+                Some(image(defined, &event, stored)?)
+            }
+            _ => None,
+        };
+        for (projection, key) in &indexes {
+            let entries = delta.entry(key.clone()).or_default();
+            for version in &ended {
+                entries.extend(projection.delta((at, time), Some(&version.image), None, &FlatRouting));
+            }
+            if let Some(put) = &put {
+                entries.extend(projection.delta((at, time), None, Some(put), &FlatRouting));
+            }
+        }
+        if let Some(put) = put {
+            held.push(Asserted { remaining: vec![span(&event.valid_time)], image: put });
+        }
+    }
+    Ok(delta)
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_fold_core::index::section::{EraseMask, IndexRead, Section};
+    use rtdb_value::{position::TxId, time::EventPosition, timestamp::Timestamp};
+
+    use super::*;
+    use crate::typed::{index::ordered_prefix, model::{ColumnDef, ColumnType, IndexDef, ValidTime, Value}};
+
+    fn parts() -> Defined {
+        Defined::fresh(TableDef {
+            table: TableName::new("app", "parts").unwrap(),
+            columns: vec![ColumnDef { name: "part".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
+            indexes: vec![IndexDef { name: "by_part".to_owned(), kind: IndexKind::Ordered { columns: vec!["part".to_owned()] } }],
+            valid_time: false,
+            expires: false,
+        })
+    }
+
+    fn row(id: &[u8], part: &[u8]) -> Row {
+        Row {
+            id: id.to_vec(), place: b"home".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+            columns: [("part".to_owned(), Value::Binary(part.to_vec()))].into(),
+        }
+    }
+
+    fn event(iid: u8, at: i64, operation: StoredOperation) -> StoredEvent {
+        StoredEvent {
+            position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }), origin: None, entity_key: None,
+            iid: Iid([iid; 16]), system_from: Timestamp(at * 10), commit_position: 0, valid_time: Interval::ALL, operation,
+            recency: None,
+        }
+    }
+
+    fn put(iid: u8, at: i64, version: &Row) -> StoredEvent {
+        let mut stored = cells::cells(version).unwrap();
+        stored.insert(ID.to_owned(), Stored::Binary(version.key()));
+        event(iid, at, StoredOperation::Put(stored))
+    }
+
+    fn hits(sections: &[Section], cut: u64, part: &[u8]) -> Vec<Vec<u8>> {
+        let mask = EraseMask::default();
+        let range = ordered_prefix(b"home", &[Value::Binary(part.to_vec())]).unwrap();
+        IndexRead { sections, cut, mask: &mask }.scan(&range).into_iter()
+            .map(|entry| entry_row(&entry.key, 1).unwrap()).collect()
+    }
+
+    #[test]
+    fn a_row_s_versions_assert_their_entries_and_each_retracts_the_one_it_ends() {
+        let defined = parts();
+        let table = defined.def.table.table_ref();
+        let (first, second) = (row(b"r", b"a"), row(b"r", b"b"));
+        let events = vec![put(1, 2, &second), put(1, 1, &first), put(2, 3, &row(b"s", b"a")), event(2, 4, StoredOperation::Delete)];
+        let derived = derive_rows(&defined, &table, 0, events).unwrap();
+        let (key, entries) = derived.into_iter().next().unwrap();
+        assert_eq!(key, section_key(&defined.def, "by_part", 0).unwrap());
+        let sections = [Section::new(entries)];
+        assert_eq!(hits(&sections, 1, b"a"), [first.key()]);
+        assert!(hits(&sections, 2, b"a").is_empty(), "the second version retracts the first's entry");
+        assert_eq!(hits(&sections, 2, b"b"), [second.key()]);
+        assert_eq!(hits(&sections, 3, b"a"), [row(b"s", b"a").key()]);
+        assert!(hits(&sections, 4, b"a").is_empty(), "a delete retracts the entry of the version it ends");
+    }
+
+    #[test]
+    fn the_projection_of_an_ordered_index_is_maintained_and_no_other_kind_is() {
+        let mut defined = parts();
+        defined.def.indexes.push(IndexDef { name: "by_text".to_owned(), kind: IndexKind::Text { column: "part".to_owned() } });
+        assert_eq!(section_keys(&defined.def, 7).map(|(name, ..)| name).collect::<Vec<_>>(), ["by_part"]);
+        assert!(section_key(&defined.def, "by_text", 7).is_none());
+        assert_eq!(section_key(&defined.def, "by_part", 7).unwrap().generation, 7);
+    }
+
+    #[test]
+    fn the_registry_s_newest_put_of_each_row_is_its_definition() {
+        let defined = parts();
+        let stored = cells::encode_definition(&defined).unwrap();
+        let mut registry_row = rtdb_value::ordered::StructFields::new();
+        registry_row.insert(cells::DEFINITION_CELL.to_owned(), stored);
+        let events = vec![event(9, 1, StoredOperation::Put(registry_row)), event(8, 1, StoredOperation::Delete)];
+        let definitions = registry_definitions(events).unwrap();
+        assert_eq!(definitions.get(&defined.def.table), Some(&defined));
+        assert_eq!(definitions.len(), 1);
+    }
+}

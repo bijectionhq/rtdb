@@ -77,6 +77,18 @@ rule ReadAtCut {
             if e.plus then e.rows else 0 - e.rows)
 }
 
+rule CarrySectionsThroughFlushAndMerge {
+    -- Stage 3+4: a flush writes each frozen head section beside the file it publishes for the table, sealed and retired
+    -- with it; a filtered fork's birth file carries the sections derived from its rows alone; a merge carries its
+    -- inputs' sections, merged and netted at or below its horizon, beside its outputs.
+    -- The head sections and the live files' sections together hold every entry, so a visible file whose rows were
+    -- written under the index's generation and has no section of it refuses rtdb.index/section-missing.
+    when: SectionsPublished(state, carried)
+
+    ensures:
+        carried = state.entries
+}
+
 rule EraseLogically {
     -- I8: an erase removes the erased versions from every index structure at the erase cut, statistics and summaries
     -- included, by masking both their assertions and their retractions.

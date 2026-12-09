@@ -11,6 +11,7 @@ pub mod errors;
 pub mod exact_mirror;
 pub mod head;
 pub mod history;
+pub mod index;
 pub mod io;
 pub mod ledger;
 pub mod live;

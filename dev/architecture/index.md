@@ -32,8 +32,21 @@ The four kinds differ only in key, payload, group bound and residual check.
 Derived entries are never logged.
 The writer derives them at apply from the row it writes and the before-image it already holds; followers, recovery and shard moves re-derive the head section from the log tail, so they stay a pure function of logged state.
 
+## Physical maintenance (`rtdb-fold-persisted::index`)
+
+- `SectionKey { table, identity, generation }` names one index's sections: the table, the projection identity and the table generation the entries were derived under, so a table dropped and defined anew starts with no entry.
+- A staged write carries the signed entries it derives (`StagedWrite::with_index`), a key for every index of every typed table it writes.
+  The typed store derives them in `rtdb-tx::typed::derive` from the versions the write starts from, read from each written row's history at the write's basis (`RowHistories`): the leader reads them in its decision's read set (a history it did not read is a miss, prefetched before it decides again), and a follower or replay prefetches them at its head before the synchronous apply (`TransactState::index_reads`, `Committed::make_resident`).
+- Applying a write adds its entries to the active live segment's `HeadSection`; freezing a segment freezes its head sections with its rows, and erase masking applies to both.
+- A flush writes each frozen head section beside the file it publishes for the table (`publication.File.sections`, `PAGE_FORMAT` 26), sealed, referenced and retired with the file.
+  A filtered fork's birth file carries the sections derived from its rows alone (`derive_rows`).
+  A merge carries its inputs' sections into its outputs, merged with `Section::merge` and netted at or below the job's horizon, on the last output, with an empty section of each index on the others.
+- `sections_at(snapshot, storage, key, range, cut)` is the one read path: every live segment's head section and the section beside every live file of the table, under the lineage's erase ledgers.
+  A file whose rows all predate the key's generation holds none of its entries and is passed over; any other with no section refuses `rtdb.index/section-missing`, one whose bytes do not match the descriptor's digest `rtdb.index/corrupt-section`.
+  The typed adapter read (`OrderedRanges::index_entries`) reads ordered-index entries through it; the SHARD-v2 `SectionSource` seam is to delegate to it (`status/ix-model.md`, shard needs).
+
 ## Status
 
-The model is landed in `rtdb-fold-core::index`.
-The head section at apply, segment sections, compaction netting, staged defines, erasure rewrites and the cutover of the typed ordered indexes and the SQL side-index plug-ins onto this model follow the stages in the lane plan (`status/ix-model.md`).
-Until each lands, the typed store keeps its logged `table$ix$name` tables and the SQL side indexes keep their per-owner records; neither is a second model once its stage lands.
+The model and the typed store's ordered indexes are cut over: the logged `table$ix$name` tables, `IndexWrite`, and the `SEEKABLE` marker are gone, and an evolving definition that adds or changes an ordered index is refused until a staged generation backfills it.
+Compaction re-derivation of a missing section, staged defines, erasure rewrites of sections with their `PurgeReceipt` surfaces, and the cutover of the SQL side-index plug-ins follow stages 5 to 8 of the lane plan (`status/ix-model.md`).
+Until those land, the SQL side indexes keep their per-owner records, and an erased version's entries stay in section objects, masked at every read, until the page patch rewrites them.

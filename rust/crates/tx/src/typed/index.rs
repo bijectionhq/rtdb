@@ -21,21 +21,18 @@
 //! A predicate naming no place and no family selects every place ([`Predicate::every_place`]): its rows are the table's
 //! whole key range, and its changes the whole `changes` index, each one seek rather than one per place.
 //!
-//! Each declared ordered index ([`IndexKind::Ordered`]) is one more ordinary table beside the typed table
-//! ([`ordered_of`]), declared with the table and dropped with it or with the index.
-//! Its entries are keyed by the row's place, its indexed values, its id and a digest of the version's units
-//! ([`ordered_key`]), so every seek of it stays inside the places it names.
-//! A put writes the entry of the version it puts, and an erase by unit erases the entries of the versions it erases:
-//! every version sharing such an entry's key carries the same units, so it is erased too.
-//! A delete and a later put leave earlier entries in place, so an entry names a row that may no longer hold its values,
-//! and a read through the index reads the named rows and applies its whole filter.
-//! An index declared with its table holds an entry for every version ever put and is marked seekable ([`SEEKABLE`]);
-//! one an evolving definition adds misses the rows put before it and is never sought.
+//! Each declared ordered index ([`IndexKind::Ordered`]) is a projection of the one index model
+//! (`dev/architecture/index.md`, wave 46 I1): its entries are derived from each row version where the write is staged
+//! ([`super::derive`]), held as signed entries in the head section and written beside each flushed file, never logged.
+//! An entry's key leads with the row's place, then its indexed values, then its id ([`ordered_prefix`],
+//! [`super::derive::entry_row`]), so every seek of it stays inside the places it names. A read at a cut sees exactly the
+//! entries of the versions visible there, every one of them: an index is always seekable, and an evolving definition
+//! that would add one is refused until a staged generation backfills it.
 
 use std::collections::BTreeSet;
 
 use rtdb_format::index_key::{
-    KeyRange, ordered_field, ordered_instant, ordered_place, skip_ordered_field, split_ordered_place, successor,
+    KeyRange, ordered_field, ordered_instant, ordered_place, split_ordered_place, successor,
 };
 use rtdb_format::place::{family_of, row_key, split_key};
 use rtdb_value::id::TableRef;
@@ -296,57 +293,12 @@ pub fn expiry_range(filter: &Filter) -> Option<(Option<i64>, i64)> {
     to.map(|to| (from, to))
 }
 
-/// The ordinary table holding the entries of the declared ordered index `index` of `table`. A declared name never holds
-/// `$`, so neither a typed table nor one of its fixed indexes ([`Index::of`]) collides with it.
-pub fn ordered_of(table: &TableName, index: &str) -> TableRef { TableRef::new(&table.schema, &format!("{}$ix${index}", table.name)) }
-
 /// The declared ordered indexes of `def`, by name and columns.
 pub fn ordered_indexes(def: &TableDef) -> impl Iterator<Item = (&str, &[String])> {
     def.indexes.iter().filter_map(|index| match &index.kind {
         IndexKind::Ordered { columns } => Some((index.name.as_str(), columns.as_slice())),
         _ => None,
     })
-}
-
-/// The key of the entry marking an ordered index seekable: written when its table is defined anew, so it holds an entry
-/// for every version put since. No entry has this key, as no ordered place begins with two zero bytes.
-pub const SEEKABLE: &[u8] = &[0, 0];
-
-/// The entry key range holding [`SEEKABLE`] alone.
-pub fn seekable_entry() -> KeyRange { (SEEKABLE.to_vec(), successor(SEEKABLE)) }
-
-/// The length of the units digest ending an ordered index entry's key.
-const UNITS_DIGEST: usize = 32;
-
-/// The digest of a version's units an entry key ends with, so that versions of one row with the same values but other
-/// units hold distinct entries, and erasing a unit's versions erases no entry another version needs.
-fn units_digest(units: &BTreeSet<Vec<u8>>) -> [u8; UNITS_DIGEST] {
-    use sha2::Digest as _;
-    let mut digest = sha2::Sha256::new_with_prefix(b"rtdb.typed.v1/ordered-entry-units\0");
-    for unit in units {
-        digest.update((unit.len() as u64).to_be_bytes());
-        digest.update(unit);
-    }
-    digest.finalize().into()
-}
-
-/// The entry key of the version of the row `id` at `place` holding `values` in an ordered index's columns and carrying
-/// `units`: the ordered place, each value's ordered form, the id, then the units' digest. `None` where a value is of a
-/// type no ordered index holds.
-pub fn ordered_key(place: &[u8], values: &[Value], id: &[u8], units: &BTreeSet<Vec<u8>>) -> Option<Vec<u8>> {
-    let mut key = ordered_place(place);
-    for value in values {
-        if !ordered_field(&value.field(), &mut key) { return None; }
-    }
-    key.extend_from_slice(id);
-    key.extend_from_slice(&units_digest(units));
-    Some(key)
-}
-
-/// The entry key the version `row` has in the ordered index over `columns`; an absent column holds `Null`.
-pub fn ordered_entry(columns: &[String], row: &Row) -> Option<Vec<u8>> {
-    let values: Vec<Value> = columns.iter().map(|column| row.columns.get(column).cloned().unwrap_or(Value::Null)).collect();
-    ordered_key(&row.place, &values, &row.id, &row.units)
 }
 
 /// The entries at `place` whose leading indexed values are `prefix`.
@@ -357,16 +309,6 @@ pub fn ordered_prefix(place: &[u8], prefix: &[Value]) -> Option<KeyRange> {
     }
     let hi = successor(&lo);
     Some((lo, hi))
-}
-
-/// The storage key of the row the entry at `key` of an ordered index over `arity` columns names.
-pub fn ordered_row(key: &[u8], arity: usize) -> Option<Vec<u8>> {
-    let (place, mut rest) = split_ordered_place(key)?;
-    for _ in 0..arity {
-        rest = skip_ordered_field(rest)?;
-    }
-    let id = rest.get(..rest.len().checked_sub(UNITS_DIGEST)?)?;
-    (!id.is_empty()).then(|| row_key(&place, id))
 }
 
 /// The storage keys of exactly the row at `key`: a point read as a key range.
@@ -418,13 +360,13 @@ fn pinned(filter: &Filter, column: &str) -> Option<BTreeSet<Value>> {
     found
 }
 
-/// How a read seeks the rows a query with `filter` may match: through the seekable ordered index whose leading columns
-/// the filter pins most of, by equality or membership in its top-level conjunction, and at every row of each place where
-/// none is pinned. `seekable` says which indexes are marked [`SEEKABLE`] at the read's cut.
-pub fn read_seek(def: &TableDef, seekable: impl Fn(&str) -> bool, filter: Option<&Filter>) -> ReadSeek {
+/// How a read seeks the rows a query with `filter` may match: through the ordered index whose leading columns the filter
+/// pins most of, by equality or membership in its top-level conjunction, and at every row of each place where none is
+/// pinned.
+pub fn read_seek(def: &TableDef, filter: Option<&Filter>) -> ReadSeek {
     let Some(filter) = filter else { return ReadSeek::Places };
     let mut best: Option<(&str, usize, Vec<BTreeSet<Value>>)> = None;
-    for (name, columns) in ordered_indexes(def).filter(|(name, _)| seekable(*name)) {
+    for (name, columns) in ordered_indexes(def) {
         let mut sets = Vec::new();
         let mut product = 1usize;
         for column in columns {
@@ -453,14 +395,14 @@ pub fn read_seek(def: &TableDef, seekable: impl Fn(&str) -> bool, filter: Option
 /// How a read seeks the rows `predicate` may match: through the `units` index where its filter requires a unit
 /// ([`sought_unit`]); every row of the table where it selects every place, since an ordered index's entries lead with
 /// their place; and otherwise as [`read_seek`] chooses.
-pub fn predicate_seek(def: &TableDef, seekable: impl Fn(&str) -> bool, predicate: &Predicate) -> ReadSeek {
+pub fn predicate_seek(def: &TableDef, predicate: &Predicate) -> ReadSeek {
     if let Some(unit) = predicate.filter.as_ref().and_then(sought_unit) {
         return ReadSeek::Units { unit };
     }
     if predicate.every_place() {
         return ReadSeek::Places;
     }
-    read_seek(def, seekable, predicate.filter.as_ref())
+    read_seek(def, predicate.filter.as_ref())
 }
 
 #[cfg(test)]
@@ -577,13 +519,13 @@ mod tests {
         assert_eq!(sought_unit(&Filter::Or(vec![unit(b"u1")])), None, "only the top-level conjunction requires a unit");
         assert_eq!(sought_unit(&Filter::Not(Box::new(unit(b"u1")))), None);
         let def = parts_table();
-        assert_eq!(predicate_seek(&def, |_| true, &every_place(Some(Filter::And(vec![field.clone(), unit(b"u1")])))),
+        assert_eq!(predicate_seek(&def, &every_place(Some(Filter::And(vec![field.clone(), unit(b"u1")])))),
             ReadSeek::Units { unit: b"u1".to_vec() }, "the unit index serves an every-place read before any ordered index");
-        assert_eq!(predicate_seek(&def, |_| true, &every_place(Some(field.clone()))), ReadSeek::Places,
+        assert_eq!(predicate_seek(&def, &every_place(Some(field.clone()))), ReadSeek::Places,
             "an ordered index seeks place by place, so an every-place read reads the table whole");
         let mut named = every_place(Some(field));
         named.places.insert(b"home".to_vec());
-        assert!(matches!(predicate_seek(&def, |_| true, &named), ReadSeek::Ordered { .. }));
+        assert!(matches!(predicate_seek(&def, &named), ReadSeek::Ordered { .. }));
     }
 
     fn parts_table() -> TableDef {
@@ -601,45 +543,6 @@ mod tests {
         }
     }
 
-    fn parts_row(place: &[u8], id: &[u8], part: &[u8], rank: Option<i64>) -> Row {
-        let mut columns = std::collections::BTreeMap::from([("part".to_owned(), Value::Binary(part.to_vec()))]);
-        if let Some(rank) = rank { columns.insert("rank".to_owned(), Value::Int64(rank)); }
-        Row { id: id.to_vec(), place: place.to_vec(), units: BTreeSet::new(), valid: super::super::model::ValidTime::ALWAYS, expires: None, columns }
-    }
-
-    #[test]
-    fn an_ordered_entry_names_its_row_and_a_prefix_seek_holds_exactly_the_rows_with_those_values_at_that_place() {
-        let columns = ["part".to_owned()];
-        for (place, part, id) in [(b"home".as_slice(), b"u1".as_slice(), b"r".as_slice()), (b"t\0a", b"\0\xff", b"\0"), (b"\xff", b"", b"x\0y")] {
-            let entry = ordered_entry(&columns, &parts_row(place, id, part, None)).unwrap();
-            assert_eq!(ordered_row(&entry, 1), Some(row_key(place, id)));
-            let range = ordered_prefix(place, &[Value::Binary(part.to_vec())]).unwrap();
-            assert!(within(&range, &entry));
-            assert!(within(&place_entries(place), &entry), "an entry stays inside its place");
-        }
-        let range = ordered_prefix(b"home", &[Value::Binary(b"u1".to_vec())]).unwrap();
-        let entry = |place: &[u8], part: &[u8]| ordered_entry(&columns, &parts_row(place, b"r", part, None)).unwrap();
-        assert!(!within(&range, &entry(b"home", b"u12")), "a longer value sharing the bytes is another value");
-        assert!(!within(&range, &entry(b"home", b"u")));
-        assert!(!within(&range, &entry(b"homes", b"u1")), "another place is never sought");
-        assert!(!within(&range, &entry(b"home\0a", b"u1")), "a family member is its own place");
-        assert!(!within(&seekable_entry(), &entry(b"", b"u1")) && !within(&seekable_entry(), &entry(b"\0", b"u1")),
-            "no entry is the seekable marker");
-    }
-
-    #[test]
-    fn versions_with_the_same_values_and_other_units_hold_distinct_entries_of_the_same_row() {
-        let columns = ["part".to_owned()];
-        let plain = parts_row(b"home", b"r", b"u1", None);
-        let mut carrying = plain.clone();
-        carrying.units.insert(b"subject".to_vec());
-        let (left, right) = (ordered_entry(&columns, &plain).unwrap(), ordered_entry(&columns, &carrying).unwrap());
-        assert_ne!(left, right);
-        assert_eq!(ordered_row(&left, 1), ordered_row(&right, 1));
-        let range = ordered_prefix(b"home", &[Value::Binary(b"u1".to_vec())]).unwrap();
-        assert!(within(&range, &left) && within(&range, &right));
-    }
-
     #[test]
     fn ordered_values_order_as_values_do_and_a_composite_entry_splits_back_to_its_row() {
         let encode = |value: &Value| { let mut out = Vec::new(); assert!(ordered_field(&value.field(), &mut out)); out };
@@ -654,40 +557,34 @@ mod tests {
             assert!(encode(&pair[0]) < encode(&pair[1]), "{:?} orders before {:?}", pair[0], pair[1]);
         }
         assert!(!ordered_field(&Value::List(Vec::new()).field(), &mut Vec::new()));
-        let columns = ["part".to_owned(), "rank".to_owned()];
-        let entry = ordered_entry(&columns, &parts_row(b"p", b"id", b"u\0", None)).unwrap();
-        assert_eq!(ordered_row(&entry, 2), Some(row_key(b"p", b"id")), "an absent column holds null");
-        assert!(within(&ordered_prefix(b"p", &[Value::Binary(b"u\0".to_vec())]).unwrap(), &entry));
-        assert!(!within(&ordered_prefix(b"p", &[Value::Binary(b"u\0".to_vec()), Value::Int64(1)]).unwrap(), &entry));
+        let range = ordered_prefix(b"p", &[Value::Binary(b"u\0".to_vec())]).unwrap();
+        assert!(within(&place_entries(b"p"), &range.0), "a prefix stays inside its place");
+        assert!(!within(&range, &ordered_prefix(b"p", &[Value::Binary(b"u".to_vec())]).unwrap().0), "a shorter value is another value");
     }
 
     #[test]
-    fn a_read_seeks_the_seekable_index_its_filter_pins_most_leading_columns_of() {
+    fn a_read_seeks_the_index_its_filter_pins_most_leading_columns_of() {
         let def = parts_table();
         let part = |value: &[u8]| Value::Binary(value.to_vec());
         let field = |name: &str| Column::Field(name.to_owned());
         let parts = Filter::In { column: field("part"), values: vec![part(b"a"), part(b"b"), Value::Null, part(b"a")] };
-        assert_eq!(read_seek(&def, |_| true, Some(&parts)), ReadSeek::Ordered {
+        assert_eq!(read_seek(&def, Some(&parts)), ReadSeek::Ordered {
             index: "by_part".to_owned(), arity: 1, prefixes: vec![vec![part(b"a")], vec![part(b"b")]],
         });
         let ranked = Filter::And(vec![parts.clone(), Filter::Compare { column: field("rank"), op: Compare::Eq, value: Value::Int64(3) }]);
-        assert_eq!(read_seek(&def, |_| true, Some(&ranked)), ReadSeek::Ordered {
+        assert_eq!(read_seek(&def, Some(&ranked)), ReadSeek::Ordered {
             index: "by_part_rank".to_owned(), arity: 2,
             prefixes: vec![vec![part(b"a"), Value::Int64(3)], vec![part(b"b"), Value::Int64(3)]],
         });
-        assert_eq!(read_seek(&def, |name| name == "by_part", Some(&ranked)), ReadSeek::Ordered {
-            index: "by_part".to_owned(), arity: 1, prefixes: vec![vec![part(b"a")], vec![part(b"b")]],
-        }, "an index not marked seekable is never sought");
-        assert_eq!(read_seek(&def, |_| false, Some(&parts)), ReadSeek::Places);
-        assert_eq!(read_seek(&def, |_| true, None), ReadSeek::Places);
+        assert_eq!(read_seek(&def, None), ReadSeek::Places);
         let rank_only = Filter::Compare { column: field("rank"), op: Compare::Eq, value: Value::Int64(3) };
-        assert_eq!(read_seek(&def, |_| true, Some(&rank_only)), ReadSeek::Places, "only a leading column narrows");
+        assert_eq!(read_seek(&def, Some(&rank_only)), ReadSeek::Places, "only a leading column narrows");
         let either = Filter::Or(vec![parts.clone()]);
-        assert_eq!(read_seek(&def, |_| true, Some(&either)), ReadSeek::Places, "only the top-level conjunction pins");
+        assert_eq!(read_seek(&def, Some(&either)), ReadSeek::Places, "only the top-level conjunction pins");
         let range = Filter::Compare { column: field("part"), op: Compare::Ge, value: part(b"a") };
-        assert_eq!(read_seek(&def, |_| true, Some(&range)), ReadSeek::Places);
+        assert_eq!(read_seek(&def, Some(&range)), ReadSeek::Places);
         let none = Filter::And(vec![parts, Filter::Compare { column: field("part"), op: Compare::Eq, value: part(b"c") }]);
-        assert_eq!(read_seek(&def, |_| true, Some(&none)), ReadSeek::Ordered { index: "by_part".to_owned(), arity: 1, prefixes: Vec::new() },
+        assert_eq!(read_seek(&def, Some(&none)), ReadSeek::Ordered { index: "by_part".to_owned(), arity: 1, prefixes: Vec::new() },
             "pins that exclude each other match no row and seek nothing");
     }
 
@@ -700,7 +597,7 @@ mod tests {
             Filter::In { column: Column::Field("part".to_owned()), values: many },
             Filter::In { column: Column::Field("rank".to_owned()), values: ranks },
         ]);
-        let ReadSeek::Ordered { index, prefixes, .. } = read_seek(&def, |_| true, Some(&filter)) else { panic!("an ordered seek") };
+        let ReadSeek::Ordered { index, prefixes, .. } = read_seek(&def, Some(&filter)) else { panic!("an ordered seek") };
         assert_eq!((index.as_str(), prefixes.len()), ("by_part", 40));
     }
 }

@@ -228,7 +228,7 @@ fn an_expired_interval_reads_as_absent_while_the_put_interval_is_visible() {
 #[test]
 fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_unbroken() {
     use crate::adapter_request::{EraseUnits, Hold, Mutation as AdapterMutation, Submit};
-    use crate::typed::{index::{self, Index}, model::{TableName, held_table}};
+    use crate::typed::{index::Index, model::{TableName, held_table}};
     let notes = TableName { schema: "public".into(), name: "notes".into() };
     let held = held_table();
     let typed = |ops: Vec<AdapterMutation>| GuardedWrite::adapter([4; 32], Submit {
@@ -246,7 +246,7 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
     };
     let copies = || vec![
         erased.clone(), put(Index::Changes.of(&notes)), put(held.table.table_ref()), put(Index::Units.of(&held.table)),
-        put(Index::Changes.of(&held.table)), put(index::ordered_of(&held.table, "by_hold")),
+        put(Index::Changes.of(&held.table)),
     ];
     let beyond = crate::log_entry::effects_commit_beyond_erasure;
     assert!(!beyond(Some(&typed(vec![erase(false)])), &[erased.clone(), put(Index::Changes.of(&notes))]),
@@ -399,6 +399,32 @@ fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_own
     assert!(marked.receipt_elsewhere());
     let TransactionRecord::Tx(decoded) = TransactionRecord::decode(&TransactionRecord::Tx(marked).encode()?)?;
     assert!(!decoded.receipt_elsewhere());
+    Ok(())
+}
+
+#[test]
+fn a_record_writing_a_typed_table_reads_the_registry_and_each_written_row_s_history_and_any_other_reads_nothing() -> Result<()> {
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let head = HeadState::empty(
+        rtdb_budget::kernel::DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    let state = TransactState::new(head.clone(), Arc::clone(&budget));
+    let tx = |effects: Vec<Effect>| TransactionRecord::Tx(ResolvedTransact {
+        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects, receipt_namespace: None, admitted_at: Timestamp(30),
+        commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false, appended: None,
+    });
+    let typed = TableRef::new("app", "parts");
+    let id = EntityId::Binary(b"row".to_vec());
+    let keys = state.index_reads(&tx(vec![Effect::Delete { table: typed.clone(), id: id.clone(), valid: Interval::ALL }]));
+    let iid = head.snapshot().row_iid(&typed, &id, None)?;
+    assert_eq!(keys, BTreeSet::from([ReadKey::Point { table: typed.clone(), iid }, super::db_writer::whole_table(&crate::typed::cells::definitions())]));
+    let erased = Effect::EraseVersions { table: typed, id, iid, versions: Vec::new() };
+    assert!(state.index_reads(&tx(vec![erased])).is_empty(), "an erase by unit stages no event");
+    let plain = Effect::Erase { table: TableRef::new("public", "docs"), id: EntityId::String("a".into()) };
+    assert!(state.index_reads(&tx(vec![plain])).is_empty(), "a table that is not typed derives no entry");
     Ok(())
 }
 

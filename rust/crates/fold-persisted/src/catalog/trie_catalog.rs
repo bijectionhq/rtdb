@@ -38,13 +38,48 @@ pub struct CatalogTrie {
     pub iids: Option<IidPrefixRange>,
 }
 
+/// The index sections a published file carries beside its rows (wave 46 I1): the position of the last row it holds,
+/// and the section of each index of its table, by projection identity and table generation.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TrieSections {
+    pub last_written: Option<u64>,
+    pub sections: Vec<(([u8; 32], u64), PublishedObject)>,
+}
+
+impl TrieSections {
+    /// The section of `key`'s index and generation.
+    pub fn section(&self, key: &crate::index::SectionKey) -> Option<&PublishedObject> {
+        self.sections.iter().find(|((identity, generation), _)| *identity == key.identity && *generation == key.generation)
+            .map(|(_, object)| object)
+    }
+
+    fn of(descriptor: &catalog_pb::publication::File) -> Result<Self> {
+        let sections = descriptor.sections.iter().map(|section| {
+            let identity = section.identity.as_deref().and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+                .ok_or_else(|| invalid("A published index section has no projection identity"))?;
+            let generation = section.generation.ok_or_else(|| invalid("A published index section has no generation"))?;
+            Ok(((identity, generation), PublishedObject::of(&section.object, "index section")?))
+        }).collect::<Result<Vec<_>>>()?;
+        let last_written = descriptor.summary.as_ref().and_then(|summary| summary.positions.as_ref()).and_then(|positions| positions.last);
+        Ok(Self { last_written, sections })
+    }
+}
+
+/// The sections of a file that carries none: one of the block-numbered catalog, whose rows predate every index.
+static NO_SECTIONS: TrieSections = TrieSections { last_written: None, sections: Vec::new() };
+
 /// Where a trie's data, metadata and derived files are stored.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TrieObjects {
     /// Under the table's slug, named by the trie key: the tries of the block-numbered catalog.
     Keyed,
     /// Under the object names of the descriptor the trie was published with; each derived file is identified by its name.
-    Published { data: PublishedObject, metadata: PublishedObject, derived: Vec<(trie_pb::ArtefactRecord, PublishedObject)> },
+    Published {
+        data: PublishedObject,
+        metadata: PublishedObject,
+        derived: Vec<(trie_pb::ArtefactRecord, PublishedObject)>,
+        sections: TrieSections,
+    },
 }
 
 /// One object a published trie's descriptor names: its name, the key a reader reads it under, and what the descriptor
@@ -114,6 +149,7 @@ impl CatalogTrie {
         }).collect::<Result<Vec<_>>>()?;
         let objects = TrieObjects::Published {
             data: PublishedObject::of(&descriptor.data, "data")?, metadata: PublishedObject::of(&descriptor.metadata, "metadata")?, derived,
+            sections: TrieSections::of(descriptor)?,
         };
         let iids = descriptor.summary.as_ref().map(catalog_pb::publication::Summary::iid_prefixes).transpose()?.flatten();
         Ok(Self { key, data_file_size, metadata: descriptor.summary.as_ref().and_then(|summary| summary.metadata.clone()),
@@ -125,6 +161,14 @@ impl CatalogTrie {
     pub fn with_first(mut self, first: Version) -> Self {
         self.first = Some(first);
         self
+    }
+
+    /// The index sections this file carries.
+    pub fn index_sections(&self) -> &TrieSections {
+        match &self.objects {
+            TrieObjects::Published { sections, .. } => sections,
+            TrieObjects::Keyed => &NO_SECTIONS,
+        }
     }
 
     /// This trie read under a fork's cap.
