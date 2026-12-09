@@ -26,7 +26,7 @@ use aws_sigv4::{
     sign::v4,
 };
 use aws_smithy_runtime_api::client::identity::Identity;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Code, Result};
 use rustls::pki_types::CertificateDer;
 
 use rtdb_effects::WallClock;
@@ -34,12 +34,13 @@ use rtdb_identity::{Certificate, Certified, IdentityPort, NodeKey, NodeSubject, 
     issuance::CertificateAuthority};
 
 pub mod issuance;
+pub mod errors;
 use issuance::{Request, Response};
 
 const TEMPLATE: &str = "arn:aws:acm-pca:::template/BlankEndEntityCertificate_APIPassthrough/V1";
 
-fn unavailable(code: &'static str, error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, code, error.to_string())
+fn unavailable(code: Code, error: impl std::fmt::Display) -> Anomaly {
+    Anomaly::from_code(code, error.to_string())
 }
 
 /// One cell's AWS Private CA, called by the issuance function.
@@ -64,13 +65,13 @@ impl CertificateAuthority for PrivateCa {
     async fn issue(&self, csr: &[u8], subject: &NodeSubject, not_after: SystemTime) -> Result<Certificate> {
         let seconds = not_after
             .duration_since(UNIX_EPOCH)
-            .map_err(|_| unavailable("rtdb.identity/private-ca", "validity precedes 1970"))?
+            .map_err(|_| unavailable(crate::errors::PRIVATE_CA, "validity precedes 1970"))?
             .as_secs();
         let validity = Validity::builder()
             .r#type(ValidityPeriodType::Absolute)
             .value(seconds as i64)
             .build()
-            .map_err(|error| unavailable("rtdb.identity/private-ca", error))?;
+            .map_err(|error| unavailable(crate::errors::PRIVATE_CA, error))?;
         let mut extensions = Extensions::builder()
             .extended_key_usage(
                 ExtendedKeyUsage::builder()
@@ -103,10 +104,10 @@ impl CertificateAuthority for PrivateCa {
             .api_passthrough(passthrough)
             .send()
             .await
-            .map_err(|error| unavailable("rtdb.identity/private-ca", error))?;
+            .map_err(|error| unavailable(crate::errors::PRIVATE_CA, error))?;
         let certificate_arn = issued
             .certificate_arn()
-            .ok_or_else(|| unavailable("rtdb.identity/private-ca", "no certificate ARN"))?
+            .ok_or_else(|| unavailable(crate::errors::PRIVATE_CA, "no certificate ARN"))?
             .to_owned();
         for _ in 0..20 {
             match self
@@ -123,11 +124,11 @@ impl CertificateAuthority for PrivateCa {
                 Err(error) if error.code() == Some("RequestInProgressException") => {
                     tokio::time::sleep(Duration::from_millis(250)).await;
                 }
-                Err(error) => return Err(unavailable("rtdb.identity/private-ca", error)),
+                Err(error) => return Err(unavailable(crate::errors::PRIVATE_CA, error)),
             }
         }
         Err(unavailable(
-            "rtdb.identity/private-ca",
+            crate::errors::PRIVATE_CA,
             "the certificate was not issued in time",
         ))
     }
@@ -135,9 +136,9 @@ impl CertificateAuthority for PrivateCa {
 
 fn certificate_from_parts(leaf: Option<&str>, chain: Option<&str>) -> Result<Certificate> {
     let leaf = leaf.filter(|part| !part.trim().is_empty())
-        .ok_or_else(|| unavailable("rtdb.identity/private-ca-missing-leaf", "Missing leaf certificate"))?;
+        .ok_or_else(|| unavailable(crate::errors::PRIVATE_CA_MISSING_LEAF, "Missing leaf certificate"))?;
     let chain = chain.filter(|part| !part.trim().is_empty())
-        .ok_or_else(|| unavailable("rtdb.identity/private-ca-missing-chain", "Missing issuer certificate chain"))?;
+        .ok_or_else(|| unavailable(crate::errors::PRIVATE_CA_MISSING_CHAIN, "Missing issuer certificate chain"))?;
     Certificate::from_pem(format!("{leaf}\n{chain}").as_bytes())
 }
 
@@ -176,21 +177,21 @@ impl FunctionUrlPort {
         let region = config
             .region()
             .map(|region| region.as_ref().to_owned())
-            .ok_or_else(|| unavailable("rtdb.identity/issuance", "no AWS region configured"))?;
+            .ok_or_else(|| unavailable(crate::errors::ISSUANCE, "no AWS region configured"))?;
         let credentials = config
             .credentials_provider()
-            .ok_or_else(|| unavailable("rtdb.identity/issuance", "no AWS credentials configured"))?;
+            .ok_or_else(|| unavailable(crate::errors::ISSUANCE, "no AWS credentials configured"))?;
         Ok(Arc::new(Self::new(url, region, credentials, trust, wall)))
     }
 
     async fn request(&self, key: &NodeKey) -> Result<Certificate> {
         let body = serde_json::to_vec(&Request::new(&key.csr()?))
-            .map_err(|error| unavailable("rtdb.identity/issuance", error))?;
+            .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
         let credentials = self
             .credentials
             .provide_credentials()
             .await
-            .map_err(|error| unavailable("rtdb.identity/issuance", error))?;
+            .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
         let identity: Identity = credentials.into();
         let params: aws_sigv4::http_request::SigningParams<'_> = v4::SigningParams::builder()
             .identity(&identity)
@@ -199,7 +200,7 @@ impl FunctionUrlPort {
             .time(self.wall.now().to_system_time().unwrap_or(UNIX_EPOCH))
             .settings(SigningSettings::default())
             .build()
-            .map_err(|error| unavailable("rtdb.identity/issuance", error))?
+            .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?
             .into();
         let headers = [("content-type", "application/json")];
         let signable = SignableRequest::new(
@@ -208,9 +209,9 @@ impl FunctionUrlPort {
             headers.iter().copied(),
             SignableBody::Bytes(&body),
         )
-        .map_err(|error| unavailable("rtdb.identity/issuance", error))?;
+        .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
         let (instructions, _) = sign(signable, &params)
-            .map_err(|error| unavailable("rtdb.identity/issuance", error))?
+            .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?
             .into_parts();
         let mut request = self.http.post(&self.url).body(body.clone());
         for (name, value) in headers.iter().copied().chain(instructions.headers()) {
@@ -219,24 +220,20 @@ impl FunctionUrlPort {
         let response = request
             .send()
             .await
-            .map_err(|error| unavailable("rtdb.identity/issuance", error))?;
+            .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
         let status = response.status();
         let bytes = response
             .bytes()
             .await
-            .map_err(|error| unavailable("rtdb.identity/issuance", error))?;
+            .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
         if status.as_u16() == 403 {
-            return Err(Anomaly::new(
-                AnomalyCategory::Forbidden,
-                "rtdb.identity/issuance-refused",
-                String::from_utf8_lossy(&bytes).into_owned(),
-            ));
+            return Err(Anomaly::from_code(rtdb_identity::errors::ISSUANCE_REFUSED, String::from_utf8_lossy(&bytes).into_owned()));
         }
         if !status.is_success() {
-            return Err(unavailable("rtdb.identity/issuance", status));
+            return Err(unavailable(crate::errors::ISSUANCE, status));
         }
         serde_json::from_slice::<Response>(&bytes)
-            .map_err(|error| unavailable("rtdb.identity/issuance", error))?
+            .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?
             .certificate()
     }
 }

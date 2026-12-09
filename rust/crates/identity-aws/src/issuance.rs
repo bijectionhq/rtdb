@@ -74,7 +74,7 @@ pub async fn handle(
             .map_err(|_| forbidden("The request body is not an issuance request"))?;
         let certificate = issuance.issue(ca, caller, &decode(&request.csr)?, now).await?;
         serde_json::to_string(&Response::from(&certificate))
-            .map_err(|_| super::unavailable("rtdb.identity/issuance", "Could not encode the issued certificate"))
+            .map_err(|_| super::unavailable(crate::errors::ISSUANCE, "Could not encode the issued certificate"))
     }.await;
     let (status, body) = match outcome {
         Ok(body) => (200, body),
@@ -149,11 +149,7 @@ fn decode(text: &str) -> Result<Vec<u8>> {
 }
 
 fn forbidden(message: &str) -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Forbidden,
-        "rtdb.identity/issuance-refused",
-        message.to_owned(),
-    )
+    Anomaly::from_code(rtdb_identity::errors::ISSUANCE_REFUSED, message.to_owned())
 }
 
 #[cfg(test)]
