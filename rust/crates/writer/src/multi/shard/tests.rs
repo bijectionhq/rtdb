@@ -27,6 +27,7 @@ mod group;
 mod lost_global;
 mod reads;
 mod remote;
+mod remote_topology;
 mod stage2;
 mod stage2b;
 mod topology;

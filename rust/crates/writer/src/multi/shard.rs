@@ -45,6 +45,7 @@ mod park;
 mod pinned;
 mod index_read;
 mod read_pins;
+mod remote_topology;
 mod port;
 mod read;
 mod runtime;
@@ -66,6 +67,7 @@ pub use own_log::{
     merge_own_into_home, own_tail,
 };
 pub use own_db::LogShardDatabases;
+pub use remote_topology::{ReadTail, Seat, adopt_over, complete_registration, fail_over_remote, prepare_own, split_remote};
 pub use home_side::{BatchGranted, CallKey, DropReplies, HomeEndpoint, HomeSide, LocalHome, LossyHome, Owing, RemoteShardPort, Report, Resending, grant_batch_over, is_peer_lost, peer_lost, resending};
 pub use home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use port::{

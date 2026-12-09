@@ -41,7 +41,8 @@
         "rust/crates/writer/src/multi/shard/own_log.rs"
       ],
       "require": {
-        "a receiver adopts once, and only once the giver is complete through the Place": "if\\s+receiver\\.adopted\\(handoff\\.place\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*if\\s*!home\\.complete_through\\(handoff\\.giver,\\s*handoff\\.place\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::multi::shard::errors::GIVER_INCOMPLETE,"
+        "a receiver adopts once, and only once the giver is complete through the Place": "if\\s+receiver\\.adopted\\(handoff\\.place\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*adopt_tail\\(home\\.complete_through\\(handoff\\.giver,\\s*handoff\\.place\\),",
+        "a receiver adopts only a giver complete through the Place, in process or over the wire": "if\\s*!complete\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::multi::shard::errors::GIVER_INCOMPLETE,"
       }
     },
     {

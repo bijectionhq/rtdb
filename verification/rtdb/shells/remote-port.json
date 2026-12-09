@@ -32,6 +32,24 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/multi/shard/remote_topology.rs"
+      ],
+      "require": {
+        "Prepare is appended only while the shard is not already prepared": "if !placement\\.prepared\\(\\)\\.any\\(\\|\\(prepared, own\\)\\| prepared == shard && own\\.database\\(\\) == database\\)",
+        "a database that opens for reading is not created again": "if databases\\.reader\\(database\\)\\.await\\.is_err\\(\\) \\{\\s*databases\\.create\\(database\\)",
+        "a stream already named in the database is a prepare done": "if own\\.database\\(\\) == database \\{\\s*return Ok\\(\\(\\)\\);",
+        "a split asked again answers the Place already appended": "change\\.places == named && change\\.from\\.len\\(\\) == 1 && change\\.from\\.contains\\(&giver\\)",
+        "an adopt over the wire is keyed by the Place": "if receiver\\.adopted\\(handoff\\.place\\) \\{\\s*return Ok\\(None\\);",
+        "a failover is keyed by the failed epoch": "Some\\(epoch\\) if epoch > failed_epoch => return Ok\\(FailedOver",
+        "a failover fences only the epoch it was asked to fail": "Some\\(epoch\\) if epoch == failed_epoch => \\{\\}",
+        "a registration round fails over only the shards that did not register": "for shard in home\\.await_registration\\(detection\\)\\.await\\?"
+      },
+      "forbid": {
+        "remote topology decides on no clock": "Instant::now|SystemTime|tokio::time::timeout|tokio::time::sleep"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard-api/src/client.rs"
       ],
       "require": {

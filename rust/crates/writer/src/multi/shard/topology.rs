@@ -35,7 +35,7 @@ pub const GIVER_INCOMPLETE: &str = "rtdb.shard/giver-incomplete";
 /// The top of the four-byte prefix space, the exclusive end of a range that reaches it.
 const TOP: u64 = 1 << 32;
 
-fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, message.to_owned()) }
+pub(super) fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, message.to_owned()) }
 
 /// Reads one stream's committed frames from a log that holds it: home's log holds home's stream alone, and a shard's own
 /// database holds that shard's (SHARD-v2 §2).
@@ -182,7 +182,7 @@ pub(super) async fn global_records(log: &dyn StreamTail, after: Version, through
 
 /// Whether every prefix of `range` belongs to `shard` by `placement`: inside one of its ranges, or, for home, inside
 /// no other shard's range. `Home` never moves.
-fn owns(placement: &ShardPlacement, shard: ShardId, range: &PlaceRange) -> bool {
+pub(super) fn owns(placement: &ShardPlacement, shard: ShardId, range: &PlaceRange) -> bool {
     let PlacedRange::Prefixes { start, end } = PlacedRange::from(range) else { return false };
     let end = end.map_or(TOP, u64::from);
     if u64::from(start) >= end {

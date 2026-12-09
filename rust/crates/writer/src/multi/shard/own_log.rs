@@ -100,6 +100,8 @@ impl OwnLogPort {
         shard: ShardId, home: Arc<dyn HomeSide>, databases: Arc<dyn ShardDatabases>, database: Uuid, log: Arc<dyn HomeLog>,
     ) -> Result<Self> {
         home.attach(shard, database, Arc::clone(&log)).await?;
+        // SHARD-v2 §7: a port registers the epoch of the home it turns to before it asks for a grant.
+        home.registered(shard).await?;
         Ok(Self::seated(shard, home, databases, database, log))
     }
 
@@ -524,7 +526,16 @@ pub async fn adopt_own(
     if receiver.adopted(handoff.place) {
         return Ok(None);
     }
-    if !home.complete_through(handoff.giver, handoff.place) {
+    adopt_tail(home.complete_through(handoff.giver, handoff.place), home_log, giver_log, handoff, receiver, frontier, unpublished).await
+}
+
+/// [`adopt_own`] once the giver's completeness through the `Place` is known: in process from home's ledger, or, for a
+/// receiver on another machine, from home's answer ([`super::remote_topology::adopt_over`]).
+pub(super) async fn adopt_tail(
+    complete: bool, home_log: &dyn StreamTail, giver_log: &dyn HomeLog, handoff: &super::Handoff, receiver: &mut ShardWriter,
+    frontier: Version, unpublished: u64,
+) -> Result<Option<Bound>> {
+    if !complete {
         return Err(Anomaly::from_code(crate::multi::shard::errors::GIVER_INCOMPLETE,
             "The giver holds a version below the Place it has not written; adopt once it is complete"));
     }

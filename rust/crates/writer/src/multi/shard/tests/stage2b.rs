@@ -19,7 +19,7 @@ fn prefixes(start: u8, end: u8) -> PlaceRange {
 
 /// The parts of a writer of `shard` under `epoch` over an empty head, reaching home through `port`: a receiver's base
 /// before it adopts.
-fn parts_on(database: &Database, shard: ShardId, epoch: u64, port: Arc<dyn ShardPort>) -> ShardWriterParts {
+pub(super) fn parts_on(database: &Database, shard: ShardId, epoch: u64, port: Arc<dyn ShardPort>) -> ShardWriterParts {
     let head = HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), &database.store, PageCache::new(MemoryBudget::new(1 << 20)),
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
     ShardWriterParts {

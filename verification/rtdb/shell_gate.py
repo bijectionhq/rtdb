@@ -2605,6 +2605,37 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_every_remote_topology_step_is_idempotent(self):
+        shell = "remote-port"
+        for law, original, replacement in (
+            ("Prepare is appended only while the shard is not already prepared",
+             "if !placement.prepared().any(|(prepared, own)| prepared == shard && own.database() == database) {",
+             "if true {"),
+            ("a database that opens for reading is not created again",
+             "if databases.reader(database).await.is_err() {\n        databases.create(database).await?;",
+             "{\n        databases.create(database).await?;"),
+            ("a stream already named in the database is a prepare done",
+             "if own.database() == database {\n            return Ok(());\n        }",
+             "if false {\n            return Ok(());\n        }"),
+            ("a split asked again answers the Place already appended",
+             "if change.places == named && change.from.len() == 1 && change.from.contains(&giver) {",
+             "if false {"),
+            ("an adopt over the wire is keyed by the Place",
+             "if receiver.adopted(handoff.place) {\n        return Ok(None);\n    }\n    let complete",
+             "let complete"),
+            ("a failover is keyed by the failed epoch",
+             "Some(epoch) if epoch > failed_epoch => return Ok(FailedOver { shard, epoch, node }),",
+             "Some(epoch) if epoch > failed_epoch => {}"),
+            ("a failover fences only the epoch it was asked to fail",
+             "Some(epoch) if epoch == failed_epoch => {}", "Some(_) => {}"),
+            ("a registration round fails over only the shards that did not register",
+             "for shard in home.await_registration(detection).await? {", "for shard in home.unregistered() {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(
+            shell, "remote topology decides on no clock",
+            "/// The shard's database and the node", ("fn late() { let _ = std::time::Instant::now(); }\n/// The shard's database and the node",))
+
     def test_a_database_of_one_shard_runs_no_shard_endpoint_and_nothing_listens(self):
         shell = "remote-port"
         self.check_rejected_replacements(
@@ -3915,13 +3946,16 @@ class ShellTests(unittest.TestCase):
     def test_a_split_s_handoff_gives_the_receiver_the_giver_s_state(self):
         shell = "split-handoff"
         adopt_guard = ("    if receiver.adopted(handoff.place) {\n        return Ok(None);\n    }\n"
-                       "    if !home.complete_through(handoff.giver, handoff.place) {")
+                       "    adopt_tail(home.complete_through(handoff.giver, handoff.place),")
         for law, original, replacement in (
             ("a shard routes only the work whose anchor the placement map gives it",
              "let owner = placement.owner(request.anchor);\n        if owner.shard != self.shard {",
              "let owner = placement.owner(request.anchor);\n        if false {"),
             ("a receiver adopts once, and only once the giver is complete through the Place",
-             adopt_guard, adopt_guard.replace("if !home.complete_through(handoff.giver, handoff.place) {", "if false {")),
+             adopt_guard, adopt_guard.replace("home.complete_through(handoff.giver, handoff.place)", "true")),
+            ("a receiver adopts only a giver complete through the Place, in process or over the wire",
+             "    if !complete {\n        return Err(Anomaly::from_code(crate::multi::shard::errors::GIVER_INCOMPLETE,",
+             "    if false {\n        return Err(Anomaly::from_code(crate::multi::shard::errors::GIVER_INCOMPLETE,"),
             ("the receiver takes the giver's frames in (frontier, Place] with home's global records and copies them",
              "global_records(home_log, frontier.max(applied), handoff.place).await?", "Vec::new()"),
             ("a merge takes the tail only once the giver is complete through the Place",
