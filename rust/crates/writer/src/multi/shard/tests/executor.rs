@@ -715,7 +715,7 @@ async fn a_claim_basis_a_restore_undid_is_refused_on_another_shard() {
         }).unwrap().into_untyped(),
         rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot { entries: census }).unwrap().into_untyped(),
     ]).unwrap();
-    let at = database.home.begin_global_sections(restored).unwrap().commit().await.unwrap().through.0;
+    let at = database.home.begin_global_sections(restored).await.unwrap().commit().await.unwrap().through.0;
     // As `restore` does: home's clock and census moments resume above what each shard folded.
     database.home.raise_time(cap);
     for writer in &mut writers {

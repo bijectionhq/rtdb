@@ -21,6 +21,7 @@ use super::*;
 
 mod cross;
 mod executor;
+mod gate;
 mod lost_global;
 mod reads;
 mod stage2;
@@ -199,6 +200,11 @@ fn quarter(first: u8) -> PlaceRange {
     PlaceRange::Prefixes { start: [first, 0, 0, 0], end: first.checked_add(0x40).map(|end| [end, 0, 0, 0]) }
 }
 
+/// The top sixteenth of shard 1's quarter `0x40`, which a `Place` can give away and leave `ONE` with shard 1.
+fn tail_of_one() -> PlaceRange {
+    PlaceRange::Prefixes { start: [0x70, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }
+}
+
 fn delete(key: &[u8], anchor: Place) -> GuardedWrite {
     GuardedWrite {
         // An idempotency key holds 16 to 64 bytes: a fixed prefix keeps the tests' short names distinct and valid.
@@ -367,13 +373,13 @@ async fn a_shard_s_grant_waits_on_an_uncommitted_global_record_and_applies_it_fi
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
 
-    let split = Record::Shard(ShardRecord::Place { places: vec![quarter(0xc0)], shard: ShardId(2), epoch: 1 });
+    let split = Record::Shard(ShardRecord::Place { places: vec![tail_of_one()], shard: ShardId(2), epoch: 1 });
     let pending = database.home.begin_global(split).unwrap();
     let global = pending.version();
     let mut gated_ask = ask(ShardId(1), 1, HOME_EPOCH);
     gated_ask.globals_through = Version(1);
     let mut gated = Box::pin(database.home.grant(gated_ask));
-    assert!(futures::poll!(gated.as_mut()).is_pending(), "V6: no grant to shard 1 passes the uncommitted global record");
+    assert!(futures::poll!(gated.as_mut()).is_pending(), "V6′: no grant to shard 1, the giving shard, passes the uncommitted Place");
 
     // Home speculates past its own global record.
     let own = database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap();
@@ -392,7 +398,7 @@ async fn a_shard_s_grant_waits_on_an_uncommitted_global_record_and_applies_it_fi
     // The writer, opened over its own database now, applies the shipped Place before deciding at a later version.
     let mut one = database.writer(ShardId(1), 1).await;
     one.transact(&[delete(b"a", ONE)]).await.into_iter().for_each(|reply| { reply.unwrap(); });
-    assert_eq!(one.head().meta.shard_placement().owner(Place::At([0xd0, 0, 0, 0])).shard, ShardId(2));
+    assert_eq!(one.head().meta.shard_placement().owner(Place::At([0x75, 0, 0, 0])).shard, ShardId(2));
     assert!(one.head().meta.shard_placement().version() >= global.0, "it applied the Place, and every global record after it");
 }
 

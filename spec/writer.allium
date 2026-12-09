@@ -68,6 +68,8 @@ entity WriterState {
     census_read_fence_micros: Integer
     -- SHARD-v1 intra-database shard placement and global-record gate:
     shard_epochs: Map<ShardId, ShardEpoch>
+    -- SHARD-v2 §5 V6': armed means a visible-class global (definition, custody revocation, Restored, erase, masking) is uncommitted and gates every shard but home.
+    -- A Place or Stream gates only its giving and receiving shards, a shard failover and a retention-only global gate nobody, and gate windows are spaced gate_window_gap rounds apart.
     global_gate_armed: Boolean
     shard_count: Integer
 

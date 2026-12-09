@@ -1748,7 +1748,7 @@ class ShellTests(unittest.TestCase):
             ("a transaction's metadata folds on shards for a definition, a released hold or a source step",
              "matches!(hold.command, ScopedHoldCommand::Release { .. })", "false"),
             ("home's own global ask is outstanding and armed at its version",
-             "                                state.armed.insert(grant.version);\n", ""),
+             "                                state.armed.insert(grant.version, Reach::Visible);\n", ""),
             ("a frame of home's passes its outstanding holes out of the gate before settling its own",
              "self.settle_home(holes.into_iter().filter(|hole| *hole < version))", "self.settle_home(std::iter::empty())"),
             ("a resumed home ships home's frames that ship, in version order",
@@ -2868,7 +2868,8 @@ class ShellTests(unittest.TestCase):
 
     def test_home_s_xact_ledger_the_participant_hold_and_the_installed_end(self):
         shell = "xact-ledger"
-        held = "let held = state.xacts.holds(ask.shard);\n                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    "
+        held = "let held = state.xacts.holds(ask.shard);\n                if !held && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    "
+        held_batch = held.replace("!held && ", "!held && !windowed && ")
         for law, original, replacement in (
             ("opening a transaction holds every participant and owes nothing before the decision",
              "acked.insert(coordinator);\n        acked.retain", "acked.retain"),
@@ -2877,7 +2878,7 @@ class ShellTests(unittest.TestCase):
             ("a participant's copy is due only once nothing is outstanding to its stream and may_end holds, at a fresh version",
              "outstanding.is_some_and(|outstanding| !outstanding.is_empty()) || ", ""),
             ("a participant's copy is due only once nothing is outstanding to its stream and may_end holds, at a fresh version",
-             "(shard != ShardId::HOME && !state.armed.is_empty())", "false"),
+             "state.armed.gates(shard)", "false"),
             ("an Xact names every participant exactly once, and a committed one is admitted only once every participant acknowledged its hold",
              "|| named != open.participants {", "|| false {"),
             ("an Xact names every participant exactly once, and a committed one is admitted only once every participant acknowledged its hold",
@@ -2885,7 +2886,7 @@ class ShellTests(unittest.TestCase):
             ("a refused Xact carries no writes", "if writes.iter().any(|write| !write.payload.is_empty()) {", "if false {"),
             ("the installed end folds the Xacts read back from the coordinator's stream before it voids the rest",
              "state.xacts.landed(coordinator, &frame.record);", "drop(frame);"),
-            ("a held shard is granted no batch", held + "let grants = match", held.replace("state.xacts.holds(ask.shard)", "false") + "let grants = match"),
+            ("a held shard is granted no batch", held_batch + "let grants = match", held_batch.replace("state.xacts.holds(ask.shard)", "false") + "let grants = match"),
             ("a held coordinator is granted no transaction", held + "let grant = match", held.replace("state.xacts.holds(ask.shard)", "false") + "let grant = match"),
             ("a participant's copy may land only once its transaction is decided and every lower open transaction it holds has been copied on it",
              "\n            && !self.open.range(..v).any(|(_, open)| open.participants.contains(&shard) && !open.copied.contains(&shard))", ""),
@@ -2964,11 +2965,11 @@ class ShellTests(unittest.TestCase):
         shell = "placed-row-keys"
         for law, original, replacement in (
             ("home grants a participant no version while it holds an open cross-shard transaction, so a one-shard write at a moved row's old place decides before the move or after its ending",
-             "let held = state.xacts.holds(ask.shard);\n                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grants = match",
-             "let held = false;\n                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grants = match"),
+             "let held = state.xacts.holds(ask.shard);\n                if !held && !windowed && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grants = match",
+             "let held = false;\n                if !held && !windowed && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grants = match"),
             ("home grants a coordinator no slot while it holds an open cross-shard transaction",
-             "let held = state.xacts.holds(ask.shard);\n                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grant = match",
-             "let held = false;\n                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grant = match"),
+             "let held = state.xacts.holds(ask.shard);\n                if !held && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grant = match",
+             "let held = false;\n                if !held && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grant = match"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -3145,18 +3146,81 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_the_v6_prime_gate_narrows_place_and_stream_batches_windows_and_spares_retention(self):
+        shell = "global-gate"
+        for law, original, replacements in (
+            ('a Place gates only the shard it gives to and the owners of the ranges it moves, never home',
+             'Some(Reach::Shards(std::iter::once(*shard).chain(givers).filter(|shard| *shard != ShardId::HOME).collect()))',
+             ('Some(Reach::Visible)', 'Some(Reach::Shards(std::iter::once(*shard).chain(givers).collect()))',)),
+            ('a Stream and a Prepare gate only the shard they name',
+             'Record::Shard(ShardRecord::Stream { shard, .. } | ShardRecord::Prepare { shard, .. }) => Some(Reach::Shards(BTreeSet::from([*shard]))),',
+             ('Record::Shard(ShardRecord::Stream { shard, .. } | ShardRecord::Prepare { shard, .. }) => Some(Reach::Visible),',)),
+            ("a shard's failover, the Place that bumps its epoch over the ranges it holds, gates nobody",
+             'if placement.epoch(*shard).is_some_and(|current| current.checked_add(1) == Some(*epoch)) && held == *places {\n                return None;\n            }',
+             ('if false && held == *places {\n                return None;\n            }', 'if placement.epoch(*shard).is_some_and(|current| current.checked_add(1) == Some(*epoch)) && held == *places {\n                return Some(Reach::Visible);\n            }',)),
+            ('a version lease, a retention-only record and every other shard record gate nobody, and only a visible-class record gates every shard',
+             'Record::Shard(_) => None,\n        _ => rtdb_tx::log_entry::gates_shard_grants(&probe(record, sections)).unwrap_or(true).then_some(Reach::Visible),',
+             ('Record::Shard(_) => Some(Reach::Visible),\n        _ => rtdb_tx::log_entry::gates_shard_grants(&probe(record, sections)).unwrap_or(true).then_some(Reach::Visible),', 'Record::Shard(_) => None,\n        _ => Some(Reach::Visible),',)),
+            ('a global record home begins takes its reach from its class',
+             'let reach = gate.then(|| reach_of(state.meta.shard_placement(), &record, &sections)).flatten();',
+             ('let reach = gate.then_some(Reach::Visible);',)),
+            ("home's global asks wait for a gate window to open",
+             'let windowed = ask.shard == ShardId::HOME && ask.asks.iter().any(|ask| ask.global) && !state.window_may_open();',
+             ('let windowed = false;',)),
+            ('a gate window opens once the gap passed or no other shard holds a grant',
+             'fn window_may_open(&self) -> bool { self.armed.may_open(self.others_busy()) }',
+             ('fn window_may_open(&self) -> bool { true }',)),
+            ('only a grant in flight to a shard other than home is held back by a window',
+             'self.outstanding.iter().any(|(shard, versions)| *shard != ShardId::HOME && !versions.is_empty())',
+             ('self.outstanding.iter().any(|(shard, versions)| !versions.is_empty())',)),
+            ('every sequencer round shortens the gap',
+             'state.armed.tick();',
+             ('',)),
+            ('a retention-only global never waits for a gate window',
+             'if !visible {\n            return Ok(());\n        }',
+             ('if false {\n            return Ok(());\n        }',)),
+            ('a visible-class global begun through sections waits until a window may open',
+             'if self.lock().window_may_open() {\n                return Ok(());\n            }',
+             ('if true {\n                return Ok(());\n            }',)),
+            ("a home batch's asks are granted together, at consecutive versions",
+             'let grants = match self.take(&mut state, seat, gate, &requests, true) {',
+             ('let grants = match self.take(&mut state, seat, gate, &requests[..1], true) {',)),
+            ('home has no gating version',
+             'if shard == ShardId::HOME {\n            return None;\n        }',
+             ('if false {\n            return None;\n        }',)),
+            ('a visible-class record reaches every shard and a scoped one the shards it names',
+             'Reach::Visible => true,\n            Reach::Shards(shards) => shards.contains(&shard),',
+             ('Reach::Visible => true,\n            Reach::Shards(shards) => true,', 'Reach::Visible => false,\n            Reach::Shards(shards) => shards.contains(&shard),',)),
+            ('only the last visible-class global closes a gate window',
+             'if was_open && !self.window_open() {\n            self.closed_at = Some(self.rounds);\n        }',
+             ('if false {\n            self.closed_at = Some(self.rounds);\n        }',)),
+            ('a gate window is open while a visible-class global is uncommitted',
+             'self.versions.values().any(|reach| *reach == Reach::Visible)',
+             ('!self.versions.is_empty()',)),
+            ('the gap is over once gate_window_gap rounds passed since the last window closed',
+             'self.closed_at.map_or(true, |closed| self.rounds.saturating_sub(closed) >= self.gap)',
+             ('self.closed_at.map_or(true, |closed| self.rounds.saturating_sub(closed) >= 0)', 'self.closed_at.map_or(true, |closed| self.rounds.saturating_sub(closed) > self.gap)',)),
+            ('a window joins the open one, or opens after the gap, or when nobody is held',
+             'self.window_open() || !busy || self.gap_elapsed()',
+             ('self.window_open() || !busy', 'self.window_open() || !busy || true',)),
+            ('the default gate_window_gap is ten rounds',
+             'pub const GATE_WINDOW_GAP: u64 = 10;',
+             ('pub const GATE_WINDOW_GAP: u64 = 0;',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
     def test_the_global_record_gate_holds_for_other_shards_and_never_for_home(self):
         shell = "global-gate"
         grant_wait = ("                let held = state.xacts.holds(ask.shard);\n"
-                      "                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {\n"
+                      "                if !held && !windowed && !state.armed.gates(ask.shard) {\n"
                       "                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n"
                       "                    let grants = match")
         home_gate = ("                let gate = if ask.shard == ShardId::HOME {\n                    GlobalGate::Owner\n"
-                     "                } else {\n                    GlobalGate::Shard { uncommitted: state.armed.first().copied() }\n"
-                     "                };\n                // SHARD-v2 §4 X1, X4: a participant")
+                     "                } else {\n                    GlobalGate::Shard { uncommitted: state.armed.oldest_for(ask.shard) }\n"
+                     "                };\n                // V6′: home's global asks")
         for law, original, replacement in (
             ("home's grants take the owner gate and another shard's wait while a global record is armed",
-             grant_wait, grant_wait.replace("state.armed.is_empty()", "true")),
+             grant_wait, grant_wait.replace("!state.armed.gates(ask.shard)", "true")),
             ("home's grants take the owner gate and another shard's wait while a global record is armed",
              home_gate, home_gate.replace("ask.shard == ShardId::HOME", "false")),
             ("home's gate has no ceiling and another shard's stops below the oldest uncommitted global record",

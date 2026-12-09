@@ -32,6 +32,7 @@ mod claims;
 mod exact;
 mod flush;
 mod fork;
+mod gate;
 mod home;
 mod home_log;
 mod lane;

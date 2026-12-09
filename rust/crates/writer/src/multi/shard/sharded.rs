@@ -113,7 +113,7 @@ impl Sharded {
             census.push(PersistedCensus { shard, digest });
         }
         publication.keys.publish().await?;
-        let pending = self.home.begin_global_sections(sections(census)?)?;
+        let pending = self.home.begin_global_sections(sections(census)?).await?;
         rtdb_unit_store::collection::CollectionRecords::new(store.as_ref()).claim_log_tail(self.database, pending.version().0, &keys).await?;
         pending.commit().await?;
         Ok(())

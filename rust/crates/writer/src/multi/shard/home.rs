@@ -16,9 +16,11 @@
 //! speculates past an uncommitted global record (V6), so its batch above one waits in home until that record is
 //! appended or released, and home's stream stays in version order.
 //!
-//! V6: a grant to a shard other than home waits while any global record of the visible class is uncommitted: one home
-//! began itself ([`Home::begin_global`]), or a version granted to home's own transaction that may write one. Home's own
-//! grants never wait. Each committed global record is shipped with the next grant to every shard.
+//! V6′ (SHARD-v2 §5, `gate.rs`): a grant to a shard other than home waits while a global record of the visible class is
+//! uncommitted: one home began itself ([`Home::begin_global`]), or a version granted to home's own transaction that may
+//! write one. A `Place` or a `Stream` holds back only the shards it names, a shard's failover and a retention-only record
+//! nobody. Home's own grants never wait on a global, but its global asks wait for a gate window, which opens at most
+//! once per `gate_window_gap` rounds. Each committed global record is shipped with the next grant to every shard.
 //!
 //! V9: a grant or a frame whose `(shard, epoch)` is not the placement map's current one, or whose home epoch is not
 //! home's, is refused [`SHARD_STALE`](super::SHARD_STALE). A shard's failover is a unilateral `Place` that bumps its
@@ -44,6 +46,7 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::Place, coord::Ve
 use tokio::sync::{Notify, oneshot, watch};
 
 use super::super::sequencer::{GlobalGate, GrantRequest, Predecessor, Seat, Sequencer, Slots};
+use super::gate::{Armed, Reach};
 use super::home_log::{HomeAppended, HomeLog, LoggedFrame};
 use super::port::{
     Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, ShardFrame, ShardGrant, ShardPort, XactAsk,
@@ -95,8 +98,9 @@ struct HomeState {
     streams: BTreeMap<ShardId, Version>,
     /// Versions granted and neither appended nor released, by shard.
     outstanding: BTreeMap<ShardId, BTreeSet<Version>>,
-    /// Home's versions that hold a global record, or may, and have not committed: the V6 gate.
-    armed: BTreeSet<Version>,
+    /// Home's versions that hold a global record that gates, or may, and have not committed: the V6′ gate, which holds
+    /// each shard's grants back by what the record concerns (SHARD-v2 §5).
+    armed: Armed,
     /// The global records home began itself ([`Home::begin_global`]) and has not yet appended or released: home's
     /// writer's batches above one of them wait in `deferred`.
     begun: BTreeSet<Version>,
@@ -145,6 +149,15 @@ impl HomeState {
         let last = self.last_markers.entry(shard).or_insert(version);
         *last = (*last).max(version);
     }
+
+    /// Whether a grant to a shard other than home is held by work in flight: a gate window would hold it back.
+    fn others_busy(&self) -> bool {
+        self.outstanding.iter().any(|(shard, versions)| *shard != ShardId::HOME && !versions.is_empty())
+    }
+
+    /// Whether a visible-class global may be granted now (SHARD-v2 §5): it joins the open gate window, or opens one
+    /// once the gap after the last has passed.
+    fn window_may_open(&self) -> bool { self.armed.may_open(self.others_busy()) }
 
     /// Forgets home's versions that will not be appended now: the gate and the begun records no longer wait on them.
     /// Returns whether a begun record left, so that a deferred submission may go on.
@@ -452,15 +465,48 @@ pub(super) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -
     if matches!(record, Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) {
         return true;
     }
-    let entry = rtdb_log::segment_log::Entry {
+    let entry = probe(record, sections);
+    rtdb_tx::log_entry::gates_shard_grants(&entry).unwrap_or(true) || rtdb_tx::log_entry::folds_on_shards(&entry).unwrap_or(true)
+}
+
+/// `record` / `sections` as an entry a classifier reads.
+fn probe(record: &Record, sections: &rtdb_history::Entry) -> rtdb_log::segment_log::Entry<Record> {
+    rtdb_log::segment_log::Entry {
         epoch: WriterEpoch(1),
         record: record.clone(),
         fork: None,
         sections: sections.clone(),
         witnessed: Vec::new(),
         coordinates: FrameCoordinates::default(),
-    };
-    rtdb_tx::log_entry::gates_shard_grants(&entry).unwrap_or(true) || rtdb_tx::log_entry::folds_on_shards(&entry).unwrap_or(true)
+    }
+}
+
+/// Whom home's record `record` / `sections` holds back until it commits (SHARD-v2 §5, V6′), `None` where it holds
+/// nobody back.
+///
+/// - A record of the visible class (a definition, custody revocation, `Restored`, erase or masking record) holds back
+///   every shard other than home.
+/// - A `Place` holds back only the shard it gives to and the owners of the ranges it moves, a `Stream` and a `Prepare`
+///   only the shard they name.
+/// - A shard's failover, the `Place` that bumps its epoch over the ranges it holds, holds nobody back.
+/// - A record that only retention changes, and the version lease, hold nobody back (A21).
+pub(super) fn reach_of(placement: &ShardPlacement, record: &Record, sections: &rtdb_history::Entry) -> Option<Reach> {
+    match record {
+        Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
+            let held: Vec<PlaceRange> = placement.ranges_of(*shard).iter().map(place_range).collect();
+            if placement.epoch(*shard).is_some_and(|current| current.checked_add(1) == Some(*epoch)) && held == *places {
+                return None;
+            }
+            let givers = places.iter().map(|range| match range {
+                PlaceRange::Home => ShardId::HOME,
+                PlaceRange::Prefixes { start, .. } => placement.owner(Place::At(*start)).shard,
+            });
+            Some(Reach::Shards(std::iter::once(*shard).chain(givers).filter(|shard| *shard != ShardId::HOME).collect()))
+        }
+        Record::Shard(ShardRecord::Stream { shard, .. } | ShardRecord::Prepare { shard, .. }) => Some(Reach::Shards(BTreeSet::from([*shard]))),
+        Record::Shard(_) => None,
+        _ => rtdb_tx::log_entry::gates_shard_grants(&probe(record, sections)).unwrap_or(true).then_some(Reach::Visible),
+    }
 }
 
 impl Home {
@@ -516,7 +562,7 @@ impl Home {
                 last_markers: BTreeMap::new(),
                 streams: home_stream.map(|version| (ShardId::HOME, version)).into_iter().collect(),
                 outstanding: BTreeMap::new(),
-                armed: BTreeSet::new(),
+                armed: Armed::default(),
                 begun: BTreeSet::new(),
                 lost_globals: BTreeMap::new(),
                 globals,
@@ -572,14 +618,35 @@ impl Home {
 
     /// Takes the next version for a Pass B section entry on home's own stream, and gates every other shard's grants on
     /// it until it commits.
-    pub fn begin_global_sections(self: &Arc<Self>, sections: rtdb_history::Entry) -> Result<PendingGlobal> {
+    pub async fn begin_global_sections(self: &Arc<Self>, sections: rtdb_history::Entry) -> Result<PendingGlobal> {
+        self.await_window(&sections).await?;
         self.begin_record(Record::Beacon, sections, true, true)
     }
 
     /// [`Self::begin_global_sections`], waiting while home is a participant of an open cross-shard transaction when
     /// `sections` carry a `Restored` (SHARD-v2 §1 A20: no version above an open transaction until its copy lands).
     pub async fn begin_global_after_slot(self: &Arc<Self>, sections: rtdb_history::Entry) -> Result<PendingGlobal> {
+        self.await_window(&sections).await?;
         self.begin_waiting(Record::Beacon, sections, true, true).await
+    }
+
+    /// Waits until a global record of `sections` may be granted (SHARD-v2 §5): one of the visible class opens a gate
+    /// window only once the gap after the last has passed, unless no shard other than home holds a grant it would hold
+    /// back. One that gates nobody never waits.
+    async fn await_window(&self, sections: &rtdb_history::Entry) -> Result<()> {
+        let visible = rtdb_tx::log_entry::gates_shard_grants(&probe(&Record::Beacon, sections)).unwrap_or(true);
+        if !visible {
+            return Ok(());
+        }
+        let mut committed = self.globals_committed.subscribe();
+        loop {
+            if self.lock().window_may_open() {
+                return Ok(());
+            }
+            if committed.changed().await.is_err() {
+                return Err(Anomaly::fault("rtdb/transaction-order", "Home stopped while a global record waited for a gate window"));
+            }
+        }
     }
 
     /// Takes the next version for `record` / `sections` as [`Self::begin_record`] does, waiting for the ending of an
@@ -629,9 +696,11 @@ impl Home {
         let seat = Seat { shard: ShardId::HOME, epoch: epoch.0 };
         let ask = [GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];
         // A control record takes a version but no time (SHARD-v1 §5).
+        let reach = gate.then(|| reach_of(state.meta.shard_placement(), &record, &sections)).flatten();
         let version = self.take(&mut state, seat, GlobalGate::Owner, &ask, false)?[0].version;
-        if gate {
-            state.armed.insert(version);
+        let gate = reach.is_some();
+        if let Some(reach) = reach {
+            state.armed.insert(version, reach);
         }
         state.begun.insert(version);
         Ok(PendingGlobal { home: Arc::clone(self), version, record: Some(record), sections, gate })
@@ -1030,7 +1099,7 @@ impl Home {
         };
         let outstanding = state.outstanding.get(&shard);
         if outstanding.is_some_and(|outstanding| !outstanding.is_empty()) || !state.xacts.may_end(shard, behalf.v)
-            || (shard != ShardId::HOME && !state.armed.is_empty())
+            || state.armed.gates(shard)
         {
             return Ok(None);
         }
@@ -1064,6 +1133,12 @@ impl Home {
     {
         let after = Predecessor { next_lsn: self.log.next(), time: state.previous };
         let grants = state.sequencer.grant_to(seat, self.stream, after, gate, asks)?;
+        // One round of the sequencer: it shortens the gap after the last gate window, whose waiting global wakes on it.
+        let in_gap = state.armed.in_gap();
+        state.armed.tick();
+        if in_gap {
+            self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+        }
         // V7: a shard writing its own log takes nothing past home's version lease.
         if state.meta.shard_placement().stream_of(seat.shard).is_some() {
             self.check_lease(state, &grants)?;
@@ -1094,7 +1169,7 @@ impl Home {
             }
             let before = state.armed.len();
             let resumed = shard == ShardId::HOME && state.settle_home(versions.iter().copied());
-            let opened = state.armed.len() != before;
+            let opened = state.armed.len() != before || state.armed.in_gap();
             let mut lead = false;
             if resumed && !state.deferred.is_empty() {
                 state.requeue_deferred();
@@ -1352,7 +1427,7 @@ impl Home {
                 bounds[index] = Some(Bound { lsn, seal, through: version, upper });
             }
             // A hole of home's below one of its frames that may have held a global record opens the gate too.
-            committed_globals |= state.armed.len() != armed_before;
+            committed_globals |= state.armed.len() != armed_before || state.armed.in_gap();
             // What this group landed may be what an owed frame waited on; the leader drains it with the next group.
             self.queue_due(&mut state);
         }
@@ -1491,13 +1566,16 @@ impl Home {
                 let gate = if ask.shard == ShardId::HOME {
                     GlobalGate::Owner
                 } else {
-                    GlobalGate::Shard { uncommitted: state.armed.first().copied() }
+                    GlobalGate::Shard { uncommitted: state.armed.oldest_for(ask.shard) }
                 };
+                // V6′: home's global asks wait for a gate window to open; a grant to another shard waits on the
+                // uncommitted globals that concern it.
+                let windowed = ask.shard == ShardId::HOME && ask.asks.iter().any(|ask| ask.global) && !state.window_may_open();
                 // SHARD-v2 §4 X1, X4: a participant takes no version above an open transaction until it acknowledged
                 // the hold and its copy landed, which folds below every later decision of its; the wait kicks the
                 // copies the transaction owes.
                 let held = state.xacts.holds(ask.shard);
-                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {
+                if !held && !windowed && !state.armed.gates(ask.shard) {
                     let seat = Seat { shard: ask.shard, epoch: ask.epoch };
                     let grants = match self.take(&mut state, seat, gate, &requests, true) {
                         Ok(grants) => grants,
@@ -1509,7 +1587,7 @@ impl Home {
                         for (grant, ask) in grants.iter().zip(&ask.asks) {
                             if ask.global {
                                 // A global write's effects take hold when it commits: the gate stays shut through its version.
-                                state.armed.insert(grant.version);
+                                state.armed.insert(grant.version, Reach::Visible);
                             }
                         }
                     }
@@ -1580,10 +1658,10 @@ impl Home {
                 let gate = if ask.shard == ShardId::HOME {
                     GlobalGate::Owner
                 } else {
-                    GlobalGate::Shard { uncommitted: state.armed.first().copied() }
+                    GlobalGate::Shard { uncommitted: state.armed.oldest_for(ask.shard) }
                 };
                 let held = state.xacts.holds(ask.shard);
-                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {
+                if !held && !state.armed.gates(ask.shard) {
                     let seat = Seat { shard: ask.shard, epoch: ask.epoch };
                     let grant = match self.take(&mut state, seat, gate, &request, true) {
                         Ok(grants) => grants[0],

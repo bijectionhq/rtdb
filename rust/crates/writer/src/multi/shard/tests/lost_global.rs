@@ -37,7 +37,8 @@ impl HomeLog for LosesPlace {
     }
 }
 
-/// A database whose home log loses the answer of the `Place` of shard 2, after shard 1 was placed.
+/// A database whose home log loses the answer of the `Place` of shard 2, which takes a range of shard 1 (so that shard 1
+/// is the giving shard that the lost record gates), after shard 1 was placed.
 async fn lost_place(lands: bool) -> (Database, Arc<AtomicBool>) {
     let inner = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)));
     let readable = Arc::new(AtomicBool::new(false));
@@ -45,7 +46,7 @@ async fn lost_place(lands: bool) -> (Database, Arc<AtomicBool>) {
     let home = Home::new(log as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
     let database = Database::over(home, inner);
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
-    let lost = database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap_err();
+    let lost = database.home.place(vec![tail_of_one()], ShardId(2), 1).await.unwrap_err();
     assert_eq!(lost.code, "rtdb/test-lost");
     (database, readable)
 }
