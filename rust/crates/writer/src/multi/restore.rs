@@ -500,7 +500,7 @@ impl Forks<'_> {
     async fn reconcile_awake_row_deadlines(
         &self, log: &DatabaseLog, position: u64, cap: Timestamp, restore_at: u64, witnessed_upper: Timestamp,
     ) -> Result<()> {
-        use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, armed_timers, reconcile_restored_slots};
+        use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, armed_timers, pending_timers, reconcile_restored_slots};
         use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
         use rtdb_store::register::Pool;
 
@@ -517,6 +517,7 @@ impl Forks<'_> {
         let index = RowDeadlineIndex::new(objects, &self.database.options.memory, &pool, Db(log.database()));
         let mut observed = log.head().await.map_err(log_anomaly)?;
         let mut reconciled_timers = Vec::new();
+        let mut reconciled_fired = Vec::new();
         for _ in 0..8 {
             let pre_roots = match log.read_row_deadline_head(&observed).await.map_err(log_anomaly)? {
                 RowDeadlineHead::Open(roots) => roots,
@@ -528,6 +529,7 @@ impl Forks<'_> {
             let pre_restore = index.all_slots(pre_roots).await?;
             let reconciled = reconcile_restored_slots(folded.clone(), &pre_restore, cap, restore_at, position, witnessed_upper);
             reconciled_timers = armed_timers(&reconciled);
+            reconciled_fired = pending_timers(&reconciled);
             let next = index.stage_rows(RowDeadlineRoots::default(), reconciled).await?;
             if next == pre_roots {
                 break;
@@ -540,7 +542,8 @@ impl Forks<'_> {
         }
         if let Some(reporter) = &self.database.options.due_reporter {
             let armed: Vec<crate::due::RowDeadlineDue> = reconciled_timers.iter().map(crate::due::RowDeadlineDue::from).collect();
-            reporter.reconcile_row_deadlines(self.database.options.database, &armed).await?;
+            let fired: Vec<crate::due::RowDeadlineDue> = reconciled_fired.iter().map(crate::due::RowDeadlineDue::from).collect();
+            reporter.reconcile_row_deadlines(self.database.options.database, &armed, &fired).await?;
         }
         Ok(())
     }

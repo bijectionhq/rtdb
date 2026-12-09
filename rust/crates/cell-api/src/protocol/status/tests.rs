@@ -27,6 +27,7 @@ fn all_verbs() -> Vec<Verb> {
         Verb::PoolWatch,
         Verb::PoolHeadReplay,
         Verb::ArmedDeadlines,
+        Verb::FiredDeadlines,
         Verb::FeedPosition,
         Verb::SealsAfter,
         Verb::RestoreChain,

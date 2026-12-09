@@ -27,6 +27,8 @@ use super::*;
 
 const PER_SOURCE: usize = 64;
 const CHANGE_BYTES: usize = 4 * 1024 * 1024;
+/// The most row dues one page carries.
+const ROW_DUES_PER_PAGE: usize = 128;
 
 #[derive(Debug, PartialEq, Eq)]
 enum Applied {
@@ -39,6 +41,8 @@ enum Applied {
 struct PageChanges {
     bytes: usize,
     by_database: BTreeMap<Bytes, EncodedChange>,
+    /// The databases whose change on this page advanced their fired index.
+    row_due: std::collections::BTreeSet<uuid::Uuid>,
 }
 
 struct EncodedChange {
@@ -404,13 +408,14 @@ impl PoolWatch {
                 root_set_version: self.roots.versions().cell,
                 feed_position: encoded.into(),
             };
+            let row_dues = self.row_dues(node, principal, &changes).await?;
             capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
             let changes = changes.by_database.into_values().map(|change| change.value).collect();
             let page = proto::PoolWatchPage {
                 changes,
                 position: Some(position),
                 pool_lifecycle: Vec::new(),
-                row_dues: Vec::new(),
+                row_dues,
             };
             Ok(ReadPage { page, full })
         })
@@ -551,7 +556,7 @@ impl PoolWatch {
             previous_scope: None,
         };
         let scope = state.head.as_ref().and_then(|h| h.scope.clone());
-        changes.push(
+        let applied = changes.push(
             proto::PoolWatchChange {
                 database_id: id,
                 feed_key: change.feed_key.clone(),
@@ -562,7 +567,28 @@ impl PoolWatch {
                 replay_segment_id: None,
             },
             CHANGE_BYTES,
-        )
+        )?;
+        if applied == Applied::Consumed && matches!(change.kind, FeedChangeKind::RowDue { .. }) {
+            changes.row_due.insert(uuid::Uuid::from_u128(change.db.db.0));
+        }
+        Ok(applied)
+    }
+
+    /// The row dues of a page: the fired, unclaimed row deadlines of each database whose change on it advanced its fired
+    /// index, read from the pool's fired index by database and verified against the database's head, at most
+    /// [`ROW_DUES_PER_PAGE`]. The page admitted each of those changes under the capability's read of that database's feed.
+    async fn row_dues(&self, node: &NodeHeads, principal: &Principal, changes: &PageChanges) -> Reply<Vec<proto::RowDueEvent>> {
+        let mut dues = Vec::new();
+        for &db in &changes.row_due {
+            let left = ROW_DUES_PER_PAGE - dues.len();
+            if left == 0 { break; }
+            let fired = node.access.fired_row_deadlines_of(&self.pool, rtdb_cell::head_access::Db(db), left)
+                .await.map_err(|error| refusal(&error))?;
+            for due in fired {
+                dues.push(self.wire_row_due(node, principal, due.db.0, due.writer_epoch, due.row, None)?);
+            }
+        }
+        Ok(dues)
     }
 }
 

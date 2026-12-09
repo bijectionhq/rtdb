@@ -1,11 +1,12 @@
 use logkeeper_contract::{DbRef, EndCause, Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex, RowDeadlineTimer};
+use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex, RowDeadlineTimer, RowRange};
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{RowDeadlineHead, RowDeadlineRoots}};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::due_queue::{DueMarker, pacing_millis};
+use crate::fired_dues::FiredDue;
 use crate::registers::Registers;
 
 pub(super) async fn arm(registers: &Registers, pool: &Pool, db: Db, row: &RowDeadlineTimer, armed_by: &str) -> Result<()> {
@@ -41,7 +42,9 @@ pub(crate) async fn reconcile_restored(
     let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, pool, db);
     let slots = index.all_slots(roots).await?;
     let armed = rtdb_fold_persisted::row_deadlines::armed_timers(&slots);
-    reconcile_timers(registers, pool, db, &armed, armed_by).await
+    reconcile_timers(registers, pool, db, &armed, armed_by).await?;
+    let pending = rtdb_fold_persisted::row_deadlines::pending_timers(&slots);
+    registers.fired_dues().reconcile(pool, db, &pending).await
 }
 
 pub(crate) async fn stage_move(
@@ -52,7 +55,16 @@ pub(crate) async fn stage_move(
     let source = RowDeadlineIndex::new(objects, &memory, from, db);
     let destination = RowDeadlineIndex::new(objects, &memory, to, db);
     destination.copy_from(&source, roots).await?;
-    destination.visit_armed(roots, |row| async move { arm(registers, to, db, &row, armed_by).await }).await
+    destination.visit_armed(roots, |row| async move { arm(registers, to, db, &row, armed_by).await }).await?;
+    let mut pending = Vec::new();
+    destination.visit_fired(roots.fired, RowRange { table: None, start: b"", end: None }, None, |fired| {
+        pending.push(RowDeadlineTimer {
+            table: fired.row.table, row_key: fired.row.row_key, role: fired.role,
+            at_micros: fired.slot.armed.at_micros, event_id: fired.slot.armed.event_id,
+        });
+        Ok(true)
+    }).await?;
+    registers.fired_dues().reconcile(to, db, &pending).await
 }
 
 pub(crate) async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMarker) -> Result<bool> {
@@ -126,6 +138,9 @@ async fn fire_timer(
         let Some((next, _fired)) = index.stage_fire(roots, row.clone(), &due.role, event_id, now).await? else {
             return Ok(true);
         };
+        // The pool's fired-unclaimed index names the fire before the head CAS publishes it, so a published fire is
+        // never missing from it; an entry whose CAS is lost is spurious, and its readers forget it.
+        registers.fired_dues().record(pool, &FiredDue { db, timer: due.clone() }).await?;
         match log.publish_row_deadline_fire(observed, next).await {
             Ok(_) => return Ok(true),
             Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) =>
@@ -165,6 +180,10 @@ mod tests {
 
     use super::*;
     use crate::log_registers::LogRegisters;
+    use rtdb_blob::{
+        BlobMeta, CreateOutcome, ListContinuation, ListPage, NamespaceId, ObjectKey, ReadContext, ReplaceOutcome, StagePayload,
+        Tag as BlobTag, UploadToken, error::Result as StoreResult,
+    };
 
     struct FireStore {
         inner: LogRegisters,
@@ -477,6 +496,10 @@ mod tests {
         assert!(matches!(source.move_out(db, to.clone()).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
         assert!(destination.adopt(db, &orders, from.clone()).await.is_err());
         assert_eq!(to_db.head().await.unwrap_err(), Refusal::NotFound);
+        assert_eq!(
+            registers.fired_dues().of_database(&to, db, 8).await.unwrap().iter().map(|due| due.timer.event_id).collect::<Vec<_>>(),
+            vec![ready.event_id], "the destination indexes the moved pending fire before it adopts the head",
+        );
         let original = DueMarker::of_row_deadline(from.clone(), db, &armed);
         let staged = DueMarker::of_row_deadline(to.clone(), db, &armed);
         assert!(timers.due(&to, &staged.prefix(), pacing_millis(armed.at_micros), 8).await.unwrap().iter().any(|work| work.marker == staged));
@@ -498,6 +521,10 @@ mod tests {
         assert!(!pending_before.terminal);
         assert!(pending_before.seal.is_some());
         assert_eq!(pending_before.rows, earlier);
+        let fired_in = |pool: &Pool| heads.fired_row_deadlines_of(pool.as_str(), db, 8);
+        assert_eq!(fired_in(&to).await.unwrap().iter().map(|due| due.row.clone()).collect::<Vec<_>>(), earlier);
+        assert!(fired_in(&from).await.unwrap().is_empty(), "the pool it left can no longer claim it");
+        assert!(registers.fired_dues().of_database(&from, db, 8).await.unwrap().is_empty(), "and forgets it");
 
         let (old_fire, new_fire) = tokio::join!(fire(&registers, &from_log, &original), fire(&registers, &to_log, &staged));
         assert!(old_fire.unwrap());
@@ -967,5 +994,145 @@ mod tests {
             crate::pool_feed::FeedChangeKind::RowDue { fired_root } if Some(fired_root) == refired_annex.row_deadlines.fired
         ));
         });
+    }
+
+    /// A provider leaf that records every prefix it lists.
+    struct Listings {
+        inner: Arc<dyn rtdb_blob::BlobStore>,
+        listed: Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl rtdb_blob::BlobStore for Listings {
+        fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+        async fn create(&self, key: &ObjectKey, bytes: Bytes) -> StoreResult<CreateOutcome> { self.inner.create(key, bytes).await }
+        async fn replace(&self, key: &ObjectKey, tag: &BlobTag, bytes: Bytes) -> StoreResult<ReplaceOutcome> { self.inner.replace(key, tag, bytes).await }
+        async fn delete_tagged(&self, key: &ObjectKey, tag: &BlobTag) -> StoreResult<bool> { self.inner.delete_tagged(key, tag).await }
+        async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> StoreResult<Bytes> { self.inner.read(key, range, ctx).await }
+        async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> StoreResult<BlobMeta> { self.inner.head(key, ctx).await }
+        async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> StoreResult<Option<(Bytes, BlobTag)>> { self.inner.get_tagged(key, ctx).await }
+        async fn list_page(
+            &self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext,
+        ) -> StoreResult<ListPage> {
+            self.listed.lock().unwrap().push(prefix.map(ToString::to_string).unwrap_or_default());
+            self.inner.list_page(prefix, continuation, limit, ctx).await
+        }
+        async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> StoreResult<UploadToken> { self.inner.stage(key, payload).await }
+        async fn complete(&self, token: &UploadToken) -> StoreResult<CreateOutcome> { self.inner.complete(token).await }
+        async fn abort(&self, token: &UploadToken) -> StoreResult<()> { self.inner.abort(token).await }
+        async fn completed(&self, token: &UploadToken) -> StoreResult<Option<BlobMeta>> { self.inner.completed(token).await }
+    }
+
+    #[tokio::test]
+    async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_until_claimed_or_rearmed() {
+        use crate::due::DueReporter;
+        use crate::fired_dues::{FiredDue, FiredSelection};
+        use crate::head_access::HeadAccess;
+        use rtdb_log::deadline::RowDeadlineHead;
+
+        struct SinglePool(PoolLog);
+        impl crate::PoolLogs for SinglePool {
+            fn of(&self, _: &Pool) -> Result<PoolLog> { Ok(self.0.clone()) }
+        }
+
+        let listed = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (opened, _) = rtdb_blob::memory::MemoryBlobStore::new("ns-fired")
+            .open_decorated(&rtdb_blob::StorageRoot::root(), |inner| Arc::new(Listings { inner, listed: Arc::clone(&listed) }))
+            .unwrap();
+        let registers = Registers::new(opened.registers);
+        let pool = Pool::new("pool");
+        let (cell_id, pool_id) = (CellId::new("cell").unwrap(), PoolId::new(pool.as_str()).unwrap());
+        let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+        let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), rtdb_effects::system::monotonic()));
+        let tier = LogTier::new(
+            keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), raw.clone(),
+            Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+            keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        ).unwrap().with_feed_key_lookup(raw);
+        let logs = PoolLog::new(tier.log(&pool_id).unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id })
+            .with_scoped_heads(tier.scoped_heads());
+        let heads = HeadAccess::new(registers.clone(), Arc::new(SinglePool(logs.clone())), None, Cell::new(cell_id.as_str()));
+        let db = Db(Uuid::from_u128(7));
+        let log = logs.database(db.0);
+        let created = log.create(Bytes::from_static(b"root")).await.unwrap();
+
+        let table = TableRef::new("app", "ranges");
+        let timer = |row_key: &[u8], role: &str, id| RowDeadlineTimer {
+            table: table.clone(), row_key: row_key.to_vec(), role: role.into(), at_micros: 0, event_id: Uuid::from_u128(id),
+        };
+        let fired = [
+            timer(b"range/a", "owner", 1), timer(b"range/b", "owner", 2), timer(b"range/c", "owner", 3),
+            timer(b"other/d", "owner", 4), timer(b"range/e", "lease", 5),
+        ];
+        let armed = timer(b"range/f", "owner", 6);
+        let memory = MemoryBudget::new(1 << 20);
+        let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, &pool, db);
+        let row_of = |timer: &RowDeadlineTimer| RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() };
+        let mut rows = BTreeMap::new();
+        for timer in fired.iter().chain([&armed]) {
+            let mut slots = Slots::default();
+            slots.edit(&timer.role, Edit::Set { at_micros: 0 }, || timer.event_id).unwrap();
+            rows.insert(row_of(timer), slots);
+            arm(&registers, &pool, db, timer, "test").await.unwrap();
+        }
+        let roots = index.stage_rows(RowDeadlineRoots::default(), rows).await.unwrap();
+        log.compare_row_deadline_roots(created, roots).await.unwrap();
+        for timer in &fired {
+            assert!(fire(&registers, &logs, &DueMarker::of_row_deadline(pool.clone(), db, timer)).await.unwrap());
+        }
+        // A fire recorded before its head CAS, which has not landed: the slot still holds the event armed.
+        let in_flight = FiredDue { db, timer: armed.clone() };
+        registers.fired_dues().record(&pool, &in_flight).await.unwrap();
+
+        let page_all = async |purpose: &str, prefix: &[u8], limit: usize| {
+            let mut keys = Vec::new();
+            let mut resume = None;
+            loop {
+                let selection = FiredSelection { table: &table, purpose, row_key_prefix: prefix };
+                let page = heads.fired_row_deadlines(pool.as_str(), &selection, resume.as_ref(), limit, async |_: Db| Ok::<_, Anomaly>(true))
+                    .await.unwrap();
+                assert!(page.dues.len() <= limit);
+                keys.extend(page.dues.into_iter().map(|due| due.row.row.row_key));
+                match page.resume { Some(next) => resume = Some(next), None => return keys }
+            }
+        };
+
+        listed.lock().unwrap().clear();
+        assert_eq!(page_all("owner", b"range/", 1).await, vec![b"range/a".to_vec(), b"range/b".to_vec(), b"range/c".to_vec()],
+            "pages of one cover every fired, unclaimed deadline of the selection once, in row-key order, and never the armed one");
+        assert!(listed.lock().unwrap().iter().all(|prefix| prefix.contains("/row-due-fired/row/")),
+            "a page lists only its selection's part of the fired index, never the due queue or another database: {:?}", listed.lock().unwrap());
+        assert_eq!(page_all("owner", b"", 64).await,
+            vec![b"other/d".to_vec(), b"range/a".to_vec(), b"range/b".to_vec(), b"range/c".to_vec()]);
+        assert_eq!(page_all("lease", b"", 64).await, vec![b"range/e".to_vec()]);
+        assert!(registers.fired_dues().of_database(&pool, db, 16).await.unwrap().contains(&in_flight),
+            "an entry whose fire may still land is kept");
+
+        // A claim (a cancel) whose writer never forgot its entry: a reader finds it spurious and forgets it.
+        // A re-arm whose writer told the pool: the entry is gone before any reader looks.
+        let head = log.head().await.unwrap();
+        let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&head).unwrap() else { panic!("expected an open head") };
+        let (claimed, rearmed) = (&fired[0], &fired[1]);
+        let mut claim = index.slots(roots, &row_of(claimed)).await.unwrap();
+        claim.edit("owner", Edit::Cancel { event_id: claimed.event_id }, || unreachable!()).unwrap();
+        let mut rearm = index.slots(roots, &row_of(rearmed)).await.unwrap();
+        rearm.edit("owner", Edit::Set { at_micros: 90_000_000_000 }, || Uuid::from_u128(20)).unwrap();
+        let (next, ended) = index.stage_rows_ending(roots, BTreeMap::from([(row_of(claimed), claim), (row_of(rearmed), rearm)])).await.unwrap();
+        assert_eq!(ended.len(), 2);
+        log.compare_row_deadline_roots(head, next).await.unwrap();
+        let reporter = crate::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), "test");
+        reporter.row_deadlines_ended(db.0, &[crate::due::RowDeadlineDue::from(rearmed)]).await.unwrap();
+        let indexed = |due: &RowDeadlineTimer| FiredDue { db, timer: due.clone() };
+        assert!(!registers.fired_dues().of_database(&pool, db, 16).await.unwrap().contains(&indexed(rearmed)));
+        assert!(registers.fired_dues().of_database(&pool, db, 16).await.unwrap().contains(&indexed(claimed)));
+
+        assert_eq!(page_all("owner", b"range/", 64).await, vec![b"range/c".to_vec()]);
+        assert!(!registers.fired_dues().of_database(&pool, db, 16).await.unwrap().contains(&indexed(claimed)),
+            "the claimed entry a reader verified is forgotten");
+        assert_eq!(
+            heads.fired_row_deadlines_of(pool.as_str(), db, 16).await.unwrap().iter().map(|due| due.row.slot.armed.event_id).collect::<Vec<_>>(),
+            vec![fired[2].event_id, fired[3].event_id, fired[4].event_id],
+            "the pool watch reads the same index by database",
+        );
     }
 }

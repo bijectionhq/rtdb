@@ -50,5 +50,10 @@ impl Registers {
         crate::due_queue::DueRegisters { store: self.shared.objects(), maps: &self.timer_maps, notices: &self.timer_notices }
     }
 
+    /// The pool's index of fired, unclaimed row deadlines.
+    pub fn fired_dues(&self) -> crate::fired_dues::FiredDues<'_> {
+        crate::fired_dues::FiredDues { store: self.shared.objects() }
+    }
+
     pub(crate) fn timer_notices(&self) -> &crate::due_runner::LocalTimerNotices { &self.timer_notices }
 }

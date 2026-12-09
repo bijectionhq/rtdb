@@ -1367,7 +1367,7 @@ async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_s
     use std::sync::Mutex;
 
     #[derive(Default)]
-    struct Invitations(Mutex<Vec<RowDeadlineDue>>);
+    struct Invitations(Mutex<Vec<RowDeadlineDue>>, Mutex<Vec<RowDeadlineDue>>);
 
     impl DueReporter for Invitations {
         fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
@@ -1377,6 +1377,13 @@ async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_s
         fn arm_row_deadline<'a>(&'a self, _: Uuid, timer: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async move {
                 self.0.lock().unwrap().push(timer.clone());
+                Ok(())
+            })
+        }
+
+        fn row_deadlines_ended<'a>(&'a self, _: Uuid, ended: &'a [RowDeadlineDue]) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async move {
+                self.1.lock().unwrap().extend_from_slice(ended);
                 Ok(())
             })
         }
@@ -1427,6 +1434,9 @@ async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_s
         else { panic!("expected an open head"); };
     assert!(index.slots(roots, &row).await.unwrap().is_empty());
     assert_eq!(roots.fired, None);
+    let ended = invitations.1.lock().unwrap().clone();
+    assert_eq!(ended.len(), 1, "the delete ended the one fired slot, after its append settled");
+    assert_eq!((ended[0].role.as_str(), ended[0].event_id, ended[0].row_key.as_slice()), ("expire", armed.event_id, row.row_key.as_slice()));
 }
 
 #[tokio::test]
@@ -1441,6 +1451,7 @@ async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
     struct RecordingReporter {
         armed: Mutex<Vec<RowDeadlineDue>>,
         reconciled: Mutex<Vec<Vec<RowDeadlineDue>>>,
+        reconciled_fired: Mutex<Vec<Vec<RowDeadlineDue>>>,
     }
 
     impl DueReporter for RecordingReporter {
@@ -1455,9 +1466,12 @@ async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
             })
         }
 
-        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, armed: &'a [RowDeadlineDue]) -> futures::future::BoxFuture<'a, Result<()>> {
+        fn reconcile_row_deadlines<'a>(
+            &'a self, _: Uuid, armed: &'a [RowDeadlineDue], fired: &'a [RowDeadlineDue],
+        ) -> futures::future::BoxFuture<'a, Result<()>> {
             Box::pin(async move {
                 self.reconciled.lock().unwrap().push(armed.to_vec());
+                self.reconciled_fired.lock().unwrap().push(fired.to_vec());
                 Ok(())
             })
         }
@@ -1546,6 +1560,7 @@ async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
         ("fire_above", 20_000, expected_rekeyed),
         ("move_above", 800_000, move_id),
     ]);
+    assert_eq!(*sink.reconciled_fired.lock().unwrap(), vec![Vec::<RowDeadlineDue>::new()], "a fire undone by the restore leaves the pool's fired index");
 }
 
 #[tokio::test]

@@ -570,10 +570,23 @@ pub trait DueReporter: Send + Sync {
         })
     }
 
+    /// Brings the pool's row deadlines of `database` in step with its slots after an in-place restore: `armed` is every
+    /// armed slot, `fired` every fired slot still pending (as the deadline it was armed as).
     fn reconcile_row_deadlines<'a>(
         &'a self,
         _database: Uuid,
         _armed: &'a [RowDeadlineDue],
+        _fired: &'a [RowDeadlineDue],
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// Tells the pool that a settled append of `database` ended these fired slots (claimed, re-armed or cleared with
+    /// their row), each as the deadline it was armed as, so the pool's fired-unclaimed index forgets them.
+    fn row_deadlines_ended<'a>(
+        &'a self,
+        _database: Uuid,
+        _ended: &'a [RowDeadlineDue],
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async { Ok(()) })
     }

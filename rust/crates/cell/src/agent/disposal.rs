@@ -99,6 +99,7 @@ async fn forget_disposed_registers(registers: &Registers, cell: &Cell, pool: &Po
     registers.control_records().forget_suspension(cell, db).await?;
     registers.control_records().forget_quarantine(cell, db).await?;
     shared.terminals().forget_seal(cell, db).await?;
+    registers.fired_dues().forget_database(pool, db).await?;
     let timers = registers.timers();
     for marker in timers.markers_of(pool, &db.to_string()).await? {
         if marker.db() == Some(db) && !matches!(marker.kind, DueKind::Dispose | DueKind::RegisterDisposal | DueKind::ForkEdge | DueKind::ForkStaging) {

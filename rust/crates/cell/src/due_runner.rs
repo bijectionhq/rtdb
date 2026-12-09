@@ -1184,11 +1184,30 @@ impl DueReporter for CellDueReporter {
         &'a self,
         database: Uuid,
         armed: &'a [RowDeadlineDue],
+        fired: &'a [RowDeadlineDue],
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         let timers: Vec<rtdb_fold_persisted::row_deadlines::RowDeadlineTimer> =
             armed.iter().map(rtdb_fold_persisted::row_deadlines::RowDeadlineTimer::from).collect();
+        let pending: Vec<rtdb_fold_persisted::row_deadlines::RowDeadlineTimer> =
+            fired.iter().map(rtdb_fold_persisted::row_deadlines::RowDeadlineTimer::from).collect();
         Box::pin(async move {
-            row_deadlines::reconcile_timers(&self.registers, &self.pool, Db(database), &timers, &self.armed_by).await
+            row_deadlines::reconcile_timers(&self.registers, &self.pool, Db(database), &timers, &self.armed_by).await?;
+            self.registers.fired_dues().reconcile(&self.pool, Db(database), &pending).await
+        })
+    }
+
+    fn row_deadlines_ended<'a>(
+        &'a self,
+        database: Uuid,
+        ended: &'a [RowDeadlineDue],
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
+        Box::pin(async move {
+            let fired = self.registers.fired_dues();
+            for due in ended {
+                let timer = rtdb_fold_persisted::row_deadlines::RowDeadlineTimer::from(due);
+                fired.forget(&self.pool, &crate::fired_dues::FiredDue { db: Db(database), timer }).await?;
+            }
+            Ok(())
         })
     }
 }

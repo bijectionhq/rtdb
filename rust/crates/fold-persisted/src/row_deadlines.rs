@@ -159,6 +159,20 @@ pub fn armed_timers(slots: &BTreeMap<RowAddress, Slots>) -> Vec<RowDeadlineTimer
     timers
 }
 
+/// The fired slots of `slots` still pending, each as the deadline it was armed as (row, purpose, time and event).
+pub fn pending_timers(slots: &BTreeMap<RowAddress, Slots>) -> Vec<RowDeadlineTimer> {
+    let mut timers = Vec::new();
+    for (row, entry) in slots {
+        for (role, fired) in entry.pending() {
+            timers.push(RowDeadlineTimer {
+                table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(),
+                at_micros: fired.armed.at_micros, event_id: fired.armed.event_id,
+            });
+        }
+    }
+    timers
+}
+
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct RowAddress {
     pub table: TableRef,
@@ -449,9 +463,18 @@ impl<'a> RowDeadlineIndex<'a> {
 
     /// Builds both indexes for the changed rows. Readers see the new versions together when the head commits their roots.
     pub async fn stage_rows(&self, roots: RowDeadlineRoots, changes: BTreeMap<RowAddress, Slots>) -> Result<RowDeadlineRoots> {
+        Ok(self.stage_rows_ending(roots, changes).await?.0)
+    }
+
+    /// [`Self::stage_rows`], and the fired slots the changes end: each one pending before them and no longer pending
+    /// under that firing after them (cancelled, re-armed, moved, or cleared with its row).
+    pub async fn stage_rows_ending(
+        &self, roots: RowDeadlineRoots, changes: BTreeMap<RowAddress, Slots>,
+    ) -> Result<(RowDeadlineRoots, Vec<FiredRow>)> {
         let base = self.pages.root(roots.slots).await?;
         let mut slot_edits = BTreeMap::new();
         let mut fired_edits = BTreeMap::new();
+        let mut ended = Vec::new();
         for (row, next) in changes {
             let key = slot_key(&row)?;
             let before = match &base {
@@ -464,6 +487,7 @@ impl<'a> RowDeadlineIndex<'a> {
             for (role, fired) in &previous {
                 if pending.get(role) != Some(fired) {
                     fired_edits.insert(FiredKey::new(&row, fired_position(*fired)).0, None);
+                    ended.push(FiredRow { row: row.clone(), role: (*role).to_owned(), slot: *fired });
                 }
             }
             for (role, slot) in pending {
@@ -477,7 +501,7 @@ impl<'a> RowDeadlineIndex<'a> {
         let slots = self.apply(roots.slots, base.as_ref(), slot_edits).await?;
         let fired_base = self.pages.root(roots.fired).await?;
         let fired = self.apply(roots.fired, fired_base.as_ref(), fired_edits).await?;
-        Ok(RowDeadlineRoots { slots, fired })
+        Ok((RowDeadlineRoots { slots, fired }, ended))
     }
 
     pub async fn stage_fire(&self, roots: RowDeadlineRoots, row: RowAddress, role: &str, event_id: Uuid, witnessed_micros: i64)
@@ -659,6 +683,40 @@ mod tests {
         acknowledge.edit("expire", Edit::Cancel { event_id: first_event }, || unreachable!()).unwrap();
         let retired = cold.stage_rows(fired_roots, BTreeMap::from([(first, acknowledge), (second, Slots::default())])).await.unwrap();
         assert_eq!(retired, RowDeadlineRoots::default());
+    }
+
+    #[tokio::test]
+    async fn a_claim_a_rearm_and_a_row_deletion_each_end_their_pending_fired_slot_and_an_armed_edit_ends_none() {
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 20);
+        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let (claimed, rearmed, deleted, armed) = (row(b"claimed"), row(b"rearmed"), row(b"deleted"), row(b"armed"));
+        let event = |n: u128| Uuid::from_u128(n);
+        let mut staged = BTreeMap::new();
+        for (n, address) in [&claimed, &rearmed, &deleted, &armed].into_iter().enumerate() {
+            let mut slots = Slots::default();
+            slots.edit("owner", Edit::Set { at_micros: 1_000 }, || event(n as u128 + 1)).unwrap();
+            staged.insert(address.clone(), slots);
+        }
+        let mut roots = index.stage_rows(RowDeadlineRoots::default(), staged).await.unwrap();
+        for (n, address) in [&claimed, &rearmed, &deleted].into_iter().enumerate() {
+            roots = index.stage_fire(roots, address.clone(), "owner", event(n as u128 + 1), 2_000).await.unwrap().unwrap().0;
+        }
+        let mut claim = index.slots(roots, &claimed).await.unwrap();
+        claim.edit("owner", Edit::Cancel { event_id: event(1) }, || unreachable!()).unwrap();
+        let mut rearm = index.slots(roots, &rearmed).await.unwrap();
+        rearm.edit("owner", Edit::Set { at_micros: 9_000 }, || event(10)).unwrap();
+        let mut moved = index.slots(roots, &armed).await.unwrap();
+        moved.edit("owner", Edit::Move { event_id: event(4), at_micros: 9_000 }, || event(11)).unwrap();
+        let (next, ended) = index.stage_rows_ending(roots, BTreeMap::from([
+            (claimed.clone(), claim), (rearmed.clone(), rearm), (deleted.clone(), Slots::default()), (armed, moved),
+        ])).await.unwrap();
+        let mut ended: Vec<_> = ended.into_iter().map(|fired| (fired.row, fired.slot.armed.event_id)).collect();
+        ended.sort();
+        assert_eq!(ended, vec![(claimed, event(1)), (deleted, event(3)), (rearmed, event(2))]);
+        let mut left = Vec::new();
+        index.visit_fired(next.fired, every(), None, |fired| { left.push(fired); Ok(true) }).await.unwrap();
+        assert!(left.is_empty());
     }
 
     #[test]

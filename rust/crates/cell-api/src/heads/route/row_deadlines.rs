@@ -1,6 +1,6 @@
 use prost::Message;
 use rtdb_cell::head_access::{PendingRowDuesError, PendingRowPosition, SealedChangesError};
-use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredKey, FiredRow, Pool, RowDeadlineTimer, RowRange};
+use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredDuePosition, FiredKey, FiredRow, FiredSelection, Pool, RowDeadlineTimer, RowRange};
 use rtdb_session::feeds::ExpiredRestore;
 use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
@@ -161,6 +161,73 @@ impl BoundHeads {
     }
 }
 
+impl BoundHeads {
+    /// One page of the pool's fired, unclaimed row deadlines of one table and purpose under a row-key prefix, from the
+    /// pool's fired index, each verified against its database's head and listed only when the capability reads that
+    /// database's feed; a database it may not read is left out unnamed, as the pool watch leaves it out.
+    pub(super) async fn read_fired_deadlines(&self, request: proto::FiredDeadlinesRequest) -> Reply<proto::FiredDeadlinesPage> {
+        if self.writer_epoch.is_some() { return Err(Reason::Forbidden(Empty {})); }
+        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        if request.pool != watch.serving_pool() { return Err(Reason::InvalidRequest(Empty {})); }
+        let capability = self.principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
+        if capability.cell().as_str() != self.heads.access.cell() || capability.pool().as_str() != request.pool {
+            return Err(Reason::Forbidden(Empty {}));
+        }
+        let table = request.table.as_ref().ok_or(Reason::InvalidRequest(Empty {}))?;
+        let table = TableRef::new(&table.schema, &table.name);
+        let selection = FiredSelection { table: &table, purpose: &request.purpose, row_key_prefix: &request.row_key_prefix };
+        let binding = fired_binding(&request, self.heads.access.cell());
+        let resume = request.continuation.as_deref().map(|bytes| decode_fired_cursor(bytes, &binding)).transpose()?;
+        let limit = if request.limit == 0 { 64 } else { request.limit as usize };
+        let now = watch.wall.now();
+        let mut readable = std::collections::BTreeMap::new();
+        let admits = async |db: Db| -> rtdb_value::error::Result<bool> {
+            if let Some(&known) = readable.get(&db) { return Ok(known); }
+            let birth_key = self.heads.access.birth_feed_key(db.0).await?;
+            let reads = match birth_key.as_deref() {
+                Some(birth_key) => capability.rights_on(AccessTarget::FeedOf { id: *db.0.as_bytes(), birth_key }, now)?.contains(Right::Read),
+                None => false,
+            };
+            readable.insert(db, reads);
+            Ok(reads)
+        };
+        let page = self.heads.access.fired_row_deadlines(&request.pool, &selection, resume.as_ref(), limit, admits)
+            .await.map_err(|error| refusal(&error))?;
+        let mut dues = Vec::with_capacity(page.dues.len());
+        for due in page.dues {
+            dues.push(watch.wire_row_due(&self.heads, &self.principal, due.db.0, due.writer_epoch, due.row, None)?);
+        }
+        capability.check(now).map_err(|error| refusal(&error))?;
+        let remainder = match page.resume {
+            Some(resume) => proto::fired_deadlines_page::Remainder::Continuation(encode_fired_cursor(&resume, binding)),
+            None => proto::fired_deadlines_page::Remainder::Complete(Empty {}),
+        };
+        Ok(proto::FiredDeadlinesPage { dues, remainder: Some(remainder) })
+    }
+}
+
+/// The digest a fired-deadline continuation is bound to: the cell, pool and row selection of its request.
+fn fired_binding(request: &proto::FiredDeadlinesRequest, cell: &str) -> Bytes {
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb.cell.v1/fired-deadlines\0");
+    for part in [cell.as_bytes(), request.pool.as_bytes(), request.purpose.as_bytes(), request.row_key_prefix.as_ref()] {
+        digest.update((part.len() as u64).to_be_bytes());
+        digest.update(part);
+    }
+    if let Some(table) = &request.table { digest.update(table.encode_to_vec()); }
+    Bytes::copy_from_slice(&digest.finalize())
+}
+
+fn encode_fired_cursor(resume: &FiredDuePosition, binding: Bytes) -> Bytes {
+    proto::FiredDeadlinesCursor { selection_digest: binding, after: resume.name().to_owned() }.encode_to_vec().into()
+}
+
+fn decode_fired_cursor(bytes: &[u8], binding: &Bytes) -> Reply<FiredDuePosition> {
+    let cursor = proto::FiredDeadlinesCursor::decode(bytes).map_err(|_| invalid_cursor())?;
+    if &cursor.selection_digest != binding { return Err(invalid_cursor()); }
+    FiredDuePosition::from_name(cursor.after).ok_or_else(invalid_cursor)
+}
+
 /// The digest an armed-deadline continuation is bound to: the cell, pool, window and row selection of its request.
 fn armed_binding(request: &proto::ArmedDeadlinesRequest, cell: &str) -> Bytes {
     let mut digest = Sha256::new();
@@ -252,6 +319,30 @@ mod tests {
         assert!(decode_cursor(&opaque, &selection_binding(&other_range, "pool", "cell")).is_err());
         assert!(decode_cursor(&opaque, &selection_binding(&request, "elsewhere", "cell")).is_err());
     }
+    #[test]
+    fn fired_deadline_continuations_bind_the_cell_pool_and_selection() {
+        let request = proto::FiredDeadlinesRequest {
+            pool: "pool".into(), table: Some(proto::Table { schema: "app".into(), name: "ranges".into() }),
+            purpose: "owner".into(), row_key_prefix: Bytes::from_static(b"range/"),
+            ..Default::default()
+        };
+        let position = FiredDuePosition::from_name("k72616e67652f61.0123.4567".into()).unwrap();
+        let binding = fired_binding(&request, "cell");
+        let opaque = encode_fired_cursor(&position, binding.clone());
+        assert_eq!(decode_fired_cursor(&opaque, &binding), Ok(position));
+        for other in [
+            proto::FiredDeadlinesRequest { row_key_prefix: Bytes::from_static(b"range/x"), ..request.clone() },
+            proto::FiredDeadlinesRequest { purpose: "lease".into(), ..request.clone() },
+            proto::FiredDeadlinesRequest { pool: "other".into(), ..request.clone() },
+            proto::FiredDeadlinesRequest { table: Some(proto::Table { schema: "app".into(), name: "leases".into() }), ..request.clone() },
+        ] {
+            assert!(decode_fired_cursor(&opaque, &fired_binding(&other, "cell")).is_err());
+        }
+        assert!(decode_fired_cursor(&opaque, &fired_binding(&request, "elsewhere")).is_err());
+        let forged = proto::FiredDeadlinesCursor { selection_digest: binding.clone(), after: "../due-item".into() }.encode_to_vec();
+        assert!(decode_fired_cursor(&forged, &binding).is_err());
+    }
+
     #[test]
     fn armed_deadline_continuations_bind_the_cell_pool_window_and_selection() {
         let request = proto::ArmedDeadlinesRequest {

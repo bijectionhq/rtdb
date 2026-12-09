@@ -68,6 +68,8 @@ value RowDeadline {
     restore_marker: history/Version?
     fired: Boolean
     deferred: Boolean
+    -- Whether the pool's fired index names it (FiredIndexHoldsEveryPendingFire).
+    fired_indexed: Boolean
 }
 
 value FiredKey {
@@ -634,7 +636,7 @@ rule OnlyAFailedActCountsTowardEscalation {
 
 entity ArmedDeadlinePage {
     -- One page of rtdb.cell.v1 ArmedDeadlines: the pool's armed row deadlines across its databases, read from the due queue's per-shard time index (wave 46 C2).
-    -- A deadline is armed from its edit until it fires; once fired its slot is pending, read per database by PendingRowDues and delivered by the pool feed's row dues, and it is in no page.
+    -- A deadline is armed from its edit until it fires; once fired its slot is pending, listed pool-wide by FiredDeadlines, read per database by PendingRowDues and delivered by the pool watch's row dues, and it is in no page.
     -- The page selects by due time (when the pool next fires the deadline, at or after its own time), table, row-key prefix and purpose.
     -- It pages the shards in name order, each from the window's start by due time, reads one subject per listed entry, and lists an entry only while its subject indexes that generation at that shard.
     -- So a page costs one list per due shard it reaches and at most 1024 examined entries, never a read per database or per range.
@@ -653,6 +655,70 @@ entity ArmedDeadlinePage {
 
     invariant ArmedOnly {
         not lists_fired
+    }
+
+    invariant ReadableFeedsOnly {
+        not lists_unreadable
+    }
+}
+
+value FiredIndexEntry {
+    -- One entry of the pool's fired index (wave 46 R7): a fired row deadline named by its database, table, purpose, row key and event.
+    -- Its slot is the slot its database's head holds for that row and purpose.
+    head_open: Boolean
+    slot_fired_with_event: Boolean
+    slot_armed_with_event: Boolean
+    indexed: Boolean
+}
+
+rule FiredIndexHoldsEveryPendingFire {
+    -- The pool's fired index is a superset of the fired, unclaimed row deadlines its databases' heads hold, never a subset.
+    -- A fire records its entry before the head CAS that publishes it, so a published fire is never missing; an entry whose CAS was lost is spurious.
+    -- A write that claims a fired slot (cancels it), re-arms or moves it, or deletes its row forgets the entry only after its append settled, so an entry leaves only once its deadline is no longer pending.
+    -- A restore and a pool move re-index the database's pending fired slots once they changed them: an undone claim is indexed again, an undone fire is forgotten, and a moved database's destination indexes its pending fires before it adopts the head.
+    -- Register disposal forgets a disposed database's entries.
+    -- There is no multi-register atomic step: the head CAS is the only commit, so the index is ordered around it rather than written in it.
+    when: RowDeadlineFired(db, idx, now_micros)
+    ensures:
+        db.row_deadlines[idx].fired_indexed = true
+}
+
+rule AReaderForgetsOnlyASpuriousEntry {
+    -- A reader verifies each entry against its database's head: it lists the entry only while the head is open and its slot holds that event fired and pending.
+    -- It keeps, unlisted, an entry whose slot holds that event armed or whose database has no head in the pool yet, since a fire or an adoption may still publish it.
+    -- It forgets an entry whose head is ended, moved or sealed, or whose slot no longer holds that event; it then reads the head again and records the entry back if a head CAS made it pending meanwhile.
+    -- So a reader never forgets a pending deadline, and a spurious entry costs one examination once.
+    when: FiredIndexEntryRead(entry)
+    ensures:
+        if entry.head_open and entry.slot_fired_with_event:
+            entry.indexed = true
+        if entry.head_open and entry.slot_armed_with_event:
+            entry.indexed = true
+}
+
+entity FiredDeadlinePage {
+    -- One page of rtdb.cell.v1 FiredDeadlines: the pool's fired, unclaimed row deadlines of one table and one purpose under a row-key prefix (wave 46 R7).
+    -- It reads the pool's fired index under (table, purpose, row key), so a page costs what the fired deadlines of its selection cost: never an armed deadline, never the due queue, and never a database without a fired deadline.
+    -- It examines at most 1024 entries and lists at most limit dues, each verified against its database's head (AReaderForgetsOnlyASpuriousEntry), so a claimed deadline is never listed.
+    -- It lists a database's due only when the caller's capability of this cell and pool reads that database's feed, and leaves the others out unnamed.
+    -- Pages follow the index's key order (the row key's first 128 bytes, then database and event), and a continuation resumes strictly after the last entry a page examined.
+    -- A page sequence is no snapshot: a deadline fired and unclaimed for the whole sequence is listed exactly once; one that fires or is claimed while it runs may be listed or not.
+    -- The pool watch's row dues are read from the same index by database, for each database whose change on the page advanced its fired index.
+    examined: Integer
+    listed: Integer
+    limit: Integer
+    reads_armed: Boolean
+    reads_per_database_without_a_fire: Boolean
+    lists_claimed: Boolean
+    lists_unreadable: Boolean
+
+    invariant ABoundedPageOfTheFiredIndex {
+        examined <= 1024 and listed <= limit and limit <= 128
+            and not reads_armed and not reads_per_database_without_a_fire
+    }
+
+    invariant UnclaimedOnly {
+        not lists_claimed
     }
 
     invariant ReadableFeedsOnly {

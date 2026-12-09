@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 use rtdb_fold_persisted::history::RestoreCoverage;
 use rtdb_fold_persisted::row_deadlines::{FiredKey, FiredRow, RowAddress, RowDeadlineIndex, RowRange};
-use rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots, row::{Armed, FiredPending}}, scoped_head::HeadObservation};
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots, row::{Armed, FiredPending, Slot}}, scoped_head::HeadObservation};
+use crate::fired_dues::{FiredDue, FiredDuePosition, FiredSelection};
 use crate::records::WriterAdmission;
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
@@ -59,6 +61,38 @@ struct RowDeadlineRead {
 /// The most due-queue index entries one page of armed deadlines examines.
 pub const ARMED_DEADLINE_SCAN: usize = 1024;
 
+/// The most fired-index entries one page of fired, unclaimed deadlines examines.
+pub const FIRED_DEADLINE_SCAN: usize = 1024;
+
+/// One fired, unclaimed row deadline, as its database's head holds it: the database, its writer epoch at that head,
+/// and the pending fired slot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FiredRowDue {
+    pub db: Db,
+    pub writer_epoch: u64,
+    pub row: FiredRow,
+}
+
+/// One page of fired, unclaimed row deadlines, and where the next page resumes when this one stopped early.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FiredDuePage {
+    pub dues: Vec<FiredRowDue>,
+    pub resume: Option<FiredDuePosition>,
+}
+
+/// What a database's head says of one entry of the pool's fired index.
+enum FiredStanding {
+    /// Its slot holds the entry's event fired and pending: it is listed.
+    Pending { writer_epoch: u64, slot: FiredPending },
+    /// Its slot holds the entry's event armed, or the database has no head in this pool yet (a pool move stages the
+    /// destination's entries before it adopts the head): a fire or an adoption may still publish it, so it is kept and
+    /// not listed.
+    Undecided,
+    /// The head no longer holds the event (claimed, re-armed, cleared, its fire undone or lost) or can never be claimed
+    /// here (ended, moved or sealed): the entry is spurious.
+    Spurious,
+}
+
 impl HeadAccess {
     /// One page of `pool`'s armed row deadlines whose due time lies in `window` (inclusive, Store microseconds) and
     /// that `select` admits: read from the due queue's per-shard time index ([`crate::due_queue::DueRegisters::armed_row_deadlines`]),
@@ -71,6 +105,97 @@ impl HeadAccess {
         let window = (crate::due_queue::pacing_millis(window.0), window.1.div_euclid(1_000));
         self.registers.timers()
             .armed_row_deadlines(&Pool::new(pool), window, resume, limit, ARMED_DEADLINE_SCAN, select).await
+    }
+
+    /// One page of `pool`'s fired, unclaimed row deadlines that `selection` names (one table, one purpose, a row-key
+    /// prefix), in row-key order, read from the pool's fired index ([`crate::fired_dues::FiredDues`]) and verified
+    /// against each database's head: an entry is listed only while its slot holds that event fired and pending.
+    ///
+    /// A page examines at most [`FIRED_DEADLINE_SCAN`] entries and lists at most `limit`; each examined entry costs one
+    /// head read and one slot read of its database, and the selection's entries are the only ones listed, so a page
+    /// costs what the fired deadlines it reaches cost, never an armed deadline or a database without one. An entry found
+    /// spurious is forgotten (and recorded again if a head CAS made it pending meanwhile), so it costs one page once.
+    /// `admits` filters by database (the caller's capability); an entry it refuses is examined but not listed.
+    pub async fn fired_row_deadlines(
+        &self, pool: &str, selection: &FiredSelection<'_>, resume: Option<&FiredDuePosition>, limit: usize,
+        mut admits: impl AsyncFnMut(Db) -> Result<bool>,
+    ) -> Result<FiredDuePage> {
+        let pool = Pool::new(pool);
+        let fired = self.registers.fired_dues();
+        let mut dues = Vec::new();
+        let mut examined = 0;
+        let mut after = resume.cloned();
+        loop {
+            let want = (FIRED_DEADLINE_SCAN - examined).min(crate::fired_dues::LIST_PAGE);
+            let entries = fired.row_page(&pool, selection, after.as_ref(), want).await?;
+            let complete = entries.len() < want;
+            for entry in entries {
+                examined += 1;
+                after = FiredDuePosition::from_name(entry.name);
+                let Some(due) = entry.due.filter(|due| selection.admits(due)) else { continue };
+                let Some(due) = self.verified_fired(&pool, due).await? else { continue };
+                if !admits(due.db).await? { continue; }
+                dues.push(due);
+                if dues.len() >= limit {
+                    return Ok(FiredDuePage { dues, resume: after });
+                }
+            }
+            if complete { return Ok(FiredDuePage { dues, resume: None }); }
+            if examined >= FIRED_DEADLINE_SCAN { return Ok(FiredDuePage { dues, resume: after }); }
+        }
+    }
+
+    /// `db`'s fired, unclaimed row deadlines in `pool`, at most `limit`, read from the pool's fired index by database and
+    /// verified as [`Self::fired_row_deadlines`] verifies them. The pool watch's row dues are read here.
+    pub async fn fired_row_deadlines_of(&self, pool: &str, db: Db, limit: usize) -> Result<Vec<FiredRowDue>> {
+        let pool = Pool::new(pool);
+        let mut dues = Vec::new();
+        for due in self.registers.fired_dues().of_database(&pool, db, limit).await? {
+            if let Some(due) = self.verified_fired(&pool, due).await? {
+                dues.push(due);
+            }
+        }
+        Ok(dues)
+    }
+
+    /// The listed form of `due` when its database's head holds it fired and pending; forgets it when the head shows it
+    /// spurious, then records it again if a head CAS between the read and the forget made it pending (a restore), so a
+    /// reader never forgets a pending deadline.
+    async fn verified_fired(&self, pool: &Pool, due: FiredDue) -> Result<Option<FiredRowDue>> {
+        match self.fired_standing(pool, &due).await? {
+            FiredStanding::Pending { writer_epoch, slot } => Ok(Some(listed(due, writer_epoch, slot))),
+            FiredStanding::Undecided => Ok(None),
+            FiredStanding::Spurious => {
+                let fired = self.registers.fired_dues();
+                fired.forget(pool, &due).await?;
+                if let FiredStanding::Pending { .. } = self.fired_standing(pool, &due).await? {
+                    fired.record(pool, &due).await?;
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    async fn fired_standing(&self, pool: &Pool, due: &FiredDue) -> Result<FiredStanding> {
+        let log = self.logs.of(pool)?.database(due.db.0);
+        let observed = match log.observe_head().await {
+            Ok(observed) => observed,
+            Err(Refusal::NotFound) => return Ok(FiredStanding::Undecided),
+            Err(error) => return Err(keeper_refusal(error)),
+        };
+        let roots = match log.read_row_deadline_head(&observed.head).await.map_err(keeper_refusal)? {
+            RowDeadlineHead::Open(roots) => roots,
+            RowDeadlineHead::Moving(_) | RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Ok(FiredStanding::Spurious),
+        };
+        let memory = MemoryBudget::new(1 << 20);
+        let index = RowDeadlineIndex::new(self.registers.shared().objects(), &memory, pool, due.db);
+        let row = RowAddress { table: due.timer.table.clone(), row_key: due.timer.row_key.clone() };
+        Ok(match index.slots(roots, &row).await?.get(&due.timer.role) {
+            Some(Slot::FiredPending(slot)) if slot.armed.event_id == due.timer.event_id =>
+                FiredStanding::Pending { writer_epoch: observed.writer_epoch, slot },
+            Some(Slot::Armed(armed)) if armed.event_id == due.timer.event_id => FiredStanding::Undecided,
+            _ => FiredStanding::Spurious,
+        })
     }
 
     async fn row_deadline_read(
@@ -236,6 +361,14 @@ impl HeadAccess {
             writer_epoch, cut, time_micros: (cut > 0).then_some(head.cut().system_time.0),
             terminal: read.terminal, seal, last_restore, rows, resume,
         })
+    }
+}
+
+fn listed(due: FiredDue, writer_epoch: u64, slot: FiredPending) -> FiredRowDue {
+    let FiredDue { db, timer } = due;
+    FiredRowDue {
+        db, writer_epoch,
+        row: FiredRow { row: RowAddress { table: timer.table, row_key: timer.row_key }, role: timer.role, slot },
     }
 }
 

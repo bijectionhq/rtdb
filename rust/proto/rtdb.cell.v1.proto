@@ -13,7 +13,7 @@ import "rtdb.data.v1.proto";
 //                                       PoolFeedRequest subscription
 //   /rtdb.cell.v1.Cell/Heads, SealsAfter, RestoreChain, ForkFilterOpening,
 //     GrantRoots, FeedPosition, PoolWatch, PoolHeadReplay, ArmedDeadlines,
-//     ServingScope, ConfirmScopes
+//     FiredDeadlines, ServingScope, ConfirmScopes
 //                                       unary: the same-named Request -> Reply;
 //                                       PoolWatch is one poll of the pool feed
 //   /rtdb.cell.v1.Cell/Create, Drop, Fork, DiscardFork, Attach, Restore,
@@ -343,8 +343,9 @@ message PoolHeadReplayContinuation {
 // due time (when the pool next fires the deadline, at or after its own time)
 // lies in [not_before_micros, through_micros], in the selected table, under
 // row_key_prefix and of purpose. A deadline leaves this set when it fires; its
-// fired slot is pending until its row ends it, read per database by
-// rtdb.data.v1 PendingRowDues and delivered by the pool feed's row dues.
+// fired slot is pending until its row ends it, listed pool-wide by
+// FiredDeadlines, read per database by rtdb.data.v1 PendingRowDues and
+// delivered by the pool watch's row_dues.
 // Requires a capability of this cell and pool; a deadline is listed only when
 // the capability reads its database's feed (as the pool feed delivers it), and
 // the others are left out unnamed.
@@ -405,6 +406,65 @@ message ArmedDeadlinesCursor {
   string after = 3;
 }
 
+// FiredDeadlines. Served by a node of pool. A writer epoch is refused Forbidden.
+// One page of the pool's fired, unclaimed row deadlines across its databases:
+// deadlines that fired and whose slot is still pending, because no write has
+// cancelled it, re-armed or moved it, or deleted its row. It reads the pool's
+// fired index, keyed (table, purpose, row key), so a page costs what the
+// fired deadlines of its selection cost, never an armed deadline and never a
+// database without a fired one.
+// Every listed due is verified against its database's head as the page reads
+// it: its slot holds that event fired and pending. An index entry the head
+// shows claimed is forgotten, so a claimed deadline is never listed.
+// Requires a capability of this cell and pool; a due is listed only when the
+// capability reads its database's feed (as the pool watch delivers it), and
+// the others are left out unnamed.
+// A page examines at most 1024 index entries and returns at most limit dues,
+// in row-key order (by the key's first 128 bytes, then database and event); a
+// page that stops early carries a continuation, which resumes strictly after
+// the last entry examined. A page sequence is no snapshot: a deadline fired
+// and unclaimed for the whole sequence is listed exactly once; one that fires
+// or is claimed while it runs may be listed or not.
+
+message FiredDeadlinesRequest {
+  string pool = 1;
+  rtdb.data.v1.Table table = 2;
+  // The deadline purpose (row-deadline role). Required.
+  string purpose = 3;
+  // Selects the row keys that start with these bytes; empty selects every row
+  // key of the table.
+  bytes row_key_prefix = 4;
+  optional bytes continuation = 5;
+  // Zero selects the default page size of 64. Maximum 128.
+  uint32 limit = 6;
+  optional uint64 writer_epoch = 7;
+}
+
+message FiredDeadlinesReply {
+  oneof outcome {
+    FiredDeadlinesPage page = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
+message FiredDeadlinesPage {
+  // Each due as PendingRowDues and the pool watch deliver it: its scope (the
+  // database and its writer epoch at the verified head), address, event,
+  // times and signed ticket.
+  repeated rtdb.data.v1.RowDueEvent dues = 1;
+  oneof remainder {
+    bytes continuation = 2;
+    rtdb.data.v1.Empty complete = 3;
+  }
+}
+
+// Opaque to clients. The binding covers the request's cell, pool and selection.
+
+message FiredDeadlinesCursor {
+  bytes selection_digest = 1;
+  string after = 2;
+}
+
 // PoolWatch: one poll of the pool feed. Served by a node of pool. A writer
 // epoch is refused Forbidden; as a watch session's pool-feed selection, it is
 // refused InvalidRequest.
@@ -453,7 +513,12 @@ message PoolWatchPage {
   repeated PoolWatchChange changes = 2;
   PoolWatchPosition position = 3;
   repeated PoolWatchLifecycle pool_lifecycle = 4;
-  // Incremental due notices in the order covered by the head-shard cursors.
+  // The fired, unclaimed row deadlines of each database whose change on this
+  // page advanced its fired index, read from the pool's fired index by
+  // database and verified against the database's head as FiredDeadlines
+  // verifies them; a due the capability may not read is left out. At most 128
+  // per page: a database with more is listed in full by FiredDeadlines or
+  // PendingRowDues.
   repeated rtdb.data.v1.RowDueEvent row_dues = 8;
 }
 
@@ -1486,6 +1551,7 @@ service Cell {
   rpc PoolWatch(PoolWatchRequest) returns (PoolWatchReply);
   rpc PoolHeadReplay(PoolHeadReplayRequest) returns (PoolHeadReplayReply);
   rpc ArmedDeadlines(ArmedDeadlinesRequest) returns (ArmedDeadlinesReply);
+  rpc FiredDeadlines(FiredDeadlinesRequest) returns (FiredDeadlinesReply);
   rpc ServingScope(ServingScopeRequest) returns (ServingScopeReply);
   rpc Route(RouteRequest) returns (RouteReply);
   rpc PoolEnvelope(PoolEnvelopeRequest) returns (PoolEnvelopeReply);

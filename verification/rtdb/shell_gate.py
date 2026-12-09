@@ -489,6 +489,67 @@ class ShellTests(unittest.TestCase):
             ("rtdb_log::log_error(error)",),
         )
 
+    def test_the_fired_index_never_misses_a_pending_fire(self):
+        record = "registers.fired_dues().record(pool, &FiredDue { db, timer: due.clone() }).await?;"
+        self.check_rejected_replacements(
+            "fired-row-dues", "a fire records its fired index entry before the head CAS that publishes it",
+            record, ("", "let _ = registers.fired_dues().record(pool, &FiredDue { db, timer: due.clone() }).await;"),
+        )
+        self.check_rejected_replacements(
+            "fired-row-dues", "a pool move indexes the destination's pending fires before it adopts the head",
+            "registers.fired_dues().reconcile(to, db, &pending).await", ("Ok(())",),
+        )
+        self.check_rejected_replacements(
+            "fired-row-dues", "a parked restore re-indexes the restored pending fires",
+            "registers.fired_dues().reconcile(pool, db, &pending).await", ("Ok(())",),
+        )
+        self.check_rejected_replacements(
+            "fired-row-dues", "an awake restore re-indexes the restored pending fires",
+            "self.registers.fired_dues().reconcile(&self.pool, Db(database), &pending).await", ("Ok(())",),
+        )
+        self.check_rejected_replacements(
+            "fired-row-dues", "a write forgets the fired slots it ended only after its append settled",
+            "settle(&self.log).await?;", ("let _ = settle(&self.log).await;", ""),
+        )
+        self.check_rejected_replacements(
+            "fired-row-dues", "the settle that forgets ended fires follows the append",
+            "reserved.settle().await.map_err(AttemptError::Local)?;", ("",),
+        )
+
+    def test_the_fired_index_forgets_only_what_is_no_longer_pending(self):
+        self.check_rejected_replacements(
+            "fired-row-dues", "a write ends every fired slot pending before it and not pending under that firing after it",
+            "ended.push(FiredRow { row: row.clone(), role: (*role).to_owned(), slot: *fired });", ("",),
+        )
+        self.check_rejected_replacements(
+            "fired-row-dues", "the pool forgets every fired slot a settled write ended",
+            "fired.forget(&self.pool, &crate::fired_dues::FiredDue { db: Db(database), timer }).await?;", ("",),
+        )
+        self.check_rejected_replacements(
+            "fired-row-dues", "a reader lists an entry only while its slot holds that event fired and pending",
+            "Some(Slot::FiredPending(slot)) if slot.armed.event_id == due.timer.event_id =>",
+            ("Some(Slot::FiredPending(slot)) =>",),
+        )
+        self.check_rejected_replacements(
+            "fired-row-dues", "a reader keeps an entry whose fire or adoption may still land",
+            "Some(Slot::Armed(armed)) if armed.event_id == due.timer.event_id => FiredStanding::Undecided,",
+            ("Some(Slot::Armed(armed)) if armed.event_id == due.timer.event_id => FiredStanding::Spurious,",),
+        )
+        self.check_rejected_replacements(
+            "fired-row-dues", "a reader keeps an entry whose fire or adoption may still land",
+            "Err(Refusal::NotFound) => return Ok(FiredStanding::Undecided),",
+            ("Err(Refusal::NotFound) => return Ok(FiredStanding::Spurious),",),
+        )
+        self.check_rejected_replacements(
+            "fired-row-dues", "a reader records back an entry a head CAS made pending after it read the head",
+            "                    fired.record(pool, &due).await?;\n", ("",),
+        )
+        self.check_rejected_replacements(
+            "fired-row-dues", "a page examines at most its scan of the selection's fired index",
+            "let want = (FIRED_DEADLINE_SCAN - examined).min(crate::fired_dues::LIST_PAGE);",
+            ("let want = crate::fired_dues::LIST_PAGE;",),
+        )
+
     def test_pool_feed_moves_cursors_per_range_and_drains_and_expands_closed_ranges(self):
         more = "a More page advances only its own range's cursor"
         self.check_rejected_replacements("pool-feed", more, "if &next_cursor.range_id != range_id {", ("if false {",))

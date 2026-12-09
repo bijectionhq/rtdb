@@ -847,8 +847,8 @@ impl Authority {
         let row_deadlines = self.reserve_row_deadlines(&writes, &records).await?;
         let (head, witnessed) = self.db_log.append_witnessed(records).await.map_err(AttemptError::SegmentLog)?;
         let upper = witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi));
-        if let Some(log) = row_deadlines {
-            row_deadlines::settle(&log).await.map_err(AttemptError::Local)?;
+        if let Some(reserved) = row_deadlines {
+            reserved.settle().await.map_err(AttemptError::Local)?;
         }
         let cut = acknowledged::Cut { log_number: self.db_log.number(), epoch: self.writer_epoch.epoch.0, through: expected.0 };
         let accepted = acknowledged::bind(cut, head.0, writes, charges, tail)

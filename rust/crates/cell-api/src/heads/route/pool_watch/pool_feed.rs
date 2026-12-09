@@ -61,6 +61,7 @@ impl PoolWatch {
             let end = subscription
                 .run(cancellation, |feed_page| {
                     let node = Arc::clone(&node);
+                    let principal = Arc::clone(&principal);
                     let ranges = ranges.clone();
                     let intervals_wire = intervals_wire.clone();
                     let pool = pool.clone();
@@ -101,8 +102,8 @@ impl PoolWatch {
                                         // position the page was read from, never past the rest, and go on.
                                         let full = std::mem::take(&mut changes);
                                         let sent = deliver(Delivery {
-                                            watch, node: &node, pool: &pool, intervals: &intervals_wire, memory: &memory,
-                                            position_memory: &mut *position_memory, cursors: &mut *cursors, tx: &tx,
+                                            watch, node: &node, principal: &principal, pool: &pool, intervals: &intervals_wire,
+                                            memory: &memory, position_memory: &mut *position_memory, cursors: &mut *cursors, tx: &tx,
                                         }, full, delivered.as_ref()).await;
                                         if !sent {
                                             return false;
@@ -116,8 +117,8 @@ impl PoolWatch {
                             }
                         }
                         let sent = deliver(Delivery {
-                            watch, node: &node, pool: &pool, intervals: &intervals_wire, memory: &memory,
-                            position_memory, cursors, tx: &tx,
+                            watch, node: &node, principal: &principal, pool: &pool, intervals: &intervals_wire,
+                            memory: &memory, position_memory, cursors, tx: &tx,
                         }, changes, Some(&feed_page.position)).await;
                         if sent {
                             *delivered = Some(feed_page.position.clone());
@@ -148,6 +149,7 @@ impl PoolWatch {
 struct Delivery<'a> {
     watch: &'a PoolWatch,
     node: &'a NodeHeads,
+    principal: &'a Principal,
     pool: &'a str,
     intervals: &'a [proto::FeedKeyInterval],
     memory: &'a Arc<MemoryBudget>,
@@ -159,7 +161,7 @@ struct Delivery<'a> {
 /// Sends `changes` as one wire page at `position`, holding each delivered database cursor for
 /// the next page. Returns whether the subscription goes on.
 async fn deliver(to: Delivery<'_>, changes: PageChanges, position: Option<&FeedPosition>) -> bool {
-    let Delivery { watch, node, pool, intervals, memory, position_memory, cursors, tx } = to;
+    let Delivery { watch, node, principal, pool, intervals, memory, position_memory, cursors, tx } = to;
     let encoded = match position.map_or(Ok(Vec::new()), FeedPosition::encode) {
         Ok(bytes) => bytes,
         Err(err) => {
@@ -180,6 +182,13 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, position: Option<&FeedP
         return false;
     };
     *position_memory = Some(pos_mem);
+    let row_dues = match watch.row_dues(node, principal, &changes).await {
+        Ok(row_dues) => row_dues,
+        Err(reason) => {
+            let _ = tx.send(Err(reason)).await;
+            return false;
+        }
+    };
     let wire_changes: Vec<_> = changes.by_database.into_values().map(|c| c.value).collect();
     for cursor in wire_changes.iter().filter_map(|c| c.cursor.as_ref()) {
         let bytes = 4 * (cursor.encoded_len() + std::mem::size_of::<HeldCursor>());
@@ -196,7 +205,7 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, position: Option<&FeedP
         changes: wire_changes,
         position: Some(position),
         pool_lifecycle: Vec::new(),
-        row_dues: Vec::new(),
+        row_dues,
     };
     tx.send(Ok(page)).await.is_ok()
 }

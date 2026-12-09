@@ -1,0 +1,58 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/row_deadlines.rs"
+      ],
+      "require": {
+        "a fire records its fired index entry before the head CAS that publishes it": "registers\\.fired_dues\\(\\)\\.record\\(pool, &FiredDue \\{ db, timer: due\\.clone\\(\\) \\}\\)\\.await\\?;\\s+match log\\.publish_row_deadline_fire\\(observed, next\\)\\.await",
+        "a pool move indexes the destination's pending fires before it adopts the head": "destination\\.visit_fired\\(roots\\.fired, RowRange \\{ table: None, start: b\\\"\\\", end: None \\}, None, \\|fired\\| \\{[\\s\\S]*?\\}\\)\\.await\\?;\\s+registers\\.fired_dues\\(\\)\\.reconcile\\(to, db, &pending\\)\\.await\\n\\}",
+        "a parked restore re-indexes the restored pending fires": "let pending = rtdb_fold_persisted::row_deadlines::pending_timers\\(&slots\\);\\s+registers\\.fired_dues\\(\\)\\.reconcile\\(pool, db, &pending\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner.rs"
+      ],
+      "require": {
+        "an awake restore re-indexes the restored pending fires": "row_deadlines::reconcile_timers\\(&self\\.registers, &self\\.pool, Db\\(database\\), &timers, &self\\.armed_by\\)\\.await\\?;\\s+self\\.registers\\.fired_dues\\(\\)\\.reconcile\\(&self\\.pool, Db\\(database\\), &pending\\)\\.await",
+        "the pool forgets every fired slot a settled write ended": "for due in ended \\{\\s+let timer = rtdb_fold_persisted::row_deadlines::RowDeadlineTimer::from\\(due\\);\\s+fired\\.forget\\(&self\\.pool, &crate::fired_dues::FiredDue \\{ db: Db\\(database\\), timer \\}\\)\\.await\\?;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/row_deadlines.rs"
+      ],
+      "require": {
+        "a write ends every fired slot pending before it and not pending under that firing after it": "for \\(role, fired\\) in &previous \\{\\s+if pending\\.get\\(role\\) != Some\\(fired\\) \\{\\s+fired_edits\\.insert\\(FiredKey::new\\(&row, fired_position\\(\\*fired\\)\\)\\.0, None\\);\\s+ended\\.push\\(FiredRow \\{ row: row\\.clone\\(\\), role: \\(\\*role\\)\\.to_owned\\(\\), slot: \\*fired \\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
+      ],
+      "require": {
+        "a write forgets the fired slots it ended only after its append settled": "settle\\(&self\\.log\\)\\.await\\?;\\s+if let Some\\(reporter\\) = self\\.reporter\\.filter\\(\\|_\\| !self\\.ended\\.is_empty\\(\\)\\)\\s+&& let Err\\(error\\) = reporter\\.row_deadlines_ended\\(self\\.db\\.0, &self\\.ended\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "the settle that forgets ended fires follows the append": "let row_deadlines = self\\.reserve_row_deadlines\\(&writes, &records\\)\\.await\\?;\\s+let \\(head, witnessed\\) = self\\.db_log\\.append_witnessed\\(records\\)\\.await\\.map_err\\(AttemptError::SegmentLog\\)\\?;[\\s\\S]*?if let Some\\(reserved\\) = row_deadlines \\{\\s+reserved\\.settle\\(\\)\\.await\\.map_err\\(AttemptError::Local\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
+      ],
+      "require": {
+        "a reader lists an entry only while its slot holds that event fired and pending": "Some\\(Slot::FiredPending\\(slot\\)\\) if slot\\.armed\\.event_id == due\\.timer\\.event_id =>\\s+FiredStanding::Pending \\{ writer_epoch: observed\\.writer_epoch, slot \\},",
+        "a reader keeps an entry whose fire or adoption may still land": "Err\\(Refusal::NotFound\\) => return Ok\\(FiredStanding::Undecided\\),[\\s\\S]*?Some\\(Slot::Armed\\(armed\\)\\) if armed\\.event_id == due\\.timer\\.event_id => FiredStanding::Undecided,",
+        "a reader records back an entry a head CAS made pending after it read the head": "fired\\.forget\\(pool, &due\\)\\.await\\?;\\s+if let FiredStanding::Pending \\{ \\.\\. \\} = self\\.fired_standing\\(pool, &due\\)\\.await\\? \\{\\s+fired\\.record\\(pool, &due\\)\\.await\\?;\\s+\\}",
+        "a page examines at most its scan of the selection's fired index": "let want = \\(FIRED_DEADLINE_SCAN - examined\\)\\.min\\(crate::fired_dues::LIST_PAGE\\);\\s+let entries = fired\\.row_page\\(&pool, selection, after\\.as_ref\\(\\), want\\)\\.await\\?;"
+      }
+    }
+  ]
+}

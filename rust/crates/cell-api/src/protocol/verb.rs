@@ -20,6 +20,7 @@ pub enum Verb {
     PoolWatch,
     PoolHeadReplay,
     ArmedDeadlines,
+    FiredDeadlines,
     FeedPosition,
     SealsAfter,
     RestoreChain,

@@ -46,9 +46,12 @@ impl DeadlineEdits {
 }
 
 impl Authority {
+    /// Reserves the append of the row-deadline edits `writes` carry, arming their new deadlines first. Answers the log
+    /// to settle the append on, and the fired slots the edits end (claimed, re-armed or cleared with their row), which
+    /// the pool forgets once the append settled ([`ReservedRowDeadlines::settle`]).
     pub(super) async fn reserve_row_deadlines(
         &self, writes: &[Append], records: &[(Lsn, KeeperRecord)],
-    ) -> std::result::Result<Option<DatabaseLog>, AttemptError> {
+    ) -> std::result::Result<Option<ReservedRowDeadlines>, AttemptError> {
         let mut decisions = writes.iter().zip(records).filter_map(|(write, (at, record))| {
             DeadlineEdits::from_sections(&write.entry.sections).transpose().map(|edits| edits.map(|edits| (edits, *at, record.plain_commit)))
         });
@@ -101,7 +104,7 @@ impl Authority {
             timers.retain(|(row, _), _| !edits.deleted.contains(row));
             let reporter = self.due_reporter.as_ref();
             if reporter.is_none() && !timers.is_empty() { return Err(AttemptError::BeforeAppend(timer_unavailable())); }
-            let next = index.stage_rows(roots, rows).await.map_err(AttemptError::BeforeAppend)?;
+            let (next, ended) = index.stage_rows_ending(roots, rows).await.map_err(AttemptError::BeforeAppend)?;
             if next == roots { return Ok(None); }
             let append = RowDeadlineAppend::new(at, plain_commit, next).ok_or_else(|| AttemptError::BeforeAppend(invalid_frame()))?;
             match log.reserve_row_deadline_append(observed, append).await {
@@ -114,13 +117,42 @@ impl Authority {
                             }
                         }
                     }
-                    return Ok(Some(log));
+                    let ended = ended.iter().map(|fired| RowDeadlineDue {
+                        table: fired.row.table.clone(), row_key: fired.row.row_key.clone(), role: fired.role.clone(),
+                        at_micros: fired.slot.armed.at_micros, event_id: fired.slot.armed.event_id,
+                    }).collect();
+                    return Ok(Some(ReservedRowDeadlines { log, db, ended, reporter: reporter.cloned() }));
                 }
                 Err(WriteError::Definite(Refusal::HeadMoved { current })) => observed = *current,
                 Err(error) => return Err(log_failure(error)),
             }
         }
         Err(AttemptError::BeforeAppend(rtdb_log::log_error(Refusal::Busy)))
+    }
+}
+
+/// A reserved row-deadline append, and the fired slots it ends.
+pub(super) struct ReservedRowDeadlines {
+    log: DatabaseLog,
+    db: Db,
+    ended: Vec<RowDeadlineDue>,
+    reporter: Option<std::sync::Arc<dyn crate::due::DueReporter>>,
+}
+
+impl ReservedRowDeadlines {
+    /// Settles the written append, then tells the pool which fired slots it ended. The pool forgets them only after the
+    /// append settled, so a fired deadline never leaves the pool's fired-unclaimed index while it is still pending. A
+    /// failure to forget leaves a spurious entry that the index's readers verify and forget: it is logged, never the
+    /// write's error, since the write is durable.
+    pub(super) async fn settle(self) -> Result<()> {
+        settle(&self.log).await?;
+        if let Some(reporter) = self.reporter.filter(|_| !self.ended.is_empty())
+            && let Err(error) = reporter.row_deadlines_ended(self.db.0, &self.ended).await
+        {
+            tracing::warn!(code = %error.code, database = %self.db.0,
+                "The pool did not forget the fired row deadlines this write ended; its readers forget them");
+        }
+        Ok(())
     }
 }
 

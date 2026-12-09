@@ -83,6 +83,8 @@ pub enum ControlFamily {
     DueItemState,
     /// Pool-scoped immutable row-deadline index pages (kept per binding Amendment 7).
     RowDeadlinePages,
+    /// Pool-scoped index of fired, unclaimed row deadlines, by (table, purpose, row key) and by database (wave 46 R7).
+    FiredRowDues,
     /// Pool-scoped unified lifecycle receipt ordered by `issued_at` (T37).
     Receipt,
     /// Pool-scoped single `expired_through` receipt watermark (T37).
@@ -110,7 +112,7 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::Route,
         Self::Name,
         Self::NameBinding,
@@ -126,6 +128,7 @@ impl ControlFamily {
         Self::DueShards,
         Self::DueItemState,
         Self::RowDeadlinePages,
+        Self::FiredRowDues,
         Self::Receipt,
         Self::ReceiptWatermark,
         Self::ForkDisposition,
@@ -174,6 +177,7 @@ impl ControlFamily {
             Self::DueShards => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "due-shards", 1),
             Self::DueItemState => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "due-item", 1),
             Self::RowDeadlinePages => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateThenDelete, "row-deadlines", 1),
+            Self::FiredRowDues => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "row-due-fired", 1),
             Self::Receipt => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "receipt", 2),
             Self::ReceiptWatermark => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "receipt-watermark", 1),
             Self::ForkDisposition => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 1),

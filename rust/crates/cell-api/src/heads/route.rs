@@ -150,6 +150,10 @@ impl BoundHeads {
         self.read_armed_deadlines(request).await
     }
 
+    pub async fn fired_deadlines(&self, request: proto::FiredDeadlinesRequest) -> Reply<proto::FiredDeadlinesPage> {
+        self.read_fired_deadlines(request).await
+    }
+
     pub async fn sealed_changes(&self, request: proto::SealedChangesRequest) -> Reply<crate::protocol::RowChangeResponse> {
         self.sealed_changes_read(request).await
     }

@@ -53,6 +53,21 @@ pub(crate) fn armed_deadlines(request: &proto::ArmedDeadlinesRequest) -> Result<
         "invalid armed deadline continuation")
 }
 
+pub(crate) fn fired_deadlines(request: &proto::FiredDeadlinesRequest) -> Result<(), Status> {
+    require(!request.pool.is_empty(), "a fired deadline page names its pool")?;
+    table(request.table.as_ref())?;
+    require(rtdb_log::deadline::valid_role(&request.purpose), "a fired deadline page names one valid purpose")?;
+    require(request.row_key_prefix.len() <= 4096, "invalid fired deadline row key prefix")?;
+    require_limit(
+        request.limit <= 128,
+        proto::refusal::LimitKind::PageSize,
+        128,
+        "invalid fired deadline page size",
+    )?;
+    require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= 1024),
+        "invalid fired deadline continuation")
+}
+
 pub(crate) fn sealed_changes(request: &proto::SealedChangesRequest) -> Result<(), Status> {
     database(&request.database_id)?;
     require(

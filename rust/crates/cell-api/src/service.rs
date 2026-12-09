@@ -90,7 +90,7 @@ impl AdmittedRoutes for CellService {
             cell_paths::WATCH_SESSION => Some(Route::Watch),
             cell_paths::HEADS | cell_paths::SEALS_AFTER | cell_paths::RESTORE_CHAIN | cell_paths::FORK_FILTER_OPENING
             | cell_paths::GRANT_ROOTS | cell_paths::FEED_POSITION | cell_paths::POOL_WATCH | cell_paths::POOL_HEAD_REPLAY
-            | cell_paths::ARMED_DEADLINES | cell_paths::SERVING_SCOPE | cell_paths::ROUTE | cell_paths::POOL_ENVELOPE | cell_paths::CONFIRM_SCOPES | cell_paths::CREATE
+            | cell_paths::ARMED_DEADLINES | cell_paths::FIRED_DEADLINES | cell_paths::SERVING_SCOPE | cell_paths::ROUTE | cell_paths::POOL_ENVELOPE | cell_paths::CONFIRM_SCOPES | cell_paths::CREATE
             | cell_paths::DROP
             | cell_paths::FORK | cell_paths::DISCARD_FORK | cell_paths::ATTACH | cell_paths::RESTORE
             | cell_paths::SEAL_TERMINAL | cell_paths::BIND_SOURCE | cell_paths::UNBIND_SOURCE | cell_paths::SUSPEND
@@ -137,7 +137,7 @@ fn capability_admits(admitted: &Admitted, verb: Verb) -> Result<(), Status> {
     let Some(capability) = admitted.principal().capability() else { return Ok(()) };
     match verb {
         Verb::GrantRoots | Verb::PoolEnvelope => Ok(()),
-        Verb::PoolWatch | Verb::PoolHeadReplay | Verb::ArmedDeadlines | Verb::FeedPosition | Verb::WatchSession | Verb::SealsAfter
+        Verb::PoolWatch | Verb::PoolHeadReplay | Verb::ArmedDeadlines | Verb::FiredDeadlines | Verb::FeedPosition | Verb::WatchSession | Verb::SealsAfter
         | Verb::ForkFilterOpening | Verb::ConfirmScopes | Verb::ServingScope | Verb::Route | Verb::Heads => {
             if capability.rights().contains(Right::Read) {
                 Ok(())
@@ -256,6 +256,16 @@ impl CellService {
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, body.writer_epoch)?;
         Ok(Response::new(run(&admitted, verbs::armed_deadlines(&backend, body), RefusalEffect::NotApplied).await??))
+    }
+
+    /// One page of the pool's fired, unclaimed row deadlines.
+    async fn fired_deadlines(&self, request: Request<proto::FiredDeadlinesRequest>) -> Result<Response<proto::FiredDeadlinesReply>, Status> {
+        let admitted = Admitted::of(&request)?;
+        capability_admits(&admitted, Verb::FiredDeadlines)?;
+        let body = request.into_inner();
+        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let backend = self.directory(&admitted, body.writer_epoch)?;
+        Ok(Response::new(run(&admitted, verbs::fired_deadlines(&backend, body), RefusalEffect::NotApplied).await??))
     }
 
     /// One database's serving scope.
@@ -466,6 +476,9 @@ impl Service<http::Request<Body>> for CellService {
             cell_paths::ARMED_DEADLINES => {
                 unary!(service, request, armed_deadlines, proto::ArmedDeadlinesRequest, proto::ArmedDeadlinesReply)
             }
+            cell_paths::FIRED_DEADLINES => {
+                unary!(service, request, fired_deadlines, proto::FiredDeadlinesRequest, proto::FiredDeadlinesReply)
+            }
             cell_paths::SERVING_SCOPE => {
                 unary!(service, request, serving_scope, proto::ServingScopeRequest, proto::ServingScopeReply)
             }
@@ -503,10 +516,10 @@ impl Service<http::Request<Body>> for CellService {
 mod tests {
     use super::*;
 
-    const DIRECTORY: [&str; 13] = [
+    const DIRECTORY: [&str; 14] = [
         cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN, cell_paths::FORK_FILTER_OPENING,
         cell_paths::GRANT_ROOTS, cell_paths::FEED_POSITION, cell_paths::POOL_WATCH, cell_paths::POOL_HEAD_REPLAY,
-        cell_paths::ARMED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE, cell_paths::POOL_ENVELOPE,
+        cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE, cell_paths::POOL_ENVELOPE,
         cell_paths::CONFIRM_SCOPES,
     ];
     const LIFECYCLE: [&str; 12] = [

@@ -3217,3 +3217,26 @@ fn floors_rise_when_the_database_or_a_listed_incarnation_rises_and_never_when_a_
     assert!(verbs::floors_rose(&restored_floors(4, 3, 3), &base), "its disposal lifts the incarnations, not the database");
     assert!(verbs::floors_rose(&restored_floors(4, 4, 3), &base), "the retired ancestor alone");
 }
+
+#[test]
+fn a_fired_deadline_page_names_its_pool_table_and_one_purpose_and_at_most_128_dues() {
+    let request = proto::FiredDeadlinesRequest {
+        pool: "pool".into(), table: Some(proto::Table { schema: "app".into(), name: "ranges".into() }),
+        purpose: "owner".into(), row_key_prefix: Bytes::from_static(b"range/"), limit: 128,
+        ..Default::default()
+    };
+    assert!(directory::fired_deadlines(&request).is_ok());
+    assert!(directory::fired_deadlines(&proto::FiredDeadlinesRequest { row_key_prefix: Bytes::new(), ..request.clone() }).is_ok(),
+        "an empty prefix selects every row key of the table");
+    for invalid in [
+        proto::FiredDeadlinesRequest { pool: String::new(), ..request.clone() },
+        proto::FiredDeadlinesRequest { table: None, ..request.clone() },
+        proto::FiredDeadlinesRequest { purpose: String::new(), ..request.clone() },
+        proto::FiredDeadlinesRequest { purpose: "a/b".into(), ..request.clone() },
+        proto::FiredDeadlinesRequest { row_key_prefix: Bytes::from(vec![0; 4097]), ..request.clone() },
+        proto::FiredDeadlinesRequest { continuation: Some(Bytes::new()), ..request.clone() },
+    ] {
+        assert_eq!(directory::fired_deadlines(&invalid).unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
+    assert!(directory::fired_deadlines(&proto::FiredDeadlinesRequest { limit: 129, ..request }).is_err());
+}

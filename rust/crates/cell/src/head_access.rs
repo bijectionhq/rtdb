@@ -24,7 +24,10 @@ mod floors;
 pub use floors::{Incarnation, IncarnationFloor, IncarnationFloors, MAX_INCARNATIONS, MAX_RESTORE_TARGETS, Retirement};
 pub use footprint::{FootprintBound, FootprintInventory, FootprintUnknown, RetainedFootprint};
 pub use logical_census::{Census, CensusAt, CensusContents, CensusHead, HeldSuspension};
-pub use row_deadlines::{ARMED_DEADLINE_SCAN, PendingRowDues, PendingRowDuesError, PendingRowPosition};
+pub use row_deadlines::{
+    ARMED_DEADLINE_SCAN, FIRED_DEADLINE_SCAN, FiredDuePage, FiredRowDue, PendingRowDues, PendingRowDuesError, PendingRowPosition,
+};
+pub use crate::fired_dues::{FiredDuePosition, FiredSelection};
 pub use crate::due_queue::{ArmedDeadlinePage, ArmedDeadlinePosition, ArmedRowDeadline};
 pub use rtdb_store::register::{Db, Pool};
 pub use rtdb_fold_persisted::{
