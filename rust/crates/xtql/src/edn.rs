@@ -60,7 +60,7 @@ impl<'a> Reader<'a> {
         Ok(())
     }
     fn failure(&self, message: impl Into<String>) -> Anomaly {
-        super::error("xtql/edn-reader", message).with_context("offset", serde_json::json!(self.offset))
+        super::error(crate::errors::EDN_READER, message).with_context("offset", serde_json::json!(self.offset))
     }
 
     fn peek(&self) -> Option<char> { self.source[self.offset..].chars().next() }
