@@ -12,11 +12,11 @@ use rtdb_fold_core::temporal::ResolvedRow;
 use rtdb_format::SystemColumn;
 use rtdb_value::{time::EventPosition, error::{Anomaly, Result}, logical::LogicalType, timestamp::Timestamp};
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
+    Anomaly::from_code(code, message.to_string())
 }
 
-fn size_error() -> Anomaly { invalid("column-size", "Column page exceeds addressable memory") }
+fn size_error() -> Anomaly { invalid(rtdb_columnar::errors::COLUMN_SIZE, "Column page exceeds addressable memory") }
 
 /// The put leg each event batch stores a resolved row's cells in.
 struct Source { batch: Arc<IndexBatch>, put: StructArray }
@@ -37,7 +37,7 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
     let mut cells = Vec::with_capacity(rows.len());
     for row in rows {
         let (handle, position) = (row.source.0 as usize, row.source.1 as usize);
-        let row_batch = sources_in.get(handle).ok_or_else(|| invalid("column-gather", "A resolved row names no batch"))?;
+        let row_batch = sources_in.get(handle).ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_GATHER, "A resolved row names no batch"))?;
         let batch = match index[handle] {
             usize::MAX => {
                 batches.push((row_batch.view().operations()?.clone(), Vec::new()));
@@ -51,7 +51,7 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
         let source = match legs.iter().find(|(known, _)| *known == leg) {
             Some((_, source)) => *source,
             None => {
-                let put = op.child(leg).as_any().downcast_ref::<StructArray>().ok_or_else(|| invalid("event-schema", "Visible event is not a put struct"))?.clone();
+                let put = op.child(leg).as_any().downcast_ref::<StructArray>().ok_or_else(|| invalid(crate::errors::EVENT_SCHEMA, "Visible event is not a put struct"))?.clone();
                 sources.push(Source { batch: Arc::clone(row_batch), put });
                 legs.push((leg, sources.len() - 1));
                 sources.len() - 1
@@ -76,7 +76,7 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
                 "_system_to" => times("_system_to", rows.iter().map(|row| row.system_time.upper()), true),
                 "_iid" => {
                     let iids = rows.iter().map(|row| sources_in[row.source.0 as usize].header(row.source.1 as usize).map(|header| header.iid.0)).collect::<Result<Vec<_>>>()?;
-                    let array = arrow_array::FixedSizeBinaryArray::try_from_iter(iids.iter()).map_err(|error| invalid("column-gather", error))?;
+                    let array = arrow_array::FixedSizeBinaryArray::try_from_iter(iids.iter()).map_err(|error| invalid(rtdb_columnar::errors::COLUMN_GATHER, error))?;
                     Column::Arrow { array: Arc::new(array), field: Arc::new(ArrowField::new("_iid", DataType::FixedSizeBinary(16), false)),
                         logical: Some(LogicalType::Scalar(rtdb_value::logical::ScalarType::FixedSizeBinary(16))) }
                 }
@@ -84,7 +84,7 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
             };
             (column, None)
         };
-        let lease = Arc::get_mut(&mut reservation).ok_or_else(|| invalid("column-size", "A column page's charge is shared"))?;
+        let lease = Arc::get_mut(&mut reservation).ok_or_else(|| invalid(rtdb_columnar::errors::COLUMN_SIZE, "A column page's charge is shared"))?;
         match charge {
             Some(charge) => {
                 if appended.is_empty() {
@@ -130,7 +130,7 @@ pub fn history_column(name: &str, rows: &[ResolvedRow<(u32, u32)>], batches: &[A
                 for header in headers() {
                     if let Some(position) = header?.position {
                         if present == max_positions {
-                            return Err(invalid("column-gather", "Event position bytes exceed binary offsets"));
+                            return Err(invalid(rtdb_columnar::errors::COLUMN_GATHER, "Event position bytes exceed binary offsets"));
                         }
                         positions.append_value(position.to_bytes());
                         present += 1;
@@ -148,7 +148,7 @@ pub fn history_column(name: &str, rows: &[ResolvedRow<(u32, u32)>], batches: &[A
 
 fn history_vector<A: Array + 'static>(name: &str, len: usize, cell_bytes: usize, nullable: bool,
     memory: &Arc<MemoryBudget>, build: impl FnOnce() -> Result<A>) -> Result<(Column, Arc<MemoryReservation>)> {
-    let size_error = || invalid("column-size", "History column exceeds addressable memory");
+    let size_error = || invalid(rtdb_columnar::errors::COLUMN_SIZE, "History column exceeds addressable memory");
     let bound = len.checked_mul(cell_bytes).and_then(|bytes| bytes.checked_add(1024)).ok_or_else(size_error)?;
     let mut charge = memory.reserve(bound)?;
     let array = Arc::new(build()?);

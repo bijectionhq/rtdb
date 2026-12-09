@@ -35,8 +35,8 @@ mod partition;
 pub use partition::{IidProbe, MetadataVisit, Page, PageSource, PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanPolicy,
     point_resolver};
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(code, message.to_string())
 }
 
 mod bound_merge;
@@ -46,3 +46,4 @@ mod scan_parts;
 pub use scan_parts::{ScanPart, ScanParts, UnionParts};
 
 pub mod basis;
+pub mod errors;

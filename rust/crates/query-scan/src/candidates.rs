@@ -14,13 +14,13 @@ impl OrderedIidBuffer {
     pub fn with_capacity(capacity: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let reservation = memory.reserve(Self::reserved_bytes(capacity)?)?;
         let mut values = Vec::new();
-        values.try_reserve_exact(capacity).map_err(|error| invalid("ordered-iid-capacity", error))?;
+        values.try_reserve_exact(capacity).map_err(|error| invalid(crate::errors::ORDERED_IID_CAPACITY, error))?;
         Ok(Self { values, reservation })
     }
 
     fn reserved_bytes(capacity: usize) -> Result<usize> {
         capacity.checked_mul(16).and_then(|bytes| bytes.checked_add(256))
-            .ok_or_else(|| invalid("ordered-iid-capacity", "Ordered IID buffer exceeds addressable memory"))
+            .ok_or_else(|| invalid(crate::errors::ORDERED_IID_CAPACITY, "Ordered IID buffer exceeds addressable memory"))
     }
 
     pub fn len(&self) -> usize { self.values.len() }
@@ -38,13 +38,13 @@ impl OrderedIidBuffer {
 
         let retained = Self::reserved_bytes(capacity)?;
         let peak = retained.checked_add(current * 16)
-            .ok_or_else(|| invalid("ordered-iid-capacity", "Ordered IID growth exceeds addressable memory"))?;
+            .ok_or_else(|| invalid(crate::errors::ORDERED_IID_CAPACITY, "Ordered IID growth exceeds addressable memory"))?;
         let charge = Arc::get_mut(&mut self.reservation).expect("Ordered IID buffer owns its reservation");
         let previous = charge.bytes();
         charge.grow_to(peak)?;
         let growth = self.values.try_reserve_exact(capacity - self.values.len());
         charge.shrink_to(if growth.is_ok() { retained } else { previous })?;
-        growth.map_err(|error| invalid("ordered-iid-capacity", error))
+        growth.map_err(|error| invalid(crate::errors::ORDERED_IID_CAPACITY, error))
     }
 
     /// Grows the buffer to hold `capacity`, as `reserve` does, or answers `false` and changes nothing where the budget has
@@ -54,14 +54,14 @@ impl OrderedIidBuffer {
         if capacity <= current { return Ok(true); }
         let retained = Self::reserved_bytes(capacity)?;
         let peak = retained.checked_add(current * 16)
-            .ok_or_else(|| invalid("ordered-iid-capacity", "Ordered IID growth exceeds addressable memory"))?;
+            .ok_or_else(|| invalid(crate::errors::ORDERED_IID_CAPACITY, "Ordered IID growth exceeds addressable memory"))?;
         let charge = Arc::get_mut(&mut self.reservation).expect("Ordered IID buffer owns its reservation");
         let previous = charge.bytes();
         let Some(mut growth) = charge.budget().try_reserve(peak.saturating_sub(previous)) else { return Ok(false); };
         charge.absorb(Arc::get_mut(&mut growth).expect("a fresh reservation is unshared"))?;
         let grown = self.values.try_reserve_exact(capacity - self.values.len());
         charge.shrink_to(if grown.is_ok() { retained } else { previous })?;
-        grown.map_err(|error| invalid("ordered-iid-capacity", error))?;
+        grown.map_err(|error| invalid(crate::errors::ORDERED_IID_CAPACITY, error))?;
         Ok(true)
     }
 
@@ -110,7 +110,7 @@ impl OrderedIidBuffer {
         if !self.values.windows(2).all(|pair| pair[0] < pair[1]) { self.sort_distinct(); }
         let Self { values, reservation } = self;
         let values = FixedSizeBinaryArray::try_new(16, Buffer::from_vec(values.into_flattened()), None)
-            .map_err(|error| invalid("candidate-iid", error))?;
+            .map_err(|error| invalid(crate::errors::CANDIDATE_IID, error))?;
         Ok(CandidateIids { values, _reservation: reservation })
     }
 
@@ -134,7 +134,7 @@ impl CandidateIids {
 
     pub fn from_sorted(iids: &[Iid], memory: &Arc<MemoryBudget>) -> Result<Self> {
         if !iids.windows(2).all(|pair| pair[0] < pair[1]) {
-            return Err(invalid("candidate-iid", "Candidate IIDs must be strictly increasing"));
+            return Err(invalid(crate::errors::CANDIDATE_IID, "Candidate IIDs must be strictly increasing"));
         }
         Self::build(iids.len(), iids.iter().copied(), memory)
     }
@@ -142,7 +142,7 @@ impl CandidateIids {
     fn build(capacity: usize, iids: impl IntoIterator<Item = Iid>, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let reservation = memory.reserve(256usize.saturating_add(capacity.saturating_mul(16)))?;
         let mut values = FixedSizeBinaryBuilder::with_capacity(capacity, 16);
-        for iid in iids { values.append_value(iid.0).map_err(|error| invalid("candidate-iid", error))?; }
+        for iid in iids { values.append_value(iid.0).map_err(|error| invalid(crate::errors::CANDIDATE_IID, error))?; }
         Ok(Self { values: values.finish(), _reservation: reservation })
     }
 
@@ -179,7 +179,7 @@ impl CandidateIids {
     }
 
     pub fn select_visible(&self, visible: &[bool], memory: &Arc<MemoryBudget>) -> Result<Self> {
-        if visible.len() != self.len() { return Err(invalid("verifier-iid", "Visibility mask differs from its candidate selection")); }
+        if visible.len() != self.len() { return Err(invalid(crate::errors::VERIFIER_IID, "Visibility mask differs from its candidate selection")); }
         let count = visible.iter().filter(|&&selected| selected).count();
         if count == self.len() { return Ok(self.clone()); }
         Self::build(count, self.iter().zip(visible).filter_map(|(iid, &selected)| selected.then_some(iid)), memory)
@@ -219,8 +219,8 @@ impl<'a> IidScope<'a> {
     }
 }
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(code, message.to_string())
 }
 
 #[cfg(test)]

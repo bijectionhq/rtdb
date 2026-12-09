@@ -8,7 +8,7 @@ use rtdb_format::{FragmentBytes, encode_batch};
 use rtdb_plan::{Scan, TemporalFilter};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
-    error::{Anomaly, AnomalyCategory, Result},
+    error::{Anomaly, Result},
     id::{Iid, TableRef},
     position::TransactionKey,
     time::{Interval, TemporalBounds},
@@ -28,7 +28,7 @@ pub struct TriePrefix(Vec<u8>);
 impl TriePrefix {
     pub fn new(buckets: Vec<u8>) -> Result<Self> {
         if buckets.len() > usize::from(MAXIMUM_DEPTH) || buckets.iter().any(|bucket| *bucket > 3) {
-            return Err(invalid("trie-prefix", format!("A fragment prefix is at most {MAXIMUM_DEPTH} buckets of 0 to 3")));
+            return Err(invalid(crate::errors::TRIE_PREFIX, format!("A fragment prefix is at most {MAXIMUM_DEPTH} buckets of 0 to 3")));
         }
         Ok(Self(buckets))
     }
@@ -65,7 +65,7 @@ pub struct FragmentDepth(u8);
 
 impl FragmentDepth {
     pub fn new(depth: u8) -> Result<Self> {
-        if depth == 0 || depth > MAXIMUM_DEPTH { return Err(invalid("fragment-depth", format!("A scan splits by 1 to {MAXIMUM_DEPTH} trie buckets"))); }
+        if depth == 0 || depth > MAXIMUM_DEPTH { return Err(invalid(crate::errors::FRAGMENT_DEPTH, format!("A scan splits by 1 to {MAXIMUM_DEPTH} trie buckets"))); }
         Ok(Self(depth))
     }
     pub fn prefixes(self) -> Vec<TriePrefix> {
@@ -129,20 +129,20 @@ impl ScanFragment {
     /// preserving exact float bit patterns, durations, decimals, timestamps and nested values.
     pub fn encode_wire(&self, memory: &Arc<MemoryBudget>) -> Result<FragmentBytes> {
         if self.scan.predicates.iter().any(|predicate| !portable(predicate)) {
-            return Err(invalid("fragment-predicate", "A scan fragment carries only portable predicates"));
+            return Err(invalid(crate::errors::FRAGMENT_PREDICATE, "A scan fragment carries only portable predicates"));
         }
         let mut encoded = FragmentBytes::new(memory)?;
         ciborium::into_writer(self, &mut encoded)
-            .map_err(|error| invalid("fragment-encode", format!("Failed to encode scan fragment: {error}")))?;
+            .map_err(|error| invalid(rtdb_format::errors::FRAGMENT_ENCODE, format!("Failed to encode scan fragment: {error}")))?;
         Ok(encoded)
     }
 
     /// Decodes a typed CBOR fragment request and verifies that every carried predicate is portable.
     pub fn decode_wire(bytes: &[u8]) -> Result<Self> {
         let fragment: Self = ciborium::from_reader(bytes)
-            .map_err(|error| invalid("fragment-decode", format!("Failed to decode scan fragment: {error}")))?;
+            .map_err(|error| invalid(rtdb_format::errors::FRAGMENT_DECODE, format!("Failed to decode scan fragment: {error}")))?;
         if fragment.scan.predicates.iter().any(|predicate| !portable(predicate)) {
-            return Err(invalid("fragment-predicate", "A scan fragment carries only portable predicates"));
+            return Err(invalid(crate::errors::FRAGMENT_PREDICATE, "A scan fragment carries only portable predicates"));
         }
         Ok(fragment)
     }
@@ -165,11 +165,7 @@ where
         || snapshot.system_time_cap() != Some(fragment.basis.system_time)
         || !snapshot.records_transaction(storage, memory, cancellation, fragment.basis).await?
     {
-        return Err(Anomaly::new(
-            AnomalyCategory::Unavailable,
-            "rtdb.query/fragment-basis",
-            format!("This node cannot serve the fragment's basis {:?}", fragment.basis),
-        ));
+        return Err(Anomaly::from_code(crate::errors::FRAGMENT_BASIS, format!("This node cannot serve the fragment's basis {:?}", fragment.basis)));
     }
     let mut batches = open()?;
     let mut encoded = FragmentBytes::new(memory)?;
@@ -299,6 +295,6 @@ mod tests {
     }
 }
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(code, message.to_string())
 }

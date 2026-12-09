@@ -28,7 +28,7 @@ impl ScanTaskPlan {
         let bound = ranges.len().checked_mul(std::mem::size_of::<PageRange>()).and_then(|bytes|bytes.checked_add(193 * std::mem::size_of::<Work>() + 512)).ok_or_else(size)?;
         let reservation = memory.reserve(bound)?;
         let ranges: Vec<_> = ranges.collect();
-        if ranges.iter().any(|range|range.lower > range.upper) { return Err(invalid("scan-page-range","Source page has inverted IID bounds")); }
+        if ranges.iter().any(|range|range.lower > range.upper) { return Err(invalid(crate::errors::SCAN_PAGE_RANGE,"Source page has inverted IID bounds")); }
         let mut plan = Self { ranges,stack: Vec::with_capacity(193),ready: None,memory: Arc::clone(memory),_reservation: reservation };
         if !plan.ranges.is_empty() {
             let reservation = plan.memory.reserve(index_bytes(plan.ranges.len())?)?;
@@ -64,7 +64,7 @@ impl ScanTaskPlan {
             if work.task.pages.iter().all(|index|self.ranges[*index].contains(work.task.range)) {
                 return Ok(self.stack.pop().map(|work| work.task));
             }
-            if work.depth == 64 { return Err(invalid("scan-page-range","Page bounds cannot be partitioned by IID")); }
+            if work.depth == 64 { return Err(invalid(crate::errors::SCAN_PAGE_RANGE,"Page bounds cannot be partitioned by IID")); }
             // The stack hands back the bucket pushed last, which is the one to read first.
             let mut children = [const { None }; 4];
             for (child, bucket) in children.iter_mut().zip([3, 2, 1, 0]) {
@@ -83,7 +83,7 @@ impl ScanTaskPlan {
     }
 }
 fn index_bytes(count: usize) -> Result<usize> { count.checked_mul(std::mem::size_of::<usize>()).and_then(|bytes|bytes.checked_add(256)).ok_or_else(size) }
-fn size() -> rtdb_value::error::Anomaly { invalid("scan-task-size","Scan task allocation exceeds addressable memory") }
+fn size() -> rtdb_value::error::Anomaly { invalid(crate::errors::SCAN_TASK_SIZE,"Scan task allocation exceeds addressable memory") }
 
 #[cfg(test)]
 mod tests {
@@ -143,6 +143,6 @@ mod tests {
     }
 }
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(code, message.to_string())
 }
