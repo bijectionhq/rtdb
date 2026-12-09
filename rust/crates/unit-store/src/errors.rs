@@ -54,4 +54,4 @@ pub const TOKEN_AUTHORITY_METADATA: Code = Code::new("rtdb/token-authority-metad
 pub const TOKEN_AUTHORITY_UNAVAILABLE: Code =
     Code::new("rtdb/token-authority-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 /// A stale writer epoch tried to overwrite a `RootRegister`.
-pub const WRITER_FENCED: Code = Code::new("rtdb/writer-fenced", Kind::Conflict(ConflictKind::Conflict));
+pub const WRITER_FENCED: Code = Code::new("rtdb/writer-fenced", Kind::Conflict(ConflictKind::Fenced));

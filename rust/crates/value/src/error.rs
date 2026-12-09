@@ -168,7 +168,7 @@ pub enum ConflictKind {
     Suspended,
     HeadMoved,
     CutUndone,
-    /// A newer writer epoch fenced the writer binding the call or append was made under.
+    /// A newer writer epoch fenced the writer binding the call or append was made under: the current writer may take it.
     Fenced,
     /// The call named a writer epoch other than the current scope's.
     WriterEpochStale,
@@ -182,6 +182,9 @@ pub enum ConflictKind {
     ForkAttachSelected,
     /// The fork's disposition already discarded it.
     ForkDiscardSelected,
+    /// The source binding a batch or halt was prepared under is no longer the database's: the source was bound again,
+    /// or the database runs no source.
+    SourceStale,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -337,6 +340,8 @@ impl Kind {
             Self::Conflict(ConflictKind::SerializationFailure | ConflictKind::OptimisticConflict | ConflictKind::ReadExpired) => {
                 Retry::Later
             }
+            // Another writer epoch holds the database now: the request goes to it.
+            Self::Conflict(ConflictKind::Fenced) => Retry::Now,
             Self::Conflict(
                 ConflictKind::Conflict
                 | ConflictKind::AssertFailed
@@ -345,13 +350,13 @@ impl Kind {
                 | ConflictKind::Suspended
                 | ConflictKind::HeadMoved
                 | ConflictKind::CutUndone
-                | ConflictKind::Fenced
                 | ConflictKind::WriterEpochStale
                 | ConflictKind::Quarantined
                 | ConflictKind::NameTaken
                 | ConflictKind::ForkNeverAdmitted
                 | ConflictKind::ForkAttachSelected
-                | ConflictKind::ForkDiscardSelected,
+                | ConflictKind::ForkDiscardSelected
+                | ConflictKind::SourceStale,
             ) => Retry::Never,
             Self::Busy(BusyKind::Overloaded(_)) => Retry::Now,
             Self::Busy(BusyKind::Busy | BusyKind::ResourceExhausted | BusyKind::BasisAhead | BusyKind::ErasurePending) => {
@@ -749,13 +754,13 @@ mod tests {
             Kind::NotFound(NotFoundKind::IncompleteHistory),
             Kind::Forbidden(ForbiddenKind::OutOfScope),
             Kind::Forbidden(ForbiddenKind::LedgerClass),
-            Kind::Conflict(ConflictKind::Fenced),
             Kind::Conflict(ConflictKind::WriterEpochStale),
             Kind::Conflict(ConflictKind::Quarantined),
             Kind::Conflict(ConflictKind::NameTaken),
             Kind::Conflict(ConflictKind::ForkNeverAdmitted),
             Kind::Conflict(ConflictKind::ForkAttachSelected),
             Kind::Conflict(ConflictKind::ForkDiscardSelected),
+            Kind::Conflict(ConflictKind::SourceStale),
         ];
         for leaf in leaves {
             assert_eq!(leaf.retry(), Retry::Never, "{leaf:?}");
@@ -765,6 +770,8 @@ mod tests {
             assert_eq!(serde_json::from_value::<Kind>(json).unwrap(), leaf);
         }
         assert_eq!(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)).limit(), Some(LimitKind::RowDeadlines));
+        let fenced = Kind::Conflict(ConflictKind::Fenced);
+        assert_eq!((fenced.retry(), fenced.effect()), (Retry::Now, OutcomeEffect::NotApplied), "the current writer takes a fenced request");
     }
 
     #[test]

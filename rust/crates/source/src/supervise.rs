@@ -15,6 +15,7 @@ use rtdb_tx::ingest::{
     CommittedThrough, IngestBatch, IngestPort, IngestRow, Ingested, QuarantineRow,
     SourceRunHandle, SourceRuntime, UnrunnableReason,
 };
+use rtdb_value::error::{ConflictKind, Kind};
 use rtdb_value::timestamp::Timestamp;
 use tokio_util::sync::CancellationToken;
 
@@ -116,7 +117,7 @@ impl SourceSupervisor {
                         self.binding.upstream = None;
                         self.cursor = start.cursor;
                     }
-                    Err(err) if err.code == "rtdb/source-rebound" || err.code == "rtdb/source-not-running" => {
+                    Err(err) if err.is(&Kind::Conflict(ConflictKind::SourceStale)) => {
                         return;
                     }
                     Err(_) => {
@@ -444,7 +445,7 @@ impl SourceSupervisor {
         };
         let ingested = match self.port.ingest(batch).await {
             Ok(ingested) => ingested,
-            Err(err) if err.code == "rtdb/source-rebound" || err.code == "rtdb/source-not-running" => {
+            Err(err) if err.is(&Kind::Conflict(ConflictKind::SourceStale)) => {
                 return Err(SessionExit::StaleOrStopped);
             }
             Err(_) => {

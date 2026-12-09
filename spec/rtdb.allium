@@ -161,6 +161,7 @@ guarantee DefiniteOutcome {
     -- A refusal's typed answer is chosen by its Kind leaf alone: a taken name, a fenced or stale writer epoch, a quarantine, a settled fork, a retry key conflict or expiry, an unknown table, a hold or window refusal, a retired or unsealable cut, incomplete history, a target outside the caller's scope or a ledger class.
     -- A refusal on authority answers Unauthorized, and a target outside the caller's scope answers Forbidden.
     -- A node that does not hold the database refuses NotHere, and a node whose storage is stopping refuses Stopping: another node may take the call at once.
+    -- A write refused because a newer writer epoch fenced its writer applied nothing, and the current writer may take it at once; a source batch prepared under a binding the database no longer holds ends its source session.
     -- An anomaly's code and message are diagnostic, and its context only fills the typed answer's payload: neither chooses a decision.
     for s in SystemState:
         s.every_outcome_states_apply_status

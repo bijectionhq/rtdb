@@ -3,7 +3,7 @@
 use logkeeper_contract::{Head, Lsn};
 use rtdb_unit_store::{IoClass, ReadContext};
 use rtdb_tx::replay::{Committed, ReplayError};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 
 use super::{WriterCore, seat::Health};
 
@@ -16,7 +16,7 @@ impl WriterCore {
         }
         match self.replay(None).await {
             // A successor fenced the seat: this database keeps the prefix it has and no longer writes.
-            Err(error) if error.code == "rtdb/writer-fenced" && self.seat.health.prefix().is_some() => {
+            Err(error) if error.is(&Kind::Conflict(ConflictKind::Fenced)) && self.seat.health.prefix().is_some() => {
                 self.seat.epoch = None;
                 self.writes().withdraw_writer();
             }
@@ -47,7 +47,7 @@ impl WriterCore {
             return self.erasure_work().refresh_ledgers().await;
         }
         match self.replay(None).await {
-            Err(error) if error.code == "rtdb/writer-fenced" && self.seat.health.prefix().is_some() => {
+            Err(error) if error.is(&Kind::Conflict(ConflictKind::Fenced)) && self.seat.health.prefix().is_some() => {
                 if !self.seat_holds_empty_head().await {
                     self.seat.epoch = None;
                     self.writes().withdraw_writer();

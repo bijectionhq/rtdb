@@ -38,17 +38,19 @@ pub const SOURCE_NOT_OWNER: Code = Code::new(
     "rtdb/source-not-owner",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+/// The database runs no source, so no source session's binding is current.
 pub const SOURCE_NOT_RUNNING: Code = Code::new(
     "rtdb/source-not-running",
-    Kind::Conflict(ConflictKind::Conflict),
+    Kind::Conflict(ConflictKind::SourceStale),
 );
 pub const SOURCE_PROTOCOL: Code = Code::new(
     "rtdb/source-protocol",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+/// A later binding of the source replaced the one the batch or halt was prepared under.
 pub const SOURCE_REBOUND: Code = Code::new(
     "rtdb/source-rebound",
-    Kind::Conflict(ConflictKind::Conflict),
+    Kind::Conflict(ConflictKind::SourceStale),
 );
 pub const SOURCE_UPSTREAM_MISMATCH: Code = Code::new(
     "rtdb/source-upstream-mismatch",

@@ -80,7 +80,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::NameTaken
             | ConflictKind::ForkNeverAdmitted
             | ConflictKind::ForkAttachSelected
-            | ConflictKind::ForkDiscardSelected => SqlState("XX000"),
+            | ConflictKind::ForkDiscardSelected
+            | ConflictKind::SourceStale => SqlState("XX000"),
         },
         Kind::Busy(leaf) => match leaf {
             BusyKind::ErasurePending => SqlState("40001"),
@@ -177,6 +178,7 @@ mod tests {
         for leaf in [
             ConflictKind::Fenced, ConflictKind::WriterEpochStale, ConflictKind::Quarantined, ConflictKind::NameTaken,
             ConflictKind::ForkNeverAdmitted, ConflictKind::ForkAttachSelected, ConflictKind::ForkDiscardSelected,
+            ConflictKind::SourceStale,
         ] {
             assert_eq!(sqlstate(&Kind::Conflict(leaf)), sqlstate(&Kind::Conflict(ConflictKind::Conflict)));
         }

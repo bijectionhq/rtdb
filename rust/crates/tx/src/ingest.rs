@@ -286,12 +286,8 @@ pub fn source_refusal(
 }
 
 pub fn source_not_running() -> Anomaly {
-    source_refusal(
-        AnomalyCategory::Conflict,
-        "rtdb/source-not-running",
-        "The database runs no external source",
-        ApplyStatus::NotApplied,
-    )
+    Anomaly::from_code(rtdb_source_state::errors::SOURCE_NOT_RUNNING, "The database runs no external source")
+        .with_context("apply_status", "NOT_APPLIED".into())
 }
 
 pub fn frontier_unfixed() -> Anomaly {
@@ -332,6 +328,7 @@ mod tests {
 
         let err = source_not_running();
         assert_eq!(err.code, "rtdb/source-not-running");
+        assert!(err.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::SourceStale)));
         assert_eq!(err.context.get("apply_status").and_then(serde_json::Value::as_str), Some("NOT_APPLIED"));
     }
 }

@@ -27,7 +27,7 @@ use rtdb_log::segment_log::{AppliedWatch, SegmentLog};
 use rtdb_tx::follower::Follower;
 use rtdb_value::{
     coord::{Cut as Basis, WriterEpoch},
-    error::{Anomaly, Result},
+    error::{Anomaly, ConflictKind, Kind, Result},
 };
 use rtdb_writer::FollowerSeed;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -148,7 +148,7 @@ impl Replica {
                         Err(error) => Err(error),
                     };
                     match caught_up {
-                        Err(error) if error.code == rtdb_log::errors::WRITER_FENCED.name => self.ended = true,
+                        Err(error) if error.is(&Kind::Conflict(ConflictKind::Fenced)) => self.ended = true,
                         Err(error) if self.follower.regressed().is_none() => {
                             tracing::debug!(code = %error.code, "The replica could not read its log; it reads again shortly");
                             retry_at = Some(self.monotonic.now().saturating_add(RETRY_AFTER));
@@ -165,7 +165,7 @@ impl Replica {
     /// answers the prefix the follower holds: a successor's records are not this follower's to wait for.
     async fn progress(&mut self) -> Result<(Basis, u64)> {
         match self.follower.catch_up_head().await.map(drop) {
-            Err(error) if error.code == rtdb_log::errors::WRITER_FENCED.name && self.follower.committed().is_some() => {}
+            Err(error) if error.is(&Kind::Conflict(ConflictKind::Fenced)) && self.follower.committed().is_some() => {}
             other => other?,
         }
         let committed = self.follower.committed().ok_or_else(replica_closed)?;

@@ -76,4 +76,4 @@ pub const VERSION_UNMAPPED: Code = Code::new("rtdb/version-unmapped", Kind::Faul
 /// The code of an append a keeper answered as equivocation: an incident, since two processes hold one writer key.
 pub const WRITER_EQUIVOCATED: Code = Code::new("rtdb/writer-equivocated", Kind::Fault(FaultKind::Internal));
 pub const WRITER_EQUIVOCATED_INTERRUPTED: Code = Code::new("rtdb/writer-equivocated", Kind::Interrupted(InterruptedKind::Cancelled));
-pub const WRITER_FENCED: Code = Code::new("rtdb/writer-fenced", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const WRITER_FENCED: Code = Code::new("rtdb/writer-fenced", Kind::Conflict(ConflictKind::Fenced));
