@@ -325,7 +325,12 @@ impl Selection {
     pub fn every_place(&self) -> bool { self.places.is_empty() && self.families.is_empty() }
 }
 
+/// A selection, refusing a place or family no storage key can hold (longer than a key's two-byte place length).
 pub fn selection(selection: &proto::Selection) -> Result<Selection, Status> {
+    let keyable = |bytes: &[u8]| bytes.len() <= usize::from(u16::MAX);
+    if !selection.places.iter().chain(&selection.families).all(|bytes| keyable(bytes)) {
+        return Err(crate::protocol::status::invalid_request_status("a selected place or family is longer than any key holds"));
+    }
     Ok(Selection {
         table: table(selection.table.as_ref())?,
         places: selection.places.iter().map(|place| place.to_vec()).collect(),

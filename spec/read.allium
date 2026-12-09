@@ -151,9 +151,18 @@ entity TypedFeedPage {
     -- database's current writer epoch, so a sealed read, which binds no epoch, never
     -- follows every place; any other feed is refused Unauthorized.
     -- A sealed (paged) read names 1 to 64 interests; a live feed's interests are bounded by its memory alone.
+    -- A page reads of each interested table only the storage keys of its interests' explicit places, one key range
+    -- per place (the place's length and bytes as the key prefix).
+    -- It reads the whole table only when an interest on it follows every place or a place family, whose places hold
+    -- no single key range.
+    -- A range erase whose key no read version names is delivered at each read place range as an erase of that range,
+    -- with the rows it still held put again.
     after: Integer
     through: Integer
     sealed_read: Boolean
+    tables_read_whole: Integer
+    tables_with_every_place_or_family_interest: Integer
+    keys_read_outside_interest_places: Integer
     interest_count: Integer
     events_naming_no_live_interest: Integer
     erased_units_delivered: Integer
@@ -180,6 +189,13 @@ entity TypedFeedPage {
 
     invariant EveryPlaceOnlyToTheWriterEpoch {
         every_place_selections > 0 implies bound_to_current_writer_epoch
+    }
+
+    invariant ReadsOnlyInterestPlaces {
+        -- A table is read whole only for an every-place or family interest; otherwise no key outside its interests'
+        -- places is read.
+        tables_read_whole <= tables_with_every_place_or_family_interest
+            and (tables_with_every_place_or_family_interest == 0 implies keys_read_outside_interest_places == 0)
     }
 }
 

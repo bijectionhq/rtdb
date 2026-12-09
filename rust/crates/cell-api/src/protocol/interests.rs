@@ -44,6 +44,34 @@ impl TableInterests {
     fn is_empty(&self) -> bool { self.every_place.is_empty() && self.places.is_empty() && self.families.is_empty() }
 }
 
+/// What one page reads of a table for the interests on it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TableRead {
+    /// Every touched row of the table: some interest follows every place of it, or a place family, whose places are
+    /// keyed under as many length prefixes as places can have, so no key range holds the family alone.
+    Whole,
+    /// Only the storage keys of the interests' explicit places, one range per place (its length and bytes as the key
+    /// prefix), ascending and disjoint.
+    Places(Vec<(Vec<u8>, Option<Vec<u8>>)>),
+}
+
+/// The storage keys of `place`'s rows: every key with its length and bytes as prefix ([`rtdb_format::place::row_key`]),
+/// or none when no storage key can hold a place that long.
+fn place_keys(place: &[u8]) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
+    u16::try_from(place.len()).ok()?;
+    let start = rtdb_format::place::row_key(place, &[]);
+    let mut end = start.clone();
+    while end.last() == Some(&u8::MAX) { end.pop(); }
+    let end = match end.last_mut() {
+        Some(last) => {
+            *last += 1;
+            Some(end)
+        }
+        None => None,
+    };
+    Some((start, end))
+}
+
 /// A registration under an id that is already live.
 #[derive(Debug, PartialEq, Eq)]
 pub struct DuplicateInterest(pub InterestId);
@@ -115,6 +143,18 @@ impl InterestIndex {
 
     /// The tables some interest reads, ascending.
     pub fn tables(&self) -> impl Iterator<Item = &TableName> { self.tables.keys() }
+
+    /// What a page reads of `table` for its interests: only the key ranges of their explicit places, unless one follows
+    /// every place or a family. A table no interest reads is read whole by no page ([`Self::tables`] omits it).
+    pub fn table_read(&self, table: &TableName) -> TableRead {
+        let Some(interests) = self.tables.get(table) else { return TableRead::Whole };
+        if !interests.every_place.is_empty() || !interests.families.is_empty() {
+            return TableRead::Whole;
+        }
+        let mut ranges = interests.places.keys().map(Vec::as_slice).filter_map(place_keys).collect::<Vec<_>>();
+        ranges.sort();
+        TableRead::Places(ranges)
+    }
 
     /// The interests of `table` that read `place`, ascending by id, each once.
     pub fn reading<'a>(&'a self, table: &TableName, place: &[u8]) -> impl Iterator<Item = (InterestId, &'a Selection)> + 'a {
@@ -208,6 +248,47 @@ mod tests {
         assert_eq!(budget.used_bytes(), 512);
         index.unregister(1);
         assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[test]
+    fn a_table_of_placed_interests_is_read_only_at_their_places() {
+        let mut index = InterestIndex::default();
+        index.register(1, selection("items", &[b"home"], &[]), None).unwrap();
+        index.register(2, selection("items", &[b"away", b"home"], &[]), None).unwrap();
+        let range = |place: &[u8]| {
+            let start = rtdb_format::place::row_key(place, &[]);
+            let mut end = start.clone();
+            *end.last_mut().unwrap() += 1;
+            (start, Some(end))
+        };
+        assert_eq!(index.table_read(&table("items")), TableRead::Places(vec![range(b"away"), range(b"home")]));
+        let TableRead::Places(ranges) = index.table_read(&table("items")) else { unreachable!() };
+        let (start, end) = &ranges[1];
+        let held = |key: &[u8]| key >= start.as_slice() && end.as_ref().is_none_or(|end| key < end.as_slice());
+        assert!(held(&rtdb_format::place::row_key(b"home", b"id")));
+        assert!(!held(&rtdb_format::place::row_key(b"homes", b"id")), "a longer place sharing the bytes is another prefix");
+        assert!(!held(&rtdb_format::place::row_key(b"hom", b"eid")));
+    }
+
+    #[test]
+    fn an_every_place_or_family_interest_widens_its_table_to_the_whole_table() {
+        let mut index = InterestIndex::default();
+        index.register(1, selection("items", &[b"home"], &[]), None).unwrap();
+        index.register(2, selection("items", &[], &[]), None).unwrap();
+        index.register(3, selection("other", &[b"home"], &[]), None).unwrap();
+        index.register(4, selection("other", &[], &[b"tenant"]), None).unwrap();
+        assert_eq!(index.table_read(&table("items")), TableRead::Whole);
+        assert_eq!(index.table_read(&table("other")), TableRead::Whole);
+        index.unregister(2);
+        assert!(matches!(index.table_read(&table("items")), TableRead::Places(ranges) if ranges.len() == 1));
+    }
+
+    #[test]
+    fn a_place_of_maximal_bytes_is_read_to_the_end_of_the_table() {
+        assert_eq!(place_keys(&[u8::MAX; 2]).unwrap().1, Some(vec![0, 3]));
+        let place = vec![u8::MAX; usize::from(u16::MAX)];
+        assert_eq!(place_keys(&place).unwrap().1, None);
+        assert_eq!(place_keys(&vec![0; usize::from(u16::MAX) + 1]), None);
     }
 
     #[test]

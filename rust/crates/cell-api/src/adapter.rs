@@ -1,9 +1,10 @@
 //! The typed change feed's projection of a database's touches, shared by the live feed and the sealed feed, and the
 //! refusals and seals the adapter routes share.
 //!
-//! A page reads the touches after the cursor of each table an interest reads, under the table's definition, finds the
-//! interests that read each touched row through the feed's interest index, matches their filters, and pages the events
-//! by batch, or returns the marker of the restore the cursor sits in.
+//! A page reads the touches after the cursor of each table an interest reads, under the table's definition: only the
+//! key ranges of the interests' places, unless an interest on the table follows every place or a place family. It finds
+//! the interests that read each touched row through the feed's interest index, matches their filters, and pages the
+//! events by batch, or returns the marker of the restore the cursor sits in.
 
 use std::collections::BTreeMap;
 
@@ -12,7 +13,7 @@ use rtdb_tx::typed::model::{Defined, Row, TableName};
 use rtdb_value::labels::LabelScope;
 
 use crate::protocol::{
-    DatabaseId, Outcome, RowChangeResponse, interests::{InterestId, InterestIndex}, proto::{self, refusal::Reason},
+    DatabaseId, Outcome, RowChangeResponse, interests::{InterestId, InterestIndex, TableRead}, proto::{self, refusal::Reason},
     typed_rows, typed_wire,
 };
 
@@ -76,8 +77,12 @@ pub async fn project_typed_changes(
     let mut touched = Vec::with_capacity(tables.len());
     let mut times = BTreeMap::new();
     for name in tables.keys() {
+        let ranges = match read.interests.table_read(name) {
+            TableRead::Whole => Vec::new(),
+            TableRead::Places(ranges) => ranges,
+        };
         let changes = source.touches(AdapterChangesRequest {
-            table: name.table_ref(), ranges: Vec::new(), after: read.after, through: read.through, scope: scope.clone(),
+            table: name.table_ref(), ranges, after: read.after, through: read.through, scope: scope.clone(),
         }).await?;
         match changes {
             AdapterChanges::Restored { cap, at, cap_time } => {
@@ -204,4 +209,74 @@ pub fn sealed_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, cut: &pr
     let unavailable = || Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) });
     let exact = exact.filter(|exact| exact.seal.is_some()).ok_or_else(unavailable)?;
     Ok(crate::protocol::seal_evidence::seal_evidence(&exact.genesis, exact.seal.as_ref(), proto::SealKind::Exact))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use rtdb_tx::typed::model::TableDef;
+    use rtdb_value::timestamp::Timestamp;
+
+    use super::*;
+
+    /// A source with no touches that records the key ranges each table's read asks for.
+    #[derive(Default)]
+    struct Recording(Mutex<Vec<(String, Vec<(Vec<u8>, Option<Vec<u8>>)>)>>);
+
+    #[async_trait::async_trait]
+    impl TypedChangeSource for Recording {
+        async fn definition(&self, table: &TableName) -> Outcome<Defined> {
+            Ok(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false }))
+        }
+
+        async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
+            self.0.lock().unwrap().push((request.table.table.clone(), request.ranges));
+            Ok(AdapterChanges::Touches { seen: 0, through: 0, touches: Vec::new(), times: BTreeMap::from([(0, Timestamp(0))]) })
+        }
+    }
+
+    fn selection(name: &str, places: &[&[u8]]) -> typed_wire::Selection {
+        typed_wire::Selection {
+            table: TableName::new("public", name).unwrap(),
+            places: places.iter().map(|place| place.to_vec()).collect(),
+            families: Default::default(),
+            filter: None,
+            ids_only: false,
+        }
+    }
+
+    fn place_range(place: &[u8]) -> (Vec<u8>, Option<Vec<u8>>) {
+        let start = rtdb_format::place::row_key(place, &[]);
+        let mut end = start.clone();
+        *end.last_mut().unwrap() += 1;
+        (start, Some(end))
+    }
+
+    async fn read(interests: &InterestIndex) -> Vec<(String, Vec<(Vec<u8>, Option<Vec<u8>>)>)> {
+        let source = Recording::default();
+        let read = TypedChangesRead { interests, after: 0, through: None, limit_groups: 0 };
+        project_typed_changes(&source, DatabaseId([1; 16]), None, read).await.unwrap();
+        source.0.into_inner().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_feed_whose_interests_name_two_places_reads_only_their_keys() {
+        let mut interests = InterestIndex::default();
+        interests.register(1, selection("items", &[b"home"]), None).unwrap();
+        interests.register(2, selection("items", &[b"away"]), None).unwrap();
+        assert_eq!(read(&interests).await, vec![("items".to_owned(), vec![place_range(b"away"), place_range(b"home")])]);
+    }
+
+    #[tokio::test]
+    async fn an_every_place_interest_widens_its_table_to_every_key() {
+        let mut interests = InterestIndex::default();
+        interests.register(1, selection("items", &[b"home"]), None).unwrap();
+        interests.register(2, selection("items", &[]), None).unwrap();
+        interests.register(3, selection("other", &[b"home"]), None).unwrap();
+        assert_eq!(read(&interests).await, vec![
+            ("items".to_owned(), Vec::new()),
+            ("other".to_owned(), vec![place_range(b"home")]),
+        ]);
+    }
 }
