@@ -796,7 +796,6 @@
    "rtdb.multi/quarantine-head-outside-bound",
    "rtdb.multi/quiet-window",
    "rtdb.multi/read-answer",
-   "rtdb.multi/receipt-conflict",
    "rtdb.multi/receipt-expired",
    "rtdb.multi/receipt-skew",
    "rtdb.multi/recorded-cut",
@@ -9927,6 +9926,12 @@
     "prost.tag WireHoldRange#3=bytes=\"vec\",optional"
    ],
    "reason": "SHARD-v2 \u00a74: Slot, Settle, Apply and Void (wire tags 43 to 46) and the Hold footprint messages are retired for Xact (52) and Copy (56)"
+  },
+  {
+   "names": [
+    "error.code rtdb.multi/receipt-conflict"
+   ],
+   "reason": "an-g1-2: rtdb.multi/receipt-conflict was only read by cell-api's lifecycle refusal and raised nowhere; the dead arm goes as the refusal reads KeyConflict by kind"
   }
  ]
 }

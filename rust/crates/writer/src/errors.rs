@@ -78,7 +78,7 @@ pub const SHARD_UNSUPPORTED: Code = Code::new(crate::multi::shard::SHARD_UNSUPPO
 pub const SPECULATIVE_WRITE_WITHDRAWN: Code =
     Code::new("rtdb/speculative-write-withdrawn", Kind::Interrupted(InterruptedKind::Cancelled));
 pub const SUBMIT_UNSEALED: Code = Code::new("rtdb.adapter/submit-unsealed", Kind::Fault(FaultKind::Internal));
-pub const SUSPENDED: Code = Code::new(rtdb_value::error::SUSPENDED, Kind::Conflict(ConflictKind::Conflict));
+pub const SUSPENDED: Code = Code::new(rtdb_value::error::SUSPENDED, Kind::Conflict(ConflictKind::Suspended));
 pub const SUSPENSION_NON_ERASE_RECORD: Code =
     Code::new("rtdb.multi/suspension-non-erase-record", Kind::Fault(FaultKind::Internal));
 pub const TRANSACTION_PENDING: Code = Code::new("rtdb/transaction-pending", Kind::Busy(BusyKind::Busy));

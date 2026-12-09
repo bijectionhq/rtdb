@@ -203,9 +203,9 @@ OWNER_CODES = (
     ('predicate-erasure', 'ERASED_SINCE_BASIS is declared ERASED_SINCE_BASIS with kind Kind::Busy(BusyKind::Busy)',
      'pub const ERASED_SINCE_BASIS: Code = Code::new(crate::erasure::ERASED_SINCE_BASIS, Kind::Busy(BusyKind::Busy));',
      ('pub const ERASED_SINCE_BASIS: Code = Code::new(crate::erasure::ERASED_SINCE_BASIS, Kind::Fault(FaultKind::Internal));', 'pub const ERASED_SINCE_BASIS: Code = Code::new("rtdb/renamed", Kind::Busy(BusyKind::Busy));')),
-    ('suspension', 'SUSPENDED is declared SUSPENDED with kind Kind::Conflict(ConflictKind::Conflict)',
-     'pub const SUSPENDED: Code = Code::new(rtdb_value::error::SUSPENDED, Kind::Conflict(ConflictKind::Conflict));',
-     ('pub const SUSPENDED: Code = Code::new(rtdb_value::error::SUSPENDED, Kind::Fault(FaultKind::Internal));', 'pub const SUSPENDED: Code = Code::new("rtdb/renamed", Kind::Conflict(ConflictKind::Conflict));')),
+    ('suspension', 'SUSPENDED is declared SUSPENDED with kind Kind::Conflict(ConflictKind::Suspended)',
+     'pub const SUSPENDED: Code = Code::new(rtdb_value::error::SUSPENDED, Kind::Conflict(ConflictKind::Suspended));',
+     ('pub const SUSPENDED: Code = Code::new(rtdb_value::error::SUSPENDED, Kind::Conflict(ConflictKind::Conflict));', 'pub const SUSPENDED: Code = Code::new("rtdb/renamed", Kind::Conflict(ConflictKind::Suspended));')),
     ('terminal-split', 'SPLIT_CHILD_WRONG_CUT is declared rtdb.multi/split-child-wrong-cut with kind Kind::Conflict(ConflictKind::Conflict)',
      'pub const SPLIT_CHILD_WRONG_CUT: Code = Code::new("rtdb.multi/split-child-wrong-cut", Kind::Conflict(ConflictKind::Conflict));',
      ('pub const SPLIT_CHILD_WRONG_CUT: Code = Code::new("rtdb.multi/split-child-wrong-cut", Kind::Fault(FaultKind::Internal));', 'pub const SPLIT_CHILD_WRONG_CUT: Code = Code::new("rtdb.multi/split-child-wrong-cut-renamed", Kind::Conflict(ConflictKind::Conflict));')),
@@ -4131,6 +4131,13 @@ class ShellTests(unittest.TestCase):
             source_root=self.logkeeper_root, manifest=LOGKEEPER_PAGE_SUCCESSORS,
         )
 
+    def test_a_suspended_submit_decides_on_the_suspended_kind(self):
+        decision = "Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) && writer_epoch.is_none() => {"
+        self.check_rejected_replacements(
+            "suspension", "a suspended submit exchange wakes for erasure only on an erase-only first submit", decision,
+            (decision.replace("ConflictKind::Suspended", "ConflictKind::HeadMoved"),),
+        )
+
     def test_cell_refusals_raise_their_owner_declared_codes(self):
         for shell, law, original, replacement in (
             ("disposal-tombstone", "an ended head refuses an ID claim",
@@ -6423,8 +6430,8 @@ class ShellTests(unittest.TestCase):
             ("Some(purpose) => ingress.writer(&name, admitted.principal(), admitted.origin(), purpose).await,",
              "Some(_) => Err(error),"),
             # A call bound to a writer epoch, which a suspension admits no more, would wake for erasure.
-            ("error.code == rtdb_value::error::SUSPENDED && writer_epoch.is_none() =>",
-             "error.code == rtdb_value::error::SUSPENDED =>"),
+            ("error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) && writer_epoch.is_none() =>",
+             "error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) =>"),
             # The session binds a later submit's database, or the submit read ahead is lost, here or on the relay.
             ("let (name, writer_epoch) = (first.database.clone(), first.writer_epoch);",
              "let (name, writer_epoch) = (String::new(), first.writer_epoch);"),

@@ -1,6 +1,6 @@
 //! The adapter refusals a route's anomaly names (Logkeeper endgame SPEC §11.1 and §9.2).
 
-use rtdb_value::error::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Kind, Overload, RouteRefusal, CUT_UNDONE, ERASE_FAMILY_FORBIDDEN, HEAD_MOVED, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, PIN_CONFLICT, PIN_OUT_OF_WINDOW, SUSPENDED, UNKNOWN_TABLE, WRITER_EPOCH_STALE, WRITER_QUARANTINED};
+use rtdb_value::error::{ADAPTER_FENCED, Anomaly, AnomalyCategory, ConflictKind, Kind, Overload, RouteRefusal, ERASE_FAMILY_FORBIDDEN, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, PIN_CONFLICT, PIN_OUT_OF_WINDOW, UNKNOWN_TABLE, WRITER_EPOCH_STALE, WRITER_QUARANTINED};
 
 use crate::protocol::proto::{
     Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
@@ -66,15 +66,19 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             .map_or_else(|| error.code.to_string(), str::to_owned);
         return Some(Reason::Unsupported(Unsupported { feature }));
     }
+    match error.kind {
+        // A refusal relayed by its kind alone names no scope.
+        Kind::Conflict(ConflictKind::Suspended) => return Some(suspended(error).unwrap_or_else(|| Reason::Suspended(Suspended::default()))),
+        Kind::Conflict(ConflictKind::HeadMoved) => return head_moved(error),
+        Kind::Conflict(ConflictKind::CutUndone) => return cut_undone(error),
+        Kind::Conflict(ConflictKind::KeyConflict) => return Some(Reason::KeyConflict(Empty {})),
+        _ => {}
+    }
     match error.code.as_str() {
         ADAPTER_FENCED => Some(Reason::Fenced(Fenced {
             epoch: error.context.get("epoch").and_then(|epoch| epoch.as_u64()),
         })),
         WRITER_EPOCH_STALE => Some(Reason::WriterEpochStale(WriterEpochStale { current_scope: serving_scope(error) })),
-        // A refusal relayed by its code alone names no scope.
-        SUSPENDED => Some(suspended(error).unwrap_or_else(|| Reason::Suspended(Suspended::default()))),
-        HEAD_MOVED => head_moved(error),
-        CUT_UNDONE => cut_undone(error),
         WRITER_QUARANTINED => Some(Reason::WriterQuarantined(Empty {})),
         UNKNOWN_TABLE => Some(Reason::UnknownTable(Empty {})),
         NOT_ERASABLE => Some(Reason::NotErasable(Empty {})),
@@ -170,7 +174,6 @@ mod tests {
     const ERASE_FAMILY: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/erase-family", rtdb_value::error::Kind::Unsupported);
     const ERASE_FAMILY_FORBIDDEN_2: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/erase-family-forbidden", rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied));
     const FRAME_UNAVAILABLE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.adapter/frame-unavailable", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
-    const HEAD_MOVED_2: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/head-moved", rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict));
     const IDEMPOTENCY_KEY: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/idempotency-key", rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict));
     const IDEMPOTENCY_KEY_EXPIRED: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/idempotency-key-expired", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
     const NO_WRITER: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/no-writer", rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::NoWriter));
@@ -257,7 +260,7 @@ mod tests {
             head_version: 2,
             held: None,
         })));
-        assert_eq!(anomaly_refusal(&Anomaly::from_code(HEAD_MOVED_2, "raw log refusal")), None);
+        assert_eq!(anomaly_refusal(&Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "raw log refusal")), None);
     }
 
     #[test]

@@ -11,7 +11,7 @@ use rtdb_log::{KeeperTime, PoolLog, log_error, write_error};
 use rtdb_store::directory::log_ended::{LogEnded, NOT_ENDED};
 use rtdb_store::fork_upload::staging::{ForkStagingPhase, staging_pending};
 use rtdb_store::register::{Cell, Db, Millis, Pool};
-use rtdb_value::error::{Anomaly, HEAD_MOVED, NOT_HELD, Result};
+use rtdb_value::error::{Anomaly, ConflictKind, Kind, NOT_HELD, Result};
 use uuid::Uuid;
 
 use super::{
@@ -335,7 +335,7 @@ impl NodeDueExecutor {
         match self.acts.park(db).await {
             Ok(_) => Ok(true),
             Err(error)
-                if error.code == HEAD_MOVED
+                if error.is(&Kind::Conflict(ConflictKind::HeadMoved))
                     || error.code == NOT_HELD
                     || error.code == "rtdb.multi/standing-state"
                     || error.code == "rtdb.multi/unknown-database" =>

@@ -42,7 +42,6 @@ const EDGE_TTL: Duration = Duration::from_secs(5);
 /// Maximum clock skew tolerated on receipt timestamps.
 const MAX_FUTURE_SKEW_MILLIS: i64 = 60_000;
 
-pub const RETRY_KEY_REUSED: &str = "rtdb.multi/retry-key-reused";
 pub const RETRY_FOR: Duration = Duration::from_secs(24 * 3600);
 pub const ACT_TIMEOUT: Duration = Duration::from_secs(120);
 

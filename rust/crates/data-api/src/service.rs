@@ -524,7 +524,7 @@ impl DataService {
                     // authority whose first submit asks only erasure wakes it for erasure instead: a suspension never
                     // blocks the right to erasure. Its writer admits each submit by its own kind, so a later write is
                     // still refused; a first submit that asks more keeps the refusal, and nothing wakes for a write.
-                    Err(error) if error.code == rtdb_value::error::SUSPENDED && writer_epoch.is_none() => {
+                    Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Suspended)) && writer_epoch.is_none() => {
                         match suspended_submit_purpose(&first) {
                             Some(purpose) => ingress.writer(&name, admitted.principal(), admitted.origin(), purpose).await,
                             None => Err(error),

@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_cell::control::RETRY_KEY_REUSED;
 use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleDesk};
 use rtdb_cell::records::Pool;
 use rtdb_effects::WallClock;
@@ -413,9 +412,6 @@ fn admin_refusal(reason: &Reason) -> Anomaly {
 
 /// The adapter refusal for an anomaly a lifecycle request raised.
 pub fn refusal(error: &Anomaly) -> Reason {
-    if error.code == RETRY_KEY_REUSED || error.code == "rtdb.multi/receipt-conflict" {
-        return Reason::KeyConflict(Empty {});
-    }
     if error.code == "rtdb.multi/fork-evidence" {
         return Reason::InvalidRequest(Empty {});
     }
