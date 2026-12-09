@@ -37,7 +37,7 @@ struct Dispatch(JoinHandle<Result<Option<FragmentReply>>>);
 impl Dispatch {
     async fn answer(mut self) -> Result<Option<FragmentReply>> {
         (&mut self.0).await.map_err(|error| {
-            Anomaly::fault("rtdb.query/fragment-dispatch", format!("A fragment dispatch did not complete: {error}"))
+            Anomaly::from_code(crate::errors::FRAGMENT_DISPATCH, format!("A fragment dispatch did not complete: {error}"))
         })?
     }
 }

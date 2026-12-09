@@ -113,10 +113,7 @@ pub struct CopyTarget(Vec<Identifier>);
 
 impl CopyTarget {
     pub fn resolve(self, format: Option<CopyFormat>) -> Result<(TableRef, CopyFormat)> {
-        let format = format.ok_or_else(|| Anomaly::incorrect(
-            "rtdb.session/invalid-copy-format",
-            "COPY IN requires a valid format: 'arrow-file', 'arrow-stream', 'transit-json', 'transit-msgpack'",
-        ).with_context("format", serde_json::Value::Null))?;
+        let format = format.ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_COPY_FORMAT, "COPY IN requires a valid format: 'arrow-file', 'arrow-stream', 'transit-json', 'transit-msgpack'").with_context("format", serde_json::Value::Null))?;
         let table = match self.0.as_slice() {
             [table] => TableRef::new("public", table.normalized()),
             [schema, table] => TableRef::new(schema.normalized(), table.normalized()),
@@ -344,7 +341,7 @@ impl Session {
 
     fn check_control_transaction(&self, allows_failed: bool) -> Result<()> {
         if self.state.status() == TransactionStatus::Failed && !allows_failed {
-            return Err(Anomaly::incorrect("rtdb.session/tx-failed", "current transaction is aborted, commands ignored until ROLLBACK is received"));
+            return Err(Anomaly::from_code(crate::errors::TX_FAILED, "current transaction is aborted, commands ignored until ROLLBACK is received"));
         }
         Ok(())
     }
@@ -360,7 +357,7 @@ impl Session {
         let failed_inspection = options.allow_failed_inspection
             && statement.is_show() && !statement.requires_read_transaction();
         self.check_control_transaction(matches!(statement, ControlStatement::Rollback) || failed_inspection)?;
-        if arguments.width() < statement.parameter_count() { return Err(Anomaly::incorrect("rtdb.plan/missing-parameter", "Control statement has fewer parameters than its expressions")); }
+        if arguments.width() < statement.parameter_count() { return Err(Anomaly::from_code(rtdb_plan::errors::MISSING_PARAMETER, "Control statement has fewer parameters than its expressions")); }
         let allocation = self.admit_control_arguments(arguments)?;
         let admitted_arguments;
         let arguments = if let Parameters::Values(values) = arguments {
@@ -452,7 +449,7 @@ impl Session {
             ControlStatement::Show { name } => {
                 if name == "rtdb_source_barrier" {
                     if self.state.status() != TransactionStatus::Idle && !options.implicit_transaction {
-                        return Err(Anomaly::incorrect("rtdb/source-barrier-in-transaction", "Complete the transaction before awaiting a source barrier"));
+                        return Err(Anomaly::from_code(crate::errors::SOURCE_BARRIER_IN_TRANSACTION, "Complete the transaction before awaiting a source barrier"));
                     }
                     self.service.await_durable_source(self.state.database(), cancellation).await?;
                 }
@@ -487,9 +484,7 @@ impl Session {
                 allocation.reserve(name.len())?;
                 Ok(ControlResult::Execute { name: name.clone(), arguments, reservation, allocation })
             }
-            ControlStatement::CopyOut { .. } => Err(Anomaly::unsupported(
-                "rtdb.session/copy-out-frontend", "COPY TO STDOUT uses the PgWire protocol",
-            )),
+            ControlStatement::CopyOut { .. } => Err(Anomaly::from_code(crate::errors::COPY_OUT_FRONTEND, "COPY TO STDOUT uses the PgWire protocol")),
             ControlStatement::CopyIn { table, format } => {
                 allocation.reserve(table.iter().try_fold(256usize, |bytes, identifier| size(bytes, size(identifier.text.len(), 128)?))?)?;
                 Ok(ControlResult::CopyIn { target: CopyTarget(table.clone()), format: *format, allocation })
@@ -545,7 +540,7 @@ impl Session {
         if let Some(token) = if name == "latest_submitted_tx" { self.state.last_submitted_await_token() } else { self.state.effective_await_token() } { bound = size(bound, token.len().checked_mul(4).ok_or_else(|| invalid("SHOW token size overflow"))?)?; }
         let snapshot_token = if checked && name == "snapshot_token" {
             Some(context.snapshot_token().map(str::to_owned).ok_or_else(|| {
-                Anomaly::incorrect("rtdb.session/invalid-snapshot-token", "No SQL snapshot token is present on this statement")
+                Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, "No SQL snapshot token is present on this statement")
             })?)
         } else { None };
         if let Some(token) = &snapshot_token { bound = size(bound, token.len().checked_mul(4).ok_or_else(|| invalid("SHOW token size overflow"))?)?; }
@@ -992,7 +987,7 @@ fn wrap_execute_list(item: &arrow_schema::FieldRef, width: Option<i32>, child: a
     let array: arrow_array::ArrayRef = match width {
         Some(width) => Arc::new(FixedSizeListArray::try_new(Arc::clone(item), width, child, None).map_err(error)?),
         None => {
-            let len = i32::try_from(child.len()).map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?;
+            let len = i32::try_from(child.len()).map_err(|_| Anomaly::from_code(rtdb_columnar::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets"))?;
             Arc::new(ListArray::try_new(Arc::clone(item), OffsetBuffer::new(vec![0, len].into()), child, None).map_err(error)?)
         }
     };
@@ -1002,8 +997,8 @@ fn wrap_execute_list(item: &arrow_schema::FieldRef, width: Option<i32>, child: a
 fn command(tag: &str, allocation: Arc<EvaluationScope>) -> ControlResult { ControlResult::Command { tag: tag.into(), transaction: None, parameter_status: None, allocation } }
 fn timestamp(value: Timestamp) -> Value { Value::Timestamp { value: value.0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) } }
 fn size(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(|| invalid("Control allocation size overflow")) }
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.session/invalid-transaction-option", message) }
-fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "rtdb.query-operators/query-cancelled", "Control execution was cancelled") }
+fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TRANSACTION_OPTION, message) }
+fn cancelled() -> Anomaly { Anomaly::from_code(rtdb_query_operators::errors::QUERY_CANCELLED, "Control execution was cancelled") }
 
 #[cfg(test)]
 mod tests {

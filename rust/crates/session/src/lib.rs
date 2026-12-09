@@ -55,6 +55,7 @@ pub mod portable;
 pub mod restart;
 pub mod settings;
 pub mod txn;
+pub mod errors;
 
 /// Adapts [`rtdb_auth::Authenticator`] to [`rtdb_tx::transaction_api::TransactionAuthorization`]
 /// without coupling `rtdb-auth` to `rtdb-tx`.

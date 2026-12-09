@@ -65,10 +65,7 @@ pub fn resolve_settings(
             Value::Null | Value::Undefined => Some(None),
             Value::Utf8(token) => Some(Some(token.clone())),
             _ => {
-                return Err(Anomaly::incorrect(
-                    "rtdb.session/invalid-snapshot-token",
-                    "SNAPSHOT_TOKEN requires a string or null",
-                ));
+                return Err(Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, "SNAPSHOT_TOKEN requires a string or null"));
             }
         },
     };
@@ -97,10 +94,7 @@ pub fn apply_statement_settings(
         Some(None) => true,
         Some(Some(token)) if context.snapshot_token() == Some(token.as_str()) => false,
         Some(Some(_)) => {
-            return Err(Anomaly::incorrect(
-                "rtdb.session/invalid-snapshot-token",
-                "SNAPSHOT_TOKEN must be redeemed through the session before execution",
-            ));
+            return Err(Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, "SNAPSHOT_TOKEN must be redeemed through the session before execution"));
         }
     };
     context.settled(StatementSettings { clock: resolved.clock_time, system_time_cap: resolved.snapshot_time, clears_snapshot_token })
@@ -113,16 +107,10 @@ fn setting_value<'a>(
     match expression {
         SettingValue::Literal(value) => Ok(value),
         SettingValue::Parameter { index } => parameters.get(*index)?.ok_or_else(|| {
-            Anomaly::incorrect("rtdb.session/missing-parameter", "Query setting parameter is absent")
+            Anomaly::from_code(crate::errors::MISSING_PARAMETER, "Query setting parameter is absent")
         }),
-        SettingValue::TimestampLiteral(_) => Err(Anomaly::incorrect(
-            "rtdb.session/invalid-setting-value",
-            "An unadmitted timestamp literal requires temporal resolution",
-        )),
-        SettingValue::Unevaluated { .. } => Err(Anomaly::incorrect(
-            "rtdb.session/invalid-setting-value",
-            "Query settings resolve literals and parameters, not scalar expressions",
-        )),
+        SettingValue::TimestampLiteral(_) => Err(Anomaly::from_code(crate::errors::INVALID_SETTING_VALUE, "An unadmitted timestamp literal requires temporal resolution")),
+        SettingValue::Unevaluated { .. } => Err(Anomaly::from_code(crate::errors::INVALID_SETTING_VALUE, "Query settings resolve literals and parameters, not scalar expressions")),
     }
 }
 

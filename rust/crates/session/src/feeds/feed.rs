@@ -7,7 +7,7 @@ use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_cell::database_handle::retained_batches::{AppliedBatch, FeedHistory, read_applied_batches};
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
     rtdb_budget::memory::MemoryBudget,
 };
 use tokio::time::Instant;
@@ -60,7 +60,7 @@ impl Changes {
 
     pub fn require_limit(&self) -> Result<()> {
         if self.limit == 0 {
-            return Err(Anomaly::incorrect("rtdb/change-limit", "Changes requires a positive group limit"));
+            return Err(Anomaly::from_code(crate::errors::CHANGE_LIMIT, "Changes requires a positive group limit"));
         }
         Ok(())
     }
@@ -220,22 +220,22 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes) -> Result<
     let database_id = source.head.cut().basis.database_id();
     let position = |basis: Basis| {
         if basis.database_id() != database_id {
-            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
+            return Err(Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The basis belongs to another database id"));
         }
         Ok(basis.position())
     };
     request.require_limit()?;
     let after = request.after.map(position).transpose()?.unwrap_or(0);
     if after < source.floor {
-        return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired", "The changes cursor is below the retained floor"));
+        return Err(Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "The changes cursor is below the retained floor"));
     }
     let until = request.until.map(position).transpose()?;
     if until.is_some_and(|until| until < after) {
-        return Err(Anomaly::incorrect("rtdb/change-range", "The change interval is inverted"));
+        return Err(Anomaly::from_code(crate::errors::CHANGE_RANGE, "The change interval is inverted"));
     }
     let head = source.through();
     if after > head {
-        return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead", "The requested basis has not applied"));
+        return Err(Anomaly::from_code(crate::errors::CHANGE_BASIS_AHEAD, "The requested basis has not applied"));
     }
     let bound = FeedHistory::from_head(source.head).bound(after, until.unwrap_or(u64::MAX).min(head))?;
     let upper = bound.through;

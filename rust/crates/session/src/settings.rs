@@ -187,7 +187,7 @@ impl SessionSettings {
             bytes = bytes.and_then(|bytes| bytes.checked_add(text(name)?)).and_then(|bytes| bytes.checked_add(text(value)?))
                 .and_then(|bytes| bytes.checked_add(256));
         }
-        bytes.ok_or_else(|| Anomaly::incorrect("rtdb.node/session-allocation", "Session allocation size exceeds usize"))
+        bytes.ok_or_else(|| Anomaly::from_code(crate::errors::SESSION_ALLOCATION, "Session allocation size exceeds usize"))
     }
 }
 

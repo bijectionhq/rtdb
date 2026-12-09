@@ -22,9 +22,9 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
         Self { entries: Mutex::new(BTreeMap::new()), live: Default::default(), clock, monotonic, memory }
     }
     pub fn insert(&self, key: K, value: Arc<V>, idle: Duration, first: Duration, acquired: bool, key_bytes: usize) -> Result<()> {
-        let reservation = self.memory.reserve(key_bytes.checked_add(256).ok_or_else(|| Anomaly::incorrect("rtdb.flight-sql/lease-size", "Lease identity exceeds addressable memory").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?)?;
+        let reservation = self.memory.reserve(key_bytes.checked_add(256).ok_or_else(|| Anomaly::from_code(crate::errors::LEASE_SIZE, "Lease identity exceeds addressable memory"))?)?;
         let mut entries = self.entries.lock().expect("lease lock");
-        if entries.contains_key(&key) { return Err(Anomaly::fault("rtdb.flight-sql/duplicate-handle", "Generated Flight handle already exists")); }
+        if entries.contains_key(&key) { return Err(Anomaly::from_code(crate::errors::DUPLICATE_HANDLE, "Generated Flight handle already exists")); }
         entries.insert(key, Entry::Live(Live { value, since: (self.clock)(), limit: first, idle, users: usize::from(acquired), _reservation: reservation }));
         self.live.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         Ok(())

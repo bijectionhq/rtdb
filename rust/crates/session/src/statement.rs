@@ -10,7 +10,7 @@ use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, StatementKind, StatementSyntaxBatch};
 use rtdb_tx::values::{SqlArguments, TxOp};
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, BusyKind, Kind, Result}, logical::LogicalType, value::Value}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, logical::LogicalType, value::Value}, rtdb_budget::memory::MemoryBudget};
 
 /// The search path and parameter types a protocol binds for a request.
 #[derive(Clone, Default)]
@@ -495,7 +495,7 @@ impl PreparedSql {
             let (field, cast) = match rtdb_lang::cast_bound_float_list(cell, &target, &allocation, backing)? {
                 Some((element, child, shared)) => {
                     let length = i32::try_from(child.len()).map_err(|_| {
-                        Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)))
+                        Anomaly::from_code(rtdb_columnar::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets")
                     })?;
                     allocation.reserve(field.name().len().checked_add(1024).ok_or_else(size_error)?)?;
                     let field = rtdb_columnar::to_field(field.name(), &LogicalType::list(element))?;
@@ -909,8 +909,8 @@ fn one_statement<'input>(source: &'input str, memory: &'input Arc<MemoryBudget>)
 /// Statements outside the reference grammar fail there as parse errors rather than as unsupported features.
 fn session_statement(source: &str, options: &PrepareOptions, memory: &Arc<MemoryBudget>) -> Anomaly {
     match rtdb_sql::parse_admitted_control_in(source, options, memory) {
-        Ok(Some(_)) => Anomaly::unsupported("rtdb.node/prepared-session-statement", "Session-control statements execute through the session API"),
-        Ok(None) => Anomaly::incorrect("rtdb.sql/sql-error", "Unsupported SQL statement"),
+        Ok(Some(_)) => Anomaly::from_code(crate::errors::PREPARED_SESSION_STATEMENT, "Session-control statements execute through the session API"),
+        Ok(None) => Anomaly::from_code(rtdb_plan::errors::SQL_ERROR, "Unsupported SQL statement"),
         Err(error) => error,
     }
 }
@@ -920,7 +920,7 @@ fn statement_syntax_error(_source: &str, error: Anomaly, _memory: &Arc<MemoryBud
 }
 
 fn exactly_one_statement(mut parsed: Vec<ParsedStatement<'_>>) -> Result<ParsedStatement<'_>> {
-    if parsed.len() != 1 { return Err(Anomaly::incorrect("rtdb.sql/sql-error", "A prepared statement must contain exactly one SQL statement")); }
+    if parsed.len() != 1 { return Err(Anomaly::from_code(rtdb_plan::errors::SQL_ERROR, "A prepared statement must contain exactly one SQL statement")); }
     Ok(parsed.remove(0))
 }
 
@@ -995,9 +995,9 @@ fn cast_arrow_timestamp(
     Ok(Some((rtdb_columnar::to_field(cell.field.name(), logical)?, array)))
 }
 
-fn parameter_error(message: &str) -> Anomaly { Anomaly::incorrect("rtdb.session/parameter-count-mismatch", message) }
-fn kind_error() -> Anomaly { Anomaly::incorrect("rtdb.node/statement-kind", "Prepared statement has the wrong execution kind") }
-fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.node/preparation-size", "Prepared statement retained size exceeds usize").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))) }
+fn parameter_error(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::PARAMETER_COUNT_MISMATCH, message) }
+fn kind_error() -> Anomaly { Anomaly::from_code(crate::errors::STATEMENT_KIND, "Prepared statement has the wrong execution kind") }
+fn size_error() -> Anomaly { Anomaly::from_code(crate::errors::PREPARATION_SIZE, "Prepared statement retained size exceeds usize") }
 fn retained_bytes(source: &String, options: &PrepareOptions, parameters: &Vec<LogicalType>, notices: &Vec<SqlNotice>, result: &PreparedResult) -> Result<usize> {
     let mut bytes = 1024usize.checked_add(source.capacity()).and_then(|bytes| bytes.checked_add(options.default_timezone.capacity())).ok_or_else(size_error)?;
     for path in &options.search_path { bytes = bytes.checked_add(path.capacity()).and_then(|n| n.checked_add(64)).ok_or_else(size_error)?; }

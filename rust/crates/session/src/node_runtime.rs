@@ -10,7 +10,7 @@ use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryContext, QueryHost, ReadSettings};
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_cell::database_handle::read_selector::ReadSelector;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 use crate::{connection::{REOPEN_WAIT, SessionPlacement}, session::Session};
@@ -114,9 +114,9 @@ impl Node {
     pub async fn open_with_memory(
         mut options: NodeOptions, mut services: NodeServices, memory: Arc<MemoryBudget>, assembly: RuntimeAssembly,
     ) -> Result<(Self, NodeDriver)> {
-        if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::incorrect("rtdb.node/invalid-memory-budget", "Node options and supplied execution budget have different limits")); }
+        if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::from_code(crate::errors::INVALID_MEMORY_BUDGET, "Node options and supplied execution budget have different limits")); }
         if options.command_capacity == 0 || options.execution_memory_bytes == 0 {
-            return Err(Anomaly::incorrect("rtdb.node/invalid-options", "Node capacities must be positive"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_OPTIONS, "Node capacities must be positive"));
         }
         options.default_timezone = rtdb_lang::normalize_timezone(&options.default_timezone)?;
         let catalog = Arc::new(LocalCatalog::new());
@@ -242,11 +242,11 @@ impl Node {
         self.ensure_open()?;
         let database = self.catalog().database(fragment.database())?;
         if fragment.origin.as_ref() != Some(database.fragment_origin()) {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.node/fragment-origin", "The node's attachment under this name is another database"));
+            return Err(Anomaly::from_code(crate::errors::FRAGMENT_ORIGIN, "The node's attachment under this name is another database"));
         }
         let basis = rtdb_value::coord::Cut::new(database.database_id(), u64::try_from(fragment.basis.tx_id.0)
-            .map_err(|_| Anomaly::incorrect("rtdb.node/fragment-basis", "A fragment's basis has no log position"))?);
-        let missed = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.node/fragment-basis", format!("{} did not reach the fragment's basis in time", database.name()));
+            .map_err(|_| Anomaly::from_code(crate::errors::FRAGMENT_BASIS_POSITION, "A fragment's basis has no log position"))?);
+        let missed = || Anomaly::from_code(crate::errors::FRAGMENT_BASIS, format!("{} did not reach the fragment's basis in time", database.name()));
         // A replay reads the basis as an exact cut, so a flush or a newer capture since the fragment was planned does
         // not refuse it.
         let query = database.serving().query();
@@ -306,7 +306,7 @@ fn same_serving_attachment(
     if database.application_placement() != requested.token.at()
         || !std::ptr::eq(database.serving(), requested.driver.as_ref())
     {
-        return Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_value::error::NOT_HELD, "Another database is attached at this name"));
+        return Err(Anomaly::from_code(crate::errors::NOT_HELD, "Another database is attached at this name"));
     }
     Ok(database)
 }
@@ -334,8 +334,8 @@ impl NodeDriver {
     }
 }
 
-fn closed() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "rtdb.session/node-closed", "Node is closed") }
-fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "rtdb.session/operation-cancelled", "Operation was cancelled") }
+fn closed() -> Anomaly { Anomaly::from_code(crate::errors::NODE_CLOSED, "Node is closed") }
+fn cancelled() -> Anomaly { Anomaly::from_code(crate::errors::OPERATION_CANCELLED, "Operation was cancelled") }
 
 #[cfg(test)]
 mod query_owner_tests {

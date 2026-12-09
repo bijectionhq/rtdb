@@ -17,10 +17,9 @@ use rtdb_cell::database_handle::{read_capture::CapturedHead, sharded_read, trans
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::coord::TimedCut as Cut;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, BusyKind, Kind, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, coord::Cut as Basis},
+    rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
     rtdb_cell::database_handle::read_selector::{ReadPoint, ReadSelector},
-
 };
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -172,7 +171,7 @@ impl MultiFollower {
     async fn admitted(&self, at: ReadSelector, statements: Option<(&str, &str)>) -> Result<HeldRead> {
         let at = self.confirmed(at).await?;
         if !matches!(at.point, ReadPoint::Head | ReadPoint::Exact(_)) {
-            return Err(Anomaly::unsupported("rtdb/follower-source", "The follower selects Latest, AtLeast or Exactly"));
+            return Err(Anomaly::from_code(crate::errors::FOLLOWER_SOURCE, "The follower selects Latest, AtLeast or Exactly"));
         }
         let head = self.follower_head().await?;
         let placement = head.shard_placement();
@@ -405,10 +404,7 @@ impl Attachment {
             return Ok(());
         }
         Err(Anomaly::from_code(
-            rtdb_value::error::Code::new(
-                "rtdb.session/database-not-granted",
-                rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied),
-            ),
+            crate::errors::DATABASE_NOT_GRANTED,
             "The authenticated principal has no grant for this database",
         ))
     }
@@ -737,7 +733,7 @@ impl Attachment {
                 if self.current_head().await?.cut().basis.position() > observed { return Ok(()); }
                 applied.changed(self.runtime_now() + Duration::from_secs(30)).await?;
             }
-        }).await.unwrap_or_else(|| Err(Anomaly::new(AnomalyCategory::Interrupted, "rtdb.session/operation-cancelled", "Operation was cancelled")))
+        }).await.unwrap_or_else(|| Err(Anomaly::from_code(crate::errors::OPERATION_CANCELLED, "Operation was cancelled")))
     }
 }
 
@@ -809,7 +805,7 @@ impl Attachment {
             let head = self.current_head().await?;
             let current = head.cut();
             if position == 0 || position > current.basis.position() {
-                return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.adapter/unknown-erasure", "No erase is recorded at this position"));
+                return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is recorded at this position"));
             }
             let erased = rtdb_value::coord::Cut::new(current.basis.database_id(), position);
             let held = self.erase_held(&head, position).await?;
@@ -905,11 +901,7 @@ impl FeedPort<'_> {
 }
 
 fn interrupted() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Interrupted,
-        "rtdb/request-cancelled",
-        "The request was cancelled",
-    )
+    Anomaly::from_code(crate::errors::REQUEST_CANCELLED, "The request was cancelled")
 }
 
 impl Attachment {

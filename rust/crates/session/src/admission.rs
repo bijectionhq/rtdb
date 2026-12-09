@@ -10,7 +10,7 @@ use {
     rtdb_cell::database_handle::read_selector::ReadSelector,
     rtdb_effects::WallTime,
     rtdb_tx::transaction_api::{NativeReceipt, request},
-    rtdb_value::{coord::Cut as Basis, error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp},
+    rtdb_value::{coord::Cut as Basis, error::{Anomaly, Result}, timestamp::Timestamp},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -84,20 +84,12 @@ fn authorize_principal(
     if let Some(capability) = principal.capability() {
         capability.check(WallTime::from_micros(now.0))?;
         if !capability.rights().contains(right) {
-            return Err(Anomaly::new(
-                AnomalyCategory::Forbidden,
-                "rtdb.auth/capability",
-                "The capability does not grant the required right",
-            ));
+            return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "The capability does not grant the required right"));
         }
         match capability.coverage() {
             Coverage::Pool => Ok(()),
             Coverage::Database { id, .. } if *id == database.database_id() => Ok(()),
-            Coverage::Database { .. } | Coverage::KeyRanges { .. } => Err(Anomaly::new(
-                AnomalyCategory::Forbidden,
-                "rtdb.auth/capability",
-                "The capability does not cover this database",
-            )),
+            Coverage::Database { .. } | Coverage::KeyRanges { .. } => Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "The capability does not cover this database")),
         }
     } else {
         principal.authorize_right(database.name(), right)
@@ -145,7 +137,7 @@ pub fn check_attachment(
         return Err(interrupted());
     }
     node.catalog().with_current_attachment(database, || Ok(())).map_err(|_| {
-        Anomaly::new(AnomalyCategory::Unavailable, "rtdb/unavailable", "Database attachment changed during the request")
+        Anomaly::from_code(crate::errors::UNAVAILABLE, "Database attachment changed during the request")
     })
 }
 
@@ -280,5 +272,5 @@ impl Admitted<'_> {
 }
 
 fn interrupted() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Interrupted, "rtdb/request-cancelled", "The request was cancelled")
+    Anomaly::from_code(crate::errors::REQUEST_CANCELLED, "The request was cancelled")
 }

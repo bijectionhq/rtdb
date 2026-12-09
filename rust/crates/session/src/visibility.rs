@@ -45,14 +45,14 @@ impl ServingScope {
         let projected_head = storage.projected(head, memory, &self.labels, head.cut()).await?;
         let position = |basis: Basis| {
             if basis.database_id() != projected_head.database_id() {
-                return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another read scope"));
+                return Err(Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The basis belongs to another read scope"));
             }
             Ok(basis.position())
         };
         let after = request.after.map(position).transpose()?.unwrap_or(0);
         let until = request.until.map(position).transpose()?;
         if until.is_some_and(|until| until < after) {
-            return Err(Anomaly::incorrect("rtdb/change-range", "The change interval is inverted"));
+            return Err(Anomaly::from_code(crate::errors::CHANGE_RANGE, "The change interval is inverted"));
         }
         let upper = until.unwrap_or(u64::MAX).min(projected_head.position());
         let history = FeedHistory::from_head(head);

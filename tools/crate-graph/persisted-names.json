@@ -845,6 +845,7 @@
    "rtdb.node/database-not-held",
    "rtdb.node/execute-result",
    "rtdb.node/fragment-basis",
+   "rtdb.node/fragment-basis-position",
    "rtdb.node/fragment-origin",
    "rtdb.node/invalid-memory-budget",
    "rtdb.node/invalid-options",

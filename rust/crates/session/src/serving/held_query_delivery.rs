@@ -3,7 +3,7 @@ use std::sync::{Arc, Weak};
 use async_trait::async_trait;
 use rtdb_cell::{LocalCatalog, PlacementToken};
 use rtdb_cell::database_handle::read_progress::InflightBasis;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -83,5 +83,5 @@ impl<A: ServingAttachment> rtdb_cell::database_handle::delivery::PlaintextReleas
 }
 
 fn interrupted() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Interrupted, "rtdb/request-cancelled", "The request was cancelled")
+    Anomaly::from_code(crate::errors::REQUEST_CANCELLED, "The request was cancelled")
 }

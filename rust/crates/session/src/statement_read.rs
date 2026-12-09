@@ -684,10 +684,7 @@ fn tracked_scalar(field: &Field) -> bool {
 
 pub(crate) fn protocol_violation(message: &str) -> Anomaly {
     Anomaly::from_code(
-        rtdb_value::error::Code::new(
-            "rtdb.session/protocol-violation",
-            rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::ProtocolViolation),
-        ),
+        crate::errors::PROTOCOL_VIOLATION,
         message,
     )
 }

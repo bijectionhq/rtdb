@@ -63,10 +63,7 @@ impl ClientKey {
     pub fn new(nonce: Vec<u8>, not_after: Timestamp) -> Result<Self> {
         if nonce.is_empty() || nonce.len() > 64 {
             return Err(Anomaly::from_code(
-                Code::new(
-                    "rtdb.session/invalid-client-key",
-                    Kind::Incorrect(IncorrectKind::Invalid),
-                ),
+                crate::errors::INVALID_CLIENT_KEY,
                 "Client retry key nonce must be 1 to 64 bytes",
             ));
         }
@@ -115,10 +112,7 @@ impl TryFrom<rtdb_wire::session::v1::TxnCharacteristics> for TxnCharacteristics 
                     Some(wire_key) => {
                         let ts = wire_key.not_after.ok_or_else(|| {
                             Anomaly::from_code(
-                                Code::new(
-                                    "rtdb.session/invalid-client-key",
-                                    Kind::Incorrect(IncorrectKind::Invalid),
-                                ),
+                                crate::errors::INVALID_CLIENT_KEY,
                                 "ClientKey requires not_after timestamp",
                             )
                         })?;
@@ -128,10 +122,7 @@ impl TryFrom<rtdb_wire::session::v1::TxnCharacteristics> for TxnCharacteristics 
                             .and_then(|s| s.checked_add(i64::from(ts.nanos / 1_000)))
                             .ok_or_else(|| {
                                 Anomaly::from_code(
-                                    Code::new(
-                                        "rtdb.session/invalid-client-key",
-                                        Kind::Incorrect(IncorrectKind::Invalid),
-                                    ),
+                                    crate::errors::INVALID_CLIENT_KEY,
                                     "ClientKey not_after timestamp overflow",
                                 )
                             })?;
@@ -141,10 +132,7 @@ impl TryFrom<rtdb_wire::session::v1::TxnCharacteristics> for TxnCharacteristics 
                 Ok(Self::ReadWrite { key })
             }
             None => Err(Anomaly::from_code(
-                Code::new(
-                    "rtdb.session/missing-access-mode",
-                    Kind::Incorrect(IncorrectKind::Invalid),
-                ),
+                crate::errors::MISSING_ACCESS_MODE,
                 "TxnCharacteristics requires read_only or read_write",
             )),
         }

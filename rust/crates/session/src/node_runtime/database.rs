@@ -7,7 +7,7 @@ use rtdb_tx::resolution::{ResolutionBatch, ResolvedWrite, Resolver};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_tx::transaction_api::TransactionAuthorization;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_cell::{LocalAttachment, PlacementAt, PlacementToken};
@@ -52,10 +52,7 @@ impl Database {
         options: &std::collections::BTreeMap<String, rtdb_value::value::Value>,
     ) -> Result<Vec<u8>> {
         let codec = self.side_indexes.spec(kind).ok_or_else(|| {
-            Anomaly::unsupported(
-                "rtdb.side-index/unknown-kind",
-                format!("No side-index spec codec is registered for kind '{kind}'"),
-            )
+            Anomaly::from_code(crate::errors::UNKNOWN_KIND, format!("No side-index spec codec is registered for kind '{kind}'"))
         })?;
         codec.validate(table, name, columns, partition_columns, options)
     }
@@ -193,4 +190,4 @@ impl DatabaseFactory {
     }
 }
 
-fn closed() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "rtdb.session/database-closed", "Database is closed") }
+fn closed() -> Anomaly { Anomaly::from_code(crate::errors::DATABASE_CLOSED, "Database is closed") }

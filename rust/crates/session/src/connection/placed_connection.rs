@@ -10,7 +10,7 @@ use rtdb_tx::values::TxOp;
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::{TimeBasis, TxBasis}, timestamp::Timestamp},
+    rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TxBasis}, timestamp::Timestamp},
     rtdb_budget::memory::MemoryBudget,
     rtdb_cell::database_handle::held_read::HeldRead,
     rtdb_cell::database_handle::read_selector::ReadSelector,
@@ -315,7 +315,7 @@ impl SessionPlacement {
         let Some(token) = token else { return Ok(floor) };
         for (name, ids) in decode_tx_basis(token)?.databases {
             let (Some(id), Ok(database)) = (ids.iter().max(), self.node.catalog().database(&name)) else { continue };
-            let version = u64::try_from(id.0).map_err(|_| Anomaly::incorrect("rtdb.session/invalid-await-token", "An await token names a transaction before the log"))?;
+            let version = u64::try_from(id.0).map_err(|_| Anomaly::from_code(crate::errors::INVALID_AWAIT_TOKEN, "An await token names a transaction before the log"))?;
             let database_id = database.database_id();
             floor.advance(database_id, Basis::new(database_id, version));
         }
@@ -329,7 +329,7 @@ impl SessionPlacement {
         let mut basis = TxBasis::default();
         for (name, database) in attached.iter() {
             if let Some(cut) = floor.basis_for(&database.database_id()) {
-                let id = i64::try_from(cut.position()).map_err(|_| Anomaly::incorrect("rtdb.session/invalid-read-floor", "A read floor names a position past the log"))?;
+                let id = i64::try_from(cut.position()).map_err(|_| Anomaly::from_code(crate::errors::INVALID_READ_FLOOR, "A read floor names a position past the log"))?;
                 basis.databases.insert(name.clone(), vec![rtdb_value::position::TxId(id)]);
             }
         }
@@ -398,7 +398,7 @@ impl SessionPlacement {
     }
     pub(crate) async fn await_submission(&self, _database: &str, submitted: &SubmittedTx, _cancellation: &CancellationToken) -> Result<(TransactionResult, Option<String>)> {
         let result = submitted.settled.clone()
-            .ok_or_else(|| Anomaly::fault("rtdb.node/submission", "A database's writer returned no outcome"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::SUBMISSION, "A database's writer returned no outcome"))?;
         Ok((result, None))
     }
 }
@@ -417,7 +417,7 @@ async fn open_log_sql<A: ServingAttachment>(
 }
 
 fn lost_placement(database: &str) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, rtdb_value::error::NOT_HELD, format!("This node no longer holds {database}")).with_context("db-name", database.into())
+    Anomaly::from_code(crate::errors::NOT_HELD, format!("This node no longer holds {database}")).with_context("db-name", database.into())
 }
 
-fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "rtdb.session/operation-cancelled", "Operation was cancelled") }
+fn cancelled() -> Anomaly { Anomaly::from_code(crate::errors::OPERATION_CANCELLED, "Operation was cancelled") }

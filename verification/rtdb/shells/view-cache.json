@@ -241,7 +241,7 @@
         "rust/crates/session/src/scoped_writer.rs"
       ],
       "require": {
-        "the anchor chooses the shard of an unscoped receipt only; a scoped receipt is never anchored": "\\(Self::Unscoped\\(writer\\),\\s*None\\)\\s*=>\\s*writer\\.tx_status\\(key,\\s*cancellation\\)\\.await,\\s*\\(Self::Unscoped\\(writer\\),\\s*Some\\(anchor\\)\\)\\s*=>\\s*writer\\.tx_status_anchored\\(key,\\s*anchor,\\s*cancellation\\)\\.await,\\s*\\(Self::Scoped\\s*\\{\\s*writer,\\s*scope\\s*\\},\\s*None\\)\\s*=>\\s*writer\\.tx_status_scoped\\(key,\\s*\\&scope,\\s*cancellation\\)\\.await,\\s*\\(Self::Scoped\\s*\\{\\s*\\.\\.\\s*\\},\\s*Some\\(_\\)\\)\\s*=>\\s*Err\\(rtdb_value::error::Anomaly::incorrect\\(rtdb_tx::transact::ANCHOR_UNSUPPORTED,"
+        "the anchor chooses the shard of an unscoped receipt only; a scoped receipt is never anchored": "\\(Self::Unscoped\\(writer\\),\\s*None\\)\\s*=>\\s*writer\\.tx_status\\(key,\\s*cancellation\\)\\.await,\\s*\\(Self::Unscoped\\(writer\\),\\s*Some\\(anchor\\)\\)\\s*=>\\s*writer\\.tx_status_anchored\\(key,\\s*anchor,\\s*cancellation\\)\\.await,\\s*\\(Self::Scoped\\s*\\{\\s*writer,\\s*scope\\s*\\},\\s*None\\)\\s*=>\\s*writer\\.tx_status_scoped\\(key,\\s*\\&scope,\\s*cancellation\\)\\.await,\\s*\\(Self::Scoped\\s*\\{\\s*\\.\\.\\s*\\},\\s*Some\\(_\\)\\)\\s*=>\\s*Err\\(rtdb_value::error::Anomaly::from_code\\(crate::errors::ANCHOR_UNSUPPORTED,"
       }
     },
     {

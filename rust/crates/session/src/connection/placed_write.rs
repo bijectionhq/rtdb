@@ -23,7 +23,7 @@ use rtdb_tx::resolution::{ResolutionBatch, WriteIntent};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::transaction_result::TransactionResult;
 use rtdb_tx::values::TxOp;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::Place, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::Place, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 use super::placed_route::operation_places_in;
@@ -97,14 +97,12 @@ impl PlacedWrite {
         if self.staged.across.is_none() {
             return self.staged.batch.apply(operation).await;
         }
-        let database = self.attachment.upgrade().ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable,
-            "rtdb.multi/transaction-attachment", "The database was detached during the transaction"))?;
+        let database = self.attachment.upgrade().ok_or_else(|| Anomaly::from_code(crate::errors::TRANSACTION_ATTACHMENT, "The database was detached during the transaction"))?;
         apply_staged(database.as_ref(), &mut self.staged, operation).await
     }
 
     pub(crate) fn capture(&self, timezone: String) -> Result<QueryBasis<QueryCapture<Database>>> {
-        let database = self.attachment.upgrade().ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable,
-            "rtdb.multi/transaction-attachment", "The database was detached during the transaction"))?;
+        let database = self.attachment.upgrade().ok_or_else(|| Anomaly::from_code(crate::errors::TRANSACTION_ATTACHMENT, "The database was detached during the transaction"))?;
         let PlacedBatchRead { capture, inflight, current_time, claim_reads } = database.batch_read(self.staged.batch.as_ref())?;
         let capture = TransactionCapture {
             attachment: self.attachment.clone(), capture, inflight, current_time, claim_reads,
@@ -138,8 +136,7 @@ pub async fn submit_placed_write(
     let first = match open {
         Some(open) => open.resolve_first(|staged| async move {
             if !staged.attachment.upgrade().is_some_and(|attachment| Arc::ptr_eq(&attachment, database)) {
-                return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/transaction-attachment",
-                    "The database was attached again during the transaction"));
+                return Err(Anomaly::from_code(crate::errors::TRANSACTION_ATTACHMENT, "The database was attached again during the transaction"));
             }
             finish(database.as_ref(), staged.staged, cancellation).await
         }).await?,
@@ -207,6 +204,6 @@ async fn finish(database: &Database, staged: Staged, cancellation: &Cancellation
     let ops = ResolvedEffects::from((catalog_effects, row_effects)).anchored_at(anchor);
     let authority = database.serving().read_tokens();
     let claim = cancellation.run_until_cancelled(authority.seal_claim(&evidence)).await
-        .ok_or_else(|| Anomaly::new(AnomalyCategory::Interrupted, "rtdb/request-cancelled", "The request was cancelled"))??;
+        .ok_or_else(|| Anomaly::from_code(crate::errors::REQUEST_CANCELLED, "The request was cancelled"))??;
     Ok(ClaimedWrite { ops, claim })
 }

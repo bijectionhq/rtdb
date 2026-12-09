@@ -173,7 +173,7 @@ mod tests {
         let attempts = AtomicU32::new(0);
         let error = on_newest_root(|| async {
             attempts.fetch_add(1, Ordering::Relaxed);
-            Err::<(), _>(Anomaly::incorrect("test/other", "other"))
+            Err::<(), _>(Anomaly::from_code(rtdb_value::error::Code::new("test/other", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "other"))
         })
         .await
         .unwrap_err();

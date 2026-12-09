@@ -45,8 +45,7 @@ use crate::cut::{NoParameters, bound_statements};
 /// `None` where it names places it cannot bound. An update moving a row names the places it reads and the one it moves to.
 pub(crate) fn operation_places_in(database: &str, view: &DatabaseRead, operation: &TxOp, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<Option<BTreeSet<Place>>> {
     let Some(parts) = view.shard_parts() else { return Ok(Some(BTreeSet::new())) };
-    let home = view.shard_part(ShardId::HOME).ok_or_else(|| Anomaly::fault("rtdb.shard/no-part",
-        "A write's read across shards holds no part of home's, whose catalog binds its statements"))?;
+    let home = view.shard_part(ShardId::HOME).ok_or_else(|| Anomaly::from_code(crate::errors::NO_PART, "A write's read across shards holds no part of home's, whose catalog binds its statements"))?;
     let head = CapturedHead::from(home.engine_read().head().clone());
     operation_places(&head, database, operation, memory)
 }

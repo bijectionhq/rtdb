@@ -29,7 +29,7 @@ use rtdb_cell::database_handle::delivery::{AnswerRead, DeliveryGrant};
 use rtdb_cell::database_handle::read_files::{DatabaseFiles, ReadBudget};
 use rtdb_tx::typed::{cells, index::{self, Index, ReadSeek}, model::{Defined, Row, TableDef, TableName, held_table}, query::{Answer, Query}};
 use rtdb_format::place::{family_of, split_key};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef, TypedRange}, time::Interval, value::Value, coord::Cut as Basis};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef, TypedRange}, time::Interval, value::Value, coord::Cut as Basis};
 
 /// Where a row's visible version was written: its position in this database's log, or with `database` the ancestor's
 /// id and its position in that ancestor's log for a version a fork inherited.
@@ -227,7 +227,7 @@ pub(crate) async fn read_typed_at(
     }
     let answers = queries.iter().map(|query| {
         let def = &definitions[&query.predicate.table].def;
-        query.check(def).map_err(|message| Anomaly::incorrect(INVALID_PREDICATE, message))?;
+        query.check(def).map_err(|message| Anomaly::from_code(crate::errors::INVALID_PREDICATE, message))?;
         Ok(TypedAnswer { def: def.clone(), answer: query.answer(def, &rows[&query.predicate.table]) })
     }).collect::<Result<Vec<_>>>()?;
     Ok(AdapterRows { cut, register, answers, frame_digest: None, exact_seal: None, work })
@@ -324,11 +324,11 @@ pub(super) fn written(cells: &rtdb_value::ordered::StructFields<Value>) -> Optio
 }
 
 pub(crate) fn unknown_table(table: &TableName) -> Anomaly {
-    Anomaly::new(AnomalyCategory::NotFound, UNKNOWN_TABLE, format!("No typed table {table} is defined"))
+    Anomaly::from_code(crate::errors::UNKNOWN_TABLE, format!("No typed table {table} is defined"))
 }
 
 fn not_typed(table: &TableName) -> Anomaly {
-    Anomaly::incorrect("rtdb.adapter/not-a-typed-table", format!("The table {table} holds a row whose id is not binary"))
+    Anomaly::from_code(crate::errors::NOT_A_TYPED_TABLE, format!("The table {table} holds a row whose id is not binary"))
 }
 
 /// Evidence requested with a typed read.

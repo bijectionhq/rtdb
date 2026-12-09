@@ -30,7 +30,7 @@ pub trait Writer: Send + Sync {
     /// the writer reads it at the shard owning the place. A writer of one shard reads a receipt anchored at `Home` only.
     async fn tx_status_at(&self, key: &[u8], anchor: Place, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
         if !anchor.is_home() {
-            return Err(Anomaly::unsupported("rtdb.place/anchor-unsupported", "This writer reads receipts anchored at Home only"));
+            return Err(Anomaly::from_code(crate::errors::ANCHOR_UNSUPPORTED, "This writer reads receipts anchored at Home only"));
         }
         self.tx_status(key, cancellation).await
     }
@@ -72,8 +72,7 @@ pub async fn complete_write(
     match decided {
         Decided::TakenKey(anchor) => {
             let original = writer.tx_status_at(&key, anchor, cancellation).await?;
-            let error = Anomaly::new(AnomalyCategory::Conflict, "rtdb/idempotency-conflict",
-                "The idempotency key names a different transaction");
+            let error = Anomaly::from_code(crate::errors::IDEMPOTENCY_CONFLICT, "The idempotency key names a different transaction");
             Ok(TransactionResult::Aborted { tx_key: tx_key(&original)?, error: Some(RetainedAnomaly::new(error, memory)?) })
         }
         Decided::Receipt(receipt) => match receipt.outcome {
@@ -82,7 +81,7 @@ pub async fn complete_write(
                 let error = RetainedAnomaly::new(error.clone(), memory)?;
                 Ok(TransactionResult::Aborted { tx_key: tx_key(&receipt)?, error: Some(error) })
             }
-            ref outcome => Err(Anomaly::fault("rtdb.multi/session-outcome", format!("A session write settled {outcome:?}"))),
+            ref outcome => Err(Anomaly::from_code(crate::errors::SESSION_OUTCOME, format!("A session write settled {outcome:?}"))),
         },
     }
 }
@@ -185,16 +184,13 @@ fn is_in_doubt(error: &Anomaly, cancellation: &CancellationToken) -> bool {
 
 fn tx_key(receipt: &OrderedReceipt) -> Result<TransactionKey> {
     let tx_id = i64::try_from(receipt.basis.position())
-        .map_err(|_| Anomaly::fault("rtdb.multi/session-outcome", "A receipt's position exceeds a transaction id"))?;
+        .map_err(|_| Anomaly::from_code(crate::errors::SESSION_OUTCOME, "A receipt's position exceeds a transaction id"))?;
     Ok(TransactionKey { tx_id: TxId(tx_id), system_time: receipt.system_time })
 }
 
 fn serialization_failure() -> Anomaly {
     Anomaly::from_code(
-        rtdb_value::error::Code::new(
-            "rtdb.session/serialization-failure",
-            rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::SerializationFailure),
-        ),
+        crate::errors::SERIALIZATION_FAILURE,
         "The database kept changing between the write's read and its decision",
     )
 }
@@ -215,10 +211,7 @@ mod conflicts {
 fn read_conflict() -> Anomaly {
     conflicts::record_interactive();
     Anomaly::from_code(
-        rtdb_value::error::Code::new(
-            "rtdb.session/serialization-failure",
-            rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::SerializationFailure),
-        ),
+        crate::errors::SERIALIZATION_FAILURE,
         "The database changed after the transaction read it",
     )
 }
@@ -314,7 +307,7 @@ mod tests {
                 replay.replayed = true;
                 replay
             })
-                .ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-transaction", "No outcome is recorded"))
+                .ok_or_else(|| Anomaly::from_code(rtdb_value::error::Code::new("rtdb/unknown-transaction", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound)), "No outcome is recorded"))
         }
 
         async fn tx_status_at(&self, key: &[u8], anchor: Place, cancellation: &CancellationToken) -> Result<OrderedReceipt> {

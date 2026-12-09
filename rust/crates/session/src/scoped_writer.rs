@@ -39,7 +39,7 @@ impl TransactionWriter<'_> {
             (Self::Unscoped(writer), None) => writer.tx_status(key, cancellation).await,
             (Self::Unscoped(writer), Some(anchor)) => writer.tx_status_anchored(key, anchor, cancellation).await,
             (Self::Scoped { writer, scope }, None) => writer.tx_status_scoped(key, &scope, cancellation).await,
-            (Self::Scoped { .. }, Some(_)) => Err(rtdb_value::error::Anomaly::incorrect(rtdb_tx::transact::ANCHOR_UNSUPPORTED,
+            (Self::Scoped { .. }, Some(_)) => Err(rtdb_value::error::Anomaly::from_code(crate::errors::ANCHOR_UNSUPPORTED,
                 "A scoped transaction's receipt is not anchored at a place")),
         }?;
         Ok(native_receipt(receipt))

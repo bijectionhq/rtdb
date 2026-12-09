@@ -66,4 +66,4 @@ impl CatalogMetrics for NodeMetrics {
         Ok(CatalogRows::new(rows, reservation))
     }
 }
-fn overflow() -> Anomaly { Anomaly::incorrect("rtdb.node/metric-allocation", "Node metric allocation exceeds addressable memory") }
+fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::METRIC_ALLOCATION, "Node metric allocation exceeds addressable memory") }

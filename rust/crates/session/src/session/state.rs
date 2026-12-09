@@ -243,20 +243,20 @@ impl SessionState {
         Ok(Zones::of(&RetainedText::new(self.settings().timezone().to_owned(), self.service.memory())?))
     }
     fn ensure_open(&self) -> Result<()> {
-        if self.cancellation.is_cancelled() { return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "rtdb.session/connection-cancelled", "Connection was cancelled")); }
+        if self.cancellation.is_cancelled() { return Err(Anomaly::from_code(crate::errors::CONNECTION_CANCELLED, "Connection was cancelled")); }
         self.service.check_open()
     }
     /// Refreshes shared credentials on the caller's task before a protocol command.
     pub async fn revalidate(&self) -> Result<()> {
         self.ensure_open()?;
         self.cancellation.run_until_cancelled(self.service.revalidate()).await
-            .ok_or_else(|| Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "rtdb.session/connection-cancelled", "Connection was cancelled"))?
+            .ok_or_else(|| Anomaly::from_code(crate::errors::CONNECTION_CANCELLED, "Connection was cancelled"))?
     }
     /// The session's transaction.
     pub fn txn(&self) -> &TxnState { &self.txn }
     fn require_usable_transaction(&self) -> Result<()> {
         self.ensure_open()?;
-        if matches!(self.txn, TxnState::Failed(_)) { return Err(Anomaly::incorrect("rtdb.session/tx-failed", "current transaction is aborted, commands ignored until ROLLBACK is received")); }
+        if matches!(self.txn, TxnState::Failed(_)) { return Err(Anomaly::from_code(crate::errors::TX_FAILED, "current transaction is aborted, commands ignored until ROLLBACK is received")); }
         Ok(())
     }
     pub fn database(&self) -> &str { self.settings().database() }
@@ -314,10 +314,7 @@ impl SessionState {
     pub fn set_clock(&mut self, clock: SessionClock) -> Result<()> {
         self.ensure_open()?;
         if self.txn.is_open() {
-            return Err(Anomaly::incorrect(
-                "rtdb/clock-time-in-transaction",
-                "SET CLOCK_TIME requires an idle session",
-            ));
+            return Err(Anomaly::from_code(crate::errors::CLOCK_TIME_IN_TRANSACTION, "SET CLOCK_TIME requires an idle session"));
         }
         let next = self.settings().clone().with_clock(clock);
         self.replace_settings(next)
@@ -352,10 +349,10 @@ impl SessionState {
         let timezone = wire.timezone.clone();
         let next = self.settings().applying_wire(wire, database)?;
         if next.clock() != self.clock() && self.txn.is_open() {
-            return Err(Anomaly::incorrect("rtdb/clock-time-in-transaction", "SET CLOCK_TIME requires an idle session"));
+            return Err(Anomaly::from_code(crate::errors::CLOCK_TIME_IN_TRANSACTION, "SET CLOCK_TIME requires an idle session"));
         }
         if timezone.is_some() && matches!(&self.txn, TxnState::Writing(WriteTxn { buffer, open, .. }) if !buffer.is_empty() || open.is_some()) {
-            return Err(Anomaly::incorrect("rtdb.session/set-tz-in-write-tx", "Cannot SET TIME ZONE in a read-write transaction with buffered writes"));
+            return Err(Anomaly::from_code(crate::errors::SET_TZ_IN_WRITE_TX, "Cannot SET TIME ZONE in a read-write transaction with buffered writes"));
         }
         let next = next.with_timezone(self.settings().timezone())?;
         self.replace_settings(next)?;
@@ -403,7 +400,7 @@ impl SessionState {
     }
     pub fn check_begin(&self) -> Result<()> {
         self.ensure_open()?;
-        if self.txn.is_open() { return Err(Anomaly::incorrect("rtdb.session/tx-already-open", "transaction already started")); }
+        if self.txn.is_open() { return Err(Anomaly::from_code(crate::errors::TX_ALREADY_OPEN, "transaction already started")); }
         Ok(())
     }
     pub fn begin_with(&mut self, settings: TransactionSettings) -> Result<()> {
@@ -415,7 +412,7 @@ impl SessionState {
         self.ensure_open()?;
         if matches!(&settings.access, Some(AccessSettings::ReadWrite(_))) { self.require_live_clock()?; }
         if settings.access.is_none() && settings.timezone.is_unchanged() { return Ok(()); }
-        if !self.txn.is_open() && self.auto_commit { return Err(Anomaly::incorrect("rtdb.session/set-transaction-outside-tx", "SET TRANSACTION can only be used in a transaction")); }
+        if !self.txn.is_open() && self.auto_commit { return Err(Anomaly::from_code(crate::errors::SET_TRANSACTION_OUTSIDE_TX, "SET TRANSACTION can only be used in a transaction")); }
         if self.txn.is_open() && !self.txn.can_shape() {
             let keyed = matches!(&settings.access, Some(AccessSettings::ReadWrite(ReadWriteSettings { key: Some(_), .. })));
             let code = if keyed { LATE_KEY } else { CHARACTERISTICS_FIXED };
@@ -460,7 +457,7 @@ impl SessionState {
         self.ensure_open()?;
         let timezone = rtdb_lang::normalize_timezone(&timezone.into())?;
         if matches!(&self.txn, TxnState::Writing(WriteTxn { buffer, open, .. }) if !buffer.is_empty() || open.is_some()) {
-            return Err(Anomaly::incorrect("rtdb.session/set-tz-in-write-tx", "Cannot SET TIME ZONE in a read-write transaction with buffered writes"));
+            return Err(Anomaly::from_code(crate::errors::SET_TZ_IN_WRITE_TX, "Cannot SET TIME ZONE in a read-write transaction with buffered writes"));
         }
         if self.txn.is_open() {
             let timezone = RetainedText::new(timezone, self.service.memory())?;
@@ -479,12 +476,12 @@ impl SessionState {
     pub fn fail_transaction(&mut self) { self.txn.fail(); }
     pub fn rollback_tx(&mut self) -> Result<()> { self.ensure_open()?; self.txn = TxnState::Idle; Ok(()) }
     pub fn rollback(&mut self) -> Result<()> {
-        if self.auto_commit { return Err(Anomaly::incorrect("rtdb.session/rollback-in-autocommit", "Cannot rollback when autoCommit is enabled")); }
+        if self.auto_commit { return Err(Anomaly::from_code(crate::errors::ROLLBACK_IN_AUTOCOMMIT, "Cannot rollback when autoCommit is enabled")); }
         self.rollback_tx()
     }
     pub fn reset(&mut self) -> Result<()> {
         self.ensure_open()?;
-        if self.txn.is_open() { return Err(Anomaly::incorrect("rtdb.session/discard-in-tx", "DISCARD ALL cannot run inside a transaction block")); }
+        if self.txn.is_open() { return Err(Anomaly::from_code(crate::errors::DISCARD_IN_TX, "DISCARD ALL cannot run inside a transaction block")); }
         let next = self.settings().discarded(&self.initial.settings);
         self.replace_settings(next)?;
         self.replace_await_token(None);
@@ -507,7 +504,7 @@ impl SessionState {
         let current_time = match explicit_clock {
             Some(time) => time,
             None => self.cancellation.run_until_cancelled(self.service.fresh_query_instant()).await
-                .ok_or_else(|| Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "rtdb/cancelled", "Snapshot admission was cancelled"))??,
+                .ok_or_else(|| Anomaly::from_code(rtdb_lang::errors::CANCELLED, "Snapshot admission was cancelled"))??,
         };
         let (snapshot, capture, resume_token) = match &options.snapshot_token {
             Some(snapshot_token) => (TimeBasis::default(), None, Some(snapshot_token.to_string())),
@@ -591,7 +588,7 @@ impl SessionState {
     }
     pub fn require_live_clock(&self) -> Result<()> {
         if self.clock().is_fixed() {
-            return Err(Anomaly::incorrect("rtdb.session/read-only-tx", "Cannot write with a pinned CLOCK_TIME"));
+            return Err(Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write with a pinned CLOCK_TIME"));
         }
         Ok(())
     }
@@ -628,7 +625,7 @@ impl SessionState {
         if self.auto_commit && !self.txn.is_open() {
             let options = SubmitOptions { default_tz: self.settings().timezone().to_owned(), ..SubmitOptions::default() };
             let result = self.submit_to(self.database().to_owned(), vec![operation], options, CommitMode::Sync, None, None).await?;
-            let CommitResult::Executed(result) = result else { return Err(Anomaly::fault("rtdb.node/commit-mode", "Synchronous submission returned no transaction result")); };
+            let CommitResult::Executed(result) = result else { return Err(Anomaly::from_code(crate::errors::COMMIT_MODE, "Synchronous submission returned no transaction result")); };
             if let Some(error) = result.error() { return Err(error.clone()); }
             return Ok(Some(result));
         }
@@ -639,12 +636,12 @@ impl SessionState {
         };
         if let Some(zones) = undeclared { self.txn = TxnState::writing(zones); }
         if !matches!(&self.txn, TxnState::Writing(_)) {
-            return Err(Anomaly::incorrect("rtdb.session/read-only-tx", "Cannot write in a read-only transaction"));
+            return Err(Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write in a read-only transaction"));
         }
         let memory = Arc::clone(self.service.memory());
         self.open_writing().await?;
         let TxnState::Writing(tx) = &mut self.txn else {
-            return Err(Anomaly::fault("rtdb.node/transaction-state", "A write transaction stopped writing"));
+            return Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A write transaction stopped writing"));
         };
         let applied = match &mut tx.open {
             Some(open) => open.apply(operation.operation().clone()).await,
@@ -655,7 +652,7 @@ impl SessionState {
             return Err(error);
         }
         let TxnState::Writing(tx) = &mut self.txn else {
-            return Err(Anomaly::fault("rtdb.node/transaction-state", "A write transaction stopped writing"));
+            return Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A write transaction stopped writing"));
         };
         tx.buffer.append(operation, &memory)?;
         Ok(None)
@@ -679,11 +676,11 @@ impl SessionState {
     async fn read_in_transaction(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.open_writing().await?;
         let TxnState::Writing(tx) = &mut self.txn else {
-            return Err(Anomaly::fault("rtdb.node/transaction-state", "A transaction read has no open transaction"));
+            return Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A transaction read has no open transaction"));
         };
         let timezone = tx.zones.timezone.to_string();
         let Some(open) = &mut tx.open else {
-            return Err(Anomaly::incorrect("rtdb.session/queries-in-read-write-tx", "This read cannot be captured in a write transaction"));
+            return Err(Anomaly::from_code(crate::errors::QUERIES_IN_READ_WRITE_TX, "This read cannot be captured in a write transaction"));
         };
         open.read_basis(timezone)
     }
@@ -741,7 +738,7 @@ impl SessionState {
     }
     async fn autonomous(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions, mode: CommitMode) -> Result<CommitResult> {
         self.ensure_open()?;
-        if self.txn.is_open() { return Err(Anomaly::incorrect("rtdb.session/tx-already-in-progress", "Cannot submit a transaction while another is in progress on this connection - commit or roll back first")); }
+        if self.txn.is_open() { return Err(Anomaly::from_code(crate::errors::TX_ALREADY_IN_PROGRESS, "Cannot submit a transaction while another is in progress on this connection - commit or roll back first")); }
         let timezone = rtdb_lang::normalize_timezone(options.default_timezone.as_deref().unwrap_or(self.settings().timezone()))?;
         let database = options.database.unwrap_or_else(|| self.database().to_owned());
         rtdb_budget::future::boxed_with(self, |this| this.submit_to(database, operations,
@@ -750,22 +747,22 @@ impl SessionState {
     pub async fn submit_tx(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions) -> Result<SubmittedTx> {
         match self.autonomous(operations, options, CommitMode::Async).await? {
             CommitResult::Submitted(result) => Ok(result),
-            _ => Err(Anomaly::fault("rtdb.node/submit-result", "Asynchronous submission returned no source position")),
+            _ => Err(Anomaly::from_code(crate::errors::SUBMIT_RESULT, "Asynchronous submission returned no source position")),
         }
     }
     pub async fn execute_tx(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions) -> Result<TransactionResult> {
         match rtdb_budget::future::boxed_with(&mut *self, |this| this.autonomous(operations, options, CommitMode::Sync)).await? {
             CommitResult::Executed(result) => Ok(result),
-            _ => Err(Anomaly::fault("rtdb.node/execute-result", "Synchronous execution returned no transaction result")),
+            _ => Err(Anomaly::from_code(crate::errors::EXECUTE_RESULT, "Synchronous execution returned no transaction result")),
         }
     }
     pub async fn reserve_ordered_present(&mut self) -> Result<TransactionKey> {
         self.ensure_open()?;
         if self.settings().default_access() == Some(AccessMode::ReadOnly) || self.is_read_only() {
-            return Err(Anomaly::incorrect("rtdb.session/read-only-tx", "Cannot reserve an ordered present in a read-only session or transaction"));
+            return Err(Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot reserve an ordered present in a read-only session or transaction"));
         }
         if !self.auto_commit || self.txn.is_open() {
-            return Err(Anomaly::incorrect("rtdb.session/tx-already-in-progress", "Ordered present reservation requires an idle session in autocommit mode"));
+            return Err(Anomaly::from_code(crate::errors::TX_ALREADY_IN_PROGRESS, "Ordered present reservation requires an idle session in autocommit mode"));
         }
         let metadata = UserMetadata::new(
             Value::Struct(rtdb_value::ordered::StructFields::from([("rtdb_present_reservation".into(), Value::Bool(true))])),
@@ -778,7 +775,7 @@ impl SessionState {
         match result {
             CommitResult::Executed(TransactionResult::Committed { tx_key }) => Ok(tx_key),
             CommitResult::Executed(TransactionResult::Aborted { error: Some(error), .. }) => Err((*error).clone()),
-            _ => Err(Anomaly::fault("rtdb.node/present-reservation", "The ordered present transaction did not commit")),
+            _ => Err(Anomaly::from_code(crate::errors::PRESENT_RESERVATION, "The ordered present transaction did not commit")),
         }
     }
 
@@ -804,7 +801,7 @@ impl SessionState {
         result
     }
     pub async fn commit(&mut self) -> Result<CommitResult> {
-        if self.auto_commit { return Err(Anomaly::incorrect("rtdb.session/commit-in-autocommit", "Cannot commit when autoCommit is enabled")); }
+        if self.auto_commit { return Err(Anomaly::from_code(crate::errors::COMMIT_IN_AUTOCOMMIT, "Cannot commit when autoCommit is enabled")); }
         let result = self.commit_tx(None).await?;
         if let CommitResult::Executed(tx) = &result { if let Some(error) = tx.error() { return Err(error.clone()); } }
         Ok(result)
@@ -822,7 +819,7 @@ fn update_text(update: &OptionUpdate<String>, old: &Option<RetainedText>, memory
         OptionUpdate::Set(value) => { let reservation = memory.reserve(value.len().checked_add(128).ok_or_else(allocation_overflow)?)?; Ok(Some(RetainedText { value: Arc::new(value.clone()), _reservation: reservation })) }
     }
 }
-fn allocation_overflow() -> Anomaly { Anomaly::incorrect("rtdb.node/session-allocation", "Session allocation size exceeds usize") }
+fn allocation_overflow() -> Anomaly { Anomaly::from_code(crate::errors::SESSION_ALLOCATION, "Session allocation size exceeds usize") }
 
 fn head_covers(head: Option<TransactionKey>, requested: Instant) -> bool {
     requested <= Timestamp::MIN.into() || head.is_some_and(|head| requested <= head.system_time.into())
@@ -834,10 +831,7 @@ fn unindexed_tx(requested: Instant, latest: Option<TransactionKey>) -> Anomaly {
         || "nil".to_owned(),
         |key| format!("#xt/tx-key {{:tx-id {}, :system-time #xt/instant \"{}\"}}", key.tx_id.0, instant(key.system_time.into())),
     );
-    let error = Anomaly::incorrect(
-        "rtdb.session/unindexed-tx",
-        format!("system-time ({}) is after the latest completed tx ({latest_text})", instant(requested)),
-    );
+    let error = Anomaly::from_code(crate::errors::UNINDEXED_TX, format!("system-time ({}) is after the latest completed tx ({latest_text})", instant(requested)));
     let context = || -> Result<Anomaly> {
         let latest = match latest {
             None => serde_json::Value::Null,

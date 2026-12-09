@@ -151,7 +151,7 @@ pub fn build_auth_batches(
         VirtualRelationId::PgRoles => {
             let users = users_provider.users()?;
             let memberships = memberships.ok_or_else(|| {
-                Anomaly::incorrect("rtdb.query/catalog-runtime", "Role membership snapshot is absent")
+                Anomaly::from_code(crate::errors::CATALOG_RUNTIME, "Role membership snapshot is absent")
             })?;
             let entries = checked(users.rows().len(), scale(memberships.rows().len(), 2)?)?;
             let entry_bytes = 128 + std::mem::size_of::<(&str, bool, bool)>();
@@ -191,7 +191,7 @@ pub fn build_auth_batches(
         }
         VirtualRelationId::PgAuthMembers => {
             let memberships = memberships.ok_or_else(|| {
-                Anomaly::incorrect("rtdb.query/catalog-runtime", "Membership snapshot is absent")
+                Anomaly::from_code(crate::errors::CATALOG_RUNTIME, "Membership snapshot is absent")
             })?;
             for (user, role) in memberships.rows() {
                 pages.push(|name| {
@@ -206,10 +206,7 @@ pub fn build_auth_batches(
             }
         }
         _ => {
-            return Err(Anomaly::fault(
-                "rtdb.query/catalog-table",
-                "Auth virtual relation provider received a non-auth relation",
-            ));
+            return Err(Anomaly::from_code(rtdb_query::errors::CATALOG_TABLE, "Auth virtual relation provider received a non-auth relation"));
         }
     }
     pages.finish()

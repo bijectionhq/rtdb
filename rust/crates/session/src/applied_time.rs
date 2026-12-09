@@ -2,7 +2,7 @@ use std::future::Future;
 
 use rtdb_cell::database_handle::read_progress::AppliedProgress;
 use rtdb_effects::Monotonic;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -21,7 +21,7 @@ where
             applied.mark_seen();
             if applied_time().await? >= time { return Ok(()); }
             if monotonic.now().into_tokio() >= deadline {
-                return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.session/await-tx-timeout", "Timed out awaiting indexed progress"));
+                return Err(Anomaly::from_code(crate::errors::AWAIT_TX_TIMEOUT, "Timed out awaiting indexed progress"));
             }
             applied.changed(deadline).await?;
         }
