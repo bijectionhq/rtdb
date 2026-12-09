@@ -362,6 +362,14 @@ impl Submit {
         tables
     }
 
+    /// Every typed table either branch defines.
+    pub fn defined_tables(&self) -> BTreeSet<TableName> {
+        self.all_ops().filter_map(|op| match op {
+            Mutation::Define(def) => Some(def.table.clone()),
+            _ => None,
+        }).collect()
+    }
+
     /// Whether either branch erases by unit, which reads every typed table's versions of the erased units.
     pub fn erases(&self) -> bool { self.all_ops().any(|op| matches!(op, Mutation::Erase(_))) }
 
@@ -448,6 +456,9 @@ pub enum Refusal {
     RowAbsent { mutation: usize },
     /// A guard, mutation or condition names a table no definition holds.
     UnknownTable,
+    /// Operation `mutation`'s define names an index the table stages whose backfill has not covered every file yet
+    /// (wave 46 I5); the same define, submitted again once it has, commits.
+    IndexBuilding { mutation: usize },
     /// A guard's predicate, a put's row or a definition does not fit its table.
     InvalidMutation { mutation: usize },
     /// A definition changes a defined table in a way that would discard or reinterpret its stored values.
@@ -575,6 +586,9 @@ pub trait Predecessor: crate::erased_units::ErasedUnits {
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal>;
     /// Whether the database is the root of its fork family, with no ancestor: the only database an erase is issued at.
     fn family_root(&self) -> bool;
+    /// Whether every live file of `table`'s generation at the head carries the section of the index whose projection
+    /// is `identity`, staged there (wave 46 I5): a define naming it commits only then.
+    fn covered(&self, table: &TableName, identity: &[u8; 32]) -> Result<bool, Refusal>;
 }
 
 /// What a transaction receipt says of an adapter submission beyond its cut.
@@ -634,8 +648,9 @@ pub enum Lineage {
     Fresh,
     /// The definition evolves the defined table and keeps its rows.
     /// `added` is the stored position of each column an earlier batch's define added; `adds` are the columns this
-    /// batch's defines added, which the batch's own position records.
-    Evolves { added: BTreeMap<String, u64>, adds: BTreeSet<String> },
+    /// batch's defines added, which the batch's own position records. `staged` are the indexes the table stages
+    /// ([`Defined::staged`]).
+    Evolves { added: BTreeMap<String, u64>, adds: BTreeSet<String>, staged: Vec<crate::typed::model::IndexDef> },
 }
 
 impl Lineage {
@@ -645,9 +660,10 @@ impl Lineage {
     pub fn defined(&self, def: TableDef, position: u64) -> Defined {
         match self {
             Self::Fresh => Defined::fresh(def),
-            Self::Evolves { added, adds } => Defined {
+            Self::Evolves { added, adds, staged } => Defined {
                 def,
                 added: added.iter().map(|(name, at)| (name.clone(), *at)).chain(adds.iter().map(|name| (name.clone(), position))).collect(),
+                staged: staged.clone(),
             },
         }
     }

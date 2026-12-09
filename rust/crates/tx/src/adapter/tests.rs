@@ -16,6 +16,8 @@ struct View {
     unit_versions: Vec<UnitVersion>,
     forked: bool,
     erased: BTreeSet<Vec<u8>>,
+    /// The projections of staged indexes whose backfill has not covered their table.
+    building: BTreeSet<[u8; 32]>,
 }
 
 impl crate::erased_units::ErasedUnits for View {
@@ -50,6 +52,8 @@ impl Predecessor for View {
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.unit_versions) }
 
     fn family_root(&self) -> bool { !self.forked }
+
+    fn covered(&self, _: &TableName, identity: &[u8; 32]) -> Result<bool, Refusal> { Ok(!self.building.contains(identity)) }
 }
 
 fn table() -> TableName { TableName::new("app", "accounts").unwrap() }
@@ -404,7 +408,7 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
 }
 
 #[test]
-fn an_indexed_table_writes_only_rows_and_an_evolving_definition_may_drop_but_not_add_or_change_an_index() {
+fn an_indexed_table_writes_only_rows_and_an_evolving_definition_drops_an_index_at_once() {
     let mut indexed = def();
     indexed.indexes = vec![crate::typed::model::IndexDef {
         name: "by_owner".to_owned(), kind: crate::typed::model::IndexKind::Ordered { columns: vec!["owner".to_owned()] },
@@ -426,18 +430,75 @@ fn an_indexed_table_writes_only_rows_and_an_evolving_definition_may_drop_but_not
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![drop])) else { panic!("writes") };
     assert_eq!(writes, vec![Write::Drop(table())]);
 
-    let mut changed = indexed.clone();
-    changed.indexes[0].kind = crate::typed::model::IndexKind::Ordered { columns: vec!["owner".to_owned(), "balance".to_owned()] };
-    assert_eq!(decide(&view, &submit(vec![Mutation::Define(changed)])).unwrap_err(), Refusal::IncompatibleDefinition { mutation: 0 },
-        "a changed index would miss the rows written before it");
-    let mut added = def();
-    added.indexes = indexed.indexes.clone();
-    let plain = View { definitions: [(table(), Defined::fresh(def()))].into(), ..View::default() };
-    assert_eq!(decide(&plain, &submit(vec![Mutation::Define(added)])).unwrap_err(), Refusal::IncompatibleDefinition { mutation: 0 });
     let mut removed = indexed;
     removed.indexes.clear();
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Mutation::Define(removed)])) else { panic!("writes") };
     assert!(matches!(writes.as_slice(), [Write::Define { lineage: Lineage::Evolves { .. }, .. }]), "a removed index's sections are no longer read");
+}
+
+fn by_owner(columns: &[&str]) -> crate::typed::model::IndexDef {
+    crate::typed::model::IndexDef {
+        name: "by_owner".to_owned(),
+        kind: crate::typed::model::IndexKind::Ordered { columns: columns.iter().map(|column| (*column).to_owned()).collect() },
+    }
+}
+
+fn identity(index: &crate::typed::model::IndexDef) -> [u8; 32] {
+    crate::typed::derive::projection(&index.kind).unwrap().identity()
+}
+
+#[test]
+fn a_define_adding_an_index_commits_only_its_stage_and_is_refused_index_building() {
+    let plain = View { definitions: [(table(), Defined { def: def(), added: [("balance".to_owned(), 2)].into(), staged: Vec::new() })].into(), ..View::default() };
+    let mut added = def();
+    added.indexes = vec![by_owner(&["owner"])];
+    let ops = vec![Mutation::Define(added), put(b"a", "ada")];
+    assert_eq!(outcome(&plain, &submit(ops)), BatchOutcome::Staged {
+        writes: vec![Write::Define {
+            def: def(),
+            lineage: Lineage::Evolves { added: [("balance".to_owned(), 2)].into(), adds: BTreeSet::new(), staged: vec![by_owner(&["owner"])] },
+        }],
+        mutation: 0,
+    }, "the stage keeps the committed definition and none of the batch's own writes");
+}
+
+#[test]
+fn a_define_changing_an_index_into_another_projection_is_staged_like_an_added_one() {
+    let mut indexed = def();
+    indexed.indexes = vec![by_owner(&["owner"])];
+    let view = View { definitions: [(table(), Defined::fresh(indexed.clone()))].into(), ..View::default() };
+    let mut changed = indexed.clone();
+    changed.indexes = vec![by_owner(&["owner", "balance"])];
+    let BatchOutcome::Staged { writes, mutation: 0 } = outcome(&view, &submit(vec![Mutation::Define(changed)])) else { panic!("staged") };
+    assert_eq!(writes, vec![Write::Define {
+        def: indexed, lineage: Lineage::Evolves { added: BTreeMap::new(), adds: BTreeSet::new(), staged: vec![by_owner(&["owner", "balance"])] },
+    }]);
+}
+
+#[test]
+fn a_define_naming_a_staged_index_waits_for_its_backfill_then_commits_and_clears_the_stage() {
+    let staged = Defined { def: def(), added: BTreeMap::new(), staged: vec![by_owner(&["owner"])] };
+    let mut added = def();
+    added.indexes = vec![by_owner(&["owner"])];
+    let building = View {
+        definitions: [(table(), staged.clone())].into(), building: [identity(&by_owner(&["owner"]))].into(), ..View::default()
+    };
+    assert_eq!(decide(&building, &submit(vec![Mutation::Define(added.clone())])).unwrap_err(), Refusal::IndexBuilding { mutation: 0 });
+    let covered = View { definitions: [(table(), staged)].into(), ..View::default() };
+    let BatchOutcome::Writes { writes, .. } = outcome(&covered, &submit(vec![Mutation::Define(added.clone()), put(b"a", "ada")])) else { panic!("writes") };
+    assert_eq!(writes, vec![
+        Write::Define { def: added, lineage: Lineage::Evolves { added: BTreeMap::new(), adds: BTreeSet::new(), staged: Vec::new() } },
+        Write::Put { table: table(), row: row(b"a", "ada", &[]) },
+    ]);
+}
+
+#[test]
+fn a_staged_index_is_maintained_beside_the_declared_ones_once_per_projection() {
+    let mut indexed = def();
+    indexed.indexes = vec![by_owner(&["owner"])];
+    let defined = Defined { def: indexed, added: BTreeMap::new(), staged: vec![by_owner(&["owner"]), by_owner(&["owner", "balance"])] };
+    let maintained: Vec<[u8; 32]> = crate::typed::derive::maintained_keys(&defined, 3).map(|(.., key)| key.identity).collect();
+    assert_eq!(maintained, vec![identity(&by_owner(&["owner"])), identity(&by_owner(&["owner", "balance"]))]);
 }
 
 fn with_count(backfill: Option<Value>) -> TableDef {
@@ -448,17 +509,17 @@ fn with_count(backfill: Option<Value>) -> TableDef {
 
 #[test]
 fn an_evolving_definition_adds_its_columns_at_the_batchs_position_and_keeps_earlier_ones() {
-    let view = View { definitions: [(table(), Defined { def: def(), added: [("balance".to_owned(), 2)].into() })].into(), ..View::default() };
+    let view = View { definitions: [(table(), Defined { def: def(), added: [("balance".to_owned(), 2)].into(), staged: Vec::new() })].into(), ..View::default() };
     let next = with_count(Some(Value::Int64(0)));
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Mutation::Define(next.clone())])) else { panic!("writes") };
     assert_eq!(writes, vec![Write::Define {
-        def: next, lineage: Lineage::Evolves { added: [("balance".to_owned(), 2)].into(), adds: ["count".to_owned()].into() },
+        def: next, lineage: Lineage::Evolves { added: [("balance".to_owned(), 2)].into(), adds: ["count".to_owned()].into(), staged: Vec::new() },
     }]);
 }
 
 #[test]
 fn a_redefine_changing_a_backfill_is_refused_and_one_omitting_it_keeps_it() {
-    let view = View { definitions: [(table(), Defined { def: with_count(Some(Value::Int64(0))), added: [("count".to_owned(), 2)].into() })].into(), ..View::default() };
+    let view = View { definitions: [(table(), Defined { def: with_count(Some(Value::Int64(0))), added: [("count".to_owned(), 2)].into(), staged: Vec::new() })].into(), ..View::default() };
     assert_eq!(decide(&view, &submit(vec![Mutation::Define(with_count(Some(Value::Int64(1))))])).unwrap_err(),
         Refusal::IncompatibleDefinition { mutation: 0 });
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Mutation::Define(with_count(None))])) else { panic!("writes") };
@@ -545,6 +606,7 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError> { self.0.changes(predicate, after) }
         fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { self.0.unit_versions() }
         fn family_root(&self) -> bool { self.0.family_root() }
+        fn covered(&self, table: &TableName, identity: &[u8; 32]) -> Result<bool, Refusal> { self.0.covered(table, identity) }
     }
     assert_eq!(decide_with(&Unread(defined()), &submit(vec![put_in(b"a", &[b"u"])])).unwrap_err(), Refusal::EvidenceUnavailable);
     assert!(matches!(decide_with(&Unread(defined()), &submit(vec![put(b"a", "ada")])), Ok(Resolution::Append(_))), "a row without units reads no unit");

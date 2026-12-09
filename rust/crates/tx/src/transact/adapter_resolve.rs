@@ -23,6 +23,7 @@ use super::frame::GrantedTime;
 use crate::adapter_request::{self as adapter, ChangeError, Evidence, Head, Predecessor, Refusal, RetainedReceipt, TableChanges, UnitVersion, VersionAt};
 use crate::typed::{cells, filter::Predicate, index::{self, Index, PlaceSeeks}, model::{self as typed, Defined, TableDef, TableName}};
 use crate::erased_units;
+use rtdb_fold_persisted::index::SectionKey;
 
 /// Writer-internal lowered operation produced by [`lower`] for an adapter submission, in the submission's order.
 /// Keeps `EraseVersions` strictly writer-internal: no [`Effects`] branch can carry it.
@@ -183,6 +184,9 @@ struct ViewPredecessor {
     unit_versions: Vec<UnitVersion>,
     /// Each unit read, with whether an erase at or before the head closed it.
     erased: BTreeMap<Vec<u8>, bool>,
+    /// Each staged index of a table the submission defines, by projection, with whether every live file at the head
+    /// carries its section.
+    covered: BTreeMap<(TableName, [u8; 32]), bool>,
     root: bool,
 }
 
@@ -200,12 +204,14 @@ impl ViewPredecessor {
         };
         let mut predecessor = Self {
             head, key, receipt, definitions: BTreeMap::new(), rows: BTreeMap::new(), sought: BTreeMap::new(),
-            changes: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(), root: view.meta().ancestors().is_empty(),
+            changes: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(), covered: BTreeMap::new(),
+            root: view.meta().ancestors().is_empty(),
         };
         if predecessor.receipt.is_some() {
             return Ok(predecessor);
         }
         predecessor.definitions = definitions(view)?;
+        predecessor.covered = covered(view, &predecessor.definitions, submit);
         let mut ids: BTreeSet<(TableName, Vec<u8>)> = submit.rows();
         for guard in submit.all_guards() {
             let predicate = guard.predicate();
@@ -322,6 +328,27 @@ impl Predecessor for ViewPredecessor {
     }
 
     fn family_root(&self) -> bool { self.root }
+
+    fn covered(&self, table: &TableName, identity: &[u8; 32]) -> std::result::Result<bool, Refusal> {
+        self.covered.get(&(table.clone(), *identity)).copied().ok_or(Refusal::EvidenceUnavailable)
+    }
+}
+
+/// Whether every live file at the view's head carries the section of each index a table the submission defines stages,
+/// under the table's generation there ([`rtdb_fold_persisted::index::unsectioned`]).
+fn covered(
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, submit: &adapter::Submit,
+) -> BTreeMap<(TableName, [u8; 32]), bool> {
+    let time = view.cut.system_time;
+    submit.defined_tables().into_iter().filter_map(|table| definitions.get(&table).map(|defined| (table, defined)))
+        .flat_map(|(table, defined)| {
+            let generation = view.meta().definitions().definition_at(&table.table_ref(), time).map_or(0, |definition| definition.generation);
+            defined.staged.iter().filter_map(move |index| {
+                let projection = crate::typed::derive::projection(&index.kind)?;
+                let key = SectionKey { table: table.table_ref(), identity: projection.identity(), generation };
+                Some(((table.clone(), key.identity), rtdb_fold_persisted::index::unsectioned(view.head.snapshot(), &key).is_empty()))
+            }).collect::<Vec<_>>()
+        }).collect()
 }
 
 /// A stored receipt as the adapter retains it. A receipt whose body was redacted answers only its position.
@@ -648,6 +675,13 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
             then.check_constraints()?;
             (Outcome::Then, then.into_decided())
         }
+        // A stage commits its table's definition alone, and the request is refused around it.
+        BatchOutcome::Staged { writes, .. } => {
+            let mut then = Candidate::new(view, cut, None)?;
+            then.execute_adapter(&lower(writes, &BTreeSet::new(), position)?, &request.key)?;
+            then.check_constraints()?;
+            (Outcome::Refused { error: index_building() }, then.into_decided())
+        }
         BatchOutcome::Refused(_) => (Outcome::Refused { error: clock_refused() }, Decided::default()),
     };
     let receipt = Receipt {
@@ -668,6 +702,10 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
 
 fn clock_refused() -> Anomaly {
     Anomaly::from_code(crate::errors::CLOCK_REFUSED, "The submission's requested time cannot be assigned")
+}
+
+fn index_building() -> Anomaly {
+    Anomaly::from_code(crate::errors::INDEX_BUILDING, "A define names an index its table stages that is still being backfilled")
 }
 
 /// The batch's writes, at `position`, as table operations, in order. A row is stored at its storage key, its place and
@@ -843,6 +881,24 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                 return Err(invalid_record());
             }
         }
+        // A stage writes its table's registry row alone: its definition, evolved with its staged set.
+        BatchOutcome::Staged { writes, .. } => {
+            let registry = cells::definitions();
+            let staged = writes.iter().filter_map(|write| match write {
+                adapter::Write::Define { def, .. } => Some(entity_id(&cells::definition_id(&def.table))),
+                _ => None,
+            }).collect::<BTreeSet<_>>();
+            let effected = tx.effects.iter().filter(|effect| !effect.is_tally()).map(|effect| match effect {
+                Effect::Put { table, cells, .. } if *table == registry => match cells.get("_id") {
+                    Some(Value::Binary(key)) => Ok(entity_id(key)),
+                    _ => Err(invalid_record()),
+                },
+                _ => Err(invalid_record()),
+            }).collect::<Result<BTreeSet<_>>>()?;
+            if !matches!(&receipt.outcome, Outcome::Refused { error } if error.is(&crate::errors::INDEX_BUILDING.kind)) || staged != effected {
+                return Err(invalid_record());
+            }
+        }
     }
     Ok(())
 }
@@ -994,7 +1050,7 @@ mod tests {
     fn an_evolving_definition_records_the_position_of_the_define_that_added_each_column() {
         let column = |name: &str| typed::ColumnDef { name: name.to_owned(), ty: typed::ColumnType::Int64, nullable: true, backfill: Some(typed::Value::Int64(0)) };
         let def = TableDef { table: table(), columns: vec![column("a"), column("b")], indexes: Vec::new(), valid_time: false, expires: false };
-        let lineage = adapter::Lineage::Evolves { added: BTreeMap::from([("a".to_owned(), 2)]), adds: BTreeSet::from(["b".to_owned()]) };
+        let lineage = adapter::Lineage::Evolves { added: BTreeMap::from([("a".to_owned(), 2)]), adds: BTreeSet::from(["b".to_owned()]), staged: Vec::new() };
         let registry = cells::definitions();
         let stored = lower(&[adapter::Write::Define { def: def.clone(), lineage }], &BTreeSet::new(), 4).unwrap().into_iter().find_map(|op| match op {
             LoweredOp::Row(RowEffect::Put { table, rows, .. }) if table == registry => Some(rows[0].cells.iter().map(|(name, cell)| match cell {
@@ -1003,7 +1059,7 @@ mod tests {
             }).collect::<StructFields<Value>>()),
             _ => None,
         }).unwrap();
-        assert_eq!(cells::decode_definition(&stored).unwrap(), Defined { def, added: BTreeMap::from([("a".to_owned(), 2), ("b".to_owned(), 4)]) });
+        assert_eq!(cells::decode_definition(&stored).unwrap(), Defined { def, added: BTreeMap::from([("a".to_owned(), 2), ("b".to_owned(), 4)]), staged: Vec::new() });
     }
 
     #[test]

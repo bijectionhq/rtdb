@@ -130,9 +130,33 @@ rule PurgeIndexSurfaces {
         state.projection.vector implies lines.any(l => l.surface = "index_routers")
 }
 
+rule StageIndex {
+    -- E4, I5 (stage 6): an evolving define that adds an index, or changes one into another projection, on a defined
+    -- table that does not stage it commits only the stage: the table's committed definition with the index added to its
+    -- staged set, a logged registry row. The request's own operations are not applied, and it is refused IndexBuilding.
+    -- From the stage the writer derives the index's sections at apply beside the declared ones, every follower and replay
+    -- deriving the same (DeriveAtApply), and maintenance backfills every file written before it
+    -- (MaterializeMissingSections).
+    when: IndexStaged(state, identity)
+
+    ensures:
+        state.staged_identity = identity
+}
+
+rule RefuseDefineWhileBuilding {
+    -- A define naming a staged index while a live file at its head still lacks the index's section is refused
+    -- IndexBuilding, unrecorded; resubmitted once the backfill has covered the table, it commits.
+    when: DefineWhileBuilding(state, identity)
+    requires: state.staged_identity = identity and not state.staged_covered
+
+    ensures:
+        state.active_identity != identity
+}
+
 rule ActivateStagedGeneration {
     -- E4, I5: a staged define is built, including a backfill of retained history, and committed atomically with its
     -- release. A committed schema never names an uncovered index and nothing is Building.
+    -- The define commits with the rest of its batch and removes the index from the staged set.
     when: DefineCommitted(state, identity)
     requires: state.staged_identity = identity and state.staged_covered
 

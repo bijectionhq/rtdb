@@ -57,9 +57,16 @@ pub fn section_keys(def: &TableDef, generation: u64) -> impl Iterator<Item = (&s
 }
 
 /// Every index `defined` maintains, by name, with its section key under the table's `generation`: those its definition
-/// declares, which reads seek.
+/// declares, which reads seek, then those it stages (wave 46 I5), whose sections the writer derives from the stage on and
+/// maintenance backfills before a define makes them read; one entry per projection.
 pub fn maintained_keys(defined: &Defined, generation: u64) -> impl Iterator<Item = (&str, Projection, SectionKey)> + '_ {
-    section_keys(&defined.def, generation)
+    let table = defined.def.table.table_ref();
+    let mut seen = std::collections::BTreeSet::new();
+    defined.def.indexes.iter().chain(&defined.staged).filter_map(move |index| {
+        let projection = projection(&index.kind)?;
+        let key = SectionKey { table: table.clone(), identity: projection.identity(), generation };
+        seen.insert(key.identity).then_some((index.name.as_str(), projection, key))
+    })
 }
 
 /// The section key `def`'s index `name` is read under at `generation`, where the typed store maintains it.

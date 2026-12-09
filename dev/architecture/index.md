@@ -45,6 +45,10 @@ The writer derives them at apply from the row it writes and the before-image it 
   Where an input's section of an index is missing or damaged, no output carries one of that index, and reads derive each output's again.
 - A file's section is a pure function of the file's rows and their rows' retained history (`SectionDerivation`, implemented by the typed store as `TypedDerivation` over `derive_file`): each event applies in commit order over the versions before it, and only the file's own events emit, at their own position and system time.
   `persisted::file_rows` reads the file's events (under its fork cap and the erase masks) and each written row's history; `derive_section` derives the section from them.
+- Staged generations (round-27 E4, wave 46 I5): an evolving define that adds an index, or changes one into another projection, on a table that does not stage it commits only the stage (`BatchOutcome::Staged`, a `SubmitFrame.Staged` record: the table's committed definition with the index in `Defined::staged`) and answers `IndexBuilding` (`rtdb.data.v1` `Refusal.index_building`).
+  `maintained_keys` names declared and staged indexes alike, so the writer derives a staged index's sections from the stage on, followers and replay alike, and maintenance backfills every earlier file.
+  The define, resubmitted under a fresh retry key, is refused `IndexBuilding` unrecorded while `unsectioned` finds a live file lacking the section at the head (`ViewPredecessor::covered`), and once none does it commits with its batch and clears the index from the staged set.
+  The interim `IncompatibleDefinition` refusal of an added or changed index is gone.
 - Maintenance materializes missing sections (`JobKind::Sections`): the domain asks the owner of the projections (`Projections`, carried by `DerivedKinds::sections`; the typed store's `TypedProjections` reads the definition registry at the job's root) which index keys the database maintains, offers one job per table a live file of which lacks one (`unsectioned`), and the job derives each section (`derive_section`) and replaces the file with a copy carrying it (`rewrite`, same trie and lifetime).
   This is a staged generation's backfill, and the persistent repair of a section a merge could not carry; a domain whose databases declare no index runs `NoIndexes`.
 - `repaired_sections_at(snapshot, storage, key, range, cut, repair)` is the one read path: every live segment's head section and the section beside every live file of the table, under the lineage's erase ledgers.
@@ -55,5 +59,5 @@ The writer derives them at apply from the row it writes and the before-image it 
 ## Status
 
 The model and the typed store's ordered indexes are cut over: the logged `table$ix$name` tables, `IndexWrite`, and the `SEEKABLE` marker are gone, and an evolving definition that adds or changes an ordered index is refused until a staged generation backfills it.
-Staged defines, erasure rewrites of sections with their `PurgeReceipt` surfaces, and the cutover of the SQL side-index plug-ins follow stages 6 to 8 of the lane plan (`status/ix-model.md`).
+Erasure rewrites of sections with their `PurgeReceipt` surfaces, and the cutover of the SQL side-index plug-ins, follow stages 7 and 8 of the lane plan (`status/ix-model.md`).
 Until those land, the SQL side indexes keep their per-owner records, and an erased version's entries stay in section objects, masked at every read, until the page patch rewrites them.

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use {rtdb_budget::kernel::Digest, rtdb_value::coord::Version};
 use rtdb_value::timestamp::Timestamp;
 use crate::adapter_request::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Lineage, Mutation, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineEdit, RowDeadlineEdited, Submit, TableChanges, Term, VersionAt, Write};
-use crate::typed::{cells, filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, Row, TableDef, TableName, ValidTime, Value}};
+use crate::typed::{cells, filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, IndexDef, Row, TableDef, TableName, ValidTime, Value}};
 use rtdb_format::place::row_key;
 use sha2::{Digest as _, Sha256};
 
@@ -23,6 +23,9 @@ pub use frame::SubmitFrame;
 pub enum BatchOutcome {
     Writes { branch: Branch, writes: Vec<Write>, adds: Vec<AddResult>, row_deadlines: Vec<RowDeadlineEdited>, erasures: Vec<[u8; 16]> },
     Refused(Refusal),
+    /// The batch commits only `writes`, the stage of the indexes operation `mutation`'s define adds or changes, and is
+    /// answered `IndexBuilding` (wave 46 I5): none of its own writes is applied.
+    Staged { writes: Vec<Write>, mutation: usize },
 }
 
 #[must_use]
@@ -399,7 +402,7 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
         match self.defs.get(table) {
             Some(def) => Ok(def.clone()),
             None => Ok(self.view.definition(table)?.map(|defined| {
-                (defined.def.clone(), Lineage::Evolves { added: defined.added.clone(), adds: BTreeSet::new() })
+                (defined.def.clone(), Lineage::Evolves { added: defined.added.clone(), adds: BTreeSet::new(), staged: defined.staged.clone() })
             })),
         }
     }
@@ -489,6 +492,36 @@ fn maintained(def: &TableDef) -> BTreeSet<[u8; 32]> {
     crate::typed::derive::section_keys(def, 0).map(|(_, projection, _)| projection.identity()).collect()
 }
 
+/// The projection identity of `index`, where the typed store maintains it.
+fn index_identity(index: &IndexDef) -> Option<[u8; 32]> {
+    crate::typed::derive::projection(&index.kind).map(|projection| projection.identity())
+}
+
+/// The maintained indexes `next` declares that `current` does not maintain: those it adds, or changes into another
+/// projection.
+fn unmaintained(next: &TableDef, current: &TableDef) -> Vec<IndexDef> {
+    let held = maintained(current);
+    next.indexes.iter().filter(|index| index_identity(index).is_some_and(|identity| !held.contains(&identity))).cloned().collect()
+}
+
+/// Whether `staged` holds `index`'s projection.
+fn staged_index(staged: &[IndexDef], index: &IndexDef) -> bool {
+    let identity = index_identity(index);
+    staged.iter().any(|held| index_identity(held) == identity)
+}
+
+/// The batch that stages `needed`, the indexes operation `mutation`'s define of `table` adds or changes and the table
+/// does not yet stage (wave 46 I5): it commits only the table's committed definition with them added to its staged set,
+/// and answers `IndexBuilding`. The writer maintains their sections from this commit on and maintenance backfills the
+/// files written before it; the define, resubmitted, commits once every live file carries them.
+fn stage<V: Predecessor>(view: &V, table: &TableName, needed: &[IndexDef], mutation: usize) -> Result<BatchOutcome, Refusal> {
+    let committed = view.definition(table)?.ok_or(Refusal::UnknownTable)?;
+    let mut staged = committed.staged.clone();
+    staged.extend(needed.iter().filter(|index| !staged_index(&committed.staged, index)).cloned());
+    let lineage = Lineage::Evolves { added: committed.added.clone(), adds: BTreeSet::new(), staged };
+    Ok(BatchOutcome::Staged { writes: vec![Write::Define { def: committed.def.clone(), lineage }], mutation })
+}
+
 /// Records `write` in the overlay and appends it. The index entries it derives are the staged write's, derived where it
 /// is staged ([`crate::typed::derive`]), never written.
 fn append<V: Predecessor>(overlay: &mut Overlay<'_, V>, writes: &mut Vec<Write>, write: Write) -> Result<(), Refusal> {
@@ -538,6 +571,22 @@ fn materialize<'v, V: Predecessor>(
                 match overlay.lineage(&def.table)? {
                     Some((current, lineage)) => {
                         let next = def.evolution(&current).map_err(|_| Refusal::IncompatibleDefinition { mutation })?;
+                        // An index an evolving definition adds or changes holds no entry of the rows written before it
+                        // (wave 46 I5, round-27 E4): it is staged first, the batch committing only the stage, and the
+                        // define naming it commits, with the rest of its batch, once every live file carries its section.
+                        let (needed, staged) = match &lineage {
+                            Lineage::Evolves { staged, .. } => (unmaintained(&next, &current), staged.clone()),
+                            Lineage::Fresh => (Vec::new(), Vec::new()),
+                        };
+                        if needed.iter().any(|index| !staged_index(&staged, index)) {
+                            return stage(view, &def.table, &needed, mutation);
+                        }
+                        for index in &needed {
+                            let identity = index_identity(index).ok_or(Refusal::InvalidMutation { mutation })?;
+                            if !view.covered(&def.table, &identity)? {
+                                return Err(Refusal::IndexBuilding { mutation });
+                            }
+                        }
                         if next != current {
                             let adds: BTreeSet<String> = next.columns.iter()
                                 .filter(|column| current.column(&column.name).is_none()).map(|column| column.name.clone()).collect();
@@ -546,15 +595,14 @@ fn materialize<'v, V: Predecessor>(
                             if !adds.is_empty() && overlay.put.contains(&def.table) {
                                 return Err(Refusal::IncompatibleDefinition { mutation });
                             }
+                            // The indexes this define names are active from it: a staged one leaves the staged set.
                             let lineage = match lineage {
-                                Lineage::Fresh => Lineage::Evolves { added: BTreeMap::new(), adds },
-                                Lineage::Evolves { added, adds: earlier } => Lineage::Evolves { added, adds: earlier.into_iter().chain(adds).collect() },
+                                Lineage::Fresh => Lineage::Evolves { added: BTreeMap::new(), adds, staged: Vec::new() },
+                                Lineage::Evolves { added, adds: earlier, staged } => Lineage::Evolves {
+                                    added, adds: earlier.into_iter().chain(adds).collect(),
+                                    staged: staged.into_iter().filter(|index| !staged_index(&needed, index)).collect(),
+                                },
                             };
-                            // An index an evolving definition adds or changes holds no entry of the rows written
-                            // before it: until a staged generation backfills it (wave 46 I5), it is refused.
-                            if !maintained(&next).is_subset(&maintained(&current)) {
-                                return Err(Refusal::IncompatibleDefinition { mutation });
-                            }
                             emitted.push(Write::Define { def: next, lineage });
                         }
                     }

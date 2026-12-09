@@ -170,6 +170,10 @@ fn submit_refusal(database: DatabaseId, refusal: tx::Refusal) -> proto::refusal:
             .map_or(Reason::InvalidRequest(Empty {}), |mutation_index| {
                 Reason::IncompatibleDefinition(refusal::IncompatibleDefinition { mutation_index })
             }),
+        tx::Refusal::IndexBuilding { mutation } => index(mutation)
+            .map_or(Reason::InvalidRequest(Empty {}), |mutation_index| {
+                Reason::IndexBuilding(refusal::IndexBuilding { mutation_index })
+            }),
         tx::Refusal::RetryUnverifiable { position } => {
             Reason::RetryUnverifiable(refusal::RetryUnverifiable {
                 position: position.0,

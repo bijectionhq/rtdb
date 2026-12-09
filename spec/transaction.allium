@@ -422,7 +422,8 @@ rule ApplyBoundedAdd {
 rule DefineTypedTable {
     -- An identical definition changes nothing. One that evolves the defined table keeps its rows and generation: it
     -- keeps every column with its type and backfill, relaxes columns to nullable, adds nullable or backfilled columns,
-    -- adds a lifetime, or removes indexes.
+    -- adds a lifetime, removes indexes, or adds or changes an index once its table has staged it and the stage's
+    -- backfill covers the table.
     -- Only the define that adds a column sets its backfill; a later define repeats it unchanged or omits it, which keeps
     -- it.
     -- The registry records the position of the define that added each column an evolving define added.
@@ -433,9 +434,10 @@ rule DefineTypedTable {
     -- A batch's definitions take effect at its start: its entry carries them ahead of its rows (history
     -- TransactionEntryLeadsWithItsMetadata), so a define and a put of another table keep their meaning in either order.
     -- Defining an undefined table starts a new generation.
-    -- An evolving definition that adds or changes an ordered index is refused IncompatibleDefinition: the index would
-    -- miss the rows put before it, and no read is ever served from an index that does not cover its table (until a
-    -- staged generation backfills one, index ActivateStagedGeneration).
+    -- An evolving definition that adds or changes an ordered index the table does not stage commits only the stage and
+    -- is refused IndexBuilding (index StageIndex); while the stage's backfill does not cover the table it is refused
+    -- IndexBuilding unrecorded (index RefuseDefineWhileBuilding); once it does, it commits and the index is read
+    -- (index ActivateStagedGeneration). No read is ever served from an index that does not cover its table.
     when: TypedTableDefined(table, fresh, position)
     ensures:
         table.defined = true

@@ -1934,6 +1934,13 @@ message Refusal {
   message RetryUnverifiable { uint64 position = 1; }
   message InvalidMutation { uint32 mutation_index = 1; }
   message IncompatibleDefinition { uint32 mutation_index = 1; }
+  // DEFINITE (NOT_APPLIED for the request's own operations): the define at
+  // mutation_index adds or changes an index on a table that already holds rows.
+  // The submission committed only the index's stage; the index is backfilled in
+  // the background, and the same define, submitted again under a fresh retry
+  // key once the backfill has covered the table, commits. A replay under the
+  // same retry key answers this refusal again.
+  message IndexBuilding { uint32 mutation_index = 1; }
   // A changes cursor below the retained history, whose oldest position is
   // floor. floor's time is absent once the batch at floor is no longer
   // readable. restores names the newest in-place restore whose record lies at
@@ -2304,6 +2311,7 @@ message Refusal {
     Erased erased = 69;
     Expired expired = 70;
     RowAbsent row_absent = 71;
+    IndexBuilding index_building = 72;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

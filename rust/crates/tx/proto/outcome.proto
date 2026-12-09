@@ -351,6 +351,8 @@ message AdapterRefusal {
     Erased erased = 19;
     uint64 expired = 20;
     uint64 row_absent = 21;
+    // The define of operation `index_building` names an index its table stages whose backfill is incomplete.
+    uint64 index_building = 22;
   }
 }
 
@@ -1034,6 +1036,8 @@ message Lineage {
   message Evolves {
     repeated Added added = 1;
     repeated string adds = 2;
+    // The indexes the table stages (wave 46 I5): maintained from the stage, sought only once a define names them.
+    repeated TypedIndexDef staged = 3;
   }
   oneof kind {
     Empty fresh = 1;
@@ -1085,7 +1089,7 @@ enum TimeRefusal {
 }
 
 // A durable Submit payload: the batch's predecessor and position, its times, principal, retry key and fingerprint, and
-// either its applied writes with their recorded results or its time refusal.
+// either its applied writes with their recorded results, its time refusal, or the stage of the indexes a define adds.
 message SubmitFrame {
   message Writes {
     optional Branch branch = 1;
@@ -1093,6 +1097,12 @@ message SubmitFrame {
     repeated AddResult adds = 3;
     repeated RowDeadlineEdited row_deadlines = 4;
     repeated bytes erasures = 5;
+  }
+  // The batch commits only `writes`, the stage of the indexes operation `mutation`'s define adds or changes, and is
+  // refused index_building (wave 46 I5).
+  message Staged {
+    repeated Write writes = 1;
+    optional uint64 mutation = 2;
   }
   optional bytes database_id = 1;
   optional uint64 predecessor_position = 2;
@@ -1106,6 +1116,7 @@ message SubmitFrame {
   oneof outcome {
     Writes writes = 10;
     TimeRefusal refused = 11;
+    Staged staged = 12;
   }
 }
 

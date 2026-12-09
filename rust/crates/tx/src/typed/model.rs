@@ -385,15 +385,21 @@ impl TableDef {
 /// A version of the table written before that position predates the column and reads its backfill; one written at or
 /// after it reads what it was put with, null included.
 /// A column the table was defined with has no position: no version of the table's generation predates it.
+/// `staged` are the indexes an evolving define stages (wave 46 I5, round-27 E4): the writer maintains their sections from
+/// the stage on and maintenance backfills them, but no read seeks one until the define that names it commits, once
+/// every live file carries its section.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Defined {
     pub def: TableDef,
     pub added: BTreeMap<String, u64>,
+    /// A registry row written before staged generations stages nothing.
+    #[serde(default)]
+    pub staged: Vec<IndexDef>,
 }
 
 impl Defined {
     /// A table defined anew, every column with it.
-    pub fn fresh(def: TableDef) -> Self { Self { def, added: BTreeMap::new() } }
+    pub fn fresh(def: TableDef) -> Self { Self { def, added: BTreeMap::new(), staged: Vec::new() } }
 
     /// Whether a version written at log position `written` predates `column`; a version without its written position
     /// predates every column an evolving define added, as it predates the table's generation.
@@ -567,7 +573,7 @@ mod tests {
 
     #[test]
     fn only_versions_written_before_a_columns_define_predate_it() {
-        let defined = Defined { def: backfilled(Some(Value::Int64(0))), added: BTreeMap::from([("count".to_owned(), 5)]) };
+        let defined = Defined { def: backfilled(Some(Value::Int64(0))), added: BTreeMap::from([("count".to_owned(), 5)]), staged: Vec::new() };
         assert!(defined.predates("count", Some(4)));
         assert!(!defined.predates("count", Some(5)));
         assert!(!defined.predates("count", Some(6)));

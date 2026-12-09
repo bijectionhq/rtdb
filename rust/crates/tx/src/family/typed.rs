@@ -153,8 +153,33 @@ fn column_type_of(ty: Option<proto::TypedColumnType>) -> Result<ColumnType> {
     })
 }
 
-pub(crate) fn table_def(def: &TableDef) -> proto::TypedTableDef {
+fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
     use proto::typed_index_def::{Kind, Ordered};
+    proto::TypedIndexDef {
+        name: Some(index.name.clone()),
+        kind: Some(match &index.kind {
+            IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
+            IndexKind::Text { column } => Kind::Text(column.clone()),
+            IndexKind::Vector { column } => Kind::Vector(column.clone()),
+            IndexKind::Spatial { column } => Kind::Spatial(column.clone()),
+        }),
+    }
+}
+
+fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
+    use proto::typed_index_def::Kind;
+    Ok(IndexDef {
+        name: required(index.name, "an index's name")?,
+        kind: match required(index.kind, "an index's kind")? {
+            Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns },
+            Kind::Text(column) => IndexKind::Text { column },
+            Kind::Vector(column) => IndexKind::Vector { column },
+            Kind::Spatial(column) => IndexKind::Spatial { column },
+        },
+    })
+}
+
+pub(crate) fn table_def(def: &TableDef) -> proto::TypedTableDef {
     proto::TypedTableDef {
         table: Some(table(&def.table)),
         columns: def.columns.iter().map(|column| proto::TypedColumnDef {
@@ -163,22 +188,13 @@ pub(crate) fn table_def(def: &TableDef) -> proto::TypedTableDef {
             nullable: Some(column.nullable),
             backfill: column.backfill.as_ref().map(value),
         }).collect(),
-        indexes: def.indexes.iter().map(|index| proto::TypedIndexDef {
-            name: Some(index.name.clone()),
-            kind: Some(match &index.kind {
-                IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
-                IndexKind::Text { column } => Kind::Text(column.clone()),
-                IndexKind::Vector { column } => Kind::Vector(column.clone()),
-                IndexKind::Spatial { column } => Kind::Spatial(column.clone()),
-            }),
-        }).collect(),
+        indexes: def.indexes.iter().map(index_def).collect(),
         valid_time: Some(def.valid_time),
         expires: Some(def.expires),
     }
 }
 
 pub(crate) fn table_def_of(def: Option<proto::TypedTableDef>) -> Result<TableDef> {
-    use proto::typed_index_def::Kind;
     let def = required(def, "a typed table definition")?;
     Ok(TableDef {
         table: table_name_of(def.table)?,
@@ -188,15 +204,7 @@ pub(crate) fn table_def_of(def: Option<proto::TypedTableDef>) -> Result<TableDef
             nullable: required(column.nullable, "a column's nullability")?,
             backfill: column.backfill.map(|backfill| value_of(Some(backfill))).transpose()?,
         })).collect::<Result<_>>()?,
-        indexes: def.indexes.into_iter().map(|index| Ok(IndexDef {
-            name: required(index.name, "an index's name")?,
-            kind: match required(index.kind, "an index's kind")? {
-                Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns },
-                Kind::Text(column) => IndexKind::Text { column },
-                Kind::Vector(column) => IndexKind::Vector { column },
-                Kind::Spatial(column) => IndexKind::Spatial { column },
-            },
-        })).collect::<Result<_>>()?,
+        indexes: def.indexes.into_iter().map(index_def_of).collect::<Result<_>>()?,
         valid_time: required(def.valid_time, "a definition's valid-time flag")?,
         expires: required(def.expires, "a definition's expiry flag")?,
     })
@@ -713,9 +721,10 @@ fn lineage(lineage: &Lineage) -> proto::Lineage {
     proto::Lineage {
         kind: Some(match lineage {
             Lineage::Fresh => Kind::Fresh(proto::Empty {}),
-            Lineage::Evolves { added, adds } => Kind::Evolves(Evolves {
+            Lineage::Evolves { added, adds, staged } => Kind::Evolves(Evolves {
                 added: added.iter().map(|(column, position)| Added { column: Some(column.clone()), position: Some(*position) }).collect(),
                 adds: adds.iter().cloned().collect(),
+                staged: staged.iter().map(index_def).collect(),
             }),
         }),
     }
@@ -738,7 +747,11 @@ fn lineage_of(lineage: Option<proto::Lineage>) -> Result<Lineage> {
             if adds.len() != count {
                 return Err(invalid("A tx outcome record names one column a define adds twice"));
             }
-            Lineage::Evolves { added, adds }
+            let staged = evolves.staged.into_iter().map(index_def_of).collect::<Result<Vec<_>>>()?;
+            if staged.iter().enumerate().any(|(at, index)| staged[..at].iter().any(|earlier| earlier.name == index.name)) {
+                return Err(invalid("A tx outcome record stages one index twice"));
+            }
+            Lineage::Evolves { added, adds, staged }
         }
     })
 }

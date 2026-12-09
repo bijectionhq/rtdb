@@ -172,6 +172,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::InvalidRequest(Empty {}),
         Reason::InvalidMutation(refusal::InvalidMutation { mutation_index: 0 }),
         Reason::IncompatibleDefinition(refusal::IncompatibleDefinition { mutation_index: 0 }),
+        Reason::IndexBuilding(refusal::IndexBuilding { mutation_index: 0 }),
         Reason::LedgerClass(Empty {}),
         Reason::Erased(refusal::Erased { mutation_index: Some(0), unit: b"subject".to_vec().into() }),
         Reason::Expired(refusal::Expired { mutation_index: Some(0) }),
