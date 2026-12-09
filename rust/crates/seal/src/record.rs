@@ -133,7 +133,7 @@ fn siv<S: KeySource>(key: &KeyMaterial<S>) -> Result<Aes256Siv> {
 }
 
 fn invalid_record() -> Anomaly {
-    Anomaly::fault("rtdb.crypt/invalid-envelope", "Invalid encrypted envelope")
+    Anomaly::from_code(crate::errors::INVALID_ENVELOPE, "Invalid encrypted envelope")
 }
 
 #[cfg(test)]

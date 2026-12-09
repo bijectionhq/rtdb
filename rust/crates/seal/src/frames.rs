@@ -287,8 +287,8 @@ impl FrameHeader {
 
     pub fn covering(&self, range: &Range<u64>) -> Result<Range<usize>> {
         if range.start > range.end || range.end > self.length {
-            return Err(Anomaly::incorrect(
-                "rtdb.seal/invalid-range",
+            return Err(Anomaly::from_code(
+                crate::errors::INVALID_RANGE,
                 format!(
                     "Range {}..{} exceeds plaintext length {}",
                     range.start, range.end, self.length
@@ -377,7 +377,7 @@ impl Frames {
         let salt = resolve_salt(salt_mode)?;
         let header = FrameHeader::build(layout, salt)?;
         let mut digest = Sha256::new();
-        let io = |error: std::io::Error| Anomaly::fault("rtdb.seal/io", error.to_string());
+        let io = |error: std::io::Error| Anomaly::from_code(crate::errors::IO, error.to_string());
         let encoded = header.encode();
         sink.write_all(&encoded).map_err(io)?;
         digest.update(&encoded);
@@ -512,7 +512,7 @@ fn sha256(bytes: &[u8]) -> [u8; 32] {
 }
 
 fn invalid_frame(message: &str) -> Anomaly {
-    Anomaly::fault("rtdb.crypt/invalid-envelope", message)
+    Anomaly::from_code(crate::errors::INVALID_ENVELOPE, message)
 }
 
 #[cfg(test)]

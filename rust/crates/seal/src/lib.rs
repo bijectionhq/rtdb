@@ -11,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod errors;
 mod frames;
 mod key_source;
 mod record;
