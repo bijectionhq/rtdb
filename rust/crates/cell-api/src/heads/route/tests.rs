@@ -1303,6 +1303,35 @@ async fn serving_scope_reads_only_the_head_register_of_the_authorized_database()
 }
 
 #[tokio::test]
+async fn the_route_read_after_a_pool_move_shows_the_destination_and_the_next_route_generation() {
+    let fixture = Fixture::new();
+    let db = fixture.bind("moving", 41).await;
+    let id = Bytes::copy_from_slice(db.0.as_bytes());
+    let (cell, source, dest) = (Cell::new("cell"), Pool::new("pool"), Pool::new("dest"));
+    let route = Arc::clone(&fixture.heads);
+
+    assert_eq!(
+        route.bind(reader(&["other"]).await, None).database_route(id.clone()).await,
+        Err(Reason::Unauthorized(Empty {})),
+    );
+    let before = route.bind(reader(&["moving"]).await, None).database_route(id.clone()).await.unwrap();
+    assert_eq!(before, proto::DatabaseRoute { pool: "pool".into(), route_generation: 1 });
+
+    let records = fixture.registers.control_records();
+    records.put_name(&dest, "moving", None, &NameRecord::bound(db)).await.unwrap();
+    let bound = records.name(&source, "moving").await.unwrap().unwrap();
+    records.put_name(&source, "moving", Some(&bound), &NameRecord::Moved { db, pool: dest.clone() }).await.unwrap();
+    assert_eq!(
+        route.bind(reader(&["moving"]).await, None).database_route(id.clone()).await,
+        Err(Reason::Unavailable(Empty {})),
+    );
+
+    records.move_route(&cell, "moving", &source, &dest, db).await.unwrap();
+    let after = route.bind(reader(&["moving"]).await, None).database_route(id).await.unwrap();
+    assert_eq!(after, proto::DatabaseRoute { pool: "dest".into(), route_generation: before.route_generation + 1 });
+}
+
+#[tokio::test]
 async fn serving_scope_tracks_a_wake_without_waking_the_parked_database() {
     let fixture = Fixture::new();
     let db = fixture.create("parked", 19).await;

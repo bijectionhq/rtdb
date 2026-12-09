@@ -139,6 +139,13 @@ pub struct Binding {
     pub feed_key: Vec<u8>,
 }
 
+/// A database's pool and RTDB's route generation for that placement.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DatabaseRoute {
+    pub pool: Pool,
+    pub generation: crate::records::RouteGeneration,
+}
+
 pub enum ServingEpoch {
     Current(u64),
     /// The database left the pool read: the route's pool and generation.
@@ -165,6 +172,19 @@ impl HeadAccess {
     ) -> Result<std::result::Result<Binding, BindingRefusal>> {
         Ok(head_evidence::binding(&self.registers, &self.cell, Db(database), user, may_read)
             .await?.map(|binding| Binding { database: binding.db.0, pool: binding.pool.to_string(), feed_key: binding.feed_key }))
+    }
+
+    /// Where a database lives (round 28 G3): its route's pool and generation, read from `route/<cell>/` and confirmed
+    /// against that pool's name, with the database's birth feed key for a capability's rights. Any node of the cell
+    /// answers it; it wakes nothing and reads no log. A move whose route has not been rebound yet is
+    /// `rtdb.multi/move-in-flight`.
+    pub async fn route(
+        &self, database: Uuid, admits: impl FnOnce(&TenantAccess) -> bool, may_read: impl FnOnce(&str) -> bool,
+    ) -> Result<std::result::Result<(Vec<u8>, DatabaseRoute), BindingRefusal>> {
+        Ok(head_evidence::binding_for(&self.registers, &self.cell, Db(database), admits, may_read).await?.map(|binding| {
+            let birth_key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
+            (birth_key, DatabaseRoute { pool: binding.pool, generation: binding.route_generation })
+        }))
     }
 
     /// Authorizes a read of a sealed database, including after a drop during its retention hold,

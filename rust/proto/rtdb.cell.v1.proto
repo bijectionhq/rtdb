@@ -1200,6 +1200,36 @@ message ServingScopeReply {
   }
 }
 
+// Route: where a database lives (round 28 G3). Any node of any pool of the
+// cell answers it from the cell's route register, which with the pools' head
+// registers is the only authority for a database's pool; it wakes no database
+// and reads no log. It requires read access to the named database: a
+// capability of any pool of the cell that grants Read on the database, or a
+// configured principal with Read on its name. A client re-pins to pool (its
+// host name `<pool>.<store suffix>`) and keeps the highest route_generation it
+// has seen: a lower one never replaces it. A database whose move has not
+// reached its route yet is refused Unavailable; a dropped, rebound or unknown
+// database Gone.
+
+message RouteRequest {
+  bytes database_id = 1;
+}
+
+// A database's pool and RTDB's route generation for that placement: 1 when its
+// name was claimed, one more at every pool move.
+message DatabaseRoute {
+  string pool = 1;
+  uint64 route_generation = 2;
+}
+
+message RouteReply {
+  bytes database_id = 100;
+  oneof outcome {
+    DatabaseRoute route = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
 // Confirm up to 1024 distinct serving scopes without opening any database.
 
 message ConfirmScopesRequest {
@@ -1404,6 +1434,7 @@ service Cell {
   rpc PoolHeadReplay(PoolHeadReplayRequest) returns (PoolHeadReplayReply);
   rpc ArmedDeadlines(ArmedDeadlinesRequest) returns (ArmedDeadlinesReply);
   rpc ServingScope(ServingScopeRequest) returns (ServingScopeReply);
+  rpc Route(RouteRequest) returns (RouteReply);
   rpc ConfirmScopes(ConfirmScopesRequest) returns (ConfirmScopesReply);
   rpc Create(CreateRequest) returns (CreateReply);
   rpc Drop(DropRequest) returns (DropReply);

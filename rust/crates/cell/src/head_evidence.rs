@@ -155,6 +155,8 @@ pub async fn parked(
 pub struct Binding {
     pub db: Db,
     pub pool: rtdb_store::register::Pool,
+    /// RTDB's route generation of the route that named `pool`.
+    pub route_generation: crate::records::RouteGeneration,
     pub feed_key: Vec<u8>,
 }
 
@@ -214,7 +216,7 @@ pub(crate) async fn binding_for(
     let Some(route) = registers.control_records().read_route(cell, &named.name).await? else {
         return Ok(Err(BindingRefusal::Gone(NameGone::Dropped)));
     };
-    let pool = route.value.pool;
+    let (pool, route_generation) = (route.value.pool, route.value.generation);
     let state = registers.control_records().name(&pool, &named.name).await?.map(|observed| observed.value);
     if matches!(state, Some(NameRecord::Moved { .. })) {
         // The route still names a pool whose name already says Moved: a route repair is pending.
@@ -223,7 +225,7 @@ pub(crate) async fn binding_for(
     if state.as_ref().and_then(NameRecord::serving) != Some(db) {
         return Ok(Err(BindingRefusal::Gone(name_gone(Some((db, &named)), state))));
     }
-    Ok(Ok(Binding { db, pool, feed_key: named.feed_key }))
+    Ok(Ok(Binding { db, pool, route_generation, feed_key: named.feed_key }))
 }
 
 pub enum ConfirmedKind {

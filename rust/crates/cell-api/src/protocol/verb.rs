@@ -25,6 +25,7 @@ pub enum Verb {
     GrantRoots,
     Capabilities,
     ServingScope,
+    Route,
     ConfirmScopes,
     WatchSession,
     Create,

@@ -505,3 +505,7 @@ pub(crate) fn restorable_floor(
 pub(crate) fn serving_scope_request(request: &proto::ServingScopeRequest) -> Result<(), Status> {
     database(&request.database_id)
 }
+
+pub(crate) fn route_request(request: &proto::RouteRequest) -> Result<(), Status> {
+    database(&request.database_id)
+}

@@ -241,6 +241,42 @@ impl BoundHeads {
         watch.subscribe(Arc::clone(&self.heads), Arc::clone(&self.principal), request, memory).await
     }
 
+    /// Where a database lives (round 28 G3): its pool and RTDB's route generation, from the cell's route register,
+    /// answered by any node of any pool. A capability of any pool of the cell admits it with Read on the database; a
+    /// configured principal with Read on its name.
+    pub async fn database_route(&self, database_id: Bytes) -> Reply<proto::DatabaseRoute> {
+        let db = uuid::Uuid::from_slice(&database_id).map_err(|_| Reason::Unauthorized(Empty {}))?;
+        let route = if let Some(capability) = self.principal.capability() {
+            let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+            if capability.cell().as_str() != self.heads.access.cell() {
+                return Err(Reason::Unauthorized(Empty {}));
+            }
+            // A capability's rights on the database decide below, not the tenant's principal list.
+            let found = self.heads.access.route(db, |_| true, |_| true).await.map_err(|error| refusal(&error))?;
+            let (birth_key, route) = match found {
+                Ok(found) => found,
+                // An unknown database answers as one the capability does not cover: no existence leaks.
+                Err(_) => return Err(Reason::Unauthorized(Empty {})),
+            };
+            let target = AccessTarget::Database { id: *db.as_bytes(), birth_key: &birth_key, labels: &LabelCoverage::All };
+            if !capability.rights_on(target, watch.wall.now()).is_ok_and(|rights| rights.contains(Right::Read)) {
+                return Err(Reason::Unauthorized(Empty {}));
+            }
+            route
+        } else {
+            let principal = &self.principal;
+            let user = principal.user_id();
+            match self.heads.access.route(db, |access| access.admits(user), |name| principal.authorize_right(name, Right::Read).is_ok())
+                .await.map_err(|error| refusal(&error))?
+            {
+                Ok((_, route)) => route,
+                Err(BindingRefusal::Gone(gone)) => return Err(super::name_gone(gone)),
+                Err(BindingRefusal::Unauthorized) => return Err(Reason::Unauthorized(Empty {})),
+            }
+        };
+        Ok(proto::DatabaseRoute { pool: route.pool.to_string(), route_generation: route.generation.0 })
+    }
+
     pub async fn serving_scope(&self, database_id: Bytes) -> Reply<proto::ServingScope> {
         let (db, pool) = if let Some(capability) = self.principal.capability() {
             let db = uuid::Uuid::from_slice(&database_id).map_err(|_| Reason::Unauthorized(Empty {}))?;

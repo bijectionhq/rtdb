@@ -34,6 +34,8 @@ A route is forgotten only at the stamp (incarnation and generation) its disposer
 A request for a database at a pool it left is refused `Moved { pool, generation }`, a `RouteRefusal` leaf (`rtdb/moved`).
 Every refusing site (a wake's `Outcome::Elsewhere`, a directory read, census or footprint of an `End{Moved}` head, a restore chain, a serving scope) resolves it through `ControlRecords::departure`: the route's pool and generation once that pool binds the database, `Gone` when it ended after leaving, and `rtdb.multi/move-in-flight` (Unavailable) while the route still names the pool it left.
 The source's head and name name only the next pool of a chain of moves, so no refusal reads them for the destination.
+A client re-pins through `rtdb.cell.v1` `Cell.Route`, which any node of any pool of the cell answers from the route register as `DatabaseRoute { pool, route_generation }` (`HeadAccess::route`); it wakes nothing, reads no log, and confirms that the route's pool binds the database, so a move whose route has not been rebound answers Unavailable.
+A capability of any pool of the cell reads it under Read on the database's birth key, a configured principal under Read on its name.
 The surfaces render it typed: `rtdb.data.v1` `Refusal.moved`, `rtdb.error.v1` `ERROR_KIND_ROUTE_MOVED` with `RouteRefusal.moved` (gRPC `NOT_FOUND`, also Flight SQL), and pgwire SQLSTATE `08004` with the pool and generation in ErrorResponse fields `j` and `k`.
 
 ## Suspension, row deadlines, pool feed, and shards

@@ -473,6 +473,7 @@ rule RouteIsTheAuthorityForAPool {
     -- A client's pool hint is stamped with the route generation and replaced only by a higher one, so a lazy correction never regresses.
     -- A route is forgotten only at the stamp (claim incarnation and generation) its disposer observed.
     -- A node or directory read refusing a database that left its pool answers Moved{pool, route_generation} read from the route, after checking that the route's pool binds the database; a database that ended after it left answers Gone.
+    -- The route read (`Cell.Route`) answers {pool, route_generation} from the route on any node of the cell, once the route's pool binds the database; between a move's adoption and its route rebinding it answers Unavailable, never the pool the database left.
     when: RouteGenerationObserved(db, generation)
     requires: generation <= db.route_generation
 

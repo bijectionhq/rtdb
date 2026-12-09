@@ -602,6 +602,21 @@ pub async fn serving_scope(
     Ok(proto::ServingScopeReply { database_id, outcome: Some(outcome) })
 }
 
+/// Where one database lives: its pool and RTDB's route generation (round 28 G3).
+pub async fn database_route(
+    backend: &BoundHeads,
+    request: proto::RouteRequest,
+) -> Result<proto::RouteReply, Status> {
+    use proto::route_reply::Outcome;
+    directory::route_request(&request)?;
+    let database_id = request.database_id.clone();
+    let outcome = match backend.database_route(request.database_id).await {
+        Ok(route) => Outcome::Route(route),
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Route, reason, true)),
+    };
+    Ok(proto::RouteReply { database_id, outcome: Some(outcome) })
+}
+
 pub async fn confirm_scopes(
     backend: &BoundHeads, request: proto::ConfirmScopesRequest,
 ) -> Result<proto::ConfirmScopesReply, Status> {
