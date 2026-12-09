@@ -49,7 +49,7 @@ async fn nest_one_returns_the_correlated_row_as_a_struct() {
 #[tokio::test]
 async fn nest_one_is_null_without_a_row_and_rejects_several() {
     assert_eq!(query("SELECT NEST_ONE(SELECT 1 AS x WHERE FALSE) AS n").await.unwrap(), [vec![V::Null]]);
-    assert_eq!(query("SELECT NEST_ONE(SELECT x FROM (VALUES (1), (2)) t(x)) AS n").await.unwrap_err().code,
+    assert_eq!(query("SELECT NEST_ONE(SELECT x FROM (VALUES (1), (2)) t(x)) AS n").await.unwrap_err().code.name,
         "rtdb.query-operators/cardinality-violation");
 }
 

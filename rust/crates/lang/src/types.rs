@@ -855,7 +855,7 @@ mod tests {
         let ym = LogicalType::Scalar(ScalarType::Interval(IntervalUnit::YearMonth));
         let mdn = LogicalType::Scalar(ScalarType::Interval(IntervalUnit::MonthDayNano));
         assert_eq!(
-            validate_comparison_types(&ym, &mdn).unwrap_err().code,
+            validate_comparison_types(&ym, &mdn).unwrap_err().code.name,
             "rtdb.lang/cannot-compare-different-unit-intervals"
         );
         assert!(validate_comparison_types(

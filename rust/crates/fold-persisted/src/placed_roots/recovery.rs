@@ -206,6 +206,6 @@ mod tests {
         fence.replies.truncate(1);
         assert_eq!(fence.check(&prior, log.verifier.as_ref()), Ok((*end, *chain, false)));
         let refused = walk(&log, store.as_ref(), &SegmentRef::new(genesis)).await.unwrap_err();
-        assert_eq!(refused.code, "rtdb/predecessor-unsigned");
+        assert_eq!(refused.code.name, "rtdb/predecessor-unsigned");
     }
 }

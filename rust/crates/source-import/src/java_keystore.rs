@@ -45,7 +45,7 @@ impl KeystoreError {
         match self {
             Self::InvalidKeystore(_) => "rtdb.source-import/invalid-keystore",
             Self::UnsupportedIdentifier(_) => "rtdb.source-import/unsupported-identifier",
-            Self::Other(anomaly) => &anomaly.code,
+            Self::Other(anomaly) => anomaly.code.name,
         }
     }
 

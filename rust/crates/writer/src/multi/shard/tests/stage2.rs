@@ -71,7 +71,7 @@ async fn a_shard_moved_to_its_own_database_appends_there_below_home_s_lease() {
             terms: Default::default(), shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),
             frames: vec![ShardFrame::record(granted.grants[0].version, Record::Beacon)],
         }).await.unwrap_err();
-        assert_eq!(refused.code, crate::errors::SHARD_STALE.name);
+        assert_eq!(refused.code, crate::errors::SHARD_STALE);
     }
 }
 
@@ -143,7 +143,7 @@ async fn a_takeover_fences_every_earlier_seat_of_an_own_database() {
         Record::Beacon,
     );
     let fenced = first.append(vec![frame(1)]).await.unwrap_err();
-    assert_eq!(fenced.code, rtdb_log::errors::WRITER_FENCED.name);
+    assert_eq!(fenced.code, rtdb_log::errors::WRITER_FENCED);
     second.append(vec![frame(1)]).await.unwrap();
     assert_eq!(databases.frames(database_of(1)).unwrap().len(), 1);
     databases.dispose(database_of(1)).await.unwrap();
@@ -227,7 +227,7 @@ async fn a_failed_over_own_stream_shard_is_fenced_and_its_undecided_transaction_
         &nodes, "a").await.unwrap();
     assert_eq!((failed.epoch, failed.node.as_deref()), (2, Some("b")));
     assert_eq!(database.home.xact_end(v).await.unwrap(), XactEnd::Void);
-    assert_eq!(database.home.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap_err().code, crate::errors::SHARD_STALE.name, "the old epoch is fenced (V9)");
+    assert_eq!(database.home.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap_err().code, crate::errors::SHARD_STALE, "the old epoch is fenced (V9)");
 
     // The successor's first call appends its own Void copy, owed under its epoch.
     port.grant(ask(ShardId(1), 2, HOME_EPOCH)).await.unwrap();

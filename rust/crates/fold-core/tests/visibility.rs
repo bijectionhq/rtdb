@@ -354,7 +354,7 @@ fn redaction_refuses_only_where_the_original_assertion_wins() {
             });
             match expected {
                 Some(value) => assert_eq!(actual.unwrap(), [value]),
-                None => assert_eq!(actual.unwrap_err().code, "rtdb.temporal/erased-assertion"),
+                None => assert_eq!(actual.unwrap_err().code.name, "rtdb.temporal/erased-assertion"),
             }
         }
     }
@@ -466,7 +466,7 @@ fn point_system_coverage_consumes_the_whole_event_when_visiting_a_gap_fails() {
         assert_eq!(first.valid_time, span(0, 2));
         Err(rtdb_value::error::Anomaly::from_code(rtdb_value::error::Code::new("test/visit", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "Stop after the first gap"))
     }).unwrap_err();
-    assert_eq!(error.code, "test/visit");
+    assert_eq!(error.code.name, "test/visit");
     let older = EventHeader { system_from: Timestamp(8), valid_time: span(4, 6), ..middle };
     assert!(resolver.resolve(&older, ()).unwrap().is_empty());
 }
@@ -574,5 +574,5 @@ fn temporal_basis_rejects_repeated_same_time_ordinals() {
             panic!("the repeated coordinate cannot emit a row")
         })
         .unwrap_err();
-    assert_eq!(error.code, "rtdb.fold-core/unsorted-events");
+    assert_eq!(error.code.name, "rtdb.fold-core/unsorted-events");
 }

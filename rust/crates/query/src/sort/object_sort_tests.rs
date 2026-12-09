@@ -34,7 +34,7 @@ fn ordinal_sort_propagates_the_first_comparator_error_and_releases_scratch() {
         comparisons += 1;
         Err(Anomaly::from_code(rtdb_value::error::Code::new("test/first-comparison", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "original failure"))
     }).err().unwrap();
-    assert_eq!((comparisons, error.code.as_str(), error.message.as_deref()), (1, "test/first-comparison", Some("original failure")));
+    assert_eq!((comparisons, error.code.name, error.message.as_deref()), (1, "test/first-comparison", Some("original failure")));
     assert_eq!(context.memory.used_bytes(), 0);
 }
 
@@ -43,7 +43,7 @@ fn ordinal_sort_reserves_scratch_before_the_first_comparison() {
     let context = context();
     let blocker = context.memory.reserve(context.memory.limit_bytes()).unwrap();
     let error = sort_ordinals(3, &context, |_, _| panic!("sort compared before reserving its scratch")).err().unwrap();
-    assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+    assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
     drop(blocker);
     assert_eq!(context.memory.used_bytes(), 0);
 }
@@ -506,7 +506,7 @@ use rtdb_value::value::Value;
             let execution = budgeted(1 << 28, 1, 64);
             let order = SortExpr { expr: key.expression(), descending: false, nulls_first: false };
             let error = sorted_lazily(&execution, &key, &keys, order, u64::MAX, Some(10_000)).await.unwrap_err();
-            assert_eq!(error.code, "rtdb.query-operators/query-cancelled");
+            assert_eq!(error.code.name, "rtdb.query-operators/query-cancelled");
             assert!(execution.context.spill_peak_bytes() > 0);
             assert_eq!(execution.context.spill_bytes(), 0);
         }
@@ -523,7 +523,7 @@ use rtdb_value::value::Value;
         let full = sorted(&execution, key.clone(), &keys, order.clone(), u64::MAX).await.unwrap_err();
         let limited = sorted(&execution, key, &keys, order, 5).await.unwrap_err();
         assert_eq!(limited.code, full.code);
-        assert_eq!(limited.code, "rtdb.lang/cannot-compare-mdn-interval-with-months");
+        assert_eq!(limited.code.name, "rtdb.lang/cannot-compare-mdn-interval-with-months");
     }
 }
 

@@ -845,7 +845,7 @@ fn complete_stream_reports_late_framing_errors_when_its_frame_cache_cannot_be_fu
 
     let memory = MemoryBudget::new(0);
     let valid = OwnedStream::read(&bytes, &memory).err().unwrap();
-    assert_eq!(valid.code, "rtdb/memory-budget-exceeded");
+    assert_eq!(valid.code.name, "rtdb/memory-budget-exceeded");
     let malformed = OwnedStream::read(&bytes[..position + 1], &memory).err().unwrap();
     assert_eq!(malformed.message.as_deref(), Some("Arrow IPC prefix is truncated"));
     let mut trailing = bytes;

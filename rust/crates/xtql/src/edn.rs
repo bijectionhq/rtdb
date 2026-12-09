@@ -372,7 +372,7 @@ mod credit_tests {
         let budget = MemoryBudget::new(64);
         let credit = Credit::with_chunk(&budget, 0);
         let err = read_in("(-> (from :docs [a b c d e f]) (where (= a \"a very long string literal exceeding sixty four bytes\")))", &credit).unwrap_err();
-        assert_eq!(err.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(err.code.name, "rtdb/memory-budget-exceeded");
         drop(credit);
         assert_eq!(budget.used_bytes(), 0);
     }

@@ -308,18 +308,18 @@ mod tests {
         let continuing_only = Header::decode(&header_bytes(2, 4, 3, 64, 3 * continuing_min, false)).unwrap();
         assert!(!continuing_only.birth);
         assert_eq!(
-            Header::decode(&header_bytes(2, 4, 3, 64, 3 * continuing_min - 1, false)).unwrap_err().code,
+            Header::decode(&header_bytes(2, 4, 3, 64, 3 * continuing_min - 1, false)).unwrap_err().code.name,
             "rtdb.adapter/cut-evidence",
         );
 
         let birth_pack = Header::decode(&header_bytes(1, 3, 3, 64, genesis_min + 2 * continuing_min, true)).unwrap();
         assert!(birth_pack.birth);
         assert_eq!(
-            Header::decode(&header_bytes(1, 3, 3, 64, genesis_min + 2 * continuing_min - 1, true)).unwrap_err().code,
+            Header::decode(&header_bytes(1, 3, 3, 64, genesis_min + 2 * continuing_min - 1, true)).unwrap_err().code.name,
             "rtdb.adapter/cut-evidence",
         );
         assert_eq!(
-            Header::decode(&header_bytes(1, 3, 3, 64, 3 * continuing_min, true)).unwrap_err().code,
+            Header::decode(&header_bytes(1, 3, 3, 64, 3 * continuing_min, true)).unwrap_err().code.name,
             "rtdb.adapter/cut-evidence",
         );
 
@@ -330,7 +330,7 @@ mod tests {
 
         let short_genesis: Vec<u8> = [0u32, continuing_min, 2 * continuing_min, genesis_min + 2 * continuing_min]
             .into_iter().flat_map(u32::to_be_bytes).collect();
-        assert_eq!(birth_pack.opening_ranges(1, 3, &short_genesis).unwrap_err().code, "rtdb.adapter/cut-evidence");
+        assert_eq!(birth_pack.opening_ranges(1, 3, &short_genesis).unwrap_err().code.name, "rtdb.adapter/cut-evidence");
 
         let signer = Signer::generate();
         let genesis = test_genesis(&signer, Lsn(1));
@@ -412,13 +412,13 @@ mod tests {
         bytes.extend(1u32.to_be_bytes());
         bytes.extend(64u32.to_be_bytes());
         bytes.extend(0u32.to_be_bytes());
-        assert_eq!(Header::decode(&bytes).unwrap_err().code, "rtdb.adapter/cut-evidence");
+        assert_eq!(Header::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/cut-evidence");
     }
 
     #[test]
     fn a_seal_pack_refuses_the_previous_per_cut_encoding() {
         let mut bytes = b"RTDB-CUT\x01".to_vec();
         bytes.resize(HEADER_BYTES as usize, 0);
-        assert_eq!(Header::decode(&bytes).unwrap_err().code, "rtdb.adapter/cut-evidence");
+        assert_eq!(Header::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/cut-evidence");
     }
 }

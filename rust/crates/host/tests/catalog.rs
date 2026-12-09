@@ -130,7 +130,7 @@ async fn metrics_tags_stream_as_arrow_and_declared_empty_catalogs_keep_their_sch
     assert!(query(&context, "SELECT * FROM pg_depend").await.is_empty());
     let prepared = PreparedSql::prepare("SELECT usename FROM pg_user", &missing, Default::default()).unwrap();
     let mut cursor = prepared.open_query(missing, vec![]).await.unwrap();
-    assert_eq!(cursor.next_batch().await.unwrap_err().code, "rtdb.query/catalog-runtime-unavailable");
+    assert_eq!(cursor.next_batch().await.unwrap_err().code.name, "rtdb.query/catalog-runtime-unavailable");
 }
 
 #[tokio::test]

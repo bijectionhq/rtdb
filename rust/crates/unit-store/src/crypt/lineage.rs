@@ -565,7 +565,7 @@ mod tests {
         let observed = other.read(store.as_ref()).await.unwrap();
         assert!(other.swap(store.as_ref(), &observed, framed(FORMAT + 1, b"{}")).await.unwrap());
         let refused = lineage(store.as_ref(), Uuid::from_u128(3)).await.unwrap_err();
-        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Unsupported, crate::errors::LINEAGE_MANIFEST_FORMAT.name));
+        assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Unsupported, crate::errors::LINEAGE_MANIFEST_FORMAT.name));
     }
 
     #[tokio::test]
@@ -580,7 +580,7 @@ mod tests {
         assert_eq!(lineage(&store, parent).await.unwrap().live_children, 301);
         forget_child(&store, parent, retired).await.unwrap();
         forget_child(&store, parent, retired).await.unwrap();
-        assert_eq!(record_child(&store, parent, retired, FORK).await.unwrap_err().code, "rtdb/lineage-unlinked");
+        assert_eq!(record_child(&store, parent, retired, FORK).await.unwrap_err().code.name, "rtdb/lineage-unlinked");
         assert_eq!(lineage(&store, parent).await.unwrap().live_children, 300);
         assert_eq!(children(&store, parent).await.unwrap().len(), 300);
         assert!(has_child(&store, parent, Uuid::from_u128(302)).await.unwrap());
@@ -656,7 +656,7 @@ mod tests {
         let observed = register.read(&store).await.unwrap();
         let old = framed(3, br#"{"born_of":null,"edges":{}}"#);
         assert!(register.swap(&store, &observed, old).await.unwrap());
-        assert_eq!(lineage(&store, parent).await.unwrap_err().code, crate::errors::LINEAGE_MANIFEST_FORMAT.name);
+        assert_eq!(lineage(&store, parent).await.unwrap_err().code, crate::errors::LINEAGE_MANIFEST_FORMAT);
     }
 
     #[tokio::test]
@@ -677,7 +677,7 @@ mod tests {
         let store = crate::memory::units();
         let [parent, child] = [1, 2].map(Uuid::from_u128);
         child_entry(parent, BIRTH_ROOTS, child).unwrap().write(&store, framed(1, &[0; 40])).await.unwrap();
-        assert_eq!(birth_root_references(&store, parent).await.unwrap_err().code, crate::errors::FORK_ROOT_REFERENCE_FORMAT.name);
+        assert_eq!(birth_root_references(&store, parent).await.unwrap_err().code, crate::errors::FORK_ROOT_REFERENCE_FORMAT);
     }
 
     #[tokio::test]
@@ -689,7 +689,7 @@ mod tests {
         let body = br#"{"born_of":{"database":"00000000-0000-0000-0000-000000000001","birth":{"Fork":{"at":7,"as_of":null}}},"children":[],"edges":{}}"#;
         assert!(old.swap(store.as_ref(), &observed, framed(2, body)).await.unwrap());
         let refused = lineage(store.as_ref(), child).await.unwrap_err();
-        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Unsupported, crate::errors::LINEAGE_MANIFEST_FORMAT.name));
+        assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Unsupported, crate::errors::LINEAGE_MANIFEST_FORMAT.name));
     }
 
     #[tokio::test]

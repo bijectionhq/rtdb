@@ -198,14 +198,14 @@ mod tests {
             std::io::Error::new(std::io::ErrorKind::PermissionDenied, "injected access policy"),
         ));
         assert_eq!(anomaly.category(), rtdb_value::error::AnomalyCategory::Forbidden);
-        assert_eq!(anomaly.code, "rtdb.storage/permission-denied");
+        assert_eq!(anomaly.code.name, "rtdb.storage/permission-denied");
         assert_eq!(anomaly.context["path"], serde_json::json!(path));
         let generic = rtdb_value::error::Anomaly::from(Error::io(
             "/isolated/other",
             std::io::Error::other("PermissionDenied"),
         ));
         assert_eq!(generic.category(), rtdb_value::error::AnomalyCategory::Unavailable);
-        assert_eq!(generic.code, "rtdb.storage/io");
+        assert_eq!(generic.code.name, "rtdb.storage/io");
     }
 
     #[test]
@@ -221,7 +221,7 @@ mod tests {
             }),
         });
         assert_eq!(anomaly.category(), rtdb_value::error::AnomalyCategory::Forbidden);
-        assert_eq!(anomaly.code, "rtdb.storage/permission-denied");
+        assert_eq!(anomaly.code.name, "rtdb.storage/permission-denied");
         assert_eq!(anomaly.context["key"], "meta/trie.arrow");
         assert_eq!(anomaly.context["multipart-abort"]["code"], "rtdb.storage/remote");
         assert!(anomaly.message.as_deref().is_some_and(|message| message.contains("upload denied")));

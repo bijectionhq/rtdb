@@ -1095,7 +1095,7 @@ impl Node {
         let client = || AdapterOrigin::Client { proof: rtdb_crypto::ConnectionProof::Anonymous, remote: None };
         let mover = self.agent.mover();
         let target = match mover.adapter_writer(db_id, client(), WakeKind::Demand).await {
-            Err(error) if error.code == rtdb_value::error::SUSPENDED => mover.adapter_writer(db_id, client(), WakeKind::Erasure).await?,
+            Err(error) if error.code.name == rtdb_value::error::SUSPENDED => mover.adapter_writer(db_id, client(), WakeKind::Erasure).await?,
             other => other?,
         };
         let AdapterWriter::Local { catalog, hold } = target else {

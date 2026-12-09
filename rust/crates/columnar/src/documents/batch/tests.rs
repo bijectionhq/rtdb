@@ -40,7 +40,7 @@ fn a_tagged_null_in_a_uuid_id_column_reports_a_missing_id() {
 
     let error = documents.with_entity_id(1, reader.as_ref(), &memory, |_| ()).unwrap_err();
 
-    assert_eq!(error.code, "missing-id");
+    assert_eq!(error.code.name, "missing-id");
     assert!(error.context.contains_key("doc"));
 }
 
@@ -238,7 +238,7 @@ fn fixed_size_list_ingest_rejects_visible_bottom_children_and_accepts_masked_one
     let masked = FundedBatch::admit_raw(batch(Some(NullBuffer::from(vec![false]))), &memory).unwrap();
 
     let error = ArrowDocuments::from_batch(&visible, &memory).unwrap_err();
-    assert_eq!(error.code, "rtdb.columnar/zero-leg-read");
+    assert_eq!(error.code.name, "rtdb.columnar/zero-leg-read");
     let documents = ArrowDocuments::from_batch(&masked, &memory).unwrap().unwrap();
     assert_eq!(documents.array().column(0).data_type(), &DataType::Null);
 }
@@ -250,7 +250,7 @@ fn ordered_documents_reject_duplicate_columns_and_unrepresented_fields() {
         let rows = vec![StructFields::from([("a".into(), Value::I64(1))])];
         let columns = names.into_iter().map(str::to_owned).collect();
         let error = Documents::with_column_order(rows, columns, &memory).unwrap_err();
-        assert_eq!(error.code, "rtdb.tx/document-schema");
+        assert_eq!(error.code.name, "rtdb.tx/document-schema");
         assert_eq!(memory.used_bytes(), 0);
     }
 }

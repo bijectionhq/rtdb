@@ -81,12 +81,12 @@ mod tests {
             let encoded = value.encode().unwrap();
             assert_eq!(SpatialValue::decode(&encoded).unwrap(), value);
         }
-        assert_eq!(SpatialValue::decode(&[]).unwrap_err().code, "rtdb.spatial/invalid");
-        assert_eq!(SpatialValue::decode(&[3, 0]).unwrap_err().code, "rtdb.spatial/invalid");
-        assert_eq!(SpatialValue::decode(&[2, 0, 0]).unwrap_err().code, "rtdb.spatial/invalid");
+        assert_eq!(SpatialValue::decode(&[]).unwrap_err().code.name, "rtdb.spatial/invalid");
+        assert_eq!(SpatialValue::decode(&[3, 0]).unwrap_err().code.name, "rtdb.spatial/invalid");
+        assert_eq!(SpatialValue::decode(&[2, 0, 0]).unwrap_err().code.name, "rtdb.spatial/invalid");
         let neg = [vec![2], (-1.0f64).to_le_bytes().to_vec(), wkb.to_vec()].concat();
-        assert_eq!(SpatialValue::decode(&neg).unwrap_err().code, "rtdb.spatial/invalid");
+        assert_eq!(SpatialValue::decode(&neg).unwrap_err().code.name, "rtdb.spatial/invalid");
         let nan = [vec![2], f64::NAN.to_le_bytes().to_vec(), wkb.to_vec()].concat();
-        assert_eq!(SpatialValue::decode(&nan).unwrap_err().code, "rtdb.spatial/invalid");
+        assert_eq!(SpatialValue::decode(&nan).unwrap_err().code.name, "rtdb.spatial/invalid");
     }
 }

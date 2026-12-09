@@ -575,7 +575,7 @@ impl ShardWriter {
             // A claim this writer cannot read is refused before the decision, definitely, as every other cross-shard
             // refusal is (SHARD-v1 §13 A3): its versions are released and no receipt is written.
             if self.peers.is_none()
-                && let Some(error) = request.claims().find_map(|claim| claims.verify(claim).err().filter(|error| error.code == crate::multi::shard::errors::SHARD_CROSS_SHARD.name))
+                && let Some(error) = request.claims().find_map(|claim| claims.verify(claim).err().filter(|error| error.code == crate::multi::shard::errors::SHARD_CROSS_SHARD))
             {
                 released.push(grant.version);
                 released.extend(grant.terminal);

@@ -107,7 +107,7 @@ mod tests {
         let repeated = proto::Entry { sections: vec![section.clone(), section.clone()] };
         let absent = proto::Entry { sections: vec![proto::Section { payload: None, ..section }] };
         for entry in [repeated, absent] {
-            assert_eq!(Entry::try_decode(&entry.encode_to_vec()).unwrap_err().code, "rtdb.history/invalid-entry");
+            assert_eq!(Entry::try_decode(&entry.encode_to_vec()).unwrap_err().code.name, "rtdb.history/invalid-entry");
         }
     }
 
@@ -116,6 +116,6 @@ mod tests {
         let mut id = Entry::ID;
         id.0[0] ^= 1;
         let frame = Section::from_parts(Entry::NAME.into(), id, Vec::new());
-        assert_eq!(frame.decode::<Entry>().unwrap_err().code, "rtdb.history/behind-schema");
+        assert_eq!(frame.decode::<Entry>().unwrap_err().code.name, "rtdb.history/behind-schema");
     }
 }

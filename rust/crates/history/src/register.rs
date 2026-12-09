@@ -159,8 +159,8 @@ mod tests {
     #[test]
     fn a_snapshot_of_the_absent_state_and_a_missing_required_snapshot_are_refused() {
         let recorded_absent = Entry::new(vec![Kept(4).snapshot(&()).unwrap(), Placed(0).snapshot(&()).unwrap()]).unwrap();
-        assert_eq!(<(Kept, Placed)>::restore(&recorded_absent, &()).unwrap_err().code, "rtdb.history/absent-snapshot");
+        assert_eq!(<(Kept, Placed)>::restore(&recorded_absent, &()).unwrap_err().code.name, "rtdb.history/absent-snapshot");
         let without_kept = Entry::new(vec![Placed(3).snapshot(&()).unwrap()]).unwrap();
-        assert_eq!(<(Kept, Placed)>::restore(&without_kept, &()).unwrap_err().code, "rtdb.history/missing-snapshot");
+        assert_eq!(<(Kept, Placed)>::restore(&without_kept, &()).unwrap_err().code.name, "rtdb.history/missing-snapshot");
     }
 }

@@ -58,7 +58,7 @@ async fn delegated_scan_refuses_a_later_erase_horizon_and_falls_back() {
             match evaluate_fragment(Arc::clone(&self.context), fragment).await {
                 Ok(bytes) => Ok(Some(bytes)),
                 Err(error) => {
-                    if error.code == "rtdb.query/fragment-basis" { self.refusals.fetch_add(1, Ordering::Relaxed); }
+                    if error.code.name == "rtdb.query/fragment-basis" { self.refusals.fetch_add(1, Ordering::Relaxed); }
                     Err(error)
                 }
             }
@@ -135,9 +135,9 @@ async fn a_delegated_scan_preserves_definite_refusals() {
     assert_eq!(run(Answer::Declined).await.unwrap(), local);
     assert_eq!(run(Answer::Unavailable).await.unwrap(), local);
     for code in ["rtdb/erased-under-view", "rtdb/basis-retired"] {
-        assert_eq!(run(Answer::Refused(code)).await.unwrap_err().code, code);
+        assert_eq!(run(Answer::Refused(code)).await.unwrap_err().code.name, code);
     }
-    assert_eq!(run(Answer::Faulted).await.unwrap_err().code, "test/peer-fault");
+    assert_eq!(run(Answer::Faulted).await.unwrap_err().code.name, "test/peer-fault");
     assert!(run(Answer::Corrupt).await.is_err(), "a corrupt reply must not be replaced by a local read");
 }
 
@@ -293,7 +293,7 @@ async fn a_delegated_predicate_preserves_short_circuit_and_reached_errors() {
     assert!(reader.next().is_none());
 
     fragment.scan.predicates = vec![predicate(BinaryOp::GtEq)];
-    assert_eq!(evaluate_fragment(context, &fragment).await.unwrap_err().code, "rtdb.lang/division-by-zero");
+    assert_eq!(evaluate_fragment(context, &fragment).await.unwrap_err().code.name, "rtdb.lang/division-by-zero");
 }
 
 #[tokio::test]
@@ -438,7 +438,7 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
     tokio::time::timeout(Duration::from_secs(5), reading).await.unwrap().unwrap();
     cancellation.cancel();
     let error = tokio::time::timeout(Duration::from_secs(5), request).await.unwrap().unwrap().unwrap_err();
-    assert_eq!(error.code, "rtdb.query-operators/query-cancelled");
+    assert_eq!(error.code.name, "rtdb.query-operators/query-cancelled");
     assert!(lifetime.upgrade().is_some(), "the admitted provider read must retain the fragment snapshot");
     resume.send(()).unwrap();
     tokio::time::timeout(Duration::from_secs(5), io.close_and_wait()).await.unwrap();
@@ -457,7 +457,7 @@ async fn live_unsigned_cells_open_signed_while_native_metadata_rejects_unsigned_
     let live = state.value().snapshot();
     let error = rtdb_format::columns::type_to_proto(&physical).unwrap_err();
     assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Unsupported);
-    assert_eq!(error.code, "rtdb.format/col-meta-unsigned-int");
+    assert_eq!(error.code.name, "rtdb.format/col-meta-unsigned-int");
     assert_eq!(error.message.as_deref(), Some("unsigned ints"));
     {
         let context = query_context(live, Arc::clone(&store), false);
@@ -509,7 +509,7 @@ async fn compressed_trie_metadata_and_pages_preserve_history_and_release_decode_
             let budget = MemoryBudget::new(64 << 20);
             let context = QueryContext::new(catalog, Arc::clone(&budget), Timestamp(50), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
             let relation = scan(&context, &["v"], TemporalFilter::All, at(25), None);
-            assert_eq!(collect(relation, context).await.unwrap_err().code, "rtdb/memory-budget-exceeded");
+            assert_eq!(collect(relation, context).await.unwrap_err().code.name, "rtdb/memory-budget-exceeded");
             assert_eq!(budget.used_bytes(), 0);
         }
     }
@@ -993,7 +993,7 @@ async fn changing_union_schema_requires_repreparation_and_old_snapshot_remains_v
     state.apply(&second.stage().unwrap()).unwrap();
     let new = query_context(state.value().snapshot(), store, false);
     let error = match prepared.execute(new, vec![]).await { Ok(_) => panic!("changed schema reused a stale plan"), Err(error) => error };
-    assert_eq!(error.code, "rtdb.query/stale-plan");
+    assert_eq!(error.code.name, "rtdb.query/stale-plan");
     let mut old_cursor = prepared.execute(old, vec![]).await.unwrap();
     assert!(old_cursor.next_batch().await.unwrap().is_some());
 }

@@ -332,7 +332,7 @@ mod tests {
         let log = SegmentLog::new(db).with_record_protection(Arc::clone(&protection) as Arc<dyn RecordProtection>);
 
         let err = log.puncture_frame(Lsn(1), &keeper_record, &segment, &batch).await.unwrap_err();
-        assert_eq!(err.code, rtdb_log::errors::WRITER_EQUIVOCATED.name);
+        assert_eq!(err.code, rtdb_log::errors::WRITER_EQUIVOCATED);
         assert_eq!(incidents.writer_equivocated(), 1);
 
         let address = opening.header.address(Lsn(1)).unwrap();

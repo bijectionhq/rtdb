@@ -169,7 +169,7 @@ mod key_home_bucket_tests {
             GetBucketVersioningOutput::builder().status(BucketVersioningStatus::Suspended).build(),
             GetBucketVersioningOutput::builder().mfa_delete(MfaDeleteStatus::Disabled).build(),
         ] {
-            assert_eq!(require_never_versioned("keys", &versioning).unwrap_err().code, "rtdb.server/key-home-versioned", "{versioning:?}");
+            assert_eq!(require_never_versioned("keys", &versioning).unwrap_err().code.name, "rtdb.server/key-home-versioned", "{versioning:?}");
         }
     }
 }

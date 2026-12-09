@@ -424,13 +424,13 @@ async fn work_for_a_place_another_shard_owns_is_moved() {
 
     let refused = one.transact(&[delete(b"a", TWO)]).await;
     let error = refused[0].as_ref().unwrap_err();
-    assert_eq!(error.code, crate::multi::shard::errors::SHARD_MOVED.name);
+    assert_eq!(error.code, crate::multi::shard::errors::SHARD_MOVED);
     assert_eq!(error.context.get("shard"), Some(&0u32.into()));
     assert!(error.context.get("placement").is_some());
 
     let refused = home.transact(&[delete(b"b", ONE)]).await;
     let error = refused[0].as_ref().unwrap_err();
-    assert_eq!(error.code, crate::multi::shard::errors::SHARD_MOVED.name);
+    assert_eq!(error.code, crate::multi::shard::errors::SHARD_MOVED);
     assert_eq!(error.context.get("shard"), Some(&1u32.into()));
     home.transact(&[delete(b"c", TWO)]).await.into_iter().for_each(|reply| { reply.unwrap(); });
 }
@@ -449,7 +449,7 @@ async fn a_home_only_write_anchored_at_another_shard_s_place_is_refused_definite
     };
     let refused = home.transact(&[declare]).await;
     let error = refused[0].as_ref().unwrap_err();
-    assert_eq!(error.code, crate::multi::shard::errors::SHARD_HOME_ONLY_ANCHOR_ELSEWHERE.name, "first attempt: not Moved, which would bounce home, owner, home");
+    assert_eq!(error.code, crate::multi::shard::errors::SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, "first attempt: not Moved, which would bounce home, owner, home");
     assert!(is_definite(error), "it is admitted nowhere, now or later");
     assert_eq!(error.context.get("shard"), Some(&1u32.into()));
 }
@@ -485,13 +485,13 @@ async fn a_shard_writer_refuses_a_placed_row_another_shard_owns_whatever_its_anc
 
     let refused = home.transact(&[put(b"away", &[own, away]), put(b"own", &[own])]).await;
     let error = refused[0].as_ref().unwrap_err();
-    assert_eq!(error.code, crate::multi::shard::errors::SHARD_MISROUTED.name, "the anchor at Home does not vouch for a row at shard 1's place");
+    assert_eq!(error.code, crate::multi::shard::errors::SHARD_MISROUTED, "the anchor at Home does not vouch for a row at shard 1's place");
     assert_eq!(error.context.get("shard"), Some(&1u32.into()));
     assert!(refused[1].is_ok(), "the refusal is the misrouted request's alone: {:?}", refused[1]);
     let delete_away = GuardedWrite {
         then: vec![RowEffect::Delete { table: orders.clone(), ids: vec![EntityId::Integer(away)], valid: None }].into(), ..delete(b"delete", Place::Home)
     };
-    assert_eq!(home.transact(&[delete_away]).await[0].as_ref().unwrap_err().code, crate::multi::shard::errors::SHARD_MISROUTED.name,
+    assert_eq!(home.transact(&[delete_away]).await[0].as_ref().unwrap_err().code, crate::multi::shard::errors::SHARD_MISROUTED,
         "a delete by _id of a table placed by _id lies at its id's place");
 }
 
@@ -615,7 +615,7 @@ async fn a_lost_batch_is_resolved_by_the_writer_itself_reading_its_own_log_back(
         for reply in &replies {
             match (ack, reply) {
                 (true, Ok(receipt)) => assert!(receipt.basis.position() >= 2, "a landed request is answered by its receipt"),
-                (false, Err(error)) => assert_eq!(error.code, TEST_LOST.name, "a request that did not land keeps the error"),
+                (false, Err(error)) => assert_eq!(error.code, TEST_LOST, "a request that did not land keeps the error"),
                 (ack, reply) => panic!("ack {ack}: {reply:?}"),
             }
         }
@@ -788,7 +788,7 @@ async fn a_shard_refuses_a_claim_that_reaches_another_shard_s_places() {
         let mut one = database.writer_claiming(ShardId(1), 1, port, Arc::new(Footprint(footprint.clone()))).await;
         let replies = one.transact(&[claiming(b"a", ONE)]).await;
         let error = replies[0].as_ref().unwrap_err();
-        assert_eq!(error.code, crate::multi::shard::errors::SHARD_CROSS_SHARD.name, "{footprint:?}: {error:?}");
+        assert_eq!(error.code, crate::multi::shard::errors::SHARD_CROSS_SHARD, "{footprint:?}: {error:?}");
     }
 
     // Within home's own places the claim is verified as at N = 1: whatever the decision, it is not refused cross-shard.
@@ -796,7 +796,7 @@ async fn a_shard_refuses_a_claim_that_reaches_another_shard_s_places() {
     let port = database.port(ShardId::HOME).await;
     let mut home = database.writer_claiming(ShardId::HOME, HOME_EPOCH.0, port, Arc::new(Footprint(Some(vec![home_row])))).await;
     let replies = home.transact(&[claiming(b"b", Place::Home)]).await;
-    assert!(replies[0].as_ref().err().is_none_or(|error| error.code != crate::multi::shard::errors::SHARD_CROSS_SHARD.name), "{:?}", replies[0]);
+    assert!(replies[0].as_ref().err().is_none_or(|error| error.code != crate::multi::shard::errors::SHARD_CROSS_SHARD), "{:?}", replies[0]);
 }
 
 #[tokio::test]
@@ -835,7 +835,7 @@ async fn home_refuses_at_its_append_a_batch_whose_decision_the_witnessed_lower_b
     lower.store(2_000, std::sync::atomic::Ordering::SeqCst);
     let late = home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap().grants[0].version;
     let refused = home.submit(batch(late, Timestamp(2_000))).await.unwrap_err();
-    assert_eq!(refused.code, crate::multi::shard::errors::SHARD_LATE.name, "home refuses a batch past its admission deadline");
+    assert_eq!(refused.code, crate::multi::shard::errors::SHARD_LATE, "home refuses a batch past its admission deadline");
     assert!(is_definite(&refused), "nothing of it was appended, so its writer reopens nothing");
     assert!(home.complete_through(ShardId::HOME, late), "a refused batch's versions are holes at once (V5)");
     assert_eq!(home.stream_head(ShardId::HOME), Some(early));
@@ -880,7 +880,7 @@ async fn a_lost_submission_keeps_its_versions_until_the_shard_s_next_frame() {
     let port = Arc::new(LoseFirst { port: database.port(ShardId(1)).await, armed: std::sync::atomic::AtomicBool::new(true) });
     let mut one = database.writer_on(ShardId(1), 1, port).await;
     let lost = one.transact(&[delete(b"a", ONE)]).await;
-    assert_eq!(lost[0].as_ref().unwrap_err().code, TEST_LOST.name);
+    assert_eq!(lost[0].as_ref().unwrap_err().code, TEST_LOST);
     assert!(!database.home.complete_through(ShardId(1), Version(u64::MAX)),
         "the lost submission may still land: its versions stay outstanding");
 
@@ -1058,7 +1058,7 @@ async fn a_shard_writer_reads_a_row_at_its_iid_and_refuses_a_row_another_shard_o
     let events = home.read_point(&docs, &id, None, &memory).await.unwrap();
     assert!(matches!(events.first().map(|event| &event.operation), Some(rtdb_format::event::StoredOperation::Delete)), "{events:?}");
     let one = database.writer(ShardId(1), 1).await;
-    assert_eq!(one.read_point(&docs, &id, None, &memory).await.unwrap_err().code, crate::multi::shard::errors::SHARD_MOVED.name,
+    assert_eq!(one.read_point(&docs, &id, None, &memory).await.unwrap_err().code, crate::multi::shard::errors::SHARD_MOVED,
         "a home table's row lies at Home, which home owns");
 }
 
@@ -1226,7 +1226,7 @@ async fn a_shard_s_write_with_a_not_before_waits_for_the_keepers_witnessed_lower
     let appended = database.own_frames(ShardId(1)).len();
     let early = one.transact(&[write()]).await;
     let refused = early[0].as_ref().expect_err("a write whose witnessed lower bound is before its not_before commits no receipt");
-    assert_eq!(refused.code, rtdb_tx::errors::WINDOW_PENDING.name);
+    assert_eq!(refused.code, rtdb_tx::errors::WINDOW_PENDING);
     assert_eq!(database.own_frames(ShardId(1)).len(), appended, "nothing of it was appended");
 
     lower.store(900, Ordering::SeqCst);

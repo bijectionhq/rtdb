@@ -129,7 +129,7 @@ async fn synthetic_inline_table_names_cannot_capture_real_ctes_or_literals() {
 fn inline_xtql_arity_and_reader_errors_retain_original_sql_spans() {
     let sql = "SELECT 1 FROM (XTQL ($$#(rel [{:a %}] [a])$$,?,?)) AS t";
     let error = parse(sql).unwrap_err();
-    assert_eq!(error.code,"xtql/fn-arity-error");
+    assert_eq!(error.code.name,"xtql/fn-arity-error");
     assert_eq!(error.message.as_deref(),Some("XTQL fn expects 1 argument(s), got 2"));
     assert_eq!(error.context["position"],serde_json::json!(sql.find("XTQL").unwrap()+1));
     let malformed = "SELECT 1 FROM (XTQL $$(rel [$$) AS t";
@@ -144,13 +144,13 @@ fn surrounding_sql_syntax_precedes_inline_xtql_reader_errors() {
     let memory = MemoryBudget::new(0);
     for source in ["XTQL ($$($$, 1)", "XTQL $$($$; SELEC 8"] {
         let error = parse_syntax_in(source, &memory).unwrap_err();
-        assert_eq!(error.code, "rtdb.sql/sql-error", "{source}");
+        assert_eq!(error.code.name, "rtdb.sql/sql-error", "{source}");
     }
 
     let source = "XTQL $$($$; SELECT 7";
     let mut statements = parse_syntax_in(source, &memory).unwrap().into_iter();
     let error = statements.next().unwrap().resolve().unwrap_err();
-    assert_eq!(error.code, "xtql/edn-reader");
+    assert_eq!(error.code.name, "xtql/edn-reader");
     assert_eq!(error.context["position"], serde_json::json!(source.find("$$").unwrap() + 1));
     assert_eq!(statements.next().unwrap().resolve().unwrap().parameter_count(), 0);
     assert_eq!(memory.peak_bytes(), 0);
@@ -166,7 +166,7 @@ async fn anonymous_and_numbered_grouping_expressions_use_the_same_assigned_slot(
 fn numbered_parameter_values_are_checked_after_sql_grammar() {
     let memory = MemoryBudget::new(0);
     let error = parse_syntax_in("SELECT $0; SELEC 7", &memory).unwrap_err();
-    assert_eq!(error.code, "rtdb.sql/sql-error");
+    assert_eq!(error.code.name, "rtdb.sql/sql-error");
     assert!(error.message.as_deref().unwrap().contains("SELEC"));
     for parameter in ["$0", "$99999999999999999999999999"] {
         let source = format!("SELECT {parameter}");
@@ -190,20 +190,20 @@ fn inline_xtql_insert_source_uses_native_mutation_planning() {
 fn explicit_inline_xtql_checks_its_sql_arguments_and_closing_parenthesis_before_reading_edn() {
     let sql = "XTQL ($$[$$, 1)";
     let error = parse(sql).unwrap_err();
-    assert_eq!(error.code, "rtdb.sql/sql-error");
+    assert_eq!(error.code.name, "rtdb.sql/sql-error");
     assert_eq!(error.message.as_deref(), Some("XTQL arguments must be SQL parameters"));
     assert_eq!(error.context["position"], serde_json::json!(sql.find('1').unwrap() + 1));
     assert!(!error.context.contains_key("offset"));
 
     let error = parse("XTQL ($$[$$, ?").unwrap_err();
-    assert_eq!(error.code, "rtdb.sql/sql-error");
+    assert_eq!(error.code.name, "rtdb.sql/sql-error");
     assert_eq!(error.message.as_deref(), Some("Expected closing parenthesis after XTQL parameters"));
     assert_eq!(error.context["position"], serde_json::json!(1));
     assert!(!error.context.contains_key("offset"));
 
     let sql = "XTQL ($$[$$, ?)";
     let error = parse(sql).unwrap_err();
-    assert_eq!(error.code, "xtql/edn-reader");
+    assert_eq!(error.code.name, "xtql/edn-reader");
     assert_eq!(error.context["offset"], serde_json::json!(1));
     assert_eq!(error.context["position"], serde_json::json!(sql.find("$$").unwrap() + 1));
 }
@@ -218,13 +218,13 @@ fn explicit_inline_xtql_admits_body_metadata_after_valid_sql_arguments() {
     let denied = MemoryBudget::new(0);
 
     let error = rtdb_sql::parse_in(&invalid, &denied).unwrap_err();
-    assert_eq!(error.code, "rtdb.sql/sql-error");
+    assert_eq!(error.code.name, "rtdb.sql/sql-error");
     assert_eq!(error.message.as_deref(), Some("XTQL arguments must be SQL parameters"));
     assert_eq!(error.context["position"], serde_json::json!(invalid.find('1').unwrap() + 1));
     assert_eq!(rtdb_sql::prepare_in(&invalid, &context.catalog, &options, &denied).unwrap_err(), error);
 
     let error = rtdb_sql::parse_in(&valid, &denied).unwrap_err();
-    assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+    assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
     assert_eq!(error.context["position"], serde_json::json!(valid.find("$$").unwrap() + 1));
     assert_eq!(rtdb_sql::prepare_in(&valid, &context.catalog, &options, &denied).unwrap_err(), error);
     assert_eq!(denied.used_bytes(), 0);

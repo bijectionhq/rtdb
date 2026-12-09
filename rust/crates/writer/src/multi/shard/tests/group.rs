@@ -111,7 +111,7 @@ async fn a_refused_write_does_not_fail_the_writes_batched_beside_it() {
     let requests = [put(b"before", own), put(b"misrouted", away), put(b"after", own)].map(ShardRequest::Plain);
     let replies = home.run(&requests).await;
     assert!(replies[0].is_ok() && replies[2].is_ok(), "the batch-mates commit: {replies:?}");
-    assert_eq!(replies[1].as_ref().unwrap_err().code, crate::multi::shard::errors::SHARD_MISROUTED.name, "the refusal is the misrouted write's alone");
+    assert_eq!(replies[1].as_ref().unwrap_err().code, crate::multi::shard::errors::SHARD_MISROUTED, "the refusal is the misrouted write's alone");
     assert!(version(&replies[0]) < version(&replies[2]), "the refused write took no version between them");
     assert_eq!(*tally.grants.lock().unwrap(), vec![2], "the grant asks for the two admitted writes");
     assert_eq!(*tally.appends.lock().unwrap(), vec![2], "one append of their two frames");

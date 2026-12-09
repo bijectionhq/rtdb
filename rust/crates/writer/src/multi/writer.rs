@@ -1038,7 +1038,7 @@ impl Writer {
                     }
                     () = async { flush_due.as_ref().expect("guarded by the branch condition").notified().await }, if flush_due.is_some() => {
                         if let Err(error) = Box::pin(database.shard_enforce_flush()).await {
-                            tracing::warn!(code = %error.code, "A shard's flush its own bytes asked did not finish; the next batch asks it again");
+                            tracing::warn!(code = %error.code.name, "A shard's flush its own bytes asked did not finish; the next batch asks it again");
                         }
                         status.publish(&database);
                         continue;
@@ -1172,7 +1172,7 @@ impl Writer {
                         let class = {
                             let head = database.head();
                             let rewrite = rtdb_maintenance::cap_rewrite(head.catalog(), &head.meta, record.record()).await.unwrap_or_else(|error| {
-                                tracing::warn!(code = %error.code, "A derived publication's cap rewrite could not be classified; it waits as a compaction");
+                                tracing::warn!(code = %error.code.name, "A derived publication's cap rewrite could not be classified; it waits as a compaction");
                                 None
                             });
                             DerivedClass::of(record.record(), |erase| database.erasure().erasure_deadline(erase), rewrite)
@@ -1244,7 +1244,7 @@ async fn start_cut(database: &mut WriterCore) -> Option<AbortOnDropHandle<Result
     match begun {
         Ok(cut) => cut.map(|cut| AbortOnDropHandle::new(tokio::spawn(cut.upload()))),
         Err(error) => {
-            tracing::warn!(code = %error.code, "A flush cut did not begin; the next group retries it");
+            tracing::warn!(code = %error.code.name, "A flush cut did not begin; the next group retries it");
             None
         }
     }
@@ -1267,7 +1267,7 @@ async fn finish_cut(
         Err(_) => Err(Anomaly::from_code(crate::errors::FLUSH, "The flush cut's upload stopped")),
     };
     if let Err(error) = finished {
-        tracing::warn!(code = %error.code, "A flush cut did not finish; the next group resumes it");
+        tracing::warn!(code = %error.code.name, "A flush cut did not finish; the next group resumes it");
     }
     let mut resealed = false;
     for (class, record, reply) in waiting.drain() {
@@ -1275,7 +1275,7 @@ async fn finish_cut(
             && let Ok(writer_epoch) = database.authority()
             && let Err(error) = Box::pin(database.flush_writer().publish_catalog(writer_epoch)).await
         {
-            tracing::warn!(code = %error.code, "A catalog-only root after a flush cut was not published; the next gap retries it");
+            tracing::warn!(code = %error.code.name, "A catalog-only root after a flush cut was not published; the next gap retries it");
         }
         let result = Box::pin(database.flush_writer().publish_derived(*record)).await;
         status.publish(database);
@@ -1285,7 +1285,7 @@ async fn finish_cut(
         && let Ok(writer_epoch) = database.authority()
         && let Err(error) = Box::pin(database.flush_writer().publish_catalog(writer_epoch)).await
     {
-        tracing::warn!(code = %error.code, "A catalog-only root after a flush cut was not published; the next gap retries it");
+        tracing::warn!(code = %error.code.name, "A catalog-only root after a flush cut was not published; the next gap retries it");
     }
     status.publish(database);
 }
@@ -1790,7 +1790,7 @@ async fn fail(
     if database.write_state.writer.is_some() {
         database.writes().recover_after_failure().await;
     } else if let Err(error) = database.refresh().await {
-        tracing::warn!(database = %database.options.database, code = %error.code, "Refresh after a failed write did not finish; the next read retries it");
+        tracing::warn!(database = %database.options.database, code = %error.code.name, "Refresh after a failed write did not finish; the next read retries it");
     }
     status.publish(database);
 }
@@ -2318,7 +2318,7 @@ impl Writes<'_> {
             .flatten();
         if let Some(writer) = &mut self.database.write_state.writer {
             tracing::debug!(database = %self.database.options.database, epoch = ?writer.writer_epoch.epoch,
-                refusal = %anomaly.code, "Recovering the log writer after an interrupted write");
+                refusal = %anomaly.code.name, "Recovering the log writer after an interrupted write");
             writer.pipeline.withdraw();
             let resumed = stream.and_then(|stream| {
                 writer.pipeline.resume().ok()?;
@@ -2863,7 +2863,7 @@ pub(super) fn receipt_for(receipts: Vec<Receipt>, position: u64, key: &[u8]) -> 
 /// A write whose append may or may not have landed: its refusal is kept as the diagnostic `cause`.
 fn interrupted(error: Anomaly) -> Anomaly {
     Anomaly::from_code(crate::errors::WRITE_OUTCOME_UNKNOWN, "The write outcome is unknown. Recover it with TxStatus")
-        .with_context("cause", error.code.into())
+        .with_context("cause", error.code.name.into())
 }
 
 pub(super) fn order_error(message: &str) -> Anomaly {
@@ -3053,10 +3053,10 @@ mod waiting_tests {
         let request = put(1, 1, "unavailable");
 
         let single = writer.writes().decide_one(&request, None, &claims, None).await;
-        assert!(matches!(single, Err(error) if error.code == "rtdb/no-writer"));
+        assert!(matches!(single, Err(error) if error.code.name == "rtdb/no-writer"));
         let group = writer.writes().decide_group(vec![(request, None), (put(2, 2, "unavailable"), None)], &claims).await;
         assert_eq!(group.len(), 2);
-        assert!(group.into_iter().all(|result| matches!(result, Err(error) if error.code == "rtdb/no-writer")));
+        assert!(group.into_iter().all(|result| matches!(result, Err(error) if error.code.name == "rtdb/no-writer")));
     }
 
     #[tokio::test]
@@ -3077,8 +3077,8 @@ mod waiting_tests {
 
         let claims = VerifiedClaims::default();
         let mut decisions = writer.writes().decide_group(vec![(put(1, 2, "changed"), None), (put(2, 2, "new"), None)], &claims).await.into_iter();
-        assert!(matches!(decisions.next(), Some(Err(error)) if error.code == "rtdb/idempotency-key"));
-        assert!(matches!(decisions.next(), Some(Err(error)) if error.code == "rtdb/parking"));
+        assert!(matches!(decisions.next(), Some(Err(error)) if error.code.name == "rtdb/idempotency-key"));
+        assert!(matches!(decisions.next(), Some(Err(error)) if error.code.name == "rtdb/parking"));
         assert_eq!(writer.db_log.head().await.unwrap(), before);
     }
 
@@ -3116,7 +3116,7 @@ mod waiting_tests {
         let original = original_answer.await.unwrap().unwrap();
         let retry = retry_answer.await.unwrap().unwrap();
         assert_eq!(retry, Receipt { replayed: true, ..original });
-        assert_eq!(changed_answer.await.unwrap().unwrap_err().code, "rtdb/idempotency-key");
+        assert_eq!(changed_answer.await.unwrap().unwrap_err().code.name, "rtdb/idempotency-key");
     }
 
     fn record(inputs: u64, absorbs_erase: Option<Version>) -> Box<PublishRecord> {

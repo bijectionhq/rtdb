@@ -221,8 +221,8 @@ mod tests {
     fn cross_join_checks_the_product_before_expanding() {
         let limit = i32::MAX as usize;
         assert_eq!(product(limit, 1).unwrap(), limit);
-        assert_eq!(product(limit, 2).unwrap_err().code, "rtdb.query/cross-join-size");
-        assert_eq!(product(usize::MAX, 2).unwrap_err().code, "rtdb.query/cross-join-size");
+        assert_eq!(product(limit, 2).unwrap_err().code.name, "rtdb.query/cross-join-size");
+        assert_eq!(product(usize::MAX, 2).unwrap_err().code.name, "rtdb.query/cross-join-size");
     }
 
     #[test]
@@ -271,7 +271,7 @@ mod tests {
         let context = context();let (mut left,_,left_closed) = input(vec![vec![1]],&context);left.fail_at = Some(1);
         let (right,polls,right_closed) = input(vec![vec![1]],&context);
         let mut cursor = CrossBatchJoin::new(Box::new(left),Box::new(right),Arc::clone(&context));
-        assert_eq!(cursor.next_batch().await.err().unwrap().code,"test/input");assert_eq!(polls.load(Ordering::SeqCst),0);
+        assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"test/input");assert_eq!(polls.load(Ordering::SeqCst),0);
         assert!(left_closed.load(Ordering::SeqCst));assert!(right_closed.load(Ordering::SeqCst));assert_eq!(context.memory.used_bytes(),0);
     }
 
@@ -280,7 +280,7 @@ mod tests {
         let context = context();let (left,_,_) = input(vec![vec![1],vec![2]],&context);let (right,_,_) = input(vec![vec![3]],&context);
         let mut cursor = CrossBatchJoin::new(Box::new(left),Box::new(right),Arc::clone(&context));
         let page = cursor.next_batch().await.unwrap().unwrap();context.cancelled.store(true, Ordering::Release);
-        assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.query-operators/query-cancelled");drop(cursor);assert!(context.memory.used_bytes() > 0);
+        assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.query-operators/query-cancelled");drop(cursor);assert!(context.memory.used_bytes() > 0);
         assert_eq!(values(page),vec![vec![Value::I64(1),Value::I64(3)]]);assert_eq!(context.memory.used_bytes(),0);
     }
 }

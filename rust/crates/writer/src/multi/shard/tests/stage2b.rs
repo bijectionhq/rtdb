@@ -65,7 +65,7 @@ async fn a_split_into_stage_2_adopts_the_giver_s_tail_into_the_receiver_s_own_lo
         let mut fresh = ShardWriter::new(parts_on(&database, receiver, handoff.epoch, Arc::clone(&port) as Arc<dyn ShardPort>)).unwrap();
         let giver_log = giver_port.log();
         let refused = adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut fresh, Version(0), 1).await.unwrap_err();
-        assert_eq!(refused.code, crate::multi::shard::errors::SHARD_TAIL_OVER_U.name, "a copied tail past U is refused");
+        assert_eq!(refused.code, crate::multi::shard::errors::SHARD_TAIL_OVER_U, "a copied tail past U is refused");
         assert!(!fresh.adopted(handoff.place) && fresh.applied_through() == Version(0), "nothing was adopted");
 
         let adopted = adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut fresh, Version(0), 16 << 20)
@@ -258,7 +258,7 @@ async fn a_lost_own_append_is_resolved_by_a_takeover_without_the_writer_s_reopen
 
             *next.lock().unwrap() = Some(lands);
             let (v, lost) = submit_marker(port, shard, 1).await;
-            assert_eq!(lost.unwrap_err().code, rtdb_log::errors::LOG_UNKNOWN.name);
+            assert_eq!(lost.unwrap_err().code, rtdb_log::errors::LOG_UNKNOWN);
             assert!(!database.home.completeness(shard, v).await.unwrap(), "a lost append may still land (N = {shards})");
             assert_eq!(database.home.lost_floor(shard), Some(Version(v.0 - 1)));
 

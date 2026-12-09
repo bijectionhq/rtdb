@@ -144,10 +144,10 @@ mod tests {
 
     #[test]
     fn password_auth_requires_verified_tls_and_empty_anchors_are_refused() {
-        assert_eq!(TrustAnchors::new(vec![]).unwrap_err().code, "rtdb/outbound-tls");
+        assert_eq!(TrustAnchors::new(vec![]).unwrap_err().code.name, "rtdb/outbound-tls");
         assert!(TransportSecurity::Plaintext.require_tls_for_password(false).is_ok());
         assert_eq!(
-            TransportSecurity::Plaintext.require_tls_for_password(true).unwrap_err().code,
+            TransportSecurity::Plaintext.require_tls_for_password(true).unwrap_err().code.name,
             "rtdb/outbound-tls"
         );
         let tls = TransportSecurity::VerifiedTls {

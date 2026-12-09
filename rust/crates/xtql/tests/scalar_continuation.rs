@@ -46,7 +46,7 @@ fn xtql_scalar_calls_preserve_type_selection_and_if_truth() {
         ] { assert_eq!(project(source, &effects).await.unwrap().1,expected,"{source}"); }
         assert_eq!(effects.monotonic().now(),start);
         for source in ["(power (if (= (/ 1 0) 0) 1 2) nil)","(power (if true (/ 1 0) nil) nil)","(greatest (/ 1 0) nil)","(nullif (/ 1 0) nil)","(and (/ 1 0) false)"] {
-            assert_eq!(project(source, &effects).await.unwrap_err().code,"rtdb.lang/division-by-zero","{source}");
+            assert_eq!(project(source, &effects).await.unwrap_err().code.name,"rtdb.lang/division-by-zero","{source}");
         }
         assert_eq!(project("(nullif (sleep (cast \"PT0.005S\" #xt/type [:duration :milli])) (/ 1 0))", &effects).await.unwrap().1,Value::Null);
         assert_eq!(effects.monotonic().now().saturating_duration_since(start),std::time::Duration::from_millis(5));

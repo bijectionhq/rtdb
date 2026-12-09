@@ -28,7 +28,7 @@ async fn xtql_bitwise_functions_share_signed_scalar_dispatch_and_null_demand() {
         ("(bit-and (/ 1 0) nil)",V::Null),("(bit-shift-left (cast 127 #xt/type :i8) 1)",V::I8(-2)),
     ] { assert_eq!(project(source).await.unwrap(),expected,"{source}"); }
     for source in ["(bit-not)","(bit-and 1)","(bit-or 1 2 3)","(bit-xor true 1)","(bit-shift-right 1.0 2)"] { assert!(project(source).await.is_err(),"{source}"); }
-    assert_eq!(project("(bit-shift-left (cast 1 #xt/type :i8) 2147483648)").await.unwrap_err().code,"rtdb.lang/overflow-error");
+    assert_eq!(project("(bit-shift-left (cast 1 #xt/type :i8) 2147483648)").await.unwrap_err().code.name,"rtdb.lang/overflow-error");
 }
 
 fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

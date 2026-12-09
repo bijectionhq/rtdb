@@ -31,7 +31,7 @@ fn patch_lowering_preserves_direct_endpoint_forms_and_rejects_scalar_operators()
     }
     for bound in ["FALSE","CURRENT_TIMESTAMP(6)","CURRENT_DATE","COALESCE($1, TIMESTAMP '2020-01-01Z')","CAST('2020-01-01Z' AS TIMESTAMP)","CAST(CURRENT_TIMESTAMP AS TIMESTAMP WITH TIME ZONE)","CAST(NOW() AS TIMESTAMP)","'2020-01-01Z'","1","TIMESTAMP '2020-01-01Z' + INTERVAL '1' DAY"] {
         let sql = format!("PATCH INTO docs FOR VALID_TIME FROM {bound} RECORDS {{_id: 1, v: 2}}");
-        assert_eq!(lower_sql(&sql,&EmptyCatalog,&PrepareOptions::default()).unwrap_err().code,"rtdb.plan/patch-endpoint","{sql}");
+        assert_eq!(lower_sql(&sql,&EmptyCatalog,&PrepareOptions::default()).unwrap_err().code.name,"rtdb.plan/patch-endpoint","{sql}");
     }
 }
 
@@ -58,7 +58,7 @@ fn a_patch_of_supplied_iids_still_fills_valid_time_gaps() {
 fn patch_all_valid_time_is_rejected() {
     for clause in ["FOR ALL VALID_TIME", "FOR VALID_TIME ALL"] {
         let sql = format!("PATCH INTO docs {clause} RECORDS {{_id: 1}}");
-        assert_eq!(rtdb_sql::parse_in(&sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code,"rtdb.sql/sql-error");
+        assert_eq!(rtdb_sql::parse_in(&sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name,"rtdb.sql/sql-error");
         assert!(lower_sql(&sql,&EmptyCatalog,&PrepareOptions::default()).is_err());
     }
     assert!(rtdb_sql::parse_in("SELECT * FROM docs FOR ALL VALID_TIME", &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok());
@@ -205,5 +205,5 @@ fn a_catalog_statement_lowers_as_bound_and_a_query_is_no_transaction_statement()
     else { panic!("a catalog statement lowers as bound") };
     assert_eq!((name.as_str(), columns), ("by_price", vec!["price".to_owned()]));
     assert!(matches!(lower_sql("ASSERT TRUE", &Docs, &PrepareOptions::default()).unwrap(), Lowered::Assert { .. }));
-    assert_eq!(lower_sql("SELECT 1", &Docs, &PrepareOptions::default()).unwrap_err().code, "rtdb.sql/invalid-sql-tx-op");
+    assert_eq!(lower_sql("SELECT 1", &Docs, &PrepareOptions::default()).unwrap_err().code.name, "rtdb.sql/invalid-sql-tx-op");
 }

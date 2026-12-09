@@ -49,7 +49,7 @@ async fn spilled_sort_uses_session_order_and_extrema_reject_mixed_timestamp_vect
     let aggregate = Arc::new(Relation::new(schema, RelationNode::Aggregate { input, groups: vec![], aggregates }).unwrap());
     let error = collect(aggregate, &context).await.unwrap_err();
     assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Incorrect);
-    assert_eq!(error.code, "rtdb.query-operators/incomparable-min-max-types");
+    assert_eq!(error.code.name, "rtdb.query-operators/incomparable-min-max-types");
     let from_type = format!("#xt/type {}", input_type.to_edn().unwrap());
     assert_eq!(error.message.as_deref(), Some(format!("Incomparable types in min/max aggregate: {from_type}").as_str()));
     let json = serde_json::to_value(rtdb_format::diagnostics::JsonAnomaly::from(&error)).unwrap();

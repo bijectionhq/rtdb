@@ -545,11 +545,11 @@ impl Residency {
                 tracing::info!(%db, "The writer resealed onto a fresh segment");
                 // The fresh writer's serving region covers the fenced segment below it.
                 if let Err(error) = self.serve_seated(db).await {
-                    tracing::warn!(%db, code = %error.code, "The resealed writer did not start serving; the next request seals onward");
+                    tracing::warn!(%db, code = %error.code.name, "The resealed writer did not start serving; the next request seals onward");
                 }
             }
             Ok(Rolled::Kept | Rolled::Released) => {}
-            Err(error) => tracing::warn!(%db, code = %error.code, "A self-seal failed; the next request or the awake timer seals onward"),
+            Err(error) => tracing::warn!(%db, code = %error.code.name, "A self-seal failed; the next request or the awake timer seals onward"),
         }
     }
 
@@ -638,7 +638,7 @@ impl Residency {
 
     async fn run_jobs(&self, db_id: DatabaseId, serving: &DatabaseHandle, demand: Arc<Notify>) {
         if let Err(error) = serving.run_jobs(Arc::clone(&self.jobs), self.job_pacing, demand).await {
-            tracing::warn!(%db_id, code = %error.code, "The job loop did not start; the database serves without compaction");
+            tracing::warn!(%db_id, code = %error.code.name, "The job loop did not start; the database serves without compaction");
         }
     }
 
@@ -646,7 +646,7 @@ impl Residency {
     /// that does not start is logged and the database serves without ingesting it.
     async fn run_source(&self, db_id: DatabaseId, serving: &DatabaseHandle) {
         if let Err(error) = serving.run_source(&self.sources).await {
-            tracing::warn!(%db_id, code = %error.code, "The source did not start; the database serves without ingesting it");
+            tracing::warn!(%db_id, code = %error.code.name, "The source did not start; the database serves without ingesting it");
         }
     }
 
@@ -656,7 +656,7 @@ impl Residency {
         if self.attachments.attached(&name)
             && let Err(error) = self.attachments.detach(name).await
         {
-            tracing::warn!(%db_id, code = %error.code, "The local detach failed");
+            tracing::warn!(%db_id, code = %error.code.name, "The local detach failed");
         }
     }
 
@@ -728,14 +728,14 @@ impl Residency {
         let erase_usage = self.holdings.lock().get(&db_id).filter(|tenancy| tenancy.erase_only.is_some()).map(|tenancy| tenancy.usage);
         if let Some(usage) = erase_usage {
             if usage == Usage::Serving(0) && let Err(error) = self.park_idle(db_id, true).await {
-                tracing::warn!(%db_id, code = %error.code, "Parking after erasure failed");
+                tracing::warn!(%db_id, code = %error.code.name, "Parking after erasure failed");
                 self.visit_soon(db_id);
             }
             return;
         }
         if let Some(after) = self.park_after && self.idle_for(db_id, after) {
             if let Err(error) = self.park_idle(db_id, false).await {
-                tracing::warn!(%db_id, code = %error.code, "Parking failed; the holding keeps serving");
+                tracing::warn!(%db_id, code = %error.code.name, "Parking failed; the holding keeps serving");
             }
             if self.holdings.lock().get(&db_id).is_none() { return; }
         }
@@ -805,7 +805,7 @@ impl Residency {
         if let Some(serving) = serving
             && let Err(error) = serving.writer().observe_head().await
         {
-            tracing::debug!(%db, code = %error.code, "A writer tick could not read the head");
+            tracing::debug!(%db, code = %error.code.name, "A writer tick could not read the head");
         }
         if self.needs_reseal(db) {
             self.reseal(db).await;
@@ -934,7 +934,7 @@ async fn only_erases_can_hold_a_transient_seat_and_the_last_release_makes_it_due
 
     for kind in [WakeKind::Demand, WakeKind::Takeover] {
         let refused = holdings.enter(db, now, kind).expect("held for erasure").expect_err("only erases use a transient seat");
-        assert_eq!(refused.code, rtdb_value::error::SUSPENDED, "a suspended database held for erase answers suspended, never NotHere");
+        assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED, "a suspended database held for erase answers suspended, never NotHere");
     }
     let first = holdings.enter(db, now, WakeKind::Erasure).unwrap().unwrap();
     let second = holdings.enter(db, now, WakeKind::Erasure).unwrap().unwrap();

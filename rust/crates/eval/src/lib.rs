@@ -147,7 +147,7 @@ mod tests {
         // When a row DOES reach the untaken branch, it raises division-by-zero (uncached).
         let failing_batch = batch_with_i64(vec![Value::I64(0)], &budget);
         let err = run.eval_values(&failing_batch, &ctx).unwrap_err();
-        assert_eq!(err.code, "rtdb.lang/division-by-zero");
+        assert_eq!(err.code.name, "rtdb.lang/division-by-zero");
     }
 
     #[test]
@@ -166,7 +166,7 @@ mod tests {
             Expr::Literal(Value::I64(0)),
         );
         let err = fold_unconditional_immutable(&expr, &catalog, &ctx).unwrap_err();
-        assert_eq!(err.code, "rtdb.lang/division-by-zero");
+        assert_eq!(err.code.name, "rtdb.lang/division-by-zero");
     }
 
     #[test]

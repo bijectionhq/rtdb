@@ -93,7 +93,7 @@ async fn base_columns_accept_schema_and_database_and_keep_alias_identity() {
         "SELECT other.foo.v FROM public.foo", "SELECT archive.public.foo.v FROM public.foo",
         "SELECT public.foo.v FROM public.foo AS f", "SELECT public.alias.v FROM public.foo AS f",
         "SELECT CaseSchema.CaseTable.CaseColumn FROM \"CaseSchema\".\"CaseTable\"",
-    ] { assert_eq!(prepare(sql, &context.catalog, &PrepareOptions::default()).unwrap_err().code, "rtdb.plan/column-not-found", "{sql}"); }
+    ] { assert_eq!(prepare(sql, &context.catalog, &PrepareOptions::default()).unwrap_err().code.name, "rtdb.plan/column-not-found", "{sql}"); }
 }
 
 #[tokio::test]
@@ -103,7 +103,7 @@ async fn database_and_schema_qualification_disambiguate_same_named_relations() {
     assert_eq!(query("SELECT archive.public.foo.v FROM archive.foo").await.unwrap(), [vec![Value::I64(20)]]);
     for column in ["v", "foo.v", "public.foo.v"] {
         let sql = format!("SELECT {column} FROM xtdb.public.foo, archive.public.foo");
-        assert_eq!(prepare(&sql, &context(false).catalog, &PrepareOptions::default()).unwrap_err().code, "rtdb.plan/ambiguous-column");
+        assert_eq!(prepare(&sql, &context(false).catalog, &PrepareOptions::default()).unwrap_err().code.name, "rtdb.plan/ambiguous-column");
     }
 }
 
@@ -131,7 +131,7 @@ async fn complete_column_chains_and_explicit_field_access_remain_distinct() {
         "SELECT public.foo.payload.leaf FROM public.foo",
         "SELECT xtdb.public.foo.payload.leaf FROM public.foo",
         "SELECT information_schema.columns.column_name.my_field FROM information_schema.columns",
-    ] { assert_eq!(prepare(sql, &context(false).catalog, &PrepareOptions::default()).unwrap_err().code, "rtdb.plan/column-not-found", "{sql}"); }
+    ] { assert_eq!(prepare(sql, &context(false).catalog, &PrepareOptions::default()).unwrap_err().code.name, "rtdb.plan/column-not-found", "{sql}"); }
 }
 
 #[tokio::test]
@@ -184,7 +184,7 @@ async fn qualified_array_subscript_keeps_column_resolution_and_nested_field_acce
     let source = "SELECT (q.items)[2][1] FROM (VALUES (ARRAY[ARRAY[10,20], ARRAY[30,40]])) q(items)";
     assert_eq!(query(source).await.unwrap(), [vec![Value::I64(30)]]);
     let source = "SELECT q.items[1] FROM (VALUES (ARRAY[10])) x(items)";
-    assert_eq!(query(source).await.unwrap_err().code, "rtdb.plan/column-not-found");
+    assert_eq!(query(source).await.unwrap_err().code.name, "rtdb.plan/column-not-found");
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

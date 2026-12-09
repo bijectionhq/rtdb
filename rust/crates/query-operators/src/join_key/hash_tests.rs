@@ -77,10 +77,10 @@ fn mixed_join_hash_reports_a_later_read_error_before_an_earlier_hash_error() {
     hash(&[0]).expect("half-precision floats hash natively");
     {
         let _injected = hash_failure::fail_after(0);
-        assert_eq!(hash(&[0]).unwrap_err().code, hash_failure::CODE);
+        assert_eq!(hash(&[0]).unwrap_err().code.name, hash_failure::CODE);
     }
     let _injected = hash_failure::fail_after(0);
-    assert_eq!(hash(&[0, 1]).unwrap_err().code, "rtdb.query/column-row");
+    assert_eq!(hash(&[0, 1]).unwrap_err().code.name, "rtdb.query/column-row");
     assert!(hash_failure::armed(), "the later read error surfaced before the earlier cell was hashed");
 }
 

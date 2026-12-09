@@ -1064,7 +1064,7 @@ mod tests {
         assert_eq!(page.clone().unchanged_tail(Lsn(3), Lsn(2)).unwrap(), Some(frame));
         assert_eq!(page.clone().unchanged_tail(Lsn(2), Lsn(2)).unwrap(), None);
         assert_eq!(page.clone().unchanged_tail(Lsn(3), Lsn(1)).unwrap(), None);
-        assert_eq!(page.clone().unchanged_tail(Lsn(4), Lsn(2)).unwrap_err().code, "rtdb/log-regressed");
+        assert_eq!(page.clone().unchanged_tail(Lsn(4), Lsn(2)).unwrap_err().code.name, "rtdb/log-regressed");
         let wrong_position = Page { records: vec![(Lsn(2), Bytes::new())], ..page };
         assert_eq!(wrong_position.unchanged_tail(Lsn(3), Lsn(2)).unwrap(), None);
     }
@@ -1072,10 +1072,10 @@ mod tests {
     #[test]
     fn a_regressed_log_is_one_fault() {
         let shortened = log_head_regressed(Lsn(41), Lsn(50));
-        assert_eq!(shortened.code, "rtdb/log-regressed");
+        assert_eq!(shortened.code.name, "rtdb/log-regressed");
         assert!(shortened.message.unwrap().contains("ends at 41"));
         let rewritten = log_record_regressed(Lsn(50));
-        assert_eq!(rewritten.code, "rtdb/log-regressed");
+        assert_eq!(rewritten.code.name, "rtdb/log-regressed");
         assert!(rewritten.message.unwrap().contains("position 50"));
     }
 
@@ -1086,15 +1086,15 @@ mod tests {
         assert_eq!(unpack_record(&frame).unwrap(), record);
         let start = COMPRESSED_RECORD_HEADER.len();
         frame[start..start + 4].copy_from_slice(&((MAX_DECODED_RECORD_BYTES + 1) as u32).to_be_bytes());
-        assert_eq!(unpack_record(&frame).unwrap_err().code, "rtdb/log-record-compression");
+        assert_eq!(unpack_record(&frame).unwrap_err().code.name, "rtdb/log-record-compression");
         frame[start..start + 4].copy_from_slice(&((record.len() + 1) as u32).to_be_bytes());
-        assert_eq!(unpack_record(&frame).unwrap_err().code, "rtdb/log-record-compression");
+        assert_eq!(unpack_record(&frame).unwrap_err().code.name, "rtdb/log-record-compression");
     }
 
     #[test]
     fn the_new_frame_refuses_the_previous_plaintext_entry() {
         let bytes = encode_entry(7, &[], b"record");
-        assert_eq!(unframe(&bytes).unwrap_err().code, "rtdb.log/record-opening");
+        assert_eq!(unframe(&bytes).unwrap_err().code.name, "rtdb.log/record-opening");
     }
 
     #[test]

@@ -97,7 +97,7 @@ mod tests {
         let refused = Failure::from(Anomaly::from_code(crate::errors::POOL_CAPACITY, "pool full"));
         assert!(matches!(refused, Failure::Refused(_)));
         let ended = delivered.into_anomaly();
-        assert_eq!(ended.code, CONNECTION_ERROR.name);
+        assert_eq!(ended.code, CONNECTION_ERROR);
         assert_eq!(ended.kind, refused.into_anomaly().kind);
     }
 

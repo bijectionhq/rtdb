@@ -73,7 +73,7 @@ fn a_document_with_a_field_no_section_names_is_refused() {
         format!("{CLOUD}extra: true\n"),
         CLOUD.replace("      replicaKmsKeyArn: arn:aws:kms:eu-west-1:000000000000:key/mrk-0\n", "      replicaKmsKeyArn: arn:aws:kms:eu-west-1:000000000000:key/mrk-0\n    clientTls: {certificate: c.pem, privateKey: c.key}\n"),
     ] {
-        assert_eq!(Config::decode(&document).unwrap_err().code, crate::errors::INVALID_CONFIG.name, "{document}");
+        assert_eq!(Config::decode(&document).unwrap_err().code, crate::errors::INVALID_CONFIG, "{document}");
     }
 }
 
@@ -83,11 +83,11 @@ fn a_cloud_deployment_keeps_its_keys_under_kms() {
         "    keys:\n      primaryBucket: keys\n      replicaBucket: replica\n      kmsKeyArn: arn:aws:kms:eu-north-1:000000000000:key/mrk-0\n      replicaKmsKeyArn: arn:aws:kms:eu-west-1:000000000000:key/mrk-0\n",
         "    keys: {directory: /var/lib/rtdb/keys}\n",
     );
-    assert_eq!(Config::decode(&files).unwrap_err().code, crate::errors::INVALID_CONFIG.name);
+    assert_eq!(Config::decode(&files).unwrap_err().code, crate::errors::INVALID_CONFIG);
     let regionless = CLOUD.replace("arn:aws:kms:eu-north-1:000000000000:key/mrk-0", "arn:aws:kms::000000000000:key/mrk-0");
-    assert_eq!(Config::decode(&regionless).unwrap_err().code, crate::errors::INVALID_CONFIG.name);
+    assert_eq!(Config::decode(&regionless).unwrap_err().code, crate::errors::INVALID_CONFIG);
     let shared = CLOUD.replace("objects: {s3: {bucket: data", "objects: {s3: {bucket: keys");
-    assert_eq!(Config::decode(&shared).unwrap_err().code, crate::errors::INVALID_DEPLOYMENT.name);
+    assert_eq!(Config::decode(&shared).unwrap_err().code, crate::errors::INVALID_DEPLOYMENT);
 }
 
 #[test]
@@ -101,16 +101,16 @@ fn a_local_cell_lives_under_absolute_directories_on_loopback() {
     assert_eq!(sections.agent.park_after, None, "a local node never parks unless told to");
 
     let relative = local(LOCAL_NODE).replace("keys: {directory: /var/lib/rtdb/keys}", "keys: {directory: keys}");
-    assert_eq!(Config::decode(&relative).unwrap_err().code, crate::errors::INVALID_DEPLOYMENT.name);
+    assert_eq!(Config::decode(&relative).unwrap_err().code, crate::errors::INVALID_DEPLOYMENT);
     let wildcard = local(&LOCAL_NODE.replace("127.0.0.1:3001", "0.0.0.0:3001"));
-    assert_eq!(Config::decode(&wildcard).unwrap_err().code, crate::errors::INVALID_CONFIG.name);
+    assert_eq!(Config::decode(&wildcard).unwrap_err().code, crate::errors::INVALID_CONFIG);
     let advertised = local("  control: {listen: '127.0.0.1:3005', advertiseHost: node.example}\n");
-    assert_eq!(Config::decode(&advertised).unwrap_err().code, crate::errors::INVALID_CONFIG.name);
+    assert_eq!(Config::decode(&advertised).unwrap_err().code, crate::errors::INVALID_CONFIG);
     let issued = local(LOCAL_NODE).replace(
         "identity: {certificate: /var/lib/rtdb/node.pem, privateKey: /var/lib/rtdb/node.key}",
         "identity: {issued: {url: 'https://issuer.example'}}",
     );
-    assert_eq!(Config::decode(&issued).unwrap_err().code, crate::errors::INVALID_CONFIG.name, "a local cell holds a pre-issued identity");
+    assert_eq!(Config::decode(&issued).unwrap_err().code, crate::errors::INVALID_CONFIG, "a local cell holds a pre-issued identity");
 }
 
 #[test]
@@ -125,8 +125,8 @@ fn a_node_reads_logkeepers_scale_unless_its_section_names_another() {
         node(", nodeBuckets: 2, witnessReuseMs: 0, pipelineDepth: 64").unwrap(),
         Scale { node_buckets: NonZeroUsize::new(2).unwrap(), witness_reuse: Duration::ZERO, pipeline_depth: NonZeroUsize::new(64) },
     );
-    assert_eq!(node(", nodeBuckets: 0").unwrap_err().code, crate::errors::INVALID_CONFIG.name, "a node reads at least one leaf per zone");
-    assert_eq!(node(", pipelineDepth: 0").unwrap_err().code, crate::errors::INVALID_CONFIG.name, "a writer keeps at least one append in flight");
+    assert_eq!(node(", nodeBuckets: 0").unwrap_err().code, crate::errors::INVALID_CONFIG, "a node reads at least one leaf per zone");
+    assert_eq!(node(", pipelineDepth: 0").unwrap_err().code, crate::errors::INVALID_CONFIG, "a writer keeps at least one append in flight");
 }
 
 #[test]
@@ -152,9 +152,9 @@ fn a_node_with_pgwire_off_runs_no_pgwire_server_and_names_no_engine_server() {
     assert!(configuration(", pgwire: served").unwrap().server.is_some());
     assert!(configuration(", pgwire: off").unwrap().server.is_none(), "no pgwire listener when off");
     let invalid = |extra: &str| configuration(extra).err().map(|error| error.code);
-    assert_eq!(invalid(", pgwire: off, engine: {server: {host: 127.0.0.1, port: 0}}").as_deref(), Some(crate::errors::INVALID_CONFIG.name));
-    assert_eq!(invalid(", pgwire: off, engine: {server: null}").as_deref(), Some(crate::errors::INVALID_CONFIG.name), "one switch, not two");
-    assert_eq!(invalid(", engine: {server: null}").as_deref(), Some(crate::errors::INVALID_CONFIG.name), "served pgwire takes settings");
+    assert_eq!(invalid(", pgwire: off, engine: {server: {host: 127.0.0.1, port: 0}}"), Some(crate::errors::INVALID_CONFIG));
+    assert_eq!(invalid(", pgwire: off, engine: {server: null}"), Some(crate::errors::INVALID_CONFIG), "one switch, not two");
+    assert_eq!(invalid(", engine: {server: null}"), Some(crate::errors::INVALID_CONFIG), "served pgwire takes settings");
     assert!(Config::decode(&local(&LOCAL_NODE.replace("maxRecordBytes: 64", "maxRecordBytes: 64, pgwire: maybe"))).is_err());
 }
 
@@ -220,7 +220,7 @@ fn only_secret_engine_fields_accept_secret_refs_against_the_supplied_environment
         "      server: {host: 127.0.0.1, port: 0}\n      authn: !SingleRootUser {password: {env: ROOT_PW}}\n",
     );
     // Default Config::decode passes an empty environment map, refusing SecretRef::Env.
-    assert_eq!(Config::decode(&with_env_secret).unwrap_err().code, crate::errors::INVALID_SECRET_REF.name);
+    assert_eq!(Config::decode(&with_env_secret).unwrap_err().code, crate::errors::INVALID_SECRET_REF);
 
     let env = Environment::from_map(BTreeMap::from([("ROOT_PW".into(), "env-secret".into())]));
     let decoded = Config::decode_with_environment(&with_env_secret, &env).unwrap();
@@ -245,5 +245,5 @@ fn only_secret_engine_fields_accept_secret_refs_against_the_supplied_environment
         "      server: {host: !Env HOST, port: 0}\n",
     );
     let env_with_host = Environment::from_map(BTreeMap::from([("HOST".into(), "127.0.0.1".into())]));
-    assert_eq!(Config::decode_with_environment(&non_secret, &env_with_host).unwrap_err().code, crate::errors::INVALID_SECRET_REF.name);
+    assert_eq!(Config::decode_with_environment(&non_secret, &env_with_host).unwrap_err().code, crate::errors::INVALID_SECRET_REF);
 }

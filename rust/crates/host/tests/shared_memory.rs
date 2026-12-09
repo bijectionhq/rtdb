@@ -20,5 +20,5 @@ async fn embedded_startup_keeps_the_supplied_execution_budget() {
 async fn supplied_execution_budget_must_match_the_process_cache_split() {
     let config = NodeConfiguration::from_yaml("server: null\nflightSql: null\n", std::time::UNIX_EPOCH).unwrap();
     let result = ServerDriver::open_placed_application(config, 128 * 1024 * 1024, MemoryBudget::new(128 * 1024 * 1024), PlacedOptions::default(), rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x53; 32])), rtdb_effects::system::effects()).await;
-    assert!(matches!(result, Err(error) if error.code == "rtdb.server/invalid-memory-budget"));
+    assert!(matches!(result, Err(error) if error.code.name == "rtdb.server/invalid-memory-budget"));
 }

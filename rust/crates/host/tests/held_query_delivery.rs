@@ -56,7 +56,7 @@ async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_place
     node.detach_local("tenant".into()).await.unwrap();
     let placed_afresh = attach(&node, &cell, "tenant", db_id, 4, 3).await;
     assert!(!LocalAttachment::placement_token(placed_afresh.as_ref()).continues(LocalAttachment::placement_token(reopened.as_ref())));
-    assert_eq!(under_a.delivering().await.err().map(|error| error.code), Some("rtdb/request-cancelled".into()),
+    assert_eq!(under_a.delivering().await.err().map(|error| error.code.name), Some("rtdb/request-cancelled"),
         "an attachment placed afresh, as a park and a wake leave it, does not deliver what the old placement produced");
 }
 

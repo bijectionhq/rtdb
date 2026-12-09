@@ -208,7 +208,7 @@ fn tight_budget_refuses_compressed_ipc_decode_with_budget_exceeded() {
     )
     .unwrap_err();
 
-    assert_eq!(err.code, "rtdb/memory-budget-exceeded");
+    assert_eq!(err.code.name, "rtdb/memory-budget-exceeded");
     assert_eq!(tight_budget.used_bytes(), 0);
     drop((body, body_owner));
     assert_eq!(body_budget.used_bytes(), 0);

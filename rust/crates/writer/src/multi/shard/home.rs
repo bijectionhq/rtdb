@@ -139,7 +139,7 @@ struct HomeState {
 pub const HOME_SLOT_HELD: &str = "rtdb.shard/home-slot-held";
 
 /// Whether `error` is [`HOME_SLOT_HELD`].
-fn is_home_slot_held(error: &Anomaly) -> bool { error.code == crate::multi::shard::errors::HOME_SLOT_HELD.name }
+fn is_home_slot_held(error: &Anomaly) -> bool { error.code == crate::multi::shard::errors::HOME_SLOT_HELD }
 
 fn home_slot_held() -> Anomaly {
     Anomaly::from_code(crate::multi::shard::errors::HOME_SLOT_HELD, "A restore or placement change waits for the ending of the open slot that holds home")
@@ -830,7 +830,7 @@ impl Home {
                     }
                 }
                 // A log that reads no stream back loses no append's outcome to read: what home holds is the log.
-                Err(error) if error.code == crate::errors::SHARD_UNSUPPORTED.name => {}
+                Err(error) if error.code == crate::errors::SHARD_UNSUPPORTED => {}
                 Err(error) => return Err(error),
             }
         }
@@ -886,7 +886,7 @@ impl Home {
                     }
                 }
                 // A log that reads no stream back holds only what its appends answered: the lost one did not land.
-                Err(error) if error.code == crate::errors::SHARD_UNSUPPORTED.name => state.xacts.not_landed(shard, v),
+                Err(error) if error.code == crate::errors::SHARD_UNSUPPORTED => state.xacts.not_landed(shard, v),
                 Err(error) => tracing::warn!(%error, shard = shard.0, "Home could not read back a participant's lost copy"),
             }
         }
@@ -899,7 +899,7 @@ impl Home {
             match read {
                 Ok(frames) => state.recovered_global(version, frames.into_iter().find(|frame| frame.version == version)),
                 // A log that reads no stream back holds only what its appends answered: the lost one did not land.
-                Err(error) if error.code == crate::errors::SHARD_UNSUPPORTED.name => state.recovered_global(version, None),
+                Err(error) if error.code == crate::errors::SHARD_UNSUPPORTED => state.recovered_global(version, None),
                 Err(error) => tracing::warn!(%error, version = version.0, "Home could not read back its own lost global record"),
             }
         }

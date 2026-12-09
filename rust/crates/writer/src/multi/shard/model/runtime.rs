@@ -710,7 +710,7 @@ impl Runtime {
                 None => self.problem(format!("transaction {} on shard {} answered {:?}", id.0, shard.0, receipt.outcome)),
             },
             // Refused for good by a fenced or moved writer, or lost on the way: the client retries where home routes it.
-            Err(error) if is_stale(&error) || error.code == crate::multi::shard::errors::SHARD_MOVED.name || error.code == crate::multi::shard::errors::SHARD_MOVED_UNROUTED.name || error.code == LOST.name => self.route(id),
+            Err(error) if is_stale(&error) || error.code == crate::multi::shard::errors::SHARD_MOVED || error.code == crate::multi::shard::errors::SHARD_MOVED_UNROUTED || error.code == LOST => self.route(id),
             Err(error) => self.problem(format!("transaction {} on shard {} failed: {error}", id.0, shard.0)),
         }
     }
@@ -1034,7 +1034,7 @@ impl Runtime {
                         pending.handoff.place.0));
                     self.slots.insert(shard, Slot { writer: pending.writer, link: pending.link, status: Status::Live, own_stream: false });
                 }
-                Err(error) if error.code == crate::multi::shard::errors::GIVER_INCOMPLETE.name => self.pending.push(pending),
+                Err(error) if error.code == crate::multi::shard::errors::GIVER_INCOMPLETE => self.pending.push(pending),
                 Err(error) => self.problem(format!("shard {} did not adopt: {error}", pending.handoff.receiver.0)),
             }
         }
@@ -1102,7 +1102,7 @@ impl Runtime {
                 Some(results) => self.history.acks.push(Ack { txn: write.txn, version: Version(receipt.basis.position()), results, step: at }),
                 None => self.problem(format!("the zombie of shard {} answered {:?}", shard.0, receipt.outcome)),
             },
-            Some(Err(error)) if is_stale(&error) || error.code == crate::multi::shard::errors::SHARD_MOVED.name || error.code == crate::multi::shard::errors::SHARD_MOVED_UNROUTED.name || error.code == rtdb_log::errors::WRITER_FENCED.name => {}
+            Some(Err(error)) if is_stale(&error) || error.code == crate::multi::shard::errors::SHARD_MOVED || error.code == crate::multi::shard::errors::SHARD_MOVED_UNROUTED || error.code == rtdb_log::errors::WRITER_FENCED => {}
             Some(Err(error)) => self.problem(format!("the zombie of shard {} failed otherwise than Stale: {error}", shard.0)),
             None => {}
         }

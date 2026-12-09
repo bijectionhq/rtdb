@@ -183,7 +183,7 @@ mod tests {
             for ty in [LogicalType::Scalar(scalar.clone()), LogicalType::list(LogicalType::Scalar(scalar.clone()))] {
                 let error = type_to_proto(&ty).unwrap_err();
                 assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Unsupported);
-                assert_eq!(error.code, code);
+                assert_eq!(error.code.name, code);
                 assert_eq!(error.message.as_deref(), Some(message));
             }
         }
@@ -192,6 +192,6 @@ mod tests {
     #[test]
     fn removed_transit_scalar_type_tag_is_refused() {
         let error = type_from_proto(&pb::VecType { r#type: Some(Type::Simple(12)) }).unwrap_err();
-        assert_eq!(error.code, "rtdb.format/col-meta-type");
+        assert_eq!(error.code.name, "rtdb.format/col-meta-type");
     }
 }

@@ -70,7 +70,7 @@ fn typed_patch_endpoints_reject_non_temporal_values_and_track_parameter_indices(
         V::I64(0),
         V::Time { value: 0, unit: U::Microsecond, bit_width: 64 },
     ] {
-        assert_eq!(PatchDateTime::from_value(&bad).unwrap_err().code, "rtdb.plan/patch-endpoint");
+        assert_eq!(PatchDateTime::from_value(&bad).unwrap_err().code.name, "rtdb.plan/patch-endpoint");
     }
 
     let ts = PatchDateTime::from_instant(Instant::new(100, 0).unwrap());

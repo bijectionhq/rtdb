@@ -33,7 +33,7 @@ async fn query(sql: &str,arguments: Vec<V>) -> Result<Vec<Vec<V>>> {
 async fn sql_bitwise_operators_keep_signed_widths_and_parameter_admission() {
     assert_eq!(query("SELECT ~CAST(0 AS SMALLINT),6 & 3,6 | 3,6 # 3,CAST(127 AS SMALLINT) << 1,-4 >> 1,(1/0) & NULL",vec![]).await.unwrap(),
         [vec![V::I16(-1),V::I64(2),V::I64(7),V::I64(5),V::I16(254),V::I64(-2),V::Null]]);
-    assert_eq!(query("SELECT CAST(1 AS INTEGER) << 2147483648",vec![]).await.unwrap_err().code,"rtdb.lang/overflow-error");
+    assert_eq!(query("SELECT CAST(1 AS INTEGER) << 2147483648",vec![]).await.unwrap_err().code.name,"rtdb.lang/overflow-error");
     assert_eq!(query("SELECT $1 << $2",vec![V::I8(127),V::I64(1)]).await.unwrap(),[vec![V::I8(-2)]]);
     assert_eq!(query("SELECT $1 & 1",vec![V::U8(1)]).await.unwrap(),[vec![V::I64(1)]]);
     assert_eq!(query("SELECT ~$1,$1 << $2",vec![V::U8(u8::MAX),V::U64(1)]).await.unwrap(),[vec![V::I8(0),V::I8(-2)]]);

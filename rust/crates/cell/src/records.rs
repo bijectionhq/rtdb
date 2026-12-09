@@ -2131,8 +2131,8 @@ mod tests {
     fn receipt_key_enforces_watermark_and_skew() {
         let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "k1".into() };
         assert!(key.check_admission(1_000, 30_000, 999).is_ok());
-        assert_eq!(key.check_admission(1_000, 30_000, 1_000).unwrap_err().code, "rtdb.multi/receipt-expired");
-        assert_eq!(key.check_admission(0, 500, 0).unwrap_err().code, "rtdb.multi/receipt-skew");
+        assert_eq!(key.check_admission(1_000, 30_000, 1_000).unwrap_err().code.name, "rtdb.multi/receipt-expired");
+        assert_eq!(key.check_admission(0, 500, 0).unwrap_err().code.name, "rtdb.multi/receipt-skew");
     }
 
     #[test]
@@ -2311,7 +2311,7 @@ mod tests {
         let old = br#"{"format":2,"value":{}}"#;
         let error = rtdb_store::register::decode_envelope::<MemberRecord>(ControlFamily::Member.declaration().format(), old)
             .unwrap_err();
-        assert_eq!(error.code, "rtdb.directory/format-unsupported");
+        assert_eq!(error.code.name, "rtdb.directory/format-unsupported");
     }
 
     #[test]
@@ -2319,7 +2319,7 @@ mod tests {
         let old = br#"{"format":1,"value":{}}"#;
         let error = rtdb_store::register::decode_envelope::<ReceiptRecord>(ControlFamily::Receipt.declaration().format(), old)
             .unwrap_err();
-        assert_eq!(error.code, "rtdb.directory/format-unsupported");
+        assert_eq!(error.code.name, "rtdb.directory/format-unsupported");
     }
 
     #[tokio::test]
@@ -2372,7 +2372,7 @@ mod tests {
         let old_key = records.name_key(&pool, "old").unwrap();
         let bad_bytes = rtdb_store::register::encode_envelope(99, &NameRecord::bound(db2)).unwrap();
         records.store().create(old_key.as_str(), bad_bytes).await.unwrap();
-        assert_eq!(records.name(&pool, "old").await.unwrap_err().code, "rtdb.directory/format-unsupported");
+        assert_eq!(records.name(&pool, "old").await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
 
         assert!(records.put_name(&pool, "orders", None, &NameRecord::bound(db1)).await.unwrap().applied().is_some());
         assert_eq!(records.put_name(&pool, "orders", None, &NameRecord::bound(db1)).await.unwrap(), CasOutcome::Conflict);
@@ -2408,7 +2408,7 @@ mod tests {
         let db1 = Db(Uuid::from_u128(1));
 
         records.claim_route_for(&cell, "orders", &pool_a, Some(db1), true).await.unwrap();
-        assert_eq!(records.claim_route(&cell, "orders", &pool_b).await.unwrap_err().code, "rtdb/name-taken");
+        assert_eq!(records.claim_route(&cell, "orders", &pool_b).await.unwrap_err().code.name, "rtdb/name-taken");
         let route = records.read_route(&cell, "orders").await.unwrap().unwrap();
         assert_eq!(route.value.pool, pool_a);
         assert_eq!(route.value.claimant, Some(db1));
@@ -2430,7 +2430,7 @@ mod tests {
         let old_key = records.route_key_str(&cell, "legacy").unwrap();
         let old_bytes = br#"{"format":99,"value":{"pool":"a","tier":"standard"}}"#;
         records.store().create(old_key.as_str(), old_bytes.as_slice()).await.unwrap();
-        assert_eq!(records.read_route(&cell, "legacy").await.unwrap_err().code, "rtdb.directory/format-unsupported");
+        assert_eq!(records.read_route(&cell, "legacy").await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
     }
 
     #[test]
@@ -2496,7 +2496,7 @@ mod tests {
             .create(key.as_str(), br#"{"format":1,"value":{"sealed":[1]}}"#.as_slice())
             .await
             .unwrap();
-        assert_eq!(records.parked_seal(&cell, db1).await.unwrap_err().code, "rtdb.directory/format-unsupported");
+        assert_eq!(records.parked_seal(&cell, db1).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
     }
 
     #[tokio::test]
@@ -2513,7 +2513,7 @@ mod tests {
         assert_eq!(observed.value.feed_key, db1.0.as_bytes());
         let mut bad_fk = observed.value.clone();
         bad_fk.feed_key = vec![3];
-        assert_eq!(records.replace_named(&cell, db1, &observed.tag, &bad_fk).await.unwrap_err().code, "rtdb.multi/feed-key");
+        assert_eq!(records.replace_named(&cell, db1, &observed.tag, &bad_fk).await.unwrap_err().code.name, "rtdb.multi/feed-key");
 
         let loss = LossRecord {
             successor: db2,
@@ -2529,11 +2529,11 @@ mod tests {
             let key = records.named_key(&cell, Db(Uuid::from_u128(id))).unwrap();
             let raw = format!(r#"{{"format":{ver},"value":{{"name":"orders","feed_key":[1]}}}}"#);
             records.store().create(key.as_str(), raw.into_bytes()).await.unwrap();
-            assert_eq!(records.named(&cell, Db(Uuid::from_u128(id))).await.unwrap_err().code, "rtdb.directory/format-unsupported");
+            assert_eq!(records.named(&cell, Db(Uuid::from_u128(id))).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
         }
         let disp_key = records.fork_disposition_key(&pool, db2).unwrap();
         records.store().create(disp_key.as_str(), br#"{"format":2,"value":{"name":"orders","principals":["ada"]}}"#.as_slice()).await.unwrap();
-        assert_eq!(records.fork_disposition(&pool, db2).await.unwrap_err().code, "rtdb.directory/format-unsupported");
+        assert_eq!(records.fork_disposition(&pool, db2).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
 
         // TenantAccess representation round-trip.
         let wire = r#"{"state":"granted","principals":["ada"]}"#;
@@ -2565,7 +2565,7 @@ mod tests {
             .unwrap();
         assert_eq!(records.quarantine(&cell, db1).await.unwrap(), Some(incident.clone()));
         assert_eq!(
-            records.require_clear_quarantine(&cell, db1).await.unwrap_err().code,
+            records.require_clear_quarantine(&cell, db1).await.unwrap_err().code.name,
             rtdb_value::error::WRITER_QUARANTINED
         );
         records.require_clear_quarantine(&cell, db2).await.unwrap();
@@ -2583,17 +2583,17 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            records.require_clear_quarantine(&cell, db1).await.unwrap_err().code,
+            records.require_clear_quarantine(&cell, db1).await.unwrap_err().code.name,
             rtdb_value::error::WRITER_QUARANTINED
         );
 
         // Unknown format or missing status field fails closed.
         let bad_fmt = records.quarantine_key(&cell, Db(Uuid::from_u128(9))).unwrap();
         records.store().create(bad_fmt.as_str(), br#"{"format":0,"value":{"genesis":[1],"held":null,"sent":[2]}}"#.as_slice()).await.unwrap();
-        assert_eq!(records.quarantine(&cell, Db(Uuid::from_u128(9))).await.unwrap_err().code, "rtdb.directory/format-unsupported");
+        assert_eq!(records.quarantine(&cell, Db(Uuid::from_u128(9))).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
         let missing_status = records.quarantine_key(&cell, Db(Uuid::from_u128(10))).unwrap();
         records.store().create(missing_status.as_str(), br#"{"format":1,"value":{"genesis":[1],"held":null,"sent":[2]}}"#.as_slice()).await.unwrap();
-        assert_eq!(records.quarantine(&cell, Db(Uuid::from_u128(10))).await.unwrap_err().code, "rtdb.directory/codec");
+        assert_eq!(records.quarantine(&cell, Db(Uuid::from_u128(10))).await.unwrap_err().code.name, "rtdb.directory/codec");
     }
 
     #[tokio::test]

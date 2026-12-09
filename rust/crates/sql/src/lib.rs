@@ -117,7 +117,7 @@ mod owner_tests {
 
         let trailing = format!("{source} TRAILING");
         let error = parse_control_in(&trailing, &PrepareOptions::default(), &budget).unwrap_err();
-        assert_eq!(error.code, "rtdb.sql/sql-error");
+        assert_eq!(error.code.name, "rtdb.sql/sql-error");
         assert_eq!(budget.used_bytes(), 0);
     }
 
@@ -136,12 +136,12 @@ mod owner_tests {
             let Err(error) = parse_control_syntax_in(source, &budget) else {
                 panic!("accepted {source}");
             };
-            assert_eq!(error.code, "rtdb.sql/sql-error", "{source}");
+            assert_eq!(error.code.name, "rtdb.sql/sql-error", "{source}");
         }
         let source = "BEGIN READ ONLY WITH (CLOCK_TIME TIMESTAMP 'bad')";
         let parsed = parse_control_syntax_in(source, &budget).unwrap().unwrap();
         let error = parsed.bind(&PrepareOptions::default()).unwrap_err();
-        assert_eq!(error.code, "rtdb.sql/sql-error");
+        assert_eq!(error.code.name, "rtdb.sql/sql-error");
         assert!(error.message.unwrap().starts_with("Cannot parse timestamp: bad"));
         assert_eq!(budget.used_bytes(), 0);
     }

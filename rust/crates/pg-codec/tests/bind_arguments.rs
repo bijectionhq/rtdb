@@ -209,7 +209,7 @@ fn bind_fixed_layouts_keep_parse_and_range_errors() {
         assert_eq!(memory.used_bytes(), 0);
     }
     let error = decode_argument("?_0", PgType::Date, Format::Text, b"+999999999-12-31", &memory).err().unwrap();
-    assert_eq!(error.code, "rtdb.pg-codec/date-out-of-range");
+    assert_eq!(error.code.name, "rtdb.pg-codec/date-out-of-range");
     assert_eq!(memory.used_bytes(), 0);
 }
 

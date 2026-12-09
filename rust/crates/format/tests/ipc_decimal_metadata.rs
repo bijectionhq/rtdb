@@ -33,16 +33,16 @@ fn nested_invalid_decimal_width_is_rejected_before_native_unchecked_narrowing() 
         let mut stream = ipc::write_stream(&schema(),&[]).unwrap();
         let position = stream_positions(&stream)[field];
         stream[position..position+4].copy_from_slice(&value.to_le_bytes());
-        assert_eq!(ipc::read_schema_message(&stream).unwrap_err().code,"rtdb.format/decimal-metadata");
-        assert_eq!(ipc::stream_allocation_bound(&stream).unwrap_err().code,"rtdb.format/decimal-metadata");
-        assert_eq!(ipc::ArrowStream::open(stream.into(),None).err().unwrap().code,"rtdb.format/decimal-metadata");
+        assert_eq!(ipc::read_schema_message(&stream).unwrap_err().code.name,"rtdb.format/decimal-metadata");
+        assert_eq!(ipc::stream_allocation_bound(&stream).unwrap_err().code.name,"rtdb.format/decimal-metadata");
+        assert_eq!(ipc::ArrowStream::open(stream.into(),None).err().unwrap().code.name,"rtdb.format/decimal-metadata");
 
         let mut file = ipc::write_file(&schema(),&[]).unwrap();
         let position = file_positions(&file)[field];
         file[position..position+4].copy_from_slice(&value.to_le_bytes());
-        assert_eq!(ipc::file_allocation_bound(&file).unwrap_err().code,"rtdb.format/decimal-metadata");
-        assert_eq!(ipc::inspect_file(&mut Cursor::new(&file)).unwrap_err().code,"rtdb.format/decimal-metadata");
-        assert_eq!(ipc::ArrowFile::open(file.into(),None).err().unwrap().code,"rtdb.format/decimal-metadata");
+        assert_eq!(ipc::file_allocation_bound(&file).unwrap_err().code.name,"rtdb.format/decimal-metadata");
+        assert_eq!(ipc::inspect_file(&mut Cursor::new(&file)).unwrap_err().code.name,"rtdb.format/decimal-metadata");
+        assert_eq!(ipc::ArrowFile::open(file.into(),None).err().unwrap().code.name,"rtdb.format/decimal-metadata");
     }
 }
 

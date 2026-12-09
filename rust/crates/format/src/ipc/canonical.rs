@@ -920,6 +920,6 @@ mod tests {
         assert!(padded[padded.len() - 24..].iter().all(|&b| b == 0));
 
         let err = encode_padded_record_batch(&schema, &page, meta_len, body_len - 8).unwrap_err();
-        assert_eq!(err.code, "rtdb.format/patched-page-outgrown");
+        assert_eq!(err.code.name, "rtdb.format/patched-page-outgrown");
     }
 }

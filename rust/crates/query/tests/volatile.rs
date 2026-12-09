@@ -65,7 +65,7 @@ fn pending_sleep_yields_to_query_and_database_cancellation_and_releases_row_scop
             let mut cursor = projected_sleep().execute(Arc::clone(&context), vec![]).await.unwrap();
             let cancel = if cancel_owner { &owner } else { &query };
             let (result, ()) = tokio::join!(cursor.next_batch(), async { tokio::task::yield_now().await; cancel.cancel(); });
-            assert_eq!(result.err().unwrap().code, "rtdb.query-operators/query-cancelled");
+            assert_eq!(result.err().unwrap().code.name, "rtdb.query-operators/query-cancelled");
             drop(cursor);
             assert_eq!(context.memory.used_bytes(), 0);
         }
@@ -116,7 +116,7 @@ fn cancelling_values_opening_releases_unpublished_rows() {
             let cancel = if cancel_owner { &owner } else { &query };
             cancel.cancel();
             let result = pending.await;
-            assert_eq!(result.err().unwrap().code, "rtdb.query-operators/query-cancelled");
+            assert_eq!(result.err().unwrap().code.name, "rtdb.query-operators/query-cancelled");
             drop(cursor);
             assert_eq!(context.memory.used_bytes(), 0);
         }

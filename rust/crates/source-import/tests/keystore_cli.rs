@@ -160,7 +160,7 @@ fn exported_multi_cert_chain_and_alias_selection_preserve_leaf_first_order() {
         Some("nonexistent"),
     )
     .unwrap_err();
-    assert_eq!(missing_alias.code, "rtdb.source-import/invalid-keystore");
+    assert_eq!(missing_alias.code.name, "rtdb.source-import/invalid-keystore");
 }
 
 #[test]
@@ -175,7 +175,7 @@ fn invalid_keystore_format_password_or_empty_store_returns_typed_error_without_e
         None,
     )
     .unwrap_err();
-    assert_eq!(wrong_pw.code, "rtdb.source-import/invalid-keystore");
+    assert_eq!(wrong_pw.code.name, "rtdb.source-import/invalid-keystore");
     assert!(!wrong_pw.to_string().contains(secret));
 
     let wrong_key_pw = export_keystore_identity_pem(
@@ -186,7 +186,7 @@ fn invalid_keystore_format_password_or_empty_store_returns_typed_error_without_e
         None,
     )
     .unwrap_err();
-    assert_eq!(wrong_key_pw.code, "rtdb.source-import/invalid-keystore");
+    assert_eq!(wrong_key_pw.code.name, "rtdb.source-import/invalid-keystore");
     assert!(!wrong_key_pw.to_string().contains(secret));
 
     let bad_format = export_keystore_identity_pem(
@@ -197,7 +197,7 @@ fn invalid_keystore_format_password_or_empty_store_returns_typed_error_without_e
         None,
     )
     .unwrap_err();
-    assert_eq!(bad_format.code, "rtdb.source-import/invalid-keystore");
+    assert_eq!(bad_format.code.name, "rtdb.source-import/invalid-keystore");
 
     let empty_id = export_keystore_identity_pem(
         include_bytes!("fixtures/empty.jks"),
@@ -207,7 +207,7 @@ fn invalid_keystore_format_password_or_empty_store_returns_typed_error_without_e
         None,
     )
     .unwrap_err();
-    assert_eq!(empty_id.code, "rtdb.source-import/invalid-keystore");
+    assert_eq!(empty_id.code.name, "rtdb.source-import/invalid-keystore");
 
     let empty_trust = export_truststore_pem(
         include_bytes!("fixtures/empty.jks"),
@@ -215,7 +215,7 @@ fn invalid_keystore_format_password_or_empty_store_returns_typed_error_without_e
         Some("12345678"),
     )
     .unwrap_err();
-    assert_eq!(empty_trust.code, "rtdb.source-import/invalid-keystore");
+    assert_eq!(empty_trust.code.name, "rtdb.source-import/invalid-keystore");
 }
 
 #[test]

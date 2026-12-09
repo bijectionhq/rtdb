@@ -174,7 +174,7 @@ mod tests {
                 registry, memory,
                 Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), Arc::clone(effects.entropy()),
             ).await;
-            assert!(matches!(result, Err(error) if error.code == "rtdb.metrics/cloudwatch-not-compiled"));
+            assert!(matches!(result, Err(error) if error.code.name == "rtdb.metrics/cloudwatch-not-compiled"));
         });
     }
     #[test]

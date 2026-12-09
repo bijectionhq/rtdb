@@ -118,7 +118,7 @@ fn ignored_returning_expressions_still_require_sql_syntax() {
     ] {
         let sql = format!("INSERT INTO docs (_id) VALUES (1) RETURNING {suffix}");
         let error = parse(&sql).unwrap_err();
-        assert_eq!(error.code, "rtdb.sql/sql-error", "{sql}");
+        assert_eq!(error.code.name, "rtdb.sql/sql-error", "{sql}");
     }
 
     let sql = "DELETE FROM docs RETURNING CAST(missing AS INT), missing::TEXT, \

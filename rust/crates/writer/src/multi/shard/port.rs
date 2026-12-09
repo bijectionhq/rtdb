@@ -8,7 +8,7 @@ use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::{system_time::TimeReq, transact::{Frame, GrantedTime}};
-use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, coord::Version, timestamp::Timestamp};
 
 /// The code of the definite refusal home gives a grant or a frame whose `(shard, epoch)` or home epoch is no longer
 /// current (V9), or a frame whose version is not above the last one appended for its own stream (V1). Nothing it names
@@ -61,15 +61,15 @@ pub(crate) fn late() -> Anomaly {
 }
 
 /// Whether `error` is home's definite [`SHARD_STALE`] refusal.
-pub fn is_stale(error: &Anomaly) -> bool { error.code == crate::errors::SHARD_STALE.name }
+pub fn is_stale(error: &Anomaly) -> bool { error.is(&Kind::Conflict(ConflictKind::ShardStale)) }
 
 /// Whether `error` is a refusal of a submission that appended none of it, now or later, and released its versions:
 /// home's [`SHARD_STALE`] or home's [`SHARD_LATE`] refusal of a decision the
 /// keepers' witness shows late at its append. Any other failure of a submission leaves its outcome unknown.
 pub fn is_definite(error: &Anomaly) -> bool {
     is_stale(error)
-        || error.code == crate::multi::shard::errors::SHARD_LATE.name
-        || error.code == crate::multi::shard::errors::SHARD_HOME_ONLY_ANCHOR_ELSEWHERE.name
+        || error.is(&Kind::Conflict(ConflictKind::ShardLate))
+        || error.is(&Kind::Conflict(ConflictKind::ShardAnchorElsewhere))
 }
 
 /// One arrived transaction's ask (SHARD-v1 §3 step 2).

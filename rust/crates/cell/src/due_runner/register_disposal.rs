@@ -13,7 +13,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_effects::WallClock;
 use rtdb_store::register::Pool;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, ForbiddenKind, Kind, Result};
 
 use crate::due_queue::DueMarker;
 use crate::peer::{Answer, Dialer, Request};
@@ -53,7 +53,7 @@ impl ControlRegisterDisposal {
 #[async_trait]
 impl RegisterDisposal for ControlRegisterDisposal {
     /// Asks the live control replicas in rendezvous order for the invitation's subject, at most [`crate::rank::K`] of
-    /// them. The first control replica that answers decides: `REGISTER_DISPOSAL_NOT_OWNER` is [`Disposal::NotOwner`],
+    /// them. The first control replica that answers decides: a `NotOwner` refusal is [`Disposal::NotOwner`],
     /// any other refusal is returned as is, and the claim backs off.
     async fn dispose(&self, claimed: &DueMarker) -> Result<Disposal> {
         let control = Pool::new(rtdb_identity::CONTROL_POOL);
@@ -71,7 +71,7 @@ impl RegisterDisposal for ControlRegisterDisposal {
                 Ok((answer, _, peer)) if peer.scope.is_control() && peer.node.to_string() == member.node.as_str() => {
                     return match answer {
                         Answer::Done => Ok(Disposal::Disposed),
-                        Answer::Refused(refusal) if refusal.code == crate::errors::REGISTER_DISPOSAL_NOT_OWNER.name => Ok(Disposal::NotOwner),
+                        Answer::Refused(refusal) if refusal.is(&Kind::Forbidden(ForbiddenKind::NotOwner)) => Ok(Disposal::NotOwner),
                         Answer::Refused(refusal) => Err(refusal),
                         other => Err(Anomaly::from_code(crate::errors::UNEXPECTED_ANSWER,
                             format!("Unexpected answer to register disposal: {other:?}"))),

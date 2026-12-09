@@ -1226,7 +1226,7 @@ mod tests {
         let key = subject_key(&pool, &subject).unwrap();
         registers.shared().objects().create(&key, encode_envelope(DUE_FORMAT - 1, &MarkerIndex::new()).unwrap()).await.unwrap();
         let error = registers.timers().markers_of(&pool, &subject).await.unwrap_err();
-        assert_eq!(error.code, "rtdb.directory/format-unsupported");
+        assert_eq!(error.code.name, "rtdb.directory/format-unsupported");
     }
 
     #[tokio::test]
@@ -1258,7 +1258,7 @@ mod tests {
         let timers = DueRegisters { store: &store, maps: &maps, notices: &notices };
         let pool = Pool::new("p");
         store.create(&shard_map_key(&pool).unwrap(), encode_envelope(1, &serde_json::json!({"splits": []})).unwrap()).await.unwrap();
-        assert_eq!(timers.shards(&pool).await.unwrap_err().code, "rtdb.directory/format-unsupported");
+        assert_eq!(timers.shards(&pool).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
     }
 
     #[tokio::test]
@@ -1304,7 +1304,7 @@ mod tests {
         let shard = DueShard::roots().remove(0);
         let previous = serde_json::json!({"next_due": null, "publishing": {}});
         timers.store.create(&summary_key(&pool, &shard), encode_envelope(3, &previous).unwrap()).await.unwrap();
-        assert_eq!(timers.due(&pool, &shard, 20, 1).await.unwrap_err().code, "rtdb.directory/format-unsupported");
+        assert_eq!(timers.due(&pool, &shard, 20, 1).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
     }
 
     #[tokio::test]

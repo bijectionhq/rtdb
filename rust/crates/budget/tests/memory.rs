@@ -7,7 +7,7 @@ fn shrinking_a_lease_releases_every_ancestor_without_changing_peaks() {
     let child = root.scope();
     let leaf = child.scope();
     let mut reservation = leaf.reserve(80).unwrap();
-    assert_eq!(Arc::get_mut(&mut reservation).unwrap().shrink_to(81).unwrap_err().code, "rtdb/reservation-growth");
+    assert_eq!(Arc::get_mut(&mut reservation).unwrap().shrink_to(81).unwrap_err().code.name, "rtdb/reservation-growth");
     assert_eq!(reservation.bytes(), 80);
     for budget in [&root, &child, &leaf] {
         assert_eq!(budget.used_bytes(), 80);
@@ -82,8 +82,8 @@ fn denied_growth_preserves_lease_and_ancestor_counts_until_capacity_returns() {
     let sibling = root.scope();
     let competing = sibling.reserve(60).unwrap();
     let mut reservation = leaf.reserve(30).unwrap();
-    assert_eq!(Arc::get_mut(&mut reservation).unwrap().grow_to(41).unwrap_err().code, "rtdb/memory-budget-exceeded");
-    assert_eq!(Arc::get_mut(&mut reservation).unwrap().grow_to(29).unwrap_err().code, "rtdb/reservation-shrink");
+    assert_eq!(Arc::get_mut(&mut reservation).unwrap().grow_to(41).unwrap_err().code.name, "rtdb/memory-budget-exceeded");
+    assert_eq!(Arc::get_mut(&mut reservation).unwrap().grow_to(29).unwrap_err().code.name, "rtdb/reservation-shrink");
     assert_eq!(reservation.bytes(), 30);
     assert_eq!(root.used_bytes(), 90);
     assert_eq!(sibling.used_bytes(), 60);
@@ -100,7 +100,7 @@ fn growing_a_lease_rejects_aggregate_overflow_without_releasing_its_original_byt
     let child = root.scope();
     let mut reservation = child.reserve(usize::MAX - 8).unwrap();
     let competing = root.reserve(6).unwrap();
-    assert_eq!(Arc::get_mut(&mut reservation).unwrap().grow_to(usize::MAX).unwrap_err().code, "rtdb/memory-budget-exceeded");
+    assert_eq!(Arc::get_mut(&mut reservation).unwrap().grow_to(usize::MAX).unwrap_err().code.name, "rtdb/memory-budget-exceeded");
     assert_eq!(reservation.bytes(), usize::MAX - 8);
     assert_eq!(root.used_bytes(), usize::MAX - 2);
     assert_eq!(child.used_bytes(), usize::MAX - 8);
@@ -131,7 +131,7 @@ fn competing_exclusive_lease_growth_cannot_overdraw_a_shared_ancestor() {
     for (lease, result) in &results {
         assert_eq!(lease.bytes(), if result.is_ok() { 30 } else { 10 });
         assert_eq!(lease.budget().used_bytes(), lease.bytes());
-        if let Err(error) = result { assert_eq!(error.code, "rtdb/memory-budget-exceeded"); }
+        if let Err(error) = result { assert_eq!(error.code.name, "rtdb/memory-budget-exceeded"); }
     }
     drop(results);
     assert_eq!(root.used_bytes(), 0);
@@ -175,7 +175,7 @@ fn a_caller_control_allowance_is_admitted_with_payload_before_reservation_constr
         assert_eq!(required, 200);
         let reservation = leaf.reserve(required);
         if limit == 199 {
-            assert_eq!(reservation.unwrap_err().code, "rtdb/memory-budget-exceeded");
+            assert_eq!(reservation.unwrap_err().code.name, "rtdb/memory-budget-exceeded");
             for budget in [&root, &child, &leaf] { assert_eq!(budget.used_bytes(), 0); }
         } else {
             let reservation = reservation.unwrap();
@@ -229,7 +229,7 @@ fn every_refusal_by_a_budget_is_resource_exhaustion() {
     drop(reservation);
     for error in [leaf.reserve(51).unwrap_err(), root.reserve(usize::MAX).unwrap_err(), refused_growth] {
         assert!(error.is(&Kind::Busy(BusyKind::ResourceExhausted)), "{error}");
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
     }
     assert_eq!(root.used_bytes(), 0);
     assert!(!Arc::get_mut(&mut root.reserve(10).unwrap()).unwrap().shrink_to(11).unwrap_err().is(&Kind::Busy(BusyKind::ResourceExhausted)));

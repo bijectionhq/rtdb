@@ -62,7 +62,7 @@ async fn character_length_units_count_unicode_and_preserve_nulls_and_binary_octe
         .await.unwrap();
     assert_eq!(rows, [vec![V::I32(3), V::I32(7), V::Null, V::Null, V::I32(2), V::I32(1)]]);
     let error = query("SELECT CHAR_LENGTH(X('00FF') USING CHARACTERS)").await.unwrap_err();
-    assert_eq!(error.code, "rtdb.lang/function-type-mismatch");
+    assert_eq!(error.code.name, "rtdb.lang/function-type-mismatch");
 }
 
 #[test]
@@ -73,7 +73,7 @@ fn character_length_units_preserve_syntax_and_later_binding_errors() {
         for wrong_unit in ["BYTES", "\"OCTETS\"", "$1"] {
             let sql = format!("SELECT {spelling}('x' USING {wrong_unit})");
             let error = rtdb_sql::parse_in(&sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err();
-            assert_eq!(error.code, "rtdb.sql/sql-error");
+            assert_eq!(error.code.name, "rtdb.sql/sql-error");
             assert!(error.message.as_deref().is_some_and(|message| message.contains("CHARACTERS or OCTETS")), "{sql}: {error}");
         }
         for name in [format!("pg_catalog.{spelling}"), format!("\"{spelling}\"")] {
@@ -83,7 +83,7 @@ fn character_length_units_preserve_syntax_and_later_binding_errors() {
             assert!(error.message.as_deref().is_some_and(|message| message.contains("Unknown function:")), "{sql}: {error}");
             for units in ["CHARACTERS", "OCTETS"] {
                 let sql = format!("SELECT {name}('x' USING {units})");
-                assert_eq!(rtdb_sql::parse_in(&sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code, "rtdb.sql/sql-error", "{sql}");
+                assert_eq!(rtdb_sql::parse_in(&sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{sql}");
             }
         }
         for argument in ["DISTINCT 'x'", "'x', 'y'", "'x' AS alias", "*"] {
@@ -102,12 +102,12 @@ fn character_length_units_preserve_syntax_and_later_binding_errors() {
             let sql = format!("SELECT {spelling}('x' USING {unit})");
             assert!(rtdb_sql::parse_in(&sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok(), "{sql}");
             let error = prepare(&sql, &context.catalog, &options).unwrap_err();
-            assert_eq!(error.code, "rtdb.sql/illegal-arg");
+            assert_eq!(error.code.name, "rtdb.sql/illegal-arg");
             assert_eq!(error.message, Some(format!("No matching clause: {unit}")));
         }
         let sql = format!("SELECT {spelling}(CHAR_LENGTH('x' USING Characters) USING octets)");
         let error = prepare(&sql, &context.catalog, &options).unwrap_err();
-        assert_eq!(error.code, "rtdb.sql/illegal-arg");
+        assert_eq!(error.code.name, "rtdb.sql/illegal-arg");
         assert_eq!(error.message.as_deref(), Some("No matching clause: Characters"));
     }
 }
@@ -132,11 +132,11 @@ fn position_preserves_unit_spelling_through_binding() {
         let sql = format!("SELECT POSITION('a' IN 'ba' USING {units})");
         assert!(rtdb_sql::parse_in(&sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok(), "{sql}");
         let error = prepare(&sql, &context.catalog, &options).unwrap_err();
-        assert_eq!(error.code, "rtdb.sql/illegal-arg");
+        assert_eq!(error.code.name, "rtdb.sql/illegal-arg");
         assert_eq!(error.message.as_deref(), Some(format!("No matching clause: {units}").as_str()));
     }
     let sql = "SELECT POSITION('a' IN 'ba' USING \"OCTETS\")";
-    assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code, "rtdb.sql/sql-error");
+    assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error");
     let nested = "SELECT POSITION(CAST(POSITION('a' IN 'ba' USING Characters) AS TEXT) IN '1' USING octets)";
     let error = prepare(nested, &context.catalog, &options).unwrap_err();
     assert_eq!(error.message.as_deref(), Some("No matching clause: Characters"));
@@ -169,7 +169,7 @@ fn substring_and_overlay_units_require_a_complete_standard_operand_list() {
         "SELECT SUBSTRING('abc' FROM 2 USING other)",
         r#"SELECT OVERLAY('abc' PLACING 'x' FROM 2 USING "OCTETS")"#,
     ] {
-        assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code, "rtdb.sql/sql-error", "{sql}");
+        assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{sql}");
     }
     let parsed = rtdb_sql::parse_in(
         "SELECT SUBSTRING(? FROM ? FOR ? USING OCTETS), OVERLAY(? PLACING ? FROM ? FOR ? USING CHARACTERS)",
@@ -202,10 +202,10 @@ fn substring_bare_length_requires_a_separate_operand_after_explicit_from() {
         "SELECT SUBSTR('abc' FROM 2 1)",
         "SELECT OVERLAY('abc' PLACING 'x' FROM 2 1)",
     ] {
-        assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code, "rtdb.sql/sql-error", "{sql}");
+        assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{sql}");
     }
     let parametric = "SELECT HISTOGRAM(0.5, 0.6)(x, y)";
-    assert_eq!(rtdb_sql::parse_in(parametric, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code, "rtdb.sql/sql-error");
+    assert_eq!(rtdb_sql::parse_in(parametric, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error");
     for sql in [
         "SELECT SUBSTRING('abc' FROM 2 FOR 1)",
         "SELECT SUBSTRING('abc' FROM 2)",
@@ -220,7 +220,7 @@ fn substring_bare_length_requires_a_separate_operand_after_explicit_from() {
 fn substring_bare_length_gates_numeric_spelling_before_parsing_the_expression() {
     for length in ["1L", ".1", "1."] {
         let bare = format!("SELECT SUBSTRING('abc' FROM 2 {length})");
-        assert_eq!(rtdb_sql::parse_in(&bare, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code, "rtdb.sql/sql-error", "{bare}");
+        assert_eq!(rtdb_sql::parse_in(&bare, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{bare}");
         let explicit = format!("SELECT SUBSTRING('abc' FROM 2 FOR {length})");
         assert!(rtdb_sql::parse_in(&explicit, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_ok(), "{explicit}");
     }
@@ -259,7 +259,7 @@ fn substring_without_from_requires_a_separate_start_and_excludes_commas() {
         "SELECT SUBSTR('abc' 2)",
         "SELECT OVERLAY('abc' PLACING 'x' 2)",
     ] {
-        assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code, "rtdb.sql/sql-error", "{sql}");
+        assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{sql}");
     }
     for sql in [
         "SELECT SUBSTRING('abc')",
@@ -291,7 +291,7 @@ async fn regexp_replace_uses_rtdb_replacement_template_syntax() {
     assert_eq!(query(r"SELECT REGEXP_REPLACE('xx','x','$1')").await.unwrap(), [vec![text("$1$1")]]);
     assert_eq!(query(r"SELECT REGEXP_REPLACE(NULL,'x','\1')").await.unwrap(), [vec![V::Null]]);
     let error = query(r"SELECT REGEXP_REPLACE('xx','x','\2')").await.unwrap_err();
-    assert_eq!(error.code, "rtdb.regex/invalid-replacement");
+    assert_eq!(error.code.name, "rtdb.regex/invalid-replacement");
 }
 
 #[tokio::test]
@@ -299,14 +299,14 @@ async fn regclass_and_regproc_text_casts_resolve_captured_catalog_and_search_pat
     let oid = rtdb_pg_codec::pg_table_oid(None, &rtdb_value::id::TableRef::new("pg_catalog", "pg_class"));
     assert_eq!(query("SELECT CAST('pg_class' AS REGCLASS),CAST(CAST('pg_catalog.pg_class' AS REGCLASS) AS TEXT) AS test_output_2,STR(CAST('pg_class' AS REGCLASS))").await.unwrap(), [vec![V::RegClass(oid), text("pg_class"), text("pg_class")]]);
     assert_eq!(query("SELECT CAST(CAST(42 AS REGCLASS) AS TEXT),CAST(CAST('pg_catalog.array_in' AS REGPROC) AS TEXT) AS test_output_2,CAST(CAST('array_in' AS REGPROC) AS INTEGER) AS test_output_3").await.unwrap(), [vec![text("42"), text("array_in"), V::I32(rtdb_pg_codec::pg_name_oid("array_in"))]]);
-    assert_eq!(query("SELECT CAST('does_not_exist' AS REGCLASS)").await.unwrap_err().code, "rtdb.sql/unknown-relation");
-    assert_eq!(query("SELECT CAST('does_not_exist' AS REGPROC)").await.unwrap_err().code, "rtdb.sql/unknown-proc");
+    assert_eq!(query("SELECT CAST('does_not_exist' AS REGCLASS)").await.unwrap_err().code.name, "rtdb.sql/unknown-relation");
+    assert_eq!(query("SELECT CAST('does_not_exist' AS REGPROC)").await.unwrap_err().code.name, "rtdb.sql/unknown-proc");
 }
 
 #[tokio::test]
 async fn position_full_predicate_needles_reach_string_type_admission() {
     for source in ["SELECT POSITION(TRUE=TRUE IN 'x')","SELECT POSITION(TRUE IN (TRUE) IN ('x'))","SELECT POSITION(FALSE OR TRUE IN 'x')"] {
-        assert_eq!(query(source).await.unwrap_err().code,"rtdb.lang/function-type-mismatch","{source}");
+        assert_eq!(query(source).await.unwrap_err().code.name,"rtdb.lang/function-type-mismatch","{source}");
     }
     assert_eq!(query("SELECT POSITION(CASE WHEN TRUE IN (TRUE) THEN 'b' ELSE 'a' END IN ('abc')),POSITION('b' IN CASE WHEN TRUE THEN 'abc' ELSE 'x' END USING OCTETS) AS test_output_2").await.unwrap(),[vec![V::I32(2),V::I32(2)]]);
 }
@@ -320,7 +320,7 @@ fn position_retry_exhaustion_is_a_public_sql_error() {
                 else { format!("POSITION({source} IN 'x' IN ('x'))") };
         }
         let error = rtdb_sql::parse_in(&format!("SELECT {source}"), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err();
-        assert_eq!(error.code,"rtdb.sql/sql-error");
+        assert_eq!(error.code.name,"rtdb.sql/sql-error");
         assert!(error.message.as_deref().is_some_and(|message| message.contains("POSITION cumulative parsing work limit exceeded")),"{error:?}");
     }
 }
@@ -335,7 +335,7 @@ async fn contiguous_x_paren_quote_is_a_binary_literal_a_spaced_one_is_a_call_and
     }
     for quoted in ["SELECT X'00f0' AS v", "SELECT x'5C' AS w", "SELECT X'0' AS v", "SELECT X'' AS e"] {
         let error = query(quoted).await.unwrap_err();
-        assert_eq!(error.code, "rtdb.sql/sql-error", "{quoted}");
+        assert_eq!(error.code.name, "rtdb.sql/sql-error", "{quoted}");
         assert!(error.message.unwrap().starts_with("Errors parsing SQL statement:\n  - "), "{quoted}");
     }
 }

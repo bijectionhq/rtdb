@@ -1625,7 +1625,7 @@ mod tests {
         assert_eq!(seek.nominee(&table, &Value::Binary(b"c".to_vec()), Iid::MIN).unwrap(), Some((binary(b"c").handle_bytes(), Iid::MIN)));
         assert_eq!(seek.nominee(&table, &Value::Binary(b"d".to_vec()), Iid::MIN).unwrap(), None);
         assert_eq!(seek.nominee(&table, &Value::Utf8("c".into()), Iid::MIN).unwrap(), None, "a string is not a binary id");
-        assert_eq!(seek.nominee(&table, &Value::I64(3), Iid::MIN).unwrap_err().code, crate::errors::UNORDERED_ID.name);
+        assert_eq!(seek.nominee(&table, &Value::I64(3), Iid::MIN).unwrap_err().code, crate::errors::UNORDERED_ID);
 
         let everything = TypedRange::new(Vec::new(), None).unwrap();
         let whole = KeySeek { range: &everything, ..seek };
@@ -1715,7 +1715,7 @@ mod tests {
         set.points.insert((table.clone(), Iid([2; 16])), Vec::new());
         let mut fresh = read_at(6);
         fresh.points.insert((table.clone(), Iid([2; 16])), vec![put(2, 6, (0, i64::MAX), StructFields::new())]);
-        assert_eq!(read_at(4).rebase(read_at(6).cut(), read_at(5)).unwrap_err().code, crate::errors::READ_SET_CUT.name);
+        assert_eq!(read_at(4).rebase(read_at(6).cut(), read_at(5)).unwrap_err().code, crate::errors::READ_SET_CUT);
 
         let rebased = set.rebase(fresh.cut(), fresh).unwrap();
         assert_eq!(rebased.cut(), read_at(6).cut());

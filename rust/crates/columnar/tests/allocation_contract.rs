@@ -140,7 +140,7 @@ fn selected_list_bound_uses_its_offsets_and_rejects_unknown_extensions() {
     let slice = array.slice(1, 1);
     assert_eq!(estimate_read_value_bytes(&field, slice.as_ref(), 0).unwrap(), estimate_read_value_bytes(&field, array.as_ref(), 1).unwrap());
     let field = field.with_metadata(std::collections::HashMap::from([(rtdb_columnar::EXTENSION_NAME_KEY.into(), "unknown/extension".into())]));
-    assert_eq!(estimate_read_value_bytes(&field, array.as_ref(), 0).unwrap_err().code, "rtdb/unknown-arrow-extension");
+    assert_eq!(estimate_read_value_bytes(&field, array.as_ref(), 0).unwrap_err().code.name, "rtdb/unknown-arrow-extension");
 }
 
 #[test]
@@ -236,7 +236,7 @@ fn interleave_distinct_rows_preserves_zero_column_row_counts() {
     }
     for positions in [[(0, 0), (0, 0)], [(0, 0), (1, 3)]] {
         let error = FundedBatch::interleave_distinct_rows(&sources, &positions, &budget).unwrap_err();
-        assert_eq!(error.code, "rtdb/interleave");
+        assert_eq!(error.code.name, "rtdb/interleave");
     }
     assert_eq!(budget.used_bytes(), retained);
 }
@@ -294,7 +294,7 @@ fn indexed_run_end_selection_reserves_only_reached_runs() {
     let selected = source.select(&Selection::Indices(vec![5, 2, 0, 2, 6, 0]), &budget).unwrap();
     let used = budget.used_bytes();
     let error = source.select(&Selection::Indices(vec![3]), &budget).err().unwrap();
-    assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+    assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
     assert_eq!(budget.used_bytes(), used);
     drop(source);
 
@@ -320,7 +320,7 @@ fn indexed_run_end_selection_rejects_output_wider_than_run_ends() {
     let used = budget.used_bytes();
 
     let error = source.select(&Selection::Indices(vec![0; i16::MAX as usize + 1]), &budget).err().unwrap();
-    assert_eq!(error.code, "rtdb/run-end-selection-width");
+    assert_eq!(error.code.name, "rtdb/run-end-selection-width");
     assert_eq!(error.kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)));
     assert_eq!(budget.used_bytes(), used);
 }

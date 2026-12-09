@@ -107,7 +107,7 @@ mod tests {
         assert!(reader.follows());
         assert_eq!(
             reader.adapter_scope(1, Some("another-pool")).await.unwrap_err().code,
-            rtdb_writer::errors::WORKLOAD_GRANT.name,
+            rtdb_writer::errors::WORKLOAD_GRANT,
         );
 
         let _writer = cell.writer(id, 1).await;
@@ -116,7 +116,7 @@ mod tests {
         reader.adapter_scope(epoch, None).await.unwrap();
         assert_eq!(
             reader.adapter_scope(epoch + 1, Some(pool.as_str())).await.unwrap_err().code,
-            rtdb_writer::errors::WRITER_EPOCH_STALE.name,
+            rtdb_writer::errors::WRITER_EPOCH_STALE,
         );
     }
 }

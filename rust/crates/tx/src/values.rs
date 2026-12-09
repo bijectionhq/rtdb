@@ -133,7 +133,7 @@ fn nested_ingest_reserves_child_positions_before_gathering() {
     let batch = FundedBatch::admit_raw(batch, &source).unwrap();
     let constrained = MemoryBudget::new(1 << 20);
     let error = ArrowDocuments::from_ingest_batch(&batch, &constrained).unwrap_err();
-    assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+    assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
     assert_eq!(constrained.used_bytes(), 0);
 }
 
@@ -595,7 +595,7 @@ mod tests {
         for limit in (1 << 10..=64 << 10).step_by(1 << 10) {
             match SqlArguments::from_packed_rows(rows(), &MemoryBudget::new(limit)) {
                 Ok(arguments) => assert!(arguments.built_from_rows(), "a {limit}-byte budget kept the rows"),
-                Err(error) => { assert_eq!(error.code, "rtdb/memory-budget-exceeded"); refused = true; }
+                Err(error) => { assert_eq!(error.code.name, "rtdb/memory-budget-exceeded"); refused = true; }
             }
         }
         assert!(refused, "the smallest budgets refuse the arguments");

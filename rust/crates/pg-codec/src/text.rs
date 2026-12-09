@@ -130,7 +130,7 @@ fn bytea_text_decode_accepts_postgres_forms_and_rejects_invalid_digits() {
         assert_eq!(rtdb_columnar::read_value(&field, array.as_ref(), 0).unwrap(), expected);
     }
     for text in [r"a\", r"\37", r"\400", r"\078", r"\q", r"\x+F", r"\x0 F", r"\x0"] {
-        assert_eq!(read_text(17, text).unwrap_err().code, "rtdb.pg-codec/invalid-column-value", "{text:?}");
+        assert_eq!(read_text(17, text).unwrap_err().code.name, "rtdb.pg-codec/invalid-column-value", "{text:?}");
     }
 }
 

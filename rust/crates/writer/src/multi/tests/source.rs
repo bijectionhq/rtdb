@@ -62,7 +62,7 @@ async fn row_bearing_batch_is_refused_while_frontier_is_unfixed() {
         quarantine: Vec::new(),
         end: at(0, 0),
     };
-    assert_eq!(writer.source_ingest().ingest(batch).await.unwrap_err().code, "rtdb/source-frontier");
+    assert_eq!(writer.source_ingest().ingest(batch).await.unwrap_err().code.name, "rtdb/source-frontier");
     assert_eq!(visible_docs(&writer).await, 0);
 }
 
@@ -151,7 +151,7 @@ async fn a_source_retry_is_checked_before_the_replaced_binding() {
         ..batch
     };
     let error = writer.source_ingest().ingest(different).await.unwrap_err();
-    assert_eq!(error.code, "rtdb/idempotency-key");
+    assert_eq!(error.code.name, "rtdb/idempotency-key");
     assert_eq!(writer.head().cut(), head);
 }
 
@@ -173,7 +173,7 @@ async fn halt_rejects_stale_bound_at_and_stops_running_binding() {
         EvidenceDetail::sqlstate("42501").unwrap(),
     ));
     assert_eq!(
-        writer.source_ingest().halt_source(bound_at + 1, reason.clone()).await.unwrap_err().code,
+        writer.source_ingest().halt_source(bound_at + 1, reason.clone()).await.unwrap_err().code.name,
         "rtdb/source-rebound"
     );
     assert!(SourceStart::running(&writer.head().meta).is_some());
@@ -194,7 +194,7 @@ async fn a_batch_is_refused_without_a_running_source_or_under_a_replaced_binding
         quarantine: Vec::new(),
         end: at(0, 0),
     };
-    assert_eq!(unbound.source_ingest().ingest(batch).await.unwrap_err().code, "rtdb/source-not-running");
+    assert_eq!(unbound.source_ingest().ingest(batch).await.unwrap_err().code.name, "rtdb/source-not-running");
 
     let (_cell, mut writer, bound_at) = bound().await;
     let stale = IngestBatch {
@@ -204,7 +204,7 @@ async fn a_batch_is_refused_without_a_running_source_or_under_a_replaced_binding
         quarantine: Vec::new(),
         end: at(0, 0),
     };
-    assert_eq!(writer.source_ingest().ingest(stale).await.unwrap_err().code, "rtdb/source-rebound");
+    assert_eq!(writer.source_ingest().ingest(stale).await.unwrap_err().code.name, "rtdb/source-rebound");
     assert_eq!(visible_docs(&writer).await, 0);
 }
 
@@ -219,7 +219,7 @@ async fn a_source_bound_for_another_database_is_refused() {
         Err(error) => error,
         Ok(receipt) => panic!("bound a foreign source: {receipt:?}"),
     };
-    assert_eq!(refused.code, "rtdb/source-not-owner");
+    assert_eq!(refused.code.name, "rtdb/source-not-owner");
     assert!(SourceStart::running(&writer.head().meta).is_none());
 }
 
@@ -505,7 +505,7 @@ async fn a_restarted_snapshot_reads_under_a_new_binding_and_a_batch_of_the_lost_
         quarantine: Vec::new(),
         end: pg_cursor(Mark::snapshot(20, 1)),
     };
-    assert_eq!(writer.source_ingest().ingest(stale).await.unwrap_err().code, "rtdb/source-rebound");
+    assert_eq!(writer.source_ingest().ingest(stale).await.unwrap_err().code.name, "rtdb/source-rebound");
 
     let fresh = pg_rows(pg_snapshot_pos(30, 0), &[1, 2], "fresh");
     writer
@@ -536,5 +536,5 @@ async fn an_unbound_source_takes_no_batch_and_a_retried_unbind_answers_from_its_
         quarantine: Vec::new(),
         end: at(0, 0),
     };
-    assert_eq!(writer.source_ingest().ingest(batch).await.unwrap_err().code, "rtdb/source-not-running");
+    assert_eq!(writer.source_ingest().ingest(batch).await.unwrap_err().code.name, "rtdb/source-not-running");
 }

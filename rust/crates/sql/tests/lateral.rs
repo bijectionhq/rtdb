@@ -178,7 +178,7 @@ fn recursive_ctes_retain_the_reference_unsupported_anomaly() {
     for sql in ["WITH RECURSIVE c AS (SELECT 1 AS x) SELECT * FROM c", "WITH RECURSIVE c AS (SELECT 1 AS x UNION ALL SELECT x + 1 FROM c WHERE x < 3) SELECT * FROM c"] {
         let error = prepare(sql, &context.catalog, &PrepareOptions::default()).unwrap_err();
         assert_eq!(error.category(), AnomalyCategory::Unsupported);
-        assert_eq!(error.code, "rtdb.sql/recursive-ctes");
+        assert_eq!(error.code.name, "rtdb.sql/recursive-ctes");
         assert_eq!(error.message.as_deref(), Some("Recursive CTEs are not supported yet"));
     }
 }
@@ -311,7 +311,7 @@ async fn unnest_completes_its_reference_materialization_boundary_before_limit() 
     assert_eq!(context.memory.used_bytes(), baseline);
     let query_plan = prepare_query(captured);
     let mut cursor = query_plan.execute(Arc::clone(&context), vec![]).await.unwrap();
-    assert_eq!(cursor.next_batch().await.unwrap_err().code, "rtdb.lang/division-by-zero");
+    assert_eq!(cursor.next_batch().await.unwrap_err().code.name, "rtdb.lang/division-by-zero");
     drop(cursor);
     drop(query_plan);
     assert_eq!(context.memory.used_bytes(), baseline);
@@ -358,7 +358,7 @@ async fn lateral_unnest_staging_is_hidden_from_sql_lookup() {
     ]);
     let context = context();
     let err = prepare(&format!("SELECT _unnest_0 {from}"), &context.catalog, &PrepareOptions::default()).unwrap_err();
-    assert_eq!(err.code, "rtdb.plan/column-not-found");
+    assert_eq!(err.code.name, "rtdb.plan/column-not-found");
 }
 
 #[tokio::test]
@@ -376,7 +376,7 @@ async fn unnest_filters_base_columns_before_staging_and_generated_columns_after(
             assert_eq!(read_value(page.as_record_batch().schema().field(0), page.as_record_batch().column(0).as_ref(), 0).unwrap(), Value::I64(1));
             assert!(cursor.next_batch().await.unwrap().is_none());
         } else {
-            assert_eq!(cursor.next_batch().await.unwrap_err().code, "rtdb.lang/division-by-zero", "{predicate}");
+            assert_eq!(cursor.next_batch().await.unwrap_err().code.name, "rtdb.lang/division-by-zero", "{predicate}");
         }
         drop(cursor);
         drop(query_plan);
@@ -466,7 +466,7 @@ async fn from_first_projection_exposes_only_its_outputs_to_later_tails() {
     );
     for later in ["WHERE o.k = 2", "SELECT o.k AS v", "WHERE TRUE ORDER BY o.k"] {
         let error = query(&format!("{prefix} SELECT v {later}) AS d SELECT d.v"), vec![]).await.unwrap_err();
-        assert_eq!(error.code, "rtdb.plan/column-not-found", "{later}");
+        assert_eq!(error.code.name, "rtdb.plan/column-not-found", "{later}");
     }
     assert_eq!(
         query(&format!("{prefix} SELECT v WHERE (SELECT v) = 1) AS d SELECT d.v"), vec![]).await.unwrap(),

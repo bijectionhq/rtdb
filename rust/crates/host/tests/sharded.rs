@@ -141,7 +141,7 @@ async fn a_full_query_at_two_shards_through_the_session() {
             let assigned = follower.follower().unwrap();
             match assigned.query(ReadSelector::at_least(fresh), node.now(), false, &cancellation).await {
                 Ok((view, _)) => break (follower, assigned, view),
-                Err(error) if error.code == "rtdb.shard/incomplete" && tokio::time::Instant::now() < deadline => {
+                Err(error) if error.code.name == "rtdb.shard/incomplete" && tokio::time::Instant::now() < deadline => {
                     drop((assigned, follower));
                     tokio::time::sleep(Duration::from_millis(50)).await;
                 }
@@ -314,8 +314,8 @@ fn sql(text: &str) -> TxOp { TxOp::Sql { sql: text.into(), args: None } }
 /// The code a write that does not commit is answered with.
 fn refusal(written: Result<rtdb_tx::transaction_result::TransactionResult>) -> String {
     match written {
-        Err(error) => error.code,
-        Ok(result) => result.error().expect("the write does not commit").code.clone(),
+        Err(error) => error.code.name.to_owned(),
+        Ok(result) => result.error().expect("the write does not commit").code.name.to_owned(),
     }
 }
 

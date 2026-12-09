@@ -26,10 +26,11 @@ mod tests {
         assert_eq!(rendered.code(), Code::Aborted);
         assert!(rendered.metadata().get_bin("xtdb-anomaly-bin").is_none());
         let decoded = crate::error::decode_status_anomaly(&rendered).unwrap();
-        assert_eq!((decoded.kind, decoded.code, decoded.message), (conflict.kind, conflict.code, conflict.message));
+        assert_eq!((decoded.code, decoded.message), (conflict.kind.code(), conflict.message));
+        assert_eq!(decoded.kind, conflict.kind);
         let forbidden = status(Anomaly::from_code(rtdb_value::error::Code::new("rtdb.native-api/auth", rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied)), "denied"));
         assert_eq!(forbidden.code(), Code::PermissionDenied);
-        assert_eq!(crate::error::decode_status_anomaly(&forbidden).unwrap().code, "rtdb.native-api/auth");
+        assert_eq!(crate::error::decode_status_anomaly(&forbidden).unwrap().kind, rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied));
     }
 
     #[test]

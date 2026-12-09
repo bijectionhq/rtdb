@@ -183,7 +183,7 @@ async fn terminal_retention_cannot_exceed_the_policy_cap() {
         .admit(&caller, &key2, 11, LifecycleRequest::SealTerminal { name, pool: Pool::new("p"), db, evidence })
         .await
         .unwrap_err();
-    assert_eq!(err.code, "rtdb.multi/terminal-retention");
+    assert_eq!(err.code.name, "rtdb.multi/terminal-retention");
     let ev_key = ControlFamily::TerminalSealEvidence.key("c", &[&db.to_string()]).unwrap();
     assert!(records.terminal_evidence().read(&ev_key).await.unwrap().is_none());
 }
@@ -243,7 +243,7 @@ async fn a_plain_drop_refuses_a_terminal_seal_without_creating_evidence() {
         .admit(&caller, &key3, 12, LifecycleRequest::SealTerminal { name, pool: Pool::new("p"), db, evidence })
         .await
         .unwrap_err();
-    assert_eq!(err.code, "rtdb.multi/standing-state");
+    assert_eq!(err.code.name, "rtdb.multi/standing-state");
     let ev_key = ControlFamily::TerminalSealEvidence.key("c", &[&db.to_string()]).unwrap();
     assert!(records.terminal_evidence().read(&ev_key).await.unwrap().is_none());
 }

@@ -69,7 +69,7 @@ async fn tsbs_period_constructor_preserves_zoned_ticks_infinite_bounds_and_error
     let inverted = "SELECT PERIOD(lo, hi) FROM (VALUES
                        (TIMESTAMP '1970-01-01T00:00:00.000030Z', TIMESTAMP '1970-01-01T00:00:00.000010Z')
                      ) t(lo, hi)";
-    assert_eq!(query(inverted).await.unwrap_err().code, "rtdb.sql/invalid-period");
+    assert_eq!(query(inverted).await.unwrap_err().code.name, "rtdb.sql/invalid-period");
 }
 
 #[tokio::test]
@@ -247,7 +247,7 @@ async fn decimal_min_max_keep_the_declared_type_across_multiple_pages() {
 
 #[tokio::test]
 async fn smallint_sum_dispatch_precedes_filter_and_keeps_empty_or_null_vector_input_null() {
-    assert_eq!(query("SELECT SUM(1::SMALLINT) FILTER (WHERE FALSE) FROM (VALUES (1)) v(n)").await.unwrap_err().code,
+    assert_eq!(query("SELECT SUM(1::SMALLINT) FILTER (WHERE FALSE) FROM (VALUES (1)) v(n)").await.unwrap_err().code.name,
         "rtdb.query/small-integer-sum");
     assert_eq!(query("SELECT SUM(1::SMALLINT) FILTER (WHERE FALSE) FROM (VALUES (1)) v(n) WHERE FALSE").await.unwrap().1,
         [vec![V::Null]]);
@@ -273,7 +273,7 @@ async fn period_projections_are_hidden_until_exported_by_select_or_declared_in_b
 async fn correlated_and_outer_join_periods_preserve_scope_and_null_extension() {
     assert_eq!(query("SELECT (SELECT f._valid_time) AS p FROM foo f").await.unwrap().1, [vec![period(10, 30)]]);
     assert_eq!(query("SELECT f._valid_time AS f,b._valid_time AS b FROM foo f LEFT JOIN bar b ON FALSE").await.unwrap().1, [vec![period(10, 30), V::Null]]);
-    assert!(query("SELECT _valid_time FROM foo CROSS JOIN bar").await.unwrap_err().code.contains("ambiguous"));
+    assert!(query("SELECT _valid_time FROM foo CROSS JOIN bar").await.unwrap_err().code.name.contains("ambiguous"));
     assert_eq!(query("SELECT foo._valid_time * bar._valid_time AS intersection FROM foo JOIN bar ON foo._valid_time OVERLAPS bar._valid_time").await.unwrap().1, [vec![period(20, 30)]]);
     assert_eq!(query("SELECT v FROM foo ORDER BY LOWER(_valid_time)").await.unwrap().1, [vec![V::Utf8("new".into())]]);
     assert_eq!(query("SELECT COUNT(*) AS n FROM foo GROUP BY _valid_time").await.unwrap().1, [vec![V::I64(1)]]);

@@ -255,7 +255,7 @@ fn declared_layout_rejects_required_missing_fields_and_decimal_relabeling() {
     let memory = MemoryBudget::new(1 << 22);
     let source = RecordBatch::new_empty(Arc::new(Schema::empty()));
     let target = Schema::new(vec![Field::new("v", DataType::Int64, false)]);
-    assert_eq!(conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).err().unwrap().code, "rtdb.columnar/page-missing-non-nullable");
+    assert_eq!(conform_batch(FundedBatch::admit_raw(source, &memory).unwrap(), &target, &memory).err().unwrap().code.name, "rtdb.columnar/page-missing-non-nullable");
     let mut coefficient = vec![0; 32]; coefficient[31] = 1;
     let value = Value::Decimal(DecimalValue::new(coefficient, 256, i32::MAX, 256).unwrap());
     let source_type = value.logical_type();
@@ -534,7 +534,7 @@ fn declared_schema_metadata_is_reserved_before_exact_or_adapted_clones() {
         let source = RecordBatch::new_empty(Arc::new(if exact { target.clone() } else { Schema::empty() }));
         let source = FundedBatch::admit_raw(source, &memory).unwrap();
         let error = conform_batch(source, &target, &memory).err().unwrap();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
         assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Busy);
         assert_eq!(memory.used_bytes(), 0);
     }
@@ -642,7 +642,7 @@ fn arrow_surface_conformance_returns_the_failed_scratch_reservation() {
     let source = RecordBatch::try_new(Arc::new(Schema::new(vec![input])), vec![Arc::new(array)]).unwrap();
     let source = FundedBatch::admit_raw(source, &MemoryBudget::new(1 << 20)).unwrap();
     let error = conform_batch(source, &Schema::new(vec![output]), &memory).err().unwrap();
-    assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+    assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
     assert_eq!(error.message.as_deref(), Some(format!("Cannot reserve {scratch} bytes from budget {limit} with {} retained", memory.peak_bytes()).as_str()));
     assert_eq!(memory.used_bytes(), 0);
 }

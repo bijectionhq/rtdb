@@ -46,7 +46,7 @@ fn material_that_is_not_pem_is_refused_and_releases_its_reservation() {
     for (certificate, key) in [(&java_keystore[..], key.as_bytes()), (certificate.as_bytes(), &java_keystore[..])] {
         let settings = identity(directory.path(), certificate, key, 0o600);
         let memory = MemoryBudget::new(16 * 1024 * 1024);
-        assert_eq!(tls::load(&settings, &memory).unwrap_err().code, "rtdb.tls/invalid-pem");
+        assert_eq!(tls::load(&settings, &memory).unwrap_err().code.name, "rtdb.tls/invalid-pem");
         assert_eq!(memory.used_bytes(), 0);
     }
 }
@@ -58,7 +58,7 @@ fn a_key_that_does_not_match_its_certificate_is_refused() {
     let (_, other_key) = generated();
     let settings = identity(directory.path(), certificate.as_bytes(), other_key.as_bytes(), 0o600);
     let memory = MemoryBudget::new(16 * 1024 * 1024);
-    assert_eq!(tls::load(&settings, &memory).unwrap_err().code, "rtdb.server/invalid-tls-identity");
+    assert_eq!(tls::load(&settings, &memory).unwrap_err().code.name, "rtdb.server/invalid-tls-identity");
     assert_eq!(memory.used_bytes(), 0);
 }
 
@@ -69,7 +69,7 @@ fn a_private_key_group_or_others_can_read_is_refused() {
     let (certificate, key) = generated();
     let settings = identity(directory.path(), certificate.as_bytes(), key.as_bytes(), 0o640);
     let memory = MemoryBudget::new(16 * 1024 * 1024);
-    assert_eq!(tls::load(&settings, &memory).unwrap_err().code, "rtdb.server/private-input");
+    assert_eq!(tls::load(&settings, &memory).unwrap_err().code.name, "rtdb.server/private-input");
     assert_eq!(memory.used_bytes(), 0);
 }
 
@@ -83,6 +83,6 @@ fn allocation_failure_and_missing_material_release_their_reservations() {
     assert_eq!(memory.used_bytes(), 0);
     let missing = PemIdentitySettings { certificate: directory.path().join("absent.pem"), private_key: settings.private_key };
     let memory = MemoryBudget::new(16 * 1024 * 1024);
-    assert_eq!(tls::load(&missing, &memory).unwrap_err().code, "rtdb.server/invalid-tls-identity");
+    assert_eq!(tls::load(&missing, &memory).unwrap_err().code.name, "rtdb.server/invalid-tls-identity");
     assert_eq!(memory.used_bytes(), 0);
 }

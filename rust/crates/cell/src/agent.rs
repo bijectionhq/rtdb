@@ -83,7 +83,7 @@ impl DisplacedDrain for NodeDisplacedDrain {
             cursor = Some(last);
             for (db_id, _) in page {
                 if let Err(error) = residency.park(db_id).await {
-                    tracing::warn!(%db_id, code = %error.code, "Displaced park failed; successor seals will fence");
+                    tracing::warn!(%db_id, code = %error.code.name, "Displaced park failed; successor seals will fence");
                 }
             }
         }
@@ -180,7 +180,7 @@ impl NodePresence {
     pub(super) async fn begin_drain(&self, utilization: f64) {
         self.draining.store(true, Ordering::Release);
         if let Err(error) = self.publish(utilization).await {
-            tracing::warn!(code = %error.code, "Could not mark the member draining; moving anyway");
+            tracing::warn!(code = %error.code.name, "Could not mark the member draining; moving anyway");
         }
     }
 
@@ -190,7 +190,7 @@ impl NodePresence {
             if let Ok(key) = records.member_key(&self.pool, &self.node)
                 && let Err(error) = records.members().delete_tagged(&key, &tag).await
             {
-                tracing::warn!(code = %error.code, "Could not delete the member record; it expires on its own");
+                tracing::warn!(code = %error.code.name, "Could not delete the member record; it expires on its own");
             }
         }
     }
@@ -249,7 +249,7 @@ impl NodePresence {
                     exit.cancel();
                     return;
                 }
-                Err(error) => tracing::warn!(code = %error.code, "Could not bind the pool to its storage domain"),
+                Err(error) => tracing::warn!(code = %error.code.name, "Could not bind the pool to its storage domain"),
             }
             tokio::select! {
                 _ = cancellation.cancelled() => return,

@@ -49,7 +49,7 @@ fn xtql_mod_discards_payloads_at_either_null_argument_and_preserves_selection_de
         }
         assert_eq!(effects.monotonic().now(), start);
         for source in ["(mod (if (= (/ 1 0) 0) 1 2) nil)", "(mod (if true (/ 1 0) nil) nil)"] {
-            assert_eq!(project(source, Some(&effects)).await.unwrap_err().code, "rtdb.lang/division-by-zero", "{source}");
+            assert_eq!(project(source, Some(&effects)).await.unwrap_err().code.name, "rtdb.lang/division-by-zero", "{source}");
         }
     });
 }

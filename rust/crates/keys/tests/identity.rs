@@ -17,7 +17,7 @@ fn binary_owned_handles_preserve_full_unsigned_byte_order_and_type() {
         assert_eq!(EntityId::from_handle_bytes(&handle).unwrap(), *id);
                 {
             assert_eq!(id.as_value().owned_entity_id().unwrap(), *id);
-            assert_eq!(id.as_value().entity_id().unwrap_err().code, "rtdb.value/invalid-id");
+            assert_eq!(id.as_value().entity_id().unwrap_err().code.name, "rtdb.value/invalid-id");
         }
     }
     let text = EntityId::String("00ff".into());

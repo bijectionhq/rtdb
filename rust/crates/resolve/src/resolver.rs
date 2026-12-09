@@ -252,11 +252,11 @@ mod tests {
 
         let malformed = "DELETE FROM docs WHERE @";
         let lexical_error = rtdb_sql::parse_in(malformed, &memory).unwrap_err().with_context("sql", malformed.into());
-        assert_eq!(lexical_error.code, "rtdb.sql/sql-error");
+        assert_eq!(lexical_error.code.name, "rtdb.sql/sql-error");
         {
             let held = memory.reserve(memory.limit_bytes() - baseline).unwrap();
             let error = tx.sql().execute_sql(malformed, None).await.unwrap_err();
-            assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+            assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
             assert_eq!(error.context["sql"], malformed);
             assert_eq!(memory.used_bytes(), baseline + held.bytes());
         }
@@ -279,7 +279,7 @@ mod tests {
 
         let short = memory.reserve(memory.limit_bytes() - baseline - plan_bytes + 1).unwrap();
         let error = tx.sql().execute_sql(&source, None).await.unwrap_err();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
         assert_eq!(error.context["sql"], source.as_str());
         assert_eq!(memory.used_bytes(), baseline + short.bytes());
         drop(short);
@@ -287,7 +287,7 @@ mod tests {
         tx.sql().execute_sql(&source, None).await.unwrap();
         assert_eq!(memory.used_bytes(), baseline);
         let missing = tx.sql().execute_sql("INSERT INTO docs (_id) VALUES (?)", None).await.unwrap_err();
-        assert_eq!(missing.code, "rtdb.resolve/missing-sql-args");
+        assert_eq!(missing.code.name, "rtdb.resolve/missing-sql-args");
         assert_eq!(memory.used_bytes(), baseline);
         drop(tx);
         assert_eq!(memory.used_bytes(), 0);
@@ -297,7 +297,7 @@ mod tests {
     fn reserved_tables_in_resolution_retain_the_table_reference() {
         let table = TableRef::new("information_schema", "columns");
         let error = check_table(&table).unwrap_err();
-        assert_eq!(error.code, "rtdb.tx/forbidden-table");
+        assert_eq!(error.code.name, "rtdb.tx/forbidden-table");
         assert_eq!(error.message.as_deref(), Some("Cannot write to table: information_schema/columns"));
         assert_eq!(error.context["table"], table_ref_context(&table));
         assert!(check_table(&TableRef::new("public", "columns")).is_ok());
@@ -313,7 +313,7 @@ mod tests {
     #[test]
     fn invalid_valid_time_errors_roundtrip_with_instant_bounds() {
         let error = interval(Timestamp(0), Timestamp(-1)).unwrap_err();
-        assert_eq!(error.code, "rtdb.query-operators/invalid-valid-times");
+        assert_eq!(error.code.name, "rtdb.query-operators/invalid-valid-times");
         let encoded = serde_json::to_vec(&error).unwrap();
         let durable: Anomaly = serde_json::from_slice(&encoded).unwrap();
         for (field, text) in [("valid-from", "1970-01-01T00:00:00Z"), ("valid-to", "1969-12-31T23:59:59.999999Z")] {
@@ -393,22 +393,22 @@ mod tests {
         });
         let hold = memory.reserve(memory.limit_bytes() - memory.used_bytes() - 1024)?;
         let error = tx.writes.append_arrow_deletes(&table, bad_page.clone()).unwrap_err();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
         drop(hold);
         let error = tx.writes.append_arrow_deletes(&table, bad_page).unwrap_err();
         assert!(error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidEntityId)));
-        assert_eq!(error.code, "rtdb.value/invalid-id");
+        assert_eq!(error.code.name, "rtdb.value/invalid-id");
 
         let owned = TableRef::new("rtdb_owned_v1", "items");
         let error = tx.writes.append_arrow_deletes(&owned, std::iter::once(Ok(EntityIdRef::Uuid([65; 16])))).unwrap_err();
-        assert_eq!(error.code, "rtdb.tx/forbidden-table");
+        assert_eq!(error.code.name, "rtdb.tx/forbidden-table");
 
         let cancelling_page = (65u8..68).map(|id| {
             if id == 66 { context.cancellation.cancel(); }
             Ok(EntityIdRef::Uuid([id; 16]))
         });
         let error = tx.writes.append_arrow_deletes(&table, cancelling_page).unwrap_err();
-        assert_eq!(error.code, "rtdb.resolve/transaction-cancelled");
+        assert_eq!(error.code.name, "rtdb.resolve/transaction-cancelled");
 
         let writes = tx.writes.buffer.stage()?;
         let events = writes.tables()[&table].batch().unwrap();

@@ -161,7 +161,7 @@ async fn a_fresh_read_at_a_basis_above_the_head_answers_there_once_the_shard_is_
     assert_eq!(b.reader().fresh(Some(Version(ten))).await.unwrap(), Version(ten));
     // A version no grant has reached yet may still be granted to B: the read gives up after its patience.
     let error = b.reader().with_patience(PENDING).fresh(Some(Version(ten + 100))).await.unwrap_err();
-    assert_eq!(error.code, crate::errors::INCOMPLETE.name);
+    assert_eq!(error.code, crate::errors::INCOMPLETE);
 }
 
 #[tokio::test]
@@ -283,10 +283,10 @@ async fn a_pinned_cut_not_complete_in_time_is_refused_busy_incomplete_and_holds_
     let ten = Version(version(&a.transact(&[delete(b"ten", ONE)]).await[0]));
     let reads = reads_of(&database, [a.reader().with_patience(PENDING), b.reader().with_patience(PENDING)]);
     let error = reads.pin_cut(&BTreeSet::from([ShardId(1), ShardId(2)]), Version(ten.0 + 100)).await.err().unwrap();
-    assert_eq!(error.code, crate::errors::INCOMPLETE.name);
+    assert_eq!(error.code, crate::errors::INCOMPLETE);
     assert!(!a.reader().pinned() && !b.reader().pinned(), "a refused cut releases its pins");
     let unrun = reads.pin_cut(&BTreeSet::from([ShardId(3)]), ten).await.err().unwrap();
-    assert_eq!(unrun.code, crate::errors::INCOMPLETE.name, "a shard no writer runs for here is Busy too");
+    assert_eq!(unrun.code, crate::errors::INCOMPLETE, "a shard no writer runs for here is Busy too");
 }
 
 #[tokio::test]

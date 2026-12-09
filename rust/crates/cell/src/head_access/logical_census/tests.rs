@@ -329,7 +329,7 @@ async fn logical_census_never_answers_a_retired_version_and_reports_absence_or_a
     suspensions.put_suspension(&fixture.access.cell, Db(database), Some(&current.tag), &resuming).await.unwrap();
 
     let retired = fixture.access.logical_census("pool", database, before.version.0, Some(&fixture.inventory)).await.unwrap_err();
-    assert_eq!(retired.code, rtdb_value::error::GONE);
+    assert_eq!(retired.code.name, rtdb_value::error::GONE);
 
     let mut writer = fixture.cell.writer(database, 1).await;
     let after_resume = fixture.log.head().await.unwrap();
@@ -381,7 +381,7 @@ async fn logical_census_refuses_an_ended_head_even_while_a_suspension_record_rem
     })).await.unwrap();
 
     let ended = fixture.access.logical_census("pool", database, before.version.0, Some(&fixture.inventory)).await.unwrap_err();
-    assert_eq!(ended.code, rtdb_value::error::GONE);
+    assert_eq!(ended.code.name, rtdb_value::error::GONE);
     assert_eq!(ended.context.get("cause").and_then(|cause| cause.as_str()), Some("ended"));
 }
 
@@ -548,18 +548,18 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     records.bind_name(&Cell::new("cell"), &from, "orders", db, crate::records::RouteClaim::Claim).await.unwrap();
     assert!(matches!(source.move_out(db, to.clone()).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
     let in_flight = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap_err();
-    assert_eq!(in_flight.code, crate::errors::MOVE_IN_FLIGHT.name, "the route does not name the destination yet");
+    assert_eq!(in_flight.code, crate::errors::MOVE_IN_FLIGHT, "the route does not name the destination yet");
 
     assert!(matches!(destination.adopt(db, &DatabaseName::parse("orders").unwrap(), from.clone()).await.unwrap(), LifecycleOutcome::Moved { .. }));
     let route = records.move_route(&Cell::new("cell"), "orders", &from, &to, db).await.unwrap();
     let moved = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap_err();
-    assert_eq!(moved.code, rtdb_value::error::MOVED);
+    assert_eq!(moved.code.name, rtdb_value::error::MOVED);
     assert_eq!(moved.moved_to(), Some((to.as_str(), route.generation.0)), "the stale pool names the route's pool and generation");
     let adopted = to_db.head().await.unwrap();
     assert!(matches!(adopted.value, Head::Cold(..)));
     assert!(adopted.version > parked.version);
 
-    assert_eq!(destination.wake(db, false, SeatKind::Serving).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
+    assert_eq!(destination.wake(db, false, SeatKind::Serving).await.unwrap_err().code.name, rtdb_value::error::SUSPENDED);
     assert_eq!(to_db.head().await.unwrap(), adopted);
 
     assert!(matches!(
@@ -656,7 +656,7 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
     fixture.cell.past_lease();
 
     let stale = fixture.access.logical_census("pool", child, before.version.0, Some(&fixture.inventory)).await.unwrap_err();
-    assert_eq!(stale.code, "rtdb.census/masks-changed",
+    assert_eq!(stale.code.name, "rtdb.census/masks-changed",
         "census at the old version must never silently return erased totals before the child head advances");
 
     let mut child_writer = fixture.cell.writer_with_grant(
@@ -667,7 +667,7 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
         }),
     ).await;
     assert_eq!(
-        child_writer.transact(put(4, 3, "blocked while suspended")).await.unwrap_err().code,
+        child_writer.transact(put(4, 3, "blocked while suspended")).await.unwrap_err().code.name,
         rtdb_value::error::SUSPENDED,
     );
     assert!(child_writer.apply_lineage_masks().await.unwrap(),

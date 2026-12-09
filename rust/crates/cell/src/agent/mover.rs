@@ -106,7 +106,7 @@ impl Mover {
                     return Some(Box::new(stream));
                 }
                 Ok((answer, ..)) => tracing::warn!(%db_id, follower, ?answer, "A follower refused a relayed read"),
-                Err(error) => tracing::warn!(%db_id, follower, code = %error.code, "A follower did not accept a relayed read"),
+                Err(error) => tracing::warn!(%db_id, follower, code = %error.code.name, "A follower did not accept a relayed read"),
             }
         }
         None
@@ -160,7 +160,7 @@ impl Mover {
                     None => self.residency.park(db_id).await,
                 };
                 if let Err(error) = moved {
-                    tracing::warn!(%db_id, code = %error.code, "A drain move failed; the database fails over after q");
+                    tracing::warn!(%db_id, code = %error.code.name, "A drain move failed; the database fails over after q");
                 }
                 tokio::time::sleep(self.pace).await;
             }

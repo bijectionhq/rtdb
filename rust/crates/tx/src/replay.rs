@@ -1357,7 +1357,7 @@ mod scan_tests {
         let ReplayError::Regressed(error) = replay_scan_failure(ScanError::Regressed, None) else {
             panic!("a backward read withdraws the writer");
         };
-        assert_eq!(error.code, "rtdb/log-regressed");
+        assert_eq!(error.code.name, "rtdb/log-regressed");
         for (error, code) in [
             (ScanError::Gap, "rtdb/log-unavailable"),
             (ScanError::Trimmed { floor: Lsn(3) }, rtdb_value::error::HISTORY_WINDOW),
@@ -1366,7 +1366,7 @@ mod scan_tests {
             let ReplayError::Failed { error, resume: None } = replay_scan_failure(error, None) else {
                 panic!("the failed replay has no sealed prefix to resume");
             };
-            assert_eq!(error.code, code);
+            assert_eq!(error.code.name, code);
         }
     }
 }
@@ -1392,13 +1392,13 @@ mod stream_index_tests {
             assert_eq!(home.push_frame(Lsn(at), &coordinates).unwrap(), Version(version));
         }
         assert_eq!(home.own_lsn(Version(10)).unwrap(), Lsn(6));
-        assert_eq!(home.own_lsn(Version(11)).unwrap_err().code, "rtdb/version-unmapped");
+        assert_eq!(home.own_lsn(Version(11)).unwrap_err().code.name, "rtdb/version-unmapped");
         assert_eq!(home.version(Lsn(9)), Some(Version(14)));
         assert_eq!(home.version(Lsn(5)), None, "no frame lies at log position 5");
         let regressed = FrameCoordinates { stream: rtdb_log::frame_header::FrameStream::Home, offset: 8 - 12, ordinal: 0 };
-        assert_eq!(home.push_frame(Lsn(12), &regressed).unwrap_err().code, STREAM_REGRESSED);
+        assert_eq!(home.push_frame(Lsn(12), &regressed).unwrap_err().code.name, STREAM_REGRESSED);
         let second = FrameCoordinates { stream: rtdb_log::frame_header::FrameStream::Home, offset: 0, ordinal: 1 };
-        assert_eq!(home.push_frame(Lsn(20), &second).unwrap_err().code, rtdb_log::errors::SHARD_FRAME_UNSUPPORTED.name);
+        assert_eq!(home.push_frame(Lsn(20), &second).unwrap_err().code, rtdb_log::errors::SHARD_FRAME_UNSUPPORTED);
         home.trim_below(Lsn(7));
         assert_eq!(home.lsn(Version(9)), None);
         assert_eq!(home.last(), Some((Lsn(9), Version(14))));

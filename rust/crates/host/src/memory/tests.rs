@@ -141,7 +141,7 @@ async fn a_follower_certificate_runs_only_a_follower() {
         }),
     };
     let refused = assemble(spec, as_worker).await.err().unwrap();
-    assert_eq!(refused.code, crate::errors::CERTIFICATE_ROLE.name);
+    assert_eq!(refused.code, crate::errors::CERTIFICATE_ROLE);
     assert_eq!(refused.category(), AnomalyCategory::Forbidden);
 }
 
@@ -172,7 +172,7 @@ async fn a_worker_refuses_retiring_key_providers() {
         }),
     };
     let refused = assemble(spec, retiring_worker).await.err().unwrap();
-    assert_eq!(refused.code, crate::errors::KEY_RETIREMENT_ROLE.name);
+    assert_eq!(refused.code, crate::errors::KEY_RETIREMENT_ROLE);
     assert_eq!(refused.category(), AnomalyCategory::Incorrect);
 }
 
@@ -238,7 +238,7 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
         }),
     };
     let refused = assemble(spec, non_control).await.err().unwrap();
-    assert_eq!(refused.code, "rtdb.multi/control-pool");
+    assert_eq!(refused.code.name, "rtdb.multi/control-pool");
     assert_eq!(refused.category(), AnomalyCategory::Forbidden);
 }
 
@@ -296,7 +296,7 @@ async fn assemble_refuses_mismatched_role_and_providers() {
         (ingress_spec(), media.providers("pool-a").await.unwrap()),
     ] {
         let refused = assemble(spec, providers).await.err().unwrap();
-        assert_eq!(refused.code, crate::errors::ROLE_MISMATCH.name);
+        assert_eq!(refused.code, crate::errors::ROLE_MISMATCH);
         assert_eq!(refused.category(), AnomalyCategory::Incorrect);
     }
 }

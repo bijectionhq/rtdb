@@ -44,7 +44,7 @@ fn kernel_boundary_refuses_before_calling_kernel_when_budget_is_exhausted() {
         Ok(Arc::new(Int64Array::from(vec![1i64; 16])))
     })
     .unwrap_err();
-    assert_eq!(err.code, "rtdb/memory-budget-exceeded");
+    assert_eq!(err.code.name, "rtdb/memory-budget-exceeded");
     assert!(!called);
     assert_eq!(budget.used_bytes(), 0);
 }
@@ -57,7 +57,7 @@ fn kernel_boundary_returns_fault_and_drops_output_when_bound_is_exceeded() {
     })
     .unwrap_err();
     assert_eq!(err.category(), AnomalyCategory::Fault);
-    assert_eq!(err.code, "rtdb/selection-allocation-bound");
+    assert_eq!(err.code.name, "rtdb/selection-allocation-bound");
     assert_eq!(budget.used_bytes(), 0);
 }
 

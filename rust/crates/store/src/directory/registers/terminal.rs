@@ -270,7 +270,7 @@ mod tests {
     #[test]
     fn the_old_terminal_seal_format_is_refused() {
         let old = br#"{"format":1,"value":{"sealed":[1]}}"#;
-        assert_eq!(crate::register::decode_envelope::<TerminalEvidence>(SEAL_REGISTER_FORMAT, old).unwrap_err().code,
+        assert_eq!(crate::register::decode_envelope::<TerminalEvidence>(SEAL_REGISTER_FORMAT, old).unwrap_err().code.name,
             "rtdb.directory/format-unsupported");
     }
 
@@ -279,14 +279,14 @@ mod tests {
         let old = serde_json::json!({"format": 1, "value": {"Sealed": {
             "successor": uuid::Uuid::from_u128(1), "expected": {"position": 0, "time_micros": null}, "capture_digest": vec![7; 32],
         }}}).to_string();
-        assert_eq!(crate::register::decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code,
+        assert_eq!(crate::register::decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code.name,
             "rtdb.directory/format-unsupported");
     }
 
     #[test]
     fn the_terminal_register_refuses_a_decision_without_its_original_scope() {
         let old = crate::register::encode_envelope(2, &TerminalRecord::Sealed(decision(1))).unwrap();
-        assert_eq!(crate::register::decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, &old).unwrap_err().code,
+        assert_eq!(crate::register::decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, &old).unwrap_err().code.name,
             "rtdb.directory/format-unsupported");
     }
 
@@ -299,7 +299,7 @@ mod tests {
                 "expected": {"position": 4, "time_micros": 40}, "capture_digest": vec![7; 32],
             }},
         }}).to_string();
-        assert_eq!(crate::register::decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code,
+        assert_eq!(crate::register::decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code.name,
             "rtdb.directory/format-unsupported");
     }
 
@@ -312,7 +312,7 @@ mod tests {
                 "expected": {"position": 4, "time_micros": 40}, "capture_digest": vec![7; 32],
             }},
         }}).to_string();
-        assert_eq!(crate::register::decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code,
+        assert_eq!(crate::register::decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code.name,
             "rtdb.directory/format-unsupported");
     }
 
@@ -329,7 +329,7 @@ mod tests {
                 "expected": {"position": 4, "time_micros": 40}, "capture_digest": vec![7; 32],
             }},
         }}).to_string();
-        assert_eq!(crate::register::decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code,
+        assert_eq!(crate::register::decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code.name,
             "rtdb.directory/format-unsupported");
     }
 

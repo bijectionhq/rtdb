@@ -1535,7 +1535,7 @@ mod shared_plan_tests {
 
         let Err(error) = PreparedSql::prepare_typed_statement(syntax, &context, vec!["public".into()], &[], true, Some(&plans))
             else { panic!("expected database resolution to fail"); };
-        assert_eq!(error.code, "rtdb.cell/unknown-db");
+        assert_eq!(error.code.name, "rtdb.cell/unknown-db");
         assert_eq!(error.context["position"], serde_json::json!(start + 1));
         assert_eq!(error.context["span"], serde_json::json!({"start": start, "end": end}));
         assert_eq!(cache_memory.used_bytes(), 0);

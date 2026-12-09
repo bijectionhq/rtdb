@@ -1194,7 +1194,7 @@ mod tests {
             ] {
                 let refused = follower.adapter_read(Vec::new(), None, evidence, &CancellationToken::new()).await.err()
                     .expect("a replica refuses a head read");
-                assert_eq!(refused.code, rtdb_cell::errors::DATABASE_NOT_HELD.name);
+                assert_eq!(refused.code, rtdb_cell::errors::DATABASE_NOT_HELD);
             }
             writer.adapter_read(Vec::new(), None, rtdb_session::feeds::AdapterReadEvidence::None, &CancellationToken::new())
                 .await.expect("the writer answers a head read at its confirmed head");

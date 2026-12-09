@@ -794,7 +794,7 @@ impl DueRunner {
         let shards = match self.registers.timers().shards(&self.pool).await {
             Ok(shards) => shards,
             Err(error) => {
-                tracing::warn!(code = %error.code, "Could not read the due queue's shards");
+                tracing::warn!(code = %error.code.name, "Could not read the due queue's shards");
                 return;
             }
         };
@@ -950,10 +950,10 @@ impl DueRunner {
                             return None;
                         }
                         Err(error) if held.marker.at.saturating_sub(now) <= millis(ceiling / 2) => {
-                            tracing::warn!(key = %held.marker.key(), code = %error.code, "A due item's claim could not be renewed; the act stops");
+                            tracing::warn!(key = %held.marker.key(), code = %error.code.name, "A due item's claim could not be renewed; the act stops");
                             return None;
                         }
-                        Err(error) => tracing::debug!(key = %held.marker.key(), code = %error.code, "A due item's claim renewal failed"),
+                        Err(error) => tracing::debug!(key = %held.marker.key(), code = %error.code.name, "A due item's claim renewal failed"),
                     }
                 }
             }

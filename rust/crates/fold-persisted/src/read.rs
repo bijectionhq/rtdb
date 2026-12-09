@@ -262,7 +262,7 @@ mod tests {
         let cut = |time| Cut { basis: Basis::new([1; 16], 3), system_time: Timestamp(time) };
         within_floor(cut(500), Timestamp(500)).unwrap();
         let refused = within_floor(cut(499), Timestamp(500)).unwrap_err();
-        assert_eq!(refused.code, HISTORY_WINDOW);
+        assert_eq!(refused.code.name, HISTORY_WINDOW);
         assert_eq!(refused.context["earliest-system-time"], 500);
     }
 
@@ -271,7 +271,7 @@ mod tests {
         let head = head();
         let read = read(&head, None, head.cut()).unwrap();
         let floored = read.into_snapshot().with_read_floor(Timestamp(500));
-        assert_eq!(floored.with_system_time_cap(Some(Timestamp(499))).unwrap_err().code, HISTORY_WINDOW,
+        assert_eq!(floored.with_system_time_cap(Some(Timestamp(499))).unwrap_err().code.name, HISTORY_WINDOW,
             "a SNAPSHOT_TIME below the floor is refused where the cap is lowered");
     }
 
@@ -310,12 +310,12 @@ mod tests {
         erased.add(&ErasedSubjects { t_e: Timestamp(20), tables: BTreeMap::from([(docs(), BTreeMap::from([(Iid([5; 16]), u64::MAX)]))]), versions: BTreeMap::new() });
         let read = read(&head.with_lineage_erasures(Arc::new(erased)), None, head.cut()).unwrap();
         read.explain_missing_page(&docs(), &page(5, 5, (10, 20))).unwrap();
-        let unreadable = |page: MissingPage| read.explain_missing_page(&docs(), &page).unwrap_err().code;
+        let unreadable = |page: MissingPage| read.explain_missing_page(&docs(), &page).unwrap_err().code.name;
         assert_eq!(unreadable(page(6, 6, (10, 20))), UNIT_UNREADABLE, "no erase names the page's iid");
         assert_eq!(unreadable(page(5, 5, (10, 21))), UNIT_UNREADABLE, "a version was written after the erase");
         assert_eq!(unreadable(page(0, 9, (10, 20))), UNIT_UNREADABLE,
             "the erase masks only some of the page's versions, and a lost key forbids decrypting the rest");
-        assert_eq!(read.explain_missing_page(&TableRef::new("public", "notes"), &page(5, 5, (10, 20))).unwrap_err().code,
+        assert_eq!(read.explain_missing_page(&TableRef::new("public", "notes"), &page(5, 5, (10, 20))).unwrap_err().code.name,
             UNIT_UNREADABLE, "an erase names its table");
     }
 }

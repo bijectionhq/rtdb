@@ -383,7 +383,7 @@ mod tests {
     fn a_read_that_names_no_tables_is_refused_past_its_residency_budget() {
         within_residency(2, 2).unwrap();
         let refused = within_residency(3, 2).unwrap_err();
-        assert_eq!(refused.code, "rtdb/overloaded-awake-state");
+        assert_eq!(refused.code.name, "rtdb/overloaded-awake-state");
         assert_eq!(refused.category(), rtdb_value::error::AnomalyCategory::Busy);
     }
 }

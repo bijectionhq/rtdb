@@ -1,4 +1,4 @@
-//! The service and its client over an in-memory duplex pipe: the codec, the roles, and a refusal that keeps its code.
+//! The service and its client over an in-memory duplex pipe: the codec, the roles, and a refusal that keeps its kind.
 
 use std::{io, sync::Arc};
 
@@ -83,7 +83,7 @@ async fn a_follower_may_not_grant_and_a_shard_may_not_speak_for_another() {
 }
 
 #[tokio::test]
-async fn a_refusal_of_home_keeps_its_code_over_the_wire() {
+async fn a_refusal_of_home_keeps_its_kind_over_the_wire() {
     let endpoint = endpoint();
     let writer = client(&endpoint, CallerRole::Shard(ShardId(1)));
     let refused = writer.grant(CallKey { id: 1, after: 1 }, grant_ask(1)).await.unwrap_err();

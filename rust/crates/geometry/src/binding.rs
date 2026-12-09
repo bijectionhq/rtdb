@@ -403,7 +403,7 @@ pub fn reply(result: Result<Value, GeometryRefusal>, usage: crate::GeometryWorkU
 
 fn refusal_reply(refusal: GeometryRefusal, usage: crate::GeometryWorkUsage) -> Value {
     serde_json::json!({"refusal": {
-        "code": refusal.code,
+        "code": refusal.code.name,
         "message": refusal.message,
         "bound": refusal.bound.map(|bound| serde_json::json!({"kind": bound.kind.name(), "limit": bound.limit})),
     }, "usage":usage})

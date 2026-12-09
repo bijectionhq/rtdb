@@ -26,8 +26,8 @@ fn message_ids_reject_epochs_that_cannot_preserve_signed_order() {
     assert_eq!(last.after_offset(maximum), last_offset);
     for epoch in [i32::MIN, -1, 32768, 65535, 65536, i32::MAX] {
         for offset in [-1, 0, last_offset] {
-            assert_eq!(SourcePosition::from_epoch_offset(StorageEpoch(epoch), offset).unwrap_err().code, "rtdb.budget/invalid-log-epoch");
-            assert_eq!(ReplicaPosition::from_epoch_offset(StorageEpoch(epoch), offset).unwrap_err().code, "rtdb.budget/invalid-log-epoch");
+            assert_eq!(SourcePosition::from_epoch_offset(StorageEpoch(epoch), offset).unwrap_err().code.name, "rtdb.budget/invalid-log-epoch");
+            assert_eq!(ReplicaPosition::from_epoch_offset(StorageEpoch(epoch), offset).unwrap_err().code.name, "rtdb.budget/invalid-log-epoch");
         }
     }
 }

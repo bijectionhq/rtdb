@@ -131,7 +131,7 @@ async fn a_puncture_is_late_by_keeper_witnessed_time_and_never_by_the_nodes_cloc
     assert!(cell.time.load(Ordering::SeqCst) < deadline, "the node's clock stands before the deadline");
     cell.set_keeper_interval(deadline + 5, deadline + 10);
     let refused = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.expect_err("the keepers' time past the deadline raises it");
-    assert_eq!(refused.code, rtdb_erasure::errors::ERASURE_INCIDENT.name);
+    assert_eq!(refused.code, rtdb_erasure::errors::ERASURE_INCIDENT);
     assert!(refused.message.as_deref().is_some_and(|message| message.contains("PunctureLate")), "{refused:?}");
 }
 
@@ -147,7 +147,7 @@ async fn punctures_no_witness_could_judge_are_judged_late_by_the_next_pass_that_
 
     cell.set_keeper_interval(deadline + 5, deadline + 10);
     let refused = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.expect_err("the next witnessed pass judges the earlier landing");
-    assert_eq!(refused.code, rtdb_erasure::errors::ERASURE_INCIDENT.name);
+    assert_eq!(refused.code, rtdb_erasure::errors::ERASURE_INCIDENT);
     assert!(refused.message.as_deref().is_some_and(|message| message.contains("PunctureLate")), "{refused:?}");
     let judged = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.expect("a landing is judged once");
     assert!(judged.values().all(|outcome| outcome.late.is_none()), "{judged:?}");
@@ -208,7 +208,7 @@ async fn a_copy_of_an_object_whose_leaf_is_punctured_does_not_open() {
     let mut refused = 0;
     for name in objects {
         if let Err(error) = copies.read_object(&rtdb_blob::key::ObjectKey::new(name).unwrap(), ObjectRead::Whole).await {
-            assert_eq!(rtdb_value::error::Anomaly::from(error).code, "rtdb/unit-unreadable");
+            assert_eq!(rtdb_value::error::Anomaly::from(error).code.name, "rtdb/unit-unreadable");
             refused += 1;
         }
     }
@@ -431,7 +431,7 @@ async fn the_writer_refuses_at_publish_a_job_an_ancestor_erase_overtook_after_it
     parent.transact(erase(6, 2)).await.unwrap();
     let before = child.applied_head().await.unwrap().cut();
     let refused = child.publish_job(built, request.ledger.clone()).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_fold_persisted::errors::PUBLISH_LEDGER_OVERTAKEN.name, "the publish itself reads the ledgers again");
+    assert_eq!(refused.code, rtdb_fold_persisted::errors::PUBLISH_LEDGER_OVERTAKEN, "the publish itself reads the ledgers again");
     assert_eq!(child.applied_head().await.unwrap().cut(), before, "the overtaken publish is never appended");
 }
 
@@ -607,7 +607,7 @@ async fn an_erase_whose_audit_finds_a_leftover_readable_page_does_not_complete()
     keys.publish().await.unwrap();
 
     let failed = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
-    assert_eq!(failed.code, "rtdb.multi/erase-audit-failed", "{failed:?}");
+    assert_eq!(failed.code.name, "rtdb.multi/erase-audit-failed", "{failed:?}");
     let audit = ErasureAudit::over(&cell.erasure()).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(audit.data_files > 0, "the child's own file still opens and holds the erased row: {audit:?}");
     let covered = rtdb_erasure::progress::EraseProgressRecords::new(cell.units().as_ref(), "test").covered(DATABASE, position).await.unwrap();
@@ -807,7 +807,7 @@ async fn a_late_puncture_is_raised_as_an_incident_and_counted() {
     let bound = i64::try_from(rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
     cell.set_keeper_interval(3_000 + bound, 3_000 + bound + 5);
     let raised = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
-    assert_eq!(raised.code, rtdb_erasure::errors::ERASURE_INCIDENT.name, "the pass that found it fails with it");
+    assert_eq!(raised.code, rtdb_erasure::errors::ERASURE_INCIDENT, "the pass that found it fails with it");
     assert!(cell.storage.incidents().puncture_late() > before, "the incident is counted for rtdb-metrics");
     let again = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(again.reached.is_empty() && again.late.is_none(), "the work was done, so the timer's next fire clears it");
@@ -835,7 +835,7 @@ async fn a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_
     cell.time.store(erase_by.0 - 1_000, Ordering::SeqCst);
     cell.set_keeper_interval(erase_by.0 + 1, erase_by.0 + 5);
     let raised = Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap_err();
-    assert_eq!(raised.code, rtdb_erasure::errors::ERASURE_INCIDENT.name);
+    assert_eq!(raised.code, rtdb_erasure::errors::ERASURE_INCIDENT);
     assert!(raised.message.as_deref().unwrap_or_default().contains(&CHILD.to_string()), "the incident names the live child: {raised:?}");
     assert!(cell.storage.incidents().reached_past_deadline() > before, "and is counted");
 }
@@ -1347,7 +1347,7 @@ async fn an_erase_whose_puncture_reached_only_the_serving_region_stays_pending_u
 
     let behind = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await
         .expect_err("a rerun finds the puncture already made and the recovery region still out of reach");
-    assert_eq!(behind.code, "rtdb.multi/erase-recovery-behind", "{behind:?}");
+    assert_eq!(behind.code.name, "rtdb.multi/erase-recovery-behind", "{behind:?}");
     let covered = evidence().await;
     assert!(covered.covered.contains_key(&DATABASE), "the serving region's purge is done");
     assert!(!covered.recovery_settled(), "and the erase is still pending, never purged early");
@@ -1501,7 +1501,7 @@ async fn terminal_retention_preserves_a_new_forks_pages_after_the_parents_hold_e
     assert!(erase.reached.contains(&CHILD));
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1);
     assert_eq!(LogEnded::read(&registers, &cell_name, DATABASE, &head).await.unwrap().retain_until(), Some(until));
-    assert_eq!(collector.dispose(ended).await.unwrap_err().code, "rtdb.multi/disposal-retained");
+    assert_eq!(collector.dispose(ended).await.unwrap_err().code.name, "rtdb.multi/disposal-retained");
 
     cell.set_keeper_interval(until.0, until.0 + 1);
     collector.dispose(ended).await.unwrap();
@@ -1557,7 +1557,7 @@ async fn an_erase_reaching_an_object_stored_unsealed_refuses_and_raises_an_incid
     ];
     for (what, refused) in refusals {
         let refused = refused.unwrap_err();
-        assert_eq!(refused.code, rtdb_erasure::errors::ERASURE_INCIDENT.name, "{what}: {refused:?}");
+        assert_eq!(refused.code, rtdb_erasure::errors::ERASURE_INCIDENT, "{what}: {refused:?}");
     }
     assert!(cell.storage.incidents().unsealed() >= 2, "each incident is counted");
 }
@@ -1712,7 +1712,7 @@ async fn an_erase_pass_whose_audit_budget_is_spent_still_patches_a_patch_page_it
     writer.retained_root(None).await.unwrap();
     let spent = cell.erasure_auditing(0);
     let unfinished = Collector::over(&spent, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
-    assert_eq!(unfinished.code, "rtdb.multi/erase-audit-unfinished", "{unfinished:?}");
+    assert_eq!(unfinished.code.name, "rtdb.multi/erase-audit-unfinished", "{unfinished:?}");
     assert!(!opening_pages(&cell, &patch).await[page.patch_page.unwrap() as usize],
         "a patch page whose read the budget left undone is patched again, not left holding the second erase's row");
 }
@@ -1920,7 +1920,7 @@ async fn a_pass_that_keeps_losing_its_swap_within_the_margin_of_the_deadline_rai
     cell.set_keeper_interval(paging_from, paging_from + 1);
     let before = cell.storage.incidents().pass_contended();
     let refused = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_blob::error::SUCCESSOR_MOVED.name, "{refused:?}");
+    assert_eq!(refused.code, rtdb_blob::error::SUCCESSOR_MOVED, "{refused:?}");
     assert!(cell.storage.incidents().pass_contended() > before, "a starved pass within the margin pages");
 }
 
@@ -1931,7 +1931,7 @@ async fn a_pass_that_keeps_losing_its_swap_clear_of_the_margin_fails_without_an_
     cell.set_keeper_interval(paging_from - 2, paging_from - 1);
     let before = cell.storage.incidents().pass_contended();
     let refused = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_blob::error::SUCCESSOR_MOVED.name, "{refused:?}");
+    assert_eq!(refused.code, rtdb_blob::error::SUCCESSOR_MOVED, "{refused:?}");
     assert_eq!(cell.storage.incidents().pass_contended(), before, "a starved pass clear of the margin waits for its timer's retry");
 }
 
@@ -1986,13 +1986,13 @@ async fn a_pass_whose_audit_runs_out_of_budget_raises_an_incident_only_within_th
 
     cell.set_keeper_interval(paging_from - 2, paging_from - 1);
     let unfinished = Collector::over(&spent, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
-    assert_eq!(unfinished.code, "rtdb.multi/erase-audit-unfinished", "{unfinished:?}");
+    assert_eq!(unfinished.code.name, "rtdb.multi/erase-audit-unfinished", "{unfinished:?}");
     assert_eq!(raised(), 0, "a busy pass clear of the margin waits for its timer's retry");
 
     cell.set_keeper_interval(paging_from, paging_from + 1);
     let before = spent.incidents().pass_failed_near_deadline();
     let unfinished = Collector::over(&spent, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
-    assert_eq!(unfinished.code, "rtdb.multi/erase-audit-unfinished", "the incident leaves the error as it was: {unfinished:?}");
+    assert_eq!(unfinished.code.name, "rtdb.multi/erase-audit-unfinished", "the incident leaves the error as it was: {unfinished:?}");
     assert_eq!(raised(), 1, "a busy pass within the margin pages once for the erase it owes");
     assert!(spent.incidents().pass_failed_near_deadline() > before, "and counts it");
 }
@@ -2020,7 +2020,7 @@ async fn a_pass_that_cannot_load_a_later_erase_still_pages_the_unfinished_one_be
 
     cell.set_keeper_interval(paging_from, paging_from + 1);
     let failed = Collector::over(&spent, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
-    assert_ne!(failed.code, "rtdb.multi/erase-audit-unfinished", "the pass stops at the erase it cannot load: {failed:?}");
+    assert_ne!(failed.code.name, "rtdb.multi/erase-audit-unfinished", "the pass stops at the erase it cannot load: {failed:?}");
     assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 2,
         "the pass pages for the earlier erase whose audit did not finish and for the one whose subjects it could not read");
 }
@@ -2143,7 +2143,7 @@ async fn an_erase_of_a_disposed_issuer_with_no_root_left_that_a_fork_child_still
 
     let before = cell.storage.incidents().issuer_unresolved();
     let refused = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_erasure::errors::ERASURE_INCIDENT.name, "{refused:?}");
+    assert_eq!(refused.code, rtdb_erasure::errors::ERASURE_INCIDENT, "{refused:?}");
     assert!(cell.storage.incidents().issuer_unresolved() > before, "the incident is counted");
 }
 
@@ -2420,7 +2420,7 @@ async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_cert
     let before = stored(store).await;
 
     let collector = Collector::over(&storage, cell.keeper_time(DATABASE));
-    assert_eq!(collector.dispose(ended).await.unwrap_err().code, "rtdb.reclaim/uncertified-coverage");
+    assert_eq!(collector.dispose(ended).await.unwrap_err().code.name, "rtdb.reclaim/uncertified-coverage");
     assert!(!cell.storage.disposed(DATABASE).await.unwrap(), "no tombstone is written over an uncertified gap");
     assert!(!CollectionRecords::new(store).has_final_retirement(DATABASE).await.unwrap());
     assert_eq!(stored(store).await, before, "nothing of the dropped database is deleted");

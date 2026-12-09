@@ -87,7 +87,7 @@ fn parser_diagnostics_identify_the_kind_of_binding_or_option() {
         ("(-> (rel [{}] []) (offset))", "xtql/offset", "Offset can only take a single value"),
     ] {
         let error = parse_query(&read(source).unwrap()).unwrap_err();
-        assert_eq!(error.code, code, "{source}");
+        assert_eq!(error.code.name, code, "{source}");
         assert_eq!(error.message.as_deref(), Some(message), "{source}");
     }
 }
@@ -135,7 +135,7 @@ fn xtdb_xtql_plan_test_from_unification_adds_a_value_predicate_after_the_scan() 
 #[test]
 fn xtdb_xtql_plan_test_from_star_is_rejected_in_unify() {
     let error = compile("(unify (from :docs [*]))", &FixtureCatalog, &CompileOptions::default()).unwrap_err();
-    assert_eq!(error.code, "xtql/invalid-from");
+    assert_eq!(error.code.name, "xtql/invalid-from");
 }
 
 #[test]
@@ -149,7 +149,7 @@ fn xtdb_xtql_plan_test_unify_schedules_bindings_before_their_dependants() {
     let relation = plan("(unify (where (= answer 42)) (with {answer (+ base 1)}) (with {base 41}))");
     assert_eq!(relation.schema().fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>(), ["answer", "base"]);
     assert!(find(&relation, &|node| matches!(node, RelationNode::Filter { .. })).is_some());
-    assert_eq!(compile("(unify (with {a b} {b a}))", &FixtureCatalog, &CompileOptions::default()).unwrap_err().code, "no-available-clauses");
+    assert_eq!(compile("(unify (with {a b} {b a}))", &FixtureCatalog, &CompileOptions::default()).unwrap_err().code.name, "no-available-clauses");
 }
 
 #[test]
@@ -208,7 +208,7 @@ fn xtdb_xtql_plan_test_pull_many_retains_nullable_empty_result_semantics() {
 
 #[test]
 fn scalar_subqueries_reject_multiple_output_columns_during_binding() {
-    assert_eq!(compile("(unify (with {x (q (rel [{:a 1 :b 2}] [a b]))}))", &FixtureCatalog, &CompileOptions::default()).unwrap_err().code, "xtql/invalid-scalar-subquery");
+    assert_eq!(compile("(unify (with {x (q (rel [{:a 1 :b 2}] [a b]))}))", &FixtureCatalog, &CompileOptions::default()).unwrap_err().code.name, "xtql/invalid-scalar-subquery");
 }
 
 #[test]
@@ -292,7 +292,7 @@ fn scan_bound_subqueries_report_the_context_before_binding_their_query() {
         "(from :docs {:bind [age] :for-system-time (to (if true (q (rel [{}] [])) nil))})",
     ] {
         let error = compile(source, &FixtureCatalog, &CompileOptions::default()).unwrap_err();
-        assert_eq!(error.code, "xtql/invalid-expression");
+        assert_eq!(error.code.name, "xtql/invalid-expression");
         assert!(error.message.as_deref().unwrap().contains("Temporal scan filters cannot contain relational subqueries"));
     }
     let relation = plan("(fn [bound] (from :docs {:bind [age] :for-valid-time (at bound)}))");
@@ -306,7 +306,7 @@ fn ordered_set_percentiles_point_to_sql_even_with_null_arguments() {
     for function in ["percentile-cont", "percentile_disc"] {
         let source = format!("(-> (rel [{{}}] []) (aggregate {{:v ({function} nil)}}))");
         let error = compile(&source, &FixtureCatalog, &CompileOptions::default()).unwrap_err();
-        assert_eq!(error.code, "xtql/invalid-expression");
+        assert_eq!(error.code.name, "xtql/invalid-expression");
         assert!(error.message.as_deref().unwrap().contains("WITHIN GROUP"));
     }
 }

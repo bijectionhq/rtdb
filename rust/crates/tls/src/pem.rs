@@ -44,13 +44,13 @@ mod tests {
             (certificate.as_bytes(), b"".as_slice()),
             (certificate.as_bytes(), certificate.as_bytes()),
         ] {
-            assert_eq!(identity(certificate, key).unwrap_err().code, "rtdb.tls/invalid-pem");
+            assert_eq!(identity(certificate, key).unwrap_err().code.name, "rtdb.tls/invalid-pem");
         }
     }
 
     #[test]
     fn a_java_keystore_is_not_pem() {
         let keystore = [0xfe, 0xed, 0xfe, 0xed, 0, 0, 0, 2, 0, 0, 0, 0];
-        assert_eq!(identity(&keystore, &keystore).unwrap_err().code, "rtdb.tls/invalid-pem");
+        assert_eq!(identity(&keystore, &keystore).unwrap_err().code.name, "rtdb.tls/invalid-pem");
     }
 }

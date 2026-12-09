@@ -17,7 +17,7 @@ fn object(kind: ObjectKind) -> ObjectId {
 fn erase_acknowledgements_without_a_masking_mark_are_refused() {
     let mut previous = RECORD_HEADER.to_vec();
     previous.extend_from_slice(&[0xaa, 0x02, 0x02, 0x08, 0x09]);
-    assert_eq!(Record::decode(&previous).unwrap_err().code, "rtdb.format/invalid-log-envelope");
+    assert_eq!(Record::decode(&previous).unwrap_err().code.name, "rtdb.format/invalid-log-envelope");
 }
 
 #[test]
@@ -108,7 +108,7 @@ fn a_record_of_a_retired_tag_is_refused_without_a_kind() {
         let mut retired = RECORD_HEADER.to_vec();
         prost::encoding::encode_key(field, prost::encoding::WireType::LengthDelimited, &mut retired);
         retired.push(0);
-        assert_eq!(Record::decode(&retired).unwrap_err().code, "rtdb.format/invalid-log-envelope", "field {field}");
+        assert_eq!(Record::decode(&retired).unwrap_err().code.name, "rtdb.format/invalid-log-envelope", "field {field}");
     }
 }
 
@@ -191,19 +191,19 @@ fn malformed_shard_records_are_refused() {
     prost::encoding::uint32::encode(3, &3, &mut xact);
     let mut bytes = RECORD_HEADER.to_vec();
     prost::encoding::bytes::encode(52, &xact, &mut bytes);
-    assert_eq!(Record::decode(&bytes).unwrap_err().code, code);
+    assert_eq!(Record::decode(&bytes).unwrap_err().code.name, code);
     let mut short = Vec::new();
     prost::encoding::bytes::encode(2, &vec![0u8; 31], &mut short);
     prost::encoding::uint32::encode(3, &1, &mut short);
     let mut bytes = RECORD_HEADER.to_vec();
     prost::encoding::bytes::encode(52, &short, &mut bytes);
-    assert_eq!(Record::decode(&bytes).unwrap_err().code, code);
+    assert_eq!(Record::decode(&bytes).unwrap_err().code.name, code);
     // A copy that is none of an xact, a refuse and a void.
     let mut copy = Vec::new();
     prost::encoding::uint64::encode(1, &1, &mut copy);
     let mut bytes = RECORD_HEADER.to_vec();
     prost::encoding::bytes::encode(56, &copy, &mut bytes);
-    assert_eq!(Record::decode(&bytes).unwrap_err().code, code);
+    assert_eq!(Record::decode(&bytes).unwrap_err().code.name, code);
     assert!(Record::decode(&Record::Shard(ShardRecord::Xact {
         v: 1, transaction: [0; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Refuse, writes: vec![],
     }).encode().unwrap()).is_ok());
@@ -213,7 +213,7 @@ fn malformed_shard_records_are_refused() {
 fn every_shard_record_is_refused_with_its_typed_code() {
     for record in shard_records() {
         let refusal = record.unsupported();
-        assert_eq!(refusal.code, shard::SHARD_RECORD_UNSUPPORTED, "{record:?}");
+        assert_eq!(refusal.code.name, shard::SHARD_RECORD_UNSUPPORTED, "{record:?}");
         assert_eq!(refusal.category(), rtdb_value::error::AnomalyCategory::Unsupported, "{record:?}");
         assert!(refusal.message.as_deref().is_some_and(|message| message.contains(record.name())), "{refusal:?}");
     }

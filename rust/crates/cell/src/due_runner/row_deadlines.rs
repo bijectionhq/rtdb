@@ -602,7 +602,7 @@ mod tests {
         registers.control_records().put_suspension(&cell, db, None, &suspended).await.unwrap();
 
         let refused = fire(&registers, &logs, &marker).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_value::error::SUSPENDED);
+        assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED);
         assert_eq!(log.head().await.unwrap(), parked);
     }
 
@@ -725,7 +725,7 @@ mod tests {
 
         let due_marker = DueMarker::of_row_deadline(pool.clone(), db, &due_during);
         monotonic.sleep(Duration::from_millis(50)).await;
-        assert_eq!(fire(&registers, &pool_log, &due_marker).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
+        assert_eq!(fire(&registers, &pool_log, &due_marker).await.unwrap_err().code.name, rtdb_value::error::SUSPENDED);
         assert_eq!(log.head().await.unwrap(), suspended_head);
 
         let heads = HeadAccess::new(registers.clone(), logs, None, cell_name.clone());

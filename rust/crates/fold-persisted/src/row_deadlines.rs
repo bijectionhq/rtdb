@@ -722,9 +722,9 @@ mod tests {
     #[test]
     fn a_deadline_index_entry_refuses_an_unknown_or_millisecond_format() {
         let previous = encode_envelope(ROW_DEADLINE_INDEX_FORMAT - 1, &Slots::default()).unwrap();
-        assert_eq!(decode_envelope::<Slots>(ROW_DEADLINE_INDEX_FORMAT, &previous).unwrap_err().code, "rtdb.directory/format-unsupported");
+        assert_eq!(decode_envelope::<Slots>(ROW_DEADLINE_INDEX_FORMAT, &previous).unwrap_err().code.name, "rtdb.directory/format-unsupported");
         let encoded = encode_envelope(ROW_DEADLINE_INDEX_FORMAT + 1, &Slots::default()).unwrap();
-        assert_eq!(decode_envelope::<Slots>(ROW_DEADLINE_INDEX_FORMAT, &encoded).unwrap_err().code, "rtdb.directory/format-unsupported");
+        assert_eq!(decode_envelope::<Slots>(ROW_DEADLINE_INDEX_FORMAT, &encoded).unwrap_err().code.name, "rtdb.directory/format-unsupported");
     }
 
     #[test]

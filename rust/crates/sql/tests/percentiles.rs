@@ -58,7 +58,7 @@ async fn discrete_preserves_text_and_decimal_values_while_continuous_emits_doubl
 async fn discrete_output_uses_decimal_object_write_validation_after_raw_sum() {
     let input = "(SELECT SUM(n) AS n FROM (VALUES (CAST(9 AS DECIMAL(1,0))), (CAST(9 AS DECIMAL(1,0)))) t(n)) s";
     assert_eq!(query(&format!("SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY n) FROM {input}"), vec![]).await.unwrap().1, [vec![Value::F64(18.0)]]);
-    assert_eq!(query(&format!("SELECT PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY n) FROM {input}"), vec![]).await.err().unwrap().code, "rtdb/decimal-precision");
+    assert_eq!(query(&format!("SELECT PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY n) FROM {input}"), vec![]).await.err().unwrap().code.name, "rtdb/decimal-precision");
 }
 
 #[tokio::test]
@@ -99,12 +99,12 @@ async fn percentile_comparator_rejects_list_and_struct_inputs_even_without_compa
             for source in ["(SELECT 1 AS n WHERE FALSE) t", "(VALUES (1)) t(n)", "(VALUES (1),(2)) t(n)"] {
                 for filter in ["", "FILTER (WHERE FALSE)"] {
                     let sql = format!("SELECT {function}(0.5) WITHIN GROUP (ORDER BY {input}) {filter} FROM {source}");
-                    assert_eq!(query(&sql, vec![]).await.err().unwrap().code, "rtdb.lang/function-type-mismatch", "{sql}");
+                    assert_eq!(query(&sql, vec![]).await.err().unwrap().code.name, "rtdb.lang/function-type-mismatch", "{sql}");
                 }
             }
         }
     }
-    assert_eq!(query("SELECT PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY ARRAY[_valid_from]) FROM pg_catalog.pg_namespace", vec![]).await.err().unwrap().code, "rtdb.lang/function-type-mismatch");
+    assert_eq!(query("SELECT PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY ARRAY[_valid_from]) FROM pg_catalog.pg_namespace", vec![]).await.err().unwrap().code.name, "rtdb.lang/function-type-mismatch");
 }
 
 #[tokio::test]
@@ -124,17 +124,17 @@ async fn ordinary_ordering_skips_comparator_for_empty_input_but_rejects_singleto
     for input in ["ARRAY[n]", "{n:n}"] {
         assert!(query(&format!("SELECT {input} AS v FROM (SELECT 1 AS n WHERE FALSE) t ORDER BY v"), vec![]).await.unwrap().1.is_empty());
         for source in ["(VALUES (1)) t(n)", "(VALUES (1),(2)) t(n)"] {
-            assert_eq!(query(&format!("SELECT {input} AS v FROM {source} ORDER BY v"), vec![]).await.err().unwrap().code, "rtdb.lang/function-type-mismatch");
+            assert_eq!(query(&format!("SELECT {input} AS v FROM {source} ORDER BY v"), vec![]).await.err().unwrap().code.name, "rtdb.lang/function-type-mismatch");
         }
     }
-    assert_eq!(query("SELECT PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY n) FROM (SELECT n FROM (VALUES (1),('x')) t(n) WHERE FALSE) s", vec![]).await.err().unwrap().code, "rtdb.lang/function-type-mismatch");
+    assert_eq!(query("SELECT PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY n) FROM (SELECT n FROM (VALUES (1),('x')) t(n) WHERE FALSE) s", vec![]).await.err().unwrap().code.name, "rtdb.lang/function-type-mismatch");
 }
 
 #[tokio::test]
 async fn nonnumeric_fraction_parameters_fail_before_empty_input_and_filtered_values() {
     for value in [Value::Null, Value::Bool(true), Value::Utf8("0.5".into())] {
         let error = query("SELECT PERCENTILE_CONT($1) WITHIN GROUP (ORDER BY n) FROM (SELECT 1 AS n WHERE FALSE) t", vec![value]).await.err().unwrap();
-        assert_eq!(error.code, "rtdb.query/expected-number");
+        assert_eq!(error.code.name, "rtdb.query/expected-number");
     }
     assert!(query("SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY CAST(s AS BIGINT)) FILTER (WHERE FALSE) FROM (VALUES ('invalid')) t(s)", vec![]).await.is_err());
 }
@@ -145,7 +145,7 @@ async fn fractions_outside_the_unit_interval_are_rejected_before_any_row_is_read
         for fraction in [-0.1, 1.1, f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
             for rows in ["(10),(20)", "(10)"] {
                 let error = query(&format!("SELECT {function}($1) WITHIN GROUP (ORDER BY n) FROM (VALUES {rows}) t(n)"), vec![Value::F64(fraction)]).await.unwrap_err();
-                assert_eq!(error.code, "rtdb.query-operators/percentile-fraction-out-of-range", "{function} {fraction} {rows}");
+                assert_eq!(error.code.name, "rtdb.query-operators/percentile-fraction-out-of-range", "{function} {fraction} {rows}");
             }
         }
     }

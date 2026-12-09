@@ -280,7 +280,7 @@ use std::sync::Mutex;
             let JobReply::Built(built) = request_job(&mut db_writer, &request("a")).await.unwrap() else { panic!("built") };
             assert_eq!(built, record);
             assert!(matches!(request_job(&mut db_writer, &request("b")).await.unwrap(), JobReply::NotOffered));
-            assert_eq!(request_job(&mut db_writer, &request("c")).await.unwrap_err().code, "rtdb/test");
+            assert_eq!(request_job(&mut db_writer, &request("c")).await.unwrap_err().code.name, "rtdb/test");
             drop(db_writer);
         };
         tokio::join!(served, asked);
@@ -294,6 +294,6 @@ use std::sync::Mutex;
         db_writer.write_all(&(MAX_FRAME_BYTES + 1).to_be_bytes()).await.unwrap();
         let builder = Scripted(Mutex::default(), Mutex::default());
         let refused = serve_connection(&mut worker, &builder, &CancellationToken::new()).await.unwrap_err();
-        assert_eq!(refused.code, "rtdb.jobs/malformed");
+        assert_eq!(refused.code.name, "rtdb.jobs/malformed");
     }
 }

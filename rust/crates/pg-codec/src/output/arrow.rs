@@ -902,7 +902,7 @@ mod tests {
         let error = write_arrow_cell(
             PgType::Int8s, Format::Binary, cell, &environment, &MemoryBudget::new(0), &mut output,
         ).err().unwrap();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
         assert!(output.is_empty());
 
         let error = write_arrow_cell(

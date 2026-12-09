@@ -507,7 +507,7 @@ impl Collector {
                 let incident = if error.is(&Kind::Conflict(ConflictKind::SuccessorMoved)) {
                     ErasureIncident::PassContended { issuer, position, erase_by, rebuilds: swap::MOVED_REBUILDS }
                 } else {
-                    ErasureIncident::PassFailedNearDeadline { issuer, position, erase_by, code: error.code.clone() }
+                    ErasureIncident::PassFailedNearDeadline { issuer, position, erase_by, code: error.code.name.to_owned() }
                 };
                 incident.raise(self.storage.incidents());
             }

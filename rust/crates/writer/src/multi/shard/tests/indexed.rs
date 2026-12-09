@@ -179,7 +179,7 @@ async fn a_decided_typed_write_applied_without_its_index_reads_is_refused_read_s
         match state.apply(frame.version.0, record) {
             Ok(_) => applied += 1,
             Err(error) => {
-                assert_eq!(error.code, "rtdb/read-set-miss", "a write that derives entries reads the history it derives from");
+                assert_eq!(error.code.name, "rtdb/read-set-miss", "a write that derives entries reads the history it derives from");
                 return;
             }
         }

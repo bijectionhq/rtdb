@@ -238,7 +238,7 @@ mod tests {
     fn an_edit_must_name_the_declaration_it_replaces_and_is_in_force_from_its_position() {
         let mut register = CensusHostRegister::default();
         let stale = CensusRegisterEdit { previous: 9, declaration: grouped() };
-        assert_eq!(register.edit(stale, 4, Timestamp(1)).unwrap_err().code, "rtdb.census/register-mismatch");
+        assert_eq!(register.edit(stale, 4, Timestamp(1)).unwrap_err().code.name, "rtdb.census/register-mismatch");
         register.edit(CensusRegisterEdit { previous: 1, declaration: grouped() }, 4, Timestamp(1)).unwrap();
         assert_eq!(register.register_at(3), &CensusRegister::ungrouped());
         assert_eq!(register.register_at(4), &grouped());
@@ -250,6 +250,6 @@ mod tests {
     fn an_empty_declaration_history_is_refused() {
         let mut snapshot = proto::CensusFoldSnapshot::decode(CensusHostRegister::default().encode().unwrap().as_slice()).unwrap();
         snapshot.history.clear();
-        assert_eq!(CensusHostRegister::try_decode(&snapshot.encode_to_vec()).unwrap_err().code, "rtdb.census/register-mismatch");
+        assert_eq!(CensusHostRegister::try_decode(&snapshot.encode_to_vec()).unwrap_err().code.name, "rtdb.census/register-mismatch");
     }
 }

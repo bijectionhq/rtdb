@@ -745,7 +745,7 @@ mod tests {
     fn envelope_refuses_unknown_format() {
         let bytes = encode_envelope(1, &Counter { n: 7 }).unwrap();
         let err = decode_envelope::<Counter>(2, &bytes).unwrap_err();
-        assert_eq!(err.code, "rtdb.directory/format-unsupported");
+        assert_eq!(err.code.name, "rtdb.directory/format-unsupported");
     }
 
     #[tokio::test]

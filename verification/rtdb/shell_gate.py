@@ -1072,7 +1072,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "a control replica's not-owner refusal is a re-route to the shard's next owner, and every other refusal stays a failure",
-            "Answer::Refused(refusal) if refusal.code == crate::errors::REGISTER_DISPOSAL_NOT_OWNER.name => Ok(Disposal::NotOwner),",
+            "Answer::Refused(refusal) if refusal.is(&Kind::Forbidden(ForbiddenKind::NotOwner)) => Ok(Disposal::NotOwner),",
             ("Answer::Refused(refusal) if true => Ok(Disposal::NotOwner),",),
         )
         for original, replacement in (
@@ -2431,9 +2431,9 @@ class ShellTests(unittest.TestCase):
             ("a lost submission releases nothing: it is resolved by a reopen or left outstanding",
              "Err(_) => return Err(error),", "Err(_) => { self.release_granted(); return Err(error) }"),
             ("only a stale, late or home-only-anchor refusal is definite",
-             "    is_stale(error)\n        || error.code == crate::multi::shard::errors::SHARD_LATE.name", "    true\n        || error.code == crate::multi::shard::errors::SHARD_LATE.name"),
+             "    is_stale(error)\n        || error.is(&Kind::Conflict(ConflictKind::ShardLate))", "    true\n        || error.is(&Kind::Conflict(ConflictKind::ShardLate))"),
             ("only a stale, late or home-only-anchor refusal is definite",
-             "        || error.code == crate::multi::shard::errors::SHARD_HOME_ONLY_ANCHOR_ELSEWHERE.name\n", ""),
+             "        || error.is(&Kind::Conflict(ConflictKind::ShardAnchorElsewhere))\n", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -3347,7 +3347,7 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             (law0, 'pub const REROUTES: usize = 2;',
              'pub const REROUTES: usize = usize::MAX;'),
-            (law1, 'if error.code == crate::multi::shard::errors::SHARD_MOVED.name && hops < REROUTES =>',
+            (law1, 'if error.code == crate::multi::shard::errors::SHARD_MOVED && hops < REROUTES =>',
              'if hops < REROUTES =>'),
             (law1, 'moved.push(Job { request, hops: hops + 1, reply }),',
              'moved.push(Job { request, hops, reply }),'),
@@ -3971,7 +3971,7 @@ class ShellTests(unittest.TestCase):
             ("copied_frame refuses a non-Beacon record with sections, so a copied frame never drops a record",
              "if *record != Record::Beacon {", "if false {"),
             ("a unit test pins that copied_frame refuses a record with sections and round-trips a Beacon with sections",
-             "assert_eq!(copied_frame(Version(4), &place, &window).unwrap_err().code, SHARD_COPIED_FRAME_AMBIGUOUS);",
+             "assert_eq!(copied_frame(Version(4), &place, &window).unwrap_err().code.name, SHARD_COPIED_FRAME_AMBIGUOUS);",
              "let _ = copied_frame(Version(4), &place, &window);"),
             ("a unit test pins that decode_copied inverts copied_frame on records, beacons and sections entries",
              "assert_eq!(decode_copied(&bytes).unwrap(), (version, record, sections));",

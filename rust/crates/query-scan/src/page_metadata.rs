@@ -253,7 +253,7 @@ mod tests {
             let any = PageTest::Any(vec![equality("unfiltered"), equality("payload")]);
             assert!(!all.matches(&stats).unwrap());
             assert!(any.matches(&stats).unwrap());
-            assert_eq!(equality("payload").matches(&stats).unwrap_err().code, "rtdb.format/invalid-bloom");
+            assert_eq!(equality("payload").matches(&stats).unwrap_err().code.name, "rtdb.format/invalid-bloom");
         }
     }
 

@@ -281,7 +281,7 @@ impl<'a> EraseSwap<'a> {
                 progress.write(issuer, position, &EraseProgress::Landed { landing }).await?;
                 self.storage.incidents().record_puncture_unjudged();
                 tracing::error!(metric = rtdb_observe::reclaim::erasure_incidents::PUNCTURE_UNJUDGED_TOTAL, %issuer, position,
-                    code = %error.code, "No keeper witness judges whether an erase's punctures landed by erase_by - L_KEY; a later pass judges them");
+                    code = %error.code.name, "No keeper witness judges whether an erase's punctures landed by erase_by - L_KEY; a later pass judges them");
             }
             Err(_) => {}
         }

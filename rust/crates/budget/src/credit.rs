@@ -438,7 +438,7 @@ mod tests {
         assert_eq!(budget.used_bytes(), 256);
         credit.charge(256).unwrap();
         assert_eq!(budget.used_bytes(), 512);
-        assert_eq!(credit.charge(1).unwrap_err().code, "rtdb/memory-budget-exceeded");
+        assert_eq!(credit.charge(1).unwrap_err().code.name, "rtdb/memory-budget-exceeded");
         assert_eq!(budget.used_bytes(), 512);
         drop(credit);
         assert_eq!(budget.used_bytes(), 0);
@@ -455,7 +455,7 @@ mod tests {
             }
             assert_eq!(credit.in_use_bytes(), vec.capacity() * std::mem::size_of::<u64>());
             assert_eq!(budget.used_bytes(), 256);
-            assert_eq!(try_push(&mut vec, 32).unwrap_err().code, "rtdb/memory-budget-exceeded");
+            assert_eq!(try_push(&mut vec, 32).unwrap_err().code.name, "rtdb/memory-budget-exceeded");
             assert_eq!(vec.len(), 32);
         }
         assert_eq!(credit.in_use_bytes(), 0);

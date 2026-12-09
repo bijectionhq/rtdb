@@ -458,7 +458,7 @@ mod tests {
         assert_eq!(ledger.owed_entries(&BTreeSet::from([Version(10)]), true), listed, "a full Mark lists every open transaction");
 
         let committed = xact(10, XactOutcome::Commit, &[(0, &[9]), (1, &[8])]);
-        assert_eq!(ledger.admit(ShardId(1), 3, Version(11), &committed).unwrap_err().code, crate::errors::SHARD_STALE.name,
+        assert_eq!(ledger.admit(ShardId(1), 3, Version(11), &committed).unwrap_err().code, crate::errors::SHARD_STALE,
             "a committed Xact waits for every hold's acknowledgement");
         assert!(ledger.ack(ShardId(0), Version(10)));
         assert!(!ledger.ack(ShardId(0), Version(10)), "an acknowledgement is new once");

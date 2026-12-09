@@ -106,11 +106,11 @@ mod tests {
         let input = ObjectName { database_id: DatabaseId([1; 32]), seq: 0 };
         let rewrite = record(vec![input], Some(Timestamp(10)));
         assert_eq!(
-            check_bounds(&rewrite, Timestamp(9), None).unwrap_err().code,
+            check_bounds(&rewrite, Timestamp(9), None).unwrap_err().code.name,
             "rtdb/horizon-above-holds",
         );
         assert_eq!(
-            check_bounds(&rewrite, Timestamp(10), Some(Version(5))).unwrap_err().code,
+            check_bounds(&rewrite, Timestamp(10), Some(Version(5))).unwrap_err().code.name,
             "rtdb/publish-before-restore",
         );
         assert!(check_bounds(&rewrite, Timestamp(10), Some(Version(4))).is_ok());

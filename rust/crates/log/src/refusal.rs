@@ -148,7 +148,7 @@ mod tests {
             },
         } };
         let anomaly = log_anomaly(refusal);
-        assert_eq!((anomaly.category(), anomaly.code.as_ref()), (AnomalyCategory::NotFound, "rtdb/cursor-expired"));
+        assert_eq!((anomaly.category(), anomaly.code.name), (AnomalyCategory::NotFound, "rtdb/cursor-expired"));
     }
 
     fn seal(last: u64, previous_last: u64) -> BatchSeal {
@@ -172,18 +172,18 @@ mod tests {
         let equivocated = crate::segment_log::write_error(unknown);
         assert_eq!(equivocated, SegmentLogError::Equivocated { held: None, sent }, "not an unavailable log, nor nothing appended");
         let anomaly = crate::segment_log::segment_log_error(equivocated);
-        assert_eq!((anomaly.category(), anomaly.code.as_ref()), (AnomalyCategory::Interrupted, crate::errors::WRITER_EQUIVOCATED.name));
+        assert_eq!((anomaly.category(), anomaly.code.name), (AnomalyCategory::Interrupted, crate::errors::WRITER_EQUIVOCATED.name));
     }
 
     #[test]
     fn an_unknown_write_is_never_reported_as_a_definite_refusal() {
         for cause in [UnknownCause::Append, UnknownCause::Register, UnknownCause::Keepers] {
             let anomaly = write_error(WriteError::unknown(cause));
-            assert_eq!((anomaly.category(), anomaly.code.as_ref()), (AnomalyCategory::Unavailable, crate::errors::LOG_UNKNOWN.name));
+            assert_eq!((anomaly.category(), anomaly.code.name), (AnomalyCategory::Unavailable, crate::errors::LOG_UNKNOWN.name));
         }
         assert_eq!(write_error(WriteError::Definite(Refusal::Fenced)).category(), AnomalyCategory::Forbidden);
         assert_eq!(crate::segment_log::write_error(WriteError::Definite(Refusal::Corrupted)), crate::segment_log::SegmentLogError::Corrupted);
         assert_eq!(log_error(Refusal::Unreachable).category(), AnomalyCategory::Unavailable);
-        assert_eq!(log_error(Refusal::InvalidFence).code, crate::errors::FENCE_CERTIFICATE.name);
+        assert_eq!(log_error(Refusal::InvalidFence).code, crate::errors::FENCE_CERTIFICATE);
     }
 }

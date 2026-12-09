@@ -12,7 +12,7 @@ async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
     let cell = Cell::new();
     let (mut writer, fence) = suspended_writer(&cell).await;
     let refused = writer.apply_transaction(&put(4, 4, "after")).await.unwrap_err();
-    assert_eq!(refused.code, SUSPENDED, "a native write");
+    assert_eq!(refused.code.name, SUSPENDED, "a native write");
     assert_eq!(refused.context.get("fence-position").and_then(|at| at.as_u64()), Some(fence));
     // The binding reads no submit, so it binds; each submit is admitted by its own operations (writer.rs transact_kind).
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
@@ -33,9 +33,9 @@ async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
         within: None,
     };
     let refused = writer.writes().adapter_submit(epoch, [4; 32], mixed).await.unwrap_err();
-    assert_eq!(refused.code, SUSPENDED, "an erase beside a delete is a write, refused whole");
-    assert_eq!(writer.set_history_window(std::time::Duration::from_secs(3_600)).await.unwrap_err().code, SUSPENDED);
-    assert_eq!(writer.seat_lifecycle().adapter_handoff(None).await.unwrap_err().code, SUSPENDED, "no epoch is handed on");
+    assert_eq!(refused.code.name, SUSPENDED, "an erase beside a delete is a write, refused whole");
+    assert_eq!(writer.set_history_window(std::time::Duration::from_secs(3_600)).await.unwrap_err().code.name, SUSPENDED);
+    assert_eq!(writer.seat_lifecycle().adapter_handoff(None).await.unwrap_err().code.name, SUSPENDED, "no epoch is handed on");
     assert_eq!(writer.head().cut().basis.position(), fence, "nothing a refusal reached moved the head");
     assert!(writer.write_view().erasures_only_since(fence).await.unwrap().is_some());
 }
@@ -60,15 +60,15 @@ async fn a_granted_erasure_passes_the_suspended_scope_only_under_erase_rights() 
     };
     writer.require_granted_scope(&typed(vec![erase()]), epoch.0, true).await
         .expect("an erase-only granted submit under erase rights is admitted while suspended");
-    assert_eq!(writer.require_granted_scope(&typed(vec![erase()]), epoch.0 + 1, true).await.unwrap_err().code,
+    assert_eq!(writer.require_granted_scope(&typed(vec![erase()]), epoch.0 + 1, true).await.unwrap_err().code.name,
         WRITER_EPOCH_STALE, "the scope is still checked");
-    assert_eq!(writer.require_granted_scope(&typed(vec![erase()]), epoch.0, false).await.unwrap_err().code,
+    assert_eq!(writer.require_granted_scope(&typed(vec![erase()]), epoch.0, false).await.unwrap_err().code.name,
         SUSPENDED, "a grant without erase rights");
-    assert_eq!(writer.require_granted_scope(&typed(vec![erase(), delete()]), epoch.0, true).await.unwrap_err().code,
+    assert_eq!(writer.require_granted_scope(&typed(vec![erase(), delete()]), epoch.0, true).await.unwrap_err().code.name,
         SUSPENDED, "a mixed submit is a write");
-    assert_eq!(writer.require_granted_scope(&put(4, 4, "after"), epoch.0, true).await.unwrap_err().code,
+    assert_eq!(writer.require_granted_scope(&put(4, 4, "after"), epoch.0, true).await.unwrap_err().code.name,
         SUSPENDED, "a native write");
-    assert_eq!(writer.require_scope(epoch.0).await.unwrap_err().code, SUSPENDED, "an ungranted scoped call is unchanged");
+    assert_eq!(writer.require_scope(epoch.0).await.unwrap_err().code.name, SUSPENDED, "an ungranted scoped call is unchanged");
     assert_eq!(writer.head().cut().basis.position(), fence);
 }
 
@@ -85,21 +85,21 @@ async fn a_call_bound_to_a_writer_epoch_is_suspended_while_suspended_and_gone_on
     let cell = Cell::new();
     let (writer, _) = suspended_writer(&cell).await;
     let Role::Writer(epoch) = writer.role() else { panic!("expected a writer") };
-    assert_eq!(writer.require_scope(epoch.0).await.unwrap_err().code, SUSPENDED);
-    assert_eq!(writer.require_scope(epoch.0 + 1).await.unwrap_err().code, WRITER_EPOCH_STALE);
+    assert_eq!(writer.require_scope(epoch.0).await.unwrap_err().code.name, SUSPENDED);
+    assert_eq!(writer.require_scope(epoch.0 + 1).await.unwrap_err().code.name, WRITER_EPOCH_STALE);
 
     let successor = cell.writer(DATABASE, 2).await;
     let Role::Writer(current) = successor.role() else { panic!("expected a successor") };
     assert!(epoch.0 < current.0);
     successor.require_scope(current.0).await.unwrap();
-    assert_eq!(successor.require_scope(epoch.0).await.unwrap_err().code, WRITER_EPOCH_STALE);
+    assert_eq!(successor.require_scope(epoch.0).await.unwrap_err().code.name, WRITER_EPOCH_STALE);
     drop(successor);
 
     let resumed = cell.writer_with_grant(DATABASE, 3, SeatGrant::Serving { retired_through: epoch.0 }).await;
     let Role::Writer(resumed_epoch) = resumed.role() else { panic!("expected a resumed successor") };
     assert!(current.0 < resumed_epoch.0);
-    assert_eq!(resumed.require_scope(epoch.0).await.unwrap_err().code, GONE);
-    assert_eq!(resumed.require_scope(resumed_epoch.0 + 1).await.unwrap_err().code, WRITER_EPOCH_STALE);
+    assert_eq!(resumed.require_scope(epoch.0).await.unwrap_err().code.name, GONE);
+    assert_eq!(resumed.require_scope(resumed_epoch.0 + 1).await.unwrap_err().code.name, WRITER_EPOCH_STALE);
     resumed.require_scope(resumed_epoch.0).await.unwrap();
 }
 
@@ -139,7 +139,7 @@ fn a_scoped_read_uses_held_admission_without_register_reads_and_skips_the_head_u
         assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions);
 
         writer.seat_lifecycle().restrict(Narrowing::ToErasureOnly).unwrap();
-        assert_eq!(writer.require_scope(epoch.0).await.unwrap_err().code, SUSPENDED);
+        assert_eq!(writer.require_scope(epoch.0).await.unwrap_err().code.name, SUSPENDED);
         assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions);
     });
 }
@@ -178,7 +178,7 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
     let refused = writer.apply_transaction(&request(9, RowEffect::Erase {
         table: adapter_table().table_ref(), ids: subject(), permit_digest: None,
     })).await.unwrap_err();
-    assert_eq!(refused.code, SUSPENDED, "a native erase is a write; only an erase-only typed submit is the erasure kind");
+    assert_eq!(refused.code.name, SUSPENDED, "a native erase is a write; only an erase-only typed submit is the erasure kind");
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
     let erased = writer.writes().adapter_submit(epoch, [4; 32], rtdb_tx::adapter_request::Submit {
@@ -239,6 +239,6 @@ async fn a_suspended_writer_admits_restorable_floor_raises_while_refusing_writes
     let (mut writer, _) = suspended_writer(&cell).await;
     let epoch = writer.authority().unwrap();
     let refused = writer.apply_transaction(&put(20, 20, "blocked")).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_value::error::SUSPENDED);
+    assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED);
     writer.flush_read().advance_history_floor(epoch).await.unwrap();
 }

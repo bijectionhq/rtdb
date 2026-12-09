@@ -622,7 +622,7 @@ mod tests {
     #[test]
     fn templates_rtdb_cannot_honour_refuse_startup() {
         for uri in ["rtdb:EcsLayout.json", "classpath:GcpLayout.json", "https://example.com/layout.json", "file:relative.json", "file:///nonexistent/layout.json"] {
-            assert_eq!(JsonTemplate::load(uri).unwrap_err().code, "rtdb.logging/json-template", "{uri}");
+            assert_eq!(JsonTemplate::load(uri).unwrap_err().code.name, "rtdb.logging/json-template", "{uri}");
         }
         for template in [
             r#"{"x": {"$resolver": "map", "key": "a"}}"#,
@@ -632,7 +632,7 @@ mod tests {
             r#"{"x": {"$resolver": "timestamp", "pattern": {"timeZone": "Europe/Paris"}}}"#,
             r#"[1]"#,
         ] {
-            assert_eq!(JsonTemplate::parse("file:///t.json", template).unwrap_err().code, "rtdb.logging/json-template", "{template}");
+            assert_eq!(JsonTemplate::parse("file:///t.json", template).unwrap_err().code.name, "rtdb.logging/json-template", "{template}");
         }
     }
 

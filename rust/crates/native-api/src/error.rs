@@ -43,7 +43,10 @@ pub fn grpc_code(kind: &Kind) -> Code {
             Code::Unauthenticated
         }
         Kind::Forbidden(
-            ForbiddenKind::PermissionDenied | ForbiddenKind::OutOfScope | ForbiddenKind::LedgerClass,
+            ForbiddenKind::PermissionDenied
+            | ForbiddenKind::OutOfScope
+            | ForbiddenKind::LedgerClass
+            | ForbiddenKind::NotOwner,
         ) => Code::PermissionDenied,
         Kind::Conflict(_) => Code::Aborted,
         Kind::Busy(_) => Code::ResourceExhausted,
@@ -204,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn every_code_travels_unchanged_without_allowlist_and_pre_exchange_status_carries_rtdb_error_bin()
+    fn every_anomaly_travels_as_its_kind_without_allowlist_and_pre_exchange_status_carries_rtdb_error_bin()
     {
         let custom = anomaly(Anomaly::from_code(
             ErrorCode::new("rtdb.custom/any-code", Kind::Fault(FaultKind::Internal)),
@@ -220,7 +223,8 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
-        assert_eq!(decoded.code, "rtdb.custom/any-code");
+        assert_eq!(decoded.kind, rtdb_wire::error::v1::ErrorKind::FaultInternal as i32, "the kind is the identity on the wire");
+        assert_eq!(decoded.message, "detail");
         assert_eq!(
             decoded.diagnostics.unwrap().effect,
             WireEffect::MayHaveApplied as i32

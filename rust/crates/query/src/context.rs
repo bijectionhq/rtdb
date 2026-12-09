@@ -1188,10 +1188,10 @@ mod apply_argument_tests {
         let arguments = ApplyArguments::new(schema, vec![(0, divide), (1, missing)]);
 
         let error = arguments.bind(&execution, Arc::clone(&page), 0).await.err().unwrap();
-        assert_eq!(error.code, "rtdb.lang/division-by-zero");
+        assert_eq!(error.code.name, "rtdb.lang/division-by-zero");
         assert!(arguments.types.get().is_none());
         let error = arguments.bind(&execution, page, 1).await.err().unwrap();
-        assert_eq!(error.code, "rtdb.eval/missing-column");
+        assert_eq!(error.code.name, "rtdb.eval/missing-column");
         assert!(arguments.types.get().is_none());
     }
 
@@ -1230,7 +1230,7 @@ mod apply_argument_tests {
 #[test]
 fn outer_bindings_past_addressable_memory_are_a_program_limit() {
     let error = outer_bindings_size();
-    assert_eq!(error.code, "rtdb.query/expression-size");
+    assert_eq!(error.code.name, "rtdb.query/expression-size");
     assert!(error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))));
 }
 

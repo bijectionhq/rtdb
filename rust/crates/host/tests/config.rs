@@ -272,7 +272,7 @@ fn oidc_accepts_optional_audience_and_refuses_workload_grants() {
 #[test]
 fn startup_rejects_remote_alias_collisions_and_unknown_fields() {
     let config = "logClusters:\n  shared: !AzureBlob {connectionString: secret}\nremotes:\n  shared: !S3 {accessKey: access, secretKey: secret}";
-    assert_eq!(decode(config).unwrap_err().code, "rtdb.host/duplicate-remote-alias");
+    assert_eq!(decode(config).unwrap_err().code.name, "rtdb.host/duplicate-remote-alias");
     assert!(decode("indexer: {logLmit: 5}").is_err());
     assert!(decode("server: {port: 65536}").is_err());
     assert!(decode("memoryCache: {maxSizeRatio: 1.1}").is_err());
@@ -332,7 +332,7 @@ fn retired_optimistic_conflict_limit_is_rejected() {
 #[test]
 fn a_malformed_auth_rule_remote_address_stops_the_configuration_loading() {
     let error = decode("authn: !UserList\n  users: {}\n  rules:\n    - method: TRUST\n      remoteAddress: 10.0.0.0/33\n").unwrap_err();
-    assert_eq!(error.code, "rtdb.auth/invalid-remote-address");
+    assert_eq!(error.code.name, "rtdb.auth/invalid-remote-address");
 }
 
 #[test]
@@ -366,7 +366,7 @@ fn compactor_config_refuses_automatic_in_yaml() {
         let yaml = format!("compactor: {{threads: 2, automatic: {value}}}");
         for decode in decoders {
             let error = decode(&yaml).unwrap_err();
-            assert_eq!(error.code, "rtdb.host/invalid-node-config");
+            assert_eq!(error.code.name, "rtdb.host/invalid-node-config");
             assert!(error.to_string().contains("compactor.automatic"), "{error}");
         }
     }
@@ -397,7 +397,7 @@ fn a_java_keystore_setting_is_refused_by_every_decoder() {
     ] {
         for decode in decoders {
             let error = decode(yaml).unwrap_err();
-            assert_eq!(error.code, "rtdb.server/java-keystore", "{yaml}");
+            assert_eq!(error.code.name, "rtdb.server/java-keystore", "{yaml}");
             assert!(error.to_string().contains(key), "{error}");
         }
     }
@@ -444,7 +444,7 @@ fn search_settings_reject_removed_write_format_key() {
 fn an_out_of_range_listener_port_is_the_reference_illegal_argument() {
     for (yaml, port) in [("server: {port: 99999}", 99999), ("flightSql: {port: -2}", -2), ("healthz: {port: 65536}", 65536)] {
         let error = decode(yaml).unwrap_err();
-        assert_eq!((error.code.as_str(), error.message), ("rtdb.host/illegal-arg", Some(format!("Port value out of range: {port}"))), "{yaml}");
+        assert_eq!((error.code.name, error.message), ("rtdb.host/illegal-arg", Some(format!("Port value out of range: {port}"))), "{yaml}");
     }
     assert!(decode("server: {port: -1}").is_ok());
 }
@@ -466,7 +466,7 @@ fn default_erasure_reads_yaml_then_its_historical_environment_variables() {
     assert!(!overridden.local);
     for value in ["true", "yes", " 1", "2"] {
         let environment = |name: &str| (name == "RTDB_DEFAULT_LOCAL_ERASURE").then(|| value.to_owned());
-        assert_eq!(NodeConfiguration::from_yaml_with_environment("{}", &environment, false, std::time::UNIX_EPOCH).unwrap_err().code, "rtdb.host/invalid-node-config", "{value}");
+        assert_eq!(NodeConfiguration::from_yaml_with_environment("{}", &environment, false, std::time::UNIX_EPOCH).unwrap_err().code.name, "rtdb.host/invalid-node-config", "{value}");
     }
     assert!(decode("defaultKafkaErasure: 1").is_err());
 }
@@ -489,8 +489,8 @@ fn key_vaults_are_captured_from_the_startup_environment() {
 #[test]
 fn apple_sync_is_validated_from_the_startup_environment() {
     let typo = |name: &str| (name == rtdb_host::config::APPLE_SYNC_SETTING).then(|| "fsnyc".to_owned());
-    assert_eq!(rtdb_host::config::apple_sync(&typo).unwrap_err().code, "rtdb.storage/apple-sync");
-    assert_eq!(NodeConfiguration::from_yaml_with_environment("{}", &typo, false, std::time::UNIX_EPOCH).unwrap_err().code, "rtdb.storage/apple-sync");
+    assert_eq!(rtdb_host::config::apple_sync(&typo).unwrap_err().code.name, "rtdb.storage/apple-sync");
+    assert_eq!(NodeConfiguration::from_yaml_with_environment("{}", &typo, false, std::time::UNIX_EPOCH).unwrap_err().code.name, "rtdb.storage/apple-sync");
     assert_eq!(rtdb_host::config::apple_sync(&|_| None).unwrap(), rtdb_store_fs::AppleSync::Full);
     let weaker = |name: &str| (name == rtdb_host::config::APPLE_SYNC_SETTING).then(|| "fsync".to_owned());
     assert_eq!(rtdb_host::config::apple_sync(&weaker).unwrap(), rtdb_store_fs::AppleSync::Fsync);
@@ -539,7 +539,7 @@ fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_key_ret
     let refused = rtdb_host::process::node_domain(
         &configuration, media, &memory, None, &rtdb_effects::system::effects(), Default::default(), seat, roots,
     ).err().unwrap();
-    assert_eq!(refused.code, rtdb_host::errors::KEY_RETIREMENT_ROLE.name);
+    assert_eq!(refused.code, rtdb_host::errors::KEY_RETIREMENT_ROLE);
 }
 
 #[cfg(feature = "multi")]
@@ -548,13 +548,13 @@ fn egress_admits_only_the_configured_destinations() {
     let config = decode("egress:\n  allowedHosts: [pg.internal.example, .brokers.example]\n  allowedPorts: [5432, 9092]\nserver: null\nflightSql: null").unwrap();
     assert!(config.egress.admit_tcp("pg.internal.example", 5432, false).is_ok());
     assert!(config.egress.admit_tcp("b-1.brokers.example", 9092, false).is_ok());
-    assert_eq!(config.egress.admit_tcp("other.example", 5432, false).unwrap_err().code, "rtdb/outbound-egress");
-    assert_eq!(config.egress.admit_tcp("pg.internal.example", 6432, false).unwrap_err().code, "rtdb/outbound-egress");
-    assert_eq!(config.egress.admit_tcp("pg.internal.example", 5432, true).unwrap_err().code, "rtdb/outbound-egress", "plaintext stays refused unless configured");
-    assert_eq!(config.egress.admit_url("https://registry.example/schemas/ids/1").unwrap_err().code, "rtdb/outbound-egress");
+    assert_eq!(config.egress.admit_tcp("other.example", 5432, false).unwrap_err().code.name, "rtdb/outbound-egress");
+    assert_eq!(config.egress.admit_tcp("pg.internal.example", 6432, false).unwrap_err().code.name, "rtdb/outbound-egress");
+    assert_eq!(config.egress.admit_tcp("pg.internal.example", 5432, true).unwrap_err().code.name, "rtdb/outbound-egress", "plaintext stays refused unless configured");
+    assert_eq!(config.egress.admit_url("https://registry.example/schemas/ids/1").unwrap_err().code.name, "rtdb/outbound-egress");
 
     let unconfigured = decode("server: null\nflightSql: null").unwrap();
-    assert_eq!(unconfigured.egress.admit_tcp("pg.internal.example", 5432, false).unwrap_err().code, "rtdb/outbound-egress", "no egress section denies every destination");
+    assert_eq!(unconfigured.egress.admit_tcp("pg.internal.example", 5432, false).unwrap_err().code.name, "rtdb/outbound-egress", "no egress section denies every destination");
 
     assert!(decode("egress: {allowedHosts: ['']}").is_err());
     assert!(decode("egress: {allowedPorts: [0]}").is_err());

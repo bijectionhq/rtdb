@@ -150,16 +150,16 @@ mod tests {
         assert_eq!(EraseInflight::default().duration(), HOUR);
         assert!(EraseInflight::new(Duration::from_secs(60), ERASE_REWRITE_BOUND).is_ok());
         assert!(EraseInflight::new(24 * HOUR, ERASE_REWRITE_BOUND).is_ok());
-        assert_eq!(EraseInflight::new(Duration::from_secs(59), ERASE_REWRITE_BOUND).unwrap_err().code, crate::errors::INVALID_ERASE_INFLIGHT.name);
-        assert_eq!(EraseInflight::new(24 * HOUR + Duration::from_secs(1), ERASE_REWRITE_BOUND).unwrap_err().code, crate::errors::INVALID_ERASE_INFLIGHT.name);
+        assert_eq!(EraseInflight::new(Duration::from_secs(59), ERASE_REWRITE_BOUND).unwrap_err().code, crate::errors::INVALID_ERASE_INFLIGHT);
+        assert_eq!(EraseInflight::new(24 * HOUR + Duration::from_secs(1), ERASE_REWRITE_BOUND).unwrap_err().code, crate::errors::INVALID_ERASE_INFLIGHT);
     }
 
     #[test]
     fn a_config_whose_in_flight_and_rewrite_bounds_pass_the_legal_bound_is_refused() {
         let rewrite = LEGAL_ERASURE_BOUND - 12 * HOUR;
         assert!(EraseInflight::new(12 * HOUR, rewrite).is_ok());
-        assert_eq!(EraseInflight::new(12 * HOUR + Duration::from_secs(1), rewrite).unwrap_err().code, crate::errors::INVALID_ERASE_INFLIGHT.name);
-        assert_eq!(EraseInflight::new(HOUR, Duration::MAX).unwrap_err().code, crate::errors::INVALID_ERASE_INFLIGHT.name);
+        assert_eq!(EraseInflight::new(12 * HOUR + Duration::from_secs(1), rewrite).unwrap_err().code, crate::errors::INVALID_ERASE_INFLIGHT);
+        assert_eq!(EraseInflight::new(HOUR, Duration::MAX).unwrap_err().code, crate::errors::INVALID_ERASE_INFLIGHT);
     }
 
     #[test]
@@ -169,7 +169,7 @@ mod tests {
         let t_e = Timestamp(1_000);
         assert!(require_within(inflight.deadline(t_e), Timestamp(1_000 + hour)).is_ok());
         let refused = require_within(inflight.deadline(t_e), Timestamp(1_000 + hour + 1)).unwrap_err();
-        assert_eq!((refused.code.as_str(), refused.category()), (ERASED_SINCE_BASIS, AnomalyCategory::Busy));
+        assert_eq!((refused.code.name, refused.category()), (ERASED_SINCE_BASIS, AnomalyCategory::Busy));
     }
 
     #[test]
@@ -199,7 +199,7 @@ mod tests {
         current.read_own_through(Some(3));
         let unrecorded = |t_e: Timestamp| Timestamp(t_e.0 + day);
         assert_eq!(current.earliest_unheld_deadline(&held, unrecorded), Some(Timestamp(100 + hour)));
-        assert_eq!(require_within(Timestamp(100 + hour), Timestamp(100 + hour + 1)).unwrap_err().code, ERASED_SINCE_BASIS);
+        assert_eq!(require_within(Timestamp(100 + hour), Timestamp(100 + hour + 1)).unwrap_err().code.name, ERASED_SINCE_BASIS);
 
         let mut through_first = held.clone();
         through_first.add(&erased(100, &[1]));
@@ -218,6 +218,6 @@ mod tests {
         let raised = EraseInflight::new(24 * HOUR, ERASE_REWRITE_BOUND).unwrap();
         let deadline = current.earliest_unheld_deadline(&held, |t_e| raised.deadline(t_e)).unwrap();
         assert_eq!(deadline, Timestamp(100 + hour));
-        assert_eq!(require_within(deadline, Timestamp(100 + hour + 1)).unwrap_err().code, ERASED_SINCE_BASIS);
+        assert_eq!(require_within(deadline, Timestamp(100 + hour + 1)).unwrap_err().code.name, ERASED_SINCE_BASIS);
     }
 }

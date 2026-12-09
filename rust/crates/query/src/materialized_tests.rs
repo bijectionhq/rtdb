@@ -263,7 +263,7 @@ async fn canceled_reference_rejects_the_next_page_without_retaining_a_partial_pa
     let mut cursor = scope.open_columns(&definition).await.unwrap();
     drop(cursor.next_batch().await.unwrap().unwrap());
     context.cancellation.cancel();
-    assert_eq!(cursor.next_batch().await.err().unwrap().code, "rtdb.query-operators/query-cancelled");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.query-operators/query-cancelled");
     drop(cursor);
     drop(scope);
     assert_eq!(context.spill_bytes(), 0);
@@ -278,7 +278,7 @@ async fn incomplete_framed_spill_is_rejected_without_retaining_output_rows() {
     let file = writer.finish().unwrap();
     let work: Arc<dyn MaterializedWork> = Arc::clone(&context) as Arc<dyn MaterializedWork>;
     let mut cursor = ColumnReference::new(&file, &work, 1).unwrap();
-    assert_eq!(cursor.next_batch().await.err().unwrap().code, "rtdb.query/invalid-spill");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.query/invalid-spill");
     assert_eq!(context.memory.used_bytes(), 0);
     drop(cursor);
     drop(file);

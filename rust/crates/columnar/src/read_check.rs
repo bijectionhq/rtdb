@@ -589,8 +589,8 @@ mod tests {
         let endpoints = Arc::new(TimestampMicrosecondArray::from(vec![Some(5), None]).with_timezone("UTC"));
         let array = FixedSizeListArray::try_new(Arc::clone(child), *width, endpoints, None).unwrap();
 
-        assert_eq!(validate(&field, &array).unwrap_err().code, "rtdb/timestamp-range");
-        assert_eq!(crate::read_value(&field, &array, 0).unwrap_err().code, "rtdb/timestamp-range");
+        assert_eq!(validate(&field, &array).unwrap_err().code.name, "rtdb/timestamp-range");
+        assert_eq!(crate::read_value(&field, &array, 0).unwrap_err().code.name, "rtdb/timestamp-range");
     }
 
     #[test]
@@ -690,7 +690,7 @@ mod tests {
 
         assert!(!reader.is_present(&array, 0).unwrap());
         assert!(reader.is_present(&array, 1).unwrap());
-        assert_eq!(validate_readable_cell(&field, &array, &logical, 0, &memory).unwrap_err().code, "rtdb.columnar/zero-leg-read");
+        assert_eq!(validate_readable_cell(&field, &array, &logical, 0, &memory).unwrap_err().code.name, "rtdb.columnar/zero-leg-read");
         validate_readable_cell(&field, &array, &logical, 1, &memory).unwrap();
     }
 

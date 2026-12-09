@@ -42,7 +42,7 @@ fn two_part_names_consider_database_and_schema_and_reject_ambiguity() {
         fn tables(&self, _: &str) -> Result<Vec<TableBinding>> { Ok(Vec::new()) }
     }
     let ambiguous = [Identifier::unquoted("public"), Identifier::unquoted("prices")];
-    assert_eq!(resolve_table(&Ambiguous, &ambiguous, &["public".into()]).unwrap_err().code, "rtdb.plan/ambiguous-table");
+    assert_eq!(resolve_table(&Ambiguous, &ambiguous, &["public".into()]).unwrap_err().code.name, "rtdb.plan/ambiguous-table");
     let remote = [Identifier::unquoted("public"), Identifier::unquoted("public"), Identifier::unquoted("prices")];
     assert_eq!(resolve_table(&Ambiguous, &remote, &["public".into()]).unwrap().name.database, "public");
     let current_database = [Identifier::unquoted("xtdb"), Identifier::unquoted("prices")];
@@ -63,7 +63,7 @@ fn scope_rejects_ambiguous_names_and_preserves_qualifiers() {
     let a = binder.field("price", Some("a".into()), ty.clone()).unwrap();
     let b = binder.field("price", Some("b".into()), ty).unwrap();
     let schema = Schema::new(vec![a.clone(), b]).unwrap();
-    assert_eq!(schema.resolve(&[Identifier::unquoted("price")]).unwrap_err().code, "rtdb.plan/ambiguous-column");
+    assert_eq!(schema.resolve(&[Identifier::unquoted("price")]).unwrap_err().code.name, "rtdb.plan/ambiguous-column");
     assert_eq!(schema.resolve(&[Identifier::unquoted("a"), Identifier::unquoted("price")]).unwrap(), &a);
 }
 
@@ -78,8 +78,8 @@ fn lookup_says_why_a_name_matched_no_single_field() {
     assert_eq!(schema.lookup(&[Identifier::unquoted("cost")]), Err(Unresolved::Missing));
     assert_eq!(schema.lookup(&[Identifier::unquoted("a"), Identifier::unquoted("price")]), Ok(&a));
     let missing = Unresolved::Missing.into_anomaly(&[Identifier::unquoted("a"), Identifier::unquoted("cost")]);
-    assert_eq!((missing.code.as_str(), missing.message.as_deref()), ("rtdb.plan/column-not-found", Some("Column not found: a.cost")));
-    assert_eq!(Unresolved::Ambiguous.into_anomaly(&[Identifier::unquoted("price")]).code, "rtdb.plan/ambiguous-column");
+    assert_eq!((missing.code.name, missing.message.as_deref()), ("rtdb.plan/column-not-found", Some("Column not found: a.cost")));
+    assert_eq!(Unresolved::Ambiguous.into_anomaly(&[Identifier::unquoted("price")]).code.name, "rtdb.plan/ambiguous-column");
 }
 
 #[test]
@@ -93,9 +93,9 @@ fn base_table_column_qualifiers_match_database_schema_and_alias_as_one_namespace
     let names = |parts: &[&str]| parts.iter().map(|part| Identifier::unquoted(*part)).collect::<Vec<_>>();
     assert_eq!(input.resolve(&names(&["xtdb", "public", "f", "v"])).unwrap(), &first);
     assert_eq!(input.resolve(&names(&["ignored", "xtdb", "public", "f", "v"])).unwrap(), &first);
-    assert_eq!(input.resolve(&names(&["public", "f", "v"])).unwrap_err().code, "rtdb.plan/ambiguous-column");
-    assert_eq!(input.resolve(&names(&["f", "v"])).unwrap_err().code, "rtdb.plan/ambiguous-column");
-    assert_eq!(input.resolve(&names(&["xtdb", "other", "f", "v"])).unwrap_err().code, "rtdb.plan/column-not-found");
+    assert_eq!(input.resolve(&names(&["public", "f", "v"])).unwrap_err().code.name, "rtdb.plan/ambiguous-column");
+    assert_eq!(input.resolve(&names(&["f", "v"])).unwrap_err().code.name, "rtdb.plan/ambiguous-column");
+    assert_eq!(input.resolve(&names(&["xtdb", "other", "f", "v"])).unwrap_err().code.name, "rtdb.plan/column-not-found");
     let mut derived = first.clone(); derived.qualifier = Some(ColumnQualifier::Alias("d".into()));
     let input = Schema::new(vec![derived.clone()]).unwrap();
     assert_eq!(input.resolve(&names(&["ignored", "prefix", "d", "v"])).unwrap(), &derived);
@@ -117,7 +117,7 @@ fn schema_and_deserialization_reject_duplicate_column_ids() {
 fn projection_cannot_reference_a_column_outside_its_input() {
     let field = Field { id: ColumnId(1), name: "x".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Null };
     let projection = Arc::new(Relation::unit()).project(vec![NamedExpr { field: field.clone(), expr: field.expression() }]);
-    assert_eq!(projection.unwrap_err().code, "rtdb.plan/unbound-column");
+    assert_eq!(projection.unwrap_err().code.name, "rtdb.plan/unbound-column");
 }
 
 #[test]
@@ -125,11 +125,11 @@ fn raw_record_packing_requires_existing_columns_and_unique_output_names() {
     let field = Field { id: ColumnId(1), name: "x".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Null };
     let expression = Expr::RowCopy(vec![field.clone()]);
     assert_eq!(expression.referenced_columns(), BTreeSet::from([field.id]));
-    assert_eq!(expression.validate_columns(&BTreeSet::new()).unwrap_err().code, "rtdb.plan/unbound-column");
+    assert_eq!(expression.validate_columns(&BTreeSet::new()).unwrap_err().code.name, "rtdb.plan/unbound-column");
     assert_eq!(expression.data_type(), LogicalType::Struct(StructFields::from([("x".into(), LogicalType::Null)])));
     expression.validate_columns(&BTreeSet::from([field.id])).unwrap();
     let duplicate = Expr::RowCopy(vec![field.clone(), field.clone()]);
-    assert_eq!(duplicate.validate_columns(&BTreeSet::from([field.id])).unwrap_err().code, "rtdb.plan/duplicate-record-field");
+    assert_eq!(duplicate.validate_columns(&BTreeSet::from([field.id])).unwrap_err().code.name, "rtdb.plan/duplicate-record-field");
     let encoded = serde_json::to_vec(&expression).unwrap();
     assert_eq!(serde_json::from_slice::<Expr>(&encoded).unwrap(), expression);
 }
@@ -219,8 +219,8 @@ fn log_requires_two_arguments_matching_xtdb() {
         let args = types.iter().enumerate().map(|(index, data_type)| Expr::Parameter { index, data_type: data_type.clone() }).collect();
         Expr::call(ScalarId::Log, args).map(|expr| expr.data_type())
     };
-    assert_eq!(sig(&[i64_ty.clone()]).unwrap_err().code, "rtdb.lang/invalid-function-arity");
-    assert_eq!(sig(&[LogicalType::Null]).unwrap_err().code, "rtdb.lang/invalid-function-arity");
+    assert_eq!(sig(&[i64_ty.clone()]).unwrap_err().code.name, "rtdb.lang/invalid-function-arity");
+    assert_eq!(sig(&[LogicalType::Null]).unwrap_err().code.name, "rtdb.lang/invalid-function-arity");
     assert_eq!(sig(&[i64_ty.clone(), i64_ty.clone()]).unwrap(), LogicalType::Scalar(ScalarType::F64));
     assert_eq!(sig(&[i64_ty, LogicalType::Null]).unwrap(), LogicalType::Null);
 }

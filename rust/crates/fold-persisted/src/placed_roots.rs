@@ -900,36 +900,36 @@ mod tests {
     #[test]
     fn earlier_cold_root_formats_are_refused() {
         for format in [8, 9, 10, 12, 13] {
-            assert_eq!(ColdRoot::decode(&[format, FORK]).unwrap_err().code, "rtdb/root-format");
+            assert_eq!(ColdRoot::decode(&[format, FORK]).unwrap_err().code.name, "rtdb/root-format");
         }
     }
 
     #[test]
     fn cold_root_refuses_the_format_without_a_fork_birth_time() {
-        assert_eq!(ColdRoot::decode(&[17, FORK]).unwrap_err().code, "rtdb/root-format");
+        assert_eq!(ColdRoot::decode(&[17, FORK]).unwrap_err().code.name, "rtdb/root-format");
     }
 
     #[test]
     fn cold_root_refuses_the_format_without_an_exact_fork_census() {
-        assert_eq!(ColdRoot::decode(&[16, FORK]).unwrap_err().code, "rtdb/root-format");
+        assert_eq!(ColdRoot::decode(&[16, FORK]).unwrap_err().code.name, "rtdb/root-format");
     }
 
     #[test]
     fn cold_root_refuses_the_format_without_a_capped_shared_census() {
-        assert_eq!(ColdRoot::decode(&[15, FORK]).unwrap_err().code, "rtdb/root-format");
+        assert_eq!(ColdRoot::decode(&[15, FORK]).unwrap_err().code.name, "rtdb/root-format");
     }
 
     #[test]
     fn cold_root_refuses_the_format_without_a_birth_census_register() {
-        assert_eq!(ColdRoot::decode(&[14, EMPTY]).unwrap_err().code, "rtdb/root-format");
+        assert_eq!(ColdRoot::decode(&[14, EMPTY]).unwrap_err().code.name, "rtdb/root-format");
     }
 
     const DAY: Duration = Duration::from_secs(86_400);
 
     #[test]
     fn a_birth_window_of_zero_or_past_the_bound_is_refused_before_any_bytes() {
-        assert_eq!(ColdImage::empty(Duration::ZERO).unwrap_err().code, "rtdb.multi/history-window");
-        assert_eq!(ColdImage::empty(MAX_HISTORY_WINDOW + Duration::from_micros(1)).unwrap_err().code, "rtdb.multi/history-window");
+        assert_eq!(ColdImage::empty(Duration::ZERO).unwrap_err().code.name, "rtdb.multi/history-window");
+        assert_eq!(ColdImage::empty(MAX_HISTORY_WINDOW + Duration::from_micros(1)).unwrap_err().code.name, "rtdb.multi/history-window");
         assert_eq!(ColdImage::empty(DAY).unwrap().birth_window().unwrap(), Some(DAY));
     }
 
@@ -941,27 +941,27 @@ mod tests {
 
     #[test]
     fn a_cold_root_with_the_retired_history_label_is_refused() {
-        assert_eq!(ColdRoot::decode(&[18, EMPTY]).unwrap_err().code, "rtdb/root-format");
+        assert_eq!(ColdRoot::decode(&[18, EMPTY]).unwrap_err().code.name, "rtdb/root-format");
     }
 
     #[test]
     fn a_root_in_format_four_is_refused() {
-        assert_eq!(ColdRoot::decode(&[4, EMPTY]).unwrap_err().code, "rtdb/root-format");
+        assert_eq!(ColdRoot::decode(&[4, EMPTY]).unwrap_err().code.name, "rtdb/root-format");
     }
 
     #[test]
     fn a_root_in_format_three_is_refused() {
-        assert_eq!(ColdRoot::decode(&[3, EMPTY]).unwrap_err().code, "rtdb/root-format");
+        assert_eq!(ColdRoot::decode(&[3, EMPTY]).unwrap_err().code.name, "rtdb/root-format");
     }
 
     #[test]
     fn a_root_in_format_two_is_refused() {
-        assert_eq!(ColdRoot::decode(&[2, EMPTY]).unwrap_err().code, "rtdb/root-format");
+        assert_eq!(ColdRoot::decode(&[2, EMPTY]).unwrap_err().code.name, "rtdb/root-format");
     }
 
     #[test]
     fn a_root_in_format_one_is_refused() {
-        assert_eq!(ColdRoot::decode(&[1, EMPTY]).unwrap_err().code, "rtdb/root-format");
+        assert_eq!(ColdRoot::decode(&[1, EMPTY]).unwrap_err().code.name, "rtdb/root-format");
     }
 
     #[test]

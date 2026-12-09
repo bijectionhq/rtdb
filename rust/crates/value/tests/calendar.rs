@@ -107,7 +107,7 @@ fn timezone_errors_distinguish_unknown_regions_invalid_names_and_bad_offsets() {
         ("UTC+19:00", "Invalid ID for offset-based ZoneId: UTC+19:00"),
     ] {
         let error = ZoneId::parse(input).unwrap_err();
-        assert_eq!(error.code, "rtdb.value/invalid-timezone");
+        assert_eq!(error.code.name, "rtdb.value/invalid-timezone");
         assert_eq!(error.message.as_deref(), Some(message));
     }
 }

@@ -56,7 +56,7 @@ async fn provider_retirement_refuses_held_objects_as_unavailable() {
     blob.place_hold(&full_unit, meta.version.as_ref().unwrap(), Timestamp(999_999)).await.unwrap();
 
     let err = retirement.retire(&store, &unit_key).await.unwrap_err();
-    assert_eq!(err.code, OBJECT_HELD.name);
+    assert_eq!(err.code, OBJECT_HELD);
     assert_eq!(err.category(), AnomalyCategory::Unavailable);
 }
 

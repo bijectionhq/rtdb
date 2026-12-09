@@ -269,9 +269,9 @@ async fn a_limit_over_uuid_ids_in_id_order_returns_the_rows_of_its_order() {
 
 /// The first column of a cursor's rows, or the code of the error that ended it.
 async fn first_column(cursor: Result<rtdb_query::QueryCursor>) -> std::result::Result<Vec<Value>, String> {
-    let mut cursor = cursor.map_err(|error| error.code)?;
+    let mut cursor = cursor.map_err(|error| error.code.name.to_owned())?;
     let mut values = Vec::new();
-    while let Some(batch) = cursor.next_batch().await.map_err(|error| error.code)? {
+    while let Some(batch) = cursor.next_batch().await.map_err(|error| error.code.name.to_owned())? {
         for row in 0..batch.as_record_batch().num_rows() { values.push(read_value(batch.as_record_batch().schema().field(0), batch.as_record_batch().column(0).as_ref(), row).unwrap()); }
     }
     Ok(values)

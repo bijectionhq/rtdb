@@ -328,7 +328,7 @@ async fn rewind_fork_floor(move_pools: bool) {
     assert_eq!(to, TerminalCut { position, time_micros: Some(time) });
     let below = TerminalCut { position: position - 1, time_micros: None };
     let error = serving.restore(child, below.position, None).await.unwrap_err();
-    assert_eq!(error.code, rtdb_value::error::CUT_RETIRED);
+    assert_eq!(error.code.name, rtdb_value::error::CUT_RETIRED);
 
     let retry = Some([19; 32]);
     let receipt = serving.restore(child, to.position, retry).await.unwrap().unwrap();
@@ -492,7 +492,7 @@ async fn rewind_loss_floor(move_pools: bool) {
     assert_eq!(to, TerminalCut { position: surviving_pos, time_micros: surviving_time });
     let below = TerminalCut { position: surviving_pos - 1, time_micros: None };
     let error = serving.restore(successor, below.position, None).await.unwrap_err();
-    assert_eq!(error.code, rtdb_value::error::CUT_RETIRED);
+    assert_eq!(error.code.name, rtdb_value::error::CUT_RETIRED);
     let receipt = serving.restore(successor, to.position, None).await.unwrap().unwrap();
     let restored = receipt.restored.unwrap();
     assert_eq!(restored.mark.cap, surviving_pos);
@@ -626,7 +626,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
     let mut unreadable = 0;
     for key in &units {
         if let Err(error) = copies.read_object(key, ObjectRead::Whole).await {
-            assert_eq!(rtdb_value::error::Anomaly::from(error).code, "rtdb/unit-unreadable");
+            assert_eq!(rtdb_value::error::Anomaly::from(error).code.name, "rtdb/unit-unreadable");
             unreadable += 1;
         }
     }
@@ -683,7 +683,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     };
     let successor = Db(uuid::Uuid::new_v4());
     let refused = node.declare_lost(parent, "zebranameparent", successor, evidence).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell::errors::LOSS_REFUTED.name, "every keeper of a healthy database answers the fence");
+    assert_eq!(refused.code, rtdb_cell::errors::LOSS_REFUTED, "every keeper of a healthy database answers the fence");
     let mut disposed = false;
     for _ in 0..10 {
         if node.dispose_due().await.unwrap().contains(&successor) { disposed = true; break; }
@@ -1308,7 +1308,7 @@ async fn rolled_past(node: &Node, db: Db, from: SegmentId) -> SegmentId {
         // its outcome unknown, one the pipeline speculated on is withdrawn when the segment seals, and one sent while
         // the node reopens the database on the new segment finds no writer: a client recovers or retries each.
         if let Err(error) = node.put(db, &[(100, value.as_str())]).await {
-            assert!(["rtdb/writer-fenced", "rtdb/segment-expired", "rtdb/log-unavailable", "rtdb/no-writer", "rtdb/speculative-write-withdrawn"].contains(&error.code.as_ref()), "{error:?}");
+            assert!(["rtdb/writer-fenced", "rtdb/segment-expired", "rtdb/log-unavailable", "rtdb/no-writer", "rtdb/speculative-write-withdrawn"].contains(&error.code.name), "{error:?}");
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
@@ -1406,13 +1406,13 @@ async fn put_after_roll(node: &Node, db: Db, rows: &[(i64, &str)]) {
                 let id = rows[0].0;
                 let landed = versions(node, db, id).await;
                 while let Err(error) = node.put_keyed(db, rows, key).await {
-                    assert!(RETRIED.contains(&error.code.as_ref()), "{error:?}");
+                    assert!(RETRIED.contains(&error.code.name), "{error:?}");
                     tokio::time::sleep(Duration::from_millis(100)).await;
                 }
                 assert_eq!(versions(node, db, id).await, landed, "a retry of the acknowledged key applies nothing");
                 return;
             }
-            Err(error) if RETRIED.contains(&error.code.as_ref()) => tokio::time::sleep(Duration::from_millis(100)).await,
+            Err(error) if RETRIED.contains(&error.code.name) => tokio::time::sleep(Duration::from_millis(100)).await,
             Err(error) => panic!("{error:?}"),
         }
     }
@@ -1461,7 +1461,7 @@ async fn a_write_an_expired_segment_refuses_is_definite_and_rolls_without_the_wr
 
     let key = uuid::Uuid::new_v4().into_bytes();
     let refused = node.put_keyed(db, &[(2, "two")], key).await.expect_err("S1 expired");
-    assert_eq!((refused.category(), refused.code.as_ref()), (rtdb_value::error::AnomalyCategory::Unavailable, "rtdb/segment-expired"),
+    assert_eq!((refused.category(), refused.code.name), (rtdb_value::error::AnomalyCategory::Unavailable, "rtdb/segment-expired"),
         "{refused:?}");
     let mut rolled = None;
     for _ in 0..100 {
@@ -1476,7 +1476,7 @@ async fn a_write_an_expired_segment_refuses_is_definite_and_rolls_without_the_wr
     for _ in 0..100 {
         match node.put_keyed(db, &[(2, "two")], key).await {
             Ok(()) => break,
-            Err(error) if error.code == "rtdb/no-writer" => tokio::time::sleep(Duration::from_millis(20)).await,
+            Err(error) if error.code.name == "rtdb/no-writer" => tokio::time::sleep(Duration::from_millis(20)).await,
             Err(error) => panic!("{error:?}"),
         }
     }
@@ -1519,10 +1519,10 @@ async fn a_write_fenced_after_send_is_unknown_and_its_keyed_retry_applies_it_exa
     match &first {
         Ok(()) => panic!("no quorum can acknowledge a write once two of three members are fenced"),
         // Nothing was sent: the writer already knew its segment fenced, so nothing of the write is anywhere.
-        Err(error) if error.code == "rtdb/writer-fenced" => {
+        Err(error) if error.code.name == "rtdb/writer-fenced" => {
             assert_eq!(versions(&node, db, 2).await, 0, "a definite Fenced applied nothing");
         }
-        Err(error) => assert_eq!((error.category(), error.code.as_ref()),
+        Err(error) => assert_eq!((error.category(), error.code.name),
             (rtdb_value::error::AnomalyCategory::Unavailable, "rtdb/log-unavailable"), "sent and refused Fenced is unknown: {error:?}"),
     }
 
@@ -1531,7 +1531,7 @@ async fn a_write_fenced_after_send_is_unknown_and_its_keyed_retry_applies_it_exa
     for _ in 0..100 {
         match node.put_keyed(db, &[(2, "two")], key).await {
             Ok(()) => { landed = true; break; }
-            Err(error) if RETRIED.contains(&error.code.as_ref()) => tokio::time::sleep(Duration::from_millis(100)).await,
+            Err(error) if RETRIED.contains(&error.code.name) => tokio::time::sleep(Duration::from_millis(100)).await,
             Err(error) => panic!("{error:?}"),
         }
     }
@@ -1596,12 +1596,12 @@ async fn an_append_in_flight_while_a_fork_rolls_the_parent_is_never_lost() {
     let _ = forked.unwrap();
     if let Err(error) = &written_first {
         assert!(["rtdb/segment-expired", "rtdb/writer-fenced", "rtdb/log-unavailable", "rtdb/no-writer", "rtdb/speculative-write-withdrawn"]
-            .contains(&error.code.as_ref()), "a definite refusal or an unknown outcome: {error:?}");
+            .contains(&error.code.name), "a definite refusal or an unknown outcome: {error:?}");
     }
     for _ in 0..100 {
         match node.put_keyed(parent, &[(2, "in flight")], key).await {
             Ok(()) => break,
-            Err(error) if error.code == "rtdb/no-writer" => tokio::time::sleep(Duration::from_millis(20)).await,
+            Err(error) if error.code.name == "rtdb/no-writer" => tokio::time::sleep(Duration::from_millis(20)).await,
             Err(error) => panic!("{error:?}"),
         }
     }
@@ -1671,14 +1671,14 @@ async fn concurrent_appends_while_a_fork_rolls_the_parent_each_land_exactly_once
     for written_first in [a, b, c, d] {
         if let Err(error) = &written_first {
             assert!(["rtdb/segment-expired", "rtdb/writer-fenced", "rtdb/log-unavailable", "rtdb/no-writer", "rtdb/speculative-write-withdrawn"]
-                .contains(&error.code.as_ref()), "a definite refusal or an unknown outcome: {error:?}");
+                .contains(&error.code.name), "a definite refusal or an unknown outcome: {error:?}");
         }
     }
     for (row, key) in rows.iter().zip(keys) {
         for _ in 0..100 {
             match node.put_keyed(parent, &[*row], key).await {
                 Ok(()) => break,
-                Err(error) if error.code == "rtdb/no-writer" => tokio::time::sleep(Duration::from_millis(20)).await,
+                Err(error) if error.code.name == "rtdb/no-writer" => tokio::time::sleep(Duration::from_millis(20)).await,
                 Err(error) => panic!("{error:?}"),
             }
         }
@@ -1837,7 +1837,7 @@ async fn fresh_reads_never_go_backwards_across_a_failover() {
     match second.fresh_read(db, &IDS).await {
         Ok((during, ..)) => assert!(during >= k2, "a fresh read during the failover never answers stale: {during:?} >= {k2:?}"),
         Err(refused) => assert!(
-            [rtdb_value::error::NOT_HELD, "rtdb.cell/unknown-db"].contains(&refused.code.as_ref()),
+            [rtdb_value::error::NOT_HELD, "rtdb.cell/unknown-db"].contains(&refused.code.name),
             "a node that does not serve D, or cannot confirm its head, refuses: {refused:?}",
         ),
     }
@@ -2132,7 +2132,7 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
     node.put(awake, &[(1, "written")]).await.unwrap();
     let stranger = Db(uuid::Uuid::new_v4());
     let moved = seal_terminal(&node, awake, stranger, TerminalCut { position: 0, time_micros: None }, 0).await.unwrap_err();
-    assert_eq!(moved.code, rtdb_value::error::HEAD_MOVED);
+    assert_eq!(moved.code.name, rtdb_value::error::HEAD_MOVED);
     node.park(awake).await.unwrap();
     let Register::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through: awake_end, .. }, .. }) = head(&node, awake).await else { panic!("parked") };
     let awake_cut = TerminalCut { position: awake_end.0, time_micros: node.seats().cut_time(awake, awake_end.0).await.unwrap() };
@@ -2193,7 +2193,7 @@ async fn seal_at_restore_marker(move_to_another_pool: bool) {
     let (successor, _) = serving.fork(parent, "successor", Some(observed.position), None).await.unwrap();
     let expected = TerminalCut { position: observed.position, time_micros: observed.time_micros };
     let stale = TerminalCut { position: expected.position + 1, ..expected };
-    assert_eq!(seal_terminal(serving, parent, successor, stale, 0).await.unwrap_err().code, rtdb_value::error::HEAD_MOVED);
+    assert_eq!(seal_terminal(serving, parent, successor, stale, 0).await.unwrap_err().code.name, rtdb_value::error::HEAD_MOVED);
     let sealed = seal_terminal(serving, parent, successor, expected, 0).await.unwrap();
     assert!(matches!(sealed, LifecycleOutcome::TerminalSealed { database, end_position, .. } if database == parent && end_position == expected.position));
     if let Some(destination) = destination { destination.kill().await; }
@@ -2264,11 +2264,11 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let older_cut = TerminalCut { position: older, time_micros: Some(older_time) };
     let past_end = TerminalCut { position: end + 1, ..expected };
     let child = Db(uuid::Uuid::new_v4());
-    assert_eq!(prepare(child, older_cut, older_evidence.clone()).await.unwrap_err().code, CUT_RETIRED);
-    assert_eq!(prepare(child, past_end, end_evidence.clone()).await.unwrap_err().code, CUT_UNSEALABLE);
-    assert_eq!(prepare(child, cut, older_evidence).await.unwrap_err().code, "rtdb.multi/fork-evidence");
+    assert_eq!(prepare(child, older_cut, older_evidence.clone()).await.unwrap_err().code.name, CUT_RETIRED);
+    assert_eq!(prepare(child, past_end, end_evidence.clone()).await.unwrap_err().code.name, CUT_UNSEALABLE);
+    assert_eq!(prepare(child, cut, older_evidence).await.unwrap_err().code.name, "rtdb.multi/fork-evidence");
     assert_eq!(prepare(child, TerminalCut { time_micros: Some(time + 1), ..cut }, evidence.clone())
-        .await.unwrap_err().code, "rtdb.multi/fork-evidence");
+        .await.unwrap_err().code.name, "rtdb.multi/fork-evidence");
 
     let LifecycleOutcome::Forked { child: prepared_child, birth_bytes, .. } = prepare(child, cut, evidence.clone()).await.unwrap()
         else { panic!("expected Forked outcome") };

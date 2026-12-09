@@ -590,18 +590,18 @@ mod tests {
         let bytes = reply.into_ipc_buffer();
         let second = bytes.slice(second + 8);
         let error = crate::ipc::OwnedStream::read_buffer(second, &memory).err().unwrap();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
 
         let detached_memory = MemoryBudget::new(512 << 10);
         let detached = decode_fragment_frames(bytes.clone(), &detached_memory, false, |_| {}).unwrap();
         let refused = MemoryBudget::new(large.len() - 1);
         let error = decode_fragment_frames(bytes.clone(), &refused, false, |_| {}).err().unwrap();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
         assert_eq!(refused.used_bytes(), 0);
 
         // Decoding retains every frame and fails, rather than copying instead, when the budget cannot hold one.
         let error = decode_batches(bytes.clone(), &memory).err().unwrap();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
         assert_eq!(memory.used_bytes(), 0);
 
         let roomy = MemoryBudget::new(16 << 20);
@@ -660,7 +660,7 @@ mod tests {
             (missing_encoding.as_slice(), missing_encoding.len()),
             (missing_name.as_slice(), missing_name.len()),
         ] {
-            assert_eq!(decode(frame, length).err().unwrap().code, "rtdb.query/fragment-decode");
+            assert_eq!(decode(frame, length).err().unwrap().code.name, "rtdb.query/fragment-decode");
             assert_eq!(memory.used_bytes(), 0);
         }
     }
@@ -837,7 +837,7 @@ mod tests {
         out.write_all(&[0x42; 16]).unwrap();
 
         let error = append_frame(&batch, 1..2, &memory, &mut out).unwrap_err();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
         assert_eq!(out.as_slice(), &[0x42; 16]);
         assert_eq!(memory.used_bytes(), source_charge);
     }

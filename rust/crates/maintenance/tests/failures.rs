@@ -227,7 +227,7 @@ async fn shutdown_reports_actual_worker_failure_after_joining_and_does_not_repor
     cancel.cancel(); executor.cancelling.acquire().await.unwrap().forget();
     assert!(futures::poll!(&mut task).is_pending()); assert!(observer.events().is_empty());
     executor.release.add_permits(1); task.await.unwrap().unwrap();
-    assert_eq!(request.await.unwrap_err().code, "rtdb.maintenance/closed");
+    assert_eq!(request.await.unwrap_err().code.name, "rtdb.maintenance/closed");
     let events = observer.events(); assert_eq!(events.len(), 1);
     assert_eq!(events[0].anomaly_code, "rtdb.storage/permission-denied"); assert!(events[0].permission_denied);
 }
@@ -248,7 +248,7 @@ async fn cooperative_executor_cancellation_is_joined_without_a_failure_event() {
         executor.release.add_permits(1);
         tokio::time::timeout(std::time::Duration::from_secs(5), task).await.unwrap().unwrap().unwrap();
         let closed = request.await.unwrap_err();
-        assert_eq!(closed.code, "rtdb.maintenance/closed");
+        assert_eq!(closed.code.name, "rtdb.maintenance/closed");
         assert!(closed.is(&rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::Cancelled)));
         assert!(observer.events().is_empty());
     }
@@ -287,7 +287,7 @@ async fn cancelling_pending_publication_releases_its_future_without_a_failure_ev
     assert_eq!(publisher.dropped.load(Ordering::SeqCst), 0);
     cancel.cancel();
     tokio::time::timeout(std::time::Duration::from_secs(5), task).await.unwrap().unwrap().unwrap();
-    assert_eq!(request.await.unwrap_err().code, "rtdb.maintenance/closed");
+    assert_eq!(request.await.unwrap_err().code.name, "rtdb.maintenance/closed");
     assert_eq!(publisher.dropped.load(Ordering::SeqCst), 1); assert!(observer.events().is_empty());
 }
 struct FailedPublisher(AtomicUsize);
@@ -303,7 +303,7 @@ async fn publication_failure_is_observed_as_its_own_actual_anomaly() {
     let observer = Arc::new(Recorder::default()); let publisher = Arc::new(FailedPublisher(AtomicUsize::new(0)));
     let (driver, handle) = CompactionDriver::new(one_flushed_job(), Arc::new(SuccessfulJob), publisher.clone(), 1, 1, false).unwrap();
     let cancel = CancellationToken::new(); let task = tokio::spawn(driver.with_observer(observer.clone()).run(cancel.clone()));
-    assert_eq!(handle.compact_all().await.unwrap_err().code, "test/publication-failed");
+    assert_eq!(handle.compact_all().await.unwrap_err().code.name, "test/publication-failed");
     cancel.cancel(); task.await.unwrap().unwrap();
     assert_eq!(publisher.0.load(Ordering::SeqCst), 1);
     let events = observer.events(); assert_eq!(events.len(), 1);
@@ -400,7 +400,7 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
         let (driver, handle) = CompactionDriver::new(catalog, executor, Arc::new(RejectPublication), 1, 1, false).unwrap();
         let cancel = CancellationToken::new(); let task = tokio::spawn(driver.with_observer(observer.clone()).run(cancel.clone()));
         let error = handle.compact_all().await.unwrap_err(); cancel.cancel(); task.await.unwrap().unwrap();
-        assert_eq!(error.category(), AnomalyCategory::Forbidden); assert_eq!(error.code, "rtdb.storage/permission-denied");
+        assert_eq!(error.category(), AnomalyCategory::Forbidden); assert_eq!(error.code.name, "rtdb.storage/permission-denied");
         let uploads = deny.uploads.lock().unwrap().clone();
         let [data_key, metadata_key] = uploads.as_slice() else { panic!("expected one data and one metadata upload") };
         assert_eq!(error.context["key"], metadata_key.to_string()); assert_eq!(error.context["operation"], "put_file");

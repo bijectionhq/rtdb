@@ -421,7 +421,7 @@ mod tests {
         let read = FirstAttempt::Read(ClaimedWrite { ops: ResolvedEffects::from((Vec::new(), Vec::new())), claim: Claim::from_bytes(vec![1]) });
         let mut minted = submitting(SubmissionKey::for_commit(None, now(), None));
         let refused = decide(&writer, &mut minted, Some("alice"), [9; 32], read, &mut resolutions, clocks(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap();
-        assert_eq!(refused.code, "rtdb.session/serialization-failure");
+        assert_eq!(refused.code.name, "rtdb.session/serialization-failure");
         assert_eq!(refused.kind, Kind::Conflict(ConflictKind::SerializationFailure));
         assert_eq!(resolutions.0, 0, "the transaction is not resolved again");
         assert!(conflicts::interactive() > before);

@@ -334,7 +334,7 @@ mod tests {
     fn analyzer_definitions_require_exact_catalog_names() {
         assert_eq!(Analyzer::require("english_stop").unwrap().name(), "english_stop");
         let error = Analyzer::require("English_stop").unwrap_err();
-        assert_eq!(error.code, "rtdb.search/unknown-analyzer");
+        assert_eq!(error.code.name, "rtdb.search/unknown-analyzer");
         assert_eq!(
             error.message.as_deref(),
             Some("Unknown search analyzer 'English_stop'; expected one of dutch, dutch_stop, english, english_stop, french, french_stop, german, german_stop, italian, italian_stop, portuguese, portuguese_stop, simple, spanish, spanish_stop, standard"),

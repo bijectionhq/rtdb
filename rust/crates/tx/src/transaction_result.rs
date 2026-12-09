@@ -65,7 +65,7 @@ pub fn anomaly_bytes(error: &Anomaly) -> Result<usize> {
             _ => Ok(128),
         }
     }
-    error.context.iter().try_fold(error.code.capacity().checked_add(error.message.as_ref().map_or(0, String::capacity)).and_then(|bytes| bytes.checked_add(256)).ok_or_else(allocation_overflow)?, |bytes, (key, value)| bytes.checked_add(key.capacity()).and_then(|bytes| bytes.checked_add(256)).and_then(|bytes| bytes.checked_add(json(value).ok()?)).ok_or_else(allocation_overflow))
+    error.context.iter().try_fold(error.message.as_ref().map_or(0, String::capacity).checked_add(256).ok_or_else(allocation_overflow)?, |bytes, (key, value)| bytes.checked_add(key.capacity()).and_then(|bytes| bytes.checked_add(256)).and_then(|bytes| bytes.checked_add(json(value).ok()?)).ok_or_else(allocation_overflow))
 }
 
 #[cfg(test)]

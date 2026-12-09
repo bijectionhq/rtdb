@@ -313,7 +313,7 @@ mod tests {
         let credit = Credit::with_chunk(&budget, 0);
         let arena = FundedArena::with_chunk_size(credit, 64);
         let err = arena.alloc_slice_copy(&[0u8; 256]).unwrap_err();
-        assert_eq!(err.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(err.code.name, "rtdb/memory-budget-exceeded");
         assert_eq!(arena.allocated_bytes(), 0);
     }
 

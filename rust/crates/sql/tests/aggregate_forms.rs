@@ -72,7 +72,7 @@ async fn group_by_set_quantifier_is_ignored() {
         }
     }
     let error = prepare("SELECT v FROM foo GROUP BY ALL", &context.catalog, &PrepareOptions::default()).unwrap_err();
-    assert_eq!((error.category(), error.code.as_str()), (rtdb_value::error::AnomalyCategory::Incorrect, "rtdb.sql/sql-error"));
+    assert_eq!((error.category(), error.code.name), (rtdb_value::error::AnomalyCategory::Incorrect, "rtdb.sql/sql-error"));
 }
 
 #[tokio::test]
@@ -124,9 +124,9 @@ fn empty_grouping_sets_fail_as_the_reference_plan_does() {
     for query in ["SELECT COUNT(*) AS n FROM (VALUES (1), (2)) t(x) GROUP BY ()", "SELECT 1 AS n FROM (VALUES (1)) t(x) GROUP BY ()",
         "SELECT x, COUNT(*) AS n FROM (VALUES (1), (2)) t(x) GROUP BY x, ()"] {
         let error = prepare(query, &context.catalog, &PrepareOptions::default()).unwrap_err();
-        assert_eq!((error.code.as_str(), error.message.as_deref()), ("rtdb.sql/invalid-query-plan", Some("internal error conforming query plan")), "{query}");
+        assert_eq!((error.code.name, error.message.as_deref()), ("rtdb.sql/invalid-query-plan", Some("internal error conforming query plan")), "{query}");
     }
-    assert_eq!(prepare("SELECT x, COUNT(*) AS n FROM (VALUES (1)) t(x) GROUP BY ()", &context.catalog, &PrepareOptions::default()).unwrap_err().code, "rtdb.plan/column-not-found",
+    assert_eq!(prepare("SELECT x, COUNT(*) AS n FROM (VALUES (1)) t(x) GROUP BY ()", &context.catalog, &PrepareOptions::default()).unwrap_err().code.name, "rtdb.plan/column-not-found",
         "an empty grouping set leaves no group key to infer");
 }
 
@@ -173,7 +173,7 @@ async fn supported_sql_aggregate_aliases_and_integer_percentile_literals_retain_
     let query = "SELECT PERCENTILE_DISC(-1) WITHIN GROUP (ORDER BY v) FROM (VALUES (10),(20)) t(v)";
     assert!(aggregate_forms(&sql(&context, &format!("EXPLAIN {query}")).await.unwrap())[0].starts_with("(percentile_disc -1 ["));
     let error = sql(&context, query).await.unwrap_err();
-    assert_eq!((error.code.as_str(), error.message.as_deref()), ("rtdb.query-operators/percentile-fraction-out-of-range", Some("percentile fraction must be between 0 and 1, got: -1.0")));
+    assert_eq!((error.code.name, error.message.as_deref()), ("rtdb.query-operators/percentile-fraction-out-of-range", Some("percentile fraction must be between 0 and 1, got: -1.0")));
     assert_eq!(context.memory.used_bytes(), 0);
 }
 

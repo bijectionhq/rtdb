@@ -150,7 +150,7 @@ impl Replica {
                     match caught_up {
                         Err(error) if error.is(&Kind::Conflict(ConflictKind::Fenced)) => self.ended = true,
                         Err(error) if self.follower.regressed().is_none() => {
-                            tracing::debug!(code = %error.code, "The replica could not read its log; it reads again shortly");
+                            tracing::debug!(code = %error.code.name, "The replica could not read its log; it reads again shortly");
                             retry_at = Some(self.monotonic.now().saturating_add(RETRY_AFTER));
                         }
                         _ => {}

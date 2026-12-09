@@ -101,7 +101,7 @@ impl OwnStreams {
 }
 
 /// Whether `error` is home's [`SHARD_LEASE_DUE`].
-pub(super) fn is_lease_due(error: &Anomaly) -> bool { error.code == crate::multi::shard::errors::SHARD_LEASE_DUE.name }
+pub(super) fn is_lease_due(error: &Anomaly) -> bool { error.code == crate::multi::shard::errors::SHARD_LEASE_DUE }
 
 fn lease_due() -> Anomaly {
     Anomaly::from_code(crate::multi::shard::errors::SHARD_LEASE_DUE, "The grant waits for home to renew its version lease")

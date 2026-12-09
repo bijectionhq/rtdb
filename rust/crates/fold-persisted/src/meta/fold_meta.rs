@@ -692,7 +692,7 @@ mod tests {
         let define = |meta: &DbHead, table: &str| meta.define(TableRef::new("public", table), BranchTable::default(), Timestamp::MIN);
         let meta = define(&meta, "a")?;
         let refused = define(&meta, "b").unwrap_err();
-        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Busy, "rtdb/fold-meta-full"));
+        assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Busy, "rtdb/fold-meta-full"));
         assert_eq!(meta.definitions().tables(meta.head().basis).count(), 1);
         assert!(define(&meta, "a").is_ok(), "a further definition of a known table takes no table slot");
         Ok(())
@@ -707,7 +707,7 @@ mod tests {
         let set = meta.fold_control(&window(most), 1)?;
         assert_eq!(set.retention().history_window(), MAX_HISTORY_WINDOW);
         assert_eq!(set.fold_control(&window(0), 2)?.retention().history_window(), Duration::ZERO, "a window can shrink");
-        assert_eq!(set.fold_control(&window(most + 1), 2).unwrap_err().code, "rtdb.multi/history-window");
+        assert_eq!(set.fold_control(&window(most + 1), 2).unwrap_err().code.name, "rtdb.multi/history-window");
         assert_eq!(set.head(), meta.head(), "a control record folds at the head's cut");
         Ok(())
     }
@@ -786,7 +786,7 @@ mod tests {
         let meta = define(&define(&DbHead::genesis([1; 16]).with_limits(limits).advance(timed(1, 100))?, 1)?.advance(timed(2, 200))?, 2)?
             .advance(timed(3, 300))?;
         let refused = define(&meta, 3).unwrap_err();
-        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Busy, "rtdb/definition-history-full"));
+        assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Busy, "rtdb/definition-history-full"));
         assert_eq!(meta.definitions().definition_at(&table, Timestamp(150)).map(|definition| definition.generation), Some(1));
         assert_eq!(meta.table(&table).map(|definition| definition.generation), Some(2));
         Ok(())
@@ -821,7 +821,7 @@ mod tests {
             meta = define_at(&meta, &table, position, generation(position), floor)?;
         }
         let refused = define_at(&meta, &table, 257, generation(257), floor).unwrap_err();
-        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Busy, "rtdb/definition-history-full"));
+        assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Busy, "rtdb/definition-history-full"));
         assert_eq!(meta.definitions().definition_at(&table, floor).map(|definition| definition.generation), Some(1));
         Ok(())
     }
@@ -887,7 +887,7 @@ mod tests {
         let hold = hold_request(TableRef::new("public", "docs"), EntityId::Integer(1));
         let refused = DbHead::genesis([1; 16]).advance(cut(1))?
             .hold(ScopedHoldCommand::Retain(hold), Timestamp(10), Timestamp(5), None).unwrap_err();
-        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Fault, "rtdb.fold/unaddressed-effect"));
+        assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Fault, "rtdb.fold/unaddressed-effect"));
         Ok(())
     }
 
@@ -954,7 +954,7 @@ mod tests {
         let spliced = rtdb_history::Entry::new(evicted.snapshots()?.sections().iter()
             .filter(|section| section.family() != census).cloned()
             .chain(stale.snapshots()?.section(census).cloned()).collect())?;
-        assert_eq!(DbHead::restore(&spliced, &crate::catalog::roots::host_inventory()).unwrap_err().code, "rtdb.census/register-mismatch");
+        assert_eq!(DbHead::restore(&spliced, &crate::catalog::roots::host_inventory()).unwrap_err().code.name, "rtdb.census/register-mismatch");
         Ok(())
     }
 
@@ -1002,7 +1002,7 @@ mod tests {
             Cut { basis: Basis::new([1; 16], 3), system_time: Timestamp(21) },
             Timestamp(9),
         ).unwrap_err();
-        assert_eq!(regressed.code, "rtdb.census/moment-regressed");
+        assert_eq!(regressed.code.name, "rtdb.census/moment-regressed");
         Ok(())
     }
 
@@ -1076,11 +1076,11 @@ mod tests {
             assert!(restored.check_not_undone(position).is_ok(), "{position} is not undone");
         }
         for position in [5, 6, 8] {
-            assert_eq!(restored.check_not_undone(position).unwrap_err().code, rtdb_value::error::CUT_UNDONE, "{position} is undone");
+            assert_eq!(restored.check_not_undone(position).unwrap_err().code.name, rtdb_value::error::CUT_UNDONE, "{position} is undone");
         }
         // The shard's next restore, in place once it wrote after the cap, chains to home's as home's does.
         let wrote = restored.advance(cut(10))?;
-        assert_eq!(wrote.restored(restore(12, None)).unwrap_err().code, "rtdb/restore-chain");
+        assert_eq!(wrote.restored(restore(12, None)).unwrap_err().code.name, "rtdb/restore-chain");
         assert_eq!(wrote.restored(restore(12, Some(9)))?.last_restore_marker(), Some(12));
         Ok(())
     }

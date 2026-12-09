@@ -34,7 +34,7 @@ fn bounded_yaml_refuses_the_retired_compactor_option() {
     let Err(error) = ParsedConfiguration::from_yaml(yaml, &empty(), &memory, false, std::time::UNIX_EPOCH) else {
         panic!("the retired compactor option was accepted");
     };
-    assert_eq!(error.code, "rtdb.host/invalid-node-config");
+    assert_eq!(error.code.name, "rtdb.host/invalid-node-config");
     assert!(error.to_string().contains("compactor.automatic"), "{error}");
     assert_eq!(memory.used_bytes(), 0);
 }
@@ -43,7 +43,7 @@ fn bounded_yaml_refuses_the_retired_compactor_option() {
 fn yaml_alias_expansion_reserves_each_copied_node_before_construction() {
     let memory = MemoryBudget::new(400_000);
     let yaml = "a: &a [0, 0, 0, 0, 0, 0, 0, 0]\nb: &b [*a, *a, *a, *a, *a, *a, *a, *a]\nc: [*b, *b, *b, *b, *b, *b, *b, *b]\n";
-    assert!(matches!(ParsedConfiguration::from_yaml(yaml, &empty(), &memory, false, std::time::UNIX_EPOCH), Err(error) if error.code == "rtdb/memory-budget-exceeded"));
+    assert!(matches!(ParsedConfiguration::from_yaml(yaml, &empty(), &memory, false, std::time::UNIX_EPOCH), Err(error) if error.code.name == "rtdb/memory-budget-exceeded"));
     assert!(memory.peak_bytes() <= memory.limit_bytes());
     assert_eq!(memory.used_bytes(), 0);
 }
@@ -53,7 +53,7 @@ fn environment_expansion_fails_before_copying_an_oversized_explicit_or_default_v
     for yaml in ["nodeId: !Env BIG", ""] {
         let memory = MemoryBudget::new(200_000);
         let environment = Environment(BTreeMap::from([("BIG".into(), "x".repeat(4096)), ("RTDB_NODE_ID".into(), "x".repeat(4096))]));
-        assert!(matches!(ParsedConfiguration::from_yaml(yaml, &environment, &memory, false, std::time::UNIX_EPOCH), Err(error) if error.code == "rtdb/memory-budget-exceeded"));
+        assert!(matches!(ParsedConfiguration::from_yaml(yaml, &environment, &memory, false, std::time::UNIX_EPOCH), Err(error) if error.code.name == "rtdb/memory-budget-exceeded"));
         assert_eq!(memory.used_bytes(), 0);
     }
 }

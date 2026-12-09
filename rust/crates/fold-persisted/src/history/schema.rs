@@ -155,7 +155,7 @@ mod tests {
     fn fields(fields: &[(&str, LogicalType)]) -> StructFields<LogicalType> {
         fields.iter().map(|(name, ty)| ((*name).to_owned(), ty.clone())).collect()
     }
-    fn refusal(result: Result<impl std::fmt::Debug>) -> String { result.unwrap_err().code }
+    fn refusal(result: Result<impl std::fmt::Debug>) -> &'static str { result.unwrap_err().code.name }
 
     #[test]
     fn a_declaration_names_a_non_null_supported_key_and_no_temporal_column() {

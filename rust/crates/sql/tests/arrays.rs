@@ -33,9 +33,9 @@ async fn sql_array_bounds_and_trim_preserve_reference_results() {
     assert_eq!(query("SELECT ARRAY_LENGTH(TRIM_ARRAY(ARRAY[1,2],-1),1),ARRAY_LOWER(TRIM_ARRAY(ARRAY[],-2147483648),1),TRIM_ARRAY(NULL,1),TRIM_ARRAY(ARRAY[1],NULL) AS test_output_4").await.unwrap(),
         [vec![V::I32(3), V::I32(1), V::Null, V::Null]]);
     for sql in ["SELECT ARRAY_UPPER(ARRAY[1],2)", "SELECT ARRAY_LENGTH(ARRAY[1],0)", "SELECT ARRAY_LOWER(ARRAY[],2)"] {
-        assert_eq!(query(sql).await.unwrap_err().code, "rtdb.lang/array-dimension-error");
+        assert_eq!(query(sql).await.unwrap_err().code.name, "rtdb.lang/array-dimension-error");
     }
-    assert_eq!(query("SELECT TRIM_ARRAY(ARRAY[1,2,3],4)").await.unwrap_err().code, "rtdb.lang/array-element-error");
+    assert_eq!(query("SELECT TRIM_ARRAY(ARRAY[1,2,3],4)").await.unwrap_err().code.name, "rtdb.lang/array-element-error");
     assert!(query("SELECT ARRAY_LENGTH(ARRAY[1],CAST(1 AS INT))").await.is_err());
     assert_eq!(query("SELECT TRIM_ARRAY(ARRAY[1,2],CAST(1 AS INT))").await.unwrap(), [vec![V::list(vec![V::I64(1)])]]);
 }
@@ -51,10 +51,10 @@ async fn array_views_accept_relational_columns_and_keep_casts_deferred() {
 #[tokio::test]
 async fn sql_trim_count_continuations_preserve_competing_failure_order() {
     for count in ["1/0", "CASE WHEN TRUE THEN 1/0 ELSE 0 END", "COALESCE(NULL,1/0)"] {
-        assert_eq!(query(&format!("SELECT TRIM_ARRAY(TRIM_ARRAY(ARRAY[],-2147483648),{count})")).await.unwrap_err().code,"rtdb.lang/overflow-error");
+        assert_eq!(query(&format!("SELECT TRIM_ARRAY(TRIM_ARRAY(ARRAY[],-2147483648),{count})")).await.unwrap_err().code.name,"rtdb.lang/overflow-error");
     }
     for count in ["CASE WHEN 1/0=0 THEN 0 ELSE 1 END", "CASE WHEN TRUE THEN 1/0 ELSE NULL END", "COALESCE(1/0,0)"] {
-        assert_eq!(query(&format!("SELECT TRIM_ARRAY(TRIM_ARRAY(ARRAY[],-2147483648),{count})")).await.unwrap_err().code,"rtdb.lang/division-by-zero");
+        assert_eq!(query(&format!("SELECT TRIM_ARRAY(TRIM_ARRAY(ARRAY[],-2147483648),{count})")).await.unwrap_err().code.name,"rtdb.lang/division-by-zero");
     }
     assert_eq!(query("SELECT TRIM_ARRAY(TRIM_ARRAY(ARRAY[],-2147483648),CASE WHEN TRUE THEN NULL ELSE 1/0 END)").await.unwrap(),[vec![V::Null]]);
 }
@@ -62,7 +62,7 @@ async fn sql_trim_count_continuations_preserve_competing_failure_order() {
 #[tokio::test]
 async fn list_concatenation_is_not_a_matching_concat_clause() {
     let error = query("SELECT [1, 2] || [3]").await.unwrap_err();
-    assert_eq!((error.code.as_str(), error.message.as_deref()), ("rtdb.sql/illegal-arg", Some("No matching clause: [<List> <Int(64, true)>]")));
+    assert_eq!((error.code.name, error.message.as_deref()), ("rtdb.sql/illegal-arg", Some("No matching clause: [<List> <Int(64, true)>]")));
 }
 
 #[tokio::test]
@@ -87,7 +87,7 @@ async fn cosine_distance_rejects_inputs_without_a_defined_distance() {
         ("ARRAY[1]", "rtdb.sql/sql-error"),
     ] {
         let statement = format!("SELECT COSINE_DISTANCE({arguments})");
-        assert_eq!(query(&statement).await.unwrap_err().code, code, "{statement}");
+        assert_eq!(query(&statement).await.unwrap_err().code.name, code, "{statement}");
     }
 }
 
@@ -167,7 +167,7 @@ async fn multi_branch_cosine_case_reports_the_first_selected_error_in_projection
                 COSINE_DISTANCE(ARRAY[1,1/(id-id)], ARRAY[1,1]) AS second_score
          FROM GENERATE_SERIES(1,64) AS t(id)",
     ).await.unwrap_err();
-    assert_eq!(error.code, "rtdb.vector/zero-norm");
+    assert_eq!(error.code.name, "rtdb.vector/zero-norm");
 }
 
 #[tokio::test]
@@ -181,7 +181,7 @@ async fn computed_cosine_preserves_element_and_vector_error_precedence() {
         ("ARRAY[NULL], v", "rtdb.vector/component"),
     ] {
         let statement = format!("SELECT COSINE_DISTANCE({arguments}) FROM (VALUES (ARRAY[0],0)) AS t(v,n)");
-        assert_eq!(query(&statement).await.unwrap_err().code, code, "{statement}");
+        assert_eq!(query(&statement).await.unwrap_err().code.name, code, "{statement}");
     }
 }
 

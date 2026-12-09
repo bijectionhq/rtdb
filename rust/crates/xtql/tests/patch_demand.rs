@@ -35,7 +35,7 @@ fn patch_fields_preserve_continuation_controls_and_lazy_lists() {
         assert_eq!(project("(. (_patch (sleep (cast 5 #xt/type [:duration :milli])) {:v 7}) v)", &effects).await.unwrap().1,Value::I64(7));
         assert_eq!(effects.monotonic().now(),start);
         assert_eq!(project("(. (_patch {:v 7 :unused [(/ 1 0)]} {:v nil}) v)", &effects).await.unwrap().1,Value::I64(7));
-        assert_eq!(project("(. (_patch {:v (/ 1 0)} {:v 7}) v)", &effects).await.unwrap_err().code,"rtdb.lang/division-by-zero");
+        assert_eq!(project("(. (_patch {:v (/ 1 0)} {:v 7}) v)", &effects).await.unwrap_err().code.name,"rtdb.lang/division-by-zero");
     });
 }
 

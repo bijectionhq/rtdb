@@ -732,7 +732,7 @@ mod tests {
         let mut bytes = Vec::new();
         ciborium::into_writer(&entry, &mut bytes).unwrap();
         put_unit(store.as_ref(), entry_key("test", issuer, 8).unwrap(), Bytes::from(bytes)).await.unwrap();
-        assert_eq!(subjects(store.as_ref(), "test", issuer, 8).await.unwrap_err().code, "rtdb.multi/erase-ledger",
+        assert_eq!(subjects(store.as_ref(), "test", issuer, 8).await.unwrap_err().code.name, "rtdb.multi/erase-ledger",
             "a page written before its subjects carried their ordinals is refused");
     }
 
@@ -831,7 +831,7 @@ mod tests {
         raw.plant(&sibling, Bytes::new()).await;
 
         let err = unlogged_punctures(units.as_ref(), "test", issuer, asking).await.unwrap_err();
-        assert!(matches!(err.code.as_str(), "rtdb.storage/corrupt-unit" | "rtdb.storage/malformed-unit"), "{err:?}");
+        assert!(matches!(err.code.name, "rtdb.storage/corrupt-unit" | "rtdb.storage/malformed-unit"), "{err:?}");
     }
 
     #[tokio::test]
@@ -849,7 +849,7 @@ mod tests {
         raw.plant(&dst, ciphertext).await;
 
         let err = unlogged_punctures(units.as_ref(), "test", issuer, asking).await.unwrap_err();
-        assert!(matches!(err.code.as_str(), "rtdb.storage/corrupt-unit" | "rtdb.storage/malformed-unit"), "{err:?}");
+        assert!(matches!(err.code.name, "rtdb.storage/corrupt-unit" | "rtdb.storage/malformed-unit"), "{err:?}");
     }
 
     #[tokio::test]
@@ -890,7 +890,7 @@ mod tests {
         raw.plant(&extra, Bytes::new()).await;
 
         let err = unlogged_punctures(units.as_ref(), "test", issuer, asking).await.unwrap_err();
-        assert_eq!(err.code, "rtdb.multi/erase-ledger");
+        assert_eq!(err.code.name, "rtdb.multi/erase-ledger");
     }
 
     #[tokio::test]

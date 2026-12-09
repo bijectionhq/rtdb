@@ -1354,7 +1354,7 @@ mod tests {
         let token = CancellationToken::new();
         let refusal = || Failure::from(Anomaly::from_code(crate::errors::POOL_CAPACITY, "pool full"));
         let Failure::Refused(error) = cancellation_wins(&token, refusal()) else { panic!("a live portal keeps its refusal") };
-        assert_eq!(error.code, crate::errors::POOL_CAPACITY.name);
+        assert_eq!(error.code, crate::errors::POOL_CAPACITY);
         token.cancel();
         let Failure::Refused(error) = cancellation_wins(&token, refusal()) else { panic!("a cancelled portal is refused") };
         assert_eq!(error.kind, cancelled().kind);
@@ -1418,7 +1418,7 @@ mod tests {
             (rtdb_columnar::EXTENSION_NAME_KEY.into(), "unknown-layout".into()),
         ].into())]));
         let error = ResultLayout::refresh(&mut cache, &invalid, &memory).unwrap_err();
-        assert_eq!(error.code, "rtdb/unknown-arrow-extension");
+        assert_eq!(error.code.name, "rtdb/unknown-arrow-extension");
         assert!(cache.is_none());
         assert_eq!(memory.used_bytes(), 0);
     }
@@ -1529,7 +1529,7 @@ mod tests {
                     assert_eq!(decoded, integer, "{ty:?} {format:?}");
                 } else {
                     let error = direct.unwrap_err();
-                    assert_eq!(error.code, "rtdb.pg-codec/integer-out-of-range");
+                    assert_eq!(error.code.name, "rtdb.pg-codec/integer-out-of-range");
                     assert_eq!(crate::error::state(&error), "22003");
                     assert_eq!(codec.unwrap_err(), error);
                 }
@@ -1604,7 +1604,7 @@ mod tests {
             let mut output = DataRow::new(&memory).unwrap();
             let encoder = CellEncoder::new(PgType::Numeric, Format::Binary, &logical, &environment);
             let error = write_cell(&encoder, cell, &memory, &mut output).unwrap_err();
-            assert_eq!(error.code, code);
+            assert_eq!(error.code.name, code);
             if matches!(scale, i32::MIN | i32::MAX) {
                 assert_eq!(error, rtdb_pg_codec::encode_value(PgType::Numeric, Format::Binary, &value, &environment).unwrap_err());
             }
@@ -1723,7 +1723,7 @@ mod tests {
                 let error = invalid_argument(Anomaly { message: message.clone(), ..Anomaly::from_code(rtdb_value::error::Code::new("test/decode", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "") }, 2, format);
                 assert_eq!(error.message, message);
                 assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Incorrect);
-                assert_eq!(error.code, "rtdb.pgwire/invalid-arg-representation");
+                assert_eq!(error.code.name, "rtdb.pgwire/invalid-arg-representation");
                 assert_eq!(error.context["arg-idx"], 2);
                 assert_eq!(error.context["arg-format"], if format == Format::Binary { "binary" } else { "text" });
             }
@@ -2053,7 +2053,7 @@ mod tests {
         let blocked = memory.reserve(memory.limit_bytes() - before - 1).unwrap();
         let mut writer = Writer::new(tokio::io::sink(), Arc::clone(&memory));
         let error = refused(frontend.message(&frame, &mut writer).await);
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
         assert!(!frontend.portals.contains_key("candidate"));
         assert!(frontend.statements.contains_key("zone"));
         assert_eq!(memory.used_bytes(), before + blocked.bytes());
@@ -2099,14 +2099,14 @@ mod tests {
             let blocked = memory.reserve(memory.limit_bytes() - memory.used_bytes() - 4096).unwrap();
             let error = refused(frontend.message(&valid, &mut writer).await);
             assert!(error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)));
-            assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+            assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
             assert_eq!(crate::error::state(&error), "XX000");
             assert!(!frontend.portals.contains_key("candidate"));
             drop(blocked);
 
             let malformed = bind_frame(format, malformed);
             let error = refused(frontend.message(&malformed, &mut writer).await);
-            assert_eq!(error.code, "rtdb.pgwire/invalid-arg-representation");
+            assert_eq!(error.code.name, "rtdb.pgwire/invalid-arg-representation");
             assert_eq!(error.context["arg-idx"], 0);
             assert_eq!(crate::error::state(&error), sqlstate);
             assert!(!frontend.portals.contains_key("candidate"));
@@ -2206,7 +2206,7 @@ mod tests {
         assert_eq!(control_budget.used_bytes(), 0);
         let short = MemoryBudget::new(short_bytes);
         let expected = rtdb_sql::parse_admitted_control_in(replacement, &Default::default(), &short).unwrap_err();
-        assert_eq!(expected.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(expected.code.name, "rtdb/memory-budget-exceeded");
         let (requested, _) = expected.message.as_deref().unwrap().split_once(" from budget ").unwrap();
         assert_eq!(short.used_bytes(), 0);
 
@@ -2291,7 +2291,7 @@ mod tests {
         let held = memory.reserve(memory.limit_bytes() - retained - arguments).unwrap();
         let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
         let error = refused(frontend.execute(&mut portal, 0, false, &mut writer).await);
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
         assert_eq!(Arc::as_ptr(&frontend.statements["target"].prepared), old_statement.as_ptr());
         drop(held);
         assert_eq!(memory.used_bytes(), retained);

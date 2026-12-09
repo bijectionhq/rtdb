@@ -38,6 +38,7 @@ Query semantics (`RTDB.Query`, owned by `rtdb-sql-syntax`, `rtdb-lang`, `rtdb-pl
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-value` owns passive values, time, identities, numeric text and error values.
+It owns the one error vocabulary: the `Kind` tree, the `Code` an owner declares bound to one kind in its `errors.rs`, and `Anomaly`, whose `code` is that typed `Code`; `Kind::code` names each kind's own `rtdb.error/<family>-<leaf>` code, which is the only code any carriage writes or decodes.
 Its default features are empty, and Arrow-backed values opt in via `arrow`.
 `rtdb-budget` owns memory admission, allocation lifetimes and page geometry.
 `rtdb-crypto` owns canonical public keys, deterministic signed envelopes, AES-GCM and HKDF-SHA256.
@@ -51,7 +52,7 @@ Its default features are empty, and Arrow-backed values opt in via `arrow`.
 `rtdb-sql-syntax` owns the single RTDB SQL lexicon, lexer, recursive-descent + Pratt parser, exact RTDB-only AST, `ParseBudget`, and furthest-failure `SyntaxError`.
 `rtdb-seal` owns pure cryptographic sealing constructions (`Frames` and `Record`), key-source typing (`KeySource`, `KeyMaterial<S>`, `Sealed<S>`) and consumer-built AAD `Binding` with no I/O or key storage.
 `rtdb-source-state` owns kind-agnostic persisted source values (`SourceKindId`, `Mark`, `Cursor`, `Frontier`, `UpstreamId`, `DecodeEnvironment`, `UpstreamLease`, `PendingRelease`, `SourceBinding`), source-family schemas, and the passive `SourceRegister`.
-`rtdb-wire` compiles all RTDB `.proto` definitions (`rtdb.error.v1`, `rtdb.session.v1`, `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.data.v1`, `rtdb.cell.v1`) and owns the single canonical `rtdb.error.v1.Error` codec.
+`rtdb-wire` compiles all RTDB `.proto` definitions (`rtdb.error.v1`, `rtdb.session.v1`, `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.data.v1`, `rtdb.cell.v1`) and owns the single canonical `rtdb.error.v1.Error` codec, which carries an anomaly by its kind alone (field 2 `code` is reserved) and decodes it holding its kind's own code.
 
 **Forbidden knowledge.** Database operation, provider clients, scheduling, I/O and ambient clocks belong outside Foundation.
 Observation recorders and exporters belong at the roots.

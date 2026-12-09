@@ -432,7 +432,7 @@ mod tests {
 
         let memo = TerminalMemo { successor: uuid::Uuid::from_u128(8), capture_digest: [6; 32] }.encode().into_bytes();
         let sealed = annexed(ended(EndCause::Terminal { last: None, memo }), &live);
-        assert_eq!(standing_of(&sealed, None).unwrap_err().code, crate::errors::TERMINAL_EVIDENCE_UNSETTLED.name);
+        assert_eq!(standing_of(&sealed, None).unwrap_err().code, crate::errors::TERMINAL_EVIDENCE_UNSETTLED);
         assert_eq!(
             standing_of(&sealed, Some([4; 32])).unwrap(),
             Standing::Ended(TerminalDecision::Sealed {
@@ -467,10 +467,10 @@ mod tests {
         };
         assert_eq!(log_address::successor(&to).1, db.0);
 
-        assert_eq!(ending_for(db, &TerminalDecision::Dropped { end_position: 8 }, Lsn(9)).unwrap_err().code, HEAD_MOVED);
+        assert_eq!(ending_for(db, &TerminalDecision::Dropped { end_position: 8 }, Lsn(9)).unwrap_err().code.name, HEAD_MOVED);
         assert_eq!(
             ending_for(db, &TerminalDecision::Lost { successor: uuid::Uuid::from_u128(2), end_position: 9 }, Lsn(9)).unwrap_err().code,
-            crate::errors::LOSS_EVIDENCE_REQUIRED.name
+            crate::errors::LOSS_EVIDENCE_REQUIRED
         );
     }
 }

@@ -1268,7 +1268,7 @@ mod tests {
                 assert_eq!(read_value(&field, array.as_ref(), 0).unwrap(), value);
             }
             for value in [decimal(-100, 2), decimal(100, 2), decimal(0, 0)] {
-                assert_eq!(build_array(&value.logical_type(), &[value]).unwrap_err().code, "rtdb/decimal-precision");
+                assert_eq!(build_array(&value.logical_type(), &[value]).unwrap_err().code.name, "rtdb/decimal-precision");
             }
         }
         let min = Value::Decimal(DecimalValue::new(i256::MIN.to_be_bytes().to_vec(), 77, 0, 256).unwrap());
@@ -1276,7 +1276,7 @@ mod tests {
         assert_eq!(actual.buffers()[0].as_slice(), i256::MIN.to_le_bytes());
         let too_wide = Value::Decimal(DecimalValue::new(i256::MIN.to_be_bytes().to_vec(), 76, 0, 256).unwrap());
         let refused = build_array(&too_wide.logical_type(), &[too_wide]).unwrap_err();
-        assert_eq!(refused.code, "rtdb/decimal-precision");
+        assert_eq!(refused.code.name, "rtdb/decimal-precision");
         assert!(refused.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::NumericValueOutOfRange)));
     }
 

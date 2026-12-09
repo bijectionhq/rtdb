@@ -14,7 +14,7 @@ fn nth_requires_signed_indexes_for_every_nonnull_source_leg() {
     }
     for index in [S::Bool,S::U8,S::U16,S::U32,S::U64,S::F32,S::F64,S::Utf8,S::Decimal { precision: 10,scale: 0,bit_width: 128 }] {
         for source in [list.clone(),L::Scalar(S::I64)] {
-            assert_eq!(nth_sig(&[source,L::Scalar(index.clone())]).unwrap_err().code,"rtdb.lang/function-type-mismatch");
+            assert_eq!(nth_sig(&[source,L::Scalar(index.clone())]).unwrap_err().code.name,"rtdb.lang/function-type-mismatch");
         }
         assert_eq!(nth_sig(&[L::Null,L::Scalar(index)]).unwrap(),L::Null);
     }
@@ -33,5 +33,5 @@ fn nth_ordinary_lists_have_element_types_and_other_registered_kinds_are_null() {
     let subscript = Expr::Subscript { expr: Box::new(Expr::Literal(V::I64(1))),index: Box::new(Expr::Literal(V::I64(0))),data_type: L::Scalar(S::Utf8).maybe() };
     assert_eq!(subscript.data_type(),L::Null);
     let invalid = Expr::Subscript { expr: Box::new(Expr::List(vec![])),index: Box::new(Expr::Literal(V::F64(0.0))),data_type: L::Null };
-    assert_eq!(invalid.validate_columns(&Default::default()).unwrap_err().code,"rtdb.lang/function-type-mismatch");
+    assert_eq!(invalid.validate_columns(&Default::default()).unwrap_err().code.name,"rtdb.lang/function-type-mismatch");
 }

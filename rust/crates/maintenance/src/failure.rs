@@ -40,7 +40,7 @@ impl CompactionFailure {
             hex
         });
         Self { event: "compaction_failed", table: table.schema_and_table(), output_trie_key: output.to_string(),
-            anomaly_code: error.code.clone(), anomaly_category: error.category(), operation, object_key,
+            anomaly_code: error.code.name.to_owned(), anomaly_category: error.category(), operation, object_key,
             permission_denied: error.is(&rtdb_blob::error::PERMISSION_DENIED.kind), message_sha256 }
     }
 

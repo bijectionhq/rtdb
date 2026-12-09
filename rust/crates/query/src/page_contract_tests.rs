@@ -170,7 +170,7 @@ async fn zero_limit_with_positive_offset_preserves_input_errors_before_the_offse
     let input = Box::new(Input { pages: vec![vec![0,1,2]].into(),polls: Arc::clone(&polls),failure: Some(1),memory: Arc::clone(&execution.context.memory) });
     let baseline = execution.context.memory.used_bytes();
     let mut cursor = BatchLimit::new(input, 10, Some(0), Arc::clone(&execution.context) as Arc<dyn rtdb_columnar::BatchWork + Send>);
-    assert_eq!(cursor.next_batch().await.err().unwrap().code,"test/page");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"test/page");
     assert_eq!(polls.load(Ordering::SeqCst),2);
     drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);
 }
@@ -222,7 +222,7 @@ async fn retained_selection_outlives_cursor_and_cancellation_prevents_the_next_p
     let mut cursor = BatchLimit::new(input, 0, None, Arc::clone(&execution.context) as Arc<dyn rtdb_columnar::BatchWork + Send>);
     let page = cursor.next_batch().await.unwrap().unwrap();
     execution.context.cancellation.cancel();
-    assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.query-operators/query-cancelled");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.query-operators/query-cancelled");
     drop(cursor);assert!(execution.context.memory.used_bytes() > baseline);
     assert_eq!(values(page),[1,2]);assert_eq!(execution.context.memory.used_bytes(),baseline);
 }
@@ -324,7 +324,7 @@ async fn downstream_limit_does_not_hide_a_later_error_in_the_same_expansion_page
     for input in [applied,expanded] {
         let relation = Arc::new(Relation::new(input.schema().clone(),RelationNode::Limit { input,offset: None,fetch: Some(Expr::Literal(Value::I64(1))) }).unwrap());
         let mut cursor = open(relation,&execution).await;
-        assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.lang/division-by-zero");
+        assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/division-by-zero");
         drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
     }
 }
@@ -395,7 +395,7 @@ async fn limit_cannot_hide_a_filter_error_in_a_later_aggregate_result_group() {
     let input = grouped_count(table(&[1,0]),Some(filter),false);
     let relation = Arc::new(Relation::new(input.schema().clone(),RelationNode::Limit { input,offset: None,fetch: Some(Expr::Literal(Value::I64(1))) }).unwrap());
     let mut cursor = open(relation,&execution).await;
-    assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.lang/division-by-zero");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/division-by-zero");
     drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
 }
 
@@ -569,7 +569,7 @@ async fn mixed_values_reports_computed_errors_in_row_and_field_order() {
     ] {
         let rows = [first, vec![param(), overflow(), int(0)]];
         let error = super::materialize_columns(&rows, 3, &execution.expressions()).await.err().unwrap();
-        assert_eq!(error.code, code);
+        assert_eq!(error.code.name, code);
         assert_eq!(memory.used_bytes(), baseline);
     }
 }
@@ -659,7 +659,7 @@ async fn numeric_list_batch_unnest_reports_the_first_reached_element_error() {
     let relation = Arc::new(Relation::new(schema, RelationNode::Unnest { input, expr, element, ordinality: None, outer: false }).unwrap());
     let runtime = EmittedRelation::derive(relation, &[], &execution.context.memory).unwrap();
     let mut batches = build_columns(runtime, execution.clone()).await.unwrap().unwrap();
-    assert_eq!(batches.next_batch().await.err().unwrap().code, "rtdb.lang/division-by-zero");
+    assert_eq!(batches.next_batch().await.err().unwrap().code.name, "rtdb.lang/division-by-zero");
     drop(batches);
     assert_eq!(execution.context.memory.used_bytes(), baseline);
 }
@@ -685,7 +685,7 @@ async fn coalescing_keeps_semantic_batch_order_and_drops_partial_output_on_failu
     let mut cursor = rtdb_query_operators::coalesce_pages(input, Arc::clone(context));
     drop(cursor.next_batch().await.unwrap().unwrap());
     drop(cursor.next_batch().await.unwrap().unwrap());
-    assert_eq!(cursor.next_batch().await.err().unwrap().code, "test/page");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "test/page");
     drop(cursor);
     assert_eq!(context.memory.used_bytes(), baseline);
 }

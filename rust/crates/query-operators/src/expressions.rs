@@ -616,7 +616,7 @@ mod tests {
         let ample = MemoryBudget::new(1 << 20);
         let dangling = like("a\\");
         let error = ArrowPredicate::bind(&dangling, &schema, &ample).err().expect("a dangling escape does not bind");
-        assert_eq!(error.code, "rtdb.lang/invalid-escape-sequence");
+        assert_eq!(error.code.name, "rtdb.lang/invalid-escape-sequence");
         assert_eq!(ample.used_bytes(), 0);
 
         let valid = like("a%");

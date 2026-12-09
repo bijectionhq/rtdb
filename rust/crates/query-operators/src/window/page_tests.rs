@@ -214,7 +214,7 @@ async fn columnar_window_validates_unprojected_bottom_cells_before_emitting_ordi
     let batch = ColumnBatch::settled(vec![column], 1, execution.context.memory.reserve(1024).unwrap()).unwrap();
     let mut cursor = BatchWindow::new(Box::new(Batches(Some(batch))), Schema::default(), &[], vec![],
         &expressions(&[WindowFunction::RowNumber]), false, execution.clone(), false).unwrap();
-    assert_eq!(cursor.next_batch().await.err().unwrap().code, "rtdb.columnar/zero-leg-read");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.columnar/zero-leg-read");
     assert!(cursor.next_batch().await.unwrap().is_none());
     drop(cursor);
     assert_eq!(execution.context.memory.used_bytes(), baseline);
@@ -247,7 +247,7 @@ async fn later_window_column_overflow_discards_completed_prior_column_and_sorted
     let execution = execution(1);let baseline = execution.context.memory.used_bytes();
     let functions = [WindowFunction::RowNumber,WindowFunction::Lead { column: ColumnId(1),offset: i64::MAX as u64 }];
     let mut cursor = BatchWindow::new(input(vec![vec![row(1,1)],vec![row(1,2)]],&execution),schema(), &[], vec![], &expressions(&functions), false, execution.clone(), false).unwrap();
-    assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.query/window-offset");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.query/window-offset");
     assert!(cursor.next_batch().await.unwrap().is_none());drop(cursor);
     assert_eq!(execution.context.spill_bytes(),0);assert_eq!(execution.context.memory.used_bytes(),baseline);
 }

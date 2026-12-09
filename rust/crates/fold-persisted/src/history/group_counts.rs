@@ -200,7 +200,7 @@ mod tests {
     fn a_count_below_zero_is_a_fault_and_too_many_steps_are_busy() {
         assert!(GroupCount::default().merged(&[(Timestamp::MIN, -1)], Timestamp(10)).is_err());
         let steps = (0..=MAX_GROUP_COUNT_STEPS as i64).map(|time| (Timestamp(100 + time), 1)).collect::<Vec<_>>();
-        assert_eq!(GroupCount::default().merged(&steps, Timestamp(10)).unwrap_err().code, "rtdb/group-count-full");
+        assert_eq!(GroupCount::default().merged(&steps, Timestamp(10)).unwrap_err().code.name, "rtdb/group-count-full");
     }
 
     #[test]

@@ -57,7 +57,7 @@ async fn a_bare_begin_pins_its_first_read_and_then_refuses_writes() {
     let first = state.read_basis().await.unwrap();
     assert_eq!(state.status(), TransactionStatus::Reading);
     assert_eq!(state.read_basis().await.unwrap(), first);
-    assert_eq!(state.execute_operation(insert()).await.unwrap_err().code, "rtdb.session/read-only-tx");
+    assert_eq!(state.execute_operation(insert()).await.unwrap_err().code.name, "rtdb.session/read-only-tx");
     state.commit_tx(None).await.unwrap();
     assert_eq!(state.status(), TransactionStatus::Idle);
     drop(session);
@@ -72,8 +72,8 @@ async fn a_failed_transaction_refuses_work_until_rollback_and_close_ends_the_ses
     state.execute_operation(insert()).await.unwrap();
     state.fail_transaction();
     assert_eq!(state.status(), TransactionStatus::Failed);
-    assert_eq!(state.read_basis().await.unwrap_err().code, "rtdb.session/tx-failed");
-    assert_eq!(state.execute_operation(insert()).await.unwrap_err().code, "rtdb.session/tx-failed");
+    assert_eq!(state.read_basis().await.unwrap_err().code.name, "rtdb.session/tx-failed");
+    assert_eq!(state.execute_operation(insert()).await.unwrap_err().code.name, "rtdb.session/tx-failed");
     state.rollback_tx().unwrap();
     assert_eq!(state.status(), TransactionStatus::Idle);
     state.begin().unwrap();
@@ -89,8 +89,8 @@ async fn a_failed_transaction_refuses_work_until_rollback_and_close_ends_the_ses
 async fn manual_commit_and_rollback_are_refused_in_autocommit_and_session_characteristics_apply_to_begin() {
     let (placed, mut session) = opened().await;
     let state = session.state_mut();
-    assert_eq!(state.commit().await.unwrap_err().code, "rtdb.session/commit-in-autocommit");
-    assert_eq!(state.rollback().unwrap_err().code, "rtdb.session/rollback-in-autocommit");
+    assert_eq!(state.commit().await.unwrap_err().code.name, "rtdb.session/commit-in-autocommit");
+    assert_eq!(state.rollback().unwrap_err().code.name, "rtdb.session/rollback-in-autocommit");
     state.set_session_characteristics(Some(AccessMode::ReadOnly)).unwrap();
     state.begin().unwrap();
     assert!(state.is_read_only());
@@ -142,7 +142,7 @@ async fn a_refused_begin_leaves_the_session_idle_and_characteristics_are_fixed_a
     state.begin_with(TransactionSettings { access: Some(AccessSettings::ReadOnly(ReadOnlySettings::default())), ..Default::default() }).unwrap();
     state.read_basis().await.unwrap();
     let fixed = state.set_transaction(read_write()).unwrap_err();
-    assert_eq!(fixed.code, CHARACTERISTICS_FIXED.name);
+    assert_eq!(fixed.code, CHARACTERISTICS_FIXED);
     assert_eq!(fixed.kind, Kind::Incorrect(IncorrectKind::TransactionCharacteristicsFixed));
     state.set_transaction(TransactionSettings::default()).unwrap();
     state.rollback_tx().unwrap();
@@ -196,7 +196,7 @@ async fn a_retry_key_is_held_by_the_writing_transaction_and_fixed_from_its_first
     let TxnState::Writing(tx) = state.txn() else { panic!("a keyed transaction writes") };
     assert_eq!(tx.key().unwrap().nonce, b"order-1");
     let refused = state.set_transaction(read_only()).unwrap_err();
-    assert_eq!(refused.code, KEYED_READ_ONLY.name);
+    assert_eq!(refused.code, KEYED_READ_ONLY);
     assert_eq!(refused.kind, Kind::Incorrect(IncorrectKind::TransactionCharacteristicsFixed));
     assert!(state.is_read_write());
     state.set_transaction(read_write()).unwrap();
@@ -204,7 +204,7 @@ async fn a_retry_key_is_held_by_the_writing_transaction_and_fixed_from_its_first
     assert_eq!(tx.key().unwrap().nonce, b"order-1");
     state.execute_operation(insert()).await.unwrap();
     let late = state.set_transaction(keyed(b"order-2")).unwrap_err();
-    assert_eq!(late.code, LATE_KEY.name);
+    assert_eq!(late.code, LATE_KEY);
     assert_eq!(late.kind, Kind::Incorrect(IncorrectKind::TransactionCharacteristicsFixed));
     let TxnState::Writing(tx) = state.txn() else { panic!("a refused change leaves the transaction writing") };
     assert_eq!(tx.key().unwrap().nonce, b"order-1");
@@ -243,7 +243,7 @@ async fn a_keyed_commit_resent_under_its_key_is_answered_its_decision_and_anothe
     assert_eq!(again.tx_key(), first.tx_key(), "the resend reaches the writer under the same key and is answered its decision");
     let other = commit_keyed(&mut session, b"order-9", not_after, TxOp::sql("INSERT INTO docs (_id, value) VALUES (2, 2)".into(), None)).await;
     assert!(!other.committed());
-    assert_eq!(other.error().unwrap().code, "rtdb/idempotency-conflict");
+    assert_eq!(other.error().unwrap().code.name, "rtdb/idempotency-conflict");
     assert_eq!(other.tx_key(), first.tx_key(), "the refusal names the decided transaction");
     assert_eq!(ids(&mut session, "docs").await, [Value::I64(1)]);
     let fresh = commit_keyed(&mut session, b"order-10", not_after, TxOp::sql("INSERT INTO docs (_id, value) VALUES (3, 3)".into(), None)).await;
@@ -260,7 +260,7 @@ async fn a_key_past_the_writer_s_window_is_refused_and_applies_nothing() {
     state.begin_with(keyed(b"order-11")).unwrap();
     state.execute_operation(insert()).await.unwrap();
     let refused = state.commit_tx(None).await.unwrap_err();
-    assert_eq!(refused.code, "rtdb/key-window-too-long");
+    assert_eq!(refused.code.name, "rtdb/key-window-too-long");
     assert!(matches!(session.state().txn(), TxnState::Idle));
     drop(session);
     placed.stop().await;
@@ -279,7 +279,7 @@ async fn a_failed_transaction_releases_its_buffered_writes_and_refuses_new_chara
     assert!(matches!(state.txn(), TxnState::Failed(_)));
     assert!(memory.used_bytes() < baseline + (64 << 10));
     let refused = state.set_transaction(read_write()).unwrap_err();
-    assert_eq!(refused.code, CHARACTERISTICS_FIXED.name);
+    assert_eq!(refused.code, CHARACTERISTICS_FIXED);
     state.rollback_tx().unwrap();
     assert_eq!(state.status(), TransactionStatus::Idle);
     drop(session);
@@ -410,7 +410,7 @@ async fn autonomous_execution_returns_an_abort_and_is_refused_inside_an_open_tra
     assert!(!result.committed());
     assert!(result.error().is_some());
     state.begin().unwrap();
-    assert_eq!(state.submit_tx(vec![insert()], AutonomousTxOptions::default()).await.unwrap_err().code, "rtdb.session/tx-already-in-progress");
+    assert_eq!(state.submit_tx(vec![insert()], AutonomousTxOptions::default()).await.unwrap_err().code.name, "rtdb.session/tx-already-in-progress");
     state.rollback_tx().unwrap();
     assert!(ids(&mut session, "docs").await.is_empty());
     drop(session);
@@ -658,7 +658,7 @@ async fn an_image_carries_settings_and_read_floor_into_a_restored_session_and_ne
     let image = state.image().unwrap();
     assert_eq!(image.read_floor.basis_for(&placed.node.database_id("xtdb").unwrap()).unwrap().position(), u64::try_from(written.0).unwrap());
     state.begin().unwrap();
-    assert_eq!(state.image().unwrap_err().code, "rtdb.session/image-requires-idle");
+    assert_eq!(state.image().unwrap_err().code.name, "rtdb.session/image-requires-idle");
     state.rollback_tx().unwrap();
 
     let mut restored = placed.node.session("xtdb", placed::principal()).unwrap();
@@ -669,7 +669,7 @@ async fn an_image_carries_settings_and_read_floor_into_a_restored_session_and_ne
     assert_eq!(token.databases, BTreeMap::from([("xtdb".into(), vec![written])]));
     assert_eq!(restored.state().image().unwrap(), image);
     restored.state_mut().begin().unwrap();
-    assert_eq!(restored.state_mut().restore(image).unwrap_err().code, "rtdb.session/image-requires-idle");
+    assert_eq!(restored.state_mut().restore(image).unwrap_err().code.name, "rtdb.session/image-requires-idle");
     drop((session, restored));
     placed.stop().await;
 }

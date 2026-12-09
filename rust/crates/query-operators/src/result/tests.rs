@@ -154,7 +154,7 @@ fn result_conformance_uses_only_active_scalar_legs_of_mixed_selections() -> Resu
 
     let incompatible = select(&[(0, 0)])?;
     assert!(relayout_output(&incompatible.columns[0], &target, &field, &output_memory)?.is_none());
-    assert_eq!(column_batch(&schema, &output_memory, incompatible).unwrap_err().code, "rtdb/column-type-mismatch");
+    assert_eq!(column_batch(&schema, &output_memory, incompatible).unwrap_err().code.name, "rtdb/column-type-mismatch");
 
     let selected = select(&[(1, 1), (0, 2), (0, 1), (1, 1)])?;
     assert!(relayout_output(&selected.columns[0], &target, &field, &output_memory)?.is_some());
@@ -274,7 +274,7 @@ fn result_conformance_preserves_decimal_parameters_when_selecting_a_union_leg() 
 
     let other_scale = LogicalType::Scalar(ScalarType::Decimal { precision: 5, scale: 3, bit_width: 128 });
     let error = column_batch(&schema(other_scale)?, &memory, select()?).unwrap_err();
-    assert_eq!(error.code, "rtdb/column-type-mismatch");
+    assert_eq!(error.code.name, "rtdb/column-type-mismatch");
     Ok(())
 }
 
@@ -470,7 +470,7 @@ fn incompatible_result_component_width_keeps_the_column_type_error() {
         qualified_only: false, unnamed: false, data_type: result_type,
     }]).unwrap();
     let Err(error) = column_batch(&schema, &memory, input) else { panic!("Conformance coerced the active width"); };
-    assert_eq!(error.code, "rtdb/column-type-mismatch");
+    assert_eq!(error.code.name, "rtdb/column-type-mismatch");
     assert_eq!(memory.used_bytes(), 0);
 }
 

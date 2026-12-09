@@ -227,7 +227,7 @@ mod tests {
         assert_eq!(directory.file_size(), data.len() as u64);
         directory.verify(1, &data[frame.clone()]).unwrap();
         data[frame.end - 1] ^= 1;
-        assert_eq!(directory.verify(1, &data[frame]).unwrap_err().code, "rtdb.format/frame-digest");
+        assert_eq!(directory.verify(1, &data[frame]).unwrap_err().code.name, "rtdb.format/frame-digest");
     }
 
     #[test]
@@ -268,7 +268,7 @@ mod tests {
         let data = write_file(&batch.schema(), &[batch]).unwrap();
         let memory = MemoryBudget::new(1);
         let error = PageDirectory::capture_bytes(&data, &memory).err().unwrap();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
         assert_eq!(memory.used_bytes(), 0);
     }
 }

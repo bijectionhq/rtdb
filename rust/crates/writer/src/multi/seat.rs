@@ -590,7 +590,7 @@ async fn a_regressed_seat_keeps_its_prefix_but_refuses_refresh_and_append_author
     };
 
     assert_eq!(database.head().cut(), cut);
-    assert_eq!(database.refresh().await.unwrap_err().code, "rtdb/log-regressed");
-    assert_eq!(database.authority().err().unwrap().code, "rtdb/log-regressed");
+    assert_eq!(database.refresh().await.unwrap_err().code.name, "rtdb/log-regressed");
+    assert_eq!(database.authority().err().unwrap().code.name, "rtdb/log-regressed");
     assert!(database.seat.health.take_ready().is_none());
 }

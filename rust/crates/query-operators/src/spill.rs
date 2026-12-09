@@ -541,7 +541,7 @@ fn malformed_column_spill_markers_fail_before_body_admission() {
         writer.file.write_all(bytes).unwrap();
         let mut reader = writer.finish().unwrap().test_reader(&memory).unwrap();
         let error = reader.read_columns(0).err().unwrap();
-        assert_eq!(error.code, code);
+        assert_eq!(error.code.name, code);
         assert!(error.message.as_deref().unwrap().starts_with(message));
     }
 }
@@ -611,7 +611,7 @@ fn single_join_spill_matches_the_encoded_record_with_only_span_scratch() {
     writer.write_single_join_record(batch, &scratch).unwrap();
     assert_eq!(writer.position().unwrap(), size);
     let error = writer.write_single_join_record(batch, &scratch).unwrap_err();
-    assert_eq!(error.code, "rtdb.query/spill-limit");
+    assert_eq!(error.code.name, "rtdb.query/spill-limit");
     assert!(error.is(&Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration))));
     assert_eq!(writer.position().unwrap(), size + 9);
     assert_eq!(spill.retained_bytes(), ScratchRegion::sealed_size_for(size + 9).unwrap());
@@ -653,7 +653,7 @@ fn homogeneous_spill_writes_exact_ipc_framing_and_checks_quota_before_writing() 
     let spill = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(size).unwrap()).unwrap());
     let mut writer = spill.create().unwrap();
     writer.write_arrow(None, batch.as_record_batch(), 0, &memory, crate::errors::SPILL_COLUMNS).unwrap();
-    assert_eq!(writer.write_arrow(None, batch.as_record_batch(), 0, &memory, crate::errors::SPILL_COLUMNS).unwrap_err().code, "rtdb.query/spill-limit");
+    assert_eq!(writer.write_arrow(None, batch.as_record_batch(), 0, &memory, crate::errors::SPILL_COLUMNS).unwrap_err().code.name, "rtdb.query/spill-limit");
     assert_eq!(writer.position().unwrap(), size);
     assert_eq!(spill.retained_bytes(), ScratchRegion::sealed_size_for(size).unwrap());
     let mut reader = writer.finish().unwrap().test_reader(&memory).unwrap();
@@ -670,7 +670,7 @@ fn a_zero_spill_quota_refuses_the_first_byte_as_an_exceeded_temporary_file_limit
     let spill = Arc::new(SpillRegion::new(0).unwrap());
     let mut writer = spill.create().unwrap();
     let error = writer.write_frame(&[0]).unwrap_err();
-    assert_eq!(error.code, "rtdb.query/spill-limit");
+    assert_eq!(error.code.name, "rtdb.query/spill-limit");
     assert!(error.is(&Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration))));
     drop(writer);
     assert_eq!(spill.retained_bytes(), 0);
@@ -706,7 +706,7 @@ fn column_spill_lends_funded_nested_payloads_to_the_writer() {
     let spill = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(size + 9).unwrap()).unwrap());
     let mut writer = spill.create().unwrap();
     writer.write_columns(&batch, &schema, &memory).unwrap();
-    assert_eq!(writer.write_columns(&batch, &schema, &memory).unwrap_err().code, "rtdb.query/spill-limit");
+    assert_eq!(writer.write_columns(&batch, &schema, &memory).unwrap_err().code.name, "rtdb.query/spill-limit");
     assert_eq!(writer.position().unwrap(), size);
     assert_eq!(spill.peak_bytes(), ScratchRegion::sealed_size_for(size).unwrap());
     assert_eq!(memory.used_bytes(), retained);
@@ -763,7 +763,7 @@ fn homogeneous_spill_streams_exact_ipc_with_only_span_scratch() {
     let mut writer = spill.create().unwrap();
     writer.write_arrow(Some(1), batch.as_record_batch(), 0, &scratch, crate::errors::SPILL_COLUMNS).unwrap();
     let error = writer.write_arrow(Some(1), batch.as_record_batch(), 0, &scratch, crate::errors::SPILL_COLUMNS).unwrap_err();
-    assert_eq!(error.code, "rtdb.query/spill-limit");
+    assert_eq!(error.code.name, "rtdb.query/spill-limit");
     assert_eq!(writer.position().unwrap(), size);
     assert_eq!(spill.retained_bytes(), ScratchRegion::sealed_size_for(size).unwrap());
     assert_eq!(spill.peak_bytes(), ScratchRegion::sealed_size_for(size).unwrap());
@@ -836,7 +836,7 @@ fn spill_replays_mixed_struct_fields_as_arrow_positions() {
     let replay_memory = MemoryBudget::new(1 << 23);
     let mut reader = file.test_reader(&replay_memory).unwrap();
     let mut wide_reader = file.test_reader(&replay_memory).unwrap();
-    assert_eq!(wide_reader.read_columns(2).err().unwrap().code, "rtdb.query/column-gather");
+    assert_eq!(wide_reader.read_columns(2).err().unwrap().code.name, "rtdb.query/column-gather");
     drop(wide_reader);
     drop(file);
     let replayed = reader.read_columns(1).unwrap().unwrap();
@@ -899,7 +899,7 @@ fn mixed_spill_assembly_keeps_whole_fragments_and_distinguishes_missing_cells() 
     let memory = MemoryBudget::new(4096);
     let short = ColumnBatch::empty_with_width(0, &backing).unwrap();
     let error = reassemble_fragments(vec![short], 1, &memory).err().unwrap();
-    assert_eq!(error.code, "rtdb.query/column-gather");
+    assert_eq!(error.code.name, "rtdb.query/column-gather");
     let page = |array: ArrayRef| {
         let schema = Arc::new(Schema::new(vec![Field::new("x", array.data_type().clone(), true)]));
         let record = RecordBatch::try_new(schema, vec![array]).unwrap();
@@ -941,7 +941,7 @@ fn malformed_spill_fragments_keep_the_decoder_error() {
     writer.write_frame(&[0; 7]).unwrap();
     let mut reader = writer.finish().unwrap().test_reader(&memory).unwrap();
     let error = reader.read_columns(1).err().unwrap();
-    assert_eq!(error.code, "rtdb.query/fragment-decode");
+    assert_eq!(error.code.name, "rtdb.query/fragment-decode");
     assert!(error.message.as_deref().unwrap().contains("fragment frame is truncated"));
 }
 

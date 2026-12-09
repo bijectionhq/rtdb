@@ -404,12 +404,12 @@ mod tests {
         let registry = SideIndexes::new([plugin("vector"), plugin("search")]).unwrap();
         assert_eq!(registry.descriptors().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["search", "vector"]);
         assert!(registry.spec(&KindId::literal("search")).is_some());
-        assert_eq!(SideIndexes::new([plugin("search"), plugin("search")]).err().unwrap().code, "rtdb.side-index/duplicate-kind");
-        assert_eq!(SideIndexes::new([plugin("entity-history")]).err().unwrap().code, "rtdb.side-index/reserved-kind");
+        assert_eq!(SideIndexes::new([plugin("search"), plugin("search")]).err().unwrap().code.name, "rtdb.side-index/duplicate-kind");
+        assert_eq!(SideIndexes::new([plugin("entity-history")]).err().unwrap().code.name, "rtdb.side-index/reserved-kind");
 
         let mut mismatched = plugin("spatial");
         mismatched.spec = Arc::new(StubSpec(KindId::literal("search")));
-        assert_eq!(SideIndexes::new([mismatched]).err().unwrap().code, "rtdb.side-index/kind-mismatch");
+        assert_eq!(SideIndexes::new([mismatched]).err().unwrap().code.name, "rtdb.side-index/kind-mismatch");
     }
 
     #[test]

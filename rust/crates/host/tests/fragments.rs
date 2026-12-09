@@ -214,13 +214,13 @@ async fn a_fragment_is_served_only_from_its_origin_and_answers_as_of_its_basis_a
     let mut other_database = fragment.clone();
     other_database.origin = Some(FragmentOrigin { database: [9; 16] });
     let error = node.scan_fragment(&other_database, Duration::ZERO, &CancellationToken::new()).await.unwrap_err();
-    assert_eq!(error.code, "rtdb.node/fragment-origin");
+    assert_eq!(error.code.name, "rtdb.node/fragment-origin");
     let at_first_basis = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
 
     let mut ahead = fragment.clone();
     ahead.basis.tx_id = rtdb_value::position::TxId(fragment.basis.tx_id.0 + 1);
     let error = node.scan_fragment(&ahead, Duration::from_millis(50), &CancellationToken::new()).await.unwrap_err();
-    assert_eq!(error.code, "rtdb.node/fragment-basis", "a basis this node has not reached is waited for, then refused");
+    assert_eq!(error.code.name, "rtdb.node/fragment-basis", "a basis this node has not reached is waited for, then refused");
 
     let waiting = tokio::spawn({
         let (node, ahead) = (node.clone(), ahead.clone());
@@ -230,7 +230,7 @@ async fn a_fragment_is_served_only_from_its_origin_and_answers_as_of_its_basis_a
     tables.users.insert(999, user(999, "next"));
     let error = tokio::time::timeout(Duration::from_secs(10), waiting).await
         .expect("the wait ends when the basis is applied, not at the catch-up deadline").unwrap().unwrap_err();
-    assert_eq!(error.code, "rtdb.query/fragment-basis", "the reader reached the basis and then compared its exact transaction key");
+    assert_eq!(error.code.name, "rtdb.query/fragment-basis", "the reader reached the basis and then compared its exact transaction key");
     let displaced = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
     assert!(displaced == at_first_basis, "a capture the catch-up probe displaced is still read as of its basis");
 

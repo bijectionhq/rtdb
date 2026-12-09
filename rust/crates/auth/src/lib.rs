@@ -1314,7 +1314,7 @@ mod tests {
         for forbidden_method in [Method::Password, Method::ClientCredentials] {
             let error = ListenerAuth::plain_from_rules(&[MethodRule::any(forbidden_method)]).unwrap_err();
             assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::Invalid));
-            assert_eq!(error.code, PLAIN_LISTENER_SECRET.name);
+            assert_eq!(error.code, PLAIN_LISTENER_SECRET);
         }
         let tls = ListenerAuth::tls_from_rules(&[MethodRule::any(Method::Password), MethodRule::any(Method::ClientCredentials)]);
         assert!(tls.is_tls());
@@ -1351,7 +1351,7 @@ mod tests {
             None,
             Timestamp(10),
         ).await.err().unwrap();
-        assert_eq!(err.code, CHAIN_REQUIRES_KEY.name);
+        assert_eq!(err.code, CHAIN_REQUIRES_KEY);
         assert_eq!(err.kind, Kind::Forbidden(ForbiddenKind::NoMatchingRule));
 
         let named = auth.admit_login(

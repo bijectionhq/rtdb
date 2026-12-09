@@ -246,7 +246,7 @@ fn history_growth_keeps_the_previous_charge_and_reserves_before_cloning() {
             drop(history);
         } else {
             let error = result.err().unwrap();
-            assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+            assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
             let expected = format!("Cannot reserve {replacement} bytes from budget {limit} with {previous} retained");
             assert_eq!(error.message.as_deref(), Some(expected.as_str()));
             assert_eq!(clones.get(), 2);
@@ -265,7 +265,7 @@ fn history_filters_events_before_reserving_and_still_reports_unsorted_input() {
         assert!(resolver.resolve_in(&header, 1, &budget).unwrap().as_slice().is_empty());
     }
     let error = resolver.resolve_in(&event(1, 101, 40, 50, EventOp::Put), 1, &budget).err().unwrap();
-    assert_eq!(error.code, "rtdb.fold-core/unsorted-events");
+    assert_eq!(error.code.name, "rtdb.fold-core/unsorted-events");
     assert_eq!(budget.peak_bytes(), 0);
 }
 
@@ -287,7 +287,7 @@ fn ceiling_growth_reserves_both_buffers_before_visiting_and_can_retry() {
     assert_eq!(budget.used_bytes(), 0, "an entity's first event defers its ceiling to the entity's next event");
     let pressure = root.reserve(1).unwrap();
     let denied = calculator.visit(&put, |_| -> rtdb_value::error::Result<()> { panic!("refused ceiling growth reached the visitor") }).unwrap_err();
-    assert_eq!(denied.code, "rtdb/memory-budget-exceeded");
+    assert_eq!(denied.code.name, "rtdb/memory-budget-exceeded");
     let retained = previous + 1;
     let expected = format!("Cannot reserve {replacement} bytes from budget {limit} with {retained} retained");
     assert_eq!(denied.message.as_deref(), Some(expected.as_str()));
@@ -356,7 +356,7 @@ fn a_refused_ceiling_leaves_the_event_unconsumed() {
     let pressure = root.reserve(ceiling).unwrap();
     let second = event(1, 199, 10, 20, EventOp::Put);
     let refused = calculator.visit(&second, |_| -> rtdb_value::error::Result<()> { panic!("a refused event reached the visitor") }).unwrap_err();
-    assert_eq!(refused.code, "rtdb/memory-budget-exceeded");
+    assert_eq!(refused.code.name, "rtdb/memory-budget-exceeded");
     drop(pressure);
     calculator.visit(&second, |view| {
         assert_eq!(view.ranges().collect::<Vec<_>>(), [(Timestamp(10), Timestamp(20), Timestamp(200))]);

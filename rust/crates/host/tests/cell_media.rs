@@ -29,7 +29,7 @@ fn a_planned_key_service_fault_fires_on_the_named_process_only_and_is_traced() {
     cell.block_on(async {
         let Providers::Node(one) = cell.providers(ProcessIdentity::new("node-1"), "pool-a").await.unwrap() else { panic!("expected node") };
         let Providers::Node(two) = cell.providers(ProcessIdentity::new("node-2"), "pool-a").await.unwrap() else { panic!("expected node") };
-        assert_eq!(one.domain.storage.keys.service().create(generation).await.unwrap_err().code, REFUSED.name);
+        assert_eq!(one.domain.storage.keys.service().create(generation).await.unwrap_err().code, REFUSED);
         two.domain.storage.keys.service().create(generation).await.unwrap();
         one.domain.storage.keys.service().create(generation).await.unwrap();
     });

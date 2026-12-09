@@ -736,7 +736,7 @@ fn canonical_source_arguments_preserve_the_null_map_key_error() {
         let arguments = SqlArguments::from_arrow_with_canonical_source(FundedBatch::admit_raw(batch, &memory).unwrap(), &memory).unwrap();
         let reference = SqlArguments::new(arguments.types().to_vec(), vec![vec![value]], &memory).unwrap();
         let expected = encode_arguments(&reference, &memory).unwrap_err();
-        assert_eq!(expected.code, "rtdb/null-map-key");
+        assert_eq!(expected.code.name, "rtdb/null-map-key");
         assert_eq!(encode_arguments(&arguments, &memory).unwrap_err().code, expected.code);
     }
 }

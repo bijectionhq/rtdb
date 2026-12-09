@@ -559,9 +559,9 @@ mod tests {
 
     #[test]
     fn the_keepers_pool_is_reserved_as_the_control_pool_is() {
-        assert_eq!(own_pool(&PoolAddress::new("cell-a", KEEPERS_POOL).unwrap()).unwrap_err().code, "rtdb.multi/reserved-pool");
+        assert_eq!(own_pool(&PoolAddress::new("cell-a", KEEPERS_POOL).unwrap()).unwrap_err().code.name, "rtdb.multi/reserved-pool");
         for reserved in [CONTROL_POOL, KEEPERS_POOL] {
-            assert_eq!(data_pool(reserved).unwrap_err().code, "rtdb.multi/reserved-pool", "{reserved}");
+            assert_eq!(data_pool(reserved).unwrap_err().code.name, "rtdb.multi/reserved-pool", "{reserved}");
         }
         assert_eq!(data_pool("keepers-a").unwrap(), rtdb_store::register::Pool::new("keepers-a"));
     }
@@ -585,6 +585,6 @@ mod tests {
 
         crate::peer_protocol::write_frame(&mut tx, crate::peer_protocol::PlacementProtocol::PROTOCOL_ID, &Request::Drain).await.unwrap();
         let err = read_frame::<Request>(&mut rx).await.unwrap_err();
-        assert_eq!(err.code, "rtdb.peer/protocol-mismatch");
+        assert_eq!(err.code.name, "rtdb.peer/protocol-mismatch");
     }
 }

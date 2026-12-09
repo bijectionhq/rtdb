@@ -98,7 +98,7 @@ fn funded_builder_refuses_growth_before_allocating() {
     let credit = Credit::with_chunk(&budget, 0);
     let mut strings = FundedStringBuilder::new(&credit);
     let err = strings.append_value("x".repeat(256)).unwrap_err();
-    assert_eq!(err.code, "rtdb/memory-budget-exceeded");
+    assert_eq!(err.code.name, "rtdb/memory-budget-exceeded");
     drop(strings);
     assert_eq!(budget.used_bytes(), 0);
 }

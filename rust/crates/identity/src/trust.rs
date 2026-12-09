@@ -81,7 +81,7 @@ fn certified(leaf: &CertificateDer<'_>, codec: &dyn SubjectCodec) -> Result<Cert
 
 fn peer_admission(admit: PeerPolicy, codec: Arc<dyn SubjectCodec>) -> PeerAdmission {
     Arc::new(move |leaf| {
-        let peer = certified(leaf, codec.as_ref()).map_err(|error| rustls::Error::General(error.message.unwrap_or(error.code)))?;
+        let peer = certified(leaf, codec.as_ref()).map_err(|error| rustls::Error::General(error.message.unwrap_or_else(|| error.code.name.to_owned())))?;
         if admit.admits(&peer) {
             Ok(())
         } else {

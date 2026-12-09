@@ -814,7 +814,7 @@ async fn a_typed_submit_bound_to_a_departed_epoch_is_fenced_without_failing_its_
         pipeline.adapter_submit(epoch + 1, PRINCIPAL, stale, adapter::SubmitSeal::ReceiptOnly, None),
         pipeline.adapter_submit(epoch, PRINCIPAL, current, adapter::SubmitSeal::Exact, None),
     );
-    assert_eq!(stale.unwrap_err().code, ADAPTER_FENCED, "a submit applies only under its bound epoch");
+    assert_eq!(stale.unwrap_err().code.name, ADAPTER_FENCED, "a submit applies only under its bound epoch");
     let (current, seal) = current.unwrap();
     assert!(matches!(current.adapter, Some(Evidence::Applied { .. })));
     frame_sealed_exactly(seal, current.basis.position());
@@ -934,12 +934,12 @@ async fn a_database_of_two_shards_runs_adapter_submissions_and_granted_writes_on
     assert_eq!(retried.basis, receipt.basis);
 
     let fenced = pipeline.adapter_submit(epoch + 1, PRINCIPAL, second.clone(), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap_err();
-    assert_eq!(fenced.code, ADAPTER_FENCED);
+    assert_eq!(fenced.code.name, ADAPTER_FENCED);
     let (written, _) = pipeline.adapter_submit(epoch, PRINCIPAL, second, adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
     assert!(written.basis.position() > receipt.basis.position());
 
     let expired = pipeline.transact_at_epoch(granted.clone(), epoch, Timestamp::MIN).await.unwrap_err();
-    assert_eq!(expired.code, "rtdb.auth/workload-grant");
+    assert_eq!(expired.code.name, "rtdb.auth/workload-grant");
     let committed = pipeline.transact_at_epoch(granted.clone(), epoch, Timestamp::MAX).await.unwrap();
     assert!(!committed.replayed);
     let replayed = pipeline.transact_at_epoch(granted, epoch, Timestamp::MAX).await.unwrap();
@@ -966,9 +966,9 @@ async fn a_database_of_two_shards_refuses_a_grant_the_keepers_may_have_seen_expi
     let wall = cell.time.load(std::sync::atomic::Ordering::SeqCst);
     cell.set_keeper_interval(wall, wall + 1_000);
     let straddled = pipeline.transact_at_epoch(granted.clone(), epoch, Timestamp(wall + 500)).await.unwrap_err();
-    assert_eq!(straddled.code, "rtdb.auth/workload-grant", "the wall clock says the grant is live; the keepers may not");
+    assert_eq!(straddled.code.name, "rtdb.auth/workload-grant", "the wall clock says the grant is live; the keepers may not");
     let at_upper = pipeline.transact_at_epoch(granted.clone(), epoch, Timestamp(wall + 1_000)).await.unwrap_err();
-    assert_eq!(at_upper.code, "rtdb.auth/workload-grant", "a grant is never honoured at its expiry");
+    assert_eq!(at_upper.code.name, "rtdb.auth/workload-grant", "a grant is never honoured at its expiry");
     let committed = pipeline.transact_at_epoch(granted, epoch, Timestamp(wall + 1_001)).await.unwrap();
     assert!(!committed.replayed);
 }
@@ -1009,19 +1009,19 @@ async fn serving_submit_rechecks_epoch_and_expiry_before_replay() {
     let request = rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, submit);
     let pipeline = crate::WriterHandle::new(writer);
     let expired = pipeline.transact_at_epoch(request.clone(), epoch, Timestamp::MIN).await.unwrap_err();
-    assert_eq!(expired.code, "rtdb.auth/workload-grant");
+    assert_eq!(expired.code.name, "rtdb.auth/workload-grant");
 
     let committed = pipeline.transact_at_epoch(request.clone(), epoch, Timestamp::MAX).await.unwrap();
     assert!(!committed.replayed);
     let replayed = pipeline.transact_at_epoch(request.clone(), epoch, Timestamp::MAX).await.unwrap();
     assert!(replayed.replayed);
     let expired_retry = pipeline.transact_at_epoch(request.clone(), epoch, Timestamp::MIN).await.unwrap_err();
-    assert_eq!(expired_retry.code, "rtdb.auth/workload-grant");
+    assert_eq!(expired_retry.code.name, "rtdb.auth/workload-grant");
 
     pipeline.adapter_handoff(Some(epoch)).await.unwrap();
     let successor = crate::WriterHandle::new(cell.writer(DATABASE, 2).await);
     let stale = successor.transact_at_epoch(request, epoch, Timestamp::MAX).await.unwrap_err();
-    assert_eq!(stale.code, rtdb_value::error::WRITER_EPOCH_STALE);
+    assert_eq!(stale.code.name, rtdb_value::error::WRITER_EPOCH_STALE);
 }
 
 #[tokio::test]
@@ -1033,14 +1033,14 @@ async fn a_submission_bound_to_a_departed_epoch_is_fenced() {
     let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
     let stale = writer.writes().adapter_submit(epoch + 1, PRINCIPAL, first).await;
     let error = stale.unwrap_err();
-    assert_eq!(error.code, ADAPTER_FENCED, "a binding to another epoch");
+    assert_eq!(error.code.name, ADAPTER_FENCED, "a binding to another epoch");
     assert_eq!(error.context.get("epoch").and_then(|epoch| epoch.as_u64()), Some(epoch));
 
     let handed = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
     assert_eq!(handed.epoch, epoch);
     let second = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"two")]);
     let after = writer.writes().adapter_submit(epoch, PRINCIPAL, second).await;
-    assert_eq!(after.unwrap_err().code, ADAPTER_FENCED, "the departed writer's binding no longer applies");
+    assert_eq!(after.unwrap_err().code.name, ADAPTER_FENCED, "the departed writer's binding no longer applies");
 
     let successor = cell.writer(DATABASE, 2).await;
     assert_eq!(successor.role(), Role::Writer(rtdb_value::coord::WriterEpoch(handed.version + 1)),
@@ -1105,12 +1105,12 @@ async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_wri
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
     faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Equivocated { held: Some(Box::new(seal)), sent: Box::new(seal) }));
     let interrupted = writer.writes().adapter_submit(epoch, PRINCIPAL, write.clone()).await.unwrap_err();
-    assert_eq!((interrupted.category(), interrupted.code.as_ref()), (AnomalyCategory::Interrupted, rtdb_log::errors::WRITER_EQUIVOCATED.name),
+    assert_eq!((interrupted.category(), interrupted.code.name), (AnomalyCategory::Interrupted, rtdb_log::errors::WRITER_EQUIVOCATED.name),
         "{interrupted:?}");
     assert!(cell.storage.incidents().writer_equivocated() > before, "the incident is counted");
     assert!(writer.write_state.writer.is_none(), "the writer is withdrawn");
     let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, write).await.unwrap_err();
-    assert_eq!((refused.category(), refused.code.as_ref()), (AnomalyCategory::Conflict, WRITER_QUARANTINED));
+    assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Conflict, WRITER_QUARANTINED));
     let report = writer.seat_lifecycle().take_equivocation().expect("the writer reports equivocation to the acting cell");
     assert!(!report.genesis.is_empty());
     assert!(report.held.is_some());
@@ -1127,7 +1127,7 @@ async fn a_typed_table_holding_rows_is_not_read_as_empty_by_a_visibility_declara
 
     let visibility = rtdb_tx::transact::Declaration::Visibility(rtdb_fold_persisted::meta::Visibility { column: "label".into() });
     let declared = writer.apply_transaction(&request(2, CatalogEffect::Declare { table: adapter_table().table_ref(), change: visibility })).await.unwrap();
-    assert!(matches!(&declared.outcome, Outcome::Refused { error } if error.code == "rtdb/visibility-declaration"), "{declared:?}");
+    assert!(matches!(&declared.outcome, Outcome::Refused { error } if error.code.name == "rtdb/visibility-declaration"), "{declared:?}");
 }
 
 #[tokio::test]
@@ -1168,7 +1168,7 @@ async fn a_cut_names_the_digest_of_the_frame_committed_at_it() {
     assert_eq!(writer.write_view().adapter_frame_digest(first.basis.position()).await.unwrap(), at_first, "the digest is stable");
     assert_ne!(writer.write_view().adapter_frame_digest(second.basis.position()).await.unwrap(), at_first, "each position's own frame");
     let beyond = writer.write_view().adapter_frame_digest(second.basis.position() + 1).await;
-    assert_eq!(beyond.unwrap_err().code, "rtdb.adapter/frame-unavailable");
+    assert_eq!(beyond.unwrap_err().code.name, "rtdb.adapter/frame-unavailable");
 }
 
 #[tokio::test]
@@ -1277,7 +1277,7 @@ async fn a_writer_of_one_stream_appends_no_reserved_shard_record_and_goes_on_ser
     let writer_epoch = writer.authority().unwrap();
     for record in [ShardRecord::Copy { v: 1, kind: rtdb_format::log_record::shard::CopyKind::Void }, ShardRecord::Mark { w: 9, lease_v: 9, lease_t: 1, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()) }] {
         let refused = writer.writes().append_group(writer_epoch, vec![Record::Beacon, Record::Shard(record)]).await.unwrap_err();
-        assert_eq!(refused.code, SHARD_RECORD_UNSUPPORTED);
+        assert_eq!(refused.code.name, SHARD_RECORD_UNSUPPORTED);
     }
     writer.writes().append_group(writer_epoch, vec![Record::Beacon]).await.unwrap();
 }

@@ -9,8 +9,8 @@ fn sig_named(name: &str, types: &[L]) -> rtdb_value::error::Result<L> {
 #[test]
 fn unknown_names_are_rejected_and_registered_callables_resolve_via_catalog() {
     for name in ["trunc","atan2","degrees","radians","uuid","uri","bit_length","unregistered_fn"] {
-        assert_eq!(sig_named(name, &[L::Scalar(S::I64)]).unwrap_err().code, "rtdb.lang/unknown-function", "{name}");
-        assert_eq!(sig_named(name, &[L::Null]).unwrap_err().code, "rtdb.lang/unknown-function", "{name}");
+        assert_eq!(sig_named(name, &[L::Scalar(S::I64)]).unwrap_err().code.name, "rtdb.lang/unknown-function", "{name}");
+        assert_eq!(sig_named(name, &[L::Null]).unwrap_err().code.name, "rtdb.lang/unknown-function", "{name}");
     }
     for name in ["boolean?","number?","integer?","float?","string?","keyword?","uuid?","list?","set?","map?"] {
         assert_eq!(sig_named(name, &[L::Scalar(S::I64)]).unwrap(), L::Scalar(S::Bool), "{name}");

@@ -548,13 +548,13 @@ mod tests {
         };
         assert_eq!(scope.writer_epoch, id().writer_epoch);
         assert_eq!(fence.map(|fence| fence.position), Some(9));
-        assert_eq!(suspended.require_reader_scope(&db, 7, 7).unwrap_err().code, rtdb_value::error::SUSPENDED);
+        assert_eq!(suspended.require_reader_scope(&db, 7, 7).unwrap_err().code.name, rtdb_value::error::SUSPENDED);
         assert!(Standing::default().require_reader_scope(&db, 7, 7).is_ok());
         let quarantined = Standing::Live {
             service: Service::default(),
             quarantine: Some(Quarantine { evidence_digest: [1; 32], verified_through: None }),
         };
-        assert_eq!(quarantined.require_reader_scope(&db, 7, 7).unwrap_err().code, rtdb_value::error::WRITER_QUARANTINED);
+        assert_eq!(quarantined.require_reader_scope(&db, 7, 7).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
     }
 
     #[test]
@@ -567,6 +567,6 @@ mod tests {
             .step(StandingEvent::CompleteSuspend { identity: id(), cut: cut(10, 5) }).unwrap();
         let bytes = suspended.encode().unwrap();
         assert_eq!(Standing::decode(&bytes).unwrap(), suspended);
-        assert_eq!(Standing::decode(b"rtdb/standing/v0\0{}").unwrap_err().code, "rtdb.directory/format-unsupported");
+        assert_eq!(Standing::decode(b"rtdb/standing/v0\0{}").unwrap_err().code.name, "rtdb.directory/format-unsupported");
     }
 }

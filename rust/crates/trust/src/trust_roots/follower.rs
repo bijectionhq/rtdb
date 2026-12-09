@@ -63,7 +63,7 @@ impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
                 Ok(Ok(rotation)) => rotation,
                 Ok(Err(error)) => {
                     self.cached.mark_stale();
-                    tracing::debug!(code = %error.code, "trust_root_feed_failed");
+                    tracing::debug!(code = %error.code.name, "trust_root_feed_failed");
                     None
                 }
                 Err(()) => {
@@ -99,13 +99,13 @@ impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
                     };
                     match open {
                         Ok(Ok(())) => tracing::debug!(cell = self.cached.versions().cell, "trust_root_refresh"),
-                        Ok(Err(error)) => tracing::debug!(code = %error.code, "trust_root_signer_unavailable"),
+                        Ok(Err(error)) => tracing::debug!(code = %error.code.name, "trust_root_signer_unavailable"),
                         Err(()) => tracing::debug!(code = "timeout", "trust_root_signer_unavailable"),
                     }
                 }
                 Ok(Err(error)) => {
                     self.cached.mark_stale();
-                    tracing::debug!(code = %error.code, "trust_root_read_failed");
+                    tracing::debug!(code = %error.code.name, "trust_root_read_failed");
                 }
                 Err(()) => {
                     self.cached.mark_stale();

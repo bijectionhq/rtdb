@@ -614,14 +614,10 @@ impl LifecycleApi {
                 })
             }
             LifecycleOutcome::Refused { code, message } => {
-                // A recorded refusal is rebuilt as the value it was recorded from: its code is data, not raised here.
-                let recorded = Anomaly {
-                    kind: rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict),
-                    code: code.clone(),
-                    message: Some(message.clone()),
-                    context: Default::default(),
-                    diagnostics: Default::default(),
-                };
+                // A recorded refusal is decoded by its kind alone, as every carried anomaly is: it holds its kind's own
+                // code, and the recorded code text stays diagnostic context.
+                let kind = rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict);
+                let recorded = Anomaly::from_code(kind.code(), message.clone()).with_context("recorded-code", code.clone().into());
                 return Ok(Err(refusal(&recorded)));
             }
             _ => return Ok(Err(unavailable())),
@@ -1058,7 +1054,7 @@ mod tests {
                 ids: None,
             })
             .collect();
-        assert_eq!(fork_filter(&request).unwrap_err().code, "rtdb/fork-range");
+        assert_eq!(fork_filter(&request).unwrap_err().code.name, "rtdb/fork-range");
     }
 
     #[test]

@@ -64,7 +64,9 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
         Kind::Forbidden(leaf) => match leaf {
             ForbiddenKind::NoMatchingRule => SqlState("28000"),
             ForbiddenKind::AuthenticationFailed => SqlState("28P01"),
-            ForbiddenKind::PermissionDenied | ForbiddenKind::OutOfScope | ForbiddenKind::LedgerClass => SqlState("42501"),
+            ForbiddenKind::PermissionDenied | ForbiddenKind::OutOfScope | ForbiddenKind::LedgerClass | ForbiddenKind::NotOwner => {
+                SqlState("42501")
+            }
         },
         Kind::Conflict(leaf) => match leaf {
             ConflictKind::SerializationFailure
@@ -92,7 +94,10 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::LossRefuted
             | ConflictKind::StandingState
             | ConflictKind::Erased { .. }
-            | ConflictKind::Expired => SqlState("XX000"),
+            | ConflictKind::Expired
+            | ConflictKind::ShardStale
+            | ConflictKind::ShardLate
+            | ConflictKind::ShardAnchorElsewhere => SqlState("XX000"),
         },
         Kind::Busy(leaf) => match leaf {
             BusyKind::ErasurePending => SqlState("40001"),
@@ -220,7 +225,7 @@ mod tests {
             assert_eq!(sqlstate(&Kind::NotFound(leaf)), sqlstate(&Kind::NotFound(NotFoundKind::NotFound)));
             assert!(is_uncaught(&Kind::NotFound(leaf)));
         }
-        for leaf in [ForbiddenKind::OutOfScope, ForbiddenKind::LedgerClass] {
+        for leaf in [ForbiddenKind::OutOfScope, ForbiddenKind::LedgerClass, ForbiddenKind::NotOwner] {
             assert_eq!(sqlstate(&Kind::Forbidden(leaf)), SqlState("42501"));
         }
         for leaf in [
@@ -230,6 +235,8 @@ mod tests {
             ConflictKind::ClockRefused, ConflictKind::SuccessorMoved, ConflictKind::LossRefuted, ConflictKind::StandingState,
             ConflictKind::Erased { unit: b"u".to_vec() },
             ConflictKind::Expired,
+            ConflictKind::ShardStale, ConflictKind::ShardLate,
+            ConflictKind::ShardAnchorElsewhere,
         ] {
             assert_eq!(sqlstate(&Kind::Conflict(leaf)), sqlstate(&Kind::Conflict(ConflictKind::Conflict)));
         }

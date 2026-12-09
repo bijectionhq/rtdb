@@ -360,8 +360,8 @@ mod tests {
         assert!(Mark::stream(99) < Mark::snapshot(100, 0));
         assert_eq!(Mark::kafka_offset(0).unwrap(), Mark::stream(0));
         assert_eq!(Mark::kafka_offset(42).unwrap(), Mark::stream(42));
-        assert_eq!(Mark::kafka_offset(-1).unwrap_err().code, "rtdb/source-protocol");
-        assert_eq!(Lane::partition(-1).unwrap_err().code, "rtdb/source-protocol");
+        assert_eq!(Mark::kafka_offset(-1).unwrap_err().code.name, "rtdb/source-protocol");
+        assert_eq!(Lane::partition(-1).unwrap_err().code.name, "rtdb/source-protocol");
     }
 
     #[test]

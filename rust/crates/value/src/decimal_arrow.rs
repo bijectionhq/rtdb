@@ -132,7 +132,7 @@ mod tests {
                 .with_metadata([(INTERNAL_DECIMAL_SCALE_KEY.into(), text.into())].into());
             match expected {
                 Some(scale) => assert_eq!(decimal_scale(&field).unwrap(), Some(scale)),
-                None => assert_eq!(decimal_scale(&field).unwrap_err().code, "rtdb/decimal-metadata"),
+                None => assert_eq!(decimal_scale(&field).unwrap_err().code.name, "rtdb/decimal-metadata"),
             }
         }
     }

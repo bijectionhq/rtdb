@@ -259,7 +259,7 @@ mod tests {
             TokenSource::new(cfg, http, Arc::clone(det.effects().monotonic()))
                 .err()
                 .unwrap()
-                .code,
+                .code.name,
             "rtdb/outbound-tls"
         );
     }

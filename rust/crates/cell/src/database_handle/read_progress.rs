@@ -139,7 +139,7 @@ fn mirror_evidence_rejects_a_regressed_head_and_reports_new_masking() {
     let evidence = MirrorEvidence(QuorumHead { head: 12, last_masking: 10 });
     assert!(evidence.agrees_through(10).unwrap());
     assert!(!evidence.agrees_through(9).unwrap());
-    assert_eq!(evidence.agrees_through(13).unwrap_err().code, "rtdb/log-regressed");
+    assert_eq!(evidence.agrees_through(13).unwrap_err().code.name, "rtdb/log-regressed");
 }
 
 #[cfg(test)]

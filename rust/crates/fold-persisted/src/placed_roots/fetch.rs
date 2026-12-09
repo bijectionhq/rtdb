@@ -179,7 +179,7 @@ pub async fn fetch_from_store(store: &UnitStore, db: &DbRef, digest: &Digest32) 
         Ok(Some(root)) => RootFetchOutcome::Found(root),
         Ok(None) => RootFetchOutcome::Absent,
         Err(error) => {
-            tracing::warn!(target: "rtdb_fold_persisted::placed_roots::fetch", code = %error.code, "A root object was not read");
+            tracing::warn!(target: "rtdb_fold_persisted::placed_roots::fetch", code = %error.code.name, "A root object was not read");
             RootFetchOutcome::Unavailable(error)
         }
     }

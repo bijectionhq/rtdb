@@ -23,7 +23,7 @@ fn tagged_wkb_geometry_and_positions_decode_and_produce_posting_keys() {
 
     let line_wkb = Geometry::new(Kind::LineString, Coords::Points(vec![[0.0, 0.0], [1.0, 1.0]]), GeometrySpace::wgs84_xy()).wkb();
     let invalid_pos = SpatialValue::Position { point: &line_wkb, accuracy: None }.encode().unwrap();
-    assert_eq!(Location::decode(&invalid_pos, &mut work).err().unwrap().code, "rtdb.spatial/invalid");
+    assert_eq!(Location::decode(&invalid_pos, &mut work).err().unwrap().code.name, "rtdb.spatial/invalid");
 }
 
 #[test]

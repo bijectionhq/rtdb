@@ -239,9 +239,9 @@ mod tests {
     #[test]
     fn log_bounds_refuse_missing_or_half_bounded_predicates_at_bind_time() {
         let col = Expr::column(ColumnId(0), LogicalType::Scalar(ScalarType::I64));
-        assert_eq!(LogBoundSpec::bind(&log_scan(vec![])).unwrap_err().code, "rtdb.plan/missing-log-bounds");
+        assert_eq!(LogBoundSpec::bind(&log_scan(vec![])).unwrap_err().code.name, "rtdb.plan/missing-log-bounds");
         assert_eq!(
-            LogBoundSpec::bind(&log_scan(vec![Expr::binary(BinaryOp::Gt, col.clone(), Expr::Literal(Value::I64(10)))])).unwrap_err().code,
+            LogBoundSpec::bind(&log_scan(vec![Expr::binary(BinaryOp::Gt, col.clone(), Expr::Literal(Value::I64(10)))])).unwrap_err().code.name,
             "rtdb.plan/missing-log-bounds"
         );
         let spec = LogBoundSpec::bind(&log_scan(vec![

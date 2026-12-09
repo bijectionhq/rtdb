@@ -213,8 +213,8 @@ mod tests {
 
     #[test]
     fn a_predicate_with_no_range_or_an_inverted_one_is_refused() {
-        assert_eq!(ErasePredicate::new(Vec::new()).unwrap_err().code, rtdb_value::id::INVALID_TYPED_RANGE);
-        assert_eq!(ErasePredicate::over_keys([(b"t".to_vec(), Some(b"s".to_vec()))]).unwrap_err().code, rtdb_value::id::INVALID_TYPED_RANGE);
+        assert_eq!(ErasePredicate::new(Vec::new()).unwrap_err().code.name, rtdb_value::id::INVALID_TYPED_RANGE);
+        assert_eq!(ErasePredicate::over_keys([(b"t".to_vec(), Some(b"s".to_vec()))]).unwrap_err().code.name, rtdb_value::id::INVALID_TYPED_RANGE);
     }
 
     #[test]

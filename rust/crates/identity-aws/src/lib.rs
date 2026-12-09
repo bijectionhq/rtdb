@@ -277,9 +277,9 @@ mod tests {
     fn private_ca_refuses_a_missing_certificate_part() {
         for missing in [None, Some(" ")] {
             let leaf = certificate_from_parts(missing, Some("issuer")).unwrap_err();
-            assert_eq!(leaf.code, "rtdb.identity/private-ca-missing-leaf");
+            assert_eq!(leaf.code.name, "rtdb.identity/private-ca-missing-leaf");
             let chain = certificate_from_parts(Some("leaf"), missing).unwrap_err();
-            assert_eq!(chain.code, "rtdb.identity/private-ca-missing-chain");
+            assert_eq!(chain.code.name, "rtdb.identity/private-ca-missing-chain");
         }
     }
 

@@ -222,7 +222,7 @@ mod tests {
             run(context(), "SETTING CLOCK_TIME=CURRENT_TIMESTAMP SELECT 1 WHERE FALSE", vec![], Timestamp(300).into())
                 .await
                 .unwrap_err()
-                .code,
+                .code.name,
             "rtdb.session/invalid-setting-value"
         );
         let nanos = |value| Value::Timestamp {

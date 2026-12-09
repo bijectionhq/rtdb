@@ -982,13 +982,13 @@ mod tests {
             assert_eq!(KeyFamily::of(&encoded).unwrap(), KeyFamily::CollectionOfNames);
             assert_eq!(CollectionKey::parse(&encoded, db).unwrap(), expected);
             let foreign = CollectionKey::parse(&encoded, other_db).unwrap_err();
-            assert_eq!(foreign.code, "rtdb/collection-key", "foreign database key must be refused at decode");
+            assert_eq!(foreign.code.name, "rtdb/collection-key", "foreign database key must be refused at decode");
         }
 
         let foreign_root = ObjectKey::new(format!("collection/claims/{}/epoch.00000000000000000001/-/db/{other_db}/roots/00000000000000000001", db.simple())).unwrap();
-        assert_eq!(CollectionKey::parse(&foreign_root, db).unwrap_err().code, "rtdb/collection-key");
+        assert_eq!(CollectionKey::parse(&foreign_root, db).unwrap_err().code.name, "rtdb/collection-key");
         let foreign_seal = ObjectKey::new(format!("collection/claims/{}/epoch.00000000000000000001/-/data/test/adapter-seals/{}/pack", db.simple(), other_db.simple())).unwrap();
-        assert_eq!(CollectionKey::parse(&foreign_seal, db).unwrap_err().code, "rtdb/collection-key");
+        assert_eq!(CollectionKey::parse(&foreign_seal, db).unwrap_err().code.name, "rtdb/collection-key");
 
         let bad = [
             "collection/unknown/11111111111111111111111111111111",
@@ -1001,7 +1001,7 @@ mod tests {
         assert!(ObjectKey::new("collection/claims/11111111111111111111111111111111/epoch.00000000000000000001/-/s3://bucket/obj").is_err());
         for key in bad {
             let err = CollectionKey::parse(&ObjectKey::new(key).unwrap(), db).unwrap_err();
-            assert_eq!(err.code, "rtdb/collection-key", "{key} must be refused");
+            assert_eq!(err.code.name, "rtdb/collection-key", "{key} must be refused");
         }
     }
 
@@ -1016,14 +1016,14 @@ mod tests {
         assert_eq!(current.root_published().collect::<Vec<_>>(), vec![(10, [1; 32])]);
 
         let fenced = records.write_root_register(db, 4, [(8, [3; 32])], None).await.unwrap_err();
-        assert_eq!((fenced.category(), fenced.code.as_str()), (AnomalyCategory::Conflict, crate::errors::WRITER_FENCED.name));
+        assert_eq!((fenced.category(), fenced.code.name), (AnomalyCategory::Conflict, crate::errors::WRITER_FENCED.name));
 
         let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
         let bad = br#"{"format":99,"register":{"epoch":1,"live":[],"pending":[]}}"#;
         let (_, tag) = store.get_tagged(&key).await.unwrap().unwrap();
         assert!(matches!(store.replace(&key, &tag, Bytes::from_static(bad)).await.unwrap(), ReplaceOutcome::Replaced(_)));
         let refused = records.read_root_register(db).await.unwrap_err();
-        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Unsupported, "rtdb/root-registry-format"));
+        assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Unsupported, "rtdb/root-registry-format"));
     }
 
     #[tokio::test]
@@ -1070,7 +1070,7 @@ mod tests {
 
         let bogus = ObjectKey::new(format!("collection/claims/{}/bogus/-/x", db.simple())).unwrap();
         assert!(matches!(store.create(&bogus, Bytes::from_static(&[1])).await.unwrap(), CreateOutcome::Created(_)));
-        assert_eq!(records.claims(db).await.unwrap_err().code, "rtdb/collection-key");
+        assert_eq!(records.claims(db).await.unwrap_err().code.name, "rtdb/collection-key");
     }
 
     #[tokio::test]
@@ -1090,6 +1090,6 @@ mod tests {
 
         let bad = ObjectKey::new(format!("collection/tombstone/{}", db.simple())).unwrap();
         assert!(matches!(store.create(&bad, Bytes::new()).await.unwrap(), CreateOutcome::Created(_)));
-        assert_eq!(records.tombstones(db).await.unwrap_err().code, "rtdb/collection-key");
+        assert_eq!(records.tombstones(db).await.unwrap_err().code.name, "rtdb/collection-key");
     }
 }

@@ -133,7 +133,7 @@ mod tests {
     fn no_flag_carries_a_processs_configuration() {
         assert!(parsed("run", &["--config", "/etc/rtdb.yaml", "--ready-file", "/tmp/ready", "--parent-stdin"]).is_ok());
         for flag in ["--registers", "--peer", "--q-cell-ms", "--zones", "--local", "--trust"] {
-            assert_eq!(parsed("run", &["--config", "/etc/rtdb.yaml", flag, "x"]).err().unwrap().code, "rtdb.cli/usage", "{flag}");
+            assert_eq!(parsed("run", &["--config", "/etc/rtdb.yaml", flag, "x"]).err().unwrap().code.name, "rtdb.cli/usage", "{flag}");
         }
         for retired in ["node", "worker", "ingress", "control"] {
             assert!(parsed(retired, &[]).is_err(), "{retired} runs through `run`");
@@ -144,7 +144,7 @@ mod tests {
     fn a_retired_follower_flag_is_refused_by_name_with_no_alias() {
         for command in ["run", "admin", "move", "drain"] {
             let refused = parsed(command, &["--native-follower"]).err().unwrap();
-            assert_eq!(refused.code, "rtdb.cli/usage", "{command}");
+            assert_eq!(refused.code.name, "rtdb.cli/usage", "{command}");
             assert!(refused.message.as_deref().unwrap_or_default().starts_with(&format!("Unknown {command} option --native-follower")), "{refused:?}");
         }
         let refused = parsed("node", &["--multi", "--native-follower"]).err().unwrap();

@@ -160,7 +160,7 @@ pub async fn serve(listener: TcpListener, ingress: Arc<Ingress>, cancellation: C
         tasks.spawn(async move {
             let _permit = permit;
             if let Some(Err(error)) = cancellation.run_until_cancelled(ingress.splice(client, remote)).await {
-                tracing::debug!(target: "rtdb_multi::ingress", code = %error.code, "Edge connection ended");
+                tracing::debug!(target: "rtdb_multi::ingress", code = %error.code.name, "Edge connection ended");
             }
         });
     }

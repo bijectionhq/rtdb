@@ -76,7 +76,7 @@ impl PlanningReport {
         let mut errors = std::mem::take(&mut self.errors).into_iter();
         if let Some(first) = errors.next() {
             let terminal = terminal.map(|error| {
-                let mut diagnostic = PlanningDiagnostic::new(error.message.as_deref().unwrap_or(&error.code));
+                let mut diagnostic = PlanningDiagnostic::new(error.message.as_deref().unwrap_or(error.code.name));
                 for (key, value) in &error.context {
                     diagnostic = diagnostic.with_detail(key.clone(), value.clone());
                 }
@@ -103,7 +103,7 @@ impl PlanningReport {
         }
         let chain = names.iter().rev().map(Identifier::normalized).collect::<Vec<_>>();
         self.errors.push(
-            PlanningDiagnostic::new(missing.message.unwrap_or(missing.code))
+            PlanningDiagnostic::new(missing.message.unwrap_or_else(|| missing.code.name.to_owned()))
                 .with_detail("chain", serde_json::json!(chain)),
         );
         Ok(Expr::Literal(SqlValue::Null))

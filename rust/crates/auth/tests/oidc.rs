@@ -148,7 +148,7 @@ async fn refresh_rotation_omission_and_failure_leave_a_retryable_complete_token(
     clock.0.store(1_000_000, Ordering::SeqCst);
     principal.revalidate(Timestamp(1_000_000)).await.unwrap();
     clock.0.store(2_000_000, Ordering::SeqCst);
-    assert_eq!(principal.revalidate(Timestamp(2_000_000)).await.unwrap_err().code, "rtdb.auth/refresh-failed");
+    assert_eq!(principal.revalidate(Timestamp(2_000_000)).await.unwrap_err().code.name, "rtdb.auth/refresh-failed");
     principal.revalidate(Timestamp(2_000_000)).await.unwrap();
     clock.0.store(3_000_000, Ordering::SeqCst);
     principal.revalidate(Timestamp(3_000_000)).await.unwrap();
@@ -257,7 +257,7 @@ async fn device_flow_polls_pending_then_returns_userinfo_subject_and_supports_ca
     let device = auth.start_device_auth("ignored-login").await.unwrap();
     let cancellation = CancellationToken::new();
     cancellation.cancel();
-    assert_eq!(device.await_principal(&cancellation).await.err().unwrap().code, "rtdb.auth/cancelled");
+    assert_eq!(device.await_principal(&cancellation).await.err().unwrap().code.name, "rtdb.auth/cancelled");
 }
 
 #[tokio::test]

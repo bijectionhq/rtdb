@@ -193,7 +193,7 @@ fn bytes_that_do_not_re_encode_to_themselves_are_not_a_canonical_request() {
     let mut message = crate::family::request::guarded_write(&request_value(vec![4; 16]));
     message.require.reverse();
     let unsorted = message.encode_to_vec();
-    assert_eq!(GuardedWrite::decode_canonical_request(&unsorted).unwrap_err().code, "rtdb/transaction-encoding");
+    assert_eq!(GuardedWrite::decode_canonical_request(&unsorted).unwrap_err().code.name, "rtdb/transaction-encoding");
     let mut message = crate::family::request::guarded_write(&request_value(vec![4; 16]));
     message.then.as_mut().unwrap().rows[0].kind = Some(crate::family::proto::row_effect::Kind::Put(crate::family::proto::row_effect::Put {
         table: Some(crate::family::table_ref(&TableRef::new("public", "docs"))),
@@ -206,8 +206,8 @@ fn bytes_that_do_not_re_encode_to_themselves_are_not_a_canonical_request() {
         }],
         if_absent: Some(false),
     }));
-    assert_eq!(GuardedWrite::decode_canonical_request(&message.encode_to_vec()).unwrap_err().code, "rtdb/transaction-encoding");
-    assert_eq!(GuardedWrite::decode_canonical_request(&[0x0a]).unwrap_err().code, "rtdb/transaction-encoding");
+    assert_eq!(GuardedWrite::decode_canonical_request(&message.encode_to_vec()).unwrap_err().code.name, "rtdb/transaction-encoding");
+    assert_eq!(GuardedWrite::decode_canonical_request(&[0x0a]).unwrap_err().code.name, "rtdb/transaction-encoding");
 }
 
 #[test]
@@ -328,8 +328,8 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
         let reads = db_writer::Reads::new(&prefetched, &head);
         assert_eq!(reads.batch_time(u64::MAX)?, Some(Timestamp(20)));
         for position in future {
-            assert_eq!(state::claim_cut(&head.meta, &reads, cut, basis(position)).unwrap_err().code, "rtdb/unknown-basis", "{position}");
-            assert_eq!(state::exact(&reads, cut, basis(position)).unwrap_err().code, "rtdb/unknown-basis", "{position}");
+            assert_eq!(state::claim_cut(&head.meta, &reads, cut, basis(position)).unwrap_err().code.name, "rtdb/unknown-basis", "{position}");
+            assert_eq!(state::exact(&reads, cut, basis(position)).unwrap_err().code.name, "rtdb/unknown-basis", "{position}");
         }
         assert_eq!(state::claim_cut(&head.meta, &reads, cut, basis(7))?.system_time, Timestamp(10));
     }
@@ -339,13 +339,13 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
     let reads = db_writer::Reads::new(&prefetched, &head);
     assert_eq!(state::claim_cut(&head.meta, &reads, cut, basis(10))?, Cut { basis: basis(10), system_time: Timestamp(20) });
     for position in [12, u64::MAX] {
-        assert_eq!(state::claim_cut(&head.meta, &reads, cut, basis(position)).unwrap_err().code, "rtdb/unknown-basis", "{position}");
+        assert_eq!(state::claim_cut(&head.meta, &reads, cut, basis(position)).unwrap_err().code.name, "rtdb/unknown-basis", "{position}");
     }
     let mut other = database_id;
     other[0] ^= 0xff;
-    assert_eq!(state::claim_cut(&head.meta, &reads, cut, Basis::new(other, 10)).unwrap_err().code, "rtdb/unknown-basis");
+    assert_eq!(state::claim_cut(&head.meta, &reads, cut, Basis::new(other, 10)).unwrap_err().code.name, "rtdb/unknown-basis");
     // `exact` and every caller of it but a claim refuse a basis above the head as before.
-    assert_eq!(state::exact(&reads, cut, basis(10)).unwrap_err().code, "rtdb/unknown-basis");
+    assert_eq!(state::exact(&reads, cut, basis(10)).unwrap_err().code.name, "rtdb/unknown-basis");
 
     // Home's restore to 5 at 11, folded as a replica restore: a basis in `(5, 11)` is refused before any lookup, on the
     // path across shards and on one shard's; 5 itself is not undone.
@@ -353,7 +353,7 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
         position: 5, cap: Timestamp(20), at: 11, through: 11, root: [0; 32], kept: None, scope_change: None, previous_marker: None,
     });
     for position in [7, 10] {
-        assert_eq!(state::claim_cut(&restored, &reads, cut, basis(position)).unwrap_err().code, rtdb_value::error::CUT_UNDONE, "{position}");
+        assert_eq!(state::claim_cut(&restored, &reads, cut, basis(position)).unwrap_err().code.name, rtdb_value::error::CUT_UNDONE, "{position}");
     }
     assert_eq!(state::claim_cut(&restored, &reads, cut, basis(5))?.basis, basis(5), "5 itself is not undone");
     Ok(())

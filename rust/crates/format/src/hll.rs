@@ -267,7 +267,7 @@ fn event_chunks_keep_last_named_child_and_fold_only_selected_puts() {
         ("empty".to_owned(), Hll::default().into_bytes()),
         ("v".to_owned(), expected.into_bytes()),
     ]));
-    assert_eq!(from_event_batch(&first, 0..4, seed).unwrap_err().code, "rtdb.format/invalid-hll");
+    assert_eq!(from_event_batch(&first, 0..4, seed).unwrap_err().code.name, "rtdb.format/invalid-hll");
     assert!(reservation.bytes() >= sketches.values().map(Vec::len).sum::<usize>());
     drop(sketches);
     drop(reservation);

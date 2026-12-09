@@ -25,7 +25,7 @@ fn character_type_names_use_variable_length_utf8_and_reject_width_syntax() {
         ] {
             let error = parse(&source).unwrap_err();
             let position = source.find("(10)").unwrap();
-            assert_eq!(error.code, "rtdb.sql/sql-error", "{source}: {error}");
+            assert_eq!(error.code.name, "rtdb.sql/sql-error", "{source}: {error}");
             assert_eq!(error.context["span"], serde_json::json!({"start": position, "end": position + 1}), "{source}");
         }
     }
@@ -115,7 +115,7 @@ fn implicit_and_explicit_labels_share_duplicate_checks() {
         "SELECT VERSION(), pg_catalog.VERSION()",
     ] {
         let error = prepare(source, &EmptyCatalog, &PrepareOptions::default()).unwrap_err();
-        assert_eq!(error.code, "rtdb.sql/sql-error", "{source}: {error}");
+        assert_eq!(error.code.name, "rtdb.sql/sql-error", "{source}: {error}");
         assert!(error.message.as_deref().is_some_and(|message| message.starts_with("Duplicate column projection: ")), "{source}: {error}");
     }
 }
@@ -140,8 +140,8 @@ fn identifiers_retain_pinned_quoted_and_regular_spellings() {
 #[test]
 fn invalid_identifiers_and_characters_are_rejected_at_each_public_lexical_entry() {
     for source in ["SELECT 1 AS \"a/b\"", "SELECT 1 AS `a/b`", "SELECT 1 AS é", "SELECT 1 AS a雪", "SELECT 1 AS @a", "SELECT 1 AS a@b", "SELECT a <@ b", "SELECT a ^@ b"] {
-        assert_eq!(parse(source).unwrap_err().code, "rtdb.sql/sql-error", "{source}");
-        assert_eq!(parse_control(source, &PrepareOptions::default()).unwrap_err().code, "rtdb.sql/sql-error", "{source}");
+        assert_eq!(parse(source).unwrap_err().code.name, "rtdb.sql/sql-error", "{source}");
+        assert_eq!(parse_control(source, &PrepareOptions::default()).unwrap_err().code.name, "rtdb.sql/sql-error", "{source}");
     }
     assert!(parse_control("PREPARE \"a/b\" AS SELECT 1", &PrepareOptions::default()).is_err());
 }
@@ -171,7 +171,7 @@ fn first_invalid_identifier_precedes_a_later_tokenizer_error() {
     let source = "SELECT 1 AS \"bad/name\", 'unterminated";
     let errors = [parse(source).unwrap_err(), parse_control(source, &PrepareOptions::default()).unwrap_err()];
     for error in errors {
-        assert_eq!(error.code, "rtdb.sql/sql-error");
+        assert_eq!(error.code.name, "rtdb.sql/sql-error");
         assert_eq!(error.context["position"], serde_json::json!(source.find('"').unwrap() + 1));
     }
 }
@@ -189,7 +189,7 @@ fn delimited_identifier_recognition_uses_the_failing_source_token() {
         let memory = MemoryBudget::new(64 << 10);
         let error = rtdb_sql::parse_in(source, &memory).unwrap_err();
         let start = source.find(bad).unwrap();
-        assert_eq!(error.code, "rtdb.sql/sql-error");
+        assert_eq!(error.code.name, "rtdb.sql/sql-error");
         assert_eq!(error.context["position"], serde_json::json!(start + 1));
         assert_eq!(error.context["span"], serde_json::json!({"start": start, "end": start + bad.len()}));
         assert_eq!(memory.used_bytes(), 0);
@@ -201,7 +201,7 @@ fn invalid_combined_operator_reports_its_first_invalid_character_before_a_later_
     for (source, first) in [("SELECT a <@ b, 'unterminated", '@'), ("SELECT a ^@ b, 'unterminated", '^')] {
         let errors = [parse(source).unwrap_err(), parse_control(source, &PrepareOptions::default()).unwrap_err()];
         for error in errors {
-            assert_eq!(error.code, "rtdb.sql/sql-error");
+            assert_eq!(error.code.name, "rtdb.sql/sql-error");
             assert_eq!(error.context["position"], serde_json::json!(source.find(first).unwrap() + 1));
         }
     }

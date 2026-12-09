@@ -189,7 +189,7 @@ fn an_incremental_snapshot_appends_the_runs_written_since_its_last_read_as_one_c
     append(&mut transaction, 4..5);
 
     let denied = memory.reserve(memory.available_bytes()).unwrap();
-    assert_eq!(transaction.snapshot().err().unwrap().code, "rtdb/memory-budget-exceeded");
+    assert_eq!(transaction.snapshot().err().unwrap().code.name, "rtdb/memory-budget-exceeded");
     drop(denied);
 
     let current = transaction.snapshot().unwrap().segments(&table).remove(0);

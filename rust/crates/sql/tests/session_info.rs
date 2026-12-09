@@ -41,7 +41,7 @@ async fn user_resolves_visible_columns_before_using_the_session_value() {
         assert_eq!(query(source).await.unwrap(), [vec![text(expected)]], "{source}");
     }
     for source in ["SELECT \"USER\"", "SELECT t.user FROM (VALUES (1)) AS t(n)"] {
-        assert_eq!(query(source).await.unwrap_err().code, "rtdb.plan/column-not-found", "{source}");
+        assert_eq!(query(source).await.unwrap_err().code.name, "rtdb.plan/column-not-found", "{source}");
     }
     let error = query("SELECT user FROM (VALUES ('a')) t(user), (VALUES ('b')) u(user)").await.unwrap_err();
     assert!(error.message.as_deref().is_some_and(|message| message.contains("Ambiguous")), "{error}");
@@ -82,7 +82,7 @@ async fn current_catalog_accepts_an_optional_empty_call_and_one_qualifier() {
 #[tokio::test]
 async fn unsupported_session_settings_keep_the_requested_case_and_key() {
     let error=query("SELECT CURRENT_SETTING('Search_Path')").await.unwrap_err();
-    assert_eq!(error.code,"rtdb.lang/unsupported-setting");
+    assert_eq!(error.code.name,"rtdb.lang/unsupported-setting");
     assert_eq!(error.context["setting-name"],"Search_Path");
     for sql in ["SELECT CURRENT_SCHEMAS(1)","SELECT CURRENT_SETTING(TRUE)","SELECT CURRENT_DATABASE(1)"] {
         assert!(prepare(sql,&context().catalog,&PrepareOptions::default()).is_err(),"{sql}");

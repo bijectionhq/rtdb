@@ -647,11 +647,11 @@ mod tests {
         assert_eq!(stream.version(Lsn(1)).unwrap(), Version(11));
         assert_eq!(stream.lsn(Version(11)), Some(Lsn(1)));
         assert_eq!(stream.lsn(Version(9)), None);
-        assert_eq!(stream.own_lsn(Version(9)).unwrap_err().code, "rtdb/version-unmapped");
-        assert_eq!(stream.version(Lsn(u64::MAX)).unwrap_err().code, "rtdb/version-unmapped");
+        assert_eq!(stream.own_lsn(Version(9)).unwrap_err().code.name, "rtdb/version-unmapped");
+        assert_eq!(stream.version(Lsn(u64::MAX)).unwrap_err().code.name, "rtdb/version-unmapped");
         stream.check_aligned(Lsn(4), Version(14)).unwrap();
-        assert_eq!(stream.check_aligned(Lsn(4), Version(4)).unwrap_err().code, "rtdb/stream-misaligned");
-        assert_eq!(stream.check_aligned(Lsn(14), Version(4)).unwrap_err().code, "rtdb/stream-misaligned");
+        assert_eq!(stream.check_aligned(Lsn(4), Version(4)).unwrap_err().code.name, "rtdb/stream-misaligned");
+        assert_eq!(stream.check_aligned(Lsn(14), Version(4)).unwrap_err().code.name, "rtdb/stream-misaligned");
     }
 
     #[test]
@@ -663,7 +663,7 @@ mod tests {
         for refused in [FrameCoordinates { stream: shard, ..aligned }, FrameCoordinates { ordinal: 1, ..aligned },
             FrameCoordinates::aligned(-1)]
         {
-            assert_eq!(refused.require_aligned().unwrap_err().code, crate::errors::SHARD_FRAME_UNSUPPORTED.name, "{refused:?}");
+            assert_eq!(refused.require_aligned().unwrap_err().code, crate::errors::SHARD_FRAME_UNSUPPORTED, "{refused:?}");
         }
     }
 
@@ -672,7 +672,7 @@ mod tests {
         assert_eq!(FrameCoordinates::aligned_at(Lsn(7), Version(7)).unwrap(), FrameCoordinates::default());
         assert_eq!(FrameCoordinates::aligned_at(Lsn(7), Version(17)).unwrap(), FrameCoordinates::aligned(10));
         for (at, version) in [(7, 6), (0, (i64::MAX as u64) + 1)] {
-            assert_eq!(FrameCoordinates::aligned_at(Lsn(at), Version(version)).unwrap_err().code, "rtdb/version-unmapped");
+            assert_eq!(FrameCoordinates::aligned_at(Lsn(at), Version(version)).unwrap_err().code.name, "rtdb/version-unmapped");
         }
     }
 
@@ -733,7 +733,7 @@ mod tests {
             Birth::Created { database: DatabaseId([2; 16]), writer_epoch: WriterEpoch(0) },
         ] {
             let bad = genesis(invalid, FrameCoordinates::default());
-            assert_eq!(bad.encode().unwrap_err().code, "rtdb.adapter/frame-header");
+            assert_eq!(bad.encode().unwrap_err().code.name, "rtdb.adapter/frame-header");
         }
     }
 
@@ -756,17 +756,17 @@ mod tests {
             legacy.extend(21_i64.to_be_bytes());
             legacy.extend([3; 32]);
             legacy.push(1);
-            assert_eq!(FrameHeader::decode(&legacy).unwrap_err().code, "rtdb.adapter/frame-header");
+            assert_eq!(FrameHeader::decode(&legacy).unwrap_err().code.name, "rtdb.adapter/frame-header");
         }
         let mut v6 = vec![6, CONTINUING];
         v6.extend(21_i64.to_be_bytes());
         v6.extend([3; 32]);
         v6.push(1);
-        assert_eq!(FrameHeader::decode(&v6).unwrap_err().code, "rtdb.adapter/frame-header");
+        assert_eq!(FrameHeader::decode(&v6).unwrap_err().code.name, "rtdb.adapter/frame-header");
         let mut v7 = vec![7, CONTINUING];
         v7.extend([3; 32]);
         v7.push(0);
-        assert_eq!(FrameHeader::decode(&v7).unwrap_err().code, "rtdb.adapter/frame-header");
+        assert_eq!(FrameHeader::decode(&v7).unwrap_err().code.name, "rtdb.adapter/frame-header");
     }
 
     #[test]
@@ -778,10 +778,10 @@ mod tests {
         let mut bytes = header.encode().unwrap();
         assert_eq!(bytes.len(), FLAGS + 1 + created().canonical_bytes().len());
         for invalid in [&bytes[..FLAGS + 1], &bytes[..FLAGS]] {
-            assert_eq!(FrameHeader::decode(invalid).unwrap_err().code, "rtdb.adapter/frame-header");
+            assert_eq!(FrameHeader::decode(invalid).unwrap_err().code.name, "rtdb.adapter/frame-header");
         }
         bytes[FLAGS] = 1;
-        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header");
+        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header");
     }
 
     #[test]
@@ -805,7 +805,7 @@ mod tests {
         let created = genesis(created(), FrameCoordinates::default()).encode().unwrap();
         let mut bytes = continuing(ContinuingTime::Untimed, FrameCoordinates::default()).encode().unwrap();
         bytes.extend_from_slice(&created[FLAGS + 1..]);
-        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header");
+        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header");
     }
 
     #[test]
@@ -819,7 +819,7 @@ mod tests {
         bytes.extend(19_u64.to_be_bytes());
         bytes.push(0);
         bytes.extend(ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap().split_bytes().unwrap());
-        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header");
+        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header");
     }
 
     fn shard(ordinal: u32) -> FrameStream {
@@ -879,26 +879,26 @@ mod tests {
         let mut bytes = header.encode().unwrap();
         bytes[FLAGS] |= OFFSET;
         bytes.extend(0_u64.to_be_bytes());
-        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header");
+        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header");
         let mut bytes = header.encode().unwrap();
         bytes[FLAGS] |= ORDINAL;
         bytes.extend(0_u32.to_be_bytes());
-        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header");
+        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header");
         let mut bytes = header.encode().unwrap();
         bytes[FLAGS] |= SHARD;
         bytes.extend(0_u32.to_be_bytes());
         bytes.extend([0; 16]);
-        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header");
+        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header");
         let mut bytes = header.encode().unwrap();
         bytes[FLAGS] |= NEGATIVE;
-        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header", "a sign with no offset");
+        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header", "a sign with no offset");
         let mut bytes = header.encode().unwrap();
         bytes[FLAGS] |= OFFSET;
         bytes.extend((1_u64 << 63).to_be_bytes());
-        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header", "a positive offset past i64");
+        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header", "a positive offset past i64");
         let mut bytes = header.encode().unwrap();
         bytes[FLAGS] = (bytes[FLAGS] & !TIME) | 4;
-        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code, "rtdb.adapter/frame-header", "an unknown kind");
+        assert_eq!(FrameHeader::decode(&bytes).unwrap_err().code.name, "rtdb.adapter/frame-header", "an unknown kind");
     }
 
     #[test]
@@ -915,7 +915,7 @@ mod tests {
         assert_eq!(header(-7).encode().unwrap(), negative);
         assert_eq!(FrameHeader::decode(&negative).unwrap(), header(-7));
         assert_eq!(header(-7).address(Lsn(12)).unwrap().version, Version(5));
-        assert_eq!(header(-7).address(Lsn(6)).unwrap_err().code, "rtdb.adapter/frame-header");
+        assert_eq!(header(-7).address(Lsn(6)).unwrap_err().code.name, "rtdb.adapter/frame-header");
         assert_eq!(header(i64::MIN).encode().unwrap()[FLAGS + 1 + 8..], (1_u64 << 63).to_be_bytes());
     }
 
@@ -1032,7 +1032,7 @@ mod tests {
         assert_eq!(continuing_bytes.len(), FrameOpening::MIN_CONTINUING_BYTES);
         assert_eq!(FrameOpening::decode_genesis(&genesis_bytes).unwrap(), genesis_opening);
         assert_eq!(FrameOpening::decode_continuing(&continuing_bytes).unwrap(), continuing_opening);
-        assert_eq!(FrameOpening::decode_genesis(&continuing_bytes).unwrap_err().code, "rtdb.adapter/frame-header");
-        assert_eq!(FrameOpening::decode_continuing(&genesis_bytes).unwrap_err().code, "rtdb.adapter/frame-header");
+        assert_eq!(FrameOpening::decode_genesis(&continuing_bytes).unwrap_err().code.name, "rtdb.adapter/frame-header");
+        assert_eq!(FrameOpening::decode_continuing(&genesis_bytes).unwrap_err().code.name, "rtdb.adapter/frame-header");
     }
 }

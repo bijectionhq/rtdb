@@ -88,7 +88,7 @@ async fn later_compact_all_reports_the_same_failure_without_retrying_the_job() {
     let (driver, handle) = CompactionDriver::new(catalogs, executor.clone(), Arc::new(Publisher), 2, 8, false).unwrap();
     let cancel = CancellationToken::new();
     let task = tokio::spawn(driver.run(cancel.clone()));
-    for _ in 0..2 { assert_eq!(handle.compact_all().await.unwrap_err().code, "test/job-failed"); }
+    for _ in 0..2 { assert_eq!(handle.compact_all().await.unwrap_err().code.name, "test/job-failed"); }
     assert_eq!(executor.0.load(Ordering::SeqCst), 1);
     cancel.cancel();
     task.await.unwrap().unwrap();
@@ -198,7 +198,7 @@ async fn disabled_gc_accepts_admin_requests_and_cancellation_completes_waiters()
     assert!(futures::poll!(awaiter.as_mut()).is_pending());
     worker.started.acquire().await.unwrap().forget();
     cancel.cancel();
-    assert_eq!(awaiter.await.unwrap_err().code, "rtdb.maintenance/closed");
+    assert_eq!(awaiter.await.unwrap_err().code.name, "rtdb.maintenance/closed");
     task.await.unwrap().unwrap();
 }
 

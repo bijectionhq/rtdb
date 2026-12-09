@@ -287,11 +287,11 @@ mod tests {
         });
         let memory = MemoryBudget::new(1 << 20);
         let err = invalid_fragment.encode_wire(&memory).unwrap_err();
-        assert_eq!(err.code, "rtdb.query/fragment-predicate");
+        assert_eq!(err.code.name, "rtdb.query/fragment-predicate");
         let mut raw = Vec::new();
         ciborium::into_writer(&invalid_fragment, &mut raw).unwrap();
         let err = ScanFragment::decode_wire(&raw).unwrap_err();
-        assert_eq!(err.code, "rtdb.query/fragment-predicate");
+        assert_eq!(err.code.name, "rtdb.query/fragment-predicate");
     }
 }
 

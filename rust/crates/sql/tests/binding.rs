@@ -13,7 +13,7 @@ fn period_diagnostics_use_the_cte_name_even_when_referenced_through_an_alias() {
         for period in ["SYSTEM_TIME", "VALID_TIME"] {
             let sql = format!("{with} q AS (SELECT 1 AS v) SELECT other.v FROM q FOR {period} ALL AS other");
             let error = prepare(&sql, &Fixture, &PrepareOptions::default()).unwrap_err();
-            assert_eq!(error.code, "rtdb.sql/sql-error", "{sql}");
+            assert_eq!(error.code.name, "rtdb.sql/sql-error", "{sql}");
             assert_eq!(error.message.as_deref(), Some("Errors planning SQL statement:\n  - Period specifications not allowed on CTE reference: q"), "{sql}");
             assert_eq!(error.context["errors"][0]["table-name"], serde_json::Value::String("q".into()), "{sql}");
         }
@@ -29,7 +29,7 @@ fn table_periods_have_no_local_or_outer_column_scope() {
         ("SELECT * FROM foo FOR VALID_TIME AS OF CASE WHEN 1 IN (2, bad) THEN CURRENT_TIMESTAMP ELSE CURRENT_TIMESTAMP END", "bad"),
     ] {
         let error = prepare(source, &Fixture, &PrepareOptions::default()).unwrap_err();
-        assert_eq!(error.code, "rtdb.sql/no-column-refs-allowed", "{source}");
+        assert_eq!(error.code.name, "rtdb.sql/no-column-refs-allowed", "{source}");
         assert_eq!(error.message.as_deref(), Some(format!("No column reference allowed in table period specification: {column}").as_str()), "{source}");
     }
     assert!(prepare("SELECT * FROM foo FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP", &Fixture, &PrepareOptions::default()).is_ok());
@@ -39,7 +39,7 @@ fn table_periods_have_no_local_or_outer_column_scope() {
 fn insert_values_without_a_projection_reports_both_planning_diagnostics() {
     let sql = "INSERT INTO foo VALUES (1, unresolved_function())";
     let error = prepare(sql, &Fixture, &PrepareOptions::default()).unwrap_err();
-    assert_eq!(error.code, "rtdb.sql/sql-error");
+    assert_eq!(error.code.name, "rtdb.sql/sql-error");
     assert_eq!(error.message.as_deref(), Some("Errors planning SQL statement:\n  - INSERT with VALUES needs column name list\n  - INSERT does not contain mandatory _id column"));
     assert_eq!(error.context["errors"], serde_json::json!([{}, {}]));
     let select = prepare("INSERT INTO foo SELECT 1 AS v", &Fixture, &PrepareOptions::default()).unwrap_err();
@@ -69,7 +69,7 @@ fn invalid_values_projection_remains_available_for_resolution() {
 fn table_projection_failures_report_dependent_columns_in_order() {
     let sql = "INSERT INTO foo (_id) SELECT _id FROM UNNEST([1,2,3]) x (_id, foo)";
     let error = prepare(sql, &Fixture, &PrepareOptions::default()).unwrap_err();
-    assert_eq!(error.code, "rtdb.sql/sql-error");
+    assert_eq!(error.code.name, "rtdb.sql/sql-error");
     assert_eq!(error.message.as_deref(), Some(
         "Errors planning SQL statement:\n  - Table projection mismatch for x (_id,foo)\n  - Column not found: _id",
     ));
@@ -173,7 +173,7 @@ fn insert_records_uses_reference_column_grammar_and_keeps_nested_sources() {
         "INSERT INTO foo (foo._id) RECORDS {_id: 1}",
         "PATCH INTO foo (_id) RECORDS {_id: 1}",
     ] {
-        assert_eq!(prepare(sql, &Fixture, &options).unwrap_err().code, "rtdb.sql/sql-error", "{sql}");
+        assert_eq!(prepare(sql, &Fixture, &options).unwrap_err().code.name, "rtdb.sql/sql-error", "{sql}");
     }
     let sql = "INSERT INTO foo (_id) SELECT r._id FROM (RECORDS {_id: 1}) AS r";
     assert!(matches!(prepare(sql, &Fixture, &options).unwrap().statement, Statement::Dml(Dml::Insert { .. })));
@@ -416,7 +416,7 @@ fn temporal_literal_plan_errors_report_diagnostics() {
     ] {
         let source = format!("INSERT INTO foo (_id, v) VALUES (1, {constructor} '{input}')");
         let error = prepare(&source, &Fixture, &options).unwrap_err();
-        assert_eq!(error.code, "rtdb.sql/sql-error");
+        assert_eq!(error.code.name, "rtdb.sql/sql-error");
         assert!(error.message.as_deref().unwrap().starts_with(&format!("Errors planning SQL statement:\n  - Cannot parse {}: ", constructor.to_ascii_lowercase())));
         assert_eq!(error.context["errors"][0][key], input);
     }

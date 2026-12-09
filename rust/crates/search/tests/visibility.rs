@@ -83,7 +83,7 @@ async fn label_visibility_precedes_expression_errors_and_keeps_ranked_scores_row
     let divide = "SELECT _id, 100 / divisor FROM docs ORDER BY _id";
     let public = query(&visible, [1], divide).await?;
     assert_eq!(query(&mixed, [1], divide).await?, public);
-    assert_eq!(query(&mixed, [1, 2], divide).await.unwrap_err().code, "rtdb.lang/division-by-zero");
+    assert_eq!(query(&mixed, [1, 2], divide).await.unwrap_err().code.name, "rtdb.lang/division-by-zero");
     Ok(())
 }
 

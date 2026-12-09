@@ -169,13 +169,13 @@ fn source_family_and_precision_errors_follow_codegen_consumption_order() {
         let source = format!("(fn [x] (-> (rel [{{}}] []) (return {{:v {expression}}})))");
         let options = CompileOptions { parameter_types: vec![value.logical_type()], ..Default::default() };
         let planned = compile(&source, &EmptyCatalog, &options).unwrap_err();
-        assert_eq!((planned.category(), planned.code.as_str()), (category, code), "{expression}");
+        assert_eq!((planned.category(), planned.code.name), (category, code), "{expression}");
         let Statement::Query(relation) = compile(&source, &EmptyCatalog, &CompileOptions::default()).unwrap().statement else { panic!() };
         let RelationNode::Project { input, expressions } = relation.node() else { panic!() };
         let env = common::TestEnv::utc();
         let params = [value];
         let evaluated = evaluate(&expressions[0].expr, input.schema(), &[], &env.eval().with_parameters(rtdb_eval::Parameters::Values(&params))).unwrap_err();
-        assert_eq!((evaluated.category(), evaluated.code.as_str()), (category, code), "{expression}");
+        assert_eq!((evaluated.category(), evaluated.code.name), (category, code), "{expression}");
     }
 }
 
@@ -230,7 +230,7 @@ fn nullable_and_encoded_identity_targets_fail_during_known_type_binding() {
         "(cast \"{1,NULL}\" #xt/type [:list [:? :i64]])",
     ] {
         let source = format!("(-> (rel [{{}}] []) (return {{:v {expression}}}))");
-        assert_eq!(compile(&source, &EmptyCatalog, &CompileOptions::default()).unwrap_err().code, "rtdb.lang/cast-error", "{expression}");
+        assert_eq!(compile(&source, &EmptyCatalog, &CompileOptions::default()).unwrap_err().code.name, "rtdb.lang/cast-error", "{expression}");
     }
     assert_eq!(project("(cast nil #xt/type [:? :i64])"), (T::Null, V::Null));
     assert_eq!(project("(cast nil #xt/type [:ree [:struct {\"x\" :i64}]])"), (T::Null, V::Null));
@@ -258,7 +258,7 @@ fn unchecked_parameter_types_validate_encoded_identity_targets_at_evaluation() {
     for (value, expected) in [(V::I64(1), Some(V::Bool(true))), (V::Null, Some(V::Null)), (V::Bool(true), None)] {
         let params = [value];
         let result = evaluate(expression, input.schema(), &[], &env.eval().with_parameters(rtdb_eval::Parameters::Values(&params)));
-        match expected { Some(expected) => assert_eq!(result.unwrap(), expected), None => assert_eq!(result.unwrap_err().code, "rtdb.lang/cast-error") }
+        match expected { Some(expected) => assert_eq!(result.unwrap(), expected), None => assert_eq!(result.unwrap_err().code.name, "rtdb.lang/cast-error") }
     }
 }
 

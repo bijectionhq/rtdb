@@ -47,7 +47,7 @@ async fn lost_place(lands: bool) -> (Database, Arc<AtomicBool>) {
     let database = Database::over(home, inner);
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let lost = database.home.place(vec![tail_of_one()], ShardId(2), 1).await.unwrap_err();
-    assert_eq!(lost.code, super::TEST_LOST_APPEND.name);
+    assert_eq!(lost.code, super::TEST_LOST_APPEND);
     (database, readable)
 }
 
@@ -131,7 +131,7 @@ async fn home_s_writer_reopens_after_a_lost_append(lands: bool) {
 
     armed.store(true, Ordering::SeqCst);
     let lost = submit_one(&database.home, ShardId::HOME, HOME_EPOCH.0, first).await.unwrap_err();
-    assert_eq!(lost.code, super::TEST_LOST_APPEND.name);
+    assert_eq!(lost.code, super::TEST_LOST_APPEND);
 
     let reopened = ShardPort::reopen(database.home.as_ref(), ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH, Version(0), vec![second]).await.unwrap();
     assert_eq!(reopened.landed.iter().any(|frame| frame.version == first), lands, "a frame that landed is read, one that did not never is");

@@ -412,16 +412,16 @@ mod tests {
     #[test]
     fn a_record_without_its_request_or_binding_another_key_is_refused() {
         let unrequested = ResolvedTransact { request: None, ..record(Vec::new(), Metadata::default()) };
-        assert_eq!(TransactionRecord::Tx(unrequested).encode().unwrap_err().code, "rtdb.tx/record-encoding");
+        assert_eq!(TransactionRecord::Tx(unrequested).encode().unwrap_err().code.name, "rtdb.tx/record-encoding");
 
         let mut rekeyed = record(Vec::new(), Metadata::default());
         rekeyed.receipt.key = b"other".to_vec();
         let bytes = TransactionRecord::Tx(rekeyed).encode().unwrap();
-        assert_eq!(TransactionRecord::decode(&bytes).unwrap_err().code, "rtdb/invalid-resolved-transaction");
+        assert_eq!(TransactionRecord::decode(&bytes).unwrap_err().code.name, "rtdb/invalid-resolved-transaction");
 
         let mut message = proto::TransactionRecord::decode(TransactionRecord::Tx(record(Vec::new(), Metadata::default())).encode().unwrap()).unwrap();
         message.request = None;
-        assert_eq!(TransactionRecord::decode(&message.encode_to_vec()).unwrap_err().code, family::INVALID);
+        assert_eq!(TransactionRecord::decode(&message.encode_to_vec()).unwrap_err().code.name, family::INVALID);
     }
 
     #[test]
@@ -429,7 +429,7 @@ mod tests {
         let mut message = proto::TransactionRecord::decode(TransactionRecord::Tx(record(Vec::new(), Metadata::default())).encode().unwrap()).unwrap();
         let evidence = Evidence::Refused(Refusal::KeyConflict);
         message.receipt.as_mut().unwrap().adapter = Some(super::evidence(&evidence).unwrap());
-        assert_eq!(TransactionRecord::decode(&message.encode_to_vec()).unwrap_err().code, "rtdb/invalid-resolved-transaction");
+        assert_eq!(TransactionRecord::decode(&message.encode_to_vec()).unwrap_err().code.name, "rtdb/invalid-resolved-transaction");
     }
 
     #[test]

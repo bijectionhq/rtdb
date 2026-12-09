@@ -114,7 +114,7 @@ async fn projection_evaluates_every_row_of_the_first_column_before_the_second_co
     let second = Expr::cast_target(Expr::Literal(Value::Utf8("invalid integer".into())), rtdb_plan::CastTarget::fixed(LogicalType::Scalar(ScalarType::I64)));
     let baseline = execution.context.memory().used_bytes();
     let mut cursor = cursor(Some(vec![1,0]),vec![first,second],&execution);
-    assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.lang/division-by-zero");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/division-by-zero");
     drop(cursor);assert_eq!(execution.context.memory().used_bytes(),baseline);
 }
 
@@ -124,7 +124,7 @@ async fn empty_projection_pages_still_admit_each_expression_column() {
     let expression = Expr::binary(BinaryOp::Eq,Expr::Literal(Value::Set(vec![])),Expr::Literal(Value::Set(vec![])));
     let baseline = execution.context.memory().used_bytes();
     let mut cursor = cursor(Some(vec![]),vec![expression],&execution);
-    assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.lang/set-equality");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/set-equality");
     drop(cursor);assert_eq!(execution.context.memory().used_bytes(),baseline);
 }
 
@@ -134,7 +134,7 @@ async fn preceding_column_payload_failure_precedes_later_column_pattern_compilat
     let first = Expr::binary(BinaryOp::Divide,int(10),Expr::column(ColumnId(0),LogicalType::Scalar(ScalarType::I64)));
     let baseline = execution.context.memory().used_bytes();
     let mut cursor = cursor(Some(vec![1,0]),vec![first,invalid_pattern()],&execution);
-    assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.lang/division-by-zero");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/division-by-zero");
     drop(cursor);assert_eq!(execution.context.memory().used_bytes(),baseline);
 }
 
@@ -143,7 +143,7 @@ async fn empty_projection_page_compiles_pattern_but_absent_page_does_not() {
     let execution = execution();
     let baseline = execution.context.memory().used_bytes();
     let mut empty = cursor(Some(vec![]),vec![invalid_pattern()],&execution);
-    assert_eq!(empty.next_batch().await.err().unwrap().code,"rtdb.lang/illegal-argument-exception");
+    assert_eq!(empty.next_batch().await.err().unwrap().code.name,"rtdb.lang/illegal-argument-exception");
     drop(empty);assert_eq!(execution.context.memory().used_bytes(),baseline);
     let mut absent = cursor(None,vec![invalid_pattern()],&execution);
     assert!(absent.next_batch().await.unwrap().is_none());
@@ -158,7 +158,7 @@ async fn filter_prepares_pattern_for_an_empty_child_page() {
     let input = Box::new(Input { rows: Some(vec![]), memory: Arc::clone(execution.context.memory()) });
     let schema = Schema::new(vec![field(0, LogicalType::Scalar(ScalarType::I64))]).unwrap();
     let mut filter = BatchFilter::new(input, schema, predicate, execution.clone()).unwrap();
-    assert_eq!(filter.next_batch().await.err().unwrap().code,"rtdb.lang/illegal-argument-exception");
+    assert_eq!(filter.next_batch().await.err().unwrap().code.name,"rtdb.lang/illegal-argument-exception");
     drop(filter);assert_eq!(execution.context.memory().used_bytes(),baseline);
 }
 
@@ -328,11 +328,11 @@ fn cancellation_in_a_later_column_releases_the_unpublished_page() {
             outer: OuterRows::empty(&memory).unwrap(),
         };
         let sleep_args = vec![Expr::Literal(Value::Duration { value: 1000, unit: rtdb_value::logical::TimeUnit::Millisecond })];
-        assert_eq!(Expr::call(rtdb_plan::ScalarId::Sleep, sleep_args).unwrap_err().code, "rtdb.plan/effect-in-expression");
+        assert_eq!(Expr::call(rtdb_plan::ScalarId::Sleep, sleep_args).unwrap_err().code.name, "rtdb.plan/effect-in-expression");
         let baseline = execution.context.memory().used_bytes();
         let mut cursor = cursor(Some(vec![1,2]),vec![Expr::Literal(Value::Utf8("retained".repeat(1024)))],&execution);
         execution.context.cancellation().cancel();
-        assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.query-operators/query-cancelled");
+        assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.query-operators/query-cancelled");
         drop(cursor);assert_eq!(execution.context.memory().used_bytes(),baseline);
     });
 }

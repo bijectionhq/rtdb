@@ -1284,7 +1284,7 @@ mod copy_target_tests {
             };
             let error = CopyTarget(Vec::new()).resolve(format).unwrap_err();
             assert_eq!(error.category(), AnomalyCategory::Incorrect);
-            assert_eq!(error.code, "rtdb.session/invalid-copy-format");
+            assert_eq!(error.code.name, "rtdb.session/invalid-copy-format");
             assert_eq!(error.context.get("format"), Some(&serde_json::Value::Null));
         }
     }

@@ -258,7 +258,7 @@ async fn an_unversioned_disposal_tombstone_is_refused() {
     let store = rtdb_unit_store::memory::units();
     let key = ObjectKey::new(format!("collection/tombstone/{}", CHILD.simple())).unwrap();
     store.put(&key, Bytes::new()).await.unwrap();
-    assert_eq!(CollectionRecords::new(&store).tombstones(CHILD).await.unwrap_err().code, "rtdb/collection-key");
+    assert_eq!(CollectionRecords::new(&store).tombstones(CHILD).await.unwrap_err().code.name, "rtdb/collection-key");
 }
 
 #[tokio::test]
@@ -347,14 +347,14 @@ async fn settle_retired_objects_refuses_foreign_database_records_and_objects() {
         .settle_final_retirement(&mut family, CHILD, &foreign_record, false)
         .await
         .unwrap_err();
-    assert_eq!(err.code, "rtdb/collection-database");
+    assert_eq!(err.code.name, "rtdb/collection-database");
     assert!(store_ref.head_fresh(&foreign_root).await.is_ok(), "foreign record must not delete any object");
 
     let err = reclamation
         .settle_retired_objects(&mut family, CHILD, CHILD, None, vec![foreign_root.clone()], Vec::new(), &claims)
         .await
         .unwrap_err();
-    assert_eq!(err.code, "rtdb/collection-database");
+    assert_eq!(err.code.name, "rtdb/collection-database");
     assert!(store_ref.head_fresh(&foreign_root).await.is_ok(), "foreign database object must not be deleted");
 }
 
@@ -427,6 +427,6 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
         cause: EndCause::Terminal { last: None, memo: Bytes::new() }, last_masking: Lsn(0),
     };
     let dropped = LogEnded::checked(DROPPED, EndWitness::Drop(&dropped)).unwrap();
-    assert_eq!(collector(&cell).dispose(dropped).await.unwrap_err().code, "rtdb.reclaim/uncertified-coverage");
+    assert_eq!(collector(&cell).dispose(dropped).await.unwrap_err().code.name, "rtdb.reclaim/uncertified-coverage");
     assert!(!collection.is_disposed(DROPPED).await.unwrap(), "the drop waits for its range to be archived");
 }

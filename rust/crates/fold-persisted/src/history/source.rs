@@ -283,14 +283,14 @@ mod tests {
                     reinstated: Vec::new(),
                 })
                 .unwrap_err()
-                .code,
+                .code.name,
             "rtdb/source-rebound"
         );
 
         let unbound = rebound.source_step(&SourceSection::Unbind)?;
         assert!(unbound.running_source().is_none());
         assert_eq!(unbound.source().replay_below(&kafka_upstream()), Some(&partitions(&[(0, 4)])));
-        assert_eq!(unbound.source_step(&SourceSection::Unbind).unwrap_err().code, "rtdb/source-not-owner");
+        assert_eq!(unbound.source_step(&SourceSection::Unbind).unwrap_err().code.name, "rtdb/source-not-owner");
         Ok(())
     }
 
@@ -305,7 +305,7 @@ mod tests {
                     reinstated: Vec::new(),
                 })
                 .unwrap_err()
-                .code,
+                .code.name,
             "rtdb/source-not-running"
         );
     }

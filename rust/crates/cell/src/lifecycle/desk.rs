@@ -1273,7 +1273,7 @@ mod tests {
             census: CensusRegister::ungrouped(),
             source: None,
         };
-        assert_eq!(desk.admit(&caller, &key, 1_002, conflict).await.unwrap_err().code, "rtdb.multi/retry-conflict");
+        assert_eq!(desk.admit(&caller, &key, 1_002, conflict).await.unwrap_err().code.name, "rtdb.multi/retry-conflict");
 
         // Window exceeding policy is refused before dispatch.
         let bad_window = LifecycleRequest::Create {
@@ -1286,7 +1286,7 @@ mod tests {
             source: None,
         };
         let key2 = ReceiptKey { issued_at_millis: 1_002, principal: "alice".into(), key: "req-2".into() };
-        assert_eq!(desk.admit(&caller, &key2, 1_002, bad_window).await.unwrap_err().code, "rtdb.multi/history-window");
+        assert_eq!(desk.admit(&caller, &key2, 1_002, bad_window).await.unwrap_err().code.name, "rtdb.multi/history-window");
 
         // Unauthorized caller is refused.
         let denied_desk = LifecycleDesk::new(
@@ -1306,7 +1306,7 @@ mod tests {
             census: CensusRegister::ungrouped(),
             source: None,
         };
-        assert_eq!(denied_desk.admit(&caller, &key2, 1_002, req3).await.unwrap_err().code, "rtdb.auth/access-denied");
+        assert_eq!(denied_desk.admit(&caller, &key2, 1_002, req3).await.unwrap_err().code.name, "rtdb.auth/access-denied");
     }
 
     #[tokio::test]
@@ -1481,13 +1481,13 @@ mod tests {
         // Watermark races past 4_000 after initial read and receipt create; post-create re-read
         // refuses with rtdb.multi/receipt-expired without dispatching and cleans up the receipt.
         let err = desk.admit(&caller, &expired_key, 6_000, req.clone()).await.unwrap_err();
-        assert_eq!(err.code, "rtdb.multi/receipt-expired");
+        assert_eq!(err.code.name, "rtdb.multi/receipt-expired");
         assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
         assert!(records.receipts().read(&records.receipt_key(&pool, &expired_key).unwrap()).await.unwrap().is_none());
 
         // Subsequent retry after watermark already moved past key is refused immediately.
         let err2 = desk.admit(&caller, &expired_key, 6_001, req).await.unwrap_err();
-        assert_eq!(err2.code, "rtdb.multi/receipt-expired");
+        assert_eq!(err2.code.name, "rtdb.multi/receipt-expired");
         assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
     }
 
@@ -1666,7 +1666,7 @@ mod tests {
         for (index, request) in [fork, restore, lost].into_iter().enumerate() {
             let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: format!("ledger-{index}") };
             let refused = desk.admit(&caller, &key, 1_000, request).await.unwrap_err();
-            assert_eq!(refused.code, crate::errors::LEDGER_CLASS.name);
+            assert_eq!(refused.code, crate::errors::LEDGER_CLASS);
             assert!(records.receipts().read(&records.receipt_key(&Pool::new("p1"), &key).unwrap()).await.unwrap().is_none());
         }
         assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
@@ -1697,10 +1697,10 @@ mod tests {
         let desk = LifecycleDesk::new(Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(AllowAll), dispatcher.clone());
 
         let elsewhere = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p2") };
-        assert_eq!(desk.read(&elsewhere, request.clone()).await.unwrap_err().code, "rtdb.auth/pool-scope");
+        assert_eq!(desk.read(&elsewhere, request.clone()).await.unwrap_err().code.name, "rtdb.auth/pool-scope");
         let denied = LifecycleDesk::new(Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(DenyAll), dispatcher.clone());
         let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
-        assert_eq!(denied.read(&caller, request.clone()).await.unwrap_err().code, "rtdb.auth/access-denied");
+        assert_eq!(denied.read(&caller, request.clone()).await.unwrap_err().code.name, "rtdb.auth/access-denied");
         assert!(dispatcher.0.lock().is_empty(), "a refused read reaches no node");
 
         let answer = desk.read(&caller, request).await.unwrap();
@@ -1802,7 +1802,7 @@ mod tests {
 
         let unconfirmed = declared_loss(LossEvidence { confirmed: false, ..complete_evidence() });
         let refused = desk.admit(&caller, &key, 1_000, unconfirmed).await.unwrap_err();
-        assert_eq!(refused.code, "rtdb.multi/loss-unconfirmed");
+        assert_eq!(refused.code.name, "rtdb.multi/loss-unconfirmed");
         assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
     }
 

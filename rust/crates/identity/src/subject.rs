@@ -345,7 +345,7 @@ mod tests {
     #[test]
     fn a_client_domain_is_lowercase_dns_labels() {
         for refused in ["", "localhost", "Cell.example", "cell..example", "-cell.example", "cell-.example", "cell.exa_mple"] {
-            assert_eq!(ClientDomain::new(refused).unwrap_err().code, crate::errors::CLIENT_DOMAIN.name, "{refused}");
+            assert_eq!(ClientDomain::new(refused).unwrap_err().code, crate::errors::CLIENT_DOMAIN, "{refused}");
         }
         assert!(ClientDomain::new(format!("{}.example", "a".repeat(63))).is_ok());
         assert!(ClientDomain::new(["a".repeat(63), "b".repeat(63), "c".repeat(63)].join(".")).is_err());

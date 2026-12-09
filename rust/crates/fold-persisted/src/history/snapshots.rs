@@ -958,12 +958,12 @@ mod tests {
 
     #[test]
     fn a_register_snapshot_missing_a_required_field_refuses() {
-        assert_eq!(Lineage::try_decode(&[]).unwrap_err().code, "rtdb.fold/invalid-snapshot");
-        assert_eq!(Retention::try_decode(&[]).unwrap_err().code, "rtdb.fold/invalid-snapshot");
+        assert_eq!(Lineage::try_decode(&[]).unwrap_err().code.name, "rtdb.fold/invalid-snapshot");
+        assert_eq!(Retention::try_decode(&[]).unwrap_err().code.name, "rtdb.fold/invalid-snapshot");
         let unknown_history = proto::DefinitionsSnapshot {
             tables: vec![proto::TableDefinitionsEntry { table_schema: Some("public".into()), table_name: Some("docs".into()), history: Vec::new() }],
             changed: None,
         };
-        assert_eq!(Definitions::try_decode(&unknown_history.encode_to_vec()).unwrap_err().code, "rtdb.fold/invalid-snapshot");
+        assert_eq!(Definitions::try_decode(&unknown_history.encode_to_vec()).unwrap_err().code.name, "rtdb.fold/invalid-snapshot");
     }
 }

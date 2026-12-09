@@ -50,8 +50,8 @@ mod tests {
 
     #[test]
     fn non_zero_timeout_refuses_zero() {
-        assert_eq!(NonZeroTimeout::new(Duration::ZERO).unwrap_err().code, "rtdb/outbound-timeout");
-        assert_eq!(NonZeroTimeout::from_millis(0).unwrap_err().code, "rtdb/outbound-timeout");
+        assert_eq!(NonZeroTimeout::new(Duration::ZERO).unwrap_err().code.name, "rtdb/outbound-timeout");
+        assert_eq!(NonZeroTimeout::from_millis(0).unwrap_err().code.name, "rtdb/outbound-timeout");
         assert_eq!(NonZeroTimeout::from_secs(5).unwrap().as_duration(), Duration::from_secs(5));
     }
 }

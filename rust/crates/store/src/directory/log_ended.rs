@@ -165,7 +165,7 @@ mod tests {
 
         let other_feed = RetireUnborn { feed_key: FeedKey::new(b"other".to_vec()).unwrap(), ..request.clone() };
         let decoded = UnbornFenceReceipt::decode(&other_feed.receipt().bytes()).unwrap();
-        assert_eq!(LogEnded::retired_unborn(&request, &decoded).unwrap_err().code, NOT_ENDED);
+        assert_eq!(LogEnded::retired_unborn(&request, &decoded).unwrap_err().code.name, NOT_ENDED);
     }
 
     #[test]
@@ -178,7 +178,7 @@ mod tests {
         let moved = end(EndCause::Moved { to: other.clone() });
         let lost = end(EndCause::Lost { successor: Some(other) });
         for head in [cold, moved, lost, end(EndCause::Lost { successor: None }), decided_head()] {
-            assert_eq!(LogEnded::checked(db, EndWitness::Drop(&head)).unwrap_err().code, NOT_ENDED, "{head:?}");
+            assert_eq!(LogEnded::checked(db, EndWitness::Drop(&head)).unwrap_err().code.name, NOT_ENDED, "{head:?}");
         }
     }
 
@@ -188,18 +188,18 @@ mod tests {
         let cell = Cell::new("cell");
         let db = Uuid::from_u128(1);
         let head = decided_head();
-        assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap_err().code, NOT_ENDED, "no register");
+        assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap_err().code.name, NOT_ENDED, "no register");
         registers.terminals().put_terminal(&cell, Db(db), None, &crate::directory::registers::terminal::ScopedTerminalRecord {
             pool: crate::register::Pool::new("p"), name: "orders".into(), record: TerminalRecord::Sealed(decision()), retain_until: None,
         }).await.unwrap();
-        assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap_err().code, NOT_ENDED, "sealed, never dropped");
+        assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap_err().code.name, NOT_ENDED, "sealed, never dropped");
         let dropped = registers.terminals().drop_terminal(&cell, Db(db)).await.unwrap().expect("a sealed decision drops");
         assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap().end(), Lsn(3));
         assert_eq!(LogEnded::checked(db, EndWitness::Terminal { head: &head, dropped: &dropped }).unwrap().end(), Lsn(3));
         let other = end(terminal(TerminalMemo { successor: Uuid::from_u128(10), capture_digest: [7; 32] }.encode().bytes().clone()));
-        assert_eq!(LogEnded::checked(db, EndWitness::Terminal { head: &other, dropped: &dropped }).unwrap_err().code, NOT_ENDED,
+        assert_eq!(LogEnded::checked(db, EndWitness::Terminal { head: &other, dropped: &dropped }).unwrap_err().code.name, NOT_ENDED,
             "a drop of one decision witnesses no other");
         let drop_head = end(terminal(Bytes::new()));
-        assert_eq!(LogEnded::checked(db, EndWitness::Terminal { head: &drop_head, dropped: &dropped }).unwrap_err().code, NOT_ENDED);
+        assert_eq!(LogEnded::checked(db, EndWitness::Terminal { head: &drop_head, dropped: &dropped }).unwrap_err().code.name, NOT_ENDED);
     }
 }

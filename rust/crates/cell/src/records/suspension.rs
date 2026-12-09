@@ -315,7 +315,7 @@ mod tests {
         let key = records.suspension_key(&cell, db).unwrap();
         let prior = br#"{"format":1,"value":{"Suspending":{"scope":{"database_id":"00000000-0000-0000-0000-000000000001","writer_epoch":4},"retry_key":[],"retired_through":0}}}"#;
         records.store().create(key.as_str(), prior.as_slice()).await.unwrap();
-        assert_eq!(records.suspension(&cell, db).await.unwrap_err().code, "rtdb.directory/format-unsupported");
+        assert_eq!(records.suspension(&cell, db).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
 
         let db2 = Db(uuid::Uuid::from_u128(2));
         let suspended = SuspensionRecord::Suspended {

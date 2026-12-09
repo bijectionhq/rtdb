@@ -192,7 +192,7 @@ async fn complete_probe_page_errors_before_limit_can_publish_its_first_match() {
         let input = join(left,right,JoinKind::Inner,Some(condition));
         let relation = Arc::new(Relation::new(input.schema().clone(),RelationNode::Limit { input,offset: None,fetch: Some(Expr::Literal(Value::I64(1))) }).unwrap());
         let mut cursor = open(relation,&execution).await;
-        assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.lang/division-by-zero");
+        assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/division-by-zero");
         drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
     }
 }
@@ -205,7 +205,7 @@ async fn computed_join_keys_finish_first_column_before_preparing_second_column()
     let second_key = Expr::Coalesce(vec![invalid_pattern(),Expr::call(ScalarId::Str, vec![left.schema().fields()[0].expression()]).unwrap()]);
     let second = Expr::binary(BinaryOp::Eq,second_key,right.schema().fields()[0].expression());
     let mut cursor = open(join(left,right,JoinKind::Inner,Some(Expr::binary(BinaryOp::And,first,second))),&execution).await;
-    assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.lang/division-by-zero");
+    assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/division-by-zero");
     drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
 }
 
@@ -218,7 +218,7 @@ async fn an_empty_probe_batch_prepares_residual_metadata() {
     let mut absent = open(join(numbers(0, &[1]), right, JoinKind::Inner, Some(theta.clone())), &execution).await;
     assert!(absent.next_batch().await.unwrap().is_none());
     let mut present = open(join(numbers(0, &[1]), empty, JoinKind::Inner, Some(theta)), &execution).await;
-    assert_eq!(present.next_batch().await.err().unwrap().code, "rtdb.lang/illegal-argument-exception");
+    assert_eq!(present.next_batch().await.err().unwrap().code.name, "rtdb.lang/illegal-argument-exception");
 }
 
 #[tokio::test]
@@ -253,7 +253,7 @@ async fn returned_join_page_survives_cursor_drop_and_cancelled_next_pull() {
         let execution = execution(1,threshold);let baseline = execution.context.memory.used_bytes();
         let mut cursor = open(join(numbers(0,&[1,2]),numbers(1,&[3,4]),JoinKind::Inner,None),&execution).await;
         let page = cursor.next_batch().await.unwrap().unwrap();assert_eq!(page.len,4);
-        execution.context.cancellation.cancel();assert_eq!(cursor.next_batch().await.err().unwrap().code,"rtdb.query-operators/query-cancelled");
+        execution.context.cancellation.cancel();assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.query-operators/query-cancelled");
         drop(cursor);assert_eq!(execution.context.spill_bytes(),0);assert!(execution.context.memory.used_bytes() > baseline);
         drop(page);assert_eq!(execution.context.memory.used_bytes(),baseline);
     }

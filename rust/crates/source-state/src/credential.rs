@@ -44,7 +44,7 @@ mod tests {
     fn credential_ref_rejects_empty_nested_and_control_names() {
         assert_eq!(CredentialRef::new("orders-pg").unwrap().key_home_name(), "orders-pg");
         for bad in ["", "a/b", "cred\n1", "cred\0"] {
-            assert_eq!(CredentialRef::new(bad).unwrap_err().code, "rtdb/source-credential");
+            assert_eq!(CredentialRef::new(bad).unwrap_err().code.name, "rtdb/source-credential");
         }
     }
 }

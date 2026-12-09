@@ -74,7 +74,7 @@ pub async fn serve(listener: TcpListener, front: Arc<Front>, cancellation: Cance
         let cancellation = cancellation.child_token();
         tasks.spawn(async move {
             if let Some(Err(error)) = cancellation.run_until_cancelled(front.connection(client)).await {
-                tracing::debug!(target: "rtdb_edge::front", code = %error.code, "Client connection ended");
+                tracing::debug!(target: "rtdb_edge::front", code = %error.code.name, "Client connection ended");
             }
         });
     }

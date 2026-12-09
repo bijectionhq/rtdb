@@ -390,7 +390,7 @@ fn inspection_must_acquire_a_guard_before_allocating_a_footer() {
         calls += 1;
         Err(Anomaly::from_code(rtdb_value::error::Code::new("test/reservation", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "budget exhausted"))
     });
-    assert_eq!(result.unwrap_err().code, "test/reservation");
+    assert_eq!(result.unwrap_err().code.name, "test/reservation");
     assert_eq!(calls, 1);
 }
 

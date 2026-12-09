@@ -63,7 +63,7 @@ async fn patch_dates_resolve_midnight_through_zone_gaps_and_reject_only_inverted
     assert_eq!(rows[0][1],timestamp(expected.0));
     assert!(run(endpoint(0),endpoint(0),vec![],Timestamp(0).into(),"UTC",true).await.unwrap().is_empty());
     let error = run(endpoint(1),endpoint(0),vec![],Instant::default(),"UTC",true).await.unwrap_err();
-    assert_eq!(error.code,"rtdb.query-operators/invalid-valid-times");
+    assert_eq!(error.code.name,"rtdb.query-operators/invalid-valid-times");
     for (key,text) in [("valid-from","1970-01-01T00:00:00.000001Z"),("valid-to","1970-01-01T00:00:00Z")] {
         assert_eq!(error.context[key], serde_json::Value::String(text.into()));
     }

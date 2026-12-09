@@ -214,7 +214,7 @@ pub fn conflicting_key_with(receipt: &Receipt) -> Anomaly {
         anomaly = anomaly.with_context("receipt-not-after-micros", not_after.0.into());
     }
     if let crate::transaction_api::settlement::Outcome::Refused { error } = &receipt.outcome {
-        anomaly = anomaly.with_context("receipt-refusal-code", error.code.clone().into());
+        anomaly = anomaly.with_context("receipt-refusal-code", error.code.name.into());
     }
     anomaly
 }
@@ -402,7 +402,7 @@ mod tests {
         let receipt = sample_receipt(Some(Timestamp(9_000)));
         let anomaly: Anomaly = SubmitRefusal::KeyConflict { receipt: receipt.clone() }.into();
         assert_eq!(anomaly.category(), AnomalyCategory::Conflict);
-        assert_eq!(anomaly.code, KEY_CONFLICT);
+        assert_eq!(anomaly.code.name, KEY_CONFLICT);
         assert_eq!(anomaly.context.get("receipt-position").and_then(|v| v.as_u64()), Some(7));
         assert_eq!(
             anomaly.context.get("receipt-system-time-micros").and_then(|v| v.as_i64()),

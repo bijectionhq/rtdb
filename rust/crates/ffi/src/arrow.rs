@@ -737,7 +737,7 @@ fn c_schema_export_rejects_reserved_decimal_annotations_on_non_decimal_fields() 
         (rtdb_value::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY.to_owned(), "-129".to_owned()),
     ].into());
     let schema = Schema::new(vec![Field::new_list("values", child, false)]);
-    assert_eq!(export_schema(&schema, &memory).unwrap_err().code, "rtdb/decimal-metadata");
+    assert_eq!(export_schema(&schema, &memory).unwrap_err().code.name, "rtdb/decimal-metadata");
     assert_eq!(memory.used_bytes(), 0);
 }
 

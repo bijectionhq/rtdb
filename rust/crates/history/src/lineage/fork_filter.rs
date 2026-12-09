@@ -179,9 +179,9 @@ mod tests {
 
     #[test]
     fn fork_filter_refuses_empty_overlapping_adjacent_and_malformed_entries() {
-        assert_eq!(ForkFilter::new(Vec::new()).unwrap_err().code, "rtdb/fork-range");
-        assert_eq!(ForkIdRange::new(b"b".to_vec(), Some(b"b".to_vec())).unwrap_err().code, "rtdb/fork-range");
-        assert_eq!(ForkIdRange::new(b"c".to_vec(), Some(b"b".to_vec())).unwrap_err().code, "rtdb/fork-range");
+        assert_eq!(ForkFilter::new(Vec::new()).unwrap_err().code.name, "rtdb/fork-range");
+        assert_eq!(ForkIdRange::new(b"b".to_vec(), Some(b"b".to_vec())).unwrap_err().code.name, "rtdb/fork-range");
+        assert_eq!(ForkIdRange::new(b"c".to_vec(), Some(b"b".to_vec())).unwrap_err().code.name, "rtdb/fork-range");
 
         for invalid in [
             vec![entry(family(b"a"), None), entry(family(b"a"), None)],
@@ -195,7 +195,7 @@ mod tests {
             vec![entry(places(&[]), None)],
             vec![ForkFilterEntry { table: TableRef::new("app", ""), ..entry(family(b"a"), None) }],
         ] {
-            assert_eq!(ForkFilter::new(invalid).unwrap_err().code, "rtdb/fork-range");
+            assert_eq!(ForkFilter::new(invalid).unwrap_err().code.name, "rtdb/fork-range");
         }
     }
 
@@ -241,7 +241,7 @@ mod tests {
             br#"{"entries":[{"table":{"schema":"app","table":"rows"},"selector":{"family":[98]},"ids":null},{"table":{"schema":"app","table":"rows"},"selector":{"places":[[97]]},"ids":null}]}"#.as_slice(),
             br#"{"entries":[{"table":{"schema":"app","table":"rows"},"selector":{"family":[98]},"ids":null}],"extra":1}"#.as_slice(),
         ] {
-            assert_eq!(ForkFilter::from_split_bytes(invalid).unwrap_err().code, "rtdb/split-filter");
+            assert_eq!(ForkFilter::from_split_bytes(invalid).unwrap_err().code.name, "rtdb/split-filter");
         }
     }
 }

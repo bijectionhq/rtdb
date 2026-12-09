@@ -895,7 +895,7 @@ mod tests {
             .resume(db, ExpectedHead { position: 99, version: 5 }, DueSet::empty())
             .await
             .unwrap_err();
-        assert_eq!(err.code, "rtdb.multi/head-moved");
+        assert_eq!(err.code.name, "rtdb.multi/head-moved");
 
         // Resume with exact expected_head seats successor epoch (writer_epoch + 1 = 5) before
         // completing to Serving at head version 7.
@@ -995,7 +995,7 @@ mod tests {
             .resume(db, ExpectedHead { position: 10, version: 8 }, DueSet::empty())
             .await
             .unwrap_err();
-        assert_eq!(equiv_err.code, rtdb_value::error::WRITER_QUARANTINED);
+        assert_eq!(equiv_err.code.name, rtdb_value::error::WRITER_QUARANTINED);
         assert!(trace.standing.lock().2.is_quarantined());
         assert!(!matches!(
             trace.standing.lock().2,
@@ -1101,13 +1101,13 @@ mod tests {
         assert_eq!(*trace.events.lock(), vec![format!("birth-replayed:{db}"), "exact:v1".into(), "hygiene".into()]);
 
         let other = acts.act(LifecycleAct::Create { name: name("billing"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None, claim: IdClaim::First }).await.unwrap_err();
-        assert_eq!(other.code, crate::errors::CLAIMED_ID_TAKEN.name);
+        assert_eq!(other.code, crate::errors::CLAIMED_ID_TAKEN);
 
         let taken = acts
             .act(LifecycleAct::Create { name: name("orders"), db: Db(Uuid::from_u128(23)), window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None, claim: IdClaim::First })
             .await
             .unwrap_err();
-        assert_eq!(taken.code, "rtdb/name-taken", "a name another database holds is never rebound by a birth");
+        assert_eq!(taken.code.name, "rtdb/name-taken", "a name another database holds is never rebound by a birth");
         assert_eq!(records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value.serving(), Some(db));
     }
 
@@ -1128,7 +1128,7 @@ mod tests {
         acts.heads.birth(db, BirthPlan::Created { window, census: CensusRegister::ungrouped() }).await.unwrap();
 
         let refused = acts.act(create(IdClaim::First)).await.unwrap_err();
-        assert_eq!(refused.code, crate::errors::CLAIMED_ID_TAKEN.name);
+        assert_eq!(refused.code, crate::errors::CLAIMED_ID_TAKEN);
         assert!(records.name(&Pool::new("p1"), "orders").await.unwrap().is_none(), "a refused claim binds nothing");
 
         acts.act(create(IdClaim::Again)).await.unwrap();
@@ -1194,7 +1194,7 @@ mod tests {
             .act(LifecycleAct::Create { name: name("journal"), db: ledger, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), source: None, claim: IdClaim::First })
             .await
             .unwrap_err();
-        assert_eq!(reclassed.code, crate::errors::CLAIMED_ID_TAKEN.name);
+        assert_eq!(reclassed.code, crate::errors::CLAIMED_ID_TAKEN);
         trace.events.lock().clear();
 
         let fork = acts
@@ -1239,7 +1239,7 @@ mod tests {
             .await
             .unwrap_err();
         for refused in [fork, restore, kept, lost] {
-            assert_eq!(refused.code, crate::errors::LEDGER_CLASS.name);
+            assert_eq!(refused.code, crate::errors::LEDGER_CLASS);
         }
         assert!(trace.events.lock().is_empty(), "a refused rebuild seals, births and reports nothing");
         assert_eq!(*trace.quiet_waits.lock(), 0);
@@ -1280,7 +1280,7 @@ mod tests {
             .act(LifecycleAct::Restore { name: name("orders"), db: parent, target_position: 99, keep_as: None, window: Duration::from_secs(60), retry_digest: [2; 32] })
             .await
             .unwrap_err();
-        assert_eq!(past.code, "rtdb.multi/restore-target");
+        assert_eq!(past.code.name, "rtdb.multi/restore-target");
     }
 
     #[tokio::test]
@@ -1319,7 +1319,7 @@ mod tests {
             .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope: DropScope::Ordinary })
             .await
             .unwrap_err();
-        assert_eq!(refused.code, rtdb_value::error::WRITER_QUARANTINED);
+        assert_eq!(refused.code.name, rtdb_value::error::WRITER_QUARANTINED);
         assert!(trace.events.lock().is_empty(), "a refused drop reports and seals nothing");
         assert_eq!(records.dropped(&Pool::new("p1"), db).await.unwrap(), None);
 
@@ -1354,12 +1354,12 @@ mod tests {
         *trace.verified_bound.lock() = Some(10);
 
         let other = acts.act(LifecycleAct::ClearQuarantine { name: name("orders"), db, seal: vec![9] }).await.unwrap_err();
-        assert_eq!(other.code, rtdb_value::error::WRITER_QUARANTINED, "only the held batch's seal is accepted");
+        assert_eq!(other.code.name, rtdb_value::error::WRITER_QUARANTINED, "only the held batch's seal is accepted");
         assert!(trace.events.lock().is_empty());
 
         *trace.successor_outside_bound.lock() = true;
         let outside = acts.act(LifecycleAct::ClearQuarantine { name: name("orders"), db, seal: vec![2] }).await.unwrap_err();
-        assert_eq!(outside.code, "rtdb.multi/quarantine-head-outside-bound");
+        assert_eq!(outside.code.name, "rtdb.multi/quarantine-head-outside-bound");
         assert_eq!(*trace.events.lock(), vec!["verify-bound", "seal:v5", "successor-outside-bound"]);
         let Standing::Live { quarantine: Some(kept), .. } = trace.standing.lock().2 else {
             panic!("a quarantine whose successor is outside the bound stays");
@@ -1393,7 +1393,7 @@ mod tests {
         records.quarantine_evidence().cas(&key, Some(&recorded.tag), &forged).await.unwrap();
 
         let refused = acts.act(LifecycleAct::ClearQuarantine { name: name("orders"), db, seal: vec![2] }).await.unwrap_err();
-        assert_eq!(refused.code, crate::errors::QUARANTINE_EVIDENCE.name);
+        assert_eq!(refused.code, crate::errors::QUARANTINE_EVIDENCE);
         assert!(trace.events.lock().is_empty());
         assert!(trace.standing.lock().2.is_quarantined());
     }
@@ -1441,7 +1441,7 @@ mod tests {
         let db = Db(id.database_id);
         source_records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", db, RouteClaim::Claim).await.unwrap();
         let early = source.act(LifecycleAct::MarkMoved { name: name("orders"), db, to_pool: Pool::new("p2") }).await.unwrap_err();
-        assert_eq!(early.code, crate::errors::MOVE_CONFLICT.name, "a name says Moved only once its database moved");
+        assert_eq!(early.code, crate::errors::MOVE_CONFLICT, "a name says Moved only once its database moved");
         source.suspend(db, id.clone(), DueSet::empty()).await.unwrap();
         let suspended = source_trace.standing.lock().2.clone();
         source_trace.events.lock().clear();
@@ -1464,7 +1464,7 @@ mod tests {
             crate::records::NameRecord::Moved { db, pool: Pool::new("p2") }
         );
         let elsewhere = source.act(LifecycleAct::MarkMoved { name: name("orders"), db, to_pool: Pool::new("p3") }).await.unwrap_err();
-        assert_eq!(elsewhere.code, "rtdb.multi/standing-state");
+        assert_eq!(elsewhere.code.name, "rtdb.multi/standing-state");
 
         let (destination_trace, destination, destination_records, _) = harness((0, 10, Standing::default()));
         *destination_trace.carried.lock() = suspended;
@@ -1556,7 +1556,7 @@ mod tests {
 
         trace.standing.lock().2 = Standing::Ended(TerminalDecision::Dropped { end_position: 11 });
         let refused = acts.act(LifecycleAct::EditHistoryWindow { name: name("orders"), db, window: Duration::from_secs(60) }).await.unwrap_err();
-        assert_eq!(refused.code, "rtdb.multi/standing-state");
+        assert_eq!(refused.code.name, "rtdb.multi/standing-state");
     }
 
     #[tokio::test]
@@ -1611,7 +1611,7 @@ mod tests {
         let (trace, acts, _, _) = harness((4, 10, Standing::Ended(TerminalDecision::Dropped { end_position: 10 })));
         let db = Db(Uuid::from_u128(92));
         let ended = acts.act(LifecycleAct::UnbindSource { name: name("orders"), db, retry_key: vec![1] }).await.unwrap_err();
-        assert_eq!(ended.code, "rtdb.multi/standing-state");
+        assert_eq!(ended.code.name, "rtdb.multi/standing-state");
         assert!(trace.events.lock().is_empty());
 
         let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"s".to_vec() };
@@ -1656,7 +1656,7 @@ mod tests {
         trace.events.lock().clear();
 
         let refused = acts.wake(db, false, crate::lifecycle::seats::SeatKind::Serving).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_value::error::SUSPENDED);
+        assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED);
         assert!(trace.events.lock().is_empty(), "a refused wake seals nothing");
 
         acts.wake(db, false, crate::lifecycle::seats::SeatKind::Erasure).await.unwrap();
@@ -1712,7 +1712,7 @@ mod tests {
         acts.suspend(db, id, DueSet::empty()).await.unwrap();
         trace.events.lock().clear();
         let refused = acts.read(LifecycleRead::RestoreTime { db, as_of_micros: 55 }).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_value::error::SUSPENDED);
+        assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED);
         assert!(trace.events.lock().is_empty());
     }
 

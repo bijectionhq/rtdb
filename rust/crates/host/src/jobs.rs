@@ -30,7 +30,7 @@ pub(crate) async fn serve(
                             Err(error) => Err(Anomaly::from_code(crate::errors::HANDSHAKE, error.to_string())),
                         };
                         if let Err(error) = served {
-                            tracing::warn!(%peer, code = %error.code, "A job connection ended in error");
+                            tracing::warn!(%peer, code = %error.code.name, "A job connection ended in error");
                         }
                     });
                 }

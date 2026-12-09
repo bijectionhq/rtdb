@@ -820,7 +820,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let pressure = memory.reserve(memory.limit_bytes() - cursor_open - (candidate_extent - 1)).unwrap();
             let retained = cursor_open + pressure.bytes();
             let error = cursor.next_page().await.err().unwrap();
-            assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+            assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
             let expected = format!("Cannot reserve {candidate_extent} bytes from budget {} with {retained} retained", memory.limit_bytes());
             assert_eq!(error.message.as_deref(), Some(expected.as_str()));
             let partition = cursor.front_partition().unwrap();
@@ -846,7 +846,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
                 let retained = cursor_open + pressure.bytes() + earlier;
                 let error = cursor.next_page().await.err().unwrap();
                 let expected = format!("Cannot reserve {requested} bytes from budget {} with {retained} retained", memory.limit_bytes());
-                assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+                assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
                 assert_eq!(error.message.as_deref(), Some(expected.as_str()));
                 let partition = cursor.front_partition().unwrap();
                 assert!(!partition.initialized());
@@ -862,7 +862,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let pressure = memory.reserve(memory.limit_bytes() - cursor_open - headroom).unwrap();
             let retained = cursor_open + pressure.bytes() + candidate_extent + selected_extent + metadata_charge;
             let error = cursor.next_page().await.err().unwrap();
-            assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+            assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
             let expected = format!("Cannot reserve {file_extent} bytes from budget {} with {retained} retained", memory.limit_bytes());
             assert_eq!(error.message.as_deref(), Some(expected.as_str()));
             let partition = cursor.front_partition().unwrap();
@@ -883,7 +883,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let pressure = memory.reserve(memory.limit_bytes() - cursor_open - headroom).unwrap();
             let retained = cursor_open + pressure.bytes() + candidate_extent + selected_extent + metadata_charge + file_extent + previous_stack;
             let error = cursor.next_page().await.err().unwrap();
-            assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+            assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
             let expected = format!("Cannot reserve {stack_extent} bytes from budget {} with {retained} retained", memory.limit_bytes());
             assert_eq!(error.message.as_deref(), Some(expected.as_str()));
             let partition = cursor.front_partition().unwrap();
@@ -904,7 +904,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let pressure = memory.reserve(memory.limit_bytes() - cursor_open - headroom).unwrap();
         let retained_at_growth = cursor_open + pressure.bytes() + candidate_extent + selected_extent + metadata_charge + file_extent + stack_extent + old_extent;
         let error = cursor.next_page().await.err().unwrap();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
         let expected = format!("Cannot reserve {replacement_extent} bytes from budget {} with {retained_at_growth} retained", memory.limit_bytes());
         assert_eq!(error.message.as_deref(), Some(expected.as_str()));
         let partition = cursor.front_partition().unwrap();
@@ -1091,7 +1091,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
         let small_pool = Arc::new(BufferPool::new(store, 128 << 10, rtdb_effects::system::monotonic()));
         assert_eq!(visit_trie_iids(&context, Arc::clone(&small_pool), &slug, &trie, 2, &mut visit).await.unwrap(), None);
-        assert_eq!(visit_trie_iids(&context, small_pool, &slug, &trie, 3, &mut visit).await.unwrap_err().code,
+        assert_eq!(visit_trie_iids(&context, small_pool, &slug, &trie, 3, &mut visit).await.unwrap_err().code.name,
             "rtdb.storage/memory-limit");
 
         assert_eq!(visit_trie_iids(&context, Arc::clone(&storage), &slug, &trie, 3, &mut visit).await.unwrap(), Some(3));
@@ -1811,7 +1811,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let runtime = rtdb_query_operators::EmittedRelation::derive(relation, execution.parameters.types(), &memory).unwrap();
         let row = semantic_pages(Arc::clone(&runtime), execution.clone()).await.err().unwrap();
         let columnar = crate::operators::build_columns(runtime, execution).await.err().unwrap();
-        assert_ne!(row.code, "rtdb.query/expected-number");
+        assert_ne!(row.code.name, "rtdb.query/expected-number");
         assert_eq!(columnar.code, row.code);
     }
 
@@ -1834,7 +1834,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let mut row = semantic_pages(Arc::clone(&runtime), execution.clone()).await.unwrap();
         let mut columnar = crate::operators::build_columns(runtime, execution).await.unwrap().unwrap();
         let error = row.next_page().await.err().unwrap();
-        assert_eq!(error.code, "rtdb.lang/division-by-zero");
+        assert_eq!(error.code.name, "rtdb.lang/division-by-zero");
         assert_eq!(columnar.next_batch().await.err().unwrap().code, error.code);
     }
 
@@ -1930,7 +1930,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let runtime = rtdb_query_operators::EmittedRelation::derive(relation, &[], &memory).unwrap();
             if spill_limit == 1 {
                 let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow join");
-                assert_eq!(cursor.next_batch().await.err().unwrap().code, "rtdb.query/spill-limit");
+                assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.query/spill-limit");
                 assert_eq!(execution.context.spill_bytes(), 0);
                 continue;
             }
@@ -2616,7 +2616,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected a batch cursor");
             if offset > 1 {
                 let error = cursor.next_batch().await.err().expect("Expected an offset overflow");
-                assert!(error.code.ends_with("window-offset"));
+                assert!(error.code.name.ends_with("window-offset"));
                 assert!(cursor.next_batch().await.unwrap().is_none());
                 continue;
             }
@@ -2742,7 +2742,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
                     Err(error) => break error,
                 }
             };
-            assert!(error.code.ends_with("page-path"), "scan {scan_number}: {error:?}");
+            assert!(error.code.name.ends_with("page-path"), "scan {scan_number}: {error:?}");
         }
     }
 
@@ -2883,7 +2883,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let retained = baseline + pressure.bytes() + candidate + old_summary + live_page;
         let error = cursor.next_page().await.err().unwrap();
         let expected = format!("Cannot reserve {new_summary} bytes from budget {} with {retained} retained", memory.limit_bytes());
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
         assert_eq!(error.message.as_deref(), Some(expected.as_str()));
         let partition = cursor.front_partition().unwrap();
         assert!(!partition.initialized());
@@ -2987,7 +2987,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let pressure = root.reserve(limit - root.used_bytes() - charged - requested + 1).unwrap();
             let retained = root.used_bytes() + charged;
             let error = cursor.next_page().await.err().unwrap();
-            assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+            assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
             let expected = format!("Cannot reserve {requested} bytes from budget {limit} with {retained} retained");
             assert_eq!(error.message.as_deref(), Some(expected.as_str()));
             assert!(cursor.front_partition().unwrap().buffered_pages() == 0);

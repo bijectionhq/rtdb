@@ -162,7 +162,7 @@ fn scalar_mutation_put_reuses_canonical_buffers_and_preserves_encoded_events() {
         memory.reserve(memory.limit_bytes())?;
         Ok(())
     }).unwrap_err();
-    assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+    assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
 }
 
 #[test]
@@ -288,7 +288,7 @@ fn alternating_mutation_run_admits_distinct_sources_and_selected_payload() {
     let masked = make_input(2400, 1);
     let (source, _) = mutation_document(&masked, 0).unwrap();
     let error = mutation_run_batch(&masked, source, 0..rows, read_header, &memory).unwrap_err();
-    assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+    assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
     assert_eq!(memory.used_bytes(), 0);
 
     let large = make_input(5000, 0);
@@ -360,7 +360,7 @@ fn staged_mutation_puts_have_the_same_bytes_under_any_budget_that_admits_them() 
     for limit in (16 << 10..=1 << 20).step_by(8 << 10) {
         match staged(limit) {
             Ok(bytes) => assert_eq!(bytes, ample, "a {limit}-byte budget changed the staged bytes"),
-            Err(error) => { assert_eq!(error.code, "rtdb/memory-budget-exceeded"); refused = true; }
+            Err(error) => { assert_eq!(error.code.name, "rtdb/memory-budget-exceeded"); refused = true; }
         }
     }
     assert!(refused, "the smallest budgets refuse the page instead of staging another layout");
@@ -459,7 +459,7 @@ fn heterogeneous_mutation_layout_reads_any_cell_and_reports_its_own_errors() {
     assert_eq!(batch.as_record_batch().num_rows(), 2);
     let refused = |row| if row == 1 { Err(Anomaly::from_code(crate::errors::INVALID_VALID_TIMES, "test")) } else { Ok(header(row)) };
     let error = mutation_layout_batch(&input, refused, &memory).unwrap_err();
-    assert_eq!(error.code, "rtdb.query-operators/invalid-valid-times");
+    assert_eq!(error.code.name, "rtdb.query-operators/invalid-valid-times");
 }
 
 #[test]
@@ -583,7 +583,7 @@ fn tombstone_page_fallback_keeps_row_errors_and_empty_schema_validation() -> Res
         let memory = MemoryBudget::new(budget);
         let mut buffer = TransactionBuffer::new(base.snapshot(), key, Arc::clone(&memory))?;
         let actual = stage_tombstones(&mut buffer, &table, &page, Tombstone::Delete, &memory).unwrap_err();
-        assert_eq!(actual.code, error);
+        assert_eq!(actual.code.name, error);
     }
 
     let memory = MemoryBudget::new(1 << 20);
@@ -593,7 +593,7 @@ fn tombstone_page_fallback_keeps_row_errors_and_empty_schema_validation() -> Res
     assert!(!buffer.has_pending_table(&table));
     let missing = empty.project(&[0]).unwrap();
     let error = stage_tombstones(&mut buffer, &table, &missing, Tombstone::Delete, &memory).unwrap_err();
-    assert_eq!(error.code, "rtdb.tx/mutation-schema");
+    assert_eq!(error.code.name, "rtdb.tx/mutation-schema");
 
     let untyped_bounds = RecordBatch::try_from_iter([
         ("_iid", Arc::clone(page.slice(0, 1).column(0))),
@@ -711,7 +711,7 @@ async fn a_sql_put_to_a_placed_table_is_keyed_at_the_place_of_its_locality_value
     tx.sql().execute_sql("INSERT INTO orders (_id, customer) VALUES (1, 'acme')", None).await?;
     tx.sql().execute_sql("INSERT INTO notes (_id, customer) VALUES (1, 'acme')", None).await?;
     let refused = tx.sql().execute_sql("INSERT INTO orders (_id, total) VALUES (2, 5)", None).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_value::id::PLACEMENT_LOCALITY, "a placed put names its locality value");
+    assert_eq!(refused.code.name, rtdb_value::id::PLACEMENT_LOCALITY, "a placed put names its locality value");
 
     let keys = rtdb_keys::memory::lineage_keys();
     let placed = keys.table(&orders).at(keys.place_of(&class, &EntityId::String("acme".into())), &EntityId::Integer(1));

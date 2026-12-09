@@ -251,10 +251,10 @@ mod scan_tests {
             assert_eq!(suspended_scan_error(FindTxError::Scan(error)).unwrap(), None);
         }
         let trimmed = suspended_scan_error(FindTxError::Scan(ScanError::Trimmed { floor: Lsn(3) }));
-        assert_eq!(trimmed.unwrap_err().code, rtdb_value::error::HISTORY_WINDOW);
+        assert_eq!(trimmed.unwrap_err().code.name, rtdb_value::error::HISTORY_WINDOW);
         let read = suspended_scan_error(FindTxError::Scan(ScanError::Read(SegmentLogError::Unavailable)));
-        assert_eq!(read.unwrap_err().code, "rtdb/log-unavailable");
+        assert_eq!(read.unwrap_err().code.name, "rtdb/log-unavailable");
         let predicate = Anomaly::from_code(rtdb_value::error::Code::new("test/predicate", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "A malformed transaction");
-        assert_eq!(suspended_scan_error(FindTxError::Predicate(predicate)).unwrap_err().code, "test/predicate");
+        assert_eq!(suspended_scan_error(FindTxError::Predicate(predicate)).unwrap_err().code.name, "test/predicate");
     }
 }

@@ -660,7 +660,7 @@ pub async fn run_cell(membership: &Membership, registers: &Registers, client: &M
                             pools = found.into_iter().collect();
                             membership.pools.write().retain(|pool, _| pools.contains(pool));
                         }
-                        Err(error) => tracing::warn!(code = %error.code, "Could not discover cell pools"),
+                        Err(error) => tracing::warn!(code = %error.code.name, "Could not discover cell pools"),
                     }
                 }
                 _ = ticks.tick() => {

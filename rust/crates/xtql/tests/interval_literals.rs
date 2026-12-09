@@ -34,7 +34,7 @@ async fn the_zero_interval_spelling_reads_as_zero() {
 #[tokio::test]
 async fn a_period_duration_past_interval_range_raises_the_expression_overflow() {
     let error = project("#xt/period-duration [\"P200000000Y\" \"PT0S\"]").await.unwrap_err();
-    assert_eq!(error.code,"rtdb.lang/overflow-error");
+    assert_eq!(error.code.name,"rtdb.lang/overflow-error");
     assert_eq!(error.message.as_deref(),Some("data exception - overflow error"));
 }
 

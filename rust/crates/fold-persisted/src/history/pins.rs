@@ -121,7 +121,7 @@ mod tests {
         let meta = pin(&pin(&DbHead::genesis([1; 16]), "nightly", 5, 100)?, "weekly", 3, 100)?;
         assert_eq!(meta.oldest_pin(), Some(Timestamp(3)));
         assert_eq!(pin(&meta, "nightly", 5, 100)?.pin("nightly").map(|held| held.time), Some(Timestamp(5)));
-        assert_eq!(pin(&meta, "nightly", 6, 100).unwrap_err().code, "rtdb/pin-conflict");
+        assert_eq!(pin(&meta, "nightly", 6, 100).unwrap_err().code.name, "rtdb/pin-conflict");
         let released = release(&meta, "weekly")?;
         assert_eq!(released.oldest_pin(), Some(Timestamp(5)), "a release lets the floor rise to the next pin");
         assert_eq!(release(&released, "weekly")?.oldest_pin(), Some(Timestamp(5)));
@@ -133,9 +133,9 @@ mod tests {
         let most = i64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap();
         let meta = DbHead::genesis([1; 16]);
         let beyond = pin(&meta, "long", 0, most + 1).unwrap_err();
-        assert_eq!(beyond.code, PIN_OUT_OF_WINDOW);
+        assert_eq!(beyond.code.name, PIN_OUT_OF_WINDOW);
         assert_eq!(beyond.context.get("latest-until").and_then(|until| until.as_i64()), Some(most));
-        assert_eq!(pin(&meta, "backwards", 5, 5).unwrap_err().code, PIN_OUT_OF_WINDOW);
+        assert_eq!(pin(&meta, "backwards", 5, 5).unwrap_err().code.name, PIN_OUT_OF_WINDOW);
         Ok(())
     }
 
@@ -179,7 +179,7 @@ mod tests {
         let meta = feed(&feed(&DbHead::genesis([1; 16]), 7, 3)?, 9, 3)?;
         assert_eq!(meta.pin("feed").and_then(|held| held.at), Some(7));
         assert_eq!(meta.head().basis.position(), 0, "a control record folds at the head's cut");
-        assert_eq!(feed(&meta, 9, 4).unwrap_err().code, PIN_CONFLICT, "a hold from another cursor at the same time conflicts");
+        assert_eq!(feed(&meta, 9, 4).unwrap_err().code.name, PIN_CONFLICT, "a hold from another cursor at the same time conflicts");
         assert_eq!(pin_at(&meta, 10, "feed", 6, 100, None).unwrap_err().category(), rtdb_value::error::AnomalyCategory::Incorrect);
         Ok(())
     }

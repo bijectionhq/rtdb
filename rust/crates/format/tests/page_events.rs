@@ -164,7 +164,7 @@ fn compaction_admits_typed_null_padding_before_allocating_it() {
 
     let error = copy_compaction_batch(&[ArrowEvent(page[0].clone())], Some(output), None, false, false, &memory).unwrap_err();
 
-    assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+    assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
     assert_eq!(memory.used_bytes(), 0);
 }
 
@@ -265,7 +265,7 @@ fn compaction_retries_nested_undefined_encoding_without_allocating_inactive_unio
 
     let error = writer.write_event_page(&batch, &memory).unwrap_err();
 
-    assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+    assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
     assert_eq!(writer.bytes_written(), position);
     assert_eq!(memory.used_bytes(), held);
     drop(fill);
@@ -317,7 +317,7 @@ fn row_backed_event_columns_admit_all_cells_before_building_the_uri_array() {
     let built = build_event_batch_with_recency(&events, Some(fields.clone()), None, false).unwrap_err();
     let copied = copy_event_batch_with_recency(&events, Some(fields), None, false).unwrap_err();
 
-    assert_eq!(built.code, "rtdb/column-type-mismatch");
+    assert_eq!(built.code.name, "rtdb/column-type-mismatch");
     assert_eq!(copied, built);
     assert!(built.message.unwrap().starts_with("Value at row 1 "));
 }

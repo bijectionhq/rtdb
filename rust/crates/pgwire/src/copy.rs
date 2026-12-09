@@ -589,10 +589,10 @@ mod tests {
             let memory = MemoryBudget::new(1 << 20);
             let mut copy = CopyInput::new(rtdb_value::id::TableRef::new("public", "docs"), format, &memory, 3, true).unwrap();
             assert!(spool_bytes(&mut copy).is_none());
-            assert_eq!(append(&mut copy, b"abcd").unwrap_err().code, "rtdb.pgwire/copy-limit");
+            assert_eq!(append(&mut copy, b"abcd").unwrap_err().code.name, "rtdb.pgwire/copy-limit");
             assert!(spool_bytes(&mut copy).is_none());
             append(&mut copy, b"abc").unwrap();
-            assert_eq!(append(&mut copy, b"d").unwrap_err().code, "rtdb.pgwire/copy-limit");
+            assert_eq!(append(&mut copy, b"d").unwrap_err().code.name, "rtdb.pgwire/copy-limit");
             assert_eq!(spool_bytes(&mut copy).as_deref(), (format == CopyFormat::TransitJson).then_some(b"abc".as_slice()));
             assert_eq!(copy.length, 3); drop(copy); assert_eq!(memory.used_bytes(), 0);
         }
@@ -696,7 +696,7 @@ mod tests {
             for chunk in input.chunks(11) { append(&mut copy, chunk).unwrap(); }
             assert_eq!(matches!(&copy.storage, CopyStorage::Retained(stream) if stream.as_ref() == input.as_slice()), retains_bytes);
             assert_eq!(memory.used_bytes(), scratch);
-            assert_eq!(append(&mut copy, &[0]).unwrap_err().code, "rtdb.pgwire/copy-limit");
+            assert_eq!(append(&mut copy, &[0]).unwrap_err().code.name, "rtdb.pgwire/copy-limit");
             assert_eq!(spool_bytes(&mut copy).as_deref(), (!retains_bytes).then_some(input.as_slice()));
             let mut reader = copy.arrow_reader(&memory, autocommit).unwrap();
             assert_eq!(*decode_bound.get_or_insert(reader._decoder.bytes()), reader._decoder.bytes());
@@ -716,7 +716,7 @@ mod tests {
             let mut copy = CopyInput::new(table, CopyFormat::ArrowStream, &memory, limit, autocommit).unwrap();
             let baseline = memory.used_bytes();
             append(&mut copy, &prefix).unwrap();
-            assert_eq!(append(&mut copy, b"abc").unwrap_err().code, "rtdb.pgwire/copy-limit");
+            assert_eq!(append(&mut copy, b"abc").unwrap_err().code.name, "rtdb.pgwire/copy-limit");
             assert!(spool_bytes(&mut copy).is_none());
             append(&mut copy, b"a").unwrap();
             append(&mut copy, b"b").unwrap();

@@ -69,7 +69,7 @@ fn a_caller_address_that_is_not_an_ip_literal_stops_at_the_first_address_rule() 
 fn a_malformed_remote_address_is_rejected_rather_than_never_matching() {
     for address in ["10.0.0.0/33", "::/129", "10.0.0.0/-0", "10.0.0.0/+8", "10.0.0.0/", "10.0.0/8", "fe80::1%eth0", "localhost", "x:1", "::ffff:0:0/96", ""] {
         let error = AddressBlock::parse(address).unwrap_err();
-        assert_eq!(error.code, "rtdb.auth/invalid-remote-address", "{address}");
+        assert_eq!(error.code.name, "rtdb.auth/invalid-remote-address", "{address}");
     }
 }
 
@@ -83,9 +83,9 @@ async fn root_password_changes_method_without_granting_another_user_root() {
     assert_eq!(principal.user_id(), Some("xtdb"));
     principal.revalidate(Timestamp(i64::MAX)).await.unwrap();
     auth.check_role_membership("xtdb", principal.user_id()).unwrap();
-    assert_eq!(auth.check_role_membership("other", principal.user_id()).unwrap_err().code, "rtdb.resolve/role-membership-non-primary");
-    assert_eq!(auth.check_role_membership("xtdb", None).unwrap_err().code, "rtdb.auth/not-authorized");
-    assert_eq!(auth.check_role_membership("xtdb", Some("alice")).unwrap_err().code, "rtdb.auth/not-authorized");
+    assert_eq!(auth.check_role_membership("other", principal.user_id()).unwrap_err().code.name, "rtdb.resolve/role-membership-non-primary");
+    assert_eq!(auth.check_role_membership("xtdb", None).unwrap_err().code.name, "rtdb.auth/not-authorized");
+    assert_eq!(auth.check_role_membership("xtdb", Some("alice")).unwrap_err().code.name, "rtdb.auth/not-authorized");
     let trust = open(AuthConfig::SingleRootUser { password: None }).await;
     assert_eq!(trust.method_for(None, None), Some(Method::Trust));
     assert!(trust.verify_password("xtdb", "").await.is_err());
@@ -125,7 +125,7 @@ async fn concurrent_argon2_logins_leave_the_query_budget_alone() {
     let (first, second, wrong) = tokio::join!(auth.verify_password("alice", "secret"), auth.verify_password("alice", "secret"), auth.verify_password("alice", "wrong"));
     assert_eq!(first.unwrap().user_id(), Some("alice"));
     assert_eq!(second.unwrap().user_id(), Some("alice"));
-    assert_eq!(wrong.err().unwrap().code, "rtdb.auth/failed");
+    assert_eq!(wrong.err().unwrap().code.name, "rtdb.auth/failed");
     assert!(memory.peak_bytes() < 1 << 20);
 }
 
@@ -139,8 +139,8 @@ async fn configured_users_keep_trusted_embedded_and_unsupported_oauth_contracts(
     assert_eq!(wrong.category(), absent.category());
     assert_eq!(wrong.code, absent.code);
     assert_eq!(auth.authenticate_trusted("other").unwrap().user_id(), Some("other"));
-    assert_eq!(auth.verify_client_credentials("id", "secret").await.err().unwrap().code, "rtdb.auth/client-credentials-unsupported");
-    assert_eq!(auth.start_device_auth("alice").await.err().unwrap().code, "rtdb.auth/device-auth-unsupported");
+    assert_eq!(auth.verify_client_credentials("id", "secret").await.err().unwrap().code.name, "rtdb.auth/client-credentials-unsupported");
+    assert_eq!(auth.start_device_auth("alice").await.err().unwrap().code.name, "rtdb.auth/device-auth-unsupported");
 }
 
 #[tokio::test]

@@ -538,7 +538,7 @@ mod tests {
             vec!["keystore", "--truststore=true", "--input", "a.jks", "--certificate-out", "c.pem"],
         ] {
             let error = parse_args(&args(&invalid)).unwrap_err();
-            assert_eq!(error.code, "rtdb.source-import/usage", "{invalid:?}");
+            assert_eq!(error.code.name, "rtdb.source-import/usage", "{invalid:?}");
         }
     }
 
@@ -606,7 +606,7 @@ mod tests {
         let KeystoreFailure::Failed(error) = resolve_password(&PasswordSource::File(non_utf8), |_| unreachable!()).unwrap_err() else {
             panic!("a non-UTF-8 password file is a failed export, not a usage error");
         };
-        assert_eq!(error.code, "rtdb.source-import/invalid-keystore");
+        assert_eq!(error.code.name, "rtdb.source-import/invalid-keystore");
         assert!(!error.message.as_deref().unwrap_or("").contains("sec"));
 
         let missing = resolve_password(&PasswordSource::Env("MISSING_VAR".into()), |_| {
@@ -614,6 +614,6 @@ mod tests {
         })
         .unwrap_err();
         assert_eq!(missing.exit_code(), 2);
-        assert_eq!(missing.anomaly().code, "rtdb.source-import/usage");
+        assert_eq!(missing.anomaly().code.name, "rtdb.source-import/usage");
     }
 }

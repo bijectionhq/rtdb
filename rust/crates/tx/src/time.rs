@@ -80,9 +80,9 @@ mod tests {
 
     #[test]
     fn assign_micros_refuses_open_endpoint_and_overflow() {
-        assert_eq!(assign_micros(None, i64::MAX).unwrap_err().code, "rtdb.value/time-overflow");
-        assert_eq!(assign_micros(Some(i64::MAX - 1), 0).unwrap_err().code, "rtdb.value/time-overflow");
-        assert_eq!(assign_micros(Some(i64::MAX), 0).unwrap_err().code, "rtdb.value/time-overflow");
+        assert_eq!(assign_micros(None, i64::MAX).unwrap_err().code.name, "rtdb.value/time-overflow");
+        assert_eq!(assign_micros(Some(i64::MAX - 1), 0).unwrap_err().code.name, "rtdb.value/time-overflow");
+        assert_eq!(assign_micros(Some(i64::MAX), 0).unwrap_err().code.name, "rtdb.value/time-overflow");
     }
 
     #[test]

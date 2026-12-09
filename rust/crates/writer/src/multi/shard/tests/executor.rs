@@ -592,10 +592,10 @@ fn claimed_put(key: &[u8], anchor: Place, id: i64) -> GuardedWrite {
 }
 
 /// The code a request was refused with, as an error or as a refused receipt.
-fn refusal(reply: Result<Receipt>) -> String {
+fn refusal(reply: Result<Receipt>) -> &'static str {
     match reply {
-        Err(error) => error.code,
-        Ok(Receipt { outcome: rtdb_tx::transaction_api::settlement::Outcome::Refused { error }, .. }) => error.code,
+        Err(error) => error.code.name,
+        Ok(Receipt { outcome: rtdb_tx::transaction_api::settlement::Outcome::Refused { error }, .. }) => error.code.name,
         Ok(receipt) => panic!("not refused: {receipt:?}"),
     }
 }
@@ -766,7 +766,7 @@ async fn a_cross_shard_write_with_a_not_before_waits_for_the_keepers_witnessed_l
     let write = || GuardedWrite { window, ..put(b"windowed", Place::Home, &ids) };
 
     let early = writers[0].transact(&[write()]).await.remove(0);
-    assert_eq!(early.expect_err("not yet: no receipt").code, rtdb_tx::errors::WINDOW_PENDING.name);
+    assert_eq!(early.expect_err("not yet: no receipt").code, rtdb_tx::errors::WINDOW_PENDING);
     assert!(cross_frames(&database).iter().all(|(_, _, record)| !matches!(record, ShardRecord::Copy { kind: CopyKind::Xact { .. }, .. })),
         "no share of it was applied on either shard");
 
@@ -840,7 +840,7 @@ async fn a_coordinator_whose_grant_cannot_be_taken_refuses_its_transaction_and_r
     let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
     let error = writers[1].transact(&[put(b"poisoned", ONE, &ids)]).await.remove(0)
         .expect_err("a grant that cannot be taken answers its fault");
-    assert_eq!(error.code, rtdb_fold_persisted::errors::MISSING_SNAPSHOT.name, "{error:?}");
+    assert_eq!(error.code, rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "{error:?}");
     let v = first_xact(&database);
     assert!(cross_frames(&database).iter().any(|(stream, at, record)| *stream == 1 && *at == Version(v + 1)
         && matches!(record, ShardRecord::Xact { v: decided, outcome: XactOutcome::Refuse, .. } if *decided == v)),

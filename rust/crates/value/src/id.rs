@@ -485,7 +485,7 @@ mod typed_range_tests {
     #[test]
     fn a_typed_range_between_ids_of_different_types_is_refused() {
         let refused = TypedRange::between(&EntityId::String("a".into()), Some(&EntityId::Integer(1))).unwrap_err();
-        assert_eq!(refused.code, INVALID_TYPED_RANGE);
+        assert_eq!(refused.code.name, INVALID_TYPED_RANGE);
         assert!(TypedRange::between(&EntityId::Integer(1), Some(&EntityId::Integer(2))).is_ok());
         assert!(TypedRange::between(&EntityId::Integer(1), None).is_ok(), "an open range holds every id above its start");
     }
@@ -493,7 +493,7 @@ mod typed_range_tests {
     #[test]
     fn a_typed_range_whose_end_is_not_above_its_start_is_refused() {
         for (start, end) in [(vec![2], vec![2]), (vec![3], vec![2]), (vec![2, 0], vec![2])] {
-            assert_eq!(TypedRange::new(start, Some(end)).unwrap_err().code, INVALID_TYPED_RANGE);
+            assert_eq!(TypedRange::new(start, Some(end)).unwrap_err().code.name, INVALID_TYPED_RANGE);
         }
     }
 }
@@ -534,7 +534,7 @@ mod placement_tests {
             PlacementClass::PlaceBy { column: "_valid_from".into() },
             PlacementClass::Group { name: String::new(), column: "customer".into() },
         ] {
-            assert_eq!(class.validate().unwrap_err().code, PLACEMENT_INVALID, "{class:?}");
+            assert_eq!(class.validate().unwrap_err().code.name, PLACEMENT_INVALID, "{class:?}");
         }
         assert!(PlacementClass::PlaceBy { column: "_id".into() }.validate().is_ok());
     }

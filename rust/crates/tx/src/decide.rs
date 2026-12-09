@@ -390,7 +390,7 @@ mod tests {
         else {
             panic!("publication above horizon should be refused");
         };
-        assert_eq!(horizon_err.code, "rtdb/horizon-above-holds");
+        assert_eq!(horizon_err.code.name, "rtdb/horizon-above-holds");
     }
 
     #[tokio::test]
@@ -468,7 +468,7 @@ mod tests {
         else {
             panic!("conflicting retry key should be refused");
         };
-        assert_eq!(conflict.code, "rtdb/idempotency-key");
+        assert_eq!(conflict.code.name, "rtdb/idempotency-key");
     }
 
     /// A transaction's definitions take effect at its start (Pass B §3.4): its entry carries them as one definitions
@@ -512,11 +512,11 @@ mod tests {
         };
         assert_eq!((replayed.metadata(), replayed.effects()), (decided.metadata(), decided.effects()));
         let unsectioned = TransactionRecord::Tx(replayed.clone()).entry(&Default::default()).unwrap_err();
-        assert_eq!(unsectioned.code, "rtdb.tx/entry-metadata");
+        assert_eq!(unsectioned.code.name, "rtdb.tx/entry-metadata");
         let smuggled = rtdb_history::Entry::new(vec![rtdb_format::schema::Framed::encode(&TxBatch {
             payload: prepared.record().encode().unwrap().to_vec(), objects: Vec::new(),
         }).unwrap().into_untyped()]).unwrap();
-        assert_eq!(TransactionRecord::from_entry(&smuggled).unwrap_err().code, "rtdb/invalid-resolved-transaction",
+        assert_eq!(TransactionRecord::from_entry(&smuggled).unwrap_err().code.name, "rtdb/invalid-resolved-transaction",
             "a batch that carries metadata of its own is refused");
 
         let mut leader = state.clone();

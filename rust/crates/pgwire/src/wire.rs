@@ -163,7 +163,7 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
         Ok(())
     }
     pub async fn error(&mut self, error: &Anomaly, fallback: PgType, fatal: bool) -> Step<()> {
-        let retained = error.message.as_ref().map_or(0, String::len).checked_add(error.code.len()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(|| protocol("Error detail too large"))?;
+        let retained = error.message.as_ref().map_or(0, String::len).checked_add(error.code.name.len()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(|| protocol("Error detail too large"))?;
         let retained = error.context.iter().try_fold(retained, |bytes, (key, value)| bytes.checked_add(key.len()).and_then(|n| n.checked_add(json_bytes(value).ok()?)).ok_or_else(|| protocol("Error detail too large")))?;
         let _scratch = self.memory.reserve(retained.checked_mul(32).and_then(|n| n.checked_add(8192)).ok_or_else(|| protocol("Error detail too large"))?)?;
         let detail = rtdb_pg_codec::encode_error(error, fallback).ok().and_then(|bytes| String::from_utf8(bytes).ok());
@@ -174,10 +174,10 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
         if let Some(detail) = &detail { fields.push((b'D', detail)); }
         if let Some(hint) = &hint { fields.push((b'H', hint)); }
         if matches!(error.kind, Kind::Route(RouteRefusal::NotHere { .. }) | Kind::Unavailable(UnavailableKind::Stopping)) {
-            fields.push((ANOMALY_CODE_FIELD, &error.code));
+            fields.push((ANOMALY_CODE_FIELD, error.kind.name()));
         }
         if let (Some((pool, _)), Some(generation)) = (error.moved_to(), &generation) {
-            fields.push((ANOMALY_CODE_FIELD, &error.code));
+            fields.push((ANOMALY_CODE_FIELD, error.kind.name()));
             fields.push((MOVED_POOL_FIELD, pool));
             fields.push((MOVED_ROUTE_GENERATION_FIELD, generation));
         }
@@ -274,7 +274,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn placement_error_codes_are_independent_of_the_detail_format() {
+    async fn placement_error_fields_carry_the_kinds_name_independent_of_the_detail_format() {
         let field = |error: &Anomaly, fallback| {
             let error = error.clone();
             async move {
@@ -284,13 +284,13 @@ mod tests {
                 bytes[5..].split(|byte| *byte == 0).find_map(|field| field.strip_prefix(&[ANOMALY_CODE_FIELD]).map(<[u8]>::to_vec))
             }
         };
-        for (code, kind) in [
-            (rtdb_value::error::NOT_HELD, Kind::Route(RouteRefusal::NotHere { redirect: None })),
-            ("rtdb.storage/closed", Kind::Unavailable(UnavailableKind::Stopping)),
+        for (code, kind, wire) in [
+            (rtdb_value::error::NOT_HELD, Kind::Route(RouteRefusal::NotHere { redirect: None }), rtdb_value::error::NOT_HELD),
+            ("rtdb.storage/closed", Kind::Unavailable(UnavailableKind::Stopping), "rtdb.error/unavailable-stopping"),
         ] {
             let error = Anomaly::from_code(rtdb_value::error::Code::new(code, kind.clone()), "writer stopped");
             for fallback in [PgType::Json, PgType::JsonLd, PgType::Transit] {
-                assert_eq!(field(&error, fallback).await.as_deref(), Some(code.as_bytes()), "{kind:?}");
+                assert_eq!(field(&error, fallback).await.as_deref(), Some(wire.as_bytes()), "{kind:?}");
             }
             let same_text = Anomaly::from_code(rtdb_value::error::Code::new(code, Kind::Unavailable(UnavailableKind::Unavailable)), "");
             assert_eq!(field(&same_text, PgType::Json).await, None, "the code text selects nothing");

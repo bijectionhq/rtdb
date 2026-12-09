@@ -1104,7 +1104,7 @@ mod tests {
         let storage = rtdb_value::error::Anomaly::from_code(rtdb_value::error::Code::new("rtdb.storage/memory-limit", rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)), "full");
         assert_eq!(if_memory_available::<()>(Err(storage)).unwrap(), None);
         let code_only = rtdb_value::error::Anomaly::from_code(rtdb_value::error::Code::new("rtdb/memory-budget-exceeded", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "a code alone is not a refusal");
-        assert_eq!(if_memory_available::<()>(Err(code_only)).unwrap_err().code, "rtdb/memory-budget-exceeded");
+        assert_eq!(if_memory_available::<()>(Err(code_only)).unwrap_err().code.name, "rtdb/memory-budget-exceeded");
         assert!(MemoryBudget::new(1).try_reserve(2).is_none());
     }
 
@@ -1927,7 +1927,7 @@ mod tests {
 
         let error = writer.write_event_page(&input, &memory).unwrap_err();
 
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
         assert_eq!(writer.bytes_written(), position);
         assert_eq!(memory.used_bytes(), before);
     }
@@ -2159,7 +2159,7 @@ mod tests {
         let output = row_bytes(&input[0]).unwrap() * 2;
         let memory = MemoryBudget::new(output - 1);
         let error = resolve_same_time(&input, &memory).err().unwrap();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
         assert_eq!(memory.used_bytes(), 0);
 
         let memory = MemoryBudget::new(output);

@@ -1970,7 +1970,7 @@ mod tests {
         let wrong_digest = sha256(&wrong);
         let wrong_key = ObjectKey::new(format!("catalog/{}/census-{}", hex(&super::database_id(db).0), hex(&keys.name(&wrong_digest))))?;
         put_unit(&raw_store, &wrong_key, Bytes::from(wrong)).await;
-        assert_eq!(catalog.read_census_snapshot(db, wrong_digest).await.unwrap_err().code, "rtdb.catalog/corrupt-page");
+        assert_eq!(catalog.read_census_snapshot(db, wrong_digest).await.unwrap_err().code.name, "rtdb.catalog/corrupt-page");
         Ok(())
     }
 
@@ -2196,7 +2196,7 @@ mod tests {
         let oid = next.table_catalog().entry(&table()).unwrap().oid;
         let Some(SketchImage::Unsealed { name, bytes: Some(_) }) = next.sketches.get(&oid) else { panic!("the change names a sketch page to store") };
         assert!(name.seq < next.root.stats_page.page.unwrap().name.seq, "the sketch page is named ahead of the stats page");
-        assert_eq!(next.write_delta(&catalog, Lsn(0)).unwrap_err().code, "rtdb.catalog/sketch-unsealed",
+        assert_eq!(next.write_delta(&catalog, Lsn(0)).unwrap_err().code.name, "rtdb.catalog/sketch-unsealed",
             "a root has no digest for a sketch page until it is stored");
     }
 
@@ -2265,7 +2265,7 @@ mod tests {
         let replica = punctured(&base);
         let pending = replica.with_table_catalog(Arc::new(sketched_into(replica.table_catalog(), sketched(1, &[2]))));
         assert!(pending.sketches_pending());
-        assert_eq!(pending.with_sealed_sketches(store.as_ref()).await.unwrap_err().code, "rtdb.catalog/sketch-unreadable");
+        assert_eq!(pending.with_sealed_sketches(store.as_ref()).await.unwrap_err().code.name, "rtdb.catalog/sketch-unreadable");
         assert!(pending.top_digest().is_err(), "the root's digest is refused, never a digest of nothing");
         let cleared = pending.without_pending_sketches();
         assert_eq!(cleared.with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap(), cleared.top_digest().unwrap());

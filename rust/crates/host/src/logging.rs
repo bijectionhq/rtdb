@@ -237,8 +237,8 @@ mod tests {
 
     #[test]
     fn invalid_levels_and_formats_are_refused() {
-        assert_eq!(config(&[("RTDB_LOGGING_LEVEL", "verbose")]).unwrap_err().code, "rtdb.logging/level");
-        assert_eq!(config(&[("RTDB_LOG_FORMAT", "yaml")]).unwrap_err().code, "rtdb.logging/format");
+        assert_eq!(config(&[("RTDB_LOGGING_LEVEL", "verbose")]).unwrap_err().code.name, "rtdb.logging/level");
+        assert_eq!(config(&[("RTDB_LOG_FORMAT", "yaml")]).unwrap_err().code.name, "rtdb.logging/format");
     }
 
     #[test]
@@ -247,7 +247,7 @@ mod tests {
         assert_eq!(config(&[("RTDB_LOG_JSON_TEMPLATE", "")]).unwrap().json_template().uri(), DEFAULT_TEMPLATE_URI);
         assert_eq!(config(&[("RTDB_LOG_JSON_TEMPLATE", "rtdb:GcpLayout.json")]).unwrap().json_template().uri(), "rtdb:GcpLayout.json");
         let refused = config(&[("RTDB_LOG_JSON_TEMPLATE", "file:///nonexistent/rtdb/layout.json")]).unwrap_err();
-        assert_eq!(refused.code, "rtdb.logging/json-template");
+        assert_eq!(refused.code.name, "rtdb.logging/json-template");
 
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("layout.json");

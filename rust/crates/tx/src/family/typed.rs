@@ -887,7 +887,7 @@ mod tests {
             place: Some(b"p".to_vec()), id: Some(b"a".to_vec()),
         })) }];
         for refused in [empty_window, twice, unknown_schema] {
-            assert_eq!(submit_of(Some(refused)).unwrap_err().code, super::super::INVALID);
+            assert_eq!(submit_of(Some(refused)).unwrap_err().code.name, super::super::INVALID);
         }
     }
 }

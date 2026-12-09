@@ -169,6 +169,9 @@ guarantee DefiniteOutcome {
     -- A node that cannot read a persisted schema yet refuses BehindSchema, a leaf of Unsupported: its placement redirects the database to a node that reads the schema, and a root install passes the refusal through rather than quarantining the database.
     -- Every anomaly is raised from a code its owner declared bound to one kind; no anomaly is built from a free category or narrowed to another kind after it is raised, and one code text names one kind.
     -- An anomaly's code and message are diagnostic, and its context only fills the typed answer's payload: neither chooses a decision.
+    -- Only an anomaly's kind crosses a process or is persisted: rtdb.error.v1 carries no code (field 2 is reserved), and an anomaly decoded from it, from the cell peer protocol, from a stored receipt or recorded refusal, or from any serde carriage holds its kind's own code, rtdb.error/<family>-<leaf> (a route's or an overload dimension's own code for those kinds).
+    -- Any code text RTDB writes to a carriage or to pgwire's anomaly code field is that kind's own name; an older record's code text is never read back.
+    -- A decision that may read a refusal from another process reads its leaf: a shard reads home's ShardStale, ShardLate and ShardAnchorElsewhere, and a register disposal reads a control replica's NotOwner, so each decides the same in process and across a network.
     for s in SystemState:
         s.every_outcome_states_apply_status
 }

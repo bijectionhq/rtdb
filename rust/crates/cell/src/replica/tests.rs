@@ -66,7 +66,7 @@ async fn promote_ends_the_replica_and_returns_the_follower_by_value() {
     assert_eq!(follower.position(), sibling.applied().position);
 
     let err = sibling.progress().await.unwrap_err();
-    assert_eq!(err.code, "rtdb/replica-closed");
+    assert_eq!(err.code.name, "rtdb/replica-closed");
 }
 
 #[tokio::test]
@@ -111,7 +111,7 @@ async fn a_follower_refuses_a_read_whose_min_cut_lies_above_its_admitted_cut() {
 
     let unwritten = applied.cut().basis.position() + 1;
     let refused = replica.admitted(unwritten, monotonic().now()).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_fold_persisted::errors::BASIS_AHEAD.name);
+    assert_eq!(refused.code, rtdb_fold_persisted::errors::BASIS_AHEAD);
     assert_eq!(refused.retry(), rtdb_value::error::Retry::Later, "a follower behind the min cut is retried, never answered below it");
     assert_eq!(refused.context.get("min-cut").and_then(|cut| cut.as_u64()), Some(unwritten));
 }

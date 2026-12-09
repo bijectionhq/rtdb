@@ -276,7 +276,7 @@ impl Home {
                     self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
                     return landed;
                 }
-                Err(error) if error.code == crate::errors::MARK_IN_FLIGHT.name => {
+                Err(error) if error.code == crate::errors::MARK_IN_FLIGHT => {
                     if committed.changed().await.is_err() {
                         return Err(stopped("Home stopped while a Mark waited"));
                     }

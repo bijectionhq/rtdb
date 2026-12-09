@@ -94,16 +94,16 @@ async fn a_split_gives_places_to_a_new_shard_which_adopts_the_giver_s_tail_once(
     let written = ok(one.transact(&[delete(b"a", ONE)]).await);
 
     let refused = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x30, 0x60)]).await.unwrap_err();
-    assert_eq!(refused.code, crate::multi::shard::errors::TOPOLOGY_INVALID.name, "a split gives only places its giver owns");
+    assert_eq!(refused.code, crate::multi::shard::errors::TOPOLOGY_INVALID, "a split gives only places its giver owns");
     let refused = split(&database.home, &mut one, ShardId::HOME, vec![prefixes(0x40, 0x60)]).await.unwrap_err();
-    assert_eq!(refused.code, crate::multi::shard::errors::TOPOLOGY_INVALID.name, "a split gives places to a new shard");
+    assert_eq!(refused.code, crate::multi::shard::errors::TOPOLOGY_INVALID, "a split gives places to a new shard");
 
     let handoff = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x60)]).await.unwrap();
     assert!(handoff.place.0 > written);
     assert_eq!(database.home.route(ONE).shard, ShardId(2));
     let moved = one.transact(&[delete(b"b", ONE)]).await;
     let error = moved[0].as_ref().unwrap_err();
-    assert_eq!(error.code, crate::multi::shard::errors::SHARD_MOVED.name, "the giver answers Moved for the moved places above the Place");
+    assert_eq!(error.code, crate::multi::shard::errors::SHARD_MOVED, "the giver answers Moved for the moved places above the Place");
     assert_eq!(error.context.get("shard"), Some(&2u32.into()));
     let kept = ok(one.transact(&[delete(b"c", Place::At([0x70, 0, 0, 0]))]).await);
     assert!(kept > handoff.place.0, "the giver goes on serving the places it kept");
@@ -149,7 +149,7 @@ async fn a_receiver_does_not_adopt_before_the_giver_is_complete_through_the_plac
     let later = Handoff { place: Version(granted.grants[0].version.0 + 1), ..handoff.clone() };
     let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap();
     let refused = adopt_own(&database.home, database.log.as_ref(), giver.log().as_ref(), &later, &mut two, Version(0), ROOMY).await.unwrap_err();
-    assert_eq!(refused.code, crate::multi::shard::errors::GIVER_INCOMPLETE.name);
+    assert_eq!(refused.code, crate::multi::shard::errors::GIVER_INCOMPLETE);
     assert!(!two.adopted(later.place));
 
     let release = FrameBatch { terms: Default::default(),
@@ -170,7 +170,7 @@ async fn a_merge_gives_a_shard_s_places_back_and_home_adopts_its_tail_before_it_
 
     let stray = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap();
     let Err(refused) = retire(stray, &mut one) else { panic!("a shard writer retired the root of roots") };
-    assert_eq!(refused.code, crate::multi::shard::errors::TOPOLOGY_INVALID.name, "only home's writer keeps the root of roots");
+    assert_eq!(refused.code, crate::multi::shard::errors::TOPOLOGY_INVALID, "only home's writer keeps the root of roots");
 
     let merged = merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home, None, u64::MAX).await.unwrap();
     assert_eq!((merged.handoff.giver, merged.handoff.receiver), (ShardId(1), ShardId::HOME));
@@ -197,7 +197,7 @@ async fn a_merge_into_a_home_past_the_giver_s_tail_is_refused_and_a_tail_past_u_
     ok(one.transact(&[delete(b"a", ONE)]).await);
     ok(home.transact(&[delete(b"b", Place::Home)]).await);
     let refused = merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home, None, u64::MAX).await.err().unwrap();
-    assert_eq!(refused.code, crate::multi::shard::errors::SHARD_TAIL_BELOW_HEAD.name, "home's live index grows only at its head");
+    assert_eq!(refused.code, crate::multi::shard::errors::SHARD_TAIL_BELOW_HEAD, "home's live index grows only at its head");
     assert!(database.databases.live(shard_database(ShardId(1))), "a refused merge disposes of nothing");
 
     let database = Database::new();
@@ -207,7 +207,7 @@ async fn a_merge_into_a_home_past_the_giver_s_tail_is_refused_and_a_tail_past_u_
     let port = own_port(&database, ShardId(1)).await;
     ok(one.transact(&[delete(b"a", ONE)]).await);
     let refused = merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home, None, 1).await.err().unwrap();
-    assert_eq!(refused.code, crate::multi::shard::errors::SHARD_TAIL_OVER_U.name, "the giver flushes first where its tail is past U");
+    assert_eq!(refused.code, crate::multi::shard::errors::SHARD_TAIL_OVER_U, "the giver flushes first where its tail is past U");
     assert!(!home.adopted(refused_place(&database)), "nothing was adopted");
 }
 
@@ -241,7 +241,7 @@ async fn a_database_of_two_shards_merges_into_home_to_park_and_wakes_at_one_shar
     };
     let catalog = home.head().catalog().with_shard_roots(vec![listed.clone()]).unwrap();
     home.rebase_catalog(catalog).unwrap();
-    assert_eq!(parks_as_one(&database.home, &home).unwrap_err().code, crate::multi::shard::errors::TOPOLOGY_INVALID.name, "a shard that still owns a place parks nothing");
+    assert_eq!(parks_as_one(&database.home, &home).unwrap_err().code, crate::multi::shard::errors::TOPOLOGY_INVALID, "a shard that still owns a place parks nothing");
 
     let merged = merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home, Some(listed), u64::MAX).await.unwrap();
     assert!(database.home.placement().ranges_of(ShardId(1)).is_empty());
@@ -289,7 +289,7 @@ async fn a_failover_fences_the_dead_writer_and_ranks_its_successor_s_node_on_the
     let mut successor = database.writer_on(ShardId(1), over.epoch, Arc::new(successor_port) as Arc<dyn ShardPort>).await;
     ok(successor.transact(&[delete(b"b", ONE)]).await);
     let home_over = fail_over_own(&database.home, databases, shard_database(ShardId::HOME), ShardId::HOME, &nodes, &node).await.err().unwrap();
-    assert_eq!(home_over.code, crate::multi::shard::errors::TOPOLOGY_INVALID.name, "home's own failover is the database's, not a shard's");
+    assert_eq!(home_over.code, crate::multi::shard::errors::TOPOLOGY_INVALID, "home's own failover is the database's, not a shard's");
 }
 
 #[tokio::test]
@@ -305,7 +305,7 @@ async fn a_fork_of_two_shards_is_born_at_one_shard_listing_each_shard_s_root() {
     assert!(shards_to_flush(&placement, &[listed_root(one.head(), ShardId(1), c)], c).is_empty());
 
     let refused = roots_for_fork(&placement, &RootAt, &mut [], &[behind.clone()], c).await.unwrap_err();
-    assert_eq!(refused.code, crate::multi::shard::errors::FORK_UNFLUSHED.name);
+    assert_eq!(refused.code, crate::multi::shard::errors::FORK_UNFLUSHED);
     let roots = roots_for_fork(&placement, &RootAt, std::slice::from_mut(&mut one), &[behind], c).await.unwrap();
     assert_eq!(roots.len(), 1);
     assert!(roots[0].frontier >= c, "every shard reaches the fork's version");
@@ -346,14 +346,14 @@ async fn a_restore_of_shards_is_a_global_record_each_applies_before_a_later_vers
     // A shard holding unflushed rows is flushed first; when it cannot be, the record is released and nothing waits on it.
     let flush = NoFlush::default();
     let refused = restore(&database.home, &flush, std::slice::from_mut(&mut two), restored(&database, 500, &[ShardId::HOME, ShardId(1), ShardId(2)]).await).await.unwrap_err();
-    assert_eq!(refused.code, NO_FLUSH.name);
+    assert_eq!(refused.code, NO_FLUSH);
     let granted = tokio::time::timeout(std::time::Duration::from_secs(5), own_port(&database, ShardId(1)).await.grant(ask(ShardId(1), 1, HOME_EPOCH)))
         .await.expect("a released Restored gates no grant").unwrap();
     let release = FrameBatch { terms: Default::default(),
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, frames: Vec::new(), released: vec![granted.grants[0].version],
     };
     own_port(&database, ShardId(1)).await.submit(release).await.unwrap();
-    assert_eq!(restore(&database.home, &flush, &mut [], rtdb_history::Entry::default()).await.unwrap_err().code, crate::multi::shard::errors::TOPOLOGY_INVALID.name);
+    assert_eq!(restore(&database.home, &flush, &mut [], rtdb_history::Entry::default()).await.unwrap_err().code, crate::multi::shard::errors::TOPOLOGY_INVALID);
 
     // Restored to a time after every batch: no shard has a row to undo, and each takes the record at its version.
     let bound = restore(&database.home, &flush, std::slice::from_mut(&mut one), restored(&database, 1_000_000_000, &[ShardId::HOME, ShardId(1), ShardId(2)]).await).await.unwrap();

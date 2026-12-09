@@ -53,7 +53,7 @@ impl JobDispatcher {
             match self.request_from(address, &request).await {
                 Ok(reply) => return Ok(Some(reply)),
                 Err(error) if error.category() == AnomalyCategory::Unavailable => {
-                    tracing::warn!(%node, %address, code = %error.code, "A worker did not take a job; trying the next");
+                    tracing::warn!(%node, %address, code = %error.code.name, "A worker did not take a job; trying the next");
                 }
                 Err(error) => return Err(error),
             }
@@ -76,7 +76,7 @@ impl JobDispatcher {
     pub async fn pass(&self, db_id: Uuid, db_writer: &dyn JobWriter, cancellation: &CancellationToken) -> Result<Vec<Decision>> {
         let Some(root) = db_writer.job_root().await else { return Ok(Vec::new()) };
         if let Err(error) = self.jobs.retire_artefacts(db_id, root, db_writer, cancellation).await {
-            tracing::warn!(code = %error.code, "Retiring derived files failed; the next pass retries");
+            tracing::warn!(code = %error.code.name, "Retiring derived files failed; the next pass retries");
         }
         let mut requests = self.jobs.compaction_requests(db_id, root).await?;
         requests.extend(self.jobs.artefact_requests(db_id, root, cancellation).await?);
@@ -90,7 +90,7 @@ impl JobDispatcher {
                     decided => decisions.push(decided?),
                 },
                 Ok(Some(JobReply::NotOffered) | None) => {}
-                Err(error) => tracing::warn!(code = %error.code, "A job failed; the next pass plans it again"),
+                Err(error) => tracing::warn!(code = %error.code.name, "A job failed; the next pass plans it again"),
             }
         }
         Ok(decisions)
@@ -103,7 +103,7 @@ impl JobDispatcher {
         let cancellation = &cancellation;
         paced(pacing, demand, cancellation, || async move {
             if let Err(error) = self.pass(db_id, db_writer, cancellation).await {
-                tracing::warn!(code = %error.code, "A job pass failed");
+                tracing::warn!(code = %error.code.name, "A job pass failed");
             }
         }).await;
     }

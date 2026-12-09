@@ -24,7 +24,7 @@ fn strings_read_octal_escapes_and_keep_the_next_character() {
         assert_eq!(read(source).unwrap().kind, EdnKind::String(expected.into()));
     }
     for source in [r"\o400", r"\o1234", r"\o8", r"\uD800", r#""\400""#, r#""\1a""#] {
-        assert_eq!(read(source).unwrap_err().code, "xtql/edn-reader", "{source}");
+        assert_eq!(read(source).unwrap_err().code.name, "xtql/edn-reader", "{source}");
     }
 }
 
@@ -40,6 +40,6 @@ fn carriage_return_ends_a_comment_and_dispatch_metadata_is_inert() {
 #[test]
 fn code_reader_forms_are_rejected_before_the_consumer_sees_them() {
     for source in [r#"#"a""#, "#?(:clj 1)", "[#?@(:clj [1])]", "#=(str 1)", "::alias/key", "#<Object>"] {
-        assert_eq!(read(source).unwrap_err().code, "xtql/edn-reader", "{source}");
+        assert_eq!(read(source).unwrap_err().code.name, "xtql/edn-reader", "{source}");
     }
 }

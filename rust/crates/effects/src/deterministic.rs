@@ -337,7 +337,7 @@ impl Consultation {
         let outcome = match &decision {
             CallDecision::Proceed => TraceOutcome::Proceed,
             CallDecision::Delay(d) => TraceOutcome::Delay(*d),
-            CallDecision::Refuse(a) => TraceOutcome::Refuse(a.code.clone()),
+            CallDecision::Refuse(a) => TraceOutcome::Refuse(a.code.name.to_owned()),
             CallDecision::LoseAck => TraceOutcome::LoseAck,
         };
         state.trace.push(TraceEntry {

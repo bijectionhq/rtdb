@@ -405,7 +405,7 @@ mod tests {
         raw.plant(&key, Bytes::from(bytes)).await;
 
         let err = EraseProgressRecords::new(units.as_ref(), "test").read_all(issuer, 4).await.unwrap_err();
-        assert!(matches!(err.code.as_str(), "rtdb.storage/corrupt-unit" | "rtdb.storage/malformed-unit"), "{err:?}");
+        assert!(matches!(err.code.name, "rtdb.storage/corrupt-unit" | "rtdb.storage/malformed-unit"), "{err:?}");
     }
 
     #[tokio::test]
@@ -424,7 +424,7 @@ mod tests {
         raw.plant(&dst, ciphertext).await;
 
         let err = EraseProgressRecords::new(units.as_ref(), "test").read_all(issuer, 5).await.unwrap_err();
-        assert!(matches!(err.code.as_str(), "rtdb.storage/corrupt-unit" | "rtdb.storage/malformed-unit"), "{err:?}");
+        assert!(matches!(err.code.name, "rtdb.storage/corrupt-unit" | "rtdb.storage/malformed-unit"), "{err:?}");
     }
 
     #[tokio::test]
@@ -442,7 +442,7 @@ mod tests {
         erase_ledger::put_unit(sealing.as_ref(), extra, Bytes::from_static(b"x")).await.unwrap();
         keys.publish().await.unwrap();
 
-        assert_eq!(records.read_all(issuer, 6).await.unwrap_err().code, "rtdb.multi/erase-progress");
-        assert_eq!(records.read_all(issuer, 8).await.unwrap_err().code, "rtdb.multi/erase-progress");
+        assert_eq!(records.read_all(issuer, 6).await.unwrap_err().code.name, "rtdb.multi/erase-progress");
+        assert_eq!(records.read_all(issuer, 8).await.unwrap_err().code.name, "rtdb.multi/erase-progress");
     }
 }

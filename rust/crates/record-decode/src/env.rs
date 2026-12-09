@@ -63,7 +63,7 @@ mod tests {
         let mut bad = DecodeEnvironment::default();
         bad.timezone = "Mars/Olympus_Mons".into();
         assert_eq!(
-            DecodeContext::from_environment(&bad).unwrap_err().code,
+            DecodeContext::from_environment(&bad).unwrap_err().code.name,
             "rtdb/source-misconfigured"
         );
     }

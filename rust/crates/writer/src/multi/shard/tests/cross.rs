@@ -144,7 +144,7 @@ async fn a_refuse_is_copied_by_every_participant() {
 async fn a_refuse_carrying_writes_is_refused_stale() {
     let (database, grant) = opened().await;
     let with_writes = xact_of(grant, TRANSACTION, XactOutcome::Refuse, vec![1], Vec::new());
-    assert_eq!(submit_xact(&database, grant, with_writes).await.unwrap_err().code, crate::errors::SHARD_STALE.name);
+    assert_eq!(submit_xact(&database, grant, with_writes).await.unwrap_err().code, crate::errors::SHARD_STALE);
 }
 
 #[tokio::test]
@@ -152,17 +152,17 @@ async fn an_xact_from_another_shard_or_epoch_or_transaction_is_refused_stale_and
     let (database, grant) = opened().await;
     database.home.xact_ready(grant.version).await.unwrap();
     let foreign = submit_xact(&database, grant, xact_of(grant, [9; 32], XactOutcome::Refuse, Vec::new(), Vec::new())).await.unwrap_err();
-    assert_eq!(foreign.code, crate::errors::SHARD_STALE.name, "an Xact names its transaction");
+    assert_eq!(foreign.code, crate::errors::SHARD_STALE, "an Xact names its transaction");
     let copy = database.port(PARTICIPANT).await.submit(FrameBatch {
         terms: Default::default(), shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),
         frames: vec![ShardFrame::record(grant.terminal.unwrap(), Record::Shard(ShardRecord::Copy { v: grant.version.0, kind: CopyKind::Void }))],
     }).await.unwrap_err();
-    assert_eq!(copy.code, crate::errors::SHARD_STALE.name, "no writer appends a participant's copy");
+    assert_eq!(copy.code, crate::errors::SHARD_STALE, "no writer appends a participant's copy");
     let partial = Record::Shard(ShardRecord::Xact {
         v: grant.version.0, transaction: TRANSACTION, coordinator: PARTICIPANT, outcome: XactOutcome::Commit,
         writes: vec![Share { shard: PARTICIPANT, payload: Vec::new() }],
     });
-    assert_eq!(submit_xact(&database, grant, partial).await.unwrap_err().code, crate::errors::SHARD_STALE.name, "an Xact names every participant");
+    assert_eq!(submit_xact(&database, grant, partial).await.unwrap_err().code, crate::errors::SHARD_STALE, "an Xact names every participant");
 }
 
 /// X7: the coordinator's installed end decides. A fence of its epoch with no `Xact` in the log voids the transaction
@@ -181,7 +181,7 @@ async fn a_fenced_coordinator_s_undecided_transaction_is_voided_on_every_partici
         .map(|(stream, ..)| stream).collect();
     assert_eq!(voids.len(), 2, "the coordinator voids its own v too");
     let late = commit(&database, grant).await.unwrap_err();
-    assert_eq!(late.code, crate::errors::SHARD_STALE.name, "no Xact of the fenced epoch lands after its fence");
+    assert_eq!(late.code, crate::errors::SHARD_STALE, "no Xact of the fenced epoch lands after its fence");
 }
 
 /// A reseated home reads its open transactions from the Marks of its log (SHARD-v2 §3), and decides each by its coordinator's

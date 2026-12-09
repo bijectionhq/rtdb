@@ -384,9 +384,9 @@ mod tests {
             .advance(rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([7; 16], 1), system_time: Timestamp(1_000) }).unwrap();
         state.install_head(Arc::new(catalog), Arc::new(meta), Arc::clone(state.value().trie_catalog()));
         let read = state.read(state.snapshot()).unwrap();
-        assert_eq!(read.clone().with_system_time_cap(Some(Timestamp(499))).unwrap_err().code, rtdb_value::error::HISTORY_WINDOW,
+        assert_eq!(read.clone().with_system_time_cap(Some(Timestamp(499))).unwrap_err().code.name, rtdb_value::error::HISTORY_WINDOW,
             "SQL `SNAPSHOT_TIME` below the floor is refused on the classic path too");
-        assert_eq!(read.clone().with_system_time_cap(Some(Timestamp(1_001))).unwrap_err().code, "rtdb.index/future-read-basis");
+        assert_eq!(read.clone().with_system_time_cap(Some(Timestamp(1_001))).unwrap_err().code.name, "rtdb.index/future-read-basis");
         read.with_system_time_cap(Some(Timestamp(500))).unwrap();
     }
 
@@ -499,7 +499,7 @@ mod tests {
         state.apply(&staged).unwrap();
         let applied = state.value();
         let refused = state.apply(&staged).unwrap_err();
-        assert_eq!(refused.code, "rtdb.index/invalid-live-index", "{refused:?}");
+        assert_eq!(refused.code.name, "rtdb.index/invalid-live-index", "{refused:?}");
         assert!(Arc::ptr_eq(&state.value(), &applied), "a refused write installs nothing");
     }
 }

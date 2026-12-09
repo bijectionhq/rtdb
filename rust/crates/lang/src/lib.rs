@@ -124,7 +124,7 @@ mod tests {
             .build()
             .err()
             .expect("duplicate name must fail assembly");
-        assert_eq!(err.code, "rtdb.lang/catalog-name-clash");
+        assert_eq!(err.code.name, "rtdb.lang/catalog-name-clash");
     }
 
     #[test]

@@ -252,7 +252,7 @@ async fn partitioned_window_order_reuse_keeps_limit_error_reach() {
     assert!(query_at(&format!("{query} LIMIT 0"), Arc::clone(&context)).await.unwrap().1.is_empty());
     assert!(tracer.0.lock().unwrap().is_empty());
     let result = query_at(&format!("{query} LIMIT 1"), Arc::clone(&context)).await;
-    assert_eq!(result.unwrap_err().code, "rtdb.query/window-offset");
+    assert_eq!(result.unwrap_err().code.name, "rtdb.query/window-offset");
     assert_eq!(*tracer.0.lock().unwrap(), [1]);
     assert_eq!(context.spill_bytes(), 0);
     assert_eq!(context.memory.used_bytes(), 0);

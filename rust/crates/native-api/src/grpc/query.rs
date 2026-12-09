@@ -609,7 +609,7 @@ mod tests {
         let Err(error) = decode_query_arguments(Buffer::from_vec(ipc), &memory) else {
             panic!("native query requires a single argument row");
         };
-        assert_eq!(error.code, "rtdb/invalid-request");
+        assert_eq!(error.code.name, "rtdb/invalid-request");
         assert_eq!(memory.used_bytes(), 0);
     }
 

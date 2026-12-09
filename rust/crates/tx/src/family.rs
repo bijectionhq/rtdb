@@ -385,13 +385,13 @@ mod tests {
     #[test]
     fn a_value_out_of_its_type_s_range_or_without_its_kind_is_refused() {
         use proto::value::Kind;
-        assert_eq!(value(Some(proto::Value { kind: Some(Kind::I8(300)) })).unwrap_err().code, INVALID);
-        assert_eq!(value(Some(proto::Value { kind: None })).unwrap_err().code, INVALID);
-        assert_eq!(value(Some(proto::Value { kind: Some(Kind::Uuid(vec![1; 15])) })).unwrap_err().code, INVALID);
+        assert_eq!(value(Some(proto::Value { kind: Some(Kind::I8(300)) })).unwrap_err().code.name, INVALID);
+        assert_eq!(value(Some(proto::Value { kind: None })).unwrap_err().code.name, INVALID);
+        assert_eq!(value(Some(proto::Value { kind: Some(Kind::Uuid(vec![1; 15])) })).unwrap_err().code.name, INVALID);
         let twice = proto::Fields { fields: vec![
             proto::Field { name: Some("a".into()), value: Some(value_of(&Value::Null)) },
             proto::Field { name: Some("a".into()), value: Some(value_of(&Value::Null)) },
         ] };
-        assert_eq!(fields_of(Some(twice)).unwrap_err().code, INVALID);
+        assert_eq!(fields_of(Some(twice)).unwrap_err().code.name, INVALID);
     }
 }

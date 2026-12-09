@@ -222,13 +222,13 @@ mod tests {
         let retired = grant.require_scope(6, 4).unwrap_err();
         assert!(retired.is_gone());
         assert_eq!(retired.category(), AnomalyCategory::NotFound);
-        assert_eq!(grant.require_scope(6, 5).unwrap_err().code, WRITER_EPOCH_STALE);
+        assert_eq!(grant.require_scope(6, 5).unwrap_err().code.name, WRITER_EPOCH_STALE);
 
         let narrowed = grant.narrow(Narrowing::ToErasureOnly);
         assert!(!narrowed.allows_commit(false));
         assert!(narrowed.allows_commit(true));
         assert_eq!(narrowed.retired_through(), 4);
-        assert_eq!(narrowed.require_scope(6, 6).unwrap_err().code, SUSPENDED);
+        assert_eq!(narrowed.require_scope(6, 6).unwrap_err().code.name, SUSPENDED);
     }
 
     #[test]

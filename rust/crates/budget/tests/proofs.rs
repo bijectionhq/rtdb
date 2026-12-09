@@ -55,13 +55,13 @@ fn log_positions_reject_unrepresentable_epochs() {
             assert_eq!(
                 SourcePosition::from_epoch_offset(epoch, offset)
                     .unwrap_err()
-                    .code,
+                    .code.name,
                 "rtdb.budget/invalid-log-epoch"
             );
             assert_eq!(
                 ReplicaPosition::from_epoch_offset(epoch, offset)
                     .unwrap_err()
-                    .code,
+                    .code.name,
                 "rtdb.budget/invalid-log-epoch"
             );
         }
@@ -88,13 +88,13 @@ fn log_positions_reject_offsets_outside_the_empty_prefix_and_record_range() {
             assert_eq!(
                 SourcePosition::from_epoch_offset(epoch, offset)
                     .unwrap_err()
-                    .code,
+                    .code.name,
                 "rtdb.budget/invalid-log-offset",
             );
             assert_eq!(
                 ReplicaPosition::from_epoch_offset(epoch, offset)
                     .unwrap_err()
-                    .code,
+                    .code.name,
                 "rtdb.budget/invalid-log-offset",
             );
         }

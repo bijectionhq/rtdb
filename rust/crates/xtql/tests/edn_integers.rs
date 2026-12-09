@@ -60,11 +60,11 @@ fn non_integral_ratio_tokens_reduce_exactly_and_keep_the_source_span() {
 fn ratio_reader_rejects_zero_denominators_and_non_edn_spellings() {
     for source in ["1/0", "0/0", "-10/000"] {
         let error = read(source).unwrap_err();
-        assert_eq!(error.code, "xtql/edn-reader");
+        assert_eq!(error.code.name, "xtql/edn-reader");
         assert_eq!(error.message.as_deref(), Some("Ratio denominator is zero"));
     }
     for source in ["2/-1", "2/+3", "2/", "2/3/4", "2/0x3", "0x2/3", "2/3M", "2/3N", "2/٣"] {
-        assert_eq!(read(source).unwrap_err().code, "xtql/edn-reader", "{source}");
+        assert_eq!(read(source).unwrap_err().code.name, "xtql/edn-reader", "{source}");
     }
     assert_eq!(read("2/-1").unwrap_err().message.as_deref(), Some("Invalid ratio literal"));
 }

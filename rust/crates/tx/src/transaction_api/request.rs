@@ -171,7 +171,7 @@ mod tests {
         branch.declare(events.clone(), Declaration::Erasable).unwrap();
         branch.write(put(&events));
         branch.declare(other.clone(), Declaration::Erasable).unwrap();
-        assert_eq!(branch.declare(events.clone(), Declaration::Drop).unwrap_err().code, DEFINITION_AFTER_ROWS);
+        assert_eq!(branch.declare(events.clone(), Declaration::Drop).unwrap_err().code.name, DEFINITION_AFTER_ROWS);
         let (declarations, rows) = branch.into_parts();
         assert_eq!(declarations.iter().map(|declare| declare.table.clone()).collect::<Vec<_>>(), [events.clone(), other]);
         assert!(matches!(&rows[..], [RowWrite::Put { table, .. }] if *table == events));

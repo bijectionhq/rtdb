@@ -74,7 +74,7 @@ fn json_path_admission_is_shared_by_normal_and_ignored_setting_expressions() {
         ("1 #>> ARRAY['x',1+1]","rtdb.sql/non-literal-field-access"),("1 #> ARRAY[ARRAY[0]]","rtdb.sql/non-literal-field-access"),
     ] {
         for source in [format!("SELECT {expression}"),format!("SETTING SNAPSHOT_TIME={expression} SELECT 1")] {
-            assert_eq!(prepare(&source,&context.catalog,&options).unwrap_err().code,code,"{source}");
+            assert_eq!(prepare(&source,&context.catalog,&options).unwrap_err().code.name,code,"{source}");
         }
     }
 }
@@ -87,14 +87,14 @@ async fn setting_json_access_validates_literals_without_evaluating_the_object() 
         assert!(matches!(prepared.settings.snapshot_time, Some(rtdb_plan::SettingValue::Unevaluated { .. })), "{source}");
     }
     let invalid_literal = prepare("SETTING SNAPSHOT_TIME=DATE '2020-02-30'->'x' SELECT 1", &context.catalog, &PrepareOptions::default()).unwrap_err();
-    assert_ne!(invalid_literal.code, "rtdb.session/invalid-setting-value");
+    assert_ne!(invalid_literal.code.name, "rtdb.session/invalid-setting-value");
 }
 
 #[tokio::test]
 async fn json_index_and_field_constant_null_outcomes_retain_continuation_demand() {
     assert_eq!(query("SELECT (1/0)->0, (1/0)->'x', ARRAY[1/0]->(-1)",vec![]).await.unwrap(),[vec![V::Null,V::Null,V::Null]]);
-    assert_eq!(query("SELECT (CASE WHEN 1/0=1 THEN 1 ELSE 2 END)->0",vec![]).await.unwrap_err().code,"rtdb.lang/division-by-zero");
-    assert_eq!(query("SELECT (CASE WHEN TRUE THEN 1/0 ELSE NULL END)->0",vec![]).await.unwrap_err().code,"rtdb.lang/division-by-zero");
+    assert_eq!(query("SELECT (CASE WHEN 1/0=1 THEN 1 ELSE 2 END)->0",vec![]).await.unwrap_err().code.name,"rtdb.lang/division-by-zero");
+    assert_eq!(query("SELECT (CASE WHEN TRUE THEN 1/0 ELSE NULL END)->0",vec![]).await.unwrap_err().code.name,"rtdb.lang/division-by-zero");
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

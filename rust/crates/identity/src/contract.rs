@@ -95,7 +95,7 @@ mod tests {
             let key = NodeKey::generate().unwrap();
             let _ = faulty.obtain(&key).await.unwrap();
             let err = faulty.renew(&key).await.unwrap_err();
-            assert_eq!(err.code, "rtdb.identity/ca-unreachable");
+            assert_eq!(err.code.name, "rtdb.identity/ca-unreachable");
         });
         assert!(det.trace().iter().any(|e| {
             e.domain == "identity"

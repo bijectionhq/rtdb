@@ -240,18 +240,18 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(
-            (missing.code.as_str(), missing.category()),
+            (missing.code.name, missing.category()),
             ("rtdb/source-credential", AnomalyCategory::Incorrect)
         );
         let other = vault("e", &primary, &secondary)
             .dereference("orders-pg")
             .await
             .unwrap_err();
-        assert_eq!(other.code, "rtdb/source-credential");
+        assert_eq!(other.code.name, "rtdb/source-credential");
         let nested = vault("d", &primary, &secondary)
             .dereference("a/b")
             .await
             .unwrap_err();
-        assert_eq!(nested.code, "rtdb/source-credential");
+        assert_eq!(nested.code.name, "rtdb/source-credential");
     }
 }

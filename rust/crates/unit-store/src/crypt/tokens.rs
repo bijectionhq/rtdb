@@ -471,7 +471,7 @@ mod tests {
         let request = seal_token::<RetiredPeerRequest>(database, &token_issuer.material, body).unwrap();
         let reply = seal_token::<RetiredPeerReply>(database, &token_issuer.material, body).unwrap();
         for token in [custody, request, reply] {
-            assert_eq!(open_page(database, Arc::clone(&ring), &token, Timestamp(0)).await.unwrap_err().code, "rtdb/cursor-expired");
+            assert_eq!(open_page(database, Arc::clone(&ring), &token, Timestamp(0)).await.unwrap_err().code.name, "rtdb/cursor-expired");
         }
     }
 
@@ -511,10 +511,10 @@ mod tests {
         let page = PageToken { basis: Basis::new(*database.as_bytes(), 3), clock: Timestamp(13), offset: 2, request: [4; 32] };
         let token = seal_page(database, Arc::clone(&ring), &page, Timestamp(1_000)).await.unwrap();
         assert_eq!(open_page(database, Arc::clone(&ring), &token, Timestamp(999)).await.unwrap(), page);
-        assert_eq!(open_page(database, Arc::clone(&ring), &token, Timestamp(1_000)).await.unwrap_err().code, "rtdb/page-token-expired");
+        assert_eq!(open_page(database, Arc::clone(&ring), &token, Timestamp(1_000)).await.unwrap_err().code.name, "rtdb/page-token-expired");
         let mut tampered = token.clone();
         *tampered.last_mut().unwrap() ^= 1;
-        assert_eq!(open_page(database, Arc::clone(&ring), &tampered, Timestamp(0)).await.unwrap_err().code, "rtdb/cursor-expired");
+        assert_eq!(open_page(database, Arc::clone(&ring), &tampered, Timestamp(0)).await.unwrap_err().code.name, "rtdb/cursor-expired");
     }
 
     #[tokio::test]
@@ -529,7 +529,7 @@ mod tests {
         legacy.extend_from_slice(&2_u64.to_be_bytes());
         legacy.extend_from_slice(&[4; 32]);
         let token = seal_token::<QueryPage>(database, &token_issuer.material, &legacy).unwrap();
-        assert_eq!(open_page(database, Arc::clone(&ring), &token, Timestamp(0)).await.unwrap_err().code, "rtdb/cursor-expired");
+        assert_eq!(open_page(database, Arc::clone(&ring), &token, Timestamp(0)).await.unwrap_err().code.name, "rtdb/cursor-expired");
     }
 
 }

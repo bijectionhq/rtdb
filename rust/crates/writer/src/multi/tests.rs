@@ -24,7 +24,7 @@ async fn a_batch_over_the_unpublished_budget_is_refused_with_no_log_record() {
     let before = writer.db_log.head().await.unwrap();
 
     let refused = writer.apply_transaction(&put(1, 1, "too big")).await.unwrap_err();
-    assert_eq!(refused.code, "rtdb/overloaded-unpublished-bytes");
+    assert_eq!(refused.code.name, "rtdb/overloaded-unpublished-bytes");
     assert_eq!(writer.db_log.head().await.unwrap(), before);
 }
 
@@ -35,7 +35,7 @@ async fn a_parking_database_refuses_new_batches_with_no_log_record() {
     let mut writer = cell.writer(DATABASE, 1).await;
     let before = writer.db_log.head().await.unwrap();
     writer.seat.parking = true;
-    assert_eq!(writer.apply_transaction(&put(1, 1, "late")).await.unwrap_err().code, "rtdb/parking");
+    assert_eq!(writer.apply_transaction(&put(1, 1, "late")).await.unwrap_err().code.name, "rtdb/parking");
     assert_eq!(writer.db_log.head().await.unwrap(), before);
 }
 
@@ -72,7 +72,7 @@ async fn an_armed_erase_retry_replays_before_parking_refuses_admission() {
         writer.apply_transaction(&erase(3, 1)).await.unwrap(),
         Receipt { replayed: true, ..decision },
     );
-    assert_eq!(writer.apply_transaction(&erase(3, 2)).await.unwrap_err().code, "rtdb/idempotency-key");
+    assert_eq!(writer.apply_transaction(&erase(3, 2)).await.unwrap_err().code.name, "rtdb/idempotency-key");
     assert_eq!(writer.db_log.head().await.unwrap(), head);
 }
 
@@ -128,7 +128,7 @@ async fn a_resolved_intent_uses_keeper_time_and_replays_before_parking_refuses_a
         Receipt { replayed: true, ..receipt }
     );
     let conflict = writer.apply_transaction(&resolved("another intent", [8; 32])).await.unwrap_err();
-    assert_eq!(conflict.code, "rtdb/idempotency-key");
+    assert_eq!(conflict.code.name, "rtdb/idempotency-key");
     assert_eq!(writer.db_log.head().await.unwrap(), head);
 }
 
@@ -144,9 +144,9 @@ async fn placed_row_write_waits_for_the_witnessed_not_before_bound() {
     let before = writer.db_log.head().await.unwrap();
 
     let pending = writer.apply_transaction(&request).await.unwrap_err();
-    assert_eq!(pending.code, "rtdb/window-pending");
+    assert_eq!(pending.code.name, "rtdb/window-pending");
     assert_eq!(writer.db_log.head().await.unwrap(), before);
-    assert_eq!(writer.writes().tx_status(&request.key).await.unwrap_err().code, "rtdb/unknown-transaction");
+    assert_eq!(writer.writes().tx_status(&request.key).await.unwrap_err().code.name, "rtdb/unknown-transaction");
 
     cell.at(2_000);
     let applied = writer.apply_transaction(&request).await.unwrap();
@@ -169,11 +169,11 @@ async fn decide_group_respects_witnessed_not_before_without_taking_a_position() 
     request.window.not_before = Some(Timestamp(2_500));
 
     let pending = writer.transact(request.clone()).await.unwrap_err();
-    assert_eq!(pending.code, "rtdb/window-pending");
+    assert_eq!(pending.code.name, "rtdb/window-pending");
     assert_eq!(pending.category(), AnomalyCategory::Busy);
     assert_eq!(pending.retry_after(), Some(std::time::Duration::from_micros(1_500)));
     assert_eq!(writer.applied_head().await.unwrap().cut().basis.position(), head_before);
-    assert_eq!(writer.tx_status(&request.key).await.unwrap_err().code, "rtdb/unknown-transaction");
+    assert_eq!(writer.tx_status(&request.key).await.unwrap_err().code.name, "rtdb/unknown-transaction");
 
     cell.at(2_500);
     let applied = writer.transact(request.clone()).await.unwrap();
@@ -482,7 +482,7 @@ async fn a_birth_window_out_of_bounds_is_refused_and_nothing_is_created() {
     let cell = Cell::new();
     for window in [Duration::ZERO, rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW + Duration::from_micros(1)] {
         let refused = cell.logs.create_windowed(DATABASE, window).await.unwrap_err();
-        assert_eq!(refused.code, "rtdb.multi/history-window");
+        assert_eq!(refused.code.name, "rtdb.multi/history-window");
         assert!(cell.logs.head(DATABASE).await.is_err(), "no head was created");
         assert!(rtdb_fold_persisted::placed_roots::newest_cold(cell.store.as_ref(), DATABASE).await.unwrap().is_none(), "no root object was written");
     }
@@ -495,7 +495,7 @@ async fn a_fork_at_a_position_no_root_publishes_refuses_as_basis_retired() {
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.apply_transaction(&put(1, 1, "a")).await.unwrap();
     let (old, _) = parent.forks().retained_root(None).await.unwrap();
-    assert_eq!(parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), old + 1).await.unwrap_err().code, "rtdb/basis-retired");
+    assert_eq!(parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), old + 1).await.unwrap_err().code.name, "rtdb/basis-retired");
 }
 
 #[tokio::test]
@@ -583,7 +583,7 @@ async fn a_disposed_child_cannot_be_forked() {
     parent.apply_transaction(&put(1, 1, "shared")).await.unwrap();
     let (at, _) = parent.forks().retained_root(None).await.unwrap();
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(cell.end(CHILD).await).await.unwrap();
-    assert_eq!(parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap_err().code, "rtdb/fork-child-disposed");
+    assert_eq!(parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap_err().code.name, "rtdb/fork-child-disposed");
 }
 
 #[tokio::test]
@@ -989,7 +989,7 @@ async fn a_database_reads_its_fork_familys_units_and_is_refused_another_familys(
         let key = rtdb_blob::key::ObjectKey::new(name.clone()).unwrap();
         assert!(child.buffers().object_store().read_object(&key, ObjectRead::Whole).await.is_ok(), "the fork child reads its parent's {name}");
         let refused = other.buffers().object_store().read_object(&key, ObjectRead::Whole).await.unwrap_err();
-        assert_eq!(Anomaly::from(refused).code, "rtdb/foreign-keyring", "another fork family is refused {name}");
+        assert_eq!(Anomaly::from(refused).code.name, "rtdb/foreign-keyring", "another fork family is refused {name}");
     }
 }
 
@@ -1096,7 +1096,7 @@ async fn a_restore_hides_the_writes_after_its_time_at_once_and_later_writes_read
     writer.apply_transaction(&put(3, 3, "after the restore")).await.unwrap();
     assert_eq!(visible_docs(&writer).await, 2, "writes go on above the restore");
     let refused = rtdb_fold_persisted::read::read(&writer.head(), None, undone).unwrap_err();
-    assert_eq!(refused.code, rtdb_value::error::CUT_UNDONE, "after the restore an undone position refuses Undone and never returns the cap state");
+    assert_eq!(refused.code.name, rtdb_value::error::CUT_UNDONE, "after the restore an undone position refuses Undone and never returns the cap state");
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2, "a follower folds the restore alike");
 }
 
@@ -1342,13 +1342,13 @@ async fn a_pin_holds_the_floor_and_the_horizon_and_its_release_lets_them_rise() 
     assert!(writer.history_floor() <= time, "the pin holds the floor at its time");
     assert!(writer.state().compaction_horizon() <= time, "and the horizon");
     assert_eq!(writer.head().meta.pin("nightly").map(|pin| pin.time), Some(time));
-    assert_eq!(writer.forks().pin_time("nightly", Timestamp(time.0 + 1), longest(Timestamp(time.0 + 1))).await.unwrap_err().code, "rtdb/pin-conflict");
+    assert_eq!(writer.forks().pin_time("nightly", Timestamp(time.0 + 1), longest(Timestamp(time.0 + 1))).await.unwrap_err().code.name, "rtdb/pin-conflict");
 
     writer.forks().release_pin("nightly").await.unwrap();
     writer.forks().release_pin("nightly").await.unwrap();
     let raised = RestorableFloor::from_head(&log.head().await.unwrap()).unwrap();
     assert!(raised.position > held.position);
-    assert_eq!(writer.forks().pin_time("late", time, longest(time)).await.unwrap_err().code, "rtdb/basis-retired");
+    assert_eq!(writer.forks().pin_time("late", time, longest(time)).await.unwrap_err().code.name, "rtdb/basis-retired");
     writer.set_history_window(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW).await.unwrap();
     assert_eq!(RestorableFloor::from_head(&log.head().await.unwrap()).unwrap(), raised);
     writer.set_history_window(Duration::from_micros(1)).await.unwrap();
@@ -1357,7 +1357,7 @@ async fn a_pin_holds_the_floor_and_the_horizon_and_its_release_lets_them_rise() 
     writer.flush_writer().flush().await.unwrap();
     assert!(writer.history_floor() > time, "released, the floor rises with the window");
     assert!(writer.state().compaction_horizon() > time, "and so does the horizon");
-    assert_eq!(writer.forks().pin_time("late", time, longest(time)).await.unwrap_err().code, "rtdb/basis-retired", "a pin below the floor is refused");
+    assert_eq!(writer.forks().pin_time("late", time, longest(time)).await.unwrap_err().code.name, "rtdb/basis-retired", "a pin below the floor is refused");
 }
 
 /// A parked database whose one-microsecond window has passed five flushed writes, a second apart, with a pin at the
@@ -1491,7 +1491,7 @@ async fn at_one_shard_a_pin_holds_one_snapshot_across_writes_and_a_flush_and_a_f
     assert_eq!(held.cut().basis.position(), at.0, "both phases read the head the pin opened on");
     assert!(writer.head().cut().basis.position() > at.0);
     let error = writer.pin_read(rtdb_value::coord::Version(at.0 + 1_000)).err().unwrap();
-    assert_eq!(error.code, crate::errors::INCOMPLETE.name);
+    assert_eq!(error.code, crate::errors::INCOMPLETE);
 }
 
 #[tokio::test]
@@ -1586,7 +1586,7 @@ async fn a_pin_beyond_the_maximum_window_is_refused_and_one_within_it_holds() {
     let mut writer = cell.writer(DATABASE, 1).await;
     let first = writer.apply_transaction(&put(1, 1, "pinned")).await.unwrap();
     let beyond = writer.forks().pin_time("nightly", first.system_time, Timestamp(longest(first.system_time).0 + 1)).await.unwrap_err();
-    assert_eq!(beyond.code, rtdb_value::error::PIN_OUT_OF_WINDOW, "a pin is not taken past the maximum window");
+    assert_eq!(beyond.code.name, rtdb_value::error::PIN_OUT_OF_WINDOW, "a pin is not taken past the maximum window");
     assert!(writer.head().meta.pin("nightly").is_none());
     let held = writer.forks().pin_time("nightly", first.system_time, longest(first.system_time)).await.unwrap();
     assert_eq!(held.expires, longest(first.system_time));
@@ -2120,7 +2120,7 @@ async fn a_derived_publication_waits_for_the_cut_in_progress_and_lands_after_its
     let writer_epoch = writer.authority().unwrap();
     let upload = writer.flush_writer().begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     use rtdb_fold_persisted::catalog::PublicationRequest;
-    assert_eq!(writer.flush_writer().publish_derived(PublicationRequest::new(record.clone(), request.ledger.clone())).await.unwrap_err().code, "rtdb/cut-in-progress");
+    assert_eq!(writer.flush_writer().publish_derived(PublicationRequest::new(record.clone(), request.ledger.clone())).await.unwrap_err().code.name, "rtdb/cut-in-progress");
     let uploaded = upload.upload().await.unwrap();
     writer.flush_writer().finish_cut(writer_epoch, uploaded).await.unwrap().expect("the cut is published");
     assert_eq!(writer.flush_writer().publish_derived(PublicationRequest::new(record, request.ledger.clone())).await.unwrap(), rtdb_fold_persisted::catalog::Decision::Applied);
@@ -2141,7 +2141,7 @@ async fn admission_counts_the_rows_a_stalled_upload_holds() {
         match writer.apply_transaction(&put(key, i64::from(key), &text)).await {
             Ok(_) => {}
             Err(error) => {
-                assert_eq!(error.code, "rtdb/overloaded-unpublished-bytes");
+                assert_eq!(error.code.name, "rtdb/overloaded-unpublished-bytes");
                 break;
             }
         }
@@ -2149,7 +2149,7 @@ async fn admission_counts_the_rows_a_stalled_upload_holds() {
     }
     let writer_epoch = writer.authority().unwrap();
     let _stalled = writer.flush_writer().begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
-    assert_eq!(writer.apply_transaction(&put(key, i64::from(key), &text)).await.unwrap_err().code,
+    assert_eq!(writer.apply_transaction(&put(key, i64::from(key), &text)).await.unwrap_err().code.name,
         "rtdb/overloaded-unpublished-bytes", "the frozen rows still count against U while their upload is stalled");
     assert!(writer.write_state.unpublished.unpublished() <= 256 << 10);
 }
@@ -2693,7 +2693,7 @@ async fn narrowing_the_window_raises_the_floor_and_evicts_and_widening_never_low
         publish_root(&mut writer, key + 10).await;
     }
     let error = writer.apply_transaction(&ttl(3, 3_000_000)).await.unwrap_err();
-    assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Busy, "rtdb/definition-history-full"),
+    assert_eq!((error.category(), error.code.name), (AnomalyCategory::Busy, "rtdb/definition-history-full"),
         "under the default window no definition is below the floor");
     let wide = writer.history_floor();
 
@@ -2724,7 +2724,7 @@ async fn a_history_window_survives_failover_from_a_root_and_a_follower_reads_it(
     let mut first = cell.writer(DATABASE, 1).await;
     assert_eq!(first.history_window(), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, "a database is born with its window");
     let refused = first.set_history_window(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW + Duration::from_micros(1)).await.unwrap_err();
-    assert_eq!(refused.code, "rtdb.multi/history-window");
+    assert_eq!(refused.code.name, "rtdb.multi/history-window");
     assert_eq!(first.history_window(), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, "a refused window appends nothing");
 
     let window = Duration::from_secs(60 * 60);
@@ -2863,7 +2863,7 @@ async fn the_family_lineage_secret_is_destroyed_with_its_last_member_and_never_c
 
     cell.passes.families().found(DATABASE).await.unwrap();
     let refused = cell.passes.families().of(*DATABASE.as_bytes()).lineage_secret().await.unwrap_err();
-    assert_eq!(refused.code, "rtdb/lineage-destroyed", "a destroyed lineage is never created again");
+    assert_eq!(refused.code.name, "rtdb/lineage-destroyed", "a destroyed lineage is never created again");
 }
 
 #[tokio::test]
@@ -2871,7 +2871,7 @@ async fn collecting_a_disposed_database_id_is_gone_once_no_child_needs_its_pins(
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (_writer, _root, _files) = flushed(&cell).await;
-    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap_err().code, "rtdb/not-disposed");
+    assert_eq!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(DATABASE).await.unwrap_err().code.name, "rtdb/not-disposed");
     assert!(!database_id_objects(&cell, DATABASE).await.is_empty());
 
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(cell.end(DATABASE).await).await.unwrap();
@@ -3175,7 +3175,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     assert!(database_id_objects(&cell, DATABASE).await.is_empty());
     assert!(listed(&cell, &format!("lineage/{}", DATABASE.simple())).await.is_empty());
     assert!(rtdb_unit_store::receipt_seals::restore(store, "test", DATABASE, &retry).await.unwrap().is_none());
-    assert_eq!(rtdb_unit_store::crypt::lineage_secrets::lineage_of(store, DATABASE).await.unwrap_err().code, "rtdb/lineage-unresolved");
+    assert_eq!(rtdb_unit_store::crypt::lineage_secrets::lineage_of(store, DATABASE).await.unwrap_err().code.name, "rtdb/lineage-unresolved");
     assert!(!collection.has_final_retirement(DATABASE).await.unwrap());
     assert!(!cell.storage.disposed(DATABASE).await.unwrap());
     assert_eq!(reclamation.release_lost(witness).await.unwrap(), Collected::default());
@@ -3335,7 +3335,7 @@ async fn writer_and_follower_evict_the_same_definitions_from_the_folded_floor_wh
     assert!(matches!(evicting.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then), "{evicting:?}");
     cell.at(1_000_000_000_000);
     let error = writer.apply_transaction(&ttl(key + 2, 7_000_000)).await.unwrap_err();
-    assert_eq!((error.category(), error.code.as_str()), (AnomalyCategory::Busy, "rtdb/definition-history-full"),
+    assert_eq!((error.category(), error.code.name), (AnomalyCategory::Busy, "rtdb/definition-history-full"),
         "no clock moves the floor: only published roots do");
     assert_eq!(writer.history_floor(), floor);
 }
@@ -3423,7 +3423,7 @@ async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_
     cell.keyrings.retire(*ring).await.unwrap();
     assert!(node_b.read_object(&unit, ObjectRead::Whole).await.is_ok(), "within its lease node B still serves what it cached");
     clock.advance(L_KEY);
-    assert_eq!(Anomaly::from(node_b.read_object(&unit, ObjectRead::Whole).await.unwrap_err()).code, "rtdb/unit-unreadable",
+    assert_eq!(Anomaly::from(node_b.read_object(&unit, ObjectRead::Whole).await.unwrap_err()).code.name, "rtdb/unit-unreadable",
         "once its lease ends node B reads the retired keyring afresh and refuses the unit");
 }
 
@@ -3435,7 +3435,7 @@ fn a_committed_head_agrees_with_the_log_until_a_masking_record_passes_it() {
     assert!(QuorumHead { head: 12, last_masking: 7 }.agrees_through(committed).unwrap(), "rows written past it");
     assert!(!QuorumHead { head: 12, last_masking: 8 }.agrees_through(committed).unwrap());
     let regressed = QuorumHead { head: 6, last_masking: 0 }.agrees_through(committed).unwrap_err();
-    assert_eq!(regressed.code, "rtdb/log-regressed");
+    assert_eq!(regressed.code.name, "rtdb/log-regressed");
 }
 
 #[tokio::test]
@@ -3968,7 +3968,7 @@ async fn a_feed_hold_pins_the_cursors_batch_and_is_recorded_after_it() {
     assert!(recorded.basis.position() > after, "the hold is recorded after its cursor");
     assert_eq!(writer.head().meta.pin("feed").map(|pin| pin.time), Some(first.system_time));
     let beyond = writer.forks().hold_feed("late", after, Timestamp(longest(first.system_time).0 + 1)).await.unwrap_err();
-    assert_eq!(beyond.code, rtdb_value::error::PIN_OUT_OF_WINDOW);
+    assert_eq!(beyond.code.name, rtdb_value::error::PIN_OUT_OF_WINDOW);
 }
 
 #[tokio::test]
@@ -3983,7 +3983,7 @@ async fn a_repeated_feed_hold_returns_its_original_cut_and_another_cursor_under_
     assert_eq!(repeated, recorded, "a retry answers with the cut of the hold's own record");
     assert_eq!(writer.head().cut().basis.position(), second.basis.position(), "a retry appends nothing");
     let moved = writer.forks().hold_feed("feed", second.basis.position(), longest(second.system_time)).await.unwrap_err();
-    assert_eq!(moved.code, rtdb_value::error::PIN_CONFLICT);
+    assert_eq!(moved.code.name, rtdb_value::error::PIN_CONFLICT);
     assert_eq!(moved.category(), rtdb_value::error::AnomalyCategory::Incorrect);
     drop(writer);
 
@@ -4024,7 +4024,7 @@ async fn a_renewed_feed_hold_survives_floor_advancement_past_its_original_expiry
     }
     let beyond = Timestamp(longest(first.system_time).0 + 1);
     let refused = writer.forks().hold_feed("feed", after, beyond).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_value::error::PIN_OUT_OF_WINDOW);
+    assert_eq!(refused.code.name, rtdb_value::error::PIN_OUT_OF_WINDOW);
     assert_eq!(writer.head().cut(), renewed_head);
     assert_eq!(writer.head().meta.pin("feed").unwrap().expires, renewed_until);
 
@@ -4060,7 +4060,7 @@ async fn a_database_of_two_shards_refuses_a_scoped_transaction_definitely_and_ap
     let labels = || rtdb_value::labels::LabelScope { read: BTreeSet::new(), write: BTreeSet::new() };
 
     let scoped = pipeline.transact_scoped(put(2, 2, "scoped"), labels(), [7; 32]).await.unwrap_err();
-    assert_eq!(scoped.code, super::shard::SHARD_UNSUPPORTED, "{scoped:?}");
+    assert_eq!(scoped.code.name, super::shard::SHARD_UNSUPPORTED, "{scoped:?}");
     assert_eq!(log.head().await.unwrap(), before, "it did not reach home's log");
 
     let unscoped = pipeline.transact(put(4, 4, "unscoped")).await.unwrap();
@@ -4121,7 +4121,7 @@ async fn retry_not_after_refuses_key_window_too_long_without_clamping_and_key_ex
         not_after: Some(Timestamp(1_000_000 + 60_000_001)),
     };
     let err = writer.apply_transaction(&too_long).await.unwrap_err();
-    assert_eq!(err.code, KEY_WINDOW_TOO_LONG);
+    assert_eq!(err.code.name, KEY_WINDOW_TOO_LONG);
     assert_eq!(writer.db_log.head().await.unwrap(), head_before);
     assert!(writer.writes().tx_status(&too_long.key).await.is_err());
 
@@ -4132,7 +4132,7 @@ async fn retry_not_after_refuses_key_window_too_long_without_clamping_and_key_ex
         not_after: Some(Timestamp(1_000_000)),
     };
     let err = writer.apply_transaction(&expired).await.unwrap_err();
-    assert_eq!(err.code, KEY_EXPIRED);
+    assert_eq!(err.code.name, KEY_EXPIRED);
     assert_eq!(writer.db_log.head().await.unwrap(), head_before);
     assert!(writer.writes().tx_status(&expired.key).await.is_err());
 
@@ -4171,7 +4171,7 @@ async fn retry_ledger_checks_receipt_before_not_after_and_key_conflict_carries_d
     let mut different = put(1, 1, "different-body");
     different.window = first.window;
     let conflict = writer.apply_transaction(&different).await.unwrap_err();
-    assert_eq!(conflict.code, KEY_CONFLICT);
+    assert_eq!(conflict.code.name, KEY_CONFLICT);
     assert_eq!(conflict.context.get("receipt-position").and_then(|v| v.as_u64()), Some(decided.basis.position()));
     assert_eq!(
         conflict.context.get("receipt-system-time-micros").and_then(|v| v.as_i64()),
@@ -4216,7 +4216,7 @@ async fn timed_write_deadline_is_judged_at_ordering_in_one_record_without_termin
     };
     let refused = writer.apply_transaction(&late).await.unwrap();
     match &refused.outcome {
-        Outcome::Refused { error } => assert_eq!(error.code, "rtdb/window-expired"),
+        Outcome::Refused { error } => assert_eq!(error.code.name, "rtdb/window-expired"),
         other => panic!("expected receipted window-expired refusal, got {other:?}"),
     }
     assert_eq!(
@@ -4259,5 +4259,5 @@ async fn witnessed_write_grant_tracks_last_version_and_does_not_advance_on_non_a
     spec.sequencer.resume(grant.version);
     spec.next = before_next;
     let err = spec.grant_witnessed(stream, &witnessed).unwrap_err();
-    assert_eq!(err.code, "rtdb/transaction-order");
+    assert_eq!(err.code.name, "rtdb/transaction-order");
 }

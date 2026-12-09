@@ -26,7 +26,7 @@ fn incorrect_anomaly(status: i32, error: u64, code: &str) -> rtdb_value::error::
     let Handle::Error(diagnostic) = handles::get(error).unwrap() else { panic!("expected diagnostic") };
     handles::release(error).unwrap();
     assert_eq!(diagnostic.error.category(), rtdb_value::error::AnomalyCategory::Incorrect);
-    assert_eq!(diagnostic.error.code, code);
+    assert_eq!(diagnostic.error.code.name, code);
     (*diagnostic.error).clone()
 }
 
@@ -165,7 +165,8 @@ fn structured_commit_keeps_the_abort_after_the_session_closes() {
     let decoded = rtdb_wire::error_codec::decode_error_bytes(unsafe {
         std::slice::from_raw_parts(slice.data, slice.length)
     }).unwrap();
-    assert_eq!(decoded.code, "rtdb.resolve/assert-failed");
+    assert_eq!(decoded.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::OptimisticConflict));
+    assert_eq!(decoded.code, decoded.kind.code(), "no code name crosses the ABI");
     ok(unsafe { (abi().release)(result.diagnostic, &mut error) }, error);
 }
 
@@ -249,7 +250,7 @@ fn error_bytes_round_trips_rtdb_error_v1_protobuf_without_sqlstate_or_transit() 
     let decoded = rtdb_wire::error_codec::decode_error_bytes(unsafe {
         std::slice::from_raw_parts(slice.data, slice.length)
     }).unwrap();
-    assert_eq!(decoded.code, "rtdb.ffi/test-error");
+    assert_eq!(decoded.code, decoded.kind.code(), "no code name crosses the ABI");
     assert_eq!(decoded.message.as_deref(), Some("échec"));
     assert_eq!(decoded.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Overloaded(rtdb_value::error::Overload::Connections)));
     assert_eq!(decoded.retry_after(), Some(std::time::Duration::from_millis(250)));
@@ -289,7 +290,7 @@ process:
     };
     for properties in [r#"{"xtdb.vector.null-checks":"false"}"#, r#"{"java.util.Arrays.useLegacyMergeSort":true}"#] {
         let diagnostic = attach(node.as_bytes(), properties.as_ptr(), properties.len());
-        assert_eq!(diagnostic.error.code, "rtdb.host/invalid-node-config");
+        assert_eq!(diagnostic.error.code.name, "rtdb.host/invalid-node-config");
         assert!(diagnostic.error.message.as_deref().is_some_and(|message| message.contains("system propert")));
     }
     let diagnostic = attach(node.as_bytes(), std::ptr::null(), 4097);
@@ -304,7 +305,7 @@ process:
     ];
     for (config, says) in refused {
         let diagnostic = attach(config, std::ptr::null(), 0);
-        assert_eq!(diagnostic.error.code, "rtdb.ffi/invalid-argument");
+        assert_eq!(diagnostic.error.code.name, "rtdb.ffi/invalid-argument");
         assert!(diagnostic.error.message.as_deref().is_some_and(|message| message.contains(says)), "{says}");
     }
 }
@@ -479,7 +480,7 @@ fn adbc_session_show_survives_failed_transaction_while_queries_and_pgwire_show_r
     assert_eq!(rtdb_columnar::read_value(batch.batch().schema().field(0), batch.batch().column(0).as_ref(), 0).unwrap(), rtdb_value::value::Value::Utf8("inspectable".into()));
     for sql in ["SELECT 1", "SHOW TIME ZONE", "SHOW SNAPSHOT_TOKEN"] {
         let statement = native.statement(sql);
-        assert_eq!(handles::statement(statement).unwrap().query(&token).err().unwrap().code, "rtdb.session/tx-failed");
+        assert_eq!(handles::statement(statement).unwrap().query(&token).err().unwrap().code.name, "rtdb.session/tx-failed");
     }
     let error = {
         let session_handle = Arc::clone(&session);
@@ -488,7 +489,7 @@ fn adbc_session_show_survives_failed_transaction_while_queries_and_pgwire_show_r
             session_handle.session().await?.execute_control_with(&rtdb_plan::ControlStatement::Show { name: "application_name".into() }, &[], &token, rtdb_session::connection::ControlExecutionOptions { implicit_transaction: false, allow_failed_inspection: false }).await.map(|_| ())
         })
     }.unwrap_err();
-    assert_eq!(error.code, "rtdb.session/tx-failed");
+    assert_eq!(error.code.name, "rtdb.session/tx-failed");
     assert_eq!(session.blocking_session().unwrap().state().status(), rtdb_session::session::TransactionStatus::Failed);
 }
 
@@ -773,7 +774,7 @@ fn admitted_argument_types_cannot_be_attached_to_different_decimal_metadata() {
     let admitted = ArrowArgumentTypes::for_readable_columns(original.schema(), original.columns(), &memory).unwrap();
     let other = FundedBatch::admit_raw(other, &memory).unwrap();
     let error = SqlArguments::from_admitted_arrow_with_canonical_source(other, admitted).unwrap_err();
-    assert_eq!(error.code, "rtdb.tx/argument-schema");
+    assert_eq!(error.code.name, "rtdb.tx/argument-schema");
     assert_eq!(memory.used_bytes(), 0);
 }
 
@@ -1103,15 +1104,15 @@ fn adbc_set_query_rejection_has_no_side_effect_and_show_schema_requires_prepare(
     let token = handles::cancellation(operation, &session).unwrap();
     let set = native.statement("SET application_name = 'changed'");
     let set = handles::statement(set).unwrap();
-    assert!(matches!(set.query(&token), Err(error) if error.code == "rtdb.ffi/not-a-query"));
+    assert!(matches!(set.query(&token), Err(error) if error.code.name == "rtdb.ffi/not-a-query"));
     assert_eq!(session.blocking_session().unwrap().state().settings().application_name(), None);
     assert!(set.schema(true, &token).unwrap().schema.fields().is_empty());
     let show = native.statement("SHOW application_name");
     let show = handles::statement(show).unwrap();
-    assert!(matches!(show.schema(false, &token), Err(error) if error.code == "rtdb.ffi/not-prepared"));
+    assert!(matches!(show.schema(false, &token), Err(error) if error.code.name == "rtdb.ffi/not-prepared"));
     show.prepare(&token).unwrap();
     assert_eq!(show.schema(false, &token).unwrap().schema.fields()[0].name(), "application_name");
-    assert!(matches!(show.update(&token), Err(error) if error.code == "rtdb.ffi/not-an-update"));
+    assert!(matches!(show.update(&token), Err(error) if error.code.name == "rtdb.ffi/not-an-update"));
 }
 
 #[test]

@@ -32,7 +32,7 @@ async fn sql_registered_math_calls_reach_the_numeric_core() {
         [vec![V::F64(2.0),V::F64(0.0),V::F64(1.0),V::F64(0.0),V::I64(1),V::I64(-1)]]);
     assert_eq!(query("SELECT LOG10(NULL),COSH(NULL),MOD(1,NULL)").await.unwrap(), [vec![V::Null,V::Null,V::Null]]);
     assert_eq!(query("SELECT FLOOR(1.9),CEIL(-1.9),CEILING(1.2)").await.unwrap(), [vec![V::F64(1.0),V::F64(-1.0),V::F64(2.0)]]);
-    assert_eq!(query("SELECT MOD(1,0)").await.unwrap_err().code, "rtdb.lang/division-by-zero");
+    assert_eq!(query("SELECT MOD(1,0)").await.unwrap_err().code.name, "rtdb.lang/division-by-zero");
     assert_eq!(query("SELECT MOD(-5.5,3.0) AS positive, MOD(5.5,-3.0) AS negative").await.unwrap(),
         [vec![V::F64(0.5),V::F64(-0.5)]]);
     assert!(query("SELECT SINH('invalid')").await.is_err());
@@ -52,7 +52,7 @@ fn sql_mod_discards_payloads_at_either_null_argument_and_preserves_selection_dem
         }
         assert_eq!(monotonic.now(), start);
         for expression in ["MOD(CASE WHEN 1 / 0 = 0 THEN 1 ELSE 2 END,NULL)", "MOD(CASE WHEN TRUE THEN 1 / 0 ELSE NULL END,NULL)"] {
-            assert_eq!(query(&format!("SELECT {expression}")).await.unwrap_err().code, "rtdb.lang/division-by-zero", "{expression}");
+            assert_eq!(query(&format!("SELECT {expression}")).await.unwrap_err().code.name, "rtdb.lang/division-by-zero", "{expression}");
         }
     });
 }
@@ -77,14 +77,14 @@ fn scalar_arity_comes_from_the_same_signature_in_queries_and_settings() {
     let options = PrepareOptions::default();
     for sql in ["SELECT LOG(10)", "SETTING SNAPSHOT_TIME=LOG(10) SELECT 1"] {
         let error = prepare(sql, &context.catalog, &options).err().unwrap();
-        assert_eq!(error.code, "rtdb.lang/invalid-function-arity", "{sql}");
+        assert_eq!(error.code.name, "rtdb.lang/invalid-function-arity", "{sql}");
     }
     for sql in ["SELECT LOG(10, 100)", "SETTING SNAPSHOT_TIME=LOG(10, 100) SELECT 1"] {
         assert!(prepare(sql, &context.catalog, &options).is_ok(), "{sql}");
     }
     let sql = "SELECT SEARCH_SCORE('doc', 'query', 1, 2)";
     let error = prepare(sql, &context.catalog, &options).err().unwrap();
-    assert_eq!(error.code, "rtdb.lang/invalid-function-arity");
+    assert_eq!(error.code.name, "rtdb.lang/invalid-function-arity");
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

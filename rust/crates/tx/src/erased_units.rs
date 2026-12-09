@@ -108,7 +108,7 @@ mod tests {
     fn a_row_carrying_an_erased_unit_is_refused_naming_that_unit() {
         let refused = check_units(&closed(&[b"gone"]), [&b"kept"[..], b"gone"]).unwrap_err();
         assert_eq!(refused.erased_unit(), Some(&b"gone"[..]));
-        assert_eq!(refused.code, rtdb_value::error::ERASED_UNIT);
+        assert_eq!(refused.code.name, rtdb_value::error::ERASED_UNIT);
     }
 
     #[test]

@@ -139,7 +139,7 @@ fn materialized_cte_rejects_postfix_forms_in_every_lexical_scope() {
         "WITH a AS NOT MATERIALIZED (SELECT 1) SELECT * FROM a",
         "WITH MATERIALIZED a AS (SELECT 1), b AS MATERIALIZED (SELECT 2) SELECT * FROM b",
         "WITH MATERIALIZED a AS (WITH b AS MATERIALIZED (SELECT 1) SELECT * FROM b) SELECT * FROM a",
-    ] { assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code, "rtdb.sql/sql-error", "{sql}"); }
+    ] { assert_eq!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{sql}"); }
 }
 
 #[tokio::test]
@@ -344,7 +344,7 @@ async fn canceled_analyze_open_and_spill_failure_release_partial_materialization
     let query = PreparedQuery::from_prepared(prepared, &context.memory).unwrap();
     context.cancellation.cancel();
     let error = match query.execute(Arc::clone(&context), vec![]).await { Ok(_) => panic!("Canceled query opened"), Err(error) => error };
-    assert_eq!(error.code, "rtdb.query-operators/query-cancelled");
+    assert_eq!(error.code.name, "rtdb.query-operators/query-cancelled");
     drop(query);
     assert_eq!(context.memory.used_bytes(), 0);
 

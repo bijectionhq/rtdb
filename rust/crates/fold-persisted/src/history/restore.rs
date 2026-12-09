@@ -380,7 +380,7 @@ mod tests {
             "a page from the cap ending exactly at the record still carries the marker");
         assert_eq!(restored.lineage().feed_bound(3, 7)?, FeedBound { restored: Some(mark), through: 3, stop: None },
             "a page that would end inside the undone interval stays at the cap");
-        assert_eq!(restored.lineage().feed_bound(5, 12).unwrap_err().code, "rtdb/feed-restored");
+        assert_eq!(restored.lineage().feed_bound(5, 12).unwrap_err().code.name, "rtdb/feed-restored");
         assert_eq!(restored.lineage().feed_bound(10, 12)?, FeedBound { restored: None, through: 12, stop: None });
         Ok(())
     }
@@ -443,7 +443,7 @@ mod tests {
         assert_eq!(restored.lineage().inherited_cap(rtdb_value::coord::Version(11)), None, "a file admitted after the restore is its own");
         assert_eq!(restored.lineage().restores(), &[restore::<[u8; 16]>(300)]);
         assert_eq!(restored.lineage().id(), rtdb_budget::kernel::LineageId([1; 16]), "a restore in place keeps its fork family");
-        assert_eq!(at(9, 900).restored(restore(900)).unwrap_err().code, "rtdb/restore-past-head");
+        assert_eq!(at(9, 900).restored(restore(900)).unwrap_err().code.name, "rtdb/restore-past-head");
         Ok(())
     }
 
@@ -473,7 +473,7 @@ mod tests {
         let restored = at(9, 900).restored(restore(300))?;
         assert!(restored.lineage().check_feed_resume(3).is_ok());
         let refused = restored.lineage().check_feed_resume(5).unwrap_err();
-        assert_eq!(refused.code, "rtdb/feed-restored", "a consumer resuming inside what the restore undid rebuilds from its time");
+        assert_eq!(refused.code.name, "rtdb/feed-restored", "a consumer resuming inside what the restore undid rebuilds from its time");
         assert!(restored.lineage().check_feed_resume(10).is_ok() && restored.lineage().check_feed_resume(11).is_ok());
         Ok(())
     }
@@ -490,7 +490,7 @@ mod tests {
         }
         for p in 5..10 {
             let err = first.check_not_undone(p).unwrap_err();
-            assert_eq!(err.code, rtdb_value::error::CUT_UNDONE);
+            assert_eq!(err.code.name, rtdb_value::error::CUT_UNDONE);
             assert_eq!(err.context.get("restored-marker").and_then(|v| v.as_u64()), Some(10));
             assert_eq!(err.context.get("cap-position").and_then(|v| v.as_u64()), Some(4));
         }
@@ -500,7 +500,7 @@ mod tests {
         let after_first = first.advance(Cut { basis: Basis::new([1; 16], 12), system_time: Timestamp(1_200) })?;
         assert_eq!(after_first.restored(Restore {
             position: 2, cap: Timestamp(200), at: 13, through: 12, root: [8; 32], kept: None, scope_change: None, previous_marker: None,
-        }).unwrap_err().code, "rtdb/restore-chain");
+        }).unwrap_err().code.name, "rtdb/restore-chain");
 
         // Nested restore back to cap 2 at marker 13 links to predecessor marker 10.
         let nested = after_first.restored(Restore {
@@ -514,7 +514,7 @@ mod tests {
         }
         for p in 3..13 {
             let err = nested.check_not_undone(p).unwrap_err();
-            assert_eq!(err.code, rtdb_value::error::CUT_UNDONE);
+            assert_eq!(err.code.name, rtdb_value::error::CUT_UNDONE);
             assert_eq!(err.context.get("restored-marker").and_then(|v| v.as_u64()), Some(13));
             assert_eq!(err.context.get("cap-position").and_then(|v| v.as_u64()), Some(2));
         }

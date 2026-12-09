@@ -224,7 +224,7 @@ mod tests {
                 end: cursor,
                 frontier_fixed: None,
                 reinstated: Vec::new(),
-            }).unwrap_err().code,
+            }).unwrap_err().code.name,
             "rtdb/source-not-running"
         );
         Ok(())
@@ -289,7 +289,7 @@ mod tests {
     #[test]
     fn a_pinned_root_whose_fold_runs_past_the_pin_is_refused() -> Result<()> {
         let refused = DbHead::fork_child(&parent()?, PARENT, CHILD, 2, None, lineage(2), HeadLimits::default()).unwrap_err();
-        assert_eq!(refused.code, "rtdb/fork-past-pin");
+        assert_eq!(refused.code.name, "rtdb/fork-past-pin");
         Ok(())
     }
 
@@ -327,7 +327,7 @@ mod tests {
         let parent = parent()?;
         for cut in [timed(4, 300), Cut { basis: Basis::new(CHILD, 1), system_time: Timestamp(100) }, timed(2, 301)] {
             let refused = DbHead::fork_child(&parent, PARENT, CHILD, 3, Some(cut), lineage(3), HeadLimits::default()).unwrap_err();
-            assert_eq!(refused.code, "rtdb/fork-past-root");
+            assert_eq!(refused.code.name, "rtdb/fork-past-root");
         }
         Ok(())
     }

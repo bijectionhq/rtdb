@@ -181,7 +181,7 @@ async fn a_writer_appends_nothing_until_the_head_names_its_segment() {
         root: ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap(), tail: Vec::new(),
     };
     let mut database = writer_database(&cell).await;
-    assert_eq!(database.seat_lifecycle().open_writer(stale).await.unwrap_err().code, "rtdb/no-writer",
+    assert_eq!(database.seat_lifecycle().open_writer(stale).await.unwrap_err().code.name, "rtdb/no-writer",
         "a version the head has moved past is not this writer's CAS");
 
     // The refused open consumed that capability; the node's next seal over its own segment installs another.
@@ -561,7 +561,7 @@ async fn a_record_a_keeper_accepted_past_the_parked_root_refuses_the_park_as_tai
     writer.flush_writer().flush().await.unwrap();
     adopt_window(&log, &handle, &writer, 3_600_000_000).await;
 
-    assert_eq!(writer.seat_lifecycle().park_cold().await.unwrap_err().code, "rtdb/park-tail-moving",
+    assert_eq!(writer.seat_lifecycle().park_cold().await.unwrap_err().code.name, "rtdb/park-tail-moving",
         "the fence recovered an end past the root the park cut, which the fenced writer cannot fold");
     assert!(matches!(handle.head().await.unwrap().value, Head::Hot { .. }), "nothing was sealed");
 }
@@ -576,7 +576,7 @@ async fn a_read_while_a_keeper_holds_a_record_past_the_commit_is_unavailable_not
     writer.flush_writer().flush().await.unwrap();
     adopt_window(&log, &handle, &writer, 3_600_000_000).await;
 
-    assert_eq!(writer.writes().tx_status(&[1; 16]).await.unwrap_err().code, "rtdb/log-unavailable");
+    assert_eq!(writer.writes().tx_status(&[1; 16]).await.unwrap_err().code.name, "rtdb/log-unavailable");
     assert!(matches!(handle.head().await.unwrap().value, Head::Hot { .. }));
 }
 
@@ -590,7 +590,7 @@ async fn a_seal_whose_fence_recovers_a_record_past_the_parked_root_refuses_as_ta
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     adopt_window(&log, &handle, &writer, 7_200_000_000).await;
 
-    assert_eq!(writer.seat_lifecycle().seal_parked(parked).await.unwrap_err().code, "rtdb/park-tail-moving");
+    assert_eq!(writer.seat_lifecycle().seal_parked(parked).await.unwrap_err().code.name, "rtdb/park-tail-moving");
     assert!(matches!(handle.head().await.unwrap().value, Head::Hot { .. }), "nothing was sealed");
 }
 
@@ -602,7 +602,7 @@ async fn a_park_whose_fence_certificate_is_short_of_a_quorum_is_refused() {
     let mut writer = wake(&cell, &handle, cold).await;
     writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
     log.short_fence(segment(&handle).await.id, 1);
-    assert_eq!(writer.seat_lifecycle().park_cold().await.unwrap_err().code, "rtdb/fence-certificate");
+    assert_eq!(writer.seat_lifecycle().park_cold().await.unwrap_err().code.name, "rtdb/fence-certificate");
     assert!(matches!(handle.head().await.unwrap().value, Head::Hot { .. }), "nothing was sealed");
 }
 
@@ -614,7 +614,7 @@ async fn a_park_sealed_on_a_chain_other_than_the_recovered_one_is_refused() {
     let mut writer = wake(&cell, &handle, cold).await;
     writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
-    assert_eq!(writer.seat_lifecycle().seal_parked(ColdParked { chain: [9; 32], ..parked }).await.unwrap_err().code, "rtdb/chain-mismatch");
+    assert_eq!(writer.seat_lifecycle().seal_parked(ColdParked { chain: [9; 32], ..parked }).await.unwrap_err().code.name, "rtdb/chain-mismatch");
     assert!(matches!(handle.head().await.unwrap().value, Head::Hot { .. }), "nothing was sealed");
 }
 
@@ -639,7 +639,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
 
     let mut restorer = cell.storage.reader_state(DATABASE).await.unwrap();
     let stale = HeadVersion(predecessor.version.0 - 1);
-    assert_eq!(restorer.forks().restore_cold(&handle, first.system_time, stale).await.unwrap_err().code, "rtdb/restore-head-moved");
+    assert_eq!(restorer.forks().restore_cold(&handle, first.system_time, stale).await.unwrap_err().code.name, "rtdb/restore-head-moved");
     let scope = RestoreScopeChange {
         database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
         predecessor_epoch: predecessor.version.0, successor_epoch: predecessor.version.0 + 1,
@@ -802,7 +802,7 @@ async fn a_restore_below_the_fork_childs_inherited_cut_is_retired() {
     let mut restorer = cell.storage.reader_state(CHILD).await.unwrap();
     let below = rtdb_value::coord::TerminalCut { position: position - 1, time_micros: None };
     let refused = restorer.forks().restore_cold_cut(&child, below, born.version, scope.clone()).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_value::error::CUT_RETIRED);
+    assert_eq!(refused.code.name, rtdb_value::error::CUT_RETIRED);
     let floor = rtdb_value::coord::TerminalCut { position, time_micros: None };
     assert_eq!(restorer.forks().restore_cold_cut(&child, floor, born.version, scope).await.unwrap(), (born.clone(), None));
     assert_eq!(child.head().await.unwrap(), born);
@@ -1110,7 +1110,7 @@ async fn a_loss_successor_keeps_its_inherited_floor_after_prefix_disposal_and_re
     cell.lose(&manifest).await;
     assert!(archive.birth().await.unwrap().is_none());
     let refused = second.fork_history().restore_floor(&successor_log, &observed).await.unwrap_err();
-    assert_eq!(refused.code, crate::BIRTH_EVIDENCE_MISSING);
+    assert_eq!(refused.code.name, crate::BIRTH_EVIDENCE_MISSING);
 }
 
 #[tokio::test]
@@ -1135,7 +1135,7 @@ async fn prefix_disposal_refuses_a_forked_genesis_segment_without_a_durable_birt
         .puncture_parked_records(&child, &genesis, cold.value.checkpoint().unwrap())
         .await
         .unwrap_err();
-    assert_eq!(refused.code, crate::BIRTH_EVIDENCE_MISSING);
+    assert_eq!(refused.code.name, crate::BIRTH_EVIDENCE_MISSING);
 }
 
 #[tokio::test]
@@ -1505,7 +1505,7 @@ async fn a_fork_below_the_parents_history_floor_is_refused_history_window() {
     writer.flush_writer().flush().await.unwrap();
     assert!(writer.fork_history().restorable_range().await.unwrap().from > cut, "the narrowed window put the floor above the cut");
     let refused = writer.forks().fork_root(CHILD, ForkFrom::AsOf(cut)).await.unwrap_err();
-    assert_eq!(refused.code, "rtdb/history-window");
+    assert_eq!(refused.code.name, "rtdb/history-window");
 }
 
 #[tokio::test]
@@ -1532,7 +1532,7 @@ async fn an_exact_restore_cut_below_the_history_floor_is_retired() {
     };
     let mut restorer = cell.storage.reader_state(DATABASE).await.unwrap();
     let refused = restorer.forks().restore_cold_cut(&handle, target, parked.version, scope).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_value::error::CUT_RETIRED);
+    assert_eq!(refused.code.name, rtdb_value::error::CUT_RETIRED);
     assert_eq!(handle.head().await.unwrap(), parked);
 }
 
@@ -1679,12 +1679,12 @@ async fn witness_straddling_not_before_returns_window_pending_without_receipt_an
     // Witness interval [1_000, 1_500] straddles not_before = 1_200: lo < N must refuse window-pending
     // with retry_after = N - lo, leaving log head and receipt ledger untouched.
     let pending = writer.apply_transaction(&request).await.unwrap_err();
-    assert_eq!(pending.code, "rtdb/window-pending");
+    assert_eq!(pending.code.name, "rtdb/window-pending");
     assert_eq!(pending.category(), AnomalyCategory::Busy);
     assert_eq!(pending.retry_after(), Some(std::time::Duration::from_micros(200)));
     assert_eq!(writer.db_log.head().await.unwrap(), head_before);
     assert_eq!(
-        writer.writes().tx_status(&request.key).await.unwrap_err().code,
+        writer.writes().tx_status(&request.key).await.unwrap_err().code.name,
         "rtdb/unknown-transaction"
     );
 
@@ -1701,7 +1701,7 @@ async fn witness_straddling_not_before_returns_window_pending_without_receipt_an
     assert_eq!(replayed, Receipt { replayed: true, ..applied });
     let mut conflicting = put(1, 2, "different-body");
     conflicting.window.not_before = Some(Timestamp(1_200));
-    assert_eq!(writer.apply_transaction(&conflicting).await.unwrap_err().code, "rtdb/idempotency-key");
+    assert_eq!(writer.apply_transaction(&conflicting).await.unwrap_err().code.name, "rtdb/idempotency-key");
 }
 
 #[tokio::test]
@@ -1781,8 +1781,8 @@ async fn a_write_after_a_failed_apply_refuses_for_want_of_a_writer() {
     let (handle, cold) = born(&cell, &log).await;
     let mut first = wake(&cell, &handle, cold).await;
     first.apply_fault = Some(Anomaly::from_code(rtdb_value::error::Code::new("test/apply", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "The entry does not apply"));
-    assert_eq!(first.apply_transaction(&put(1, 1, "acknowledged, not applied")).await.unwrap_err().code, "test/apply");
-    assert_eq!(first.apply_transaction(&put(2, 2, "after")).await.unwrap_err().code, "rtdb/no-writer");
+    assert_eq!(first.apply_transaction(&put(1, 1, "acknowledged, not applied")).await.unwrap_err().code.name, "test/apply");
+    assert_eq!(first.apply_transaction(&put(2, 2, "after")).await.unwrap_err().code.name, "rtdb/no-writer");
 }
 
 #[tokio::test]
@@ -1798,7 +1798,7 @@ async fn a_fork_with_a_birth_window_out_of_bounds_is_refused_before_its_edge_ope
     let mut parent = cell.storage.reader_state(DATABASE).await.unwrap();
     for window in [Duration::ZERO, rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW + Duration::from_micros(1)] {
         let refused = parent.forks().fork_cold(OTHER, ForkFrom::Head, window).await.unwrap_err();
-        assert_eq!(refused.code, "rtdb.multi/history-window");
+        assert_eq!(refused.code.name, "rtdb.multi/history-window");
     }
     assert!(!rtdb_unit_store::crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&rtdb_unit_store::crypt::lineage::edge_key(OTHER)),
         "nothing was written for the refused child");
@@ -1930,7 +1930,7 @@ async fn a_parked_head_passes_the_check_until_its_certificate_is_short_of_a_quor
     let log = Mem::new();
     let (handle, sealed) = parked_on_a_quorum(&cell, &log).await;
     assert_eq!(rtdb_log::checked_head(&handle, &sealed.value), Ok(()));
-    assert_eq!(rtdb_log::checked_head(&handle, &forged_minority(sealed.value)).unwrap_err().code, rtdb_log::errors::FENCE_CERTIFICATE.name,
+    assert_eq!(rtdb_log::checked_head(&handle, &forged_minority(sealed.value)).unwrap_err().code, rtdb_log::errors::FENCE_CERTIFICATE,
         "a one-reply certificate on a Cold that declares no loss");
 }
 
@@ -1939,10 +1939,10 @@ async fn a_head_stripped_of_its_basis_or_on_a_mismatched_one_is_refused() {
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, sealed) = parked_on_a_quorum(&cell, &log).await;
-    assert_eq!(rtdb_log::checked_head(&handle, &stripped(sealed.value.clone())).unwrap_err().code, rtdb_log::errors::FENCE_CERTIFICATE.name);
-    assert_eq!(rtdb_log::checked_head(&handle, &mismatched(sealed.value)).unwrap_err().code, rtdb_log::errors::FENCE_CERTIFICATE.name);
+    assert_eq!(rtdb_log::checked_head(&handle, &stripped(sealed.value.clone())).unwrap_err().code, rtdb_log::errors::FENCE_CERTIFICATE);
+    assert_eq!(rtdb_log::checked_head(&handle, &mismatched(sealed.value)).unwrap_err().code, rtdb_log::errors::FENCE_CERTIFICATE);
     let forged = rtdb_log::FreshProbe::new(Forged::over(&handle, stripped));
-    assert_eq!(forged.cut().await.unwrap_err().code, rtdb_log::errors::FENCE_CERTIFICATE.name, "a fresh read settled on a stripped head");
+    assert_eq!(forged.cut().await.unwrap_err().code, rtdb_log::errors::FENCE_CERTIFICATE, "a fresh read settled on a stripped head");
 }
 
 #[tokio::test]
@@ -1952,7 +1952,7 @@ async fn a_head_signed_by_identities_the_cell_ca_did_not_issue_is_refused() {
     let (handle, sealed) = parked_on_a_quorum(&cell, &log).await;
     // A verifier trusting none of the keys the cell's CA issued: a second world's would derive the same ones.
     let other = DatabaseLog::open(Arc::new(log.handle(&cell, KEY)), Arc::new(TestIdentities::new()), rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
-    assert_eq!(rtdb_log::checked_head(&other, &sealed.value).unwrap_err().code, rtdb_log::errors::FENCE_CERTIFICATE.name);
+    assert_eq!(rtdb_log::checked_head(&other, &sealed.value).unwrap_err().code, rtdb_log::errors::FENCE_CERTIFICATE);
     assert_eq!(rtdb_log::checked_head(&handle, &sealed.value), Ok(()));
 }
 
@@ -1964,7 +1964,7 @@ async fn a_cold_restore_of_a_head_on_a_minority_certificate_is_refused_before_it
     let forged = Forged::over(&handle, forged_minority);
     let mut restorer = cell.storage.reader_state(DATABASE).await.unwrap();
     let refused = restorer.forks().restore_cold(&forged, Timestamp(0), sealed.version).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_log::errors::FENCE_CERTIFICATE.name);
+    assert_eq!(refused.code, rtdb_log::errors::FENCE_CERTIFICATE);
     assert_eq!(handle.head().await.unwrap(), sealed, "nothing was sealed");
 }
 
@@ -1975,7 +1975,7 @@ async fn a_fresh_read_settled_on_a_minority_certificate_is_refused() {
     let (handle, _) = parked_on_a_quorum(&cell, &log).await;
     assert!(matches!(rtdb_log::FreshProbe::new(handle.clone()).cut().await.unwrap(), rtdb_log::FreshCut::Cold { .. }));
     let forged = rtdb_log::FreshProbe::new(Forged::over(&handle, forged_minority));
-    assert_eq!(forged.cut().await.unwrap_err().code, rtdb_log::errors::FENCE_CERTIFICATE.name);
+    assert_eq!(forged.cut().await.unwrap_err().code, rtdb_log::errors::FENCE_CERTIFICATE);
 }
 
 #[tokio::test]
@@ -2261,7 +2261,7 @@ async fn an_expired_segment_refuses_every_write_without_withdrawing_its_writer_u
 
     for attempt in ["expired", "retried"] {
         let refused = database.apply_transaction(&put(1, 1, attempt)).await.err().map(|error| (error.category(), error.code));
-        assert_eq!(refused, Some((rtdb_value::error::AnomalyCategory::Unavailable, rtdb_log::errors::SEGMENT_EXPIRED.name.into())), "{attempt}");
+        assert_eq!(refused, Some((rtdb_value::error::AnomalyCategory::Unavailable, rtdb_log::errors::SEGMENT_EXPIRED)), "{attempt}");
     }
     assert!(database.seat_status().needs_reseal());
 
@@ -2284,11 +2284,11 @@ async fn a_fenced_empty_post_birth_segment_still_withdraws_its_writer_while_keep
     handle.maintenance.fence(&segment(&handle).await).await.unwrap();
 
     let refused = database.apply_transaction(&put(1, 1, "fenced")).await.unwrap_err();
-    assert_eq!(refused.code, "rtdb/writer-fenced");
+    assert_eq!(refused.code.name, "rtdb/writer-fenced");
     assert!(database.write_state.writer.is_none());
     assert!(database.seat.epoch.is_none());
     assert!(database.seat.health.ready().is_some(), "a cold-root prefix survives a fenced replay");
-    assert_eq!(database.apply_transaction(&put(1, 1, "after")).await.unwrap_err().code, "rtdb/no-writer");
+    assert_eq!(database.apply_transaction(&put(1, 1, "after")).await.unwrap_err().code.name, "rtdb/no-writer");
     assert!(database.seat_status().needs_reseal());
 }
 
@@ -2307,7 +2307,7 @@ async fn a_definite_equivocation_pages_withdraws_the_writer_and_is_never_retried
 
     faults.inject(LogCall::Append, WriteError::Definite(Refusal::Equivocated { held: Some(Box::new(held)), sent: Box::new(sent) }));
     let refused = writer.apply_transaction(&put(2, 2, "equivocated")).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_log::errors::WRITER_EQUIVOCATED.name);
+    assert_eq!(refused.code, rtdb_log::errors::WRITER_EQUIVOCATED);
     assert!(refused.message.as_deref().is_some_and(|message| message.contains("held: Some") && message.contains("sent")),
         "the incident names both seals: {refused:?}");
     assert!(cell.storage.incidents().writer_equivocated() > before, "the incident is counted");
@@ -2322,8 +2322,8 @@ async fn a_definite_equivocation_pages_withdraws_the_writer_and_is_never_retried
     assert_eq!(report.held, Some(held_bytes));
     assert_eq!(report.sent, sent_bytes);
     assert!(writer.seat_lifecycle().take_equivocation().is_none());
-    assert_eq!(writer.apply_transaction(&put(2, 2, "equivocated")).await.unwrap_err().code, rtdb_value::error::WRITER_QUARANTINED);
-    assert_eq!(writer.apply_transaction(&put(1, 1, "before")).await.unwrap_err().code, rtdb_value::error::WRITER_QUARANTINED);
+    assert_eq!(writer.apply_transaction(&put(2, 2, "equivocated")).await.unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
+    assert_eq!(writer.apply_transaction(&put(1, 1, "before")).await.unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
 }
 
 #[tokio::test]
@@ -2342,13 +2342,13 @@ async fn an_equivocation_through_writer_handle_refuses_cached_retries_and_report
 
     faults.inject(LogCall::Append, WriteError::Definite(Refusal::Equivocated { held: Some(Box::new(held)), sent: Box::new(sent) }));
     let refused = handle.transact(put(2, 2, "equivocated")).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_log::errors::WRITER_EQUIVOCATED.name);
+    assert_eq!(refused.code, rtdb_log::errors::WRITER_EQUIVOCATED);
     let report = handle.take_equivocation().await.unwrap().expect("equivocation report returned on WriterHandle");
     assert_eq!(report.genesis, genesis);
     assert!(report.held.is_some());
     assert!(handle.take_equivocation().await.unwrap().is_none());
-    assert_eq!(handle.transact(put(2, 2, "equivocated")).await.unwrap_err().code, rtdb_value::error::WRITER_QUARANTINED);
-    assert_eq!(handle.transact(put(1, 1, "before")).await.unwrap_err().code, rtdb_value::error::WRITER_QUARANTINED);
+    assert_eq!(handle.transact(put(2, 2, "equivocated")).await.unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
+    assert_eq!(handle.transact(put(1, 1, "before")).await.unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
 }
 
 #[tokio::test]
@@ -2385,7 +2385,7 @@ async fn home_appends_only_its_own_stream_to_its_seated_log_and_refuses_another_
     };
     let first = home.submit(batch(ShardId::HOME, epoch.0, fast)).await.unwrap().unwrap();
     let refused = home.submit(batch(ShardId(1), 1, slow)).await.unwrap_err();
-    assert_eq!(refused.code, SHARD_STALE, "a shard other than home appends to its own database, never to home's log");
+    assert_eq!(refused.code.name, SHARD_STALE, "a shard other than home appends to its own database, never to home's log");
     assert_eq!(writer.db_log.head().await.unwrap(), first.lsn, "the refused batch appended nothing");
     assert_eq!(home_log.next(), Lsn(first.lsn.0 + 1));
 
@@ -2414,7 +2414,7 @@ async fn a_database_of_one_shard_builds_no_shard_runtime_and_one_of_two_hands_ho
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    assert_eq!(writer.shard_runtime().err().map(|error| error.code), Some(SHARD_UNSUPPORTED.to_owned()));
+    assert_eq!(writer.shard_runtime().err().map(|error| error.code.name), Some(SHARD_UNSUPPORTED));
     assert!(matches!(writer.role(), crate::multi::Role::Writer(_)), "N = 1 keeps today's writer");
 
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
@@ -2431,8 +2431,8 @@ async fn a_database_of_one_shard_builds_no_shard_runtime_and_one_of_two_hands_ho
     let unpublished = Arc::clone(&writer.write_state.unpublished);
     assert!(runtime.writer_parts(ShardId(1), 1, durable(), Arc::clone(&unpublished), placed.through).is_ok());
     for refused in [ShardId::HOME, ShardId(2)] {
-        assert_eq!(runtime.writer_parts(refused, 1, durable(), Arc::clone(&unpublished), placed.through).err().map(|error| error.code),
-            Some(TOPOLOGY_INVALID.to_owned()));
+        assert_eq!(runtime.writer_parts(refused, 1, durable(), Arc::clone(&unpublished), placed.through).err().map(|error| error.code.name),
+            Some(TOPOLOGY_INVALID));
     }
 }
 
@@ -2620,7 +2620,7 @@ async fn a_shard_s_flush_refuses_to_publish_a_root_whose_image_is_incomplete() {
     assert!(!touched.image_complete(at));
     one.rebase(head.with_catalog(Arc::new(touched))).unwrap();
     let refused = flush.flush(&mut one, at).await.unwrap_err();
-    assert_eq!(refused.code, "rtdb/shard-image-incomplete");
+    assert_eq!(refused.code.name, "rtdb/shard-image-incomplete");
     assert!(!one.head().catalog().image_complete(at), "a refused flush leaves the shard's head as it was");
 }
 
@@ -2648,7 +2648,7 @@ async fn home_s_flush_refuses_to_publish_a_root_whose_image_is_incomplete() {
     runtime.home_writer.rebase(head.with_catalog(Arc::new(touched))).unwrap();
     let end = writer.db_log.head().await.unwrap();
     let refused = flush.publish_roots(&mut runtime.home_writer, Vec::new()).await.unwrap_err();
-    assert_eq!(refused.code, "rtdb/shard-image-incomplete");
+    assert_eq!(refused.code.name, "rtdb/shard-image-incomplete");
     assert_eq!(writer.db_log.head().await.unwrap(), end, "a refused root of roots appends nothing");
 }
 
@@ -3059,8 +3059,8 @@ async fn a_split_under_load_reroutes_the_moved_places_writes_to_the_receiver() {
     assert!(receiver.head().catalog().places().is_some());
     assert_eq!(sharded.roots().iter().map(|root| root.shard).collect::<Vec<_>>(), vec![ShardId(1)],
         "home's root of roots lists the receiver's first root");
-    assert_eq!(writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.err().map(|error| error.code),
-        Some(crate::multi::shard::TOPOLOGY_INVALID.to_owned()), "a shard that runs a writer takes no second split");
+    assert_eq!(writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.err().map(|error| error.code.name),
+        Some(crate::multi::shard::TOPOLOGY_INVALID), "a shard that runs a writer takes no second split");
 }
 
 #[tokio::test]
@@ -3139,7 +3139,7 @@ async fn a_stopped_owner_holds_back_the_feed_s_progress() {
     let running = stopped.every_shard();
     stopped.readers.remove(&rtdb_format::log_record::shard::ShardId(1));
     assert_eq!(stopped.every_shard(), running, "the feed's shard set is placement's, not the running writers'");
-    assert_eq!(stopped.fresh(&stopped.every_shard(), None).await.unwrap_err().code, crate::multi::shard::SHARD_INCOMPLETE,
+    assert_eq!(stopped.fresh(&stopped.every_shard(), None).await.unwrap_err().code.name, crate::multi::shard::SHARD_INCOMPLETE,
         "no feed progress, hence no page, past a stopped owner");
 }
 
@@ -3160,10 +3160,10 @@ async fn an_unbounded_read_at_two_shards_reads_every_shard_at_one_version() {
 
     let mut one = WriterCore::shard_reads(&writer).unwrap();
     one.readers.remove(&ShardId(1));
-    assert_eq!(one.fresh(&reads.every_shard(), None).await.unwrap_err().code, crate::multi::shard::SHARD_INCOMPLETE,
+    assert_eq!(one.fresh(&reads.every_shard(), None).await.unwrap_err().code.name, crate::multi::shard::SHARD_INCOMPLETE,
         "a shard no writer serves here is refused, never skipped");
     assert_eq!(one.every_shard(), reads.every_shard(), "a placed shard no writer runs for still counts: the set comes from placement");
-    assert_eq!(one.fresh(&one.every_shard(), None).await.unwrap_err().code, crate::multi::shard::SHARD_INCOMPLETE,
+    assert_eq!(one.fresh(&one.every_shard(), None).await.unwrap_err().code.name, crate::multi::shard::SHARD_INCOMPLETE,
         "an unbounded read or the merged feed over a stopped placed shard is refused Busy, never answered short");
 }
 
@@ -3245,6 +3245,6 @@ async fn an_unknown_burst_outcome_is_unknown_to_its_write_and_the_writer_recover
 
     faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Keepers));
     let unknown = handle.transact(put(1, 1, "unknown")).await.unwrap_err();
-    assert_ne!(unknown.code, crate::errors::SPECULATIVE_WRITE_WITHDRAWN.name, "an unknown outcome is never withdrawn: {unknown:?}");
+    assert_ne!(unknown.code, crate::errors::SPECULATIVE_WRITE_WITHDRAWN, "an unknown outcome is never withdrawn: {unknown:?}");
     handle.transact(put(2, 2, "after")).await.unwrap();
 }

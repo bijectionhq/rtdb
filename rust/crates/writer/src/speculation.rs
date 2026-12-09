@@ -618,11 +618,11 @@ mod tests {
         let mut head = speculative(&store);
         decide_at(&mut head, &store, Frame::at(Version(5)), &delete(&[1; 16])).await.unwrap();
         assert_eq!(
-            decide_at(&mut head, &store, Frame::at(Version(5)), &delete(&[2; 16])).await.unwrap_err().code,
+            decide_at(&mut head, &store, Frame::at(Version(5)), &delete(&[2; 16])).await.unwrap_err().code.name,
             "rtdb/transaction-order"
         );
         assert_eq!(
-            decide_at(&mut head, &store, Frame::at(Version(4)), &delete(&[3; 16])).await.unwrap_err().code,
+            decide_at(&mut head, &store, Frame::at(Version(4)), &delete(&[3; 16])).await.unwrap_err().code.name,
             "rtdb/transaction-order"
         );
     }
@@ -681,7 +681,7 @@ mod tests {
         let receipts = head_state.acknowledge(1).unwrap();
         assert_eq!(receipts.len(), 1);
         match &receipts[0].outcome {
-            rtdb_tx::transaction_api::settlement::Outcome::Refused { error } => assert_eq!(error.code, "rtdb/window-expired"),
+            rtdb_tx::transaction_api::settlement::Outcome::Refused { error } => assert_eq!(error.code.name, "rtdb/window-expired"),
             other => panic!("expected Refused(rtdb/window-expired), got {other:?}"),
         }
         assert_eq!(head_state.durable().head().meta.census_fold().moment_time(), Timestamp(5_000));

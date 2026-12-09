@@ -160,7 +160,7 @@ async fn extract_keeps_observed_nulls_and_reports_reached_calendar_errors() {
         if ticks.is_none() {
             assert_eq!(result.unwrap().unwrap().columns[0].value(0).unwrap(), Value::Null);
         } else {
-            assert_eq!(result.err().unwrap().code, "rtdb.value/invalid-timezone");
+            assert_eq!(result.err().unwrap().code.name, "rtdb.value/invalid-timezone");
         }
     }
 }
@@ -224,7 +224,7 @@ async fn date_trunc_interval_field_error_requires_a_non_null_cell() {
     let mut nulls = cursor(execution("UTC"), schema.clone(), batch(None), vec![trunc.clone()]);
     assert_eq!(nulls.next_batch().await.unwrap().unwrap().columns[0].value(1).unwrap(), Value::Null);
     let mut reached = cursor(execution("UTC"), schema, batch(Some(-13)), vec![trunc]);
-    assert_eq!(reached.next_batch().await.err().unwrap().code, "rtdb.lang/extract-not-supported");
+    assert_eq!(reached.next_batch().await.err().unwrap().code.name, "rtdb.lang/extract-not-supported");
 }
 
 #[tokio::test]
@@ -263,7 +263,7 @@ async fn date_trunc_reports_the_first_reached_error_after_nulls() {
         let batch = dataset(vec![arrow(array, &ts)], 3);
         let mut cursor = cursor(execution("UTC"), schema.clone(), batch, vec![trunc.clone()]);
         let error = cursor.next_batch().await.err().expect("A reached DATE_TRUNC row fails");
-        assert_eq!(error.code, code);
+        assert_eq!(error.code.name, code);
     }
 }
 
@@ -287,7 +287,7 @@ async fn date_trunc_date32_rejects_a_week_start_outside_arrow() {
     let trunc = call("date_trunc", vec![Expr::Literal(Value::Utf8("WEEK".into())), date.expression()]);
     let mut cursor = cursor(execution("UTC"), schema, batch, vec![trunc]);
     let error = cursor.next_batch().await.err().expect("Week start underflows Date32");
-    assert_eq!(error.code, "rtdb.lang/overflow-error");
+    assert_eq!(error.code.name, "rtdb.lang/overflow-error");
 }
 
 #[tokio::test]
@@ -307,7 +307,7 @@ async fn date_trunc_resolves_a_stored_zone_only_for_reached_whole_second_fields(
 
     let mut reached = cursor(execution("UTC"), schema, batch(Some(1234)), vec![trunc("SECOND")]);
     let error = reached.next_batch().await.err().expect("A reached SECOND truncation resolves the zone");
-    assert_eq!(error.code, "rtdb.value/invalid-timezone");
+    assert_eq!(error.code.name, "rtdb.value/invalid-timezone");
 }
 
 #[tokio::test]
@@ -462,7 +462,7 @@ async fn date_bin_validates_a_reached_calendar_stride_after_subtraction() {
         let mut cursor = cursor(execution("UTC"), schema.clone(), batch, vec![bin.clone()]);
         let actual = cursor.next_batch().await.err().unwrap();
         assert_eq!(actual.code, oracle.code);
-        assert_eq!(actual.code, expected);
+        assert_eq!(actual.code.name, expected);
     }
 }
 
@@ -618,7 +618,7 @@ async fn calendar_projection_date_bin_reports_the_first_reached_error() {
             .with_timezone("UTC"), &ts)], 3);
         let mut cursor = cursor(execution("UTC"), schema.clone(), batch, vec![bin.clone()]);
         let error = cursor.next_batch().await.err().expect("A reached DATE_BIN row fails");
-        assert_eq!(error.code, code);
+        assert_eq!(error.code.name, code);
     }
 }
 

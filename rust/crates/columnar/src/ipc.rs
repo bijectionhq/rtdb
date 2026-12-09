@@ -406,6 +406,6 @@ mod schema_bound_tests {
         }
         let schema = Schema::new(vec![field]);
         assert!(schema_metrics(&schema, 3).is_ok());
-        assert_eq!(schema_metrics(&schema, 2).unwrap_err().code, "rtdb.format/invalid-arrow");
+        assert_eq!(schema_metrics(&schema, 2).unwrap_err().code.name, "rtdb.format/invalid-arrow");
     }
 }

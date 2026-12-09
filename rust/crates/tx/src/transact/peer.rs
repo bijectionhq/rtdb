@@ -67,9 +67,9 @@ mod tests {
     #[test]
     fn bytes_that_are_not_a_peer_encoding_are_refused() {
         let canonical = request(None).canonical_request().unwrap();
-        assert_eq!(decode(canonical.as_bytes()).unwrap_err().code, "rtdb/forwarded-transaction");
+        assert_eq!(decode(canonical.as_bytes()).unwrap_err().code.name, "rtdb/forwarded-transaction");
         let mut truncated = DOMAIN.to_vec();
         truncated.extend_from_slice(&[1, 2, 3]);
-        assert_eq!(decode(&truncated).unwrap_err().code, "rtdb/forwarded-transaction");
+        assert_eq!(decode(&truncated).unwrap_err().code.name, "rtdb/forwarded-transaction");
     }
 }

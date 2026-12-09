@@ -255,6 +255,6 @@ mod tests {
         }
         let header = FrameHeader::Continuing(ContinuingHeader { time, coordinates: FrameCoordinates::aligned(15), digest: [3; 32], restore_digest: None });
         let frame = StoredFrame { opening: FrameOpening { header, record_leaf: [7; 32] }, ciphertext: b"ciphertext" }.encode().unwrap();
-        assert_eq!(frame_evidence(&frame).unwrap_err().code, "rtdb/version-unmapped");
+        assert_eq!(frame_evidence(&frame).unwrap_err().code.name, "rtdb/version-unmapped");
     }
 }

@@ -952,7 +952,7 @@ mod tests {
         }).unwrap();
         assert_eq!(
             Seat::seal_hot(&child_log, child_born.version, Some(empty_birth)).await.unwrap_err().code,
-            crate::errors::LOSS_UNDECLARED.name,
+            crate::errors::LOSS_UNDECLARED,
         );
         assert!(matches!(child_log.head().await.unwrap().value, Head::Cold(..)), "refused acquisition leaves head Cold");
 
@@ -972,13 +972,13 @@ mod tests {
                 filter: None,
             }),
         }).unwrap();
-        assert_eq!(Seat::seal_hot(&child_log, child_born.version, Some(wrong_start)).await.unwrap_err().code, crate::errors::LOSS_UNDECLARED.name);
+        assert_eq!(Seat::seal_hot(&child_log, child_born.version, Some(wrong_start)).await.unwrap_err().code, crate::errors::LOSS_UNDECLARED);
 
         // Wrong child in birth is refused.
         let wrong_child = ForkedBirth::new(other_id.into(), ForkOrigin::SucceedsLoss {
             lost: lost_id.into(), start: LossStart::Empty,
         }).unwrap();
-        assert_eq!(Seat::seal_hot(&child_log, child_born.version, Some(wrong_child)).await.unwrap_err().code, crate::errors::LOSS_UNDECLARED.name);
+        assert_eq!(Seat::seal_hot(&child_log, child_born.version, Some(wrong_child)).await.unwrap_err().code, crate::errors::LOSS_UNDECLARED);
 
         // Matching Empty birth succeeds and installs a Hot seat.
         let Sealed::Hot { head: child_hot, .. } = Seat::seal_hot(&child_log, child_born.version, Some(empty_birth)).await.unwrap().unwrap() else {
@@ -1020,7 +1020,7 @@ mod tests {
                 filter: None,
             }),
         }).unwrap();
-        assert_eq!(Seat::seal_hot(&cp_child_log, cp_child_born.version, Some(wrong_db_birth)).await.unwrap_err().code, crate::errors::LOSS_UNDECLARED.name);
+        assert_eq!(Seat::seal_hot(&cp_child_log, cp_child_born.version, Some(wrong_db_birth)).await.unwrap_err().code, crate::errors::LOSS_UNDECLARED);
 
         let wrong_pos_birth = ForkedBirth::new(cp_child_id.into(), ForkOrigin::SucceedsLoss {
             lost: cp_lost_id.into(),
@@ -1029,7 +1029,7 @@ mod tests {
                 filter: None,
             }),
         }).unwrap();
-        assert_eq!(Seat::seal_hot(&cp_child_log, cp_child_born.version, Some(wrong_pos_birth)).await.unwrap_err().code, crate::errors::LOSS_UNDECLARED.name);
+        assert_eq!(Seat::seal_hot(&cp_child_log, cp_child_born.version, Some(wrong_pos_birth)).await.unwrap_err().code, crate::errors::LOSS_UNDECLARED);
 
         let matching_cp_birth = ForkedBirth::new(cp_child_id.into(), ForkOrigin::SucceedsLoss {
             lost: cp_lost_id.into(),

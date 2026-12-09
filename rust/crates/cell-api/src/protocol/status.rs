@@ -234,7 +234,7 @@ pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
             dimension: OverloadDimension::Connections.into(),
         }),
         AnomalyCategory::Unsupported => Reason::Unsupported(Unsupported {
-            feature: error.code.clone(),
+            feature: error.code.name.to_owned(),
         }),
         AnomalyCategory::Unavailable => Reason::Unavailable(Empty {}),
         AnomalyCategory::Interrupted => Reason::Cancelled(Empty {}),

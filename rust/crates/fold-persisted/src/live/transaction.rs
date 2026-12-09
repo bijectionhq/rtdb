@@ -749,7 +749,7 @@ fn a_denied_append_keeps_the_transaction_schema_and_budget_unchanged() {
     let key = TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: system_from };
     let mut transaction = TransactionBuffer::new(TestBase::empty(), key, Arc::clone(&budget)).unwrap();
 
-    assert_eq!(transaction.append_batch(&table, batch.funded().clone()).unwrap_err().code, "rtdb/memory-budget-exceeded");
+    assert_eq!(transaction.append_batch(&table, batch.funded().clone()).unwrap_err().code.name, "rtdb/memory-budget-exceeded");
     assert!(transaction.tables.is_empty());
     assert_eq!(budget.used_bytes(), 0);
     transaction.append_to(&table, event).unwrap();
@@ -771,11 +771,11 @@ fn a_placed_table_keys_its_rows_at_the_place_of_their_locality_value() {
     transaction.declare_placement(orders.clone(), class.clone()).unwrap();
     assert_eq!(transaction.declare_placement(orders.clone(), class.clone()), Ok(()), "redeclaring the class it holds changes nothing");
     let other = PlacementClass::PlaceBy { column: "region".into() };
-    assert_eq!(transaction.declare_placement(orders.clone(), other).unwrap_err().code, PLACEMENT_IMMUTABLE);
+    assert_eq!(transaction.declare_placement(orders.clone(), other).unwrap_err().code.name, PLACEMENT_IMMUTABLE);
     transaction.put(orders.clone(), order, valid).unwrap();
     let unplaced = StructFields::from([("_id".into(), Value::Utf8("o-2".into()))]);
-    assert_eq!(transaction.put(orders.clone(), unplaced, valid).unwrap_err().code, PLACEMENT_LOCALITY);
-    assert_eq!(transaction.delete(orders.clone(), &id, valid).unwrap_err().code, PLACEMENT_LOCALITY,
+    assert_eq!(transaction.put(orders.clone(), unplaced, valid).unwrap_err().code.name, PLACEMENT_LOCALITY);
+    assert_eq!(transaction.delete(orders.clone(), &id, valid).unwrap_err().code.name, PLACEMENT_LOCALITY,
         "a delete by id alone names no locality value");
 
     let staged = transaction.stage().unwrap();

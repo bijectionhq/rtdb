@@ -111,7 +111,7 @@ async fn a_scratch_database_refuses_writes() {
     writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
     let scratch = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
 
-    assert_eq!(scratch.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap_err().code, "rtdb/no-writer");
+    assert_eq!(scratch.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap_err().code.name, "rtdb/no-writer");
 }
 
 #[tokio::test]
@@ -121,7 +121,7 @@ async fn a_scratch_database_refuses_to_run_jobs() {
     cell.create(id).await;
     let scratch = Attachment::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
     let dispatcher = Arc::new(fixtures::jobs::without_workers(cell.jobs()));
-    assert_eq!(scratch.handle().run_jobs(dispatcher, fixtures::jobs::pacing(), Default::default()).await.unwrap_err().code, "rtdb/no-writer");
+    assert_eq!(scratch.handle().run_jobs(dispatcher, fixtures::jobs::pacing(), Default::default()).await.unwrap_err().code.name, "rtdb/no-writer");
 }
 
 #[tokio::test]
@@ -177,8 +177,8 @@ async fn a_followed_query_reads_the_replica_s_applied_cut_and_reports_the_writer
     assert_eq!(select(ReadSelector::at_least(first.basis), false).await.unwrap().0.cut().basis, second.basis);
     assert_eq!(select(ReadSelector::exact(first.basis), false).await.unwrap().0.cut().basis, first.basis);
     let unwritten = Basis::new(*id.as_bytes(), second.basis.position() + 1);
-    assert_eq!(select(ReadSelector::at_least(unwritten), false).await.err().unwrap().code, "rtdb/basis-ahead");
-    assert_eq!(select(ReadSelector::exact(Basis::new([5; 16], 0)), false).await.err().unwrap().code, "rtdb/foreign-basis");
+    assert_eq!(select(ReadSelector::at_least(unwritten), false).await.err().unwrap().code.name, "rtdb/basis-ahead");
+    assert_eq!(select(ReadSelector::exact(Basis::new([5; 16], 0)), false).await.err().unwrap().code.name, "rtdb/foreign-basis");
 
     let (scope, _) = reader.query(ReadSelector::exact(first.basis), Timestamp(200), false, &cancellation).await.unwrap();
     assert_eq!(scope.cut().basis, first.basis);
@@ -388,7 +388,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     let retry = driver.write().transact_scoped(transaction.clone().into(), scope.clone(), &cancel).await.unwrap();
     assert_eq!(retry, replayed);
     assert_eq!(driver.write().tx_status_scoped(&transaction.key, &scope, &cancel).await.unwrap(), replayed);
-    assert_eq!(driver.write().tx_status(&transaction.key, &cancel).await.unwrap_err().code, "rtdb/unknown-transaction");
+    assert_eq!(driver.write().tx_status(&transaction.key, &cancel).await.unwrap_err().code.name, "rtdb/unknown-transaction");
 
     transaction.key = vec![5; 16];
     transaction.requires.truncate(2);
@@ -461,7 +461,7 @@ async fn a_historical_read_is_served_from_the_history_floor_on_and_refused_below
     assert_eq!(titles(view, &cell).await, vec![Value::Utf8("two".into())]);
     for at in [ReadSelector::exact(first.basis), ReadSelector::as_of(first.system_time)] {
         let refused = writer.query().admit(at, now(), &cancellation).await.err().unwrap();
-        assert_eq!(refused.code, "rtdb/history-window");
+        assert_eq!(refused.code.name, "rtdb/history-window");
         assert_eq!(refused.category(), AnomalyCategory::Incorrect);
         assert_eq!(refused.context["earliest-system-time"], floor.0);
     }
@@ -502,7 +502,7 @@ async fn a_later_page_below_a_raised_history_floor_is_refused_as_a_fresh_read_is
     assert!(writer.maintenance().history_floor().await.unwrap() > first.system_time);
 
     let refused = writer.query().admit(ReadSelector::exact(page.basis), now(), &cancellation).await.err().unwrap();
-    assert_eq!(refused.code, "rtdb/history-window");
+    assert_eq!(refused.code.name, "rtdb/history-window");
 }
 
 #[tokio::test]
@@ -570,7 +570,7 @@ async fn both_heads_refuse_a_cut_below_the_history_floor_and_serve_one_above_it(
 
     for reply in both_heads(&writer, ReadSelector::exact(first.basis)).await {
         let refused = admit_from(&writer, reply, ReadSelector::exact(first.basis)).await.err().unwrap();
-        assert_eq!(refused.code, "rtdb/history-window");
+        assert_eq!(refused.code.name, "rtdb/history-window");
     }
     for reply in both_heads(&writer, ReadSelector::exact(second.basis)).await {
         let view = admit_from(&writer, reply, ReadSelector::exact(second.basis)).await.unwrap();
@@ -679,7 +679,7 @@ async fn a_read_before_an_erase_its_masks_do_not_hold_is_refused_while_a_file_ho
     let below = rtdb_cell::database_handle::read_capture::exact(&head, writer.files(), written).await.unwrap();
     head.read(below, &notes).await.unwrap();
     let unread = fixtures::lineage::without_lineage_erasures(writer.maintenance().applied_head().await.unwrap());
-    assert_eq!(unread.read(below, &notes).await.unwrap_err().code, "rtdb/erased-since-basis");
+    assert_eq!(unread.read(below, &notes).await.unwrap_err().code.name, "rtdb/erased-since-basis");
     unread.read(unread.cut(), &notes).await.unwrap();
 }
 
@@ -701,7 +701,7 @@ async fn a_stream_crossing_an_erases_in_flight_deadline_is_refused_and_then_re_b
     writer.query().check_erased_since(&basis, &cancellation).await.expect("a read finishing within the deadline is served");
     cell.set_keeper_interval(deadline.0 + 1, deadline.0 + 2);
     let refused = writer.query().check_erased_since(&basis, &cancellation).await.unwrap_err();
-    assert_eq!((refused.code.as_str(), refused.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy));
+    assert_eq!((refused.code.name, refused.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy));
 
     let rebased = writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap();
     writer.query().check_erased_since(&InflightBasis::of(&rebased), &cancellation).await
@@ -728,7 +728,7 @@ async fn a_read_of_a_transactions_own_writes_is_held_to_the_in_flight_bound_of_t
     writer.query().check_erased_since(&basis, &cancellation).await.expect("a transaction read delivered within the deadline is served");
     cell.set_keeper_interval(deadline.0 + 1, deadline.0 + 2);
     let refused = writer.query().check_erased_since(&basis, &cancellation).await.unwrap_err();
-    assert_eq!((refused.code.as_str(), refused.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy));
+    assert_eq!((refused.code.name, refused.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy));
 }
 
 #[tokio::test]
@@ -750,7 +750,7 @@ async fn an_erase_is_held_to_the_in_flight_bound_it_recorded_after_the_cell_rais
     failed_over.query().check_erased_since(&basis, &cancellation).await.expect("work within the recorded bound is served");
     cell.set_keeper_interval(recorded.0 + 1, recorded.0 + 2);
     let refused = failed_over.query().check_erased_since(&basis, &cancellation).await.unwrap_err();
-    assert_eq!((refused.code.as_str(), refused.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy),
+    assert_eq!((refused.code.name, refused.category()), ("rtdb/erased-since-basis", AnomalyCategory::Busy),
         "a later raise of the cell's bound does not extend an erase recorded before it");
 }
 
@@ -1113,7 +1113,7 @@ async fn a_resend_to_the_writer_with_the_same_fingerprint_returns_the_decided_ou
     assert_eq!((answered.basis, &answered.outcome, answered.replayed), (decided.basis, &Outcome::Then, true),
         "a resend resolved afresh under the same key and fingerprint is answered the decided outcome");
     let refused = writer.write().transact(fingerprinted("another", [6; 32]).into(), &cancellation).await.unwrap_err();
-    assert_eq!(refused.code, "rtdb/idempotency-key", "another fingerprint under the key is refused");
+    assert_eq!(refused.code.name, "rtdb/idempotency-key", "another fingerprint under the key is refused");
 }
 
 #[tokio::test]
@@ -1122,7 +1122,7 @@ async fn a_deposed_writer_refuses_a_linearizable_read_instead_of_serving_it_stal
     let cancellation = CancellationToken::new();
     let (db_writer, successor, second) = deposed_writer(&cell, Uuid::from_u128(7)).await;
     let refusal = db_writer.query().admit(linearizable(), Timestamp(1000), &cancellation).await.err().unwrap();
-    assert_eq!(refusal.code, rtdb_value::error::NOT_HELD, "the deposed writer does not answer from its stale state");
+    assert_eq!(refusal.code.name, rtdb_value::error::NOT_HELD, "the deposed writer does not answer from its stale state");
     let view = successor.query().admit(linearizable(), Timestamp(1000), &cancellation).await.unwrap();
     assert_eq!(view.cut().basis, second, "the new writer serves its own commit");
 }
@@ -1428,7 +1428,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     reopened.adapter_submit(next_epoch, principal, third, rtdb_tx::adapter_request::SubmitSeal::Exact, None, &cancel).await.unwrap();
     reopened.maintenance().flush().await.unwrap();
     let refused = reopened.adapter_read(query(), Some(position), Exact, &cancel).await.err().unwrap();
-    assert_eq!(refused.code, rtdb_value::error::CUT_RETIRED);
+    assert_eq!(refused.code.name, rtdb_value::error::CUT_RETIRED);
 }
 
 #[tokio::test]
@@ -1786,13 +1786,13 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
     let head1 = handle1.coalesced_head().await.unwrap();
     let files1 = handle1.files();
     let exact_refused = rtdb_cell::database_handle::read_capture::exact(&head1, &files1, third.basis).await.unwrap_err();
-    assert_eq!(exact_refused.code, rtdb_value::error::CUT_UNDONE);
+    assert_eq!(exact_refused.code.name, rtdb_value::error::CUT_UNDONE);
     assert_eq!(rtdb_cell::database_handle::read_capture::resolve(&head1, &files1, ReadSelector::as_of(first.system_time)).await.unwrap().basis, first.basis);
     assert_eq!(rtdb_cell::database_handle::read_capture::resolve(&head1, &files1, ReadSelector::as_of(second.system_time)).await.unwrap().basis, second.basis);
 
     let reader_after_first = Attachment::new(handle1, Arc::clone(&cell.memory));
     let refused = value_at(&reader_after_first, Some(third.basis.position()), &cancel).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_value::error::CUT_UNDONE, "after restore, reading p in (cap, marker) refuses Undone and never returns S_cap");
+    assert_eq!(refused.code.name, rtdb_value::error::CUT_UNDONE, "after restore, reading p in (cap, marker) refuses Undone and never returns S_cap");
     assert_eq!(refused.context["restored-marker"], m1);
     assert_eq!(refused.context["cap-position"], second.basis.position());
 
@@ -1816,14 +1816,14 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
         let exact_err = rtdb_cell::database_handle::read_capture::exact(
             &head2, &files2, Basis::new(first.basis.database_id(), undone_pos),
         ).await.unwrap_err();
-        assert_eq!(exact_err.code, rtdb_value::error::CUT_UNDONE);
+        assert_eq!(exact_err.code.name, rtdb_value::error::CUT_UNDONE);
     }
     assert_eq!(rtdb_cell::database_handle::read_capture::resolve(&head2, &files2, ReadSelector::as_of(first.system_time)).await.unwrap().basis, first.basis);
 
     let reader_after_second = Attachment::new(handle2, Arc::clone(&cell.memory));
     for undone_pos in [second.basis.position(), third.basis.position(), m1, fourth.basis.position()] {
         let err = value_at(&reader_after_second, Some(undone_pos), &cancel).await.unwrap_err();
-        assert_eq!(err.code, rtdb_value::error::CUT_UNDONE, "nested restore refuses pos {undone_pos}");
+        assert_eq!(err.code.name, rtdb_value::error::CUT_UNDONE, "nested restore refuses pos {undone_pos}");
         assert_eq!(err.context["restored-marker"], m2);
         assert_eq!(err.context["cap-position"], first.basis.position());
     }

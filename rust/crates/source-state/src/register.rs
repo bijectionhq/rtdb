@@ -541,7 +541,7 @@ mod tests {
         assert_eq!(
             reg.apply_section(&SourceSection::Halt { bound_at: 999, reason: reason.clone() }, ctx(3))
                 .unwrap_err()
-                .code,
+                .code.name,
             "rtdb/source-rebound"
         );
         let halted = reg

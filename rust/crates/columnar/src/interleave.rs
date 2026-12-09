@@ -618,7 +618,7 @@ fn copying_sliced_maps_detaches_the_visible_entries_and_rejects_null_keys() {
 
     let visible_null = MapArray::new(field, offsets, entries, None, true);
     let error = copy_selected_cells(&[&visible_null], &[(0, 1)]).unwrap_err();
-    assert_eq!(error.code, "rtdb/column-selection");
+    assert_eq!(error.code.name, "rtdb/column-selection");
     assert_eq!(error.message.as_deref(), Some("Arrow map keys cannot be null"));
 }
 
@@ -631,7 +631,7 @@ fn copying_lists_rejects_child_counts_beyond_signed_offsets() {
         OffsetBuffer::new(vec![0, i32::MAX].into()), values, None);
 
     let error = copy_selected_cells(&[&list], &[(0, 0), (0, 0)]).unwrap_err();
-    assert_eq!(error.code, "rtdb/column-selection");
+    assert_eq!(error.code.name, "rtdb/column-selection");
     assert_eq!(error.message.as_deref(), Some("Arrow selection exceeds addressable memory"));
 }
 

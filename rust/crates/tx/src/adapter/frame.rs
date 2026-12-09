@@ -245,14 +245,14 @@ mod tests {
         assert!(SubmitFrame::decode(&valid().encode_to_vec()).is_ok());
         assert!(SubmitFrame::decode(&proto::SubmitFrame { time: Some(100), ..valid() }.encode_to_vec()).is_ok(), "V11: a tie with the predecessor's time is accepted");
         assert!(SubmitFrame::decode(&proto::SubmitFrame { time: Some(100), ..applied(Vec::new(), vec![AddResult { mutation_ordinal: 0, effective_delta: 0 }]) }.encode_to_vec()).is_ok(), "V11: an applied frame may tie too");
-        assert_eq!(SubmitFrame::decode(&[0xff, 7]).unwrap_err().code, "rtdb.adapter/invalid-submit-frame", "bytes that are no frame");
+        assert_eq!(SubmitFrame::decode(&[0xff, 7]).unwrap_err().code.name, "rtdb.adapter/invalid-submit-frame", "bytes that are no frame");
         for frame in invalid {
-            assert_eq!(SubmitFrame::decode(&frame.encode_to_vec()).unwrap_err().code, "rtdb.adapter/invalid-submit-frame");
+            assert_eq!(SubmitFrame::decode(&frame.encode_to_vec()).unwrap_err().code.name, "rtdb.adapter/invalid-submit-frame");
         }
 
         let zero = AddResult { mutation_ordinal: 0, effective_delta: 0 };
         assert!(SubmitFrame::decode(&applied(Vec::new(), vec![zero]).encode_to_vec()).is_ok());
-        assert_eq!(SubmitFrame::decode(&applied(Vec::new(), vec![zero, zero]).encode_to_vec()).unwrap_err().code, "rtdb.adapter/invalid-submit-frame");
+        assert_eq!(SubmitFrame::decode(&applied(Vec::new(), vec![zero, zero]).encode_to_vec()).unwrap_err().code.name, "rtdb.adapter/invalid-submit-frame");
     }
 
     #[test]

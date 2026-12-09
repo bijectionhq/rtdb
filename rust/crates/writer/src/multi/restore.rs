@@ -145,7 +145,7 @@ impl Forks<'_> {
             self.database.flush_read().register_roots(writer_epoch, None).await?;
             // Jobs planned at the root before the restore read its files uncapped, so the next root must name the caps.
             if let Err(error) = self.database.flush_writer().publish_catalog(writer_epoch).await {
-                tracing::warn!(code = %error.code, "The publish after a restore did not finish; the next flush publishes the caps");
+                tracing::warn!(code = %error.code.name, "The publish after a restore did not finish; the next flush publishes the caps");
             }
             Ok(Restored { cap: point.cap, at: point.at, root: point.root, kept })
         }).await
@@ -977,12 +977,12 @@ mod tests {
     #[test]
     fn restore_receipt_refuses_format_v2_without_predecessor_marker() {
         let legacy = b"RTDB-RESTORED\x02\xa0";
-        assert_eq!(RecordedRestore::decode(legacy, Uuid::from_u128(1), [2; 32]).unwrap_err().code, "rtdb/restore-evidence");
+        assert_eq!(RecordedRestore::decode(legacy, Uuid::from_u128(1), [2; 32]).unwrap_err().code.name, "rtdb/restore-evidence");
     }
 
     #[test]
     fn restore_receipt_refuses_format_v3_without_sealed_restore_opening() {
         let legacy = b"RTDB-RESTORED\x03\xa0";
-        assert_eq!(RecordedRestore::decode(legacy, Uuid::from_u128(1), [2; 32]).unwrap_err().code, "rtdb/restore-evidence");
+        assert_eq!(RecordedRestore::decode(legacy, Uuid::from_u128(1), [2; 32]).unwrap_err().code.name, "rtdb/restore-evidence");
     }
 }

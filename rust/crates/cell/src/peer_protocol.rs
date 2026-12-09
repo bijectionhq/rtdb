@@ -159,6 +159,6 @@ mod tests {
         // Protocol mismatch is refused cleanly.
         write_frame(&mut tx, PlacementProtocol::PROTOCOL_ID, &req).await.unwrap();
         let err = read_frame::<AdminRequest>(&mut rx, AdminProtocol::PROTOCOL_ID).await.unwrap_err();
-        assert_eq!(err.code, "rtdb.peer/protocol-mismatch");
+        assert_eq!(err.code.name, "rtdb.peer/protocol-mismatch");
     }
 }

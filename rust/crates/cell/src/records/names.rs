@@ -166,7 +166,7 @@ mod tests {
 
         let other = Db(Uuid::from_u128(2));
         let taken = records.bind_name(&cell, &pool, "orders", other, RouteClaim::Claim).await.unwrap_err();
-        assert_eq!(taken.code, "rtdb/name-taken");
+        assert_eq!(taken.code.name, "rtdb/name-taken");
     }
 
     #[tokio::test]
@@ -204,7 +204,7 @@ mod tests {
         records.bind_name(&cell, &from, "orders", db, RouteClaim::Claim).await.unwrap();
 
         let early = records.move_route(&cell, "orders", &from, &to, db).await.unwrap_err();
-        assert_eq!(early.code, crate::errors::MOVE_UNBOUND.name);
+        assert_eq!(early.code, crate::errors::MOVE_UNBOUND);
         records.bind_name(&cell, &to, "orders", db, RouteClaim::Keep).await.unwrap();
         let moved = records.move_route(&cell, "orders", &from, &to, db).await.unwrap();
         assert_eq!(records.move_route(&cell, "orders", &from, &to, db).await.unwrap(), moved, "a retry answers the same route");
@@ -225,7 +225,7 @@ mod tests {
         records.bind_name(&cell, &from, "orders", db, RouteClaim::Claim).await.unwrap();
 
         let in_flight = records.departure(&cell, &from, db).await.unwrap_err();
-        assert_eq!(in_flight.code, crate::errors::MOVE_IN_FLIGHT.name, "the route still names the pool the database left");
+        assert_eq!(in_flight.code, crate::errors::MOVE_IN_FLIGHT, "the route still names the pool the database left");
 
         records.bind_name(&cell, &middle, "orders", db, RouteClaim::Keep).await.unwrap();
         records.move_route(&cell, "orders", &from, &middle, db).await.unwrap();

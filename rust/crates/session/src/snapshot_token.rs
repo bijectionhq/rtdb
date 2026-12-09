@@ -239,15 +239,15 @@ mod tests {
         });
 
         assert_eq!(
-            redeem(&token, db_id, "bob", history, None, &ring).unwrap_err().code,
+            redeem(&token, db_id, "bob", history, None, &ring).unwrap_err().code.name,
             "rtdb.session/invalid-snapshot-token"
         );
         assert_eq!(
-            redeem(&token, [1u8; 16], "alice", history, None, &ring).unwrap_err().code,
+            redeem(&token, [1u8; 16], "alice", history, None, &ring).unwrap_err().code.name,
             "rtdb.session/invalid-snapshot-token"
         );
         assert_eq!(
-            redeem(&token, db_id, "alice", [0xBB; 32], None, &ring).unwrap_err().code,
+            redeem(&token, db_id, "alice", [0xBB; 32], None, &ring).unwrap_err().code.name,
             "rtdb.session/invalid-snapshot-token"
         );
     }
@@ -267,7 +267,7 @@ mod tests {
         assert_eq!(decoded, continuation);
         assert_eq!(decoded.to_selector(None), ReadSelector::exact(Basis::new(db_id, 17)));
         assert_eq!(
-            PageContinuation::open(&encoded, db_id, "alice", [0x22; 32], &ring).unwrap_err().code,
+            PageContinuation::open(&encoded, db_id, "alice", [0x22; 32], &ring).unwrap_err().code.name,
             "rtdb.session/invalid-page-continuation"
         );
     }

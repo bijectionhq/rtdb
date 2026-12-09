@@ -432,7 +432,7 @@ mod tests {
         let metadata = decoder.page_metadata_range(1).unwrap();
         let refused = rtdb_format::ipc::encode_padded_page(batch.schema().as_ref(), &batch, i32::try_from(metadata.end - metadata.start).unwrap(), 8)
             .unwrap_err();
-        assert_eq!(refused.code, "rtdb.format/patched-page-outgrown");
+        assert_eq!(refused.code.name, "rtdb.format/patched-page-outgrown");
     }
 
     #[test]

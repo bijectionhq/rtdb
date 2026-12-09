@@ -795,7 +795,7 @@ mod tests {
             })
             .await
             .unwrap_err();
-        assert_eq!(error.code, "rtdb.storage/plaintext-delivery-expired");
+        assert_eq!(error.code.name, "rtdb.storage/plaintext-delivery-expired");
         assert!(bytes.is_empty());
         assert!(handoff.current_deadline().is_none(), "dropping delivery guard clears the handoff slot");
     }

@@ -227,7 +227,7 @@ mod tests {
     #[test]
     fn an_arrow_file_with_a_truncated_or_corrupt_footer_is_refused() {
         let refused = |bytes: &[u8]| matches!(of(ObjectForm::ArrowIpc, bytes),
-            Err(error) if error.code == "rtdb.format/unparseable-arrow-file");
+            Err(error) if error.code.name == "rtdb.format/unparseable-arrow-file");
         let file = arrow_file(1);
         assert!(refused(&file[..file.len() - 1]), "a file cut short loses its trailing magic");
         let mut footer = file.clone();

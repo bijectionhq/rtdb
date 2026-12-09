@@ -279,11 +279,11 @@ async fn run(
                     tracing::error!(
                         node = %identity.node(),
                         not_after = crate::node::unix_seconds(schedule.not_after_system),
-                        code = %error.code,
+                        code = %error.code.name,
                         "node certificate renewal overdue by T_cert/3; the CA or issuance function is unreachable"
                     );
                 } else {
-                    tracing::warn!(node = %identity.node(), code = %error.code, "node certificate renewal failed");
+                    tracing::warn!(node = %identity.node(), code = %error.code.name, "node certificate renewal failed");
                 }
                 let retry_at = now.saturating_add(policy.retry_after(failures, spread));
                 let next = [retry_at, schedule.expiring_at, schedule.not_after]

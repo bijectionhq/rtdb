@@ -59,7 +59,7 @@ mod tests {
         assert_eq!(
             SourceKindId::parse("xtdb.postgres.proto.PostgresSourceConfig")
                 .unwrap_err()
-                .code,
+                .code.name,
             "rtdb/source-kind"
         );
     }

@@ -1163,7 +1163,7 @@ mod rendering_tests {
         assert_eq!(memory.used_bytes(), 0);
         let memory = MemoryBudget::new(2);
         let work = work(&memory);
-        assert_eq!(work.copy_text("abc").err().unwrap().code, "rtdb/memory-budget-exceeded");
+        assert_eq!(work.copy_text("abc").err().unwrap().code.name, "rtdb/memory-budget-exceeded");
         assert_eq!(memory.used_bytes(), 0);
     }
 
@@ -1187,7 +1187,7 @@ mod rendering_tests {
             let work = work(&memory);
             let mut sink = TextSink::new(&work);
             sink.append(&[RenderPiece::Text("12345678")]).unwrap();
-            assert_eq!(sink.append(&[RenderPiece::Text("9")]).unwrap_err().code, "rtdb/memory-budget-exceeded");
+            assert_eq!(sink.append(&[RenderPiece::Text("9")]).unwrap_err().code.name, "rtdb/memory-budget-exceeded");
             assert_eq!(sink.bytes.as_slice(), b"12345678");
             assert_eq!(memory.used_bytes(), 8);
             assert_eq!(memory.peak_bytes(), 8);
@@ -1253,7 +1253,7 @@ mod rendering_tests {
             {
                 let work = work(&memory);
                 let source = Value::list(values);
-                assert_eq!(literal(&source, &work).err().unwrap().code, expected);
+                assert_eq!(literal(&source, &work).err().unwrap().code.name, expected);
             }
             assert_eq!(memory.used_bytes(), 0);
         }
@@ -1266,9 +1266,9 @@ mod rendering_tests {
         let first = work(&first_memory);
         let second = work(&second_memory);
         let text = first.copy_text("source").unwrap();
-        assert_eq!(second.text(text).err().unwrap().code, "rtdb.query/explain-region");
-        assert_eq!(strings(&second, ScratchVec::new(&first)).err().unwrap().code, "rtdb.query/explain-region");
-        assert_eq!(joined(&second, "[", &ScratchVec::new(&first), " ", "]").err().unwrap().code, "rtdb.query/explain-region");
+        assert_eq!(second.text(text).err().unwrap().code.name, "rtdb.query/explain-region");
+        assert_eq!(strings(&second, ScratchVec::new(&first)).err().unwrap().code.name, "rtdb.query/explain-region");
+        assert_eq!(joined(&second, "[", &ScratchVec::new(&first), " ", "]").err().unwrap().code.name, "rtdb.query/explain-region");
         assert_eq!(first_memory.used_bytes(), 6);
         assert_eq!(second_memory.used_bytes(), 0);
     }
@@ -1318,7 +1318,7 @@ mod rendering_tests {
             rows.push([work.text(work.copy_text("->").unwrap()).unwrap(), work.keyword(work.copy_text("table").unwrap()).unwrap(), work.null()]).unwrap();
             let before = memory.used_bytes();
             let schema = Schema::new((0..3).map(|index| Field { id: ColumnId(index), name: "field".into(), data_type: LogicalType::Nothing, qualifier: None, qualified_only: false, unnamed: false }).collect()).unwrap();
-            assert_eq!(rows.publish(schema, usize::MAX).err().unwrap().code, "rtdb.query/explain-size");
+            assert_eq!(rows.publish(schema, usize::MAX).err().unwrap().code.name, "rtdb.query/explain-size");
             assert!(matches!(*work.state.borrow(), WorkState::Building { .. }));
             assert_eq!(memory.used_bytes(), before);
         }

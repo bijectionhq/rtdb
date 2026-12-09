@@ -87,7 +87,7 @@ fn extension_layout_checks_reject_wrong_containers_and_scalar_storage() {
         ("arrow.uuid", DataType::FixedSizeBinary(15)),
         ("rtdb.keyword", DataType::Binary),
     ] {
-        assert_eq!(from_field(&extension("v", storage, name)).unwrap_err().code, "rtdb/extension-storage-type");
+        assert_eq!(from_field(&extension("v", storage, name)).unwrap_err().code.name, "rtdb/extension-storage-type");
     }
 }
 
@@ -106,16 +106,16 @@ fn legacy_xt_and_bare_extension_names_are_refused() {
         ("xt/tstz-range", DataType::FixedSizeList(Arc::clone(&child), 2)),
         ("xt/transit+msgpack", DataType::Binary),
     ] {
-        assert_eq!(from_field(&extension("v", storage, name)).unwrap_err().code, "rtdb/unknown-arrow-extension", "{name}");
+        assert_eq!(from_field(&extension("v", storage, name)).unwrap_err().code.name, "rtdb/unknown-arrow-extension", "{name}");
     }
 }
 
 #[test]
 fn extension_children_still_reject_unknown_extensions_and_encoded_union_legs() {
     let unknown = extension("items", DataType::Int64, "unknown");
-    assert_eq!(from_field(&extension("v", DataType::List(Arc::new(unknown)), "rtdb.set")).unwrap_err().code, "rtdb/unknown-arrow-extension");
+    assert_eq!(from_field(&extension("v", DataType::List(Arc::new(unknown)), "rtdb.set")).unwrap_err().code.name, "rtdb/unknown-arrow-extension");
     let encoded = to_field("i64", &LogicalType::Scalar(ScalarType::I64).run_end_encoded(RunEndWidth::I32).unwrap()).unwrap();
     let fields = UnionFields::try_new([0, 1], [encoded, Field::new("utf8", DataType::Utf8, false)]).unwrap();
     let child = Field::new("members", DataType::Union(fields, UnionMode::Dense), false);
-    assert_eq!(from_field(&extension("v", DataType::List(Arc::new(child)), "rtdb.set")).unwrap_err().code, "rtdb/encoded-union-leg");
+    assert_eq!(from_field(&extension("v", DataType::List(Arc::new(child)), "rtdb.set")).unwrap_err().code.name, "rtdb/encoded-union-leg");
 }

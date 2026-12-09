@@ -62,6 +62,6 @@ impl std::error::Error for TransitRefusal {}
 
 impl From<Anomaly> for TransitRefusal {
     fn from(error: Anomaly) -> Self {
-        Self::Malformed(error.message.unwrap_or(error.code))
+        Self::Malformed(error.message.unwrap_or_else(|| error.code.name.to_owned()))
     }
 }

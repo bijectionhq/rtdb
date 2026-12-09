@@ -551,7 +551,7 @@ mod tests {
             &rtdb_fold_persisted::sections::HistoryWindow { micros: 2 },
         ).unwrap().into_untyped());
         let place = Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId(2), epoch: 1 });
-        assert_eq!(copied_frame(Version(4), &place, &window).unwrap_err().code, SHARD_COPIED_FRAME_AMBIGUOUS);
+        assert_eq!(copied_frame(Version(4), &place, &window).unwrap_err().code.name, SHARD_COPIED_FRAME_AMBIGUOUS);
         let bytes = copied_frame(Version(4), &Record::Beacon, &window).unwrap();
         assert_eq!(decode_copied(&bytes).unwrap(), (Version(4), Record::Beacon, window), "a Beacon with sections round-trips");
     }
@@ -569,7 +569,7 @@ mod tests {
         let extra = HistoryEntry::new(vec![
             rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }).unwrap().into_untyped(),
         ]).unwrap().encode().unwrap();
-        assert_eq!(decode_body(&extra, &header).unwrap_err().code, "rtdb.log/plain-commitment");
+        assert_eq!(decode_body(&extra, &header).unwrap_err().code.name, "rtdb.log/plain-commitment");
         assert!(created_header_matches(database, Lsn(1), epoch, &header).unwrap());
         assert!(!created_header_matches(database, Lsn(1), WriterEpoch(3), &header).unwrap());
         assert!(!created_header_matches(database, Lsn(2), epoch, &header).unwrap());
@@ -614,15 +614,15 @@ mod tests {
         // A fork's genesis on a stream with a non-zero offset is refused.
         for offset in [1, 7] {
             let error = log.encode_genesis(Lsn(5), FrameCoordinates::aligned(offset), &mut entry(), &forked()).await.unwrap_err();
-            assert_eq!(error.code, "rtdb.log/plain-commitment", "offset {offset}");
+            assert_eq!(error.code.name, "rtdb.log/plain-commitment", "offset {offset}");
         }
         // So is a created one.
         let error = log.encode_genesis(Lsn(1), FrameCoordinates::aligned(1), &mut entry(), &GenesisAppend::Created).await.unwrap_err();
-        assert_eq!(error.code, "rtdb.log/plain-commitment");
+        assert_eq!(error.code.name, "rtdb.log/plain-commitment");
         // A fork at offset 0, as every existing fork is made, passes the genesis checks and reaches sealing, which this
         // unprotected log then refuses for another reason.
         let error = log.encode_genesis(Lsn(5), FrameCoordinates::default(), &mut entry(), &forked()).await.unwrap_err();
-        assert_ne!(error.code, "rtdb.log/plain-commitment");
+        assert_ne!(error.code.name, "rtdb.log/plain-commitment");
     }
 
     #[test]
@@ -758,14 +758,14 @@ mod tests {
             assert!(!gates_shard_grants(&entry).unwrap());
         }
         let invalid_share = b"not-a-resolved-tx".to_vec();
-        assert_eq!(share_transaction(&invalid_share).unwrap_err().code, SHARD_SHARE_INVALID);
+        assert_eq!(share_transaction(&invalid_share).unwrap_err().code.name, SHARD_SHARE_INVALID);
         let copy = entry_of(Record::Shard(ShardRecord::Copy { v: 7, kind: CopyKind::Xact { share: invalid_share.clone() } }));
-        assert_eq!(masking(&copy.record).unwrap_err().code, SHARD_SHARE_INVALID, "a share is one resolved transaction");
-        assert_eq!(commits_beyond_erasure(&copy).unwrap_err().code, SHARD_SHARE_INVALID);
+        assert_eq!(masking(&copy.record).unwrap_err().code.name, SHARD_SHARE_INVALID, "a share is one resolved transaction");
+        assert_eq!(commits_beyond_erasure(&copy).unwrap_err().code.name, SHARD_SHARE_INVALID);
         let xact = entry_of(Record::Shard(ShardRecord::Xact {
             v: 7, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit, writes: vec![Share { shard: ShardId(1), payload: invalid_share }],
         }));
-        assert_eq!(masking(&xact.record).unwrap_err().code, SHARD_SHARE_INVALID, "an xact's shares are resolved transactions");
+        assert_eq!(masking(&xact.record).unwrap_err().code.name, SHARD_SHARE_INVALID, "an xact's shares are resolved transactions");
     }
 
     #[test]

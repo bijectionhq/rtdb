@@ -247,7 +247,7 @@ mod tests {
                 r#"{"@type":"xt:error","@value":{"xtdb.error/message":"no","xtdb.error/data":{"xtdb.error/code":"demo/fault","number":7,"nested":{"z":0,"a":1}}}}"#,
             )
             .unwrap_err()
-            .code,
+            .code.name,
             "rtdb.pg-codec/unsupported-json-ld-value"
         );
 
@@ -255,31 +255,31 @@ mod tests {
         assert_eq!(
             read_json(r#"{"z":{"@type":"xt:long"},"a":{"@type":"xt:missing","@value":12}}"#)
                 .unwrap_err()
-                .code,
+                .code.name,
             "rtdb.pg-codec/unsupported-json-ld-value"
         );
         // Array elements convert in order, before later invalid string escapes.
         assert_eq!(
             read_json(r#"[{"@type":"xt:missing","@value":12}, ["\ud800"]]"#)
                 .unwrap_err()
-                .code,
+                .code.name,
             "rtdb.pg-codec/unsupported-json-ld-value"
         );
         // Syntax errors fail before semantic tag conversion, and invalid object keys fail cleanly.
         assert_eq!(
             read_json(r#"{"z":{"@type":"xt:missing","@value":12},"a":[1,]}"#)
                 .unwrap_err()
-                .code,
+                .code.name,
             "rtdb.pg-codec/invalid-column-value"
         );
         assert_eq!(
             read_json(r#"{"@type":"xt:timestamp","@value":[2]}"#)
                 .unwrap_err()
-                .code,
+                .code.name,
             "rtdb.pg-codec/invalid-column-value"
         );
         assert_eq!(
-            read_json(r#"{"\ud800":0}"#).unwrap_err().code,
+            read_json(r#"{"\ud800":0}"#).unwrap_err().code.name,
             "rtdb.pg-codec/invalid-column-value"
         );
         let _ = BTreeMap::<String, Value>::new();

@@ -66,7 +66,7 @@ impl ReadRestarts {
     /// `Ok` when the read that failed with `error` restarts; otherwise the error it fails with.
     pub fn retry(&mut self, error: Anomaly) -> Result<()> {
         if unreadable(&error) && !self.unreadable {
-            tracing::debug!(code = %error.code, "A read found a unit unreadable; restarting once on the newest root");
+            tracing::debug!(code = %error.code.name, "A read found a unit unreadable; restarting once on the newest root");
             self.unreadable = true;
             return Ok(());
         }
@@ -74,10 +74,10 @@ impl ReadRestarts {
             return Err(error);
         }
         if self.missing == READ_RESTARTS {
-            tracing::warn!(code = %error.code, "A read lost a file on every root it restarted on");
+            tracing::warn!(code = %error.code.name, "A read lost a file on every root it restarted on");
             return Err(restarts_exhausted());
         }
-        tracing::debug!(code = %error.code, "A read lost a file; restarting on the newest root");
+        tracing::debug!(code = %error.code.name, "A read lost a file; restarting on the newest root");
         self.missing += 1;
         Ok(())
     }
@@ -177,6 +177,6 @@ mod tests {
         })
         .await
         .unwrap_err();
-        assert_eq!((error.code.as_str(), attempts.load(Ordering::Relaxed)), ("test/other", 1));
+        assert_eq!((error.code.name, attempts.load(Ordering::Relaxed)), ("test/other", 1));
     }
 }

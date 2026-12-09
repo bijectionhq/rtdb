@@ -289,7 +289,7 @@ impl MembershipAgent {
                         target: "rtdb::incident",
                         pool = %self.pool,
                         node = %self.node,
-                        code = %error.code,
+                        code = %error.code.name,
                         "Failed to read member key after conflict"
                     );
                     RenewWriteOutcome::TransportError
@@ -300,7 +300,7 @@ impl MembershipAgent {
                     target: "rtdb::incident",
                     pool = %self.pool,
                     node = %self.node,
-                    code = %error.code,
+                    code = %error.code.name,
                     "Failed to renew member advertisement"
                 );
                 RenewWriteOutcome::TransportError

@@ -274,8 +274,8 @@ mod tests {
         let keys = DatabaseKeys::new(service, Uuid::from_bytes([11; 16]), domain);
 
         assert_eq!(keys.state(1).await.unwrap(), GenerationState::Absent);
-        assert_eq!(keys.create(0).await.unwrap_err().code, "rtdb.crypt/generation-gap");
-        assert_eq!(keys.create(2).await.unwrap_err().code, "rtdb.crypt/generation-gap");
+        assert_eq!(keys.create(0).await.unwrap_err().code.name, "rtdb.crypt/generation-gap");
+        assert_eq!(keys.create(2).await.unwrap_err().code.name, "rtdb.crypt/generation-gap");
 
         assert_eq!(keys.create_next().await.unwrap(), 1);
         assert_eq!(keys.state(1).await.unwrap(), GenerationState::Live);
@@ -300,7 +300,7 @@ mod tests {
 
         // Wrong database grant is refused.
         assert_eq!(
-            keys_a.destroy_series(&retirement, &SeriesGrant(domain_b)).await.unwrap_err().code,
+            keys_a.destroy_series(&retirement, &SeriesGrant(domain_b)).await.unwrap_err().code.name,
             "rtdb.store/key-grant"
         );
         assert_eq!(keys_a.state(1).await.unwrap(), GenerationState::Live);
@@ -308,7 +308,7 @@ mod tests {
         // Wrong service's retirement is refused.
         let (_, other_retirement) = LocalKeyService::default().with_retirement::<SeriesGrant>();
         assert_eq!(
-            keys_a.destroy_series(&other_retirement, &SeriesGrant(domain_a)).await.unwrap_err().code,
+            keys_a.destroy_series(&other_retirement, &SeriesGrant(domain_a)).await.unwrap_err().code.name,
             "rtdb.store/key-grant"
         );
 
@@ -357,7 +357,7 @@ mod tests {
                 .seal_log_frame(1, &Binding::new("log-frame").with_str("lsn").with_u64(1), b"payload")
                 .await
                 .unwrap_err();
-            assert_eq!(err.code, "rtdb.test/key-wrap-fault");
+            assert_eq!(err.code.name, "rtdb.test/key-wrap-fault");
 
             // `belongs_to` matches the decorated service and destroy still runs on the undecorated provider.
             keys.destroy_series(&retirement, &SeriesGrant(domain)).await.unwrap();
@@ -391,7 +391,7 @@ mod tests {
         // Destroyed series refuses reads with rtdb/unit-unreadable.
         keys.destroy_series(&retirement, &SeriesGrant(domain)).await.unwrap();
         assert_eq!(
-            keys.open_log_frame(&binding, &sealed_log).await.unwrap_err().code,
+            keys.open_log_frame(&binding, &sealed_log).await.unwrap_err().code.name,
             "rtdb/unit-unreadable"
         );
     }

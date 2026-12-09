@@ -739,9 +739,9 @@ mod tests {
         records.bind_pool_domain(&also_blue, &Domain::new("d1")).await.unwrap();
         records.bind_pool_domain(&green, &Domain::new("d2")).await.unwrap();
         same_domain(&registers, &blue, &also_blue).await.unwrap();
-        assert_eq!(same_domain(&registers, &blue, &green).await.unwrap_err().code, "rtdb.multi/move-domain");
+        assert_eq!(same_domain(&registers, &blue, &green).await.unwrap_err().code.name, "rtdb.multi/move-domain");
         let unknown = same_domain(&registers, &blue, &unstarted).await.unwrap_err();
-        assert_eq!((unknown.category(), unknown.code.as_str()), (AnomalyCategory::Unavailable, "rtdb.multi/pool-domain-unknown"));
+        assert_eq!((unknown.category(), unknown.code.name), (AnomalyCategory::Unavailable, "rtdb.multi/pool-domain-unknown"));
     }
 
     #[test]
@@ -760,7 +760,7 @@ mod tests {
         assert_eq!(create_window(one_day, None).unwrap(), day);
         assert_eq!(create_window(standard, None).unwrap(), 7 * day);
         assert_eq!(create_window(standard, Some(35 * day)).unwrap(), 35 * day);
-        assert_eq!(create_window(one_day, Some(2 * day)).unwrap_err().code, "rtdb.multi/history-window");
+        assert_eq!(create_window(one_day, Some(2 * day)).unwrap_err().code.name, "rtdb.multi/history-window");
     }
 
     #[test]
@@ -770,9 +770,9 @@ mod tests {
         let standard = HistoryPolicy::default();
         assert!(asked_window(one_day, None).is_ok());
         assert!(asked_window(one_day, Some(day)).is_ok());
-        assert_eq!(asked_window(one_day, Some(2 * day)).unwrap_err().code, "rtdb.multi/history-window");
+        assert_eq!(asked_window(one_day, Some(2 * day)).unwrap_err().code.name, "rtdb.multi/history-window");
         assert!(asked_window(standard, Some(35 * day)).is_ok());
-        assert_eq!(check_window(one_day, Duration::from_secs(2 * day)).unwrap_err().code, "rtdb.multi/history-window");
+        assert_eq!(check_window(one_day, Duration::from_secs(2 * day)).unwrap_err().code.name, "rtdb.multi/history-window");
         assert!(check_window(standard, Duration::from_secs(35 * day)).is_ok());
     }
 
@@ -781,9 +781,9 @@ mod tests {
         use crate::decide::check_history_window;
         assert!(check_history_window(Duration::from_secs(1)).is_ok());
         assert!(check_history_window(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW).is_ok());
-        assert_eq!(check_history_window(Duration::ZERO).unwrap_err().code, "rtdb.multi/history-window");
+        assert_eq!(check_history_window(Duration::ZERO).unwrap_err().code.name, "rtdb.multi/history-window");
         assert_eq!(
-            check_history_window(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW + Duration::from_secs(1)).unwrap_err().code,
+            check_history_window(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW + Duration::from_secs(1)).unwrap_err().code.name,
             "rtdb.multi/history-window"
         );
     }

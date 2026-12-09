@@ -221,7 +221,7 @@ mod tests {
     async fn an_unframed_birth_record_is_refused() {
         let store = crate::memory::units();
         record(CHILD).unwrap().write(&store, bytes::Bytes::copy_from_slice(ROOT.as_bytes())).await.unwrap();
-        assert_eq!(lineage_of(&store, CHILD).await.unwrap_err().code, crate::errors::BIRTH_RECORD_FORMAT.name);
+        assert_eq!(lineage_of(&store, CHILD).await.unwrap_err().code, crate::errors::BIRTH_RECORD_FORMAT);
     }
 
     #[tokio::test]
@@ -250,10 +250,10 @@ mod tests {
     #[tokio::test]
     async fn a_database_without_a_birth_record_refuses() {
         let store: Arc<UnitStore> = Arc::new(crate::memory::units());
-        assert_eq!(write_birth(store.as_ref(), CHILD, ROOT).await.unwrap_err().code, "rtdb/lineage-unresolved");
+        assert_eq!(write_birth(store.as_ref(), CHILD, ROOT).await.unwrap_err().code.name, "rtdb/lineage-unresolved");
         let secrets = secrets(store).await;
         for database in [OTHER, CHILD] {
-            assert_eq!(secret(&secrets, database).await.unwrap_err().code, "rtdb/lineage-unresolved");
+            assert_eq!(secret(&secrets, database).await.unwrap_err().code.name, "rtdb/lineage-unresolved");
         }
     }
 
@@ -261,13 +261,13 @@ mod tests {
     async fn a_founded_database_derives_its_own_secret_and_refuses_another_family() {
         let store: Arc<UnitStore> = Arc::new(crate::memory::units());
         let secrets = secrets(Arc::clone(&store)).await;
-        assert_eq!(secret(&secrets, OTHER).await.unwrap_err().code, "rtdb/lineage-unresolved");
+        assert_eq!(secret(&secrets, OTHER).await.unwrap_err().code.name, "rtdb/lineage-unresolved");
         secrets.found(OTHER).await.unwrap();
         secrets.found(OTHER).await.unwrap();
         write_birth(store.as_ref(), ROOT, ROOT).await.unwrap();
         assert_ne!(secret(&secrets, OTHER).await.unwrap(), secret(&secrets, ROOT).await.unwrap());
         write_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
-        assert_eq!(secrets.found(CHILD).await.unwrap_err().code, "rtdb/birth-record");
+        assert_eq!(secrets.found(CHILD).await.unwrap_err().code.name, "rtdb/birth-record");
     }
 
     #[tokio::test]
@@ -276,6 +276,6 @@ mod tests {
         write_birth(store.as_ref(), ROOT, ROOT).await.unwrap();
         write_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
         write_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
-        assert_eq!(write_birth(store.as_ref(), CHILD, CHILD).await.unwrap_err().code, "rtdb/birth-record");
+        assert_eq!(write_birth(store.as_ref(), CHILD, CHILD).await.unwrap_err().code.name, "rtdb/birth-record");
     }
 }

@@ -197,6 +197,6 @@ mod tests {
         assert_eq!(AppleSync::from_setting(Some(" ")).unwrap(), AppleSync::Full);
         assert_eq!(AppleSync::from_setting(Some("Full")).unwrap(), AppleSync::Full);
         assert_eq!(AppleSync::from_setting(Some(" FSYNC ")).unwrap(), AppleSync::Fsync);
-        assert_eq!(AppleSync::from_setting(Some("fsnyc")).unwrap_err().code, "rtdb.storage/apple-sync");
+        assert_eq!(AppleSync::from_setting(Some("fsnyc")).unwrap_err().code.name, "rtdb.storage/apple-sync");
     }
 }

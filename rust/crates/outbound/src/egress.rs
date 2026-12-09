@@ -286,7 +286,7 @@ mod tests {
     #[test]
     fn default_egress_policy_denies_all_and_blocks_metadata_and_loopback() {
         let deny = EgressPolicy::default();
-        assert_eq!(deny.admit_tcp("db.example.com", 5432, false).unwrap_err().code, "rtdb/outbound-egress");
+        assert_eq!(deny.admit_tcp("db.example.com", 5432, false).unwrap_err().code.name, "rtdb/outbound-egress");
 
         let broad = EgressPolicy {
             allowed_hosts: vec![HostRule::Any],
@@ -296,12 +296,12 @@ mod tests {
             allow_plaintext: false,
         };
         assert!(broad.admit_tcp("db.example.com", 5432, false).is_ok());
-        assert_eq!(broad.admit_tcp("db.example.com", 5432, true).unwrap_err().code, "rtdb/outbound-egress");
-        assert_eq!(broad.admit_url("https://169.254.169.254/latest").unwrap_err().code, "rtdb/outbound-egress");
-        assert_eq!(broad.admit_url("https://127.0.0.1/token").unwrap_err().code, "rtdb/outbound-egress");
-        assert_eq!(broad.admit_url("https://10.0.0.5/token").unwrap_err().code, "rtdb/outbound-egress");
-        assert_eq!(broad.admit_url("http://registry.example.com/schemas/ids/1").unwrap_err().code, "rtdb/outbound-egress");
-        assert_eq!(broad.admit_url("https://user:pass@registry.example.com/").unwrap_err().code, "rtdb/outbound-egress");
+        assert_eq!(broad.admit_tcp("db.example.com", 5432, true).unwrap_err().code.name, "rtdb/outbound-egress");
+        assert_eq!(broad.admit_url("https://169.254.169.254/latest").unwrap_err().code.name, "rtdb/outbound-egress");
+        assert_eq!(broad.admit_url("https://127.0.0.1/token").unwrap_err().code.name, "rtdb/outbound-egress");
+        assert_eq!(broad.admit_url("https://10.0.0.5/token").unwrap_err().code.name, "rtdb/outbound-egress");
+        assert_eq!(broad.admit_url("http://registry.example.com/schemas/ids/1").unwrap_err().code.name, "rtdb/outbound-egress");
+        assert_eq!(broad.admit_url("https://user:pass@registry.example.com/").unwrap_err().code.name, "rtdb/outbound-egress");
     }
 
     #[test]

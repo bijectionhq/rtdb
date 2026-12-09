@@ -523,7 +523,7 @@ impl Reclamation<'_> {
         let database = parent.database();
         lineage::close_edge(self.storage.store().as_ref(), database, child).await?;
         if let Err(error) = self.collect_db(parent).await {
-            tracing::warn!(%database, code = %error.code, "Could not collect after a fork edge closed");
+            tracing::warn!(%database, code = %error.code.name, "Could not collect after a fork edge closed");
         }
         Ok(())
     }
@@ -631,7 +631,7 @@ impl Reclamation<'_> {
         match self.time.bounded().await {
             Ok(witnessed) => Some(witnessed.lower()),
             Err(error) => {
-                tracing::debug!(database = %db, code = %error.code, "No keeper witness for collection; pins are judged by the folded one");
+                tracing::debug!(database = %db, code = %error.code.name, "No keeper witness for collection; pins are judged by the folded one");
                 None
             }
         }

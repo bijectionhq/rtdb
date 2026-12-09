@@ -83,7 +83,7 @@ impl LogkeeperLogs {
                 _ = tokio::time::sleep(KEEPER_HINTS_EVERY) => {}
             }
             if let Err(error) = self.refresh_keepers().await {
-                tracing::warn!(code = %error.code, "The keeper hints could not be read; segments go on the last ones read");
+                tracing::warn!(code = %error.code.name, "The keeper hints could not be read; segments go on the last ones read");
             }
         }
     }

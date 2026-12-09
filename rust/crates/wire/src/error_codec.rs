@@ -52,6 +52,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Forbidden(ForbiddenKind::NoMatchingRule) => ErrorKind::ForbiddenNoMatchingRule,
         Kind::Forbidden(ForbiddenKind::OutOfScope) => ErrorKind::ForbiddenOutOfScope,
         Kind::Forbidden(ForbiddenKind::LedgerClass) => ErrorKind::ForbiddenLedgerClass,
+        Kind::Forbidden(ForbiddenKind::NotOwner) => ErrorKind::ForbiddenNotOwner,
         Kind::Conflict(ConflictKind::Conflict) => ErrorKind::Conflict,
         Kind::Conflict(ConflictKind::OptimisticConflict) => ErrorKind::ConflictOptimistic,
         Kind::Conflict(ConflictKind::SerializationFailure) => {
@@ -113,6 +114,9 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Conflict(ConflictKind::StandingState) => ErrorKind::ConflictStandingState,
         Kind::Conflict(ConflictKind::Erased { .. }) => ErrorKind::ConflictErased,
         Kind::Conflict(ConflictKind::Expired) => ErrorKind::ConflictExpired,
+        Kind::Conflict(ConflictKind::ShardStale) => ErrorKind::ConflictShardStale,
+        Kind::Conflict(ConflictKind::ShardLate) => ErrorKind::ConflictShardLate,
+        Kind::Conflict(ConflictKind::ShardAnchorElsewhere) => ErrorKind::ConflictShardAnchorElsewhere,
         Kind::Busy(BusyKind::FlushPressure) => ErrorKind::BusyFlushPressure,
         Kind::Busy(BusyKind::LogFull) => ErrorKind::BusyLogFull,
         Kind::Busy(BusyKind::NeedReads) => ErrorKind::BusyNeedReads,
@@ -245,10 +249,9 @@ fn native_duration(delay: &prost_types::Duration) -> Option<Duration> {
 /// Canonical single encoder from Foundation `Anomaly` to `rtdb.error.v1.Error`.
 pub fn encode_anomaly(native: &Anomaly) -> Error {
     let kind = &native.kind;
-    let message = native.message.as_deref().unwrap_or(native.code.as_str());
+    let message = native.message.as_deref().unwrap_or(native.code.name);
     Error {
         kind: wire_kind(kind) as i32,
-        code: native.code.clone(),
         message: message.to_owned(),
         diagnostics: Some(ErrorDiagnostics {
             retry_after: native.retry_after().map(proto_duration),
@@ -314,6 +317,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::ForbiddenNoMatchingRule => Kind::Forbidden(ForbiddenKind::NoMatchingRule),
         ErrorKind::ForbiddenOutOfScope => Kind::Forbidden(ForbiddenKind::OutOfScope),
         ErrorKind::ForbiddenLedgerClass => Kind::Forbidden(ForbiddenKind::LedgerClass),
+        ErrorKind::ForbiddenNotOwner => Kind::Forbidden(ForbiddenKind::NotOwner),
         ErrorKind::Conflict => Kind::Conflict(ConflictKind::Conflict),
         ErrorKind::ConflictOptimistic => Kind::Conflict(ConflictKind::OptimisticConflict),
         ErrorKind::ConflictSerializationFailure => {
@@ -394,6 +398,9 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::FaultNonEraseRecord => Kind::Fault(FaultKind::NonEraseRecord),
         ErrorKind::FaultDisposedMarkLost => Kind::Fault(FaultKind::DisposedMarkLost),
         ErrorKind::FaultErasureIncident => Kind::Fault(FaultKind::ErasureIncident),
+        ErrorKind::ConflictShardStale => Kind::Conflict(ConflictKind::ShardStale),
+        ErrorKind::ConflictShardLate => Kind::Conflict(ConflictKind::ShardLate),
+        ErrorKind::ConflictShardAnchorElsewhere => Kind::Conflict(ConflictKind::ShardAnchorElsewhere),
         ErrorKind::RouteGone => Kind::Route(NativeRoute::Gone),
         // A Moved kind without its pool is malformed, read like an unknown kind.
         ErrorKind::RouteMoved => match wire.route.as_ref().and_then(|r| r.refusal.as_ref()) {
@@ -416,15 +423,9 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::RouteWriterClosing => Kind::Route(NativeRoute::WriterClosing),
         ErrorKind::RouteNoWriter => Kind::Route(NativeRoute::NoWriter),
     };
-    // The effect and limit on the wire are renderings of the kind; the decoded kind is their one source. The code
-    // is whatever the peer declared, so the decoder rebuilds the anomaly rather than raising one of its own.
-    let mut anomaly = Anomaly {
-        kind,
-        code: wire.code.clone(),
-        message: Some(wire.message.clone()),
-        context: Default::default(),
-        diagnostics: Default::default(),
-    };
+    // The effect and limit on the wire are renderings of the kind; the decoded kind is their one source. No code
+    // name crosses the wire: the decoded anomaly holds its kind's own code.
+    let mut anomaly = Anomaly::from_code(kind.code(), wire.message.clone());
     if let Some(delay) = wire
         .diagnostics
         .as_ref()
@@ -497,7 +498,7 @@ mod tests {
             let bytes = encode_error_bytes(&expected);
             let actual = decode_error_bytes(&bytes).unwrap();
             assert_eq!(actual.kind, expected.kind);
-            assert_eq!(actual.code, expected.code);
+            assert_eq!(actual.code, expected.kind.code(), "a decoded anomaly holds its kind's own code");
             assert_eq!(actual.effect(), expected.effect());
             assert_eq!(actual.retry_after(), expected.retry_after());
             assert_eq!(actual.limit(), expected.limit());
@@ -576,6 +577,10 @@ mod tests {
             (Kind::Fault(FaultKind::NonEraseRecord), ErrorKind::FaultNonEraseRecord),
             (Kind::Fault(FaultKind::DisposedMarkLost), ErrorKind::FaultDisposedMarkLost),
             (Kind::Fault(FaultKind::ErasureIncident), ErrorKind::FaultErasureIncident),
+            (Kind::Conflict(ConflictKind::ShardStale), ErrorKind::ConflictShardStale),
+            (Kind::Conflict(ConflictKind::ShardLate), ErrorKind::ConflictShardLate),
+            (Kind::Conflict(ConflictKind::ShardAnchorElsewhere), ErrorKind::ConflictShardAnchorElsewhere),
+            (Kind::Forbidden(ForbiddenKind::NotOwner), ErrorKind::ForbiddenNotOwner),
             (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::RowDeadlines)), ErrorKind::IncorrectLimitExceeded),
             (Kind::Unsupported(UnsupportedKind::Unsupported), ErrorKind::Unsupported),
             (Kind::Unsupported(UnsupportedKind::BehindSchema), ErrorKind::UnsupportedBehindSchema),

@@ -195,7 +195,7 @@ async fn drive(
         let mut moved = Vec::new();
         for ((request, (hops, reply)), result) in requests.into_iter().zip(waiting).zip(replies) {
             match result {
-                Err(error) if error.code == crate::multi::shard::errors::SHARD_MOVED.name && hops < REROUTES => moved.push(Job { request, hops: hops + 1, reply }),
+                Err(error) if error.code == crate::multi::shard::errors::SHARD_MOVED && hops < REROUTES => moved.push(Job { request, hops: hops + 1, reply }),
                 result => reply.send(result),
             }
         }

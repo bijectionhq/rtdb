@@ -382,7 +382,7 @@ mod tests {
             Version(12), "control records moved the next log position past the last version");
         let ahead = Sequencer::home(WriterEpoch(1), Version(12));
         let error = ahead.grant(stream, after, GlobalGate::Owner, &[GrantRequest::observed(Timestamp(1), false)]).unwrap_err();
-        assert_eq!(error.code, "rtdb/stream-misaligned", "at N = 1 a version above the next log position is a hole");
+        assert_eq!(error.code.name, "rtdb/stream-misaligned", "at N = 1 a version above the next log position is a hole");
     }
 
     #[test]
@@ -397,7 +397,7 @@ mod tests {
             vec![(Version(21), Ok(Timestamp(9))), (Version(22), Ok(Timestamp(10)))]);
         assert_eq!((grants[0].shard, grants[0].epoch, grants[0].home_epoch), (ShardId(1), 4, WriterEpoch(2)));
         let aligned = sequencer.grant(stream, after, GlobalGate::Owner, &batch[..1]).unwrap_err();
-        assert_eq!(aligned.code, "rtdb/stream-misaligned", "home's own one-stream grant still checks alignment");
+        assert_eq!(aligned.code.name, "rtdb/stream-misaligned", "home's own one-stream grant still checks alignment");
     }
 
     #[test]
@@ -408,7 +408,7 @@ mod tests {
         let seat = Seat { shard: ShardId(1), epoch: 1 };
         let request = [GrantRequest::observed(Timestamp(1), false)];
         let gated = sequencer.grant_to(seat, stream, after, GlobalGate::Shard { uncommitted: Some(Version(9)) }, &request).unwrap_err();
-        assert_eq!(gated.code, "rtdb/transaction-order");
+        assert_eq!(gated.code.name, "rtdb/transaction-order");
         assert_eq!(sequencer.grant(stream, after, GlobalGate::Owner, &request).unwrap()[0].version, Version(10), "home speculates past it");
     }
 

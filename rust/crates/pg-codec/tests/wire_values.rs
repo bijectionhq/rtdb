@@ -73,13 +73,13 @@ fn numeric_output_keeps_full_scale_and_checks_binary_wire_fields() {
     assert_eq!(output(PgType::Numeric, Format::Text, &value), b"1E-129");
     let value = read_text(1700, "1E-2147483647").unwrap();
     assert_eq!(
-        encode_value(PgType::Numeric, Format::Binary, &value, &SessionEnvironment::default()).unwrap_err().code,
+        encode_value(PgType::Numeric, Format::Binary, &value, &SessionEnvironment::default()).unwrap_err().code.name,
         "rtdb.pg-codec/numeric-overflow"
     );
     assert_eq!(output(PgType::Numeric, Format::Text, &value), b"1E-2147483647");
     let value = read_text(1700, "1E+131072").unwrap();
     assert_eq!(
-        encode_value(PgType::Numeric, Format::Binary, &value, &SessionEnvironment::default()).unwrap_err().code,
+        encode_value(PgType::Numeric, Format::Binary, &value, &SessionEnvironment::default()).unwrap_err().code.name,
         "rtdb.pg-codec/numeric-overflow"
     );
     assert_eq!(output(PgType::Numeric, Format::Text, &value), b"1E+131072");
@@ -159,7 +159,7 @@ fn binary_dates_use_checked_postgres_days_for_both_vector_units() {
         assert_eq!(output(PgType::Date, Format::Binary, &Value::DateDay(unix_day)), bytes);
     }
     let error = encode(PgType::Date, Format::Binary, &Value::DateMilli(i64::MAX), &SessionEnvironment::default(), &memory).err().unwrap();
-    assert_eq!(error.code, "rtdb.pg-codec/date-out-of-range");
+    assert_eq!(error.code.name, "rtdb.pg-codec/date-out-of-range");
     assert_eq!(memory.used_bytes(), 0);
     assert!(encode(PgType::Date, Format::Binary, &Value::Null, &SessionEnvironment::default(), &memory).unwrap().is_none());
     assert_eq!(memory.used_bytes(), 0);
@@ -196,7 +196,7 @@ fn protocol_calendar_values_cover_wide_dates_and_future_region_rules() {
     assert!(encode_value(PgType::Date,Format::Text,&value,&SessionEnvironment::default()).is_err());
     let error = rtdb_columnar::admit_execution_value(&mut value).unwrap_err();
     assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Incorrect);
-    assert_eq!(error.code, "rtdb.value/date-out-of-range");
+    assert_eq!(error.code.name, "rtdb.value/date-out-of-range");
     assert_eq!(value,Value::calendar_date(date,rtdb_value::calendar::DateUnit::Day));
 }
 
@@ -230,7 +230,7 @@ fn json_keeps_large_integer_and_decimal_digits_and_jsonb_requires_version_one() 
     let mut binary = vec![1]; binary.extend_from_slice(&json);
     assert_eq!(decode(PgType::Jsonb, Format::Binary, &binary, &memory).unwrap().value(), &Value::Struct(StructFields::from([("n".into(), Value::F64(123456789012345678901234567890.1234))])));
     binary[0] = 2;
-    assert_eq!(decode(PgType::Jsonb, Format::Binary, &binary, &memory).err().unwrap().code, "rtdb.pg-codec/unsupported-jsonb-version");
+    assert_eq!(decode(PgType::Jsonb, Format::Binary, &binary, &memory).err().unwrap().code.name, "rtdb.pg-codec/unsupported-jsonb-version");
 }
 
 #[test]

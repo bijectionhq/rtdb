@@ -102,7 +102,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             limit: Some(rtdb_log::deadline::row::MAX_ROW_DEADLINES as u64),
         }),
         Kind::Incorrect(_) => Reason::InvalidRequest(Empty {}),
-        Kind::Forbidden(ForbiddenKind::PermissionDenied) => Reason::Unauthorized(Empty {}),
+        Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::NotOwner) => Reason::Unauthorized(Empty {}),
         Kind::Forbidden(ForbiddenKind::OutOfScope) => Reason::Forbidden(Empty {}),
         Kind::Forbidden(ForbiddenKind::LedgerClass) => Reason::LedgerClass(Empty {}),
         _ => return None,
@@ -289,7 +289,7 @@ mod tests {
             assert_eq!(
                 anomaly_refusal(&Anomaly {
                     kind: Kind::Busy(rtdb_value::error::BusyKind::Busy),
-                    code: overload.code().into(),
+                    code: rtdb_value::error::Code::new(overload.code(), Kind::Busy(rtdb_value::error::BusyKind::Busy)),
                     message: Some("busy, not an overload".into()),
                     context: Default::default(),
                     diagnostics: Default::default(),

@@ -210,9 +210,9 @@ mod tests {
         let Err(err) = follower.finish_step(Err(ReplayError::Regressed(fault.clone()))) else {
             panic!("regression should return error");
         };
-        assert_eq!(err.code, "rtdb/log-regressed");
-        assert_eq!(follower.regressed().map(|e| e.code.as_str()), Some("rtdb/log-regressed"));
-        assert_eq!(follower.require_clear().unwrap_err().code, "rtdb/log-regressed");
+        assert_eq!(err.code.name, "rtdb/log-regressed");
+        assert_eq!(follower.regressed().map(|e| e.code.name), Some("rtdb/log-regressed"));
+        assert_eq!(follower.require_clear().unwrap_err().code.name, "rtdb/log-regressed");
         assert!(follower.into_committed().is_none());
     }
 }

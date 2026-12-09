@@ -86,8 +86,8 @@ async fn a_failed_component_stops_the_process_with_its_error() {
     driver.spawn(pending_component(&driver));
     driver.spawn(async { Err(Anomaly::from_code(TEST_FAILED, "failed")) });
     let error = tokio::spawn(driver.run()).await.unwrap().unwrap_err();
-    assert_eq!(error.code, "rtdb.host/test-failed");
-    assert!(matches!(lifecycle.stopped().await, HostExit::Failed(failed) if failed.code == "rtdb.host/test-failed"));
+    assert_eq!(error.code.name, "rtdb.host/test-failed");
+    assert!(matches!(lifecycle.stopped().await, HostExit::Failed(failed) if failed.code.name == "rtdb.host/test-failed"));
 }
 
 #[tokio::test]
@@ -95,7 +95,7 @@ async fn a_process_that_fails_to_become_ready_never_serves() {
     let Supervision { mut driver, commands: _commands, mut lifecycle } = HostDriver::supervise();
     driver.ready_with(Box::pin(async { Err(Anomaly::from_code(TEST_UNREADY, "unready")) }));
     let run = tokio::spawn(driver.run());
-    assert_eq!(lifecycle.serving().await.unwrap_err().code, "rtdb.host/test-unready");
+    assert_eq!(lifecycle.serving().await.unwrap_err().code.name, "rtdb.host/test-unready");
     assert!(run.await.unwrap().is_err());
 }
 

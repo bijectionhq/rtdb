@@ -254,7 +254,7 @@ impl Seats {
         if let TenancyState::Held(Seated { writer, .. }) = prior {
             self.ends.end(db).await;
             if let Err(error) = writer.shutdown_writer().await {
-                tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "The writer did not shut down cleanly");
+                tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code.name, "The writer did not shut down cleanly");
             }
         }
     }
@@ -479,7 +479,7 @@ impl Seats {
         let won = match withdrawn.reseal(store.as_ref()).await {
             Ok(won) => won,
             Err(ResealRefused { anomaly, withdrawn: Some(kept) }) => {
-                tracing::warn!(target: "rtdb_multi::cell", %db, code = %anomaly.code,
+                tracing::warn!(target: "rtdb_multi::cell", %db, code = %anomaly.code.name,
                     "A self-seal was refused before any fence; the writer reopens on its segment");
                 let head = kept.log.head().await.map_err(log_error)?;
                 Won::failover(kept.log, kept.writer, store.as_ref(), head).await?
@@ -511,7 +511,7 @@ impl Seats {
                         .ok_or_else(|| Anomaly::from_code(crate::errors::MOVE_SEGMENT, "A Hot head names no segment"))?;
                     // Fencing is idempotent: an unknown outcome is this move's refusal, and its retry fences again.
                     self.own.maintenance.fence(&segment).await.map(drop).map_err(|fenced| {
-                        tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code, "fence_for_move failed; fenced through the head");
+                        tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code.name, "fence_for_move failed; fenced through the head");
                         write_error(fenced)
                     })
                 }
@@ -562,7 +562,7 @@ impl Seats {
     ) -> Result<Versioned<Head>> {
         // What the park reads of its settled head is never the park's to fail on.
         let settled = serving.writer().settled_head().await.unwrap_or_else(|error| {
-            tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code, "A park settled with no frame or seal read");
+            tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code.name, "A park settled with no frame or seal read");
             None
         });
         let sealed = serving.writer().seal_parked(parked).await;
@@ -1338,7 +1338,7 @@ mod tests {
         let standing = suspended();
         assert_eq!(seat_kind(&standing), SeatKind::Erasure);
         assert_eq!(seat_kind(&Standing::default()), SeatKind::Serving);
-        assert_eq!(seat_grant(&standing, SeatKind::Serving).unwrap_err().code, rtdb_value::error::SUSPENDED);
+        assert_eq!(seat_grant(&standing, SeatKind::Serving).unwrap_err().code.name, rtdb_value::error::SUSPENDED);
         assert!(seat_grant(&standing, SeatKind::Erasure).unwrap().is_erasure_only());
     }
 
@@ -1356,7 +1356,7 @@ mod tests {
             db: logkeeper_contract::DbId(1),
         };
         let refused = erase_only_refusal(grant, &db).expect("a suspended erase seat refuses every other use");
-        assert_eq!(refused.code, rtdb_value::error::SUSPENDED, "a suspended database held for erase answers suspended, never NotHere");
+        assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED, "a suspended database held for erase answers suspended, never NotHere");
         assert!(erase_only_refusal(SeatGrant::Serving { retired_through: 0 }, &db).is_none());
         assert!(erase_only_refusal(seat_grant(&Standing::default(), SeatKind::Erasure).unwrap(), &db).is_none());
     }
@@ -1367,10 +1367,10 @@ mod tests {
             service: Service::default(),
             quarantine: Some(Quarantine { evidence_digest: [1; 32], verified_through: None }),
         };
-        assert_eq!(seat_grant(&quarantined, SeatKind::Serving).unwrap_err().code, rtdb_value::error::WRITER_QUARANTINED);
-        assert_eq!(seat_grant(&quarantined, SeatKind::Erasure).unwrap_err().code, rtdb_value::error::WRITER_QUARANTINED);
+        assert_eq!(seat_grant(&quarantined, SeatKind::Serving).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
+        assert_eq!(seat_grant(&quarantined, SeatKind::Erasure).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
         let ended = Standing::Ended(TerminalDecision::Dropped { end_position: 3 });
-        assert_eq!(seat_grant(&ended, SeatKind::Serving).unwrap_err().code, crate::errors::SEAT_REFUSED.name);
+        assert_eq!(seat_grant(&ended, SeatKind::Serving).unwrap_err().code, crate::errors::SEAT_REFUSED);
         assert_eq!(standing_floor(&ended), u64::MAX);
     }
 
@@ -1399,9 +1399,9 @@ mod tests {
             }),
             annex: Bytes::new(),
         };
-        assert_eq!(seat_refused(db, Refusal::HeadMoved { current: Box::new(parked.clone()) }).code, HEAD_MOVED);
-        assert_eq!(seat_refused(db, Refusal::Ended { current: Box::new(parked) }).code, HEAD_MOVED);
-        assert_eq!(seat_refused(db, Refusal::NotWriter).code, NOT_HELD);
-        assert_eq!(seat_refused(db, Refusal::Fenced).code, NOT_HELD);
+        assert_eq!(seat_refused(db, Refusal::HeadMoved { current: Box::new(parked.clone()) }).code.name, HEAD_MOVED);
+        assert_eq!(seat_refused(db, Refusal::Ended { current: Box::new(parked) }).code.name, HEAD_MOVED);
+        assert_eq!(seat_refused(db, Refusal::NotWriter).code.name, NOT_HELD);
+        assert_eq!(seat_refused(db, Refusal::Fenced).code.name, NOT_HELD);
     }
 }

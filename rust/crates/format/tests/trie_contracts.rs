@@ -141,11 +141,11 @@ fn adding_a_range_stops_at_the_first_outside_iid_and_checks_overflow_before_look
     let unchanged = trie.add_range(&reader, u32::MAX, 0).unwrap();
     assert!(Arc::ptr_eq(trie.root(), unchanged.root()));
     let overflow = trie.add_range(&reader, u32::MAX, 1).unwrap_err();
-    assert_eq!(overflow.code, "rtdb/trie-row-overflow");
+    assert_eq!(overflow.code.name, "rtdb/trie-row-overflow");
     assert!(reader.visited.borrow().is_empty());
 
     let outside = trie.add_range(&reader, 1, 3).unwrap_err();
-    assert_eq!(outside.code, "rtdb/trie-root-path");
+    assert_eq!(outside.code.name, "rtdb/trie-root-path");
     assert_eq!(reader.visited.borrow().as_slice(), &[1, 2]);
     assert!(trie.root().as_ref().path().as_slice() == [0]);
     assert!(trie.sorted_rows(&iids[..]).unwrap().is_empty());
@@ -302,7 +302,7 @@ fn failed_merge_lookup_can_be_retried_before_the_leaf_is_cached() {
         .add(&iids[..], 2).unwrap();
     let mut reader = Reader { iids: &iids, rejected: Some(0), visited: RefCell::new(Vec::new()) };
 
-    assert_eq!(trie.sorted_rows(&reader).unwrap_err().code, "test/iid-read");
+    assert_eq!(trie.sorted_rows(&reader).unwrap_err().code.name, "test/iid-read");
     assert_eq!(reader.visited.get_mut().as_slice(), &[2, 0]);
 
     reader.rejected = None;
@@ -344,14 +344,14 @@ fn pending_and_bulk_sorts_preserve_duplicate_rows_after_a_lookup_retry() {
         .add_all(&iids[..], &[2, 0, 2]).unwrap();
     let mut reader = Reader { iids: &iids, reject_at: 2, visited: RefCell::new(Vec::new()) };
 
-    assert_eq!(base.sorted_rows(&reader).unwrap_err().code, "test/iid-read");
+    assert_eq!(base.sorted_rows(&reader).unwrap_err().code.name, "test/iid-read");
     assert_eq!(reader.visited.get_mut().as_slice(), &[2, 0]);
     assert_eq!(base.sorted_rows(&iids[..]).unwrap(), [3, 2, 2, 0, 4]);
 
     reader.reject_at = 5;
     reader.visited.get_mut().clear();
     let inserted = [1, 2, 1];
-    assert_eq!(base.add_all(&reader, &inserted).unwrap_err().code, "test/iid-read");
+    assert_eq!(base.add_all(&reader, &inserted).unwrap_err().code.name, "test/iid-read");
     assert_eq!(reader.visited.get_mut().as_slice(), &[1, 2, 1, 1, 2]);
     assert_eq!(base.sorted_rows(&iids[..]).unwrap(), [3, 2, 2, 0, 4]);
     let retried = base.add_all(&iids[..], &inserted).unwrap();
@@ -429,7 +429,7 @@ fn a_read_failure_inside_a_recursive_split_leaves_the_original_trie_unchanged() 
     let reader = Reader { visited: RefCell::new(Vec::new()) };
     let rows = [3, 2, 1, 0];
     let error = trie.add_all(&reader, &rows).unwrap_err();
-    assert_eq!(error.code, "test/iid-read");
+    assert_eq!(error.code.name, "test/iid-read");
     assert_eq!(reader.visited.into_inner(), [3, 2, 1, 0, 3, 2, 1, 0, 0, 1, 2, 3, 0]);
 
     let iids = [0, 1, 2, 3].map(iid);
@@ -459,7 +459,7 @@ fn persisted_leaf_preserves_duplicates_and_rejects_an_inverted_final_pair() {
     let restored = MemoryHashTrie::from_persisted(persisted(vec![3, 3, 2]), &iids).unwrap();
     assert_eq!(restored.sorted_rows(&iids).unwrap(), [3, 3, 2]);
     let error = MemoryHashTrie::from_persisted(persisted(vec![3, 3, 2, 3]), &iids).unwrap_err();
-    assert_eq!(error.code, "rtdb/trie-row-order");
+    assert_eq!(error.code.name, "rtdb/trie-row-order");
 }
 
 #[test]
@@ -487,7 +487,7 @@ fn persisted_leaf_stops_on_an_iid_error_during_order_validation() {
         root: PersistedNode::Leaf(vec![0, 1, 2]),
     };
     let error = MemoryHashTrie::from_persisted(persisted, &reader).unwrap_err();
-    assert_eq!(error.code, "test/iid-read");
+    assert_eq!(error.code.name, "test/iid-read");
     assert_eq!(reader.visited.into_inner(), [0, 1, 2, 0, 1]);
 }
 

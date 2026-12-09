@@ -175,6 +175,9 @@ pub enum ForbiddenKind {
     OutOfScope,
     /// The database's class refuses the request.
     LedgerClass,
+    /// The answering node does not own what the request names (a register disposal whose invitation it no longer
+    /// arms): the caller asks the owner instead.
+    NotOwner,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -225,6 +228,13 @@ pub enum ConflictKind {
     Erased { unit: Vec<u8> },
     /// The write lands a row already expired at its commit time; commit time only rises, so it is refused again.
     Expired,
+    /// Home refused a shard's call: the shard's or home's epoch is no longer current, and nothing of it was applied
+    /// (SHARD-v1 §4).
+    ShardStale,
+    /// Home refused a shard's batch that missed its admission deadline; nothing of it was applied.
+    ShardLate,
+    /// Home refused a home-only transaction whose anchor another shard owns; nothing of it was applied.
+    ShardAnchorElsewhere,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -429,7 +439,10 @@ impl Kind {
                 | ConflictKind::LossRefuted
                 | ConflictKind::StandingState
                 | ConflictKind::Erased { .. }
-                | ConflictKind::Expired,
+                | ConflictKind::Expired
+                | ConflictKind::ShardStale
+                | ConflictKind::ShardLate
+                | ConflictKind::ShardAnchorElsewhere,
             ) => Retry::Never,
             Self::Busy(BusyKind::Overloaded(_)) => Retry::Now,
             Self::Busy(
@@ -488,9 +501,126 @@ impl Kind {
             _ => None,
         }
     }
+
+    /// The kind's own code name, `rtdb.error/<family>-<leaf>`: the one code name that crosses a process boundary. A
+    /// route's and an overload dimension's code is its own (`rtdb/gone`, `rtdb/overloaded-<dimension>`, ...).
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Incorrect(IncorrectKind::Invalid) => "rtdb.error/incorrect-invalid",
+            Self::Incorrect(IncorrectKind::ProtocolViolation) => "rtdb.error/incorrect-protocol-violation",
+            Self::Incorrect(IncorrectKind::TransactionCharacteristicsFixed) => "rtdb.error/incorrect-transaction-characteristics-fixed",
+            Self::Incorrect(IncorrectKind::NumericValueOutOfRange) => "rtdb.error/incorrect-numeric-value-out-of-range",
+            Self::Incorrect(IncorrectKind::InputOutOfOrder) => "rtdb.error/incorrect-input-out-of-order",
+            Self::Incorrect(IncorrectKind::InvalidEntityId) => "rtdb.error/incorrect-invalid-entity-id",
+            Self::Incorrect(IncorrectKind::UnindexedTx) => "rtdb.error/incorrect-unindexed-tx",
+            Self::Incorrect(IncorrectKind::InvalidArgText) => "rtdb.error/incorrect-invalid-arg-text",
+            Self::Incorrect(IncorrectKind::InvalidArgBinary) => "rtdb.error/incorrect-invalid-arg-binary",
+            Self::Incorrect(IncorrectKind::UnknownBasis) => "rtdb.error/incorrect-unknown-basis",
+            Self::Incorrect(IncorrectKind::InvalidPredicate) => "rtdb.error/incorrect-invalid-predicate",
+            Self::Incorrect(IncorrectKind::HoldConflict) => "rtdb.error/incorrect-hold-conflict",
+            Self::Incorrect(IncorrectKind::OutOfWindow) => "rtdb.error/incorrect-out-of-window",
+            Self::Incorrect(IncorrectKind::NotDisposed) => "rtdb.error/incorrect-not-disposed",
+            Self::Incorrect(IncorrectKind::NotEnded) => "rtdb.error/incorrect-not-ended",
+            Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MemoryBudget)) => "rtdb.error/incorrect-limit-exceeded-memory-budget",
+            Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration)) => "rtdb.error/incorrect-limit-exceeded-configuration",
+            Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)) => "rtdb.error/incorrect-limit-exceeded-program",
+            Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MessageSize)) => "rtdb.error/incorrect-limit-exceeded-message-size",
+            Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RequestSize)) => "rtdb.error/incorrect-limit-exceeded-request-size",
+            Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::QuerySpill)) => "rtdb.error/incorrect-limit-exceeded-query-spill",
+            Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::BatchSize)) => "rtdb.error/incorrect-limit-exceeded-batch-size",
+            Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::KeySize)) => "rtdb.error/incorrect-limit-exceeded-key-size",
+            Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)) => "rtdb.error/incorrect-limit-exceeded-row-count",
+            Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)) => "rtdb.error/incorrect-limit-exceeded-row-deadlines",
+            Self::Unsupported(UnsupportedKind::Unsupported) => "rtdb.error/unsupported",
+            Self::Unsupported(UnsupportedKind::BehindSchema) => "rtdb.error/unsupported-behind-schema",
+            Self::NotFound(NotFoundKind::NotFound) => "rtdb.error/not-found",
+            Self::NotFound(NotFoundKind::Database) => "rtdb.error/not-found-database",
+            Self::NotFound(NotFoundKind::Table) => "rtdb.error/not-found-table",
+            Self::NotFound(NotFoundKind::MissingObject) => "rtdb.error/not-found-missing-object",
+            Self::NotFound(NotFoundKind::KeyExpired) => "rtdb.error/not-found-key-expired",
+            Self::NotFound(NotFoundKind::CutRetired) => "rtdb.error/not-found-cut-retired",
+            Self::NotFound(NotFoundKind::CutUnsealable) => "rtdb.error/not-found-cut-unsealable",
+            Self::NotFound(NotFoundKind::IncompleteHistory) => "rtdb.error/not-found-incomplete-history",
+            Self::NotFound(NotFoundKind::NoHead) => "rtdb.error/not-found-no-head",
+            Self::Forbidden(ForbiddenKind::PermissionDenied) => "rtdb.error/forbidden-permission-denied",
+            Self::Forbidden(ForbiddenKind::AuthenticationFailed) => "rtdb.error/forbidden-authentication-failed",
+            Self::Forbidden(ForbiddenKind::NoMatchingRule) => "rtdb.error/forbidden-no-matching-rule",
+            Self::Forbidden(ForbiddenKind::OutOfScope) => "rtdb.error/forbidden-out-of-scope",
+            Self::Forbidden(ForbiddenKind::LedgerClass) => "rtdb.error/forbidden-ledger-class",
+            Self::Forbidden(ForbiddenKind::NotOwner) => "rtdb.error/forbidden-not-owner",
+            Self::Conflict(ConflictKind::Conflict) => "rtdb.error/conflict",
+            Self::Conflict(ConflictKind::OptimisticConflict) => "rtdb.error/conflict-optimistic-conflict",
+            Self::Conflict(ConflictKind::SerializationFailure) => "rtdb.error/conflict-serialization-failure",
+            Self::Conflict(ConflictKind::AssertFailed) => "rtdb.error/conflict-assert-failed",
+            Self::Conflict(ConflictKind::PreparedQueryOutOfDate) => "rtdb.error/conflict-prepared-query-out-of-date",
+            Self::Conflict(ConflictKind::ReadExpired) => "rtdb.error/conflict-read-expired",
+            Self::Conflict(ConflictKind::KeyConflict) => "rtdb.error/conflict-key-conflict",
+            Self::Conflict(ConflictKind::Suspended) => "rtdb.error/conflict-suspended",
+            Self::Conflict(ConflictKind::HeadMoved) => "rtdb.error/conflict-head-moved",
+            Self::Conflict(ConflictKind::CutUndone) => "rtdb.error/conflict-cut-undone",
+            Self::Conflict(ConflictKind::Fenced) => "rtdb.error/conflict-fenced",
+            Self::Conflict(ConflictKind::WriterEpochStale) => "rtdb.error/conflict-writer-epoch-stale",
+            Self::Conflict(ConflictKind::Quarantined) => "rtdb.error/conflict-quarantined",
+            Self::Conflict(ConflictKind::NameTaken) => "rtdb.error/conflict-name-taken",
+            Self::Conflict(ConflictKind::ForkNeverAdmitted) => "rtdb.error/conflict-fork-never-admitted",
+            Self::Conflict(ConflictKind::ForkAttachSelected) => "rtdb.error/conflict-fork-attach-selected",
+            Self::Conflict(ConflictKind::ForkDiscardSelected) => "rtdb.error/conflict-fork-discard-selected",
+            Self::Conflict(ConflictKind::SourceStale) => "rtdb.error/conflict-source-stale",
+            Self::Conflict(ConflictKind::ReadFenceAdvanced) => "rtdb.error/conflict-read-fence-advanced",
+            Self::Conflict(ConflictKind::LedgerOvertaken) => "rtdb.error/conflict-ledger-overtaken",
+            Self::Conflict(ConflictKind::ClockRefused) => "rtdb.error/conflict-clock-refused",
+            Self::Conflict(ConflictKind::SuccessorMoved) => "rtdb.error/conflict-successor-moved",
+            Self::Conflict(ConflictKind::LossRefuted) => "rtdb.error/conflict-loss-refuted",
+            Self::Conflict(ConflictKind::StandingState) => "rtdb.error/conflict-standing-state",
+            Self::Conflict(ConflictKind::Erased { .. }) => "rtdb.error/conflict-erased",
+            Self::Conflict(ConflictKind::Expired) => "rtdb.error/conflict-expired",
+            Self::Conflict(ConflictKind::ShardStale) => "rtdb.error/conflict-shard-stale",
+            Self::Conflict(ConflictKind::ShardLate) => "rtdb.error/conflict-shard-late",
+            Self::Conflict(ConflictKind::ShardAnchorElsewhere) => "rtdb.error/conflict-shard-anchor-elsewhere",
+            Self::Busy(BusyKind::Busy) => "rtdb.error/busy",
+            Self::Busy(BusyKind::ResourceExhausted) => "rtdb.error/busy-resource-exhausted",
+            Self::Busy(BusyKind::BasisAhead) => "rtdb.error/busy-basis-ahead",
+            Self::Busy(BusyKind::ErasurePending) => "rtdb.error/busy-erasure-pending",
+            Self::Busy(BusyKind::FlushPressure) => "rtdb.error/busy-flush-pressure",
+            Self::Busy(BusyKind::LogFull) => "rtdb.error/busy-log-full",
+            Self::Busy(BusyKind::NeedReads) => "rtdb.error/busy-need-reads",
+            Self::Busy(BusyKind::UncertifiedCoverage) => "rtdb.error/busy-uncertified-coverage",
+            Self::Busy(BusyKind::ParkUnsettled) => "rtdb.error/busy-park-unsettled",
+            Self::Busy(BusyKind::Overloaded(dimension)) => dimension.code(),
+            Self::Unavailable(UnavailableKind::Unavailable) => "rtdb.error/unavailable",
+            Self::Unavailable(UnavailableKind::Stopping) => "rtdb.error/unavailable-stopping",
+            Self::Unavailable(UnavailableKind::PeerIo) => "rtdb.error/unavailable-peer-io",
+            Self::Unavailable(UnavailableKind::TerminalUnsealed) => "rtdb.error/unavailable-terminal-unsealed",
+            Self::Unavailable(UnavailableKind::ReadRestartsExhausted) => "rtdb.error/unavailable-read-restarts-exhausted",
+            Self::Unavailable(UnavailableKind::KeyMissing) => "rtdb.error/unavailable-key-missing",
+            Self::Unavailable(UnavailableKind::OutcomeUnknown) => "rtdb.error/unavailable-outcome-unknown",
+            Self::Unavailable(UnavailableKind::LogUnavailable) => "rtdb.error/unavailable-log-unavailable",
+            Self::Unavailable(UnavailableKind::SegmentExpired) => "rtdb.error/unavailable-segment-expired",
+            Self::Interrupted(InterruptedKind::Cancelled) => "rtdb.error/interrupted-cancelled",
+            Self::Interrupted(InterruptedKind::DeadlineExceeded) => "rtdb.error/interrupted-deadline-exceeded",
+            Self::Interrupted(InterruptedKind::CompletionUnknown) => "rtdb.error/interrupted-completion-unknown",
+            Self::Interrupted(InterruptedKind::Equivocated) => "rtdb.error/interrupted-equivocated",
+            Self::Fault(FaultKind::Internal) => "rtdb.error/fault-internal",
+            Self::Fault(FaultKind::CorruptObject) => "rtdb.error/fault-corrupt-object",
+            Self::Fault(FaultKind::KeyLost) => "rtdb.error/fault-key-lost",
+            Self::Fault(FaultKind::Regressed) => "rtdb.error/fault-regressed",
+            Self::Fault(FaultKind::PlainCommitment) => "rtdb.error/fault-plain-commitment",
+            Self::Fault(FaultKind::NonEraseRecord) => "rtdb.error/fault-non-erase-record",
+            Self::Fault(FaultKind::DisposedMarkLost) => "rtdb.error/fault-disposed-mark-lost",
+            Self::Fault(FaultKind::ErasureIncident) => "rtdb.error/fault-erasure-incident",
+            Self::Route(route) => route.code(),
+        }
+    }
+
+    /// The code an anomaly decoded from its kind alone holds: the kind's own name, bound to the kind.
+    pub fn code(&self) -> Code {
+        Code::new(self.name(), self.clone())
+    }
 }
 
 /// An owner-declared error code bound to its `Kind` at declaration time.
+/// Its name is diagnostic: it is never decided on, and it does not leave the process (a decoded anomaly's code is its
+/// kind's own, [`Kind::code`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Code {
     pub name: &'static str,
@@ -503,6 +633,10 @@ impl Code {
     }
 }
 
+impl fmt::Display for Code {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(self.name) }
+}
+
 /// Structured, typed diagnostics carried by an `Anomaly`.
 /// Diagnostics never choose an action; `retry_after` is only the floor of a `Retry::Later` wait.
 /// Limit and outcome effect are facts of the kind (`Kind::limit`, `Kind::effect`), not diagnostics.
@@ -513,15 +647,45 @@ pub struct Diagnostics {
 
 /// An anomaly: its kind is the client contract, its code and message are diagnostic.
 /// Category, retry action, limit and outcome effect are derived from `kind`, never stored beside it.
+/// `code` is the declared code it was raised from, whose kind is `kind` (a route or overload code carries the route's
+/// payload or the dimension in it). Only the kind crosses a process: an anomaly decoded from any carriage, serde or
+/// `rtdb.error.v1`, holds its kind's own code ([`Kind::code`]).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(into = "Carried", from = "Carried")]
 pub struct Anomaly {
     pub kind: Kind,
-    pub code: String,
+    pub code: Code,
     pub message: Option<String>,
-    #[serde(with = "context")]
     pub context: BTreeMap<String, Value>,
-    #[serde(default)]
     pub diagnostics: Diagnostics,
+}
+
+/// The serde carriage of an anomaly: its kind, message, context and diagnostics. The `code` it writes is the kind's own
+/// name (pass H D12), so a reader that still expects a code text decodes it; no reader takes the code from it.
+#[derive(Serialize, Deserialize)]
+struct Carried {
+    kind: Kind,
+    #[serde(default, skip_deserializing)]
+    code: String,
+    message: Option<String>,
+    #[serde(with = "context")]
+    context: BTreeMap<String, Value>,
+    #[serde(default)]
+    diagnostics: Diagnostics,
+}
+
+impl From<Anomaly> for Carried {
+    fn from(anomaly: Anomaly) -> Self {
+        Self { code: anomaly.kind.name().to_owned(), kind: anomaly.kind, message: anomaly.message, context: anomaly.context,
+            diagnostics: anomaly.diagnostics }
+    }
+}
+
+impl From<Carried> for Anomaly {
+    fn from(carried: Carried) -> Self {
+        Self { code: carried.kind.code(), kind: carried.kind, message: carried.message, context: carried.context,
+            diagnostics: carried.diagnostics }
+    }
 }
 
 /// A JSON value decodes only from a self-describing format, so a binary
@@ -547,22 +711,18 @@ mod context {
 impl Anomaly {
     /// One typed construction point binding an owner-declared `Code` (and its fixed `Kind`) to a message.
     pub fn from_code(code: Code, message: impl Into<String>) -> Self {
-        Self::of_kind(code.kind, code.name, Some(message.into()))
+        Self { kind: code.kind.clone(), code, message: Some(message.into()), context: BTreeMap::new(),
+            diagnostics: Diagnostics::default() }
     }
 
     /// Constructs a routing refusal anomaly with its fixed code and payload-bearing `RouteRefusal`.
     pub fn route(route: RouteRefusal, message: impl Into<String>) -> Self {
-        let code = route.code();
-        Self::of_kind(Kind::Route(route), code, Some(message.into()))
+        Self::from_code(Kind::Route(route).code(), message)
     }
 
     /// Constructs an overload refusal: its kind carries the dimension and its code is the dimension's code.
     pub fn overloaded(dimension: Overload, message: impl Into<String>) -> Self {
-        Self::of_kind(Kind::Busy(BusyKind::Overloaded(dimension)), dimension.code(), Some(message.into()))
-    }
-
-    fn of_kind(kind: Kind, code: impl Into<String>, message: Option<String>) -> Self {
-        Self { kind, code: code.into(), message, context: BTreeMap::new(), diagnostics: Diagnostics::default() }
+        Self::from_code(Kind::Busy(BusyKind::Overloaded(dimension)).code(), message)
     }
 
     pub fn invalid_entity_id(message: impl Into<String>) -> Self {
@@ -589,7 +749,7 @@ impl Anomaly {
     pub fn erased(unit: Vec<u8>) -> Self {
         let hex: String = unit.iter().map(|byte| format!("{byte:02x}")).collect();
         let message = format!("The unit {hex} was erased; no write may land a row carrying it");
-        Self::of_kind(Kind::Conflict(ConflictKind::Erased { unit }), ERASED_UNIT, Some(message))
+        Self::from_code(Code::new(ERASED_UNIT, Kind::Conflict(ConflictKind::Erased { unit })), message)
     }
 
     /// The unit an `Erased` refusal names.
@@ -727,7 +887,7 @@ impl Anomaly {
 
 impl fmt::Display for Anomaly {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.code)?;
+        f.write_str(self.code.name)?;
         if let Some(message) = &self.message { write!(f, ": {message}")?; }
         Ok(())
     }
@@ -840,7 +1000,8 @@ mod tests {
 
         let moved = Anomaly::moved("pool-b", 3);
         assert!(!moved.is_gone(), "a moved database is not gone");
-        assert_eq!(moved.code, MOVED);
+        assert_eq!(moved.code, Kind::Route(RouteRefusal::Moved { pool: "pool-b".into(), generation: 3 }).code());
+        assert_eq!(moved.code.name, MOVED);
         assert_eq!(moved.moved_to(), Some(("pool-b", 3)));
         assert_eq!(moved.category(), AnomalyCategory::NotFound);
         assert_eq!(moved.retry(), Retry::Now, "the named pool takes the request");
@@ -852,7 +1013,7 @@ mod tests {
     #[test]
     fn an_erased_refusal_names_its_unit_in_its_kind_and_is_never_retried() {
         let erased = Anomaly::erased(b"subject".to_vec());
-        assert_eq!(erased.code, ERASED_UNIT);
+        assert_eq!(erased.code.name, ERASED_UNIT);
         assert_eq!(erased.erased_unit(), Some(&b"subject"[..]));
         assert_eq!((erased.category(), erased.retry(), erased.effect()), (AnomalyCategory::Conflict, Retry::Never, OutcomeEffect::NotApplied));
         assert!(erased.is_caller_error(), "a decision records an erased refusal as the request's refused outcome");
@@ -875,6 +1036,7 @@ mod tests {
             Kind::NotFound(NotFoundKind::IncompleteHistory),
             Kind::Forbidden(ForbiddenKind::OutOfScope),
             Kind::Forbidden(ForbiddenKind::LedgerClass),
+            Kind::Forbidden(ForbiddenKind::NotOwner),
             Kind::Conflict(ConflictKind::WriterEpochStale),
             Kind::Conflict(ConflictKind::Quarantined),
             Kind::Conflict(ConflictKind::NameTaken),
@@ -911,6 +1073,10 @@ mod tests {
             (Kind::Conflict(ConflictKind::StandingState), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::Erased { unit: b"u".to_vec() }), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::Expired), Kind::Conflict(ConflictKind::Conflict)),
+            (Kind::Conflict(ConflictKind::ShardStale), Kind::Conflict(ConflictKind::Conflict)),
+            (Kind::Conflict(ConflictKind::ShardLate), Kind::Conflict(ConflictKind::Conflict)),
+            (Kind::Conflict(ConflictKind::ShardAnchorElsewhere), Kind::Conflict(ConflictKind::Conflict)),
+            (Kind::Forbidden(ForbiddenKind::NotOwner), Kind::Forbidden(ForbiddenKind::PermissionDenied)),
             (Kind::Busy(BusyKind::FlushPressure), Kind::Busy(BusyKind::Busy)),
             (Kind::Busy(BusyKind::LogFull), Kind::Busy(BusyKind::Busy)),
             (Kind::Busy(BusyKind::NeedReads), Kind::Busy(BusyKind::Busy)),
@@ -935,12 +1101,13 @@ mod tests {
     #[test]
     fn overload_and_gone_predicates_read_the_kind() {
         let overloaded = Anomaly::overloaded(Overload::UnpublishedBytes, "full");
-        assert_eq!((overloaded.overload(), overloaded.code.as_str()), (Some(Overload::UnpublishedBytes), "rtdb/overloaded-unpublished-bytes"));
+        assert_eq!((overloaded.overload(), overloaded.code.name), (Some(Overload::UnpublishedBytes), "rtdb/overloaded-unpublished-bytes"));
         assert_eq!(overloaded.retry(), Retry::Now);
         assert!(!Anomaly::from_code(Code::new("rtdb/overloaded-unpublished-bytes", Kind::Busy(BusyKind::Busy)), "").is_overloaded());
         let gone = Anomaly::gone("ended");
         assert!(gone.is_gone());
-        assert_eq!(gone.code, "rtdb/gone");
+        assert_eq!(gone.code, Kind::Route(RouteRefusal::Gone).code());
+        assert_eq!(gone.code.name, GONE);
         let not_held = Anomaly::from_code(Code::new(NOT_HELD, Kind::Route(RouteRefusal::NotHere { redirect: None })), "moved on");
         assert!(not_held.is_not_here() && !not_held.is_gone());
         assert_eq!(not_held.retry(), Retry::Now);
@@ -953,5 +1120,74 @@ mod tests {
         assert_eq!(Anomaly { message: None, ..Anomaly::from_code(TEST_FAULT, "") }.to_string(), "test/error");
         assert_eq!(Anomaly::from_code(TEST_FAULT, "").to_string(), "test/error: ");
         assert_eq!(Anomaly::from_code(TEST_FAULT, "detail").to_string(), "test/error: detail");
+    }
+
+    #[test]
+    fn a_raised_anomaly_holds_its_declared_code_and_that_codes_kind() {
+        let raised = Anomaly::from_code(TEST_EXHAUSTED, "detail");
+        assert_eq!(raised.code, TEST_EXHAUSTED);
+        assert_eq!(raised.kind, TEST_EXHAUSTED.kind);
+        let not_here = Anomaly::route(RouteRefusal::NotHere { redirect: Some("node-2".into()) }, "elsewhere");
+        assert_eq!((not_here.code.name, &not_here.code.kind), (NOT_HELD, &not_here.kind));
+    }
+
+    #[test]
+    fn a_decoded_anomaly_keeps_its_kind_message_context_and_diagnostics_and_holds_its_kinds_code() {
+        let raised = Anomaly::from_code(TEST_EXHAUSTED, "detail")
+            .with_context("table", "docs".into())
+            .with_retry_after(Duration::from_millis(5));
+        let json = serde_json::to_value(&raised).unwrap();
+        assert_eq!(json["code"], "rtdb.error/busy-resource-exhausted", "only the kind's own name is carried: {json}");
+        let decoded = serde_json::from_value::<Anomaly>(json).unwrap();
+        assert_eq!(decoded.kind, raised.kind);
+        assert_eq!((decoded.message.as_deref(), decoded.context.get("table")), (Some("detail"), Some(&Value::from("docs"))));
+        assert_eq!(decoded.retry_after(), Some(Duration::from_millis(5)));
+        assert_eq!(decoded.code, Kind::Busy(BusyKind::ResourceExhausted).code());
+        assert_eq!(decoded.code.name, "rtdb.error/busy-resource-exhausted");
+        assert_eq!(decoded, Anomaly { code: raised.kind.code(), ..raised.clone() });
+        let recorded = serde_json::json!({"kind": Kind::Fault(FaultKind::Internal), "code": "rtdb.any/recorded-code", "message": "older record", "context": {}});
+        assert_eq!(serde_json::from_value::<Anomaly>(recorded).unwrap().code, Kind::Fault(FaultKind::Internal).code(),
+            "a carried code text is never read back");
+        let absent = Anomaly { message: None, ..Anomaly::from_code(TEST_FAULT, "") };
+        assert_eq!(serde_json::from_str::<Anomaly>(&serde_json::to_string(&absent).unwrap()).unwrap().message, None);
+    }
+
+    #[test]
+    fn every_kind_names_one_code_of_its_own() {
+        let mut kinds = vec![
+            Kind::Route(RouteRefusal::Gone),
+            Kind::Route(RouteRefusal::Moved { pool: "p".into(), generation: 1 }),
+            Kind::Route(RouteRefusal::NotHere { redirect: None }),
+            Kind::Route(RouteRefusal::WriterClosing),
+            Kind::Route(RouteRefusal::NoWriter),
+            Kind::Unsupported(UnsupportedKind::Unsupported),
+            Kind::Unsupported(UnsupportedKind::BehindSchema),
+        ];
+        for limit in [LimitKind::MemoryBudget, LimitKind::Configuration, LimitKind::Program, LimitKind::MessageSize,
+            LimitKind::RequestSize, LimitKind::QuerySpill, LimitKind::BatchSize, LimitKind::KeySize, LimitKind::RowCount,
+            LimitKind::RowDeadlines] {
+            kinds.push(Kind::Incorrect(IncorrectKind::LimitExceeded(limit)));
+        }
+        for dimension in [Overload::AwakeState, Overload::WakesInFlight, Overload::Forks, Overload::Connections,
+            Overload::ShareStreams, Overload::ShareBytes, Overload::UnpublishedBytes, Overload::CompactionBacklog,
+            Overload::IoLane, Overload::Erase, Overload::Pins, Overload::WatchSessionBytes, Overload::ChangeFeedBytes] {
+            kinds.push(Kind::Busy(BusyKind::Overloaded(dimension)));
+        }
+        kinds.extend([
+            Kind::Incorrect(IncorrectKind::Invalid), Kind::Conflict(ConflictKind::Conflict), Kind::Conflict(ConflictKind::Fenced),
+            Kind::NotFound(NotFoundKind::NotFound), Kind::Busy(BusyKind::Busy), Kind::Unavailable(UnavailableKind::Unavailable),
+            Kind::Interrupted(InterruptedKind::CompletionUnknown), Kind::Fault(FaultKind::Internal),
+            Kind::Forbidden(ForbiddenKind::PermissionDenied),
+        ]);
+        let mut names = std::collections::BTreeSet::new();
+        for kind in kinds {
+            let code = kind.code();
+            assert_eq!(code.kind, kind);
+            assert!(names.insert(code.name), "{} names one kind", code.name);
+        }
+        assert_eq!(Kind::Conflict(ConflictKind::Fenced).name(), "rtdb.error/conflict-fenced");
+        assert_eq!(Kind::Conflict(ConflictKind::Conflict).name(), "rtdb.error/conflict");
+        assert_eq!(Kind::Busy(BusyKind::Overloaded(Overload::Pins)).name(), "rtdb/overloaded-pins");
+        assert_eq!(Kind::Route(RouteRefusal::NotHere { redirect: Some("n".into()) }).name(), NOT_HELD);
     }
 }

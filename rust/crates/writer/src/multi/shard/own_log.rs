@@ -254,7 +254,7 @@ impl OwnLogPort {
                     Ok((frames, _)) => self.report(Report::Landed { frames, released: Vec::new() }).await?,
                     // A fenced seat appended nothing, and a successor's port appends what home owes the shard: the
                     // mail goes back to home, in order.
-                    Err(error) if error.code == rtdb_log::errors::WRITER_FENCED.name => {
+                    Err(error) if error.code == rtdb_log::errors::WRITER_FENCED => {
                         drop(self.report(Report::Remail(std::iter::once(batch).chain(mail).collect())).await);
                         return Err(error);
                     }
@@ -618,7 +618,7 @@ pub async fn dispose_prepared(home: &Home, databases: &dyn ShardDatabases) -> Re
         }
         match databases.dispose(database).await {
             Ok(()) => disposed.push(database),
-            Err(error) if error.code == rtdb_log::errors::UNKNOWN_DATABASE.name || error.code == rtdb_log::errors::DATABASE_ENDED.name => {}
+            Err(error) if error.code == rtdb_log::errors::UNKNOWN_DATABASE || error.code == rtdb_log::errors::DATABASE_ENDED => {}
             Err(error) => return Err(error),
         }
     }

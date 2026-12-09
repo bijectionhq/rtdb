@@ -328,7 +328,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
         history_window: None,
         expires_at: 9_000,
     };
-    assert_eq!(desk.admit(&caller, &fork_key, 1_000, bad_prepare).await.unwrap_err().code, "rtdb.multi/fork-evidence");
+    assert_eq!(desk.admit(&caller, &fork_key, 1_000, bad_prepare).await.unwrap_err().code.name, "rtdb.multi/fork-evidence");
     assert!(dispatcher.dispatches.lock().is_empty());
 
     // Valid filtered prepare succeeds, creates NamedRecord, and leaves pool name unbound.
@@ -361,7 +361,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
         reservation_receipt: fork_key.clone(),
         principals: BTreeSet::from(["alice".to_string()]),
     };
-    assert_eq!(desk.admit(&bob, &attach_bob_key, 1_010, attach_req.clone()).await.unwrap_err().code, "rtdb.auth/access-denied");
+    assert_eq!(desk.admit(&bob, &attach_bob_key, 1_010, attach_req.clone()).await.unwrap_err().code.name, "rtdb.auth/access-denied");
 
     // Attach from owning principal binds pool name, claims route, and transitions ForkDisposition to Attached.
     let attach_key = ReceiptKey { issued_at_millis: 1_020, principal: "alice".into(), key: "att-1".into() };
@@ -390,7 +390,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
         reservation_receipt: fork_key,
         principals: BTreeSet::from(["alice".to_string()]),
     };
-    assert_eq!(desk.admit(&caller, &attach_key_3, 1_040, conflict_attach).await.unwrap_err().code, "rtdb.multi/retry-conflict");
+    assert_eq!(desk.admit(&caller, &attach_key_3, 1_040, conflict_attach).await.unwrap_err().code.name, "rtdb.multi/retry-conflict");
 }
 
 #[tokio::test]
@@ -415,14 +415,14 @@ async fn prepare_fork_refuses_ledger_and_discarded_child_and_attach_unbinds_if_c
         history_window: None,
         expires_at: 9_000,
     };
-    assert_eq!(desk.admit(&caller, &key, 2_000, req).await.unwrap_err().code, rtdb_cell::errors::LEDGER_CLASS.name);
+    assert_eq!(desk.admit(&caller, &key, 2_000, req).await.unwrap_err().code, rtdb_cell::errors::LEDGER_CLASS);
 
     // If a child ends between bind and re-check in attach, attach unbinds its name and refuses.
     let child = Db(Uuid::from_u128(202));
     heads.insert_live(child, 1, 5, 1);
     *heads.end_on_second_head_view.lock() = Some(child);
     let err = acts.attach(child, &DatabaseName::parse("ephemeral").unwrap()).await.unwrap_err();
-    assert_eq!(err.code, "rtdb.multi/lifecycle-conflict");
+    assert_eq!(err.code.name, "rtdb.multi/lifecycle-conflict");
     assert_eq!(records.name(&Pool::new("p1"), "ephemeral").await.unwrap().unwrap().value.serving(), None);
 }
 
@@ -469,7 +469,7 @@ async fn split_terminal_seals_ordered_children_and_replay_terminal_reads_standin
         )
         .await
         .unwrap_err();
-    assert_eq!(err.code, "rtdb.multi/seal-terminal");
+    assert_eq!(err.code.name, "rtdb.multi/seal-terminal");
 
     // Retention exceeding policy max_window is refused at admission.
     let over_retained = TerminalSealEvidenceRecord {
@@ -494,7 +494,7 @@ async fn split_terminal_seals_ordered_children_and_replay_terminal_reads_standin
         )
         .await
         .unwrap_err();
-    assert_eq!(err.code, "rtdb.multi/terminal-retention");
+    assert_eq!(err.code.name, "rtdb.multi/terminal-retention");
 
     // Valid split terminal seals ordered children and ReplayTerminal answers Split with verified evidence.
     let split = TerminalSealEvidenceRecord {
@@ -576,7 +576,7 @@ async fn quarantine_blocks_split_terminal_seal() {
         retain_until_micros: None,
     };
     let err = acts.seal_terminal(db, split).await.unwrap_err();
-    assert_eq!(err.code, rtdb_value::error::WRITER_QUARANTINED);
+    assert_eq!(err.code.name, rtdb_value::error::WRITER_QUARANTINED);
 }
 
 #[tokio::test]
@@ -666,7 +666,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_refuses_while_sus
         )
         .await
         .unwrap_err();
-    assert_eq!(err.code, rtdb_value::error::SUSPENDED);
+    assert_eq!(err.code.name, rtdb_value::error::SUSPENDED);
 }
 
 #[tokio::test]
@@ -718,7 +718,7 @@ async fn discard_fork_checks_parent_cut_filter_feed_key_and_handles_born_child()
         )
         .await
         .unwrap_err();
-    assert_eq!(err.code, "rtdb.multi/fork-disposition");
+    assert_eq!(err.code.name, "rtdb.multi/fork-disposition");
 
     // Mismatched cut is refused.
     let bad_cut_key = ReceiptKey { issued_at_millis: 5_015, principal: "alice".into(), key: "disc-bad-cut".into() };
@@ -742,7 +742,7 @@ async fn discard_fork_checks_parent_cut_filter_feed_key_and_handles_born_child()
         )
         .await
         .unwrap_err();
-    assert_eq!(err.code, "rtdb.multi/fork-disposition");
+    assert_eq!(err.code.name, "rtdb.multi/fork-disposition");
 
     // Discard of an already-born child ends it by drop and records ForkDiscardFence::Born.
     heads.occupied_children.lock().insert(child);

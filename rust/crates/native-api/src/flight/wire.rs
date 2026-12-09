@@ -787,7 +787,7 @@ mod tests {
         ] {
             assert_eq!(error.code(), tonic::Code::InvalidArgument);
             let anomaly = crate::error::decode_status_anomaly(&error).unwrap();
-            assert_eq!(anomaly.code, "rtdb/memory-budget-exceeded");
+            assert_eq!(anomaly.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted));
         }
         assert_eq!(short.peak_bytes(), 0);
 
@@ -836,7 +836,7 @@ mod tests {
         let obstruction = memory.reserve(memory.limit_bytes() - memory.used_bytes()).unwrap();
 
         let error = restore.rows().next().unwrap().err().unwrap();
-        assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
 
         drop(obstruction);
         assert_eq!(restore.rows().map(|row| row.unwrap().to_vec()).collect::<Vec<_>>(), [vec![Value::Null], vec![Value::I64(17)]]);
@@ -859,7 +859,7 @@ mod tests {
         let error = bound.validated_query_types(&memory).await.unwrap_err();
 
         let anomaly = crate::error::decode_status_anomaly(&error).unwrap();
-        assert_eq!(anomaly.code, "rtdb.value/invalid-uri");
+        assert_eq!(anomaly.kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
     }
 
     #[tokio::test]
@@ -1125,7 +1125,7 @@ mod tests {
 
         assert_eq!(error.code(), tonic::Code::InvalidArgument);
         let anomaly = crate::error::decode_status_anomaly(&error).unwrap();
-        assert_eq!(anomaly.code, "rtdb/memory-budget-exceeded");
+        assert_eq!(anomaly.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted));
     }
 
     #[test]

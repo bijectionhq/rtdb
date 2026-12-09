@@ -449,6 +449,6 @@ mod tests {
             .await
             .unwrap();
         let error = GrantRootRegisters { store: &store }.current(&cell).await.err().unwrap();
-        assert_eq!(error.code, "rtdb.directory/format-unsupported");
+        assert_eq!(error.code.name, "rtdb.directory/format-unsupported");
     }
 }

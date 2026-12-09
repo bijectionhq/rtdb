@@ -658,17 +658,17 @@ mod tests {
         assert_eq!(placement.owner(at(1)).epoch, Some(2));
         let before = placement.clone();
         let refused = placement.place(&range, ShardId(1), 1, 7).unwrap_err();
-        assert_eq!(refused.code, PLACEMENT_INVALID);
+        assert_eq!(refused.code.name, PLACEMENT_INVALID);
         assert_eq!(placement, before, "a refusal leaves the map as it was");
     }
 
     #[test]
     fn a_place_refuses_home_for_another_shard_an_empty_range_and_a_version_that_does_not_advance() {
         let mut placement = ShardPlacement::default();
-        assert_eq!(placement.place(&[PlacedRange::Home], ShardId(1), 1, 3).unwrap_err().code, PLACEMENT_INVALID);
-        assert_eq!(placement.place(&[prefixes(5, Some(5))], ShardId(1), 1, 3).unwrap_err().code, PLACEMENT_INVALID);
+        assert_eq!(placement.place(&[PlacedRange::Home], ShardId(1), 1, 3).unwrap_err().code.name, PLACEMENT_INVALID);
+        assert_eq!(placement.place(&[prefixes(5, Some(5))], ShardId(1), 1, 3).unwrap_err().code.name, PLACEMENT_INVALID);
         placement.place(&[prefixes(5, Some(9))], ShardId(1), 1, 3).unwrap();
-        assert_eq!(placement.place(&[prefixes(9, Some(12))], ShardId(1), 1, 3).unwrap_err().code, "rtdb/transaction-order");
+        assert_eq!(placement.place(&[prefixes(9, Some(12))], ShardId(1), 1, 3).unwrap_err().code.name, "rtdb/transaction-order");
         placement.place(&[PlacedRange::Home], ShardId::HOME, 0, 4).unwrap();
     }
 
@@ -695,11 +695,11 @@ mod tests {
         placement.stream(ShardId(1), [9; 16], 4).unwrap();
         assert_eq!(placement.prepared().count(), 0, "a Stream names the prepared database");
         assert_eq!(placement.stream_of(ShardId(1)), Some(OwnStream { database: [9; 16], since: 4 }));
-        assert_eq!(placement.stream(ShardId(1), [8; 16], 4).unwrap_err().code, "rtdb/transaction-order");
+        assert_eq!(placement.stream(ShardId(1), [8; 16], 4).unwrap_err().code.name, "rtdb/transaction-order");
         placement.stream(ShardId(1), [0; 16], 9).unwrap();
         assert_eq!(placement.stream_of(ShardId(1)), None, "the nil id gives the stream back to home's log");
-        assert_eq!(placement.prepare(ShardId::HOME, [1; 16], 10).unwrap_err().code, PLACEMENT_INVALID);
-        assert_eq!(placement.stream(ShardId::HOME, [1; 16], 10).unwrap_err().code, PLACEMENT_INVALID);
+        assert_eq!(placement.prepare(ShardId::HOME, [1; 16], 10).unwrap_err().code.name, PLACEMENT_INVALID);
+        assert_eq!(placement.stream(ShardId::HOME, [1; 16], 10).unwrap_err().code.name, PLACEMENT_INVALID);
     }
 
     fn mark(w: u64, lease_v: u64, last_grant: LastGrant) -> ShardRecord {
@@ -796,7 +796,7 @@ mod tests {
         assert_eq!(staged.stream_of(ShardId(1)).map(|stream| stream.since), Some(7));
         assert_eq!(ShardPlacement::try_decode(&staged.encode().unwrap()).unwrap(), staged);
         assert_eq!(ShardPlacement::try_decode(&empty.encode().unwrap()).unwrap(), empty);
-        assert_eq!(placed.fold_record(&place, 5).unwrap_err().code, "rtdb/transaction-order", "a refused Place leaves the map");
+        assert_eq!(placed.fold_record(&place, 5).unwrap_err().code.name, "rtdb/transaction-order", "a refused Place leaves the map");
     }
 
     #[test]
@@ -808,7 +808,7 @@ mod tests {
         }.encode_to_vec();
         assert!(ShardPlacement::try_decode(&snapshot(vec![(0, 10, 1), (10, 20, 2)])).is_ok());
         for refused in [vec![(0, 10, 1), (5, 20, 2)], vec![(4, 4, 1)], vec![(0, TOP + 1, 1)], vec![(0, 10, 0)]] {
-            assert_eq!(ShardPlacement::try_decode(&snapshot(refused)).unwrap_err().code, "rtdb.shard/invalid-placement-snapshot");
+            assert_eq!(ShardPlacement::try_decode(&snapshot(refused)).unwrap_err().code.name, "rtdb.shard/invalid-placement-snapshot");
         }
     }
 
@@ -844,11 +844,11 @@ mod tests {
         let mut restored = ShardPlacement::try_decode(&placement.encode().unwrap()).unwrap();
         assert_eq!(restored, placement, "the trail is no state of the map");
         assert_eq!(restored.owner_at(at(0x5500_0000), 20).unwrap().shard, ShardId(2));
-        assert_eq!(restored.owner_at(at(0x5500_0000), 19).unwrap_err().code, "rtdb.shard/placement-trimmed");
+        assert_eq!(restored.owner_at(at(0x5500_0000), 19).unwrap_err().code.name, "rtdb.shard/placement-trimmed");
         restored.place(&[prefixes(0x5000_0000, Some(0x6000_0000))], ShardId(3), 1, 40).unwrap();
         assert_eq!(restored.owner_at(at(0x5500_0000), 39).unwrap().shard, ShardId(2));
         assert_eq!(restored.owner_at(at(0x5500_0000), 40).unwrap().shard, ShardId(3));
-        assert_eq!(restored.owner_at(at(0x5500_0000), 19).unwrap_err().code, "rtdb.shard/placement-trimmed");
+        assert_eq!(restored.owner_at(at(0x5500_0000), 19).unwrap_err().code.name, "rtdb.shard/placement-trimmed");
     }
 
     #[test]

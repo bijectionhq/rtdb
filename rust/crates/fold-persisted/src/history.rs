@@ -742,7 +742,7 @@ mod tests {
             Framed::encode(&admission).unwrap().into_untyped(),
             Section::from_parts("rtdb.test.Unclaimed".into(), SchemaId([1; 32]), Vec::new()),
         ]).unwrap();
-        assert_eq!(head.fold(Cut::new([1; 16], 1), None, None, &entry, &inventory).unwrap_err().code, "rtdb.history/invalid-fold");
+        assert_eq!(head.fold(Cut::new([1; 16], 1), None, None, &entry, &inventory).unwrap_err().code.name, "rtdb.history/invalid-fold");
         assert!(head.index.admitted().schemas().next().is_none());
         assert_eq!(head.index.cut().basis, Cut::new([1; 16], 0));
     }
@@ -872,9 +872,9 @@ mod tests {
         assert_eq!(folded.rest().1.register(), &edit.declaration);
         assert_eq!(folded.rest().1.register_at(0), &rtdb_format::census::CensusRegister::ungrouped());
         assert_eq!(folded.rest().1.persisted(), census.entries.as_slice());
-        assert_eq!(folded.snapshots().unwrap_err().code, "rtdb.census/register-mismatch", "a head awaiting its census recount is not snapshotted");
+        assert_eq!(folded.snapshots().unwrap_err().code.name, "rtdb.census/register-mismatch", "a head awaiting its census recount is not snapshotted");
         let stale = crate::census::CensusFold::empty(rtdb_format::census::CensusRegister::ungrouped());
-        assert_eq!(folded.clone().with_live(stale).unwrap_err().code, "rtdb.census/register-mismatch");
+        assert_eq!(folded.clone().with_live(stale).unwrap_err().code.name, "rtdb.census/register-mismatch");
         let mut recounted = crate::census::CensusFold::empty(edit.declaration.clone());
         recounted.advance_at(Timestamp(5), Timestamp(7)).unwrap();
         let folded = folded.with_live(recounted).unwrap();
@@ -892,14 +892,14 @@ mod tests {
             .filter(|section| section.family() != LiveRows::NAME).cloned()
             .chain([Framed::encode(&LiveRows::default()).unwrap().into_untyped()]).collect()).unwrap();
         assert_eq!(
-            DbHead::restore(&uncounted, &inventory).unwrap_err().code,
+            DbHead::restore(&uncounted, &inventory).unwrap_err().code.name,
             "rtdb.census/register-mismatch",
             "a census register restored over live rows counted under another declaration is refused",
         );
 
         // TB-6: a TxBatch section on an untimed entry is refused, while a timed entry advances system time.
         let tx = Entry::single(&TxBatch { payload: Vec::new(), objects: Vec::new() }).unwrap();
-        assert_eq!(restored.fold(Cut::new([1; 16], 2), None, None, &tx, &inventory).unwrap_err().code, "rtdb.history/invalid-fold");
+        assert_eq!(restored.fold(Cut::new([1; 16], 2), None, None, &tx, &inventory).unwrap_err().code.name, "rtdb.history/invalid-fold");
         let committed = restored.fold(Cut::new([1; 16], 2), Some(Timestamp(25)), None, &tx, &inventory).unwrap();
         assert_eq!(committed.index().cut(), TimedCut { basis: Cut::new([1; 16], 2), system_time: Timestamp(25) });
     }
@@ -939,7 +939,7 @@ mod tests {
         assert_eq!(restored_head.snapshots().unwrap(), snapshots);
 
         let replayed = folded.fold(Cut::new([1; 16], 11), None, None, &restored, &inventory).unwrap_err();
-        assert_eq!(replayed.code, "rtdb/restore-chain", "a second restore must name the first as its predecessor");
+        assert_eq!(replayed.code.name, "rtdb/restore-chain", "a second restore must name the first as its predecessor");
     }
 
     #[test]
@@ -981,10 +981,10 @@ mod tests {
         let snapshots = head.snapshots().unwrap();
         let without_lineage = Entry::new(snapshots.sections().iter()
             .filter(|section| section.family() != Lineage::NAME).cloned().collect()).unwrap();
-        assert_eq!(Head::<()>::restore(&without_lineage, &inventory).unwrap_err().code, "rtdb.history/invalid-fold");
+        assert_eq!(Head::<()>::restore(&without_lineage, &inventory).unwrap_err().code.name, "rtdb.history/invalid-fold");
         let without_cut = Entry::new(snapshots.sections().iter()
             .filter(|section| section.family() != HeadCut::NAME).cloned().collect()).unwrap();
-        assert_eq!(Head::<()>::restore(&without_cut, &inventory).unwrap_err().code, "rtdb.history/invalid-fold");
+        assert_eq!(Head::<()>::restore(&without_cut, &inventory).unwrap_err().code.name, "rtdb.history/invalid-fold");
     }
 
     #[test]
@@ -1004,7 +1004,7 @@ mod tests {
         assert!(DbHead::restore(&snapshots, &inventory).unwrap().rest().2.is_absent());
         let recorded_absent = Entry::new(snapshots.sections().iter().cloned()
             .chain([Framed::encode(&ShardPlacement::default()).unwrap().into_untyped()]).collect()).unwrap();
-        assert_eq!(DbHead::restore(&recorded_absent, &inventory).unwrap_err().code, "rtdb.history/absent-snapshot");
+        assert_eq!(DbHead::restore(&recorded_absent, &inventory).unwrap_err().code.name, "rtdb.history/absent-snapshot");
     }
 
     #[test]
@@ -1036,7 +1036,7 @@ mod tests {
         let restored = DbHead::restore(&beacon.snapshots().unwrap(), &inventory).unwrap();
         assert_eq!(restored.rest(), beacon.rest());
         let stale = Record::Shard(ShardRecord::Place { places: vec![], shard: ShardId(1), epoch: 0 });
-        assert_eq!(beacon.fold_frame(Cut::new([1; 16], 3), None, None, &Entry::default(), &stale, &inventory).unwrap_err().code,
+        assert_eq!(beacon.fold_frame(Cut::new([1; 16], 3), None, None, &Entry::default(), &stale, &inventory).unwrap_err().code.name,
             PLACEMENT_INVALID);
         assert_eq!(beacon.index().cut().basis, Cut::new([1; 16], 2), "a refused frame leaves the head standing");
     }
@@ -1090,7 +1090,7 @@ mod tests {
         assert_eq!(index.lineage_id(), installed.lineage_id());
         assert_eq!(index.inherited_cap(rtdb_value::coord::Version(4)), installed.inherited_cap(rtdb_value::coord::Version(4)));
         assert!(index.require_applied(Cut::new([1; 16], 10)).is_ok());
-        assert_eq!(index.require_applied(Cut::new([1; 16], 11)).unwrap_err().code, "rtdb/unknown-basis");
-        assert_eq!(index.require_applied(Cut::new([2; 16], 1)).unwrap_err().code, "rtdb/foreign-basis");
+        assert_eq!(index.require_applied(Cut::new([1; 16], 11)).unwrap_err().code.name, "rtdb/unknown-basis");
+        assert_eq!(index.require_applied(Cut::new([2; 16], 1)).unwrap_err().code.name, "rtdb/foreign-basis");
     }
 }

@@ -18,7 +18,7 @@ fn outcome_error(error: &Anomaly) -> Result<serde_json::Value, Status> {
     serde_json::to_value(JsonAnomaly::from(error)).map_err(|error| Status::internal(error.to_string()))
 }
 fn outcome_error_bound(error: &Anomaly) -> Result<usize, Status> {
-    let text = wire::add(error.code.len(), error.message.as_deref().map_or(0, str::len))?;
+    let text = wire::add(error.code.name.len(), error.message.as_deref().map_or(0, str::len))?;
     let mut bytes = wire::add(4096, wire::mul(text, 16)?)?;
     for (key, value) in &error.context { bytes = wire::add(bytes, wire::add(wire::mul(key.len(), 16)?, json_bound(value)?)?)?; }
     Ok(bytes)

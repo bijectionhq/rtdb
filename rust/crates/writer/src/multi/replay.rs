@@ -137,7 +137,7 @@ impl WriterCore {
     /// Records that the log moved backwards, withdraws the writer and
     /// returns the fault. The fault is sticky.
     fn fail_regressed(&mut self, error: Anomaly) -> Anomaly {
-        tracing::error!(database = %self.options.database, code = %error.code,
+        tracing::error!(database = %self.options.database, code = %error.code.name,
             "{}", error.message.as_deref().unwrap_or(""));
         self.seat.epoch = None;
         self.writes().withdraw_writer();

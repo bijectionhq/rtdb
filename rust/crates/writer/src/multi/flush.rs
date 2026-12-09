@@ -257,7 +257,7 @@ impl FlushWriter<'_> {
                 if decision == Decision::Applied
                     && let Err(error) = self.database.forks().settle_fork_caps().await
                 {
-                    tracing::warn!(code = %error.code, "A fork's materialization could not be recorded");
+                    tracing::warn!(code = %error.code.name, "A fork's materialization could not be recorded");
                 }
                 Ok(Some(decision))
             }
@@ -610,7 +610,7 @@ impl FlushWriter<'_> {
             self.database.erasure_work().masked_under(&planned);
             // With no rows to flush, nothing else would name the publication in a root.
             if let Err(error) = self.publish_catalog(writer_epoch).await {
-                tracing::warn!(code = %error.code, "The catalog-only publish after a publication did not finish; key reclamation retries it");
+                tracing::warn!(code = %error.code.name, "The catalog-only publish after a publication did not finish; key reclamation retries it");
             }
         }
         Ok(decision)
@@ -797,7 +797,7 @@ impl FlushRead<'_> {
 
     pub(super) async fn collect_or_warn(&self) {
         if let Err(error) = self.collect().await {
-            tracing::warn!(database = %self.database.options.database, code = %error.code, "Could not collect the database");
+            tracing::warn!(database = %self.database.options.database, code = %error.code.name, "Could not collect the database");
         }
     }
 
@@ -883,7 +883,7 @@ impl FlushRead<'_> {
             Err(error) => Err(error),
         };
         if let Err(error) = reported {
-            tracing::warn!(database = %self.database.options.database, code = %error.code, "Could not report the collection due item");
+            tracing::warn!(database = %self.database.options.database, code = %error.code.name, "Could not report the collection due item");
         }
     }
 
@@ -1053,9 +1053,9 @@ mod scan_tests {
         for error in [ScanError::Gap, ScanError::Regressed] {
             let fault = flush_chain_scan_error(error);
             assert_eq!(fault.category(), AnomalyCategory::Fault);
-            assert_eq!(fault.code, "rtdb/flush-chain");
+            assert_eq!(fault.code.name, "rtdb/flush-chain");
         }
-        assert_eq!(flush_chain_scan_error(ScanError::Trimmed { floor: Lsn(3) }).code, rtdb_value::error::HISTORY_WINDOW);
-        assert_eq!(flush_chain_scan_error(ScanError::Read(SegmentLogError::Unavailable)).code, "rtdb/log-unavailable");
+        assert_eq!(flush_chain_scan_error(ScanError::Trimmed { floor: Lsn(3) }).code.name, rtdb_value::error::HISTORY_WINDOW);
+        assert_eq!(flush_chain_scan_error(ScanError::Read(SegmentLogError::Unavailable)).code.name, "rtdb/log-unavailable");
     }
 }

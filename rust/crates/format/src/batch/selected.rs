@@ -1353,10 +1353,10 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let missing = [ArrowOnly(PutColumn::Absent)];
         let error = copy_encoded_batch_with_recency(&missing, Some(fields.clone()), None, false).unwrap_err();
-        assert_eq!(error.code, "rtdb/column-type-mismatch");
+        assert_eq!(error.code.name, "rtdb/column-type-mismatch");
         assert_eq!(error.message.as_deref(), Some("Value at row 0 does not belong to Scalar(I64)"));
         let error = copy_compaction_batch(&missing, Some(fields.clone()), None, false, false, &memory).unwrap_err();
-        assert_eq!(error.code, "rtdb/column-type-mismatch");
+        assert_eq!(error.code.name, "rtdb/column-type-mismatch");
         assert_eq!(error.message.as_deref(), Some("Allocation estimate requires values belonging to the declared logical type"));
 
         let field = to_field("v", &LogicalType::Scalar(ScalarType::Uri)).unwrap();
@@ -1383,7 +1383,7 @@ mod tests {
             LogicalType::RunEndEncoded { width: RunEndWidth::I32, value: Box::new(integer) }] {
             let fields = StructFields::from([("v".into(), target)]);
             let error = copy_compaction_batch(&events, Some(fields), None, false, false, &memory).unwrap_err();
-            assert_eq!(error.code, "rtdb.columnar/zero-leg-read");
+            assert_eq!(error.code.name, "rtdb.columnar/zero-leg-read");
             assert_eq!(error.message.as_deref(), Some("The bottom type has no values to read"));
         }
     }

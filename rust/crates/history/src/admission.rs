@@ -286,14 +286,14 @@ mod tests {
         let previous = empty.apply(first, &new).unwrap();
         let next = previous.admissions(&new).unwrap().unwrap();
         let frame = Framed::encode(&next).unwrap().into_untyped();
-        assert_eq!(previous.fold(&frame, &old).unwrap_err().code, "rtdb.history/behind-schema");
+        assert_eq!(previous.fold(&frame, &old).unwrap_err().code.name, "rtdb.history/behind-schema");
         let advanced = previous.fold(&frame, &new).unwrap();
         assert_eq!(advanced.schemas().collect::<Vec<_>>(), vec![(Current::NAME, Current::ID)]);
         assert!(advanced.admissions(&new).unwrap().is_none());
-        assert_eq!(advanced.admissions(&old).unwrap_err().code, "rtdb.history/behind-schema");
+        assert_eq!(advanced.admissions(&old).unwrap_err().code.name, "rtdb.history/behind-schema");
         let snapshot = advanced.snapshot(&new).unwrap();
         assert_eq!(AdmittedSchemas::restore(&snapshot, &new).unwrap(), advanced);
-        assert_eq!(AdmittedSchemas::restore(&snapshot, &old).unwrap_err().code, "rtdb.history/behind-schema");
+        assert_eq!(AdmittedSchemas::restore(&snapshot, &old).unwrap_err().code.name, "rtdb.history/behind-schema");
     }
 
     #[test]
@@ -306,7 +306,7 @@ mod tests {
         let folded = (initial,).fold(&section, &inventory).unwrap().unwrap();
         let snapshots = Entry::new(folded.snapshots(&inventory).unwrap()).unwrap();
         assert_eq!(<(AdmittedSchemas,)>::restore(&snapshots, &inventory).unwrap(), folded);
-        assert_eq!(<(AdmittedSchemas, AdmittedSchemas)>::families().unwrap_err().code, "rtdb.history/duplicate-claim");
+        assert_eq!(<(AdmittedSchemas, AdmittedSchemas)>::families().unwrap_err().code.name, "rtdb.history/duplicate-claim");
     }
 
     #[test]
@@ -327,6 +327,6 @@ mod tests {
     #[test]
     fn admission_decoder_refuses_a_missing_identity() {
         let invalid = proto::SchemaAdmitted { admissions: vec![proto::Admission { family: Some("rtdb.test.Record".into()), schema: None }] };
-        assert_eq!(SchemaAdmitted::try_decode(&invalid.encode_to_vec()).unwrap_err().code, "rtdb.history/invalid-admission");
+        assert_eq!(SchemaAdmitted::try_decode(&invalid.encode_to_vec()).unwrap_err().code.name, "rtdb.history/invalid-admission");
     }
 }

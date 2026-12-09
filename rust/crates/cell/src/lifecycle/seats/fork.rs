@@ -77,7 +77,7 @@ impl Seats {
         {
             self.adopt_fork_head(child, root, basis).await?;
             if let Err(error) = self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await {
-                tracing::warn!(target: "rtdb_multi::cell", %child, code = %error.code, "A settled fork's edge stays open until its timer");
+                tracing::warn!(target: "rtdb_multi::cell", %child, code = %error.code.name, "A settled fork's edge stays open until its timer");
             }
             let adopted = self.observe(child).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
             if matches!(adopted.head.value, Head::End { .. }) {

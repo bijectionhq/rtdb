@@ -285,8 +285,8 @@ mod tests {
         let env = Environment::from_map(map);
 
         assert_eq!(SecretRef::Env("RTDB_ROOT_PW".into()).resolve(&env).unwrap().expose(), "hunter2");
-        assert_eq!(SecretRef::Env("RTDB_ROOT_PW".into()).resolve(&Environment::empty()).unwrap_err().code, crate::errors::INVALID_SECRET_REF.name);
-        assert_eq!(SecretRef::Env("".into()).resolve(&env).unwrap_err().code, crate::errors::INVALID_SECRET_REF.name);
+        assert_eq!(SecretRef::Env("RTDB_ROOT_PW".into()).resolve(&Environment::empty()).unwrap_err().code, crate::errors::INVALID_SECRET_REF);
+        assert_eq!(SecretRef::Env("".into()).resolve(&env).unwrap_err().code, crate::errors::INVALID_SECRET_REF);
 
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("secret.txt");

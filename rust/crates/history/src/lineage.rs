@@ -566,7 +566,7 @@ mod tests {
         let self_successor = loss(1, Some(Start::Empty(proto::Empty {})));
         let missing_start = loss(2, None);
         for record in [self_successor, missing_start] {
-            assert_eq!(Birth::try_decode(&record.encode_to_vec()).unwrap_err().code, "rtdb.history/invalid-birth");
+            assert_eq!(Birth::try_decode(&record.encode_to_vec()).unwrap_err().code.name, "rtdb.history/invalid-birth");
         }
     }
 

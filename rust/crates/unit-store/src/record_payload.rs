@@ -292,7 +292,7 @@ mod tests {
         let (seal, name) = coordinate(0);
         let bytes = payload.seal(&LiveKeyring(&keys), seal, &name).unwrap();
         let wrong = header.commitment(&record_leaf(payload.salt(), b"claimed")).unwrap();
-        assert_eq!(RecordPayload::open(&keys, &name, &bytes, &header, &wrong).err().unwrap().code, "rtdb.log/plain-commitment");
+        assert_eq!(RecordPayload::open(&keys, &name, &bytes, &header, &wrong).err().unwrap().code.name, "rtdb.log/plain-commitment");
     }
 
     #[test]

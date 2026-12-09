@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn witnessed_rejects_inverted_interval() {
         let err = Witnessed::from_verified(Timestamp(200), Timestamp(100)).unwrap_err();
-        assert_eq!(err.code, "rtdb.clock/unwitnessed");
+        assert_eq!(err.code.name, "rtdb.clock/unwitnessed");
     }
 
     #[test]

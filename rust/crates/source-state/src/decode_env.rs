@@ -237,7 +237,7 @@ mod tests {
         assert_eq!(Charset::from_whatwg_label("shift_jis").unwrap(), Charset::ShiftJis);
         for jdk_only in ["IBM037", "Cp500", "x-ISCII91", "ISO-2022-CN", "x-IBM949C", "x-EUC-TW"] {
             assert_eq!(
-                Charset::from_whatwg_label(jdk_only).unwrap_err().code,
+                Charset::from_whatwg_label(jdk_only).unwrap_err().code.name,
                 "rtdb/source-invalid-charset"
             );
         }
@@ -250,8 +250,8 @@ mod tests {
         env.text_types.insert("public.citext".into());
         env.validate().unwrap();
         env.text_types.insert("citext".into());
-        assert_eq!(env.validate().unwrap_err().code, "rtdb/source-misconfigured");
-        assert_eq!(ReaderSchema::pinned("orders", 0).unwrap_err().code, "rtdb/source-misconfigured");
+        assert_eq!(env.validate().unwrap_err().code.name, "rtdb/source-misconfigured");
+        assert_eq!(ReaderSchema::pinned("orders", 0).unwrap_err().code.name, "rtdb/source-misconfigured");
         assert!(ReaderSchema::pinned("orders-value", 3).is_ok());
     }
 }

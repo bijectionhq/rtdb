@@ -502,9 +502,9 @@ mod tests {
     fn min_max_over_incomparable_legs_is_a_bind_error() {
         let mixed = LogicalType::join_all(&[scalar(ScalarType::I64), scalar(ScalarType::Utf8)]);
         let error = output_type_for(AggregateId::Min, &mixed, true, false).unwrap_err();
-        assert_eq!(error.code, "rtdb.query-operators/incomparable-min-max-types");
+        assert_eq!(error.code.name, "rtdb.query-operators/incomparable-min-max-types");
         let error = output_type_for(AggregateId::Max, &scalar(ScalarType::Bool), true, false).unwrap_err();
-        assert_eq!(error.code, "rtdb.query-operators/unsupported-min-max-type");
+        assert_eq!(error.code.name, "rtdb.query-operators/unsupported-min-max-type");
         assert_eq!(output_type_for(AggregateId::Max, &scalar(ScalarType::I32), true, false).unwrap(), scalar(ScalarType::I32).maybe());
     }
 

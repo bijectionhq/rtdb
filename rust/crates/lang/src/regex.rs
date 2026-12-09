@@ -304,7 +304,7 @@ mod tests {
 
         for bad in ["g", "u", "d", "U", "ig"] {
             let err = RegexFlags::parse(bad).unwrap_err();
-            assert_eq!(err.code, "rtdb.regex/invalid-flag", "{bad}");
+            assert_eq!(err.code.name, "rtdb.regex/invalid-flag", "{bad}");
         }
     }
 
@@ -323,7 +323,7 @@ mod tests {
             r"a{1,2}+",
         ] {
             let err = RegexProgram::compile(pattern, "", None).unwrap_err();
-            assert_eq!(err.code, "rtdb.regex/unsupported-construct", "{pattern}");
+            assert_eq!(err.code.name, "rtdb.regex/unsupported-construct", "{pattern}");
         }
     }
 
@@ -338,14 +338,14 @@ mod tests {
         );
 
         let err = CompiledReplacement::compile(r"(a)", r"\2", "", None).unwrap_err();
-        assert_eq!(err.code, "rtdb.regex/undefined-group");
+        assert_eq!(err.code.name, "rtdb.regex/undefined-group");
 
         assert_eq!(
-            CompiledReplacement::compile(r"a", r"\", "", None).unwrap_err().code,
+            CompiledReplacement::compile(r"a", r"\", "", None).unwrap_err().code.name,
             "rtdb.regex/invalid-replacement"
         );
         assert_eq!(
-            CompiledReplacement::compile(r"a", r"\x", "", None).unwrap_err().code,
+            CompiledReplacement::compile(r"a", r"\x", "", None).unwrap_err().code.name,
             "rtdb.regex/invalid-replacement"
         );
 

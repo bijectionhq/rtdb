@@ -18,7 +18,7 @@ impl Catalog for CatalogFixture {
 fn missing_tables_fail_before_an_empty_sentinel_plan_can_escape() {
     for sql in ["SELECT * FROM missing", "SELECT 1 FROM missing", "SELECT absent FROM missing", "SELECT COUNT(*) FROM missing", "SELECT * FROM public.missing"] {
         let error = prepare(sql,&CatalogFixture,&PrepareOptions::default()).unwrap_err();
-        assert_eq!(error.code,"rtdb.plan/table-not-found","{sql}");
+        assert_eq!(error.code.name,"rtdb.plan/table-not-found","{sql}");
     }
 }
 

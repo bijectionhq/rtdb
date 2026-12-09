@@ -137,7 +137,7 @@ async fn a_moved_end_with_a_forged_certificate_is_refused_before_adoption() {
     forged_a.forge(forged_signature);
     let name = DatabaseName::parse("n").unwrap();
     let refused = y.acts.adopt(db, &name, a.clone()).await.unwrap_err();
-    assert_eq!(refused.code, "rtdb/fence-certificate");
+    assert_eq!(refused.code.name, "rtdb/fence-certificate");
     assert!(matches!(y.db(db).head().await, Err(Refusal::NotFound)), "B adopted nothing");
     assert!(registers.control_records().name(&b, "n").await.expect("name").is_none());
 }
@@ -157,7 +157,7 @@ async fn a_wake_from_a_cold_head_with_a_forged_certificate_is_refused_before_its
     let parked = head(&x.log, db).await;
     forged.forge(forged_minority);
 
-    assert_eq!(y.wake(db, false).await.unwrap_err().code, "rtdb/fence-certificate");
+    assert_eq!(y.wake(db, false).await.unwrap_err().code.name, "rtdb/fence-certificate");
     assert_eq!(head(&x.log, db).await, parked, "no CAS");
     assert!(y.seats.held(db).is_none());
 }
@@ -198,7 +198,7 @@ async fn another_pool_cannot_replace_an_unfinished_lifecycle_route() {
     let routes = Control { registers: registers.clone(), cell: cell.clone() };
     let (a, b) = (pool("a"), pool("b"));
     routes.registers.control_records().claim_route(&routes.cell, "orders", &a).await.unwrap();
-    assert_eq!(routes.registers.control_records().claim_route(&routes.cell, "orders", &b).await.unwrap_err().code, "rtdb/name-taken");
+    assert_eq!(routes.registers.control_records().claim_route(&routes.cell, "orders", &b).await.unwrap_err().code.name, "rtdb/name-taken");
     assert_eq!(registers.control_records().read_route(&cell, "orders").await.unwrap().unwrap().value.pool, a);
 }
 
@@ -259,7 +259,7 @@ async fn a_suspended_database_refuses_serving_wakes_and_resumes_at_its_head() {
     assert!(x.seats.held(db).is_none());
 
     let refused = y.wake(db, false).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_value::error::SUSPENDED);
+    assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED);
     assert!(y.seats.held(db).is_none());
 
     let serving_due = x.acts.heads().derive(db, rtdb_cell::due::Disposition::Serving).await.expect("derive");

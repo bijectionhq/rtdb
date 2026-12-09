@@ -95,7 +95,7 @@ fn query_clock_string_retains_submicrosecond_fractions_and_negative_instants() {
 #[test]
 fn instant_text_failures_carry_the_date_time_parse_exception_text() {
     let error = parse_sql_timestamp_instant("nope-01-01", "UTC").unwrap_err();
-    assert_eq!((error.code.as_str(), error.message.as_deref()), ("rtdb/date-time-parse", Some("Text 'nope-01-01' could not be parsed at index 0")));
+    assert_eq!((error.code.name, error.message.as_deref()), ("rtdb/date-time-parse", Some("Text 'nope-01-01' could not be parsed at index 0")));
     let error = parse_sql_timestamp_instant("2020-01-01 25:00", "UTC").unwrap_err();
     assert_eq!(error.message.as_deref(), Some("Text '2020-01-01T25:00' could not be parsed: Invalid value for HourOfDay (valid values 0 - 23): 25"));
 }
@@ -109,7 +109,7 @@ fn date_literals_with_out_of_range_fields_report_local_date_resolution_messages(
         ("2023-02-29", "Text '2023-02-29' could not be parsed: Invalid date 'February 29' as '2023' is not a leap year"),
     ] {
         let error = parse_sql_date_literal(text).unwrap_err();
-        assert_eq!((error.code.as_str(), error.message.as_deref()), ("rtdb/date-time-parse", Some(message)), "{text}");
+        assert_eq!((error.code.name, error.message.as_deref()), ("rtdb/date-time-parse", Some(message)), "{text}");
     }
-    assert_eq!(parse_sql_date_literal("2025-1-01").unwrap_err().code, "rtdb/invalid-timestamp");
+    assert_eq!(parse_sql_date_literal("2025-1-01").unwrap_err().code.name, "rtdb/invalid-timestamp");
 }

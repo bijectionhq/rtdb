@@ -511,7 +511,7 @@ mod tests {
         let error = flush_cut(&frozen, Version(2), &catalog, &stores, &memory, rtdb_keys::memory::stats_seed())
             .await
             .unwrap_err();
-        assert_eq!(error.code, "rtdb.replication/invalid-flush");
+        assert_eq!(error.code.name, "rtdb.replication/invalid-flush");
         let records = flush_cut(&frozen, Version(3), &catalog, &stores, &memory, rtdb_keys::memory::stats_seed())
             .await
             .unwrap();

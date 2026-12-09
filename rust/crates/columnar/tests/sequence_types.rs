@@ -110,7 +110,7 @@ fn an_element_on_a_bottom_leg_still_refuses_its_type_bound() {
     let (field, array) = list(child, Arc::new(union), &[0, 1, 2]);
     let cell = |row| ArrowCell { field: &field, array: &array, row };
     assert!(cell(0).observed_type_bytes().is_ok());
-    assert_eq!(cell(1).observed_type_bytes().unwrap_err().code, "rtdb.columnar/zero-leg-read");
+    assert_eq!(cell(1).observed_type_bytes().unwrap_err().code.name, "rtdb.columnar/zero-leg-read");
     let LogicalType::List { element, .. } = cell(1).observed_type().unwrap() else { panic!("list type") };
     assert_eq!(*element, LogicalType::Nothing);
 }

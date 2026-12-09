@@ -1800,7 +1800,7 @@ mod tests {
         assert_eq!(left.vector_hash().unwrap(), right.vector_hash().unwrap());
         let left = Key::for_columns(&values, 1, false, &[0], &context).unwrap();
         let right = Key::for_columns(&values, 1, false, &[1], &context).unwrap();
-        assert_eq!(left.equal_at(&right, 0, NullEquality::Unknown, &context, None).unwrap_err().code, "rtdb.lang/overflow-error");
+        assert_eq!(left.equal_at(&right, 0, NullEquality::Unknown, &context, None).unwrap_err().code.name, "rtdb.lang/overflow-error");
         let left = Key::for_columns(&values, 2, false, &[0], &context).unwrap();
         let right = Key::for_columns(&values, 2, false, &[1], &context).unwrap();
         assert!(direct_key_equal(&values.columns[0], 2, &values.columns[1], 2, NullEquality::Unknown).is_none());
@@ -2011,7 +2011,7 @@ mod tests {
             let bytes = context.memory.used_bytes();
             let rejected = page(vec![Value::I64(1), Value::I64(2), Value::I64(3)]);
             let injected = super::hash_failure::fail_after(2);
-            assert_eq!(index.build(rejected, false, &context).unwrap_err().code, super::hash_failure::CODE);
+            assert_eq!(index.build(rejected, false, &context).unwrap_err().code.name, super::hash_failure::CODE);
             drop(injected);
             assert_eq!(index.len(), before);
             assert_eq!(context.memory.used_bytes(), bytes);

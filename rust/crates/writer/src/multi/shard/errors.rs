@@ -24,9 +24,9 @@ pub const SHARD_CROSS_SHARD: Code = Code::new(super::SHARD_CROSS_SHARD, Kind::Un
 pub const SHARD_EXACT_ROOT_MISSING: Code = Code::new(super::SHARD_EXACT_ROOT_MISSING, Kind::Fault(FaultKind::Internal));
 pub const SHARD_FRESH_BEHIND: Code = Code::new(super::SHARD_FRESH_BEHIND, Kind::Busy(BusyKind::Busy));
 pub const SHARD_HOME_ONLY_ANCHOR_ELSEWHERE: Code =
-    Code::new(super::SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, Kind::Conflict(ConflictKind::Conflict));
+    Code::new(super::SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, Kind::Conflict(ConflictKind::ShardAnchorElsewhere));
 pub const SHARD_IMAGE_INCOMPLETE: Code = Code::new("rtdb/shard-image-incomplete", Kind::Busy(BusyKind::Busy));
-pub const SHARD_LATE: Code = Code::new(super::SHARD_LATE, Kind::Conflict(ConflictKind::Conflict));
+pub const SHARD_LATE: Code = Code::new(super::SHARD_LATE, Kind::Conflict(ConflictKind::ShardLate));
 pub const SHARD_LEASE_DUE: Code = Code::new(super::SHARD_LEASE_DUE, Kind::Busy(BusyKind::Busy));
 pub const SHARD_MISROUTED: Code = Code::new(super::SHARD_MISROUTED, Kind::Conflict(ConflictKind::Conflict));
 pub const SHARD_MOVED: Code = Code::new(super::SHARD_MOVED, Kind::Conflict(ConflictKind::Conflict));
