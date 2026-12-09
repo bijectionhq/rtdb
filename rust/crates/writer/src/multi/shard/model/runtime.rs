@@ -696,7 +696,7 @@ impl Runtime {
                 None => self.problem(format!("transaction {} on shard {} answered {:?}", id.0, shard.0, receipt.outcome)),
             },
             // Refused for good by a fenced or moved writer, or lost on the way: the client retries where home routes it.
-            Err(error) if is_stale(&error) || error.code == crate::multi::shard::errors::SHARD_MOVED.name || error.code == LOST.name => self.route(id),
+            Err(error) if is_stale(&error) || error.code == crate::multi::shard::errors::SHARD_MOVED.name || error.code == crate::multi::shard::errors::SHARD_MOVED_UNROUTED.name || error.code == LOST.name => self.route(id),
             Err(error) => self.problem(format!("transaction {} on shard {} failed: {error}", id.0, shard.0)),
         }
     }
@@ -1088,7 +1088,7 @@ impl Runtime {
                 Some(results) => self.history.acks.push(Ack { txn: write.txn, version: Version(receipt.basis.position()), results, step: at }),
                 None => self.problem(format!("the zombie of shard {} answered {:?}", shard.0, receipt.outcome)),
             },
-            Some(Err(error)) if is_stale(&error) || error.code == crate::multi::shard::errors::SHARD_MOVED.name || error.code == rtdb_log::errors::WRITER_FENCED.name => {}
+            Some(Err(error)) if is_stale(&error) || error.code == crate::multi::shard::errors::SHARD_MOVED.name || error.code == crate::multi::shard::errors::SHARD_MOVED_UNROUTED.name || error.code == rtdb_log::errors::WRITER_FENCED.name => {}
             Some(Err(error)) => self.problem(format!("the zombie of shard {} failed otherwise than Stale: {error}", shard.0)),
             None => {}
         }

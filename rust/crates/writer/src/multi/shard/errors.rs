@@ -6,17 +6,17 @@
 
 use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, Kind};
 
-/// A head that kept moving while a shard database was disposed of. The text is the log's `HEAD_MOVED`; the kind is the plain
-/// conflict the disposal raised it under.
-pub const DISPOSE_HEAD_MOVED: Code = Code::new("rtdb/head-moved", Kind::Conflict(ConflictKind::Conflict));
+/// A head that kept moving through every attempt to dispose of a shard database. It is not the log's `HEAD_MOVED`, whose
+/// leaf carries the head a caller re-reads and retries from: disposal already re-read it each attempt and gave up.
+pub const DISPOSE_HEAD_MOVED: Code = Code::new("rtdb.shard/dispose-head-moved", Kind::Conflict(ConflictKind::Conflict));
 pub const FORK_UNFLUSHED: Code = Code::new(super::FORK_UNFLUSHED, Kind::Busy(BusyKind::Busy));
 pub const GIVER_INCOMPLETE: Code = Code::new(super::GIVER_INCOMPLETE, Kind::Busy(BusyKind::Busy));
 pub const HOME_SLOT_HELD: Code = Code::new(super::home::HOME_SLOT_HELD, Kind::Busy(BusyKind::Busy));
 pub const INVALID_CLAIM: Code = Code::new("rtdb/invalid-claim", Kind::Incorrect(IncorrectKind::Invalid));
 pub const LOG_POSITION: Code = Code::new("rtdb/log-position", Kind::Fault(FaultKind::Internal));
 pub const READ_EMPTY: Code = Code::new("rtdb.shard/read-empty", Kind::Incorrect(IncorrectKind::Invalid));
-/// The shard runtime was started twice: the text is [`TOPOLOGY_INVALID`]'s, the kind the conflict it was raised under.
-pub const RUNTIME_RUNNING: Code = Code::new(super::TOPOLOGY_INVALID, Kind::Conflict(ConflictKind::Conflict));
+/// The shard runtime was started twice.
+pub const RUNTIME_RUNNING: Code = Code::new("rtdb.shard/runtime-running", Kind::Conflict(ConflictKind::Conflict));
 pub const SHARD_CROSS_SHARD: Code = Code::new(super::SHARD_CROSS_SHARD, Kind::Unsupported);
 pub const SHARD_EXACT_ROOT_MISSING: Code = Code::new(super::SHARD_EXACT_ROOT_MISSING, Kind::Fault(FaultKind::Internal));
 pub const SHARD_FRESH_BEHIND: Code = Code::new(super::SHARD_FRESH_BEHIND, Kind::Busy(BusyKind::Busy));
@@ -27,8 +27,8 @@ pub const SHARD_LATE: Code = Code::new(super::SHARD_LATE, Kind::Conflict(Conflic
 pub const SHARD_LEASE_DUE: Code = Code::new(super::SHARD_LEASE_DUE, Kind::Busy(BusyKind::Busy));
 pub const SHARD_MISROUTED: Code = Code::new(super::SHARD_MISROUTED, Kind::Conflict(ConflictKind::Conflict));
 pub const SHARD_MOVED: Code = Code::new(super::SHARD_MOVED, Kind::Conflict(ConflictKind::Conflict));
-/// A request the lane could route to no writer here: the text is [`SHARD_MOVED`]'s, answered Busy as the lane did.
-pub const SHARD_MOVED_UNROUTED: Code = Code::new(super::SHARD_MOVED, Kind::Busy(BusyKind::Busy));
+/// A request the lane could route to no writer here, answered Busy. It is not [`SHARD_MOVED`], which a client reroutes on.
+pub const SHARD_MOVED_UNROUTED: Code = Code::new("rtdb.shard/unrouted", Kind::Busy(BusyKind::Busy));
 pub const SHARD_TAIL_BELOW_HEAD: Code = Code::new(super::SHARD_TAIL_BELOW_HEAD, Kind::Busy(BusyKind::Busy));
 pub const SHARD_TAIL_OVER_U: Code = Code::new(super::SHARD_TAIL_OVER_U, Kind::Busy(BusyKind::Busy));
 pub const SHARD_WRITER_TASK: Code = Code::new("rtdb/shard-writer-task", Kind::Fault(FaultKind::Internal));
