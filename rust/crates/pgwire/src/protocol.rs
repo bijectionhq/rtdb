@@ -4,7 +4,7 @@ use std::sync::{Arc, Weak};
 use arrow_schema::SchemaRef;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_session::node_runtime::Node;
+use rtdb_session::host::SessionHost;
 use rtdb_session::{connection::{ControlExecutionOptions, ControlResult}, session::Session, PreparedSql, ResultCursor, StatementRead};
 use rtdb_session::session::{CommitResult, TransactionStatus};
 use rtdb_session::restart::{Restarts, after_delivery, restarts};
@@ -224,7 +224,7 @@ impl CopyMode {
 
 pub(crate) struct ProtocolSession {
     session: Session,
-    node: Node,
+    host: SessionHost,
     config: Arc<ServerConfig>,
     startup: Startup,
     cancellations: Arc<CancellationSlot>,
@@ -233,6 +233,9 @@ pub(crate) struct ProtocolSession {
     implicit: bool,
     first_message_received: bool,
     handoff_dirty: bool,
+    /// Whether the peer declared itself a gateway with its first message (a restore frame, empty for a fresh session):
+    /// only such a connection is sent `State` frames, so a client on a gateway listener never sees the reserved tag.
+    gateway_attached: bool,
     transaction_generation: u64,
     reported_await_token: u64,
     reported_settings: u64,
@@ -245,9 +248,9 @@ pub(crate) struct ProtocolSession {
     environment_cache: Option<(rtdb_session::session::SessionParametersHandle, Arc<SessionEnvironment>)>,
 }
 impl ProtocolSession {
-    pub fn new(session: Session, node: Node, config: Arc<ServerConfig>, startup: Startup, cancellations: Arc<CancellationSlot>) -> Self {
+    pub fn new(session: Session, host: SessionHost, config: Arc<ServerConfig>, startup: Startup, cancellations: Arc<CancellationSlot>) -> Self {
         let reported_settings = session.state().settings_revision();
-        Self { session, node, config, startup, cancellations, extended: false, skip_until_sync: false, implicit: false, first_message_received: false, handoff_dirty: false, transaction_generation: 0,
+        Self { session, host, config, startup, cancellations, extended: false, skip_until_sync: false, implicit: false, first_message_received: false, handoff_dirty: false, gateway_attached: false, transaction_generation: 0,
             reported_await_token: 0, reported_settings, statements: BTreeMap::new(), portals: BTreeMap::new(), retired: BTreeMap::new(), copy: CopyMode::Idle, environment_cache: None }
     }
     pub fn extended(&self) -> bool { self.extended }
@@ -267,7 +270,7 @@ impl ProtocolSession {
         }
         let handle = state.parameters_handle();
         self.environment_cache = None;
-        let environment = Arc::new(SessionEnvironment::new(state.parameter_entries(), timezone, self.node.memory())?);
+        let environment = Arc::new(SessionEnvironment::new(state.parameter_entries(), timezone, self.host.memory())?);
         self.environment_cache = Some((handle, Arc::clone(&environment)));
         Ok(environment)
     }
@@ -275,22 +278,20 @@ impl ProtocolSession {
     fn token(&self) -> CancellationToken { self.session.state().cancellation().child_token() }
     fn register_statement(&mut self, name: Cow<'_, str>, prepared: Arc<Prepared>) -> Result<()> {
         let capacity = match &name { Cow::Borrowed(name) => name.len(), Cow::Owned(name) => name.capacity() };
-        let reservation = self.node.memory().reserve(capacity.checked_add(512).ok_or_else(|| protocol("Statement name is too large"))?)?;
+        let reservation = self.host.memory().reserve(capacity.checked_add(512).ok_or_else(|| protocol("Statement name is too large"))?)?;
         self.statements.insert(name.into_owned(), RegisteredStatement { prepared, _reservation: reservation });
         Ok(())
     }
     fn ready(&self) -> u8 { match self.session.state().status() { TransactionStatus::Idle => b'I', TransactionStatus::Failed => b'E', _ => b'T' } }
     async fn report_ready<W: AsyncWrite + Unpin>(&mut self, writer: &mut Writer<W>) -> Result<()> {
         let status = self.ready();
-        if status == b'I' && self.startup.gateway_listener {
+        if status == b'I' && self.gateway_attached {
             let await_rev = self.session.state().connection_await_token().0;
             let settings_rev = self.session.state().settings_revision();
             if self.handoff_dirty || await_rev != self.reported_await_token || settings_rev != self.reported_settings {
-                if let Some(keyring) = &self.config.session_state_keyring {
-                    let handoff = self.capture_handoff();
-                    let sealed = seal_handoff(&handoff, keyring, None)?;
-                    writer.gateway_state(&sealed).await?;
-                }
+                let handoff = self.capture_handoff();
+                let sealed = seal_handoff(&handoff, self.host.keyring(), None)?;
+                writer.gateway_state(&sealed).await?;
                 self.reported_await_token = await_rev;
                 self.reported_settings = settings_rev;
                 self.handoff_dirty = false;
@@ -364,7 +365,7 @@ impl ProtocolSession {
     fn begin_implicit(&mut self, read_only: Option<bool>) -> Result<()> { if self.session.state().status() != TransactionStatus::Idle { return Ok(()); } let mut settings = rtdb_session::session::TransactionSettings::default(); settings.access = read_only.map(|read_only| if read_only { rtdb_session::session::AccessSettings::ReadOnly(Default::default()) } else { rtdb_session::session::AccessSettings::ReadWrite(Default::default()) }); self.session.state_mut().begin_with(settings)?; self.implicit = true; Ok(()) }
     fn end_transaction(&mut self) { self.retired.append(&mut self.portals); self.implicit = false; self.transaction_generation = self.transaction_generation.wrapping_add(1); }
     async fn commit(&mut self) -> Result<()> {
-        let _sample = rtdb_observe::ExecutionSample::new(self.node.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction);
+        let _sample = rtdb_observe::ExecutionSample::new(self.host.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction);
         let state = self.session.state_mut();
         let result = state.commit_tx(None).await;
         self.end_transaction();
@@ -447,7 +448,7 @@ impl ProtocolSession {
                     .and_then(|bytes| bytes.checked_add(charge_slots.checked_mul(std::mem::size_of::<Arc<MemoryReservation>>())?))
                     .and_then(|bytes| bytes.checked_add(name.len()))
                     .and_then(|bytes| bytes.checked_add(512)).ok_or_else(|| protocol("Portal argument slots are too large"))?;
-                let storage = self.node.memory().reserve(bytes)?;
+                let storage = self.host.memory().reserve(bytes)?;
                 let mut fields = Vec::<arrow_schema::Field>::new();
                 let mut columns = Vec::<arrow_array::ArrayRef>::new();
                 let mut charges = Vec::new();
@@ -480,10 +481,10 @@ impl ProtocolSession {
                     let ty = PgType::from_oid(oid).ok_or_else(|| Anomaly::unsupported("rtdb.pgwire/unsupported-param-type", format!("Unsupported param type OID {oid}")))?;
                     let format = item_format(&formats, count, index)?;
                     let (field, column, charge) = if ty == PgType::Transit {
-                        decode_transit_argument(&name, format, bytes, self.node.memory())
+                        decode_transit_argument(&name, format, bytes, self.host.memory())
                             .map_err(|error| invalid_argument(error, index, format))?
                     } else {
-                        rtdb_pg_codec::decode_argument(&name, ty, format, bytes, self.node.memory())
+                        rtdb_pg_codec::decode_argument(&name, ty, format, bytes, self.host.memory())
                             .map_err(|error| invalid_argument(error, index, format))?
                     };
                     fields.push(field);
@@ -498,10 +499,10 @@ impl ProtocolSession {
                 let arguments = if columns.is_empty() { None } else {
                     let batch = arrow_array::RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(fields)), columns)
                         .map_err(|error| protocol(error.to_string()))?;
-                    Some(FundedBatch::admit_raw(batch, self.node.memory())?)
+                    Some(FundedBatch::admit_raw(batch, self.host.memory())?)
                 };
                 drop(charges);
-                let arguments = arguments.map(|batch| BoundSqlArguments::from_canonical_row(batch, self.node.memory())).transpose()?;
+                let arguments = arguments.map(|batch| BoundSqlArguments::from_canonical_row(batch, self.host.memory())).transpose()?;
                 let statement = Arc::downgrade(&prepared);
                 let mut portal = Box::pin(self.bind(prepared, arguments, Vec::new(), &result_formats, None)).await?;
                 portal.binding = Some(PortalBinding { statement, _storage: storage });
@@ -562,7 +563,7 @@ impl ProtocolSession {
                     return Err(protocol("COPY IN not in progress"));
                 };
                 let token = self.token();
-                let result = Box::pin(copy.finish(&mut self.session, &self.node, &token)).await;
+                let result = Box::pin(copy.finish(&mut self.session, &self.host, &token)).await;
                 if self.session.state().status() == TransactionStatus::Idle { self.end_transaction(); }
                 writer.string(b'C', &format!("COPY {}", result?)).await?;
                 if self.extended { writer.flush().await?; }
@@ -580,12 +581,11 @@ impl ProtocolSession {
                 if !was_first || self.copy.is_streaming() || self.ready() != b'I' {
                     return Err(protocol("Gateway restore is only admitted as the first post-authentication message on an idle session"));
                 }
+                self.gateway_attached = true;
                 let Some(sealed) = decode_gateway_restore(&frame.body)? else {
                     return Ok(());
                 };
-                let keyring = self.config.session_state_keyring.as_ref().ok_or_else(|| {
-                    protocol("Gateway listener has no session state keyring configured")
-                })?;
+                let keyring = self.host.keyring();
                 let expected_principal = self.session.state().user().unwrap_or_default().to_owned();
                 let handoff = open_handoff(&sealed, keyring, self.startup.database_id, &expected_principal)?;
                 self.session.state_mut().set_timezone(&handoff.image.settings.timezone)?;
@@ -625,12 +625,12 @@ impl ProtocolSession {
 
     async fn prepare_client_once(&mut self, original: &str, oids: Vec<i32>, settings: Option<PreparationSettings<'_>>) -> Result<Arc<Prepared>> {
         Box::pin(async move {
-        let mut input = ExtendedParse::parse(original, self.node.memory())?;
+        let mut input = ExtendedParse::parse(original, self.host.memory())?;
         let source = match input.take_statement() {
             ExtendedStatement::Empty => "",
             ExtendedStatement::Multiple => {
                 drop(input);
-                let memory = self.node.memory();
+                let memory = self.host.memory();
                 StatementBatch::parse(original, memory)
                     .map_err(|error| extended_syntax_error(original, error, memory))?;
                 return Err(protocol("A prepared statement must contain exactly one statement"));
@@ -642,8 +642,8 @@ impl ProtocolSession {
         if let Some(settings) = settings { options = StatementOptions::with_search_path(search_path(settings.search_path)); }
         let shape = if source.is_empty() {
             PreparedShape { kind: PreparedKind::Empty, columns: None, parameter_count: 0 }
-        } else if let Some(control) = options.parse_control(source, self.node.memory())
-            .map_err(|error| extended_syntax_error(original, error, self.node.memory()))? {
+        } else if let Some(control) = options.parse_control(source, self.host.memory())
+            .map_err(|error| extended_syntax_error(original, error, self.host.memory()))? {
             match control.statement().kind() {
                 ControlKind::CopyOut { query } => self.prepare_copy_out(query, options, &oids, settings).await?,
                 _ => control_shape(PreparedControl::Extended(control), oids.len())?,
@@ -721,7 +721,7 @@ impl ProtocolSession {
         let PreparedShape { kind, columns, parameter_count } = shape;
         let command = head(source);
         let oid_capacity = oids.capacity().max(parameter_count);
-        let reservation = self.node.memory().reserve(retained_prepared_bytes(source, &command, oid_capacity, columns.as_deref())?)?;
+        let reservation = self.host.memory().reserve(retained_prepared_bytes(source, &command, oid_capacity, columns.as_deref())?)?;
         oids.try_reserve_exact(parameter_count.saturating_sub(oids.len()))
             .map_err(|cause| Anomaly::incorrect("rtdb/allocation-failed", cause.to_string()).with_kind(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)))?;
         oids.resize(parameter_count, 0);
@@ -731,7 +731,7 @@ impl ProtocolSession {
     fn retain_sql_prepare(&self, syntax: StatementToPrepare, oids: Vec<i32>) -> Result<Arc<Prepared>> {
         let bound = oids.capacity().checked_mul(std::mem::size_of::<i32>())
             .and_then(|bytes| bytes.checked_add(8192)).ok_or_else(|| protocol("Prepared statement is too large"))?;
-        let reservation = self.node.memory().reserve(bound)?;
+        let reservation = self.host.memory().reserve(bound)?;
         Ok(Arc::new(Prepared { body: PreparedBody::SqlPrepare(syntax), oids, columns: None, _reservation: reservation }))
     }
 
@@ -759,10 +759,10 @@ impl ProtocolSession {
             Some((context, token)) => (Some(context), token),
             None => (None, self.token()),
         };
-        charges.push(self.node.memory().reserve(std::mem::size_of::<Portal>())?);
+        charges.push(self.host.memory().reserve(std::mem::size_of::<Portal>())?);
         let columns = match &prepared.columns {
             Some(columns) => {
-                let (columns, charge) = bind_portal_columns(columns, formats, self.node.memory())?;
+                let (columns, charge) = bind_portal_columns(columns, formats, self.host.memory())?;
                 if let Some(charge) = charge { charges.push(charge); }
                 Some(columns)
             }
@@ -781,14 +781,14 @@ impl ProtocolSession {
                 None
             },
             (_, Some(statement)) if statement.is_show() => {
-                let args = bind_control_arguments(portal.arguments.as_ref(), self.node.memory())?;
+                let args = bind_control_arguments(portal.arguments.as_ref(), self.host.memory())?;
                 match Box::pin(self.session.execute_session_control(statement, args.as_ref(), &token, control_options)).await? {
                     ControlResult::Rows(cursor) => Some(ResultCursor::from(cursor)),
                     _ => return Err(protocol("SHOW did not produce rows")),
                 }
             },
             (_, Some(statement)) if matches!(statement.kind(), ControlKind::Execute(_)) => {
-                let args = bind_control_arguments(portal.arguments.as_ref(), self.node.memory())?;
+                let args = bind_control_arguments(portal.arguments.as_ref(), self.host.memory())?;
                 let ControlResult::ExecuteArrow { name, arguments, allocation: _allocation } =
                     Box::pin(self.session.execute_session_control(statement, args.as_ref(), &token, control_options)).await?
                 else { return Err(protocol("EXECUTE did not produce arguments")); };
@@ -796,7 +796,7 @@ impl ProtocolSession {
                 if !matches!(inner.ordinary_kind(), Some(PreparedKind::Query(_) | PreparedKind::Dml(_))) { return Err(Anomaly::unsupported("rtdb.pgwire/unsupported-execute", "EXECUTE only supports a prepared query or DML statement")); }
                 if matches!(inner.ordinary_kind(), Some(PreparedKind::Query(_))) && arguments.as_record_batch().num_columns() != inner.oids.len() { return Err(protocol("EXECUTE argument count differs from prepared statement")); }
                 let arguments = if arguments.as_record_batch().num_columns() == 0 { None } else {
-                    Some(BoundSqlArguments::from_canonical_row(arguments, self.node.memory())?)
+                    Some(BoundSqlArguments::from_canonical_row(arguments, self.host.memory())?)
                 };
                 let mut inner = Box::pin(self.bind(inner, arguments, Vec::new(), formats, None)).await?;
                 inner.reuse_dml_plan = true;
@@ -819,7 +819,7 @@ impl ProtocolSession {
     /// `read` is the context the statement was prepared on, if it is to run there; a restart takes a fresh one.
     async fn open_primed(&mut self, portal: &mut Portal, query: &PreparedSql, opened: Opened, mut read: Option<StatementRead>) -> Result<QueryPortal> {
         let token = portal.cancellation.clone();
-        let memory = Arc::clone(self.node.memory());
+        let memory = Arc::clone(self.host.memory());
         let mut restarts = Restarts::default();
         loop {
             let attempt = async {
@@ -852,7 +852,7 @@ impl ProtocolSession {
     }
 
     fn control_options(&self) -> ControlExecutionOptions { ControlExecutionOptions { implicit_transaction: self.implicit, allow_failed_inspection: false } }
-    fn record_transaction_error(&self) { if let Some(observer) = self.node.execution_observer() { observer.record_error(rtdb_observe::ExecutionError::Transaction); } }
+    fn record_transaction_error(&self) { if let Some(observer) = self.host.execution_observer() { observer.record_error(rtdb_observe::ExecutionError::Transaction); } }
     async fn description<W: AsyncWrite + Unpin>(columns: Option<&[Column]>, fallback: PgType, writer: &mut Writer<W>) -> Result<()> { match columns { Some(columns) => writer.columns(columns, fallback).await, None => writer.empty(b'n').await } }
 
     async fn execute<W: AsyncWrite + Unpin>(&mut self, portal: &mut Portal, limit: usize, commit_dml_before_reply: bool, writer: &mut Writer<W>) -> Result<()> {
@@ -885,7 +885,7 @@ impl ProtocolSession {
                 let PortalState::Query(query) = std::mem::replace(&mut portal.state, PortalState::Ready) else {
                     return Err(protocol("COPY TO portal has no cursor"));
                 };
-                let memory = self.node.query_memory();
+                let memory = self.host.node().query_memory();
                 let token = portal.cancellation.clone();
                 let _active = self.cancellations.enter(&token);
                 Box::pin(crate::copy::write_arrow(query.cursor, query.batch, &memory, &token, writer)).await
@@ -904,9 +904,9 @@ impl ProtocolSession {
             }
             (PreparedKind::Control(control), _) => {
                 let statement = control.statement();
-                let _sample = matches!(statement.kind(), ControlKind::Commit).then(|| rtdb_observe::ExecutionSample::new(self.node.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction));
+                let _sample = matches!(statement.kind(), ControlKind::Commit).then(|| rtdb_observe::ExecutionSample::new(self.host.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction));
                 let options = self.control_options();
-                let args = bind_control_arguments(portal.arguments.as_ref(), self.node.memory())?;
+                let args = bind_control_arguments(portal.arguments.as_ref(), self.host.memory())?;
                 let result = Box::pin(self.session.execute_session_control(statement, args.as_ref(), &portal.cancellation, options)).await;
                 if matches!(statement.kind(), ControlKind::Commit | ControlKind::Rollback) && self.session.state().status() == TransactionStatus::Idle { self.end_transaction(); }
                 match result? {
@@ -922,7 +922,7 @@ impl ProtocolSession {
                         let autocommit = self.session.state().status() == TransactionStatus::Idle;
                         let (table, format) = target.resolve(format)?;
                         let copy = crate::copy::CopyInput::new(
-                            table, format, self.node.memory(), self.config.maximum_copy_bytes, autocommit,
+                            table, format, self.host.memory(), self.config.maximum_copy_bytes, autocommit,
                         )?;
                         let format = copy.wire_format().code() as u8;
                         self.copy = CopyMode::Streaming(copy);
@@ -939,9 +939,9 @@ impl ProtocolSession {
     async fn execute_sql_prepare<W: AsyncWrite + Unpin>(
         &mut self, syntax: &StatementToPrepare, portal: &mut Portal, writer: &mut Writer<W>,
     ) -> Result<()> {
-        let args = bind_control_arguments(portal.arguments.as_ref(), self.node.memory())?;
+        let args = bind_control_arguments(portal.arguments.as_ref(), self.host.memory())?;
         let _allocation = self.session.admit_frontend_prepare_arrow(args.as_ref(), &portal.cancellation).await?;
-        let memory = Arc::clone(self.node.memory());
+        let memory = Arc::clone(self.host.memory());
         let prepared = self.prepare_sql_child(syntax.child(&memory)?, None).await?;
         self.install_sql_prepare(Cow::Borrowed(syntax.name()), syntax.source(), prepared, writer).await
     }
@@ -958,10 +958,10 @@ impl ProtocolSession {
         let token = &portal.cancellation;
         let PortalState::Query(query) = &mut portal.state else { return Err(protocol("Query portal has no cursor")); };
         let environment = self.environment()?; let mut emitted = 0;
-        let memory = self.node.query_memory();
+        let memory = self.host.node().query_memory();
         while limit == 0 || emitted < limit {
             if query.batch.as_ref().is_none_or(|batch| query.row == batch.num_rows()) {
-                query.advance(self.node.memory()).await.map_err(after_delivery)?;
+                query.advance(self.host.memory()).await.map_err(after_delivery)?;
             }
             let Some(batch) = &query.batch else { break; };
             let layout = query.layout.as_ref().expect("A result batch has an admitted layout");
@@ -1047,7 +1047,7 @@ impl ProtocolSession {
             return self.settle_simple_transaction().await.map_err(Into::into);
         }
 
-        let memory = Arc::clone(self.node.memory());
+        let memory = Arc::clone(self.host.memory());
         let (source, _normalized_allocation) = if normalized.1.is_empty() {
             (Cow::Borrowed(normalized.0), None)
         } else {
@@ -1952,16 +1952,18 @@ mod tests {
         let placement = rtdb_cell::PlacementAt { database, version: 1, segment: 0 };
         node.attach_multi("xtdb".to_owned(), multi, placement, permit).await.unwrap();
         let session = node.session("xtdb", identity).unwrap();
-        let startup = Startup { parameters: BTreeMap::new(), gateway_listener: false, database_id: *database.as_bytes(), _reservation: node.memory().reserve(0).unwrap() };
-        let frontend = ProtocolSession::new(session, node, Arc::new(ServerConfig::default()), startup, Arc::new(CancellationSlot::default()));
+        let keyring = Arc::new(rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x47; 32])));
+        let host = SessionHost::new(node, keyring);
+        let startup = Startup { parameters: BTreeMap::new(), gateway_listener: false, database_id: *database.as_bytes(), _reservation: host.memory().reserve(0).unwrap() };
+        let frontend = ProtocolSession::new(session, host, Arc::new(ServerConfig::default()), startup, Arc::new(CancellationSlot::default()));
         (frontend, driver, LocalTestCell { _lease: lease, _world: world })
     }
 
     #[tokio::test]
     async fn a_single_autocommit_write_reports_success_only_after_commit() {
         let (mut frontend, driver, _cell) = test_frontend().await;
-        let node = frontend.node.clone();
-        let memory = Arc::clone(node.memory());
+        let host = frontend.host.clone();
+        let memory = Arc::clone(host.memory());
         let driver = tokio::spawn(driver.run());
         for (sql, expected) in [
             ("INSERT INTO docs (_id, value) VALUES (NULL, 'invalid')", b'E'),
@@ -1976,8 +1978,39 @@ mod tests {
             assert!(reader.read(1 << 20).await.unwrap().is_none());
         }
         drop(frontend);
-        node.shutdown();
+        host.node().shutdown();
         driver.await.unwrap().unwrap();
+    }
+
+    async fn gateway_frames_after(declare: bool) -> Vec<u8> {
+        let (mut frontend, driver, _cell) = test_frontend().await;
+        frontend.startup.gateway_listener = true;
+        let host = frontend.host.clone();
+        let memory = Arc::clone(host.memory());
+        let driver = tokio::spawn(driver.run());
+        let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
+        if declare {
+            let restore = Frame { tag: GATEWAY_SESSION_STATE_TAG, body: crate::handoff::encode_gateway_restore(None), charge: memory.reserve(0).unwrap() };
+            frontend.message(&restore, &mut writer).await.unwrap();
+        }
+        let mut query = b"SET TIME ZONE 'Europe/Paris'".to_vec();
+        query.push(0);
+        let set = Frame { tag: b'Q', body: query, charge: memory.reserve(0).unwrap() };
+        frontend.message(&set, &mut writer).await.unwrap();
+        let bytes = writer.into_inner();
+        let mut reader = crate::wire::Reader::new(bytes.as_slice(), Arc::clone(&memory));
+        let mut tags = Vec::new();
+        while let Some(frame) = reader.read(1 << 20).await.unwrap() { tags.push(frame.tag); }
+        drop(frontend);
+        host.node().shutdown();
+        driver.await.unwrap().unwrap();
+        tags
+    }
+
+    #[tokio::test]
+    async fn only_a_connection_that_declared_itself_a_gateway_is_sent_session_state() {
+        assert!(!gateway_frames_after(false).await.contains(&GATEWAY_SESSION_STATE_TAG));
+        assert!(gateway_frames_after(true).await.contains(&GATEWAY_SESSION_STATE_TAG));
     }
 
     #[tokio::test]
@@ -2444,9 +2477,9 @@ mod tests {
         }
 
         let (mut frontend, driver, _cell) = test_frontend().await;
-        let node = frontend.node.clone();
+        let host = frontend.host.clone();
         let driver = tokio::spawn(driver.run());
-        let memory = Arc::clone(node.memory());
+        let memory = Arc::clone(host.memory());
         let log = Arc::new(Mutex::new(Log::default()));
         let mut writer = Writer::new(Probe(Arc::clone(&log)), Arc::clone(&memory));
         let frame = |tag: u8, body: Vec<u8>| { let charge = memory.reserve(body.len()).unwrap(); Frame { tag, body, charge } };
@@ -2485,7 +2518,7 @@ mod tests {
         }
         assert_eq!(tags, b"12DCZ2DCZ");
         drop((writer, frontend));
-        node.shutdown();
+        host.node().shutdown();
         driver.await.unwrap().unwrap();
     }
 }

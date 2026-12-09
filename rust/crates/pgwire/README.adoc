@@ -1,7 +1,8 @@
 = Native PostgreSQL frontend
 
 Serves the PostgreSQL frontend protocol through the session host port.
-`rtdb-pgwire` implements a PostgreSQL v3 frontend over native Rust sockets and `rtdb-node` sessions.
+`rtdb-pgwire` implements a PostgreSQL v3 frontend over native Rust sockets and the sessions of the node's one `rtdb_session::host::SessionHost`.
+A gateway listener seals and opens its `Sealed<PgHandoff>` records under that host's session-state keyring.
 It uses native SQL preparation, query cursors, transaction resolution, authentication, Arrow IPC, and Transit codecs.
 It starts no JVM process and delegates no application operation to a JVM server.
 Arrow COPY admits unsigned integer cells at the corresponding signed width before submitting logical documents.

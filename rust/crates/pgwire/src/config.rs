@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
-use rtdb_session::portable::SessionStateKeyring;
 use tokio_rustls::rustls;
 
 /// Transport security mode of a PostgreSQL listener (N-4).
@@ -42,8 +41,6 @@ pub struct ServerConfig {
     pub parameters: BTreeMap<String, String>,
     /// True only on mTLS-authenticated gateway listeners that speak `rtdb.gateway.v1` on the reserved tag.
     pub gateway_listener: bool,
-    /// Pool-scoped sealing keyring for `Sealed<PgHandoff>` frames on gateway listeners.
-    pub session_state_keyring: Option<Arc<SessionStateKeyring>>,
 }
 
 impl Default for ServerConfig {
@@ -59,7 +56,6 @@ impl Default for ServerConfig {
             read_only: false,
             transport: ListenerTransport::Plain,
             gateway_listener: false,
-            session_state_keyring: None,
             parameters: BTreeMap::from([
                 ("server_version".into(), "16".into()),
                 ("server_encoding".into(), "UTF8".into()),

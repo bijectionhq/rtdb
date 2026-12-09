@@ -4,7 +4,7 @@ use std::time::Duration;
 use std::sync::{Arc, Mutex, Weak};
 use rtdb_auth::Authenticator;
 use rtdb_crypto::ConnectionProof;
-use rtdb_session::node_runtime::Node;
+use rtdb_session::host::SessionHost;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -22,7 +22,7 @@ pub async fn serve<S>(
     address: SocketAddr,
     encrypted: bool,
     proof: ConnectionProof,
-    node: Node,
+    host: SessionHost,
     auth: Arc<Authenticator>,
     config: Arc<ServerConfig>,
     cancellation: CancellationToken,
@@ -32,7 +32,7 @@ where
 {
     let registry = Arc::new(CancellationRegistry {
         slots: Mutex::new(BTreeMap::new()),
-        observer: node.execution_observer(),
+        observer: host.execution_observer(),
     });
     let draining = CancellationToken::new();
     let driver = crate::connection::ConnectionDriver::new(
@@ -41,7 +41,7 @@ where
         address,
         encrypted,
         proof,
-        node,
+        host,
         auth,
         config,
         registry,
@@ -188,28 +188,28 @@ impl rtdb_observe::CatalogMetrics for ConnectionMetrics {
     }
 }
 
-pub struct ServerDriver { listener: Option<TcpListener>, pooled: mpsc::Receiver<PendingConnection>, config: Arc<ServerConfig>, node: Node, auth: Arc<Authenticator>, shutdown: CancellationToken, status: watch::Sender<ServerStatus>, registry: Arc<CancellationRegistry> }
+pub struct ServerDriver { listener: Option<TcpListener>, pooled: mpsc::Receiver<PendingConnection>, config: Arc<ServerConfig>, host: SessionHost, auth: Arc<Authenticator>, shutdown: CancellationToken, status: watch::Sender<ServerStatus>, registry: Arc<CancellationRegistry> }
 impl ServerDriver {
-    pub async fn bind(config: ServerConfig, node: Node, auth: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
+    pub async fn bind(config: ServerConfig, host: SessionHost, auth: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
         if config.maximum_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() { return Err(Anomaly::incorrect("rtdb.pgwire/configuration", "PostgreSQL capacities and authentication timeout must be positive")); }
         let listener = TcpListener::bind(config.address).await.map_err(network)?;
         let address = listener.local_addr().map_err(network)?;
-        Ok(Self::with_listener(config, address, Some(listener), node, auth))
+        Ok(Self::with_listener(config, address, Some(listener), host, auth))
     }
     /// Builds a PostgreSQL server driven solely by accepted connections pushed via [`ServerHandle::serve_connection`]
     /// or [`ServerHandle::accept_pool_client`] (used when `rtdb-host`'s `AcceptLoop` owns the listener).
-    pub fn without_listener(config: ServerConfig, node: Node, auth: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
+    pub fn without_listener(config: ServerConfig, host: SessionHost, auth: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
         if config.maximum_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() { return Err(Anomaly::incorrect("rtdb.pgwire/configuration", "PostgreSQL capacities and authentication timeout must be positive")); }
         let address = config.address;
-        Ok(Self::with_listener(config, address, None, node, auth))
+        Ok(Self::with_listener(config, address, None, host, auth))
     }
-    fn with_listener(config: ServerConfig, address: SocketAddr, listener: Option<TcpListener>, node: Node, auth: Arc<Authenticator>) -> (ServerHandle, Self) {
-        let shutdown = node.cancellation().child_token();
+    fn with_listener(config: ServerConfig, address: SocketAddr, listener: Option<TcpListener>, host: SessionHost, auth: Arc<Authenticator>) -> (ServerHandle, Self) {
+        let shutdown = host.node().cancellation().child_token();
         let (status, receiver) = watch::channel(ServerStatus::default());
         let (pooled_tx, pooled) = mpsc::channel(config.maximum_connections.saturating_add(config.pending_connections).max(16));
-        let registry = Arc::new(CancellationRegistry { slots: Mutex::new(BTreeMap::new()), observer: node.execution_observer() });
-        let handle = ServerHandle { address, shutdown: shutdown.clone(), status: receiver, memory: Arc::clone(node.memory()), registry: Arc::downgrade(&registry), pooled: pooled_tx };
-        (handle, Self { listener, pooled, config: Arc::new(config), node, auth, shutdown, status, registry })
+        let registry = Arc::new(CancellationRegistry { slots: Mutex::new(BTreeMap::new()), observer: host.execution_observer() });
+        let handle = ServerHandle { address, shutdown: shutdown.clone(), status: receiver, memory: Arc::clone(host.memory()), registry: Arc::downgrade(&registry), pooled: pooled_tx };
+        (handle, Self { listener, pooled, config: Arc::new(config), host, auth, shutdown, status, registry })
     }
     /// Request shutdown through the handle, then await this future through every connection join.
     pub async fn run(mut self) -> Result<()> {
@@ -222,7 +222,7 @@ impl ServerDriver {
             while tasks.len() < self.config.maximum_connections {
                 let Some((stream, address, encrypted, proof)) = pending.pop_front() else { break; };
                 let Some(process) = next_process.checked_add(1) else { failure = Some(Anomaly::fault("rtdb.pgwire/process-id", "PostgreSQL connection identifier exhausted")); break 'accept; }; next_process = process;
-                let connection = crate::connection::ConnectionDriver::new(next_process, stream, address, encrypted, proof, self.node.clone(), Arc::clone(&self.auth), Arc::clone(&self.config), Arc::clone(&self.registry), cancellation.child_token(), draining.clone());
+                let connection = crate::connection::ConnectionDriver::new(next_process, stream, address, encrypted, proof, self.host.clone(), Arc::clone(&self.auth), Arc::clone(&self.config), Arc::clone(&self.registry), cancellation.child_token(), draining.clone());
                 tasks.spawn(connection.run());
             }
             state.active_connections = tasks.len(); state.pending_connections = pending.len(); self.status.send_replace(state.clone());
@@ -262,7 +262,7 @@ impl ServerDriver {
                             None
                         } else {
                             state.refused_connections = state.refused_connections.saturating_add(1);
-                            if let Some(observer) = self.node.execution_observer() { observer.connection_event(rtdb_observe::ConnectionEvent::Refused); }
+                            if let Some(observer) = self.host.execution_observer() { observer.connection_event(rtdb_observe::ConnectionEvent::Refused); }
                             None
                         }
                     }
@@ -274,7 +274,7 @@ impl ServerDriver {
                     pending.push_back((stream, address, encrypted, proof));
                 } else {
                     state.refused_connections = state.refused_connections.saturating_add(1);
-                    if let Some(observer) = self.node.execution_observer() { observer.connection_event(rtdb_observe::ConnectionEvent::Refused); }
+                    if let Some(observer) = self.host.execution_observer() { observer.connection_event(rtdb_observe::ConnectionEvent::Refused); }
                 }
             }
         }

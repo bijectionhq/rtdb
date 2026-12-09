@@ -13,24 +13,16 @@ use crate::portable::SessionStateKeyring;
 use crate::shared_plans::SharedPlans;
 
 /// Passive, shared, read-only container of node-wide collaborators needed to construct a [`crate::session::Session`].
+/// Host assembly builds one per node; its frontends seal portable session state under its keyring.
 #[derive(Clone)]
 pub struct SessionHost {
     node: Node,
     keyring: Arc<SessionStateKeyring>,
-    system_database: Arc<str>,
 }
 
 impl SessionHost {
-    pub fn new(
-        node: Node,
-        keyring: Arc<SessionStateKeyring>,
-        system_database: impl Into<Arc<str>>,
-    ) -> Self {
-        Self {
-            node,
-            keyring,
-            system_database: system_database.into(),
-        }
+    pub fn new(node: Node, keyring: Arc<SessionStateKeyring>) -> Self {
+        Self { node, keyring }
     }
 
     pub fn node(&self) -> &Node {
@@ -61,7 +53,8 @@ impl SessionHost {
         self.node.execution_observer()
     }
 
+    /// The database holding the node's roles and users.
     pub fn system_database(&self) -> &str {
-        &self.system_database
+        &self.node.runtime.system_database
     }
 }

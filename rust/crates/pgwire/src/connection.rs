@@ -5,7 +5,7 @@ use rtdb_auth::{Authenticator, Method, MethodOutcome, PlainMethod};
 use rtdb_crypto::ConnectionProof;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::session::Session;
-use rtdb_session::node_runtime::Node;
+use rtdb_session::host::SessionHost;
 use rtdb_pg_codec::PgType;
 use rtdb_value::error::{Anomaly, Code, ForbiddenKind, Kind, NotFoundKind, Result};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -37,7 +37,7 @@ pub(crate) struct ConnectionDriver {
     address: SocketAddr,
     encrypted: bool,
     proof: ConnectionProof,
-    node: Node,
+    host: SessionHost,
     auth: Arc<Authenticator>,
     config: Arc<ServerConfig>,
     registry: Arc<CancellationRegistry>,
@@ -52,7 +52,7 @@ impl ConnectionDriver {
         address: SocketAddr,
         encrypted: bool,
         proof: ConnectionProof,
-        node: Node,
+        host: SessionHost,
         auth: Arc<Authenticator>,
         config: Arc<ServerConfig>,
         registry: Arc<CancellationRegistry>,
@@ -67,7 +67,7 @@ impl ConnectionDriver {
             address,
             encrypted,
             proof,
-            node,
+            host,
             auth,
             config,
             registry,
@@ -77,7 +77,7 @@ impl ConnectionDriver {
     }
 
     pub async fn run(self) -> Result<()> {
-        let memory = Arc::clone(self.node.memory());
+        let memory = Arc::clone(self.host.memory());
         let _region = memory.reserve(32 * 1024)?;
         let mut stream = Some(self.stream);
         let startup = self
@@ -90,7 +90,7 @@ impl ConnectionDriver {
                     self.address,
                     self.encrypted,
                     self.proof,
-                    &self.node,
+                    &self.host,
                     &self.auth,
                     &self.config,
                     &self.registry,
@@ -120,14 +120,14 @@ impl ConnectionDriver {
         };
         let stream = stream.take().ok_or_else(|| protocol("Connection transport is absent after authentication"))?;
         let registration = self.registry.register(self.process);
-        if let Some(observer) = self.node.execution_observer() {
+        if let Some(observer) = self.host.execution_observer() {
             observer.connection_event(rtdb_observe::ConnectionEvent::Opened);
         }
         let gateway = settings.gateway_listener;
-        let monotonic = self.node.monotonic();
+        let monotonic = self.host.monotonic();
         let mut protocol = crate::protocol::ProtocolSession::new(
             session,
-            self.node,
+            self.host,
             self.config.clone(),
             settings,
             Arc::clone(&registration.slot),
@@ -205,7 +205,7 @@ async fn startup(
     address: SocketAddr,
     mut encrypted: bool,
     mut proof: ConnectionProof,
-    node: &Node,
+    host: &SessionHost,
     auth: &Arc<Authenticator>,
     config: &ServerConfig,
     registry: &CancellationRegistry,
@@ -213,14 +213,14 @@ async fn startup(
 ) -> Result<Option<(Session, Startup)>> {
     loop {
         let stream = transport.as_mut().ok_or_else(|| protocol("Missing PostgreSQL transport"))?;
-        let frame = Reader::new(&mut **stream, Arc::clone(node.memory())).startup(0).await?;
+        let frame = Reader::new(&mut **stream, Arc::clone(host.memory())).startup(0).await?;
         let mut input = Input::new(&frame.body);
         let version = input.integer()?;
         match version {
             80877103 => {
                 input.end()?;
                 let enabled = !encrypted && config.transport.is_tls();
-                Writer::new(&mut **stream, Arc::clone(node.memory()))
+                Writer::new(&mut **stream, Arc::clone(host.memory()))
                     .raw(if enabled { b"S" } else { b"N" })
                     .await?;
                 if enabled {
@@ -257,8 +257,8 @@ async fn startup(
                 input.end()?;
                 let parsed = PgStartup::parse(&raw)?;
                 let database = parsed.database.as_str();
-                node.reopen_settled(database).await;
-                let database_id = node.database_id(database).map_err(|_| {
+                host.node().reopen_settled(database).await;
+                let database_id = host.node().database_id(database).map_err(|_| {
                     Anomaly::from_code(
                         Code::new("rtdb.pgwire/invalid-catalog", Kind::NotFound(NotFoundKind::Database)),
                         format!("database '{database}' does not exist"),
@@ -282,8 +282,8 @@ async fn startup(
                     None => (MethodOutcome::NoRule, None),
                     Some(Method::Trust) => (auth.trust_outcome(user, Some(&remote))?, None),
                     Some(Method::Password) => {
-                        Writer::new(&mut **stream, Arc::clone(node.memory())).auth(3).await?;
-                        let password = Reader::new(&mut **stream, Arc::clone(node.memory()))
+                        Writer::new(&mut **stream, Arc::clone(host.memory())).auth(3).await?;
+                        let password = Reader::new(&mut **stream, Arc::clone(host.memory()))
                             .read(STARTUP_LIMIT)
                             .await?
                             .ok_or_else(|| protocol("Connection closed during authentication"))?;
@@ -303,8 +303,8 @@ async fn startup(
                         (outcome, Some(principal))
                     }
                     Some(Method::ClientCredentials) => {
-                        Writer::new(&mut **stream, Arc::clone(node.memory())).auth(3).await?;
-                        let password = Reader::new(&mut **stream, Arc::clone(node.memory()))
+                        Writer::new(&mut **stream, Arc::clone(host.memory())).auth(3).await?;
+                        let password = Reader::new(&mut **stream, Arc::clone(host.memory()))
                             .read(STARTUP_LIMIT)
                             .await?
                             .ok_or_else(|| protocol("Connection closed during authentication"))?;
@@ -326,7 +326,7 @@ async fn startup(
                     }
                     Some(Method::DeviceAuth) => {
                         let device = auth.start_device_auth(user.unwrap_or_default()).await?;
-                        let mut writer = Writer::new(&mut **stream, Arc::clone(node.memory()));
+                        let mut writer = Writer::new(&mut **stream, Arc::clone(host.memory()));
                         writer.auth(0).await?;
                         writer
                             .notice(&format!("\nHello! Please head over here to authenticate:\n\n{}\n", device.url()))
@@ -341,9 +341,9 @@ async fn startup(
                 };
                 let principal = match (parsed.capability_chain.as_deref(), proved_principal) {
                     (None, Some(principal)) => principal,
-                    (chain, _) => auth.admit_login(outcome, chain, proof, None, node.now()).await?,
+                    (chain, _) => auth.admit_login(outcome, chain, proof, None, host.node().now()).await?,
                 };
-                let mut session = node.session(database, principal)?;
+                let mut session = host.node().session(database, principal)?;
                 let mut startup_params = parsed.opaque_gucs;
                 if let Some(app_name) = parsed.application_name {
                     startup_params.insert("application_name".into(), app_name);
@@ -358,7 +358,7 @@ async fn startup(
                             .and_then(|size| size.checked_add(256))
                     })
                     .ok_or_else(|| protocol("Startup parameters exceed memory range"))?;
-                let reservation = node.memory().reserve(size)?;
+                let reservation = host.memory().reserve(size)?;
                 let mut parameters: BTreeMap<_, _> = config
                     .parameters
                     .iter()
@@ -370,7 +370,7 @@ async fn startup(
                 if let Some(user) = session.state().user() {
                     parameters.insert("user".into(), user.into());
                 }
-                let mut writer = Writer::new(&mut **stream, Arc::clone(node.memory()));
+                let mut writer = Writer::new(&mut **stream, Arc::clone(host.memory()));
                 if !device_auth_completed {
                     writer.auth(0).await?;
                 }

@@ -51,6 +51,15 @@ pub fn local_services(authorization: Arc<dyn TransactionAuthorization>, users: A
     }
 }
 
+/// The node's one session host (Pass N §3.1): its collaborators and a session-state keyring whose key is drawn from
+/// `entropy` when the node opens, under which every frontend seals its portable session state.
+pub(crate) fn session_host(node: &Node, entropy: &dyn rtdb_effects::Entropy) -> Result<rtdb_session::host::SessionHost> {
+    let mut key = [0u8; 32];
+    entropy.fill_bytes(&mut key)?;
+    let keyring = rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, key));
+    Ok(rtdb_session::host::SessionHost::new(node.clone(), Arc::new(keyring)))
+}
+
 pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Node, NodeDriver)> {
     let memory = MemoryBudget::new(options.execution_memory_bytes);
     open_with_memory(options, services, memory).await

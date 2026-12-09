@@ -9,7 +9,7 @@ use bytes::Bytes;
 use rtdb_columnar::{DeclaredSchema, FundedBatch};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::session::Session;
-use rtdb_session::node_runtime::Node;
+use rtdb_session::host::SessionHost;
 use rtdb_session::session::{AccessSettings, CommitResult, TransactionSettings, TransactionStatus};
 use rtdb_pg_codec::Format;
 use rtdb_columnar::copy_format::CopyFormat;
@@ -331,36 +331,36 @@ impl CopyInput {
         self.length = length;
         Ok(())
     }
-    pub async fn finish(mut self, session: &mut Session, node: &Node, cancellation: &CancellationToken) -> Result<u64> {
+    pub async fn finish(mut self, session: &mut Session, host: &SessionHost, cancellation: &CancellationToken) -> Result<u64> {
         if let CopyStorage::Spool(file) = &mut self.storage { file.flush().map_err(io_error)?; }
         if session.state().is_read_only() { return Err(Anomaly::incorrect("rtdb.pgwire/copy-in-read-only-tx", "COPY is not allowed in a READ ONLY transaction")); }
         match self.format {
             CopyFormat::TransitJson | CopyFormat::TransitMsgpack => {
                 let size = usize::try_from(self.length).map_err(io_error)?;
-                let _scratch = node.memory().reserve(size.checked_mul(256).and_then(|n| n.checked_add(65_536)).ok_or_else(|| protocol("COPY allocation overflow"))?)?;
+                let _scratch = host.memory().reserve(size.checked_mul(256).and_then(|n| n.checked_add(65_536)).ok_or_else(|| protocol("COPY allocation overflow"))?)?;
                 let owns_transaction = session.state().status() == TransactionStatus::Idle;
                 let mut file = match self.storage {
                     CopyStorage::Spool(file) => file,
                     _ => tempfile::tempfile().map_err(io_error)?,
                 };
-                let documents = transit::read(&mut file, self.format, size, owns_transaction, node.memory())?;
+                let documents = transit::read(&mut file, self.format, size, owns_transaction, host.memory())?;
                 let count = documents.row_count() as u64;
-                Self::submit(|| documents.into_operation(self.table.clone(), node.memory()), session, node, cancellation).await?;
+                Self::submit(|| documents.into_operation(self.table.clone(), host.memory()), session, host, cancellation).await?;
                 Ok(count)
             }
             CopyFormat::ArrowFile | CopyFormat::ArrowStream => {
                 let autocommit = session.state().status() == TransactionStatus::Idle;
-                let ArrowCopy { table, batches, _decoder, _input } = self.arrow_reader(node.memory(), autocommit)?;
+                let ArrowCopy { table, batches, _decoder, _input } = self.arrow_reader(host.memory(), autocommit)?;
                 let mut count = 0u64;
                 for batch in batches {
                     if cancellation.is_cancelled() { return Err(cancelled()); }
                     let batch = batch?;
                     count = count.checked_add(batch.num_rows() as u64).ok_or_else(|| protocol("COPY row count overflow"))?;
                     // An explicit transaction can hold this batch after COPY releases its decoder reservation.
-                    let batch = FundedBatch::admit_raw(batch, node.memory())?;
-                    if let Some(documents) = IngestDocuments::from_arrow(&batch, node.memory())? {
+                    let batch = FundedBatch::admit_raw(batch, host.memory())?;
+                    if let Some(documents) = IngestDocuments::from_arrow(&batch, host.memory())? {
                         let operation = PutDocuments::arrow(table.clone(), documents);
-                        Self::submit(|| Ok(operation), session, node, cancellation).await?;
+                        Self::submit(|| Ok(operation), session, host, cancellation).await?;
                     }
                 }
                 Ok(count)
@@ -444,12 +444,12 @@ impl CopyInput {
         Ok(ArrowCopy { table, batches, _decoder: decoder, _input: input })
     }
 
-    async fn submit(operation: impl FnOnce() -> Result<PutDocuments>, session: &mut Session, node: &Node, cancellation: &CancellationToken) -> Result<()> {
+    async fn submit(operation: impl FnOnce() -> Result<PutDocuments>, session: &mut Session, host: &SessionHost, cancellation: &CancellationToken) -> Result<()> {
         let owns_transaction = session.state().status() == TransactionStatus::Idle;
         if owns_transaction { session.state_mut().begin_with(TransactionSettings { access: Some(AccessSettings::ReadWrite(Default::default())), ..Default::default() })?; }
         let work = async {
             session.state_mut().put_documents(operation()?).await?;
-            if owns_transaction { let _sample = rtdb_observe::ExecutionSample::new(node.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction); if let CommitResult::Executed(tx) = session.state_mut().commit_tx(None).await? { if let Some(error) = tx.error() { return Err(error.clone()); } } }
+            if owns_transaction { let _sample = rtdb_observe::ExecutionSample::new(host.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction); if let CommitResult::Executed(tx) = session.state_mut().commit_tx(None).await? { if let Some(error) = tx.error() { return Err(error.clone()); } } }
             Ok(())
         };
         let result = cancellation.run_until_cancelled(work).await.unwrap_or_else(|| Err(cancelled()));

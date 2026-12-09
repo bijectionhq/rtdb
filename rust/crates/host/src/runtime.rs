@@ -186,6 +186,7 @@ impl ServerDriver {
         let mut addresses = ListenerAddresses::default();
         let mut accept_loops = Vec::new();
         let mut pgwire = Vec::new();
+        let sessions = crate::node_assembly::session_host(&node, effects.entropy().as_ref())?;
         if let Some(settings) = &config.server {
             let timezone = config.pgwire_timezone().to_owned();
             let tls = settings.ssl.as_ref().map(|settings| crate::tls::load(settings, node.memory())).transpose()?;
@@ -201,7 +202,7 @@ impl ServerDriver {
                     pending_connections: settings.connections, read_only, transport,
                     gateway_listener: true, ..Default::default() };
                 configuration.parameters.insert("timezone".into(), timezone.clone());
-                let (handle, driver) = rtdb_pgwire::ServerDriver::without_listener(configuration, node.clone(), auth.clone())?;
+                let (handle, driver) = rtdb_pgwire::ServerDriver::without_listener(configuration, sessions.clone(), auth.clone())?;
                 registrations.push(metrics.register_provider(handle.metrics_provider()?)?);
                 if read_only { addresses.read_only_pgwire = Some(handle.address()); } else { addresses.pgwire = Some(handle.address()); }
                 let accept = AcceptLoop::new(

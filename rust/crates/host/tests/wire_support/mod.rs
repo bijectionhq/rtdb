@@ -69,7 +69,9 @@ impl Running {
         let permit = node.try_reserve_placed_open().unwrap().expect("a fresh placed node has an open slot");
         let placement = PlacementAt { database: DATABASE, version: 1, segment: 0 };
         node.attach_multi("xtdb".to_owned(), Arc::clone(&multi), placement, permit).await.unwrap();
-        let (server, driver) = ServerDriver::bind(config, node.clone(), auth).await.unwrap(); let server_task = tokio::spawn(driver.run());
+        let keyring = rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x57; 32]));
+        let sessions = rtdb_session::host::SessionHost::new(node.clone(), Arc::new(keyring));
+        let (server, driver) = ServerDriver::bind(config, sessions, auth).await.unwrap(); let server_task = tokio::spawn(driver.run());
         Self { node, node_task, server, server_task, multi, clock, _cell: cell }
     }
 
