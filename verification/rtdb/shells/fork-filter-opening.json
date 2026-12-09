@@ -166,7 +166,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-api/src/protocol/validate.rs"
+        "rust/crates/cell-api/src/protocol/verbs/lifecycle.rs"
       ],
       "require": {
         "fork request and receipt validation bind filter entries to the birth filter digest": "if\\s+!request\\.filter\\.is_empty\\(\\)\\s+\\{\\s+require\\(\\s+request\\.filter\\.len\\(\\)\\s+<=\\s+rtdb_cell::lifecycle::MAX_FORK_FILTER_ENTRIES,[\\s\\S]*?\\)\\?;\\s+crate::lifecycle::fork_filter\\(\\&request\\.filter\\)[\\s\\S]*?point\\.filter\\.is_some\\(\\)\\s+!=\\s+!request\\.filter\\.is_empty\\(\\)"

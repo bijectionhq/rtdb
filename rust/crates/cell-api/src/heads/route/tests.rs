@@ -1971,14 +1971,14 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     // Before any restore, HeadEvidence.last_restore is absent.
     let before_heads = route.heads(vec![query(db)]).await.unwrap();
     assert!(before_heads[0].last_restore.is_none());
-    crate::protocol::validate::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &before_heads).unwrap();
+    crate::protocol::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &before_heads).unwrap();
 
     // Publish first restore: marker=5, cap=2 (undone interval (2, 5)).
     let first_restore = sealed_restore_from_singleton(&segment.genesis, seals[4], first_frame, first_opening);
     log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &first_restore).await.unwrap();
 
     let after_first_heads = route.heads(vec![query(db)]).await.unwrap();
-    crate::protocol::validate::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &after_first_heads).unwrap();
+    crate::protocol::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &after_first_heads).unwrap();
     let observed_restore = after_first_heads[0].last_restore.as_ref().expect("last_restore present after restore");
     assert_eq!(observed_restore.marker, Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: Some(2) }));
     assert_eq!(observed_restore.cap, Some(proto::Cut { database_id: id.clone(), position: 2, time_micros: Some(2) }));
@@ -2037,7 +2037,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &second_restore).await.unwrap();
 
     let after_second_heads = route.heads(vec![query(db)]).await.unwrap();
-    crate::protocol::validate::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &after_second_heads).unwrap();
+    crate::protocol::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &after_second_heads).unwrap();
     let observed_second = after_second_heads[0].last_restore.as_ref().expect("last_restore updated");
     assert_eq!(observed_second.marker, Some(proto::Cut { database_id: id.clone(), position: 7, time_micros: Some(1) }));
     assert_eq!(observed_second.cap, Some(proto::Cut { database_id: id.clone(), position: 1, time_micros: Some(1) }));
@@ -2373,7 +2373,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
 
     // HeadEvidence.last_restore carries the authenticated opening of the newest restore and never leaks record salt or plaintext.
     let heads = route.heads(vec![query(db)]).await.unwrap();
-    crate::protocol::validate::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &heads).unwrap();
+    crate::protocol::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &heads).unwrap();
     let last_restore = heads[0].last_restore.as_ref().unwrap();
     let (verified_head_restore, _) = crate::protocol::seal_evidence::verify_restored_opening(
         &id, last_restore.sealed.as_ref().unwrap(), last_restore.frame.as_ref().unwrap(), last_restore.opening.as_ref().unwrap(),
@@ -2387,7 +2387,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     // restore_chain returns both openings back to End::Birth and verifies end to end.
     let full_req = proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None };
     let page = route.restore_chain(full_req.clone()).await.unwrap();
-    crate::protocol::validate::restore_chain_reply(&full_req, &page).unwrap();
+    crate::protocol::verbs::directory::restore_chain_reply(&full_req, &page).unwrap();
     assert_eq!(page.entries.len(), 2);
     assert_eq!(page.end, Some(End::Birth(Empty {})));
     let (verified_chain, end) = crate::protocol::seal_evidence::verify_restore_chain_page(
@@ -2401,7 +2401,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     // Starting at the earlier marker returns the remaining tail back to End::Birth.
     let tail_req = proto::RestoreChainRequest { database_id: id.clone(), from_marker: Some(4), writer_epoch: None };
     let tail = route.restore_chain(tail_req.clone()).await.unwrap();
-    crate::protocol::validate::restore_chain_reply(&tail_req, &tail).unwrap();
+    crate::protocol::verbs::directory::restore_chain_reply(&tail_req, &tail).unwrap();
     assert_eq!(tail.entries.len(), 1);
     assert_eq!(tail.end, Some(End::Birth(Empty {})));
     assert_eq!(
@@ -2431,33 +2431,33 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
         ),
         Err(crate::protocol::seal_evidence::SealRefused::Discontinuous),
     );
-    assert!(crate::protocol::validate::restore_chain_reply(&full_req, &after_birth).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(&full_req, &after_birth).is_err());
 
     // Tampering previous_marker or appending an extra byte to plaintext fails verification.
     let mut tampered_prev = page.clone();
     tampered_prev.entries[0].opening.as_mut().unwrap().previous_marker = Some(3);
     assert!(crate::protocol::seal_evidence::verify_sealed_restore(&id, &tampered_prev.entries[0]).is_err());
-    assert!(crate::protocol::validate::restore_chain_reply(&full_req, &tampered_prev).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(&full_req, &tampered_prev).is_err());
 
     let mut tampered_plaintext = page.clone();
     let mut extra = tampered_plaintext.entries[0].opening.as_ref().unwrap().plaintext.to_vec();
     extra.push(0);
     tampered_plaintext.entries[0].opening.as_mut().unwrap().plaintext = Bytes::from(extra);
     assert!(crate::protocol::seal_evidence::verify_sealed_restore(&id, &tampered_plaintext.entries[0]).is_err());
-    assert!(crate::protocol::validate::restore_chain_reply(&full_req, &tampered_plaintext).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(&full_req, &tampered_plaintext).is_err());
 
     // A chain skipping a link or omitting `end` fails verification.
     let mut skipped_link = page.clone();
     skipped_link.entries.pop();
-    assert!(crate::protocol::validate::restore_chain_reply(&full_req, &skipped_link).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(&full_req, &skipped_link).is_err());
     let mut missing_end = page.clone();
     missing_end.end = None;
-    assert!(crate::protocol::validate::restore_chain_reply(&full_req, &missing_end).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(&full_req, &missing_end).is_err());
 
     // Raising the restorable floor above marker 4 ends the chain with typed End::Floor carrying authenticated floor evidence.
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 6, time_micros: Some(6) }).await.unwrap();
     let floored_page = route.restore_chain(full_req.clone()).await.unwrap();
-    crate::protocol::validate::restore_chain_reply(&full_req, &floored_page).unwrap();
+    crate::protocol::verbs::directory::restore_chain_reply(&full_req, &floored_page).unwrap();
     assert_eq!(floored_page.entries.len(), 1);
     let Some(End::Floor(floor)) = &floored_page.end else {
         panic!("expected typed End::Floor, got {:?}", floored_page.end);
@@ -2469,11 +2469,11 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     let mut no_evidence_floor = floored_page.clone();
     let Some(End::Floor(bad_floor)) = no_evidence_floor.end.as_mut() else { unreachable!() };
     bad_floor.evidence = None;
-    assert!(crate::protocol::validate::restore_chain_reply(&full_req, &no_evidence_floor).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(&full_req, &no_evidence_floor).is_err());
 
     let mut tampered_heads = heads.clone();
     tampered_heads[0].last_restore.as_mut().unwrap().opening.as_mut().unwrap().previous_marker = None;
-    assert!(crate::protocol::validate::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &tampered_heads).is_err());
+    assert!(crate::protocol::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &tampered_heads).is_err());
 }
 
 /// Two keeper ranges over the reader's interval `[a, b)`: `expiring` (`[a, a\x80)`) whose live

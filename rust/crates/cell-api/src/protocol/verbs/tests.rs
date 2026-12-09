@@ -485,19 +485,19 @@ fn an_applied_receipt_sealed_below_its_cut_is_refused() {
         row_deadlines: vec![],
         erasures: vec![],
     };
-    assert!(validate::applied(&applied(3), &DATABASE).is_ok());
-    assert!(validate::applied(&applied(4), &DATABASE).is_ok(), "a covering seal of a later batch end");
+    assert!(data::applied(&applied(3), &DATABASE).is_ok());
+    assert!(data::applied(&applied(4), &DATABASE).is_ok(), "a covering seal of a later batch end");
     let exact = |last: u64| {
         let mut applied = applied(last);
         applied.sealed.as_mut().unwrap().kind = proto::SealKind::Exact.into();
         applied
     };
-    assert!(validate::applied(&exact(3), &DATABASE).is_ok(), "an exact seal of the batch ending at the cut");
-    assert!(validate::applied(&exact(4), &DATABASE).is_err(), "an exact seal is of the cut's own batch");
-    assert!(validate::applied(&applied(2), &DATABASE).is_err(), "a seal of a batch end below the cut does not cover it");
+    assert!(data::applied(&exact(3), &DATABASE).is_ok(), "an exact seal of the batch ending at the cut");
+    assert!(data::applied(&exact(4), &DATABASE).is_err(), "an exact seal is of the cut's own batch");
+    assert!(data::applied(&applied(2), &DATABASE).is_err(), "a seal of a batch end below the cut does not cover it");
     let mut other = applied(3);
     other.sealed.as_mut().unwrap().segment_id = Bytes::from_static(&[0; 16]);
-    assert!(validate::applied(&other, &DATABASE).is_err(), "the genesis digests to the segment id it names");
+    assert!(data::applied(&other, &DATABASE).is_err(), "the genesis digests to the segment id it names");
 }
 
 #[tokio::test]
@@ -891,11 +891,11 @@ async fn adapter_contract_read_page_requires_valid_register_identity_and_keeps_i
         register_digest: register_digest.clone(),
         ..Default::default()
     };
-    assert!(validate::read_page(&valid, 0).is_ok());
-    assert!(validate::read_page(&valid, 1).is_err(), "a page answers every query");
-    assert!(validate::read_page(&proto::ReadPage { register_version: 0, ..valid.clone() }, 0).is_err());
-    assert!(validate::read_page(&proto::ReadPage { register_digest: Bytes::new(), ..valid.clone() }, 0).is_err());
-    assert!(validate::read_page(&proto::ReadPage { register_digest: Bytes::from_static(&[1; 31]), ..valid }, 0).is_err());
+    assert!(data::read_page(&valid, 0).is_ok());
+    assert!(data::read_page(&valid, 1).is_err(), "a page answers every query");
+    assert!(data::read_page(&proto::ReadPage { register_version: 0, ..valid.clone() }, 0).is_err());
+    assert!(data::read_page(&proto::ReadPage { register_digest: Bytes::new(), ..valid.clone() }, 0).is_err());
+    assert!(data::read_page(&proto::ReadPage { register_digest: Bytes::from_static(&[1; 31]), ..valid }, 0).is_err());
 
     let edited = rtdb_format::census::CensusRegister::new(2, vec![
         rtdb_format::census::CensusGroup { name: "rows".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_format::place::Selector::Family(b"d".to_vec()) },
@@ -1045,12 +1045,12 @@ fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
         row_deadlines: vec![],
         erasures: vec![],
     };
-    assert!(validate::applied(&applied, &DATABASE).is_ok());
+    assert!(data::applied(&applied, &DATABASE).is_ok());
     let mut untimed = applied.clone();
     untimed.cut.as_mut().unwrap().time_micros = None;
-    assert!(validate::applied(&untimed, &DATABASE).is_err());
+    assert!(data::applied(&untimed, &DATABASE).is_err());
     applied.batch_digest = Bytes::new();
-    assert!(validate::applied(&applied, &DATABASE).is_err());
+    assert!(data::applied(&applied, &DATABASE).is_err());
 }
 
 #[tokio::test]
@@ -1197,15 +1197,15 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
         groups: vec![],
         sealed: None,
     };
-    assert!(validate::change_page(&page, &request).is_ok());
+    assert!(data::change_page(&page, &request).is_ok());
 
     page.after = 5;
-    assert!(validate::change_page(&page, &request).is_err());
+    assert!(data::change_page(&page, &request).is_err());
     page.after = 4;
     page.through.as_mut().unwrap().database_id = Bytes::from_static(&[2; 16]);
-    assert!(validate::change_page(&page, &request).is_err());
+    assert!(data::change_page(&page, &request).is_err());
     page.through = Some(cut(9));
-    assert!(validate::change_page(&page, &request).is_err(), "a page never passes the requested through");
+    assert!(data::change_page(&page, &request).is_err(), "a page never passes the requested through");
     page.through = Some(cut(7));
     let event = |selection, table: &str, event| proto::RowEvent {
         selection,
@@ -1216,7 +1216,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
     };
     let group = |events| proto::RowChangeGroup { at: 7, events, rows: vec![] };
     page.groups = vec![group(vec![event(0, "items", proto::row_event::Event::Touched(proto::Empty {}))])];
-    assert!(validate::change_page(&page, &request).is_ok());
+    assert!(data::change_page(&page, &request).is_ok());
     for invalid in [
         group(vec![]),
         group(vec![event(1, "items", proto::row_event::Event::Touched(proto::Empty {}))]),
@@ -1224,7 +1224,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
         group(vec![event(0, "items", proto::row_event::Event::Put(0))]),
     ] {
         page.groups = vec![invalid];
-        assert!(validate::change_page(&page, &request).is_err(), "{:?}", page.groups);
+        assert!(data::change_page(&page, &request).is_err(), "{:?}", page.groups);
     }
 }
 
@@ -1248,7 +1248,7 @@ fn adapter_grouped_fallback_rejects_empty_and_duplicate_counter_cells() {
             )),
             on_false: vec![],
         });
-        validate::submit(&request, 0).is_ok()
+        data::submit(&request, 0).is_ok()
     };
     assert!(valid(vec![add(b"same"), add(b"else")]));
     assert!(!valid(vec![add(b"same"), add(b"same")]));
@@ -1283,8 +1283,8 @@ fn adapter_grouped_fallback_rejects_empty_assertions() {
         )),
         on_false: vec![],
     });
-    let error = validate::submit(&request, 0).unwrap_err();
-    assert!(matches!(error, validate::SubmitError::Malformed(status) if status.code() == tonic::Code::InvalidArgument));
+    let error = data::submit(&request, 0).unwrap_err();
+    assert!(matches!(error, data::SubmitError::Malformed(status) if status.code() == tonic::Code::InvalidArgument));
 }
 
 fn append_envelope_guard() -> proto::Guard {
@@ -1298,7 +1298,7 @@ fn append_envelope_put() -> proto::Mutation {
 #[test]
 fn append_envelope_counts_group_members_and_both_mutation_arms() {
     use proto::alternative::Condition;
-    use validate::SubmitError::EnvelopeExceeded;
+    use data::SubmitError::EnvelopeExceeded;
 
     let guards = APPEND_ENVELOPE.max_guards as usize;
     let mutations = APPEND_ENVELOPE.max_mutations as usize;
@@ -1309,23 +1309,23 @@ fn append_envelope_counts_group_members_and_both_mutation_arms() {
         condition: Some(Condition::Guards(proto::AssertionGroup { guards: vec![append_envelope_guard()] })),
         on_false: vec![append_envelope_put()],
     });
-    assert!(validate::submit(&request, 0).is_ok());
+    assert!(data::submit(&request, 0).is_ok());
 
     request.guards.push(append_envelope_guard());
-    assert!(matches!(validate::submit(&request, 0), Err(EnvelopeExceeded)));
+    assert!(matches!(data::submit(&request, 0), Err(EnvelopeExceeded)));
     request.guards.pop();
     request.mutations.push(append_envelope_put());
-    assert!(matches!(validate::submit(&request, 0), Err(EnvelopeExceeded)));
+    assert!(matches!(data::submit(&request, 0), Err(EnvelopeExceeded)));
     request.mutations.pop();
     let add = proto::BoundedAdd { table: Some(items()), overflow: proto::Overflow::Refuse.into(), ..Default::default() };
     request.alternative.as_mut().unwrap().condition =
         Some(Condition::Adds(proto::BoundedAddGroup { adds: vec![add] }));
-    assert!(matches!(validate::submit(&request, 0), Err(EnvelopeExceeded)));
+    assert!(matches!(data::submit(&request, 0), Err(EnvelopeExceeded)));
 }
 
 #[test]
 fn append_envelope_charges_each_guard_against_the_per_operation_limit() {
-    use validate::SubmitError::EnvelopeExceeded;
+    use data::SubmitError::EnvelopeExceeded;
 
     let guard = |place_bytes| proto::Guard {
         guard: Some(proto::guard::Guard::Absent(proto::Predicate {
@@ -1338,17 +1338,17 @@ fn append_envelope_charges_each_guard_against_the_per_operation_limit() {
     let fits = (1..limit).rev().find(|bytes| guard(*bytes).encoded_len() <= limit).unwrap();
     let mut request = submit(52);
     request.guards = vec![guard(fits)];
-    assert!(validate::submit(&request, 0).is_ok());
+    assert!(data::submit(&request, 0).is_ok());
     request.guards = vec![guard(fits + 1)];
-    assert!(matches!(validate::submit(&request, 0), Err(EnvelopeExceeded)));
+    assert!(matches!(data::submit(&request, 0), Err(EnvelopeExceeded)));
 }
 
 #[test]
 fn append_envelope_caps_flight_bytes() {
     let request = submit(52);
     let limit = APPEND_ENVELOPE.max_bytes as usize;
-    assert!(validate::submit(&request, limit).is_ok());
-    assert!(matches!(validate::submit(&request, limit + 1), Err(validate::SubmitError::EnvelopeExceeded)));
+    assert!(data::submit(&request, limit).is_ok());
+    assert!(matches!(data::submit(&request, limit + 1), Err(data::SubmitError::EnvelopeExceeded)));
 }
 
 #[tokio::test]
@@ -1406,13 +1406,13 @@ fn adapter_read_preparation_arrives_first_when_asked_and_never_changes() {
         })),
     };
     let first = compared(3);
-    assert!(validate::read_preparation(Some(&first), None, true).is_ok());
-    assert!(validate::read_preparation(None, None, true).is_err(), "asked for, the first chunk carries it");
-    assert!(validate::read_preparation(Some(&first), None, false).is_err(), "not asked for, it is absent");
-    assert!(validate::read_preparation(None, None, false).is_ok());
-    assert!(validate::read_preparation(None, Some(&first), true).is_ok(), "a later chunk may omit it");
-    assert!(validate::read_preparation(Some(&first), Some(&first), true).is_ok());
-    assert!(validate::read_preparation(Some(&compared(4)), Some(&first), true).is_err(), "a repeat is unchanged");
+    assert!(data::read_preparation(Some(&first), None, true).is_ok());
+    assert!(data::read_preparation(None, None, true).is_err(), "asked for, the first chunk carries it");
+    assert!(data::read_preparation(Some(&first), None, false).is_err(), "not asked for, it is absent");
+    assert!(data::read_preparation(None, None, false).is_ok());
+    assert!(data::read_preparation(None, Some(&first), true).is_ok(), "a later chunk may omit it");
+    assert!(data::read_preparation(Some(&first), Some(&first), true).is_ok());
+    assert!(data::read_preparation(Some(&compared(4)), Some(&first), true).is_err(), "a repeat is unchanged");
     let mut unbounded = work.clone();
     unbounded.peer_bytes = None;
     let partial = proto::PhysicalReadEstimate {
@@ -1423,7 +1423,7 @@ fn adapter_read_preparation_arrives_first_when_asked_and_never_changes() {
             memory_bytes: 64,
         })),
     };
-    assert!(validate::read_preparation(Some(&partial), None, true).is_err(), "every measure names its bound");
+    assert!(data::read_preparation(Some(&partial), None, true).is_err(), "every measure names its bound");
 }
 
 fn held_evidence(byte: u8) -> proto::ReadCutEvidence {
@@ -1443,20 +1443,20 @@ fn adapter_held_read_checks_the_surviving_log_identity() {
 
     let reason = |head| Reason::LogRegressed(LogRegressed { head });
     let head = cut(4);
-    assert!(validate::read_refusal(&reason(Some(head.clone())), Some(&DATABASE)).is_ok());
-    assert!(validate::read_refusal(&reason(Some(head)), Some(&[9; 16])).is_err());
-    assert!(validate::read_refusal(&reason(None), Some(&DATABASE)).is_err());
+    assert!(data::read_refusal(&reason(Some(head.clone())), Some(&DATABASE)).is_ok());
+    assert!(data::read_refusal(&reason(Some(head)), Some(&[9; 16])).is_err());
+    assert!(data::read_refusal(&reason(None), Some(&DATABASE)).is_err());
 }
 
 #[test]
 fn adapter_held_read_checks_its_cut_evidence() {
     let cut = cut(8);
     let anchor = held_evidence(7);
-    assert!(validate::read_provenance(&cut, Some(&anchor), true).is_ok());
-    assert!(validate::read_provenance(&cut, None, true).is_err(), "asked for, the evidence is present");
-    assert!(validate::read_provenance(&cut, None, false).is_ok());
+    assert!(fields::read_provenance(&cut, Some(&anchor), true).is_ok());
+    assert!(fields::read_provenance(&cut, None, true).is_err(), "asked for, the evidence is present");
+    assert!(fields::read_provenance(&cut, None, false).is_ok());
     let genesis = proto::ReadCutEvidence { anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None };
-    assert!(validate::read_provenance(&cut, Some(&genesis), true).is_err(), "a genesis anchor names position zero only");
+    assert!(fields::read_provenance(&cut, Some(&genesis), true).is_err(), "a genesis anchor names position zero only");
 }
 
 #[tokio::test]
@@ -1663,13 +1663,13 @@ fn parked(byte: u8) -> proto::HeadEvidence {
 #[test]
 fn a_heads_read_names_each_database_once_and_is_answered_in_its_order() {
     let request = |queries: Vec<proto::HeadQuery>| proto::HeadsRequest { databases: queries, writer_epoch: None };
-    assert!(validate::heads(&request(vec![head_query(1), head_query(2)])).is_ok());
-    assert!(validate::heads(&request(vec![head_query(1), head_query(1)])).is_err(), "a database named twice");
-    assert!(validate::heads(&request((0..=validate::MAX_HEADS).map(|_| head_query(1)).collect())).is_err(), "past the most one read names");
+    assert!(directory::heads(&request(vec![head_query(1), head_query(2)])).is_ok());
+    assert!(directory::heads(&request(vec![head_query(1), head_query(1)])).is_err(), "a database named twice");
+    assert!(directory::heads(&request((0..=directory::MAX_HEADS).map(|_| head_query(1)).collect())).is_err(), "past the most one read names");
     let asked = request(vec![head_query(1), head_query(2)]);
-    assert!(validate::head_evidence(&asked, &[parked(1), parked(2)]).is_ok());
-    assert!(validate::head_evidence(&asked, &[parked(2), parked(1)]).is_err(), "out of order");
-    assert!(validate::head_evidence(&asked, &[parked(1)]).is_err(), "one evidence per query");
+    assert!(directory::head_evidence(&asked, &[parked(1), parked(2)]).is_ok());
+    assert!(directory::head_evidence(&asked, &[parked(2), parked(1)]).is_err(), "out of order");
+    assert!(directory::head_evidence(&asked, &[parked(1)]).is_err(), "one evidence per query");
 }
 
 #[test]
@@ -1677,9 +1677,9 @@ fn a_parked_head_refuses_missing_floor_evidence_and_accepts_an_annex_only_versio
     let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
     let mut evidence = parked(1);
     evidence.version = 2;
-    assert!(validate::head_evidence(&request, std::slice::from_ref(&evidence)).is_ok());
+    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence)).is_ok());
     evidence.restorable_floor = None;
-    assert!(validate::head_evidence(&request, &[evidence]).is_err());
+    assert!(directory::head_evidence(&request, &[evidence]).is_err());
 }
 
 #[test]
@@ -1695,13 +1695,13 @@ fn heads_refuses_a_missing_or_mismatched_fork_floor() {
         cut: Some(proto::Cut { database_id: evidence.database_id.clone(), position: 7, time_micros: Some(70) }),
         evidence: Some(Evidence::ForkBirth(crate::protocol::seal_evidence::tests::birth_evidence([1; 16], [2; 16], 7, Some(70), None))),
     });
-    assert!(validate::head_evidence(&request, std::slice::from_ref(&evidence)).is_ok());
+    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence)).is_ok());
     let mut changed = evidence.clone();
     changed.restorable_floor.as_mut().unwrap().cut.as_mut().unwrap().position = 6;
-    assert!(validate::head_evidence(&request, &[changed]).is_err());
+    assert!(directory::head_evidence(&request, &[changed]).is_err());
     evidence.restorable_floor = None;
     let legacy = proto::HeadEvidence::decode(evidence.encode_to_vec().as_slice()).unwrap();
-    assert!(validate::head_evidence(&request, &[legacy]).is_err());
+    assert!(directory::head_evidence(&request, &[legacy]).is_err());
 }
 
 #[test]
@@ -1712,7 +1712,7 @@ fn heads_validates_created_birth_evidence_and_refuses_mismatches() {
     evidence.scope.as_mut().unwrap().r#ref.as_mut().unwrap().writer_epoch = 2;
     let created = crate::protocol::seal_evidence::tests::created_birth_evidence([1; 16], 2, "p", "c");
     evidence.birth = Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created)) });
-    assert!(validate::head_evidence(&request, std::slice::from_ref(&evidence)).is_ok());
+    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence)).is_ok());
 
     let mut wrong_db = evidence.clone();
     wrong_db.birth = Some(proto::BirthEvidence {
@@ -1720,7 +1720,7 @@ fn heads_validates_created_birth_evidence_and_refuses_mismatches() {
             crate::protocol::seal_evidence::tests::created_birth_evidence([2; 16], 2, "p", "c"),
         )),
     });
-    assert!(validate::head_evidence(&request, &[wrong_db]).is_err());
+    assert!(directory::head_evidence(&request, &[wrong_db]).is_err());
 
     let mut wrong_cell = evidence.clone();
     wrong_cell.birth = Some(proto::BirthEvidence {
@@ -1728,7 +1728,7 @@ fn heads_validates_created_birth_evidence_and_refuses_mismatches() {
             crate::protocol::seal_evidence::tests::created_birth_evidence([1; 16], 2, "p", "other"),
         )),
     });
-    assert!(validate::head_evidence(&request, &[wrong_cell]).is_err());
+    assert!(directory::head_evidence(&request, &[wrong_cell]).is_err());
 }
 
 #[test]
@@ -1754,7 +1754,7 @@ fn heads_validation_refuses_the_reserved_retired_head_tag() {
 
     assert!(reply.head.is_none());
     let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
-    assert!(validate::head_evidence(&request, &[reply]).is_err());
+    assert!(directory::head_evidence(&request, &[reply]).is_err());
 }
 
 #[test]
@@ -1769,17 +1769,17 @@ fn pool_head_replay_names_one_interval_and_requires_a_sampled_horizon() {
         pool: "p".into(), interval: Some(interval.clone()), after: Some(after.clone()), through: Some(through.clone()),
         continuation: None, writer_epoch: None,
     };
-    assert!(validate::pool_head_replay(&proto::PoolHeadReplayRequest { through: None, ..request.clone() }).is_err());
+    assert!(directory::pool_head_replay(&proto::PoolHeadReplayRequest { through: None, ..request.clone() }).is_err());
     let mut invalid = request.clone();
     invalid.through.as_mut().unwrap().feed_position.clear();
-    assert!(validate::pool_head_replay(&invalid).is_err());
+    assert!(directory::pool_head_replay(&invalid).is_err());
     let mut invalid = request.clone();
     invalid.through.as_mut().unwrap().intervals[0].start = Bytes::from_static(b"0");
-    assert!(validate::pool_head_replay(&invalid).is_err());
-    assert!(validate::pool_head_replay(&proto::PoolHeadReplayRequest {
+    assert!(directory::pool_head_replay(&invalid).is_err());
+    assert!(directory::pool_head_replay(&proto::PoolHeadReplayRequest {
         continuation: Some(Bytes::from_static(b"not a feed position")), ..request.clone()
     }).is_err());
-    assert!(validate::pool_head_replay(&proto::PoolHeadReplayRequest {
+    assert!(directory::pool_head_replay(&proto::PoolHeadReplayRequest {
         continuation: Some(through.feed_position.clone()), ..request.clone()
     }).is_ok());
 }
@@ -1804,27 +1804,27 @@ fn seals_after_requires_a_start_and_the_same_database() {
         through: Some(proto::Cut { database_id, position: 5, time_micros: None }),
         writer_epoch: None,
     };
-    assert!(validate::seals_after(&request).is_ok());
+    assert!(directory::seals_after(&request).is_ok());
     let genesis = proto::SealsAfterRequest {
         start: Some(Start::Genesis(proto::GenesisStart {
             segment_id: Bytes::from_static(&[1; 16]), chain_base: Bytes::from_static(&[2; 32]), position: 0,
         })),
         ..request.clone()
     };
-    assert!(validate::seals_after(&genesis).is_ok());
-    assert!(validate::seals_after(&proto::SealsAfterRequest { start: None, ..genesis }).is_err());
+    assert!(directory::seals_after(&genesis).is_ok());
+    assert!(directory::seals_after(&proto::SealsAfterRequest { start: None, ..genesis }).is_err());
     let other = proto::SealsAfterRequest { database_id: head_query(2).database_id, ..request };
-    assert!(validate::seals_after(&other).is_err());
+    assert!(directory::seals_after(&other).is_err());
 }
 
 #[test]
 fn restore_chain_validates_its_from_marker() {
     let database_id = head_query(1).database_id;
     let request = proto::RestoreChainRequest { database_id: database_id.clone(), from_marker: None, writer_epoch: None };
-    assert!(validate::restore_chain_request(&request).is_ok());
-    assert!(validate::restore_chain_request(&proto::RestoreChainRequest { from_marker: Some(5), ..request.clone() }).is_ok());
-    assert!(validate::restore_chain_request(&proto::RestoreChainRequest { from_marker: Some(0), ..request.clone() }).is_err());
-    assert!(validate::restore_chain_request(&proto::RestoreChainRequest { database_id: Bytes::from_static(b"short"), ..request }).is_err());
+    assert!(directory::restore_chain_request(&request).is_ok());
+    assert!(directory::restore_chain_request(&proto::RestoreChainRequest { from_marker: Some(5), ..request.clone() }).is_ok());
+    assert!(directory::restore_chain_request(&proto::RestoreChainRequest { from_marker: Some(0), ..request.clone() }).is_err());
+    assert!(directory::restore_chain_request(&proto::RestoreChainRequest { database_id: Bytes::from_static(b"short"), ..request }).is_err());
 }
 
 #[test]
@@ -1836,7 +1836,7 @@ fn pool_watch_rejects_duplicate_cursors() {
             intervals: intervals.clone(), cell: "c".into(), pool: "p".into(), ..Default::default()
         }), intervals, databases: Vec::new(), writer_epoch: None,
     };
-    assert!(validate::pool_watch(&request).is_ok());
+    assert!(directory::pool_watch(&request).is_ok());
 
     let cursor = proto::PoolWatchDatabaseCursor {
         database_id: head_query(1).database_id,
@@ -1846,18 +1846,18 @@ fn pool_watch_rejects_duplicate_cursors() {
         }),
         ..Default::default()
     };
-    assert!(validate::pool_watch(&proto::PoolWatchRequest { databases: vec![cursor.clone()], ..request.clone() }).is_ok());
+    assert!(directory::pool_watch(&proto::PoolWatchRequest { databases: vec![cursor.clone()], ..request.clone() }).is_ok());
     let duplicate = proto::PoolWatchRequest { databases: vec![cursor.clone(), cursor], ..request };
-    assert_eq!(validate::pool_watch(&duplicate).unwrap_err().code(), tonic::Code::InvalidArgument);
+    assert_eq!(directory::pool_watch(&duplicate).unwrap_err().code(), tonic::Code::InvalidArgument);
 }
 
 #[test]
 fn a_serving_scope_reply_names_its_own_database() {
     let database_id = head_query(3).database_id;
     let scope = |database_id| proto::ServingScope::placed(proto::ScopeRef { database_id, writer_epoch: 1 }, "p", "c");
-    assert!(validate::serving_scope_reply(Some(&scope(database_id.clone())), &database_id).is_ok());
-    assert!(validate::serving_scope_reply(Some(&scope(head_query(4).database_id)), &database_id).is_err());
-    assert!(validate::serving_scope_reply(None, &database_id).is_err());
+    assert!(fields::serving_scope_reply(Some(&scope(database_id.clone())), &database_id).is_ok());
+    assert!(fields::serving_scope_reply(Some(&scope(head_query(4).database_id)), &database_id).is_err());
+    assert!(fields::serving_scope_reply(None, &database_id).is_err());
 }
 
 #[test]
@@ -1882,25 +1882,25 @@ fn a_logical_census_head_change_carries_its_current_cut_and_a_valid_suspension_i
         retry_key: Bytes::from_static(&[5; 16]),
         scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id: database_id.clone(), writer_epoch: 2 }, "p", "c")),
     };
-    assert!(validate::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
+    assert!(directory::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
         current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: Some(valid_cut.clone()), held: Some(valid_held.clone()),
     })).is_ok());
-    assert!(validate::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
+    assert!(directory::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
         current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: Some(valid_cut.clone()), held: None,
     })).is_ok());
-    assert!(validate::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
+    assert!(directory::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
         current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: None, held: None,
     })).is_err());
-    assert!(validate::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
+    assert!(directory::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
         current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(),
         current_cut: Some(proto::Cut { database_id: database_id.clone(), position: 0, time_micros: Some(1) }),
         held: None,
     })).is_err());
-    assert!(validate::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
+    assert!(directory::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
         current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: Some(valid_cut.clone()),
         held: Some(SuspensionIdentity { retry_key: Bytes::from_static(&[5; 4]), ..valid_held.clone() }),
     })).is_err());
-        assert!(validate::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
+        assert!(directory::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
         current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(), current_cut: Some(valid_cut),
         held: Some(SuspensionIdentity {
             scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id, writer_epoch: 0 }, "p", "c")),
@@ -1945,19 +1945,19 @@ fn logical_census_reply_validates_moment_bytes_and_as_of_micros() {
         contents: Some(Contents::Groups(groups)),
     });
 
-    assert!(validate::logical_census_reply(&request, &census(valid_groups())).is_ok());
+    assert!(directory::logical_census_reply(&request, &census(valid_groups())).is_ok());
 
     let mut bad_ungrouped = valid_groups();
     bad_ungrouped.ungrouped.as_mut().unwrap().live_keys_moment = Bytes::from_static(&[0; 8]);
-    assert!(validate::logical_census_reply(&request, &census(bad_ungrouped)).is_err());
+    assert!(directory::logical_census_reply(&request, &census(bad_ungrouped)).is_err());
 
     let mut bad_group = valid_groups();
     bad_group.groups[0].totals.as_mut().unwrap().index_bytes_moment = Bytes::new();
-    assert!(validate::logical_census_reply(&request, &census(bad_group)).is_err());
+    assert!(directory::logical_census_reply(&request, &census(bad_group)).is_err());
 
     let mut bad_counter = valid_groups();
     bad_counter.counters[0].moment = Bytes::from_static(&[1; 15]);
-    assert!(validate::logical_census_reply(&request, &census(bad_counter)).is_err());
+    assert!(directory::logical_census_reply(&request, &census(bad_counter)).is_err());
 }
 
 #[test]
@@ -1966,18 +1966,18 @@ fn logical_census_refuses_unary_frames_and_oversized_or_duplicate_batches() {
     legacy.extend([4; 16]);
     legacy.extend([0x10, 1]);
     let retired = proto::LogicalCensusRequest::decode(legacy.as_slice()).unwrap();
-    assert!(validate::logical_census_request(&retired).is_err());
+    assert!(directory::logical_census_request(&retired).is_err());
     let mut batch = proto::LogicalCensusRequest { databases: (1u128..=1024).map(|id| proto::LogicalCensusQuery {
         database_id: id.to_be_bytes().to_vec().into(), expected_head_version: 1,
     }).collect() };
-    assert!(validate::logical_census_request(&batch).is_ok());
+    assert!(directory::logical_census_request(&batch).is_ok());
     batch.databases.push(proto::LogicalCensusQuery {
         database_id: 1025u128.to_be_bytes().to_vec().into(), expected_head_version: 1,
     });
-    assert!(validate::logical_census_request(&batch).is_err());
+    assert!(directory::logical_census_request(&batch).is_err());
     batch.databases.pop();
     batch.databases[1] = batch.databases[0].clone();
-    assert!(validate::logical_census_request(&batch).is_err());
+    assert!(directory::logical_census_request(&batch).is_err());
 }
 
 #[test]
@@ -1991,21 +1991,21 @@ fn a_read_asking_for_an_exact_seal_gets_the_seal_of_its_cuts_batch_and_the_defau
     };
     let evidence = |sealed| proto::ReadCutEvidence { sealed, ..held_evidence(1) };
     let at = cut(3);
-    let provenance = |evidence: &proto::ReadCutEvidence| validate::read_provenance(&at, Some(evidence), true);
+    let provenance = |evidence: &proto::ReadCutEvidence| fields::read_provenance(&at, Some(evidence), true);
     let exact = evidence(sealed(3, proto::SealKind::Exact));
-    assert!(provenance(&exact).is_ok() && validate::seal_kind(exact.sealed.as_ref(), proto::SealKind::Exact).is_ok());
+    assert!(provenance(&exact).is_ok() && fields::seal_kind(exact.sealed.as_ref(), proto::SealKind::Exact).is_ok());
     assert!(provenance(&evidence(sealed(4, proto::SealKind::Exact))).is_err(), "an exact seal is of the cut's own batch");
     let spanning = crate::protocol::seal_evidence::tests::seal(signer, genesis, 1, 4, chain, chain, 4);
     let inside = evidence(Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&spanning), proto::SealKind::Exact)));
     assert!(provenance(&inside).is_ok(), "a cut inside a batch has that batch's exact seal");
     let covering = evidence(sealed(4, proto::SealKind::Covering));
     assert!(provenance(&covering).is_ok());
-    assert!(validate::seal_kind(covering.sealed.as_ref(), proto::SealKind::Exact).is_err(), "never a covering seal for an exact ask");
-    assert!(validate::seal_kind(None, proto::SealKind::Exact).is_err(), "never no seal for an exact ask");
+    assert!(fields::seal_kind(covering.sealed.as_ref(), proto::SealKind::Exact).is_err(), "never a covering seal for an exact ask");
+    assert!(fields::seal_kind(None, proto::SealKind::Exact).is_err(), "never no seal for an exact ask");
     assert_eq!(proto::ReadRequest::default().seal_evidence(), proto::SealKind::Covering);
-    assert!(validate::seal_kind(covering.sealed.as_ref(), proto::ReadRequest::default().seal_evidence()).is_ok());
+    assert!(fields::seal_kind(covering.sealed.as_ref(), proto::ReadRequest::default().seal_evidence()).is_ok());
     let exact_without_evidence = proto::ReadRequest { seal_evidence: proto::SealKind::Exact.into(), ..Default::default() };
-    assert!(validate::read(&exact_without_evidence).is_err(), "an exact seal rides the cut evidence");
+    assert!(data::read(&exact_without_evidence).is_err(), "an exact seal rides the cut evidence");
 }
 
 #[tokio::test]
@@ -2034,9 +2034,9 @@ async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last
     assert_eq!(reply.outcome, Some(proto::read_reply::Outcome::Refusal(proto::Refusal::new(expected.clone(), RefusalEffect::NotApplied))));
     assert!(output.next().await.is_none());
 
-    // validate::read_refusal accepts valid Undone and rejects malformed bounds/ids/times.
-    assert!(validate::read_refusal(&expected, Some(&DATABASE)).is_ok());
-    assert!(validate::read_refusal(&expected, Some(&[9; 16])).is_err());
+    // data::read_refusal accepts valid Undone and rejects malformed bounds/ids/times.
+    assert!(data::read_refusal(&expected, Some(&DATABASE)).is_ok());
+    assert!(data::read_refusal(&expected, Some(&[9; 16])).is_err());
     for bad in [
         proto::refusal::Undone { restored_marker: None, cap: Some(cut(4)) },
         proto::refusal::Undone { restored_marker: Some(cut(9)), cap: None },
@@ -2053,7 +2053,7 @@ async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last
             cap: Some(proto::Cut { database_id: id, position: 0, time_micros: Some(1) }),
         },
     ] {
-        assert!(validate::read_refusal(&proto::refusal::Reason::Undone(bad), Some(&DATABASE)).is_err());
+        assert!(data::read_refusal(&proto::refusal::Reason::Undone(bad), Some(&DATABASE)).is_err());
     }
 
     // HeadEvidence.last_restore is rejected on Head::Refusal.
@@ -2066,9 +2066,9 @@ async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last
         ..Default::default()
     };
     let asked = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
-    assert!(validate::head_evidence(&asked, &[refused_head.clone()]).is_ok());
+    assert!(directory::head_evidence(&asked, &[refused_head.clone()]).is_ok());
     refused_head.last_restore = Some(proto::LastRestoreEvidence::default());
-    assert!(validate::head_evidence(&asked, &[refused_head]).is_err());
+    assert!(directory::head_evidence(&asked, &[refused_head]).is_err());
 }
 
 #[test]
@@ -2088,13 +2088,13 @@ fn a_custody_receipt_carries_only_an_exact_seal_with_its_genesis_inlined() {
         fence_head_version: 1,
     };
     let exact = crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Exact);
-    assert!(validate::suspension_receipt(&receipt(exact.clone()), Some(&scope), Some(&retry_key)).is_ok());
+    assert!(lifecycle::suspension_receipt(&receipt(exact.clone()), Some(&scope), Some(&retry_key)).is_ok());
     let (inlined, verified) = crate::protocol::seal_evidence::decode(&exact, None).unwrap();
     assert!(rtdb_log::writer_seal::VerifiedSeal::verify(&inlined, &verified.unwrap()).is_ok(), "the receipt verifies from its own genesis and seal");
     let covering = crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Covering);
-    assert!(validate::suspension_receipt(&receipt(covering), Some(&scope), Some(&retry_key)).is_err(), "a custody receipt never carries a covering seal");
+    assert!(lifecycle::suspension_receipt(&receipt(covering), Some(&scope), Some(&retry_key)).is_err(), "a custody receipt never carries a covering seal");
     let bare = proto::SealEvidence { genesis: Bytes::new(), ..exact };
-    assert!(validate::suspension_receipt(&receipt(bare), Some(&scope), Some(&retry_key)).is_err(), "a custody receipt never leaves its genesis to an earlier reply");
+    assert!(lifecycle::suspension_receipt(&receipt(bare), Some(&scope), Some(&retry_key)).is_err(), "a custody receipt never leaves its genesis to an earlier reply");
 }
 
 #[tokio::test]
@@ -2480,9 +2480,9 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         ..Default::default()
     };
     let bad_bounds = proto::SealedChangesRequest { after: 4, ..request.clone() };
-    assert!(validate::sealed_changes(&bad_bounds).is_err());
+    assert!(directory::sealed_changes(&bad_bounds).is_err());
     let no_selection = proto::SealedChangesRequest { selections: Vec::new(), ..request.clone() };
-    assert!(validate::sealed_changes(&no_selection).is_err());
+    assert!(directory::sealed_changes(&no_selection).is_err());
 
     let segments = SealedSubmits::new(1);
     let (signer, genesis) = &segments.segments[0];
@@ -2517,9 +2517,9 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         after: 0, through: Some(proto::Cut { database_id: BOUND.to_wire(), position: 0, time_micros: None }),
         groups: Vec::new(), sealed: None,
     };
-    assert!(validate::sealed_change_page(&zero_page, &zero_request).is_ok());
+    assert!(directory::sealed_change_page(&zero_page, &zero_request).is_ok());
     let zero_with_seal = proto::RowChangePage { sealed: Some(seal(1, proto::SealKind::Exact)), ..zero_page };
-    assert!(validate::sealed_change_page(&zero_with_seal, &zero_request).is_err());
+    assert!(directory::sealed_change_page(&zero_with_seal, &zero_request).is_err());
 
     let expired = proto::refusal::Reason::BasisRetired(proto::refusal::BasisRetired {
         cause: proto::refusal::RetiredCause::HoldExpired.into(),
@@ -2543,7 +2543,7 @@ fn pending_row_dues_reports_restore_discontinuity_and_last_restore_marker() {
         limit: 4,
         ..Default::default()
     };
-    assert!(validate::pending_row_dues(&request).is_ok());
+    assert!(directory::pending_row_dues(&request).is_ok());
     let restored = Ok(PendingRowDuesResponse::Restored { cap: 3, at: 7, cap_time_micros: Some(10_000) });
     let reply = pending_row_dues_reply(request.database_id.clone(), restored);
     assert_eq!(reply.database_id, request.database_id);

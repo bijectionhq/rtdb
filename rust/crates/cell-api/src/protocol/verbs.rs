@@ -28,7 +28,6 @@ use crate::protocol::{
         RefusalVerbExt as _, internal_status, invalid_request_status, limit_exceeded_status, status_after_handoff,
         status_from_refusal,
     },
-    validate,
 };
 
 /// A reply and whether the verb handed its request to a mutating port before answering.
@@ -67,10 +66,10 @@ impl SubmitSession {
     where
         F: Future<Output = Outcome<SubmitResult>>,
     {
-        let over_envelope = match validate::submit(&request, wire_bytes) {
+        let over_envelope = match data::submit(&request, wire_bytes) {
             Ok(()) => false,
-            Err(validate::SubmitError::EnvelopeExceeded) => true,
-            Err(validate::SubmitError::Malformed(status)) => return Err(status),
+            Err(data::SubmitError::EnvelopeExceeded) => true,
+            Err(data::SubmitError::Malformed(status)) => return Err(status),
         };
         use proto::{refusal::Reason, submit_reply::Outcome};
         let database = request.database_id.clone();
@@ -92,8 +91,8 @@ impl SubmitSession {
         let outcome = (|| -> Result<Outcome, Status> {
             Ok(match resolved {
                 Ok(SubmitResult::Applied(mut applied)) => {
-                    validate::applied(&applied, &database)?;
-                    validate::seal_kind(applied.sealed.as_ref(), seal_kind)?;
+                    data::applied(&applied, &database)?;
+                    fields::seal_kind(applied.sealed.as_ref(), seal_kind)?;
                     if let Some(sealed) = applied.sealed.as_mut().filter(|sealed| sealed.kind() == proto::SealKind::Covering) {
                         match carried_genesis.as_ref() == Some(&sealed.segment_id) {
                             true => sealed.genesis = Bytes::new(),
@@ -103,11 +102,11 @@ impl SubmitSession {
                     Outcome::Applied(applied)
                 }
                 Ok(SubmitResult::Validated(validated)) => {
-                    validate::outcome_cut(validated.cut.as_ref(), &database)?;
+                    fields::outcome_cut(validated.cut.as_ref(), &database)?;
                     Outcome::Validated(validated)
                 }
                 Ok(SubmitResult::RecordedRefusal { cut, reason }) => {
-                    validate::recorded_refusal(&cut, &database)?;
+                    data::recorded_refusal(&cut, &database)?;
                     Outcome::Refusal(proto::Refusal::recorded(cut, reason))
                 }
                 Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Submit, reason, after_handoff)),
@@ -144,7 +143,7 @@ where
 {
     use proto::read_reply::Outcome;
 
-    validate::read(&request)?;
+    data::read(&request)?;
     Ok(async_stream::try_stream! {
         let query_count = request.queries.len();
         let expected_database = request.database_id.clone();
@@ -165,7 +164,7 @@ where
         let mut responses = match started {
             Ok(responses) => responses,
             Err(reason) => {
-                validate::read_refusal(&reason, Some(bound.0.as_slice()))?;
+                data::read_refusal(&reason, Some(bound.0.as_slice()))?;
                 yield reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true)));
                 return;
             }
@@ -178,20 +177,20 @@ where
             let page = match response {
                 Ok(chunk) => chunk,
                 Err(reason) => {
-                    validate::read_refusal(&reason, Some(bound.0.as_slice()))?;
+                    data::read_refusal(&reason, Some(bound.0.as_slice()))?;
                     yield reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true)));
                     break;
                 }
             };
-            validate::read_page(&page, query_count)?;
+            data::read_page(&page, query_count)?;
             let cut = page.cut.as_ref()
                 .ok_or_else(|| internal_status("adapter read is missing its cut", RefusalEffect::NotApplied))?;
             let evidence = page.evidence.as_ref();
-            validate::read_provenance(cut, evidence, require_cut_evidence)?;
+            fields::read_provenance(cut, evidence, require_cut_evidence)?;
             if let Some(seal_kind) = seal_kind.filter(|_| cut.position > 0) {
-                validate::seal_kind(evidence.and_then(|evidence| evidence.sealed.as_ref()), seal_kind)?;
+                fields::seal_kind(evidence.and_then(|evidence| evidence.sealed.as_ref()), seal_kind)?;
             }
-            validate::read_preparation(page.preparation.as_ref(), preparation.as_ref(), preparation_estimate)?;
+            data::read_preparation(page.preparation.as_ref(), preparation.as_ref(), preparation_estimate)?;
             if preparation.is_none() {
                 preparation = page.preparation.clone();
             }
@@ -237,7 +236,7 @@ where
     U: Future<Output = Outcome<()>>,
 {
     use proto::changes_reply::Outcome;
-    validate::changes(request)?;
+    data::changes(request)?;
     let wait =
         Duration::from_millis(u64::from(request.wait_millis)).min(Duration::from_secs(30));
     let polled = match bound.admit(&request.database_id) {
@@ -246,7 +245,7 @@ where
     };
     let outcome = match polled {
         Ok(RowChangeResponse::Page(page)) => {
-            validate::change_page(&page, request)?;
+            data::change_page(&page, request)?;
             Outcome::Page(page)
         }
         Ok(RowChangeResponse::Restored {
@@ -285,7 +284,7 @@ where
     F: Future<Output = Outcome<(WriterEpoch, proto::Handoff)>>,
 {
     use proto::handoff_reply::Outcome;
-    validate::handoff(&request)?;
+    data::handoff(&request)?;
     let database_id = request.database_id.clone();
     let predecessor = request.from_epoch;
     let mut after_handoff = false;
@@ -299,7 +298,7 @@ where
     let post = |error| status_after_handoff(Verb::Handoff, error);
     let outcome = match handed_off {
         Ok((observed, handoff)) => {
-            validate::handoff_cut(handoff.cut.as_ref(), &bound.0).map_err(post)?;
+            data::handoff_cut(handoff.cut.as_ref(), &bound.0).map_err(post)?;
             if predecessor.is_some_and(|epoch| epoch != observed.0)
                 || observed.0.checked_add(1) != Some(handoff.epoch)
             {
@@ -351,7 +350,7 @@ where
             after_handoff = true;
             match record(request).await {
                 Ok(cut) => {
-                    validate::outcome_cut(Some(&cut), &bound.0).map_err(post)?;
+                    fields::outcome_cut(Some(&cut), &bound.0).map_err(post)?;
                     if cut.position <= after.0 {
                         return Err(internal_status(
                             "adapter hold did not follow its cursor",
@@ -413,7 +412,7 @@ where
     F: Future<Output = Outcome<EraseStatus>>,
 {
     use proto::erase_status_reply::Outcome;
-    validate::erase_status(&request)?;
+    data::erase_status(&request)?;
     let database_id = request.database_id.clone();
     let outcome = match bound.admit(&request.database_id) {
         Ok(()) => match status(request).await {
@@ -430,10 +429,10 @@ where
 
 pub async fn heads(backend: &BoundHeads, request: proto::HeadsRequest) -> Result<proto::HeadsReply, Status> {
     use proto::heads_reply::Outcome;
-    validate::heads(&request)?;
+    directory::heads(&request)?;
     let outcome = match backend.heads(request.databases.clone()).await {
         Ok(heads) => {
-            validate::head_evidence(&request, &heads)?;
+            directory::head_evidence(&request, &heads)?;
             Outcome::Read(proto::HeadsRead { heads })
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Heads, reason, true)),
@@ -445,10 +444,10 @@ pub async fn retained_footprint(
     backend: &BoundHeads, request: proto::RetainedFootprintRequest,
 ) -> Result<proto::RetainedFootprintReply, Status> {
     use proto::retained_footprint_reply::Outcome;
-    validate::footprint_request(&request)?;
+    directory::footprint_request(&request)?;
     let outcome = match backend.retained_footprint(request.databases.clone()).await {
         Ok(databases) => {
-            validate::footprint_reply(&request, &databases)?;
+            directory::footprint_reply(&request, &databases)?;
             Outcome::Read(proto::RetainedFootprints { databases })
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RetainedFootprint, reason, true)),
@@ -460,10 +459,10 @@ pub async fn logical_census(
     backend: &BoundHeads, request: proto::LogicalCensusRequest,
 ) -> Result<proto::LogicalCensusReply, Status> {
     use proto::logical_census_reply::Outcome;
-    validate::logical_census_request(&request)?;
+    directory::logical_census_request(&request)?;
     let outcome = match backend.logical_census(request.databases.clone()).await {
         Ok(databases) => {
-            validate::logical_census_batch_reply(&request, &databases)?;
+            directory::logical_census_batch_reply(&request, &databases)?;
             Outcome::Read(proto::LogicalCensuses { databases })
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::LogicalCensus, reason, true)),
@@ -476,11 +475,11 @@ pub async fn serving_scope(
     request: proto::ServingScopeRequest,
 ) -> Result<proto::ServingScopeReply, Status> {
     use proto::serving_scope_reply::Outcome;
-    validate::serving_scope_request(&request)?;
+    directory::serving_scope_request(&request)?;
     let database_id = request.database_id.clone();
     let outcome = match backend.serving_scope(request.database_id.clone()).await {
         Ok(scope) => {
-            validate::serving_scope_reply(Some(&scope), &request.database_id)?;
+            fields::serving_scope_reply(Some(&scope), &request.database_id)?;
             Outcome::Scope(scope)
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ServingScope, reason, true)),
@@ -498,7 +497,7 @@ pub async fn confirm_scopes(
         .map(|database_id| async move {
             let outcome = match backend.serving_scope(database_id.clone()).await {
                 Ok(scope) => {
-                    validate::serving_scope_reply(Some(&scope), &database_id)?;
+                    fields::serving_scope_reply(Some(&scope), &database_id)?;
                     Outcome::Scope(scope)
                 }
                 Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ConfirmScopes, reason, true)),
@@ -534,7 +533,7 @@ pub async fn seals_after(
     backend: &BoundHeads, request: proto::SealsAfterRequest,
 ) -> Result<proto::SealsAfterReply, Status> {
     use proto::seals_after_reply::Outcome;
-    validate::seals_after(&request)?;
+    directory::seals_after(&request)?;
     let outcome = match backend.seals_after(request).await {
         Ok(page) => Outcome::Page(page),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::SealsAfter, reason, true)),
@@ -546,10 +545,10 @@ pub async fn restore_chain(
     backend: &BoundHeads, request: proto::RestoreChainRequest,
 ) -> Result<proto::RestoreChainReply, Status> {
     use proto::restore_chain_reply::Outcome;
-    validate::restore_chain_request(&request)?;
+    directory::restore_chain_request(&request)?;
     let outcome = match backend.restore_chain(request.clone()).await {
         Ok(page) => {
-            validate::restore_chain_reply(&request, &page)?;
+            directory::restore_chain_reply(&request, &page)?;
             Outcome::Page(page)
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RestoreChain, reason, true)),
@@ -560,7 +559,7 @@ pub async fn restore_chain(
 pub async fn pending_row_dues(
     backend: &BoundHeads, request: proto::PendingRowDuesRequest,
 ) -> Result<proto::PendingRowDuesReply, Status> {
-    validate::pending_row_dues(&request)?;
+    directory::pending_row_dues(&request)?;
     let database_id = request.database_id.clone();
     Ok(pending_row_dues_reply(database_id, backend.pending_row_dues(request).await))
 }
@@ -581,7 +580,7 @@ fn pending_row_dues_reply(database_id: Bytes, answer: Outcome<PendingRowDuesResp
 pub async fn sealed_changes(
     backend: &BoundHeads, request: proto::SealedChangesRequest,
 ) -> Result<proto::SealedChangesReply, Status> {
-    validate::sealed_changes(&request)?;
+    directory::sealed_changes(&request)?;
     let answer = backend.sealed_changes(request.clone()).await;
     sealed_changes_reply(request, answer)
 }
@@ -595,7 +594,7 @@ fn sealed_changes_reply(
     let database_id = request.database_id.clone();
     let outcome = match answer {
         Ok(RowChangeResponse::Page(page)) => {
-            validate::sealed_change_page(&page, &request)?;
+            directory::sealed_change_page(&page, &request)?;
             Outcome::Page(page)
         }
         Ok(RowChangeResponse::Restored { cap, at, cap_time_micros }) => {
@@ -613,7 +612,7 @@ pub async fn fork_filter_opening(
     backend: &BoundHeads, request: proto::ForkFilterOpeningRequest,
 ) -> Result<proto::ForkFilterOpeningReply, Status> {
     use proto::fork_filter_opening_reply::Outcome;
-    validate::database(&request.child_database_id)?;
+    fields::database(&request.child_database_id)?;
     let outcome = match backend.fork_filter_opening(request).await {
         Ok(opening) => Outcome::Opening(opening),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ForkFilterOpening, reason, true)),
@@ -625,7 +624,7 @@ pub async fn feed_position(
     backend: &BoundHeads, request: proto::FeedPositionRequest,
 ) -> Result<proto::FeedPositionReply, Status> {
     use proto::feed_position_reply::Outcome;
-    validate::feed_position(&request)?;
+    directory::feed_position(&request)?;
     let outcome = match backend.feed_position(request).await {
         Ok(position) => Outcome::Position(position),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::FeedPosition, reason, true)),
@@ -637,7 +636,7 @@ pub async fn grant_roots(
     backend: &BoundHeads, request: proto::GrantRootsRequest,
 ) -> Result<proto::GrantRootsReply, Status> {
     use proto::grant_roots_reply::Outcome;
-    if !validate::feed_component(&request.pool) {
+    if !directory::feed_component(&request.pool) {
         return Err(invalid_request_status("grant_roots requires a pool name"));
     }
     let outcome = match backend.grant_roots(request).await {
@@ -659,7 +658,7 @@ pub async fn pool_watch(
     backend: &BoundHeads,
     request: proto::PoolWatchRequest,
 ) -> Result<proto::PoolWatchReply, Status> {
-    validate::pool_watch(&request)?;
+    directory::pool_watch(&request)?;
     Ok(pool_watch_reply(backend.pool_watch(request).await))
 }
 
@@ -667,7 +666,7 @@ pub async fn pool_head_replay(
     backend: &BoundHeads, request: proto::PoolHeadReplayRequest,
 ) -> Result<proto::PoolHeadReplayReply, Status> {
     use proto::pool_head_replay_reply::Outcome;
-    validate::pool_head_replay(&request)?;
+    directory::pool_head_replay(&request)?;
     let outcome = match backend.pool_head_replay(request).await {
         Ok(page) => Outcome::Page(page),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PoolHeadReplay, reason, true)),
@@ -692,11 +691,11 @@ pub async fn create(backend: &BoundLifecycle, request: proto::CreateRequest) -> 
     use proto::create_reply::Outcome;
     let verb = Verb::Create;
     let post = |error| status_after_handoff(verb, error);
-    validate::create(&request)?;
+    lifecycle::create(&request)?;
     let database = request.database_id.clone();
     let outcome = match backend.create(request.clone()).await {
         Ok(created) => {
-            validate::created(&created, &request).map_err(post)?;
+            lifecycle::created(&created, &request).map_err(post)?;
             Outcome::Created(created)
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
@@ -707,7 +706,7 @@ pub async fn create(backend: &BoundLifecycle, request: proto::CreateRequest) -> 
 pub async fn drop_database(backend: &BoundLifecycle, request: proto::DropRequest) -> Result<proto::DropReply, Status> {
     use proto::drop_reply::Outcome;
     let verb = Verb::Drop;
-    validate::drop_database(&request)?;
+    lifecycle::drop_database(&request)?;
     let database = request.scope.as_ref().expect("validated scope").database_id.clone();
     let outcome = match backend.drop_database(request).await {
         Ok(dropped) => {
@@ -725,10 +724,10 @@ pub async fn fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Resu
     use proto::fork_reply::Outcome;
     let verb = Verb::Fork;
     let post = |error| status_after_handoff(verb, error);
-    validate::fork(&request)?;
+    lifecycle::fork(&request)?;
     let outcome = match backend.fork(request.clone()).await {
         Ok(forked) => {
-            validate::forked(&forked, &request).map_err(post)?;
+            lifecycle::forked(&forked, &request).map_err(post)?;
             Outcome::Forked(forked)
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
@@ -739,7 +738,7 @@ pub async fn fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Resu
 pub async fn discard_fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Result<proto::ForkDiscardReply, Status> {
     use proto::fork_discard_reply::Outcome;
     let verb = Verb::DiscardFork;
-    validate::fork(&request)?;
+    lifecycle::fork(&request)?;
     if request.mode != proto::LifecycleMode::Order as i32 {
         return Err(invalid_request_status("DiscardFork takes the original fork order"));
     }
@@ -756,11 +755,11 @@ pub async fn attach(backend: &BoundLifecycle, request: proto::AttachRequest) -> 
     use proto::attach_reply::Outcome;
     let verb = Verb::Attach;
     let post = |error| status_after_handoff(verb, error);
-    validate::attach(&request)?;
+    lifecycle::attach(&request)?;
     let child = request.child_database_id.clone();
     let outcome = match backend.attach(request.clone()).await {
         Ok(attached) => {
-            validate::attached(&attached, &request).map_err(post)?;
+            lifecycle::attached(&attached, &request).map_err(post)?;
             Outcome::Attached(attached)
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
@@ -772,13 +771,13 @@ pub async fn restore(backend: &BoundLifecycle, request: proto::RestoreRequest) -
     use proto::restore_reply::Outcome;
     let verb = Verb::Restore;
     let post = |error| status_after_handoff(verb, error);
-    validate::restore(&request)?;
+    lifecycle::restore(&request)?;
     let keeps = request.keep_undone.is_some();
     let scope = request.scope.clone().expect("validated scope");
     let to = request.to.clone().expect("validated cut");
     let outcome = match backend.restore(request).await {
         Ok(done) => {
-            validate::restore_done(&done, &scope, &to, keeps).map_err(post)?;
+            lifecycle::restore_done(&done, &scope, &to, keeps).map_err(post)?;
             Outcome::Restored(done)
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
@@ -790,11 +789,11 @@ pub async fn seal_terminal(backend: &BoundLifecycle, request: proto::SealTermina
     use proto::seal_terminal_reply::Outcome;
     let verb = Verb::SealTerminal;
     let post = |error| status_after_handoff(verb, error);
-    validate::seal_terminal(&request)?;
+    lifecycle::seal_terminal(&request)?;
     let asked = request.clone();
     let outcome = match backend.seal_terminal(request).await {
         Ok(sealed) => {
-            validate::terminal_sealed(&sealed, &asked).map_err(post)?;
+            lifecycle::terminal_sealed(&sealed, &asked).map_err(post)?;
             Outcome::Sealed(sealed)
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
@@ -805,7 +804,7 @@ pub async fn seal_terminal(backend: &BoundLifecycle, request: proto::SealTermina
 pub async fn bind_source(backend: &BoundLifecycle, request: proto::BindSourceRequest) -> Result<proto::BindSourceReply, Status> {
     use proto::bind_source_reply::Outcome;
     let verb = Verb::BindSource;
-    validate::bind_source(&request)?;
+    lifecycle::bind_source(&request)?;
     let database = request.database_id.clone();
     let outcome = match backend.bind_source(request).await {
         Ok(bound) => {
@@ -822,7 +821,7 @@ pub async fn bind_source(backend: &BoundLifecycle, request: proto::BindSourceReq
 pub async fn unbind_source(backend: &BoundLifecycle, request: proto::UnbindSourceRequest) -> Result<proto::UnbindSourceReply, Status> {
     use proto::unbind_source_reply::Outcome;
     let verb = Verb::UnbindSource;
-    validate::unbind_source(&request)?;
+    lifecycle::unbind_source(&request)?;
     let database = request.database_id.clone();
     let outcome = match backend.unbind_source(request).await {
         Ok(unbound) => {
@@ -840,12 +839,12 @@ pub async fn suspend(backend: &BoundLifecycle, request: proto::SuspendRequest) -
     use proto::suspend_reply::Result as Answer;
     let verb = Verb::Suspend;
     let post = |error| status_after_handoff(verb, error);
-    validate::suspend(&request)?;
+    lifecycle::suspend(&request)?;
     let asked = request.clone();
     let database_id = asked.scope.as_ref().expect("validated scope").database_id.clone();
     let result = match backend.suspend(request).await {
         Ok(receipt) => {
-            validate::suspension_receipt(&receipt, asked.scope.as_ref(), Some(asked.retry_key.as_ref())).map_err(post)?;
+            lifecycle::suspension_receipt(&receipt, asked.scope.as_ref(), Some(asked.retry_key.as_ref())).map_err(post)?;
             Answer::Suspended(receipt)
         }
         Err(reason) => Answer::Refusal(proto::Refusal::for_verb(verb, reason, true)),
@@ -858,16 +857,16 @@ pub async fn read_suspension(
 ) -> Result<proto::ReadSuspensionReply, Status> {
     use proto::read_suspension_reply::State;
     let verb = Verb::ReadSuspension;
-    validate::read_suspension(&request)?;
+    lifecycle::read_suspension(&request)?;
     let scope = request.scope.clone();
     let database_id = scope.as_ref().expect("validated scope").database_id.clone();
     let state = match backend.read_suspension(request).await {
         Ok(SuspensionRead::Suspended(receipt)) => {
-            validate::suspension_receipt(&receipt, scope.as_ref(), None)?;
+            lifecycle::suspension_receipt(&receipt, scope.as_ref(), None)?;
             State::Suspended(receipt)
         }
         Ok(SuspensionRead::Running(running)) => {
-            validate::matching_scope(Some(&running), scope.as_ref())?;
+            lifecycle::matching_scope(Some(&running), scope.as_ref())?;
             State::Running(running)
         }
         Err(reason) => State::Refusal(proto::Refusal::for_verb(verb, reason, true)),
@@ -879,12 +878,12 @@ pub async fn resume(backend: &BoundLifecycle, request: proto::ResumeRequest) -> 
     use proto::resume_reply::Result as Answer;
     let verb = Verb::Resume;
     let post = |error| status_after_handoff(verb, error);
-    validate::resume(&request)?;
+    lifecycle::resume(&request)?;
     let asked = request.clone();
     let database_id = asked.scope.as_ref().expect("validated scope").database_id.clone();
     let result = match backend.resume(request).await {
         Ok(receipt) => {
-            validate::resumption_receipt(&receipt, &asked).map_err(post)?;
+            lifecycle::resumption_receipt(&receipt, &asked).map_err(post)?;
             Answer::Resumed(receipt)
         }
         Err(reason) => Answer::Refusal(proto::Refusal::for_verb(verb, reason, true)),
@@ -1026,7 +1025,7 @@ where
                             if selection.writer_epoch.is_some() {
                                 Err(invalid_request_status("A watch session binds no writer epoch"))?;
                             }
-                            validate::pool_watch(&selection)?;
+                            directory::pool_watch(&selection)?;
                             Some(WatchRequest::PoolFeed { selection, capability_chain: request.capability_chain })
                         }
                         Some(Command::Unsubscribe(_)) if id != 0 && id <= high => {
@@ -1101,6 +1100,11 @@ pub fn watch_subscription_refusal(error: &rtdb_value::error::Anomaly) -> proto::
         _ => super::anomaly_refusal(error).unwrap_or(Reason::Unavailable(Empty {})),
     }
 }
+
+pub(crate) mod data;
+pub(crate) mod directory;
+pub(crate) mod fields;
+pub(crate) mod lifecycle;
 
 #[cfg(test)]
 mod tests;

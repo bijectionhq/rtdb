@@ -192,9 +192,9 @@ pub fn lower_data_submit(
     request: &proto::SubmitRequest,
     wire_bytes: usize,
 ) -> Result<tx::Submit, DataSubmitError> {
-    crate::protocol::validate::submit(request, wire_bytes).map_err(|error| match error {
-        super::validate::SubmitError::Malformed(status) => DataSubmitError::Malformed(status),
-        super::validate::SubmitError::EnvelopeExceeded => DataSubmitError::EnvelopeExceeded,
+    crate::protocol::verbs::data::submit(request, wire_bytes).map_err(|error| match error {
+        super::verbs::data::SubmitError::Malformed(status) => DataSubmitError::Malformed(status),
+        super::verbs::data::SubmitError::EnvelopeExceeded => DataSubmitError::EnvelopeExceeded,
     })?;
     writer
         .database

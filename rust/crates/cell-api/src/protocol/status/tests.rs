@@ -4,7 +4,7 @@ use std::path::Path;
 use super::*;
 use crate::protocol::{
     proto::{self, Cut, refusal},
-    validate,
+    verbs::{directory, lifecycle},
 };
 
 fn all_verbs() -> Vec<Verb> {
@@ -344,9 +344,9 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
         assert_eq!(decoded.reason, Some(expected));
     };
 
-    // Limit checks across validate::* emit LimitExceeded with closed LimitKind (never Unsupported strings).
+    // Limit checks across the verbs' checks emit LimitExceeded with closed LimitKind (never Unsupported strings).
     assert_refusal(
-        validate::pending_row_dues(&proto::PendingRowDuesRequest {
+        directory::pending_row_dues(&proto::PendingRowDuesRequest {
             database_id: Bytes::from_static(&[1; 16]),
             range: None,
             continuation: None,
@@ -362,7 +362,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
 
     let max_intervals = rtdb_log::feed_key::MAX_FEED_INTERVALS;
     assert_refusal(
-        validate::pool_feed_scope(
+        directory::pool_feed_scope(
             "pool",
             &(0u32..=max_intervals as u32)
                 .map(|index| proto::FeedKeyInterval {
@@ -380,7 +380,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
 
     let max_feed_key = rtdb_log::feed_key::MAX_FEED_KEY;
     assert_refusal(
-        validate::pool_feed_scope(
+        directory::pool_feed_scope(
             "pool",
             &[proto::FeedKeyInterval {
                 start: Bytes::from(vec![b'a'; max_feed_key + 1]),
@@ -395,7 +395,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
     );
 
     assert_refusal(
-        validate::heads(&proto::HeadsRequest {
+        directory::heads(&proto::HeadsRequest {
             databases: (1u128..=1025)
                 .map(|id| proto::HeadQuery {
                     database_id: Bytes::copy_from_slice(&id.to_be_bytes()),
@@ -413,7 +413,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
     let max_caller_label =
         rtdb_cell::records::MAX_DROP_CALLER_LABEL_BYTES;
     assert_refusal(
-        validate::drop_database(&proto::DropRequest {
+        lifecycle::drop_database(&proto::DropRequest {
             scope: Some(proto::ScopeRef {
                 database_id: Bytes::from_static(&[1; 16]),
                 writer_epoch: 1,
@@ -430,7 +430,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
 
     let max_split_children = logkeeper_contract::MAX_SPLIT_SUCCESSORS;
     assert_refusal(
-        validate::seal_terminal(&proto::SealTerminalRequest {
+        lifecycle::seal_terminal(&proto::SealTerminalRequest {
             database_id: Bytes::from_static(&[1; 16]),
             expected_head: Some(Cut {
                 database_id: Bytes::from_static(&[1; 16]),

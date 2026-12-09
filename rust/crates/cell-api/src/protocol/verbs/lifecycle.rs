@@ -1,3 +1,6 @@
+//! The checks of the lifecycle verbs: create, drop, fork, attach, restore, the terminal seal, bound sources and
+//! suspension, and the receipts they answer with.
+
 use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
@@ -9,991 +12,9 @@ use crate::protocol::{
     APPEND_ENVELOPE, RefusalEffect, proto, seal_evidence,
     status::{internal_status, invalid_request_status, limit_exceeded_status},
 };
+use super::fields::*;
 
-fn require(valid: bool, message: &'static str) -> Result<(), Status> {
-    valid
-        .then_some(())
-        .ok_or_else(|| invalid_request_status(message))
-}
-
-fn require_limit(
-    valid: bool,
-    kind: proto::refusal::LimitKind,
-    limit: u64,
-    message: &'static str,
-) -> Result<(), Status> {
-    valid
-        .then_some(())
-        .ok_or_else(|| limit_exceeded_status(kind, Some(limit), message))
-}
-
-fn internal(message: &'static str) -> Status {
-    internal_status(message, RefusalEffect::NotApplied)
-}
-
-pub(super) fn database(bytes: &[u8]) -> Result<(), Status> {
-    require(bytes.len() == 16, "adapter database id must be 16 bytes")
-}
-
-/// A database id a lifecycle reply names.
-pub(super) fn database_id(bytes: &[u8], context: &'static str) -> Result<(), Status> {
-    if bytes.len() != 16 {
-        return Err(internal(context));
-    }
-    Ok(())
-}
-
-fn retry_key(key: &[u8]) -> Result<(), Status> {
-    require(
-        (16..=64).contains(&key.len()),
-        "adapter retry key must be 16 to 64 bytes",
-    )
-}
-
-fn table(table: Option<&proto::Table>) -> Result<(), Status> {
-    require(
-        table.is_some_and(|table| !table.schema.is_empty() && !table.name.is_empty()),
-        "adapter table requires a schema and name",
-    )
-}
-
-fn byte_range(start: &[u8], end: Option<&[u8]>) -> Result<(), Status> {
-    require(
-        end.is_none_or(|end| start < end),
-        "adapter key range must have increasing endpoints",
-    )
-}
-
-fn permit(digest: &[u8]) -> Result<(), Status> {
-    require(digest.len() == 32, "adapter permit digest must be 32 bytes")
-}
-
-fn row_deadline(edit: &proto::RowDeadlineEdit) -> Result<(), Status> {
-    use proto::row_deadline_edit::Edit;
-    use rtdb_log::deadline::{row::valid_time, valid_role};
-
-    let address = edit.address.as_ref().ok_or_else(|| invalid_request_status("missing row deadline address"))?;
-    table(address.table.as_ref())?;
-    require(address.row_key.len() <= 4096 && valid_role(&address.purpose), "invalid row deadline address")?;
-    let event = |bytes: &[u8]| uuid::Uuid::from_slice(bytes).is_ok_and(|event| !event.is_nil());
-    let valid = match edit.edit.as_ref() {
-        Some(Edit::SetAtMicros(at)) => valid_time(*at),
-        Some(Edit::Move(movement)) => valid_time(movement.at_micros) && event(&movement.event_id),
-        Some(Edit::Cancel(cancel)) => event(&cancel.event_id),
-        None => false,
-    };
-    require(valid, "invalid row deadline edit")
-}
-
-/// The guards, mutations and condition members a submission counts against the envelope: an asserting condition is a
-/// guard, an add condition a mutation, and both arms count.
-fn mutations(mutations: &[proto::Mutation], budget: &mut AppendBudget) -> Result<(), SubmitError> {
-    use proto::mutation::Op;
-    for mutation in mutations {
-        match &mutation.op {
-            Some(Op::Define(def)) => table(def.table.as_ref())?,
-            Some(Op::DropTable(drop)) => {
-                table(drop.table.as_ref())?;
-                permit(&drop.permit_digest)?;
-            }
-            Some(Op::Put(put)) => table(put.table.as_ref())?,
-            Some(Op::Delete(row)) => table(row.table.as_ref())?,
-            Some(Op::Add(add)) => {
-                table(add.table.as_ref())?;
-                require(add.min <= add.max, "adapter counter bounds are reversed")?;
-            }
-            Some(Op::Erase(erase)) => {
-                permit(&erase.permit_digest)?;
-                require(!erase.units.is_empty(), "an erase names at least one unit")?;
-            }
-            Some(Op::Floor(floor)) => {
-                table(floor.table.as_ref())?;
-                permit(&floor.permit_digest)?;
-            }
-            Some(Op::RowDeadline(edit)) => row_deadline(edit)?,
-            None => return Err(invalid_request_status("missing adapter mutation").into()),
-        }
-        budget.operation(mutation)?;
-    }
-    Ok(())
-}
-
-fn guard(guard: &proto::Guard, budget: &mut AppendBudget) -> Result<(), SubmitError> {
-    use proto::guard::Guard;
-    let predicate = match &guard.guard {
-        Some(Guard::Unchanged(unchanged)) => unchanged.predicate.as_ref(),
-        Some(Guard::Absent(predicate)) => Some(predicate),
-        None => None,
-    };
-    table(predicate.ok_or_else(|| invalid_request_status("missing adapter guard predicate"))?.table.as_ref())?;
-    budget.operation(guard)
-}
-
-#[derive(Debug)]
-pub(super) enum SubmitError {
-    Malformed(Status),
-    EnvelopeExceeded,
-}
-
-impl From<Status> for SubmitError {
-    fn from(error: Status) -> Self {
-        Self::Malformed(error)
-    }
-}
-
-struct AppendBudget;
-
-impl AppendBudget {
-    fn operation(&mut self, message: &impl Message) -> Result<(), SubmitError> {
-        if message.encoded_len() > APPEND_ENVELOPE.max_bytes_per_operation as usize {
-            return Err(SubmitError::EnvelopeExceeded);
-        }
-        Ok(())
-    }
-}
-
-/// The structure of a typed submission and its envelope. What its rows, definitions and predicates mean is checked
-/// as they are lowered, and against the tables' definitions when the batch is judged.
-pub(super) fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<(), SubmitError> {
-    use proto::alternative::Condition;
-
-    database(&request.database_id)?;
-    retry_key(&request.retry_key)?;
-    if let Some(window) = &request.within {
-        if let (Some(not_before), Some(before)) = (window.not_before_micros, window.before_micros) {
-            require(
-                not_before < before,
-                "adapter history window requires not_before_micros < before_micros",
-            )?;
-        }
-    }
-    let alternative = request.alternative.as_ref();
-    let (condition_guards, condition_mutations) = match alternative.and_then(|alt| alt.condition.as_ref()) {
-        Some(Condition::Guards(group)) => (group.guards.len(), 0),
-        Some(Condition::Adds(group)) => (0, group.adds.len()),
-        None => (0, 0),
-    };
-    let guard_count = request.guards.len().saturating_add(condition_guards);
-    let mutation_count = request.mutations.len()
-        .saturating_add(condition_mutations)
-        .saturating_add(alternative.map_or(0, |alt| alt.on_false.len()));
-    if guard_count > APPEND_ENVELOPE.max_guards as usize
-        || mutation_count > APPEND_ENVELOPE.max_mutations as usize
-        || wire_bytes.max(request.encoded_len()) > APPEND_ENVELOPE.max_bytes as usize
-    {
-        return Err(SubmitError::EnvelopeExceeded);
-    }
-    let mut tables = BTreeSet::new();
-    for rows in &request.rows {
-        table(rows.table.as_ref())?;
-        let named = rows.table.as_ref().map(|table| (&table.schema, &table.name));
-        require(tables.insert(named), "adapter rows name one table once")?;
-    }
-    let mut budget = AppendBudget;
-    for predicate in &request.guards {
-        guard(predicate, &mut budget)?;
-    }
-    mutations(&request.mutations, &mut budget)?;
-    if let Some(alternative) = alternative {
-        match &alternative.condition {
-            Some(Condition::Guards(group)) => {
-                require(!group.guards.is_empty(), "adapter assertion group must be nonempty")?;
-                for predicate in &group.guards { guard(predicate, &mut budget)?; }
-            }
-            Some(Condition::Adds(group)) => {
-                require(!group.adds.is_empty(), "adapter counter group must be nonempty")?;
-                let mut cells = BTreeSet::new();
-                for add in &group.adds {
-                    table(add.table.as_ref())?;
-                    require(add.min <= add.max, "adapter counter bounds are reversed")?;
-                    require(add.overflow() == proto::Overflow::Refuse, "a condition add refuses overflow")?;
-                    let named = add.table.as_ref().map(|table| (&table.schema, &table.name));
-                    require(cells.insert((named, &add.id, &add.column)), "adapter counter group contains a duplicate cell")?;
-                    budget.operation(add)?;
-                }
-            }
-            None => return Err(invalid_request_status("missing adapter alternative condition").into()),
-        }
-        mutations(&alternative.on_false, &mut budget)?;
-    }
-    Ok(())
-}
-
-pub(super) fn outcome_cut(cut: Option<&proto::Cut>, database: &[u8]) -> Result<(), Status> {
-    if cut.is_none_or(|cut| cut.database_id.as_ref() != database) {
-        return Err(internal(
-            "adapter outcome has the wrong database",
-        ));
-    }
-    Ok(())
-}
-
-pub(super) fn applied(
-    applied: &proto::Applied,
-    database: &[u8],
-) -> Result<(), Status> {
-    let cut = applied.cut.as_ref();
-    outcome_cut(cut, database)?;
-    if applied.batch_digest.len() != 32
-        || cut.is_none_or(|cut| cut.position == 0 || cut.time_micros.is_none())
-    {
-        return Err(internal(
-            "adapter commit has invalid frame identity or time",
-        ));
-    }
-    sealed(applied.sealed.as_ref(), cut.map_or(0, |cut| cut.position))
-}
-
-/// Seal evidence a backend returns for a cut at `covers`: a genesis that digests to its segment id, and an exact seal of
-/// the batch holding the cut (`previous_last < covers <= last`), or a covering seal of a batch end at or above it, or,
-/// while the segment holds no batch, a segment that begins above it.
-pub(super) fn sealed(sealed: Option<&proto::SealEvidence>, covers: u64) -> Result<(), Status> {
-    let Some(sealed) = sealed else { return Ok(()) };
-    let invalid = || internal("adapter seal evidence is malformed or does not cover its cut");
-    let (genesis, seal) = crate::protocol::seal_evidence::decode(sealed, None).map_err(|_| invalid())?;
-    let exact = sealed.kind() == proto::SealKind::Exact;
-    let valid = match seal {
-        Some(seal) if !seal.span_valid(genesis.base) => false,
-        Some(seal) if exact => seal.holds(logkeeper_contract::Lsn(covers)),
-        Some(seal) => seal.last.0 >= covers,
-        None => !exact && genesis.predecessor_end().0 >= covers,
-    };
-    match valid {
-        true => Ok(()),
-        false => Err(invalid()),
-    }
-}
-
-/// The seal kind a reply carries is the one asked for: an exact seal is never absent, never covering, and always inlines
-/// its genesis, so a receipt verifies with nothing else; a reply asked for a covering seal carries no exact one.
-pub(super) fn seal_kind(sealed: Option<&proto::SealEvidence>, asked: proto::SealKind) -> Result<(), Status> {
-    let valid = match asked {
-        proto::SealKind::Exact => sealed.is_some_and(|sealed| sealed.kind() == proto::SealKind::Exact && !sealed.genesis.is_empty()),
-        proto::SealKind::Covering => sealed.is_none_or(|sealed| sealed.kind() == proto::SealKind::Covering),
-    };
-    match valid {
-        true => Ok(()),
-        false => Err(internal("adapter seal evidence is not of the kind asked for")),
-    }
-}
-
-pub(super) fn recorded_refusal(cut: &proto::Cut, database: &[u8]) -> Result<(), Status> {
-    outcome_cut(Some(cut), database)?;
-    if cut.position == 0 || cut.time_micros.is_none() {
-        return Err(internal(
-            "adapter refusal is missing its recorded position or time",
-        ));
-    }
-    Ok(())
-}
-
-pub(super) fn read(request: &proto::ReadRequest) -> Result<(), Status> {
-    match &request.database_id {
-        Some(bytes) => database(bytes)?,
-        None => require(
-            request.at.is_none(),
-            "exact adapter reads require a database id",
-        )?,
-    }
-    require_limit(
-        request.queries.len() <= rtdb_tx::typed::model::MAX_QUERIES,
-        proto::refusal::LimitKind::BatchSize,
-        rtdb_tx::typed::model::MAX_QUERIES as u64,
-        "a read names at most 64 queries",
-    )?;
-    for query in &request.queries {
-        table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref()))?;
-        require(query.shape.is_some(), "a query names its shape")?;
-    }
-    require(
-        request.at.is_some() || request.seal_evidence() == proto::SealKind::Covering || request.require_cut_evidence,
-        "an exact adapter seal is asked for with the cut evidence",
-    )
-}
-
-pub(super) fn changes(request: &proto::ChangesRequest) -> Result<(), Status> {
-    database(&request.database_id)?;
-    require(
-        request
-            .through
-            .is_none_or(|through| request.after <= through),
-        "adapter changes cursor is above the requested cut",
-    )?;
-    selections(&request.selections)?;
-    require(
-        request.seal_evidence() == proto::SealKind::Covering || request.require_seal_evidence,
-        "an exact adapter seal is asked for with the seal evidence",
-    )
-}
-
-fn selections(selections: &[proto::Selection]) -> Result<(), Status> {
-    require_limit(
-        !selections.is_empty() && selections.len() <= 64,
-        proto::refusal::LimitKind::BatchSize,
-        64,
-        "a change feed names 1 to 64 selections",
-    )?;
-    for selection in selections {
-        table(selection.table.as_ref())?;
-        require(selection.places.len() <= rtdb_tx::typed::model::MAX_PLACES, "a selection names at most 64 places")?;
-    }
-    Ok(())
-}
-
-pub(super) fn pending_row_dues(request: &proto::PendingRowDuesRequest) -> Result<(), Status> {
-    database(&request.database_id)?;
-    if let Some(range) = &request.range {
-        if range.table.is_some() { table(range.table.as_ref())?; }
-        byte_range(&range.start, range.end.as_deref())?;
-    }
-    require_limit(
-        request.limit <= 128,
-        proto::refusal::LimitKind::PageSize,
-        128,
-        "invalid pending row due page size",
-    )?;
-    require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= 256),
-        "invalid pending row due continuation")
-}
-
-pub(super) fn sealed_changes(request: &proto::SealedChangesRequest) -> Result<(), Status> {
-    database(&request.database_id)?;
-    require(
-        request
-            .through
-            .is_none_or(|through| request.after <= through),
-        "adapter sealed changes cursor is above the requested cut",
-    )?;
-    selections(&request.selections)
-}
-
-pub(super) fn handoff(request: &proto::HandoffRequest) -> Result<(), Status> {
-    database(&request.database_id)
-}
-
-pub(super) fn handoff_cut(cut: Option<&proto::Cut>, database: &[u8]) -> Result<(), Status> {
-    outcome_cut(cut, database)?;
-    if !cut.is_some_and(valid_read_cut) {
-        return Err(internal("invalid adapter handoff cut"));
-    }
-    Ok(())
-}
-
-pub(super) fn read_page(page: &proto::ReadPage, query_count: usize) -> Result<(), Status> {
-    if page.answers.len() != query_count || page.answers.iter().any(|answer| answer.answer.is_none())
-        || page.register_version == 0 || page.register_digest.len() != 32
-    {
-        return Err(internal("invalid adapter read page"));
-    }
-    Ok(())
-}
-
-pub(super) fn read_provenance(
-    cut: &proto::Cut,
-    evidence: Option<&proto::ReadCutEvidence>,
-    require_cut: bool,
-) -> Result<(), Status> {
-    use proto::read_cut_evidence::Anchor;
-
-    let invalid = || internal("invalid adapter read provenance");
-    if !valid_read_cut(cut) {
-        return Err(invalid());
-    }
-    let valid_anchor = match evidence {
-        None => !require_cut,
-        Some(evidence) => match &evidence.anchor {
-            Some(Anchor::Record(record)) => cut.position != 0 && record.frame_digest.len() == 32,
-            Some(Anchor::Genesis(_)) => cut.position == 0,
-            None => false,
-        },
-    };
-    if !valid_anchor {
-        return Err(invalid());
-    }
-    sealed(evidence.and_then(|evidence| evidence.sealed.as_ref()), cut.position)
-}
-
-/// A read's estimate: on its first chunk exactly when asked for, and on a later chunk absent or unchanged.
-pub(super) fn read_preparation(
-    preparation: Option<&proto::PhysicalReadEstimate>,
-    first: Option<&proto::PhysicalReadEstimate>,
-    requested: bool,
-) -> Result<(), Status> {
-    use proto::physical_read_estimate::{Compared, Estimate};
-
-    let invalid = || internal("invalid adapter read preparation");
-    let Some(preparation) = preparation else {
-        return match first.is_some() || !requested {
-            true => Ok(()),
-            false => Err(invalid()),
-        };
-    };
-    if !requested || first.is_some_and(|first| first != preparation) {
-        return Err(invalid());
-    }
-    let work = |work: Option<&proto::PhysicalWork>| {
-        work.is_some_and(|work| {
-            [
-                &work.blocks,
-                &work.versions,
-                &work.object_requests,
-                &work.object_bytes,
-                &work.local_bytes,
-                &work.peer_bytes,
-                &work.decoded_bytes,
-                &work.retained_bytes,
-            ]
-            .into_iter()
-            .all(|bound| bound.as_ref().is_some_and(|bound| bound.bound.is_some()))
-        })
-    };
-    let valid = match &preparation.estimate {
-        Some(Estimate::Unavailable(_)) => true,
-        Some(Estimate::Compared(Compared { scan, ordered, memory_bytes, .. })) => {
-            work(scan.as_ref()) && work(ordered.as_ref()) && *memory_bytes > 0
-        }
-        None => false,
-    };
-    if !valid {
-        return Err(invalid());
-    }
-    Ok(())
-}
-
-fn valid_read_cut(cut: &proto::Cut) -> bool {
-    cut.database_id.len() == 16 && (cut.position != 0 || cut.time_micros.is_none())
-}
-
-pub(super) fn read_refusal(
-    reason: &proto::refusal::Reason,
-    database: Option<&[u8]>,
-) -> Result<(), Status> {
-    use proto::refusal::Reason;
-
-    let invalid = || internal("invalid adapter read surviving cut");
-    let cut = match reason {
-        Reason::LogRegressed(event) => event.head.as_ref().ok_or_else(invalid)?,
-        Reason::HistoryTruncated(cut) => cut,
-        Reason::CutRetired(retired) => retired.cut.as_ref().ok_or_else(invalid)?,
-        Reason::CutUnsealable(unsealable) => unsealable.cut.as_ref().ok_or_else(invalid)?,
-        Reason::Undone(undone) => {
-            let marker = undone.restored_marker.as_ref().ok_or_else(invalid)?;
-            let cap = undone.cap.as_ref().ok_or_else(invalid)?;
-            if !valid_read_cut(marker) || !valid_read_cut(cap)
-                || marker.position == 0 || cap.position >= marker.position
-                || cap.database_id != marker.database_id
-                || marker.time_micros != cap.time_micros
-                || database.is_some_and(|expected| expected != marker.database_id.as_ref())
-            {
-                return Err(invalid());
-            }
-            return Ok(());
-        }
-        _ => return Ok(()),
-    };
-    if !valid_read_cut(cut)
-        || database.is_some_and(|expected| expected != cut.database_id.as_ref())
-    {
-        return Err(invalid());
-    }
-    Ok(())
-}
-
-pub(super) fn change_page(page: &proto::RowChangePage, request: &proto::ChangesRequest) -> Result<(), Status> {
-    let invalid = || internal("invalid adapter changes page");
-    let cut = page.through.as_ref().ok_or_else(invalid)?;
-    let through = cut.position;
-    if page.after != request.after
-        || cut.database_id != request.database_id
-        || request.through.is_some_and(|target| through > target)
-        || through < page.after
-        || (request.limit_groups != 0 && page.groups.len() > request.limit_groups as usize)
-        || (page.sealed.is_some() && !request.require_seal_evidence)
-    {
-        return Err(invalid());
-    }
-    sealed(page.sealed.as_ref(), through)?;
-    if request.require_seal_evidence {
-        seal_kind(page.sealed.as_ref(), request.seal_evidence())?;
-    }
-    change_groups(page, &request.selections, through)
-}
-
-/// A sealed page is a typed change page whose positive cut carries its Exact seal.
-pub(super) fn sealed_change_page(page: &proto::RowChangePage, request: &proto::SealedChangesRequest) -> Result<(), Status> {
-    let invalid = || internal("invalid adapter changes page");
-    let cut = page.through.as_ref().ok_or_else(invalid)?;
-    let through = cut.position;
-    if page.after != request.after
-        || cut.database_id != request.database_id
-        || request.through.is_some_and(|target| through > target)
-        || through < page.after
-        || (request.limit_groups != 0 && page.groups.len() > request.limit_groups as usize)
-    {
-        return Err(invalid());
-    }
-    if through > 0 {
-        sealed(page.sealed.as_ref(), through)?;
-        seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;
-    } else if page.sealed.is_some() {
-        return Err(invalid());
-    }
-    change_groups(page, &request.selections, through)
-}
-
-/// Each group lies in the page in order, is nonempty, and its events name their selections' tables.
-fn change_groups(page: &proto::RowChangePage, selections: &[proto::Selection], through: u64) -> Result<(), Status> {
-    use proto::row_event::Event;
-
-    let invalid = || internal("invalid adapter changes page");
-    let mut previous = page.after;
-    for group in &page.groups {
-        if group.at <= previous || group.at > through || group.events.is_empty() {
-            return Err(invalid());
-        }
-        previous = group.at;
-        for event in &group.events {
-            let selection = selections.get(event.selection as usize).ok_or_else(invalid)?;
-            if event.table != selection.table || event.event.is_none()
-                || matches!(event.event, Some(Event::Put(_))) && selection.ids_only
-            {
-                return Err(invalid());
-            }
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn erase_status(request: &proto::EraseStatusRequest) -> Result<(), Status> {
-    database(&request.database_id)?;
-    require(request.erasure.len() == 16, "an erasure id is 16 bytes")
-}
-
-/// The most databases one heads read names.
-pub(crate) const MAX_HEADS: usize = 1024;
-
-fn feed_interval(interval: &proto::FeedKeyInterval) -> bool {
-    interval.start.len() <= rtdb_log::feed_key::MAX_FEED_KEY
-        && interval.end.as_ref().is_none_or(|end| end.len() <= rtdb_log::feed_key::MAX_FEED_KEY && *end > interval.start)
-}
-
-pub(super) fn feed_component(name: &str) -> bool {
-    !name.is_empty() && !matches!(name, "." | "..")
-        && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
-}
-
-pub(super) fn pool_feed_scope(pool: &str, intervals: &[proto::FeedKeyInterval]) -> Result<(), Status> {
-    require(feed_component(pool), "adapter pool feed requires a pool name")?;
-    require(!intervals.is_empty(), "invalid adapter pool feed intervals")?;
-    require_limit(
-        intervals.len() <= rtdb_log::feed_key::MAX_FEED_INTERVALS,
-        proto::refusal::LimitKind::FeedIntervals,
-        rtdb_log::feed_key::MAX_FEED_INTERVALS as u64,
-        "invalid adapter pool feed intervals",
-    )?;
-    let mut seen = BTreeSet::new();
-    for interval in intervals {
-        require_limit(
-            interval.start.len() <= rtdb_log::feed_key::MAX_FEED_KEY
-                && interval.end.as_ref().is_none_or(|end| end.len() <= rtdb_log::feed_key::MAX_FEED_KEY),
-            proto::refusal::LimitKind::FeedKeyBytes,
-            rtdb_log::feed_key::MAX_FEED_KEY as u64,
-            "invalid adapter pool feed intervals",
-        )?;
-        require(
-            feed_interval(interval) && seen.insert((&interval.start, &interval.end)),
-            "invalid adapter pool feed intervals",
-        )?;
-    }
-    Ok(())
-}
-
-pub(super) fn feed_position(request: &proto::FeedPositionRequest) -> Result<(), Status> {
-    pool_feed_scope(&request.pool, &request.intervals)
-}
-
-pub(super) fn seals_after(request: &proto::SealsAfterRequest) -> Result<(), Status> {
-    database(&request.database_id)?;
-    let through = request.through.as_ref().ok_or_else(|| invalid_request_status("missing seal history cut"))?;
-    require(through.database_id == request.database_id, "seal history cut names another database")?;
-    use proto::seals_after_request::Start;
-    match request.start.as_ref().ok_or_else(|| invalid_request_status("missing seal history anchor"))? {
-        Start::After(after) => require(
-            !after.genesis.is_empty() && after.segment_id.len() == 16 && after.seal.len() == logkeeper_contract::BATCH_SEAL_BYTES,
-            "seal history requires a batch seal with inline genesis"),
-        Start::Genesis(genesis) => require(genesis.segment_id.len() == 16 && genesis.chain_base.len() == 32
-            && genesis.position <= through.position, "invalid seal history genesis anchor"),
-    }
-}
-
-pub(super) fn restore_chain_request(request: &proto::RestoreChainRequest) -> Result<(), Status> {
-    database(&request.database_id)?;
-    require(request.from_marker != Some(0), "restore chain from_marker must be nonzero")
-}
-
-pub(crate) fn restore_chain_reply(
-    request: &proto::RestoreChainRequest, page: &proto::RestoreChainPage,
-) -> Result<(), Status> {
-    let invalid = || internal("invalid adapter restore chain page");
-    seal_evidence::verify_restore_chain_reply(&request.database_id, request.from_marker, page)
-        .map_err(|_| invalid())?;
-    Ok(())
-}
-
-pub(crate) fn pool_watch_position(pool: &str, position: &proto::PoolWatchPosition) -> Result<(), Status> {
-    require(feed_component(&position.cell) && position.pool == pool, "invalid adapter pool watch position scope")?;
-    require((1..=rtdb_log::feed_key::MAX_FEED_INTERVALS).contains(&position.intervals.len())
-        && position.intervals.iter().all(feed_interval), "invalid adapter pool watch position intervals")?;
-    if !position.feed_position.is_empty() {
-        rtdb_cell::pool_feed::FeedPosition::decode(&position.feed_position)
-            .map_err(|_| invalid_request_status("invalid adapter pool feed position"))?;
-    }
-    Ok(())
-}
-
-pub(super) fn pool_head_replay(request: &proto::PoolHeadReplayRequest) -> Result<(), Status> {
-    let interval = request.interval.as_ref().ok_or_else(|| invalid_request_status("missing head replay interval"))?;
-    pool_feed_scope(&request.pool, std::slice::from_ref(interval))?;
-    let through = request.through.as_ref().ok_or_else(|| invalid_request_status("missing head replay horizon"))?;
-    for position in request.after.iter().chain(std::iter::once(through)) {
-        pool_watch_position(&request.pool, position)?;
-        require(position.cell == through.cell && position.intervals.as_slice() == std::slice::from_ref(interval),
-            "replay requires positions for the exact pool head interval")?;
-    }
-    require(!through.feed_position.is_empty(),
-        "head replay through must be a sampled horizon")?;
-    if let Some(continuation) = &request.continuation {
-        rtdb_cell::pool_feed::FeedPosition::decode(continuation)
-            .map_err(|_| invalid_request_status("invalid head replay continuation"))?;
-    }
-    Ok(())
-}
-
-pub(super) fn pool_watch(request: &proto::PoolWatchRequest) -> Result<(), Status> {
-    pool_feed_scope(&request.pool, &request.intervals)?;
-    if let Some(position) = &request.position {
-        pool_watch_position(&request.pool, position)?;
-    }
-    let mut ids = BTreeSet::new();
-    for cursor in &request.databases {
-        database(&cursor.database_id)?;
-        require(ids.insert(&cursor.database_id), "adapter pool watch repeats a database cursor")?;
-        require(cursor.head.is_some() || cursor.last.is_some(), "adapter pool watch database cursor has no evidence")?;
-        if let Some(last) = &cursor.last {
-            require(last.segment_id.len() == 16 && !last.genesis.is_empty() && last.seal.len() == logkeeper_contract::BATCH_SEAL_BYTES,
-                "adapter pool watch requires the cursor seal and inline genesis")?;
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn heads(request: &proto::HeadsRequest) -> Result<(), Status> {
-    require_limit(
-        request.databases.len() <= MAX_HEADS,
-        proto::refusal::LimitKind::BatchSize,
-        MAX_HEADS as u64,
-        "an adapter heads read names at most 1024 databases",
-    )?;
-    let mut named = BTreeSet::new();
-    for query in &request.databases {
-        database(&query.database_id)?;
-        require(named.insert(query.database_id.as_ref()), "an adapter heads read names each database once")?;
-    }
-    Ok(())
-}
-
-pub(super) fn logical_census_request(request: &proto::LogicalCensusRequest) -> Result<(), Status> {
-    require(!request.databases.is_empty(), "a logical census names 1 to 1024 databases")?;
-    require_limit(
-        request.databases.len() <= MAX_HEADS,
-        proto::refusal::LimitKind::BatchSize,
-        MAX_HEADS as u64,
-        "a logical census names 1 to 1024 databases",
-    )?;
-    let mut ids = BTreeSet::new();
-    for query in &request.databases {
-        database(&query.database_id)?;
-        require(query.expected_head_version != 0, "a logical census names a positive head version")?;
-        require(ids.insert(query.database_id.as_ref()), "a logical census names each database once")?;
-    }
-    Ok(())
-}
-
-pub(super) fn logical_census_batch_reply(
-    request: &proto::LogicalCensusRequest, entries: &[proto::LogicalCensusEntry],
-) -> Result<(), Status> {
-    let invalid = || internal("invalid adapter logical census batch");
-    if entries.len() != request.databases.len() { return Err(invalid()); }
-    for (query, entry) in request.databases.iter().zip(entries) {
-        if entry.database_id != query.database_id { return Err(invalid()); }
-        logical_census_reply(query, entry.outcome.as_ref().ok_or_else(invalid)?)?;
-    }
-    Ok(())
-}
-
-pub(super) fn logical_census_reply(
-    request: &proto::LogicalCensusQuery, outcome: &proto::logical_census_entry::Outcome,
-) -> Result<(), Status> {
-    use proto::{logical_census::Contents, logical_census_entry::Outcome};
-    let invalid = || internal("invalid adapter logical census");
-    let identity = |version, digest: &[u8]| version != 0 && digest.len() == 32;
-    let valid_totals = |totals: &proto::CensusTotals| {
-        totals.live_keys_moment.len() == 16
-            && totals.logical_key_bytes_moment.len() == 16
-            && totals.logical_value_bytes_moment.len() == 16
-            && totals.index_bytes_moment.len() == 16
-    };
-    match outcome {
-        Outcome::HeadChanged(changed) if changed.current_head_version > 0
-            && changed.current_head_version != request.expected_head_version
-            && identity(changed.register_version, &changed.register_digest) => {
-            outcome_cut(changed.current_cut.as_ref(), &request.database_id)?;
-            if !changed.current_cut.as_ref().is_some_and(valid_read_cut) { return Err(invalid()); }
-            if let Some(held) = &changed.held {
-                let scope = serving_scope_reply(held.scope.as_ref(), &request.database_id)?;
-                if scope.writer_epoch == 0 || retry_key(&held.retry_key).is_err() { return Err(invalid()); }
-            }
-            Ok(())
-        }
-        Outcome::Census(census) if census.head_version == request.expected_head_version
-            && identity(census.register_version, &census.register_digest) => {
-            outcome_cut(census.cut.as_ref(), &request.database_id)?;
-            if !census.cut.as_ref().is_some_and(valid_read_cut) { return Err(invalid()); }
-            match census.contents.as_ref() {
-                Some(Contents::Unknown(reason)) if *reason == i32::from(proto::CensusUnknown::WriterQuarantined) => Ok(()),
-                Some(Contents::Groups(groups)) if groups.ungrouped.as_ref().is_some_and(valid_totals)
-                    && groups.groups.len() + groups.counters.len() <= rtdb_format::census::MAX_CENSUS_ENTRIES
-                    && groups.groups.iter().all(|group| !group.name.is_empty() && group.totals.as_ref().is_some_and(valid_totals))
-                    && groups.groups.windows(2).all(|pair| pair[0].name < pair[1].name)
-                    && groups.counters.iter().all(|counter| !counter.name.is_empty()
-                        && counter.moment.len() == 16
-                        && groups.groups.binary_search_by(|group| group.name.cmp(&counter.name)).is_err())
-                    && groups.counters.windows(2).all(|pair| pair[0].name < pair[1].name) => Ok(()),
-                _ => Err(invalid()),
-            }
-        }
-        Outcome::Refusal(refusal)
-            if refusal.reason.is_some()
-                && refusal.recorded_cut.is_none()
-                && refusal.effect() != proto::refusal::Effect::Unspecified => Ok(()),
-        _ => Err(invalid()),
-    }
-}
-
-pub(super) fn footprint_request(request: &proto::RetainedFootprintRequest) -> Result<(), Status> {
-    require_limit(
-        request.databases.len() <= MAX_HEADS,
-        proto::refusal::LimitKind::BatchSize,
-        MAX_HEADS as u64,
-        "a retained footprint read names at most 1024 databases",
-    )?;
-    let mut ids = BTreeSet::new();
-    for query in &request.databases {
-        require(ids.insert(query.database_id.as_ref()), "a retained footprint read names each database once")?;
-    }
-    Ok(())
-}
-
-pub(super) fn footprint_reply(
-    request: &proto::RetainedFootprintRequest, databases: &[proto::RetainedFootprintEntry],
-) -> Result<(), Status> {
-    use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};
-
-    let invalid = || internal("invalid adapter retained footprint");
-    if databases.len() != request.databases.len() { return Err(invalid()); }
-    for (query, entry) in request.databases.iter().zip(databases) {
-        if query.database_id != entry.database_id { return Err(invalid()); }
-        match entry.outcome.as_ref() {
-            Some(Outcome::Refusal(refusal))
-                if refusal.reason.is_some()
-                    && refusal.recorded_cut.is_none()
-                    && refusal.effect() != proto::refusal::Effect::Unspecified => {}
-            Some(Outcome::Footprint(footprint)) => {
-                let cut = |cut: Option<&proto::Cut>| cut.is_some_and(|cut| cut.database_id == entry.database_id);
-                let bound = footprint.retained_bytes.as_ref().and_then(|bound| bound.bound.as_ref()).ok_or_else(invalid)?;
-                let reason = BoundReason::try_from(footprint.bound_reason).map_err(|_| invalid())?;
-                if entry.database_id.len() != 16 || footprint.head_version == 0
-                    || !cut(footprint.cut.as_ref()) || !cut(footprint.restorable_floor.as_ref())
-                    || matches!(bound, Bound::Exact(_)) != (reason == BoundReason::Unspecified)
-                {
-                    return Err(invalid());
-                }
-            }
-            _ => return Err(invalid()),
-        }
-    }
-    Ok(())
-}
-
-pub(crate) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadEvidence]) -> Result<(), Status> {
-    use proto::head_evidence::Head;
-    use crate::protocol::seal_evidence::{decode, parked_fence, verify_parked_exact};
-
-    let invalid = || internal("invalid adapter head evidence");
-    if heads.len() != request.databases.len() { return Err(invalid()); }
-    for (query, evidence) in request.databases.iter().zip(heads) {
-        if evidence.database_id != query.database_id { return Err(invalid()); }
-        if let Some(Head::Refusal(refused)) = &evidence.head {
-            if evidence.version != 0 || evidence.scope.is_some() || evidence.cut.is_some() || evidence.frame_digest.is_some()
-                || evidence.restorable_floor.is_some() || evidence.birth.is_some() || evidence.last_restore.is_some()
-                || refused.reason.is_none()
-                || refused.effect() == proto::refusal::Effect::Unspecified
-            { return Err(invalid()); }
-            continue;
-        }
-        let cut = evidence.cut.as_ref().filter(|cut| cut.database_id == query.database_id).ok_or_else(invalid)?;
-        let floor = evidence.restorable_floor.as_ref().ok_or_else(invalid)?;
-        let scope = serving_scope_reply(evidence.scope.as_ref(), &query.database_id)?;
-        let placed = evidence.scope.as_ref().expect("validated scope");
-        if scope.writer_epoch == 0 || scope.writer_epoch > evidence.version
-            || evidence.frame_digest.as_ref().is_some_and(|digest| digest.len() != 32 || cut.position == 0)
-        { return Err(invalid()); }
-        if let Some(birth) = &evidence.birth {
-            head_birth(&query.database_id, placed, evidence.version, floor, birth)?;
-        }
-        match &evidence.head {
-            Some(Head::Awake(awake)) => {
-                let (genesis, seal) = awake.sealed.as_ref().and_then(|sealed| decode(sealed, None).ok()).ok_or_else(invalid)?;
-                if seal.is_some() || genesis.predecessor_end().0 != cut.position
-                    || genesis.db.db.0.to_be_bytes().as_slice() != query.database_id.as_ref()
-                { return Err(invalid()); }
-                restorable_floor(cut, floor, Some(&genesis))?;
-                if let Some(last_restore) = &evidence.last_restore {
-                    head_last_restore(&query.database_id, placed, cut, last_restore, Some(&genesis))?;
-                }
-            }
-            Some(Head::Parked(parked)) => {
-                if parked.chain.len() != 32 || parked.through != cut.position {
-                    return Err(invalid());
-                }
-                restorable_floor(cut, floor, None)?;
-                if let Some(last_restore) = &evidence.last_restore {
-                    head_last_restore(&query.database_id, placed, cut, last_restore, None)?;
-                }
-                match &parked.evidence {
-                    Some(proto::parked_head::Evidence::Exact(_)) => { verify_parked_exact(evidence).map_err(|_| invalid())?; }
-                    Some(proto::parked_head::Evidence::FenceBacked(_)) => { parked_fence(evidence).map_err(|_| invalid())?; }
-                    None => {}
-                }
-            }
-            _ => return Err(invalid()),
-        }
-    }
-    Ok(())
-}
-
-fn head_birth(
-    database_id: &[u8], scope: &proto::ServingScope, version: u64, floor: &proto::RestorableFloor, birth: &proto::BirthEvidence,
-) -> Result<(), Status> {
-    use proto::restorable_floor::Evidence;
-    let invalid = || internal("invalid adapter head birth evidence");
-    let (header, genesis) = seal_evidence::verify_birth(birth).map_err(|_| invalid())?;
-    if header.database().0.as_slice() != database_id || genesis.db.cell.as_str() != scope.cell.as_str() {
-        return Err(invalid());
-    }
-    match header {
-        rtdb_history::lineage::Birth::Created { writer_epoch, .. } => {
-            if writer_epoch.0 > version || matches!(floor.evidence, Some(Evidence::ForkBirth(_))) {
-                return Err(invalid());
-            }
-            if let Some(Evidence::Genesis(start)) = &floor.evidence
-                && !start.segment_id.is_empty()
-                && start.segment_id.as_ref() != genesis.id().0.to_be_bytes().as_slice()
-            {
-                return Err(invalid());
-            }
-        }
-        rtdb_history::lineage::Birth::Forked(fork) => {
-            if matches!(floor.evidence, Some(Evidence::Genesis(_))) {
-                return Err(invalid());
-            }
-            if let Some(Evidence::ForkBirth(floor_fork)) = &floor.evidence {
-                let floor_birth = seal_evidence::verify_fork_birth(floor_fork).map_err(|_| invalid())?;
-                if floor_birth != fork {
-                    return Err(invalid());
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-fn head_last_restore(
-    database_id: &[u8], scope: &proto::ServingScope, cut: &proto::Cut,
-    last_restore: &proto::LastRestoreEvidence, awake: Option<&logkeeper_contract::SegmentGenesis>,
-) -> Result<(), Status> {
-    let invalid = || internal("invalid adapter head last_restore evidence");
-    let marker = last_restore.marker.as_ref()
-        .filter(|marker| marker.database_id.as_ref() == database_id && marker.position > 0)
-        .ok_or_else(invalid)?;
-    let cap = last_restore.cap.as_ref()
-        .filter(|cap| cap.database_id.as_ref() == database_id && cap.position < marker.position)
-        .ok_or_else(invalid)?;
-    if (cap.position == 0 && cap.time_micros.is_some()) || marker.time_micros != cap.time_micros {
-        return Err(invalid());
-    }
-    let exact = last_restore.sealed.as_ref().ok_or_else(invalid)?;
-    let frame = last_restore.frame.as_ref().ok_or_else(invalid)?;
-    let opening = last_restore.opening.as_ref().ok_or_else(invalid)?;
-    let (fields, genesis) = seal_evidence::verify_restored_opening(database_id, exact, frame, opening)
-        .map_err(|_| invalid())?;
-    if fields.marker_position != marker.position
-        || fields.cap_position != cap.position
-        || fields.cap_time_micros != cap.time_micros
-        || genesis.db.cell.as_str() != scope.cell.as_str()
-        || (marker.position > cut.position && awake != Some(&genesis))
-    {
-        return Err(invalid());
-    }
-    Ok(())
-}
-
-fn restorable_floor(
-    cut: &proto::Cut, floor: &proto::RestorableFloor, awake: Option<&logkeeper_contract::SegmentGenesis>,
-) -> Result<(), Status> {
-    use crate::protocol::seal_evidence::decode;
-    let invalid = || internal("invalid adapter restorable floor");
-    let start = floor.cut.as_ref().filter(|start| start.database_id == cut.database_id)
-        .ok_or_else(invalid)?;
-    use proto::restorable_floor::Evidence;
-    match &floor.evidence {
-        Some(Evidence::Exact(exact)) if start.position > 0 && exact.kind == proto::SealKind::Exact as i32 => {
-            let (genesis, batch) = decode(exact, None).map_err(|_| invalid())?;
-            let batch = batch.as_ref().and_then(|batch| VerifiedSeal::verify(&genesis, batch).ok()).ok_or_else(invalid)?;
-            if genesis.db.db.0.to_be_bytes().as_slice() != cut.database_id.as_ref()
-                || !batch.holds(logkeeper_contract::Lsn(start.position))
-                || (start.position > cut.position && awake != Some(&genesis))
-            { return Err(invalid()); }
-        }
-        Some(Evidence::Genesis(genesis)) if start.position == 0 && start.time_micros.is_none() && genesis.position == 0 => {
-            match <[u8; 16]>::try_from(genesis.segment_id.as_ref()) {
-                Ok(id) if genesis.chain_base.as_ref() == logkeeper_contract::chain_base(
-                    logkeeper_contract::SegmentId(u128::from_be_bytes(id))).as_slice() => {}
-                Err(_) if awake.is_none() && cut.position == 0 && genesis.segment_id.is_empty() && genesis.chain_base.is_empty() => {}
-                _ => return Err(invalid()),
-            }
-        }
-        Some(Evidence::ForkBirth(proof)) => {
-            if !fork_birth_proves(start, proof) || start.position > cut.position {
-                return Err(invalid());
-            }
-        }
-        _ => return Err(invalid()),
-    }
-    Ok(())
-}
-
-fn fork_birth_proves(cut: &proto::Cut, proof: &proto::ForkBirthEvidence) -> bool {
-    crate::protocol::seal_evidence::verify_fork_birth(proof).is_ok_and(|birth| {
-        birth.child().0.as_slice() == cut.database_id.as_ref()
-            && match birth.point() {
-                Some(point) => point.cut.basis.version.0 == cut.position && point.time_micros() == cut.time_micros,
-                None => cut.position == 0 && cut.time_micros.is_none(),
-            }
-    })
-}
-
-pub(super) fn create(request: &proto::CreateRequest) -> Result<(), Status> {
+pub(crate) fn create(request: &proto::CreateRequest) -> Result<(), Status> {
     reserved_uuid(&request.database_id)?;
     require_limit(
         request.feed_key.len() <= rtdb_log::feed_key::MAX_FEED_KEY,
@@ -1012,7 +33,7 @@ pub(super) fn create(request: &proto::CreateRequest) -> Result<(), Status> {
     retry_key(&request.retry_key)
 }
 
-pub(super) fn created(created: &proto::Created, request: &proto::CreateRequest) -> Result<(), Status> {
+pub(crate) fn created(created: &proto::Created, request: &proto::CreateRequest) -> Result<(), Status> {
     if created.database_id != request.database_id {
         return Err(internal("adapter create answered another database"));
     }
@@ -1036,7 +57,7 @@ pub(super) fn created(created: &proto::Created, request: &proto::CreateRequest) 
     Ok(())
 }
 
-pub(super) fn drop_database(request: &proto::DropRequest) -> Result<(), Status> {
+pub(crate) fn drop_database(request: &proto::DropRequest) -> Result<(), Status> {
     scope(request.scope.as_ref())?;
     require_limit(
         request.caller_label.len() <= rtdb_cell::records::MAX_DROP_CALLER_LABEL_BYTES,
@@ -1060,7 +81,7 @@ fn legacy_drop_without_a_scope_is_refused() {
     assert_eq!(drop_database(&request).unwrap_err().code(), tonic::Code::InvalidArgument);
 }
 
-pub(super) fn seal_terminal(request: &proto::SealTerminalRequest) -> Result<(), Status> {
+pub(crate) fn seal_terminal(request: &proto::SealTerminalRequest) -> Result<(), Status> {
     use proto::seal_terminal_request::Cause;
     database(&request.database_id)?;
     retry_key(&request.retry_key)?;
@@ -1101,7 +122,7 @@ pub(super) fn seal_terminal(request: &proto::SealTerminalRequest) -> Result<(), 
 }
 
 /// A seal answers the decision asked for, with Exact or FenceBacked evidence at a positive cut.
-pub(super) fn terminal_sealed(sealed: &proto::TerminalSealed, asked: &proto::SealTerminalRequest) -> Result<(), Status> {
+pub(crate) fn terminal_sealed(sealed: &proto::TerminalSealed, asked: &proto::SealTerminalRequest) -> Result<(), Status> {
     if sealed.database_id != asked.database_id || sealed.cause != asked.cause.as_ref().map(proto::terminal_sealed::Cause::from)
         || sealed.capture_digest != asked.capture_digest || sealed.r#final != asked.expected_head
         || sealed.retain_for.is_none() || sealed.retain_for != asked.retain_for
@@ -1129,7 +150,7 @@ pub(super) fn terminal_sealed(sealed: &proto::TerminalSealed, asked: &proto::Sea
     }
 }
 
-fn custody_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> Result<(), Status> {
+pub(crate) fn custody_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> Result<(), Status> {
     let Some(sealed) = sealed else { return Ok(()) };
     seal_kind(Some(sealed), proto::SealKind::Exact)?;
     let invalid = || internal("adapter receipt seal is not an exact seal of its cut");
@@ -1142,12 +163,12 @@ fn custody_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> Result<(), Sta
     Ok(())
 }
 
-fn reserved_uuid(bytes: &[u8]) -> Result<(), Status> {
+pub(crate) fn reserved_uuid(bytes: &[u8]) -> Result<(), Status> {
     database(bytes)?;
     require(bytes.iter().any(|byte| *byte != 0), "adapter provisioning requires nonzero UUIDs")
 }
 
-pub(super) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
+pub(crate) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
     reserved_uuid(&request.child_database_id)?;
     require_limit(
         request.feed_key.len() <= rtdb_log::feed_key::MAX_FEED_KEY,
@@ -1173,7 +194,7 @@ pub(super) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
         .map_err(|_| invalid_request_status("adapter fork requires an Exact seal with inline genesis"))
 }
 
-pub(super) fn forked(forked: &proto::Forked, request: &proto::ForkRequest) -> Result<(), Status> {
+pub(crate) fn forked(forked: &proto::Forked, request: &proto::ForkRequest) -> Result<(), Status> {
     serving_scope_reply(forked.scope.as_ref(), &request.child_database_id)?;
     if forked.database_id != request.child_database_id || forked.at != request.parent_cut || forked.sealed.is_none()
     {
@@ -1193,13 +214,13 @@ pub(super) fn forked(forked: &proto::Forked, request: &proto::ForkRequest) -> Re
     Ok(())
 }
 
-pub(super) fn attach(request: &proto::AttachRequest) -> Result<(), Status> {
+pub(crate) fn attach(request: &proto::AttachRequest) -> Result<(), Status> {
     reserved_uuid(&request.child_database_id)?;
     retry_key(&request.fork_retry_key)?;
     require(!request.name.is_empty(), "adapter attach requires a route name")
 }
 
-pub(super) fn attached(attached: &proto::Created, request: &proto::AttachRequest) -> Result<(), Status> {
+pub(crate) fn attached(attached: &proto::Created, request: &proto::AttachRequest) -> Result<(), Status> {
     if attached.database_id != request.child_database_id {
         return Err(internal("adapter attach answered another child"));
     }
@@ -1218,25 +239,14 @@ pub(super) fn attached(attached: &proto::Created, request: &proto::AttachRequest
     Ok(())
 }
 
-pub(super) fn serving_scope_request(request: &proto::ServingScopeRequest) -> Result<(), Status> {
-    database(&request.database_id)
-}
-
-pub(super) fn serving_scope_reply<'a>(scope: Option<&'a proto::ServingScope>, database: &[u8]) -> Result<&'a proto::ScopeRef, Status> {
-    scope.filter(|scope| !scope.pool.is_empty() && !scope.cell.is_empty())
-        .and_then(|scope| scope.r#ref.as_ref())
-        .filter(|reference| reference.database_id.as_ref() == database)
-        .ok_or_else(|| internal("adapter reply omitted the database's serving scope"))
-}
-
-pub(super) fn matching_scope(answer: Option<&proto::ServingScope>, asked: Option<&proto::ScopeRef>) -> Result<(), Status> {
+pub(crate) fn matching_scope(answer: Option<&proto::ServingScope>, asked: Option<&proto::ScopeRef>) -> Result<(), Status> {
     let asked = asked.ok_or_else(|| internal("adapter request omitted its scope reference"))?;
     let actual = serving_scope_reply(answer, &asked.database_id)?;
     if actual != asked { return Err(internal("adapter reply names another scope reference")); }
     Ok(())
 }
 
-pub(super) fn restore(request: &proto::RestoreRequest) -> Result<(), Status> {
+pub(crate) fn restore(request: &proto::RestoreRequest) -> Result<(), Status> {
     let scope = scope(request.scope.as_ref())?;
     let cut = request.to.as_ref().ok_or_else(|| invalid_request_status("adapter restore requires an exact cut"))?;
     require(cut.database_id == scope.database_id, "adapter restore's cut must name the scoped database")?;
@@ -1247,23 +257,16 @@ pub(super) fn restore(request: &proto::RestoreRequest) -> Result<(), Status> {
     )
 }
 
-fn scope(scope: Option<&proto::ScopeRef>) -> Result<&proto::ScopeRef, Status> {
-    let scope = scope.ok_or_else(|| invalid_request_status("adapter request must name its serving scope"))?;
-    database(&scope.database_id)?;
-    require(scope.writer_epoch > 0, "adapter scope reference requires an installed writer epoch")?;
-    Ok(scope)
-}
-
-pub(super) fn suspend(request: &proto::SuspendRequest) -> Result<(), Status> {
+pub(crate) fn suspend(request: &proto::SuspendRequest) -> Result<(), Status> {
     scope(request.scope.as_ref())?;
     retry_key(&request.retry_key)
 }
 
-pub(super) fn read_suspension(request: &proto::ReadSuspensionRequest) -> Result<(), Status> {
+pub(crate) fn read_suspension(request: &proto::ReadSuspensionRequest) -> Result<(), Status> {
     scope(request.scope.as_ref()).map(drop)
 }
 
-pub(super) fn resume(request: &proto::ResumeRequest) -> Result<(), Status> {
+pub(crate) fn resume(request: &proto::ResumeRequest) -> Result<(), Status> {
     let scope = scope(request.scope.as_ref())?;
     retry_key(&request.retry_key)?;
     require(
@@ -1275,7 +278,7 @@ pub(super) fn resume(request: &proto::ResumeRequest) -> Result<(), Status> {
 /// A receipt answers the scope asked, under the retry key asked when one was, and fixes its fence cut in the scope's
 /// database with an exact seal that verifies with nothing else: its genesis inlined, signed under that genesis's segment
 /// key, of the batch holding the cut. Only a fence at position zero, which no batch holds, carries none.
-pub(super) fn suspension_receipt(
+pub(crate) fn suspension_receipt(
     receipt: &proto::SuspensionReceipt, asked: Option<&proto::ScopeRef>, retry_key: Option<&[u8]>,
 ) -> Result<(), Status> {
     matching_scope(receipt.scope.as_ref(), asked)?;
@@ -1293,7 +296,7 @@ pub(super) fn suspension_receipt(
 
 /// A resumption answers the suspension of the scope asked, under the retry key asked, with a successor epoch above the
 /// suspended one at a head at or after the fence cut, sealed exactly as the fence is.
-pub(super) fn resumption_receipt(receipt: &proto::ResumptionReceipt, asked: &proto::ResumeRequest) -> Result<(), Status> {
+pub(crate) fn resumption_receipt(receipt: &proto::ResumptionReceipt, asked: &proto::ResumeRequest) -> Result<(), Status> {
     let suspension = receipt.suspension.as_ref().ok_or_else(|| internal("adapter resume names no suspension"))?;
     suspension_receipt(suspension, asked.scope.as_ref(), None)?;
     let scope = scope(asked.scope.as_ref())?;
@@ -1311,14 +314,14 @@ pub(super) fn resumption_receipt(receipt: &proto::ResumptionReceipt, asked: &pro
 
 /// An exact seal of the batch holding `at` that verifies on its own: present above position zero, its genesis inlined,
 /// its signature checked under that genesis.
-fn standalone_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> Result<(), Status> {
+pub(crate) fn standalone_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> Result<(), Status> {
     if at != 0 && sealed.is_none() {
         return Err(internal("adapter receipt seal is not an exact seal of its cut"));
     }
     custody_seal(sealed, at)
 }
 
-pub(super) fn bind_source(request: &proto::BindSourceRequest) -> Result<(), Status> {
+pub(crate) fn bind_source(request: &proto::BindSourceRequest) -> Result<(), Status> {
     database(&request.database_id)?;
     retry_key(&request.retry_key)?;
     require(
@@ -1331,12 +334,12 @@ pub(super) fn bind_source(request: &proto::BindSourceRequest) -> Result<(), Stat
     )
 }
 
-pub(super) fn unbind_source(request: &proto::UnbindSourceRequest) -> Result<(), Status> {
+pub(crate) fn unbind_source(request: &proto::UnbindSourceRequest) -> Result<(), Status> {
     database(&request.database_id)?;
     retry_key(&request.retry_key)
 }
 
-pub(super) fn restore_done(done: &proto::RestoreDone, scope: &proto::ScopeRef, to: &proto::Cut, keeps: bool) -> Result<(), Status> {
+pub(crate) fn restore_done(done: &proto::RestoreDone, scope: &proto::ScopeRef, to: &proto::Cut, keeps: bool) -> Result<(), Status> {
     let database_id = scope.database_id.as_ref();
     let predecessor = serving_scope_reply(done.predecessor.as_ref(), database_id)?;
     let successor = serving_scope_reply(done.successor.as_ref(), database_id)?;
