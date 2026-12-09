@@ -5736,7 +5736,19 @@ class ShellTests(unittest.TestCase):
         law = "the adapter change feed re-checks scope and reader authority after the snapshot, before delivery"
         self.check_rejected_replacements(
             "change-feed", law,
-            "self.bound_scope_after_snapshot(snapshot).await?;",
+            "self.bound_scope_after_snapshot(snapshot).await",
+            ("Ok(())",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", law,
+            "let lapsed = interests_lapsed(request.interests, Some(snapshot)).await;\n"
+            "        if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }\n"
+            "        page.map(FeedPage::Read)",
+            ("page.map(FeedPage::Read)",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", law,
+            "lapsed.push((id, reason));",
             ("",),
         )
         self.check_rejected_replacements(
@@ -6919,8 +6931,8 @@ class ShellTests(unittest.TestCase):
              "                    if page.is_ok() {\n",
              "                    if true {\n"),
             ("changes check the writer scope before polling and after capturing the page",
-             "let snapshot = self.monotonic.now();\n        self.bound_scope_after_snapshot(snapshot).await?;",
-             ""),
+             "let snapshot = self.opened.monotonic.now();\n        let lapsed = interests_lapsed(request.interests, Some(snapshot)).await;",
+             "let lapsed = Vec::new();"),
             ("erases check the writer scope before dispatch",
              "self.bound_scope().await?;\n        self.erase_status_bound(request).await",
              "self.erase_status_bound(request).await"),
@@ -7113,12 +7125,12 @@ class ShellTests(unittest.TestCase):
             ("suspension", "reads check the writer scope after capturing each chunk",
              "reading.bound_scope_after_snapshot(snapshot).await?;", ""),
             ("suspension", "changes check the writer scope before polling and after capturing the page",
-             "let page = self.poll_changes(request).await;\n"
-             "        let snapshot = self.monotonic.now();\n"
-             "        self.bound_scope_after_snapshot(snapshot).await?;",
-             "let snapshot = self.monotonic.now();\n"
-             "        self.bound_scope_after_snapshot(snapshot).await?;\n"
-             "        let page = self.poll_changes(request).await;"),
+             "let page = self.opened.poll_changes(request).await;\n"
+             "        let snapshot = self.opened.monotonic.now();\n"
+             "        let lapsed = interests_lapsed(request.interests, Some(snapshot)).await;",
+             "let snapshot = self.opened.monotonic.now();\n"
+             "        let lapsed = interests_lapsed(request.interests, Some(snapshot)).await;\n"
+             "        let page = self.opened.poll_changes(request).await;"),
             ("suspension", "writer scope is checked against the held admission and the live writer seat",
              "let admission = self.seat.admission.suspension;",
              "let admission = WriterAdmission::Serving { retired_through: 0 };"),

@@ -42,7 +42,7 @@ pub fn read_seal_kind(request: &proto::ReadRequest) -> Option<proto::SealKind> {
 
 pub use anomaly::anomaly_refusal;
 pub use database::{DatabaseId, gone};
-pub use verbs::{ChangeFeedPort, FeedRead, WatchRequest, WatchSubscription, watch_bytes_refusal, watch_memory, watch_subscription_refusal};
+pub use verbs::{ChangeFeedPort, FeedPage, FeedRead, WatchRequest, WatchSubscription, watch_bytes_refusal, watch_memory, watch_subscription_refusal};
 pub use ports::{
     EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse,
     SubmitResult, Subscription, SuspensionRead, WriterBinding,

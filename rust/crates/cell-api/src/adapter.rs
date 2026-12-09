@@ -2,9 +2,10 @@
 //! read's page, shared by the live read and the sealed read; and the refusals and seals the adapter routes share.
 //!
 //! A page reads the touches after the cursor of each table an interest reads, under the table's definition: only the
-//! key ranges of the interests' places, unless an interest on the table follows every place or a place family. It finds
-//! the interests that read each touched row through the feed's interest index, matches their filters, and pages the
-//! events by batch, or returns the marker of the restore the cursor sits in.
+//! key ranges of the interests' places, unless an interest on the table follows every place or a place family, once for
+//! each label scope its interests read under. It finds the interests that read each touched row through the feed's
+//! interest index, keeps those whose own scope the touch was read under, matches their filters, and pages the events by
+//! batch, or returns the marker of the restore the cursor sits in.
 
 use std::collections::BTreeMap;
 
@@ -12,7 +13,6 @@ use rtdb_session::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, 
 use rtdb_value::id::TableRef;
 use tonic::Status;
 use rtdb_tx::typed::model::{Defined, Row, TableName};
-use rtdb_value::labels::LabelScope;
 
 use crate::protocol::{
     DatabaseId, Outcome, RowChangeResponse, interests::{InterestId, InterestIndex, TableRead}, proto::{self, refusal::Reason},
@@ -32,10 +32,10 @@ pub trait TypedChangeSource: Send + Sync {
     async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges>;
 }
 
-/// One typed change page's selection: the feed's interests, the exclusive cursor, the optional inclusive upper cut and
-/// the group limit (zero selects the server default).
-pub struct TypedChangesRead<'a> {
-    pub interests: &'a InterestIndex,
+/// One typed change page's selection: the feed's interests, each under its own admission, the exclusive cursor, the
+/// optional inclusive upper cut and the group limit (zero selects the server default).
+pub struct TypedChangesRead<'a, A> {
+    pub interests: &'a InterestIndex<A>,
     pub after: u64,
     pub through: Option<u64>,
     pub limit_groups: u32,
@@ -57,14 +57,13 @@ enum SelectedEvent {
     Erased,
 }
 
-/// The typed change page `read` selects from `source`, read as `scope` reads it, or as an unscoped principal does. A
-/// page reaching past the head is refused `Unindexed`; an index with no interest reads no table and is refused
-/// `InvalidRequest`.
-pub async fn project_typed_changes(
+/// The typed change page `read` selects from `source`, each interest's events read as its own label scope reads them,
+/// or as an unscoped principal does. A page reaching past the head is refused `Unindexed`; an index with no interest
+/// reads no table and is refused `InvalidRequest`.
+pub async fn project_typed_changes<A>(
     source: &dyn TypedChangeSource,
     database: DatabaseId,
-    scope: Option<LabelScope>,
-    read: TypedChangesRead<'_>,
+    read: TypedChangesRead<'_, A>,
 ) -> Outcome<RowChangeResponse> {
     if read.interests.is_empty() {
         return Err(Reason::InvalidRequest(proto::Empty {}));
@@ -83,22 +82,25 @@ pub async fn project_typed_changes(
             TableRead::Whole => Vec::new(),
             TableRead::Places(ranges) => ranges,
         };
-        let changes = source.touches(AdapterChangesRequest {
-            table: name.table_ref(), ranges, after: read.after, through: read.through, scope: scope.clone(),
-        }).await?;
-        match changes {
-            AdapterChanges::Restored { cap, at, cap_time } => {
-                return Ok(RowChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) });
-            }
-            AdapterChanges::Expired { floor, floor_time, last_restore } => {
-                let floor = proto::Cut { database_id: database.to_wire(), position: floor, time_micros: floor_time.map(|time| time.0) };
-                return Err(cursor_expired(floor, last_restore));
-            }
-            AdapterChanges::Touches { seen: table_seen, through: table_through, touches, times: table_times } => {
-                seen = seen.min(table_seen);
-                through = through.min(table_through);
-                times.extend(table_times);
-                touched.push((name, touches));
+        // Each scope reads the table once: a touch it withholds or hides reaches none of that scope's interests.
+        for scope in read.interests.scopes(name) {
+            let changes = source.touches(AdapterChangesRequest {
+                table: name.table_ref(), ranges: ranges.clone(), after: read.after, through: read.through, scope: scope.cloned(),
+            }).await?;
+            match changes {
+                AdapterChanges::Restored { cap, at, cap_time } => {
+                    return Ok(RowChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) });
+                }
+                AdapterChanges::Expired { floor, floor_time, last_restore } => {
+                    let floor = proto::Cut { database_id: database.to_wire(), position: floor, time_micros: floor_time.map(|time| time.0) };
+                    return Err(cursor_expired(floor, last_restore));
+                }
+                AdapterChanges::Touches { seen: table_seen, through: table_through, touches, times: table_times } => {
+                    seen = seen.min(table_seen);
+                    through = through.min(table_through);
+                    times.extend(table_times);
+                    touched.push((name, scope, touches));
+                }
             }
         }
     }
@@ -107,7 +109,7 @@ pub async fn project_typed_changes(
     }
     let incomplete = || Reason::IncompleteHistory(proto::Empty {});
     let mut groups = BTreeMap::<u64, Vec<Selected>>::new();
-    for (name, touches) in touched {
+    for (name, scope, touches) in touched {
         let def = &tables[name];
         for touch in touches {
             if touch.at <= read.after || touch.at > through || !touch.visible || touch.withheld { continue; }
@@ -122,7 +124,8 @@ pub async fn project_typed_changes(
                 }
                 AdapterChange::Delete | AdapterChange::Erase { .. } => None,
             };
-            for (interest, selection) in read.interests.reading(name, place) {
+            for (interest, selection, read_as) in read.interests.reading(name, place) {
+                if read_as != scope { continue; }
                 let event = match (&touch.change, &row) {
                     (AdapterChange::Put { .. }, Some(row)) => {
                         if selection.filter.as_ref().is_some_and(|filter| !filter.matches(row)) { continue; }
@@ -333,6 +336,8 @@ mod tests {
     use rtdb_value::timestamp::Timestamp;
 
     use super::*;
+    use crate::protocol::interests::Admission;
+    use rtdb_value::labels::LabelScope;
 
     /// A source with no touches that records the key ranges each table's read asks for.
     #[derive(Default)]
@@ -370,27 +375,68 @@ mod tests {
     async fn read(interests: &InterestIndex) -> Vec<(String, Vec<(Vec<u8>, Option<Vec<u8>>)>)> {
         let source = Recording::default();
         let read = TypedChangesRead { interests, after: 0, through: None, limit_groups: 0 };
-        project_typed_changes(&source, DatabaseId([1; 16]), None, read).await.unwrap();
+        project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap();
         source.0.into_inner().unwrap()
     }
 
     #[tokio::test]
     async fn a_feed_whose_interests_name_two_places_reads_only_their_keys() {
         let mut interests = InterestIndex::default();
-        interests.register(1, selection("items", &[b"home"]), None).unwrap();
-        interests.register(2, selection("items", &[b"away"]), None).unwrap();
+        interests.register(1, selection("items", &[b"home"]), Admission::request(None), None).unwrap();
+        interests.register(2, selection("items", &[b"away"]), Admission::request(None), None).unwrap();
         assert_eq!(read(&interests).await, vec![("items".to_owned(), vec![place_range(b"away"), place_range(b"home")])]);
     }
 
     #[tokio::test]
     async fn an_every_place_interest_widens_its_table_to_every_key() {
         let mut interests = InterestIndex::default();
-        interests.register(1, selection("items", &[b"home"]), None).unwrap();
-        interests.register(2, selection("items", &[]), None).unwrap();
-        interests.register(3, selection("other", &[b"home"]), None).unwrap();
+        interests.register(1, selection("items", &[b"home"]), Admission::request(None), None).unwrap();
+        interests.register(2, selection("items", &[]), Admission::request(None), None).unwrap();
+        interests.register(3, selection("other", &[b"home"]), Admission::request(None), None).unwrap();
         assert_eq!(read(&interests).await, vec![
             ("items".to_owned(), Vec::new()),
             ("other".to_owned(), vec![place_range(b"home")]),
         ]);
+    }
+
+    /// A source whose one table holds one delete at `home` in batch 1, which a scope reading the label `red` is denied.
+    #[derive(Default)]
+    struct Labelled(Mutex<Vec<Option<LabelScope>>>);
+
+    #[async_trait::async_trait]
+    impl TypedChangeSource for Labelled {
+        async fn definition(&self, table: &TableName) -> Outcome<Defined> {
+            Ok(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false }))
+        }
+
+        async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
+            let denied = request.scope.as_ref().is_some_and(|scope| scope.read.contains(b"red".as_slice()));
+            self.0.lock().unwrap().push(request.scope);
+            let touch = rtdb_session::feeds::AdapterTouch {
+                at: 1,
+                key: rtdb_format::place::row_key(b"home", b"a"),
+                change: AdapterChange::Delete,
+                visible: !denied,
+                withheld: false,
+                latest_erasure: None,
+            };
+            Ok(AdapterChanges::Touches { seen: 1, through: 1, touches: vec![touch], times: BTreeMap::from([(1, Timestamp(7))]) })
+        }
+    }
+
+    #[tokio::test]
+    async fn each_interest_reads_a_touch_only_as_its_own_scope_reads_it() {
+        let red = LabelScope { read: [b"red".to_vec()].into(), write: Default::default() };
+        let mut interests = InterestIndex::default();
+        interests.register(1, selection("items", &[b"home"]), Admission::request(None), None).unwrap();
+        interests.register(2, selection("items", &[b"home"]), Admission::request(Some(red.clone())), None).unwrap();
+        let source = Labelled::default();
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0 };
+        let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap() else {
+            panic!("expected a page")
+        };
+        assert_eq!(source.0.into_inner().unwrap(), [None, Some(red)], "the table is read once per scope");
+        assert_eq!(page.groups.len(), 1);
+        assert_eq!(page.groups[0].events.iter().map(|event| event.interest).collect::<Vec<_>>(), [1], "the denied scope's interest has no event");
     }
 }

@@ -57,8 +57,8 @@ package rtdb.data.v1;
 // database id. A request reaching a rebound name is refused Gone, with its
 // rescope.
 //
-// Managed Read, Changes (in its open), Submit, EraseStatus and the directory reads carry the
-// writer_epoch field. The named epoch must match the current writer epoch. A
+// Managed Read, Changes (in each interest's InterestAuthority), Submit, EraseStatus and the
+// directory reads carry the writer_epoch field. The named epoch must match the current writer epoch. A
 // retired epoch is refused Gone. Any other mismatch is refused
 // WriterEpochStale. An otherwise matching writer-scoped request while suspended
 // is refused Suspended. Handoff and seal orders are refused Suspended.
@@ -1031,9 +1031,9 @@ message ReadReply {
 message Selection {
   Table table = 1;
   // Empty places and families select every place, admitted only to a request
-  // bound to the database's current writer epoch under the writer's own
-  // authority; any other request, a SealedChanges read included, is refused
-  // Unauthorized.
+  // (for a Changes interest, to an InterestAuthority) bound to the database's
+  // current writer epoch under the writer's own authority; any other request,
+  // a SealedChanges read included, is refused Unauthorized.
   repeated bytes places = 2;
   repeated bytes families = 5;
   Filter filter = 3;
@@ -1050,13 +1050,37 @@ message Interest {
 
 // Changes. Bidi, one stream per client process and database: the typed change
 // feed over a persistent, server-side interest index. The first command opens
-// the feed at an exclusive cursor; every later command registers or
+// the feed at an exclusive cursor; every later command registers, renews or
 // unregisters one interest, so a client keeps one registration per live query
 // and never resends the set. The server matches each batch after the feed's
 // position against the index by table and place, and pushes one page per
 // advance of the position, covering (after, through] with the events of every
 // interest registered when the page was read. A feed with no interest reads
 // nothing and waits for a registration.
+//
+// Authority is per interest. The stream's own credentials (its
+// x-rtdb-capability-chain) authorise only opening the feed on the database:
+// Read on it, checked once at the open. Each interest is admitted, read and
+// delivered under its own InterestAuthority alone, whatever the opener's or
+// any other interest's authority: its chain must grant Read on the database,
+// its writer epoch (when it names one) must be current, and a selection of
+// every place is admitted only under a writer epoch. Its events are read as
+// its own label scope reads them. Before each page is read, and again after
+// the snapshot it answers from, every live interest's authority is checked;
+// an interest whose authority no longer holds is ended alone (InterestEnded,
+// with the refusal) and the page is read again without it, so no event is
+// delivered under authority that lapsed before its page was delivered.
+//
+// A leaf lives at most five minutes while a feed lives long, so an interest
+// is renewed in place: RenewInterest presents a fresh InterestAuthority for a
+// live id, admitted as a registration of the interest's selection would be.
+// A renewed interest keeps its id, its selection and the feed's position: no
+// batch is skipped or read twice for it, and its events after the renewal
+// are read under the new authority. A refused renewal is answered
+// InterestRefused and leaves the interest live under its current authority.
+// An interest whose authority lapses (its leaf's expiry) without a renewal is
+// ended InterestEnded{Unauthorized} at that time; the feed and its other
+// interests go on.
 //
 // The feed is served where the database's writer applies, on this node or
 // relayed to the writer's node, and holds the database awake while it is open.
@@ -1079,19 +1103,56 @@ message ChangesOpen {
   SealKind seal_evidence = 5;
   // The database's current name, which routes the call; the id in the body must be its id.
   string database = 6;
-  // The writer epoch the feed is bound to; absent for a feed under the database's own authority. It must match the
-  // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
-  optional uint64 writer_epoch = 7;
+  // A feed binds no writer epoch; each interest's InterestAuthority names its own.
+  reserved 7;
+  reserved "writer_epoch";
+}
+
+// The authority one interest is admitted, read and delivered under, apart
+// from the stream's opener and from the feed's other interests.
+message InterestAuthority {
+  // The interest's own capability chain, encoded as x-rtdb-capability-chain
+  // is, admitted against the key the stream's TLS client proved (the SHA-256
+  // of its DER SubjectPublicKeyInfo) under the cell's grant roots, with the
+  // stream's account, if any, as its bearer. At most 7168 bytes, else
+  // LimitExceeded{CAPABILITY_CHAIN_BYTES}. Empty only on a stream whose own
+  // credentials are not a capability chain, where the interest reads under
+  // those credentials; on a stream opened under a chain, an empty chain is
+  // refused Unauthorized.
+  bytes capability_chain = 1;
+  // The writer epoch the interest is bound to; absent for an interest under
+  // the database's own authority. It must match the current writer epoch: a
+  // retired epoch is refused Gone and any other mismatch WriterEpochStale.
+  optional uint64 writer_epoch = 2;
+}
+
+// Registers an interest under its own authority.
+message RegisterInterest {
+  Interest interest = 1;
+  InterestAuthority authority = 2;
+}
+
+// Renews the live interest `id` under a fresh authority, keeping its
+// selection and the feed's position.
+message RenewInterest {
+  uint64 id = 1;
+  InterestAuthority authority = 2;
 }
 
 message ChangesCommand {
+  reserved 2;
+  reserved "register";
   oneof command {
     // The first command, and only the first.
     ChangesOpen open = 1;
-    // Adds an interest, matched against every batch after the position its
-    // InterestRegistered names. An id already live is refused InvalidRequest
-    // in InterestRefused.
-    Interest register = 2;
+    // Adds an interest under its own authority, matched against every batch
+    // after the position its InterestRegistered names. An id already live is
+    // refused InvalidRequest in InterestRefused.
+    RegisterInterest register_interest = 4;
+    // Puts a live interest under a fresh authority: answered InterestRenewed,
+    // or InterestRefused leaving it under its current authority. An id not
+    // live is refused InvalidRequest.
+    RenewInterest renew_interest = 5;
     // Drops the live interest with this id; an id not live is acknowledged
     // alike.
     uint64 unregister = 3;
@@ -1104,10 +1165,30 @@ message ChangesCommand {
 message InterestRegistered {
   uint64 id = 1;
   uint64 after = 2;
+  // When the interest's authority lapses unless renewed: its leaf's expiry,
+  // in microseconds since the Unix epoch. Absent, it does not lapse.
+  optional sint64 lapses_at_micros = 3;
 }
 
-// A registration was refused; the feed and its other interests go on.
+// A live interest was renewed: its events after this reply are read under the
+// new authority, which lapses at lapses_at_micros (absent, never).
+message InterestRenewed {
+  uint64 id = 1;
+  optional sint64 lapses_at_micros = 2;
+}
+
+// A registration or renewal was refused; the feed and its other interests go
+// on, and an interest whose renewal was refused stays live under its current
+// authority.
 message InterestRefused {
+  uint64 id = 1;
+  Refusal refusal = 2;
+}
+
+// A live interest ended because its own authority no longer holds:
+// Unauthorized when it lapsed without a renewal, otherwise the refusal its
+// check met. Only this interest ends; the feed and its other interests go on.
+message InterestEnded {
   uint64 id = 1;
   Refusal refusal = 2;
 }
@@ -1163,6 +1244,8 @@ message ChangesReply {
     InterestRefused interest_refused = 5;
     // The interest with this id is no longer live.
     uint64 unregistered = 6;
+    InterestRenewed renewed = 7;
+    InterestEnded ended = 8;
   }
 }
 

@@ -851,15 +851,18 @@ mod writer_scope {
         client.read_outcome(proto::ReadRequest { database: database.into(), writer_epoch: Some(epoch), ..request }).await
     }
 
-    /// The first answer past its registrations of a typed change feed of `tenant` bound to the writer epoch `epoch`,
-    /// opened by `open` with one interest in every place of `public.rows`.
+    /// The first answer past its registrations of a typed change feed of `tenant`, opened by `open` under no writer
+    /// epoch, with one interest in every place of `public.rows` under the stream's own (configured) credentials and
+    /// its own writer epoch `epoch`.
     async fn scoped_changes(client: &mut Data, epoch: u64, open: proto::ChangesOpen) -> changes_reply::Outcome {
         use proto::changes_command::Command;
-        let open = proto::ChangesOpen { database: "tenant".into(), writer_epoch: Some(epoch), ..open };
+        let open = proto::ChangesOpen { database: "tenant".into(), ..open };
         let interest = proto::Interest { id: 1, selection: Some(proto::Selection { table: Some(table()), ..Default::default() }) };
+        let authority = proto::InterestAuthority { writer_epoch: Some(epoch), ..Default::default() };
+        let registration = proto::RegisterInterest { interest: Some(interest), authority: Some(authority) };
         let (commands, received) = futures::channel::mpsc::unbounded();
         commands.unbounded_send(proto::ChangesCommand { command: Some(Command::Open(open)) }).unwrap();
-        commands.unbounded_send(proto::ChangesCommand { command: Some(Command::Register(interest)) }).unwrap();
+        commands.unbounded_send(proto::ChangesCommand { command: Some(Command::RegisterInterest(registration)) }).unwrap();
         let request = client.request(received);
         let mut replies = client.client.changes(request).await.unwrap().into_inner();
         loop {
@@ -906,7 +909,8 @@ mod writer_scope {
         }
 
         let reply = scoped_changes(&mut client, epoch + 1, typed_changes()).await;
-        assert!(matches!(reply, changes_reply::Outcome::Refusal(refused) if refused.reason == Some(stale)));
+        assert!(matches!(reply, changes_reply::Outcome::InterestRefused(proto::InterestRefused { id: 1, refusal: Some(refused) })
+            if refused.reason == Some(stale)), "the stale epoch refuses the interest, not the feed");
         let matching = scoped_read(&mut client, "tenant", epoch, typed_read()).await;
         assert!(matches!(matching, read_reply::Outcome::Page(page) if page.answers.len() == 1));
         running.stop().await;
@@ -953,7 +957,8 @@ mod writer_scope {
         let reply = scoped_read(&mut client, "tenant", epoch, typed_read()).await;
         assert!(matches!(reply, read_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::Suspended(_)))));
         let reply = scoped_changes(&mut client, epoch, typed_changes()).await;
-        assert!(matches!(reply, changes_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::Suspended(_)))));
+        assert!(matches!(reply, changes_reply::Outcome::InterestRefused(proto::InterestRefused { id: 1, refusal: Some(refused) })
+            if matches!(refused.reason, Some(Reason::Suspended(_)))));
         running.stop().await;
     }
 

@@ -276,7 +276,7 @@ impl ServerDriver {
                 let data = rtdb_data_api::DataService::new(node.clone(), match pool_data {
                     Some(pool) => rtdb_data_api::DataRoutes::Pool(pool),
                     None => rtdb_data_api::DataRoutes::Catalog,
-                });
+                }, admission.chains().cloned());
                 let cell = rtdb_cell_api::CellService::new(
                     rtdb_cell_api::CellRoutes { lifecycle: config.adapter_lifecycle.clone(), heads: config.adapter_heads.clone() },
                     admission.chains().cloned(),

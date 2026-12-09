@@ -35,7 +35,8 @@ impl BoundHeads {
     pub(super) async fn sealed_changes_read(&self, request: proto::SealedChangesRequest) -> Reply<RowChangeResponse> {
         let id = uuid::Uuid::from_slice(&request.database_id)
             .map_err(|_| Reason::InvalidRequest(Empty {}))?;
-        let interests = &InterestIndex::of(&request.interests).map_err(|_| Reason::InvalidRequest(Empty {}))?;
+        let scope = self.principal.labels_on("").scope().cloned();
+        let interests = &InterestIndex::of(&request.interests, scope).map_err(|_| Reason::InvalidRequest(Empty {}))?;
         let database = DatabaseId(*id.as_bytes());
         let pool = self.sealed_changes_pool(id).await?;
         // A selection of every place is granted only to the database's writer epoch, which a sealed read never binds.
@@ -56,10 +57,9 @@ impl BoundHeads {
             sealed.head().check_not_undone(requested).map_err(|error| refusal(&error))?;
         }
         let target = request.through.unwrap_or(terminal);
-        let scope = self.principal.labels_on("").scope().cloned();
         let read = TypedChangesRead { interests, after: request.after, through: Some(target), limit_groups: request.limit_groups };
         let source = SealedChanges { sealed: &sealed };
-        let response = match project_typed_changes(&source, database, scope, read).await? {
+        let response = match project_typed_changes(&source, database, read).await? {
             RowChangeResponse::Page(mut page) => {
                 let cut = page.through.clone().ok_or(Reason::IncompleteHistory(Empty {}))?;
                 if cut.position > 0 {

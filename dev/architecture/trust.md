@@ -60,3 +60,5 @@ A pool's own signer enters its register only through `rtdb due-signing-key`, whi
 ## Chain admission
 
 pgwire and Flight SQL admit a chain under the node's trust roots whether or not `authn` has a rule for the connection, so a node whose `authn` names no account admits exactly the chains of its cell's registered roots and its own pool's signer.
+A long-lived stream carries further chains inside the call, each admitted by `ChainAdmission::subscription` against the key the stream's connection proved, with the stream's account as bearer: a watch-session subscription's, and each `rtdb.data.v1.Changes` interest's `InterestAuthority`, which alone authorises that interest while the stream's own chain authorises only its open.
+An in-call chain lapses at its leaf's expiry; a change-feed interest is renewed in place by `RenewInterest` with a fresh chain, and ends alone when its chain lapses unrenewed.

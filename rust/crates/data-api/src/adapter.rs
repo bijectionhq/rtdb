@@ -15,17 +15,18 @@ use rtdb_cell_api::adapter::{
     typed_read_page,
 };
 use rtdb_cell_api::protocol::{
-    ChangeFeedPort, DataSubmitError, verbs, DatabaseId, EraseStatus, FeedHoldRequest, FeedRead, Outcome, ReadStream,
+    ChangeFeedPort, DataSubmitError, verbs, DatabaseId, EraseStatus, FeedHoldRequest, FeedPage, FeedRead, Outcome, ReadStream,
     RowChangeResponse, SubmitResult, WriterBinding, anomaly_refusal, lower_data_submit,
     proto::{self, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
     receipt_submit, typed_wire,
+    interests::{Admission, InterestId, InterestIndex},
 };
 use rtdb_cell::database_handle::MinCut;
 use rtdb_value::coord::WriterEpoch;
 use sha2::{Digest, Sha256};
 use rtdb_auth::{Coverage, Principal, Right};
 use rtdb_cell::handoff::HandToSuccessor;
-use rtdb_effects::WallClock;
+use rtdb_effects::{WallClock, WallTime};
 use rtdb_session::feeds::AdapterReadDelivery;
 use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::{AdapterLifecyclePort, Attachment};
@@ -33,7 +34,7 @@ use rtdb_value::error::{Anomaly, Kind, NotFoundKind};
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
 
-use rtdb_session::admission::origin::RequestOrigin;
+use rtdb_session::admission::{chain::ChainAdmission, origin::RequestOrigin};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WriterPurpose {
@@ -311,18 +312,15 @@ impl ReadCall {
     }
 
     /// The row changes after the feed's position of each table its interests read, read at the head under the
-    /// table's definition there, matched through the feed's interest index and paged by batch, or the marker of the
-    /// restore the position sits in.
-    async fn poll_changes(&self, request: FeedRead<'_>) -> Outcome<RowChangeResponse> {
+    /// table's definition there, each interest's as its own scope reads them, matched through the feed's interest
+    /// index and paged by batch, or the marker of the restore the position sits in.
+    async fn poll_changes(&self, request: FeedRead<'_, ReadCall>) -> Outcome<RowChangeResponse> {
         let database = self.database_id();
-        self.admit_every_place(request.interests.any_every_place())?;
-        // The service admits no label-scoped principal to the adapter today; its scope filters the feed should it be.
-        let scope = self.principal.labels_on("").scope().cloned();
         let read = TypedChangesRead {
             interests: request.interests, after: request.after, through: None, limit_groups: request.open.limit_groups,
         };
         let source = AttachedChanges { attachment: self.attachment(), database, cancellation: &self.cancellation };
-        let polled = project_typed_changes(&source, database, scope, read).await?;
+        let polled = project_typed_changes(&source, database, read).await?;
         #[cfg(test)]
         if let Some(pause) = &self.captured {
             pause.hold().await;
@@ -348,40 +346,126 @@ impl ReadCall {
     }
 }
 
-/// The typed change feed of the database a read call is bound to: the ports of `verbs::change_feed`. The service binds
-/// a feed only to the catalog attachment where the database's writer applies, so its head advances with each commit.
-impl ReadCall {
-    /// One authorized snapshot of the feed, checking the call's scope before the read and again after the snapshot it
-    /// answers from.
-    pub(crate) async fn change_page(&self, request: FeedRead<'_>) -> Outcome<RowChangeResponse> {
-        self.bound_scope().await?;
-        let page = self.poll_changes(request).await;
-        let snapshot = self.monotonic.now();
-        self.bound_scope_after_snapshot(snapshot).await?;
-        page
+/// The typed change feed of the database the call that opened it is bound to: the ports of `verbs::change_feed`. The
+/// service binds a feed only to the catalog attachment where the database's writer applies, so its head advances with
+/// each commit. The opener's own credentials opened the feed and authorise nothing after: each interest reads under its
+/// own call ([`FeedPort::admit`]), bound to the same database under the principal its own chain admits, against the
+/// stream's client key, and its own writer epoch.
+pub(crate) struct FeedPort {
+    opened: ReadCall,
+    /// The listener's chain admission; absent, it admits no capability chain.
+    chains: Option<ChainAdmission>,
+    /// The stream's origin, whose proved client key each interest's chain is admitted against.
+    origin: RequestOrigin,
+    /// Through pool ingress, the pool an interest's capability must name.
+    pool: Option<String>,
+}
+
+impl FeedPort {
+    pub(crate) fn new(opened: ReadCall, chains: Option<ChainAdmission>, origin: RequestOrigin, pool: Option<String>) -> Self {
+        Self { opened, chains, origin, pool }
     }
 
-    /// Observes an applied position strictly above `observed`, including one reached before this call.
+    /// The database the feed is bound to.
+    pub(crate) fn database(&self) -> &Reading { self.opened.database() }
+
+    pub(crate) fn database_id(&self) -> DatabaseId { self.opened.database_id() }
+
+    /// The principal an interest's `chain` admits against the stream's client key, with the stream's account as its
+    /// bearer. An empty chain reads under the stream's own credentials only when those are not a chain: a stream opened
+    /// under a chain authorises only its open, so its interest without a chain of its own is refused `Unauthorized`.
+    async fn interest_principal(&self, chain: &[u8]) -> Outcome<Arc<Principal>> {
+        let opener = &self.opened.principal;
+        if chain.is_empty() {
+            return if opener.is_capability() { Err(Reason::Unauthorized(proto::Empty {})) } else { Ok(Arc::clone(opener)) };
+        }
+        let chains = self.chains.as_ref().ok_or(Reason::Unauthorized(proto::Empty {}))?;
+        let principal = chains.subscription(chain, self.origin.proof, opener, self.opened.wall.now()).await
+            .map_err(|error| refusal_of(&error))?;
+        let capability = principal.capability().ok_or(Reason::Unauthorized(proto::Empty {}))?;
+        if self.pool.as_deref().is_some_and(|pool| capability.pool().as_str() != pool) {
+            return Err(Reason::Forbidden(proto::Empty {}));
+        }
+        Ok(principal)
+    }
+
+    /// One authorized snapshot of the feed: every interest's own scope is checked before the read and again after the
+    /// snapshot it answers from; the interests whose scope failed either check lapse in place of the page.
+    pub(crate) async fn change_page(&self, request: FeedRead<'_, ReadCall>) -> Outcome<FeedPage> {
+        let lapsed = interests_lapsed(request.interests, None).await;
+        if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }
+        let page = self.opened.poll_changes(request).await;
+        let snapshot = self.opened.monotonic.now();
+        let lapsed = interests_lapsed(request.interests, Some(snapshot)).await;
+        if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }
+        page.map(FeedPage::Read)
+    }
+}
+
+/// The live interests whose own call's scope no longer holds, each with its refusal: checked after `snapshot` when it
+/// is named.
+async fn interests_lapsed(interests: &InterestIndex<ReadCall>, snapshot: Option<rtdb_effects::Tick>) -> Vec<(InterestId, Reason)> {
+    let mut lapsed = Vec::new();
+    for (id, call) in interests.authorities() {
+        let held = match snapshot {
+            Some(snapshot) => call.interest_scope_after_snapshot(snapshot).await,
+            None => call.interest_scope().await,
+        };
+        if let Err(reason) = held {
+            lapsed.push((id, reason));
+        }
+    }
+    lapsed
+}
+
+impl ReadCall {
+    /// An interest's own scope: its principal is still provisioned on the database, and its writer epoch lease and
+    /// capability or configured credentials still hold.
+    async fn interest_scope(&self) -> Outcome<()> {
+        self.attachment().authorize_provisioned(self.principal.user_id()).map_err(|error| refusal_of(&error))?;
+        self.bound_scope().await
+    }
+
+    async fn interest_scope_after_snapshot(&self, snapshot: rtdb_effects::Tick) -> Outcome<()> {
+        self.attachment().authorize_provisioned(self.principal.user_id()).map_err(|error| refusal_of(&error))?;
+        self.bound_scope_after_snapshot(snapshot).await
+    }
+
+    /// Observes an applied position strictly above `observed`, including one reached before this call. The feed's
+    /// opener authorises only its open, so an advance carries no authority check: every page is checked per interest.
     pub(crate) async fn wait_for_changes(&self, observed: u64) -> Outcome<()> {
-        let waited = self.attachment()
-            .adapter_wait_applied(observed, &self.cancellation).await.map_err(|error| refusal_of(&error));
-        self.bound_scope().await?;
-        waited
+        self.attachment()
+            .adapter_wait_applied(observed, &self.cancellation).await.map_err(|error| refusal_of(&error))
     }
 }
 
 #[async_trait::async_trait]
-impl ChangeFeedPort for ReadCall {
-    async fn admit(&self, selection: &typed_wire::Selection) -> Outcome<()> {
-        self.admit_every_place(selection.every_place())?;
-        self.attachment().adapter_definition(&selection.table, &self.cancellation).await
-            .map(|_| ())
-            .map_err(|error| read_cut_refusal(self.database_id(), None, &error))
+impl ChangeFeedPort for FeedPort {
+    type Authority = ReadCall;
+
+    async fn admit(&self, authority: &proto::InterestAuthority, selection: &typed_wire::Selection) -> Outcome<Admission<ReadCall>> {
+        let opened = &self.opened;
+        let principal = self.interest_principal(&authority.capability_chain).await?;
+        let call = Call::unbound(
+            Arc::clone(&opened.monotonic), Arc::clone(&opened.wall), principal, opened.cancellation.clone(), authority.writer_epoch,
+        ).bind(opened.database.clone(), Right::Read).map_err(|error| refusal_of(&error))?;
+        call.interest_scope().await?;
+        call.admit_every_place(selection.every_place())?;
+        opened.attachment().adapter_definition(&selection.table, &opened.cancellation).await
+            .map_err(|error| read_cut_refusal(opened.database_id(), None, &error))?;
+        let scope = call.principal.labels_on("").scope().cloned();
+        let lapses_at = call.principal.capability().map(|capability| capability.expires_at());
+        Ok(Admission { authority: call, scope, lapses_at })
     }
 
-    async fn page(&self, read: FeedRead<'_>) -> Outcome<RowChangeResponse> { self.change_page(read).await }
+    async fn page(&self, read: FeedRead<'_, ReadCall>) -> Outcome<FeedPage> { self.change_page(read).await }
 
-    async fn advanced(&self, observed: u64) -> Outcome<()> { self.wait_for_changes(observed).await }
+    async fn advanced(&self, observed: u64) -> Outcome<()> { self.opened.wait_for_changes(observed).await }
+
+    async fn lapse(&self, at: WallTime) {
+        let wait = at.as_micros().saturating_sub(self.opened.wall.now().as_micros());
+        self.opened.monotonic.sleep(Duration::from_micros(u64::try_from(wait).unwrap_or(0))).await;
+    }
 }
 
 /// The attached database's head, as the typed change projection reads it.
@@ -764,12 +848,24 @@ mod tests {
             proto::ChangesOpen { database_id: TENANT.to_wire(), ..Default::default() }
         }
 
-        /// One interest in every place of `public.rows`, which only a call bound to the writer epoch follows.
-        fn rows_interest() -> rtdb_cell_api::protocol::interests::InterestIndex {
-            rtdb_cell_api::protocol::interests::InterestIndex::of(&[proto::Interest {
-                id: 1,
-                selection: Some(proto::Selection { table: Some(table()), ..Default::default() }),
-            }]).unwrap()
+        /// A selection of every place of `public.rows`, which only an interest bound to the writer epoch follows.
+        fn every_row() -> typed_wire::Selection {
+            typed_wire::selection(&proto::Selection { table: Some(table()), ..Default::default() }).unwrap()
+        }
+
+        /// A feed of `writer`'s database opened by a call bound to no writer epoch, under configured credentials.
+        async fn feed(writer: &Arc<Attachment>) -> FeedPort {
+            let opened = call(None).await.bind(Reading::Reader(Arc::clone(writer)), Right::Read).unwrap();
+            FeedPort::new(opened, None, RequestOrigin::default(), None)
+        }
+
+        /// The one interest a lapsed page names, and the refusal it met.
+        fn lapsed(polled: Outcome<FeedPage>) -> (InterestId, Reason) {
+            match polled {
+                Ok(FeedPage::Lapsed(mut lapsed)) if lapsed.len() == 1 => lapsed.remove(0),
+                Ok(_) => panic!("expected one lapsed interest"),
+                Err(reason) => panic!("expected one lapsed interest, the feed was refused {reason:?}"),
+            }
         }
 
         /// Whether `reason` refuses as stale against the successor's writer epoch `successor_epoch`.
@@ -862,15 +958,49 @@ mod tests {
             assert!(matches!(delivered, Err(Reason::Suspended(_))), "{:?}", delivered.err());
         }
 
-        /// A typed change page read of `writer`'s database at the writer epoch `epoch`, held at `pause` once its page
-        /// is captured.
-        async fn paused_poll(writer: &Arc<Attachment>, epoch: u64, pause: &Arc<Pause>) -> tokio::task::JoinHandle<Outcome<RowChangeResponse>> {
-            let call = call(Some(epoch)).await.paused_after_capture(Arc::clone(pause));
-            let call = call.bind(Reading::Reader(Arc::clone(writer)), Right::Read).unwrap();
+        /// A typed change page read of `writer`'s database by a feed opened under no writer epoch, whose one interest
+        /// (id 1) follows every place of `public.rows` under its own call bound to the writer epoch `epoch`, held at
+        /// `pause` once its page is captured.
+        async fn paused_poll(writer: &Arc<Attachment>, epoch: u64, pause: &Arc<Pause>) -> tokio::task::JoinHandle<Outcome<FeedPage>> {
+            let opened = call(None).await.paused_after_capture(Arc::clone(pause));
+            let opened = opened.bind(Reading::Reader(Arc::clone(writer)), Right::Read).unwrap();
+            let interest = call(Some(epoch)).await.bind(Reading::Reader(Arc::clone(writer)), Right::Read).unwrap();
+            let port = FeedPort::new(opened, None, RequestOrigin::default(), None);
             tokio::spawn(async move {
-                let (interests, open) = (rows_interest(), typed_changes());
-                call.change_page(FeedRead { interests: &interests, after: 0, open: &open }).await
+                let mut interests = InterestIndex::default();
+                interests.register(1, every_row(), Admission { authority: interest, scope: None, lapses_at: None }, None).unwrap();
+                let open = typed_changes();
+                port.change_page(FeedRead { interests: &interests, after: 0, open: &open }).await
             })
+        }
+
+        #[tokio::test]
+        async fn an_every_place_interest_is_admitted_under_its_own_writer_epoch_on_a_feed_opened_without_one() {
+            let registers = Registers::in_memory();
+            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, epoch) = writer(&cell, &registers).await;
+            define(&writer).await;
+            let port = feed(&writer).await;
+            let unbound = proto::InterestAuthority::default();
+            let refused = port.admit(&unbound, &every_row()).await.err();
+            assert!(matches!(refused, Some(Reason::Unauthorized(_))), "every place needs the interest's own writer epoch");
+            let bound = proto::InterestAuthority { writer_epoch: Some(epoch), ..Default::default() };
+            let admitted = port.admit(&bound, &every_row()).await.unwrap();
+            assert_eq!(admitted.authority.writer_epoch, Some(epoch));
+            assert_eq!(admitted.lapses_at, None, "configured credentials do not lapse");
+            let stale = proto::InterestAuthority { writer_epoch: Some(epoch + 1), ..Default::default() };
+            assert!(matches!(port.admit(&stale, &every_row()).await.err(), Some(Reason::WriterEpochStale(_))));
+        }
+
+        #[tokio::test]
+        async fn a_chain_an_interest_presents_on_a_listener_admitting_no_chain_is_unauthorized() {
+            let registers = Registers::in_memory();
+            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, _) = writer(&cell, &registers).await;
+            define(&writer).await;
+            let chained = proto::InterestAuthority { capability_chain: bytes::Bytes::from_static(b"chain"), writer_epoch: None };
+            let place = typed_wire::Selection { places: [b"home".to_vec()].into(), ..every_row() };
+            assert!(matches!(feed(&writer).await.admit(&chained, &place).await.err(), Some(Reason::Unauthorized(_))));
         }
 
         #[tokio::test]
@@ -885,8 +1015,9 @@ mod tests {
             writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
             suspension::suspend(&registers, writer.maintenance(), DATABASE, epoch).await;
             pause.release.notify_one();
-            let polled = pending.await.unwrap();
-            assert!(matches!(polled, Err(Reason::Suspended(_))), "{:?}", polled.err());
+            let (id, reason) = lapsed(pending.await.unwrap());
+            assert_eq!(id, 1);
+            assert!(matches!(reason, Reason::Suspended(_)), "{reason:?}");
         }
 
         #[test]
@@ -907,8 +1038,9 @@ mod tests {
                 let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
                 let successor_epoch = log.head().await.unwrap().version.0;
                 pause.release.notify_one();
-                let polled = pending.await.unwrap();
-                assert!(matches!(&polled, Err(reason) if fenced_by(reason, successor_epoch)), "{:?}", polled.err());
+                let (id, reason) = lapsed(pending.await.unwrap());
+                assert_eq!(id, 1);
+                assert!(fenced_by(&reason, successor_epoch), "{reason:?}");
                 drop(successor);
             });
         }
@@ -948,7 +1080,7 @@ mod tests {
             pause.ready.notified().await;
             pause.release.notify_one();
             let polled = pending.await.unwrap();
-            assert!(matches!(polled, Ok(RowChangeResponse::Page(_))), "{:?}", polled.err());
+            assert!(matches!(polled, Ok(FeedPage::Read(RowChangeResponse::Page(_)))), "{:?}", polled.err());
         }
     }
 

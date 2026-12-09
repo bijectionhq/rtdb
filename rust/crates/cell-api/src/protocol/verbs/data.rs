@@ -364,8 +364,8 @@ pub(crate) fn read_refusal(
 
 /// A live feed's page after `after`: it begins at the feed's position, ends at or above it, carries the seal the open
 /// asked for and no other, and its events name the interests live when it was read.
-pub(crate) fn change_page(
-    page: &proto::RowChangePage, open: &proto::ChangesOpen, after: u64, interests: &InterestIndex,
+pub(crate) fn change_page<A>(
+    page: &proto::RowChangePage, open: &proto::ChangesOpen, after: u64, interests: &InterestIndex<A>,
 ) -> Result<(), Status> {
     let invalid = || internal("invalid adapter changes page");
     let cut = page.through.as_ref().ok_or_else(invalid)?;

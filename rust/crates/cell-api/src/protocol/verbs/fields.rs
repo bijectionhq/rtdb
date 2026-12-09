@@ -160,7 +160,7 @@ pub(crate) fn valid_read_cut(cut: &proto::Cut) -> bool {
 }
 
 /// Each group lies in the page in order, is nonempty, and its events name live interests and their tables.
-pub(crate) fn change_groups(page: &proto::RowChangePage, interests: &InterestIndex, through: u64) -> Result<(), Status> {
+pub(crate) fn change_groups<A>(page: &proto::RowChangePage, interests: &InterestIndex<A>, through: u64) -> Result<(), Status> {
     use proto::row_event::Event;
 
     let invalid = || internal("invalid adapter changes page");

@@ -155,8 +155,9 @@ where
         self.inner.streaming(requests.into_streaming_request(), PathAndQuery::from_static(data_paths::SUBMIT), ProstCodec::default()).await
     }
 
-    /// One typed change feed: its first command opens it, each later one registers or unregisters one interest, and
-    /// the server pushes pages, registration answers and a final refusal or restore marker.
+    /// One typed change feed: its first command opens it, each later one registers, renews or unregisters one interest
+    /// under that interest's own authority, and the server pushes pages, registration, renewal and end answers per
+    /// interest, and a final refusal or restore marker.
     pub async fn changes(
         &mut self,
         commands: impl IntoStreamingRequest<Message = data::ChangesCommand>,

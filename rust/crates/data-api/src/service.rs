@@ -33,6 +33,7 @@ use rtdb_cell_api::protocol::{
     },
     verbs,
 };
+use rtdb_session::admission::chain::ChainAdmission;
 use rtdb_session::admission::grpc::{Admitted, AdmittedRoutes, Route};
 use rtdb_session::admission::origin::GATEWAY_ANSWER_DEADLINE_HEADER;
 use rtdb_session::feeds::{AdapterReadDelivery, AdapterReadGrant};
@@ -48,7 +49,7 @@ use tonic::{
 use tonic_prost::ProstCodec;
 use tower::Service;
 
-use crate::adapter::{AdapterIngress, Call, ReadCall, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget};
+use crate::adapter::{AdapterIngress, Call, FeedPort, ReadCall, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget};
 
 /// The largest request or reply message the service decodes or encodes.
 pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
@@ -82,6 +83,9 @@ pub struct PoolData {
 struct Inner {
     node: Node,
     routes: DataRoutes,
+    /// The listener admission's chain admission, which admits each change-feed interest's own chain; absent, the
+    /// listener admits no capability chain.
+    chains: Option<ChainAdmission>,
 }
 
 /// The passive tonic service of `rtdb.data.v1.Data`. The listener serves it only behind its admission
@@ -90,8 +94,9 @@ struct Inner {
 pub struct DataService(Arc<Inner>);
 
 impl DataService {
-    pub fn new(node: Node, routes: DataRoutes) -> Self {
-        Self(Arc::new(Inner { node, routes }))
+    /// `chains` is the listener admission's ([`rtdb_session::admission::grpc::AdmissionLayer::chains`]).
+    pub fn new(node: Node, routes: DataRoutes, chains: Option<ChainAdmission>) -> Self {
+        Self(Arc::new(Inner { node, routes, chains }))
     }
 }
 
@@ -414,8 +419,9 @@ impl DataService {
 
     /// Where a change feed runs: where the database's writer applies, so the feed's head advances with each commit.
     /// Through pool ingress that is the writer's node, this one (woken for serving) or relayed; otherwise this node's
-    /// catalog attachment. The feed is bound as a read under the open's writer epoch, and holds its database while open.
-    async fn feed(&self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>) -> Result<Placed<ReadCall>, Status> {
+    /// catalog attachment. The opener's credentials must grant Read on the database, which is all they authorise: the
+    /// feed is bound as a read under no writer epoch, and holds its database while open.
+    async fn feed(&self, admitted: &Admitted, name: &str) -> Result<Placed<ReadCall>, Status> {
         self.admit(admitted, name, Right::Read)?;
         let (database, held) = match self.ingress() {
             Some(ingress) => match ingress.writer(name, admitted.principal(), admitted.origin(), WriterPurpose::Serving).await.map_err(pre)? {
@@ -424,13 +430,28 @@ impl DataService {
             },
             None => self.attachment(admitted, name, None)?,
         };
-        let call = self.unbound(admitted, writer_epoch).bind(Reading::Catalog(database), Right::Read).map_err(pre)?;
+        let call = self.unbound(admitted, None).bind(Reading::Catalog(database), Right::Read).map_err(pre)?;
         Ok(Placed::Here(call, held))
     }
 
-    /// One typed change feed. Its first command opens it on its database; each later command registers or unregisters
-    /// one interest in the feed's persistent interest index, charged to the call's memory. Every reply is re-checked
-    /// against the call's attachment before it leaves.
+    /// The change feed's call is live and the catalog still attaches its database. The opener's own credentials are not
+    /// checked again: they authorise only the open, and each interest's page is checked under its own authority.
+    fn check_feed(&self, admitted: &Admitted, database: &Reading) -> Result<(), Status> {
+        if admitted.cancellation().is_cancelled() {
+            return Err(cancelled_status(RefusalEffect::NotApplied));
+        }
+        match database.catalog() {
+            Some(database) => self.0.node.catalog().with_current_attachment(database, || Ok(())).map_err(|_| unavailable_status(
+                "Database attachment changed during the request", RefusalEffect::NotApplied,
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// One typed change feed. Its first command, authorised by the stream's own credentials alone, opens it on its
+    /// database; each later command registers, renews or unregisters one interest in the feed's persistent interest
+    /// index, each under its own authority, charged to the call's memory. Every reply is re-checked against the feed's
+    /// attachment before it leaves.
     async fn changes(&self, request: Request<Streaming<proto::ChangesCommand>>) -> Result<Response<Replies<proto::ChangesReply>>, Status> {
         use proto::changes_command::Command;
         let admitted = Admitted::of(&request)?;
@@ -444,21 +465,23 @@ impl DataService {
             return Err(invalid_request_status("A change feed is opened by its first command"));
         };
         let _charged = charge(admitted.memory(), first.encoded_len(), 32)?;
-        let (call, held) = match self.feed(&admitted, &open.database, open.writer_epoch).await? {
+        let (call, held) = match self.feed(&admitted, &open.database).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => return self.relay_changes(admitted, peer, metadata, first, commands).await,
         };
-        let bound = call.database_id();
-        let reading = call.database().clone();
+        let pool = self.ingress().map(|ingress| ingress.pool().to_owned());
+        let port = FeedPort::new(call, self.0.chains.clone(), admitted.origin(), pool);
+        let bound = port.database_id();
+        let reading = port.database().clone();
         let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));
         let memory = verbs::change_feed_memory(admitted.memory());
-        let mut replies = verbs::change_feed(bound, open, Arc::new(call), commands, memory)?;
+        let mut replies = verbs::change_feed(bound, open, Arc::new(port), commands, memory)?;
         let service = self.clone();
         let replies: Replies<proto::ChangesReply> = Box::pin(async_stream::try_stream! {
             let _held = held;
             while let Some(reply) = next(&admitted, &mut replies, RefusalEffect::NotApplied).await? {
                 let _charged = charge(admitted.memory(), reply.encoded_len(), 1)?;
-                service.check_read(&admitted, &reading)?;
+                service.check_feed(&admitted, &reading)?;
                 yield reply;
             }
         });
