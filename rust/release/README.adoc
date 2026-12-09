@@ -82,6 +82,7 @@ The commit that lands or removes a capability edits `capabilities.json` in the s
 | `cell.pool-roots` | The cell deploys as one `aws/terraform/rtdb-cell` root and one `aws/terraform/rtdb-pool` root per pool, applied over the cell's `pool_contract`.
 | `cell.pool-agnostic-policy` | No cell-wide bucket policy, role policy or resource policy enumerates pools, so the cell's policies keep one size whatever the pool count.
 | `identity.cell-grant-roots` | Grant roots are the cell's: registered once at the control listener (`rtdb grant-root`, no pool), admitted by every pool, rotated in-band; a chain names no pool, and only a pool signer's chain is bound to its pool.
+| `identity.footprint-only-leaf` | An assigned leaf with `Coverage::Cell`, rights only `ReadFootprint` and access Read reads every database's retained footprint and logical census in every pool, and is refused every other verb.
 | `identity.spki-client` | A client's TLS certificate is a self-signed container for its in-memory key, bound by SHA-256 of its SubjectPublicKeyInfo; authority is only a capability chain whose leaf binds that digest and lives at most 5 minutes.
 | `ingress.store-client-security-group` | The cell's internal ingress admits the one `store_client` security group and no address range.
 | `route.moved` | A database addressed at a pool it left is refused `Moved{pool, route_generation}`.

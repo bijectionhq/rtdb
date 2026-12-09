@@ -212,6 +212,17 @@ rule AccessAdmitsItsVerbs {
         leaf.admitted = true
 }
 
+rule FootprintOnlyLeafReadsOnlyFootprints {
+    -- A footprint census client needs no stored key and no root of its own: an assigned leaf with coverage the cell, rights only read_footprint and access Read reads the retained footprint and logical census of every database in every pool of the cell.
+    -- Access Read keeps only the leaf's own rights, so such a leaf is refused row reads, writes, handoff, feeds and every lifecycle verb.
+    when: AssignedCallRequested(leaf, verb)
+    requires: leaf.coverage == "cell" and leaf.rights == {read_footprint} and leaf.access == {read}
+        and (verb == "retained_footprint" or verb == "logical_census")
+
+    ensures:
+        leaf.admitted = true
+}
+
 rule FeedKeyIntervalBindsItsDatabase {
     -- A capability whose coverage is feed-key intervals admits a database request only when the named database's immutable birth feed key lies inside one of the intervals.
     when: DatabaseCallRequested(capability, database)

@@ -517,6 +517,56 @@ mod tests {
     }
 
     #[test]
+    fn a_footprint_only_assigned_leaf_reads_every_databases_footprint_and_is_refused_every_other_verb() {
+        use crate::access::{ASSIGNMENT_ROOT, Access, AccessVerb};
+        use rtdb_crypto::signed::Signed;
+        use rtdb_value::key_range::KeyRange;
+        let det = DeterministicEffects::new(Seed(8), FaultPlan::empty()).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        let key = PoolSigner::new(1, &[9; 32]);
+        let assignment = RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap();
+        let set = RootSet::genesis()
+            .apply(RootTransition::Register {
+                id: assignment.clone(),
+                ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::DATABASE_ALL.with(Right::HandoffWriter) },
+                rule: RootRule::Single { key: key.slot().key().clone() },
+            })
+            .unwrap();
+        let now = WallTime::from_micros(1);
+        let leaf = Leaf {
+            cell: cell(),
+            root: RootRef::Operator(assignment),
+            root_version: 1,
+            parent_digest: [0; 32],
+            subject_key: [4; 32],
+            coverage: Coverage::Cell,
+            rights: RightSet::only(Right::ReadFootprint),
+            expires_at: Timestamp(300),
+            access: Some(Access::READ),
+        };
+        let chain = Chain::single_leaf(cell(), leaf.root.clone(), 1, Signed::sign(&leaf, &key).unwrap()).unwrap();
+        for pool in ["pool", "other"] {
+            let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+            roots.install(PoolRoots::new(PoolName::try_from(pool.to_owned()).unwrap(), set.clone(), None), monotonic.now());
+            let census = roots.admit(&chain, [4; 32], now).unwrap();
+
+            for (id, birth_key) in [([1; 16], vec![4]), ([9; 16], vec![0xff, 1])] {
+                let database = AccessTarget::Database { id, birth_key: &birth_key, labels: &LabelCoverage::All };
+                assert_eq!(census.rights_on(database, now).unwrap(), RightSet::only(Right::ReadFootprint));
+            }
+            let ranges = [KeyRange::bounded(vec![1], vec![5]).unwrap()];
+            assert!(census.rights_on(AccessTarget::Feed(&ranges), now).unwrap().is_empty());
+            assert!(census.rights_on(AccessTarget::FeedOf { id: [1; 16], birth_key: &[4] }, now).unwrap().is_empty());
+            for verb in [AccessVerb::Create, AccessVerb::Fork, AccessVerb::Restore, AccessVerb::Drop, AccessVerb::Split] {
+                assert!(!census.admits_lifecycle(verb, now).unwrap(), "{verb:?}");
+            }
+            for right in [Right::Read, Right::Write, Right::ReadProtected, Right::HandoffWriter] {
+                assert!(!census.rights().contains(right), "{right:?}");
+            }
+        }
+    }
+
+    #[test]
     fn a_provisioning_leaf_reads_and_writes_only_its_database_at_its_expiry() {
         use crate::access::{ASSIGNMENT_ROOT, Access, AccessVerb};
         use rtdb_crypto::signed::Signed;
