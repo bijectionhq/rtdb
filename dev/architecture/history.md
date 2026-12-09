@@ -22,7 +22,8 @@ A fork filter's canonical form is the compact JSON of its sorted (table, place s
 
 A feed hold (`rtdb.data.v1` `Hold`, a client's `Pin { after }`) is a named history pin (`HeldPin`) in the retention register of the one database it names, logged as its own control record (`HistoryPin`), never inside a submit.
 It pins history from the system time of that database's batch at `after`, so an exact read at `after` or any later position through the head is not refused `CutRetired` while it holds; taking it below the restorable floor or past the head refuses `BasisRetired`, and its recorded cut is its own record's, after `after`.
-It expires once the folded keeper-witnessed lower bound reaches `until`, never by a node's clock.
-A fork child starts with no pins (`DbHead::fork_child`), so a range split (a terminal seal over filtered fork children) carries no hold to a child.
-The terminally sealed parent keeps its folded holds and serves reads of its history at their cuts until the earlier of each hold's expiry and the parent's disposal, which follows its terminal retention hold alone; it takes, renews and releases no pin.
-A consumer that reads past a split holds the child it now reads, at a cut of the child.
+It expires once the folded keeper-witnessed lower bound reaches `until`, never by a node's clock; an `until` more than the 35-day maximum history window after the pinned time refuses `OutOfWindow`, on a renewal as on the first hold.
+A range split (a terminal seal over filtered fork children) never waits for a hold, and carries none to a child: a fork child starts with no pins (`DbHead::fork_child`).
+The sealed parent is read-only: it folds nothing after its seal, so its restorable floor stays fixed at the seal (`SealedHold::pinned_floor`) whatever its holds' expiries, it takes, renews and releases no pin, and it stays readable from that floor through its terminal cut for its terminal retention hold (`retain_for`, at most the 35-day window, which a split asks in full), after which it is disposed; its holds never extend that.
+So a reader pinned before a split finishes on the sealed parent, and new reads and holds open on the children (round-30 J8).
+Typed snapshot reads (`Read` at a cut) from a sealed parent are served by the read path's sealed route; `SealedChanges` already reads it under the same fixed floor.

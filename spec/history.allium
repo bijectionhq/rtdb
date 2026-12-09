@@ -117,6 +117,7 @@ entity FeedHold {
     -- It pins that database's history from the system time of its batch at after, so an exact read at after, or at any later position through the head, is never refused CutRetired while it holds.
     -- Taking it refuses BasisRetired when after is below the restorable floor or past the head: a client that reads at cut c and then holds { after: c } learns from the hold's answer whether c was still held, and its recorded cut is the hold's own record, after c.
     -- It holds until the folded keeper-witnessed lower bound on now reaches until, never by a node's clock; a repeat at the same after renews to a later until, and the same hold id at another after refuses HoldConflict.
+    -- An until more than the maximum history window (35 days) after the pinned time refuses OutOfWindow, on a renewal as on the first hold, so a client caps a renewal at that time plus the window.
     database: DatabaseId
     after: LogPosition
     -- The pin is live and its database is not disposed.
@@ -145,7 +146,7 @@ entity FeedHold {
     }
 
     invariant AHoldNeverDefersDisposal {
-        -- A terminally sealed database is disposed when its terminal retention hold (retain_for) ends, or at once with none; its pins do not extend it.
+        -- A terminally sealed database is disposed when its terminal retention hold (retain_for, at most the 35-day history window) ends, or at once with none; its pins do not extend it.
         not defers_disposal
     }
 }
@@ -278,9 +279,10 @@ rule CensusCountsTheIndexHeadsLiveRows {
 }
 
 rule AHoldSurvivesARangeSplitOnlyOnTheParent {
-    -- A range split is a terminal seal of the parent over ordered filtered fork children.
-    -- The parent keeps the holds it folded and serves reads of its history at their cuts until the earlier of each hold's until and the parent's disposal; it renews or releases none of them.
-    -- No child carries a hold: a consumer that needs history past the split holds the child it now reads, at a cut of the child.
+    -- A range split is a terminal seal of the parent over ordered filtered fork children, and it never waits for a hold (round-30 J8).
+    -- The sealed parent is read-only: it folds nothing after its seal, so its restorable floor stays where the seal left it (SealedHold.pinned_floor), whatever its holds' untils, and it renews or releases no hold.
+    -- It stays readable at cuts from that floor through its terminal cut for its terminal retention hold (retain_for; a split asks the full 35-day history window), then is disposed.
+    -- So a reader that pinned the parent before the split finishes reading on the sealed parent, and no child carries the hold: new reads, and new holds, open on the children at cuts of the children.
     when: RangeSplit(parent, hold)
     requires: hold.database == parent
     ensures:
