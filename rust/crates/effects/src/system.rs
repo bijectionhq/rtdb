@@ -50,10 +50,7 @@ impl WallClock for SystemEffects {
 impl Entropy for SystemEffects {
     fn fill_bytes(&self, dest: &mut [u8]) -> Result<()> {
         rtdb_crypto::symmetric::fill_random(dest).map_err(|_| {
-            Anomaly::fault(
-                "rtdb.effects/entropy",
-                "Could not draw random bytes from the OS entropy source",
-            )
+            Anomaly::from_code(crate::errors::ENTROPY, "Could not draw random bytes from the OS entropy source")
         })
     }
 }
@@ -68,16 +65,13 @@ impl CpuMeter for SystemEffects {
         // SAFETY: clock_gettime writes only into the uniquely borrowed timespec.
         let status = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
         if status != 0 {
-            return Err(Anomaly::fault(
-                "rtdb.effects/thread-cpu",
-                "Could not read thread CPU time from the OS",
-            ));
+            return Err(Anomaly::from_code(crate::errors::THREAD_CPU, "Could not read thread CPU time from the OS"));
         }
         let secs = u64::try_from(ts.tv_sec).map_err(|_| {
-            Anomaly::fault("rtdb.effects/thread-cpu", "Negative thread CPU seconds")
+            Anomaly::from_code(crate::errors::THREAD_CPU, "Negative thread CPU seconds")
         })?;
         let nanos = u32::try_from(ts.tv_nsec).map_err(|_| {
-            Anomaly::fault("rtdb.effects/thread-cpu", "Invalid thread CPU nanoseconds")
+            Anomaly::from_code(crate::errors::THREAD_CPU, "Invalid thread CPU nanoseconds")
         })?;
         Ok(Duration::new(secs, nanos))
     }

@@ -9,6 +9,7 @@ pub mod manual;
 pub mod monotonic;
 pub mod system;
 pub mod wall;
+pub mod errors;
 
 use std::sync::Arc;
 

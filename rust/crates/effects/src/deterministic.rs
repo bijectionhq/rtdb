@@ -607,10 +607,7 @@ impl DeterministicEffects {
             builder.on_thread_park(on_park);
         }
         let runtime = builder.build().map_err(|error| {
-            Anomaly::fault(
-                "rtdb.effects/deterministic-runtime",
-                format!("Could not build paused deterministic runtime: {error}"),
-            )
+            Anomaly::from_code(crate::errors::DETERMINISTIC_RUNTIME, format!("Could not build paused deterministic runtime: {error}"))
         })?;
         let origin = runtime.block_on(async { tokio::time::Instant::now() });
         let time = Arc::new(VirtualTime { origin, epoch });
@@ -668,7 +665,6 @@ impl DeterministicEffects {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::error::AnomalyCategory;
 
     #[test]
     fn seed_component_derivation_is_deterministic_and_distinct() {
@@ -680,11 +676,7 @@ mod tests {
 
     #[test]
     fn call_and_stream_rules_fire_on_matching_occurrences_and_record_trace() {
-        let fault = Anomaly::new(
-            AnomalyCategory::Unavailable,
-            "rtdb.crypt/key-media-fault",
-            "injected key media outage",
-        );
+        let fault = Anomaly::from_code(rtdb_value::error::Code::new("rtdb.crypt/key-media-fault", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable)), "injected key media outage");
         let plan = FaultPlan::empty()
             .with_call_rule(CallRule {
                 process: Some(ProcessIdentity::new("node-a")),
@@ -765,7 +757,7 @@ mod tests {
 
     #[test]
     fn a_rule_naming_a_detail_fires_only_at_sites_with_that_detail() {
-        let fault = Anomaly::new(AnomalyCategory::Unavailable, "rtdb.log/keeper-partitioned", "injected keeper partition");
+        let fault = Anomaly::from_code(rtdb_value::error::Code::new("rtdb.log/keeper-partitioned", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable)), "injected keeper partition");
         let plan = FaultPlan::empty().with_call_rule(CallRule {
             process: Some(ProcessIdentity::new("node-a")),
             domain: "keeper".into(),
