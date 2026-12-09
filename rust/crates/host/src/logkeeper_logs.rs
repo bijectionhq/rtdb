@@ -27,6 +27,9 @@ use rtdb_effects::Effects;
 use rtdb_log::{CellLimits, PoolLog};
 use rtdb_log::keeper::{KeeperBoundary, LogTier, Scale};
 use rtdb_value::error::{Anomaly, Result};
+use futures::FutureExt;
+
+mod advance_reads;
 
 #[cfg(test)]
 mod tests;
@@ -51,6 +54,8 @@ pub(crate) struct LogkeeperLogs {
     hint_registers: RegisterStore,
     /// The pool this node writes, whose log places segments.
     own: PoolId,
+    /// The held tail reads and head reads every pool-feed subscriber on this node shares.
+    advances: advance_reads::AdvanceReads,
 }
 
 /// How often a node re-reads the keeper hints.
@@ -58,11 +63,6 @@ const KEEPER_HINTS_EVERY: Duration = Duration::from_secs(10);
 
 /// How long a root fetch waits on a read of a database's current head.
 const ROOT_HEAD_BOUND: Duration = Duration::from_secs(5);
-
-/// How often a caught-up advance wait asks the cursor's owner for its range's tail.
-/// The pinned Logkeeper answers `AdvancePosition` at once and does not yet park it until the tail
-/// moves, so the bounded wait is made of these owner-addressed tail reads.
-const ADVANCE_TAIL_EVERY: Duration = Duration::from_millis(200);
 
 impl LogkeeperLogs {
     /// Re-reads the leaves of this node's hash points in the cell's keeper hints for each pool log, its own pool's
@@ -188,6 +188,7 @@ impl LogkeeperLogs {
             #[cfg(test)]
             hint_registers,
             own,
+            advances: advance_reads::AdvanceReads::new(),
         }))
     }
 
@@ -279,12 +280,6 @@ fn decode_cursor_token(
     Ok((cursor, delivered))
 }
 
-/// Whether the owner's `tail` of a stream lies past `cursor`: a later sequence, or a new owner
-/// generation whose numbering the next read translates.
-fn tail_passes(tail: &OwnerCursor, cursor: &OwnerCursor) -> bool {
-    tail.generation != cursor.generation || tail.seq > cursor.seq
-}
-
 #[async_trait::async_trait]
 impl KeeperAdvanceSource for LogkeeperLogs {
     async fn lookup(&self, interval: &rtdb_log::feed_key::FeedInterval) -> std::result::Result<Vec<RangeRef>, Refusal> {
@@ -362,7 +357,12 @@ impl KeeperAdvanceSource for LogkeeperLogs {
         for entry in page.entries {
             let evidence = entry.advance.evidence;
             let db = evidence.genesis.db.clone();
-            let observed = scoped_heads.read(&db, None).await.map_err(ReadRangeError::Unavailable)?;
+            // Every subscriber reading this advance shares one head-register read of it.
+            let advance = (db.clone(), evidence.segment, evidence.seal.last);
+            let observed = self.advances.head(advance, || {
+                let (heads, db) = (Arc::clone(&scoped_heads), db.clone());
+                async move { heads.read(&db, None).await.map(Arc::new) }.boxed()
+            }).await.map_err(ReadRangeError::Unavailable)?;
             let birth = observed
                 .birth(&db)
                 .ok()
@@ -373,8 +373,8 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                 db,
                 feed_key: evidence.feed_key.into(),
                 head_version: observed.head.version.0,
-                head: observed.head.value,
-                annex_bytes: observed.head.annex,
+                head: observed.head.value.clone(),
+                annex_bytes: observed.head.annex.clone(),
                 previous_fired_root: None,
                 source_id: page.next.owner.0 as u64,
                 source_seq: entry.seq,
@@ -535,6 +535,8 @@ impl KeeperAdvanceSource for LogkeeperLogs {
         }))
     }
 
+    /// One held read at `cursor`'s owner, shared with every subscriber on this node waiting at the same cursor, and
+    /// joined again while it answers `Elapsed` before `bound`: nothing polls the owner's tail.
     async fn await_advance(
         &self,
         cursor: &RangeCursor,
@@ -542,36 +544,18 @@ impl KeeperAdvanceSource for LogkeeperLogs {
     ) -> std::result::Result<AdvanceWait, ReadRangeError> {
         let scope = Scope { cell: self.cell_id.clone(), pool: self.own.clone() };
         let (owner_cursor, _) = decode_cursor_token(&scope, &cursor.range_id, &cursor.at)?;
-        let log = self.tier.log(&self.own).map_err(|_| ReadRangeError::Unavailable(Refusal::Unreachable))?;
         let range = keeper_range(&cursor.range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
             detail: "Invalid feed key interval".into(),
         })?;
-        let routing = log
-            .advance_routes(&range, std::slice::from_ref(&owner_cursor.stream))
-            .await
-            .map_err(ReadRangeError::Unavailable)?;
-        // A stream that left the view, or an owner that left the stream, is handed off or repaired by the next read.
-        let Some(route) = routing.routes.into_iter().find(|r| r.stream == owner_cursor.stream) else {
-            return Ok(AdvanceWait::Advanced);
-        };
-        if !route.owners.contains(&owner_cursor.owner) {
-            return Ok(AdvanceWait::Advanced);
-        }
-        let owner = [owner_cursor.owner];
         let deadline = tokio::time::Instant::now() + bound;
         loop {
-            let tail = log
-                .advance_position(&route.stream, routing.view, &owner)
-                .await
-                .map_err(ReadRangeError::Unavailable)?;
-            if tail_passes(&tail, &owner_cursor) {
-                return Ok(AdvanceWait::Advanced);
+            let log = self.tier.log(&self.own).map_err(|_| ReadRangeError::Unavailable(Refusal::Unreachable))?;
+            let held = self.advances.wait(log, range.clone(), owner_cursor.clone());
+            match tokio::time::timeout_at(deadline, held).await {
+                Err(_) => return Ok(AdvanceWait::Elapsed),
+                Ok(Ok(AdvanceWait::Elapsed)) if tokio::time::Instant::now() < deadline => continue,
+                Ok(answer) => return answer,
             }
-            let now = tokio::time::Instant::now();
-            if now >= deadline {
-                return Ok(AdvanceWait::Elapsed);
-            }
-            tokio::time::sleep_until(deadline.min(now + ADVANCE_TAIL_EVERY)).await;
         }
     }
 }

@@ -221,6 +221,23 @@ entity FeedSubscription {
     }
 }
 
+entity NodeAdvanceReads {
+    -- The keeper advance reads one node shares among its pool-feed subscribers (Bijection audit 7 S10).
+    -- The owner holds the read and answers it on its own append (Logkeeper's held AdvancePosition): nothing polls a tail.
+    held_reads_per_owner_cursor: Integer
+    head_reads_per_advance: Integer
+
+    invariant OneHeldReadPerOwnerCursor {
+        -- Every subscriber on the node waiting at one (owner, stream, cursor) joins one held read and is woken by its answer; the last subscriber to drop it cancels it at the keeper.
+        held_reads_per_owner_cursor <= 1
+    }
+
+    invariant OneHeadReadPerAdvance {
+        -- Every subscriber on the node reading one advance (database, segment, sealed position) while its head read is in flight shares that one head-register read.
+        head_reads_per_advance <= 1
+    }
+}
+
 entity PoolHeadReplayPage {
     -- One answer to pool_head_replay: the changes it carries, and the position after the last of them.
     undelivered_remains: Boolean
@@ -640,6 +657,18 @@ rule FeedSubscriptionReadsAgainOnAdvance {
     ensures:
         subscription.waiting_on_keeper = false
         subscription.caught_up = false
+}
+
+rule HeldAdvanceReadRoutesAgainOnBusy {
+    -- The owner answers Busy when it moved, no longer serves the view, or holds as many reads as it may.
+    -- The node looks the stream's routes up again: an owner gone from the stream makes the subscriber read again at once, and changed routes hold the read again at once.
+    -- Busy on unchanged routes is the owner's cap: the subscriber's bounded backoff reads and waits again.
+    when: HeldAdvanceBusy(subscription, owner_left_stream, routes_changed)
+    requires: subscription.waiting_on_keeper and not subscription.cancelled
+
+    ensures:
+        subscription.waiting_on_keeper = (routes_changed and not owner_left_stream)
+        subscription.caught_up = (routes_changed and not owner_left_stream)
 }
 
 rule FeedSubscriptionCancellationWins {

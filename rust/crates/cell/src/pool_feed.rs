@@ -479,9 +479,11 @@ pub trait KeeperAdvanceSource: Send + Sync {
         span: &ReplaySpan,
     ) -> std::result::Result<ReplayOutcome, ReadRangeError>;
 
-    /// Bounded long-poll on the owner-addressed advance read: answers [`AdvanceWait::Advanced`]
-    /// once the tail of `cursor`'s range at `cursor`'s owner passes `cursor`, or
-    /// [`AdvanceWait::Elapsed`] once `bound` elapses with nothing past it.
+    /// Bounded held read at `cursor`'s owner: answers [`AdvanceWait::Advanced`] once the tail of
+    /// `cursor`'s range at `cursor`'s owner passes `cursor` (or the owner left the range), or
+    /// [`AdvanceWait::Elapsed`] once `bound` elapses with nothing past it. The owner holds the
+    /// read and wakes it on its own append. An owner at its cap of held reads answers
+    /// [`ReadRangeError::Unavailable`] with `Busy`, which the subscriber's bounded backoff absorbs.
     async fn await_advance(
         &self,
         cursor: &RangeCursor,

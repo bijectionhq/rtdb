@@ -1,0 +1,174 @@
+//! The keeper advance reads a node shares among the pool-feed subscribers on it (Bijection audit 7 S10).
+//!
+//! Every caught-up subscriber of a range waits at the same cursor of the same owner, and every subscriber reading the
+//! same advance reads the same database head. [`AdvanceReads`] holds one read in flight for each: one held tail read per
+//! `(owner, stream, cursor)` and one head-register read per advance, and every subscriber asking while it is in flight
+//! joins it and is woken by its answer. A read is polled by the subscribers waiting on it, never by a task of its own,
+//! and dropping the last of them drops the read, which cancels a held read at its keeper.
+
+use std::{collections::HashMap, hash::Hash, sync::{Arc, Weak}, time::Duration};
+
+use futures::future::{BoxFuture, FutureExt, Shared, WeakShared};
+use logkeeper_contract::{
+    AdvanceRouting, AdvanceStream, DbRef, FeedKeyRange, HeldAdvance, Lsn, MAX_ADVANCE_HOLD_MS, OwnerCursor, PoolFeed,
+    ReadResult, Refusal, SegmentId,
+};
+use parking_lot::Mutex;
+use rtdb_cell::pool_feed::{AdvanceWait, HeadObservation, ReadRangeError};
+
+/// What one shared held tail read answers every subscriber waiting at its cursor.
+pub(super) type HeldWait = Result<AdvanceWait, ReadRangeError>;
+
+/// An advance as its head reads are shared: the database, and the segment and position of the batch it sealed.
+pub(super) type AdvanceHead = (DbRef, SegmentId, Lsn);
+
+/// How long one shared held read holds at its owner: one keeper hold. A subscriber with a longer bound joins the next.
+const HOLD: Duration = Duration::from_millis(MAX_ADVANCE_HOLD_MS as u64);
+
+/// The node's in-flight keeper advance reads, which callers join and wait on (a Monitor Object).
+pub(super) struct AdvanceReads {
+    waits: Flights<OwnerCursor, HeldWait>,
+    heads: Flights<AdvanceHead, ReadResult<Arc<HeadObservation>>>,
+}
+
+impl AdvanceReads {
+    pub(super) fn new() -> Self {
+        Self { waits: Flights::new(), heads: Flights::new() }
+    }
+
+    /// The held tail read at `cursor` over `tails`, joined if one is in flight: it answers once the owner's tail passes
+    /// `cursor`, or once its one keeper hold elapses.
+    pub(super) fn wait<T: OwnerTails + ?Sized + 'static>(
+        &self, tails: Arc<T>, range: FeedKeyRange, cursor: OwnerCursor,
+    ) -> Shared<BoxFuture<'static, HeldWait>> {
+        self.waits.join(cursor.clone(), move || held_wait(tails, range, cursor).boxed())
+    }
+
+    /// The head read of `advance`, joined if one is in flight; `read` reads it otherwise.
+    pub(super) fn head(
+        &self, advance: AdvanceHead, read: impl FnOnce() -> BoxFuture<'static, ReadResult<Arc<HeadObservation>>>,
+    ) -> Shared<BoxFuture<'static, ReadResult<Arc<HeadObservation>>>> {
+        self.heads.join(advance, read)
+    }
+}
+
+/// The two keeper reads a held tail wait makes: its stream's current routes, and the owner's held tail read.
+pub(super) trait OwnerTails: Send + Sync {
+    /// The routes of `range`, keeping `stream` while it is still held.
+    fn routes<'a>(&'a self, range: &'a FeedKeyRange, stream: &'a AdvanceStream) -> BoxFuture<'a, ReadResult<AdvanceRouting>>;
+
+    /// One held read at `cursor.owner` under pool view `view`, for at most `bound`.
+    fn hold<'a>(&'a self, view: u64, cursor: &'a OwnerCursor, bound: Duration) -> BoxFuture<'a, ReadResult<HeldAdvance>>;
+}
+
+impl OwnerTails for logkeeper::Log {
+    fn routes<'a>(&'a self, range: &'a FeedKeyRange, stream: &'a AdvanceStream) -> BoxFuture<'a, ReadResult<AdvanceRouting>> {
+        Box::pin(self.advance_routes(range, std::slice::from_ref(stream)))
+    }
+
+    fn hold<'a>(&'a self, view: u64, cursor: &'a OwnerCursor, bound: Duration) -> BoxFuture<'a, ReadResult<HeldAdvance>> {
+        PoolFeed::await_advance(self, view, cursor, bound)
+    }
+}
+
+/// One held tail read at `cursor`, routed afresh: a stream that left the view, or an owner that left the stream, is
+/// handed off or repaired by the next page read, so it answers [`AdvanceWait::Advanced`] at once.
+///
+/// The owner answers `Busy` when it moved, no longer serves the view, or holds as many reads as it may. Busy is not a
+/// backoff here: the routes are looked up again and, if they changed, the read is held again at once. Routes that did
+/// not change mean the owner itself refused (its cap): that `Busy` goes to the subscriber, whose bounded backoff reads
+/// and waits again.
+pub(super) async fn held_wait<T: OwnerTails + ?Sized>(tails: Arc<T>, range: FeedKeyRange, cursor: OwnerCursor) -> HeldWait {
+    let mut refused_on = None;
+    loop {
+        let routing = tails.routes(&range, &cursor.stream).await.map_err(ReadRangeError::Unavailable)?;
+        let Some(route) = routing.routes.into_iter().find(|route| route.stream == cursor.stream) else {
+            return Ok(AdvanceWait::Advanced);
+        };
+        if !route.owners.contains(&cursor.owner) {
+            return Ok(AdvanceWait::Advanced);
+        }
+        let routed = (routing.view, route.owners);
+        if refused_on.as_ref() == Some(&routed) {
+            return Err(ReadRangeError::Unavailable(Refusal::Busy));
+        }
+        match tails.hold(routed.0, &cursor, HOLD).await {
+            Ok(HeldAdvance::Advanced { .. }) => return Ok(AdvanceWait::Advanced),
+            Ok(HeldAdvance::Elapsed) => return Ok(AdvanceWait::Elapsed),
+            Err(Refusal::Busy) => refused_on = Some(routed),
+            Err(refusal) => return Err(ReadRangeError::Unavailable(refusal)),
+        }
+    }
+}
+
+/// In-flight reads keyed by what they read. Joining a key with a read in flight shares that read; otherwise `start`
+/// begins one. A read leaves the map when it completes or when its last caller drops it.
+pub(super) struct Flights<K, V> {
+    open: Arc<Mutex<Open<K, V>>>,
+}
+
+struct Open<K, V> {
+    flights: HashMap<K, Flight<V>>,
+    started: u64,
+}
+
+struct Flight<V> {
+    id: u64,
+    read: WeakShared<BoxFuture<'static, V>>,
+}
+
+impl<K, V> Flights<K, V>
+where
+    K: Hash + Eq + Clone + Send + 'static,
+    V: Clone + Send + Sync + 'static,
+{
+    pub(super) fn new() -> Self {
+        Self { open: Arc::new(Mutex::new(Open { flights: HashMap::new(), started: 0 })) }
+    }
+
+    pub(super) fn join(&self, key: K, start: impl FnOnce() -> BoxFuture<'static, V>) -> Shared<BoxFuture<'static, V>> {
+        let mut open = self.open.lock();
+        if let Some(read) = open.flights.get(&key).and_then(|flight| flight.read.upgrade()) {
+            return read;
+        }
+        open.started += 1;
+        let id = open.started;
+        let landing = Landing { open: Arc::downgrade(&self.open), key: Some(key.clone()), id };
+        let read = start();
+        let shared = async move {
+            let _landing = landing;
+            read.await
+        }
+        .boxed()
+        .shared();
+        let weak = shared.downgrade().expect("a read nobody has polled is still pending");
+        open.flights.insert(key, Flight { id, read: weak });
+        shared
+    }
+
+    #[cfg(test)]
+    pub(super) fn in_flight(&self) -> usize {
+        self.open.lock().flights.len()
+    }
+}
+
+/// Takes its read out of the map once the read completes or its last caller drops it, unless a later read of the same
+/// key already took its place.
+struct Landing<K: Hash + Eq, V> {
+    open: Weak<Mutex<Open<K, V>>>,
+    key: Option<K>,
+    id: u64,
+}
+
+impl<K: Hash + Eq, V> Drop for Landing<K, V> {
+    fn drop(&mut self) {
+        let (Some(open), Some(key)) = (self.open.upgrade(), self.key.take()) else { return };
+        let mut open = open.lock();
+        if open.flights.get(&key).is_some_and(|flight| flight.id == self.id) {
+            open.flights.remove(&key);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
