@@ -141,30 +141,20 @@ impl PreparedSql {
         parameter_hints: &[Option<LogicalType>],
         resolve_result_schema: bool,
     ) -> Result<Self> {
-        Self::prepare_typed_with_syntax_error(
-            source,
-            context,
-            search_path,
-            parameter_hints,
-            resolve_result_schema,
-            None,
-            |error| error,
-        )
+        Self::prepare_typed_with_cache(source, context, search_path, parameter_hints, resolve_result_schema, None)
     }
 
-    /// Applies the frontend diagnostic mapper to failures from the surrounding SQL parser.
     /// Parameter hints are frontend-neutral `LogicalType`s; `None` leaves a parameter untyped (dynamic).
-    pub fn prepare_typed_with_syntax_error(
+    pub fn prepare_typed_with_cache(
         source: &str,
         context: &Arc<QueryContext>,
         search_path: Vec<String>,
         parameter_hints: &[Option<LogicalType>],
         resolve_result_schema: bool,
         plans: Option<&Arc<SharedPlans>>,
-        syntax_error: impl FnOnce(Anomaly) -> Anomaly,
     ) -> Result<Self> {
         let parse = || {
-            let syntax = rtdb_sql::parse_syntax_in(source, &context.memory).map_err(syntax_error)?;
+            let syntax = rtdb_sql::parse_syntax_in(source, &context.memory)?;
             exactly_one_statement(syntax.resolve_in(&context.memory)?)
         };
         with_read_syntax(source, context, plans, parse, |parsed| {
@@ -1177,7 +1167,7 @@ mod shared_plan_tests {
             QueryContext::observed(context.catalog.clone(), observation, Arc::clone(&context.memory), context.current_time, context.timezone.clone(), context.options.clone(), &context.cancellation).unwrap()
         };
         let utc = at("UTC");
-        let prepare = || PreparedSql::prepare_typed_with_syntax_error("SELECT v FROM docs", &utc, vec!["public".into()], &[], true, Some(&plans), |error| error).unwrap();
+        let prepare = || PreparedSql::prepare_typed_with_cache("SELECT v FROM docs", &utc, vec!["public".into()], &[], true, Some(&plans)).unwrap();
         let take = || std::mem::take(&mut *stages.lock());
         let stage = |name: &str, path: Option<&str>| (format!("rtdb.query.prepare.{name}"), path.map(str::to_owned));
 
@@ -1227,7 +1217,7 @@ mod shared_plan_tests {
 
         let prepare = |ty: LogicalType| {
             let context = session(&[("xtdb", &state)], "xtdb", "UTC");
-            PreparedSql::prepare_typed_with_syntax_error(source, &context, vec!["public".into()], &[Some(ty)], true, Some(&plans), |error| error).unwrap()
+            PreparedSql::prepare_typed_with_cache(source, &context, vec!["public".into()], &[Some(ty)], true, Some(&plans)).unwrap()
         };
         let first = prepare(LogicalType::Scalar(ScalarType::I32));
         let cold = plans.stats();

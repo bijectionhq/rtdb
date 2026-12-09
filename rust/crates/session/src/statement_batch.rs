@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::ControlStatement;
 use rtdb_sql::{self as sql, ExecutableSyntax};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::Result;
 
 use crate::{PreparedSql, connection::SessionControl, SharedPlans, StatementOptions, StatementRead};
 
@@ -145,20 +145,6 @@ impl<'sql> PrepareChild<'sql> {
             sql::SqlPrepareChild::Prepare(prepare) => Self::Prepare(StatementToPrepare(prepare)),
             sql::SqlPrepareChild::Command { syntax, allocation } => Self::Command(BatchCommand { syntax, _allocation: allocation }),
         }
-    }
-}
-
-pub struct StatementDiagnostic(Anomaly);
-
-impl StatementDiagnostic {
-    pub fn from_batch(
-        _source: &str, _original: &str, _error: &Anomaly, _memory: &Arc<MemoryBudget>,
-    ) -> Result<Option<Self>> {
-        Ok(None)
-    }
-
-    pub fn anomaly(&self) -> &Anomaly {
-        &self.0
     }
 }
 

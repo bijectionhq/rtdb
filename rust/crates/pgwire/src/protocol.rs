@@ -614,8 +614,7 @@ impl ProtocolSession {
         } else {
             let context = self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &self.token()).await?;
             let (hints, dynamic_pg) = pg_parameter_hints(&oids);
-            let prepared = context.prepare_typed(source, options.into_search_path(), &hints, !dynamic_pg, self.session.shared_plans(),
-                std::convert::identity)?;
+            let prepared = context.prepare_typed(source, options.into_search_path(), &hints, !dynamic_pg, self.session.shared_plans())?;
             sql_shape(prepared, oids.len(), dynamic_pg)?
         };
         self.retain_prepared(source, oids, shape)
@@ -1979,7 +1978,7 @@ mod tests {
         }
 
         let (mut frontend, driver, _cell) = test_frontend().await;
-        let memory = Arc::clone(frontend.node.memory());
+        let memory = Arc::clone(frontend.host.memory());
         let baseline = memory.used_bytes();
         let input = b"Q\0\0\0\x0cSELEC 1\0";
         let mut reader = crate::wire::Reader::new(input.as_slice(), Arc::clone(&memory));
@@ -2037,7 +2036,7 @@ mod tests {
     #[tokio::test]
     async fn bind_argument_slots_are_admitted_before_publishing_a_portal() {
         let (mut frontend, driver, _cell) = test_frontend().await;
-        let memory = Arc::clone(frontend.node.memory());
+        let memory = Arc::clone(frontend.host.memory());
         let prepared = frontend.prepare_client("SET TIME ZONE 'UTC'", Vec::new(), None).await.unwrap();
         frontend.register_statement(Cow::Borrowed("zone"), prepared).unwrap();
 
@@ -2076,7 +2075,7 @@ mod tests {
     #[tokio::test]
     async fn bind_distinguishes_argument_memory_exhaustion_from_malformed_input() {
         let (mut frontend, driver, _cell) = test_frontend().await;
-        let memory = Arc::clone(frontend.node.memory());
+        let memory = Arc::clone(frontend.host.memory());
         let prepared = frontend.prepare_client("SELECT $1 AS v", vec![23], None).await.unwrap();
         frontend.register_statement(Cow::Borrowed("p"), prepared).unwrap();
         let mut writer = Writer::new(tokio::io::sink(), Arc::clone(&memory));
@@ -2161,7 +2160,7 @@ mod tests {
         assert!(batch_bytes + writer_probe.peak_bytes() < execution_peak);
 
         let (mut frontend, driver, _cell) = test_frontend().await;
-        let memory = Arc::clone(frontend.node.memory());
+        let memory = Arc::clone(frontend.host.memory());
 
         let initial_timezone = frontend.session.state().effective_timezone().to_owned();
         let frame_bytes = source.len() + 1;
@@ -2213,7 +2212,7 @@ mod tests {
         assert_eq!(short.used_bytes(), 0);
 
         let (mut frontend, driver, _cell) = test_frontend().await;
-        let memory = Arc::clone(frontend.node.memory());
+        let memory = Arc::clone(frontend.host.memory());
         let baseline = memory.used_bytes();
         let old = frontend.prepare_client("SET TIME ZONE 'Europe/Paris'", Vec::new(), None).await.unwrap();
         let old_statement = Arc::downgrade(&old);
@@ -2263,7 +2262,7 @@ mod tests {
     #[tokio::test]
     async fn retained_prepare_outlives_parse_frame_and_retries_after_leaf_admission_failure() {
         let (mut frontend, driver, _cell) = test_frontend().await;
-        let memory = Arc::clone(frontend.node.memory());
+        let memory = Arc::clone(frontend.host.memory());
         let baseline = memory.used_bytes();
         let leaf = "SET TIME ZONE 'UTC'";
         let old = frontend.prepare_client("SET TIME ZONE 'Europe/Paris'", Vec::new(), None).await.unwrap();
@@ -2317,7 +2316,7 @@ mod tests {
     #[tokio::test]
     async fn a_large_bind_holds_its_arguments_and_not_its_frame() {
         let (mut frontend, driver, _cell) = test_frontend().await;
-        let memory = Arc::clone(frontend.node.memory());
+        let memory = Arc::clone(frontend.host.memory());
         let prepared = frontend.prepare_client("SELECT $1 AS v", vec![25], None).await.unwrap();
         frontend.register_statement(Cow::Borrowed("large"), prepared).unwrap();
         let statement = memory.used_bytes();
@@ -2355,7 +2354,7 @@ mod tests {
     #[tokio::test]
     async fn a_prepared_statement_charges_its_retained_text_not_a_multiple_of_it() {
         let (mut frontend, driver, _cell) = test_frontend().await;
-        let memory = Arc::clone(frontend.node.memory());
+        let memory = Arc::clone(frontend.host.memory());
         let baseline = memory.used_bytes();
         let sql = format!("SELECT /*{}*/ 1 AS v", "x".repeat(1 << 20));
         let prepared = frontend.prepare_client(&sql, Vec::new(), None).await.unwrap();
@@ -2370,7 +2369,7 @@ mod tests {
     #[tokio::test]
     async fn the_encoding_environment_follows_parameters_and_the_effective_timezone() {
         let (mut frontend, driver, _cell) = test_frontend().await;
-        let memory = Arc::clone(frontend.node.memory());
+        let memory = Arc::clone(frontend.host.memory());
         let baseline = memory.used_bytes();
         let first = frontend.environment().unwrap();
         assert!(Arc::ptr_eq(&first, &frontend.environment().unwrap()));

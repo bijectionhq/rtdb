@@ -220,17 +220,8 @@ impl StatementRead {
         parameter_hints: &[Option<LogicalType>],
         resolve_result_schema: bool,
         plans: Option<&Arc<SharedPlans>>,
-        syntax_error: impl FnOnce(Anomaly) -> Anomaly,
     ) -> Result<PreparedSql> {
-        PreparedSql::prepare_typed_with_syntax_error(
-            source,
-            &self.0,
-            search_path,
-            parameter_hints,
-            resolve_result_schema,
-            plans,
-            syntax_error,
-        )
+        PreparedSql::prepare_typed_with_cache(source, &self.0, search_path, parameter_hints, resolve_result_schema, plans)
     }
 
     pub(crate) fn prepare_statement(
