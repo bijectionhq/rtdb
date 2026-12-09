@@ -28,8 +28,9 @@ impl Registry {
 fn orders() -> TableRef { TableRef::new("public", "orders") }
 
 /// A database of `shards` shards, each owning a quarter above home's first (home keeps the rest), with `orders` placed
-/// by `_id`, and a writer of each shard reading the others, every one caught up on the declaration.
-async fn placed(shards: u32, port: impl Fn(&Database, ShardId) -> Arc<dyn ShardPort>, claims: Arc<dyn ClaimOpener>)
+/// by `_id`, and a writer of each shard reading the others, every one caught up on the declaration. Each writer submits
+/// through `wrap` of its shard's port ([`Database::port`]: home's own for home, an own-log port for every other shard).
+async fn placed(shards: u32, wrap: impl Fn(&Database, Arc<dyn ShardPort>, ShardId) -> Arc<dyn ShardPort>, claims: Arc<dyn ClaimOpener>)
     -> (Database, Vec<ShardWriter>)
 {
     let database = Database::new();
@@ -40,7 +41,8 @@ async fn placed(shards: u32, port: impl Fn(&Database, ShardId) -> Arc<dyn ShardP
     let mut writers = Vec::new();
     for shard in 0..shards {
         let epoch = if shard == 0 { HOME_EPOCH.0 } else { 1 };
-        let mut writer = database.writer_claiming(ShardId(shard), epoch, port(&database, ShardId(shard)), Arc::clone(&claims)).await;
+        let base = database.port(ShardId(shard)).await;
+        let mut writer = database.writer_claiming(ShardId(shard), epoch, wrap(&database, base, ShardId(shard)), Arc::clone(&claims)).await;
         registry.join(&mut writer);
         writers.push(writer);
     }
@@ -55,7 +57,8 @@ async fn placed(shards: u32, port: impl Fn(&Database, ShardId) -> Arc<dyn ShardP
     (database, writers)
 }
 
-fn home_port(database: &Database, _: ShardId) -> Arc<dyn ShardPort> { Arc::clone(&database.home) as Arc<dyn ShardPort> }
+/// A shard's port as it is.
+fn plain(_: &Database, base: Arc<dyn ShardPort>, _: ShardId) -> Arc<dyn ShardPort> { base }
 
 /// An `orders` id whose place `shard` owns, by `writer`'s placement map.
 fn id_on(writer: &ShardWriter, shard: ShardId) -> i64 {
@@ -78,23 +81,30 @@ fn put(key: &[u8], anchor: Place, ids: &[i64]) -> GuardedWrite {
     }
 }
 
-/// The cross-shard records home's log holds, as `(stream, version, record)`.
-fn cross_frames(log: &MemoryHomeLog) -> Vec<(u32, Version, ShardRecord)> {
-    log.frames().into_iter().filter_map(|(lsn, frame)| {
-        let (stream, at) = (frame.coordinates.stream.ordinal(), frame.version(lsn).unwrap());
-        match frame.record {
-            Record::Shard(record @ (ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. })) => {
-                Some((stream, at, record))
+/// The cross-shard records the database's logs hold, home's and every shard's own, as `(stream, version, record)`, by
+/// version.
+fn cross_frames(database: &Database) -> Vec<(u32, Version, ShardRecord)> {
+    let mut found = Vec::new();
+    for shard in 0..4u32 {
+        let frames = if shard == 0 { database.log.frames() } else { database.own_frames(ShardId(shard)) };
+        found.extend(frames.into_iter().filter_map(|(lsn, frame)| {
+            let at = frame.version(lsn).unwrap();
+            match frame.record {
+                Record::Shard(record @ (ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. })) => {
+                    Some((shard, at, record))
+                }
+                _ => None,
             }
-            _ => None,
-        }
-    }).collect()
+        }));
+    }
+    found.sort_by_key(|(_, at, _)| *at);
+    found
 }
 
 /// The streams holding a `Slot` at `slot`, an `Apply` of it and a `Void` of it, each sorted.
-fn streams_of(log: &MemoryHomeLog, slot: u64) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
+fn streams_of(database: &Database, slot: u64) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
     let (mut slots, mut applies, mut voids) = (Vec::new(), Vec::new(), Vec::new());
-    for (stream, _, record) in cross_frames(log) {
+    for (stream, _, record) in cross_frames(database) {
         match record {
             ShardRecord::Slot { slot: at, .. } if at == slot => slots.push(stream),
             ShardRecord::Apply { slot: at, .. } if at == slot => applies.push(stream),
@@ -106,9 +116,9 @@ fn streams_of(log: &MemoryHomeLog, slot: u64) -> (Vec<u32>, Vec<u32>, Vec<u32>) 
     (slots, applies, voids)
 }
 
-/// The first slot home's log holds.
-fn first_slot(log: &MemoryHomeLog) -> u64 {
-    cross_frames(log).into_iter().find_map(|(_, _, record)| match record {
+/// The first slot the database's logs hold.
+fn first_slot(database: &Database) -> u64 {
+    cross_frames(database).into_iter().find_map(|(_, _, record)| match record {
         ShardRecord::Slot { slot, .. } => Some(slot),
         _ => None,
     }).expect("a slot was opened")
@@ -123,7 +133,7 @@ async fn written(writer: &ShardWriter, id: i64) -> bool {
 /// Commits a put of one row on each of `shards` shards, coordinated by `coordinator`, and checks each participant
 /// folded exactly its own row at the slot's version.
 async fn commits_across(shards: u32, coordinator: usize) {
-    let (database, mut writers) = placed(shards, home_port, Arc::new(NoClaims)).await;
+    let (database, mut writers) = placed(shards, plain, Arc::new(NoClaims)).await;
     let ids: Vec<i64> = (0..shards).map(|shard| id_on(&writers[coordinator], ShardId(shard))).collect();
     let anchor = Place::At({
         let head = writers[coordinator].head();
@@ -136,14 +146,14 @@ async fn commits_across(shards: u32, coordinator: usize) {
     let receipt = writers[coordinator].transact(&[put(b"across", anchor, &ids)]).await.remove(0)
         .unwrap_or_else(|error| panic!("N = {shards}: {error:?}"));
     let slot = receipt.basis.position();
-    assert_eq!(first_slot(&database.log), slot, "N = {shards}: the receipt is the slot's version, the transaction's serialization point");
+    assert_eq!(first_slot(&database), slot, "N = {shards}: the receipt is the slot's version, the transaction's serialization point");
 
     let every: Vec<u32> = (0..shards).collect();
-    let (slots, applies, voids) = streams_of(&database.log, slot);
+    let (slots, applies, voids) = streams_of(&database, slot);
     assert_eq!(slots, every, "N = {shards}: every participant's stream holds the Slot");
     assert_eq!(applies, every, "N = {shards}: every participant applies its share");
     assert!(voids.is_empty(), "N = {shards}: nothing is voided");
-    let settles: Vec<ShardOutcome> = cross_frames(&database.log).into_iter().filter_map(|(stream, at, record)| match record {
+    let settles: Vec<ShardOutcome> = cross_frames(&database).into_iter().filter_map(|(stream, at, record)| match record {
         ShardRecord::Settle { slot: settled, outcome, .. } if settled == slot => {
             assert_eq!(stream, u32::try_from(coordinator).unwrap(), "the coordinator's stream holds the Settle");
             assert_eq!(at, Version(slot + 1), "at v + 1");
@@ -184,7 +194,7 @@ async fn a_put_on_four_shards_commits_as_one_cross_shard_transaction() {
 /// than refusing `rtdb.shard/fresh-behind`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_fresh_read_on_a_participant_right_after_a_cross_shard_commit_waits_for_its_apply_and_sees_it() {
-    let (_database, mut writers) = placed(2, home_port, Arc::new(NoClaims)).await;
+    let (_database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
     let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
     let receipt = writers[1].transact(&[put(b"across", ONE, &ids)]).await.remove(0).unwrap();
     let slot = Version(receipt.basis.position());
@@ -204,7 +214,7 @@ async fn a_fresh_read_on_a_participant_right_after_a_cross_shard_commit_waits_fo
 /// A decision that refuses settles its slot refused: home voids it on every participant, and no row is written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_refused_cross_shard_decision_aborts_through_a_void_on_every_participant() {
-    let (database, mut writers) = placed(2, home_port, Arc::new(NoClaims)).await;
+    let (database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
     let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
     // The guard's claim no verifier opens: the decision refuses.
     let refused = GuardedWrite {
@@ -214,13 +224,13 @@ async fn a_refused_cross_shard_decision_aborts_through_a_void_on_every_participa
     let reply = writers[1].transact(&[refused]).await.remove(0);
     assert!(reply.as_ref().is_err() || matches!(reply.as_ref().unwrap().outcome, rtdb_tx::transaction_api::settlement::Outcome::Refused { .. }),
         "{reply:?}");
-    let slot = first_slot(&database.log);
+    let slot = first_slot(&database);
     assert_eq!(database.home.slot_end(Version(slot)).await.unwrap(), SlotEnd::Voided);
-    let (slots, applies, voids) = streams_of(&database.log, slot);
+    let (slots, applies, voids) = streams_of(&database, slot);
     assert_eq!(slots, vec![0, 1]);
     assert!(applies.is_empty(), "a refused slot applies nothing");
     assert_eq!(voids, vec![0, 1], "every participant voids its slot");
-    assert!(cross_frames(&database.log).iter().any(|(stream, at, record)| *stream == 1 && *at == Version(slot + 1)
+    assert!(cross_frames(&database).iter().any(|(stream, at, record)| *stream == 1 && *at == Version(slot + 1)
         && matches!(record, ShardRecord::Settle { outcome: ShardOutcome::Refused, .. })), "the coordinator settles it refused");
     for writer in &mut writers {
         writer.catch_up().await.unwrap();
@@ -240,9 +250,11 @@ enum Interpose {
     Reseat,
 }
 
-/// Home's port that interposes once, before the first `Settle` it submits.
+/// A shard's own-log port that interposes once, before the first `Settle` it submits.
 struct Interposed {
     home: Mutex<Arc<Home>>,
+    own: Arc<OwnLogPort>,
+    port: Arc<dyn ShardPort>,
     log: Arc<MemoryHomeLog>,
     interpose: Interpose,
     armed: std::sync::atomic::AtomicBool,
@@ -254,7 +266,7 @@ impl Interposed {
 
 #[async_trait::async_trait]
 impl ShardPort for Interposed {
-    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.home().grant(ask).await }
+    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.port.grant(ask).await }
 
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
         let settle = batch.frames.iter().any(|frame| matches!(frame.record, Record::Shard(ShardRecord::Settle { .. })));
@@ -263,44 +275,47 @@ impl ShardPort for Interposed {
                 Interpose::Fence => { self.home().fence(batch.shard).await?; }
                 Interpose::Reseat => {
                     let reseated = reseat_in_memory_home(&self.home(), &self.log, DbHead::genesis([1; 16]))?;
+                    self.own.follow(Arc::clone(&reseated));
+                    reseated.beacon().await?;
                     *self.home.lock().unwrap() = reseated;
                 }
             }
         }
-        self.home().submit(batch).await
+        self.port.submit(batch).await
     }
 
     async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
-        self.home().forwarded(shard, after, globals_after).await
+        self.port.forwarded(shard, after, globals_after).await
     }
 
     async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
-        self.home().stream_round(shard, epoch, home_epoch).await
+        self.port.stream_round(shard, epoch, home_epoch).await
     }
 
-    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home().completeness(shard, through).await }
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
 
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
-        self.home().reopen(shard, epoch, home_epoch, after, owed).await
+        self.port.reopen(shard, epoch, home_epoch, after, owed).await
     }
 
-    async fn grant_slot(&self, ask: SlotAsk) -> Result<Granted> { self.home().grant_slot(ask).await }
+    async fn grant_slot(&self, ask: SlotAsk) -> Result<Granted> { self.port.grant_slot(ask).await }
 
-    async fn slot_durable(&self, slot: Version) -> Result<()> { self.home().slot_durable(slot).await }
+    async fn slot_durable(&self, slot: Version) -> Result<()> { self.port.slot_durable(slot).await }
 
-    async fn slot_end(&self, slot: Version) -> Result<SlotEnd> { self.home().slot_end(slot).await }
+    async fn slot_end(&self, slot: Version) -> Result<SlotEnd> { self.port.slot_end(slot).await }
 }
 
 /// A database of two shards whose shard 1 coordinates through a port interposing `interpose` before its `Settle`.
 async fn interposed(interpose: Interpose) -> (Database, Vec<ShardWriter>, Arc<Interposed>) {
     let ports: Arc<Mutex<Option<Arc<Interposed>>>> = Arc::default();
     let made = Arc::clone(&ports);
-    let (database, writers) = placed(2, move |database, shard| {
+    let (database, writers) = placed(2, move |database, base, shard| {
         if shard == ShardId::HOME {
-            return home_port(database, shard);
+            return base;
         }
+        let own = Arc::clone(database.ports.lock().unwrap().get(&shard).expect("the shard's port was made"));
         let port = Arc::new(Interposed {
-            home: Mutex::new(Arc::clone(&database.home)), log: Arc::clone(&database.log), interpose,
+            home: Mutex::new(Arc::clone(&database.home)), own, port: base, log: Arc::clone(&database.log), interpose,
             armed: std::sync::atomic::AtomicBool::new(true),
         });
         *made.lock().unwrap() = Some(Arc::clone(&port));
@@ -319,13 +334,13 @@ async fn a_coordinator_fenced_mid_flight_voids_its_slot_on_every_participant_and
     let reply = writers[1].transact(&[put(b"fenced", ONE, &ids)]).await.remove(0);
     let error = reply.expect_err("a fenced coordinator's transaction does not commit");
     assert!(is_stale(&error), "{error:?}");
-    let slot = first_slot(&database.log);
+    let slot = first_slot(&database);
     assert_eq!(database.home.slot_end(Version(slot)).await.unwrap(), SlotEnd::Voided);
-    let (slots, applies, voids) = streams_of(&database.log, slot);
+    let (slots, applies, voids) = streams_of(&database, slot);
     assert_eq!(slots, vec![0, 1]);
     assert!(applies.is_empty());
     assert_eq!(voids, vec![0, 1], "the fence voids the slot on every participant");
-    assert!(!cross_frames(&database.log).iter().any(|(_, _, record)| matches!(record, ShardRecord::Settle { slot: settled, .. } if *settled == slot)),
+    assert!(!cross_frames(&database).iter().any(|(_, _, record)| matches!(record, ShardRecord::Settle { slot: settled, .. } if *settled == slot)),
         "no Settle of the fenced epoch lands");
     writers[0].catch_up().await.unwrap();
     assert!(!written(&writers[0], ids[0]).await, "home applied nothing of the voided slot");
@@ -340,24 +355,24 @@ async fn a_home_reseated_with_an_open_slot_voids_it_and_the_transaction_commits_
     let (database, mut writers, port) = interposed(Interpose::Reseat).await;
     let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
     let reply = writers[1].transact(&[put(b"reseated", ONE, &ids)]).await.remove(0);
-    let slot = first_slot(&database.log);
+    let slot = first_slot(&database);
     let reseated = port.home();
     assert!(!Arc::ptr_eq(&reseated, &database.home), "home was reseated mid-flight");
     assert_eq!(reseated.slot_end(Version(slot)).await.unwrap(), SlotEnd::Voided, "the reseated home voids the slot its log holds no Settle for");
-    let (_, applies, _) = streams_of(&database.log, slot);
+    let (_, applies, _) = streams_of(&database, slot);
     assert!(applies.is_empty(), "the voided slot applies nothing");
     match reply {
         Err(error) => assert!(is_stale(&error), "{error:?}"),
         Ok(receipt) => {
             assert!(receipt.basis.position() > slot + 1, "a readmission commits at a later slot");
-            let (_, applies, _) = streams_of(&database.log, receipt.basis.position());
+            let (_, applies, _) = streams_of(&database, receipt.basis.position());
             assert_eq!(applies, vec![0, 1], "and applies each share once");
         }
     }
     // A participant's grant from the reseated home ships the Void it owes.
     let granted = reseated.grant(ask(ShardId::HOME, reseated.home_epoch().0, reseated.home_epoch())).await.unwrap();
     assert!(granted.stream.iter().any(|frame| matches!(&frame.record, Record::Shard(ShardRecord::Void { slot: at }) if *at == slot))
-        || streams_of(&database.log, slot).2.contains(&0), "home's own stream ends the voided slot");
+        || streams_of(&database, slot).2.contains(&0), "home's own stream ends the voided slot");
     assert!(reseated.complete_through(ShardId::HOME, Version(slot)));
 }
 
@@ -370,12 +385,12 @@ async fn cross_shard_batches_feed_census_moments_from_shared_keeper_commit_time(
     let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(clock_reader.load(Ordering::SeqCst)))));
     let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
         DbHead::genesis([1; 16]));
-    let database = Database { home, log, store: rtdb_unit_store::memory::writer() };
+    let database = Database::over(home, log);
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let registry = Arc::new(Registry::default());
     let mut writers = Vec::new();
     for (shard, epoch) in [(ShardId::HOME, HOME_EPOCH.0), (ShardId(1), 1)] {
-        let mut writer = database.writer_claiming(shard, epoch, home_port(&database, shard), Arc::new(NoClaims)).await;
+        let mut writer = database.writer_claiming(shard, epoch, database.port(shard).await, Arc::new(NoClaims)).await;
         registry.join(&mut writer);
         writers.push(writer);
     }
@@ -424,9 +439,9 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
     let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(clock_reader.load(Ordering::SeqCst)))));
     let home_handle = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
         DbHead::genesis([1; 16]));
-    let database = Database { home: home_handle, log, store: rtdb_unit_store::memory::writer() };
+    let database = Database::over(home_handle, log);
     let registry = Arc::new(Registry::default());
-    let mut home = database.writer_claiming(ShardId::HOME, HOME_EPOCH.0, home_port(&database, ShardId::HOME), Arc::new(NoClaims)).await;
+    let mut home = database.writer_claiming(ShardId::HOME, HOME_EPOCH.0, database.port(ShardId::HOME).await, Arc::new(NoClaims)).await;
     registry.join(&mut home);
 
     let declare = GuardedWrite {
@@ -451,6 +466,7 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
     // Split quarter(0x40) off to ShardId(1): giver keeps its moments, receiver starts with M = 0.
     let base = home.head().clone();
     let frontier = home.applied_through();
+    let port1 = database.own_port(ShardId(1)).await;
     let split_handoff = split(&database.home, &mut home, ShardId(1), vec![quarter(0x40)]).await.unwrap();
     let receiver_head = base.census_for_split_receiver(|place| moved_range.holds(place)).unwrap();
     let mut shard1 = ShardWriter::new(ShardWriterParts {
@@ -458,12 +474,12 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
         durable: TransactState::new(receiver_head, MemoryBudget::new(1 << 24)),
         unpublished: UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap(),
         buffers: Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic())),
-        port: home_port(&database, ShardId(1)),
+        port: Arc::clone(&port1) as Arc<dyn ShardPort>,
         claims: Arc::new(NoClaims),
         clock: Arc::new(|| Timestamp(1_000)),
         globals_through: frontier,
     }).unwrap();
-    adopt(&database.home, database.log.as_ref(), &split_handoff, &mut shard1, frontier).await.unwrap();
+    adopt_own(&database.home, database.log.as_ref(), database.log.as_ref(), &split_handoff, &mut shard1, frontier, 16 << 20).await.unwrap();
     registry.join(&mut shard1);
 
     assert_eq!(home.head().meta.census_aggregate().ungrouped().live_keys, 1);
@@ -489,9 +505,7 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
     assert_eq!(shard1.head().meta.census_aggregate().ungrouped().live_keys, 0);
 
     // Merge ShardId(1) back into Home: Home absorbs ShardId(1)'s wrapped-negative moment even with S = 0.
-    let merge_handoff = give_back(&database.home, &mut shard1, &mut home).await.unwrap();
-    take_back(&database.home, database.log.as_ref(), &merge_handoff, &shard1, &mut home, None).await.unwrap().unwrap();
-    retire(shard1, &mut home).unwrap();
+    merge_own_into_home(&database.home, &port1, &*database.databases, shard1, &mut home, None, 16 << 20).await.unwrap();
 
     let after_merge = home.head().meta.census_aggregate().ungrouped_moments();
     assert_eq!(after_merge.totals.live_keys, 1);
@@ -503,6 +517,7 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
     // Split quarter(0x40) again to ShardId(2) and perform a cross-shard row move at t = 50_000.
     let base2 = home.head().clone();
     let frontier2 = home.applied_through();
+    let port2 = database.own_port(ShardId(2)).await;
     let split2 = split(&database.home, &mut home, ShardId(2), vec![quarter(0x40)]).await.unwrap();
     let receiver2 = base2.census_for_split_receiver(|place| moved_range.holds(place)).unwrap();
     let mut shard2 = ShardWriter::new(ShardWriterParts {
@@ -510,12 +525,12 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
         durable: TransactState::new(receiver2, MemoryBudget::new(1 << 24)),
         unpublished: UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap(),
         buffers: Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic())),
-        port: home_port(&database, ShardId(2)),
+        port: Arc::clone(&port2) as Arc<dyn ShardPort>,
         claims: Arc::new(NoClaims),
         clock: Arc::new(|| Timestamp(1_000)),
         globals_through: frontier2,
     }).unwrap();
-    adopt(&database.home, database.log.as_ref(), &split2, &mut shard2, frontier2).await.unwrap();
+    adopt_own(&database.home, database.log.as_ref(), database.log.as_ref(), &split2, &mut shard2, frontier2, 16 << 20).await.unwrap();
     registry.join(&mut shard2);
 
     keeper_clock.store(50_000, Ordering::SeqCst);
@@ -600,7 +615,7 @@ fn refusal(reply: Result<Receipt>) -> String {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_claim_basis_above_the_deciding_shard_s_head_is_exact_below_the_decision() {
     let claims = AtBasis::new();
-    let (_database, mut writers) = placed(2, home_port, Arc::clone(&claims) as Arc<dyn ClaimOpener>).await;
+    let (_database, mut writers) = placed(2, plain, Arc::clone(&claims) as Arc<dyn ClaimOpener>).await;
     let (on_home, on_one) = (id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1)));
     let claimed = iid_of(&writers[1], on_home);
     let mut basis = 0;
@@ -634,7 +649,7 @@ async fn a_claim_basis_above_the_deciding_shard_s_head_is_exact_below_the_decisi
 
     // At N = 1 home's head is the database's: a basis above it is refused as before.
     let claims = AtBasis::new();
-    let (_database, mut writers) = placed(1, home_port, Arc::clone(&claims) as Arc<dyn ClaimOpener>).await;
+    let (_database, mut writers) = placed(1, plain, Arc::clone(&claims) as Arc<dyn ClaimOpener>).await;
     let head = writers[0].head().cut().basis.position();
     let claimed = iid_of(&writers[0], 1);
     for position in [head + 1, u64::MAX] {
@@ -660,7 +675,7 @@ fn redeclare(table: TableRef) -> CatalogEffect { CatalogEffect::Declare { table,
 async fn a_global_change_after_a_claim_s_basis_fails_the_claim_on_another_shard() {
     for (change, changed) in [("none", false), ("redeclaration", true), ("catalog", true)] {
         let claims = AtBasis::new();
-        let (_database, mut writers) = placed(2, home_port, Arc::clone(&claims) as Arc<dyn ClaimOpener>).await;
+        let (_database, mut writers) = placed(2, plain, Arc::clone(&claims) as Arc<dyn ClaimOpener>).await;
         let database_id = writers[1].head().cut().basis.database_id();
         let (on_home, on_one) = (id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1)));
         let claimed = iid_of(&writers[1], on_home);
@@ -690,7 +705,7 @@ async fn a_global_change_after_a_claim_s_basis_fails_the_claim_on_another_shard(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_claim_basis_a_restore_undid_is_refused_on_another_shard() {
     let claims = AtBasis::new();
-    let (database, mut writers) = placed(2, home_port, Arc::clone(&claims) as Arc<dyn ClaimOpener>).await;
+    let (database, mut writers) = placed(2, plain, Arc::clone(&claims) as Arc<dyn ClaimOpener>).await;
     let database_id = writers[1].head().cut().basis.database_id();
     let (on_home, on_one) = (id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1)));
     let claimed = iid_of(&writers[1], on_home);
@@ -743,7 +758,7 @@ async fn a_cross_shard_write_with_a_not_before_waits_for_the_keepers_witnessed_l
     let registry = Arc::new(Registry::default());
     let mut writers = Vec::new();
     for (shard, epoch) in [(ShardId::HOME, HOME_EPOCH.0), (ShardId(1), 1)] {
-        let mut writer = database.writer_claiming(shard, epoch, home_port(&database, shard), Arc::new(NoClaims)).await;
+        let mut writer = database.writer_claiming(shard, epoch, database.port(shard).await, Arc::new(NoClaims)).await;
         registry.join(&mut writer);
         writers.push(writer);
     }
@@ -760,7 +775,7 @@ async fn a_cross_shard_write_with_a_not_before_waits_for_the_keepers_witnessed_l
 
     let early = writers[0].transact(&[write()]).await.remove(0);
     assert_eq!(early.expect_err("not yet: no receipt").code, "rtdb/window-pending");
-    assert!(cross_frames(&database.log).iter().all(|(_, _, record)| !matches!(record, ShardRecord::Apply { .. })),
+    assert!(cross_frames(&database).iter().all(|(_, _, record)| !matches!(record, ShardRecord::Apply { .. })),
         "no share of it was applied on either shard");
 
     lower.store(900, Ordering::SeqCst);
@@ -772,33 +787,33 @@ async fn a_cross_shard_write_with_a_not_before_waits_for_the_keepers_witnessed_l
 /// Home's port that poisons the first cross-shard grant it answers: the grant ships a global record whose census
 /// register edit carries no snapshot, so the coordinator's `take_granted` fails after home granted its slot.
 struct PoisonedGrant {
-    home: Arc<Home>,
+    port: Arc<dyn ShardPort>,
     armed: std::sync::atomic::AtomicBool,
     poison: rtdb_history::Entry,
 }
 
 #[async_trait::async_trait]
 impl ShardPort for PoisonedGrant {
-    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.home.grant(ask).await }
+    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.port.grant(ask).await }
 
-    async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> { self.home.submit(batch).await }
+    async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> { self.port.submit(batch).await }
 
     async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
-        self.home.forwarded(shard, after, globals_after).await
+        self.port.forwarded(shard, after, globals_after).await
     }
 
     async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
-        self.home.stream_round(shard, epoch, home_epoch).await
+        self.port.stream_round(shard, epoch, home_epoch).await
     }
 
-    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home.completeness(shard, through).await }
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
 
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
-        self.home.reopen(shard, epoch, home_epoch, after, owed).await
+        self.port.reopen(shard, epoch, home_epoch, after, owed).await
     }
 
     async fn grant_slot(&self, ask: SlotAsk) -> Result<Granted> {
-        let mut granted = self.home.grant_slot(ask).await?;
+        let mut granted = self.port.grant_slot(ask).await?;
         if self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
             granted.globals.push(GlobalRecord {
                 version: Version(u64::MAX / 2), record: Record::Beacon, sections: self.poison.clone(),
@@ -807,9 +822,9 @@ impl ShardPort for PoisonedGrant {
         Ok(granted)
     }
 
-    async fn slot_durable(&self, slot: Version) -> Result<()> { self.home.slot_durable(slot).await }
+    async fn slot_durable(&self, slot: Version) -> Result<()> { self.port.slot_durable(slot).await }
 
-    async fn slot_end(&self, slot: Version) -> Result<SlotEnd> { self.home.slot_end(slot).await }
+    async fn slot_end(&self, slot: Version) -> Result<SlotEnd> { self.port.slot_end(slot).await }
 }
 
 /// SHARD-v1 §6: every exit after the grant settles the slot. A coordinator whose `take_granted` fails after its slot
@@ -824,22 +839,22 @@ async fn a_coordinator_whose_grant_cannot_be_taken_settles_its_slot_refused_and_
             .unwrap().into_untyped();
         rtdb_history::Entry::new(vec![edit]).unwrap()
     };
-    let (database, mut writers) = placed(2, |database, shard| {
+    let (database, mut writers) = placed(2, |_, base, shard| {
         if shard == ShardId::HOME {
-            return home_port(database, shard);
+            return base;
         }
-        Arc::new(PoisonedGrant { home: Arc::clone(&database.home), armed: std::sync::atomic::AtomicBool::new(true), poison: poison.clone() })
+        Arc::new(PoisonedGrant { port: base, armed: std::sync::atomic::AtomicBool::new(true), poison: poison.clone() })
     }, Arc::new(NoClaims)).await;
     let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
     let error = writers[1].transact(&[put(b"poisoned", ONE, &ids)]).await.remove(0)
         .expect_err("a grant that cannot be taken answers its fault");
     assert_eq!(error.code, "rtdb.census/missing-snapshot", "{error:?}");
-    let slot = first_slot(&database.log);
-    assert!(cross_frames(&database.log).iter().any(|(stream, at, record)| *stream == 1 && *at == Version(slot + 1)
+    let slot = first_slot(&database);
+    assert!(cross_frames(&database).iter().any(|(stream, at, record)| *stream == 1 && *at == Version(slot + 1)
         && matches!(record, ShardRecord::Settle { slot: settled, outcome: ShardOutcome::Refused, .. } if *settled == slot)),
         "the coordinator settles the slot it could not take refused");
     assert_eq!(database.home.slot_end(Version(slot)).await.unwrap(), SlotEnd::Voided);
-    let (slots, applies, voids) = streams_of(&database.log, slot);
+    let (slots, applies, voids) = streams_of(&database, slot);
     assert_eq!(slots, vec![0, 1]);
     assert!(applies.is_empty(), "a refused slot applies nothing");
     assert_eq!(voids, vec![0, 1], "every participant voids its slot");

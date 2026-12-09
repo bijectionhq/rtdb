@@ -41,22 +41,6 @@ fn own_records(databases: &MemoryShardDatabases, database: Uuid, shard: u32) -> 
         .map(|(lsn, frame)| (frame.version(lsn).unwrap(), frame.record)).collect()
 }
 
-/// A database whose shards `1..shards` own one quarter each from `0x40`; shard 1 stays in home's log and every other
-/// shard writes its own log through `databases`.
-async fn mixed(shards: u32, databases: &Arc<dyn ShardDatabases>) -> (Database, BTreeMap<ShardId, Arc<OwnLogPort>>) {
-    let database = Database::new();
-    let mut ports = BTreeMap::new();
-    for shard in 1..shards {
-        let first = 0x40 * u8::try_from(shard).unwrap();
-        database.home.place(vec![quarter(first)], ShardId(shard), 1).await.unwrap();
-        if shard > 1 {
-            let port = move_to_own(&database.home, ShardId(shard), Arc::clone(databases), database_of(shard)).await.unwrap();
-            ports.insert(ShardId(shard), Arc::new(port));
-        }
-    }
-    (database, ports)
-}
-
 /// §9 split, stage 2, at N = 2 and N = 4: `Prepare` and `Stream` name the receiver's database before the `Place`; the
 /// receiver's `Adopted` lands in its own log carrying the giver's tail copied, and none of the receiver's stream is in
 /// home's log. A tail past `U` is refused before anything is adopted, and the handoff succeeds once `U` holds it.
@@ -65,8 +49,9 @@ async fn a_split_into_stage_2_adopts_the_giver_s_tail_into_the_receiver_s_own_lo
     for shards in [2u32, 4] {
         let memory = Arc::new(MemoryShardDatabases::new());
         let databases = Arc::clone(&memory) as Arc<dyn ShardDatabases>;
-        let (database, _) = mixed(shards, &databases).await;
-        let mut one = database.writer(ShardId(1), 1).await;
+        let (database, ports) = all_own(shards, &databases).await;
+        let giver_port = Arc::clone(&ports[&ShardId(1)]);
+        let mut one = database.writer_on(ShardId(1), 1, Arc::clone(&giver_port) as Arc<dyn ShardPort>).await;
         let written = version(&one.transact(&[delete(b"a", ONE)]).await[0]);
 
         let receiver = ShardId(shards);
@@ -78,13 +63,15 @@ async fn a_split_into_stage_2_adopts_the_giver_s_tail_into_the_receiver_s_own_lo
         assert!(database.home.placement().prepared().next().is_none(), "the Stream named the prepared database");
 
         let mut fresh = ShardWriter::new(parts_on(&database, receiver, handoff.epoch, Arc::clone(&port) as Arc<dyn ShardPort>)).unwrap();
-        let refused = adopt_own(&database.home, database.log.as_ref(), None, &handoff, &mut fresh, Version(0), 1).await.unwrap_err();
+        let giver_log = giver_port.log();
+        let refused = adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut fresh, Version(0), 1).await.unwrap_err();
         assert_eq!(refused.code, SHARD_TAIL_OVER_U, "a copied tail past U is refused");
         assert!(!fresh.adopted(handoff.place) && fresh.applied_through() == Version(0), "nothing was adopted");
 
-        let adopted = adopt_own(&database.home, database.log.as_ref(), None, &handoff, &mut fresh, Version(0), 16 << 20).await.unwrap().unwrap();
+        let adopted = adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut fresh, Version(0), 16 << 20)
+            .await.unwrap().unwrap();
         assert_eq!(fresh.applied_through(), Version(written), "the receiver's state is the giver's through the Place (V8)");
-        assert_eq!(adopt_own(&database.home, database.log.as_ref(), None, &handoff, &mut fresh, Version(0), 16 << 20).await.unwrap(), None,
+        assert_eq!(adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut fresh, Version(0), 16 << 20).await.unwrap(), None,
             "Adopted is idempotent, keyed by the Place's version");
         let records = own_records(&memory, target, receiver.0);
         let (at, Record::Shard(ShardRecord::Adopted { place, from, tail: AdoptedTail::Copied(copies), .. })) = records[0].clone() else {
@@ -114,11 +101,8 @@ async fn an_own_log_shard_s_root_and_trim_are_its_own_log_s() {
     for shards in [2u32, 4] {
         let memory = Arc::new(MemoryShardDatabases::new());
         let databases = Arc::clone(&memory) as Arc<dyn ShardDatabases>;
-        let (database, mut ports) = mixed(shards, &databases).await;
-        let port = match ports.remove(&ShardId(shards - 1)) {
-            Some(port) => port,
-            None => Arc::new(move_to_own(&database.home, ShardId(1), Arc::clone(&databases), database_of(1)).await.unwrap()),
-        };
+        let (database, mut ports) = all_own(shards, &databases).await;
+        let port = ports.remove(&ShardId(shards - 1)).expect("every shard other than home writes its own log");
         let shard = if shards == 2 { ShardId(1) } else { ShardId(shards - 1) };
         let anchor = Place::At([0x40 * u8::try_from(shard.0).unwrap() + 0x10, 0, 0, 0]);
         let gate = Arc::new(UnpublishedGate::new(Arc::clone(&port) as Arc<dyn ShardPort>, OWN_LOG_U));
@@ -146,8 +130,8 @@ async fn an_own_log_shard_s_root_and_trim_are_its_own_log_s() {
 async fn a_follower_across_four_logs_takes_a_fence_and_a_new_home_s_beacon_as_proof_of_completeness() {
     let memory = Arc::new(MemoryShardDatabases::new());
     let databases = Arc::clone(&memory) as Arc<dyn ShardDatabases>;
-    let (database, mut ports) = mixed(4, &databases).await;
-    let mut one = database.writer(ShardId(1), 1).await;
+    let (database, mut ports) = all_own(4, &databases).await;
+    let mut one = database.writer_on(ShardId(1), 1, Arc::clone(&ports[&ShardId(1)]) as Arc<dyn ShardPort>).await;
     let mut three = database.writer_on(ShardId(3), 1, Arc::clone(&ports[&ShardId(3)]) as Arc<dyn ShardPort>).await;
     let third = version(&three.transact(&[delete(b"c", Place::At([0xd0, 0, 0, 0]))]).await[0]);
     let first = version(&one.transact(&[delete(b"a", ONE)]).await[0]);
@@ -171,24 +155,17 @@ async fn a_follower_across_four_logs_takes_a_fence_and_a_new_home_s_beacon_as_pr
         .map(|(lsn, frame)| CommittedFrame { version: frame.version(lsn).unwrap(), lsn, record: frame.record, sections: frame.sections }).collect();
     let fenced = fences(&home_frames);
     assert!(fenced.contains_key(&ShardId(2)), "the failover's Place is a fence of shard 2");
-    let one_frames = database.log.frames().into_iter()
-        .filter(|(_, frame)| frame.coordinates.stream.ordinal() == 1)
-        .map(|(lsn, frame)| CommittedFrame { version: frame.version(lsn).unwrap(), lsn, record: frame.record, sections: frame.sections }).collect();
-    let mut reads = vec![
-        StreamRead { shard: ShardId::HOME, frames: home_frames, fenced_through: Version(0) },
-        StreamRead { shard: ShardId(1), frames: one_frames, fenced_through: Version(0) },
-    ];
-    for shard in [2u32, 3] {
-        let since = Version(database.home.placement().stream_of(ShardId(shard)).unwrap().since);
+    let mut reads = vec![StreamRead { shard: ShardId::HOME, frames: home_frames, fenced_through: Version(0) }];
+    for shard in [1u32, 2, 3] {
         let reader = databases.reader(database_of(shard)).await.unwrap();
-        let frames = tail_across(database.log.as_ref(), reader.as_ref(), ShardId(shard), since, Version(0), Version(u64::MAX)).await.unwrap();
+        let frames = own_tail(reader.as_ref(), ShardId(shard), Version(0), Version(u64::MAX)).await.unwrap();
         let read = StreamRead { shard: ShardId(shard), frames, fenced_through: fenced.get(&ShardId(shard)).copied().unwrap_or(Version(0)) };
         assert!(read.complete_through() > old_lease, "the beacon proves shard {shard} complete above the old lease");
         reads.push(read);
     }
     let merged = merge_streams(&reads, Version(0)).unwrap();
     let versions: Vec<(u32, u64)> = merged.frames.iter().map(|(shard, frame)| (shard.0, frame.version.0)).collect();
-    assert!(third < first && first <= merged.frontier.0, "shard 1, in home's log, is the lagging stream: {merged:?}");
+    assert!(third < first && first <= merged.frontier.0, "shard 1 holds the lowest frame, and every stream is complete above it: {merged:?}");
     assert!(versions.contains(&(3, third)) && versions.contains(&(1, first)), "{versions:?}");
     assert!(versions.windows(2).all(|pair| pair[0].1 < pair[1].1), "merged once each, in version order");
 }
@@ -247,7 +224,7 @@ async fn all_own(shards: u32, databases: &Arc<dyn ShardDatabases>) -> (Database,
     for shard in 1..shards {
         let first = 0x40 * u8::try_from(shard).unwrap();
         database.home.place(vec![quarter(first)], ShardId(shard), 1).await.unwrap();
-        let port = move_to_own(&database.home, ShardId(shard), Arc::clone(databases), database_of(shard)).await.unwrap();
+        let port = super::super::own_log::stream_to_own(&database.home, ShardId(shard), Arc::clone(databases), database_of(shard)).await.unwrap();
         ports.insert(ShardId(shard), Arc::new(port));
     }
     (database, ports)

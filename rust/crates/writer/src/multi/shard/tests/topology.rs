@@ -45,7 +45,8 @@ impl ShardFlush for NoFlush {
 
 /// The parts of a writer for `shard` under `epoch` over an empty head: the state at the newest root of a shard that
 /// never flushed, whose version frontier is 0.
-fn parts(database: &Database, shard: ShardId, epoch: u64) -> ShardWriterParts {
+async fn parts(database: &Database, shard: ShardId, epoch: u64) -> ShardWriterParts {
+    let port = database.port(shard).await;
     let head = HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), &database.store, PageCache::new(MemoryBudget::new(1 << 20)),
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
     ShardWriterParts {
@@ -53,12 +54,29 @@ fn parts(database: &Database, shard: ShardId, epoch: u64) -> ShardWriterParts {
         durable: TransactState::new(head, MemoryBudget::new(1 << 24)),
         unpublished: UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap(),
         buffers: Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic())),
-        port: Arc::clone(&database.home) as Arc<dyn ShardPort>,
+        port,
         claims: Arc::new(NoClaims),
         clock: Arc::new(|| Timestamp(1_000)),
         globals_through: Version(0),
     }
 }
+
+/// The port of `shard`, which writes its own in-memory database ([`Database::port`]).
+async fn own_port(database: &Database, shard: ShardId) -> Arc<OwnLogPort> {
+    database.port(shard).await;
+    database.ports.lock().unwrap().get(&shard).cloned().expect("the shard's own port")
+}
+
+/// The log `shard`'s stream lives in, as its giver hands over its tail from.
+async fn own_log_of(database: &Database, shard: ShardId) -> Arc<dyn HomeLog> { own_port(database, shard).await.log() }
+
+/// The versions an `Adopted` frame carries copied.
+fn copied_versions(record: &Record) -> Vec<u64> {
+    let Record::Shard(ShardRecord::Adopted { tail: AdoptedTail::Copied(copies), .. }) = record else { panic!("a copied Adopted: {record:?}") };
+    copies.iter().map(|bytes| rtdb_tx::log_entry::decode_copied(bytes).unwrap().0.0).collect()
+}
+
+const ROOMY: u64 = 16 << 20;
 
 fn prefixes(start: u8, end: u8) -> PlaceRange {
     PlaceRange::Prefixes { start: [start, 0, 0, 0], end: Some([end, 0, 0, 0]) }
@@ -90,25 +108,28 @@ async fn a_split_gives_places_to_a_new_shard_which_adopts_the_giver_s_tail_once(
     let kept = ok(one.transact(&[delete(b"c", Place::At([0x70, 0, 0, 0]))]).await);
     assert!(kept > handoff.place.0, "the giver goes on serving the places it kept");
 
-    let mut two = ShardWriter::new(parts(&database, ShardId(2), 1)).unwrap();
-    let adopted = adopt(&database.home, database.log.as_ref(), &handoff, &mut two, Version(0)).await.unwrap().unwrap();
+    let giver_log = own_log_of(&database, ShardId(1)).await;
+    let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap();
+    let adopted = adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut two, Version(0), ROOMY)
+        .await.unwrap().unwrap();
     assert!(adopted.through > handoff.place);
     assert!(two.adopted(handoff.place));
     assert_eq!(two.applied_through(), Version(written), "the receiver's state is the giver's through the Place (V8)");
     assert_eq!(two.places(), vec![PlacedRange::Prefixes { start: 0x4000_0000, end: Some(0x6000_0000) }]);
-    assert_eq!(adopt(&database.home, database.log.as_ref(), &handoff, &mut two, Version(0)).await.unwrap(), None,
+    assert_eq!(adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut two, Version(0), ROOMY).await.unwrap(), None,
         "Adopted is idempotent, keyed by the Place's version");
 
-    let frames = database.log.frames();
+    let frames = database.own_frames(ShardId(2));
     let (_, frame) = frames.iter().find(|(lsn, _)| *lsn == adopted.lsn).unwrap();
     assert!(matches!(frame.coordinates.stream, FrameStream::Shard { shard, epoch: 1, .. } if shard.get() == 2));
-    let Record::Shard(ShardRecord::Adopted { place, from, root, tail: AdoptedTail::Reference { first, last } }) = &frame.record else {
+    let Record::Shard(ShardRecord::Adopted { place, from, root, .. }) = &frame.record else {
         panic!("the receiver's frame is its Adopted: {:?}", frame.record);
     };
     assert_eq!((*place, *from, *root), (handoff.place.0, ShardId(1), None));
-    assert_eq!(*last, handoff.place_lsn.0, "the reference spans the giver's tail and the Place, and copies no byte");
-    assert!(*first < *last);
+    assert!(copied_versions(&frame.record).contains(&written), "the giver's tail is copied into the receiver's own log");
     assert_eq!(frames.iter().filter(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Adopted { .. }))).count(), 1);
+    assert!(!database.log.frames().iter().any(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Adopted { .. }))),
+        "home's log holds none of the receiver's stream");
 
     let served = ok(two.transact(&[delete(b"b", ONE)]).await);
     assert!(served > adopted.through.0, "the receiver serves the moved places");
@@ -119,21 +140,22 @@ async fn a_receiver_does_not_adopt_before_the_giver_is_complete_through_the_plac
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let mut one = database.writer(ShardId(1), 1).await;
+    let giver = own_port(&database, ShardId(1)).await;
     let handoff = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x50)]).await.unwrap();
     // A version granted to the giver below a later Place and not yet written.
     let mut early = ask(ShardId(1), 1, HOME_EPOCH);
     early.globals_through = handoff.place;
-    let granted = database.home.grant(early).await.unwrap();
+    let granted = giver.grant(early).await.unwrap();
     let later = Handoff { place: Version(granted.grants[0].version.0 + 1), ..handoff.clone() };
-    let mut two = ShardWriter::new(parts(&database, ShardId(2), 1)).unwrap();
-    let refused = adopt(&database.home, database.log.as_ref(), &later, &mut two, Version(0)).await.unwrap_err();
+    let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap();
+    let refused = adopt_own(&database.home, database.log.as_ref(), giver.log().as_ref(), &later, &mut two, Version(0), ROOMY).await.unwrap_err();
     assert_eq!(refused.code, GIVER_INCOMPLETE);
     assert!(!two.adopted(later.place));
 
     let release = FrameBatch { terms: Default::default(),
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, frames: Vec::new(), released: vec![granted.grants[0].version],
     };
-    database.home.submit(release).await.unwrap();
+    giver.submit(release).await.unwrap();
     assert!(database.home.complete_through(ShardId(1), later.place), "a released version is a hole (V5)");
 }
 
@@ -143,65 +165,61 @@ async fn a_merge_gives_a_shard_s_places_back_and_home_adopts_its_tail_before_it_
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     let mut one = database.writer(ShardId(1), 1).await;
+    let port = own_port(&database, ShardId(1)).await;
     let written = ok(one.transact(&[delete(b"a", ONE), delete(b"b", ONE)]).await);
 
-    let handoff = give_back(&database.home, &mut one, &mut home).await.unwrap();
-    assert_eq!((handoff.giver, handoff.receiver), (ShardId(1), ShardId::HOME));
-    assert_eq!(database.home.route(ONE).shard, ShardId::HOME);
-    assert!(one.places().is_empty());
-    assert_eq!(one.transact(&[delete(b"c", ONE)]).await[0].as_ref().unwrap_err().code, SHARD_MOVED);
+    let stray = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap();
+    let Err(refused) = retire(stray, &mut one) else { panic!("a shard writer retired the root of roots") };
+    assert_eq!(refused.code, TOPOLOGY_INVALID, "only home's writer keeps the root of roots");
 
-    let adopted = take_back(&database.home, database.log.as_ref(), &handoff, &one, &mut home, None).await.unwrap().unwrap();
+    let merged = merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home, None, u64::MAX).await.unwrap();
+    assert_eq!((merged.handoff.giver, merged.handoff.receiver), (ShardId(1), ShardId::HOME));
+    assert_eq!(database.home.route(ONE).shard, ShardId::HOME);
     assert_eq!(home.applied_through(), Version(written), "home's state holds the merged shard's tail");
-    assert!(home.adopted(handoff.place));
-    assert_eq!(take_back(&database.home, database.log.as_ref(), &handoff, &one, &mut home, None).await.unwrap(), None,
-        "each step of a merge is idempotent");
+    assert!(home.adopted(merged.handoff.place));
+    assert_eq!(merged.ended.cut().basis.position(), written);
+    assert!(!database.databases.live(shard_database(ShardId(1))), "the merged shard's database is disposed of");
+    let adopted = merged.adopted.unwrap();
     let (_, frame) = database.log.frames().into_iter().find(|(lsn, _)| *lsn == adopted.lsn).unwrap();
     assert_eq!(frame.coordinates.stream, FrameStream::Home, "home appends its Adopted on its own stream");
-
-    let Err(refused) = retire(database.writer(ShardId(1), 1).await, &mut one) else { panic!("a shard writer retired the root of roots") };
-    assert_eq!(refused.code, TOPOLOGY_INVALID, "only home's writer keeps the root of roots");
-    let ended = retire(one, &mut home).unwrap();
-    assert_eq!(ended.cut().basis.position(), written);
+    assert!(copied_versions(&frame.record).contains(&written), "the Adopted copies the giver's tail");
     let served = ok(home.transact(&[delete(b"c", ONE)]).await);
     assert!(served > adopted.through.0, "home serves the merged places");
 }
 
 #[tokio::test]
-async fn a_merge_into_a_home_past_the_giver_s_tail_flushes_the_giver_first() {
+async fn a_merge_into_a_home_past_the_giver_s_tail_is_refused_and_a_tail_past_u_waits_for_a_flush() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     let mut one = database.writer(ShardId(1), 1).await;
+    let port = own_port(&database, ShardId(1)).await;
     ok(one.transact(&[delete(b"a", ONE)]).await);
     ok(home.transact(&[delete(b"b", Place::Home)]).await);
-
-    let handoff = give_back(&database.home, &mut one, &mut home).await.unwrap();
-    let refused = take_back(&database.home, database.log.as_ref(), &handoff, &one, &mut home, None).await.unwrap_err();
+    let refused = merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home, None, u64::MAX).await.err().unwrap();
     assert_eq!(refused.code, SHARD_TAIL_BELOW_HEAD, "home's live index grows only at its head");
-    assert!(!home.adopted(handoff.place), "a refused adoption appends nothing");
+    assert!(database.databases.live(shard_database(ShardId(1))), "a refused merge disposes of nothing");
 
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     let mut one = database.writer(ShardId(1), 1).await;
+    let port = own_port(&database, ShardId(1)).await;
     ok(one.transact(&[delete(b"a", ONE)]).await);
-    ok(home.transact(&[delete(b"b", Place::Home)]).await);
-    let flush = NoFlush::default();
-    let refused = merge_into_home(&database.home, database.log.as_ref(), &flush, one, &mut home, None).await.err().unwrap();
-    assert_eq!(refused.code, NO_FLUSH);
-    let asked = flush.asked.lock().unwrap().clone();
-    assert_eq!(asked.len(), 1);
-    assert_eq!(asked[0].0, ShardId(1), "the giver is flushed through the Place before home takes its files");
+    let refused = merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home, None, 1).await.err().unwrap();
+    assert_eq!(refused.code, SHARD_TAIL_OVER_U, "the giver flushes first where its tail is past U");
+    assert!(!home.adopted(refused_place(&database)), "nothing was adopted");
 }
+
+/// The version of the newest `Place` home holds.
+fn refused_place(database: &Database) -> Version { Version(database.home.placement().version()) }
 
 #[tokio::test]
 async fn a_database_of_one_shard_parks_as_today_and_wakes_at_offset_zero() {
     let database = Database::new();
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     ok(home.transact(&[delete(b"a", Place::Home), delete(b"b", Place::Home)]).await);
-    let merged = merge_for_park(&database.home, database.log.as_ref(), &NoFlush::default(), &mut home, Vec::new(), &[]).await.unwrap();
-    assert!(merged.is_empty());
+    parks_as_one(&database.home, &home).unwrap();
     let frames = database.log.frames();
     assert!(frames.iter().all(|(_, frame)| !matches!(frame.record, Record::Shard(_))), "no Place and no Adopted at N = 1");
     let (_, last) = frames.last().unwrap();
@@ -214,6 +232,7 @@ async fn a_database_of_two_shards_merges_into_home_to_park_and_wakes_at_one_shar
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     let mut one = database.writer(ShardId(1), 1).await;
+    let port = own_port(&database, ShardId(1)).await;
     ok(one.transact(&[delete(b"a", ONE)]).await);
     let listed = ShardRoot {
         shard: ShardId(1), places: vec![quarter(0x40)],
@@ -222,16 +241,19 @@ async fn a_database_of_two_shards_merges_into_home_to_park_and_wakes_at_one_shar
     };
     let catalog = home.head().catalog().with_shard_roots(vec![listed.clone()]).unwrap();
     home.rebase_catalog(catalog).unwrap();
+    assert_eq!(parks_as_one(&database.home, &home).unwrap_err().code, TOPOLOGY_INVALID, "a shard that still owns a place parks nothing");
 
-    let merged = merge_for_park(&database.home, database.log.as_ref(), &NoFlush::default(), &mut home, vec![one], &[listed]).await.unwrap();
-    assert_eq!(merged.len(), 1);
+    let merged = merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home, Some(listed), u64::MAX).await.unwrap();
     assert!(database.home.placement().ranges_of(ShardId(1)).is_empty());
     assert!(home.head().catalog().shard_roots().is_empty(), "the root of roots drops the merged shard");
+    parks_as_one(&database.home, &home).unwrap();
 
     let frames = database.log.frames();
-    let (_, last) = frames.last().unwrap();
-    let Record::Shard(ShardRecord::Adopted { from, root, .. }) = &last.record else { panic!("home's Adopted ends the log: {:?}", last.record) };
+    let adopted = merged.adopted.unwrap();
+    let (_, frame) = frames.iter().find(|(lsn, _)| *lsn == adopted.lsn).unwrap();
+    let Record::Shard(ShardRecord::Adopted { from, root, .. }) = &frame.record else { panic!("home's Adopted: {:?}", frame.record) };
     assert_eq!((*from, *root), (ShardId(1), Some([7; 32])), "the Adopted names the merged shard's root");
+    let (_, last) = frames.last().unwrap();
     assert!(last.coordinates.offset >= 0, "once home alone appends, its frames lie at or above their log positions");
     let map = last.coordinates.require_aligned().unwrap();
     assert_eq!(map.offset, last.coordinates.offset, "a wake reads d from the last frame");
@@ -243,28 +265,31 @@ async fn a_failover_fences_the_dead_writer_and_ranks_its_successor_s_node_on_the
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let mut old = database.writer(ShardId(1), 1).await;
     ok(old.transact(&[delete(b"a", ONE)]).await);
-    let stranded = database.home.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
+    let stranded = own_port(&database, ShardId(1)).await.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
     assert!(!database.home.complete_through(ShardId(1), stranded));
 
     let nodes: Vec<String> = ["n1", "n2", "n3", "n4"].map(String::from).to_vec();
     let database_id = uuid::Uuid::from_u128(5);
     let failed = successor_node(database_id, ShardId(1), &nodes, "").unwrap().clone();
-    let over = fail_over(&database.home, database_id, ShardId(1), &nodes, &failed).await.unwrap();
+    let databases = Arc::clone(&database.databases) as Arc<dyn ShardDatabases>;
+    let (over, successor_port) = fail_over_own(&database.home, Arc::clone(&databases), shard_database(ShardId(1)), ShardId(1), &nodes, &failed)
+        .await.unwrap();
     assert_eq!((over.shard, over.epoch), (ShardId(1), 2));
     let node = over.node.clone().unwrap();
     assert_ne!(node, failed, "the successor runs on another node");
     let mut reversed = nodes.clone();
     reversed.reverse();
-    assert_eq!(successor_node(database_id, ShardId(1), &reversed, &failed), Some(&node), "the ring chooses, not the list's order");
+    assert_eq!(successor_node(shard_database(ShardId(1)), ShardId(1), &reversed, &failed), successor_node(shard_database(ShardId(1)), ShardId(1), &nodes, &failed),
+        "the ring chooses, not the list's order");
     assert!(database.home.complete_through(ShardId(1), stranded), "the fence voids the old epoch's unwritten versions (V5)");
 
     let refused = old.transact(&[delete(b"b", ONE)]).await;
     assert!(is_stale(refused[0].as_ref().unwrap_err()), "the fenced writer's work is refused for good");
     assert!(old.fenced());
-    let mut successor = database.writer(ShardId(1), over.epoch).await;
+    let mut successor = database.writer_on(ShardId(1), over.epoch, Arc::new(successor_port) as Arc<dyn ShardPort>).await;
     ok(successor.transact(&[delete(b"b", ONE)]).await);
-    assert_eq!(fail_over(&database.home, database_id, ShardId::HOME, &nodes, &node).await.unwrap_err().code,
-        rtdb_fold_persisted::history::PLACEMENT_INVALID, "home's own failover is the database's, not a shard's");
+    let home_over = fail_over_own(&database.home, databases, shard_database(ShardId::HOME), ShardId::HOME, &nodes, &node).await.err().unwrap();
+    assert_eq!(home_over.code, TOPOLOGY_INVALID, "home's own failover is the database's, not a shard's");
 }
 
 #[tokio::test]
@@ -322,12 +347,12 @@ async fn a_restore_of_shards_is_a_global_record_each_applies_before_a_later_vers
     let flush = NoFlush::default();
     let refused = restore(&database.home, &flush, std::slice::from_mut(&mut two), restored(&database, 500, &[ShardId::HOME, ShardId(1), ShardId(2)]).await).await.unwrap_err();
     assert_eq!(refused.code, NO_FLUSH);
-    let granted = tokio::time::timeout(std::time::Duration::from_secs(5), database.home.grant(ask(ShardId(1), 1, HOME_EPOCH)))
+    let granted = tokio::time::timeout(std::time::Duration::from_secs(5), own_port(&database, ShardId(1)).await.grant(ask(ShardId(1), 1, HOME_EPOCH)))
         .await.expect("a released Restored gates no grant").unwrap();
     let release = FrameBatch { terms: Default::default(),
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, frames: Vec::new(), released: vec![granted.grants[0].version],
     };
-    database.home.submit(release).await.unwrap();
+    own_port(&database, ShardId(1)).await.submit(release).await.unwrap();
     assert_eq!(restore(&database.home, &flush, &mut [], rtdb_history::Entry::default()).await.unwrap_err().code, TOPOLOGY_INVALID);
 
     // Restored to a time after every batch: no shard has a row to undo, and each takes the record at its version.
@@ -377,10 +402,10 @@ async fn a_shard_over_u_flushes_and_no_shard_is_refused_for_another_s_frames() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
-    let one_gate = Arc::new(UnpublishedGate::new(Arc::clone(&database.home) as Arc<dyn ShardPort>, 1));
-    let two_gate = Arc::new(UnpublishedGate::new(Arc::clone(&database.home) as Arc<dyn ShardPort>, 1 << 40));
-    let mut one = ShardWriter::open(ShardWriterParts { port: Arc::clone(&one_gate) as Arc<dyn ShardPort>, ..parts(&database, ShardId(1), 1) }).await.unwrap();
-    let mut two = ShardWriter::open(ShardWriterParts { port: Arc::clone(&two_gate) as Arc<dyn ShardPort>, ..parts(&database, ShardId(2), 1) }).await.unwrap();
+    let one_gate = Arc::new(UnpublishedGate::new(database.port(ShardId(1)).await, 1));
+    let two_gate = Arc::new(UnpublishedGate::new(database.port(ShardId(2)).await, 1 << 40));
+    let mut one = ShardWriter::open(ShardWriterParts { port: Arc::clone(&one_gate) as Arc<dyn ShardPort>, ..parts(&database, ShardId(1), 1).await }).await.unwrap();
+    let mut two = ShardWriter::open(ShardWriterParts { port: Arc::clone(&two_gate) as Arc<dyn ShardPort>, ..parts(&database, ShardId(2), 1).await }).await.unwrap();
 
     ok(one.transact(&[delete(b"a", ONE)]).await);
     assert!(one_gate.must_flush(), "a shard whose own frames exceed U is flushed");
@@ -426,12 +451,13 @@ async fn a_resumed_home_grants_above_a_merged_shard_s_last_time() {
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     let mut one = database.writer(ShardId(1), 1).await;
+    let port = own_port(&database, ShardId(1)).await;
     let written = ok(one.transact(&[delete(b"a", ONE), delete(b"b", ONE)]).await);
     let last = one.head().cut().system_time;
-    merge_into_home(&database.home, database.log.as_ref(), &NoFlush::default(), one, &mut home, None).await.unwrap();
+    merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home, None, u64::MAX).await.unwrap();
     assert!(home.head().cut().system_time >= last, "home's cut time covers the adopted frames the merge folded");
 
-    // Asleep: only home's log remains. Its `Adopted` is the last frame, and the shard's frames lie below it.
+    // Asleep: only home's log remains. Its `Adopted` carries the shard's frames copied.
     let (resume, _) = HomeResume::of_frames(&database.log.frames(), DbHead::genesis([1; 16])).unwrap();
     assert!(resume.last_time.is_some_and(|time| time >= last), "the resume reads the merged shard's last time");
     let reseated = reseat_in_memory_home(&database.home, &database.log, DbHead::genesis([1; 16])).unwrap();
@@ -442,85 +468,4 @@ async fn a_resumed_home_grants_above_a_merged_shard_s_last_time() {
     let granted = reseated.grant(first).await.unwrap();
     assert!(granted.grants[0].version.0 > written, "the first grant lies above the merged shard's last version");
     assert!(granted.grants[0].time.unwrap() > last, "and above its last frame's time");
-}
-
-/// A shard writer under `epoch` over `head`, a state that already applied the global records through `globals`.
-async fn writer_over(database: &Database, shard: ShardId, epoch: u64, head: HeadState, globals: Version) -> ShardWriter {
-    ShardWriter::open(ShardWriterParts {
-        durable: TransactState::new(head, MemoryBudget::new(1 << 24)), globals_through: globals, ..parts(database, shard, epoch)
-    }).await.unwrap()
-}
-
-crate::multi::shard::model::matrix::shard_matrix! {
-    /// N shards write the places a random placement gives them through one home log, concurrently; above N = 1 one
-    /// shard fails over between two halves of the work, its fenced writer is refused for good and its successor
-    /// carries on. The log, read back as the N-shard model's history (`crate::multi::shard::model::runtime::frame_record`),
-    /// keeps V1, V9, V3, V4, V2 and the serial fold's answers; at N = 1 it is today's.
-    async fn n_shards_write_their_own_places_through_one_home_log_and_a_successor_carries_on(topology) {
-        use crate::multi::shard::model::{history::{Ack, History}, laws, rng::{Rng, component}, runtime, workload::Shape};
-
-        let database = Database::new();
-        let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
-        let declared = Version(ok(home.transact(&[runtime::declare_orders()]).await));
-        let seed = home.head().clone();
-        for &(span, owner) in topology.placement(HOME_EPOCH.0).spans() {
-            if owner.shard != ShardId::HOME { database.home.place(vec![span.range()], owner.shard, owner.epoch).await.unwrap(); }
-        }
-        let mut writers = std::collections::BTreeMap::from([(ShardId::HOME, home)]);
-        for shard in (1..topology.shards).map(ShardId) {
-            writers.insert(shard, writer_over(&database, shard, 1, seed.clone(), declared).await);
-        }
-
-        let shape = Shape { transactions: 32, localities: 6, rows: 3, max_ops: 1 };
-        let writes = runtime::workload(shape, &mut Rng::of(topology.seed, component::WORKLOAD));
-        let txns: Vec<_> = writes.iter().map(runtime::Write::txn).collect();
-        let mut history = History {
-            shards: topology.shards, seals: vec![(logkeeper_contract::Lsn(1), HOME_EPOCH.0)], ..History::default()
-        };
-        let mut step = 0u64;
-        for (index, half) in writes.chunks(writes.len().div_ceil(2)).enumerate() {
-            let mut queues: std::collections::BTreeMap<ShardId, Vec<runtime::Write>> = Default::default();
-            for write in half {
-                queues.entry(database.home.route(write.key().place).shard).or_default().push(*write);
-                history.submitted.insert(write.txn, step);
-                step += 1;
-            }
-            let batches: Vec<_> = writers.iter_mut().filter_map(|(shard, writer)| queues.remove(shard).map(|queue| (writer, queue))).collect();
-            let answered = futures::future::join_all(batches.into_iter().map(|(writer, queue)| async move {
-                let requests: Vec<GuardedWrite> = queue.iter().map(runtime::Write::request).collect();
-                let replies = writer.transact(&requests).await;
-                (queue, replies)
-            })).await;
-            for (queue, replies) in answered {
-                for (write, reply) in queue.into_iter().zip(replies) {
-                    let receipt = reply.unwrap_or_else(|error| panic!("{topology:?}: transaction {} failed: {error}", write.txn.0));
-                    let results = write.answer(&receipt).unwrap();
-                    history.acks.push(Ack { txn: write.txn, version: Version(receipt.basis.position()), results, step });
-                }
-            }
-            step += 1;
-
-            // Above N = 1, shard 1 fails over between the halves: its writer is fenced and its successor runs on.
-            if index == 0 && topology.shards > 1 {
-                let nodes: Vec<String> = ["n1", "n2", "n3"].map(String::from).to_vec();
-                let over = fail_over(&database.home, uuid::Uuid::from_u128(11), ShardId(1), &nodes, "n1").await.unwrap();
-                let mut old = writers.remove(&ShardId(1)).unwrap();
-                let globals = old.globals_through();
-                if let Some(late) = writes.iter().find(|write| database.home.route(write.key().place).shard == ShardId(1)) {
-                    let refused = old.transact(&[late.request()]).await;
-                    assert!(is_stale(refused[0].as_ref().unwrap_err()), "{topology:?}: the fenced writer's work is refused for good");
-                }
-                writers.insert(ShardId(1), writer_over(&database, ShardId(1), over.epoch, old.head().clone(), globals).await);
-            }
-        }
-
-        for (lsn, frame) in database.log.frames() {
-            history.log.push(runtime::frame_record(lsn, frame.coordinates, &frame.record, &frame.sections, &history.seals, &txns, step).unwrap());
-        }
-        assert_eq!(history.acks.len(), writes.len(), "{topology:?}: every write was answered");
-        laws::check(&history).unwrap_or_else(|violation| panic!("{topology:?}: {violation}"));
-        if topology.is_base_case() {
-            laws::n1_is_today(&history).unwrap();
-        }
-    }
 }

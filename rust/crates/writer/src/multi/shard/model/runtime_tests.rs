@@ -1,4 +1,5 @@
-//! The laws over histories recorded from the real stage-1 runtime ([`super::runtime`]), at N ∈ {1, 2, 4}.
+//! The laws over histories recorded from the real runtime ([`super::runtime`]), each shard other than home over its own
+//! database (SHARD-v2 §2), at N ∈ {1, 2, 4}.
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_log::frame_header::FrameStream;
@@ -16,10 +17,16 @@ fn checked(recorded: &Recorded, topology: &str) {
     assert!(!recorded.history.acks.is_empty(), "{topology}: the runtime answered nothing");
 }
 
-/// Whether some frame of the log carries a negative offset: it landed after a later version of another stream.
-fn has_negative_offset(recorded: &Recorded) -> bool {
+/// Whether some frame of the history's log landed after a later version of another stream: its version is below one an
+/// earlier frame of the log holds. The streams are in separate databases, so only the order the frames first landed in
+/// puts one before the other.
+fn lands_after_a_later_version(recorded: &Recorded) -> bool {
+    let mut highest = None;
     recorded.history.log.iter().any(|record| {
-        record.coordinates().is_ok_and(|coordinates| coordinates.offset < 0)
+        let version = record.version().expect("a record's header decodes");
+        let below = highest.is_some_and(|highest| version < highest);
+        highest = highest.max(Some(version));
+        below
     })
 }
 
@@ -68,12 +75,12 @@ crate::multi::shard::model::matrix::shard_matrix! {
 
 #[test]
 fn at_n_above_1_some_runtime_frame_lands_after_a_later_version_of_another_stream() {
-    let negative = (1..=16).any(|seed| {
+    let later = (1..=16).any(|seed| {
         let recorded = super::matrix::block_on(record(&Config::new(4, seed)));
         checked(&recorded, &format!("N = 4, seed {seed}"));
-        has_negative_offset(&recorded)
+        lands_after_a_later_version(&recorded)
     });
-    assert!(negative, "no N = 4 runtime run appended a frame after a later version of another stream");
+    assert!(later, "no N = 4 runtime run appended a frame after a later version of another stream");
 }
 
 #[test]
@@ -81,7 +88,7 @@ fn at_n1_the_runtime_writes_one_stream_of_home_frames_with_no_offset() {
     for seed in 1..=4 {
         let recorded = super::matrix::block_on(record(&Config::new(1, seed).with_faults(Faults::ALL)));
         checked(&recorded, &format!("N = 1, seed {seed}"));
-        assert!(!has_negative_offset(&recorded), "seed {seed}: a frame at N = 1 carries a negative offset");
+        assert!(!lands_after_a_later_version(&recorded), "seed {seed}: a frame at N = 1 lands after a later version");
         for record in &recorded.history.log {
             let coordinates = record.coordinates().unwrap();
             assert_eq!(coordinates.stream, FrameStream::Home, "seed {seed}: a frame at N = 1 is home's");

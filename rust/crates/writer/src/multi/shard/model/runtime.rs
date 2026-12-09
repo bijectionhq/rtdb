@@ -1,6 +1,9 @@
-//! Histories recorded from the real stage-1 runtime (SHARD-v1 §10 "N-shard testkit"): home over a log in memory
-//! ([`in_memory_home`]) and one [`ShardWriter`] per shard, driven through the harness's fault plans, and their log,
-//! answers, fresh reads and applied rows handed to [`super::laws`] as a [`History`].
+//! Histories recorded from the real runtime (SHARD-v1 §10 "N-shard testkit", SHARD-v2 §2): home over a log in memory
+//! ([`in_memory_home`]), which holds home's stream alone, and one [`ShardWriter`] per shard, each shard other than home
+//! over its own database in memory ([`MemoryShardDatabases`], through an [`OwnLogPort`]), driven through the harness's
+//! fault plans, and their logs, answers, fresh reads and applied rows handed to [`super::laws`] as a [`History`]. The
+//! history's log is every database's frames in the order they first landed (by the step each was first seen at, then
+//! by version), numbered from 1: a position of that merged log, not of any one database.
 //!
 //! - **Workload.** A [`Write`] toggles a row of an undeclared table at `Home` (a transaction guarded on the row's
 //!   absence, putting it, with a delete as its `otherwise`, so its answer reads the row), or puts a row of a table
@@ -10,10 +13,10 @@
 //!   batch concurrently, recovers lost submissions, and may make a fresh read across every shard ([`fresh_across`]).
 //! - **Faults** (the harness's [`Faults`] weights): a paused shard, which home fences after [`DETECT`] silent rounds
 //!   while the paused writer lives on as a zombie whose late work must be refused; a dead shard, failed over to a
-//!   successor ([`fail_over`]); a submission lost before home or an acknowledgement lost after it (see [`Link`]); and
-//!   home failover, which reseats home over the same log under the next home epoch. **Moves**: a split of a span to a
-//!   new shard that adopts the giver's tail ([`split`], [`adopt`]), and a merge of a shard back into home
-//!   ([`give_back`], [`take_back`], [`retire`]).
+//!   successor ([`fail_over_own`]); a submission lost before its database or an acknowledgement lost after it (see
+//!   [`Link`]); and home failover, which reseats home over its log under the next home epoch, every port following it.
+//!   **Moves**: a split of a span to a new shard whose database home creates and which adopts the giver's tail
+//!   ([`split`], [`adopt_own`]), and a merge of a shard back into home ([`merge_own_into_home`]).
 //!
 //! A submission whose outcome the shard did not learn is retransmitted at once, or held back until its stream has
 //! moved past it, when home must refuse it; either way the writer closes the holes it left with a marker frame
@@ -56,10 +59,11 @@ use rtdb_value::ordered::StructFields;
 use rtdb_value::coord::Version;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_value::value::Value;
+use crate::multi::shard::LoggedFrame;
 use crate::multi::shard::{
-    Bound, FrameBatch, Forwarded, GIVER_INCOMPLETE, GrantAsk, Granted, Handoff, Home, HomeLog, MemoryHomeLog, SHARD_MOVED,
-    ShardPort, ShardReader, ShardWriter, ShardWriterParts, StreamRound, adopt, fail_over, fresh_across, give_back,
-    in_memory_home, is_stale, reseat_in_memory_home, retire, split, take_back,
+    Bound, FrameBatch, Forwarded, GIVER_INCOMPLETE, GrantAsk, Granted, Handoff, Home, HomeLog, MemoryHomeLog, MemoryShardDatabases,
+    OwnLogPort, SHARD_MOVED, ShardDatabases, ShardPort, ShardReader, ShardWriter, ShardWriterParts, StreamRound, adopt_own,
+    fail_over_own, fresh_across, in_memory_home, is_stale, merge_own_into_home, reseat_in_memory_home, split,
 };
 
 use super::harness::Faults;
@@ -87,7 +91,12 @@ const KEY_TAG: &[u8] = b"shardtk\0";
 const DECLARE_KEY: &[u8; 16] = b"shardtk-declare!";
 /// The code of the error a [`Link`] answers a submission it lost, or whose acknowledgement it lost.
 pub const LOST: &str = "rtdb.shard-testkit/lost";
-const DATABASE: uuid::Uuid = uuid::Uuid::from_u128(0x5ea7_0000_0000_4000_8000_0000_0000_0002);
+/// The id of the own database of a shard: this base plus the shard's number.
+const SHARD_DATABASES: u128 = 0x5ea7_0000_0000_4000_8000_0001_0000_0000;
+/// The bytes of a giver's tail a receiver copies at most, `U` (the runtime's writers' budget).
+const UNPUBLISHED: u64 = 16 << 20;
+/// The code of an append through a seat a later writer took over (`own_log`'s `FENCED`).
+const WRITER_FENCED: &str = "rtdb/writer-fenced";
 
 /// The undeclared table the toggles write, and the table placed by `customer` the puts write.
 fn settings() -> Table { tables().swap_remove(0) }
@@ -251,11 +260,12 @@ pub enum Loss {
     Ack,
 }
 
-/// A shard writer's port to home with a transport that can lose one submission when armed: the frames before home,
-/// or the acknowledgement after it. Either way the writer is answered [`LOST`], an outcome it does not know, and the
-/// lost batch is kept for the recorder to retransmit, at once or once its stream has moved past it.
+/// A shard writer's port with a transport that can lose one submission when armed: the frames before the port (home for
+/// home's own writer, the shard's own database's port for any other), or the acknowledgement after it. Either way the
+/// writer is answered [`LOST`], an outcome it does not know, and the lost batch is kept for the recorder to retransmit,
+/// at once or once its stream has moved past it.
 pub struct Link {
-    home: Arc<Home>,
+    inner: Arc<dyn ShardPort>,
     armed: Mutex<Option<Loss>>,
     lost: Mutex<Vec<(Loss, FrameBatch)>>,
     /// How long each grant's answer and each submission is on the way, in scheduler turns: concurrent writers'
@@ -264,8 +274,8 @@ pub struct Link {
 }
 
 impl Link {
-    pub fn new(home: Arc<Home>, delays: Rng) -> Arc<Self> {
-        Arc::new(Self { home, armed: Mutex::new(None), lost: Mutex::new(Vec::new()), delays: Mutex::new(delays) })
+    pub fn new(inner: Arc<dyn ShardPort>, delays: Rng) -> Arc<Self> {
+        Arc::new(Self { inner, armed: Mutex::new(None), lost: Mutex::new(Vec::new()), delays: Mutex::new(delays) })
     }
 
     /// Yields to the other writers for a drawn number of turns.
@@ -305,7 +315,7 @@ fn lost() -> Anomaly {
 #[async_trait::async_trait]
 impl ShardPort for Link {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> {
-        let granted = self.home.grant(ask).await;
+        let granted = self.inner.grant(ask).await;
         self.travel().await;
         granted
     }
@@ -314,14 +324,14 @@ impl ShardPort for Link {
         self.travel().await;
         let loss = if batch.frames.is_empty() { None } else { self.armed.lock().unwrap_or_else(|error| error.into_inner()).take() };
         match loss {
-            None => self.home.submit(batch).await,
+            None => self.inner.submit(batch).await,
             Some(Loss::Frames) => {
                 self.keep(Loss::Frames, batch);
                 Err(lost())
             }
             Some(Loss::Ack) => {
                 let kept = batch.clone();
-                self.home.submit(batch).await?;
+                self.inner.submit(batch).await?;
                 self.keep(Loss::Ack, kept);
                 Err(lost())
             }
@@ -329,14 +339,16 @@ impl ShardPort for Link {
     }
 
     async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
-        self.home.forwarded(shard, after, globals_after).await
+        self.inner.forwarded(shard, after, globals_after).await
     }
 
     async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
-        self.home.stream_round(shard, epoch, home_epoch).await
+        self.inner.stream_round(shard, epoch, home_epoch).await
     }
 
-    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home.completeness(shard, through).await }
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
+
+    fn witnessed_lower(&self) -> Timestamp { self.inner.witnessed_lower() }
 }
 
 /// One recorded run's parameters. A config names one run up to the interleaving of concurrent batches.
@@ -445,10 +457,21 @@ struct Pending {
     frontier: Version,
 }
 
+/// The step at which a frame was first seen, by the database it lies in (a shard's own, or home's for `ShardId::HOME`)
+/// and its position there.
+type Seen = BTreeMap<(ShardId, Lsn), u64>;
+
 struct Runtime {
     config: Config,
     home: Arc<Home>,
+    /// Home's log, which holds home's stream alone.
     log: Arc<MemoryHomeLog>,
+    /// The shards' own databases.
+    databases: Arc<MemoryShardDatabases>,
+    /// The port of each shard other than home that writes its own database, a merged shard's removed.
+    ports: BTreeMap<ShardId, Arc<OwnLogPort>>,
+    /// The database of every shard other than home that ever had one, merged or not: the history reads them all.
+    own_dbs: BTreeMap<ShardId, uuid::Uuid>,
     store: Arc<UnitStore>,
     buffers: Arc<BufferPool>,
     /// The ordering clock every writer samples: strictly increasing.
@@ -471,8 +494,8 @@ struct Runtime {
     txns: Vec<Txn>,
     submitted: usize,
     acked: Vec<bool>,
-    /// The step at which each log position was first seen, by log position − 1.
-    stamps: Vec<u64>,
+    /// The step at which each frame of every database was first seen.
+    seen: Seen,
     history: History,
     problems: Vec<String>,
     rng: Rng,
@@ -495,16 +518,17 @@ impl Runtime {
         let txns = writes.iter().map(Write::txn).collect();
         let seed_head = empty_head(&store);
         let mut runtime = Self {
-            config, home, log, store, buffers, clock: Arc::new(AtomicI64::new(1_000_000)), step: AtomicU64::new(0), seed_head,
+            config, home, log, databases: Arc::new(MemoryShardDatabases::new()), ports: BTreeMap::new(), own_dbs: BTreeMap::new(),
+            store, buffers, clock: Arc::new(AtomicI64::new(1_000_000)), step: AtomicU64::new(0), seed_head,
             seed_globals: Version(0), slots: BTreeMap::new(), pending: Vec::new(), zombies: Vec::new(), late: Vec::new(), queues: BTreeMap::new(),
-            acked: vec![false; writes.len()], writes, txns, submitted: 0, stamps: Vec::new(),
+            acked: vec![false; writes.len()], writes, txns, submitted: 0, seen: Seen::new(),
             history: History { shards: config.shards, seals: vec![(Lsn(1), HOME_EPOCH.0)], ..History::default() },
             problems: Vec::new(), rng: Rng::of(config.seed, component::SCHEDULE), round: 0, settling: false,
             next_shard: config.shards, splits: 0, merges: 0, failovers: 0, kills: 0, links: 0,
         };
 
         // Home's writer declares the placed table before any shard exists, so every shard starts knowing its class.
-        let link = runtime.link();
+        let link = runtime.link_for(ShardId::HOME)?;
         let durable = TransactState::new(runtime.seed_head.clone(), MemoryBudget::new(1 << 24));
         let mut writer = ShardWriter::open(runtime.parts(ShardId::HOME, HOME_EPOCH.0, durable, Version(0), &link)).await?;
         let declared = writer.transact(&[declare_orders()]).await.pop()
@@ -521,7 +545,8 @@ impl Runtime {
             if owner.shard != ShardId::HOME { runtime.home.place(vec![span.range()], owner.shard, owner.epoch).await?; }
         }
         for shard in (1..config.shards).map(ShardId) {
-            let link = runtime.link();
+            runtime.own_database(shard).await?;
+            let link = runtime.link_for(shard)?;
             let durable = TransactState::new(runtime.seed_head.clone(), MemoryBudget::new(1 << 24));
             let writer = ShardWriter::open(runtime.parts(shard, 1, durable, runtime.seed_globals, &link)).await?;
             runtime.slots.insert(shard, Slot { writer, link, status: Status::Live, own_stream: true });
@@ -530,10 +555,29 @@ impl Runtime {
         Ok(runtime)
     }
 
-    /// A new link to home, whose delays draw from their own stream under the run's seed.
-    fn link(&mut self) -> Arc<Link> {
+    /// Creates `shard`'s own database as a split does (SHARD-v2 §2): `Prepare`, the database born empty, a version lease and
+    /// `Stream` in home's log, and the shard's port over it.
+    async fn own_database(&mut self, shard: ShardId) -> Result<()> {
+        let database = uuid::Uuid::from_u128(SHARD_DATABASES + u128::from(shard.0));
+        let port = super::super::own_log::stream_to_own(
+            &self.home, shard, Arc::clone(&self.databases) as Arc<dyn ShardDatabases>, database,
+        ).await?;
+        self.ports.insert(shard, Arc::new(port));
+        self.own_dbs.insert(shard, database);
+        Ok(())
+    }
+
+    /// A new link to `shard`'s port, whose delays draw from their own stream under the run's seed: home's for home's own
+    /// writer, the shard's own database's for any other.
+    fn link_for(&mut self, shard: ShardId) -> Result<Arc<Link>> {
+        let port: Arc<dyn ShardPort> = if shard == ShardId::HOME {
+            Arc::clone(&self.home) as Arc<dyn ShardPort>
+        } else {
+            Arc::clone(self.ports.get(&shard).ok_or_else(|| Anomaly::fault("rtdb.shard-testkit/port", format!("shard {} has no database of its own", shard.0)))?)
+                as Arc<dyn ShardPort>
+        };
         self.links += 1;
-        Link::new(Arc::clone(&self.home), Rng::of(self.config.seed.wrapping_add(self.links << 32), component::LINKS))
+        Ok(Link::new(port, Rng::of(self.config.seed.wrapping_add(self.links << 32), component::LINKS)))
     }
 
     fn parts(&self, shard: ShardId, epoch: u64, durable: TransactState, globals_through: Version, link: &Arc<Link>) -> ShardWriterParts {
@@ -560,19 +604,41 @@ impl Runtime {
         self.problems.push(format!("seed {} at N = {}, round {}: {text}", self.config.seed, self.config.shards, self.round));
     }
 
-    /// Records the step at which each new log position was first seen.
-    fn stamp(&mut self) {
-        let appended = self.log.frames().len();
-        let step = self.step.load(Ordering::SeqCst);
-        self.stamps.resize(appended.max(self.stamps.len()), step);
+    /// Every frame of every database: home's log, then each shard's own, by the database it lies in and its position.
+    fn frames(&self) -> Vec<(ShardId, Lsn, LoggedFrame)> {
+        let home = self.log.frames().into_iter().map(|(lsn, frame)| (ShardId::HOME, lsn, frame));
+        let own = self.own_dbs.iter().flat_map(|(shard, database)| {
+            self.databases.frames(*database).unwrap_or_default().into_iter().map(move |(lsn, frame)| (*shard, lsn, frame))
+        });
+        home.chain(own).collect()
     }
 
-    /// Home's log as the laws read it.
+    /// Records the step at which each new frame of any database was first seen.
+    fn stamp(&mut self) {
+        let step = self.step.load(Ordering::SeqCst);
+        for (shard, lsn, _) in self.frames() {
+            self.seen.entry((shard, lsn)).or_insert(step);
+        }
+    }
+
+    /// The history's log as the laws read it: every database's frames in the order they first landed, by the step each
+    /// was first seen at and then by version, at positions numbered from 1 in that order, each frame's header carrying
+    /// its version as the offset from its position there. At N = 1 that is home's log as it lies.
     fn records(&self) -> Result<Vec<LogRecord>> {
         let now = self.step.load(Ordering::SeqCst);
-        self.log.frames().into_iter().map(|(lsn, frame)| {
-            let step = usize::try_from(lsn.0.saturating_sub(1)).ok().and_then(|index| self.stamps.get(index).copied()).unwrap_or(now);
-            frame_record(lsn, frame.coordinates, &frame.record, &frame.sections, &self.history.seals, &self.txns, step)
+        let mut frames = Vec::new();
+        for (shard, lsn, frame) in self.frames() {
+            let step = self.seen.get(&(shard, lsn)).copied().unwrap_or(now);
+            frames.push((step, frame.version(lsn)?, frame));
+        }
+        frames.sort_by_key(|(step, version, _)| (*step, *version));
+        frames.into_iter().enumerate().map(|(index, (step, version, frame))| {
+            let at = Lsn(index as u64 + 1);
+            let offset = i64::try_from(i128::from(version.0) - i128::from(at.0)).map_err(|_| Anomaly::fault(
+                "rtdb.shard-testkit/version-unmapped", format!("version {} cannot be carried at position {}", version.0, at.0),
+            ))?;
+            let coordinates = FrameCoordinates { offset, ..frame.coordinates };
+            frame_record(at, coordinates, &frame.record, &frame.sections, &self.history.seals, &self.txns, step)
         }).collect()
     }
 
@@ -678,7 +744,9 @@ impl Runtime {
                 self.late.push(batch);
                 continue;
             }
-            if let Ok(Some(bound)) = self.home.submit(batch.clone()).await {
+            // A merged shard has no database left to append to: its batch is dropped.
+            let Some(port) = self.ports.get(&batch.shard).cloned() else { continue };
+            if let Ok(Some(bound)) = port.submit(batch.clone()).await {
                 self.problem(format!("shard {}'s held-back batch at version {} landed at {} after its stream moved past it",
                     batch.shard.0, last.0, bound.lsn.0));
             }
@@ -693,7 +761,11 @@ impl Runtime {
             for (loss, batch) in lost {
                 let early = self.rng.chance(500);
                 let first = batch.frames.first().map_or(0, |frame| frame.version.0);
-                if early { drop(self.home.submit(batch).await); } else { self.late.push(batch); }
+                if early {
+                    if let Some(port) = self.ports.get(&shard).cloned() { drop(port.submit(batch).await); }
+                } else {
+                    self.late.push(batch);
+                }
                 self.note(format!("shard {} lost {loss:?} of the batch at version {first}; {}", shard.0,
                     if early { "retransmitted at once" } else { "held back until its stream moves past it" }));
             }
@@ -798,8 +870,16 @@ impl Runtime {
     async fn fail_shard(&mut self, shard: ShardId) {
         let Some(slot) = self.slots.remove(&shard) else { return };
         let nodes: Vec<String> = ["n1", "n2", "n3"].map(String::from).to_vec();
-        let epoch = match fail_over(&self.home, DATABASE, shard, &nodes, "n1").await {
-            Ok(over) => over.epoch,
+        let Some(database) = self.own_dbs.get(&shard).copied() else {
+            self.slots.insert(shard, slot);
+            return self.problem(format!("shard {} has no database of its own to fail over", shard.0));
+        };
+        let databases = Arc::clone(&self.databases) as Arc<dyn ShardDatabases>;
+        let epoch = match fail_over_own(&self.home, databases, database, shard, &nodes, "n1").await {
+            Ok((over, port)) => {
+                self.ports.insert(shard, Arc::new(port));
+                over.epoch
+            }
             Err(error) => {
                 self.slots.insert(shard, slot);
                 self.problem(format!("shard {} did not fail over: {error}", shard.0));
@@ -816,7 +896,10 @@ impl Runtime {
                 durable
             }
         };
-        let link = self.link();
+        let link = match self.link_for(shard) {
+            Ok(link) => link,
+            Err(error) => return self.problem(format!("shard {}'s successor has no port: {error}", shard.0)),
+        };
         match ShardWriter::open(self.parts(shard, epoch, durable, globals, &link)).await {
             Ok(writer) => {
                 self.slots.insert(shard, Slot { writer, link, status: Status::Live, own_stream });
@@ -826,25 +909,36 @@ impl Runtime {
         }
     }
 
-    /// §9 "Home dies", stage 1: a new home over the same log under the next home epoch, resuming above the log's
-    /// maximum `(v, t)` with the placement map its `Place` records leave and its global records
-    /// ([`reseat_in_memory_home`]), and every writer reopened under the new home epoch.
+    /// §9 "Home dies": a new home over home's log under the next home epoch, resuming above the log's maximum `(v, t)` and
+    /// the version lease with the placement map its `Place` records leave and its global records
+    /// ([`reseat_in_memory_home`]), every shard's port following it (V7), the beacon it owes each own database
+    /// delivered, and every writer reopened under the new home epoch. The seal lies at the position the next frame of
+    /// the history's log takes: every frame of the old home epoch is before it.
     async fn reseat_home(&mut self) -> Result<()> {
+        self.stamp();
         self.home = reseat_in_memory_home(&self.home, &self.log, DbHead::genesis(META))?;
         let epoch = self.home.home_epoch();
-        self.history.seals.push((HomeLog::next(self.log.as_ref()), epoch.0));
+        self.history.seals.push((Lsn(self.frames().len() as u64 + 1), epoch.0));
+        for port in self.ports.values() {
+            port.follow(Arc::clone(&self.home));
+        }
+        self.home.beacon().await?;
+        for (shard, port) in self.ports.clone() {
+            // A port appends the beacon home owes it before anything else it does.
+            drop(port.forwarded(shard, Version(u64::MAX), Version(u64::MAX)).await);
+        }
         self.zombies.clear();
         self.failovers += 1;
         for (shard, slot) in std::mem::take(&mut self.slots) {
             let Slot { writer, status, own_stream, .. } = slot;
             let globals = writer.globals_through();
             let writer_epoch = if shard == ShardId::HOME { epoch.0 } else { writer.epoch() };
-            let link = self.link();
+            let link = self.link_for(shard)?;
             let writer = ShardWriter::open(self.parts(shard, writer_epoch, writer.end(), globals, &link)).await?;
             self.slots.insert(shard, Slot { writer, link, status, own_stream });
         }
         for pending in std::mem::take(&mut self.pending) {
-            let link = self.link();
+            let link = self.link_for(pending.handoff.receiver)?;
             let Pending { handoff, writer, frontier, .. } = pending;
             let globals = writer.globals_through();
             let writer = ShardWriter::new(self.parts(handoff.receiver, handoff.epoch, writer.end(), globals, &link))?;
@@ -874,7 +968,12 @@ impl Runtime {
         let Some((_, high)) = span.split(at) else { return };
         let receiver = ShardId(self.next_shard);
         let Some(mut giving) = self.slots.remove(&giver) else { return };
-        // The receiver opens over the giver's state, as a split opens it over the giver's newest root (`adopt`), and
+        // The receiver's own database is born first, as `Sharded::split` makes it (SHARD-v2 §2).
+        if let Err(error) = self.own_database(receiver).await {
+            self.slots.insert(giver, giving);
+            return self.problem(format!("shard {}'s database was not created: {error}", receiver.0));
+        }
+        // The receiver opens over the giver's state, as a split opens it over the giver's newest root (`adopt_own`), and
         // adopts only the giver's tail above it: a giver's rows need not all lie on its own stream, as an adopted or
         // merged-back place's rows lie on the stream that wrote them.
         let (base, frontier, globals) = (giving.writer.head().clone(), giving.writer.applied_through(), giving.writer.globals_through());
@@ -886,7 +985,10 @@ impl Runtime {
         };
         self.next_shard += 1;
         self.splits += 1;
-        let link = self.link();
+        let link = match self.link_for(receiver) {
+            Ok(link) => link,
+            Err(error) => return self.problem(format!("shard {}'s writer has no port: {error}", receiver.0)),
+        };
         let durable = TransactState::new(base, MemoryBudget::new(1 << 24));
         match ShardWriter::new(self.parts(receiver, handoff.epoch, durable, globals, &link)) {
             Ok(writer) => {
@@ -899,7 +1001,20 @@ impl Runtime {
 
     async fn adopt_pending(&mut self) {
         for mut pending in std::mem::take(&mut self.pending) {
-            match adopt(&self.home, self.log.as_ref(), &pending.handoff, &mut pending.writer, pending.frontier).await {
+            // The giver's tail is read from the log its stream lives in: its own database's, or home's where home gives.
+            let giver = pending.handoff.giver;
+            let giver_log: Arc<dyn HomeLog> = match self.ports.get(&giver) {
+                Some(port) => port.log(),
+                None if giver == ShardId::HOME => Arc::clone(&self.log) as Arc<dyn HomeLog>,
+                None => {
+                    self.problem(format!("shard {} adopts the tail of shard {}, which has no database", pending.handoff.receiver.0, giver.0));
+                    continue;
+                }
+            };
+            let adopted = adopt_own(
+                &self.home, self.log.as_ref(), giver_log.as_ref(), &pending.handoff, &mut pending.writer, pending.frontier, UNPUBLISHED,
+            ).await;
+            match adopted {
                 Ok(_) => {
                     let shard = pending.handoff.receiver;
                     self.note(format!("shard {} adopted shard {}'s tail through version {}", shard.0, pending.handoff.giver.0,
@@ -919,44 +1034,44 @@ impl Runtime {
         if shard == ShardId::HOME || !giver.own_stream || !matches!(giver.status, Status::Live) || !matches!(home.status, Status::Live) {
             return false;
         }
+        // A receiver still to adopt this shard's tail reads it from this shard's database, which a merge disposes of.
+        if !self.ports.contains_key(&shard) || self.pending.iter().any(|pending| pending.handoff.giver == shard) {
+            return false;
+        }
         let head = home.writer.applied_through();
-        self.log.frames().iter().all(|(lsn, frame)| {
-            let ours = matches!(frame.coordinates.stream, FrameStream::Shard { shard: stream, .. } if stream.get() == shard.0);
-            !ours || !holds_transaction(&frame.sections) || frame.version(*lsn).is_ok_and(|version| version > head)
+        let Some(database) = self.own_dbs.get(&shard) else { return false };
+        self.databases.frames(*database).unwrap_or_default().iter().all(|(lsn, frame)| {
+            !holds_transaction(&frame.sections) || frame.version(*lsn).is_ok_and(|version| version > head)
         })
     }
 
-    /// §8 merge: a shard gives every place back to home, home takes its tail, and the shard ends.
+    /// §8 merge: a shard gives every place back to home, home takes its tail copied from the shard's own database, and the
+    /// shard ends and its database is disposed of ([`merge_own_into_home`]). A merge refused partway ends the giver's
+    /// writer here, as `Sharded::merge` does.
     async fn merge_shard(&mut self, draw: usize) {
         let candidates: Vec<ShardId> = self.slots.keys().copied().filter(|shard| self.mergeable(*shard)).collect();
         if candidates.is_empty() { return; }
         let giver = candidates[draw % candidates.len()];
-        let (Some(mut giving), Some(mut home)) = (self.slots.remove(&giver), self.slots.remove(&ShardId::HOME)) else { return };
-        let merged = async {
-            let handoff = give_back(&self.home, &mut giving.writer, &mut home.writer).await?;
-            take_back(&self.home, self.log.as_ref(), &handoff, &giving.writer, &mut home.writer, None).await?;
-            Ok::<_, Anomaly>(handoff)
-        }.await;
+        let (Some(giving), Some(mut home)) = (self.slots.remove(&giver), self.slots.remove(&ShardId::HOME)) else { return };
+        let Some(port) = self.ports.get(&giver).cloned() else {
+            self.slots.insert(giver, giving);
+            self.slots.insert(ShardId::HOME, home);
+            return;
+        };
+        let merged = merge_own_into_home(
+            &self.home, &port, self.databases.as_ref(), giving.writer, &mut home.writer, None, UNPUBLISHED,
+        ).await;
+        self.slots.insert(ShardId::HOME, home);
         match merged {
-            Ok(handoff) => match retire(giving.writer, &mut home.writer) {
-                Ok(_ended) => {
-                    self.slots.insert(ShardId::HOME, home);
-                    self.merges += 1;
-                    self.note(format!("shard {} merged into home at version {}", giver.0, handoff.place.0));
-                    for id in self.queues.remove(&giver).unwrap_or_default() {
-                        self.route(id);
-                    }
+            Ok(merged) => {
+                self.ports.remove(&giver);
+                self.merges += 1;
+                self.note(format!("shard {} merged into home at version {}", giver.0, merged.handoff.place.0));
+                for id in self.queues.remove(&giver).unwrap_or_default() {
+                    self.route(id);
                 }
-                Err(error) => {
-                    self.slots.insert(ShardId::HOME, home);
-                    self.problem(format!("shard {} did not retire: {error}", giver.0));
-                }
-            },
-            Err(error) => {
-                self.slots.insert(giver, giving);
-                self.slots.insert(ShardId::HOME, home);
-                self.problem(format!("shard {} did not merge into home: {error}", giver.0));
             }
+            Err(error) => self.problem(format!("shard {} did not merge into home: {error}", giver.0)),
         }
     }
 
@@ -974,7 +1089,7 @@ impl Runtime {
                 Some(results) => self.history.acks.push(Ack { txn: write.txn, version: Version(receipt.basis.position()), results, step: at }),
                 None => self.problem(format!("the zombie of shard {} answered {:?}", shard.0, receipt.outcome)),
             },
-            Some(Err(error)) if is_stale(&error) || error.code == SHARD_MOVED => {}
+            Some(Err(error)) if is_stale(&error) || error.code == SHARD_MOVED || error.code == WRITER_FENCED => {}
             Some(Err(error)) => self.problem(format!("the zombie of shard {} failed otherwise than Stale: {error}", shard.0)),
             None => {}
         }

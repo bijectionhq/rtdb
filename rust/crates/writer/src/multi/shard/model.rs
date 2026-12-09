@@ -10,8 +10,11 @@
 //! - [`laws`] checks a recorded [`history::History`]: V1, V2 (strict serializability), V3, V5, V9 and L-Serial (the
 //!   applied state is the serial fold in version order). The checks read only the history, so they apply unchanged to
 //!   a history the runtime's `ShardWriter` records.
-//! - [`runtime`] records a history from the real stage-1 runtime (home over a log in memory and one `ShardWriter` per
-//!   shard) under the same fault plans, splits and merges, so the laws judge the runtime as they judge the model.
+//! - [`runtime`] records a history from the real runtime (home over a log in memory that holds home's stream alone, and
+//!   one `ShardWriter` per shard, each shard other than home over its own database in memory, SHARD-v2 §2) under the same
+//!   fault plans, splits and merges, so the laws judge the runtime as they judge the model. Its history's log merges the
+//!   databases' frames in the order they landed. The [`harness`] stays a model of the sequencing protocol: it simulates
+//!   one arrival-ordered log, which orders the frames of every stream the way the merged log of a run does.
 //! - [`matrix`] runs one scenario at every shard count with random placements of the declared `PLACE BY` tables.
 //!
 //! - [`differential`] holds the N = 1 differential against today's frames, keyring names and roots (SHARD-v1 §10),

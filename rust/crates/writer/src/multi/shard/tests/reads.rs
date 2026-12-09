@@ -6,10 +6,10 @@ use tokio::sync::Notify;
 
 use super::*;
 
-/// Home's port, holding one shard's first grant reply or first frame submission until released: a grant or a frame on
-/// the wire.
+/// A shard's own-log port, holding the shard's first grant reply or first frame submission until released: a grant or a
+/// frame on the wire.
 struct Held {
-    home: Arc<Home>,
+    port: Arc<dyn ShardPort>,
     shard: ShardId,
     grants: bool,
     armed: AtomicBool,
@@ -19,14 +19,14 @@ struct Held {
 
 impl Held {
     /// Holds `shard`'s first grant after home granted it, before the shard sees it.
-    fn grants(home: &Arc<Home>, shard: ShardId) -> Arc<Self> { Self::new(home, shard, true) }
+    fn grants(port: Arc<dyn ShardPort>, shard: ShardId) -> Arc<Self> { Self::new(port, shard, true) }
 
     /// Holds `shard`'s first submission of frames before home sees it.
-    fn submits(home: &Arc<Home>, shard: ShardId) -> Arc<Self> { Self::new(home, shard, false) }
+    fn submits(port: Arc<dyn ShardPort>, shard: ShardId) -> Arc<Self> { Self::new(port, shard, false) }
 
-    fn new(home: &Arc<Home>, shard: ShardId, grants: bool) -> Arc<Self> {
+    fn new(port: Arc<dyn ShardPort>, shard: ShardId, grants: bool) -> Arc<Self> {
         Arc::new(Self {
-            home: Arc::clone(home), shard, grants, armed: AtomicBool::new(true), entered: Notify::new(), release: Notify::new(),
+            port, shard, grants, armed: AtomicBool::new(true), entered: Notify::new(), release: Notify::new(),
         })
     }
 
@@ -42,7 +42,7 @@ impl Held {
 impl ShardPort for Held {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> {
         let hold = self.grants && ask.shard == self.shard;
-        let granted = self.home.grant(ask).await?;
+        let granted = self.port.grant(ask).await?;
         if hold {
             self.hold().await;
         }
@@ -53,18 +53,18 @@ impl ShardPort for Held {
         if !self.grants && batch.shard == self.shard && !batch.frames.is_empty() {
             self.hold().await;
         }
-        self.home.submit(batch).await
+        self.port.submit(batch).await
     }
 
     async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
-        self.home.forwarded(shard, after, globals_after).await
+        self.port.forwarded(shard, after, globals_after).await
     }
 
     async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
-        self.home.stream_round(shard, epoch, home_epoch).await
+        self.port.stream_round(shard, epoch, home_epoch).await
     }
 
-    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home.completeness(shard, through).await }
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
 }
 
 /// Places a quarter of the prefix space at shard 1 and the next at shard 2.
@@ -79,7 +79,7 @@ const PENDING: Duration = Duration::from_millis(50);
 async fn m1_a_fresh_read_on_one_shard_includes_its_pending_grant_below_a_write_acknowledged_on_another() {
     let database = Database::new();
     two_placed_shards(&database).await;
-    let held = Held::submits(&database.home, ShardId(2));
+    let held = Held::submits(database.port(ShardId(2)).await, ShardId(2));
     let mut a = database.writer(ShardId(1), 1).await;
     let mut b = database.writer_on(ShardId(2), 1, Arc::clone(&held) as Arc<dyn ShardPort>).await;
     let reader = b.reader();
@@ -108,7 +108,7 @@ async fn m1_a_fresh_read_on_one_shard_includes_its_pending_grant_below_a_write_a
 async fn b1_a_fresh_read_across_shards_waits_for_a_grant_on_the_wire() {
     let database = Database::new();
     two_placed_shards(&database).await;
-    let held = Held::grants(&database.home, ShardId(2));
+    let held = Held::grants(database.port(ShardId(2)).await, ShardId(2));
     let mut a = database.writer(ShardId(1), 1).await;
     let mut b = database.writer_on(ShardId(2), 1, Arc::clone(&held) as Arc<dyn ShardPort>).await;
     let readers = [a.reader(), b.reader()];
@@ -167,7 +167,7 @@ async fn a_fenced_writer_answers_no_fresh_read_and_its_unwritten_grant_is_voided
     let database = Database::new();
     two_placed_shards(&database).await;
     let one = database.writer(ShardId(1), 1).await;
-    let granted = database.home.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
+    let granted = database.port(ShardId(1)).await.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
     assert!(!database.home.completeness(ShardId(1), granted).await.unwrap(), "the grant is neither written nor voided");
     database.home.fence(ShardId(1)).await.unwrap();
     assert!(database.home.completeness(ShardId(1), granted).await.unwrap(), "the fence voids the old epoch's grant (V5)");

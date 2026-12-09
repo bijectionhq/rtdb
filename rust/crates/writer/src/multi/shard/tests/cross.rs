@@ -174,7 +174,7 @@ async fn lost_ending(lands: bool) -> (Database, ShardGrant) {
     let inner = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)));
     let log = Arc::new(LosesEnding { inner: Arc::clone(&inner), lands, armed: std::sync::atomic::AtomicBool::new(true) });
     let home = Home::new(log as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
-    let database = Database { home, log: inner, store: rtdb_unit_store::memory::writer() };
+    let database = Database::over(home, inner);
     database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
     let ask = SlotAsk {
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),

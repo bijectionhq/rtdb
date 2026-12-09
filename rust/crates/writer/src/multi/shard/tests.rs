@@ -125,6 +125,12 @@ impl Database {
         port as Arc<dyn ShardPort>
     }
 
+    /// The port of `shard`, which is not home, as its own-log port ([`Database::port`] creates it on the first call).
+    async fn own_port(&self, shard: ShardId) -> Arc<OwnLogPort> {
+        self.port(shard).await;
+        Arc::clone(self.ports.lock().unwrap_or_else(|error| error.into_inner()).get(&shard).expect("a port of a shard other than home"))
+    }
+
     /// Every frame `shard`'s own database holds, at its log position; empty before the shard's first port.
     fn own_frames(&self, shard: ShardId) -> Vec<(logkeeper_contract::Lsn, LoggedFrame)> {
         self.databases.frames(shard_database(shard)).unwrap_or_default()
@@ -226,7 +232,7 @@ fn ask(shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> GrantAsk {
 }
 
 #[tokio::test]
-async fn two_shards_write_their_own_places_through_one_home_log() {
+async fn two_shards_write_their_own_places_each_to_its_own_log() {
     let database = Database::new();
     let placed = database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     assert_eq!(placed.through, Version(1));
@@ -236,10 +242,9 @@ async fn two_shards_write_their_own_places_through_one_home_log() {
 
     let first = one.transact(&[delete(b"a", ONE)]).await;
     let second = home.transact(&[delete(b"b", Place::Home)]).await;
-    assert_eq!((version(&first[0]), version(&second[0])), (2, 3));
+    assert!(version(&first[0]) > placed.through.0 && version(&second[0]) > version(&first[0]), "one version line across both logs");
 
-    // Concurrent batches of both shards: home appends them in arrival order, possibly in one group, and refuses none
-    // for the other shard's versions.
+    // Concurrent batches of both shards: each appends to its own log, and neither is refused for the other's versions.
     let (left_batch, right_batch) = ([delete(b"c", ONE), delete(b"d", ONE)], [delete(b"e", Place::Home)]);
     let (left, right) = tokio::join!(one.transact(&left_batch), home.transact(&right_batch));
     let mut versions: Vec<u64> = left.iter().chain(&right).map(version).collect();
@@ -248,16 +253,19 @@ async fn two_shards_write_their_own_places_through_one_home_log() {
     assert_eq!(versions.len(), 3, "every committed transaction has a version of its own (V1)");
 
     let frames = database.log.frames();
-    let mut last = std::collections::BTreeMap::new();
-    for (lsn, frame) in &frames {
-        let at = frame.version(*lsn).unwrap();
-        let previous = last.insert(frame.coordinates.stream.ordinal(), at);
-        assert!(previous.is_none_or(|previous| at > previous), "each stream's versions increase through the log (V1)");
+    assert!(frames.iter().all(|(_, frame)| frame.coordinates.stream == FrameStream::Home), "home's log holds home's stream alone (V10)");
+    let own = database.own_frames(ShardId(1));
+    assert!(!own.is_empty());
+    assert!(own.iter().all(|(_, frame)| matches!(frame.coordinates.stream,
+        FrameStream::Shard { shard, epoch: 1, home_epoch: 7 } if shard.get() == 1)), "a shard's own log holds its stream alone");
+    for log in [&frames, &own] {
+        let mut last = None;
+        for (lsn, frame) in log {
+            let at = frame.version(*lsn).unwrap();
+            assert!(last.is_none_or(|previous| at > previous), "each stream's versions increase through its log (V1)");
+            last = Some(at);
+        }
     }
-    let streams: Vec<_> = frames.iter().take(3).map(|(_, frame)| frame.coordinates.stream).collect();
-    assert_eq!(streams[0], FrameStream::Home, "the Place is home's");
-    assert!(matches!(streams[1], FrameStream::Shard { shard, epoch: 1, home_epoch: 7 } if shard.get() == 1));
-    assert_eq!(streams[2], FrameStream::Home);
     assert_eq!(one.head().cut().basis.position(), left.iter().map(version).max().unwrap());
 }
 
@@ -269,53 +277,40 @@ async fn submit_one(home: &Home, shard: ShardId, epoch: u64, version: Version) -
 }
 
 #[tokio::test]
-async fn home_appends_the_streams_in_arrival_order_with_versions_out_of_order_across_shards() {
+async fn home_s_log_refuses_a_batch_of_another_shard_and_appends_nothing() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
-    database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
-    let slow = database.home.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
-    let middle = database.home.grant(ask(ShardId(2), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
+    let granted = database.home.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
+    let before = database.log.frames().len();
+    let refused = submit_one(&database.home, ShardId(1), 1, granted).await.unwrap_err();
+    assert!(is_stale(&refused), "a shard other than home appends to its own database (V10)");
+    assert_eq!(database.log.frames().len(), before, "a refused batch appends nothing");
+
+    // Home's own frame granted early and appended late lands above its version.
+    let slow = database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap().grants[0].version;
     let fast = database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap().grants[0].version;
-    assert!(slow < middle && middle < fast);
-
     let landed_fast = submit_one(&database.home, ShardId::HOME, HOME_EPOCH.0, fast).await.unwrap().unwrap();
-    let landed_slow = submit_one(&database.home, ShardId(1), 1, slow).await.unwrap().unwrap();
-    let landed_middle = submit_one(&database.home, ShardId(2), 1, middle).await.unwrap().unwrap();
-    assert!(landed_fast.lsn < landed_slow.lsn && landed_slow.lsn < landed_middle.lsn, "arrival order");
-    assert_eq!((landed_fast.through, landed_slow.through, landed_middle.through), (fast, slow, middle));
-
-    let frames = database.log.frames();
-    let (lsn, frame) = frames.iter().find(|(lsn, _)| *lsn == landed_slow.lsn).unwrap();
-    assert!(frame.coordinates.offset < 0, "a frame appended after a later version lands above its own");
-    assert_eq!(frame.version(*lsn).unwrap(), slow);
-    let mut streams = rtdb_tx::replay::StreamIndexes::default();
-    for (lsn, frame) in &frames {
-        streams.push(*lsn, &frame.coordinates).unwrap();
-    }
-    assert_eq!(streams.stream(1).unwrap().lsn(slow), Some(landed_slow.lsn));
-    assert_eq!(streams.stream(2).unwrap().lsn(middle), Some(landed_middle.lsn));
-    assert_eq!(streams.stream(0).unwrap().lsn(fast), Some(landed_fast.lsn));
+    let landed_slow = submit_one(&database.home, ShardId::HOME, HOME_EPOCH.0, slow);
+    // `slow` is below home's last version: its own regression is refused (V1).
+    assert!(is_stale(&landed_slow.await.unwrap_err()));
+    assert_eq!(landed_fast.through, fast);
 }
 
 #[tokio::test]
 async fn a_frame_not_above_its_own_stream_s_last_version_is_refused_stale_and_appends_nothing() {
     let database = Database::new();
-    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
-    let mut two = ask(ShardId(1), 1, HOME_EPOCH);
+    let mut two = ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH);
     two.asks.push(two.asks[0]);
     let granted = database.home.grant(two).await.unwrap();
     let (low, high) = (granted.grants[0].version, granted.grants[1].version);
-    let home = database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap().grants[0].version;
-    assert!(low < high && high < home);
+    assert!(low < high);
 
-    submit_one(&database.home, ShardId::HOME, HOME_EPOCH.0, home).await.unwrap().unwrap();
-    submit_one(&database.home, ShardId(1), 1, high).await.unwrap().unwrap();
+    submit_one(&database.home, ShardId::HOME, HOME_EPOCH.0, high).await.unwrap().unwrap();
     let before = database.log.frames().len();
-    let refused = submit_one(&database.home, ShardId(1), 1, low).await.unwrap_err();
-    assert!(is_stale(&refused), "shard 1's own regression (V1)");
+    let refused = submit_one(&database.home, ShardId::HOME, HOME_EPOCH.0, low).await.unwrap_err();
+    assert!(is_stale(&refused), "home's own regression (V1)");
     assert_eq!(database.log.frames().len(), before, "a refused batch appends nothing");
-    assert_eq!(database.home.stream_head(ShardId(1)), Some(high));
-    assert_eq!(database.home.stream_head(ShardId::HOME), Some(home));
+    assert_eq!(database.home.stream_head(ShardId::HOME), Some(high));
 }
 
 #[tokio::test]
@@ -374,7 +369,6 @@ async fn a_fenced_epoch_is_refused_stale_and_its_successor_takes_over() {
 async fn a_shard_s_grant_waits_on_an_uncommitted_global_record_and_applies_it_first() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
-    let mut one = database.writer(ShardId(1), 1).await;
 
     let split = Record::Shard(ShardRecord::Place { places: vec![quarter(0xc0)], shard: ShardId(2), epoch: 1 });
     let pending = database.home.begin_global(split).unwrap();
@@ -397,15 +391,12 @@ async fn a_shard_s_grant_waits_on_an_uncommitted_global_record_and_applies_it_fi
     let granted = gated.await.unwrap();
     assert!(granted.grants[0].version > global);
     assert_eq!(granted.globals.iter().map(|global| global.version).collect::<Vec<_>>(), vec![global], "it ships the record");
-    let release = FrameBatch { terms: Default::default(),
-        shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, frames: Vec::new(), released: vec![granted.grants[0].version],
-    };
-    database.home.submit(release).await.unwrap();
 
-    // The writer applies the shipped Place before deciding at a later version.
+    // The writer, opened over its own database now, applies the shipped Place before deciding at a later version.
+    let mut one = database.writer(ShardId(1), 1).await;
     one.transact(&[delete(b"a", ONE)]).await.into_iter().for_each(|reply| { reply.unwrap(); });
     assert_eq!(one.head().meta.shard_placement().owner(Place::At([0xd0, 0, 0, 0])).shard, ShardId(2));
-    assert_eq!(one.head().meta.shard_placement().version(), global.0);
+    assert!(one.head().meta.shard_placement().version() >= global.0, "it applied the Place, and every global record after it");
 }
 
 #[tokio::test]
@@ -421,7 +412,7 @@ async fn work_for_a_place_another_shard_owns_is_moved() {
     let error = refused[0].as_ref().unwrap_err();
     assert_eq!(error.code, SHARD_MOVED);
     assert_eq!(error.context.get("shard"), Some(&0u32.into()));
-    assert_eq!(error.context.get("placement"), Some(&1u64.into()));
+    assert!(error.context.get("placement").is_some());
 
     let refused = home.transact(&[delete(b"b", ONE)]).await;
     let error = refused[0].as_ref().unwrap_err();
@@ -502,8 +493,11 @@ async fn home_forwards_each_shard_its_own_frames_and_the_global_records_only() {
 
     let to_one = database.home.forwarded(ShardId(1), Version(0), Version(0)).await.unwrap();
     assert_eq!(to_one.frames.iter().map(|frame| frame.version.0).collect::<Vec<_>>(), vec![first]);
-    assert_eq!(to_one.globals.iter().map(|global| global.version).collect::<Vec<_>>(), vec![Version(1), Version(2)]);
-    assert!(to_one.globals.iter().all(|global| matches!(global.record, Record::Shard(ShardRecord::Place { .. }))));
+    let versions: Vec<Version> = to_one.globals.iter().map(|global| global.version).collect();
+    assert!(versions.windows(2).all(|pair| pair[0] < pair[1]) && versions.starts_with(&[Version(1), Version(2)]),
+        "both Place records, then the records that gave the shards their databases");
+    assert!(to_one.globals.iter().all(|global| matches!(global.record,
+        Record::Shard(ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. }))));
 
     let mut two = database.writer(ShardId(2), 1).await;
     let second = version(&two.transact(&[delete(b"c", TWO)]).await[0]);
@@ -513,9 +507,9 @@ async fn home_forwards_each_shard_its_own_frames_and_the_global_records_only() {
     let to_home = database.home.forwarded(ShardId::HOME, Version(0), Version(0)).await.unwrap();
     assert!(to_home.frames.iter().all(|frame| frame.version.0 != first && frame.version.0 != second), "never another shard's");
 
-    // Every placed shard has applied both Place records, so home ships them no more.
+    // Nothing at or below what the shard applied is forwarded again.
     let after = database.home.forwarded(ShardId(1), Version(first), Version(0)).await.unwrap();
-    assert_eq!(after, Forwarded::default(), "nothing at or below what the shard applied, and no global record left");
+    assert!(after.frames.is_empty(), "nothing at or below what the shard applied");
 }
 
 fn timed(key: &[u8], anchor: Place, before: i64) -> GuardedWrite {
@@ -532,17 +526,17 @@ async fn a_shard_s_timed_write_is_decided_at_ordering_by_its_grant_time() {
         let mut one = database.writer_witnessed(ShardId(1), 1).await;
         let replies = one.transact(&[timed(b"a", ONE, 2_000), delete(b"b", ONE)]).await;
         let receipt = replies[0].as_ref().unwrap();
-        assert_eq!(receipt.basis.position(), 2, "witness {witness}");
+        let v = receipt.basis.position();
         assert_eq!(matches!(receipt.outcome, Outcome::Refused { .. }), !settles, "witness {witness}: {receipt:?}");
-        assert_eq!(version(&replies[1]), 3, "the next write follows in the same single-record sequence");
+        assert_eq!(version(&replies[1]), v + 1, "the next write follows in the same single-record sequence");
 
-        let frames = database.log.frames();
+        let frames = database.own_frames(ShardId(1));
         let at = |version: u64| frames.iter().find(|(lsn, frame)| frame.version(*lsn).unwrap() == Version(version))
             .map(|(_, frame)| writer::holds_transaction(&frame.sections));
-        assert_eq!(at(2), Some(true), "the single timed decision lies at v");
-        assert_eq!(at(3), Some(true), "the following decision lies at v + 1");
-        assert_eq!(one.head().cut().basis.position(), 3);
-        assert!(database.home.completeness(ShardId(1), Version(3)).await.unwrap(), "no granted version is left unwritten");
+        assert_eq!(at(v), Some(true), "the single timed decision lies at v");
+        assert_eq!(at(v + 1), Some(true), "the following decision lies at v + 1");
+        assert_eq!(one.head().cut().basis.position(), v + 1);
+        assert!(database.home.completeness(ShardId(1), Version(v + 1)).await.unwrap(), "no granted version is left unwritten");
     }
 }
 
@@ -554,53 +548,53 @@ async fn a_timed_write_past_its_cutoff_leaves_no_version_unwritten() {
     let replies = one.transact(&[timed(b"a", ONE, 500)]).await;
     assert!(replies[0].as_ref().is_ok_and(|receipt| matches!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Refused { .. }))
         || replies[0].is_err(), "{:?}", replies[0]);
-    assert!(database.home.completeness(ShardId(1), Version(2)).await.unwrap(), "no granted version is left unwritten");
+    assert!(database.home.complete_through(ShardId(1), Version(u64::MAX)), "no granted version is left unwritten");
 }
 
 /// Home's port losing the next submission of a batch: its frames before home sees them, or, with `ack`, home's answer
 /// after it appended them. It reopens a stream as home does.
 struct LoseBatch {
-    home: Arc<Home>,
+    port: Arc<dyn ShardPort>,
     ack: bool,
     armed: std::sync::atomic::AtomicBool,
 }
 
 #[async_trait::async_trait]
 impl ShardPort for LoseBatch {
-    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.home.grant(ask).await }
+    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.port.grant(ask).await }
 
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
         if !batch.frames.is_empty() && self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
             if self.ack {
-                self.home.submit(batch).await?;
+                self.port.submit(batch).await?;
             }
             return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.shard-test/lost",
                 "The batch's submission or its answer was lost"));
         }
-        self.home.submit(batch).await
+        self.port.submit(batch).await
     }
 
     async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
-        self.home.forwarded(shard, after, globals_after).await
+        self.port.forwarded(shard, after, globals_after).await
     }
 
     async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
-        self.home.stream_round(shard, epoch, home_epoch).await
+        self.port.stream_round(shard, epoch, home_epoch).await
     }
 
-    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home.completeness(shard, through).await }
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
 
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
-        self.home.reopen(shard, epoch, home_epoch, after, owed).await
+        self.port.reopen(shard, epoch, home_epoch, after, owed).await
     }
 }
 
 #[tokio::test]
-async fn a_lost_batch_is_resolved_by_the_writer_itself_under_a_fenced_epoch() {
+async fn a_lost_batch_is_resolved_by_the_writer_itself_reading_its_own_log_back() {
     for ack in [false, true] {
         let database = Database::new();
         database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
-        let port = Arc::new(LoseBatch { home: Arc::clone(&database.home), ack, armed: std::sync::atomic::AtomicBool::new(true) });
+        let port = Arc::new(LoseBatch { port: database.port(ShardId(1)).await, ack, armed: std::sync::atomic::AtomicBool::new(true) });
         let mut one = database.writer_on(ShardId(1), 1, port).await;
         let reader = one.reader();
         let replies = one.transact(&[delete(b"a", ONE), delete(b"b", ONE)]).await;
@@ -611,16 +605,13 @@ async fn a_lost_batch_is_resolved_by_the_writer_itself_under_a_fenced_epoch() {
                 (ack, reply) => panic!("ack {ack}: {reply:?}"),
             }
         }
-        assert_eq!(database.home.route(ONE).epoch, Some(2), "ack {ack}: home fenced the epoch whose submission was in doubt");
-        assert_eq!(one.epoch(), 2);
+        assert_eq!(database.home.route(ONE).epoch, Some(1), "ack {ack}: the takeover of the own database is the fence, the epoch stays");
+        assert_eq!(one.epoch(), 1);
         assert!(!one.fenced());
-        assert_eq!(reader.epoch(), 2, "ack {ack}: a reader taken before the fence reads under the fence's epoch");
-        let stale = database.home.stream_round(ShardId(1), 1, HOME_EPOCH).await.unwrap_err();
-        assert!(is_stale(&stale), "ack {ack}: a round under the fenced epoch is refused, so none serves under it");
+        assert_eq!(reader.epoch(), 1);
         assert!(database.home.complete_through(ShardId(1), Version(u64::MAX)),
-            "ack {ack}: from the fence nothing of the lost batch can land, so none of its versions stays outstanding");
-        let landed = database.log.frames().iter()
-            .filter(|(_, frame)| matches!(frame.coordinates.stream, FrameStream::Shard { epoch: 1, .. })).count();
+            "ack {ack}: from the takeover nothing of the lost batch can land, so none of its versions stays outstanding");
+        let landed = database.own_frames(ShardId(1)).iter().filter(|(_, frame)| writer::holds_transaction(&frame.sections)).count();
         assert_eq!(landed, if ack { 2 } else { 0 }, "ack {ack}: the batch landed once or not at all");
 
         let next = one.transact(&[delete(b"c", ONE)]).await;
@@ -632,34 +623,34 @@ async fn a_lost_batch_is_resolved_by_the_writer_itself_under_a_fenced_epoch() {
 /// get past it. An idle writer's marker (SHARD-v1 §13 A7) passes straight through: it is no request's batch, and
 /// holding it would let it take a writer's place at the barrier.
 struct Together {
-    home: Arc<Home>,
+    port: Arc<dyn ShardPort>,
     barrier: Arc<tokio::sync::Barrier>,
 }
 
 #[async_trait::async_trait]
 impl ShardPort for Together {
-    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.home.grant(ask).await }
+    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.port.grant(ask).await }
 
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
         if batch.frames.iter().any(|frame| !matches!(frame.record, Record::Beacon)) {
             self.barrier.wait().await;
         }
-        self.home.submit(batch).await
+        self.port.submit(batch).await
     }
 
     async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
-        self.home.forwarded(shard, after, globals_after).await
+        self.port.forwarded(shard, after, globals_after).await
     }
 
     async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
-        self.home.stream_round(shard, epoch, home_epoch).await
+        self.port.stream_round(shard, epoch, home_epoch).await
     }
 
-    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home.completeness(shard, through).await }
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn four_shard_writers_run_as_their_own_tasks_and_home_interleaves_their_frames_in_stream_order() {
+async fn four_shard_writers_run_as_their_own_tasks_each_appending_to_its_own_log() {
     use super::lane::{Job, Lane, Reply, Routes};
     use super::ShardRequest;
     use rtdb_value::id::PlacementClass;
@@ -681,7 +672,7 @@ async fn four_shard_writers_run_as_their_own_tasks_and_home_interleaves_their_fr
     let mut writers = Vec::new();
     for shard in 0..4 {
         let epoch = if shard == 0 { HOME_EPOCH.0 } else { 1 };
-        writers.push(database.writer_on(ShardId(shard), epoch, Arc::clone(&database.home) as Arc<dyn ShardPort>).await);
+        writers.push(database.writer(ShardId(shard), epoch).await);
     }
     let declare = GuardedWrite {
         then: vec![CatalogEffect::Declare { table: docs.clone(), change: rtdb_tx::transact::Declaration::Place(class.clone()) }].into(),
@@ -697,12 +688,12 @@ async fn four_shard_writers_run_as_their_own_tasks_and_home_interleaves_their_fr
     };
     let mut lanes = Vec::new();
     for (shard, mut writer) in writers.into_iter().enumerate() {
-        writer.submit_through(Arc::new(Together { home: Arc::clone(&database.home), barrier: Arc::clone(&barrier) }));
+        let port = database.port(ShardId(u32::try_from(shard).unwrap())).await;
+        writer.submit_through(Arc::new(Together { port, barrier: Arc::clone(&barrier) }));
         let queue = routes.open(ShardId(u32::try_from(shard).unwrap()));
         lanes.push(Lane::spawn(writer, queue, Arc::clone(&routes), Arc::clone(&trim), Arc::clone(&due)));
     }
     let anchors = [Place::Home, ONE, TWO, Place::At([0xd0, 0, 0, 0])];
-    let before = database.log.frames().len();
     let mut versions: Vec<Vec<u64>> = vec![Vec::new(); 4];
     for round in 0..ROUNDS {
         // One request per shard: a writer that waited on another's batch would never reach the barrier.
@@ -728,17 +719,18 @@ async fn four_shard_writers_run_as_their_own_tasks_and_home_interleaves_their_fr
     all.dedup();
     assert_eq!(all.len(), 4 * usize::from(ROUNDS), "every write has a version of its own (V1)");
     // An idle shard's marker (SHARD-v1 §13 A7) may land between the rounds; it is no request's frame.
-    let frames: Vec<_> = database.log.frames().into_iter().skip(before).filter(|(_, frame)| !matches!(frame.record, Record::Beacon)).collect();
-    assert_eq!(frames.len(), 4 * usize::from(ROUNDS));
-    let mut last = std::collections::BTreeMap::new();
-    for (lsn, frame) in &frames {
-        let at = frame.version(*lsn).unwrap();
-        let previous = last.insert(frame.coordinates.stream.ordinal(), at);
-        assert!(previous.is_none_or(|previous| at > previous), "each stream's versions increase along home's log (V1)");
-    }
-    for (round, appended) in frames.chunks(4).enumerate() {
-        let streams: std::collections::BTreeSet<_> = appended.iter().map(|(_, frame)| frame.coordinates.stream.ordinal()).collect();
-        assert_eq!(streams.len(), 4, "round {round}: home's log interleaves the four shards' frames");
+    for shard in 0..4u32 {
+        let log = if shard == 0 { database.log.frames() } else { database.own_frames(ShardId(shard)) };
+        let mut last = None;
+        let mut requests = 0;
+        for (lsn, frame) in &log {
+            let at = frame.version(*lsn).unwrap();
+            assert!(last.is_none_or(|previous| at > previous), "shard {shard}: versions increase along its own log (V1)");
+            last = Some(at);
+            requests += usize::from(writer::holds_transaction(&frame.sections));
+        }
+        // Home's log also holds its declaration.
+        assert_eq!(requests, usize::from(ROUNDS) + usize::from(shard == 0), "shard {shard} appended its own rounds to its own log");
     }
     for (shard, lane) in lanes.into_iter().enumerate() {
         let (writer, _) = lane.rest().await.unwrap();
@@ -778,7 +770,7 @@ async fn a_shard_refuses_a_claim_that_reaches_another_shard_s_places() {
     let home_row = ClaimRegion::Row { table: TableRef::new("public", "docs"), iid: rtdb_value::id::Iid([0x50; 16]) };
     for footprint in [None, Some(vec![home_row.clone()]), Some(vec![ClaimRegion::Table(TableRef::new("public", "docs"))])] {
         let database = placed().await;
-        let port = Arc::clone(&database.home) as Arc<dyn ShardPort>;
+        let port = database.port(ShardId(1)).await;
         let mut one = database.writer_claiming(ShardId(1), 1, port, Arc::new(Footprint(footprint.clone()))).await;
         let replies = one.transact(&[claiming(b"a", ONE)]).await;
         let error = replies[0].as_ref().unwrap_err();
@@ -787,7 +779,7 @@ async fn a_shard_refuses_a_claim_that_reaches_another_shard_s_places() {
 
     // Within home's own places the claim is verified as at N = 1: whatever the decision, it is not refused cross-shard.
     let database = placed().await;
-    let port = Arc::clone(&database.home) as Arc<dyn ShardPort>;
+    let port = database.port(ShardId::HOME).await;
     let mut home = database.writer_claiming(ShardId::HOME, HOME_EPOCH.0, port, Arc::new(Footprint(Some(vec![home_row])))).await;
     let replies = home.transact(&[claiming(b"b", Place::Home)]).await;
     assert!(replies[0].as_ref().err().is_none_or(|error| error.code != SHARD_CROSS_SHARD), "{:?}", replies[0]);
@@ -797,14 +789,15 @@ async fn a_shard_refuses_a_claim_that_reaches_another_shard_s_places() {
 async fn a_refused_batch_releases_its_versions_at_once() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
-    let granted = database.home.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
+    let port = database.port(ShardId(1)).await;
+    let granted = port.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
     assert!(!database.home.complete_through(ShardId(1), granted), "a granted version is outstanding until written or released");
 
     let stale = FrameBatch { terms: Default::default(),
         shard: ShardId(1), epoch: 1, home_epoch: WriterEpoch(HOME_EPOCH.0 - 1), released: Vec::new(),
         frames: vec![ShardFrame::record(granted, Record::Beacon)],
     };
-    assert!(is_stale(&database.home.submit(stale).await.unwrap_err()));
+    assert!(is_stale(&port.submit(stale).await.unwrap_err()));
     assert!(database.home.complete_through(ShardId(1), granted), "a refused batch's versions are holes at once (V5)");
     assert!(database.home.completeness(ShardId(1), granted).await.unwrap());
 }
@@ -817,57 +810,60 @@ async fn home_refuses_at_its_append_a_batch_whose_decision_the_witnessed_lower_b
         .with_lower(Arc::new(move || Timestamp(read.load(std::sync::atomic::Ordering::SeqCst)))));
     let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
         DbHead::genesis([1; 16]));
-    home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let batch = |version, admit_before| FrameBatch {
-        shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),
+        shard: ShardId::HOME, epoch: HOME_EPOCH.0, home_epoch: HOME_EPOCH, released: Vec::new(),
         frames: vec![ShardFrame::record(version, Record::Beacon)], terms: AppendTerms { admit_before: Some(admit_before), alone: false },
     };
 
-    let early = home.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
+    let early = home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap().grants[0].version;
     assert!(home.submit(batch(early, Timestamp(2_000))).await.unwrap().is_some(), "a decision due after the witnessed lower bound lands");
 
     lower.store(2_000, std::sync::atomic::Ordering::SeqCst);
-    let late = home.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
+    let late = home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap().grants[0].version;
     let refused = home.submit(batch(late, Timestamp(2_000))).await.unwrap_err();
     assert_eq!(refused.code, SHARD_LATE, "home refuses a batch past its admission deadline");
     assert!(is_definite(&refused), "nothing of it was appended, so its writer reopens nothing");
-    assert!(home.complete_through(ShardId(1), late), "a refused batch's versions are holes at once (V5)");
-    assert_eq!(home.stream_head(ShardId(1)), Some(early));
+    assert!(home.complete_through(ShardId::HOME, late), "a refused batch's versions are holes at once (V5)");
+    assert_eq!(home.stream_head(ShardId::HOME), Some(early));
 }
 
 /// A port that loses the first submission carrying frames before it reaches home: its outcome is unknown to the shard.
 struct LoseFirst {
-    home: Arc<Home>,
+    port: Arc<dyn ShardPort>,
     armed: std::sync::atomic::AtomicBool,
 }
 
 #[async_trait::async_trait]
 impl ShardPort for LoseFirst {
-    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.home.grant(ask).await }
+    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.port.grant(ask).await }
 
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
         if !batch.frames.is_empty() && self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
             return Err(Anomaly::fault("rtdb.shard-test/lost", "The submission was lost on the way"));
         }
-        self.home.submit(batch).await
+        self.port.submit(batch).await
     }
 
     async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
-        self.home.forwarded(shard, after, globals_after).await
+        self.port.forwarded(shard, after, globals_after).await
     }
 
     async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
-        self.home.stream_round(shard, epoch, home_epoch).await
+        self.port.stream_round(shard, epoch, home_epoch).await
     }
 
-    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home.completeness(shard, through).await }
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
+
+    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
+        self.port.reopen(shard, epoch, home_epoch, after, owed).await
+    }
 }
 
 #[tokio::test]
 async fn a_lost_submission_keeps_its_versions_until_the_shard_s_next_frame() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
-    let port = Arc::new(LoseFirst { home: Arc::clone(&database.home), armed: std::sync::atomic::AtomicBool::new(true) });
+    let port = Arc::new(LoseFirst { port: database.port(ShardId(1)).await, armed: std::sync::atomic::AtomicBool::new(true) });
     let mut one = database.writer_on(ShardId(1), 1, port).await;
     let lost = one.transact(&[delete(b"a", ONE)]).await;
     assert_eq!(lost[0].as_ref().unwrap_err().code, "rtdb.shard-test/lost");
@@ -948,22 +944,22 @@ async fn the_first_split_admits_the_idle_marker_schema_once_before_the_first_mar
 async fn an_idle_shard_closes_the_holes_of_a_lost_submission_with_a_marker_frame() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
-    let port = Arc::new(LoseFirst { home: Arc::clone(&database.home), armed: std::sync::atomic::AtomicBool::new(true) });
+    let port = Arc::new(LoseFirst { port: database.port(ShardId(1)).await, armed: std::sync::atomic::AtomicBool::new(true) });
     let mut one = database.writer_on(ShardId(1), 1, port).await;
     assert!(one.transact(&[delete(b"a", ONE)]).await[0].is_err());
     assert!(!database.home.complete_through(ShardId(1), Version(u64::MAX)));
 
     one.close_holes().await.unwrap();
     assert!(database.home.complete_through(ShardId(1), Version(u64::MAX)), "the marker frame lands above the lost versions");
-    let (lsn, frame) = database.log.frames().last().cloned().unwrap();
+    let (lsn, frame) = database.own_frames(ShardId(1)).last().cloned().unwrap();
     assert!(matches!(frame.record, Record::Beacon));
     assert!(rtdb_fold_persisted::sections::is_idle_marker(&frame.record, &frame.sections), "the hole-closing marker holds the IdleMarker section");
     assert!(matches!(frame.coordinates.stream, FrameStream::Shard { shard, epoch: 1, .. } if shard.get() == 1));
     assert_eq!(one.last_frame(), Some((frame.version(lsn).unwrap(), lsn)));
 
-    let frames = database.log.frames().len();
+    let frames = database.own_frames(ShardId(1)).len();
     one.close_holes().await.unwrap();
-    assert_eq!(database.log.frames().len(), frames, "with no outcome unknown there is no hole to close");
+    assert_eq!(database.own_frames(ShardId(1)).len(), frames, "with no outcome unknown there is no hole to close");
 }
 
 #[tokio::test]
@@ -1010,17 +1006,20 @@ async fn a_reseated_home_resumes_above_the_log_s_maximum_version_and_time_and_sh
     let reseated = reseat_in_memory_home(&database.home, &database.log, DbHead::genesis([1; 16])).unwrap();
     assert_eq!(reseated.home_epoch(), WriterEpoch(HOME_EPOCH.0 + 1), "a reseated home runs under the next home epoch");
     assert_eq!(reseated.route(ONE), database.home.route(ONE), "the placement map its log's Place records leave");
-    assert_eq!(reseated.stream_head(ShardId(1)), Some(Version(written.basis.position())));
     assert!(is_stale(&reseated.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap_err()), "the old home's epoch is refused");
 
-    // A shard whose clock lags the log's last time is still granted a later time and a later version (V1).
+    // A shard whose clock lags the log's last time is still granted a later time and a later version (V1), once its
+    // beacon closed the old lease.
+    let port = database.own_port(ShardId(1)).await;
+    port.follow(Arc::clone(&reseated));
+    reseated.beacon().await.unwrap();
     let mut lagging = ask(ShardId(1), 1, reseated.home_epoch());
     lagging.asks[0].floor = Timestamp(1);
     lagging.asks[0].time = TimeReq::Observed(1);
-    let granted = reseated.grant(lagging).await.unwrap();
+    let granted = port.grant(lagging).await.unwrap();
     assert!(granted.grants[0].version.0 > written.basis.position());
     assert!(granted.grants[0].time.unwrap() > written.system_time, "home resumes above the log's maximum time (SHARD-v1 §5)");
-    assert_eq!(granted.globals.iter().map(|global| global.version).collect::<Vec<_>>(), vec![placed.through],
+    assert!(granted.globals.iter().any(|global| global.version == placed.through),
         "the reseated home ships the global records a shard has not applied (V6)");
 }
 
@@ -1042,11 +1041,8 @@ fn a_resumed_home_reads_the_time_of_a_copied_adopted_tail() {
 #[tokio::test]
 async fn a_home_never_resumes_under_a_home_epoch_below_one_its_log_names() {
     let database = Database::new();
-    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
-    let mut one = database.writer(ShardId(1), 1).await;
-    one.transact(&[delete(b"a", ONE)]).await.remove(0).unwrap();
-    let (resume, meta) = HomeResume::of_frames(&database.log.frames(), DbHead::genesis([1; 16])).unwrap();
-    assert_eq!(resume.home_epoch, HOME_EPOCH.0);
+    let resume = HomeResume { home_epoch: HOME_EPOCH.0, ..HomeResume::after(Version(1), None) };
+    let meta = DbHead::genesis([1; 16]);
     let log = Arc::clone(&database.log) as Arc<dyn HomeLog>;
     assert!(Home::resuming(Arc::clone(&log), rtdb_log::frame_header::FrameCoordinates::default(), WriterEpoch(HOME_EPOCH.0 - 1), meta.clone(), resume.clone()).is_err());
     assert!(Home::resuming(log, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, meta, resume).is_ok(), "the same seat resumes");
@@ -1139,7 +1135,7 @@ fn windowed(lower: &Arc<std::sync::atomic::AtomicI64>, upper: i64) -> Database {
         .with_lower(Arc::new(move || Timestamp(seen.load(Ordering::SeqCst)))));
     let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
         DbHead::genesis([1; 16]));
-    Database { home, log, store: rtdb_unit_store::memory::writer() }
+    Database::over(home, log)
 }
 
 /// Pass E-window at N = 2: a shard writer judges a write's `not_before` on the keepers' witnessed lower bound its grant
@@ -1154,11 +1150,11 @@ async fn a_shard_s_write_with_a_not_before_waits_for_the_keepers_witnessed_lower
     let window = Window { not_before: Some(Timestamp(800)), ..Window::default() };
     let write = || GuardedWrite { window, ..delete(b"windowed", ONE) };
 
-    let appended = database.log.frames().len();
+    let appended = database.own_frames(ShardId(1)).len();
     let early = one.transact(&[write()]).await;
     let refused = early[0].as_ref().expect_err("a write whose witnessed lower bound is before its not_before commits no receipt");
     assert_eq!(refused.code, "rtdb/window-pending");
-    assert_eq!(database.log.frames().len(), appended, "nothing of it was appended");
+    assert_eq!(database.own_frames(ShardId(1)).len(), appended, "nothing of it was appended");
 
     lower.store(900, Ordering::SeqCst);
     let admitted = one.transact(&[write()]).await;

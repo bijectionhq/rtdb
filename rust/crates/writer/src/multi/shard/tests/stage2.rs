@@ -22,8 +22,9 @@ async fn staged(shards: u32) -> (Database, Arc<MemoryShardDatabases>, BTreeMap<S
     for shard in 1..shards {
         let first = 0x40 * u8::try_from(shard).unwrap();
         database.home.place(vec![quarter(first)], ShardId(shard), 1).await.unwrap();
-        let port = move_to_own(&database.home, ShardId(shard), Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(shard))
-            .await.unwrap();
+        let port = super::super::own_log::stream_to_own(
+            &database.home, ShardId(shard), Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(shard),
+        ).await.unwrap();
         ports.insert(ShardId(shard), Arc::new(port));
     }
     (database, databases, ports)
@@ -230,7 +231,7 @@ async fn a_failed_over_own_stream_shard_is_fenced_and_its_unsettled_slot_voided(
     assert!(database.home.completeness(ShardId(1), v).await.unwrap());
 }
 
-/// Migration back (SHARD-v1 §8 in stage 2): merging a moved shard into home copies its tail, read from its own log,
+/// Migration back (SHARD-v1 §8, SHARD-v2 §2): merging a moved shard into home copies its tail, read from its own log,
 /// into home's `Adopted`, ends the shard, gives its stream back to home's log and disposes of its database.
 #[tokio::test]
 async fn merging_a_moved_shard_into_home_copies_its_tail_and_disposes_of_its_database() {
@@ -240,7 +241,7 @@ async fn merging_a_moved_shard_into_home_copies_its_tail_and_disposes_of_its_dat
     let mut one = database.writer_on(ShardId(1), 1, Arc::clone(port) as Arc<dyn ShardPort>).await;
     let written = version(&one.transact(&[delete(b"a", ONE)]).await[0]);
 
-    let merged = merge_own_into_home(&database.home, database.log.as_ref(), port, databases.as_ref(), one, &mut home, None, u64::MAX).await.unwrap();
+    let merged = merge_own_into_home(&database.home, port, databases.as_ref(), one, &mut home, None, u64::MAX).await.unwrap();
     assert_eq!(home.applied_through(), Version(written), "home's state holds the moved shard's tail");
     assert!(home.adopted(merged.handoff.place));
     assert_eq!(database.home.route(ONE).shard, ShardId::HOME);
@@ -335,9 +336,8 @@ async fn a_follower_merges_home_s_log_and_an_own_log() {
     let home_frames: Vec<CommittedFrame> = database.log.frames().into_iter()
         .filter(|(_, frame)| frame.coordinates.stream == FrameStream::Home)
         .map(|(lsn, frame)| CommittedFrame { version: frame.version(lsn).unwrap(), lsn, record: frame.record, sections: frame.sections }).collect();
-    let since = Version(database.home.placement().stream_of(ShardId(1)).unwrap().since);
     let reader = databases.reader(database_of(1)).unwrap();
-    let own_frames = tail_across(database.log.as_ref(), reader.as_ref(), ShardId(1), since, Version(0), Version(u64::MAX)).await.unwrap();
+    let own_frames = own_tail(reader.as_ref(), ShardId(1), Version(0), Version(u64::MAX)).await.unwrap();
     let fenced = fences(&home_frames);
     let reads = vec![
         StreamRead { shard: ShardId::HOME, frames: home_frames, fenced_through: Version(0) },
