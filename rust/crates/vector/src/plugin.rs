@@ -42,16 +42,16 @@ impl VectorSpec {
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         if bytes.len() != 14 || bytes[0] != 1 {
-            return Err(Anomaly::incorrect("rtdb.vector/invalid-spec", "Malformed vector index specification"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Malformed vector index specification"));
         }
         let method = match bytes[1] {
             1 => crate::Method::Ivf,
-            _ => return Err(Anomaly::incorrect("rtdb.vector/invalid-spec", "Unknown vector index method tag")),
+            _ => return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Unknown vector index method tag")),
         };
         let dimensions = u32::from_be_bytes(bytes[2..6].try_into().unwrap());
         let recall = f64::from_bits(u64::from_be_bytes(bytes[6..14].try_into().unwrap()));
         if dimensions == 0 || !(recall.is_finite() && recall > 0.0 && recall <= 1.0) {
-            return Err(Anomaly::incorrect("rtdb.vector/invalid-spec", "Invalid vector dimensions or recall"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Invalid vector dimensions or recall"));
         }
         Ok(Self { dimensions, method, recall })
     }
@@ -72,7 +72,7 @@ impl IndexSpec for VectorSpecCodec {
     ) -> Result<Vec<u8>> {
         IndexDeclaration::validate_name(name)?;
         if columns.len() != 1 {
-            return Err(Anomaly::incorrect("rtdb.vector/invalid-columns", "A vector index requires exactly one vector column"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_COLUMNS, "A vector index requires exactly one vector column"));
         }
         let mut dimensions: Option<u32> = None;
         let mut method = crate::Method::Ivf;
@@ -83,27 +83,27 @@ impl IndexSpec for VectorSpecCodec {
                     let dim = numeric::integer(value)
                         .and_then(|v| u32::try_from(v).ok())
                         .filter(|&v| (1..=4096).contains(&v))
-                        .ok_or_else(|| Anomaly::incorrect("rtdb.vector/definition", "Vector dimensions must be between 1 and 4096"))?;
+                        .ok_or_else(|| Anomaly::from_code(crate::errors::DEFINITION, "Vector dimensions must be between 1 and 4096"))?;
                     dimensions = Some(dim);
                 }
                 "method" => {
                     let Value::Utf8(name) = value else {
-                        return Err(Anomaly::incorrect("rtdb.vector/method", "Vector method option must be a string"));
+                        return Err(Anomaly::from_code(crate::errors::METHOD, "Vector method option must be a string"));
                     };
                     method = crate::Method::parse(name)?;
                 }
                 "recall" => {
                     let r = numeric::number(value)
                         .filter(|r| r.is_finite() && *r > 0.0 && *r <= 1.0)
-                        .ok_or_else(|| Anomaly::incorrect("rtdb.vector/recall", "Recall must lie in (0, 1]"))?;
+                        .ok_or_else(|| Anomaly::from_code(crate::errors::RECALL, "Recall must lie in (0, 1]"))?;
                     recall = r;
                 }
                 unknown => {
-                    return Err(Anomaly::incorrect("rtdb.vector/unknown-option", format!("Unknown vector index option: {unknown}")));
+                    return Err(Anomaly::from_code(crate::errors::UNKNOWN_OPTION, format!("Unknown vector index option: {unknown}")));
                 }
             }
         }
-        let dimensions = dimensions.ok_or_else(|| Anomaly::incorrect("rtdb.vector/definition", "Vector index requires dimensions"))?;
+        let dimensions = dimensions.ok_or_else(|| Anomaly::from_code(crate::errors::DEFINITION, "Vector index requires dimensions"))?;
         Ok(VectorSpec { dimensions, method, recall }.encode())
     }
 
@@ -171,7 +171,7 @@ fn declined(decline: Decline) -> Result<ReadOutcome> {
 }
 
 fn cancelled() -> Anomaly {
-    Anomaly::interrupted("rtdb.vector/cancelled", "Vector index read cancelled")
+    Anomaly::from_code(crate::errors::CANCELLED, "Vector index read cancelled")
 }
 
 #[async_trait]
@@ -319,11 +319,11 @@ impl DerivedBuilder for VectorDerivedBuilder {
         cancellation: &dyn CancelCheck,
     ) -> Result<BuiltDerived> {
         let declaration = declaration.ok_or_else(|| {
-            Anomaly::incorrect("rtdb.vector/missing-declaration", "Vector builder requires an index declaration")
+            Anomaly::from_code(crate::errors::MISSING_DECLARATION, "Vector builder requires an index declaration")
         })?;
         let spec = VectorSpec::decode(&declaration.spec)?;
         let column = declaration.columns.first().ok_or_else(|| {
-            Anomaly::incorrect("rtdb.vector/invalid-columns", "A vector index requires exactly one vector column")
+            Anomaly::from_code(crate::errors::INVALID_COLUMNS, "A vector index requires exactly one vector column")
         })?;
         let (bytes, receipt) = ivf::build(
             &declaration.table,

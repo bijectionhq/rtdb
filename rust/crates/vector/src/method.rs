@@ -11,7 +11,7 @@ impl Method {
     pub fn parse(name: &str) -> Result<Self> {
         match name.to_ascii_lowercase().as_str() {
             "ivf" => Ok(Self::Ivf),
-            _ => Err(Anomaly::incorrect("rtdb.vector/method", format!("Unknown approximate method {name}; the supported method is ivf"))),
+            _ => Err(Anomaly::from_code(crate::errors::METHOD, format!("Unknown approximate method {name}; the supported method is ivf"))),
         }
     }
 }

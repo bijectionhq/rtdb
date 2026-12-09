@@ -8,6 +8,7 @@
 pub mod ivf;
 mod method;
 pub mod plugin;
+pub mod errors;
 
 pub use method::Method;
 pub use plugin::{DESCRIPTOR as VECTOR_DESCRIPTOR, VECTOR_FORMAT, VECTOR_KIND, VectorSpec, scalar_defs, vector_plugin};

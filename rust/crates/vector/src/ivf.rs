@@ -561,11 +561,11 @@ impl Iterator for Emission {
 }
 
 fn cancelled() -> Anomaly {
-    Anomaly::interrupted("rtdb.vector/cancelled", "Vector build cancelled")
+    Anomaly::from_code(crate::errors::CANCELLED, "Vector build cancelled")
 }
 
 pub fn corrupt(message: &str) -> Anomaly {
-    Anomaly::fault("rtdb.vector/corrupt-file", message).with_kind(Kind::Fault(FaultKind::CorruptObject))
+    Anomaly::from_code(crate::errors::CORRUPT_FILE, message)
 }
 
 #[cfg(test)]
