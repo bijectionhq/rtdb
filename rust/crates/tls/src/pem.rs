@@ -16,7 +16,7 @@ pub fn identity(certificate: &[u8], private_key: &[u8]) -> Result<(Vec<Certifica
     Ok((chain, key))
 }
 
-fn invalid(message: &str) -> Anomaly { Anomaly::incorrect("rtdb.tls/invalid-pem", message) }
+fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_PEM, message) }
 
 #[cfg(test)]
 mod tests {
