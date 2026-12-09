@@ -150,7 +150,7 @@ impl<'a> ContentAudit<'a> {
         let read = |routed| rtdb_fold_persisted::persisted::erased_pages_of(&self.buffers, &self.memory, &cancellation, slug, &trie,
             erased, table, routed);
         let found = match read(true).await {
-            Err(error) if error.code == "rtdb/unit-unreadable" => read(false).await?,
+            Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE.name => read(false).await?,
             found => found?,
         };
         self.settle(name, !found.holding.is_empty(), found.read + found.sealed_off).await
