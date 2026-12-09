@@ -18,10 +18,7 @@ impl DecodeContext {
     pub fn from_environment(env: &DecodeEnvironment) -> Result<Self> {
         env.validate()?;
         let tz: Tz = env.timezone.parse().map_err(|_| {
-            Anomaly::incorrect(
-                "rtdb/source-misconfigured",
-                format!("Timezone {:?} is not in RTDB's pinned tzdb", env.timezone),
-            )
+            Anomaly::from_code(crate::errors::SOURCE_MISCONFIGURED, format!("Timezone {:?} is not in RTDB's pinned tzdb", env.timezone))
         })?;
         Ok(Self {
             tz,

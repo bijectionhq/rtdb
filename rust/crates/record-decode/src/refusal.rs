@@ -61,7 +61,7 @@ impl Refusal {
     }
 
     pub fn into_anomaly(self) -> Anomaly {
-        let mut anomaly = Anomaly::incorrect(self.code.as_code(), self.detail);
+        let mut anomaly = Anomaly::from_code(self.code.anomaly_code(), self.detail);
         anomaly = anomaly.with_context(
             "apply_status",
             match self.apply_status {

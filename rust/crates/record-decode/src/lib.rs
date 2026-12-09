@@ -12,6 +12,7 @@ pub mod primitive;
 pub mod protobuf;
 pub mod refusal;
 pub mod timestamp;
+pub mod errors;
 
 pub use decoder::{DecodedRow, Decoder, RawRecord, RecordOrigin, ResolvedSchema};
 pub use env::DecodeContext;
