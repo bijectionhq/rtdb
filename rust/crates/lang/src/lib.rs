@@ -27,6 +27,7 @@ pub mod spatial;
 pub mod types;
 pub mod value_ops;
 pub mod volatility;
+pub mod errors;
 
 pub use aggregate::{AggregateDef, Reducer};
 pub use cast::CastPlan;

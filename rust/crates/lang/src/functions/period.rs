@@ -16,7 +16,7 @@ fn is_null(v: &Value) -> bool {
 }
 
 fn period_err(msg: &str) -> Anomaly {
-    Anomaly::incorrect("rtdb.lang/function-type-mismatch", msg)
+    Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, msg)
 }
 
 fn to_micros(value: &Value, default_bound: i64) -> Result<i64> {
@@ -34,7 +34,7 @@ fn eval_period(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let lower = to_micros(from, i64::MIN)?;
     let upper = to_micros(to, i64::MAX)?;
     if lower >= upper {
-        return Err(Anomaly::incorrect("rtdb.lang/invalid-period", "PERIOD start must be strictly before end"));
+        return Err(Anomaly::from_code(crate::errors::INVALID_PERIOD, "PERIOD start must be strictly before end"));
     }
     Ok(Value::TimestampTzRange { lower, upper })
 }

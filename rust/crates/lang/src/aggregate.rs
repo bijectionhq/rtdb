@@ -79,10 +79,7 @@ fn sum_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<Lo
     if let Some(promoted) = LogicalType::least_upper_bound(std::slice::from_ref(input)) {
         return Ok(promoted.maybe());
     }
-    Err(Anomaly::incorrect(
-        "rtdb.lang/function-type-mismatch",
-        format!("Incomparable types in SUM aggregate: {input:?}"),
-    ))
+    Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, format!("Incomparable types in SUM aggregate: {input:?}")))
 }
 
 fn avg_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<LogicalType> {
@@ -90,10 +87,7 @@ fn avg_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<Lo
         return Ok(LogicalType::Scalar(ScalarType::F64).maybe());
     }
     let promoted = LogicalType::least_upper_bound(std::slice::from_ref(input)).ok_or_else(|| {
-        Anomaly::incorrect(
-            "rtdb.lang/function-type-mismatch",
-            format!("Incomparable types in AVG aggregate: {input:?}"),
-        )
+        Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, format!("Incomparable types in AVG aggregate: {input:?}"))
     })?;
     match promoted {
         ty @ LogicalType::Scalar(ScalarType::Duration(_)) => Ok(ty.maybe()),
@@ -101,10 +95,7 @@ fn avg_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Result<Lo
         LogicalType::Scalar(s) if is_numeric_scalar(&s) => {
             Ok(LogicalType::Scalar(ScalarType::F64).maybe())
         }
-        other => Err(Anomaly::incorrect(
-            "rtdb.lang/function-type-mismatch",
-            format!("Cannot compute AVERAGE over type {other:?}"),
-        )),
+        other => Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, format!("Cannot compute AVERAGE over type {other:?}"))),
     }
 }
 
@@ -120,10 +111,7 @@ fn min_max_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Resul
         None => {
             let form = input.type_form()?;
             let data = rtdb_format::diagnostics::vector_type_data(&form)?;
-            Err(Anomaly::incorrect(
-                "rtdb.query-operators/incomparable-min-max-types",
-                format!("Incomparable types in min/max aggregate: #xt/type {form}"),
-            )
+            Err(Anomaly::from_code(crate::errors::INCOMPARABLE_MIN_MAX_TYPES, format!("Incomparable types in min/max aggregate: #xt/type {form}"))
             .with_context("from-type", data))
         }
         Some(ty @ (T::Nothing | T::Null | T::Scalar(
@@ -132,12 +120,12 @@ fn min_max_output(input: &LogicalType, _grouped: bool, _filtered: bool) -> Resul
             | S::Utf8 | S::Binary | S::Keyword | S::Uri,
         ))) => Ok(ty.maybe()),
         Some(ty) => {
-            let code = "rtdb.query-operators/unsupported-min-max-type";
+            let code = crate::errors::UNSUPPORTED_MIN_MAX_TYPE;
             let Ok(form) = ty.type_form() else {
-                return Err(Anomaly::unsupported(code, format!("Unsupported type in min/max aggregate: {ty:?}")));
+                return Err(Anomaly::from_code(code.clone(), format!("Unsupported type in min/max aggregate: {ty:?}")));
             };
             let data = rtdb_format::diagnostics::column_type_data(&form)?;
-            Err(Anomaly::unsupported(code, format!("Unsupported type in min/max aggregate: {form}"))
+            Err(Anomaly::from_code(code, format!("Unsupported type in min/max aggregate: {form}"))
                 .with_context("unsupported-type", data))
         }
     }
@@ -176,7 +164,7 @@ pub fn output_type_for(
 ) -> Result<LogicalType> {
     let def = crate::FunctionCatalog::shared_builtins()
         .aggregate(id)
-        .ok_or_else(|| Anomaly::incorrect("rtdb.lang/unknown-function", format!("Unknown aggregate {id:?}")))?;
+        .ok_or_else(|| Anomaly::from_code(crate::errors::UNKNOWN_FUNCTION, format!("Unknown aggregate {id:?}")))?;
     (def.output_type)(input, grouped, filtered)
 }
 
@@ -228,7 +216,7 @@ impl Reducer for SumReducer {
             }
             self.float_sum += f;
         } else {
-            return Err(Anomaly::incorrect("rtdb.lang/function-type-mismatch", "SUM requires numeric input"));
+            return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "SUM requires numeric input"));
         }
         Ok(())
     }
@@ -242,7 +230,7 @@ impl Reducer for SumReducer {
         } else {
             i64::try_from(self.int_sum)
                 .map(Value::I64)
-                .map_err(|_| Anomaly::incorrect("rtdb.lang/overflow-error", "SUM overflowed i64"))
+                .map_err(|_| Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "SUM overflowed i64"))
         }
     }
 }
@@ -269,7 +257,7 @@ impl Reducer for StatsReducer {
             return Ok(());
         }
         let x = number(value).ok_or_else(|| {
-            Anomaly::incorrect("rtdb.lang/function-type-mismatch", "Numeric aggregate requires numeric input")
+            Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Numeric aggregate requires numeric input")
         })?;
         self.count += 1;
         let delta = x - self.mean;
@@ -337,7 +325,7 @@ impl Reducer for BoolReducer {
             return Ok(());
         }
         let Value::Bool(b) = value else {
-            return Err(Anomaly::incorrect("rtdb.lang/function-type-mismatch", "Boolean aggregate requires boolean input"));
+            return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Boolean aggregate requires boolean input"));
         };
         self.acc = Some(match self.acc {
             None => *b,
@@ -381,7 +369,7 @@ impl Reducer for StringAggReducer {
             return Ok(());
         }
         let Value::Utf8(s) = value else {
-            return Err(Anomaly::incorrect("rtdb.lang/function-type-mismatch", "STRING_AGG requires text input"));
+            return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "STRING_AGG requires text input"));
         };
         self.parts.push(s.clone());
         Ok(())

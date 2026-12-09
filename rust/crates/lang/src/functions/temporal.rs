@@ -5,7 +5,7 @@
 
 use rtdb_value::{
     calendar::{CivilDate, CivilDateTime, DateUnit},
-    error::{Anomaly, IncorrectKind, Kind, Result},
+    error::{Anomaly, Result},
     instant_text::Instant,
     logical::{LogicalType, ScalarType, TimeUnit},
     numeric::integer,
@@ -23,12 +23,11 @@ fn is_null(v: &Value) -> bool {
 }
 
 fn time_err(msg: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("rtdb.lang/function-type-mismatch", msg)
+    Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, msg)
 }
 
 fn overflow() -> Anomaly {
-    Anomaly::incorrect("rtdb.lang/overflow-error", "data exception - overflow error")
-        .with_kind(Kind::Incorrect(IncorrectKind::NumericValueOutOfRange))
+    Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error")
 }
 
 fn instant_micros(inst: Instant) -> Result<i64> {
@@ -146,7 +145,7 @@ fn eval_extract(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
         "timezone" => i64::from(offset_secs.unwrap_or(0)),
         "timezone_hour" => i64::from(offset_secs.unwrap_or(0) / 3600),
         "timezone_minute" => i64::from((offset_secs.unwrap_or(0) % 3600) / 60),
-        other => return Err(Anomaly::incorrect("rtdb.lang/invalid-field", format!("Unsupported EXTRACT field: {other}"))),
+        other => return Err(Anomaly::from_code(crate::errors::INVALID_FIELD, format!("Unsupported EXTRACT field: {other}"))),
     };
     Ok(Value::I64(out))
 }
@@ -190,7 +189,7 @@ fn eval_date_trunc(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
             let us_nanos = (local.nano_of_day() / 1_000) * 1_000;
             CivilDateTime::new(local.date(), us_nanos)?
         }
-        other => return Err(Anomaly::incorrect("rtdb.lang/invalid-field", format!("Unsupported DATE_TRUNC precision: {other}"))),
+        other => return Err(Anomaly::from_code(crate::errors::INVALID_FIELD, format!("Unsupported DATE_TRUNC precision: {other}"))),
     };
 
     match source {
@@ -238,7 +237,7 @@ fn eval_date_bin(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         _ => return Err(time_err("DATE_BIN stride must be a fixed duration/interval without months")),
     };
     if stride_us <= 0 {
-        return Err(Anomaly::incorrect("rtdb.lang/invalid-argument", "DATE_BIN stride must be positive"));
+        return Err(Anomaly::from_code(crate::errors::INVALID_ARGUMENT, "DATE_BIN stride must be positive"));
     }
     let Value::Timestamp { value, unit, timezone } = source else {
         return Err(time_err("DATE_BIN source must be a timestamp"));

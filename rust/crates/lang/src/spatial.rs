@@ -273,15 +273,11 @@ impl Predicate {
 }
 
 pub fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("rtdb.spatial/invalid", message)
+    Anomaly::from_code(crate::errors::INVALID, message)
 }
 
 pub fn work_limit() -> Anomaly {
-    Anomaly::new(
-        rtdb_value::error::AnomalyCategory::Unavailable,
-        "rtdb.spatial/work-limit",
-        "Spatial read or build exceeds its bounded work allowance",
-    )
+    Anomaly::from_code(crate::errors::WORK_LIMIT, "Spatial read or build exceeds its bounded work allowance")
 }
 
 pub fn geometry_error(error: rtdb_geometry::GeometryRefusal) -> Anomaly {
@@ -291,11 +287,7 @@ pub fn geometry_error(error: rtdb_geometry::GeometryRefusal) -> Anomaly {
             rtdb_geometry::TierBound::WorkSteps | rtdb_geometry::TierBound::AllocatedBytes
         )
     }) {
-        return Anomaly::new(
-            rtdb_value::error::AnomalyCategory::Unavailable,
-            "rtdb.spatial/work-limit",
-            error.to_string(),
-        );
+        return Anomaly::from_code(crate::errors::WORK_LIMIT, error.to_string());
     }
     invalid(error.to_string())
 }

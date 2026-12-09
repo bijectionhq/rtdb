@@ -6,7 +6,7 @@
 
 use regex::RegexBuilder;
 use rtdb_value::{
-    error::{Anomaly, IncorrectKind, Kind, LimitKind, Result},
+    error::{Anomaly, Result},
     logical::{LogicalType, ScalarType, TimeUnit},
     numeric::integer,
     value::Value,
@@ -24,7 +24,7 @@ fn is_null(v: &Value) -> bool {
 }
 
 fn str_err(msg: &str) -> Anomaly {
-    Anomaly::incorrect("rtdb.lang/function-type-mismatch", msg)
+    Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, msg)
 }
 
 fn eval_concat(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
@@ -202,7 +202,7 @@ fn eval_substring(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         Some(len_v) => {
             let len = integer(len_v).ok_or_else(|| str_err("SUBSTRING length must be integer"))?;
             if len < 0 {
-                return Err(Anomaly::incorrect("rtdb.lang/negative-substring-length", "Negative substring length"));
+                return Err(Anomaly::from_code(crate::errors::NEGATIVE_SUBSTRING_LENGTH, "Negative substring length"));
             }
             let effective_len = if start_pos < 1 {
                 (len + start_pos - 1).max(0) as usize
@@ -279,7 +279,7 @@ fn eval_split_part(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         return Err(str_err("SPLIT_PART requires (text, text, integer)"));
     };
     if n == 0 {
-        return Err(Anomaly::incorrect("rtdb.lang/invalid-argument", "SPLIT_PART field position must not be zero"));
+        return Err(Anomaly::from_code(crate::errors::INVALID_ARGUMENT, "SPLIT_PART field position must not be zero"));
     }
     let parts: Vec<&str> = s.split(delim.as_str()).collect();
     let chosen = if n > 0 {
@@ -354,7 +354,7 @@ fn eval_format(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
                 }
                 arg_idx += 1;
             }
-            _ => return Err(Anomaly::incorrect("rtdb.lang/invalid-format", "Invalid FORMAT specifier")),
+            _ => return Err(Anomaly::from_code(crate::errors::INVALID_FORMAT, "Invalid FORMAT specifier")),
         }
     }
     Ok(Value::Utf8(out))
@@ -383,8 +383,7 @@ fn compile_like_regex(pattern: &str, escape: Option<char>, case_insensitive: boo
         .size_limit(REGEX_SIZE_LIMIT)
         .build()
         .map_err(|e| {
-            Anomaly::incorrect("rtdb.expr/regex-limit", e.to_string())
-                .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)))
+            Anomaly::from_code(crate::errors::REGEX_LIMIT, e.to_string())
         })
 }
 

@@ -7,7 +7,7 @@
 
 use ::regex::{Captures, Regex, RegexBuilder};
 use rtdb_budget::allocation::AllocationScope;
-use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 /// Maximum pattern byte length admitted by RTDB.
 pub const PATTERN_BYTES: usize = 64 * 1024;
@@ -35,10 +35,7 @@ impl RegexFlags {
                 'm' => parsed.multi_line = true,
                 'x' => parsed.ignore_whitespace = true,
                 other => {
-                    return Err(Anomaly::incorrect(
-                        "rtdb.regex/invalid-flag",
-                        format!("Unsupported regular expression flag '{other}'"),
-                    ));
+                    return Err(Anomaly::from_code(crate::errors::INVALID_FLAG, format!("Unsupported regular expression flag '{other}'")));
                 }
             }
         }
@@ -69,10 +66,7 @@ impl RegexProgram {
             scope.reserve(estimate)?;
         }
         if let Some(reason) = detect_unsupported_construct(pattern) {
-            return Err(Anomaly::incorrect(
-                "rtdb.regex/unsupported-construct",
-                format!("Unsupported non-linear regular expression construct: {reason}"),
-            ));
+            return Err(Anomaly::from_code(crate::errors::UNSUPPORTED_CONSTRUCT, format!("Unsupported non-linear regular expression construct: {reason}")));
         }
         let mut builder = RegexBuilder::new(pattern);
         builder
@@ -85,7 +79,7 @@ impl RegexProgram {
             ::regex::Error::CompiledTooBig(_) => {
                 pattern_limit("Compiled regular expression exceeds size limit")
             }
-            other => Anomaly::incorrect("rtdb.regex/invalid-pattern", other.to_string()),
+            other => Anomaly::from_code(crate::errors::INVALID_PATTERN, other.to_string()),
         })?;
         let captures_len = regex.captures_len();
         Ok(Self { regex, captures_len })
@@ -165,10 +159,7 @@ impl ReplacementTemplate {
                 continue;
             }
             let Some(next) = chars.next() else {
-                return Err(Anomaly::incorrect(
-                    "rtdb.regex/invalid-replacement",
-                    "Replacement template ends with a trailing backslash",
-                ));
+                return Err(Anomaly::from_code(crate::errors::INVALID_REPLACEMENT, "Replacement template ends with a trailing backslash"));
             };
             match next {
                 '\\' => literal.push('\\'),
@@ -181,10 +172,7 @@ impl ReplacementTemplate {
                 '1'..='9' => {
                     let group = (next as u8) - b'0';
                     if usize::from(group) >= captures_len {
-                        return Err(Anomaly::incorrect(
-                            "rtdb.regex/undefined-group",
-                            format!("Replacement references undefined capture group \\{group}"),
-                        ));
+                        return Err(Anomaly::from_code(crate::errors::UNDEFINED_GROUP, format!("Replacement references undefined capture group \\{group}")));
                     }
                     if !literal.is_empty() {
                         parts.push(ReplacementPart::Literal(std::mem::take(&mut literal)));
@@ -192,10 +180,7 @@ impl ReplacementTemplate {
                     parts.push(ReplacementPart::Group(group));
                 }
                 other => {
-                    return Err(Anomaly::incorrect(
-                        "rtdb.regex/invalid-replacement",
-                        format!("Unsupported escape sequence '\\{other}' in replacement template"),
-                    ));
+                    return Err(Anomaly::from_code(crate::errors::INVALID_REPLACEMENT, format!("Unsupported escape sequence '\\{other}' in replacement template")));
                 }
             }
         }
@@ -255,8 +240,7 @@ impl CompiledReplacement {
 }
 
 pub fn pattern_limit(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("rtdb.regex/pattern-limit", message)
-        .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)))
+    Anomaly::from_code(crate::errors::PATTERN_LIMIT, message)
 }
 
 fn detect_unsupported_construct(pattern: &str) -> Option<&'static str> {

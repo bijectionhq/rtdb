@@ -41,10 +41,7 @@ use crate::{
 };
 
 fn overflow() -> Anomaly {
-    Anomaly::incorrect(
-        "rtdb.lang/overflow-error",
-        "Arithmetic or size overflow",
-    )
+    Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "Arithmetic or size overflow")
 }
 
 fn parse_zone(timezone: &str) -> Result<ZoneId> {
@@ -83,10 +80,7 @@ pub fn timestamp_micros(value: &Value, timezone: &str) -> Result<Timestamp> {
             instant.as_micros()
         }
         Value::Utf8(text) => parse_timestamp(text, timezone),
-        _ => Err(Anomaly::incorrect(
-            "rtdb.lang/function-type-mismatch",
-            "Expected a date, timestamp, or temporal string",
-        )),
+        _ => Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Expected a date, timestamp, or temporal string")),
     }
 }
 
@@ -113,10 +107,7 @@ pub fn query_clock_instant(value: &Value, timezone: &str) -> Result<Instant> {
             }
         }
         Value::Utf8(text) => parse_query_clock(text, timezone),
-        _ => Err(Anomaly::incorrect(
-            "rtdb.lang/function-type-mismatch",
-            "Expected a date, timestamp, or temporal string",
-        )),
+        _ => Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Expected a date, timestamp, or temporal string")),
     }
 }
 
@@ -541,7 +532,7 @@ pub fn infer_decimal(value: &DecimalValue) -> Result<DecimalValue> {
     let (precision, bit_width) = match count {
         0..=32 => (32, 128),
         33..=64 => (64, 256),
-        _ => return Err(Anomaly::unsupported("", format!("Unsupported precision: {count}"))),
+        _ => return Err(Anomaly::from_code(crate::errors::DECIMAL_PRECISION_UNSUPPORTED, format!("Unsupported precision: {count}"))),
     };
     store_coefficient(coeff, precision, value.scale, bit_width)
 }
@@ -662,10 +653,7 @@ pub fn is_true(value: &Value) -> Result<bool> {
     match value {
         Value::Bool(value) => Ok(*value),
         Value::Null | Value::Undefined => Ok(false),
-        _ => Err(Anomaly::incorrect(
-            "rtdb.lang/function-type-mismatch",
-            "Boolean predicate requires a boolean value",
-        )),
+        _ => Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Boolean predicate requires a boolean value")),
     }
 }
 
@@ -674,10 +662,7 @@ pub fn scalar_call(name: &str, args: &[Value], ctx: &EvalContext<'_>) -> Result<
     let catalog = FunctionCatalog::shared_builtins();
     let lower = name.to_ascii_lowercase().replace('-', "_");
     let Some(Resolved::Scalar(id)) = catalog.resolve(&lower) else {
-        return Err(Anomaly::incorrect(
-            "rtdb.lang/unknown-function",
-            format!("Unknown scalar function '{name}'"),
-        ));
+        return Err(Anomaly::from_code(crate::errors::UNKNOWN_FUNCTION, format!("Unknown scalar function '{name}'")));
     };
     let arg_types: Vec<LogicalType> = args.iter().map(Value::logical_type).collect();
     let Selected::Compute {
@@ -685,17 +670,14 @@ pub fn scalar_call(name: &str, args: &[Value], ctx: &EvalContext<'_>) -> Result<
         result_type,
     } = catalog.select_scalar(id, &arg_types)?
     else {
-        return Err(Anomaly::fault(
-            "rtdb.lang/effect-in-scalar-call",
-            format!("Callable '{name}' is an effect and cannot be invoked synchronously"),
-        ));
+        return Err(Anomaly::from_code(crate::errors::EFFECT_IN_SCALAR_CALL, format!("Callable '{name}' is an effect and cannot be invoked synchronously")));
     };
     let handle = match dispatch {
         ComputeDispatch::Single(h) => h,
         ComputeDispatch::PerLeg(legs) => legs
             .first()
             .map(|(_, h)| *h)
-            .ok_or_else(|| Anomaly::fault("rtdb.lang/empty-dispatch", "Empty PerLeg dispatch"))?,
+            .ok_or_else(|| Anomaly::from_code(crate::errors::EMPTY_DISPATCH, "Empty PerLeg dispatch"))?,
     };
     catalog
         .compute_overload(handle)?
@@ -719,10 +701,7 @@ impl CosineVector {
                 rtdb_value::numeric::number(v)
                     .filter(|n| n.is_finite())
                     .ok_or_else(|| {
-                        Anomaly::incorrect(
-                            "rtdb.vector/component",
-                            "Vector components must be finite numbers",
-                        )
+                        Anomaly::from_code(crate::errors::COMPONENT, "Vector components must be finite numbers")
                     })
             }),
             dimensions,
@@ -733,10 +712,7 @@ impl CosineVector {
         let view = match value {
             Value::List(_) | Value::FixedSizeList(_) => value.list_view().unwrap(),
             _ => {
-                return Err(Anomaly::incorrect(
-                    "rtdb.vector/type",
-                    "Cosine distance requires numeric lists",
-                ));
+                return Err(Anomaly::from_code(crate::errors::TYPE, "Cosine distance requires numeric lists"));
             }
         };
         Self::prepare_components(
@@ -745,10 +721,7 @@ impl CosineVector {
                 rtdb_value::numeric::number(item.as_ref())
                     .filter(|n| n.is_finite())
                     .ok_or_else(|| {
-                        Anomaly::incorrect(
-                            "rtdb.vector/component",
-                            "Vector components must be finite numbers",
-                        )
+                        Anomaly::from_code(crate::errors::COMPONENT, "Vector components must be finite numbers")
                     })
             }),
             view.len(),
@@ -764,19 +737,13 @@ impl CosineVector {
         for value in values {
             let value = value?;
             if !value.is_finite() {
-                return Err(Anomaly::incorrect(
-                    "rtdb.vector/component",
-                    "Vector components must be finite numbers",
-                ));
+                return Err(Anomaly::from_code(crate::errors::COMPONENT, "Vector components must be finite numbers"));
             }
             scale = scale.max(value.abs());
             components.push(value);
         }
         if scale == 0.0 {
-            return Err(Anomaly::incorrect(
-                "rtdb.vector/zero-norm",
-                "Cosine distance requires a nonzero vector",
-            ));
+            return Err(Anomaly::from_code(crate::errors::ZERO_NORM, "Cosine distance requires a nonzero vector"));
         }
         let mut squared = 0.0;
         for value in &mut components {

@@ -1,0 +1,216 @@
+//! The codes this crate raises, each bound to its kind at declaration.
+
+use rtdb_value::error::{Code, FaultKind, IncorrectKind, InterruptedKind, Kind, LimitKind, UnavailableKind};
+
+pub const UNKNOWN_PROCEDURE: Code = Code::new(
+    "rtdb.catalog/unknown-procedure",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const UNKNOWN_RELATION: Code = Code::new(
+    "rtdb.catalog/unknown-relation",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const NO_ENTROPY: Code = Code::new(
+    "rtdb.eval/no-entropy",
+    Kind::Unsupported,
+);
+pub const REGEX_LIMIT: Code = Code::new(
+    "rtdb.expr/regex-limit",
+    Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)),
+);
+pub const ALLOCATION_OVERFLOW: Code = Code::new(
+    "rtdb.lang/allocation-overflow",
+    Kind::Fault(FaultKind::Internal),
+);
+pub const ARITY: Code = Code::new(
+    "rtdb.lang/arity",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const ARRAY_ELEMENT_ERROR: Code = Code::new(
+    "rtdb.lang/array-element-error",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const ATTEMPTING_TO_CAST_INT_TO_MULTI_FIELD_INTERVAL: Code = Code::new(
+    "rtdb.lang/attempting-to-cast-int-to-multi-field-interval",
+    Kind::Unsupported,
+);
+pub const CANNOT_COMPARE_DIFFERENT_UNIT_INTERVALS: Code = Code::new(
+    "rtdb.lang/cannot-compare-different-unit-intervals",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const CAST_ERROR: Code = Code::new(
+    "rtdb.lang/cast-error",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const CATALOG_ID_CLASH: Code = Code::new(
+    "rtdb.lang/catalog-id-clash",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const CATALOG_NAME_CLASH: Code = Code::new(
+    "rtdb.lang/catalog-name-clash",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const DECIMAL_PRECISION_UNSUPPORTED: Code = Code::new(
+    "rtdb.lang/decimal-precision-unsupported",
+    Kind::Unsupported,
+);
+pub const DIVISION_BY_ZERO: Code = Code::new(
+    "rtdb.lang/division-by-zero",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const EFFECT_AS_COMPUTE: Code = Code::new(
+    "rtdb.lang/effect-as-compute",
+    Kind::Fault(FaultKind::Internal),
+);
+pub const EFFECT_IN_SCALAR_CALL: Code = Code::new(
+    "rtdb.lang/effect-in-scalar-call",
+    Kind::Fault(FaultKind::Internal),
+);
+pub const EMPTY_DISPATCH: Code = Code::new(
+    "rtdb.lang/empty-dispatch",
+    Kind::Fault(FaultKind::Internal),
+);
+pub const FUNCTION_TYPE_MISMATCH: Code = Code::new(
+    "rtdb.lang/function-type-mismatch",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_ARGUMENT: Code = Code::new(
+    "rtdb.lang/invalid-argument",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_CAST: Code = Code::new(
+    "rtdb.lang/invalid-cast",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_FIELD: Code = Code::new(
+    "rtdb.lang/invalid-field",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_FORMAT: Code = Code::new(
+    "rtdb.lang/invalid-format",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_INTERVAL_FRACTIONAL_PRECISION: Code = Code::new(
+    "rtdb.lang/invalid-interval-fractional-precision",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_INTERVAL_PRECISION: Code = Code::new(
+    "rtdb.lang/invalid-interval-precision",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_INTERVAL_UNITS: Code = Code::new(
+    "rtdb.lang/invalid-interval-units",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_PERIOD: Code = Code::new(
+    "rtdb.lang/invalid-period",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const NEGATIVE_SUBSTRING_LENGTH: Code = Code::new(
+    "rtdb.lang/negative-substring-length",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const OVERFLOW_ERROR: Code = Code::new(
+    "rtdb.lang/overflow-error",
+    Kind::Incorrect(IncorrectKind::NumericValueOutOfRange),
+);
+pub const UNKNOWN_FUNCTION: Code = Code::new(
+    "rtdb.lang/unknown-function",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const UNKNOWN_OVERLOAD: Code = Code::new(
+    "rtdb.lang/unknown-overload",
+    Kind::Fault(FaultKind::Internal),
+);
+pub const UNKNOWN_SCALAR: Code = Code::new(
+    "rtdb.lang/unknown-scalar",
+    Kind::Fault(FaultKind::Internal),
+);
+pub const UNRECOGNIZED_CONFIGURATION_PARAMETER: Code = Code::new(
+    "rtdb.lang/unrecognized-configuration-parameter",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const UNSUPPORTED_CAST: Code = Code::new(
+    "rtdb.lang/unsupported-cast",
+    Kind::Unsupported,
+);
+pub const UNSUPPORTED_PRECISION: Code = Code::new(
+    "rtdb.lang/unsupported-precision",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INCOMPARABLE_MIN_MAX_TYPES: Code = Code::new(
+    "rtdb.query-operators/incomparable-min-max-types",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_FLAG: Code = Code::new(
+    "rtdb.regex/invalid-flag",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_PATTERN: Code = Code::new(
+    "rtdb.regex/invalid-pattern",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_REPLACEMENT: Code = Code::new(
+    "rtdb.regex/invalid-replacement",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const PATTERN_LIMIT: Code = Code::new(
+    "rtdb.regex/pattern-limit",
+    Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)),
+);
+pub const UNDEFINED_GROUP: Code = Code::new(
+    "rtdb.regex/undefined-group",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const UNSUPPORTED_CONSTRUCT: Code = Code::new(
+    "rtdb.regex/unsupported-construct",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const REQUIRES_INDEX: Code = Code::new(
+    "rtdb.search/requires-index",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID: Code = Code::new(
+    "rtdb.spatial/invalid",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const UNSUPPORTED: Code = Code::new(
+    "rtdb.spatial/unsupported",
+    Kind::Unsupported,
+);
+pub const WORK_LIMIT: Code = Code::new(
+    "rtdb.spatial/work-limit",
+    Kind::Unavailable(UnavailableKind::Unavailable),
+);
+pub const COMPONENT: Code = Code::new(
+    "rtdb.vector/component",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const DIMENSIONS: Code = Code::new(
+    "rtdb.vector/dimensions",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const TYPE: Code = Code::new(
+    "rtdb.vector/type",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const ZERO_NORM: Code = Code::new(
+    "rtdb.vector/zero-norm",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const CANCELLED: Code = Code::new(
+    "rtdb/cancelled",
+    Kind::Interrupted(InterruptedKind::Cancelled),
+);
+pub const INVALID_FRACTIONAL_PRECISION: Code = Code::new(
+    "rtdb.lang/invalid-fractional-precision",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_FUNCTION_ARITY: Code = Code::new(
+    "rtdb.lang/invalid-function-arity",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const UNSUPPORTED_MIN_MAX_TYPE: Code = Code::new(
+    "rtdb.query-operators/unsupported-min-max-type",
+    Kind::Unsupported,
+);

@@ -12,7 +12,7 @@ use rtdb_value::{
     calendar::{CivilDate, CivilDateTime, DateUnit, MILLIS_PER_DAY},
     decimal_float::decimal_bytes_to_f64,
     decimal_text::{DecimalValue, decimal_text, parse_decimal},
-    error::{Anomaly, IncorrectKind, Kind, Result},
+    error::{Anomaly, Result},
     id::Keyword,
     instant_text::Instant,
     logical::{LogicalType, ScalarType, TimeUnit},
@@ -168,10 +168,7 @@ fn leg_cast_volatility(leg: &LogicalType, target: &CastTarget) -> Result<Volatil
         (_, LogicalType::Scalar(ScalarType::Utf8)) => Ok(Volatility::Immutable),
         (LogicalType::Scalar(_), LogicalType::Scalar(_)) => Ok(Volatility::Immutable),
         (LogicalType::List { .. }, LogicalType::List { .. }) => Ok(Volatility::Immutable),
-        _ => Err(Anomaly::incorrect(
-            "rtdb.lang/cast-error",
-            format!("Cannot cast {leg:?} to {target_ty:?}"),
-        )),
+        _ => Err(Anomaly::from_code(crate::errors::CAST_ERROR, format!("Cannot cast {leg:?} to {target_ty:?}"))),
     }
 }
 
@@ -598,10 +595,7 @@ fn cast_to_regclass(value: &Value, ctx: &EvalContext<'_>) -> Result<Value> {
                 .names
                 .resolve_regclass(name, ctx.search_path)?
                 .ok_or_else(|| {
-                    Anomaly::incorrect(
-                        "rtdb.catalog/unknown-relation",
-                        format!("relation \"{name}\" does not exist"),
-                    )
+                    Anomaly::from_code(crate::errors::UNKNOWN_RELATION, format!("relation \"{name}\" does not exist"))
                 })?;
             Ok(Value::RegClass(oid))
         }
@@ -621,10 +615,7 @@ fn cast_to_regproc(value: &Value, ctx: &EvalContext<'_>) -> Result<Value> {
                 .names
                 .resolve_regproc(name, ctx.search_path)?
                 .ok_or_else(|| {
-                    Anomaly::incorrect(
-                        "rtdb.catalog/unknown-procedure",
-                        format!("function \"{name}\" does not exist"),
-                    )
+                    Anomaly::from_code(crate::errors::UNKNOWN_PROCEDURE, format!("function \"{name}\" does not exist"))
                 })?;
             Ok(Value::RegProc(oid))
         }
@@ -637,12 +628,11 @@ fn cast_to_regproc(value: &Value, ctx: &EvalContext<'_>) -> Result<Value> {
 }
 
 fn cast_err(msg: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("rtdb.lang/cast-error", msg)
+    Anomaly::from_code(crate::errors::CAST_ERROR, msg)
 }
 
 fn overflow() -> Anomaly {
-    Anomaly::incorrect("rtdb.lang/overflow-error", "data exception - overflow error")
-        .with_kind(Kind::Incorrect(IncorrectKind::NumericValueOutOfRange))
+    Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error")
 }
 
 #[cfg(test)]

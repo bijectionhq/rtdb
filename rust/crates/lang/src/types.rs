@@ -72,10 +72,7 @@ impl IntervalField {
             "HOUR" => Ok(Self::Hour),
             "MINUTE" => Ok(Self::Minute),
             "SECOND" => Ok(Self::Second),
-            _ => Err(Anomaly::incorrect(
-                "rtdb.lang/invalid-interval-units",
-                format!("Unknown interval field: {name}"),
-            )),
+            _ => Err(Anomaly::from_code(crate::errors::INVALID_INTERVAL_UNITS, format!("Unknown interval field: {name}"))),
         }
     }
 }
@@ -139,7 +136,7 @@ impl IntervalQualifier {
             F::Month => "MONTH is not permitted as the interval start field.",
             _ => "Interval end field must have less significance than the start field.",
         };
-        Err(Anomaly::incorrect("rtdb.lang/invalid-interval-units", message)
+        Err(Anomaly::from_code(crate::errors::INVALID_INTERVAL_UNITS, message)
             .with_context("start-unit", self.start.name().into())
             .with_context("end-unit", end.name().into()))
     }
@@ -166,39 +163,27 @@ impl IntervalQualifier {
             );
             if is_int {
                 if let Some(end) = self.end {
-                    return Err(Anomaly::unsupported(
-                        "rtdb.lang/attempting-to-cast-int-to-multi-field-interval",
-                        "Cannot cast integer to a multi field interval",
-                    )
+                    return Err(Anomaly::from_code(crate::errors::ATTEMPTING_TO_CAST_INT_TO_MULTI_FIELD_INTERVAL, "Cannot cast integer to a multi field interval")
                     .with_context("start-field", self.start.name().into())
                     .with_context("end-field", end.name().into()));
                 }
                 continue;
             }
             if matches!(leg, LogicalType::Scalar(ScalarType::Duration(_))) && self.year_month() {
-                return Err(Anomaly::incorrect(
-                    "rtdb.lang/unsupported-cast",
-                    "Cannot cast a duration to a year-month interval",
-                ));
+                return Err(Anomaly::from_code(crate::errors::INVALID_CAST, "Cannot cast a duration to a year-month interval"));
             }
             if matches!(leg, LogicalType::Scalar(ScalarType::Utf8)) {
                 self.validate_units()?;
             }
             let leading = self.leading_precision.ok_or_else(|| {
-                Anomaly::incorrect(
-                    "rtdb.lang/invalid-interval-precision",
-                    "Interval cast requires leading-precision",
-                )
+                Anomaly::from_code(crate::errors::INVALID_INTERVAL_PRECISION, "Interval cast requires leading-precision")
             })?;
             if !(1..=8).contains(&leading) {
-                return Err(Anomaly::incorrect(
-                    "rtdb.lang/invalid-interval-precision",
-                    if leading < 1 {
+                return Err(Anomaly::from_code(crate::errors::INVALID_INTERVAL_PRECISION, if leading < 1 {
                         "The minimum leading field precision is 1."
                     } else {
                         "The maximum leading field precision is 8."
-                    },
-                )
+                    })
                 .with_context("precision", leading.into()));
             }
             if !matches!(leg, LogicalType::Scalar(ScalarType::Utf8)) {
@@ -208,10 +193,7 @@ impl IntervalQualifier {
                 || self.start == F::Second && matches!(leg, LogicalType::Scalar(ScalarType::Utf8))
             {
                 let fraction = self.fractional_precision.ok_or_else(|| {
-                    Anomaly::incorrect(
-                        "rtdb.lang/invalid-interval-fractional-precision",
-                        "Interval cast requires fractional-precision",
-                    )
+                    Anomaly::from_code(crate::errors::INVALID_INTERVAL_FRACTIONAL_PRECISION, "Interval cast requires fractional-precision")
                 })?;
                 fractional_precision(fraction, true)?;
             }
@@ -221,14 +203,11 @@ impl IntervalQualifier {
             ) {
                 let source_ym = matches!(leg, LogicalType::Scalar(ScalarType::Interval(IntervalUnit::YearMonth)));
                 if self.year_month() != source_ym {
-                    return Err(Anomaly::unsupported(
-                        "rtdb.lang/unsupported-cast",
-                        if source_ym {
+                    return Err(Anomaly::from_code(crate::errors::UNSUPPORTED_CAST, if source_ym {
                             "Cannot cast a Year-Month interval with a non Year-Month interval qualifier"
                         } else {
                             "Cannot cast a non Year-Month interval with a Year-Month interval qualifier"
-                        },
-                    ));
+                        }));
                 }
             }
             let needs_fraction = !self.year_month()
@@ -236,10 +215,7 @@ impl IntervalQualifier {
                     || !matches!(leg, LogicalType::Scalar(ScalarType::Utf8))
                     || self.start == F::Second);
             if needs_fraction && self.fractional_precision.is_none() {
-                return Err(Anomaly::incorrect(
-                    "rtdb.lang/invalid-interval-fractional-precision",
-                    "Interval cast requires fractional-precision",
-                ));
+                return Err(Anomaly::from_code(crate::errors::INVALID_INTERVAL_FRACTIONAL_PRECISION, "Interval cast requires fractional-precision"));
             }
         }
         Ok(())
@@ -249,11 +225,11 @@ impl IntervalQualifier {
 /// Checks a fractional-second precision in 0..=9.
 pub fn fractional_precision(precision: i64, interval: bool) -> Result<u32> {
     if !(0..=9).contains(&precision) {
-        return Err(Anomaly::incorrect(
+        return Err(Anomaly::from_code(
             if interval {
-                "rtdb.lang/invalid-interval-fractional-precision"
+                crate::errors::INVALID_INTERVAL_FRACTIONAL_PRECISION
             } else {
-                "rtdb.lang/invalid-fractional-precision"
+                crate::errors::INVALID_FRACTIONAL_PRECISION
             },
             if precision < 0 {
                 "The minimum fractional seconds precision is 0."
@@ -343,22 +319,13 @@ impl CastTarget {
             return Ok(Self::DecimalDefault);
         };
         if precision > 64 {
-            return Err(Anomaly::incorrect(
-                "rtdb.lang/unsupported-precision",
-                format!("Unsupported precision: {precision}"),
-            ));
+            return Err(Anomaly::from_code(crate::errors::UNSUPPORTED_PRECISION, format!("Unsupported precision: {precision}")));
         }
         let precision = i32::try_from(precision).map_err(|_| {
-            Anomaly::incorrect(
-                "rtdb.lang/overflow-error",
-                "Decimal precision exceeds signed 32 bits",
-            )
+            Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "Decimal precision exceeds signed 32 bits")
         })?;
         let scale = i32::try_from(scale.unwrap_or(0)).map_err(|_| {
-            Anomaly::incorrect(
-                "rtdb.lang/overflow-error",
-                "Decimal scale exceeds signed 32 bits",
-            )
+            Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "Decimal scale exceeds signed 32 bits")
         })?;
         Ok(Self::Decimal {
             precision,
@@ -479,10 +446,7 @@ impl CastTarget {
             Self::Time { precision, .. } => {
                 for leg in source.legs() {
                     if matches!(leg, LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli)) {
-                        return Err(Anomaly::incorrect(
-                            "rtdb.lang/cast-error",
-                            format!("Unsupported cast: {leg:?} -> {:?}", self.logical_type()),
-                        ));
+                        return Err(Anomaly::from_code(crate::errors::CAST_ERROR, format!("Unsupported cast: {leg:?} -> {:?}", self.logical_type())));
                     }
                     if matches!(leg, LogicalType::Scalar(ScalarType::Utf8)) {
                         if let Some(p) = precision {
@@ -513,10 +477,7 @@ impl CastTarget {
                         } else {
                             "day-time"
                         };
-                        return Err(Anomaly::incorrect(
-                            "rtdb.lang/invalid-cast",
-                            format!("Cannot cast a {name} interval to a duration"),
-                        )
+                        return Err(Anomaly::from_code(crate::errors::INVALID_CAST, format!("Cannot cast a {name} interval to a duration"))
                         .with_context("interval-unit", name.into()));
                     }
                     if matches!(
@@ -566,7 +527,7 @@ impl CastTarget {
             _ => 0,
         };
         base.checked_add(extra).ok_or_else(|| {
-            Anomaly::fault("rtdb.lang/allocation-overflow", "CastTarget exceeds addressable memory")
+            Anomaly::from_code(crate::errors::ALLOCATION_OVERFLOW, "CastTarget exceeds addressable memory")
         })
     }
 }
@@ -812,10 +773,7 @@ pub fn validate_comparison_types(left: &LogicalType, right: &LogicalType) -> Res
 fn validate_comparable_pair(left: &LogicalType, right: &LogicalType) -> Result<()> {
     use ScalarType as S;
     let mismatch = || {
-        Anomaly::incorrect(
-            "rtdb.lang/function-type-mismatch",
-            format!("Cannot compare incompatible types {left:?} and {right:?}"),
-        )
+        Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, format!("Cannot compare incompatible types {left:?} and {right:?}"))
     };
     let (LogicalType::Scalar(ls), LogicalType::Scalar(rs)) = (left, right) else {
         return Err(mismatch());
@@ -839,10 +797,7 @@ fn validate_comparable_pair(left: &LogicalType, right: &LogicalType) -> Result<(
         (
             S::Interval(_) | S::IntervalMonthDayMicro,
             S::Interval(_) | S::IntervalMonthDayMicro,
-        ) => Err(Anomaly::incorrect(
-            "rtdb.lang/cannot-compare-different-unit-intervals",
-            "Cannot compare intervals with different units",
-        )),
+        ) => Err(Anomaly::from_code(crate::errors::CANNOT_COMPARE_DIFFERENT_UNIT_INTERVALS, "Cannot compare intervals with different units")),
         _ => Err(mismatch()),
     }
 }
@@ -857,10 +812,7 @@ pub fn validate_equality_types(left: &LogicalType, right: &LogicalType) -> Resul
             if matches!(l, LogicalType::List { kind: ListKind::Set, .. })
                 && matches!(r, LogicalType::List { kind: ListKind::Set, .. })
             {
-                return Err(Anomaly::incorrect(
-                    "rtdb.lang/function-type-mismatch",
-                    "Equality is not defined on Set values",
-                ));
+                return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Equality is not defined on Set values"));
             }
             if let (
                 LogicalType::List { element: le, .. },

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
 use rtdb_effects::{Entropy, WallTime};
 use rtdb_value::{
-    error::{Anomaly, AnomalyCategory, Result},
+    error::{Anomaly, Result},
     instant_text::Instant,
     timestamp::Timestamp,
     zone::ZoneId,
@@ -55,11 +55,7 @@ pub trait Cancellation: Send + Sync {
 
     fn check(&self) -> Result<()> {
         if self.is_cancelled() {
-            Err(Anomaly::new(
-                AnomalyCategory::Interrupted,
-                "rtdb/cancelled",
-                "Query execution cancelled",
-            ))
+            Err(Anomaly::from_code(crate::errors::CANCELLED, "Query execution cancelled"))
         } else {
             Ok(())
         }
@@ -115,10 +111,7 @@ pub struct UnsupportedEntropy;
 
 impl Entropy for UnsupportedEntropy {
     fn fill_bytes(&self, _dest: &mut [u8]) -> Result<()> {
-        Err(Anomaly::unsupported(
-            "rtdb.eval/no-entropy",
-            "Randomness is unavailable in pure evaluation",
-        ))
+        Err(Anomaly::from_code(crate::errors::NO_ENTROPY, "Randomness is unavailable in pure evaluation"))
     }
 }
 

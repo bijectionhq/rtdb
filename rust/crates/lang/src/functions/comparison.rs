@@ -24,7 +24,7 @@ fn is_null(v: &Value) -> bool {
 
 fn eval_eq(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let [a, b] = args else {
-        return Err(Anomaly::incorrect("rtdb.lang/arity", "= expects 2 arguments"));
+        return Err(Anomaly::from_code(crate::errors::ARITY, "= expects 2 arguments"));
     };
     if is_null(a) || is_null(b) {
         return Ok(Value::Null);
@@ -46,7 +46,7 @@ fn eval_not_eq(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
 
 fn eval_null_eq(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let [a, b] = args else {
-        return Err(Anomaly::incorrect("rtdb.lang/arity", "null_eq expects 2 arguments"));
+        return Err(Anomaly::from_code(crate::errors::ARITY, "null_eq expects 2 arguments"));
     };
     if is_null(a) && is_null(b) {
         return Ok(Value::Bool(true));
@@ -68,7 +68,7 @@ fn eval_distinct_from(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
 
 fn eval_cmp(args: &[Value], ctx: &EvalContext<'_>, pred: fn(Ordering) -> bool) -> Result<Value> {
     let [a, b] = args else {
-        return Err(Anomaly::incorrect("rtdb.lang/arity", "Comparison expects 2 arguments"));
+        return Err(Anomaly::from_code(crate::errors::ARITY, "Comparison expects 2 arguments"));
     };
     if is_null(a) || is_null(b) {
         return Ok(Value::Null);
@@ -95,7 +95,7 @@ fn eval_gt_eq(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
 
 fn eval_compare(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let [a, b] = args else {
-        return Err(Anomaly::incorrect("rtdb.lang/arity", "compare expects 2 arguments"));
+        return Err(Anomaly::from_code(crate::errors::ARITY, "compare expects 2 arguments"));
     };
     if is_null(a) || is_null(b) {
         return Ok(Value::Null);
@@ -110,7 +110,7 @@ fn eval_compare(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
 
 fn eval_compare_nulls(args: &[Value], ctx: &EvalContext<'_>, nulls_first: bool) -> Result<Value> {
     let [a, b] = args else {
-        return Err(Anomaly::incorrect("rtdb.lang/arity", "compare expects 2 arguments"));
+        return Err(Anomaly::from_code(crate::errors::ARITY, "compare expects 2 arguments"));
     };
     let ord = match (is_null(a), is_null(b)) {
         (true, true) => Ordering::Equal,
@@ -149,7 +149,7 @@ fn eval_not(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     match args.first() {
         None | Some(Value::Null | Value::Undefined) => Ok(Value::Null),
         Some(Value::Bool(b)) => Ok(Value::Bool(!b)),
-        _ => Err(Anomaly::incorrect("rtdb.lang/function-type-mismatch", "NOT requires boolean input")),
+        _ => Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "NOT requires boolean input")),
     }
 }
 

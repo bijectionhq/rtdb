@@ -403,7 +403,7 @@ impl ResultRule {
                     Ok(LogicalType::Null)
                 } else {
                     let ty = args.get(*idx).cloned().ok_or_else(|| {
-                        Anomaly::incorrect("rtdb.lang/arity", "Argument index out of bounds for ResultRule")
+                        Anomaly::from_code(crate::errors::ARITY, "Argument index out of bounds for ResultRule")
                     })?;
                     Ok(if any_nullable { ty.maybe() } else { ty })
                 }
@@ -415,7 +415,7 @@ impl ResultRule {
                     Ok(LogicalType::Null)
                 } else {
                     least_upper_bound(args).ok_or_else(|| {
-                        Anomaly::incorrect("rtdb.lang/function-type-mismatch", "Incompatible argument types")
+                        Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Incompatible argument types")
                     })
                 }
             }
@@ -613,16 +613,13 @@ impl FunctionCatalog {
     /// Looks up the concrete [`ComputeOverload`] for a plan-stored [`ComputeHandle`].
     pub fn compute_overload(&self, handle: ComputeHandle) -> Result<&ComputeOverload> {
         let def = self.scalars.get(&handle.scalar).ok_or_else(|| {
-            Anomaly::fault("rtdb.lang/unknown-scalar", format!("Missing scalar def {:?}", handle.scalar))
+            Anomaly::from_code(crate::errors::UNKNOWN_SCALAR, format!("Missing scalar def {:?}", handle.scalar))
         })?;
         match &def.body {
             Body::Compute(overloads) => overloads.get(usize::from(handle.overload.0)).ok_or_else(|| {
-                Anomaly::fault("rtdb.lang/unknown-overload", "Overload index out of bounds")
+                Anomaly::from_code(crate::errors::UNKNOWN_OVERLOAD, "Overload index out of bounds")
             }),
-            Body::Effect(_) => Err(Anomaly::fault(
-                "rtdb.lang/effect-as-compute",
-                "Effect callable cannot be dispatched as compute",
-            )),
+            Body::Effect(_) => Err(Anomaly::from_code(crate::errors::EFFECT_AS_COMPUTE, "Effect callable cannot be dispatched as compute")),
         }
     }
 
@@ -630,7 +627,7 @@ impl FunctionCatalog {
     /// via `PerLeg` dispatch (Pass I §3.2, M4, M12a).
     pub fn select_scalar(&self, id: ScalarId, arg_types: &[LogicalType]) -> Result<Selected> {
         let def = self.scalars.get(&id).ok_or_else(|| {
-            Anomaly::incorrect("rtdb.lang/unknown-function", format!("Unknown function {:?}", id))
+            Anomaly::from_code(crate::errors::UNKNOWN_FUNCTION, format!("Unknown function {:?}", id))
         })?;
         let has_union = arg_types.iter().any(|t| matches!(t, LogicalType::Union(_)));
 
@@ -735,11 +732,11 @@ fn find_compute_overload<'a>(
             let arity_mismatch = def.id != ScalarId::LikeRegex
                 && overloads.iter().all(|ov| !ov.params.matches_arity(args.len()));
             let code = if arity_mismatch {
-                "rtdb.lang/invalid-function-arity"
+                crate::errors::INVALID_FUNCTION_ARITY
             } else {
-                "rtdb.lang/function-type-mismatch"
+                crate::errors::FUNCTION_TYPE_MISMATCH
             };
-            Anomaly::incorrect(
+            Anomaly::from_code(
                 code,
                 format!(
                     "No matching overload for {} with {} argument(s): {:?}",
@@ -761,15 +758,12 @@ fn find_effect_overload<'a>(
         .enumerate()
         .find(|(_, ov)| ov.signature.params.matches(args))
         .ok_or_else(|| {
-            Anomaly::incorrect(
-                "rtdb.lang/function-type-mismatch",
-                format!(
+            Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, format!(
                     "No matching effect overload for {} with {} argument(s): {:?}",
                     def.names.canonical().unwrap_or("<effect>"),
                     args.len(),
                     args
-                ),
-            )
+                ))
         })
 }
 
@@ -864,10 +858,7 @@ impl FunctionCatalogBuilder {
             for name in names.all_names() {
                 let key = name.to_ascii_lowercase();
                 if let Some(existing) = by_name.insert(key.clone(), resolved) {
-                    return Err(Anomaly::incorrect(
-                        "rtdb.lang/catalog-name-clash",
-                        format!("Duplicate callable name '{key}' ({existing:?} vs {resolved:?})"),
-                    ));
+                    return Err(Anomaly::from_code(crate::errors::CATALOG_NAME_CLASH, format!("Duplicate callable name '{key}' ({existing:?} vs {resolved:?})")));
                 }
             }
             Ok(())
@@ -877,40 +868,28 @@ impl FunctionCatalogBuilder {
             let id = def.id;
             register_names(&def.names, Resolved::Scalar(id))?;
             if scalars.insert(id, def).is_some() {
-                return Err(Anomaly::incorrect(
-                    "rtdb.lang/catalog-id-clash",
-                    format!("Duplicate scalar id {id:?}"),
-                ));
+                return Err(Anomaly::from_code(crate::errors::CATALOG_ID_CLASH, format!("Duplicate scalar id {id:?}")));
             }
         }
         for def in self.aggregates {
             let id = def.id;
             register_names(&def.names, Resolved::Aggregate(id))?;
             if aggregates.insert(id, def).is_some() {
-                return Err(Anomaly::incorrect(
-                    "rtdb.lang/catalog-id-clash",
-                    format!("Duplicate aggregate id {id:?}"),
-                ));
+                return Err(Anomaly::from_code(crate::errors::CATALOG_ID_CLASH, format!("Duplicate aggregate id {id:?}")));
             }
         }
         for def in self.windows {
             let id = def.id;
             register_names(&def.names, Resolved::Window(id))?;
             if windows.insert(id, def).is_some() {
-                return Err(Anomaly::incorrect(
-                    "rtdb.lang/catalog-id-clash",
-                    format!("Duplicate window id {id:?}"),
-                ));
+                return Err(Anomaly::from_code(crate::errors::CATALOG_ID_CLASH, format!("Duplicate window id {id:?}")));
             }
         }
         for def in self.tables {
             let id = def.id;
             register_names(&def.names, Resolved::Table(id))?;
             if tables.insert(id, def).is_some() {
-                return Err(Anomaly::incorrect(
-                    "rtdb.lang/catalog-id-clash",
-                    format!("Duplicate table function id {id:?}"),
-                ));
+                return Err(Anomaly::from_code(crate::errors::CATALOG_ID_CLASH, format!("Duplicate table function id {id:?}")));
             }
         }
 

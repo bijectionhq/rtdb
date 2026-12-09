@@ -11,7 +11,7 @@ use rtdb_geometry::{
     Coords, Geometry, GeometryDeclaration, GeometrySpace, GeometryWork, KeyRange, Size,
 };
 use rtdb_value::{
-    error::{Anomaly, AnomalyCategory, Result},
+    error::{Anomaly, Result},
     logical::{LogicalType, ScalarType},
     numeric::number,
     spatial_geometry::SpatialValue,
@@ -243,15 +243,11 @@ impl Predicate {
 }
 
 pub fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("rtdb.spatial/invalid", message)
+    Anomaly::from_code(crate::errors::INVALID, message)
 }
 
 pub fn work_limit() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Unavailable,
-        "rtdb.spatial/work-limit",
-        "Spatial read or build exceeds its bounded work allowance",
-    )
+    Anomaly::from_code(crate::errors::WORK_LIMIT, "Spatial read or build exceeds its bounded work allowance")
 }
 
 pub fn geometry_error(error: rtdb_geometry::GeometryRefusal) -> Anomaly {
@@ -261,11 +257,7 @@ pub fn geometry_error(error: rtdb_geometry::GeometryRefusal) -> Anomaly {
             rtdb_geometry::TierBound::WorkSteps | rtdb_geometry::TierBound::AllocatedBytes
         )
     }) {
-        return Anomaly::new(
-            AnomalyCategory::Unavailable,
-            "rtdb.spatial/work-limit",
-            error.to_string(),
-        );
+        return Anomaly::from_code(crate::errors::WORK_LIMIT, error.to_string());
     }
     invalid(error.to_string())
 }
@@ -380,7 +372,7 @@ fn eval_st_distance(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
 }
 
 fn eval_st_unsupported(_args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    Err(Anomaly::unsupported("rtdb.spatial/unsupported", "Spatial helper not implemented for this representation"))
+    Err(Anomaly::from_code(crate::errors::UNSUPPORTED, "Spatial helper not implemented for this representation"))
 }
 
 pub fn defs() -> Vec<FunctionDef> {

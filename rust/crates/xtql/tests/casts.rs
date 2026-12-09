@@ -159,8 +159,8 @@ fn source_family_and_precision_errors_follow_codegen_consumption_order() {
     for (value, expression, category, code) in [
         (V::IntervalYearMonth(1), "(cast x #xt/type [:duration :nano] {:precision :invalid})", C::Incorrect, "rtdb.lang/invalid-cast"),
         (V::IntervalDayTime { days: 1, milliseconds: 0 }, "(cast x #xt/type [:duration :nano] {:precision :invalid})", C::Incorrect, "rtdb.lang/invalid-cast"),
-        (V::Duration { value: 1, unit: U::Second }, "(cast x #xt/type [:interval :year-month] {:start-field \"YEAR\" :end-field :invalid :leading-precision :invalid :fractional-precision :invalid})", C::Incorrect, "rtdb.lang/unsupported-cast"),
-        (V::Duration { value: 1, unit: U::Second }, "(cast x #xt/type [:interval :year-month] {:start-field \"MONTH\" :leading-precision :invalid :fractional-precision :invalid})", C::Incorrect, "rtdb.lang/unsupported-cast"),
+        (V::Duration { value: 1, unit: U::Second }, "(cast x #xt/type [:interval :year-month] {:start-field \"YEAR\" :end-field :invalid :leading-precision :invalid :fractional-precision :invalid})", C::Incorrect, "rtdb.lang/invalid-cast"),
+        (V::Duration { value: 1, unit: U::Second }, "(cast x #xt/type [:interval :year-month] {:start-field \"MONTH\" :leading-precision :invalid :fractional-precision :invalid})", C::Incorrect, "rtdb.lang/invalid-cast"),
         (V::IntervalYearMonth(1), "(cast x #xt/type [:interval :year-month] {:start-field \"DAY\" :leading-precision 2 :fractional-precision :invalid})", C::Unsupported, "rtdb.lang/unsupported-cast"),
         (V::IntervalYearMonth(1), "(cast x #xt/type [:interval :year-month] {:start-field \"DAY\" :end-field \"HOUR\" :leading-precision 2 :fractional-precision :invalid})", C::Unsupported, "rtdb.lang/unsupported-cast"),
         (V::IntervalYearMonth(1), "(cast x #xt/type [:interval :year-month] {:start-field \"DAY\" :end-field \"SECOND\" :leading-precision 2 :fractional-precision :invalid})", C::Incorrect, "xtql/malformed-cast"),

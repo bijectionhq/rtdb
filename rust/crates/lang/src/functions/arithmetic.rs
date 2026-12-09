@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 
 use rtdb_value::{
-    error::{Anomaly, IncorrectKind, Kind, Result},
+    error::{Anomaly, Result},
     logical::{LogicalType, ScalarType},
     numeric::{integer, number},
     order::OrderKey,
@@ -16,16 +16,15 @@ use crate::kernel::Kernel;
 use crate::volatility::Volatility;
 
 fn overflow() -> Anomaly {
-    Anomaly::incorrect("rtdb.lang/overflow-error", "data exception - overflow error")
-        .with_kind(Kind::Incorrect(IncorrectKind::NumericValueOutOfRange))
+    Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error")
 }
 
 fn div_zero() -> Anomaly {
-    Anomaly::incorrect("rtdb.lang/division-by-zero", "data exception - division by zero")
+    Anomaly::from_code(crate::errors::DIVISION_BY_ZERO, "data exception - division by zero")
 }
 
 fn type_mismatch(msg: &str) -> Anomaly {
-    Anomaly::incorrect("rtdb.lang/function-type-mismatch", msg)
+    Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, msg)
 }
 
 fn is_null(v: &Value) -> bool {

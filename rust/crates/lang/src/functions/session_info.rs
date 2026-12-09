@@ -44,13 +44,13 @@ fn eval_current_schemas(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> 
 
 fn eval_current_setting(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let Some(first) = args.first() else {
-        return Err(Anomaly::incorrect("rtdb.lang/arity", "current_setting expects 1 or 2 arguments"));
+        return Err(Anomaly::from_code(crate::errors::ARITY, "current_setting expects 1 or 2 arguments"));
     };
     if is_null(first) {
         return Ok(Value::Null);
     }
     let Value::Utf8(name) = first else {
-        return Err(Anomaly::incorrect("rtdb.lang/function-type-mismatch", "current_setting name must be text"));
+        return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "current_setting name must be text"));
     };
     let missing_ok = matches!(args.get(1), Some(Value::Bool(true)));
     let found = match name.to_ascii_lowercase().as_str() {
@@ -64,10 +64,7 @@ fn eval_current_setting(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> 
     match found {
         Some(val) => Ok(Value::Utf8(val)),
         None if missing_ok => Ok(Value::Null),
-        None => Err(Anomaly::incorrect(
-            "rtdb.lang/unrecognized-configuration-parameter",
-            format!("Unrecognized configuration parameter \"{name}\""),
-        )),
+        None => Err(Anomaly::from_code(crate::errors::UNRECOGNIZED_CONFIGURATION_PARAMETER, format!("Unrecognized configuration parameter \"{name}\""))),
     }
 }
 

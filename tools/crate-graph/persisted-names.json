@@ -626,6 +626,7 @@
    "rtdb.lang/cast-error",
    "rtdb.lang/catalog-id-clash",
    "rtdb.lang/catalog-name-clash",
+   "rtdb.lang/decimal-precision-unsupported",
    "rtdb.lang/division-by-zero",
    "rtdb.lang/effect-as-compute",
    "rtdb.lang/effect-in-scalar-call",
