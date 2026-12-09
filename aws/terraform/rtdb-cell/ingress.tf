@@ -1,6 +1,6 @@
 # The cell's reachability (SPEC §1, §5.1, OD-SP16):
-#   clients ─► network load balancer (TCP pass-through, no TLS termination) ─► ingress (reads the ClientHello's SNI,
-#                                                                               splices TCP)
+#   store clients ─► internal network load balancer, admitting the `store_client` security group only (TCP
+#                    pass-through, no TLS termination) ─► ingress (reads the ClientHello's SNI, splices TCP)
 #   ingress ─► node client listener (6432)                       the node terminates client TLS; its pgwire and
 #                                                                 Flight listen on loopback only
 #   node ─► node peer listener (3001)                            mTLS between the cell's processes
@@ -89,19 +89,16 @@ resource "aws_security_group" "nlb" {
   tags        = var.tags
 }
 
+# Network admission (round 28 item 7): the load balancer admits the one `store_client` security group on each
+# listener, and nothing else. There is no CIDR rule: an address range would admit every workload in it, the guest-code
+# sandbox subnets included.
 resource "aws_vpc_security_group_ingress_rule" "nlb" {
-  for_each = {
-    for pair in setproduct(keys(local.ingress_listeners), var.ingress.client_cidrs) : "${pair[0]} ${pair[1]}" => {
-      port = local.ingress_listeners[pair[0]].port
-      cidr = pair[1]
-    }
-  }
-  security_group_id = aws_security_group.nlb.id
-  cidr_ipv4         = strcontains(each.value.cidr, ":") ? null : each.value.cidr
-  cidr_ipv6         = strcontains(each.value.cidr, ":") ? each.value.cidr : null
-  ip_protocol       = "tcp"
-  from_port         = each.value.port
-  to_port           = each.value.port
+  for_each                     = local.ingress_listeners
+  security_group_id            = aws_security_group.nlb.id
+  referenced_security_group_id = var.ingress.store_client_security_group_id
+  ip_protocol                  = "tcp"
+  from_port                    = each.value.port
+  to_port                      = each.value.port
 }
 
 resource "aws_vpc_security_group_egress_rule" "nlb" {
@@ -125,7 +122,7 @@ resource "aws_vpc_security_group_ingress_rule" "ingress" {
 
 resource "aws_lb" "ingress" {
   name                             = "${var.name}-edge"
-  internal                         = var.ingress.internal
+  internal                         = true
   load_balancer_type               = "network"
   security_groups                  = [aws_security_group.nlb.id]
   subnets                          = var.ingress.subnet_ids

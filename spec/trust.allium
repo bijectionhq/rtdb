@@ -252,6 +252,17 @@ rule NodePresentsItsOwnIdentityToClients {
         node.client_listener.presents = node.identity.current_certificate
 }
 
+rule StoreIngressAdmitsOnlyTheStoreClientGroup {
+    -- The cell's ingress is an internal load balancer that admits a connection only from a member of the one `store_client` security group the deployment names.
+    -- No address range is admitted: a CIDR would also admit every other workload in it, such as a guest-code sandbox subnet.
+    -- Admission is network reachability only; authority still arrives as a capability chain admitted against the key the connection proved.
+    when: IngressConnectionOffered(ingress, source)
+    requires: source.security_groups.contains(ingress.store_client_group)
+
+    ensures:
+        ingress.connection_admitted = true
+}
+
 rule GrantRootEditsRunUnderControlTenure {
     -- A pool's grant roots are read, registered, widened and removed only at the cell control listener over `rtdb.admin.v1`, by a connection whose certificate names the cell's control pool.
     -- The issuance function issues that certificate to whoever holds the cell's control role at the time, so authority over a pool's roots, its first root included, is that live tenure: no stored secret, password or bootstrap token grants it.

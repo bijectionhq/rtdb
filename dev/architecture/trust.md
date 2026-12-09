@@ -23,6 +23,8 @@ A node presents that same identity to its clients: `NodeIdentity::client_listene
 No deployment carries a client certificate, client key or root password: clients trust the cell CA and carry a capability chain from a registered root of the pool.
 Keepers verify node certificates by chain and URN, and RTDB verifies keepers' fence replies the same way (`CaIdentityVerifier` over the cell's anchors), so neither side caches the other's key and either may renew or rotate.
 
+Before any TLS, the cell's internal ingress load balancer admits only the one `store_client` security group the deployment names, never an address range, so a workload sharing the clients' subnets but not their group (a guest-code sandbox) cannot open a connection (`aws/terraform/rtdb-cell`).
+
 ## Capability chains
 
 A chain is a COSE_Sign1 link per hop under one grant root.

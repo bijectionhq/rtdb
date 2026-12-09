@@ -63,9 +63,9 @@ variables {
   }
   storage = { domain = "main" }
   ingress = {
-    subnet_ids   = ["subnet-11111111", "subnet-22222222"]
-    client_cidrs = ["10.0.0.0/16"]
-    dns          = { zone_id = "Z1111111111111", hostname = "cell-a.example.com" }
+    subnet_ids                     = ["subnet-11111111", "subnet-22222222"]
+    store_client_security_group_id = "sg-44444444"
+    dns                            = { zone_id = "Z1111111111111", hostname = "cell-a.example.com" }
   }
 }
 
@@ -221,4 +221,30 @@ run "the_edge_serves_every_pool_under_one_wildcard_name" {
     )
     error_message = "The edge runs the cell's image as an ingress process of the cell."
   }
+}
+
+run "the_edge_admits_only_the_store_client_security_group" {
+  command = apply
+  assert {
+    condition = (
+      aws_lb.ingress.internal &&
+      length(aws_vpc_security_group_ingress_rule.nlb) == length(aws_lb_listener.ingress) &&
+      alltrue([for rule in values(aws_vpc_security_group_ingress_rule.nlb) :
+        rule.referenced_security_group_id == "sg-44444444" && rule.cidr_ipv4 == null && rule.cidr_ipv6 == null
+      ])
+    )
+    error_message = "The internal load balancer admits the store client security group on each listener, and no address range."
+  }
+}
+
+run "the_edge_refuses_an_address_range_for_admission" {
+  command = plan
+  variables {
+    ingress = {
+      subnet_ids                     = ["subnet-11111111", "subnet-22222222"]
+      store_client_security_group_id = "10.0.0.0/16"
+      dns                            = { zone_id = "Z1111111111111", hostname = "cell-a.example.com" }
+    }
+  }
+  expect_failures = [var.ingress]
 }
