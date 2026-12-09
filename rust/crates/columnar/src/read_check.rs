@@ -31,7 +31,7 @@ impl<'a> ColumnPresence<'a> {
     /// Checks a stored event slot and reports whether its logical read follows its physical layout.
     pub fn validate_stored(&self, array: &dyn Array, row: usize) -> Result<bool> {
         if self.is_bottom() { return Ok(true); }
-        if row >= array.len() { return Err(Anomaly::incorrect("rtdb/row-index", "Cell index exceeds array length")); }
+        if row >= array.len() { return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Cell index exceeds array length")); }
         if array.data_type() != self.field.data_type() { return Err(layout()); }
         if self.plan.is_some() {
             return present_as(&self.logical, self.field, array, row).map(|(_, follows_layout)| follows_layout);
@@ -92,7 +92,7 @@ fn stored_alias(logical: &LogicalType, field: &Field, array: &dyn Array, row: us
 // uses the child's stored representation as well as whether it is present.
 fn present_as(logical: &LogicalType, field: &Field, array: &dyn Array, row: usize) -> Result<(bool, bool)> {
     if logical == &LogicalType::Nothing {
-        return Err(Anomaly::fault("rtdb.columnar/zero-leg-read", "The bottom type has no values to read"));
+        return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read"));
     }
     match field.data_type() {
         DataType::Union(fields, UnionMode::Dense) => {
@@ -375,7 +375,7 @@ impl ReadPlan {
             },
             (LogicalType::Scalar(ScalarType::Decimal { bit_width, .. }), _)
                 if !matches!(bit_width, 32 | 64 | 128 | 256) =>
-                Self::Invalid(Anomaly::incorrect("rtdb/decimal-width", "Decimal coefficient must fill its declared signed width").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)))),
+                Self::Invalid(Anomaly::from_code(crate::errors::DECIMAL_WIDTH, "Decimal coefficient must fill its declared signed width")),
             _ => Self::Invalid(layout()),
         }
     }
@@ -398,7 +398,7 @@ impl ReadPlan {
     fn check(&self, field: &Field, array: &dyn Array, row: usize, memory: Option<&Arc<MemoryBudget>>) -> Result<ReadKind> {
         use ReadKind::*;
         match self {
-            Self::Bottom => return Err(Anomaly::fault("rtdb.columnar/zero-leg-read", "The bottom type has no values to read")),
+            Self::Bottom => return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read")),
             Self::Union(children) => {
                 let union = array.as_union();
                 let id = union.type_id(row);
@@ -427,7 +427,7 @@ impl ReadPlan {
         if array.is_null(row) { return Ok(Absent); }
         Ok(match self {
             Self::Null { bottom: true } if memory.is_some() => {
-                return Err(Anomaly::fault("rtdb.columnar/zero-leg-read", "The bottom type has no values to read"));
+                return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read"));
             }
             Self::Null { .. } => Absent,
             Self::Plain(kind) => *kind,
@@ -454,7 +454,7 @@ impl ReadPlan {
                 }
                 match kind {
                     ListKind::TimestampTzRange if !range_ok =>
-                        return Err(Anomaly::incorrect("rtdb/timestamp-range", "Timestamp range requires two non-null timestamps")),
+                        return Err(Anomaly::from_code(crate::errors::TIMESTAMP_RANGE, "Timestamp range requires two non-null timestamps")),
                     ListKind::Map { .. } if !entries_ok => return Err(layout()),
                     _ => {}
                 }
@@ -488,7 +488,7 @@ fn check_cell(field: &Field, array: &dyn Array, row: usize, under_struct: bool) 
     match field.data_type() {
         DataType::Null => {
             if !field.is_nullable() && !under_struct {
-                return Err(Anomaly::fault("rtdb.columnar/zero-leg-read", "The bottom type has no values to read"));
+                return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read"));
             }
         }
         _ if array.is_null(row) => {}
@@ -535,7 +535,7 @@ fn check_cell(field: &Field, array: &dyn Array, row: usize, under_struct: bool) 
                 endpoints &= check_cell(child, list.values().as_ref(), index, false)?;
             }
             if extension(field) == Some(crate::ExtensionType::TimestampTzRange) && (width != 2 || !endpoints) {
-                return Err(Anomaly::incorrect("rtdb/timestamp-range", "Timestamp range requires two non-null timestamps"));
+                return Err(Anomaly::from_code(crate::errors::TIMESTAMP_RANGE, "Timestamp range requires two non-null timestamps"));
             }
         }
         DataType::Map(child, _) => {
@@ -550,7 +550,7 @@ fn check_cell(field: &Field, array: &dyn Array, row: usize, under_struct: bool) 
     Ok(false)
 }
 
-fn layout() -> Anomaly { Anomaly::incorrect("rtdb/array-layout", "Arrow array and logical field layout disagree") }
+fn layout() -> Anomaly { Anomaly::from_code(crate::errors::ARRAY_LAYOUT, "Arrow array and logical field layout disagree") }
 
 #[cfg(test)]
 mod tests {

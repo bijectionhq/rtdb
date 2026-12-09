@@ -36,9 +36,9 @@ impl<'a> IidView<'a> {
                     validate_values(downcast::<FixedSizeBinaryArray>(runs.values().as_ref())?)?;
                     Ok(Self::Run64(runs))
                 }
-                _ => Err(Anomaly::incorrect("rtdb/iid-run-width", "IID run ends must be i16, i32, or i64")),
+                _ => Err(Anomaly::from_code(crate::errors::IID_RUN_WIDTH, "IID run ends must be i16, i32, or i64")),
             },
-            _ => Err(Anomaly::incorrect("rtdb/iid-layout", "IID values must use fixed-size binary(16)")),
+            _ => Err(Anomaly::from_code(crate::errors::IID_LAYOUT, "IID values must use fixed-size binary(16)")),
         }
     }
 
@@ -49,7 +49,7 @@ impl<'a> IidView<'a> {
     pub fn is_empty(&self) -> bool { self.len() == 0 }
 
     pub fn get(&self, index: usize) -> Result<Iid> {
-        if index >= self.len() { return Err(Anomaly::incorrect("rtdb/iid-index", "IID row index exceeds array length")); }
+        if index >= self.len() { return Err(Anomaly::from_code(crate::errors::IID_INDEX, "IID row index exceeds array length")); }
         let bytes = match self {
             Self::Plain(a) => a.value(index),
             Self::Run16(a) => downcast::<FixedSizeBinaryArray>(a.values().as_ref())?.value(a.get_physical_index(index)),
@@ -67,12 +67,12 @@ impl IidReader for IidView<'_> {
 }
 
 fn downcast<T: 'static>(array: &dyn Array) -> Result<&T> {
-    array.as_any().downcast_ref::<T>().ok_or_else(|| Anomaly::incorrect("rtdb/arrow-array-type", "Arrow array implementation disagrees with its declared type"))
+    array.as_any().downcast_ref::<T>().ok_or_else(|| Anomaly::from_code(crate::errors::ARROW_ARRAY_TYPE, "Arrow array implementation disagrees with its declared type"))
 }
 
 fn validate_values(values: &FixedSizeBinaryArray) -> Result<()> {
     if values.value_length() != 16 || values.null_count() != 0 {
-        Err(Anomaly::incorrect("rtdb/iid-values", "Every IID must be exactly sixteen non-null bytes"))
+        Err(Anomaly::from_code(crate::errors::IID_VALUES, "Every IID must be exactly sixteen non-null bytes"))
     } else { Ok(()) }
 }
 
@@ -112,10 +112,10 @@ pub fn build_iids(iids: &[Iid], encoding: Option<RunEndWidth>) -> Result<ArrayRe
             let ends = ends.into_iter().map(i64::try_from).collect::<std::result::Result<Vec<_>, _>>().map_err(|_| run_overflow())?;
             Arc::new(RunArray::<Int64Type>::try_new(&Int64Array::from(ends), &values).map_err(super::arrow_error)?)
         }
-        None => return Err(Anomaly::fault("rtdb/iid-encoding", "Plain IID encoding was not handled")),
+        None => return Err(Anomaly::from_code(crate::errors::IID_ENCODING, "Plain IID encoding was not handled")),
     };
     let data = runs.to_data().into_builder().data_type(iid_data_type(encoding)?).build().map_err(super::arrow_error)?;
     Ok(make_array(data))
 }
 
-fn run_overflow() -> Anomaly { Anomaly::incorrect("rtdb/run-end-overflow", "IID array exceeds its run-end width").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))) }
+fn run_overflow() -> Anomaly { Anomaly::from_code(crate::errors::RUN_END_OVERFLOW, "IID array exceeds its run-end width") }

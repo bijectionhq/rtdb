@@ -48,7 +48,7 @@ impl PredicateSelection {
 
     pub fn validate_len(&self, len: usize) -> Result<()> {
         if self.mask.len() != len {
-            return Err(invalid("column-filter", "Filter predicate length differs from its batch"));
+            return Err(invalid(crate::errors::COLUMN_FILTER, "Filter predicate length differs from its batch"));
         }
         Ok(())
     }

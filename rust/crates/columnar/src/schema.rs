@@ -35,7 +35,7 @@ pub fn to_field(name: impl Into<String>, logical: &LogicalType) -> Result<Field>
         }
         LogicalType::RunEndEncoded { width, value } => {
             if matches!(value.as_ref(), LogicalType::Null | LogicalType::Nothing | LogicalType::RunEndEncoded { .. }) {
-                return Err(Anomaly::unsupported("rtdb/run-end-type", "Null, bottom, and nested run-end layouts cannot be run-end encoded"));
+                return Err(Anomaly::from_code(crate::errors::RUN_END_TYPE, "Null, bottom, and nested run-end layouts cannot be run-end encoded"));
             }
             let run_ends = Arc::new(Field::new("run_ends", match width {
                 RunEndWidth::I16 => DataType::Int16,
@@ -47,7 +47,7 @@ pub fn to_field(name: impl Into<String>, logical: &LogicalType) -> Result<Field>
         LogicalType::Union(legs) => {
             let legs = legs.iter().filter(|t| !matches!(t, LogicalType::Nothing)).collect::<Vec<_>>();
             if legs.len() > 127 {
-                return Err(Anomaly::unsupported("rtdb/too-many-union-legs", "Arrow unions support at most 127 XTDB legs"));
+                return Err(Anomaly::from_code(crate::errors::TOO_MANY_UNION_LEGS, "Arrow unions support at most 127 XTDB legs"));
             }
             let non_null = legs.iter().filter(|t| !matches!(t, LogicalType::Null)).collect::<Vec<_>>();
             if non_null.len() <= 1 {
@@ -56,10 +56,10 @@ pub fn to_field(name: impl Into<String>, logical: &LogicalType) -> Result<Field>
             }
             let fields = legs.iter().map(|leg| {
                 if &leg.unencoded() != *leg {
-                    return Err(Anomaly::unsupported("rtdb/encoded-union-leg", "Union legs must be plain at every depth"));
+                    return Err(Anomaly::from_code(crate::errors::ENCODED_UNION_LEG, "Union legs must be plain at every depth"));
                 }
                 if matches!(leg, LogicalType::Union(_) | LogicalType::Maybe(_)) {
-                    return Err(Anomaly::incorrect("rtdb/non-monomorphic-leg", "A union child must be monomorphic"));
+                    return Err(Anomaly::from_code(crate::errors::NON_MONOMORPHIC_LEG, "A union child must be monomorphic"));
                 }
                 Ok(Arc::new(to_field(leg_name(leg)?, leg)?))
             }).collect::<Result<Vec<_>>>()?;
@@ -78,7 +78,7 @@ pub fn to_field(name: impl Into<String>, logical: &LogicalType) -> Result<Field>
                 ListKind::List => (DataType::List(child), None),
                 ListKind::Set => (DataType::List(child), Some(ExtensionType::Set)),
                 ListKind::FixedSizeList(n) if *n >= 0 => (DataType::FixedSizeList(child, *n), None),
-                ListKind::FixedSizeList(_) => return Err(Anomaly::incorrect("rtdb/list-size", "Fixed-size list length must be nonnegative")),
+                ListKind::FixedSizeList(_) => return Err(Anomaly::from_code(crate::errors::LIST_SIZE, "Fixed-size list length must be nonnegative")),
                 ListKind::TimestampTzRange => (DataType::FixedSizeList(child, 2), Some(ExtensionType::TimestampTzRange)),
                 ListKind::Map { sorted } => {
                     validate_map_entries(&child)?;
@@ -134,16 +134,16 @@ fn scalar_layout(scalar: &ScalarType) -> Result<(DataType, Option<ExtensionType>
         F16 => (DataType::Float16, None), F32 => (DataType::Float32, None), F64 => (DataType::Float64, None),
         Utf8 => (DataType::Utf8, None), Binary => (DataType::Binary, None),
         FixedSizeBinary(width) if *width >= 0 => (DataType::FixedSizeBinary(*width), None),
-        FixedSizeBinary(_) => return Err(Anomaly::incorrect("rtdb/binary-width", "Fixed-size binary width must be nonnegative")),
+        FixedSizeBinary(_) => return Err(Anomaly::from_code(crate::errors::BINARY_WIDTH, "Fixed-size binary width must be nonnegative")),
         Decimal { precision, scale, bit_width: 32 } => (DataType::Decimal32(rtdb_value::decimal_arrow::decimal_storage_precision(*precision), rtdb_value::decimal_arrow::decimal_storage_scale(*scale)), None),
         Decimal { precision, scale, bit_width: 64 } => (DataType::Decimal64(rtdb_value::decimal_arrow::decimal_storage_precision(*precision), rtdb_value::decimal_arrow::decimal_storage_scale(*scale)), None),
         Decimal { precision, scale, bit_width: 128 } => (DataType::Decimal128(rtdb_value::decimal_arrow::decimal_storage_precision(*precision), rtdb_value::decimal_arrow::decimal_storage_scale(*scale)), None),
         Decimal { precision, scale, bit_width: 256 } => (DataType::Decimal256(rtdb_value::decimal_arrow::decimal_storage_precision(*precision), rtdb_value::decimal_arrow::decimal_storage_scale(*scale)), None),
-        Decimal { .. } => return Err(Anomaly::unsupported("rtdb/decimal-width", "XTDB decimal storage requires 32, 64, 128, or 256 bits").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)))),
+        Decimal { .. } => return Err(Anomaly::from_code(crate::errors::DECIMAL_WIDTH, "XTDB decimal storage requires 32, 64, 128, or 256 bits")),
         DateDay => (DataType::Date32, None), DateMilli => (DataType::Date64, None),
         Time { unit, bit_width: 32 } if matches!(unit, TimeUnit::Second | TimeUnit::Millisecond) => (DataType::Time32(arrow_unit(*unit)), None),
         Time { unit, bit_width: 64 } if matches!(unit, TimeUnit::Microsecond | TimeUnit::Nanosecond) => (DataType::Time64(arrow_unit(*unit)), None),
-        Time { .. } => return Err(Anomaly::incorrect("rtdb/time-width", "Arrow time width must agree with its unit")),
+        Time { .. } => return Err(Anomaly::from_code(crate::errors::TIME_WIDTH, "Arrow time width must agree with its unit")),
         Timestamp { unit, timezone } => (DataType::Timestamp(arrow_unit(*unit), timezone.as_ref().map(|v| Arc::<str>::from(v.as_str()))), None),
         Duration(unit) => (DataType::Duration(arrow_unit(*unit)), None),
         Interval(unit) => (DataType::Interval(match unit {
@@ -179,7 +179,7 @@ pub(crate) fn scalar_reader_accepts(scalar: &ScalarType, data_type: &DataType) -
 fn validate_map_entries(field: &Field) -> Result<()> {
     match field.data_type() {
         DataType::Struct(children) if !field.is_nullable() && children.len() == 2 && children[0].name() == "key" && children[1].name() == "value" && !children[0].is_nullable() => Ok(()),
-        _ => Err(Anomaly::incorrect("rtdb/map-entries", "Map entries must be a non-null struct with a non-null key followed by value")),
+        _ => Err(Anomaly::from_code(crate::errors::MAP_ENTRIES, "Map entries must be a non-null struct with a non-null key followed by value")),
     }
 }
 
@@ -189,7 +189,7 @@ pub fn from_field(field: &Field) -> Result<LogicalType> {
     rtdb_value::decimal_arrow::decimal_field_parameters(field)?;
     let base = if let Some(extension) = field.metadata().get(EXTENSION_NAME_KEY) {
         let Some(kind) = ExtensionType::from_name(extension) else {
-            return Err(Anomaly::unsupported("rtdb/unknown-arrow-extension", format!("Unknown Arrow extension {extension}")));
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_ARROW_EXTENSION, format!("Unknown Arrow extension {extension}")));
         };
         let expected = match kind {
             ExtensionType::Keyword => LogicalType::Scalar(ScalarType::Keyword),
@@ -221,7 +221,7 @@ pub fn from_field(field: &Field) -> Result<LogicalType> {
 }
 
 fn extension_layout_error(name: &str) -> Anomaly {
-    Anomaly::incorrect("rtdb/extension-storage-type", format!("Arrow storage type disagrees with extension {name}"))
+    Anomaly::from_code(crate::errors::EXTENSION_STORAGE_TYPE, format!("Arrow storage type disagrees with extension {name}"))
 }
 
 pub(crate) fn numeric_field_matches(field: &Field, logical: &LogicalType) -> Result<bool> {
@@ -294,7 +294,7 @@ fn plain_field_type(field: &Field) -> Result<LogicalType> {
             let mut fields = StructFields::new();
             for child in children {
                 if fields.insert(child.name().clone(), from_field(child)?).is_some() {
-                    return Err(Anomaly::incorrect("rtdb/duplicate-struct-field", format!("Duplicate struct field {}", child.name())));
+                    return Err(Anomaly::from_code(crate::errors::DUPLICATE_STRUCT_FIELD, format!("Duplicate struct field {}", child.name())));
                 }
             }
             return Ok(LogicalType::Struct(fields));
@@ -310,7 +310,7 @@ fn plain_field_type(field: &Field) -> Result<LogicalType> {
             for (_, child) in children.iter() {
                 let leg = from_field(child)?;
                 if leg.unencoded() != leg {
-                    return Err(Anomaly::unsupported("rtdb/encoded-union-leg", "Union legs must be plain at every depth"));
+                    return Err(Anomaly::from_code(crate::errors::ENCODED_UNION_LEG, "Union legs must be plain at every depth"));
                 }
                 legs.extend(leg.legs());
             }
@@ -321,18 +321,18 @@ fn plain_field_type(field: &Field) -> Result<LogicalType> {
                 Int16 => RunEndWidth::I16,
                 Int32 => RunEndWidth::I32,
                 Int64 => RunEndWidth::I64,
-                _ => return Err(Anomaly::incorrect("rtdb/run-end-width", "Run ends must have type i16, i32, or i64")),
+                _ => return Err(Anomaly::from_code(crate::errors::RUN_END_WIDTH, "Run ends must have type i16, i32, or i64")),
             };
             if run_ends.is_nullable() || run_ends.name() != "run_ends" || values.name() != "values" || field.is_nullable() {
-                return Err(Anomaly::incorrect("rtdb/run-end-fields", "Run-end layout requires non-null run_ends and its values field"));
+                return Err(Anomaly::from_code(crate::errors::RUN_END_FIELDS, "Run-end layout requires non-null run_ends and its values field"));
             }
             let value = from_field(values)?;
             if matches!(value, LogicalType::Null | LogicalType::Nothing | LogicalType::RunEndEncoded { .. }) {
-                return Err(Anomaly::unsupported("rtdb/run-end-type", "Invalid run-end value type"));
+                return Err(Anomaly::from_code(crate::errors::RUN_END_TYPE, "Invalid run-end value type"));
             }
             return Ok(LogicalType::RunEndEncoded { width, value: Box::new(value) });
         }
-        other => return Err(Anomaly::unsupported("rtdb/arrow-type", format!("Unsupported XTDB Arrow type: {other:?}"))),
+        other => return Err(Anomaly::from_code(crate::errors::ARROW_TYPE, format!("Unsupported XTDB Arrow type: {other:?}"))),
     };
     Ok(LogicalType::Scalar(scalar))
 }
@@ -371,7 +371,7 @@ pub fn leg_name(logical: &LogicalType) -> Result<String> {
             ScalarType::Keyword => "keyword".to_owned(), ScalarType::Uuid => "uuid".to_owned(), ScalarType::Uri => "uri".to_owned(),
             ScalarType::Oid => "oid".to_owned(), ScalarType::RegClass => "regclass".to_owned(), ScalarType::RegProc => "regproc".to_owned(),
         },
-        _ => return Err(Anomaly::incorrect("rtdb/non-monomorphic-leg", "Union leg naming requires a plain monomorphic type")),
+        _ => return Err(Anomaly::from_code(crate::errors::NON_MONOMORPHIC_LEG, "Union leg naming requires a plain monomorphic type")),
     };
     Ok(name)
 }

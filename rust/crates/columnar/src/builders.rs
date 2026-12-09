@@ -573,10 +573,7 @@ pub struct FundedFixedSizeBinaryBuilder {
 impl FundedFixedSizeBinaryBuilder {
     pub fn new(credit: &Credit, byte_width: i32) -> Result<Self> {
         if byte_width < 0 {
-            return Err(Anomaly::incorrect(
-                "rtdb/invalid-arrow",
-                "FixedSizeBinary width must be non-negative",
-            ));
+            return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "FixedSizeBinary width must be non-negative"));
         }
         Ok(Self {
             byte_width,
@@ -587,7 +584,7 @@ impl FundedFixedSizeBinaryBuilder {
 
     pub fn with_capacity(credit: &Credit, capacity: usize, byte_width: i32) -> Result<Self> {
         let width = usize::try_from(byte_width).map_err(|_| {
-            Anomaly::incorrect("rtdb/invalid-arrow", "FixedSizeBinary width must be non-negative")
+            Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "FixedSizeBinary width must be non-negative")
         })?;
         let byte_cap = capacity.checked_mul(width).ok_or_else(builder_overflow)?;
         Ok(Self {
@@ -600,10 +597,7 @@ impl FundedFixedSizeBinaryBuilder {
     pub fn append_value(&mut self, value: &[u8]) -> Result<()> {
         let width = self.byte_width as usize;
         if value.len() != width {
-            return Err(Anomaly::incorrect(
-                "rtdb/invalid-arrow",
-                format!("FixedSizeBinary expected {width} bytes, got {}", value.len()),
-            ));
+            return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, format!("FixedSizeBinary expected {width} bytes, got {}", value.len())));
         }
         try_extend_from_slice(&mut self.values, value)?;
         self.nulls.append(true)
@@ -748,10 +742,7 @@ pub struct FundedFixedSizeListBuilder<B: FundedColumnBuilder> {
 impl<B: FundedColumnBuilder> FundedFixedSizeListBuilder<B> {
     pub fn new(credit: &Credit, field: FieldRef, size: i32, values: B) -> Result<Self> {
         if size < 0 {
-            return Err(Anomaly::incorrect(
-                "rtdb/invalid-arrow",
-                "FixedSizeList length must be non-negative",
-            ));
+            return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "FixedSizeList length must be non-negative"));
         }
         Ok(Self {
             field,
@@ -812,10 +803,7 @@ impl<K: FundedColumnBuilder, V: FundedColumnBuilder> FundedMapBuilder<K, V> {
         values: V,
     ) -> Result<Self> {
         let DataType::Struct(entry_fields) = field.data_type() else {
-            return Err(Anomaly::incorrect(
-                "rtdb/invalid-arrow",
-                "Map entries field must have a Struct data type",
-            ));
+            return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Map entries field must have a Struct data type"));
         };
         Ok(Self {
             entry_fields: entry_fields.clone(),
@@ -845,10 +833,7 @@ impl<K: FundedColumnBuilder, V: FundedColumnBuilder> FundedMapBuilder<K, V> {
 
     pub fn append(&mut self, is_valid: bool) -> Result<()> {
         if self.keys.len() != self.values.len() {
-            return Err(Anomaly::incorrect(
-                "rtdb/invalid-arrow",
-                "Map keys and values builders must have equal length",
-            ));
+            return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Map keys and values builders must have equal length"));
         }
         let next_offset = i32::try_from(self.keys.len()).map_err(|_| builder_overflow())?;
         self.ensure_initial_offset()?;
@@ -923,7 +908,7 @@ impl FundedUnionBuilder {
 
     pub fn append_dense(&mut self, type_id: i8, offset: i32) -> Result<()> {
         let offsets = self.offsets.as_mut().ok_or_else(|| {
-            Anomaly::incorrect("rtdb/invalid-arrow", "Cannot append dense offset to sparse union")
+            Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Cannot append dense offset to sparse union")
         })?;
         self.type_ids.append(type_id)?;
         offsets.append(offset)
@@ -931,10 +916,7 @@ impl FundedUnionBuilder {
 
     pub fn append_sparse(&mut self, type_id: i8) -> Result<()> {
         if self.offsets.is_some() {
-            return Err(Anomaly::incorrect(
-                "rtdb/invalid-arrow",
-                "Cannot append sparse entry to dense union",
-            ));
+            return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Cannot append sparse entry to dense union"));
         }
         self.type_ids.append(type_id)
     }
@@ -975,10 +957,7 @@ where
     /// Closes a run of `run_length` logical rows corresponding to the value just appended to `values()`.
     pub fn append_run(&mut self, run_length: usize) -> Result<()> {
         if run_length == 0 {
-            return Err(Anomaly::incorrect(
-                "rtdb/invalid-arrow",
-                "Run-end run length must be positive",
-            ));
+            return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Run-end run length must be positive"));
         }
         let next = self.logical_len.checked_add(run_length).ok_or_else(builder_overflow)?;
         let end = R::Native::from_usize(next).ok_or_else(builder_overflow)?;

@@ -24,7 +24,7 @@ pub enum ObjectForm {
 }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect("rtdb.format/page-layout", message.to_string())
+    Anomaly::from_code(rtdb_budget::errors::PAGE_LAYOUT, message.to_string())
 }
 
 /// The pages of `plaintext`, laid out as `form`. An Arrow IPC file that does not parse is refused.
@@ -36,8 +36,7 @@ pub fn of(form: ObjectForm, plaintext: &[u8]) -> Result<PageLayout> {
 /// An Arrow IPC file that does not parse is refused.
 pub fn of_reader(form: ObjectForm, reader: &mut (impl Read + Seek), length: u64) -> Result<PageLayout> {
     match form {
-        ObjectForm::ArrowIpc => arrow_pages(reader, length).map_err(|error| Anomaly::incorrect(
-            "rtdb.format/unparseable-arrow-file", format!("An object declared an Arrow IPC file does not parse as one: {error}"))),
+        ObjectForm::ArrowIpc => arrow_pages(reader, length).map_err(|error| Anomaly::from_code(crate::errors::UNPARSEABLE_ARROW_FILE, format!("An object declared an Arrow IPC file does not parse as one: {error}"))),
         ObjectForm::Opaque => Ok(PageLayout::fixed(length)),
     }
 }

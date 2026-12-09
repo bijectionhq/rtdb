@@ -141,10 +141,7 @@ fn collect_new_allocations(
     }
     let total = new_allocs.values().try_fold(0usize, |acc, (_, cap)| {
         acc.checked_add(*cap).ok_or_else(|| {
-            Anomaly::fault(
-                "rtdb/selection-allocation-bound",
-                "Arrow kernel output buffer capacities overflowed usize",
-            )
+            Anomaly::from_code(crate::errors::SELECTION_ALLOCATION_BOUND, "Arrow kernel output buffer capacities overflowed usize")
         })
     })?;
     Ok((new_allocs, total))
@@ -156,19 +153,13 @@ fn freeze_new_allocations(
     draw: &mut Arc<MemoryReservation>,
 ) -> Result<BTreeMap<usize, Arc<FundedAllocation>>> {
     if new_total > draw.bytes() {
-        return Err(Anomaly::fault(
-            "rtdb/selection-allocation-bound",
-            format!(
+        return Err(Anomaly::from_code(crate::errors::SELECTION_ALLOCATION_BOUND, format!(
                 "Arrow kernel output ({new_total} bytes) exceeded pre-computed bound ({} bytes)",
                 draw.bytes()
-            ),
-        ));
+            )));
     }
     let draw_mut = Arc::get_mut(draw).ok_or_else(|| {
-        Anomaly::fault(
-            "rtdb/shared-allocation-reservation",
-            "Kernel draw reservation escaped before completion",
-        )
+        Anomaly::from_code(crate::errors::SHARED_ALLOCATION_RESERVATION, "Kernel draw reservation escaped before completion")
     })?;
     draw_mut.shrink_to(new_total)?;
     let mut new_owners = BTreeMap::new();
@@ -227,10 +218,7 @@ pub fn take_array_bound(array: &dyn Array, indices: &[u32]) -> Result<usize> {
     for &index in indices {
         let row = index as usize;
         if row >= array.len() {
-            return Err(Anomaly::incorrect(
-                "rtdb/row-index",
-                "Take index exceeds column length",
-            ));
+            return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Take index exceeds column length"));
         }
         let (target, row, union_bytes) = match dense_union {
             Some(union) => (
@@ -279,7 +267,7 @@ pub fn take_from_array(
     budget: &Arc<MemoryBudget>,
 ) -> Result<FundedColumn> {
     if indices.null_count() != 0 {
-        return Err(Anomaly::incorrect("rtdb/row-index", "Borrowed array take requires non-null indices"));
+        return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Borrowed array take requires non-null indices"));
     }
     let bound = sum_bound(take_array_bound(array, indices.values())?, array.get_buffer_memory_size())?;
     run_bounded_array(&[], bound, budget, || {
@@ -310,10 +298,7 @@ pub fn take_any_indices_bound(array: &dyn Array, indices: &dyn Array) -> Result<
             return Ok(());
         };
         if row >= array.len() {
-            return Err(Anomaly::incorrect(
-                "rtdb/row-index",
-                "Take index exceeds column length",
-            ));
+            return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Take index exceeds column length"));
         }
         let (target, row, union_bytes) = match dense_union {
             Some(union) => (
@@ -333,7 +318,7 @@ pub fn take_any_indices_bound(array: &dyn Array, indices: &dyn Array) -> Result<
             for opt in indices.iter() {
                 let idx = match opt {
                     Some(v) => Some(usize::try_from(v).map_err(|_| {
-                        Anomaly::incorrect("rtdb/row-index", "Take index must be non-negative")
+                        Anomaly::from_code(crate::errors::ROW_INDEX, "Take index must be non-negative")
                     })?),
                     None => None,
                 };
@@ -341,10 +326,7 @@ pub fn take_any_indices_bound(array: &dyn Array, indices: &dyn Array) -> Result<
             }
         }
         other => {
-            return Err(Anomaly::incorrect(
-                "rtdb/row-index",
-                format!("Unsupported take index type {other}"),
-            ));
+            return Err(Anomaly::from_code(crate::errors::ROW_INDEX, format!("Unsupported take index type {other}")));
         }
     );
     let null_bytes = indices.len().div_ceil(8).saturating_add(64);
@@ -378,10 +360,7 @@ pub fn take_batch(
     if batch.num_columns() == 0 {
         for &index in indices.values() {
             if (index as usize) >= batch.num_rows() {
-                return Err(Anomaly::incorrect(
-                    "rtdb/row-index",
-                    "Selection index exceeds batch length",
-                ));
+                return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Selection index exceeds batch length"));
             }
         }
         return FundedBatch::zero_columns(Arc::clone(batch.schema()), indices.len());
@@ -482,7 +461,7 @@ pub fn concat_from_batches(
     let bound = schema.fields().iter().enumerate().try_fold(0, |bound, (index, _)| {
         let arrays = batches.iter().map(|batch| {
             batch.columns().get(index).map(|array| array.as_ref()).ok_or_else(|| {
-                Anomaly::incorrect("rtdb/invalid-arrow", "Input batch lacks a concatenated column")
+                Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Input batch lacks a concatenated column")
             })
         }).collect::<Result<Vec<_>>>()?;
         sum_bound(bound, concat_arrays_bound(&arrays)?)
@@ -496,10 +475,7 @@ pub fn concat_from_batches(
 /// Single-input `concat` returns a zero-copy slice whose pass-through buffers inherit input owners.
 pub fn concat(columns: &[&FundedColumn], budget: &Arc<MemoryBudget>) -> Result<FundedColumn> {
     if columns.is_empty() {
-        return Err(Anomaly::incorrect(
-            "rtdb/invalid-arrow",
-            "Concat requires at least one input column",
-        ));
+        return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Concat requires at least one input column"));
     }
     let refs = columns.iter().map(|c| c.array().as_ref()).collect::<Vec<_>>();
     let bound = concat_arrays_bound(&refs)?;
@@ -536,22 +512,16 @@ pub fn concat_batches(
 /// every output buffer, offset table, null bitmap and alignment padding is covered by the bound.
 pub fn interleave_arrays_bound(arrays: &[&dyn Array], indices: &[(usize, usize)]) -> Result<usize> {
     let Some(first) = arrays.first() else {
-        return Err(Anomaly::incorrect(
-            "rtdb/interleave",
-            "Interleave requires at least one input column",
-        ));
+        return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Interleave requires at least one input column"));
     };
     let overhead = buffer_alignment_overhead(&first.to_data())?;
     let mut bound = overhead;
     for &(source, row) in indices {
         let array = arrays.get(source).ok_or_else(|| {
-            Anomaly::incorrect("rtdb/interleave", "Interleave source index out of range")
+            Anomaly::from_code(crate::errors::INTERLEAVE, "Interleave source index out of range")
         })?;
         if row >= array.len() {
-            return Err(Anomaly::incorrect(
-                "rtdb/interleave",
-                "Interleave row index out of range",
-            ));
+            return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Interleave row index out of range"));
         }
         let slice = array.slice(row, 1).to_data();
         let bytes = slice.get_slice_memory_size().map_err(super::arrow_error)?;
@@ -571,15 +541,12 @@ pub fn interleave_batches_bound(
     indices: &[(usize, usize)],
 ) -> Result<usize> {
     let first = batches.first().ok_or_else(|| {
-        Anomaly::incorrect("rtdb/interleave", "Row selection has no input batch")
+        Anomaly::from_code(crate::errors::INTERLEAVE, "Row selection has no input batch")
     })?;
     let schema = first.schema();
     for batch in batches.iter().skip(1) {
         if batch.schema() != schema {
-            return Err(Anomaly::incorrect(
-                "rtdb/interleave",
-                "Input batch schemas differ",
-            ));
+            return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Input batch schemas differ"));
         }
     }
     let mut bound = 0usize;
@@ -627,15 +594,12 @@ pub fn interleave_batches(
     budget: &Arc<MemoryBudget>,
 ) -> Result<FundedBatch> {
     let first = batches.first().ok_or_else(|| {
-        Anomaly::incorrect("rtdb/interleave", "Row selection has no input batch")
+        Anomaly::from_code(crate::errors::INTERLEAVE, "Row selection has no input batch")
     })?;
     if first.num_columns() == 0 {
         for &(batch_idx, row) in indices {
             if batches.get(batch_idx).is_none_or(|b| row >= b.num_rows()) {
-                return Err(Anomaly::incorrect(
-                    "rtdb/interleave",
-                    "Interleave row index out of range",
-                ));
+                return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Interleave row index out of range"));
             }
         }
         return FundedBatch::zero_columns(Arc::clone(first.schema()), indices.len());
@@ -664,7 +628,7 @@ pub fn prep_null_mask_filter(
         .as_any()
         .downcast_ref::<BooleanArray>()
         .ok_or_else(|| {
-            Anomaly::incorrect("rtdb/invalid-arrow", "Null mask filter requires a BooleanArray")
+            Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Null mask filter requires a BooleanArray")
         })?;
     let bound = prep_null_mask_filter_bound(bools)?;
     run_bounded_array(&[mask], bound, budget, || {
@@ -892,10 +856,7 @@ fn run_take_bound<R: RunEndIndexType>(
     let mut previous = None;
     for &index in indices {
         if (index as usize) >= array.len() {
-            return Err(Anomaly::incorrect(
-                "rtdb/row-index",
-                "Take index exceeds run-end array length",
-            ));
+            return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Take index exceeds run-end array length"));
         }
         let physical = array.get_physical_index(index as usize);
         if previous != Some(physical) {

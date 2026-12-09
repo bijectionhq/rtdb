@@ -719,7 +719,7 @@ fn bounded_column(memory: &Arc<MemoryBudget>, bound: usize, build: impl FnOnce()
 
 
 fn overflow() -> Anomaly { invalid("Transaction allocation exceeds address space") }
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.tx/invalid-source-transaction", message) }
+fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_SOURCE_TRANSACTION, message) }
 
 #[cfg(test)]
 mod tests {

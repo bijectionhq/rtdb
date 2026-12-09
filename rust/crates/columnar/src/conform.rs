@@ -79,7 +79,7 @@ fn rewrite_dense_union_ids(column: &ArrayRef) -> Result<ArrayRef> {
 }
 
 fn invalid_union_layout(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("rtdb.columnar/invalid-union-layout", message)
+    Anomaly::from_code(crate::errors::INVALID_UNION_LAYOUT, message)
 }
 
 /// Adapts compatible physical layouts, sharing value buffers when the target can use them.
@@ -101,7 +101,7 @@ pub fn arrow_relayout_bound(array: &dyn arrow_array::Array, source: &arrow_schem
 pub fn relayout_event_column(array: ArrayRef, source: &arrow_schema::Field, target: &arrow_schema::Field) -> Result<(arrow_schema::Field, ArrayRef)> {
     let target_type = from_field(target)?;
     if from_field(source)?.unencoded().join(&target_type) != target_type {
-        return Err(fault("page-outside-declared-type", "Page type differs from its declared event type"));
+        return Err(fault(crate::errors::PAGE_OUTSIDE_DECLARED_TYPE, "Page type differs from its declared event type"));
     }
     physical::relayout(array, source, target, true)
 }
@@ -169,7 +169,7 @@ fn adapt_batch(batch: FundedBatch, declaration: DeclaredSchema, memory: &Arc<Mem
     let declared = declaration.schema();
     let source = Arc::clone(batch.schema());
     if source.fields().iter().any(|field| !declared.fields().iter().any(|target| target.name() == field.name())) {
-        return Err(fault("page-outside-declared-type", "Page contains a field outside its declared schema"));
+        return Err(fault(crate::errors::PAGE_OUTSIDE_DECLARED_TYPE, "Page contains a field outside its declared schema"));
     }
     let positions = declared.fields().iter().enumerate().map(|(index, field)| {
         if source.fields().get(index).is_some_and(|candidate| candidate.name() == field.name()) { Some(index) }
@@ -190,7 +190,7 @@ fn adapt_batch(batch: FundedBatch, declaration: DeclaredSchema, memory: &Arc<Mem
         }
         let target = from_field(field)?;
         let source_type = input.map(|(field, _)| from_field(field)).transpose()?.unwrap_or(L::Null);
-        if input.is_none() && !target.nullable() { return Err(fault("page-missing-non-nullable", "Page lacks a required declared field")); }
+        if input.is_none() && !target.nullable() { return Err(fault(crate::errors::PAGE_MISSING_NON_NULLABLE, "Page lacks a required declared field")); }
         layout(&target, &source_type)?;
         let absent;
         let nulls;
@@ -229,7 +229,7 @@ fn adapt_batch(batch: FundedBatch, declaration: DeclaredSchema, memory: &Arc<Mem
 fn layout(target: &L, source: &L) -> Result<L> {
     if target == source { return Ok(target.clone()); }
     if *source == L::Null {
-        if matches!(target, L::Union(_)) && !target.nullable() { return Err(fault("page-outside-declared-type", "NULL has no leg in the declared union")); }
+        if matches!(target, L::Union(_)) && !target.nullable() { return Err(fault(crate::errors::PAGE_OUTSIDE_DECLARED_TYPE, "NULL has no leg in the declared union")); }
         return Ok(target.clone().maybe());
     }
     Ok(match (target, source) {
@@ -241,10 +241,10 @@ fn layout(target: &L, source: &L) -> Result<L> {
         (L::Maybe(target), source) => layout(target, source)?.maybe(),
         (target, L::Maybe(source)) if !matches!(target, L::Union(_)) => layout(target, source)?.maybe(),
         (L::Struct(target), L::Struct(source)) => {
-            if source.keys().any(|name| !target.contains_key(name)) { return Err(fault("page-outside-declared-type", "Page struct contains an undeclared field")); }
+            if source.keys().any(|name| !target.contains_key(name)) { return Err(fault(crate::errors::PAGE_OUTSIDE_DECLARED_TYPE, "Page struct contains an undeclared field")); }
             L::Struct(target.iter().map(|(name, ty)| {
                 let actual = source.get(name);
-                if actual.is_none() && !ty.nullable() { return Err(fault("page-missing-non-nullable", "Page struct lacks a required declared field")); }
+                if actual.is_none() && !ty.nullable() { return Err(fault(crate::errors::PAGE_MISSING_NON_NULLABLE, "Page struct lacks a required declared field")); }
                 Ok((name.clone(), layout(ty, actual.unwrap_or(&L::Null))?))
             }).collect::<Result<_>>()?)
         }
@@ -253,7 +253,7 @@ fn layout(target: &L, source: &L) -> Result<L> {
             let source = source.legs();
             for actual in &source {
                 let name = leg_name(actual)?;
-                if !target.iter().any(|ty| leg_name(ty).is_ok_and(|target| target == name)) { return Err(fault("page-outside-declared-type", "Page type has no declared union leg")); }
+                if !target.iter().any(|ty| leg_name(ty).is_ok_and(|target| target == name)) { return Err(fault(crate::errors::PAGE_OUTSIDE_DECLARED_TYPE, "Page type has no declared union leg")); }
             }
             let mut legs = Vec::with_capacity(target.len());
             for ty in target {
@@ -266,10 +266,10 @@ fn layout(target: &L, source: &L) -> Result<L> {
         (L::RunEndEncoded { width, value }, L::RunEndEncoded { value: source, .. }) => L::RunEndEncoded { width: *width, value: Box::new(layout(value, source)?) },
         (L::RunEndEncoded { width, value }, source) => L::RunEndEncoded { width: *width, value: Box::new(layout(value, source)?) },
         (target, L::RunEndEncoded { value, .. }) => layout(target, value)?,
-        _ => return Err(fault("page-outside-declared-type", "Page type differs from its declared type")),
+        _ => return Err(fault(crate::errors::PAGE_OUTSIDE_DECLARED_TYPE, "Page type differs from its declared type")),
     })
 }
 
-fn fault(code: &str, message: &str) -> Anomaly { Anomaly::fault(format!("rtdb.columnar/{code}"), message) }
-fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(|| fault("page-allocation-size", "Page allocation exceeds addressable memory")) }
-fn multiply(value: usize, factor: usize) -> Result<usize> { value.checked_mul(factor).ok_or_else(|| fault("page-allocation-size", "Page allocation exceeds addressable memory")) }
+fn fault(code: rtdb_value::error::Code, message: &str) -> Anomaly { Anomaly::from_code(code, message) }
+fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(|| fault(crate::errors::PAGE_ALLOCATION_SIZE, "Page allocation exceeds addressable memory")) }
+fn multiply(value: usize, factor: usize) -> Result<usize> { value.checked_mul(factor).ok_or_else(|| fault(crate::errors::PAGE_ALLOCATION_SIZE, "Page allocation exceeds addressable memory")) }

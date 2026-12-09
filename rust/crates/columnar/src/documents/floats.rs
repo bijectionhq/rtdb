@@ -113,7 +113,7 @@ fn gather_float_layout(target: &Field, cells: &[FloatCell<'_>], interleaved: boo
         let cell = cell.physical()?;
         Ok((!cell.is_null()?).then_some(cell))
     }
-    let mismatch = || Anomaly::incorrect("rtdb/array-layout", "Floating-point document cells disagree with their canonical layout");
+    let mismatch = || Anomaly::from_code(crate::errors::ARRAY_LAYOUT, "Floating-point document cells disagree with their canonical layout");
     macro_rules! primitive {
         ($ty:ty) => {{
             let values = cells.iter().map(|&cell| visible(cell)?.map(|cell| {

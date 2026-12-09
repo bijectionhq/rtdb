@@ -90,12 +90,12 @@ fn hash_value_with(value: &Value, seed: u32, hash_bytes: fn(&[u8], u32) -> u32) 
         Value::Keyword(value) => hash_bytes(value.as_str().as_bytes(), seed) as i32,
         Value::Binary(value) | Value::FixedSizeBinary(value) => hash_bytes(value, seed) as i32,
         Value::Uuid(value) => hash_bytes(value, seed) as i32,
-        Value::Date(_) => return Err(Anomaly::incorrect("rtdb/unadmitted-calendar-value", "Vector hashing requires admitted calendar values")),
+        Value::Date(_) => return Err(Anomaly::from_code(crate::errors::UNADMITTED_CALENDAR_VALUE, "Vector hashing requires admitted calendar values")),
         Value::DateDay(value) => float_hash(i64::from(*value).wrapping_mul(86_400) as f64, seed),
         Value::DateMilli(value) => float_hash((value.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY) * 86_400) as f64, seed),
         Value::Time { value, bit_width: 32, .. } => hash_bytes(&(*value as i32).to_le_bytes(), seed) as i32,
         Value::Time { value, bit_width: 64, .. } => hash_bytes(&value.to_le_bytes(), seed) as i32,
-        Value::Time { .. } => return Err(Anomaly::incorrect("rtdb/time-width", "Time vectors require 32 or 64 bits")),
+        Value::Time { .. } => return Err(Anomaly::from_code(crate::errors::TIME_WIDTH, "Time vectors require 32 or 64 bits")),
         Value::Timestamp { value, unit, .. } | Value::Duration { value, unit } => float_hash(*value as f64 / unit.units_per_second() as f64, seed),
         Value::IntervalYearMonth(value) => hash_bytes(&value.to_le_bytes(), seed) as i32,
         Value::IntervalDayTime { days, milliseconds } => {
@@ -338,8 +338,8 @@ fn hash_sequence(
 }
 
 fn downcast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_ref().ok_or_else(layout_error) }
-fn layout_error() -> Anomaly { Anomaly::incorrect("rtdb/hash-array-layout", "Hash cell index, field, and array must agree") }
-fn decimal_width() -> Anomaly { Anomaly::incorrect("rtdb/decimal-width", "Decimal coefficient must fill its declared signed width").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))) }
+fn layout_error() -> Anomaly { Anomaly::from_code(crate::errors::HASH_ARRAY_LAYOUT, "Hash cell index, field, and array must agree") }
+fn decimal_width() -> Anomaly { Anomaly::from_code(crate::errors::DECIMAL_WIDTH, "Decimal coefficient must fill its declared signed width") }
 
 
 #[cfg(test)]

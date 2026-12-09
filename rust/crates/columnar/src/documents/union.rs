@@ -163,5 +163,5 @@ fn copy_children(target: &Field, picks: &mut [(usize, usize)], sources: &[Child]
 }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect("rtdb.tx/document-schema", error.to_string())
+    Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, error.to_string())
 }

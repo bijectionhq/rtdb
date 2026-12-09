@@ -18,7 +18,7 @@ use rtdb_budget::{
 use rtdb_value::{
     calendar::{CalendarDate, DateUnit},
     calendar_value::CalendarValue,
-    error::{Anomaly, IncorrectKind, Kind, LimitKind, Result},
+    error::{Anomaly, Result},
     logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit},
     ordered::StructFields,
     value::Value,
@@ -86,10 +86,7 @@ pub(crate) fn copy_funded_column_slice(
     memory: &Arc<MemoryBudget>,
 ) -> Result<FundedColumn> {
     if values.iter().map(Borrow::borrow).any(Value::has_calendar_object) {
-        return Err(Anomaly::incorrect(
-            "rtdb/unadmitted-calendar-value",
-            "Stored-cell copies require admitted calendar values",
-        ));
+        return Err(Anomaly::from_code(crate::errors::UNADMITTED_CALENDAR_VALUE, "Stored-cell copies require admitted calendar values"));
     }
     build_funded_slice(logical, values, false, memory)
 }
@@ -104,10 +101,7 @@ fn build_funded_slice(
     let admission = Admission::new(logical);
     for (row, value) in values.iter().map(Borrow::borrow).enumerate() {
         if !admission.accepts(value) {
-            return Err(Anomaly::incorrect(
-                "rtdb/column-type-mismatch",
-                format!("Value at row {row} does not belong to {logical:?}"),
-            ));
+            return Err(Anomaly::from_code(crate::errors::COLUMN_TYPE_MISMATCH, format!("Value at row {row} does not belong to {logical:?}")));
         }
     }
     let credit = Credit::new(memory);
@@ -126,8 +120,7 @@ pub fn copy_evaluated_funded_column(
 ) -> Result<FundedColumn> {
     const CELLS: usize = 128;
     let overflow = || {
-        Anomaly::incorrect("rtdb/column-size", "Evaluated column exceeds addressable memory")
-            .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)))
+        Anomaly::from_code(crate::errors::RTDB_COLUMN_SIZE, "Evaluated column exceeds addressable memory")
     };
     let credit = Credit::new(memory);
     let mut columns = try_funded_vec_with_capacity(rows.div_ceil(CELLS), credit.allocator())?;
@@ -334,8 +327,7 @@ fn build_scalar(
         Time { unit, bit_width } => {
             if *bit_width == 32 {
                 let overflow = || {
-                    Anomaly::incorrect("rtdb/time-overflow", "Time exceeds i32 representation")
-                        .with_kind(Kind::Incorrect(IncorrectKind::NumericValueOutOfRange))
+                    Anomaly::from_code(crate::errors::TIME_OVERFLOW, "Time exceeds i32 representation")
                 };
                 match unit {
                     TimeUnit::Second => {
@@ -668,10 +660,7 @@ fn build_list(
             Value::Map { entries, .. } => {
                 for (key, value) in entries {
                     if matches!(key, Value::Null | Value::Undefined) {
-                        return Err(Anomaly::incorrect(
-                            "rtdb/null-map-key",
-                            "Arrow map keys cannot be null",
-                        ));
+                        return Err(Anomaly::from_code(crate::errors::NULL_MAP_KEY, "Arrow map keys cannot be null"));
                     }
                     try_push(&mut flat, Cow::Owned(Value::Struct(StructFields::from([
                         ("key".to_owned(), key.clone()),
@@ -688,8 +677,7 @@ fn build_list(
             }
         }
         let next_offset = i32::try_from(flat.len()).map_err(|_| {
-            Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets")
-                .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)))
+            Anomaly::from_code(crate::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets")
         })?;
         offsets.append(next_offset)?;
     }
@@ -811,8 +799,7 @@ fn build_funded_float_lists(
                 }
                 if width.is_none() {
                     let next = i32::try_from(builder.len()).map_err(|_| {
-                        Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets")
-                            .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)))
+                        Anomaly::from_code(crate::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets")
                     })?;
                     offsets.append(next)?;
                 }
@@ -862,12 +849,11 @@ fn build_union(
             0
         } else {
             admissions.iter().position(|leg| leg.accepts(value)).ok_or_else(|| {
-                Anomaly::incorrect("rtdb/union-value", "Value has no matching union leg")
+                Anomaly::from_code(crate::errors::UNION_VALUE, "Value has no matching union leg")
             })?
         };
         let offset = i32::try_from(children[leg].len()).map_err(|_| {
-            Anomaly::incorrect("rtdb/union-offset-overflow", "Union child exceeds i32 offsets")
-                .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)))
+            Anomaly::from_code(crate::errors::UNION_OFFSET_OVERFLOW, "Union child exceeds i32 offsets")
         })?;
         union_builder.append_dense(ids[leg], offset)?;
         children[leg].push(value);

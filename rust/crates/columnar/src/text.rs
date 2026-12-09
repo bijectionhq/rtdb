@@ -71,7 +71,7 @@ pub fn text_cell<'a>(logical: &LogicalType, field: &Field, array: &'a dyn Array,
 }
 
 fn invalid(message: &str) -> Anomaly {
-    Anomaly::fault("rtdb.columnar/text-cell", message)
+    Anomaly::from_code(crate::errors::TEXT_CELL, message)
 }
 
 /// Finds the concrete non-null cell selected by Arrow union and run-end columns.
@@ -107,7 +107,7 @@ pub fn selected_cell<'a>(field: &'a Field, array: &'a dyn Array, row: usize) -> 
 pub fn binary_cell<'a>(field: &'a Field, array: &'a dyn Array, row: usize) -> Result<Option<&'a [u8]>> {
     let Some((field, array, row)) = selected_cell(field, array, row)? else { return Ok(None); };
     if field.data_type() != &DataType::Binary || field.metadata().contains_key(crate::EXTENSION_NAME_KEY) {
-        return Err(Anomaly::incorrect("rtdb.columnar/binary-cell", "Expected an ordinary Binary cell"));
+        return Err(Anomaly::from_code(crate::errors::BINARY_CELL, "Expected an ordinary Binary cell"));
     }
     Ok(Some(array.as_binary::<i32>().value(row)))
 }

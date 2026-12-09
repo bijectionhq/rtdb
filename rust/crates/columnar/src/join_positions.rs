@@ -137,5 +137,5 @@ impl ProbeRuns {
 }
 
 fn size_error() -> rtdb_value::error::Anomaly {
-    crate::invalid("join-size", "Join output exceeds addressable memory")
+    crate::invalid(crate::errors::JOIN_SIZE, "Join output exceeds addressable memory")
 }

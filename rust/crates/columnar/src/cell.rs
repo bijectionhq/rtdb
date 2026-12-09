@@ -125,10 +125,7 @@ impl<'a> ArrowCell<'a> {
         } else if let Some(mut children) = cell.sequence() {
             children.try_fold(bytes, |bytes, child| {
                 if child.is_undefined()? {
-                    return Err(Anomaly::fault(
-                        "rtdb.columnar/zero-leg-read",
-                        "The bottom type has no values to read",
-                    ));
+                    return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read"));
                 }
                 add_child(bytes, child)
             })
@@ -230,7 +227,7 @@ impl<'a> ArrowCell<'a> {
             }
         };
         if *logical == LogicalType::Nothing {
-            return Err(Anomaly::fault("rtdb.columnar/zero-leg-read", "The bottom type has no values to read"));
+            return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read"));
         }
         let Some(child) = self.selected_child()? else {
             return Ok((self, logical.clone()));
@@ -605,7 +602,7 @@ impl<'a> LeafLegs<'a> {
         let bytes = parent.checked_mul(16).and_then(|bytes| bytes.checked_add(256)).ok_or_else(layout)?;
         self.seen.iter().try_fold(bytes, |bytes, leg| {
             if leg.undefined() {
-                return Err(Anomaly::fault("rtdb.columnar/zero-leg-read", "The bottom type has no values to read"));
+                return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read"));
             }
             leg.field.size().checked_mul(16)
                 .and_then(|child| child.checked_add(256))
@@ -641,8 +638,5 @@ fn leaf(field: &Field) -> bool {
 }
 
 fn layout() -> Anomaly {
-    Anomaly::fault(
-        "rtdb/arrow-cell",
-        "Cell and field disagree with their Arrow layout",
-    )
+    Anomaly::from_code(crate::errors::ARROW_CELL, "Cell and field disagree with their Arrow layout")
 }

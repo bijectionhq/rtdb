@@ -65,7 +65,7 @@ pub fn gather_batch_spans(mut sources: Vec<Arc<ColumnBatch>>, spans: &[Range<usi
     if sources.is_empty() { return Ok(None); }
     if sources.len() == 1 && spans[0] == (0..sources[0].len) {
         let batch = sources.pop().expect("The output holds one batch");
-        return Arc::try_unwrap(batch).map(Some).map_err(|_| invalid("batch-state", "A complete output batch remains shared"));
+        return Arc::try_unwrap(batch).map(Some).map_err(|_| invalid(crate::errors::BATCH_STATE, "A complete output batch remains shared"));
     }
     let width = sources[0].columns.len();
     let bytes = rows.checked_mul(std::mem::size_of::<(usize, usize)>())
@@ -140,7 +140,7 @@ pub fn gather_rows(
     if rows.is_empty() || sources.iter().map(|source| source.borrow()).any(|source| positions.iter().any(|&position| position >= source.columns.len()))
         || rows.iter().any(|&(batch, row)| sources.get(batch).is_none_or(|source| row >= source.borrow().len))
     {
-        return Err(invalid("column-gather", "Row position is outside its source batch"));
+        return Err(invalid(crate::errors::COLUMN_GATHER, "Row position is outside its source batch"));
     }
     let mut reservation = memory.reserve(positions.len().saturating_mul(256).saturating_add(256))?;
     let mut columns = Vec::with_capacity(positions.len());

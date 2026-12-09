@@ -17,7 +17,7 @@ use rtdb_budget::{
     credit::FundedVec,
     memory::{MemoryBudget, MemoryReservation},
 };
-use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 /// 64-byte aligned storage unit for funded Arrow buffers whose alignment requirements exceed `u8`
 /// (such as IPC decompression and alignment copies).
@@ -297,10 +297,7 @@ impl FundedColumn {
             }
         });
         if has_backing {
-            return Err(Anomaly::incorrect(
-                "rtdb/batch-column",
-                "Bufferless FundedColumn constructor received an array with backing buffers",
-            ));
+            return Err(Anomaly::from_code(crate::errors::BATCH_COLUMN, "Bufferless FundedColumn constructor received an array with backing buffers"));
         }
         Ok(Self {
             array,
@@ -439,7 +436,7 @@ impl FundedColumn {
             .array()
             .as_any()
             .downcast_ref::<StructArray>()
-            .ok_or_else(|| Anomaly::incorrect("rtdb/invalid-arrow", "Expected StructArray map entries"))?
+            .ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Expected StructArray map entries"))?
             .clone();
         let array = MapArray::try_new(field, offsets.0, entries_struct, null_buffer, ordered)
             .map_err(super::arrow_error)?;
@@ -458,24 +455,21 @@ impl FundedColumn {
                     .as_any()
                     .downcast_ref::<arrow_array::Int16Array>()
                     .and_then(|a| usize::try_from(a.value(run_len - 1)).ok())
-                    .ok_or_else(|| Anomaly::incorrect("rtdb/invalid-arrow", "Invalid i16 run ends"))?,
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Invalid i16 run ends"))?,
                 DataType::Int32 => run_ends
                     .array()
                     .as_any()
                     .downcast_ref::<arrow_array::Int32Array>()
                     .and_then(|a| usize::try_from(a.value(run_len - 1)).ok())
-                    .ok_or_else(|| Anomaly::incorrect("rtdb/invalid-arrow", "Invalid i32 run ends"))?,
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Invalid i32 run ends"))?,
                 DataType::Int64 => run_ends
                     .array()
                     .as_any()
                     .downcast_ref::<arrow_array::Int64Array>()
                     .and_then(|a| usize::try_from(a.value(run_len - 1)).ok())
-                    .ok_or_else(|| Anomaly::incorrect("rtdb/invalid-arrow", "Invalid i64 run ends"))?,
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Invalid i64 run ends"))?,
                 _ => {
-                    return Err(Anomaly::incorrect(
-                        "rtdb/invalid-arrow",
-                        "Run-end array must have Int16, Int32, or Int64 type",
-                    ));
+                    return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Run-end array must have Int16, Int32, or Int64 type"));
                 }
             }
         };
@@ -595,10 +589,7 @@ impl FundedColumn {
             .and_then(|bytes| bytes.checked_add(256))
             .ok_or_else(builder_overflow)?;
         let lease = Arc::get_mut(&mut grant).ok_or_else(|| {
-            Anomaly::fault(
-                "rtdb/shared-allocation-reservation",
-                "Result column construction grant escaped",
-            )
+            Anomaly::from_code(crate::errors::SHARED_ALLOCATION_RESERVATION, "Result column construction grant escaped")
         })?;
         if settled_bytes > lease.bytes() {
             lease.grow_to(settled_bytes)?;
@@ -698,7 +689,7 @@ impl FundedColumn {
             .array
             .as_any()
             .downcast_ref::<UnionArray>()
-            .ok_or_else(|| Anomaly::incorrect("rtdb/invalid-arrow", "Expected UnionArray column"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Expected UnionArray column"))?;
         Ok(Self {
             array: Arc::clone(union.child(type_id)),
             owners: Arc::clone(&self.owners),
@@ -711,7 +702,7 @@ impl FundedColumn {
             .array
             .as_any()
             .downcast_ref::<ListArray>()
-            .ok_or_else(|| Anomaly::incorrect("rtdb/invalid-arrow", "Expected ListArray column"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Expected ListArray column"))?;
         Ok(Self {
             array: Arc::clone(list.values()),
             owners: Arc::clone(&self.owners),
@@ -724,7 +715,7 @@ impl FundedColumn {
             .array
             .as_any()
             .downcast_ref::<StructArray>()
-            .ok_or_else(|| Anomaly::incorrect("rtdb/invalid-arrow", "Expected StructArray column"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Expected StructArray column"))?;
         let schema = Arc::new(Schema::new(structure.fields().clone()));
         let columns = structure
             .columns()
@@ -753,10 +744,7 @@ impl FundedBatch {
     /// Builds a [`FundedBatch`] from already-funded columns.
     pub fn from_columns(schema: SchemaRef, columns: Vec<FundedColumn>, row_count: usize) -> Result<Self> {
         if schema.fields().len() != columns.len() {
-            return Err(Anomaly::incorrect(
-                "rtdb/batch-column",
-                "FundedBatch schema width does not match column count",
-            ));
+            return Err(Anomaly::from_code(crate::errors::BATCH_COLUMN, "FundedBatch schema width does not match column count"));
         }
         let arrays = columns.iter().map(|col| Arc::clone(col.array())).collect::<Vec<_>>();
         let options = RecordBatchOptions::new().with_row_count(Some(row_count));
@@ -828,15 +816,12 @@ impl FundedBatch {
         memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
         let first = sources.first().ok_or_else(|| {
-            Anomaly::incorrect("rtdb/interleave", "Row selection has no input batch")
+            Anomaly::from_code(crate::errors::INTERLEAVE, "Row selection has no input batch")
         })?;
         let schema = first.schema();
         for source in sources.iter().skip(1) {
             if source.schema() != schema {
-                return Err(Anomaly::incorrect(
-                    "rtdb/interleave",
-                    "Input batch schemas differ",
-                ));
+                return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Input batch schemas differ"));
             }
         }
         let mut seen = std::collections::BTreeSet::new();
@@ -844,10 +829,7 @@ impl FundedBatch {
             if sources.get(batch).is_none_or(|source| row >= source.num_rows())
                 || !seen.insert((batch, row))
             {
-                return Err(Anomaly::incorrect(
-                    "rtdb/interleave",
-                    "Row selection contains an invalid or repeated position",
-                ));
+                return Err(Anomaly::from_code(crate::errors::INTERLEAVE, "Row selection contains an invalid or repeated position"));
             }
         }
         drop(seen);
@@ -917,7 +899,7 @@ impl FundedBatch {
 
     pub fn column(&self, index: usize) -> Result<&FundedColumn> {
         self.columns.get(index).ok_or_else(|| {
-            Anomaly::incorrect("rtdb/column-index", "Column index exceeds batch width")
+            Anomaly::from_code(crate::errors::COLUMN_INDEX, "Column index exceeds batch width")
         })
     }
 
@@ -960,10 +942,10 @@ impl FundedBatch {
         let mut columns = Vec::with_capacity(indices.len());
         for &index in indices {
             let field = self.schema.fields().get(index).ok_or_else(|| {
-                Anomaly::incorrect("rtdb/column-index", "Projection index exceeds batch width")
+                Anomaly::from_code(crate::errors::COLUMN_INDEX, "Projection index exceeds batch width")
             })?;
             let column = self.columns.get(index).ok_or_else(|| {
-                Anomaly::incorrect("rtdb/column-index", "Projection index exceeds batch width")
+                Anomaly::from_code(crate::errors::COLUMN_INDEX, "Projection index exceeds batch width")
             })?;
             fields.push(Arc::clone(field));
             columns.push(column.clone());
@@ -996,10 +978,7 @@ impl FundedBatch {
 
     pub fn with_inserted_column(&self, index: usize, field: Field, column: FundedColumn) -> Result<Self> {
         if index > self.num_columns() || column.len() != self.num_rows() {
-            return Err(Anomaly::incorrect(
-                "rtdb/batch-column",
-                "Inserted column is outside batch bounds or row count",
-            ));
+            return Err(Anomaly::from_code(crate::errors::BATCH_COLUMN, "Inserted column is outside batch bounds or row count"));
         }
         let mut fields = self.schema.fields().to_vec();
         fields.insert(index, Arc::new(field));
@@ -1013,10 +992,7 @@ impl FundedBatch {
 
     pub fn with_replaced_column(&self, index: usize, column: FundedColumn) -> Result<Self> {
         if index >= self.num_columns() || column.len() != self.num_rows() {
-            return Err(Anomaly::incorrect(
-                "rtdb/batch-column",
-                "Replacement column is outside batch bounds or row count",
-            ));
+            return Err(Anomaly::from_code(crate::errors::BATCH_COLUMN, "Replacement column is outside batch bounds or row count"));
         }
         let mut columns = self.columns.clone();
         columns[index] = column;
@@ -1076,14 +1052,10 @@ pub(crate) fn check_slice(offset: usize, length: usize, total: usize) -> Result<
     if offset.checked_add(length).is_some_and(|end| end <= total) {
         Ok(())
     } else {
-        Err(Anomaly::incorrect(
-            "rtdb/slice-bounds",
-            "Slice exceeds retained batch length",
-        ))
+        Err(Anomaly::from_code(crate::errors::SLICE_BOUNDS, "Slice exceeds retained batch length"))
     }
 }
 
 pub(crate) fn builder_overflow() -> Anomaly {
-    Anomaly::incorrect("rtdb/allocation-overflow", "Arrow builder offset or size exceeds limit")
-        .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)))
+    Anomaly::from_code(rtdb_budget::errors::RTDB_ALLOCATION_OVERFLOW, "Arrow builder offset or size exceeds limit")
 }

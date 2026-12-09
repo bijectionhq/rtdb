@@ -37,7 +37,7 @@ impl<'a> EntityIdRef<'a> {
     }
 
     pub fn from_handle_bytes(handle: &'a [u8]) -> Result<Self> {
-        let invalid = || Anomaly::incorrect("rtdb.owned/invalid-handle", "Invalid complete typed identity");
+        let invalid = || Anomaly::from_code(crate::errors::INVALID_HANDLE, "Invalid complete typed identity");
         let (tag, payload) = handle.split_first().ok_or_else(invalid)?;
         match tag {
             0 => Ok(Self::String(std::str::from_utf8(payload).map_err(|_| invalid())?)),

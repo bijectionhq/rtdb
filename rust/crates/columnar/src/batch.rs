@@ -207,7 +207,7 @@ impl UnnestRows {
     pub fn push(&mut self, parent: usize, child: Option<(usize, Range<usize>)>, ordinality: bool,
         memory: &Arc<MemoryBudget>) -> Result<()> {
         if ordinality && child.as_ref().is_some_and(|(_, rows)| i32::try_from(rows.len()).is_err()) {
-            return Err(invalid("ordinality-overflow", "List ordinal exceeds signed32 bits"));
+            return Err(invalid(crate::errors::ORDINALITY_OVERFLOW, "List ordinal exceeds signed32 bits"));
         }
         self.push_run(parent, child, 0, memory)
     }
@@ -400,7 +400,7 @@ impl SelectedColumn {
     }
 
     pub fn source(&self, row: usize) -> Result<Option<(&StoredVector, usize)>> {
-        let (source, offset) = self.cells.get(row).ok_or_else(|| invalid("column-row", "Column row is outside its page"))?;
+        let (source, offset) = self.cells.get(row).ok_or_else(|| invalid(crate::errors::COLUMN_ROW, "Column row is outside its page"))?;
         Ok(self.sources[source].as_ref().map(|source| (source, offset)))
     }
 
@@ -466,9 +466,9 @@ impl SelectedColumn {
                 children.push(Arc::clone(array));
             }
             let fields = UnionFields::try_new((0..fields.len()).map(|tag| tag as i8), fields)
-                .map_err(|error| invalid("column-list", error))?;
+                .map_err(|error| invalid(crate::errors::COLUMN_LIST, error))?;
             let array: ArrayRef = Arc::new(UnionArray::try_new(fields, ScalarBuffer::from(tags), Some(ScalarBuffer::from(offsets)), children)
-                .map_err(|error| invalid("column-list", error))?);
+                .map_err(|error| invalid(crate::errors::COLUMN_LIST, error))?);
             let field = Arc::new(ArrowField::new(name, array.data_type().clone(), array.is_nullable()));
             let retained = array.get_array_memory_size().checked_add(field.size()).ok_or_else(size_error)?;
             let lease = Arc::get_mut(&mut reservation).expect("A list union owns its reservation");
@@ -527,7 +527,7 @@ impl SelectedColumn {
 
     pub fn fragment_vector(&self, rows: Range<usize>, memory: &Arc<MemoryBudget>)
         -> Result<(ArrowVector, Arc<MemoryReservation>)> {
-        self.uniform_fragment_vector(rows, memory)?.ok_or_else(|| invalid("fragment-layout", "Fragment rows differ in layout"))
+        self.uniform_fragment_vector(rows, memory)?.ok_or_else(|| invalid(crate::errors::FRAGMENT_LAYOUT, "Fragment rows differ in layout"))
     }
 
     /// As `fragment_vector`, `Ok(None)` where the rows' sources differ in layout.
@@ -559,7 +559,7 @@ impl SelectedColumn {
             .and_then(|bytes| field.size().checked_mul(8).and_then(|schema| bytes.checked_add(schema)))
             .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
         let bound = cells.clone().try_fold(base, |bytes, (source, row)| {
-            let (array, field, ..) = self.sources[source].as_ref().ok_or_else(|| invalid("fragment-layout", "Fragment rows differ in layout"))?;
+            let (array, field, ..) = self.sources[source].as_ref().ok_or_else(|| invalid(crate::errors::FRAGMENT_LAYOUT, "Fragment rows differ in layout"))?;
             crate::estimate_copy_cell_bytes(field, array.as_ref(), row)?.checked_mul(4)
                 .and_then(|size| bytes.checked_add(size)).ok_or_else(size_error)
         })?;
@@ -783,7 +783,7 @@ impl ColumnBatch {
     pub fn settled(columns: Vec<Column>, len: usize, mut reservation: Arc<MemoryReservation>) -> Result<Self> {
         let base = columns.capacity().checked_mul(std::mem::size_of::<Column>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
         let bytes = columns.iter().try_fold(base, |bytes, column| bytes.checked_add(column.retained_bytes()?).ok_or_else(size_error))?;
-        let lease = Arc::get_mut(&mut reservation).ok_or_else(|| invalid("column-size", "A column page's charge is shared"))?;
+        let lease = Arc::get_mut(&mut reservation).ok_or_else(|| invalid(crate::errors::COLUMN_SIZE, "A column page's charge is shared"))?;
         if bytes <= lease.bytes() { lease.shrink_to(bytes)?; } else { lease.grow_to(bytes)?; }
         Ok(Self { columns, len, reservation, appended: Vec::new() })
     }
@@ -925,7 +925,7 @@ impl ColumnBatch {
             let _scratch = memory.reserve(cells)?;
             let mut values = Vec::with_capacity(rows.len());
             for row in rows {
-                let value = row.get(position).ok_or_else(|| invalid("column-row", "A row is narrower than its page"))?;
+                let value = row.get(position).ok_or_else(|| invalid(crate::errors::COLUMN_ROW, "A row is narrower than its page"))?;
                 values.push(value);
             }
             let (column, charge) = pack_evaluated_cells(&values, memory)?;
@@ -1012,7 +1012,7 @@ fn admit_cell_read<'a>(field: &'a ArrowField, array: &dyn Array, logical: Option
         }
     };
     if logical == &LogicalType::Nothing {
-        return Err(rtdb_value::error::Anomaly::fault("rtdb.columnar/zero-leg-read", "The bottom type has no values to read"));
+        return Err(rtdb_value::error::Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read"));
     }
     CellReadCheck::admit(field, array, logical, row, memory)
 }
@@ -1397,7 +1397,7 @@ pub(crate) fn joined_union(children: &[Option<StoredVector>], cells: &[(usize, u
         let Some((array, field, ..)) = child else { layouts.push(Layout::Missing); continue; };
         layouts.push(match field.data_type() {
             DataType::Union(source_legs, _) => {
-                let union = array.as_any().downcast_ref::<UnionArray>().ok_or_else(|| invalid("column-gather", "A union source is not a union"))?;
+                let union = array.as_any().downcast_ref::<UnionArray>().ok_or_else(|| invalid(crate::errors::COLUMN_GATHER, "A union source is not a union"))?;
                 let mut map = vec![None; source_legs.iter().map(|(id, _)| id as usize + 1).max().unwrap_or(0)];
                 for (id, leg) in source_legs.iter() {
                     let Some(target) = leg_of(leg) else { return Ok(None) };
@@ -1417,11 +1417,11 @@ pub(crate) fn joined_union(children: &[Option<StoredVector>], cells: &[(usize, u
             Layout::Missing | Layout::Scalar(..) => match null_leg { Some(leg) => (leg, row), None => return Ok(None) },
             Layout::Union(union, map) => match map.get(union.type_id(row) as usize).copied().flatten() {
                 Some(leg) => (leg, union.value_offset(row)),
-                None => return Err(invalid("column-gather", "A union cell names no leg")),
+                None => return Err(invalid(crate::errors::COLUMN_GATHER, "A union cell names no leg")),
             },
         };
         let picked = &mut picks[leg as usize];
-        offsets.push(i32::try_from(picked.len()).map_err(|_| invalid("column-gather", "A union leg exceeds i32 offsets"))?);
+        offsets.push(i32::try_from(picked.len()).map_err(|_| invalid(crate::errors::COLUMN_GATHER, "A union leg exceeds i32 offsets"))?);
         picked.push((source, offset));
         ids.push(leg);
     }
@@ -1434,10 +1434,10 @@ pub(crate) fn joined_union(children: &[Option<StoredVector>], cells: &[(usize, u
             Layout::Missing | Layout::Scalar(..) => empty.as_ref(),
             Layout::Union(union, map) => map.iter().position(|target| *target == Some(id)).map_or(empty.as_ref(), |source| union.child(source as i8).as_ref()),
         }).collect();
-        crate::interleave(&arrays, picked).map_err(|error| invalid("column-gather", error))
+        crate::interleave(&arrays, picked).map_err(|error| invalid(crate::errors::COLUMN_GATHER, error))
     }).collect::<Result<Vec<_>>>()?;
     let array = UnionArray::try_new(legs.clone(), arrow_buffer::ScalarBuffer::from(ids), Some(arrow_buffer::ScalarBuffer::from(offsets)), children)
-        .map_err(|error| invalid("column-gather", error))?;
+        .map_err(|error| invalid(crate::errors::COLUMN_GATHER, error))?;
     Ok(Some(Column::Arrow { array: Arc::new(array), field: Arc::new(target), logical: Some(logical) }))
 }
 
@@ -1970,7 +1970,7 @@ impl ColumnBatch {
         let predicate = crate::kernel::FundedFilterPredicate::new(selection.mask(), false, memory)?;
         let columns = self.columns.into_iter().map(|column| Ok(match column {
             Column::Arrow { array, field, logical } => Column::Arrow {
-                array: predicate.filter_pre_reserved(array.as_ref()).map_err(|error| invalid("column-filter", error))?, field, logical,
+                array: predicate.filter_pre_reserved(array.as_ref()).map_err(|error| invalid(crate::errors::COLUMN_FILTER, error))?, field, logical,
             },
             Column::Selected(column) => Column::Selected(column.select(selection, span.as_ref())),
         })).collect::<Result<Vec<_>>>()?;

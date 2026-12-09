@@ -43,7 +43,7 @@ impl DecodedDocumentLayout {
         let columns = fields.iter().map(|field| field.name().clone()).collect::<Vec<_>>();
         let types = fields.iter().map(|field| Ok((field.name().clone(), from_field(field)?))).collect::<Result<StructFields<_>>>()?;
         if types.len() != fields.len() {
-            return Err(Anomaly::incorrect("rtdb.tx/document-schema", "Document columns must be unique"));
+            return Err(Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, "Document columns must be unique"));
         }
         let base = types.table_bytes_bound().and_then(|bytes| bytes.checked_add(fields.size()))
             .and_then(|bytes| bytes.checked_add(std::mem::size_of::<Self>() + 64))
@@ -92,7 +92,7 @@ impl Documents {
         let _scratch = memory.reserve(columns.len().checked_mul(64).ok_or_else(overflow)?)?;
         let names: BTreeSet<&str> = columns.iter().map(String::as_str).collect();
         if names.len() != columns.len() || rows.iter().any(|row| row.keys().any(|name| !names.contains(name.as_str()))) {
-            return Err(Anomaly::incorrect("rtdb.tx/document-schema", "Document columns must be unique and cover every field in every row"));
+            return Err(Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, "Document columns must be unique and cover every field in every row"));
         }
         for row in &mut rows { row.values_mut().try_for_each(Value::admit_object_dates)?; }
         Ok(Self(Arc::new(DocumentBatch { rows, layout: DocumentLayout::Submitted(columns), exact_presence: true, _reservation: reservation })))
@@ -125,10 +125,10 @@ impl Documents {
         presence: Option<&[BTreeSet<String>]>, memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
         if presence.is_some_and(|rows| rows.len() != array.len()) {
-            return Err(Anomaly::incorrect("rtdb.tx/document-presence", "Document presence must cover every row"));
+            return Err(Anomaly::from_code(crate::errors::DOCUMENT_PRESENCE, "Document presence must cover every row"));
         }
         if array.fields() != &layout.physical {
-            return Err(Anomaly::incorrect("rtdb.tx/document-schema", "Document arrays and their column layout differ"));
+            return Err(Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, "Document arrays and their column layout differ"));
         }
         let mut retained = array.len().checked_mul(std::mem::size_of::<StructFields<Value>>())
             .and_then(|bytes| bytes.checked_add(128)).ok_or_else(overflow)?;
@@ -138,7 +138,7 @@ impl Documents {
         let readers = array.fields().iter().map(|field| crate::ColumnReader::new(field)).collect::<Result<Vec<_>>>()?;
         let mut rows = Vec::with_capacity(array.len());
         for row in 0..array.len() {
-            if array.is_null(row) { return Err(Anomaly::incorrect("rtdb.tx/invalid-ipc", "Document is not a struct")); }
+            if array.is_null(row) { return Err(Anomaly::from_code(crate::errors::INVALID_IPC, "Document is not a struct")); }
             let explicit = presence.map(|rows| &rows[row]);
             let preserve_null = |field: &arrow_schema::Field| explicit.is_some() || !omit_nulls || field.name() == "_id";
             let children = || array.fields().iter().zip(array.columns()).zip(&readers).filter(|((field, column), _)| {
@@ -163,7 +163,7 @@ impl Documents {
                 }
             }
             if explicit.is_some_and(|fields| document.len() != fields.len()) {
-                return Err(Anomaly::incorrect("rtdb.tx/document-presence", "Document presence names an unknown column"));
+                return Err(Anomaly::from_code(crate::errors::DOCUMENT_PRESENCE, "Document presence names an unknown column"));
             }
             retained = retained.checked_add(Value::document_retained_bytes(&document)?).ok_or_else(overflow)?;
             reservation.shrink_to(retained)?;
@@ -248,9 +248,9 @@ impl ArrowDocuments {
         let schema = Arc::new(Schema::new(fields));
         let options = arrow_array::RecordBatchOptions::new().with_row_count(Some(rows));
         let batch = RecordBatch::try_new_with_options(Arc::clone(&schema), columns, &options)
-            .map_err(|error| Anomaly::incorrect("rtdb.tx/document-schema", error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, error.to_string()))?;
         Self::prepare_columns(&batch, &schema, memory)?
-            .ok_or_else(|| Anomaly::incorrect("rtdb.tx/document-schema", "Arrow upload cannot be aligned to a document layout"))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, "Arrow upload cannot be aligned to a document layout"))
             .map(Some)
     }
 
@@ -293,7 +293,7 @@ impl ArrowDocuments {
             columns.push(array);
         }
         let canonical = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns)
-            .map_err(|error| Anomaly::incorrect("rtdb.tx/document-schema", error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, error.to_string()))?;
         Self::from_record_batch(&canonical, memory)
     }
 
@@ -321,7 +321,7 @@ impl ArrowDocuments {
             copy_argument_column(&[&batch], index, memory)
         }).collect::<Result<Vec<_>>>()?;
         let batch = RecordBatch::try_new(batch.schema(), columns)
-            .map_err(|error| Anomaly::fault("rtdb.tx/mutation-schema", error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(crate::errors::MUTATION_SCHEMA, error.to_string()))?;
         Self::from_record_batch(&batch, memory)
     }
 
@@ -346,7 +346,7 @@ impl ArrowDocuments {
         let fields = Fields::from(fields);
         let layout = DecodedDocumentLayout::new(&fields, memory)?;
         let array = StructArray::try_new_with_length(fields, columns, None, batch.num_rows())
-            .map_err(|error| Anomaly::incorrect("rtdb.tx/document-schema", error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, error.to_string()))?;
         Ok(Some(Self { array, layout, source_bytes: None, input: DocumentInput::Arrow }))
     }
 
@@ -359,7 +359,7 @@ impl ArrowDocuments {
             })?;
             let _scratch = memory.reserve(bound)?;
             for (field, column) in fixed() {
-                let logical = layout.types.get(field.name()).ok_or_else(|| Anomaly::fault("rtdb.tx/document-schema", "Replayed column has no type"))?;
+                let logical = layout.types.get(field.name()).ok_or_else(|| Anomaly::from_code(crate::errors::REPLAYED_COLUMN_TYPE, "Replayed column has no type"))?;
                 crate::validate_readable_column(field, column.as_ref(), logical, memory)?;
             }
         }
@@ -369,13 +369,13 @@ impl ArrowDocuments {
     pub fn patch_parameter(&self, iids: &[rtdb_value::id::Iid], memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
         use arrow_schema::Field;
         if iids.len() != self.array.len() {
-            return Err(Anomaly::incorrect("rtdb.tx/invalid-iids", "Document and IID counts differ"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_IIDS, "Document and IID counts differ"));
         }
         let bound = self.array.get_array_memory_size().checked_add(iids.len().checked_mul(32).ok_or_else(overflow)?)
             .and_then(|bytes| bytes.checked_add(8192)).ok_or_else(overflow)?;
         let reservation = memory.reserve(bound)?;
         let iid_array = arrow_array::FixedSizeBinaryArray::try_from_sparse_iter_with_size(iids.iter().map(|iid| Some(iid.0.as_slice())), 16)
-            .map_err(|error| Anomaly::incorrect("rtdb.tx/document-schema", error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, error.to_string()))?;
         let fields = vec![
             Field::new("_iid", DataType::FixedSizeBinary(16), false),
             Field::new("doc", self.array.data_type().clone(), false),
@@ -387,7 +387,7 @@ impl ArrowDocuments {
         let list = ListArray::new(item, offsets, Arc::new(document), None);
         let schema = Arc::new(Schema::new(vec![Field::new("?_0", list.data_type().clone(), false)]));
         let parameter = RecordBatch::try_new(schema, vec![Arc::new(list)])
-            .map_err(|error| Anomaly::incorrect("rtdb.tx/document-schema", error.to_string()))?;
+            .map_err(|error| Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, error.to_string()))?;
         FundedBatch::admit_transport(parameter, reservation, None)
     }
 
@@ -566,7 +566,7 @@ impl ArrowDocuments {
             document.insert(cell.field.name().clone(), value);
         }
         if !found_float { return Ok(None); }
-        Ok(Some(Anomaly::incorrect("missing-id", "missing '_id'").with_context("doc", Json::Object(document))))
+        Ok(Some(Anomaly::from_code(crate::errors::MISSING_ID, "missing '_id'").with_context("doc", Json::Object(document))))
     }
 
     /// The value of `column` in `row`: `None` where the documents have no such column or `row` holds it null.
@@ -632,7 +632,7 @@ fn ingest_layout(array: ArrayRef, target: &DataType) -> Result<ArrayRef> {
         return Ok(Arc::new(arrow_array::NullArray::new(array.len())));
     }
     let data = array.to_data();
-    let layout_error = |message| Anomaly::incorrect("rtdb.tx/document-schema", message);
+    let layout_error = |message| Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, message);
     let children = match target {
         DataType::Struct(fields) => fields.iter().collect::<Vec<_>>(),
         DataType::List(field) | DataType::FixedSizeList(field, _) => vec![field],
@@ -645,7 +645,7 @@ fn ingest_layout(array: ArrayRef, target: &DataType) -> Result<ArrayRef> {
         ingest_layout(arrow_array::make_array(data.clone()), child.data_type()).map(|array| array.to_data())
     }).collect::<Result<Vec<_>>>()?;
     let data = data.into_builder().data_type(target.clone()).child_data(children).build()
-        .map_err(|error| Anomaly::incorrect("rtdb.tx/document-schema", error.to_string()))?;
+        .map_err(|error| Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, error.to_string()))?;
     Ok(arrow_array::make_array(data))
 }
 
@@ -662,7 +662,7 @@ pub(crate) fn document_id(document: &StructFields<Value>, memory: &Arc<MemoryBud
     })?;
     let _scratch = memory.reserve(bound)?;
     let doc = rtdb_value::canonical_size::document_to_diagnostic_json(document)?;
-    Err(Anomaly::incorrect("missing-id", "missing '_id'").with_context("doc", doc))
+    Err(Anomaly::from_code(crate::errors::MISSING_ID, "missing '_id'").with_context("doc", doc))
 }
 
 fn next_document_offset(offset: i32, length: usize) -> Result<i32> {
@@ -671,7 +671,7 @@ fn next_document_offset(offset: i32, length: usize) -> Result<i32> {
     offset.checked_add(length).ok_or_else(too_large)
 }
 
-fn invalid_documents(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.tx/invalid-source-transaction", message) }
+fn invalid_documents(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_SOURCE_TRANSACTION, message) }
 
 
 
@@ -696,7 +696,7 @@ fn contains_uuid(field: &arrow_schema::Field) -> bool {
 fn canonical_nullable_uuid(array: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
     use crate::builders::{FundedColumnBuilder, FundedFixedSizeBinaryBuilder};
     let values = array.as_any().downcast_ref::<arrow_array::FixedSizeBinaryArray>()
-        .ok_or_else(|| Anomaly::incorrect("rtdb/array-layout", "Expected fixed-size UUID values"))?;
+        .ok_or_else(|| Anomaly::from_code(crate::errors::ARRAY_LAYOUT, "Expected fixed-size UUID values"))?;
     let credit = rtdb_budget::credit::Credit::new(memory);
     let mut output = FundedFixedSizeBinaryBuilder::with_capacity(&credit, values.len(), 16)?;
     for value in values.iter() {

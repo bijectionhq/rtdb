@@ -31,10 +31,10 @@ pub fn estimate_event_copy_cell_bytes(field: &Field, array: &dyn Array, row: usi
 }
 
 fn estimate_cell_bytes(field: &Field, array: &dyn Array, row: usize, copy: Option<Padding>) -> Result<usize> {
-    if row >= array.len() { return Err(Anomaly::incorrect("rtdb/row-index", "Cell index exceeds array length")); }
+    if row >= array.len() { return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Cell index exceeds array length")); }
     if field.data_type() != array.data_type() { return Err(layout()); }
     let base = CELL_BYTES;
-    if field.data_type() == &DataType::Null && !field.is_nullable() && copy.is_none() { return Err(Anomaly::fault("rtdb.columnar/zero-leg-read", "The bottom type has no values to read")); }
+    if field.data_type() == &DataType::Null && !field.is_nullable() && copy.is_none() { return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read")); }
     if let DataType::RunEndEncoded(ends, values) = field.data_type() {
         let child = match ends.data_type() {
             DataType::Int16 => { let runs = cast::<RunArray<Int16Type>>(array)?; estimate_cell_bytes(values, runs.values().as_ref(), runs.get_physical_index(row), copy)? },
@@ -144,7 +144,7 @@ fn range(field: &Field, values: &dyn Array, start: usize, end: usize, copy: Opti
 fn schema_bytes(field: &Field, in_union: bool) -> Result<(usize, usize)> {
     if let Some(extension) = field.metadata().get(crate::EXTENSION_NAME_KEY) {
         let Some(kind) = crate::ExtensionType::from_name(extension) else {
-            return Err(Anomaly::unsupported("rtdb/unknown-arrow-extension", "Unknown Arrow extension"));
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_ARROW_EXTENSION, "Unknown Arrow extension"));
         };
         let valid = match kind {
             crate::ExtensionType::Keyword | crate::ExtensionType::Uri => field.data_type() == &DataType::Utf8,
@@ -154,7 +154,7 @@ fn schema_bytes(field: &Field, in_union: bool) -> Result<(usize, usize)> {
             crate::ExtensionType::Set => matches!(field.data_type(), DataType::List(_)),
             crate::ExtensionType::TimestampTzRange => matches!(field.data_type(), DataType::FixedSizeList(_, 2)),
         };
-        if !valid { return Err(Anomaly::incorrect("rtdb/extension-storage-type", "Arrow storage type disagrees with extension")); }
+        if !valid { return Err(Anomaly::from_code(crate::errors::EXTENSION_STORAGE_TYPE, "Arrow storage type disagrees with extension")); }
     }
     let mut bytes = add(256, mul(field.name().len(), 4)?)?;
     let mut depth = 1;
@@ -167,7 +167,7 @@ fn schema_bytes(field: &Field, in_union: bool) -> Result<(usize, usize)> {
     match field.data_type() {
         DataType::Struct(fields) => {
             for (index, field) in fields.iter().enumerate() {
-                if fields[..index].iter().any(|previous| previous.name() == field.name()) { return Err(Anomaly::incorrect("rtdb/duplicate-struct-field", "Repeated struct field")); }
+                if fields[..index].iter().any(|previous| previous.name() == field.name()) { return Err(Anomaly::from_code(crate::errors::DUPLICATE_STRUCT_FIELD, "Repeated struct field")); }
                 child(field, in_union)?;
             }
         }
@@ -179,13 +179,13 @@ fn schema_bytes(field: &Field, in_union: bool) -> Result<(usize, usize)> {
         }
         DataType::Union(fields, UnionMode::Dense) => for (_, field) in fields.iter() { child(field, true)?; },
         DataType::RunEndEncoded(ends, values) => {
-            if in_union { return Err(Anomaly::unsupported("rtdb/encoded-union-leg", "Union legs must be plain at every depth")); }
+            if in_union { return Err(Anomaly::from_code(crate::errors::ENCODED_UNION_LEG, "Union legs must be plain at every depth")); }
             if field.is_nullable() || ends.is_nullable() || ends.name() != "run_ends" || values.name() != "values" || !matches!(ends.data_type(), DataType::Int16 | DataType::Int32 | DataType::Int64) || matches!(values.data_type(), DataType::Null | DataType::RunEndEncoded(_, _)) { return Err(layout()); }
             child(ends, false)?; child(values, false)?;
         }
         DataType::Timestamp(_, timezone) => bytes = add(bytes, mul(timezone.as_ref().map_or(0, |timezone| timezone.len()), 4)?)?,
         DataType::Null | DataType::Boolean | DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 | DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64 | DataType::Float16 | DataType::Float32 | DataType::Float64 | DataType::Utf8 | DataType::Binary | DataType::FixedSizeBinary(_) | DataType::Decimal32(_, _) | DataType::Decimal64(_, _) | DataType::Decimal128(_, _) | DataType::Decimal256(_, _) | DataType::Date32 | DataType::Date64 | DataType::Time32(_) | DataType::Time64(_) | DataType::Duration(_) | DataType::Interval(_) => {}
-        _ => return Err(Anomaly::unsupported("rtdb/arrow-type", "Unsupported XTDB Arrow type")),
+        _ => return Err(Anomaly::from_code(crate::errors::ARROW_TYPE, "Unsupported XTDB Arrow type")),
     }
     Ok((bytes, depth))
 }
@@ -193,8 +193,8 @@ fn cast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_r
 fn map_node() -> Result<usize> { add(mul(add(std::mem::size_of::<Value>(), std::mem::size_of::<String>())?, 16)?, 512) }
 fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(overflow) }
 fn mul(left: usize, right: usize) -> Result<usize> { left.checked_mul(right).ok_or_else(overflow) }
-fn overflow() -> Anomaly { Anomaly::incorrect("rtdb/allocation-bound", "Arrow cell allocation bound exceeds address space").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))) }
-fn layout() -> Anomaly { Anomaly::incorrect("rtdb/array-layout", "Arrow array and logical field layout disagree") }
+fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::ALLOCATION_BOUND, "Arrow cell allocation bound exceeds address space") }
+fn layout() -> Anomaly { Anomaly::from_code(crate::errors::ARRAY_LAYOUT, "Arrow array and logical field layout disagree") }
 
 #[test]
 fn hot_expression_list_bounds_match_component_charges() {

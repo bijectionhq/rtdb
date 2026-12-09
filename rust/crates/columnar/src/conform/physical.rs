@@ -352,7 +352,7 @@ fn gather_result_union(
     for row in 0..rows {
         let cell = crate::ArrowCell { field: source, array: array.as_ref(), row }.physical()?;
         if cell.is_undefined()? {
-            return Err(rtdb_value::error::Anomaly::fault("rtdb.columnar/zero-leg-read", "The bottom type has no values to read"));
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read"));
         }
         let absent = cell.is_null()?;
         let leg = if targets.is_none() { 0 } else {
@@ -375,7 +375,7 @@ fn gather_result_union(
             typed_null_bytes = super::add(typed_null_bytes, estimate_null_copy_cell_bytes(&output.target)?)?;
         }
         ids.push(*id);
-        offsets.push(i32::try_from(output.picks.len()).map_err(|_| super::fault("page-allocation-size", "Union child exceeds i32 offsets"))?);
+        offsets.push(i32::try_from(output.picks.len()).map_err(|_| super::fault(crate::errors::PAGE_ALLOCATION_SIZE, "Union child exceeds i32 offsets"))?);
         output.push(cell, absent);
     }
     if targets.is_none() {
@@ -550,7 +550,7 @@ fn union(array: ArrayRef, source: &Field, target: &Field, targets: &UnionFields,
             (value_id.ok_or(RelayoutError::Incompatible)?, offset)
         };
         ids.push(id);
-        offsets.push(i32::try_from(offset).map_err(|_| super::fault("page-allocation-size", "Union child exceeds i32 offsets"))?);
+        offsets.push(i32::try_from(offset).map_err(|_| super::fault(crate::errors::PAGE_ALLOCATION_SIZE, "Union child exceeds i32 offsets"))?);
     }
     let fields = UnionFields::try_new(fields.iter().map(|(id, _)| *id), fields.iter().map(|(_, field)| field.clone())).map_err(crate::arrow_error)?;
     let array = Arc::new(UnionArray::try_new(fields.clone(), ScalarBuffer::from(ids), Some(ScalarBuffer::from(offsets)), children).map_err(crate::arrow_error)?);
@@ -607,7 +607,7 @@ fn union_leg<'a>(
     })
 }
 
-fn incompatible() -> rtdb_value::error::Anomaly { super::fault("page-outside-declared-type", "Page physical layout differs from its declared type") }
+fn incompatible() -> rtdb_value::error::Anomaly { super::fault(crate::errors::PAGE_OUTSIDE_DECLARED_TYPE, "Page physical layout differs from its declared type") }
 
 #[test]
 fn union_relayout_copies_only_the_selected_children_of_a_nullable_list() {

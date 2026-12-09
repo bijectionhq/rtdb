@@ -62,7 +62,7 @@ pub(crate) fn fits_precision(coefficient: i256, bound: Option<i256>) -> bool {
 }
 
 pub(crate) fn precision_error() -> Anomaly {
-    Anomaly::incorrect("rtdb/decimal-precision", "Decimal coefficient exceeds its declared precision").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::NumericValueOutOfRange))
+    Anomaly::from_code(crate::errors::DECIMAL_PRECISION, "Decimal coefficient exceeds its declared precision")
 }
 
 /// Rebuilds a schema's fields bottom-up, preserving container layouts and schema metadata.

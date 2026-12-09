@@ -321,16 +321,13 @@ fn attribute_column(
         missing = true;
     });
     if missing {
-        return Err(Anomaly::fault(
-            "rtdb/shared-allocation-reservation",
-            "Decoded IPC column contains a buffer without a funded allocation owner",
-        ));
+        return Err(Anomaly::from_code(crate::errors::SHARED_ALLOCATION_RESERVATION, "Decoded IPC column contains a buffer without a funded allocation owner"));
     }
     Ok(FundedColumn::from_parts(array, owners))
 }
 
 fn invalid_schema(message: &str) -> Anomaly {
-    Anomaly::incorrect("rtdb.format/invalid-arrow", message)
+    Anomaly::from_code(crate::errors::INVALID_ARROW, message)
 }
 
 fn bound_add(left: usize, right: usize) -> Result<usize> {

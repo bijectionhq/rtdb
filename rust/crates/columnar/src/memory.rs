@@ -33,10 +33,7 @@ impl ChargedColumn {
     /// Adopts a built Arrow column under an existing reservation covering its buffers.
     pub fn with_reservation(array: ArrayRef, reservation: Arc<MemoryReservation>) -> Result<Self> {
         if array.get_array_memory_size() > reservation.bytes() {
-            return Err(Anomaly::incorrect(
-                "rtdb/undersized-reservation",
-                "Charged column allocation exceeds its reservation",
-            ));
+            return Err(Anomaly::from_code(rtdb_budget::errors::UNDERSIZED_RESERVATION, "Charged column allocation exceeds its reservation"));
         }
         let column = crate::FundedColumn::admit_transport(array, Arc::clone(&reservation), None)?;
         Ok(Self { array: Arc::clone(column.array()), charge: Some(reservation) })
@@ -113,14 +110,14 @@ impl Selection {
             Self::All => Ok(()),
             Self::Range { offset, length } => check_slice(*offset, *length, row_count),
             Self::Indices(indices) if indices.iter().all(|index| (*index as usize) < row_count) => Ok(()),
-            Self::Indices(_) => Err(Anomaly::incorrect("rtdb/row-index", "Selection index exceeds batch length")),
+            Self::Indices(_) => Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Selection index exceeds batch length")),
         }
     }
 }
 
 fn check_slice(offset: usize, length: usize, total: usize) -> Result<()> {
     if offset.checked_add(length).is_some_and(|end| end <= total) { Ok(()) }
-    else { Err(Anomaly::incorrect("rtdb/slice-bounds", "Slice exceeds retained batch length")) }
+    else { Err(Anomaly::from_code(crate::errors::SLICE_BOUNDS, "Slice exceeds retained batch length")) }
 }
 
 #[cfg(test)]

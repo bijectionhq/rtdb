@@ -25,7 +25,7 @@ pub fn parse_lex_hex(value: &str) -> Result<u64> {
 }
 
 fn nonnegative(value: i64, name: &str) -> Result<u64> {
-    u64::try_from(value).map_err(|_| Anomaly::incorrect("rtdb.format/negative-position", format!("{name} must be non-negative")))
+    u64::try_from(value).map_err(|_| Anomaly::from_code(crate::errors::NEGATIVE_POSITION, format!("{name} must be non-negative")))
 }
 
 fn signed_position(value: &str) -> Result<i64> {
@@ -33,7 +33,7 @@ fn signed_position(value: &str) -> Result<i64> {
 }
 
 fn invalid_key(value: &str) -> Anomaly {
-    Anomaly::incorrect("rtdb.format/invalid-key", format!("Invalid storage key: {value}"))
+    Anomaly::from_code(crate::errors::INVALID_KEY, format!("Invalid storage key: {value}"))
 }
 
 /// The immutable address of an allocation within one storage root.
@@ -71,8 +71,7 @@ impl PhysicalObjectName {
 /// The store key of a published object: flush and compaction outputs, and the files derived from them, are named under
 /// a producer's allocation, not under their table's slug.
 pub fn published_object_key(name: ObjectName) -> Result<String> {
-    PhysicalObjectName::from_history_name(name).map(|name| name.to_string()).ok_or_else(|| Anomaly::incorrect(
-        "rtdb.format/unresolvable-object-name", "A published object name is not a default-producer allocation"))
+    PhysicalObjectName::from_history_name(name).map(|name| name.to_string()).ok_or_else(|| Anomaly::from_code(crate::errors::UNRESOLVABLE_OBJECT_NAME, "A published object name is not a default-producer allocation"))
 }
 
 impl fmt::Display for PhysicalObjectName {
@@ -237,7 +236,7 @@ impl TrieKey {
     pub fn new(level: i64, recency: Option<CivilDate>, part: Vec<u8>, through: Version) -> Result<Self> {
         nonnegative(level, "trie level")?;
         if part.iter().any(|bucket| *bucket > 3) || recency.is_some_and(|date| date.year() < 0) {
-            return Err(Anomaly::incorrect("rtdb.format/invalid-trie-key", "Trie partitions use base-four buckets and recency years must be non-negative"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_TRIE_KEY, "Trie partitions use base-four buckets and recency years must be non-negative"));
         }
         Ok(Self { level, recency, part, through, epoch: 0 })
     }
@@ -246,9 +245,9 @@ impl TrieKey {
     /// the position of every row it holds, and a reader resuming after a position never skips it while it holds a later row.
     pub fn compacted<'a>(level: i64, recency: Option<CivilDate>, part: Vec<u8>, inputs: impl IntoIterator<Item = &'a TrieKey>) -> Result<Self> {
         let through = inputs.into_iter().map(TrieKey::through).max()
-            .ok_or_else(|| Anomaly::incorrect("rtdb.format/invalid-trie-key", "A compaction output has no input"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_TRIE_KEY, "A compaction output has no input"))?;
         if level < 1 {
-            return Err(Anomaly::incorrect("rtdb.format/invalid-trie-key", "A compaction output is above level 0"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_TRIE_KEY, "A compaction output is above level 0"));
         }
         Self::new(level, recency, part, through)
     }
@@ -337,7 +336,7 @@ impl ArtefactPack {
         if !(2..=Self::MAX_MEMBERS).contains(&members.len()) || length > 512
             || members.iter().any(|key| key.level() == 0 || key.recency() != members[0].recency())
             || members.windows(2).any(|pair| pair[1].part().starts_with(pair[0].part())) {
-            return Err(Anomaly::incorrect("rtdb.format/invalid-artefact-pack", "An artefact pack needs bounded, disjoint primary members with a shared recency"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_ARTEFACT_PACK, "An artefact pack needs bounded, disjoint primary members with a shared recency"));
         }
         Ok(Self(members))
     }
@@ -587,6 +586,6 @@ impl FromStr for ObjectId {
 
         parse(key)
             .filter(|id| id.to_string() == key)
-            .ok_or_else(|| Anomaly::fault("rtdb.format/invalid-log-envelope", "Expected a canonical epoch-scoped object key"))
+            .ok_or_else(|| Anomaly::from_code(rtdb_value::error::Code::new("rtdb.format/invalid-log-envelope", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "Expected a canonical epoch-scoped object key"))
     }
 }

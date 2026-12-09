@@ -179,7 +179,7 @@ impl ApplyPages {
         self.len()
             .checked_add(rows)
             .filter(|rows| *rows <= i32::MAX as usize)
-            .ok_or_else(|| invalid("row-size", "Apply output has too many rows"))
+            .ok_or_else(|| invalid(crate::errors::ROW_SIZE, "Apply output has too many rows"))
     }
 
     pub fn push(&mut self, outer: usize, page: Option<ColumnBatch>) -> Result<()> {
@@ -345,7 +345,7 @@ impl ApplyPages {
         admit(&mut reservation, type_bytes)?;
         let physical = crate::to_field(name, data_type)?;
         let DataType::List(item) = physical.data_type() else {
-            return Err(invalid("column-list", "Expected a list result field"));
+            return Err(invalid(crate::errors::COLUMN_LIST, "Expected a list result field"));
         };
         let (item, child) = self.list_child(item, &mut reservation, memory)?;
         admit(&mut reservation, item.size().checked_mul(4).ok_or_else(size_error)?)?;
@@ -358,7 +358,7 @@ impl ApplyPages {
         null_builder.append_slice(&valid)?;
         let (nulls, _nulls_owner) = null_builder.finish_null_buffer();
         let array =
-            ListArray::try_new(item, offsets, child, nulls).map_err(|error| invalid("column-list", error))?;
+            ListArray::try_new(item, offsets, child, nulls).map_err(|error| invalid(crate::errors::COLUMN_LIST, error))?;
         let field = Arc::new(ArrowField::new(
             physical.name(),
             array.data_type().clone(),

@@ -46,7 +46,7 @@ pub fn copy_array_refs(logical: &LogicalType, values: &[&Value]) -> Result<Array
 
 fn copy_values(logical: &LogicalType, values: &[impl Borrow<Value>]) -> Result<ArrayRef> {
     if values.iter().map(Borrow::borrow).any(Value::has_calendar_object) {
-        return Err(Anomaly::incorrect("rtdb/unadmitted-calendar-value", "Stored-cell copies require admitted calendar values"));
+        return Err(Anomaly::from_code(crate::errors::UNADMITTED_CALENDAR_VALUE, "Stored-cell copies require admitted calendar values"));
     }
     build_values(logical, values, false)
 }
@@ -56,7 +56,7 @@ fn build_values(logical: &LogicalType, values: &[impl Borrow<Value>], check_prec
     let admission = Admission::new(logical);
     for (row, value) in values.iter().map(Borrow::borrow).enumerate() {
         if !admission.accepts(value) {
-            return Err(Anomaly::incorrect("rtdb/column-type-mismatch", format!("Value at row {row} does not belong to {logical:?}")));
+            return Err(Anomaly::from_code(crate::errors::COLUMN_TYPE_MISMATCH, format!("Value at row {row} does not belong to {logical:?}")));
         }
     }
     build(logical, values, check_precision)
@@ -284,7 +284,7 @@ fn build_scalar(scalar: &ScalarType, values: &[impl Borrow<Value>], check_precis
         Time { unit, bit_width } => {
             if *bit_width == 32 {
                 let converted = values.iter().map(Borrow::borrow).map(|value| match value {
-                    Value::Time { value, .. } => i32::try_from(*value).map(Some).map_err(|_| Anomaly::incorrect("rtdb/time-overflow", "Time exceeds i32 representation").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::NumericValueOutOfRange))),
+                    Value::Time { value, .. } => i32::try_from(*value).map(Some).map_err(|_| Anomaly::from_code(crate::errors::TIME_OVERFLOW, "Time exceeds i32 representation")),
                     _ => Ok(None),
                 }).collect::<Result<Vec<_>>>()?;
                 match unit {
@@ -421,12 +421,12 @@ fn build_list(logical: &LogicalType, kind: &ListKind, element: &LogicalType, val
                 flat.push(Cow::Owned(Value::Timestamp { value: *upper, unit: TimeUnit::Microsecond, timezone: Some("UTC".to_owned()) }));
             }
             Value::Map { entries, .. } => for (key, value) in entries {
-                if matches!(key, Value::Null | Value::Undefined) { return Err(Anomaly::incorrect("rtdb/null-map-key", "Arrow map keys cannot be null")); }
+                if matches!(key, Value::Null | Value::Undefined) { return Err(Anomaly::from_code(crate::errors::NULL_MAP_KEY, "Arrow map keys cannot be null")); }
                 flat.push(Cow::Owned(Value::Struct(StructFields::from([("key".to_owned(), key.clone()), ("value".to_owned(), value.clone())]))));
             },
             _ => if let Some(size) = fixed { flat.extend((0..size).map(|_| Cow::Borrowed(&Value::Undefined))); },
         }
-        offsets.push(i32::try_from(flat.len()).map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?);
+        offsets.push(i32::try_from(flat.len()).map_err(|_| Anomaly::from_code(crate::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets"))?);
     }
     let array = build(element, &flat, check_precision)?;
     match field.data_type() {
@@ -477,7 +477,7 @@ fn build_float_lists(item: &Arc<Field>, width: Option<i32>, values: &[impl Borro
                 }
                 if width.is_none() {
                     offsets.push(i32::try_from(arrow_array::builder::ArrayBuilder::len(&builder))
-                        .map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?);
+                        .map_err(|_| Anomaly::from_code(crate::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets"))?);
                 }
             }
             let child = Arc::new(builder.finish());
@@ -532,7 +532,7 @@ fn build_packed_lists(item: &Arc<Field>, width: Option<i32>, values: &[impl Borr
             children.push(array);
         }
         if width.is_none() {
-            offsets.push(i32::try_from(length).map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?);
+            offsets.push(i32::try_from(length).map_err(|_| Anomaly::from_code(crate::errors::LIST_OFFSET_OVERFLOW, "List children exceed i32 offsets"))?);
         }
     }
     let child = match children.as_slice() {
@@ -571,10 +571,10 @@ fn build_union(logical: &LogicalType, values: &[impl Borrow<Value>], check_preci
     let mut offsets = Vec::with_capacity(values.len());
     for value in values.iter().map(Borrow::borrow) {
         let leg = if matches!(value, Value::Undefined) { 0 } else {
-            admissions.iter().position(|leg| leg.accepts(value)).ok_or_else(|| Anomaly::incorrect("rtdb/union-value", "Value has no matching union leg"))?
+            admissions.iter().position(|leg| leg.accepts(value)).ok_or_else(|| Anomaly::from_code(crate::errors::UNION_VALUE, "Value has no matching union leg"))?
         };
         type_ids.push(ids[leg]);
-        offsets.push(i32::try_from(children[leg].len()).map_err(|_| Anomaly::incorrect("rtdb/union-offset-overflow", "Union child exceeds i32 offsets").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?);
+        offsets.push(i32::try_from(children[leg].len()).map_err(|_| Anomaly::from_code(crate::errors::UNION_OFFSET_OVERFLOW, "Union child exceeds i32 offsets"))?);
         children[leg].push(value);
     }
     let children = legs.iter().zip(children).map(|(leg, values)| build(leg, &values, check_precision)).collect::<Result<Vec<_>>>()?;
@@ -713,9 +713,9 @@ fn read_selected<'a, T>(
     logical: &LogicalType, field: &Field, array: &'a dyn Array, row: usize,
     read_leaf: impl Fn(&LogicalType, &Field, &'a dyn Array, usize) -> Result<T> + Copy,
 ) -> Result<T> {
-    if row >= array.len() { return Err(Anomaly::incorrect("rtdb/row-index", "Cell index exceeds array length")); }
+    if row >= array.len() { return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Cell index exceeds array length")); }
     if field.data_type() != array.data_type() { return Err(layout_error()); }
-    if matches!(logical, LogicalType::Nothing) { return Err(Anomaly::fault("rtdb.columnar/zero-leg-read", "The bottom type has no values to read")); }
+    if matches!(logical, LogicalType::Nothing) { return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read")); }
     if let DataType::RunEndEncoded(ends, values) = field.data_type() {
         let derived;
         let value = match logical { LogicalType::RunEndEncoded { value, .. } => value.as_ref(), _ => { derived = from_field(values)?; &derived } };
@@ -913,7 +913,7 @@ fn read_list(kind: &ListKind, element: &LogicalType, field: &Field, array: &dyn 
         ListKind::TimestampTzRange => {
             if let [Value::Timestamp { value: lower, .. }, Value::Timestamp { value: upper, .. }] = values.as_slice() {
                 Ok(Value::TimestampTzRange { lower: *lower, upper: *upper })
-            } else { Err(Anomaly::incorrect("rtdb/timestamp-range", "Timestamp range requires two non-null timestamps")) }
+            } else { Err(Anomaly::from_code(crate::errors::TIMESTAMP_RANGE, "Timestamp range requires two non-null timestamps")) }
         }
         ListKind::Map { sorted } => {
             let entries = values.into_iter().map(|entry| match entry {
@@ -1175,9 +1175,9 @@ fn copy_numeric_components(values: &dyn Array) -> Result<ArrayRef> {
 }
 
 fn downcast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_ref().ok_or_else(layout_error) }
-pub(crate) fn layout_error() -> Anomaly { Anomaly::incorrect("rtdb/array-layout", "Arrow array and logical field layout disagree") }
-pub(crate) fn decimal_width() -> Anomaly { Anomaly::incorrect("rtdb/decimal-width", "Decimal coefficient must fill its declared signed width").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))) }
-pub(crate) fn run_overflow() -> Anomaly { Anomaly::incorrect("rtdb/run-end-overflow", "Array length exceeds its run-end index width").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))) }
+pub(crate) fn layout_error() -> Anomaly { Anomaly::from_code(crate::errors::ARRAY_LAYOUT, "Arrow array and logical field layout disagree") }
+pub(crate) fn decimal_width() -> Anomaly { Anomaly::from_code(crate::errors::DECIMAL_WIDTH, "Decimal coefficient must fill its declared signed width") }
+pub(crate) fn run_overflow() -> Anomaly { Anomaly::from_code(crate::errors::RUN_END_OVERFLOW, "Array length exceeds its run-end index width") }
 
 #[cfg(test)]
 mod tests {

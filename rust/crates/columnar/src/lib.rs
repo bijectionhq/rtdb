@@ -68,21 +68,17 @@ use rtdb_value::error::Anomaly;
 
 pub fn arrow_error(error: arrow_schema::ArrowError) -> Anomaly {
     match error {
-        arrow_schema::ArrowError::OffsetOverflowError(offset) => Anomaly::incorrect(
-            "rtdb/invalid-arrow",
-            format!("Offset overflow error: {offset}"),
-        )
-        .with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))),
-        other => Anomaly::incorrect("rtdb/invalid-arrow", other.to_string()),
+        arrow_schema::ArrowError::OffsetOverflowError(offset) => Anomaly::from_code(crate::errors::OFFSET_OVERFLOW, format!("Offset overflow error: {offset}")),
+        other => Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, other.to_string()),
     }
 }
 
-pub(crate) fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+pub(crate) fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> Anomaly {
+    Anomaly::from_code(code, message.to_string())
 }
 
 pub fn size_error() -> Anomaly {
-    invalid("column-size", "Column page exceeds addressable memory")
+    invalid(crate::errors::COLUMN_SIZE, "Column page exceeds addressable memory")
 }
 
 mod float_vector;
@@ -135,3 +131,4 @@ pub mod copy_format;
 pub mod object_keys;
 
 pub mod frame_digest;
+pub mod errors;
