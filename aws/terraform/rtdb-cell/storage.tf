@@ -173,13 +173,28 @@ data "aws_iam_policy_document" "bucket" {
       values   = ["false"]
     }
   }
-  # BucketKeyService refuses a key bucket that was ever versioned, replicated or locked: a replaced generation must leave no readable copy.
+  # S3 replication is forbidden on every storage bucket (round 28 G4). It requires versioning and does not carry a
+  # permanent version delete to the replica, so a purged or punctured copy would stay readable in the other region,
+  # where no erase reaches it. RTDB itself writes and destroys every copy that crosses regions: the key home's replica
+  # bucket below, and nothing else.
+  statement {
+    sid       = "DenyReplication"
+    effect    = "Deny"
+    actions   = ["s3:PutReplicationConfiguration"]
+    resources = [each.value.bucket.arn]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+  }
+  # BucketKeyService and the key home refuse a key bucket that was ever versioned or locked: a replaced generation or
+  # punctured keyring must leave no readable copy.
   dynamic "statement" {
     for_each = each.value.keys ? [true] : []
     content {
       sid       = "DenyRetainedCopies"
       effect    = "Deny"
-      actions   = ["s3:PutBucketVersioning", "s3:PutReplicationConfiguration", "s3:PutBucketObjectLockConfiguration"]
+      actions   = ["s3:PutBucketVersioning", "s3:PutBucketObjectLockConfiguration"]
       resources = [each.value.bucket.arn]
       principals {
         type        = "*"

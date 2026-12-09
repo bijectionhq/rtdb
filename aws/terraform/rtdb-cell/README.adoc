@@ -10,7 +10,9 @@ Pin `image` to an immutable Linux ARM64 `rtdb` image by digest; it runs the cell
 Every artifact this root deploys is named by the RTDB release manifest of its source revision (link:../../../rust/release/README.adoc#_release_manifest[release manifest]): the node image, the issuer zip, this module's revision, and the Logkeeper module and keeper image it composes.
 
 Supply a DNS-enabled VPC, routed private subnets in at least two availability zones, and a second AWS provider as `aws.replica`, configured for `recovery_region`.
+Control chooses the recovery region when it creates the cell, from the cell's residency terms, and it never changes for the cell's life.
 The module refuses a provider in any other region, and a recovery region equal to the primary's.
+The cell passes `aws.replica` and nothing else for the recovery region: the module creates there only the domain key's replica and the replica key bucket, and RTDB alone writes and destroys what crosses regions (link:../../../dev/architecture/storage.md[storage architecture], "Recovery region").
 
 == Inputs
 
@@ -116,7 +118,9 @@ Every pool shares the cell's one storage domain, `storage.domain` (`storage.tf`)
 * the primary key bucket, `<name>-keys-<account>-<region>`, and the replica key bucket of the same form in the recovery region.
 
 Each bucket encrypts by default with SSE-KMS under the domain key of its own region, blocks all public access, enforces bucket ownership, and has a policy that denies requests without TLS and uploads that ask for any other encryption or key.
-The key buckets are never versioned, and their policies deny enabling versioning, replication or Object Lock: a key overwritten by a tombstone must leave no readable copy.
+Every bucket's policy denies enabling S3 replication: replication requires versioning and does not carry a permanent version delete to the replica, so a purged or punctured copy would stay readable in a region no erase reaches.
+The key buckets are never versioned, and their policies also deny enabling versioning or Object Lock: a key overwritten by a tombstone must leave no readable copy.
+The module replicates no key but the domain key: a caller's KMS keys, such as the secrets keys in `secrets_kms_key_arns`, stay in their own region.
 `grants.tf` renders the node and worker storage statements once, for every pool (`pool_contract.grants`): object access to `data/` and the key home, use of both keys, deletes for nodes only, and no Logkeeper segment, KEK or custody key for workers.
 
 == Network

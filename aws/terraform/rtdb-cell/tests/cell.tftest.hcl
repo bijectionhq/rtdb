@@ -150,6 +150,31 @@ run "the_cell_provisions_its_storage_domain" {
   }
 }
 
+run "the_cell_replicates_only_rtdb_key_home_and_forbids_s3_replication" {
+  command = apply
+  assert {
+    condition = (
+      keys(data.aws_iam_policy_document.bucket) == ["primary_data", "primary_keys", "replica_keys"] &&
+      alltrue([for name, document in data.aws_iam_policy_document.bucket : contains(
+        flatten([for statement in document.statement : statement.actions if statement.sid == "DenyReplication" && statement.effect == "Deny"]),
+        "s3:PutReplicationConfiguration",
+      )])
+    )
+    error_message = "Every storage bucket, the data bucket included, must deny S3 replication: RTDB writes every cross-region copy itself."
+  }
+  assert {
+    condition = (
+      keys(aws_s3_bucket_policy.replica) == ["keys"] &&
+      aws_s3_bucket.replica_keys.bucket == "rtdb-test-keys-123456789012-eu-west-1"
+    )
+    error_message = "The recovery region holds the key home's replica bucket and no data or registers bucket."
+  }
+  assert {
+    condition     = aws_kms_replica_key.domain.primary_key_arn == aws_kms_key.domain.arn
+    error_message = "The only multi-Region key the cell replicates is RTDB's own domain key: no caller's KMS root is replicated."
+  }
+}
+
 run "the_cell_rejects_a_replica_in_the_primary_region" {
   command = plan
   providers = {
