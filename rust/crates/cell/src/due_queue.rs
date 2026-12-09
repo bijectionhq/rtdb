@@ -327,20 +327,24 @@ pub enum Attempt<'a> {
     Retry,
     /// The item waits without failing (deferred, or re-routed to the shard's next owner): the count is kept.
     Wait,
+    /// The claiming node's act still runs and extends its claim: the count and the claim (its node, shard and re-arm)
+    /// are kept.
+    Renew,
 }
 
 impl Attempt<'_> {
     fn failures(self, prior: u8) -> u8 {
         match self {
-            Self::Claim { .. } | Self::Wait => prior,
+            Self::Claim { .. } | Self::Wait | Self::Renew => prior,
             Self::Succeeded => 0,
             Self::Retry => prior.saturating_add(1),
         }
     }
 
-    fn claim(self, from: &DueShard) -> Option<DueClaim> {
+    fn claim(self, from: &DueShard, held: Option<DueClaim>) -> Option<DueClaim> {
         match self {
             Self::Claim { by } => Some(DueClaim { node: by.clone(), shard: from.clone(), rearmed: false }),
+            Self::Renew => held,
             Self::Succeeded | Self::Retry | Self::Wait => None,
         }
     }
@@ -1006,7 +1010,7 @@ impl DueRegisters<'_> {
             let topology = self.shard_map(pool).await?;
             let shard = topology.as_ref().map_or_else(|| later.prefix(), |map| map.value.route(&later));
             let failures = attempt.failures(entry.body.failures);
-            let claim = attempt.claim(&work.shard);
+            let claim = attempt.claim(&work.shard, entry.body.claim.clone());
             let successor = DueWork { marker: later.clone(), shard: shard.clone(), generation };
             if !self.announce(&successor).await? { continue; }
             index.value.insert(later.index_key(), IndexedMarker { generation, shard, body: MarkerBody { failures, claim, ..entry.body } });

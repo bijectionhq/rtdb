@@ -557,7 +557,10 @@ rule ClaimDueInvitation {
     -- Only the runner whose CAS retires the generation acts, so a generation is fired at most once, whichever tenures, of one node or of an old and a new owner, race for it.
     -- The successor is announced in its shard summary before that CAS and published after it, so the item is never without an invitation; the retired row is removed only after the CAS.
     -- The claim carries the item's body (payload, segment subject, deadline) onto the successor, so the act reads the body from the successor, never from the retired generation, and an act that names its invitation to another process names the successor.
-    -- The act is bounded to half the claim, so the successor never comes due while the act runs; a runner that stops or dies mid-fire leaves the successor to whichever node owns its shard when the claim lapses.
+    -- The act is never cut short: while it runs, its runner renews the claim every quarter of the escalation ceiling, re-timing the successor one ceiling ahead in a CAS that keeps the claim (its node, shard and re-arm) and the failure count, so the successor never comes due while a live act runs, even under wall-clock skew of up to three quarters of the ceiling.
+    -- A renewal that finds the claim retired (the item was cleared or disposed), or renewals that keep failing until half the claim is left, stop the act, because the item is no longer the runner's to act on; nothing is settled.
+    -- A runner that stops or dies mid-fire renews nothing, and leaves the successor to whichever node owns its shard when the claim lapses.
+    -- An act that names its invitation to another process names the successor it was claimed under; when a renewal has since re-timed it, the other process finds that invitation no longer armed and refuses the request as not the claim's owner, and the runner re-routes the item.
     -- The act's outcome then settles the successor, re-times it for the item's next occurrence, or backs it off toward the escalation ceiling.
     when: DueInvitationClaimed(tenure, invitation, successor)
     requires: tenure.firing
@@ -670,7 +673,7 @@ rule DisposeRegistersOnlyForTheClaimingShardOwner {
     -- Grants name a role, a scope kind and a class, never a family, a database or a due-queue shard, so no node grant reaches exactly the registers of the shards a node owns.
     -- The node that claims a register_disposal invitation therefore asks a control replica, whose role holds those deletes, and only a control replica disposes them.
     -- The control replica disposes only for the node holding the invitation's claim, taken from a due-queue shard that node ranks first for in the control replica's view of the pool's membership; it refuses every other request, and a refused request disposes nothing.
-    -- A request for an invitation no longer armed does nothing, and disposal waits while the drop record is retained.
+    -- A request for an invitation no longer armed (settled, or re-timed by a renewal of its claim) is refused as not the claim's owner, so the requester re-routes, and disposal waits while the drop record is retained.
     -- The claim and its shard are the requesting node's own writes, so they prove who asks, never that the database ended: the control replica disposes only a database whose head in the claim's pool proves its drop, and refuses a live, moved, lost or absent one.
     -- It disposes the registers of the claim's pool and of every pool the database has left; a pool that still names the database as its own keeps all of them, and so does the cell-scope binding, and the request is refused.
     -- A decided End whose terminal register and cell-scope binding are already gone was disposed by an earlier request, which forgets them last, and a repeated request does nothing.

@@ -935,10 +935,10 @@ class ShellTests(unittest.TestCase):
 
     def test_register_disposal_goes_through_control_for_the_claiming_shard_owner(self):
         shell = "drop-deadline"
-        armed = "Invitation::Absent => return Ok(()),"
+        armed = "Invitation::Absent => None,"
         self.check_rejected_replacements(
             shell, "control checks the exact invitation and retained drop record before cleanup",
-            armed, ("Invitation::Absent => {}",),
+            armed, ("Invitation::Absent => return Ok(()),",),
         )
         retained = "if self.control_records().dropped(pool, db).await?.is_some() {"
         self.check_rejected_replacements(
@@ -989,7 +989,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             shell, "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim",
             "Self::Succeeded | Self::Retry | Self::Wait => None,",
-            ("Self::Succeeded | Self::Retry | Self::Wait => Some(DueClaim { node: NodeId::new(\"n\"), shard: from.clone(), rearmed: false }),",),
+            ("Self::Succeeded | Self::Retry | Self::Wait => held,",),
         )
         self.check_rejected_replacements(
             shell, "a control replica's not-owner refusal is a re-route to the shard's next owner, and every other refusal stays a failure",
@@ -1298,15 +1298,23 @@ class ShellTests(unittest.TestCase):
             ("a report arms its invitations, and a source report its one sampling chain, before the record CAS",
              "timers.arm_sole(&DueMarker::of_db(pool.clone(), 0, DueKind::Source, db), armed_by)",
              "timers.arm(&DueMarker::of_db(pool.clone(), 0, DueKind::Source, db), armed_by)"),
-            ("an invitation fires only under a claim that retires its generation, and for at most half that claim",
+            ("an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews",
              "        if !timers.current(work).await? {\n            return Ok(());\n        }\n        let ceiling", "        let ceiling"),
-            ("an invitation fires only under a claim that retires its generation, and for at most half that claim",
-             "tokio::time::timeout(ceiling / 2,", "tokio::time::timeout(ceiling * 2,"),
-            ("an invitation fires only under a claim that retires its generation, and for at most half that claim",
+            ("an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews",
+             "() = self.monotonic.sleep(ceiling / 4) =>", "() = self.monotonic.sleep(ceiling * 2) =>"),
+            ("an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews",
+             "timers.retime(&held, now.saturating_add(millis(ceiling)), Attempt::Renew).await", "timers.retime(&held, now.saturating_add(millis(ceiling)), Attempt::Wait).await"),
+            ("an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews",
+             "Ok(Some(renewed)) => held = renewed.work,", "Ok(Some(_)) => {}"),
+            ("a renewal keeps the item's failure count and its claim",
+             "Self::Renew => held,", "Self::Renew => None,"),
+            ("a renewal keeps the item's failure count and its claim",
+             "Self::Claim { .. } | Self::Wait | Self::Renew => prior,", "Self::Claim { .. } | Self::Wait => prior,\n            Self::Renew => 0,"),
+            ("an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews",
              "self.fire_marker(&work.marker, &claim.work.marker)", "self.fire_marker(&work.marker, &work.marker)"),
-            ("an invitation fires only under a claim that retires its generation, and for at most half that claim",
+            ("an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews",
              "Attempt::Claim { by: &self.node }).await? else {", "Attempt::Claim { by: &self.node }).await.ok().flatten().or(Some(Default::default())) else {"),
-            ("an invitation fires only under a claim that retires its generation, and for at most half that claim",
+            ("an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews",
              "Attempt::Claim { by: &self.node })", "Attempt::Claim { by: &NodeId::new(\"elsewhere\") })"),
             ("a node holds only the shards it ranks first for, reconciles a shard from that shard alone when it acquires it, and fires from it only while it still ranks first",
              ".filter(|(shard, _)| self.ownership.owns(&shard.rank_key(&self.pool), now))", ".filter(|(shard, _)| !shard.as_str().is_empty())"),
@@ -1349,7 +1357,7 @@ class ShellTests(unittest.TestCase):
             ("only a failed act counts toward escalation: a timed act re-fires when it asked, a deferred or not-yet one at the ceiling, and a re-routed one after a shard review",
              "Disposal::NotOwner => FireOutcome::Rerouted,", "Disposal::NotOwner => FireOutcome::Failed { error: String::new() },"),
             ("a waiting attempt keeps the item's failure count and records no claim",
-             "Self::Claim { .. } | Self::Wait => prior,", "Self::Claim { .. } => prior,"),
+             "Self::Claim { .. } | Self::Wait | Self::Renew => prior,", "Self::Claim { .. } | Self::Renew => prior,"),
             ("reclaim due derivation invokes rtdb_reclaim::due_items directly for Erase, Collect and Dispose",
              "for item in rtdb_reclaim::due_items(evidence) {", "for item in Vec::<rtdb_reclaim::DueItem>::new() {"),
             ("the due active object invokes rtdb_reclaim::due_items directly for Erase, Collect and Dispose",

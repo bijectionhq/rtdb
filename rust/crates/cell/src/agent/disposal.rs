@@ -268,8 +268,9 @@ impl Registers {
     ///
     /// The control process disposes for `requester` only while `requester` holds the claim on the invitation `key`
     /// names, taken from a due-queue shard it ranks first for in `owners` at `now`: a node's request reaches exactly the
-    /// registers of a database whose disposal is due in a shard it owns. An invitation no longer armed was settled or
-    /// re-timed under another key, and the request does nothing.
+    /// registers of a database whose disposal is due in a shard it owns. An invitation no longer armed was settled, or
+    /// re-timed under another key by a renewal of the claim or by another runner, and the request is refused not-owner,
+    /// so the requester re-routes and fires the item again under whatever key holds it now.
     ///
     /// The claim is the node's own write, so it proves only who asks, never that the database ended: the control process
     /// disposes only a database whose head in the claim's pool proves its drop ([`Self::drop_proven`]), and only the
@@ -283,7 +284,7 @@ impl Registers {
         let db = marker.db().filter(|_| marker.kind == DueKind::RegisterDisposal && marker.pool == *pool)
             .ok_or_else(|| rtdb_value::error::Anomaly::from_code(crate::errors::REGISTER_DISPOSAL, "The invitation is outside the sender's pool"))?;
         let claim = match self.timers().invitation(&marker).await? {
-            Invitation::Absent => return Ok(()),
+            Invitation::Absent => None,
             Invitation::Armed { claim } => claim,
         };
         if !claim.is_some_and(|claim| claim.node == *node && owners.ranks_first(pool, node, &claim.shard.rank_key(pool), now)) {
@@ -511,6 +512,8 @@ async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
     control.fire_register_disposal(&cell, &requester, &EveryOwner, &Dropped, 0, &key).await.unwrap();
     assert!(timers.armed(&claim.marker).await.unwrap(), "disposal leaves the claim to the firing node to settle");
     timers.settle(&claim, 0).await.unwrap();
+    let settled = control.fire_register_disposal(&cell, &requester, &EveryOwner, &Dropped, 0, &key).await;
+    assert_eq!(settled.expect_err("an invitation no longer armed re-routes").code, crate::errors::REGISTER_DISPOSAL_NOT_OWNER.name);
     assert!(timers.armed(&other).await.unwrap());
     assert_eq!(records.read_route(&cell, name).await.unwrap().unwrap().tag, replacement);
     assert!(records.name(&pool, name).await.unwrap().is_none());

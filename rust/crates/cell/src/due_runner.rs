@@ -909,6 +909,48 @@ impl DueRunner {
         notices.unsubscribe(&self.pool, &shard, invitations);
     }
 
+    /// Runs `act` under the claim `held` to its end, renewing the claim every quarter of the escalation ceiling to one
+    /// ceiling ahead ([`Attempt::Renew`]), and answers the act's outcome with the claim's last successor. A claim's
+    /// successor comes due only after a ceiling without renewal, so a live act is never cut short and no other runner
+    /// fires the item while it runs, even under wall-clock skew of up to three quarters of the ceiling.
+    ///
+    /// `None` when a renewal finds the claim retired (the item was cleared or disposed while the act ran), or when
+    /// renewals keep failing until half the claim is left: the act is then stopped, because the item is no longer this
+    /// runner's to act on.
+    async fn run_claimed(
+        &self, act: impl std::future::Future<Output = Result<FireOutcome>>, mut held: DueWork,
+    ) -> Option<(FireOutcome, DueWork)> {
+        let timers = self.registers.timers();
+        let ceiling = self.config.escalation_ceiling;
+        tokio::pin!(act);
+        loop {
+            tokio::select! {
+                biased;
+                result = &mut act => {
+                    let outcome = result.unwrap_or_else(|error| FireOutcome::Failed {
+                        error: format!("{}: {}", error.code, error.message.as_deref().unwrap_or_default()),
+                    });
+                    return Some((outcome, held));
+                }
+                () = self.monotonic.sleep(ceiling / 4) => {
+                    let now = crate::wall_millis(self.wall.as_ref());
+                    match timers.retime(&held, now.saturating_add(millis(ceiling)), Attempt::Renew).await {
+                        Ok(Some(renewed)) => held = renewed.work,
+                        Ok(None) => {
+                            tracing::warn!(key = %held.marker.key(), "A due item's claim was retired while its act ran; the act stops");
+                            return None;
+                        }
+                        Err(error) if held.marker.at.saturating_sub(now) <= millis(ceiling / 2) => {
+                            tracing::warn!(key = %held.marker.key(), code = %error.code, "A due item's claim could not be renewed; the act stops");
+                            return None;
+                        }
+                        Err(error) => tracing::debug!(key = %held.marker.key(), code = %error.code, "A due item's claim renewal failed"),
+                    }
+                }
+            }
+        }
+    }
+
     /// Sleeps until the wall-clock instant `at`, or forever when nothing is due.
     async fn until_wall(&self, at: Option<Millis>) {
         let Some(at) = at else { return std::future::pending().await };
@@ -919,9 +961,10 @@ impl DueRunner {
     /// Fires one invitation under a claim (audit 7 S8). The claim is a [`DueRegisters::retime`] of the invitation's
     /// generation to one escalation ceiling ahead: only the runner whose CAS retires that generation acts, so neither an
     /// old and a new shard owner nor two tenures of one node fire it twice, and its successor stays queued, so a runner
-    /// that stops or dies mid-fire never loses it. The act is bounded to half the claim, so the successor never comes due
-    /// while the act runs. The act's outcome then settles the successor, re-times it for the item's next occurrence, or
-    /// backs it off toward the escalation ceiling (T34).
+    /// that stops or dies mid-fire never loses it. While the act runs the runner renews its claim every quarter of the
+    /// ceiling ([`Self::run_claimed`]), so the successor never comes due while the act runs and the act is never cut
+    /// short. The act's outcome then settles the successor, re-times it for the item's next occurrence, or backs it off
+    /// toward the escalation ceiling (T34).
     ///
     /// [`DueRegisters::retime`]: crate::due_queue::DueRegisters::retime
     pub(crate) async fn fire_work(&self, work: &DueWork, split: bool) -> Result<()> {
@@ -937,11 +980,11 @@ impl DueRunner {
         let Some(claim) = timers.retime(work, now.saturating_add(millis(ceiling)), Attempt::Claim { by: &self.node }).await? else {
             return Ok(());
         };
-        let outcome = match tokio::time::timeout(ceiling / 2, self.fire_marker(&work.marker, &claim.work.marker)).await {
-            Ok(Ok(outcome)) => outcome,
-            Ok(Err(error)) => FireOutcome::Failed { error: format!("{}: {}", error.code, error.message.as_deref().unwrap_or_default()) },
-            Err(_) => FireOutcome::Failed { error: format!("The fire outlived half its {ceiling:?} claim") },
+        let Some((outcome, held)) = self.run_claimed(self.fire_marker(&work.marker, &claim.work.marker), claim.work.clone()).await
+        else {
+            return Ok(());
         };
+        let claim = crate::due_queue::Retimed { work: held, failures: claim.failures };
         let now = crate::wall_millis(self.wall.as_ref());
         match outcome {
             FireOutcome::Done if work.marker.kind == DueKind::Source => {
@@ -1730,5 +1773,70 @@ mod tests {
         assert!(rerouted.at < before + millis(DueRunnerConfig::default().escalation_ceiling), "re-routed after a shard review, not backed off");
         assert_eq!(counted(&runner), 0);
         assert_eq!(registers.timers().invitation(&rerouted).await.unwrap(), crate::due_queue::Invitation::Armed { claim: None });
+    }
+
+    #[tokio::test]
+    async fn an_act_longer_than_its_claim_runs_to_its_end_while_the_runner_renews_the_claim() {
+        let exec = Arc::new(MockExecutor::default());
+        let ceiling = Duration::from_millis(200);
+        let config = DueRunnerConfig::new(5, Duration::from_millis(10), ceiling, 4, Duration::from_secs(1)).unwrap();
+        let (registers, runner) = runner_with(exec.clone(), config, Arc::new(Owner(Mutex::new(true))));
+        let pool = Pool::new("p");
+        let db = Db(Uuid::from_u128(97));
+        let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db);
+        registers.timers().arm(&marker, "n").await.unwrap();
+        let work = registers.timers().due(&pool, &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
+
+        let gate = exec.gate.acquire().await.unwrap();
+        let firing = runner.fire_work(&work, false);
+        tokio::pin!(firing);
+        tokio::select! {
+            _ = &mut firing => panic!("the held fire finished early"),
+            _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
+        }
+        let first = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap().pop().unwrap();
+        tokio::select! {
+            _ = &mut firing => panic!("the act outlived its claim and was cut short"),
+            () = tokio::time::sleep(ceiling * 3) => {}
+        }
+        let held = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
+        assert_eq!(held.len(), 1);
+        assert!(held[0].at > first.at, "the claim was renewed past its first lapse");
+        let now = crate::wall_millis(rtdb_effects::system::wall().as_ref());
+        assert!(held[0].at > now, "a renewed claim never comes due while its act runs");
+        let crate::due_queue::Invitation::Armed { claim: Some(claim) } = registers.timers().invitation(&held[0]).await.unwrap() else {
+            panic!("the renewed successor keeps its claim");
+        };
+        assert_eq!(claim.node, NodeId::new("n"));
+
+        drop(gate);
+        firing.await.unwrap();
+        assert_eq!(*exec.purposes.lock(), vec![db], "the act ran once, to its end");
+        assert!(registers.timers().markers_of(&pool, &db.to_string()).await.unwrap().is_empty(), "the finished act settles its last claim");
+    }
+
+    #[tokio::test]
+    async fn an_act_whose_claim_is_retired_while_it_runs_stops_and_settles_nothing() {
+        let exec = Arc::new(MockExecutor::default());
+        let ceiling = Duration::from_millis(200);
+        let config = DueRunnerConfig::new(5, Duration::from_millis(10), ceiling, 4, Duration::from_secs(1)).unwrap();
+        let (registers, runner) = runner_with(exec.clone(), config, Arc::new(Owner(Mutex::new(true))));
+        let pool = Pool::new("p");
+        let db = Db(Uuid::from_u128(98));
+        let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db);
+        registers.timers().arm(&marker, "n").await.unwrap();
+        let work = registers.timers().due(&pool, &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
+
+        let _gate = exec.gate.acquire().await.unwrap();
+        let firing = runner.fire_work(&work, false);
+        tokio::pin!(firing);
+        tokio::select! {
+            _ = &mut firing => panic!("the held fire finished early"),
+            _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
+        }
+        let claimed = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap().pop().unwrap();
+        registers.timers().clear(&claimed).await.unwrap();
+        tokio::time::timeout(ceiling * 2, &mut firing).await.expect("the act stops at its next renewal").unwrap();
+        assert!(registers.timers().markers_of(&pool, &db.to_string()).await.unwrap().is_empty());
     }
 }
