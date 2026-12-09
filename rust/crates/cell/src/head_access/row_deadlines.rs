@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use rtdb_fold_persisted::history::RestoreCoverage;
-use rtdb_fold_persisted::row_deadlines::{FiredPosition, FiredRow, RowAddress, RowDeadlineIndex};
+use rtdb_fold_persisted::row_deadlines::{FiredKey, FiredRow, RowAddress, RowDeadlineIndex, RowRange};
 use rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots, row::{Armed, FiredPending}}, scoped_head::HeadObservation};
 use crate::records::WriterAdmission;
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
@@ -10,13 +10,15 @@ use crate::lifecycle::restore_points::RestoreMark;
 
 use super::*;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// Where a pending-dues page left off: the fired root, cut and writer epoch it was read at, and the fired key
+/// (row, then firing) of its last due.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PendingRowPosition {
     pub root: [u8; 32],
     pub cut: u64,
     pub writer_epoch: u64,
     pub terminal: bool,
-    pub after: FiredPosition,
+    pub after: FiredKey,
 }
 
 pub struct PendingRowDues {
@@ -28,12 +30,6 @@ pub struct PendingRowDues {
     pub last_restore: Option<RestoreMark>,
     pub rows: Vec<FiredRow>,
     pub resume: Option<PendingRowPosition>,
-}
-
-pub struct PendingRowSelection<'a> {
-    pub table: Option<&'a rtdb_value::id::TableRef>,
-    pub start: &'a [u8],
-    pub end: Option<&'a [u8]>,
 }
 
 #[derive(Debug)]
@@ -89,20 +85,6 @@ impl HeadAccess {
         Ok(Some(RowDeadlineRead { log, observed, handle: DatabaseHandle::open(opened), terminal, roots }))
     }
 
-    pub async fn visible_row_due(
-        &self, reader: &SealedChangesReader, pool: &str, database: Uuid, key: FiredPosition,
-    ) -> std::result::Result<Option<(u64, FiredRow)>, SealedChangesError> {
-        let Some(read) = self.row_deadline_read(reader, pool, database, false).await? else { return Ok(None); };
-        let memory = &reader.opener.settings().memory;
-        let index = RowDeadlineIndex::new(self.registers.shared().objects(), memory, &reader.pool, Db(database));
-        let Some(row) = index.fired_at(read.roots.fired, key).await? else { return Ok(None); };
-        let head = read.handle.current_head().await?;
-        let files = read.handle.files();
-        if !row_is_visible(&head, &files, &row.row).await? { return Ok(None); }
-        read.confirm().await?;
-        Ok(Some((read.observed.writer_epoch, row)))
-    }
-
     pub async fn snapshot_row_dues(
         &self, reader: &SealedChangesReader, pool: &str, database: Uuid, cut: u64,
         selected: impl IntoIterator<Item = RowAddress>,
@@ -131,7 +113,7 @@ impl HeadAccess {
 
     pub async fn pending_row_dues(
         &self, reader: &SealedChangesReader, pool: &str, database: Uuid,
-        selection: PendingRowSelection<'_>, resume: Option<PendingRowPosition>, limit: usize,
+        selection: RowRange<'_>, resume: Option<PendingRowPosition>, limit: usize,
     ) -> std::result::Result<PendingRowDues, PendingRowDuesError> {
         if !(1..=128).contains(&limit) {
             return Err(Anomaly::from_code(crate::errors::PENDING_ROW_DUES, "Invalid pending row due page size").into());
@@ -159,7 +141,7 @@ impl HeadAccess {
         };
         let suspended = is_suspended().await?;
         let cursor_root = pending_cursor_root(read.roots, suspended);
-        if let Some(resume) = resume {
+        if let Some(resume) = &resume {
             if let Some(mark) = last_restore && mark.at > resume.cut {
                 return Err(PendingRowDuesError::Restored(mark));
             }
@@ -170,19 +152,20 @@ impl HeadAccess {
         let memory = &reader.opener.settings().memory;
         let index = RowDeadlineIndex::new(self.registers.shared().objects(), memory, &reader.pool, Db(database));
         let start_after = resume.map(|resume| resume.after);
-        let mut fired_after = start_after;
+        let mut fired_after = start_after.clone();
         let mut rows = Vec::new();
+        // Only the selected rows' part of the fired index is read, in fired-key order, until one visible row past the
+        // page.
         while rows.len() <= limit {
             let mut scanned = Vec::new();
-            index.visit_fired(read.roots.fired, fired_after, |row| {
+            index.visit_fired(read.roots.fired, selection, fired_after.as_ref(), |row| {
                 scanned.push(row);
                 Ok(scanned.len() < 64)
             }).await?;
             let complete = scanned.len() < 64;
             for row in scanned {
-                fired_after = Some(row.position());
+                fired_after = Some(row.key());
                 if !row_is_visible(&head, &files, &row.row).await? { continue; }
-                if !matches_selection(&row, &selection) { continue; }
                 rows.push(row);
                 if rows.len() > limit { break; }
             }
@@ -201,13 +184,13 @@ impl HeadAccess {
                             fired_at_micros: timer.at_micros,
                         },
                     };
-                    if start_after.is_none_or(|after| row.position() > after) && matches_selection(&row, &selection) {
+                    if start_after.as_ref().is_none_or(|after| row.key() > *after) && selection.contains(&row.row) {
                         deferred.push(row);
                     }
                 }
                 std::future::ready(Ok(()))
             }).await?;
-            deferred.sort_by_key(FiredRow::position);
+            deferred.sort_by_key(FiredRow::key);
             let mut visible_deferred = Vec::new();
             for row in deferred {
                 if !row_is_visible(&head, &files, &row.row).await? { continue; }
@@ -216,14 +199,14 @@ impl HeadAccess {
             }
             if !visible_deferred.is_empty() {
                 rows.extend(visible_deferred);
-                rows.sort_by_key(FiredRow::position);
+                rows.sort_by_key(FiredRow::key);
                 rows.truncate(limit + 1);
             }
         }
         let resume = if rows.len() > limit {
             rows.pop();
             cursor_root.zip(rows.last()).map(|(root, last)| PendingRowPosition {
-                root, cut, writer_epoch, terminal: read.terminal, after: last.position(),
+                root, cut, writer_epoch, terminal: read.terminal, after: last.key(),
             })
         } else { None };
         let seal = if cut == 0 { None } else {
@@ -245,12 +228,6 @@ impl RowDeadlineRead {
         let current = self.log.head().await.map_err(keeper_refusal)?;
         if current == self.observed.head { Ok(()) } else { Err(changed()) }
     }
-}
-
-fn matches_selection(row: &FiredRow, selection: &PendingRowSelection<'_>) -> bool {
-    !selection.table.is_some_and(|table| *table != row.row.table)
-        && row.row.row_key.as_slice() >= selection.start
-        && !selection.end.is_some_and(|end| row.row.row_key.as_slice() >= end)
 }
 
 fn pending_cursor_root(roots: RowDeadlineRoots, suspended: bool) -> Option<[u8; 32]> {

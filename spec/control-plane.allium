@@ -70,6 +70,24 @@ value RowDeadline {
     deferred: Boolean
 }
 
+value FiredKey {
+    -- A fired row deadline's place in the fired index: its row's table, then its row key, then when and under which event it fired.
+    -- The index stores it in an encoding whose byte order is this order, so one table's key range is one contiguous range of fired keys.
+    table: String
+    row_key: Bytes
+    fired_micros: Integer
+    event_id: Bytes
+}
+
+value PendingRowDuesPage {
+    selected_table: String?
+    selected_start: Bytes
+    selected_end: Bytes?
+    after: FiredKey?
+    dues: List<FiredKey>
+    read: List<FiredKey>
+}
+
 value RangeCursor {
     range_id: String
     at: Integer
@@ -470,6 +488,22 @@ rule SampleSourceAsDueEntry {
             db.source_sampling = false
         else if pending:
             db.wake_requested = true
+}
+
+rule PendingRowDuesReadOnlyTheSelectedRows {
+    -- Bijection audit 7 S10: a pending-dues page reads only the fired index range of the rows its selection names, never the whole index.
+    -- A selection naming a table reads that table's [start, end) part; a selection naming no table names those keys of every table.
+    -- Pages follow fired-key order and a continuation resumes strictly after the last fired key a page returned.
+    when: PendingRowDuesRead(db, page)
+
+    ensures:
+        for k in page.read:
+            (page.selected_table == null or k.table == page.selected_table)
+                and k.row_key >= page.selected_start
+                and (page.selected_end == null or k.row_key < page.selected_end)
+                and (page.after == null or k > page.after)
+        for d in page.dues:
+            d in page.read
 }
 
 rule MembershipDisplacedOnlyByForeignPresentRecord {

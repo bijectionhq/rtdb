@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, sync::{Arc, atomic::{AtomicU64, Ordering}}};
+use std::{collections::BTreeMap, ops::Range, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::cow_tree::{self, AllocatedPageStore, Edit, NoSummary, PageReader};
 
-const ROW_DEADLINE_INDEX_FORMAT: u32 = 2;
+const ROW_DEADLINE_INDEX_FORMAT: u32 = 3;
 
 /// One armed row-deadline slot as the due runner arms it (binding Amendment 7): the row's table and
 /// key, the deadline role, its Store-microsecond time, and the event id it fires under.
@@ -165,16 +165,103 @@ pub struct RowAddress {
     pub row_key: Vec<u8>,
 }
 
+/// When and under which event a slot fired: the last component of its [`FiredKey`].
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct FiredPosition {
-    pub fired_at_micros: i64,
-    pub event_id: Uuid,
+struct FiredPosition {
+    fired_at_micros: i64,
+    event_id: Uuid,
 }
 
 impl FiredPosition {
-    fn key(self) -> Vec<u8> {
+    fn key(self) -> [u8; 24] {
         let time = (self.fired_at_micros as u64) ^ (1 << 63);
-        [time.to_be_bytes().as_slice(), self.event_id.as_bytes()].concat()
+        let mut key = [0; 24];
+        key[..8].copy_from_slice(&time.to_be_bytes());
+        key[8..].copy_from_slice(self.event_id.as_bytes());
+        key
+    }
+}
+
+/// The leading byte of every fired key: every key sorts below `[FIRED_TAG + 1]`.
+const FIRED_TAG: u8 = 1;
+
+/// A fired slot's place in the fired index: its row's table (schema, then name), its row key, then when and under
+/// which event it fired, in an encoding whose byte order is that order. One table's key range is one contiguous
+/// range of fired keys ([`RowRange`]), so a reader of some rows' pending dues reads only their part of the index.
+///
+/// Each component but the last is escaped (`0x00` becomes `0x00 0xFF`) and ends with `0x00 0x00`, so no component's
+/// encoding is a prefix of a greater one's.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct FiredKey(Vec<u8>);
+
+impl FiredKey {
+    fn new(row: &RowAddress, position: FiredPosition) -> Self {
+        let mut key = table_prefix(&row.table);
+        escape_into(&mut key, &row.row_key);
+        key.extend_from_slice(&[0, 0]);
+        key.extend_from_slice(&position.key());
+        Self(key)
+    }
+
+    /// The key a continuation carries back: only ever compared with the keys of the index it was read from.
+    pub fn from_bytes(bytes: Vec<u8>) -> Self { Self(bytes) }
+
+    pub fn as_bytes(&self) -> &[u8] { &self.0 }
+}
+
+fn escape_into(key: &mut Vec<u8>, bytes: &[u8]) {
+    for &byte in bytes {
+        key.push(byte);
+        if byte == 0 { key.push(0xFF); }
+    }
+}
+
+fn table_prefix(table: &TableRef) -> Vec<u8> {
+    let mut key = vec![FIRED_TAG];
+    for part in [table.schema.as_bytes(), table.table.as_bytes()] {
+        escape_into(&mut key, part);
+        key.extend_from_slice(&[0, 0]);
+    }
+    key
+}
+
+/// The rows a reader of pending dues asks for: one table's row keys in `[start, end)`, or, with no table, those keys
+/// of every table.
+#[derive(Clone, Copy, Debug)]
+pub struct RowRange<'a> {
+    pub table: Option<&'a TableRef>,
+    pub start: &'a [u8],
+    pub end: Option<&'a [u8]>,
+}
+
+impl RowRange<'_> {
+    pub fn contains(&self, row: &RowAddress) -> bool {
+        !self.table.is_some_and(|table| *table != row.table)
+            && row.row_key.as_slice() >= self.start
+            && !self.end.is_some_and(|end| row.row_key.as_slice() >= end)
+    }
+
+    /// The fired keys this range's rows can hold. Named a table, exactly that table's `[start, end)`; with no table,
+    /// every fired key, as its rows span every table.
+    fn fired_keys(&self) -> Range<Vec<u8>> {
+        let Some(table) = self.table else { return vec![FIRED_TAG]..vec![FIRED_TAG + 1] };
+        let prefix = table_prefix(table);
+        let mut start = prefix.clone();
+        escape_into(&mut start, self.start);
+        let end = match self.end {
+            Some(end) => {
+                let mut bound = prefix;
+                escape_into(&mut bound, end);
+                bound
+            }
+            // Past every key of the table: its prefix ends `0x00 0x00`, and no key of it reaches `.. 0x00 0x01`.
+            None => {
+                let mut bound = prefix;
+                *bound.last_mut().expect("a table prefix ends with its terminator") = 1;
+                bound
+            }
+        };
+        start..end
     }
 }
 
@@ -186,8 +273,8 @@ pub struct FiredRow {
 }
 
 impl FiredRow {
-    pub fn position(&self) -> FiredPosition {
-        fired_position(self.slot)
+    pub fn key(&self) -> FiredKey {
+        FiredKey::new(&self.row, fired_position(self.slot))
     }
 }
 
@@ -376,13 +463,13 @@ impl<'a> RowDeadlineIndex<'a> {
             let pending = next.pending().collect::<BTreeMap<_, _>>();
             for (role, fired) in &previous {
                 if pending.get(role) != Some(fired) {
-                    fired_edits.insert(fired_position(*fired).key(), None);
+                    fired_edits.insert(FiredKey::new(&row, fired_position(*fired)).0, None);
                 }
             }
             for (role, slot) in pending {
                 if previous.get(role) == Some(&slot) { continue; }
                 let fired = FiredRow { row: row.clone(), role: role.to_owned(), slot };
-                fired_edits.insert(fired.position().key(), Some(encode_envelope(ROW_DEADLINE_INDEX_FORMAT, &fired)?));
+                fired_edits.insert(fired.key().0, Some(encode_envelope(ROW_DEADLINE_INDEX_FORMAT, &fired)?));
             }
             let slots = (!next.is_empty()).then(|| encode_envelope(ROW_DEADLINE_INDEX_FORMAT, &next)).transpose()?;
             slot_edits.insert(key, slots);
@@ -402,25 +489,18 @@ impl<'a> RowDeadlineIndex<'a> {
         Ok(Some((roots, FiredRow { row, role: role.to_owned(), slot })))
     }
 
-    pub async fn fired_at(&self, root: Option<[u8; 32]>, position: FiredPosition) -> Result<Option<FiredRow>> {
-        let Some(root) = self.pages.root(root).await? else { return Ok(None) };
-        let key = position.key();
-        let rows = cow_tree::scan(&self.pages, &root, key.clone()..strictly_after(key), self.memory).await?;
-        let Some(row) = rows.first() else { return Ok(None); };
-        let fired: FiredRow = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
-        if fired.position() != position { return Err(invalid("The fired address differs from its indexed position")); }
-        Ok(Some(fired))
-    }
-
-    /// Visits the exact fired root in firing order. The visitor may stop once it has enough visible rows.
-    pub async fn visit_fired(&self, root: Option<[u8; 32]>, after: Option<FiredPosition>, mut visit: impl FnMut(FiredRow) -> Result<bool> + Send)
-        -> Result<()>
-    {
+    /// Visits the exact fired root's slots of the rows in `rows`, in fired-key order (table, row key, then firing),
+    /// after `after`. Only `rows`' part of the index is read. The visitor may stop once it has enough visible rows.
+    pub async fn visit_fired(
+        &self, root: Option<[u8; 32]>, rows: RowRange<'_>, after: Option<&FiredKey>, mut visit: impl FnMut(FiredRow) -> Result<bool> + Send,
+    ) -> Result<()> {
         let Some(root) = self.pages.root(root).await? else { return Ok(()) };
-        let range = after.map_or_else(Vec::new, |position| strictly_after(position.key()))..vec![255; 25];
+        let mut range = rows.fired_keys();
+        if let Some(after) = after { range.start = range.start.max(strictly_after(after.0.clone())); }
         cow_tree::visit(&self.pages, &root, range, &|_| true, self.memory, |row| {
             let fired: FiredRow = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
-            if fired.position().key() != row.key { return Err(invalid("The fired address differs from its indexed position")); }
+            if fired.key().0 != row.key { return Err(invalid("The fired address differs from its indexed key")); }
+            if !rows.contains(&fired.row) { return Ok(true); }
             visit(fired)
         }).await
     }
@@ -462,8 +542,86 @@ mod tests {
         RowAddress { table: TableRef::new("public", "reservations"), row_key: key.to_vec() }
     }
 
+    fn every() -> RowRange<'static> {
+        RowRange { table: None, start: &[], end: None }
+    }
+
+    fn fired_key(table: &TableRef, row_key: &[u8], fired_at_micros: i64) -> FiredKey {
+        FiredKey::new(&RowAddress { table: table.clone(), row_key: row_key.to_vec() }, FiredPosition { fired_at_micros, event_id: Uuid::from_u128(1) })
+    }
+
+    #[test]
+    fn fired_keys_sort_by_table_then_row_key_then_firing_and_a_table_range_holds_exactly_its_keys() {
+        let seats = TableRef::new("public", "seats");
+        let other = TableRef::new("public", "seats\0");
+        let longer = TableRef::new("public", "seatsx");
+        let keys = [b"".as_slice(), b"\0", b"\0\0", b"\0\xFF", b"a", b"a\0", b"ab", b"b", b"\xFF"];
+        for pair in keys.windows(2) {
+            assert!(fired_key(&seats, pair[0], 9) < fired_key(&seats, pair[1], 0), "{pair:?}");
+        }
+        assert!(fired_key(&seats, b"a", 1) < fired_key(&seats, b"a", 2), "firing orders one row's slots");
+        assert!(fired_key(&seats, b"\xFF", 0) < fired_key(&other, b"", 0));
+        assert!(fired_key(&other, b"\xFF", 0) < fired_key(&longer, b"", 0));
+
+        let range = |start: &'static [u8], end: Option<&'static [u8]>| RowRange { table: Some(&seats), start, end }.fired_keys();
+        let inside = |range: &Range<Vec<u8>>, table: &TableRef, key: &[u8]| range.contains(&fired_key(table, key, 5).0);
+        let bounded = range(b"a", Some(b"b"));
+        for key in [b"a".as_slice(), b"a\0", b"ab", b"a\xFF\xFF"] {
+            assert!(inside(&bounded, &seats, key), "{key:?}");
+        }
+        for key in [b"".as_slice(), b"\0", b"`\xFF", b"b", b"b\0", b"\xFF"] {
+            assert!(!inside(&bounded, &seats, key), "{key:?}");
+        }
+        let open = range(b"", None);
+        for key in keys {
+            assert!(inside(&open, &seats, key));
+            assert!(!inside(&open, &other, key));
+            assert!(!inside(&open, &longer, key));
+        }
+        let all = every().fired_keys();
+        assert!([&seats, &other, &longer].into_iter().all(|table| inside(&all, table, b"\xFF\xFF")));
+    }
+
     #[tokio::test]
-    async fn a_cold_reader_lists_fired_slots_in_order_until_they_are_acknowledged_or_deleted() {
+    async fn a_selected_key_range_decodes_only_its_own_fired_slots_and_resumes_after_the_last_fired_key() {
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 20);
+        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let seats = TableRef::new("public", "seats");
+        let other = TableRef::new("public", "other");
+        let rows = [
+            RowAddress { table: seats.clone(), row_key: b"a".to_vec() },
+            RowAddress { table: seats.clone(), row_key: b"b".to_vec() },
+            RowAddress { table: seats.clone(), row_key: b"c".to_vec() },
+            RowAddress { table: seats.clone(), row_key: b"d".to_vec() },
+            RowAddress { table: other.clone(), row_key: b"b".to_vec() },
+        ];
+        let mut roots = RowDeadlineRoots::default();
+        for (n, row) in rows.iter().enumerate() {
+            let event = Uuid::from_u128(10 + n as u128);
+            let mut slots = Slots::default();
+            slots.edit("expire", Edit::Set { at_micros: 1_000 }, || event).unwrap();
+            roots = index.stage_rows(roots, BTreeMap::from([(row.clone(), slots)])).await.unwrap();
+            // Fired latest first, so firing order is not row order.
+            roots = index.stage_fire(roots, row.clone(), "expire", event, 10_000 - n as i64).await.unwrap().unwrap().0;
+        }
+
+        let selected = RowRange { table: Some(&seats), start: b"b", end: Some(b"d") };
+        let mut decoded = Vec::new();
+        index.visit_fired(roots.fired, selected, None, |due| { decoded.push(due.row.clone()); Ok(decoded.len() < 1) }).await.unwrap();
+        assert_eq!(decoded, vec![rows[1].clone()]);
+        let mut rest = Vec::new();
+        let after = FiredRow { row: rows[1].clone(), role: "expire".into(), slot: index.slots(roots, &rows[1]).await.unwrap().pending().next().unwrap().1 }.key();
+        index.visit_fired(roots.fired, selected, Some(&after), |due| { rest.push(due.row.clone()); Ok(true) }).await.unwrap();
+        assert_eq!(rest, vec![rows[2].clone()], "only the selected keys' fired range is read, in row order");
+
+        let mut everything = Vec::new();
+        index.visit_fired(roots.fired, every(), None, |due| { everything.push(due.row.clone()); Ok(true) }).await.unwrap();
+        assert_eq!(everything, vec![rows[4].clone(), rows[0].clone(), rows[1].clone(), rows[2].clone(), rows[3].clone()]);
+    }
+
+    #[tokio::test]
+    async fn a_cold_reader_lists_fired_slots_in_row_order_until_they_are_acknowledged_or_deleted() {
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 20);
         let pool = Pool::new("pool");
@@ -491,10 +649,10 @@ mod tests {
         let cold = RowDeadlineIndex::new(&objects, &memory, &pool, db);
         assert!(cold.stage_fire(fired_roots, first.clone(), "expire", first_event, 21_000).await.unwrap().is_none());
         let mut page = Vec::new();
-        cold.visit_fired(fired_roots.fired, None, |entry| { page.push(entry); Ok(false) }).await.unwrap();
+        cold.visit_fired(fired_roots.fired, every(), None, |entry| { page.push(entry); Ok(false) }).await.unwrap();
         assert_eq!(page.iter().map(|due| &due.row).collect::<Vec<_>>(), vec![&first]);
-        let after = page[0].position();
-        cold.visit_fired(fired_roots.fired, Some(after), |entry| { page.push(entry); Ok(true) }).await.unwrap();
+        let after = page[0].key();
+        cold.visit_fired(fired_roots.fired, every(), Some(&after), |entry| { page.push(entry); Ok(true) }).await.unwrap();
         assert_eq!(page.iter().map(|due| &due.row).collect::<Vec<_>>(), vec![&first, &second]);
 
         let mut acknowledge = cold.slots(fired_roots, &first).await.unwrap();

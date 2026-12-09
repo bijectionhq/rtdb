@@ -155,6 +155,7 @@ mod tests {
         deadline::{RowDeadlineRoots, row::{Edit, Slots}},
         keeper::{LogTier, Placement},
     };
+    use rtdb_fold_persisted::row_deadlines::RowRange;
     use rtdb_value::id::TableRef;
     use uuid::Uuid;
 
@@ -254,7 +255,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, &pool, db);
         let mut pending = Vec::new();
-        index.visit_fired(roots.fired, None, |row| { pending.push(row); Ok(true) }).await.unwrap();
+        index.visit_fired(roots.fired, RowRange { table: None, start: b"", end: None }, None, |row| { pending.push(row); Ok(true) }).await.unwrap();
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].slot.armed.event_id, ready.event_id);
         assert!(fire(&registers, &logs, &marker).await.unwrap());
@@ -270,7 +271,7 @@ mod tests {
         let RowDeadlineHead::Frozen { through, fired } = RowDeadlineHead::from_head(&sealed).unwrap() else { panic!("expected a terminal head"); };
         assert_eq!(through, Lsn(0));
         let mut frozen = Vec::new();
-        index.visit_fired(fired, None, |row| { frozen.push(row); Ok(true) }).await.unwrap();
+        index.visit_fired(fired, RowRange { table: None, start: b"", end: None }, None, |row| { frozen.push(row); Ok(true) }).await.unwrap();
         assert_eq!(frozen, pending);
         });
     }
@@ -295,7 +296,7 @@ mod tests {
         use crate::{
             PoolLogs,
             databases::WriterDatabases,
-            head_access::{HeadAccess, PendingRowSelection, SealedChangesReader},
+            head_access::{HeadAccess, RowRange, SealedChangesReader},
             lifecycle::{
                 acts::LifecycleActs,
                 node_heads::NodeHeads,
@@ -464,7 +465,7 @@ mod tests {
         let head = from_db.head().await.unwrap();
         let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&head).unwrap() else { panic!("expected an open head"); };
         let mut earlier = Vec::new();
-        index.visit_fired(roots.fired, None, |row| { earlier.push(row); Ok(true) }).await.unwrap();
+        index.visit_fired(roots.fired, RowRange { table: None, start: b"", end: None }, None, |row| { earlier.push(row); Ok(true) }).await.unwrap();
         assert_eq!(earlier.len(), 1);
         assert_eq!(earlier[0].slot.armed.event_id, ready.event_id);
 
@@ -488,7 +489,7 @@ mod tests {
         let heads = HeadAccess::new(registers.clone(), logs, None, Cell::new("cell"));
         let reader = SealedChangesReader::new(to.clone(), cell.storage().clone());
         let pending = || heads.pending_row_dues(&reader, to.as_str(), db.0,
-            PendingRowSelection { table: None, start: b"", end: None }, None, 4);
+            RowRange { table: None, start: b"", end: None }, None, 4);
         let pending_before = pending().await.ok().expect("expected the adopted database's Exact pending page");
         assert!(!pending_before.terminal);
         assert!(pending_before.seal.is_some());
@@ -594,7 +595,7 @@ mod tests {
 
         use crate::{
             PoolLogs,
-            head_access::{HeadAccess, PendingRowSelection, SealedChangesReader},
+            head_access::{HeadAccess, RowRange, SealedChangesReader},
         };
 
         struct SinglePool(PoolLog);
@@ -698,7 +699,7 @@ mod tests {
 
         let heads = HeadAccess::new(registers.clone(), logs, None, cell_name.clone());
         let reader = SealedChangesReader::new(pool.clone(), cell.storage().clone());
-        let selection = PendingRowSelection { table: None, start: b"", end: None };
+        let selection = RowRange { table: None, start: b"", end: None };
         let while_suspended = heads.pending_row_dues(&reader, pool.as_str(), db.0, selection, None, 4)
             .await.ok().expect("pending_row_dues succeeds while suspended");
         assert!(!while_suspended.terminal);
@@ -708,12 +709,12 @@ mod tests {
             vec![(earlier_fired.event_id, 0), (due_during.event_id, 20_000)],
         );
         let page_one = heads.pending_row_dues(&reader, pool.as_str(), db.0,
-            PendingRowSelection { table: None, start: b"", end: None }, None, 1)
+            RowRange { table: None, start: b"", end: None }, None, 1)
             .await.ok().expect("first suspended page");
         assert_eq!(page_one.rows.len(), 1);
         assert_eq!(page_one.rows[0].slot.armed.event_id, earlier_fired.event_id);
         let page_two = heads.pending_row_dues(&reader, pool.as_str(), db.0,
-            PendingRowSelection { table: None, start: b"", end: None }, page_one.resume, 1)
+            RowRange { table: None, start: b"", end: None }, page_one.resume, 1)
             .await.ok().expect("second suspended page");
         assert_eq!(page_two.rows.len(), 1);
         assert_eq!(page_two.rows[0].slot.armed.event_id, due_during.event_id);
@@ -736,7 +737,7 @@ mod tests {
         assert_eq!(log.head().await.unwrap(), fired_head);
 
         let after_resume = heads.pending_row_dues(&reader, pool.as_str(), db.0,
-            PendingRowSelection { table: None, start: b"", end: None }, None, 4)
+            RowRange { table: None, start: b"", end: None }, None, 4)
             .await.ok().expect("pending_row_dues after resume");
         assert_eq!(after_resume.rows.len(), 2);
         assert_eq!(after_resume.rows[0].slot.armed.event_id, earlier_fired.event_id);
@@ -778,7 +779,7 @@ mod tests {
 
         use crate::{
             PoolLogs,
-            head_access::{HeadAccess, PendingRowDuesError, PendingRowSelection, SealedChangesReader},
+            head_access::{HeadAccess, PendingRowDuesError, RowRange, SealedChangesReader},
             lifecycle::restore_points::RestoreMark,
             due_runner::CellDueReporter,
         };
@@ -895,7 +896,7 @@ mod tests {
 
         let heads = HeadAccess::new(registers.clone(), logs, None, Cell::new(cell_id.as_str()));
         let reader = SealedChangesReader::new(pool.clone(), storage.clone());
-        let selection = || PendingRowSelection { table: None, start: b"", end: None };
+        let selection = || RowRange { table: None, start: b"", end: None };
         let pre_restore_page = heads.pending_row_dues(&reader, pool.as_str(), db.0, selection(), None, 1)
             .await.ok().expect("pre-restore pending_row_dues page 1");
         assert!(pre_restore_page.last_restore.is_none());

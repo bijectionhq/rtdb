@@ -448,7 +448,8 @@ message RowDueEvent {
   sint64 fired_at_micros = 11;
 }
 
-// PendingRowDues is a unary Exact read with no Arrow rows.
+// PendingRowDues is a unary Exact read with no Arrow rows. Its dues come in row order (table, then row key), each
+// row's in firing order, and it reads only the selected rows' part of the fired index.
 
 message PendingRowDuesRequest {
   bytes database_id = 1;
@@ -489,15 +490,16 @@ message PendingRowDuesPage {
 }
 
 message PendingRowDuesCursor {
-  reserved 6;
-  reserved "fired_at_millis";
+  reserved 6, 7, 8;
+  reserved "fired_at_millis", "event_id", "fired_at_micros";
   bytes selection_digest = 1;
   bytes fired_root = 2;
   uint64 through = 3;
   uint64 writer_epoch = 4;
   bool terminal = 5;
-  bytes event_id = 7;
-  sint64 fired_at_micros = 8;
+  // The fired key of the page's last due: its row (table, then row key), then when and under which event it fired.
+  // Pages follow that order, and a page reads only the selected rows' part of the fired index.
+  bytes after = 9;
 }
 
 message ArmedRowDeadline {

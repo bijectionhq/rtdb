@@ -1,6 +1,6 @@
 use prost::Message;
-use rtdb_cell::head_access::{PendingRowDuesError, PendingRowPosition, PendingRowSelection, SealedChangesError};
-use rtdb_cell::head_access::{FiredPosition, FiredRow};
+use rtdb_cell::head_access::{PendingRowDuesError, PendingRowPosition, SealedChangesError};
+use rtdb_cell::head_access::{FiredKey, FiredRow, RowRange};
 use rtdb_session::feeds::ExpiredRestore;
 use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
@@ -48,13 +48,14 @@ impl BoundHeads {
         let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
         let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
         let table = request.range.as_ref().and_then(|range| range.table.as_ref()).map(|table| TableRef::new(&table.schema, &table.name));
-        let selection = PendingRowSelection {
+        let selection = RowRange {
             table: table.as_ref(),
             start: request.range.as_ref().map_or(&[], |range| range.start.as_ref()),
             end: request.range.as_ref().and_then(|range| range.end.as_deref()),
         };
         let binding = selection_binding(&request, &pool, self.heads.access.cell());
         let resume = request.continuation.as_deref().map(|bytes| decode_cursor(bytes, &binding)).transpose()?;
+        let resumed_cut = resume.as_ref().map_or(0, |resume| resume.cut);
         let limit = if request.limit == 0 { 64 } else { request.limit as usize };
         let page = match self.heads.access.pending_row_dues(reader, &pool, database, selection, resume, limit).await {
             Ok(page) => page,
@@ -66,7 +67,7 @@ impl BoundHeads {
             }
             Err(PendingRowDuesError::CursorExpired { last_restore }) => return Err(cursor_expired(
                 proto::Cut {
-                    database_id: request.database_id.clone(), position: resume.map_or(0, |resume| resume.cut), time_micros: None,
+                    database_id: request.database_id.clone(), position: resumed_cut, time_micros: None,
                 },
                 last_restore.map(|mark| ExpiredRestore {
                     cap: mark.cap, at: mark.at, cap_time: mark.cap_time_micros.map(Timestamp),
@@ -118,21 +119,17 @@ fn selection_binding(request: &proto::PendingRowDuesRequest, pool: &str, cell: &
 fn encode_cursor(resume: PendingRowPosition, binding: Bytes) -> Bytes {
     proto::PendingRowDuesCursor {
         selection_digest: binding, fired_root: Bytes::copy_from_slice(&resume.root), through: resume.cut,
-        writer_epoch: resume.writer_epoch, terminal: resume.terminal, fired_at_micros: resume.after.fired_at_micros,
-        event_id: Bytes::copy_from_slice(resume.after.event_id.as_bytes()),
+        writer_epoch: resume.writer_epoch, terminal: resume.terminal, after: Bytes::copy_from_slice(resume.after.as_bytes()),
     }.encode_to_vec().into()
 }
 
 fn decode_cursor(bytes: &[u8], binding: &Bytes) -> Reply<PendingRowPosition> {
     let cursor = proto::PendingRowDuesCursor::decode(bytes).map_err(|_| invalid_cursor())?;
-    if &cursor.selection_digest != binding || cursor.fired_at_micros < 0 { return Err(invalid_cursor()); }
+    if &cursor.selection_digest != binding || cursor.after.is_empty() { return Err(invalid_cursor()); }
     Ok(PendingRowPosition {
         root: cursor.fired_root.as_ref().try_into().map_err(|_| invalid_cursor())?, cut: cursor.through,
         writer_epoch: cursor.writer_epoch, terminal: cursor.terminal,
-        after: FiredPosition {
-            fired_at_micros: cursor.fired_at_micros,
-            event_id: Uuid::from_slice(&cursor.event_id).map_err(|_| invalid_cursor())?,
-        },
+        after: FiredKey::from_bytes(cursor.after.to_vec()),
     })
 }
 
@@ -157,10 +154,10 @@ mod tests {
         };
         let resume = PendingRowPosition {
             root: [2; 32], cut: 7, writer_epoch: 3, terminal: true,
-            after: FiredPosition { fired_at_micros: 8_000, event_id: Uuid::from_u128(9) },
+            after: FiredKey::from_bytes(b"seats-row-then-firing".to_vec()),
         };
         let binding = selection_binding(&request, "pool", "cell");
-        let opaque = encode_cursor(resume, binding.clone());
+        let opaque = encode_cursor(resume.clone(), binding.clone());
         assert_eq!(decode_cursor(&opaque, &binding), Ok(resume));
         let other_database = proto::PendingRowDuesRequest { database_id: Bytes::from_static(&[2; 16]), ..request.clone() };
         let other_range = proto::PendingRowDuesRequest { range: None, ..request.clone() };
