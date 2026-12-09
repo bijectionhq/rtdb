@@ -1,18 +1,15 @@
-//! Typed session settings, client retry keys, and the call-local [`Submitting`] write-resubmission
-//! transient (Pass N §3.1, N-1..N-6).
+//! Client retry keys and the call-local [`Submitting`] write-resubmission transient (Pass N §3.1, N-1..N-6).
 //!
 //! - The session's transaction value is [`crate::session::TxnState`]; its characteristics codes are here.
 //! - [`TxnCharacteristics`] carries `ClientKey { nonce, not_after }` on the read-write arm alone;
 //!   changing characteristics after the first statement or switching a keyed transaction to
 //!   `READ ONLY` is refused with `IncorrectKind::TransactionCharacteristicsFixed` (`25001`).
-//! - [`SessionSettings`] holds typed settings with no reserved GUC names and never carries a
-//!   capability chain or retry key.
+//! - The session's settings are [`crate::settings::SessionSettings`]; they never carry a capability chain or retry key.
 //! - [`Submitting`] is a call-local passive transient owned by the commit call that resubmits
 //!   under one stable [`SubmissionKey`] within `min(statement_deadline, not_after)` and ends in
 //!   `Interrupted::{Cancelled, DeadlineExceeded, CompletionUnknown}`, the last non-deciding reply's
 //!   `retry_after` kept as a diagnostic.
 
-use std::collections::BTreeMap;
 use std::future::Future;
 use std::time::Duration;
 
@@ -21,7 +18,6 @@ use rtdb_value::{
     error::{
         Anomaly, Code, ConflictKind, IncorrectKind, InterruptedKind, Kind, Result,
     },
-    instant_text::Instant,
     timestamp::Timestamp,
 };
 use sha2::{Digest, Sha256};
@@ -103,87 +99,6 @@ impl TxnCharacteristics {
 
     pub fn is_read_only(&self) -> bool {
         matches!(self, Self::ReadOnly)
-    }
-}
-
-/// Typed session settings with no reserved GUC names; never holds a capability chain or retry key.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SessionSettings {
-    pub database: String,
-    pub timezone: String,
-    pub search_path: Vec<String>,
-    pub default_read_only: bool,
-    pub statement_timeout: Option<Duration>,
-    pub pinned_clock: Option<Instant>,
-    pub application_name: Option<String>,
-    pub user_gucs: BTreeMap<String, String>,
-}
-
-impl SessionSettings {
-    pub fn new(database: impl Into<String>, default_statement_timeout: Option<Duration>) -> Self {
-        Self {
-            database: database.into(),
-            timezone: "UTC".into(),
-            search_path: vec!["public".into()],
-            default_read_only: false,
-            statement_timeout: default_statement_timeout,
-            pinned_clock: None,
-            application_name: None,
-            user_gucs: BTreeMap::new(),
-        }
-    }
-
-    pub fn default_characteristics(&self) -> TxnCharacteristics {
-        if self.default_read_only {
-            TxnCharacteristics::ReadOnly
-        } else {
-            TxnCharacteristics::ReadWrite { key: None }
-        }
-    }
-
-    /// Applies a typed `rtdb.session.v1.Settings` wire message to this session's settings.
-    pub fn apply_wire(&mut self, wire: rtdb_wire::session::v1::Settings) -> Result<()> {
-        if let Some(database) = wire.database {
-            self.database = database;
-        }
-        if let Some(timezone) = wire.timezone {
-            self.timezone = timezone;
-        }
-        if !wire.search_path.is_empty() {
-            self.search_path = wire.search_path;
-        }
-        if let Some(default_read_only) = wire.default_read_only {
-            self.default_read_only = default_read_only;
-        }
-        if let Some(timeout) = wire.statement_timeout {
-            if timeout.seconds < 0 || timeout.nanos < 0 || timeout.nanos >= 1_000_000_000 {
-                return Err(Anomaly::from_code(
-                    Code::new("rtdb.session/invalid-timeout", Kind::Incorrect(IncorrectKind::Invalid)),
-                    "Invalid statement timeout duration",
-                ));
-            }
-            self.statement_timeout = Some(Duration::new(timeout.seconds as u64, timeout.nanos as u32));
-        }
-        if let Some(clock) = wire.pinned_clock {
-            let micros = clock
-                .seconds
-                .checked_mul(1_000_000)
-                .and_then(|s| s.checked_add(i64::from(clock.nanos / 1_000)))
-                .ok_or_else(|| {
-                    Anomaly::from_code(
-                        Code::new("rtdb.session/invalid-clock", Kind::Incorrect(IncorrectKind::Invalid)),
-                        "Pinned clock timestamp overflow",
-                    )
-                })?;
-            self.pinned_clock = Some(Timestamp(micros).into());
-        }
-        if let Some(app) = wire.application_name {
-            self.application_name = Some(app);
-        }
-        for (k, v) in wire.user_gucs {
-            self.user_gucs.insert(k, v);
-        }
-        Ok(())
     }
 }
 

@@ -433,7 +433,7 @@ impl Session {
                     return self.set_control_timezone(&timezone, "SET", allocation);
                 }
                 allocation.reserve(name.len().checked_mul(4).ok_or_else(|| invalid("SET name allocation overflow"))?)?;
-                self.state.set_parameter(name.clone(), value.clone())?;
+                self.state.set_parameter(name, value.clone())?;
                 Ok(ControlResult::Command { tag: "SET".into(), transaction: None, parameter_status: value.map(|value| (name.clone(), value)), allocation })
             }
             ControlStatement::SetRole => Ok(command("SET ROLE", allocation)),
@@ -540,7 +540,8 @@ impl Session {
             self.service.inspection_context(self.state.database(), &basis, self.state.application_name(), cancellation).await?
         };
         let mut bound = 8192usize;
-        if let Some(value) = self.state.parameter(name) { bound = size(bound, value.len().checked_mul(4).ok_or_else(|| invalid("SHOW allocation size overflow"))?)?; }
+        let setting = self.state.settings().show(name);
+        if let Some(value) = &setting { bound = size(bound, value.len().checked_mul(4).ok_or_else(|| invalid("SHOW allocation size overflow"))?)?; }
         if let Some(token) = if name == "latest_submitted_tx" { self.state.last_submitted_await_token() } else { self.state.effective_await_token() } { bound = size(bound, token.len().checked_mul(4).ok_or_else(|| invalid("SHOW token size overflow"))?)?; }
         let snapshot_token = if checked && name == "snapshot_token" {
             Some(context.snapshot_token().map(str::to_owned).ok_or_else(|| {
@@ -570,7 +571,7 @@ impl Session {
             "application_name" => (vec![(name, text.clone().maybe())], vec![vec![Value::Utf8(self.state.application_name().into())]]),
             "rtdb_bounded_retry" | "rtdb_source_barrier" => (vec![(name, text.clone())], vec![vec![Value::Utf8("1".into())]]),
             "await_token" => (vec![(name, text.clone().maybe())], vec![vec![self.state.effective_await_token().map_or(Value::Null, |token| Value::Utf8(token.into()))]]),
-            "standard_conforming_strings" => (vec![(name, LogicalType::Scalar(ScalarType::Bool).maybe())], vec![vec![Value::Bool(self.state.parameter(name).is_some_and(|value| ["on", "true", "yes", "1"].contains(&value.to_ascii_lowercase().as_str())))]]),
+            "standard_conforming_strings" => (vec![(name, LogicalType::Scalar(ScalarType::Bool).maybe())], vec![vec![Value::Bool(setting.as_deref().is_some_and(|value| ["on", "true", "yes", "1"].contains(&value.to_ascii_lowercase().as_str())))]]),
             "latest_submitted_tx" => {
                 let fields = vec![("tx_id", integer.clone().maybe()), ("system_time", instant.clone().maybe()), ("committed", LogicalType::Scalar(ScalarType::Bool).maybe()), ("error", text.clone().maybe()), ("await_token", text.clone().maybe())];
                 let rows = self.state.last_submitted().map(|tx| {
@@ -587,7 +588,7 @@ impl Session {
                 }).collect::<Result<Vec<_>>>()?;
                 (fields, rows)
             }
-            _ => (vec![(name, text.maybe())], vec![vec![self.state.parameter(name).map_or(Value::Null, |value| Value::Utf8(value.into()))]]),
+            _ => (vec![(name, text.maybe())], vec![vec![setting.map_or(Value::Null, Value::Utf8)]]),
         };
         let mut binder = Binder::default();
         let schema = Schema::new(fields.into_iter().map(|(name, ty)| binder.field(name, None, ty)).collect::<Result<Vec<_>>>()?)?;

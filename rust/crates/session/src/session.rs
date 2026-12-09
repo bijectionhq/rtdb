@@ -2,7 +2,7 @@
 //! the placement of its database that serves them, with the vocabulary of its transaction settings and outcomes.
 
 mod state;
-pub use state::{FailedTxn, QueryBasis, ReadTxn, SessionClock, SessionParametersHandle, SessionState, TxnState, WriteTxn};
+pub use state::{FailedTxn, QueryBasis, ReadTxn, SessionState, TxnState, WriteTxn};
 
 use std::sync::Arc;
 
@@ -25,8 +25,8 @@ pub struct Session {
 }
 
 impl Session {
-    pub(crate) fn new(service: Arc<SessionPlacement>, database: impl Into<String>, timezone: &str, parent: &CancellationToken) -> Result<Self> {
-        let state = SessionState::new(Arc::clone(&service), database, timezone, parent)?;
+    pub(crate) fn new(service: Arc<SessionPlacement>, database: impl Into<String>, timezone: &str, statement_timeout: Option<std::time::Duration>, parent: &CancellationToken) -> Result<Self> {
+        let state = SessionState::new(Arc::clone(&service), database, timezone, statement_timeout, parent)?;
         Ok(Self { state, service })
     }
 

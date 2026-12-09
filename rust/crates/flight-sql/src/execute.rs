@@ -343,6 +343,5 @@ async fn execute_prepared_update(native: &mut Session, prepared: &PreparedSql, a
 fn not_an_update() -> Status { status(Anomaly::incorrect("rtdb.ffi/not-an-update", "not an update")) }
 
 fn options(native: &Session) -> StatementOptions {
-    let path = native.state().parameter("search_path").unwrap_or("public");
-    StatementOptions::with_search_path(path.split(',').map(|name| name.trim().trim_matches('"').to_owned()).collect())
+    StatementOptions::with_search_path(native.state().settings().search_path().to_vec())
 }

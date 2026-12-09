@@ -114,6 +114,16 @@ fn yaml_preserves_the_difference_between_omitted_and_configured_timezones() {
 }
 
 #[test]
+fn a_configured_statement_timeout_is_every_session_s_default_and_zero_disables_it() {
+    assert_eq!(decode("{}").unwrap().node_options(1 << 20).unwrap().statement_timeout, None);
+    let configured = decode("statementTimeout: PT5S").unwrap();
+    assert_eq!(configured.statement_timeout, Some(Duration::from_secs(5)));
+    assert_eq!(configured.node_options(1 << 20).unwrap().statement_timeout, Some(Duration::from_secs(5)));
+    assert_eq!(decode("statementTimeout: PT0S").unwrap().statement_timeout, None);
+    assert!(decode("statementTimeout: five seconds").is_err());
+}
+
+#[test]
 fn a_configured_default_timezone_does_not_reach_the_pgwire_session_zone() {
     let environment = |name: &str| (name == "TZ").then(|| "Asia/Tokyo".to_owned());
     let config = NodeConfiguration::from_yaml_with_environment("defaultTz: Europe/Paris", &environment, false, std::time::UNIX_EPOCH).unwrap();

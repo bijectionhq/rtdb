@@ -29,7 +29,6 @@ rtdb-plan.workspace = true
 rtdb-sql.workspace = true
 rtdb-tx.workspace = true
 rtdb-format.workspace = true
-rtdb-lang.workspace = true
 rtdb-wire.workspace = true
 prost.workspace = true
 arrow-array.workspace = true

@@ -163,6 +163,13 @@ invariant InvalidWindowNeverCommits {
 -- Every change to a transaction's characteristics after its first statement, or to a failed transaction's, is refused TransactionCharacteristicsFixed (25001), and a key declared late is told apart by its own code.
 -- Making a keyed transaction read-only is refused the same way, and never drops the key.
 -- A failed transaction holds no reads or writes: failing releases them, and it refuses work until it is rolled back.
+-- A session's settings are one typed value, replaced whole by every SET, RESET and DISCARD ALL: its database, time zone, search path, default access mode, statement timeout, pinned clock and application name, with every other name a client sets an opaque user setting.
+-- No setting name is reserved, and no setting is a capability chain, a retry key or an await floor.
+-- A session opens with the node's configured statement timeout; a zero timeout disables it, and RESET returns a setting to the value the session opened with.
+-- The statement timeout is the statement deadline of a commit: its resubmission budget is the earlier of the commit start plus the timeout and the key's not_after, and a keyless commit's minted key lives no longer than that timeout.
+-- An idle session's image is its settings and its read floor, keyed by database identity; a session with an open transaction has no image, and restoring an image into a session refuses an open transaction.
+-- Restoring an image replaces the session's settings, held on the session's own database, and raises its read floor to at least the image's.
+-- A pgwire handoff is the session's image and the connection's named statements; a gateway connection is sent it again whenever the image or a named statement changes.
 -- Portable session state (await floors, read points, tickets, gateway handoffs) is sealed under the pool's one session-state key, staged in the storage domain's key home in both key buckets before any node seals under it, so a record sealed on one node of a pool opens on every node of that pool and on no node of another pool.
 -- Every frontend of a node (pgwire handoffs, Flight SQL tickets, native) seals under that one key through the node's session host.
 

@@ -108,6 +108,8 @@ pub struct NodeConfiguration {
     pub peer_cache: PeerCacheSettings,
     /// The configured node time zone; defaults to `UTC`.
     pub default_timezone: Option<String>,
+    /// The statement timeout every session opens with (`statementTimeout`, ISO-8601); none by default.
+    pub statement_timeout: Option<Duration>,
     pub indexer: IndexerSettings,
     pub compactor: CompactorSettings,
     pub garbage: GarbageSettings,
@@ -217,7 +219,7 @@ impl NodeConfiguration {
                 #[cfg(feature = "multi")]
                 trust_roots: None,
                 health, remotes, memory_cache, disk_cache, peer_cache,
-                default_timezone: None, indexer, compactor: compactor(None, environment)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
+                default_timezone: None, statement_timeout: None, indexer, compactor: compactor(None, environment)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
                 tracing: tracing(None)?, modules: Vec::new(), read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), node_id, join_build_rows, generate_series_end_exclusive,
                 #[cfg(feature = "multi")]
                 apple_sync,
@@ -229,6 +231,7 @@ impl NodeConfiguration {
             let server = match fields.take("server") { None => Some(PgwireSettings::default()), Some(Yaml::Null) => None, Some(value) => Some(pgwire(value)?) };
             let flight_sql = match fields.take("flightSql") { None => Some(FlightSettings::default()), Some(Yaml::Null) => None, Some(value) => Some(flight(value)?) };
             let default_timezone = fields.string("defaultTz")?.as_deref().map(rtdb_lang::normalize_timezone).transpose()?;
+            let statement_timeout = fields.string("statementTimeout")?.as_deref().map(parse_duration).transpose()?.filter(|timeout| !timeout.is_zero());
             let compactor = compactor(fields.take("compactor"), environment)?;
             let garbage = garbage(fields.take("garbageCollector"))?;
             let search = search(fields.take("search"))?;
@@ -258,7 +261,7 @@ impl NodeConfiguration {
                 adapter_heads: None,
                 #[cfg(feature = "multi")]
                 trust_roots: None,
-                health, remotes, memory_cache, disk_cache, peer_cache, default_timezone, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, join_build_rows, generate_series_end_exclusive,
+                health, remotes, memory_cache, disk_cache, peer_cache, default_timezone, statement_timeout, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, join_build_rows, generate_series_end_exclusive,
                 #[cfg(feature = "multi")]
                 apple_sync,
                 #[cfg(feature = "multi")]

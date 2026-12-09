@@ -1,7 +1,9 @@
 use std::{collections::BTreeMap, future::Future, sync::{Arc, Weak}, time::Duration};
 
 use rtdb_cell::PlacementToken;
-use rtdb_format::basis::decode_tx_basis;
+use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
+use rtdb_value::coord::Cut as Basis;
+use crate::portable::ReadFloor;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, ReadSettings};
 use rtdb_query_scan::ReaderScope;
 use rtdb_tx::values::TxOp;
@@ -237,7 +239,7 @@ impl SessionPlacement {
         let placement = PlacedSession::new(&local, local.placement_token());
         let memory = Arc::clone(node.memory());
         let service = Arc::new(Self { node, identity, database: database.clone(), placement, memory });
-        Session::new(Arc::clone(&service), database, service.node.default_timezone(), service.node.cancellation())
+        Session::new(Arc::clone(&service), database, service.node.default_timezone(), service.node.default_statement_timeout(), service.node.cancellation())
     }
 
     fn placement(&self) -> Weak<Database> {
@@ -303,6 +305,35 @@ impl SessionPlacement {
 
     pub(crate) fn visible_databases(&self) -> Result<BTreeMap<String, Arc<Database>>> {
         Ok(BTreeMap::from([(self.database.clone(), self.database()?)]))
+    }
+
+    /// The read floor an await token names, keyed by database identity (Pass N §3.4): each database the node holds,
+    /// at the highest transaction the token awaits in it. A database the node does not hold is one no session placed
+    /// here can read, so it carries no floor.
+    pub(crate) fn read_floor(&self, token: Option<&str>) -> Result<ReadFloor> {
+        let mut floor = ReadFloor::default();
+        let Some(token) = token else { return Ok(floor) };
+        for (name, ids) in decode_tx_basis(token)?.databases {
+            let (Some(id), Ok(database)) = (ids.iter().max(), self.node.catalog().database(&name)) else { continue };
+            let version = u64::try_from(id.0).map_err(|_| Anomaly::incorrect("rtdb.session/invalid-await-token", "An await token names a transaction before the log"))?;
+            let database_id = database.database_id();
+            floor.advance(database_id, Basis::new(database_id, version));
+        }
+        Ok(floor)
+    }
+
+    /// The await token a restored read floor names: each floor under the name its database is attached by here.
+    pub(crate) fn floor_token(&self, floor: &ReadFloor) -> Result<Option<String>> {
+        if floor.is_empty() { return Ok(None) }
+        let attached = self.node.catalog().open_database_map();
+        let mut basis = TxBasis::default();
+        for (name, database) in attached.iter() {
+            if let Some(cut) = floor.basis_for(&database.database_id()) {
+                let id = i64::try_from(cut.position()).map_err(|_| Anomaly::incorrect("rtdb.session/invalid-read-floor", "A read floor names a position past the log"))?;
+                basis.databases.insert(name.clone(), vec![rtdb_value::position::TxId(id)]);
+            }
+        }
+        Ok((!basis.databases.is_empty()).then(|| encode_tx_basis(&basis)))
     }
 
 }

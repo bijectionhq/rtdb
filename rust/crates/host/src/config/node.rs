@@ -20,6 +20,7 @@ impl NodeConfiguration {
         let execution_memory_bytes = allocation_limit_bytes - cache_bytes;
         let mut options = NodeOptions::default();
         options.default_timezone = self.node_timezone().to_owned();
+        options.statement_timeout = self.statement_timeout;
         options.query.join_build_rows = self.join_build_rows;
         if let Some(limit) = self.query_spill_limit_bytes { options.query.spill_limit_bytes = limit; }
         options.query.generate_series_end_exclusive = self.generate_series_end_exclusive;

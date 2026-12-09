@@ -52,6 +52,7 @@ tower = { version = "=0.5.3", features = ["util"] }
 zeroize.workspace = true
 
 [dev-dependencies]
+prost-types.workspace = true
 rtdb-trust.workspace = true
 rtdb-unit-store.workspace = true
 bytes.workspace = true

@@ -155,6 +155,8 @@ impl Node {
     pub fn cancellation(&self) -> &CancellationToken { &self.run.token }
     pub(crate) fn ensure_open(&self) -> Result<()> { if self.run.ended() { Err(closed()) } else { Ok(()) } }
     pub(crate) fn default_timezone(&self) -> &str { &self.factory.options.default_timezone }
+    /// The statement timeout a session opens with, from the node's configuration.
+    pub(crate) fn default_statement_timeout(&self) -> Option<std::time::Duration> { self.factory.options.statement_timeout }
     pub(crate) fn entropy(&self) -> Option<Arc<dyn rtdb_effects::Entropy>> { self.factory.entropy.clone() }
 
     /// Opens a session on `database` for `principal`, served by this node's placement of it.

@@ -53,6 +53,7 @@ pub use capture::{AdmittedQuery, LogQueryCapture, QueryCapture, TransactionCaptu
 pub mod metadata;
 pub mod portable;
 pub mod restart;
+pub mod settings;
 pub mod txn;
 
 /// Adapts [`rtdb_auth::Authenticator`] to [`rtdb_tx::transaction_api::TransactionAuthorization`]

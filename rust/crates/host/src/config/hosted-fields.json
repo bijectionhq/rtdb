@@ -47,6 +47,7 @@
     "!AzureBlob": {"connectionString": true, "storageAccountKey": true}
   }}},
   "search": {"enabled": true, "threads": true, "writeFormat": true},
+  "statementTimeout": true,
   "server": {
     "host": true, "port": true, "readOnlyPort": true, "numThreads": true,
     "ssl": {"certificate": true, "privateKey": true}

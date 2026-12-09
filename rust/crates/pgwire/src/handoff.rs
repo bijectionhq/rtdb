@@ -126,26 +126,16 @@ pub fn decode_gateway_restore(bytes: &[u8]) -> Result<Option<Sealed<PgHandoff>>>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
-    use rtdb_session::portable::{PortableSettings, ReadFloor, SessionStateKey};
+    use rtdb_session::portable::{ReadFloor, SessionStateKey};
+    use rtdb_session::settings::SessionSettings;
 
     fn sample_handoff(db: [u8; 16], principal: &str) -> PgHandoff {
         PgHandoff {
             database_id: db,
             principal: principal.into(),
             image: SessionImage {
-                settings: PortableSettings {
-                    database: "app".into(),
-                    timezone: "UTC".into(),
-                    search_path: vec!["public".into()],
-                    default_read_only: false,
-                    statement_timeout_micros: None,
-                    pinned_clock: None,
-                    application_name: Some("psql".into()),
-                    user_gucs: BTreeMap::new(),
-                },
+                settings: SessionSettings::new("app", "UTC", None).unwrap().with_application_name(Some("psql".into())),
                 read_floor: ReadFloor::default(),
-                prepared: Vec::new(),
             },
             statements: vec![PreparedPgStatement {
                 name: "s1".into(),

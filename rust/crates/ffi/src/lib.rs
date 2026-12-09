@@ -487,7 +487,6 @@ unsafe extern "C" fn session_configure(
     txn_length: usize,
     error: *mut u64,
 ) -> i32 {
-    use rtdb_plan::AccessMode;
     use rtdb_session::session::{
         AccessSettings, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings, TransactionStatus,
     };
@@ -518,11 +517,6 @@ unsafe extern "C" fn session_configure(
                 Some(TxnCharacteristics::try_from(wire)?)
             };
 
-            // Validate the typed settings first so an invalid message changes nothing.
-            if let Some(ref wire) = wire_settings {
-                rtdb_session::txn::SessionSettings::new(String::new(), None).apply_wire(wire.clone())?;
-            }
-
             let target_catalog = wire_settings
                 .as_ref()
                 .and_then(|s| s.database.as_deref())
@@ -536,26 +530,8 @@ unsafe extern "C" fn session_configure(
                     .run_until_cancelled(async {
                         native.state().revalidate().await?;
                         if let Some(wire) = wire_settings {
-                            if let Some(catalog) = target_catalog {
-                                native.state_mut().set_database(catalog)?;
-                            }
-                            if let Some(tz) = wire.timezone {
-                                let normalized = rtdb_lang::normalize_timezone(&tz)?;
-                                native.state_mut().set_timezone(normalized)?;
-                            }
-                            if !wire.search_path.is_empty() {
-                                native.state_mut().set_parameter("search_path", Some(wire.search_path.join(", ")))?;
-                            }
-                            if let Some(read_only) = wire.default_read_only {
-                                let mode = if read_only { AccessMode::ReadOnly } else { AccessMode::ReadWrite };
-                                native.state_mut().set_session_characteristics(Some(mode))?;
-                            }
-                            if let Some(app) = wire.application_name {
-                                native.state_mut().set_application_name(app)?;
-                            }
-                            for (k, v) in wire.user_gucs {
-                                native.state_mut().set_parameter(&k, Some(v))?;
-                            }
+                            // The session applies the whole message or refuses it and changes nothing.
+                            native.state_mut().apply_wire_settings(wire, target_catalog)?;
                         }
                         if let Some(characteristics) = txn_characteristics {
                             // The session holds the transaction's characteristics and refuses a late change itself.

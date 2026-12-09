@@ -615,7 +615,7 @@ async fn control_and_resolver_text_casts_share_captured_relation_names() {
         ),
     };
     drop(session.execute_control(&statement, &[], &token).await.unwrap());
-    assert_eq!(session.state().parameter("application_name"), Some("pg_class"));
+    assert_eq!(session.state().settings().application_name(), Some("pg_class"));
     let statement = TxOp::Sql { sql: "INSERT INTO docs (_id,value) VALUES (1,CAST(CAST('pg_class' AS REGCLASS) AS TEXT))".into(), args: None };
     let result = session.state_mut().execute_tx(vec![statement.into()], AutonomousTxOptions::default()).await.unwrap();
     assert!(result.committed(), "{:?}", result.error());

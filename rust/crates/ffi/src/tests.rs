@@ -1105,7 +1105,7 @@ fn adbc_set_query_rejection_has_no_side_effect_and_show_schema_requires_prepare(
     let set = native.statement("SET application_name = 'changed'");
     let set = handles::statement(set).unwrap();
     assert!(matches!(set.query(&token), Err(error) if error.code == "rtdb.ffi/not-a-query"));
-    assert_eq!(session.blocking_session().unwrap().state().parameter("application_name"), None);
+    assert_eq!(session.blocking_session().unwrap().state().settings().application_name(), None);
     assert!(set.schema(true, &token).unwrap().schema.fields().is_empty());
     let show = native.statement("SHOW application_name");
     let show = handles::statement(show).unwrap();

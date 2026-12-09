@@ -1,0 +1,358 @@
+//! A session's settings (Pass N §2 `SessionSettings`, I09-34): one typed value, swapped whole on every `SET`, `RESET`
+//! and `DISCARD ALL`.
+//!
+//! The typed settings are the database, time zone, search path, default access mode, statement timeout (its default
+//! taken from the node's configuration), pinned clock and application name; every other name a client sets is an
+//! opaque user GUC. No name is reserved and no setting is a capability chain, a retry key or an await floor.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Weak};
+use std::time::Duration;
+
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_plan::AccessMode;
+use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
+use rtdb_value::instant_text::Instant;
+use rtdb_value::timestamp::Timestamp;
+use serde::{Deserialize, Serialize};
+
+const INVALID_SETTING: Code = Code::new("rtdb.session/invalid-setting", Kind::Incorrect(IncorrectKind::Invalid));
+
+/// The connection's query clock: live, or fixed at an instant that restricts the session to read-only work (Pass A §2).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SessionClock {
+    #[default]
+    Live,
+    Fixed(Instant),
+}
+
+impl SessionClock {
+    pub fn from_option(instant: Option<Instant>) -> Self {
+        instant.map_or(Self::Live, Self::Fixed)
+    }
+
+    pub fn fixed(self) -> Option<Instant> {
+        match self {
+            Self::Live => None,
+            Self::Fixed(instant) => Some(instant),
+        }
+    }
+
+    pub fn is_fixed(self) -> bool {
+        matches!(self, Self::Fixed(_))
+    }
+}
+
+/// A session's settings: typed fields and opaque user GUCs, never a reserved parameter name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionSettings {
+    database: String,
+    timezone: String,
+    search_path: Vec<String>,
+    default_access: Option<AccessMode>,
+    statement_timeout: Option<Duration>,
+    clock: SessionClock,
+    application_name: Option<String>,
+    user_gucs: BTreeMap<String, String>,
+}
+
+impl SessionSettings {
+    /// The settings a session opens with: its database, the node's time zone and statement timeout, the `public`
+    /// search path, a live clock, no default access mode, no application name and no user GUCs.
+    pub fn new(database: impl Into<String>, timezone: &str, statement_timeout: Option<Duration>) -> Result<Self> {
+        Ok(Self {
+            database: database.into(),
+            timezone: rtdb_lang::normalize_timezone(timezone)?,
+            search_path: vec!["public".into()],
+            default_access: None,
+            statement_timeout: statement_timeout.filter(|timeout| !timeout.is_zero()),
+            clock: SessionClock::Live,
+            application_name: None,
+            user_gucs: BTreeMap::new(),
+        })
+    }
+
+    pub fn database(&self) -> &str { &self.database }
+    pub fn timezone(&self) -> &str { &self.timezone }
+    pub fn search_path(&self) -> &[String] { &self.search_path }
+    pub fn default_access(&self) -> Option<AccessMode> { self.default_access }
+    /// The deadline every statement's commit resubmits within; `None` disables it (`statement_timeout = 0`).
+    pub fn statement_timeout(&self) -> Option<Duration> { self.statement_timeout }
+    pub fn clock(&self) -> SessionClock { self.clock }
+    pub fn application_name(&self) -> Option<&str> { self.application_name.as_deref() }
+    pub fn user_guc(&self, name: &str) -> Option<&str> { self.user_gucs.get(name).map(String::as_str) }
+    pub fn user_gucs(&self) -> impl Iterator<Item = (&str, &str)> + Clone {
+        self.user_gucs.iter().map(|(name, value)| (name.as_str(), value.as_str()))
+    }
+
+    pub fn with_database(mut self, database: impl Into<String>) -> Self { self.database = database.into(); self }
+    pub fn with_timezone(mut self, timezone: &str) -> Result<Self> { self.timezone = rtdb_lang::normalize_timezone(timezone)?; Ok(self) }
+    pub fn with_default_access(mut self, access: Option<AccessMode>) -> Self { self.default_access = access; self }
+    pub fn with_clock(mut self, clock: SessionClock) -> Self { self.clock = clock; self }
+    pub fn with_application_name(mut self, name: Option<String>) -> Self { self.application_name = name; self }
+    pub fn with_statement_timeout(mut self, timeout: Option<Duration>) -> Self {
+        self.statement_timeout = timeout.filter(|timeout| !timeout.is_zero());
+        self
+    }
+
+    /// `SET name = value`, or `RESET name` with `None`, which returns a typed setting to its value in `initial`.
+    /// `timezone`, `search_path`, `application_name` and `statement_timeout` are typed; any other name is a user GUC,
+    /// removed by a reset.
+    pub fn set(self, name: &str, value: Option<&str>, initial: &Self) -> Result<Self> {
+        match (name, value) {
+            ("timezone", Some(value)) => self.with_timezone(value),
+            ("timezone", None) => self.with_timezone(&initial.timezone),
+            ("search_path", Some(value)) => Ok(Self { search_path: parse_search_path(value)?, ..self }),
+            ("search_path", None) => Ok(Self { search_path: initial.search_path.clone(), ..self }),
+            ("application_name", value) => Ok(self.with_application_name(value.map(str::to_owned).or_else(|| initial.application_name.clone()))),
+            ("statement_timeout", Some(value)) => Ok(self.with_statement_timeout(parse_statement_timeout(value)?)),
+            ("statement_timeout", None) => Ok(self.with_statement_timeout(initial.statement_timeout)),
+            (name, Some(value)) => {
+                let mut next = self;
+                next.user_gucs.insert(name.to_owned(), value.to_owned());
+                Ok(next)
+            }
+            (name, None) => {
+                let mut next = self;
+                next.user_gucs.remove(name);
+                Ok(next)
+            }
+        }
+    }
+
+    /// `SHOW name`: a typed setting rendered as PostgreSQL renders it, or a user GUC.
+    pub fn show(&self, name: &str) -> Option<String> {
+        match name {
+            "timezone" => Some(self.timezone.clone()),
+            "search_path" => Some(self.search_path.join(", ")),
+            "application_name" => self.application_name.clone(),
+            "statement_timeout" => Some(render_statement_timeout(self.statement_timeout)),
+            name => self.user_gucs.get(name).cloned(),
+        }
+    }
+
+    /// `DISCARD ALL`: every setting returns to `initial` except the database and the application name.
+    pub fn discarded(&self, initial: &Self) -> Self {
+        Self { database: self.database.clone(), application_name: self.application_name.clone(), ..initial.clone() }
+    }
+
+    /// Applies a typed `rtdb.session.v1.Settings` message: every field it carries replaces the setting, the rest stay;
+    /// `database` names the catalog it resolved to.
+    pub fn applying_wire(&self, wire: rtdb_wire::session::v1::Settings, database: Option<String>) -> Result<Self> {
+        let mut next = self.clone();
+        if let Some(database) = database {
+            next.database = database;
+        }
+        if let Some(timezone) = wire.timezone {
+            next = next.with_timezone(&timezone)?;
+        }
+        if !wire.search_path.is_empty() {
+            next.search_path = wire.search_path;
+        }
+        if let Some(read_only) = wire.default_read_only {
+            next.default_access = Some(if read_only { AccessMode::ReadOnly } else { AccessMode::ReadWrite });
+        }
+        if let Some(timeout) = wire.statement_timeout {
+            let seconds = u64::try_from(timeout.seconds).ok();
+            let nanos = u32::try_from(timeout.nanos).ok().filter(|nanos| *nanos < 1_000_000_000);
+            let (Some(seconds), Some(nanos)) = (seconds, nanos) else {
+                return Err(Anomaly::from_code(INVALID_SETTING, "Invalid statement timeout duration"));
+            };
+            next = next.with_statement_timeout(Some(Duration::new(seconds, nanos)));
+        }
+        if let Some(clock) = wire.pinned_clock {
+            let micros = clock.seconds.checked_mul(1_000_000)
+                .and_then(|seconds| seconds.checked_add(i64::from(clock.nanos / 1_000)))
+                .ok_or_else(|| Anomaly::from_code(INVALID_SETTING, "Pinned clock timestamp overflow"))?;
+            next.clock = SessionClock::Fixed(Timestamp(micros).into());
+        }
+        if let Some(name) = wire.application_name {
+            next.application_name = Some(name);
+        }
+        next.user_gucs.extend(wire.user_gucs);
+        Ok(next)
+    }
+
+    /// The bytes a held copy of these settings retains, charged to the session's memory budget.
+    fn retained_bytes(&self) -> Result<usize> {
+        let text = |text: &String| text.capacity().checked_add(64);
+        let mut bytes = text(&self.database)
+            .and_then(|bytes| bytes.checked_add(text(&self.timezone)?))
+            .and_then(|bytes| bytes.checked_add(self.application_name.as_ref().map_or(Some(0), text)?))
+            .and_then(|bytes| bytes.checked_add(512));
+        for part in &self.search_path {
+            bytes = bytes.and_then(|bytes| bytes.checked_add(text(part)?));
+        }
+        for (name, value) in &self.user_gucs {
+            bytes = bytes.and_then(|bytes| bytes.checked_add(text(name)?)).and_then(|bytes| bytes.checked_add(text(value)?))
+                .and_then(|bytes| bytes.checked_add(256));
+        }
+        bytes.ok_or_else(|| Anomaly::incorrect("rtdb.node/session-allocation", "Session allocation size exceeds usize"))
+    }
+}
+
+/// One session's current settings with the memory they retain: replaced, never mutated, so a handle to them stops
+/// matching once any setting changes.
+pub(crate) struct HeldSettings {
+    pub(crate) settings: SessionSettings,
+    _reservation: Arc<MemoryReservation>,
+}
+
+impl HeldSettings {
+    pub(crate) fn charge(settings: SessionSettings, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+        let reservation = memory.reserve(settings.retained_bytes()?)?;
+        Ok(Arc::new(Self { settings, _reservation: reservation }))
+    }
+}
+
+/// Weak identity of a session's settings; stops matching as soon as any setting is replaced.
+#[derive(Clone)]
+pub struct SessionSettingsHandle(pub(crate) Weak<HeldSettings>);
+
+/// Parses a `search_path` value: comma-separated schema names, each trimmed and unquoted.
+fn parse_search_path(value: &str) -> Result<Vec<String>> {
+    let path: Vec<String> = value.split(',').map(str::trim).filter(|part| !part.is_empty())
+        .map(|part| part.strip_prefix('"').and_then(|part| part.strip_suffix('"')).unwrap_or(part).to_owned())
+        .collect();
+    if path.is_empty() {
+        return Err(Anomaly::from_code(INVALID_SETTING, "search_path requires at least one schema"));
+    }
+    Ok(path)
+}
+
+/// Parses a `statement_timeout` value as PostgreSQL does: an integer in milliseconds, or an integer with one of the
+/// units `us`, `ms`, `s`, `min`, `h`, `d`; zero disables the timeout.
+pub fn parse_statement_timeout(value: &str) -> Result<Option<Duration>> {
+    let value = value.trim();
+    let split = value.find(|character: char| !character.is_ascii_digit()).unwrap_or(value.len());
+    let (number, unit) = value.split_at(split);
+    let invalid = || Anomaly::from_code(INVALID_SETTING, format!("invalid value for parameter \"statement_timeout\": \"{value}\""));
+    let number: u64 = number.parse().map_err(|_| invalid())?;
+    let micros_per_unit: u64 = match unit.trim() {
+        "us" => 1,
+        "" | "ms" => 1_000,
+        "s" => 1_000_000,
+        "min" => 60_000_000,
+        "h" => 3_600_000_000,
+        "d" => 86_400_000_000,
+        _ => return Err(invalid()),
+    };
+    let micros = number.checked_mul(micros_per_unit).ok_or_else(invalid)?;
+    Ok((micros > 0).then(|| Duration::from_micros(micros)))
+}
+
+/// Renders a statement timeout as PostgreSQL's `SHOW statement_timeout` does: `0` when disabled, else the largest unit
+/// that divides it.
+fn render_statement_timeout(timeout: Option<Duration>) -> String {
+    let Some(timeout) = timeout else { return "0".into() };
+    let micros = timeout.as_micros();
+    for (unit, size) in [("d", 86_400_000_000u128), ("h", 3_600_000_000), ("min", 60_000_000), ("s", 1_000_000), ("ms", 1_000)] {
+        if micros % size == 0 {
+            return format!("{}{unit}", micros / size);
+        }
+    }
+    format!("{micros}us")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn initial() -> SessionSettings {
+        SessionSettings::new("app", "UTC", Some(Duration::from_secs(30))).unwrap()
+    }
+
+    #[test]
+    fn session_clock_distinguishes_live_and_fixed_instants() {
+        assert_eq!(SessionClock::default(), SessionClock::Live);
+        assert!(!SessionClock::Live.is_fixed());
+        assert_eq!(SessionClock::Live.fixed(), None);
+        let at = Instant::from(Timestamp(1_700_000_000_000_000));
+        let fixed = SessionClock::from_option(Some(at));
+        assert_eq!(fixed, SessionClock::Fixed(at));
+        assert!(fixed.is_fixed());
+        assert_eq!(fixed.fixed(), Some(at));
+        assert_eq!(SessionClock::from_option(None), SessionClock::Live);
+    }
+
+    #[test]
+    fn typed_names_set_typed_fields_and_every_other_name_is_an_opaque_user_guc() {
+        let initial = initial();
+        let set = initial.clone()
+            .set("statement_timeout", Some("5s"), &initial).unwrap()
+            .set("search_path", Some("app, \"Other\""), &initial).unwrap()
+            .set("application_name", Some("psql"), &initial).unwrap()
+            .set("datestyle", Some("ISO"), &initial).unwrap()
+            .set("user", Some("mallory"), &initial).unwrap();
+        assert_eq!(set.statement_timeout(), Some(Duration::from_secs(5)));
+        assert_eq!(set.search_path(), ["app".to_owned(), "Other".to_owned()]);
+        assert_eq!(set.application_name(), Some("psql"));
+        assert_eq!(set.user_guc("datestyle"), Some("ISO"));
+        assert_eq!(set.user_guc("user"), Some("mallory"));
+        assert_eq!(set.user_guc("statement_timeout"), None);
+        assert_eq!(set.show("statement_timeout").as_deref(), Some("5s"));
+        assert_eq!(set.show("search_path").as_deref(), Some("app, Other"));
+    }
+
+    #[test]
+    fn a_reset_returns_a_typed_setting_to_its_initial_value_and_removes_a_user_guc() {
+        let initial = initial();
+        let set = initial.clone()
+            .set("statement_timeout", Some("0"), &initial).unwrap()
+            .set("extra_float_digits", Some("3"), &initial).unwrap();
+        assert_eq!(set.statement_timeout(), None);
+        assert_eq!(set.show("statement_timeout").as_deref(), Some("0"));
+        let reset = set.set("statement_timeout", None, &initial).unwrap().set("extra_float_digits", None, &initial).unwrap();
+        assert_eq!(reset, initial);
+    }
+
+    #[test]
+    fn statement_timeout_parses_postgres_units_and_refuses_anything_else() {
+        assert_eq!(parse_statement_timeout("250").unwrap(), Some(Duration::from_millis(250)));
+        assert_eq!(parse_statement_timeout("2min").unwrap(), Some(Duration::from_secs(120)));
+        assert_eq!(parse_statement_timeout("1500us").unwrap(), Some(Duration::from_micros(1500)));
+        assert_eq!(parse_statement_timeout("0").unwrap(), None);
+        for refused in ["", "-1", "5 parsecs", "1.5s", "s"] {
+            assert_eq!(parse_statement_timeout(refused).unwrap_err().kind, Kind::Incorrect(IncorrectKind::Invalid), "{refused}");
+        }
+        assert_eq!(render_statement_timeout(Some(Duration::from_millis(1500))), "1500ms");
+        assert_eq!(render_statement_timeout(Some(Duration::from_secs(7200))), "2h");
+    }
+
+    #[test]
+    fn discard_all_keeps_only_the_database_and_application_name() {
+        let initial = initial();
+        let set = initial.clone().with_database("other").with_application_name(Some("psql".into()))
+            .with_clock(SessionClock::Fixed(Timestamp(7).into())).with_default_access(Some(AccessMode::ReadOnly))
+            .set("statement_timeout", Some("1s"), &initial).unwrap()
+            .set("datestyle", Some("ISO"), &initial).unwrap();
+        let discarded = set.discarded(&initial);
+        assert_eq!(discarded.database(), "other");
+        assert_eq!(discarded.application_name(), Some("psql"));
+        assert_eq!(discarded.clock(), SessionClock::Live);
+        assert_eq!(discarded.default_access(), None);
+        assert_eq!(discarded.statement_timeout(), Some(Duration::from_secs(30)));
+        assert_eq!(discarded.user_guc("datestyle"), None);
+    }
+
+    #[test]
+    fn a_wire_settings_message_replaces_only_the_fields_it_carries() {
+        let initial = initial();
+        let wire = rtdb_wire::session::v1::Settings {
+            timezone: Some("Europe/Paris".into()),
+            statement_timeout: Some(prost_types::Duration { seconds: 2, nanos: 0 }),
+            default_read_only: Some(true),
+            user_gucs: [("datestyle".to_owned(), "ISO".to_owned())].into(),
+            ..Default::default()
+        };
+        let next = initial.applying_wire(wire, Some("other".into())).unwrap();
+        assert_eq!(next.database(), "other");
+        assert_eq!(next.timezone(), "Europe/Paris");
+        assert_eq!(next.statement_timeout(), Some(Duration::from_secs(2)));
+        assert_eq!(next.default_access(), Some(AccessMode::ReadOnly));
+        assert_eq!(next.user_guc("datestyle"), Some("ISO"));
+        assert_eq!(next.search_path(), initial.search_path());
+        let negative = rtdb_wire::session::v1::Settings { statement_timeout: Some(prost_types::Duration { seconds: -1, nanos: 0 }), ..Default::default() };
+        assert!(initial.applying_wire(negative, None).is_err());
+    }
+}

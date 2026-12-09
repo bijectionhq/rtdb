@@ -1045,14 +1045,16 @@
    "rtdb.session/database-closed",
    "rtdb.session/database-not-granted",
    "rtdb.session/discard-in-tx",
+   "rtdb.session/image-requires-idle",
+   "rtdb.session/invalid-await-token",
    "rtdb.session/invalid-client-key",
-   "rtdb.session/invalid-clock",
    "rtdb.session/invalid-copy-format",
    "rtdb.session/invalid-page-continuation",
    "rtdb.session/invalid-portable-state",
+   "rtdb.session/invalid-read-floor",
+   "rtdb.session/invalid-setting",
    "rtdb.session/invalid-setting-value",
    "rtdb.session/invalid-snapshot-token",
-   "rtdb.session/invalid-timeout",
    "rtdb.session/invalid-transaction-option",
    "rtdb.session/keyed-read-only",
    "rtdb.session/late-key",
@@ -9767,6 +9769,13 @@
     "error.code rtdb.session/completion-unknown"
    ],
    "reason": "nx-sessionstate-2: a session commit's undecided endings come from the Submitting loop as rtdb.session/commit-cancelled and rtdb.session/commit-completion-unknown (Pass N 3.1 N-6a)"
+  },
+  {
+   "names": [
+    "error.code rtdb.session/invalid-clock",
+    "error.code rtdb.session/invalid-timeout"
+   ],
+   "reason": "nx-settings: rtdb.session/invalid-clock and invalid-timeout fold into rtdb.session/invalid-setting with the typed SessionSettings (Pass N SessionSettings row)"
   }
  ]
 }

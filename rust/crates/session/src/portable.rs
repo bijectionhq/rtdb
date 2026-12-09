@@ -6,7 +6,6 @@
 
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
-use std::time::Duration;
 
 use rtdb_effects::Entropy;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed as SealedBytes};
@@ -14,10 +13,12 @@ use rtdb_value::{
     coord::Cut as Basis,
     error::{Anomaly, Code, IncorrectKind, Kind, Result},
     instant_text::Instant,
-    logical::LogicalType,
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use sha2::{Digest, Sha256};
+
+use crate::settings::SessionSettings;
 
 const PORTABLE_CODEC_VERSION: u8 = 1;
 
@@ -167,41 +168,24 @@ pub struct ReadPoint {
     pub timezone: String,
 }
 
-/// Portable subset of typed `SessionSettings` carried inside a [`SessionImage`].
-/// Never carries a capability chain or retry key.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PortableSettings {
-    pub database: String,
-    pub timezone: String,
-    pub search_path: Vec<String>,
-    pub default_read_only: bool,
-    pub statement_timeout_micros: Option<u64>,
-    pub pinned_clock: Option<Instant>,
-    pub application_name: Option<String>,
-    pub user_gucs: BTreeMap<String, String>,
-}
-
-impl PortableSettings {
-    pub fn statement_timeout(&self) -> Option<Duration> {
-        self.statement_timeout_micros.map(Duration::from_micros)
-    }
-}
-
-/// A SQL-level `PREPARE` statement stored in logical types inside a [`SessionImage`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PreparedSqlEntry {
-    pub name: String,
-    pub source: String,
-    pub parameters: Vec<LogicalType>,
-}
-
-/// Portable idle session state for handoff and restore.
-/// By construction, holds no open transaction, no permit, and no retry key.
+/// Portable idle session state for handoff and restore (Pass N §3.4): the session's settings and its read floor.
+/// By construction it holds no open transaction, no permit and no retry key. SQL-level `PREPARE`s are held by the
+/// frontend that registered them (pgwire's statement map), so they hand off in the frontend's record, not here.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionImage {
-    pub settings: PortableSettings,
+    pub settings: SessionSettings,
     pub read_floor: ReadFloor,
-    pub prepared: Vec<PreparedSqlEntry>,
+}
+
+impl SessionImage {
+    /// A digest of the image's canonical encoding: two images with the same digest carry the same state, so a frontend
+    /// reports its image again only when this changes.
+    pub fn digest(&self) -> Result<[u8; 32]> {
+        let mut encoded = Vec::new();
+        ciborium::into_writer(self, &mut encoded)
+            .map_err(|err| Anomaly::from_code(INVALID_PORTABLE_STATE, err.to_string()))?;
+        Ok(Sha256::digest(&encoded).into())
+    }
 }
 
 /// Unbound query run parameters carried inside [`TicketBody::Run`].
@@ -311,6 +295,8 @@ fn invalid_state(message: &str) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -339,23 +325,12 @@ mod tests {
         let old_ring = SessionStateKeyring::new(key1.clone());
         let rotated_ring = SessionStateKeyring::new(key2).with_previous(key1);
 
+        let mut read_floor = ReadFloor::default();
+        read_floor.advance(db1, Basis::new(db1, 12));
         let image = SessionImage {
-            settings: PortableSettings {
-                database: "app".into(),
-                timezone: "UTC".into(),
-                search_path: vec!["public".into()],
-                default_read_only: false,
-                statement_timeout_micros: Some(5_000_000),
-                pinned_clock: None,
-                application_name: Some("client".into()),
-                user_gucs: BTreeMap::new(),
-            },
-            read_floor: ReadFloor::default(),
-            prepared: vec![PreparedSqlEntry {
-                name: "s1".into(),
-                source: "SELECT $1".into(),
-                parameters: vec![LogicalType::Null],
-            }],
+            settings: SessionSettings::new("app", "UTC", Some(Duration::from_secs(5))).unwrap()
+                .with_application_name(Some("client".into())),
+            read_floor,
         };
 
         let binding = PortableBinding::new("session-image")
@@ -397,5 +372,18 @@ mod tests {
         let sealed_inspect = Sealed::seal(&inspect, &ring, &binding, None).unwrap();
         assert_eq!(sealed_run.open(&ring, &binding).unwrap(), run);
         assert_eq!(sealed_inspect.open(&ring, &binding).unwrap(), inspect);
+    }
+
+    #[test]
+    fn an_image_digest_changes_with_its_settings_or_floor_and_only_then() {
+        let settings = SessionSettings::new("app", "UTC", None).unwrap();
+        let image = SessionImage { settings: settings.clone(), read_floor: ReadFloor::default() };
+        assert_eq!(image.digest().unwrap(), image.clone().digest().unwrap());
+        let renamed = SessionImage { settings: settings.with_application_name(Some("psql".into())), ..image.clone() };
+        assert_ne!(renamed.digest().unwrap(), image.digest().unwrap());
+        let mut floor = ReadFloor::default();
+        floor.advance([4u8; 16], Basis::new([4u8; 16], 1));
+        let advanced = SessionImage { read_floor: floor, ..image.clone() };
+        assert_ne!(advanced.digest().unwrap(), image.digest().unwrap());
     }
 }

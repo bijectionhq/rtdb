@@ -404,9 +404,9 @@ pub(crate) async fn apply_startup<W: AsyncWrite + Unpin>(
     parameters: &BTreeMap<String, String>,
     writer: &mut Writer<W>,
 ) -> Result<()> {
-    let preserve_application_name = session.state().parameter("application_name").is_some();
+    let preserve_application_name = session.state().settings().application_name().is_some();
     if !preserve_application_name && !parameters.contains_key("application_name") {
-        session.state_mut().set_parameter("application_name", Some("XTDB PGWire".into()))?;
+        session.state_mut().set_application_name("XTDB PGWire")?;
         writer.parameter("application_name", "XTDB PGWire").await?;
     }
     for (key, value) in parameters {
@@ -418,9 +418,9 @@ pub(crate) async fn apply_startup<W: AsyncWrite + Unpin>(
             }
             "application_name" => {
                 if !preserve_application_name {
-                    session.state_mut().set_parameter(key, Some(value.clone()))?;
+                    session.state_mut().set_application_name(value.clone())?;
                 }
-                let current = session.state().parameter("application_name").unwrap_or(value);
+                let current = session.state().settings().application_name().unwrap_or(value);
                 writer.parameter("application_name", current).await?;
                 continue;
             }

@@ -124,7 +124,7 @@ async fn the_session_timezone_echo_normalizes_fixed_offsets_and_zero() {
     let (placed, mut session) = opened().await;
     let state = session.state_mut();
     state.set_timezone("UTC+1").unwrap();
-    assert_eq!(state.parameters().get("timezone"), Some(&Some("UTC+01:00".into())));
+    assert_eq!(state.settings().show("timezone").as_deref(), Some("UTC+01:00"));
     state.set_timezone("-00:00").unwrap();
     assert_eq!(state.effective_timezone(), "Z");
     drop(session);
@@ -526,7 +526,7 @@ async fn an_over_budget_parameter_update_is_refused_and_leaves_the_parameter_and
     let retained = memory.used_bytes();
     let held = squeeze(&memory, 16 << 10);
     assert!(state.set_parameter("application_name", Some("x".repeat(64 << 10))).is_err());
-    assert_eq!(state.parameter("application_name"), Some("client"));
+    assert_eq!(state.settings().application_name(), Some("client"));
     drop(held);
     assert_eq!(memory.used_bytes(), retained);
     state.reset().unwrap();
@@ -606,5 +606,69 @@ async fn autocommit_reads_take_a_fresh_clock_reading_while_a_read_only_transacti
     state.rollback_tx().unwrap();
     assert_ne!(state.read_basis().await.unwrap().current_time, pinned.current_time);
     drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn a_statement_timeout_bounds_a_commit_and_a_commit_past_it_is_not_applied() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    assert_eq!(state.settings().statement_timeout(), None);
+    state.set_parameter("statement_timeout", Some("1ms".into())).unwrap();
+    assert_eq!(state.settings().statement_timeout(), Some(std::time::Duration::from_millis(1)));
+    let lapsed = state.execute_operation(insert()).await.unwrap_err();
+    assert_eq!(lapsed.kind, Kind::Interrupted(rtdb_value::error::InterruptedKind::DeadlineExceeded));
+    assert!(state.last_submitted().is_none());
+    state.set_parameter("statement_timeout", None).unwrap();
+    assert_eq!(state.settings().statement_timeout(), None);
+    state.execute_operation(insert()).await.unwrap();
+    assert!(state.last_submitted().is_some());
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn settings_are_replaced_whole_and_an_unchanged_set_keeps_their_identity() {
+    let (placed, mut session) = opened().await;
+    let handle = session.state().settings_handle();
+    let state = session.state_mut();
+    state.set_parameter("search_path", Some("public".into())).unwrap();
+    assert!(handle.matches(state), "setting a value the session already holds replaces nothing");
+    state.set_parameter("datestyle", Some("ISO".into())).unwrap();
+    assert!(!handle.matches(state));
+    assert_eq!(state.settings().user_guc("datestyle"), Some("ISO"));
+    state.set_parameter("datestyle", None).unwrap();
+    assert_eq!(state.settings().user_guc("datestyle"), None);
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn an_image_carries_settings_and_read_floor_into_a_restored_session_and_never_an_open_transaction() {
+    let (placed, mut session) = opened().await;
+    let state = session.state_mut();
+    state.set_timezone("Europe/Paris").unwrap();
+    state.set_parameter("search_path", Some("app, public".into())).unwrap();
+    state.set_parameter("statement_timeout", Some("5s".into())).unwrap();
+    state.set_parameter("datestyle", Some("ISO".into())).unwrap();
+    state.set_application_name("client").unwrap();
+    state.execute_operation(insert()).await.unwrap();
+    let written = state.last_submitted().unwrap().tx_id();
+    let image = state.image().unwrap();
+    assert_eq!(image.read_floor.basis_for(&placed.node.database_id("xtdb").unwrap()).unwrap().position(), u64::try_from(written.0).unwrap());
+    state.begin().unwrap();
+    assert_eq!(state.image().unwrap_err().code, "rtdb.session/image-requires-idle");
+    state.rollback_tx().unwrap();
+
+    let mut restored = placed.node.session("xtdb", placed::principal()).unwrap();
+    restored.state_mut().restore(image.clone()).unwrap();
+    assert_eq!(restored.state().settings(), session.state().settings());
+    assert_eq!(restored.state().effective_timezone(), "Europe/Paris");
+    let token = decode_tx_basis(restored.state().effective_await_token().unwrap()).unwrap();
+    assert_eq!(token.databases, BTreeMap::from([("xtdb".into(), vec![written])]));
+    assert_eq!(restored.state().image().unwrap(), image);
+    restored.state_mut().begin().unwrap();
+    assert_eq!(restored.state_mut().restore(image).unwrap_err().code, "rtdb.session/image-requires-idle");
+    drop((session, restored));
     placed.stop().await;
 }

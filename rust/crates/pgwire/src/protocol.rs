@@ -232,26 +232,26 @@ pub(crate) struct ProtocolSession {
     skip_until_sync: bool,
     implicit: bool,
     first_message_received: bool,
+    /// Whether a named statement changed since the last `State` frame; the session's image is compared by digest.
     handoff_dirty: bool,
     /// Whether the peer declared itself a gateway with its first message (a restore frame, empty for a fresh session):
     /// only such a connection is sent `State` frames, so a client on a gateway listener never sees the reserved tag.
     gateway_attached: bool,
     transaction_generation: u64,
-    reported_await_token: u64,
-    reported_settings: u64,
+    /// The digest of the session image the last `State` frame carried.
+    reported_image: Option<[u8; 32]>,
     statements: BTreeMap<String, RegisteredStatement>,
     portals: BTreeMap<String, Portal>,
     /// Portals a finished transaction closed, dropped once the message that closed them has been answered.
     retired: BTreeMap<String, Portal>,
     copy: CopyMode,
-    /// The encoding environment last built, with the session's parameters revision it copied.
-    environment_cache: Option<(rtdb_session::session::SessionParametersHandle, Arc<SessionEnvironment>)>,
+    /// The encoding environment last built, with the identity of the session settings it copied.
+    environment_cache: Option<(rtdb_session::settings::SessionSettingsHandle, Arc<SessionEnvironment>)>,
 }
 impl ProtocolSession {
     pub fn new(session: Session, host: SessionHost, config: Arc<ServerConfig>, startup: Startup, cancellations: Arc<CancellationSlot>) -> Self {
-        let reported_settings = session.state().settings_revision();
         Self { session, host, config, startup, cancellations, extended: false, skip_until_sync: false, implicit: false, first_message_received: false, handoff_dirty: false, gateway_attached: false, transaction_generation: 0,
-            reported_await_token: 0, reported_settings, statements: BTreeMap::new(), portals: BTreeMap::new(), retired: BTreeMap::new(), copy: CopyMode::Idle, environment_cache: None }
+            reported_image: None, statements: BTreeMap::new(), portals: BTreeMap::new(), retired: BTreeMap::new(), copy: CopyMode::Idle, environment_cache: None }
     }
     pub fn extended(&self) -> bool { self.extended }
     pub fn portal_deadline(&self) -> Option<tokio::time::Instant> {
@@ -268,13 +268,14 @@ impl ProtocolSession {
             && cached.matches(state) && environment.parameter("timezone") == Some(timezone) {
             return Ok(Arc::clone(environment));
         }
-        let handle = state.parameters_handle();
+        let handle = state.settings_handle();
         self.environment_cache = None;
-        let environment = Arc::new(SessionEnvironment::new(state.parameter_entries(), timezone, self.host.memory())?);
+        let gucs = state.settings().user_gucs().map(|(name, value)| (name, Some(value)));
+        let environment = Arc::new(SessionEnvironment::new(gucs, timezone, self.host.memory())?);
         self.environment_cache = Some((handle, Arc::clone(&environment)));
         Ok(environment)
     }
-    fn fallback(&self) -> PgType { SessionEnvironment::fallback_for(self.session.state().parameter("fallback_output_format")) }
+    fn fallback(&self) -> PgType { SessionEnvironment::fallback_for(self.session.state().settings().user_guc("fallback_output_format")) }
     fn token(&self) -> CancellationToken { self.session.state().cancellation().child_token() }
     fn register_statement(&mut self, name: Cow<'_, str>, prepared: Arc<Prepared>) -> Result<()> {
         let capacity = match &name { Cow::Borrowed(name) => name.len(), Cow::Owned(name) => name.capacity() };
@@ -286,51 +287,23 @@ impl ProtocolSession {
     async fn report_ready<W: AsyncWrite + Unpin>(&mut self, writer: &mut Writer<W>) -> Result<()> {
         let status = self.ready();
         if status == b'I' && self.gateway_attached {
-            let await_rev = self.session.state().connection_await_token().0;
-            let settings_rev = self.session.state().settings_revision();
-            if self.handoff_dirty || await_rev != self.reported_await_token || settings_rev != self.reported_settings {
-                let handoff = self.capture_handoff();
+            let image = self.session.state().image()?;
+            let digest = image.digest()?;
+            if self.handoff_dirty || self.reported_image != Some(digest) {
+                let handoff = self.capture_handoff(image);
                 let sealed = seal_handoff(&handoff, self.host.keyring(), None)?;
                 writer.gateway_state(&sealed).await?;
-                self.reported_await_token = await_rev;
-                self.reported_settings = settings_rev;
+                self.reported_image = Some(digest);
                 self.handoff_dirty = false;
             }
         }
         writer.ready(status).await
     }
 
-    fn capture_handoff(&self) -> PgHandoff {
+    /// The connection's handoff: the session's image and the connection's named statements, protocol-level and
+    /// SQL-level alike.
+    fn capture_handoff(&self, image: rtdb_session::portable::SessionImage) -> PgHandoff {
         let state = self.session.state();
-        let search_path_vec = state
-            .parameter("search_path")
-            .unwrap_or("public")
-            .split(',')
-            .map(|part| part.trim().to_owned())
-            .filter(|part| !part.is_empty())
-            .collect();
-        let mut user_gucs = BTreeMap::new();
-        for (k, v) in state.parameter_entries() {
-            if !matches!(k, "timezone" | "search_path" | "application_name")
-                && let Some(v) = v
-            {
-                user_gucs.insert(k.to_owned(), v.to_owned());
-            }
-        }
-        let image = rtdb_session::portable::SessionImage {
-            settings: rtdb_session::portable::PortableSettings {
-                database: state.database().to_owned(),
-                timezone: state.effective_timezone().to_owned(),
-                search_path: search_path_vec,
-                default_read_only: self.config.read_only,
-                statement_timeout_micros: None,
-                pinned_clock: None,
-                application_name: state.parameter("application_name").map(str::to_owned),
-                user_gucs,
-            },
-            read_floor: rtdb_session::portable::ReadFloor::default(),
-            prepared: Vec::new(),
-        };
         let statements = self
             .statements
             .iter()
@@ -361,7 +334,7 @@ impl ProtocolSession {
             statements,
         }
     }
-    fn options(&self) -> StatementOptions { StatementOptions::with_search_path(search_path(self.session.state().parameter("search_path").unwrap_or("public"))) }
+    fn options(&self) -> StatementOptions { StatementOptions::with_search_path(self.session.state().settings().search_path().to_vec()) }
     fn begin_implicit(&mut self, read_only: Option<bool>) -> Result<()> { if self.session.state().status() != TransactionStatus::Idle { return Ok(()); } let mut settings = rtdb_session::session::TransactionSettings::default(); settings.access = read_only.map(|read_only| if read_only { rtdb_session::session::AccessSettings::ReadOnly(Default::default()) } else { rtdb_session::session::AccessSettings::ReadWrite(Default::default()) }); self.session.state_mut().begin_with(settings)?; self.implicit = true; Ok(()) }
     fn end_transaction(&mut self) { self.retired.append(&mut self.portals); self.implicit = false; self.transaction_generation = self.transaction_generation.wrapping_add(1); }
     async fn commit(&mut self) -> Result<()> {
@@ -588,22 +561,12 @@ impl ProtocolSession {
                 let keyring = self.host.keyring();
                 let expected_principal = self.session.state().user().unwrap_or_default().to_owned();
                 let handoff = open_handoff(&sealed, keyring, self.startup.database_id, &expected_principal)?;
-                self.session.state_mut().set_timezone(&handoff.image.settings.timezone)?;
-                if !handoff.image.settings.search_path.is_empty() {
-                    self.session.state_mut().set_parameter("search_path", Some(handoff.image.settings.search_path.join(",")))?;
-                }
-                if let Some(app_name) = handoff.image.settings.application_name {
-                    self.session.state_mut().set_parameter("application_name", Some(app_name))?;
-                }
-                for (key, value) in handoff.image.settings.user_gucs {
-                    self.session.state_mut().set_parameter(&key, Some(value))?;
-                }
+                self.session.state_mut().restore(handoff.image)?;
                 for statement in handoff.statements {
                     let prepared = Box::pin(self.prepare_client(&statement.text, statement.declared_oids, None)).await?;
                     self.register_statement(Cow::Owned(statement.name), prepared)?;
                 }
-                self.reported_settings = self.session.state().settings_revision();
-                self.reported_await_token = self.session.state().connection_await_token().0;
+                self.reported_image = Some(self.session.state().image()?.digest()?);
                 self.handoff_dirty = false;
             }
             b'p' => (),
@@ -2049,6 +2012,28 @@ mod tests {
         assert_eq!(output.bytes, b"E");
         assert_eq!(memory.used_bytes(), baseline);
         drop(frontend);
+        driver.close_without_run().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_handoff_carries_the_session_image_and_only_named_statements() {
+        let (mut frontend, driver, _cell) = test_frontend().await;
+        frontend.session.state_mut().set_parameter("statement_timeout", Some("5s".into())).unwrap();
+        frontend.session.state_mut().set_parameter("datestyle", Some("ISO".into())).unwrap();
+        let prepared = frontend.prepare_client("SET TIME ZONE 'UTC'", Vec::new(), None).await.unwrap();
+        frontend.register_statement(Cow::Borrowed("zone"), Arc::clone(&prepared)).unwrap();
+        frontend.register_statement(Cow::Borrowed(""), prepared).unwrap();
+        let image = frontend.session.state().image().unwrap();
+        let handoff = frontend.capture_handoff(image.clone());
+        assert_eq!(handoff.image, image);
+        assert_eq!(&handoff.image.settings, frontend.session.state().settings());
+        assert_eq!(handoff.image.settings.statement_timeout(), Some(std::time::Duration::from_secs(5)));
+        assert_eq!(handoff.statements.iter().map(|statement| statement.name.as_str()).collect::<Vec<_>>(), ["zone"]);
+        let unchanged = frontend.session.state().image().unwrap().digest().unwrap();
+        assert_eq!(unchanged, image.digest().unwrap(), "an unchanged session reports no new state");
+        frontend.session.state_mut().set_parameter("datestyle", None).unwrap();
+        assert_ne!(frontend.session.state().image().unwrap().digest().unwrap(), unchanged);
+        frontend.close();
         driver.close_without_run().await.unwrap();
     }
 
