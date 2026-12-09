@@ -98,6 +98,35 @@ pub enum CopyKind {
     Void,
 }
 
+/// One entry of a home [`ShardRecord::Mark`]: the last version granted to `shard`, at which it owes a record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MarkGrant {
+    pub shard: ShardId,
+    pub version: u64,
+    /// Set where `version` is one at which `shard` owes the copy of a cross-shard transaction (SHARD-v2 §3, a predicted
+    /// participant): the transaction's coordinator. A reseated home reads its open transactions from these entries.
+    pub owed: Option<ShardId>,
+}
+
+/// What a [`ShardRecord::Mark`] lists of the shards' last grants (SHARD-v2 §3). A delta lists only the grants that
+/// changed since the previous Mark, in order; a full Mark lists the last grant of every shard, and so does the Mark
+/// folded into each home root checkpoint, so a reader starting at a root never scans back to genesis.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LastGrant {
+    Delta(Vec<MarkGrant>),
+    Full(Vec<MarkGrant>),
+}
+
+impl LastGrant {
+    pub fn grants(&self) -> &[MarkGrant] {
+        match self {
+            Self::Delta(grants) | Self::Full(grants) => grants,
+        }
+    }
+
+    pub fn is_full(&self) -> bool { matches!(self, Self::Full(_)) }
+}
+
 /// A record kind reserved for a database of more than one stream.
 /// Every version field is a `Version`, never a log position, except where a field says so.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -119,9 +148,11 @@ pub enum ShardRecord {
     Prepare { shard: ShardId, database: Uuid },
     /// Above this record's version, `shard`'s versions are in its own database `database`.
     Stream { shard: ShardId, database: Uuid },
-    /// Stage 2: no version above `through_version` and no system time above `through_micros`, in UTC microseconds, is
-    /// granted until a later lease is durable.
-    VersionLease { through_version: u64, through_micros: i64 },
+    /// SHARD-v2 §3: home's completeness record. `w` is the highest version granted when it was written: every grant at
+    /// or below `w` is accounted for in `last_grant`. No version above `lease_v` and no system time above `lease_t`, in
+    /// UTC microseconds, is granted to a shard writing its own database until a later Mark makes a later lease durable
+    /// (V7). It replaces SHARD-v1's `VersionLease`.
+    Mark { w: u64, lease_v: u64, lease_t: i64, last_grant: LastGrant },
 }
 
 impl ShardRecord {
@@ -133,15 +164,15 @@ impl ShardRecord {
             Self::Adopted { .. } => "Adopted",
             Self::Prepare { .. } => "Prepare",
             Self::Stream { .. } => "Stream",
-            Self::VersionLease { .. } => "VersionLease",
+            Self::Mark { .. } => "Mark",
         }
     }
 
-    /// Placement, the stream move and the version lease are home's global records; the cross-shard protocol and the
+    /// Placement, the stream move and the Mark are home's global records; the cross-shard protocol and the
     /// adopted tail belong to the stream that appends them.
     pub fn scope(&self) -> RecordScope {
         match self {
-            Self::Place { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::VersionLease { .. } => RecordScope::Global,
+            Self::Place { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::Mark { .. } => RecordScope::Global,
             Self::Xact { .. } | Self::Copy { .. } | Self::Adopted { .. } => RecordScope::Stream,
         }
     }

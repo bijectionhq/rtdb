@@ -36,6 +36,7 @@ mod gate;
 mod home;
 mod home_log;
 mod lane;
+mod marks;
 mod own_db;
 mod own_log;
 mod park;
@@ -54,7 +55,7 @@ mod tests;
 
 use std::sync::Arc;
 
-pub use home::{Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, PendingGlobal, SHARD_LEASE_DUE};
+pub use home::{ATTACH_TTL, Attached, Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, MARK_BACKSTOP, MARK_FULL_EVERY, PendingGlobal, SHARD_LEASE_DUE};
 pub use own_log::{
     MemoryShardDatabases, OwnLogPort, SHARD_TAIL_OVER_U, ShardDatabases, adopt_own, copied, copied_within, dispose_prepared, fail_over_own,
     merge_own_into_home, own_tail,
@@ -67,6 +68,7 @@ pub use port::{
 };
 pub(crate) use port::late;
 pub use xacts::XactEnd;
+pub use marks::{MarkVector, Marks};
 pub use stream_merge::{FollowerMerge, StreamRead, fences, merge_streams};
 pub use catalog_flush::CatalogFlush;
 pub use claims::{ClaimOpener, SHARD_CROSS_SHARD, TokenClaims};
@@ -107,9 +109,8 @@ pub fn in_memory_home(home_epoch: WriterEpoch, meta: DbHead) -> (Arc<Home>, Arc<
 /// stream (V6).
 pub fn reseat_in_memory_home(previous: &Home, log: &Arc<MemoryHomeLog>, meta: DbHead) -> Result<Arc<Home>> {
     let (resume, meta) = HomeResume::of_frames(&log.frames(), meta)?;
-    // The Mark (SHARD-v2 §3) names the participants of the transactions no record of the log names; the previous home's
-    // open transactions stand in for it.
-    let resume = resume.predicting(previous.predictions());
+    // The Marks of the log name the participants of the transactions no record of it names (SHARD-v2 §3): `of_frames` read
+    // them, and `Home::beacon` decides each through its coordinator's stream.
     let epoch = WriterEpoch(previous.home_epoch().0.max(resume.home_epoch).saturating_add(1));
     Home::resuming(Arc::clone(log) as Arc<dyn HomeLog>, FrameCoordinates::default(), epoch, meta, resume)
 }

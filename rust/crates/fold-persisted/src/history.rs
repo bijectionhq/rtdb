@@ -47,7 +47,7 @@ use rtdb_history::{
 use crate::{
     census::{CensusFold, CensusHostRegister, LiveRows},
     sections::{
-        CatalogPublish, FlushCut, HistoryPin, HistoryPinReleased, HistoryWindow, IdleMarker, LineageMask, Punctured, Removed,
+        CatalogPublish, FlushCut, HistoryPin, HistoryPinReleased, HistoryWindow, LineageMask, Punctured, Removed,
         RootPublish, SketchesDropped, TxBatch,
     },
 };
@@ -107,7 +107,6 @@ enum IndexFamily {
     FlushCut(FlushCut),
     SketchesDropped(SketchesDropped),
     TxBatch(TxBatch),
-    IdleMarker(IdleMarker),
     TableDefinitions(TableDefinitions),
     ScopedHoldEdit(ScopedHoldEdit),
 }
@@ -131,7 +130,6 @@ impl IndexFamily {
             FlushCut::NAME => Ok(Some(Self::FlushCut(section.decode()?))),
             SketchesDropped::NAME => Ok(Some(Self::SketchesDropped(section.decode()?))),
             TxBatch::NAME => Ok(Some(Self::TxBatch(section.decode()?))),
-            IdleMarker::NAME => Ok(Some(Self::IdleMarker(section.decode()?))),
             TableDefinitions::NAME => Ok(Some(Self::TableDefinitions(section.decode()?))),
             ScopedHoldEdit::NAME => Ok(Some(Self::ScopedHoldEdit(section.decode()?))),
             _ => Ok(None),
@@ -157,7 +155,6 @@ impl IndexHead {
         FlushCut::NAME,
         SketchesDropped::NAME,
         TxBatch::NAME,
-        IdleMarker::NAME,
         TableDefinitions::NAME,
         ScopedHoldEdit::NAME,
     ];
@@ -369,7 +366,7 @@ impl IndexHead {
                 self.erasure.record_lineage_masks(&erases);
             }
             IndexFamily::CatalogPublish(_) | IndexFamily::Removed(_) | IndexFamily::SketchesDropped(_)
-            | IndexFamily::TxBatch(_) | IndexFamily::IdleMarker(_) => {}
+            | IndexFamily::TxBatch(_) => {}
             IndexFamily::FlushCut(cut) => self.catalog.flush_cut(cut),
             IndexFamily::TableDefinitions(TableDefinitions { floor, defines }) => {
                 for (table, definition) in defines {
@@ -498,7 +495,7 @@ impl Head<HostRegisters> {
     }
 
     /// Folds the SHARD-v1 record `record` at `version` into the placement map (SHARD-v1 §9, V7): a `Place`, `Prepare`,
-    /// `Stream` or `VersionLease` moves it, every other record folds nothing. The head's cut and every other register
+    /// `Stream` or `Mark` moves it, every other record folds nothing. The head's cut and every other register
     /// stay. A refusal leaves this head standing.
     pub fn fold_shard_record(&self, record: &ShardRecord, version: u64) -> Result<Self> {
         let mut next = self.clone();

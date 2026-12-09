@@ -99,7 +99,7 @@ async fn a_grant_past_the_lease_waits_for_its_renewal() {
     assert!(renewed_until > until && renewed_through >= through, "the renewal leased further");
     let time = granted.grants[0].time.unwrap();
     assert!(late <= time && time <= renewed_until, "the grant falls within the new lease");
-    assert!(database.log.frames().iter().filter(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::VersionLease { .. }))).count() >= 2);
+    assert!(database.log.frames().iter().filter(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Mark { lease_v, .. }) if lease_v > 0)).count() >= 2);
 }
 
 /// V7 on home failover: the new home resumes above the old lease, so it grants no version or time twice; it does not
@@ -278,8 +278,8 @@ async fn a_prepared_database_no_stream_names_is_disposed_of() {
 
 fn frame(version: u64, record: Record) -> CommittedFrame { CommittedFrame::record(Version(version), logkeeper_contract::Lsn(version), record) }
 
-/// A follower merges the streams of N = 2 and N = 4 by version, up to the lowest version through which every stream is
-/// proven complete, by a frame of its own or by a fence (V5).
+/// A follower merges the streams of N = 2 and N = 4 by version, up to the highest version through which home's Marks prove
+/// every stream complete, by a frame of its own at or above its last grant or by a fence (V5').
 #[test]
 fn a_follower_merges_streams_across_logs_up_to_the_lowest_complete_version() {
     for shards in [2u32, 4] {
@@ -292,29 +292,36 @@ fn a_follower_merges_streams_across_logs_up_to_the_lowest_complete_version() {
                 fenced_through: Version(0),
             }
         }).collect();
-        let merged = merge_streams(&reads, Version(0)).unwrap();
-        let lagging = reads.last().unwrap().complete_through();
-        assert_eq!(merged.frontier, lagging, "the frontier is the lowest complete version (N = {shards})");
+        // Home's Mark at 40 lists each stream's last grant: the lagging stream was granted up to 25 and wrote only to 10.
+        let marks = Marks::newest(Some(MarkVector { w: Version(40), last_grant: reads.iter().map(|read| {
+            let last = read.frames.last().map_or(Version(0), |frame| frame.version);
+            (read.shard, if read.shard.0 == shards - 1 { Version(25) } else { last })
+        }).collect() }));
+        let merged = merge_streams(&reads, &marks, Version(0)).unwrap();
+        let lagging = reads.last().unwrap().reached();
+        assert_eq!(merged.frontier, lagging, "the frontier stops where the lagging stream does (N = {shards})");
         let versions: Vec<u64> = merged.frames.iter().map(|(_, frame)| frame.version.0).collect();
         assert!(versions.windows(2).all(|pair| pair[0] < pair[1]), "merged in version order");
         assert_eq!(versions.last().copied(), Some(lagging.0));
         assert!(merged.frames.iter().all(|(shard, frame)| frame.version.0 % u64::from(shards) == u64::from(shard.0)), "each frame keeps its stream");
 
-        // A fence of the lagging shard proves it complete through the fence.
+        // A fence of the lagging shard past its last grant proves it complete through the Mark.
         let mut fenced = reads.clone();
         fenced.last_mut().unwrap().fenced_through = Version(30);
-        assert_eq!(merge_streams(&fenced, Version(0)).unwrap().frontier, Version(30));
-        assert!(merge_streams(&fenced, Version(30)).unwrap().frames.is_empty(), "nothing at or below `after` again");
+        assert_eq!(merge_streams(&fenced, &marks, Version(0)).unwrap().frontier, Version(40));
+        assert!(merge_streams(&fenced, &marks, Version(40)).unwrap().frames.is_empty(), "nothing at or below `after` again");
+        // An idle stream needs no frame above its last grant: a Mark that lists it where it stopped proves it.
+        assert_eq!(merge_streams(&reads, &Marks::default(), Version(0)).unwrap().frontier, Version(0), "no Mark proves nothing");
     }
 }
 
 #[test]
 fn a_follower_refuses_streams_that_break_v1() {
     let unordered = StreamRead { shard: ShardId(1), frames: vec![frame(5, Record::Beacon), frame(3, Record::Beacon)], fenced_through: Version(0) };
-    assert!(merge_streams(&[unordered], Version(0)).is_err());
+    assert!(merge_streams(&[unordered], &Marks::default(), Version(0)).is_err());
     let one = StreamRead { shard: ShardId(1), frames: vec![frame(5, Record::Beacon)], fenced_through: Version(0) };
     let other = StreamRead { shard: ShardId(2), frames: vec![frame(5, Record::Beacon)], fenced_through: Version(0) };
-    assert!(merge_streams(&[one, other], Version(0)).is_err(), "two streams never hold one version");
+    assert!(merge_streams(&[one, other], &Marks::default(), Version(0)).is_err(), "two streams never hold one version");
 }
 
 /// The fences a follower reads off home's stream: a `Place` that bumps a shard's epoch, never one that only gives
@@ -336,6 +343,7 @@ async fn a_follower_merges_home_s_log_and_an_own_log() {
     let first = version(&one.transact(&[delete(b"a", ONE)]).await[0]);
     let second = version(&home.transact(&[delete(b"b", Place::Home)]).await[0]);
     let third = version(&one.transact(&[delete(b"c", ONE)]).await[0]);
+    database.home.mark_through(Version(third)).await.unwrap();
 
     let home_frames: Vec<CommittedFrame> = database.log.frames().into_iter()
         .filter(|(_, frame)| frame.coordinates.stream == FrameStream::Home)
@@ -347,11 +355,11 @@ async fn a_follower_merges_home_s_log_and_an_own_log() {
         StreamRead { shard: ShardId::HOME, frames: home_frames, fenced_through: Version(0) },
         StreamRead { shard: ShardId(1), frames: own_frames, fenced_through: fenced.get(&ShardId(1)).copied().unwrap_or(Version(0)) },
     ];
-    let merged = merge_streams(&reads, Version(0)).unwrap();
+    let marks = Marks::read(&reads[0].frames, None);
+    let merged = merge_streams(&reads, &marks, Version(0)).unwrap();
     let versions: Vec<(u32, u64)> = merged.frames.iter().map(|(shard, frame)| (shard.0, frame.version.0)).collect();
     assert!(versions.contains(&(1, first)) && versions.contains(&(0, second)), "{versions:?}");
-    let lowest = reads.iter().map(StreamRead::complete_through).min().unwrap();
-    assert_eq!(merged.frontier, lowest);
-    assert_eq!(versions.contains(&(1, third)), third <= lowest.0, "a frame above the frontier waits for the lagging stream");
+    assert!(merged.frontier >= Version(third), "home's Mark, written on demand at the last version, proves every stream through it");
+    assert!(versions.contains(&(1, third)), "{versions:?}");
     assert!(reader.append(Vec::new()).await.is_err(), "a reader's seat appends nothing");
 }

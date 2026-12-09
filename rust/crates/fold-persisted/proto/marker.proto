@@ -1,7 +1,0 @@
-syntax = "proto3";
-
-package rtdb.fold;
-
-// Marks a frame as an idle marker (SHARD-v1 A7): a frame of a shard's stream that folds nothing and names no state, so
-// no client-visible version is one. It carries no field; its family is the whole of it.
-message IdleMarker {}

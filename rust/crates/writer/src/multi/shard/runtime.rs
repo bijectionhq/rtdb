@@ -92,12 +92,9 @@ impl WriterCore {
         }
         let Role::Writer(epoch) = self.role() else { return Err(rtdb_log::no_writer()) };
         let (head, stream) = (self.state().head, self.state().stream);
-        let home_stream = if self.state().multiplexed() {
-            // A stream's ordinal is its shard's number, home's 0 (`FrameStream::ordinal`).
-            if self.state().streams.heads().any(|(ordinal, _)| ordinal != ShardId::HOME.0) {
-                return Err(Anomaly::fault("rtdb/transaction-order", "Home's log holds home's stream alone: another shard's frame lies in it"));
-            }
-            self.state().streams.heads().map(|(_, version)| version).max()
+        let home_stream = if self.state().sharded() {
+            // Replay refuses a frame of another stream (`SHARD_FRAME_STALE`), so the index holds home's stream alone.
+            self.state().home.last().map(|(_, version)| version)
         } else {
             None
         };
@@ -133,7 +130,7 @@ impl WriterCore {
         // From here home is the one appender of the log.
         self.write_state.writer = None;
         if let Some(state) = self.seat.health.ready_mut() {
-            state.read_multiplexed();
+            state.read_sharded();
         }
         let factory = ShardFactory {
             home: Arc::clone(&home), shards, buffers: Arc::clone(&self.buffers), clock, claims,

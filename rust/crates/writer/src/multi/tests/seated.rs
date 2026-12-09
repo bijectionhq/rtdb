@@ -2486,7 +2486,7 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
     let Ok(reopened) = Committed::read_head(&writer.db_log, &writer.catalogs, retention, None).await else {
         panic!("home's log replays from scratch");
     };
-    assert!(reopened.multiplexed());
+    assert!(reopened.sharded());
     let (_, newest) = reopened.root_publishes.as_ref().unwrap();
     assert_eq!(newest.root_publish.chain, expected, "home's RootPublish carries the frame chain at its beacon");
     assert_ne!(expected, [0; 32]);
@@ -3047,8 +3047,6 @@ async fn a_read_at_two_shards_bounded_to_one_place_reads_that_shard_alone() {
 /// nothing through it.
 #[tokio::test]
 async fn a_stopped_owner_holds_back_the_feed_s_progress() {
-    use rtdb_value::coord::Version;
-
     let cell = Cell::new();
     let log = Mem::new();
     let (_handle, writer, _, _, _) = two_shards_written(&cell, &log).await;
@@ -3058,7 +3056,6 @@ async fn a_stopped_owner_holds_back_the_feed_s_progress() {
     assert_eq!(stopped.every_shard(), running, "the feed's shard set is placement's, not the running writers'");
     assert_eq!(stopped.fresh(&stopped.every_shard(), None).await.unwrap_err().code, crate::multi::shard::SHARD_INCOMPLETE,
         "no feed progress, hence no page, past a stopped owner");
-    assert_eq!(stopped.provable_through(&stopped.every_shard()), Version(0));
 }
 
 #[tokio::test]
@@ -3083,5 +3080,4 @@ async fn an_unbounded_read_at_two_shards_reads_every_shard_at_one_version() {
     assert_eq!(one.every_shard(), reads.every_shard(), "a placed shard no writer runs for still counts: the set comes from placement");
     assert_eq!(one.fresh(&one.every_shard(), None).await.unwrap_err().code, crate::multi::shard::SHARD_INCOMPLETE,
         "an unbounded read or the merged feed over a stopped placed shard is refused Busy, never answered short");
-    assert_eq!(one.provable_through(&one.every_shard()), Version(0), "a follower proves nothing through a shard no writer serves");
 }

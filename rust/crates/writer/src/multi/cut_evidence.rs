@@ -32,8 +32,8 @@ impl WriteView<'_> {
     pub(super) fn cut_lsn(&self, position: u64) -> Result<Lsn> {
         let state = self.database.state();
         let version = rtdb_value::coord::Version(position);
-        if state.multiplexed() {
-            return state.streams.lsn(version)
+        if state.sharded() {
+            return state.home.lsn(version)
                 .ok_or_else(|| Anomaly::from_code(rtdb_tx::errors::VERSION_UNMAPPED, "A version names no record of home's log"));
         }
         state.stream.own_lsn(version)

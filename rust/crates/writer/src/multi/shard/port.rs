@@ -300,22 +300,10 @@ pub trait ShardPort: Send + Sync {
     /// is the log this answers for. `None` from a port that carries none.
     fn carried_witness(&self) -> Option<Timestamp> { None }
 
-    /// Whether `shard`'s stream lies below a frame home appended, of any stream, that is more than a marker (V5). A
-    /// follower sees only the log, so it proves `shard` complete through a version only by a frame of `shard`'s stream
-    /// at or above it; an idle writer whose stream lags covers it with a marker frame
-    /// ([`ShardWriter::mark_idle`](super::ShardWriter::mark_idle)). `false` from a port that tracks no stream.
-    fn lags(&self, shard: ShardId) -> bool {
-        let _ = shard;
-        false
-    }
-
-    /// Whether `version` is the version of a marker frame home appended (SHARD-v1 §13 A7): it folds nothing and names no
-    /// state of its own, so no version a client sees is a marker's. `false` from a port that tracks no frame, and for a
-    /// marker home no longer remembers.
-    fn is_marker(&self, version: Version) -> bool {
-        let _ = version;
-        false
-    }
+    /// Asks home for a durable Mark (SHARD-v2 §3, on demand) whose `w` is at or above `through`: every grant at or below
+    /// `through` is then accounted for in home's log, which a reader that sees only logs proves a shard complete from
+    /// (V5'). Returns the `w` of the newest durable Mark. A port that writes no Mark answers at once.
+    async fn mark(&self, through: Version) -> Result<Version> { Ok(through) }
 
     /// Reopens `shard`'s stream after a submission whose outcome its writer does not know, or whose versions home
     /// released (SHARD-v1 §3, V9), as today's writer re-reads the log after an `Unknown`: home fences `(shard, epoch)`

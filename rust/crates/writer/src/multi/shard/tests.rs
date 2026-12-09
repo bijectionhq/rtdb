@@ -500,7 +500,7 @@ async fn home_forwards_each_shard_its_own_frames_and_the_global_records_only() {
     assert!(versions.windows(2).all(|pair| pair[0] < pair[1]) && versions.starts_with(&[Version(1), Version(2)]),
         "both Place records, then the records that gave the shards their databases");
     assert!(to_one.globals.iter().all(|global| matches!(global.record,
-        Record::Shard(ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. }))));
+        Record::Shard(ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. }))));
 
     let mut two = database.writer(ShardId(2), 1).await;
     let second = version(&two.transact(&[delete(b"c", TWO)]).await[0]);
@@ -881,70 +881,130 @@ async fn a_lost_submission_keeps_its_versions_until_the_shard_s_next_frame() {
     assert_eq!(database.home.stream_head(ShardId(1)), Some(Version(written)));
 }
 
+/// The Marks of `database`'s home log, `(version of the frame, w, last_grant)`, in log order.
+fn marks(database: &Database) -> Vec<(Version, u64, rtdb_format::log_record::shard::LastGrant)> {
+    database.log.frames().into_iter().filter_map(|(lsn, frame)| match &frame.record {
+        Record::Shard(ShardRecord::Mark { w, last_grant, .. }) => Some((frame.version(lsn).unwrap(), *w, last_grant.clone())),
+        _ => None,
+    }).collect()
+}
+
 #[tokio::test]
-async fn an_idle_shard_covers_its_stream_with_a_marker_above_another_shard_s_later_frame() {
+async fn an_idle_shard_appends_no_marker_and_home_writes_a_mark_listing_its_last_grant_only_when_asked() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     let mut one = database.writer(ShardId(1), 1).await;
     home.transact(&[delete(b"a", Place::Home)]).await.remove(0).unwrap();
     let written = Version(version(&one.transact(&[delete(b"b", ONE)]).await[0]));
-    assert!(!one.mark_idle().await.unwrap(), "shard 1's stream holds the latest frame");
-    assert!(database.home.stream_head(ShardId::HOME) < Some(written), "home's stream lags shard 1's later frame");
+    one.settle().await.unwrap();
+    assert!(database.home.unaccounted(), "shard 1's grant is in no Mark yet");
 
-    assert!(home.mark_idle().await.unwrap());
-    let marker = database.home.stream_head(ShardId::HOME).unwrap();
-    assert!(marker > written, "the marker lies above every version granted, so home is complete through shard 1's frame");
-    let (lsn, frame) = database.log.frames().last().cloned().unwrap();
-    assert!(matches!(frame.record, Record::Beacon));
-    assert!(rtdb_fold_persisted::sections::is_idle_marker(&frame.record, &frame.sections), "the A7 marker holds the IdleMarker section");
-    assert!(database.log.frames().iter().rev().skip(1).all(|(_, other)| !rtdb_fold_persisted::sections::is_idle_marker(&other.record, &other.sections)),
-        "no other frame, a transaction's TxBatch entry included, is taken for a marker");
-    assert!(matches!(frame.coordinates.stream, FrameStream::Home));
-    assert_eq!(frame.version(lsn).unwrap(), marker);
+    let frames = (database.log.frames().len(), database.own_frames(ShardId(1)).len());
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!((database.log.frames().len(), database.own_frames(ShardId(1)).len()), frames,
+        "an idle database writes no Mark and no shard writes a marker: nothing is written while idle");
 
-    let frames = database.log.frames().len();
-    assert!(!home.mark_idle().await.unwrap(), "a covered stream writes no second marker");
-    assert!(!one.mark_idle().await.unwrap(), "a marker raises no other stream's lag, so markers do not chase each other");
-    assert_eq!(database.log.frames().len(), frames);
+    let w = database.home.mark_through(written).await.unwrap();
+    assert!(w >= written);
+    let (_, newest_w, last_grant) = marks(&database).pop().unwrap();
+    assert_eq!(newest_w, w.0);
+    assert!(last_grant.grants().iter().any(|grant| grant.shard == ShardId(1) && grant.version == written.0 && grant.owed.is_none()),
+        "the Mark lists shard 1 at the last version granted to it");
+    assert!(!database.home.unaccounted(), "every grant is accounted for once the Mark lands");
+    let written_marks = marks(&database).len();
+    database.home.mark_through(written).await.unwrap();
+    assert_eq!(marks(&database).len(), written_marks, "a Mark that covers the ask answers it: no second Mark");
 }
 
-/// The positions of `database`'s home log frames that admit the `IdleMarker` schema.
-fn idle_marker_admissions(database: &Database) -> Vec<usize> {
+/// SHARD-v2 §3: the backstop writes a Mark every `mark_backstop`, but only while a follower or feed registration is live and
+/// some grant is unaccounted for; a registration that ends stops it, and an idle database is never marked.
+#[tokio::test]
+async fn the_backstop_writes_a_mark_only_while_a_registration_is_live_and_a_grant_is_unaccounted_for() {
+    let database = Database::new();
+    database.home.set_mark_backstop(std::time::Duration::from_millis(20));
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await;
+    one.transact(&[delete(b"a", ONE)]).await.remove(0).unwrap();
+    assert!(database.home.unaccounted());
+    let before = marks(&database).len();
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    assert_eq!(marks(&database).len(), before, "no registration is live: no backstop Mark");
+
+    let attached = database.home.attach();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while database.home.unaccounted() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    }).await.expect("the backstop accounts for the grant while a registration is live");
+    let accounted = marks(&database).len();
+    assert!(accounted > before);
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    assert_eq!(marks(&database).len(), accounted, "every grant is accounted for: the backstop writes nothing more");
+
+    drop(attached);
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    one.transact(&[delete(b"b", ONE)]).await.remove(0).unwrap();
+    assert!(database.home.unaccounted());
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    assert_eq!(marks(&database).len(), accounted, "the registration ended: no backstop Mark");
+}
+
+#[tokio::test]
+async fn the_first_mark_is_full_and_every_kth_after_it_is_full_and_the_rest_are_deltas() {
+    use rtdb_format::log_record::shard::LastGrant;
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await;
+    for round in 0..(MARK_FULL_EVERY as usize * 2) {
+        let key = [b'k', round as u8];
+        let written = Version(version(&one.transact(&[delete(&key, ONE)]).await[0]));
+        database.home.mark_through(written).await.unwrap();
+    }
+    let all = marks(&database);
+    assert!(matches!(all[0].2, LastGrant::Full(_)), "the first Mark is full");
+    let fulls: Vec<usize> = all.iter().enumerate().filter(|(_, mark)| matches!(mark.2, LastGrant::Full(_))).map(|(index, _)| index).collect();
+    assert!(fulls.len() >= 2, "a later Mark is full again: {fulls:?}");
+    assert!(fulls.windows(2).all(|pair| pair[1] - pair[0] <= MARK_FULL_EVERY as usize), "at most K Marks apart: {fulls:?}");
+    assert!(all.iter().any(|mark| matches!(mark.2, LastGrant::Delta(_))), "the Marks between are deltas");
+    let delta = all.iter().find(|mark| matches!(mark.2, LastGrant::Delta(_))).unwrap();
+    assert!(delta.2.grants().iter().all(|grant| grant.shard != ShardId::HOME), "a delta lists the shards whose last grant changed");
+}
+
+/// The positions of `database`'s home log frames that admit the placement map's schema.
+fn placement_admissions(database: &Database) -> Vec<usize> {
     use rtdb_format::schema::Schema;
     database.log.frames().iter().enumerate().filter(|(_, (_, frame))| {
         frame.sections.decode_section::<rtdb_history::admission::SchemaAdmitted>().unwrap().is_some_and(|admission| {
-            admission.schemas().any(|(family, id)| family == rtdb_fold_persisted::sections::IdleMarker::NAME && id == rtdb_fold_persisted::sections::IdleMarker::ID)
+            admission.schemas().any(|(family, id)| family == rtdb_fold_persisted::history::ShardPlacement::NAME && id == rtdb_fold_persisted::history::ShardPlacement::ID)
         })
     }).map(|(index, _)| index).collect()
 }
 
 #[tokio::test]
-async fn the_first_split_admits_the_idle_marker_schema_once_before_the_first_marker() {
+async fn the_first_split_admits_the_placement_schema_once_before_the_first_mark() {
     let database = Database::new();
-    assert!(idle_marker_admissions(&database).is_empty(), "a database that never places admits nothing");
+    assert!(placement_admissions(&database).is_empty(), "a database that never places admits nothing");
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
-    let admitted = idle_marker_admissions(&database);
-    assert_eq!(admitted.len(), 1, "the first Place admits the IdleMarker schema once");
+    let admitted = placement_admissions(&database);
+    assert_eq!(admitted.len(), 1, "the first Place admits the placement schema once");
     let places = database.log.frames().iter().position(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Place { .. }))).unwrap();
     assert!(admitted[0] < places, "the admission precedes the first Place");
 
     database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
-    assert_eq!(idle_marker_admissions(&database), admitted, "a later Place admits nothing again");
+    assert_eq!(placement_admissions(&database), admitted, "a later Place admits nothing again");
 
-    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     let mut one = database.writer(ShardId(1), 1).await;
-    home.transact(&[delete(b"a", Place::Home)]).await.remove(0).unwrap();
-    one.transact(&[delete(b"b", ONE)]).await.remove(0).unwrap();
-    assert!(home.mark_idle().await.unwrap());
-    let first_marker = database.log.frames().iter()
-        .position(|(_, frame)| rtdb_fold_persisted::sections::is_idle_marker(&frame.record, &frame.sections)).unwrap();
-    assert!(admitted[0] < first_marker, "the admission lands before the first marker is written");
-    assert_eq!(idle_marker_admissions(&database), admitted, "writing a marker admits nothing");
+    let written = Version(version(&one.transact(&[delete(b"b", ONE)]).await[0]));
+    database.home.mark_through(written).await.unwrap();
+    let first_mark = database.log.frames().iter()
+        .position(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Mark { .. }))).unwrap();
+    assert!(admitted[0] < first_mark, "the admission lands before the first Mark is written");
+    assert_eq!(placement_admissions(&database), admitted, "writing a Mark admits nothing");
 }
 
 #[tokio::test]
-async fn an_idle_shard_closes_the_holes_of_a_lost_submission_with_a_marker_frame() {
+async fn a_shard_whose_submission_was_lost_settles_by_catching_up_and_appends_no_frame_for_it() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let port = Arc::new(LoseFirst { port: database.port(ShardId(1)).await, armed: std::sync::atomic::AtomicBool::new(true) });
@@ -952,17 +1012,9 @@ async fn an_idle_shard_closes_the_holes_of_a_lost_submission_with_a_marker_frame
     assert!(one.transact(&[delete(b"a", ONE)]).await[0].is_err());
     assert!(!database.home.complete_through(ShardId(1), Version(u64::MAX)));
 
-    one.close_holes().await.unwrap();
-    assert!(database.home.complete_through(ShardId(1), Version(u64::MAX)), "the marker frame lands above the lost versions");
-    let (lsn, frame) = database.own_frames(ShardId(1)).last().cloned().unwrap();
-    assert!(matches!(frame.record, Record::Beacon));
-    assert!(rtdb_fold_persisted::sections::is_idle_marker(&frame.record, &frame.sections), "the hole-closing marker holds the IdleMarker section");
-    assert!(matches!(frame.coordinates.stream, FrameStream::Shard { shard, epoch: 1, .. } if shard.get() == 1));
-    assert_eq!(one.last_frame(), Some((frame.version(lsn).unwrap(), lsn)));
-
     let frames = database.own_frames(ShardId(1)).len();
-    one.close_holes().await.unwrap();
-    assert_eq!(database.own_frames(ShardId(1)).len(), frames, "with no outcome unknown there is no hole to close");
+    one.settle().await.unwrap();
+    assert_eq!(database.own_frames(ShardId(1)).len(), frames, "no marker frame closes the holes of a lost submission");
 }
 
 #[tokio::test]

@@ -19,8 +19,8 @@
 //!   ([`split`], [`adopt_own`]), and a merge of a shard back into home ([`merge_own_into_home`]).
 //!
 //! A submission whose outcome the shard did not learn is retransmitted at once, or held back until its stream has
-//! moved past it, when home must refuse it; either way the writer closes the holes it left with a marker frame
-//! ([`ShardWriter::close_holes`]), as home keeps its versions outstanding until the shard's next frame (V5).
+//! moved past it, when home must refuse it; either way the writer settles what it left ([`ShardWriter::settle`]), as home
+//! keeps its versions outstanding until the shard's next frame (V5).
 //!
 //! One thing the runtime leaves to its caller is done here, a gap the final pass should judge:
 //!
@@ -770,11 +770,11 @@ impl Runtime {
                     if early { "retransmitted at once" } else { "held back until its stream moves past it" }));
             }
             let closed = match self.slots.get_mut(&shard) {
-                Some(slot) => slot.writer.close_holes().await,
+                Some(slot) => slot.writer.settle().await,
                 None => Ok(()),
             };
             if let Err(error) = closed {
-                if !is_stale(&error) { self.problem(format!("shard {} did not close the holes of a loss: {error}", shard.0)); }
+                if !is_stale(&error) { self.problem(format!("shard {} did not settle a loss: {error}", shard.0)); }
             }
         }
     }

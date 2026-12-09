@@ -94,7 +94,7 @@ impl ShardWriter {
             while let Some(global) = globals.next_if(|global| global.version < frame.version) {
                 self.apply_global(&global).await?;
             }
-            self.note_stream_frame(frame.version, frame.lsn, &frame.record, &frame.sections);
+            self.note_frame(frame.version, frame.lsn);
             if let Record::Shard(ShardRecord::Adopted { place, from, root, tail }) = &frame.record {
                 self.adopted.insert(*place);
                 if let AdoptedTail::Copied(copied) = tail {

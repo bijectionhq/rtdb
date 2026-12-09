@@ -565,30 +565,34 @@ impl WriterCore {
     /// across shards, beside home's, each shard home's placement gives places, folded from its root and its own
     /// database's frames through the follower's prefix ([`WriterCore::shard_head_through`]).
     ///
-    /// Beside each head, the last version of that shard's own stream the follower read through its prefix, a marker
-    /// frame's included (`ShardWriter::mark_idle`), its root's frontier for a stream it holds no frame of above it: by
-    /// V5 the shard is complete through it, which the follower proves from the logs alone. Beside the heads, the last
-    /// real version below each recent marker's: no version a client sees is a marker's (SHARD-v1 §13 A7), so the
-    /// follower answers at that.
+    /// Beside each head, the version through which the follower reached that shard's stream (V5', SHARD-v2 §3): the last
+    /// version of its own stream the follower read through its prefix, its root's frontier for a stream it holds no frame
+    /// of above it, or the version of its newest fence. Home's is its last frame that is no Mark: a Mark that lists home
+    /// at `v` does not stand in for the copy it waits for. Beside the heads, the newest Mark the follower folded, whose
+    /// vector of last grants says through which version each shard's reach proves it complete.
     pub async fn follower_shard_heads(
         &mut self, owner: &Arc<()>,
-    ) -> Result<(Vec<(rtdb_format::log_record::shard::ShardId, HeadState, Version)>, rtdb_tx::replay::MarkerMap)> {
-        use rtdb_format::log_record::shard::ShardId;
+    ) -> Result<(Vec<(rtdb_format::log_record::shard::ShardId, HeadState, Version)>, shard::Marks)> {
+        use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
         let state = self.follower_state(owner)?;
         let (end, home) = (state.head, state.transactions.head().clone());
         let through = state.stream.version(end)?;
-        // Home's replay reads every frame of home's log, so it knows its stream's last version.
-        let home_streamed = state.streams.heads().find(|(ordinal, _)| *ordinal == ShardId::HOME.0).map_or(Version(0), |(_, version)| version);
-        let markers = state.streams.marker_map();
+        // Home's replay reads every frame of home's log, so it knows its stream's last version that is no Mark.
+        let home_streamed = state.records.iter().enumerate().rev()
+            .filter(|(_, record)| !matches!(record, Record::Shard(ShardRecord::Mark { .. })))
+            .find_map(|(index, _)| state.home.version(logkeeper_contract::Lsn(state.floor.0 + index as u64)))
+            .unwrap_or(Version(0));
         let placement = home.meta.shard_placement().clone();
+        let marks = shard::Marks::newest(shard::MarkVector::of_placement(&placement));
         let shards: Vec<ShardId> = placement.shards()
             .filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty()).collect();
         let mut heads = vec![(ShardId::HOME, self.erasure().masked(&home), home_streamed)];
         for shard in shards {
             let (head, streamed) = self.shard_head_through(&home, end, shard, through).await?;
-            heads.push((shard, self.erasure().masked(&head), streamed));
+            let reached = streamed.max(Version(placement.fenced_through(shard)));
+            heads.push((shard, self.erasure().masked(&head), reached));
         }
-        Ok((heads, markers))
+        Ok((heads, marks))
     }
 
     fn follower_state(&self, owner: &Arc<()>) -> Result<&Committed> {

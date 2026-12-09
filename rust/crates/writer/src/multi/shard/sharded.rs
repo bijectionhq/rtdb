@@ -852,7 +852,7 @@ impl WriterCore {
     /// read of that frame's evidence (an adapter submission's Exact seal) finds it at the position its stream map
     /// gives. A view that maps it already reads nothing.
     pub(crate) async fn applied_through(&mut self, position: u64) -> Result<()> {
-        if self.state().streams.lsn(Version(position)).is_some() || !self.state().multiplexed() {
+        if self.state().home.lsn(Version(position)).is_some() || !self.state().sharded() {
             return Ok(());
         }
         self.refresh().await

@@ -37,13 +37,13 @@ impl DatabaseHandle {
     /// The assigned follower's head of every shard, home's first (SHARD-v1 §4); home's alone at one shard. Each comes
     /// with the last version of its shard's stream the follower read, through which the shard is complete (V5).
     pub async fn follower_shard_heads(&self, owner: &Arc<()>) -> Result<Vec<super::sharded_read::FollowerPart>> {
-        let (heads, markers) = self.writes.follower_shard_heads(owner).await?;
-        let markers = std::sync::Arc::new(markers);
+        let (heads, marks) = self.writes.follower_shard_heads(owner).await?;
+        let marks = std::sync::Arc::new(marks);
         let mut captured = Vec::with_capacity(heads.len());
         for (shard, head, streamed) in heads {
             require_plain_follower(head.meta.as_ref())?;
             captured.push(super::sharded_read::FollowerPart {
-                shard, head: head.into(), streamed: streamed.0, markers: std::sync::Arc::clone(&markers),
+                shard, head: head.into(), streamed: streamed.0, marks: std::sync::Arc::clone(&marks),
             });
         }
         Ok(captured)

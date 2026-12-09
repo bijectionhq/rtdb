@@ -1,6 +1,6 @@
 //! Apply a verified retained log prefix to transaction and catalog state.
 
-use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::Arc};
+use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
 
 use futures::StreamExt;
 
@@ -92,114 +92,15 @@ impl StreamIndex {
         self.frames.drain(..below);
     }
 
-    /// The version of the stream's last frame below `version` that is not one of `markers`.
-    fn real_below(&self, version: Version, markers: &BTreeSet<Version>) -> Option<Version> {
-        let end = self.frames.partition_point(|&(_, held)| held < version);
-        self.frames[..end].iter().rev().map(|&(_, held)| held).find(|held| !markers.contains(held))
-    }
-}
-
-/// How many of a stream's newest marker frames a [`MarkerMap`] remembers.
-const MARKERS_KEPT: usize = 4096;
-
-/// The last real (non-marker) version at or below each recent idle marker's version (SHARD-v1 §13 A7). A marker is a
-/// frame an idle shard's writer appends so a follower can prove it complete (V5); it folds nothing and names no state
-/// of its own, so no version a client sees is a marker's: a basis at one reads at the real version below it, and a
-/// version a read would answer at, if a marker's, answers at that. A version no marker holds maps to itself, and so
-/// does a marker the map no longer remembers or whose lower frames the log trimmed.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct MarkerMap {
-    below: BTreeMap<Version, Version>,
-}
-
-impl MarkerMap {
-    /// The map of the markers `below` pairs with the last real version below each.
-    pub fn new(below: impl IntoIterator<Item = (Version, Version)>) -> Self {
-        Self { below: below.into_iter().collect() }
-    }
-
-    /// The last real version at or below `version`: `version` itself unless it is a marker's.
-    pub fn real(&self, version: Version) -> Version {
-        self.below.get(&version).copied().unwrap_or(version)
-    }
-
-    /// Whether `version` is the version of a marker this map remembers.
-    pub fn is_marker(&self, version: Version) -> bool {
-        self.below.contains_key(&version)
-    }
-}
-
-/// The maps of the streams a log holds, by stream ordinal (0 for home). Home's log holds ordinal 0 alone (SHARD-v2 §2).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct StreamIndexes {
-    streams: BTreeMap<u32, StreamIndex>,
-    /// The versions of the newest idle marker frames (those holding the `IdleMarker` section) any stream holds.
-    markers: BTreeSet<Version>,
-    /// Each stream's last idle marker, by stream ordinal, kept however many newer markers other streams append: no
-    /// stream's current marker is ever evicted (a fenced shard stops marking while the others go on).
-    last_markers: BTreeMap<u32, Version>,
-}
-
-impl StreamIndexes {
-    /// Records the frame at `lsn` on its stream's map and returns its version, which lies above its stream's last
-    /// whatever the other streams hold. A second frame at one version (a nonzero ordinal) is not built yet.
-    pub fn push(&mut self, lsn: Lsn, coordinates: &FrameCoordinates) -> Result<Version> {
+    /// Records the frame at `lsn` on home's stream and returns its version, which lies above the stream's last. A second
+    /// frame at one version (a nonzero ordinal) is not built yet.
+    pub fn push_frame(&mut self, lsn: Lsn, coordinates: &FrameCoordinates) -> Result<Version> {
         if coordinates.ordinal != 0 {
             return Err(Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, "A second frame at one version is not supported"));
         }
         let version = coordinates.version(lsn)?;
-        self.streams.entry(coordinates.stream.ordinal()).or_default().push(lsn, version)?;
+        self.push(lsn, version)?;
         Ok(version)
-    }
-
-    /// Records that the frame at `version`, already pushed, is an idle marker (SHARD-v1 §13 A7, `is_idle_marker`).
-    pub fn mark(&mut self, version: Version) {
-        self.markers.insert(version);
-        while self.markers.len() > MARKERS_KEPT {
-            self.markers.pop_first();
-        }
-        if let Some((&ordinal, _)) = self.streams.iter().find(|(_, stream)| stream.lsn(version).is_some()) {
-            let last = self.last_markers.entry(ordinal).or_insert(version);
-            *last = (*last).max(version);
-        }
-    }
-
-    /// The last real version below each marker this index remembers: the newest `MARKERS_KEPT` and each stream's last.
-    pub fn marker_map(&self) -> MarkerMap {
-        let remembered: BTreeSet<Version> = self.markers.iter().chain(self.last_markers.values()).copied().collect();
-        let below = remembered.iter().map(|&marker| {
-            let real = self.streams.values().filter_map(|stream| stream.real_below(marker, &remembered)).max();
-            (marker, real.unwrap_or(Version(0)))
-        }).collect();
-        MarkerMap { below }
-    }
-
-    /// The map of the stream with `ordinal`, once it has a frame.
-    pub fn stream(&self, ordinal: u32) -> Option<&StreamIndex> {
-        self.streams.get(&ordinal)
-    }
-
-    /// The version of the frame at `lsn`, whichever stream holds it, or `None` below the trim floor.
-    pub fn version(&self, lsn: Lsn) -> Option<Version> {
-        self.streams.values().find_map(|stream| stream.version(lsn))
-    }
-
-    /// The log position of the frame at `version`, whichever stream holds it: versions are unique per database (V1),
-    /// so at most one stream does. `None` below the trim floor, or for a version no frame holds.
-    pub fn lsn(&self, version: Version) -> Option<Lsn> {
-        self.streams.values().find_map(|stream| stream.lsn(version))
-    }
-
-    /// The last version each stream holds, by stream ordinal: where home resumes each stream (V1).
-    pub fn heads(&self) -> impl Iterator<Item = (u32, Version)> + '_ {
-        self.streams.iter().filter_map(|(&ordinal, stream)| stream.last().map(|(_, version)| (ordinal, version)))
-    }
-
-    /// Forgets every stream's frames below `floor`.
-    pub fn trim_below(&mut self, floor: Lsn) {
-        for stream in self.streams.values_mut() {
-            stream.trim_below(floor);
-        }
     }
 }
 
@@ -270,9 +171,9 @@ pub struct Committed {
     /// Whether the log is home's log of a database of shards (N > 1), which holds home's stream alone: each frame's
     /// version is read from its own header rather than from `stream`'s one offset, since the versions home's stream
     /// holds are not consecutive.
-    multiplexed: bool,
-    /// The map of the frames the log holds, by stream ordinal.
-    pub streams: StreamIndexes,
+    sharded: bool,
+    /// The map of the frames home's log holds: home's stream alone (SHARD-v2 §2).
+    pub home: StreamIndex,
     /// The `RootPublish` this state was opened from, whose `through` bounds the records replay skipped.
     pub root: Option<RootPublished>,
     /// The previous and the newest applied `RootPublish`: the two recovery roots (K = 2).
@@ -374,8 +275,8 @@ impl Committed {
             retained_bytes_complete: true,
             stream: fixed.unwrap_or_default(),
             stream_fixed: fixed.is_some(),
-            multiplexed: false,
-            streams: StreamIndexes::default(),
+            sharded: false,
+            home: StreamIndex::default(),
             root,
             root_publishes,
             cut: None,
@@ -415,7 +316,7 @@ impl Committed {
                 state.transactions.rebase(head.with_catalog(catalog))?;
                 state.require_depth(cold)?;
                 state.opened_before_publish = true;
-                state.read_multiplexed_if_sharded();
+                state.read_sharded_if_placed();
                 Ok(state)
             }
             ColdRoot::Fork(fork) => {
@@ -594,9 +495,9 @@ impl Committed {
         // Home's log of a database of shards reads with its versions from its headers, whatever shard count the node is
         // configured with: its root lists the other shards' roots, or it retains a record only shards write
         // (SHARD-v1 §8). A log of one stream reads as it always did.
-        state.read_multiplexed_if_sharded();
-        if !state.multiplexed && decoded.iter().any(|decoded| multiplexes(&decoded.entry.0)) {
-            state.read_multiplexed();
+        state.read_sharded_if_placed();
+        if !state.sharded && decoded.iter().any(|decoded| only_shards_hold(&decoded.entry.0)) {
+            state.read_sharded();
         }
         if let Some(root) = &state.root {
             // The opened root's own `RootPublish` is rooted, so it is folded here, as the writer folded it on applying it.
@@ -620,7 +521,7 @@ impl Committed {
     }
 
     /// Whether this replay reads home's log of a database of shards, whose frame versions come from their headers.
-    pub fn multiplexed(&self) -> bool { self.multiplexed }
+    pub fn sharded(&self) -> bool { self.sharded }
 
     /// Drops the records a trim below `floor` removed.
     fn trim_to(&mut self, floor: Lsn) {
@@ -632,7 +533,7 @@ impl Committed {
         self.retained_bytes_complete = true;
         self.floor = floor;
         self.log_floor = floor;
-        self.streams.trim_below(floor);
+        self.home.trim_below(floor);
         let older = std::mem::take(&mut self.archived_frames);
         for (first, mut bytes) in older {
             let records = floor.0.saturating_sub(first.0);
@@ -709,59 +610,49 @@ impl Committed {
     /// configured with more than one shard. Every frame's version is then read from its own header, and a frame of
     /// another stream is refused ([`SHARD_FRAME_STALE`]). Called before any frame is applied; at N = 1 nothing calls it
     /// and every frame stays at the stream's one offset.
-    pub fn read_multiplexed(&mut self) {
-        self.multiplexed = true;
+    pub fn read_sharded(&mut self) {
+        self.sharded = true;
     }
 
     /// Reads the log as home's log of a database of shards when the state it opened from is one (SHARD-v1 §8): its root
     /// lists other shards' roots, or its placement map names a shard's own database. A root of one stream leaves the
     /// replay aligned, as it always was.
-    pub fn read_multiplexed_if_sharded(&mut self) {
+    pub fn read_sharded_if_placed(&mut self) {
         let head = self.transactions.head();
         if !head.catalog().shard_roots().is_empty() || head.meta.shard_placement().own_streams().next().is_some() {
-            self.read_multiplexed();
+            self.read_sharded();
         }
     }
 
     /// Turns an aligned home replay into one of a database of shards, at the first frame only such a log holds
-    /// (SHARD-v1 §0, §9, [`multiplexes`]): a split's `Place` or `Adopted`, a cross-shard record, or one of `Prepare`,
-    /// `Stream` or `VersionLease`. A replay that opened on the log before its database ran shards, a follower's or a
+    /// (SHARD-v1 §0, §9, [`only_shards_hold`]): a split's `Place` or `Adopted`, a cross-shard record, or one of `Prepare`,
+    /// `Stream` or `Mark`. A replay that opened on the log before its database ran shards, a follower's or a
     /// writer's catching up, meets them in its tail. Every frame applied so far sat at the one aligned offset, so each
     /// is recorded on home's stream at the version that offset gave it, and the replay goes on as one opened over a
     /// database of shards would.
-    fn begin_multiplexed(&mut self) -> Result<()> {
+    fn begin_sharded(&mut self) -> Result<()> {
         let count = u64::try_from(self.records.len()).unwrap_or(u64::MAX);
         let first = self.head.0.saturating_add(1).saturating_sub(count).max(1);
         let stream = self.stream;
         for at in first..=self.head.0 {
-            self.streams.push(Lsn(at), &stream)?;
+            self.home.push_frame(Lsn(at), &stream)?;
         }
-        self.read_multiplexed();
+        self.read_sharded();
         Ok(())
     }
 
     /// The version of the frame `entry` at `lsn`.
     fn version_of(&self, lsn: Lsn, entry: &Entry<Record>) -> Result<Version> {
-        if self.multiplexed { entry.coordinates.version(lsn) } else { self.stream.version(lsn) }
+        if self.sharded { entry.coordinates.version(lsn) } else { self.stream.version(lsn) }
     }
 
     /// The version of the applied frame at `lsn`.
     fn version_at(&self, lsn: Lsn) -> Result<Version> {
-        if !self.multiplexed {
+        if !self.sharded {
             return self.stream.version(lsn);
         }
-        self.streams.version(lsn)
+        self.home.version(lsn)
             .ok_or_else(|| Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A log position names no applied frame of any stream"))
-    }
-
-    /// The log position of the frame of the stream `ordinal` at `version`.
-    fn own_lsn(&self, ordinal: u32, version: Version) -> Result<Lsn> {
-        if !self.multiplexed {
-            return self.stream.own_lsn(version);
-        }
-        self.streams.stream(ordinal)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A version names no record of this stream"))?
-            .own_lsn(version)
     }
 
     /// Folds an `Adopted` of home's own stream (SHARD-v1 §8 step 2, §9 step 5, V8, SHARD-v2 §2): the giver `from`'s
@@ -855,9 +746,9 @@ impl Committed {
     /// names, since only the writer that stored it knows its digest.
     pub async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
         // A frame only home's log of a database of shards holds turns an aligned home replay so before anything of it is
-        // read ahead or applied ([`Committed::begin_multiplexed`]).
-        if !self.multiplexed && multiplexes(entry) {
-            self.begin_multiplexed()?;
+        // read ahead or applied ([`Committed::begin_sharded`]).
+        if !self.sharded && only_shards_hold(entry) {
+            self.begin_sharded()?;
         }
         if let Some(section) = entry.sections.section(<rtdb_history::lineage::Restored as rtdb_format::schema::Schema>::NAME) {
             let version = self.version_of(lsn, entry)?;
@@ -874,7 +765,7 @@ impl Committed {
                     previous_marker: previous_marker.map(|marker| marker.0),
                 };
                 let restored = self.transactions.head().restored(restore.clone())?;
-                let shard = self.multiplexed.then_some(ShardId::HOME);
+                let shard = self.sharded.then_some(ShardId::HOME);
                 let census = restored.load_restore_census(&restore, &snapshot.entries, shard).await?;
                 self.prepared_census = Some((version, census));
             }
@@ -887,7 +778,7 @@ impl Committed {
                     .section(<rtdb_fold_persisted::sections::CensusSnapshot as rtdb_format::schema::Schema>::NAME)
                     .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The census register edit carries no persisted census snapshot"))?
                     .decode()?;
-                let shard = self.multiplexed.then_some(ShardId::HOME);
+                let shard = self.sharded.then_some(ShardId::HOME);
                 let census = self.transactions.head().load_edited_census(edit.previous, &edit.declaration, &snapshot.entries, shard).await?;
                 self.prepared_census = Some((version, census));
             }
@@ -924,7 +815,7 @@ impl Committed {
         // Home's root of a database of shards is the root of roots: the other shards' roots it lists were written by those
         // shards and never folded from home's stream, so they are read from the published top page ahead of the
         // synchronous apply, which then checks the whole image against it (SHARD-v1 §8 "Root of roots").
-        if self.multiplexed
+        if self.sharded
             && let Some(root_publish) = root_publish.as_ref()
             && !self.rooted_catalog(lsn)
         {
@@ -941,7 +832,7 @@ impl Committed {
         // A merge's catalog-only re-admission of the giver's files (SHARD-v1 §8 step 3), read ahead of the synchronous
         // apply: the giver's root as the root of roots lists it, every live file of which becomes this catalog's own at
         // the `Adopted`'s version.
-        if self.multiplexed
+        if self.sharded
             && let Record::Shard(ShardRecord::Adopted { from, root: Some(digest), .. }) = &entry.record
         {
             let version = self.version_of(lsn, entry)?;
@@ -997,23 +888,20 @@ impl Committed {
     /// every version the log holds (V1).
     fn read_stream(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<Version> {
         let coordinates = &entry.coordinates;
-        if self.multiplexed {
+        if self.sharded {
             if coordinates.stream != FrameStream::Home {
                 return Err(Anomaly::from_code(crate::errors::SHARD_FRAME_STALE, format!(
                     "A frame of another stream lies in home's log at log position {}: every shard other than home writes its own database", lsn.0,
                 )));
             }
             let version = coordinates.version(lsn)?;
-            let top = self.streams.heads().map(|(_, held)| held).max().unwrap_or(version).max(version);
+            let top = self.home.last().map_or(version, |(_, held)| held.max(version));
             let aligned = if top.0 < lsn.0 {
                 FrameCoordinates::default()
             } else {
                 FrameCoordinates::aligned_at(lsn, top)?
             };
-            let version = self.streams.push(lsn, coordinates)?;
-            if rtdb_fold_persisted::sections::is_idle_marker(&entry.record, &entry.sections) {
-                self.streams.mark(version);
-            }
+            let version = self.home.push_frame(lsn, coordinates)?;
             self.stream = aligned;
             return Ok(version);
         }
@@ -1038,7 +926,7 @@ impl Committed {
         // of shards.
         if let Record::Shard(record) = &entry.record
             && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })
-            && !(self.multiplexed && (cross_shard(record) || stage_2(record)))
+            && !(self.sharded && (cross_shard(record) || stage_2(record)))
         {
             return Err(record.unsupported());
         }
@@ -1310,7 +1198,7 @@ impl Committed {
             }
             // Where a shard's stream lives, and the version lease (SHARD-v1 §9, V7). Only home's log of a database of shards
             // holds one, which the guard above checks.
-            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {
+            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. })) => {
                 if !self.rooted(frame_version) {
                     self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;
                 }
@@ -1318,7 +1206,7 @@ impl Committed {
             // The adopted frames are copied into the record (SHARD-v1 §9 step 2). A database of one stream never writes
             // one.
             Record::Shard(ShardRecord::Adopted { place, from, root, tail }) => {
-                if self.multiplexed && !self.rooted(frame_version) {
+                if self.sharded && !self.rooted(frame_version) {
                     self.fold_adopted(Version(*place), *from, root.is_some(), tail)?;
                 }
             }
@@ -1350,7 +1238,7 @@ fn cross_shard(record: &ShardRecord) -> bool {
 /// Whether `entry` is a frame only home's log of a database of shards holds: another shard's (refused when read), a
 /// split's `Place` or `Adopted`, which no database of one shard writes (§8), a cross-shard record (§6), or one of the
 /// global records of a shard's database (§9, V7).
-fn multiplexes(entry: &Entry<Record>) -> bool {
+fn only_shards_hold(entry: &Entry<Record>) -> bool {
     entry.coordinates.stream != FrameStream::Home
         || matches!(&entry.record, Record::Shard(record)
             if matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) || cross_shard(record) || stage_2(record))
@@ -1359,7 +1247,7 @@ fn multiplexes(entry: &Entry<Record>) -> bool {
 /// Whether `record` is one of the global records of a shard's own database (SHARD-v1 §9, V7), which only home's log of a
 /// database of shards holds.
 fn stage_2(record: &ShardRecord) -> bool {
-    matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })
+    matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. })
 }
 
 /// What an adopted giver frame at `held` folds, and at which version: a transaction at its own, a cross-shard share at
@@ -1410,7 +1298,7 @@ mod stage_2_tests {
         let records = [
             ShardRecord::Prepare { shard: ShardId(1), database },
             ShardRecord::Stream { shard: ShardId(1), database },
-            ShardRecord::VersionLease { through_version: 90, through_micros: 7 },
+            ShardRecord::Mark { w: 90, lease_v: 90, lease_t: 7, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()) },
         ];
         let mut meta = DbHead::genesis([1; 16]);
         for (offset, record) in records.iter().enumerate() {
@@ -1464,94 +1352,23 @@ mod stream_index_tests {
     }
 
     #[test]
-    fn a_multiplexed_log_maps_each_stream_on_its_own_while_versions_fall_across_streams() {
-        use rtdb_log::frame_header::FrameStream;
-        let shard = |ordinal| FrameStream::Shard { shard: std::num::NonZeroU32::new(ordinal).unwrap(), epoch: 1, home_epoch: 7 };
-        // Arrival order: home's version 9 at log position 4, then shard 1's version 6 at 5, home's 10 at 6, shard 1's
-        // 8 at 7, and shard 2's 7 at 8.
-        let frames = [(4, FrameStream::Home, 9), (5, shard(1), 6), (6, FrameStream::Home, 10), (7, shard(1), 8), (8, shard(2), 7)];
-        let mut streams = StreamIndexes::default();
-        for (at, stream, version) in frames {
+    fn home_s_stream_maps_log_positions_to_versions_that_are_not_consecutive() {
+        let mut home = StreamIndex::default();
+        for (at, version) in [(4, 9), (6, 10), (9, 14)] {
             let offset = i64::try_from(version).unwrap() - i64::try_from(at).unwrap();
-            let coordinates = FrameCoordinates { stream, offset, ordinal: 0 };
-            assert_eq!(streams.push(Lsn(at), &coordinates).unwrap(), Version(version));
+            let coordinates = FrameCoordinates { stream: rtdb_log::frame_header::FrameStream::Home, offset, ordinal: 0 };
+            assert_eq!(home.push_frame(Lsn(at), &coordinates).unwrap(), Version(version));
         }
-        let one = streams.stream(1).unwrap();
-        assert_eq!((one.lsn(Version(6)), one.lsn(Version(8)), one.lsn(Version(7))), (Some(Lsn(5)), Some(Lsn(7)), None));
-        assert_eq!(one.version(Lsn(7)), Some(Version(8)));
-        assert_eq!(one.version(Lsn(6)), None, "home's frame is there");
-        assert_eq!(streams.stream(0).unwrap().own_lsn(Version(10)).unwrap(), Lsn(6));
-        assert_eq!(streams.stream(2).unwrap().own_lsn(Version(6)).unwrap_err().code, "rtdb/version-unmapped");
-        // Whichever stream holds a version, the log position home appended it at: no one offset gives them.
-        assert_eq!([6, 7, 8, 9, 10].map(|version| streams.lsn(Version(version))),
-            [Some(Lsn(5)), Some(Lsn(8)), Some(Lsn(7)), Some(Lsn(4)), Some(Lsn(6))]);
-        assert_eq!(streams.lsn(Version(5)), None, "no frame holds version 5");
-
-        // A stream's own regression is refused, whatever the other streams hold.
-        let regressed = FrameCoordinates { stream: shard(1), offset: 7 - 9, ordinal: 0 };
-        assert_eq!(streams.push(Lsn(9), &regressed).unwrap_err().code, STREAM_REGRESSED);
-        let second = FrameCoordinates { stream: shard(2), offset: 0, ordinal: 1 };
-        assert_eq!(streams.push(Lsn(9), &second).unwrap_err().code, SHARD_FRAME_UNSUPPORTED);
-
-        streams.trim_below(Lsn(7));
-        assert_eq!(streams.stream(1).unwrap().lsn(Version(6)), None);
-        assert_eq!(streams.stream(0).unwrap().last(), Some((Lsn(6), Version(10))), "a stream keeps its last frame");
-    }
-
-    #[test]
-    fn an_idle_marker_maps_down_to_the_last_real_version_below_it() {
-        use rtdb_log::frame_header::FrameStream;
-        let shard = |ordinal| FrameStream::Shard { shard: std::num::NonZeroU32::new(ordinal).unwrap(), epoch: 1, home_epoch: 7 };
-        let frames = [(4, FrameStream::Home, 9), (5, shard(1), 6), (6, FrameStream::Home, 10), (7, shard(1), 8), (8, shard(2), 7)];
-        let mut streams = StreamIndexes::default();
-        for (at, stream, version) in frames {
-            let offset = i64::try_from(version).unwrap() - i64::try_from(at).unwrap();
-            streams.push(Lsn(at), &FrameCoordinates { stream, offset, ordinal: 0 }).unwrap();
-        }
-        assert_eq!(streams.marker_map(), MarkerMap::default(), "no marker, so every version is its own");
-        // Home's frames 9 and 10 are idle markers: the last real frame below either is shard 1's 8.
-        streams.mark(Version(9));
-        streams.mark(Version(10));
-        let map = streams.marker_map();
-        assert_eq!([10, 9, 8, 7, 6].map(|version| map.real(Version(version))), [Version(8), Version(8), Version(8), Version(7), Version(6)]);
-        assert!(map.is_marker(Version(10)) && map.is_marker(Version(9)) && !map.is_marker(Version(8)));
-        assert_eq!(map.real(Version(11)), Version(11), "a version no marker holds maps to itself");
-        // A marker above every real frame of the others maps below the real frame under it.
-        streams.mark(Version(8));
-        assert_eq!(streams.marker_map().real(Version(10)), Version(7), "shard 1's 8 is a marker now, shard 2's 7 the last real frame");
-    }
-
-    #[test]
-    fn a_fenced_streams_last_marker_survives_later_markers_of_other_streams() {
-        use rtdb_log::frame_header::FrameStream;
-        let shard = |ordinal| FrameStream::Shard { shard: std::num::NonZeroU32::new(ordinal).unwrap(), epoch: 1, home_epoch: 7 };
-        let mut streams = StreamIndexes::default();
-        let push = |streams: &mut StreamIndexes, stream, version: u64| {
-            let coordinates = FrameCoordinates { stream, offset: 0, ordinal: 0 };
-            streams.push(Lsn(version), &coordinates).unwrap();
-        };
-        // Shard 1's real frame 5, then its last marker 6: it is fenced and marks no more.
-        push(&mut streams, shard(1), 5);
-        push(&mut streams, shard(1), 6);
-        streams.mark(Version(6));
-        // Home marks more than the window holds.
-        let later = u64::try_from(MARKERS_KEPT).unwrap() + 10;
-        for version in 7..7 + later {
-            push(&mut streams, FrameStream::Home, version);
-            streams.mark(Version(version));
-        }
-        let map = streams.marker_map();
-        assert!(map.is_marker(Version(6)), "shard 1's last marker is not evicted");
-        assert_eq!(map.real(Version(6)), Version(5), "it maps down to the last real version below it");
-        assert!(!map.is_marker(Version(7)), "a marker that is no stream's last and is past the window is evicted");
-    }
-
-    #[test]
-    fn only_the_idle_marker_section_makes_a_frame_a_marker_never_the_beacon_shape() {
-        use rtdb_fold_persisted::sections::{TxBatch, idle_marker, is_idle_marker};
-        let batch = rtdb_history::Entry::single(&TxBatch { payload: vec![1], objects: Vec::new() }).unwrap();
-        assert!(is_idle_marker(&Record::Beacon, &idle_marker()));
-        assert!(!is_idle_marker(&Record::Beacon, &rtdb_history::Entry::default()), "the park, tip-seal and lease beacons are bare Beacons");
-        assert!(!is_idle_marker(&Record::Beacon, &batch), "a transaction batch is a sections-only Beacon frame");
+        assert_eq!(home.own_lsn(Version(10)).unwrap(), Lsn(6));
+        assert_eq!(home.own_lsn(Version(11)).unwrap_err().code, "rtdb/version-unmapped");
+        assert_eq!(home.version(Lsn(9)), Some(Version(14)));
+        assert_eq!(home.version(Lsn(5)), None, "no frame lies at log position 5");
+        let regressed = FrameCoordinates { stream: rtdb_log::frame_header::FrameStream::Home, offset: 8 - 12, ordinal: 0 };
+        assert_eq!(home.push_frame(Lsn(12), &regressed).unwrap_err().code, STREAM_REGRESSED);
+        let second = FrameCoordinates { stream: rtdb_log::frame_header::FrameStream::Home, offset: 0, ordinal: 1 };
+        assert_eq!(home.push_frame(Lsn(20), &second).unwrap_err().code, SHARD_FRAME_UNSUPPORTED);
+        home.trim_below(Lsn(7));
+        assert_eq!(home.lsn(Version(9)), None);
+        assert_eq!(home.last(), Some((Lsn(9), Version(14))));
     }
 }

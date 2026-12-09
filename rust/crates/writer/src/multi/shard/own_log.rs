@@ -309,8 +309,7 @@ impl ShardPort for OwnLogPort {
     /// The keepers' witness at the shard's own appends, where its checks that stay with the appender are decided (§5).
     fn witnessed_lower(&self) -> Timestamp { self.log().witnessed_lower() }
 
-    fn lags(&self, shard: ShardId) -> bool { self.home().lags(shard) }
-    fn is_marker(&self, version: Version) -> bool { self.home().is_marker(version) }
+    async fn mark(&self, through: Version) -> Result<Version> { self.home().mark(through).await }
 
     /// Takes the shard's own database over, so nothing appended through the old seat lands after this, reads its
     /// stream's frames above `after` where they lie, and reports them to home with the versions it is granted again.

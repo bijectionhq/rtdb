@@ -27,6 +27,18 @@ message VersionLeaseEntry {
   optional sint64 through_micros = 2;
 }
 
+// The last version granted to `shard` that it owes a record at, as home's Mark lists it (SHARD-v2 §3).
+message LastGrantEntry {
+  optional uint32 shard = 1;
+  optional uint64 version = 2;
+}
+
+// The version of the newest `Place` that bumped `shard`'s epoch: the fence below which nothing of its old epoch lands.
+message ShardFenceEntry {
+  optional uint32 shard = 1;
+  optional uint64 version = 2;
+}
+
 message ShardPlacementSnapshot {
   optional uint64 version = 1;
   repeated PlacedRangeEntry ranges = 2;
@@ -34,4 +46,7 @@ message ShardPlacementSnapshot {
   repeated OwnStreamEntry streams = 4;
   repeated OwnStreamEntry prepared = 5;
   optional VersionLeaseEntry lease = 6;
+  optional uint64 mark_w = 7;
+  repeated LastGrantEntry last_grants = 8;
+  repeated ShardFenceEntry fences = 9;
 }

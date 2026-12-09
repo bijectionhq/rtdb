@@ -39,6 +39,7 @@ pub const INCOMPLETE: Code = Code::new("rtdb.shard/incomplete", Kind::Busy(BusyK
 pub const INGESTION_INTERRUPTED: Code =
     Code::new("rtdb.writer/ingestion-interrupted", Kind::Interrupted(InterruptedKind::Cancelled));
 pub const LOG_FLUSH_PRESSURE: Code = Code::new("rtdb/log-flush-pressure", Kind::Busy(BusyKind::Busy));
+pub const MARK_IN_FLIGHT: Code = Code::new("rtdb.shard/mark-in-flight", Kind::Busy(BusyKind::Busy));
 pub const MISSING_RECEIPT: Code = Code::new("rtdb/missing-receipt", Kind::Fault(FaultKind::Internal));
 pub const NAME_TAKEN: Code = Code::new("rtdb/name-taken", Kind::Conflict(ConflictKind::Conflict));
 pub const NO_ROOT: Code = Code::new("rtdb/no-root", Kind::NotFound(NotFoundKind::NotFound));

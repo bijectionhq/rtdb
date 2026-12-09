@@ -128,7 +128,7 @@ fn key_parsing_accepts_only_canonical_paths() {
 }
 
 fn shard_records() -> Vec<shard::ShardRecord> {
-    use shard::{AdoptedTail, CopyKind, PlaceRange, Share, ShardId, ShardRecord, XactOutcome};
+    use shard::{AdoptedTail, CopyKind, LastGrant, MarkGrant, PlaceRange, Share, ShardId, ShardRecord, XactOutcome};
     vec![
         ShardRecord::Xact {
             v: 9, transaction: [1; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Commit,
@@ -144,7 +144,10 @@ fn shard_records() -> Vec<shard::ShardRecord> {
         ShardRecord::Adopted { place: 11, from: ShardId(2), root: Some([7; 32]), tail: AdoptedTail::Reference { first: 5, last: 10 } },
         ShardRecord::Prepare { shard: ShardId(3), database: Uuid::from_u128(12) },
         ShardRecord::Stream { shard: ShardId(3), database: Uuid::from_u128(12) },
-        ShardRecord::VersionLease { through_version: u64::MAX, through_micros: 150 },
+        ShardRecord::Mark { w: 40, lease_v: u64::MAX, lease_t: 150, last_grant: LastGrant::Delta(vec![
+            MarkGrant { shard: ShardId(1), version: 31, owed: None }, MarkGrant { shard: ShardId(2), version: 38, owed: Some(ShardId(3)) },
+        ]) },
+        ShardRecord::Mark { w: 41, lease_v: 100, lease_t: 150, last_grant: LastGrant::Full(vec![MarkGrant { shard: ShardId(0), version: 9, owed: None }]) },
     ]
 }
 
@@ -155,7 +158,7 @@ fn the_reserved_shard_record_kinds_round_trip_at_their_own_tags() {
     records.push(ShardRecord::Xact { v: 9, transaction: [1; 32], coordinator: ShardId(2), outcome: XactOutcome::Refuse, writes: vec![] });
     records.push(ShardRecord::Copy { v: 9, kind: CopyKind::Refuse });
     records.push(ShardRecord::Adopted { place: 11, from: ShardId(2), root: None, tail: AdoptedTail::Copied(vec![vec![1], vec![]]) });
-    let fields = [52u32, 56, 56, 47, 48, 49, 50, 51, 52, 56, 48];
+    let fields = [52u32, 56, 56, 47, 48, 49, 50, 57, 57, 52, 56, 48];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let record = Record::Shard(record);
@@ -169,7 +172,7 @@ fn the_reserved_shard_record_kinds_round_trip_at_their_own_tags() {
 
 #[test]
 fn malformed_shard_records_are_refused() {
-    use shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord, XactOutcome};
+    use shard::{AdoptedTail, LastGrant, MarkGrant, PlaceRange, ShardId, ShardRecord, XactOutcome};
     let refused = |record: ShardRecord| Record::decode(&Record::Shard(record).encode().unwrap()).unwrap_err().code;
     let code = "rtdb.format/invalid-log-envelope";
     assert_eq!(refused(ShardRecord::Place { places: vec![], shard: ShardId(1), epoch: 1 }), code);
@@ -177,6 +180,9 @@ fn malformed_shard_records_are_refused() {
         places: vec![PlaceRange::Prefixes { start: [2, 0, 0, 0], end: Some([1, 0, 0, 0]) }], shard: ShardId(1), epoch: 1,
     }), code);
     assert_eq!(refused(ShardRecord::Adopted { place: 1, from: ShardId(1), root: None, tail: AdoptedTail::Reference { first: 2, last: 1 } }), code);
+    assert_eq!(refused(ShardRecord::Mark { w: 5, lease_v: 9, lease_t: 0, last_grant: LastGrant::Delta(vec![
+        MarkGrant { shard: ShardId(1), version: 6, owed: None },
+    ]) }), code, "a Mark lists no grant above its w");
 
     // An xact's outcome other than commit (1) or refuse (2), and a transaction not of 32 bytes.
     let mut xact = Vec::new();
@@ -225,7 +231,7 @@ fn a_records_scope_is_derived_from_its_kind() {
     for record in shard_records() {
         let scope = match &record {
             ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
-            | ShardRecord::VersionLease { .. } => Global,
+            | ShardRecord::Mark { .. } => Global,
             ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } => Stream,
         };
         assert_eq!(Record::Shard(record.clone()).scope(), scope, "{record:?}");

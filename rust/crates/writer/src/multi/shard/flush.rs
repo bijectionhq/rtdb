@@ -120,8 +120,7 @@ impl ShardPort for UnpublishedGate {
 
     fn witnessed_lower(&self) -> rtdb_value::timestamp::Timestamp { self.port.witnessed_lower() }
 
-    fn lags(&self, shard: ShardId) -> bool { self.port.lags(shard) }
-    fn is_marker(&self, version: Version) -> bool { self.port.is_marker(version) }
+    async fn mark(&self, through: Version) -> Result<Version> { self.port.mark(through).await }
 
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.port.reopen(shard, epoch, home_epoch, after, owed).await

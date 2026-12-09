@@ -1,11 +1,11 @@
-//! The wire messages of the record kinds SHARD-v1 and SHARD-v2 reserve, at tags 47 to 52 and 56 of the envelope's oneof.
+//! The wire messages of the record kinds SHARD-v1 and SHARD-v2 reserve, at tags 47 to 50, 52, 56 and 57 of the envelope's oneof.
 
 use prost::{Message, Oneof};
 use rtdb_value::error::Result;
 
 use super::{Kind, invalid};
 use crate::log_record::shard::{
-    AdoptedTail, CopyKind, PlaceRange, Share, ShardId, ShardRecord, XactOutcome,
+    AdoptedTail, CopyKind, LastGrant, MarkGrant, PlaceRange, Share, ShardId, ShardRecord, XactOutcome,
 };
 
 const COMMIT: u32 = 1;
@@ -141,12 +141,29 @@ pub(super) struct ShardDatabase {
     database: Vec<u8>,
 }
 
+/// SHARD-v2 §3: home's Mark. `full` says the grants list every shard; otherwise they are the ones that changed.
 #[derive(Message)]
-pub(super) struct VersionLease {
+pub(super) struct Mark {
     #[prost(uint64, tag = "1")]
-    through_version: u64,
-    #[prost(int64, tag = "2")]
-    through_micros: i64,
+    w: u64,
+    #[prost(uint64, tag = "2")]
+    lease_v: u64,
+    #[prost(int64, tag = "3")]
+    lease_t: i64,
+    #[prost(bool, tag = "4")]
+    full: bool,
+    #[prost(message, repeated, tag = "5")]
+    last_grant: Vec<WireMarkGrant>,
+}
+
+#[derive(Message)]
+struct WireMarkGrant {
+    #[prost(uint32, tag = "1")]
+    shard: u32,
+    #[prost(uint64, tag = "2")]
+    version: u64,
+    #[prost(uint32, optional, tag = "3")]
+    owed: Option<u32>,
 }
 
 pub(super) fn encode(record: &ShardRecord) -> Kind {
@@ -182,8 +199,11 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
         }),
         ShardRecord::Prepare { shard, database } => Kind::Prepare(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
         ShardRecord::Stream { shard, database } => Kind::Stream(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
-        ShardRecord::VersionLease { through_version, through_micros } => Kind::VersionLease(VersionLease {
-            through_version: *through_version, through_micros: *through_micros,
+        ShardRecord::Mark { w, lease_v, lease_t, last_grant } => Kind::Mark(Mark {
+            w: *w, lease_v: *lease_v, lease_t: *lease_t, full: last_grant.is_full(),
+            last_grant: last_grant.grants().iter().map(|grant| WireMarkGrant {
+                shard: grant.shard.0, version: grant.version, owed: grant.owed.map(|coordinator| coordinator.0),
+            }).collect(),
         }),
     }
 }
@@ -262,8 +282,16 @@ pub(super) fn stream(stream: ShardDatabase) -> Result<ShardRecord> {
     Ok(ShardRecord::Stream { shard: ShardId(stream.shard), database: uuid(&stream.database)? })
 }
 
-pub(super) fn lease(lease: VersionLease) -> ShardRecord {
-    ShardRecord::VersionLease { through_version: lease.through_version, through_micros: lease.through_micros }
+pub(super) fn mark(mark: Mark) -> Result<ShardRecord> {
+    let grants: Vec<MarkGrant> = mark.last_grant.into_iter()
+        .map(|grant| MarkGrant { shard: ShardId(grant.shard), version: grant.version, owed: grant.owed.map(ShardId) }).collect();
+    if grants.iter().any(|grant| grant.version > mark.w) {
+        return Err(invalid("A Mark lists no grant above the version it was written at"));
+    }
+    Ok(ShardRecord::Mark {
+        w: mark.w, lease_v: mark.lease_v, lease_t: mark.lease_t,
+        last_grant: if mark.full { LastGrant::Full(grants) } else { LastGrant::Delta(grants) },
+    })
 }
 
 fn uuid(bytes: &[u8]) -> Result<uuid::Uuid> {

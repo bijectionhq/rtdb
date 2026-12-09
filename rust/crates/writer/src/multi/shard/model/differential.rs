@@ -610,7 +610,8 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
 ///
 /// - every frame is home's at its own log position: no stream tag (so no shard epoch), version offset 0, ordinal 0;
 /// - no frame is a marker on another shard's stream;
-/// - no record is an `Xact`, a `Copy`, a `Place`, `Prepare`, `Stream`, `VersionLease` or `Adopted`;
+/// - no record is an `Xact`, a `Copy`, a `Place`, `Prepare`, `Stream`, `Mark` or `Adopted` (SHARD-v2 §9: no Mark, lease, `Xact`,
+///   hold, `Place`, extra database or epoch record at N = 1);
 /// - no root a `RootPublish` names lists shard roots (`shards`);
 /// - every `Beacon` is one of three shapes. Anything else is named as a failure:
 ///   - a genesis frame (`OpenedBody::Created`, `EmptyLoss`, `Forked`);
@@ -626,12 +627,9 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
 ///   - `flush.rs` `seal_tip`, when the writer has appended nothing to its own segment yet;
 ///   - `writer.rs` `append_control` / `append_group`, the paths those two use.
 ///
-/// An A7 idle marker (`ShardWriter::mark_idle` / `close_holes` in `multi/shard/writer.rs`) is a `Beacon` holding the
-/// `IdleMarker` section (the design partner's ruling, 2026-12-08), which only those two write, so it is told from the
-/// bare park, tip-seal and lease beacons, and from every other sections entry, by that section alone
-/// (`rtdb_fold_persisted::sections::is_idle_marker`). At N = 1 no shard runtime runs, so no frame on any stream carries
-/// it: this check asserts zero idle markers, and no `SchemaAdmitted` for the `IdleMarker` family either, which a
-/// database admits only at its first shard.
+/// There are no idle markers (SHARD-v2 §3): home's `Mark` is the only completeness record, and at N = 1 no Home runs,
+/// so no frame carries one; this check asserts no `SchemaAdmitted` for the placement family either, which a database
+/// admits only at its first shard.
 ///
 /// Unlike [`compare`], it needs no golden bytes, so it holds across format changes.
 pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
@@ -669,20 +667,17 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
                     ShardRecord::Place { .. } => "Place",
                     ShardRecord::Prepare { .. } => "Prepare",
                     ShardRecord::Stream { .. } => "Stream",
-                    ShardRecord::VersionLease { .. } => "VersionLease",
+                    ShardRecord::Mark { .. } => "Mark",
                     ShardRecord::Adopted { .. } => "Adopted",
                 };
                 broken.push(format!("frame at {position}: a {kind} record at N = 1"));
             }
             OpenedBody::Sections(sections) => {
-                if rtdb_fold_persisted::sections::is_idle_marker(&Record::Beacon, &sections) {
-                    broken.push(format!("frame at {position}: an IdleMarker section at N = 1"));
-                }
                 // The schema is admitted at a database's first shard (`Home::place`), never at an open: N = 1 admits none.
                 if let Some(admission) = sections.decode_section::<rtdb_history::admission::SchemaAdmitted>()?
-                    && admission.schemas().any(|(family, _)| family == <rtdb_fold_persisted::sections::IdleMarker as rtdb_format::schema::Schema>::NAME)
+                    && admission.schemas().any(|(family, _)| family == <rtdb_fold_persisted::history::ShardPlacement as rtdb_format::schema::Schema>::NAME)
                 {
-                    broken.push(format!("frame at {position}: a SchemaAdmitted for IdleMarker at N = 1"));
+                    broken.push(format!("frame at {position}: a SchemaAdmitted for the placement map at N = 1"));
                 }
                 if let Some(rtdb_fold_persisted::sections::RootPublish(publish)) = sections.decode_section()? {
                     let root = rtdb_fold_persisted::catalog::roots::root(DATABASE, &publish);
@@ -699,8 +694,6 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
             OpenedBody::Created | OpenedBody::EmptyLoss(_) | OpenedBody::Forked { .. } => {}
             // A bare control Beacon: untimed, with no sections, on home's stream (the coordinates were checked above).
             OpenedBody::Continuing(Record::Beacon) => {
-                // The park, tip-seal and lease beacons are real frames, never idle markers.
-                debug_assert!(!rtdb_fold_persisted::sections::is_idle_marker(&Record::Beacon, &rtdb_history::Entry::default()));
                 let untimed = matches!(header, rtdb_log::frame_header::FrameHeader::Continuing(next)
                     if next.time == rtdb_log::frame_header::ContinuingTime::Untimed);
                 if !untimed || coordinates.stream != FrameStream::Home {

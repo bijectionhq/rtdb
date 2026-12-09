@@ -39,7 +39,7 @@ pub trait RecordLog {
         &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>,
     ) -> Result<PreparedFrame>;
 
-    /// As [`Self::encode`], at the `coordinates` the appender places the frame at: on home's multiplexed log in stage 1,
+    /// As [`Self::encode`], at the `coordinates` the appender places the frame at: on home's log,
     /// another shard's stream or a version no aligned map names (SHARD-v1 §0, §11 F2).
     async fn encode_placed(
         &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>,
@@ -290,7 +290,7 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => false,
         // Stage 2's records name where a shard's stream lives and how far home grants (SHARD-v1 §9, V7): no row of any
         // cut.
-        Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. }) => false,
+        Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. }) => false,
         // The cross-shard protocol (SHARD-v2 §4): a refused or voided decision folds no row; an `Xact` or a copy of it
         // masks as a share it folds does.
         Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
@@ -465,7 +465,7 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
     Ok(match &entry.record {
         Record::Beacon => false,
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
-        Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. }) => true,
+        Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. }) => true,
         Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
             let mut beyond = false;
             for share in carried_shares(record) {
@@ -736,7 +736,7 @@ mod tests {
         for retention in [
             section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }),
             entry_of(Record::Beacon),
-            entry_of(Record::Shard(ShardRecord::VersionLease { through_version: 9, through_micros: 1 })),
+            entry_of(Record::Shard(ShardRecord::Mark { w: 9, lease_v: 9, lease_t: 1, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()) })),
             entry_of(Record::Shard(ShardRecord::Copy { v: 2, kind: rtdb_format::log_record::shard::CopyKind::Void })),
         ] {
             assert!(!gates_shard_grants(&retention).unwrap());
@@ -773,7 +773,7 @@ mod tests {
         let database = uuid::Uuid::from_u128(1);
         for record in [
             ShardRecord::Prepare { shard: ShardId(1), database }, ShardRecord::Stream { shard: ShardId(1), database },
-            ShardRecord::VersionLease { through_version: 9, through_micros: 1 },
+            ShardRecord::Mark { w: 9, lease_v: 9, lease_t: 1, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()) },
         ] {
             let entry = entry_of(Record::Shard(record));
             assert!(!masking(&entry.record).unwrap());

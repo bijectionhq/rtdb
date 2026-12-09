@@ -2,12 +2,11 @@
 //! database, each other participant's copy appended in its own stream in order, the participants held until their copies
 //! land, and the installed end deciding a transaction its coordinator never decided (X7).
 
-use std::{collections::{BTreeMap, BTreeSet}, time::Duration};
+use std::{collections::BTreeSet, time::Duration};
 
 use rtdb_format::log_record::shard::{CopyKind, Share, XactOutcome};
 
 use super::*;
-use super::super::xacts::Predicted;
 
 const PARTICIPANT: ShardId = ShardId(1);
 const TRANSACTION: [u8; 32] = [8; 32];
@@ -185,25 +184,43 @@ async fn a_fenced_coordinator_s_undecided_transaction_is_voided_on_every_partici
     assert_eq!(late.code, SHARD_STALE, "no Xact of the fenced epoch lands after its fence");
 }
 
-/// A reseated home is its own installed end: a transaction whose `Xact` its log does not hold is voided, each
+/// A reseated home reads its open transactions from the Marks of its log (SHARD-v2 §3), and decides each by its coordinator's
+/// own stream through the coordinator's installed end (X6, X7): one whose `Xact` the stream does not hold is voided, each
 /// participant the Mark predicted and that has not copied it is owed its `Void` copy, and a participant's grant appends
 /// it before it is granted.
 #[tokio::test]
-async fn a_reseated_home_voids_the_transactions_its_log_holds_no_xact_for() {
+async fn a_reseated_home_voids_the_transactions_its_coordinators_stream_holds_no_xact_for() {
     let (database, grant) = opened().await;
     database.home.xact_ready(grant.version).await.unwrap();
+    database.home.mark_through(grant.version).await.unwrap();
     let (resume, meta) = HomeResume::of_frames(&database.log.frames(), DbHead::genesis([1; 16])).unwrap();
-    let predicted = BTreeMap::from([(grant.version, Predicted {
-        coordinator: PARTICIPANT, participants: BTreeSet::from([ShardId::HOME, PARTICIPANT]),
-    })]);
-    assert_eq!(database.home.predictions(), predicted, "the open transaction's participants are what the Mark lists");
-    let resume = resume.predicting(predicted);
     let epoch = WriterEpoch(database.home.home_epoch().0 + 1);
     let reseated = Home::resuming(Arc::clone(&database.log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), epoch, meta, resume).unwrap();
+    assert!(!reseated.complete_through(ShardId::HOME, grant.version), "the Mark's prediction holds home until its copy: the transaction is not decided yet");
+    database.own_port(PARTICIPANT).await.follow(Arc::clone(&reseated));
+    reseated.resolve_resumed().await.unwrap();
     assert_eq!(reseated.xact_end(grant.version).await.unwrap(), XactEnd::Void);
     let granted = reseated.grant(ask(ShardId::HOME, epoch.0, epoch)).await.unwrap();
     assert!(granted.stream.iter().any(|frame| matches!(&frame.record, Record::Shard(ShardRecord::Copy { v, kind: CopyKind::Void }) if *v == grant.version.0)));
     assert!(reseated.complete_through(ShardId::HOME, grant.version));
+}
+
+/// A reseat does not void an `Xact` that sits only in its coordinator's own stream (SHARD-v2 §4 X7: it commits iff it is
+/// durable there): home's log holds no record of it, and the reseated home reads it from the coordinator's database.
+#[tokio::test]
+async fn a_reseated_home_reads_an_xact_that_sits_only_in_its_coordinators_stream_and_does_not_void_it() {
+    let (database, grant) = opened().await;
+    database.home.xact_ready(grant.version).await.unwrap();
+    database.home.mark_through(grant.version).await.unwrap();
+    commit(&database, grant).await.unwrap().unwrap();
+    let (resume, meta) = HomeResume::of_frames(&database.log.frames(), DbHead::genesis([1; 16])).unwrap();
+    let epoch = WriterEpoch(database.home.home_epoch().0 + 1);
+    let reseated = Home::resuming(Arc::clone(&database.log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), epoch, meta, resume).unwrap();
+    database.own_port(PARTICIPANT).await.follow(Arc::clone(&reseated));
+    reseated.resolve_resumed().await.unwrap();
+    assert_eq!(reseated.xact_end(grant.version).await.unwrap(), XactEnd::Commit, "the coordinator's stream holds the Xact");
+    assert!(cross_frames(&database).iter().all(|(_, _, record)| !matches!(record, ShardRecord::Copy { kind: CopyKind::Void, .. })),
+        "no participant is owed a Void copy of a committed transaction");
 }
 
 /// Home's log that loses the answer of its first append holding a participant's copy: the append lands (`lands`) or
@@ -255,7 +272,7 @@ async fn copied(database: &Database, v: Version) {
     }).await.expect("every participant copies its transaction without a reseat");
 }
 
-/// A copy whose append's answer was lost but which landed is read back, once home's own marker made the log's end
+/// A copy whose append's answer was lost but which landed is read back, once home's own Mark made the log's end
 /// final, and is never appended twice.
 #[tokio::test]
 async fn a_lost_copy_that_landed_is_read_back_without_a_reseat() {
@@ -279,5 +296,5 @@ async fn a_lost_copy_that_did_not_land_is_appended_again_without_a_reseat() {
         .filter(|(_, _, record)| matches!(record, ShardRecord::Copy { v, .. } if *v == grant.version.0))
         .count();
     assert_eq!(copies, 1, "home holds exactly one copy");
-    assert!(database.log.frames().iter().any(|(_, frame)| matches!(frame.record, Record::Beacon)), "home settled its log's end with a marker");
+    assert!(database.log.frames().iter().any(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Mark { .. }))), "home settled its log's end with a Mark");
 }

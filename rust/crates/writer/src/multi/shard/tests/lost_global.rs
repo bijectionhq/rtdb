@@ -114,8 +114,8 @@ impl HomeLog for LosesNext {
 }
 
 /// Home's own writer is granted two versions and appends its first, whose answer is lost (it landed, or not); it reopens.
-/// Home settles its own end with a marker before it reads it, and releases the version that never landed: no granted
-/// version stays outstanding, a frame that did land is read and not skipped, and the marker is an idle marker.
+/// Home settles its own end with a Mark before it reads it, and releases the version that never landed: no granted
+/// version stays outstanding, a frame that did land is read and not skipped, and the settling frame is a Mark.
 async fn home_s_writer_reopens_after_a_lost_append(lands: bool) {
     let inner = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)));
     let armed = Arc::new(AtomicBool::new(false));
@@ -137,13 +137,13 @@ async fn home_s_writer_reopens_after_a_lost_append(lands: bool) {
     assert_eq!(reopened.landed.iter().any(|frame| frame.version == first), lands, "a frame that landed is read, one that did not never is");
     let marker = reopened.landed.last().expect("the marker is above every granted version");
     assert!(marker.version > second, "home's marker settled the end above every version home's writer was granted");
-    assert!(rtdb_fold_persisted::sections::is_idle_marker(&marker.record, &marker.sections), "the settling marker is an idle marker");
+    assert!(matches!(marker.record, Record::Shard(ShardRecord::Mark { .. })), "the settling frame is a Mark");
     assert!(database.home.complete_through(ShardId::HOME, marker.version), "no version home's writer was granted stays outstanding");
     assert_eq!(database.home.stream_head(ShardId::HOME), Some(marker.version));
 }
 
 #[tokio::test]
-async fn home_s_reopen_settles_its_own_end_with_a_marker_and_reads_the_frame_that_landed() {
+async fn home_s_reopen_settles_its_own_end_with_a_mark_and_reads_the_frame_that_landed() {
     home_s_writer_reopens_after_a_lost_append(true).await;
 }
 

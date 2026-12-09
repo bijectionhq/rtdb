@@ -155,15 +155,16 @@ async fn a_follower_across_four_logs_takes_a_fence_and_a_new_home_s_beacon_as_pr
         .map(|(lsn, frame)| CommittedFrame { version: frame.version(lsn).unwrap(), lsn, record: frame.record, sections: frame.sections }).collect();
     let fenced = fences(&home_frames);
     assert!(fenced.contains_key(&ShardId(2)), "the failover's Place is a fence of shard 2");
+    let marks = Marks::read(&home_frames, None);
     let mut reads = vec![StreamRead { shard: ShardId::HOME, frames: home_frames, fenced_through: Version(0) }];
     for shard in [1u32, 2, 3] {
         let reader = databases.reader(database_of(shard)).await.unwrap();
         let frames = own_tail(reader.as_ref(), ShardId(shard), Version(0), Version(u64::MAX)).await.unwrap();
         let read = StreamRead { shard: ShardId(shard), frames, fenced_through: fenced.get(&ShardId(shard)).copied().unwrap_or(Version(0)) };
-        assert!(read.complete_through() > old_lease, "the beacon proves shard {shard} complete above the old lease");
+        assert!(read.reached() > old_lease, "the beacon proves shard {shard} complete above the old lease");
         reads.push(read);
     }
-    let merged = merge_streams(&reads, Version(0)).unwrap();
+    let merged = merge_streams(&reads, &marks, Version(0)).unwrap();
     let versions: Vec<(u32, u64)> = merged.frames.iter().map(|(shard, frame)| (shard.0, frame.version.0)).collect();
     assert!(third < first && first <= merged.frontier.0, "shard 1 holds the lowest frame, and every stream is complete above it: {merged:?}");
     assert!(versions.contains(&(3, third)) && versions.contains(&(1, first)), "{versions:?}");

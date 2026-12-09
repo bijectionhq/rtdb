@@ -1,8 +1,9 @@
 //! Fresh reads at N > 1 (SHARD-v1 §4, V5, CONVERGENCE R2.2 O-M1, E-FD1, O-B1).
 //!
-//! - **Completeness (V5).** Shard s is complete through `v` iff its stream holds a frame at or above `v`, or every
-//!   version at or below `v` the sequencer granted it is in its stream or voided by an epoch fence. The stream case is
-//!   local to the shard; the grant case is one query to home ([`ShardPort::completeness`]).
+//! - **Completeness (V5').** Shard s is complete through `v` iff its stream holds a frame at or above `min(last_grant, v)`,
+//!   or is fenced past it (SHARD-v2 §3). Here, in the process that runs home, the stream case is local to the shard and
+//!   the grant case is one query to home's own accounting ([`ShardPort::completeness`]), which is what its Marks list; a
+//!   reader that sees only logs takes the same from the Marks themselves (`marks.rs`).
 //! - **One shard.** A fresh read applies the one reader rule to the shard's stream (home's [`ShardPort::stream_round`],
 //!   which only a current `(shard, epoch)` passes), then waits until every grant the shard requested before the read
 //!   is committed or voided ([`ShardProgress`]). It answers at the shard's head, or at `max(head, basis)` once the shard
@@ -38,11 +39,8 @@ const LONGEST_PAUSE: Duration = Duration::from_millis(50);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Progress {
-    /// The highest version the writer's state has applied: its acknowledged head, a marker frame's included.
+    /// The highest version the writer's state has applied: its acknowledged head.
     applied: Version,
-    /// The highest version of those that is not a marker's (SHARD-v1 §13 A7): the head a client sees, since a marker
-    /// names no state of its own and a follower cannot prove another idle shard complete through it.
-    real: Version,
     /// The number of grant requests issued so far; each request is numbered by the count before it.
     issued: u64,
     /// The requests issued and not yet settled: committed, released, refused or voided.
@@ -65,7 +63,7 @@ pub struct ShardProgress {
 impl ShardProgress {
     pub fn new(applied: Version, epoch: u64) -> Arc<Self> {
         Arc::new(Self {
-            progress: watch::channel(Progress { applied, real: applied, ..Progress::default() }).0, published: watch::channel(None).0,
+            progress: watch::channel(Progress { applied, ..Progress::default() }).0, published: watch::channel(None).0,
             epoch: AtomicU64::new(epoch),
         })
     }
@@ -79,24 +77,13 @@ impl ShardProgress {
     /// The writer's acknowledged head.
     pub fn applied(&self) -> Version { self.progress.borrow().applied }
 
-    /// The writer's acknowledged head and the last version of its stream at or below it that is not a marker's.
-    pub fn applied_and_real(&self) -> (Version, Version) {
-        let progress = self.progress.borrow();
-        (progress.applied, progress.real)
-    }
-
-    /// The last version the writer applied that is not a marker's.
-    pub fn real(&self) -> Version { self.progress.borrow().real }
-
-    /// Publishes `head`, the state the writer applied through `applied`, of which `real` is the last version that is
-    /// not a marker's, before the head moves: a read that sees the head at `applied` finds a state holding every frame
-    /// at or below it.
-    pub fn publish(&self, head: &HeadState, applied: Version, real: Version) {
+    /// Publishes `head`, the state the writer applied through `applied`, before the head moves: a read that sees the
+    /// head at `applied` finds a state holding every frame at or below it.
+    pub fn publish(&self, head: &HeadState, applied: Version) {
         self.published.send_replace(Some(head.clone()));
         self.progress.send_if_modified(|progress| {
-            let moved = applied > progress.applied || real > progress.real;
+            let moved = applied > progress.applied;
             progress.applied = progress.applied.max(applied);
-            progress.real = progress.real.max(real).min(progress.applied);
             moved
         });
     }
@@ -123,7 +110,6 @@ impl ShardProgress {
         self.progress.send_if_modified(|progress| {
             let moved = applied > progress.applied;
             progress.applied = progress.applied.max(applied);
-            progress.real = progress.real.max(progress.applied);
             moved
         });
     }
@@ -192,14 +178,13 @@ impl ShardReader {
     /// The epoch the shard's writer holds now, which this reader's next round names.
     pub fn epoch(&self) -> u64 { self.progress.epoch() }
 
-    /// The writer's acknowledged head: the last version of its stream its state applied, a marker frame's included.
+    /// The writer's acknowledged head: the last version of its stream its state applied.
     pub fn applied(&self) -> Version { self.progress.applied() }
 
-    /// The last version of its stream the writer applied that is not a marker's (SHARD-v1 §13 A7).
-    pub fn real(&self) -> Version { self.progress.real() }
-
-    /// Whether `version` is a marker frame's: a version no client sees.
-    pub fn is_marker(&self, version: Version) -> bool { self.port.is_marker(version) }
+    /// Asks home for a durable Mark at or above `through` (SHARD-v2 §3, on demand): what a feed or follower that sees
+    /// only logs waits for before it proves this shard complete through `through`. Returns the `w` of the newest durable
+    /// Mark.
+    pub async fn mark(&self, through: Version) -> Result<Version> { self.port.mark(through).await }
 
     /// Waits until the writer applies a version above `seen`: what wakes a change feed's long poll on this shard's
     /// progress (SHARD-v1 §4).
@@ -260,11 +245,6 @@ impl ShardReader {
     /// [`SHARD_FRESH_BEHIND`]. It answers at the shard's head, or at `basis` once the shard is complete through it when
     /// the client's basis lies above the head.
     ///
-    /// The version it answers at is never a marker's (SHARD-v1 §13 A7): a marker frame the shard's writer appended
-    /// above its last real frame is the stream's head for completeness (V5), and names no state of its own, so the
-    /// answer is the last real version at or below it. A client that asks a follower for that version finds every other
-    /// shard complete through it from the log, which an idle shard's missing marker would never let it prove through a
-    /// marker's version. A `basis` that is a marker's answers at the last real version below it.
     pub async fn fresh(&self, basis: Option<Version>) -> Result<Version> {
         let round = self.port.stream_round(self.shard, self.progress.epoch(), self.home_epoch).await?;
         // Counted after the round, so it covers every request sent before the read began and every frame the round saw.
@@ -276,9 +256,9 @@ impl ShardReader {
                 if let Some(stream) = stream {
                     self.progress.applied_through_at_least(stream).await;
                 }
-                let (head, real) = self.progress.applied_and_real();
+                let head = self.progress.applied();
                 if self.port.completeness(self.shard, head).await? {
-                    return Ok::<Version, Anomaly>(real);
+                    return Ok::<Version, Anomaly>(head);
                 }
                 // A transaction is open at or below the head: its copy lands in the stream, above it.
                 tokio::time::sleep(pause).await;
@@ -295,9 +275,7 @@ impl ShardReader {
         match basis {
             Some(basis) if basis > head => {
                 self.await_complete(basis).await?;
-                // The writer applied every frame of its stream at or below `basis`: a marker's is no state, so the
-                // answer is its last real version, at or below the marker unless a later real frame landed since.
-                Ok(if self.port.is_marker(basis) { head.max(self.progress.real()) } else { basis })
+                Ok(basis)
             }
             _ => Ok(head),
         }
@@ -307,8 +285,8 @@ impl ShardReader {
 /// A fresh read across several shards (SHARD-v1 §4, E-FD1): the version `v_r` every touched shard answers at.
 ///
 /// Each shard answers [`ShardReader::fresh`]; `v_r` is the highest of their heads, or the client's `basis` when it is
-/// higher, and the read waits until every touched shard is complete through `v_r` (V5). It never answers above the
-/// version every touched shard was checked complete through: a real frame a shard applies above it during the wait is
+/// higher, and the read waits until every touched shard is complete through `v_r` (V5'). It never answers above the
+/// version every touched shard was checked complete through: a frame a shard applies above it during the wait is
 /// left out of the answer. A read of one shard is
 /// [`ShardReader::fresh`] itself, so at N = 1 nothing more is asked.
 pub async fn fresh_across(readers: &[ShardReader], basis: Option<Version>) -> Result<Version> {
@@ -317,16 +295,9 @@ pub async fn fresh_across(readers: &[ShardReader], basis: Option<Version>) -> Re
         [reader] => reader.fresh(basis).await,
         readers => {
             let heads = futures::future::try_join_all(readers.iter().map(|reader| reader.fresh(None))).await?;
-            // A basis that is a marker's names no state (SHARD-v1 §13 A7): the read waits for every shard to be complete
-            // through it and answers at the last real version, never at the marker's.
-            let marker = basis.filter(|basis| readers.iter().any(|reader| reader.is_marker(*basis)));
-            let v_r = heads.into_iter().chain(basis.filter(|basis| Some(*basis) != marker)).max().unwrap_or(Version(0));
-            let checked = marker.unwrap_or(v_r).max(v_r);
-            futures::future::try_join_all(readers.iter().map(|reader| reader.await_complete(checked))).await?;
-            // A shard may have applied a real frame above `checked` during the wait: no other shard was checked complete
-            // through it, so only a real version at or below `checked` can be the answer (V5). Such a version is never a
-            // marker's, and `v_r` is the floor.
-            Ok(readers.iter().map(ShardReader::real).filter(|real| marker.is_some() && *real <= checked).fold(v_r, Version::max))
+            let v_r = heads.into_iter().chain(basis).max().unwrap_or(Version(0));
+            futures::future::try_join_all(readers.iter().map(|reader| reader.await_complete(v_r))).await?;
+            Ok(v_r)
         }
     }
 }
@@ -373,25 +344,12 @@ impl ShardReads {
     /// The version `shard` was born at: it contributes to the change feed only above it.
     pub fn born(&self, shard: ShardId) -> Version { self.born.get(&shard).copied().unwrap_or(Version(0)) }
 
-    /// The last version at or below `version` that is not an idle marker's (SHARD-v1 §13 A7): `version` itself unless a
-    /// marker took it. No version a client sees is a marker's, so a basis that is one reads at this.
-    pub fn real_below(&self, version: Version) -> Version {
-        let Some(reader) = self.readers.values().next() else { return version };
-        let mut real = version;
-        while real.0 > 0 && reader.is_marker(real) {
-            real = Version(real.0 - 1);
-        }
-        real
-    }
-
-    /// The version every one of `shards` has a frame of its stream at or above, an idle marker's included: the last
-    /// version a follower can prove them all complete through from the log alone (V5). `Version(u64::MAX)` for no shard.
-    pub fn provable_through(&self, shards: &BTreeSet<ShardId>) -> Version {
-        // A shard no writer runs for here proves nothing: the follower's bound is 0, never the others' alone.
-        if shards.iter().any(|shard| !self.readers.contains_key(shard)) {
-            return Version(0);
-        }
-        shards.iter().filter_map(|shard| self.readers.get(shard)).map(ShardReader::applied).min().unwrap_or(Version(u64::MAX))
+    /// Asks home for a durable Mark at or above `through` (SHARD-v2 §3, on demand): what a follower or a feed that sees
+    /// only logs needs before it proves every shard complete through `through`. Returns the `w` of the newest durable
+    /// Mark; refused Busy ([`SHARD_INCOMPLETE`]) where no writer runs here to ask home through.
+    pub async fn mark(&self, through: Version) -> Result<Version> {
+        let reader = self.readers.values().next().ok_or_else(|| not_running(ShardId::HOME))?;
+        reader.mark(through).await
     }
 
     /// A fresh read of `shards` ([`fresh_across`]): the version every one answers at, and the state each published once

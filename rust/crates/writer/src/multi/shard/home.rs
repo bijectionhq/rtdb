@@ -31,10 +31,13 @@
 //! above them, or a fence.
 //!
 //! `home/own.rs`: a shard's own frames are appended by its own writer; home admits each of its batches before the
-//! append and records what landed, grants it versions and times only below a version lease durable in home's log (V7),
-//! and delivers to its writer the frames home owes it.
+//! append and records what landed, grants it versions and times only below the lease of a Mark durable in home's log
+//! (V7), and delivers to its writer the frames home owes it.
+//!
+//! `home/mark.rs`: the Mark (SHARD-v2 §3), home's completeness record, which carries the lease and each shard's last
+//! grant, and replaces the idle markers.
 
-use std::{collections::{BTreeMap, BTreeSet}, future::Future, num::NonZeroU32, sync::{Arc, Mutex, Weak}};
+use std::{collections::{BTreeMap, BTreeSet}, future::Future, num::NonZeroU32, sync::{Arc, Mutex, Weak, atomic::AtomicU64}};
 
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord}};
@@ -52,10 +55,12 @@ use super::port::{
     Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, ShardFrame, ShardGrant, ShardPort, XactAsk,
     StreamRound, stale,
 };
-use super::xacts::{Owed, XactEnd, XactLedger};
+use super::xacts::{Owed, Predicted, XactEnd, XactLedger};
 
+mod mark;
 mod own;
 
+pub use mark::{ATTACH_TTL, Attached, MARK_BACKSTOP, MARK_FULL_EVERY};
 pub use own::{LEASE_MICROS, LEASE_VERSIONS, SHARD_LEASE_DUE};
 
 /// Home's runtime for one database: shard 0, the owner of `HOME` and of every global record.
@@ -72,6 +77,9 @@ pub struct Home {
     idle: Notify,
     /// The number of frames home appended on a shard's behalf (SHARD-v1 §6.8), which an idle shard writer folds.
     pushed: watch::Sender<u64>,
+    /// `mark_backstop` in microseconds (SHARD-v2 §3): how often a backstop Mark is written while a follower or feed is
+    /// attached and some grant is unaccounted for.
+    backstop_micros: AtomicU64,
 }
 
 struct HomeState {
@@ -84,16 +92,6 @@ struct HomeState {
     meta: DbHead,
     /// The highest version appended to home's log, of any stream.
     appended: Version,
-    /// The highest version of a frame appended to home's log, of any stream, that is more than a marker `Beacon`: a
-    /// stream below it lags (V5), and its idle writer covers it with a marker ([`ShardPort::lags`]). Markers never
-    /// raise it, so covering a stream asks no other stream to cover itself again.
-    content: Version,
-    /// The versions of the newest idle marker frames appended, those holding the `IdleMarker` section (SHARD-v1 §13 A7):
-    /// no version a client sees is one.
-    markers: BTreeSet<Version>,
-    /// Each stream's last marker, kept however many newer markers other streams append: no stream's current marker is
-    /// ever evicted.
-    last_markers: BTreeMap<ShardId, Version>,
     /// The last version appended for each stream: the next frame of a stream lies above it (V1).
     streams: BTreeMap<ShardId, Version>,
     /// Versions granted and neither appended nor released, by shard.
@@ -122,10 +120,9 @@ struct HomeState {
     xacts: XactLedger,
     /// Stage 2: the version lease, and what home owes the shards that write their own logs (V7, §6.8).
     own: own::OwnStreams,
+    /// The Marks home wrote (SHARD-v2 §3).
+    marks: mark::MarkLedger,
 }
-
-/// How many of the newest marker frames home remembers.
-const MARKERS_KEPT: usize = 4096;
 
 /// A restore or placement record refused because a participant it involves has an open cross-shard transaction: it
 /// lands after the participant's copy, never inside the transaction ([`Home::begin_global_after_slot`], A20).
@@ -139,17 +136,6 @@ fn home_slot_held() -> Anomaly {
 }
 
 impl HomeState {
-    /// Records that the frame of `shard`'s stream at `version` is an idle marker (SHARD-v1 §13 A7). The newest
-    /// `MARKERS_KEPT` markers are kept, and each stream's last besides.
-    fn mark(&mut self, shard: ShardId, version: Version) {
-        self.markers.insert(version);
-        while self.markers.len() > MARKERS_KEPT {
-            self.markers.pop_first();
-        }
-        let last = self.last_markers.entry(shard).or_insert(version);
-        *last = (*last).max(version);
-    }
-
     /// Whether a grant to a shard other than home is held by work in flight: a gate window would hold it back.
     fn others_busy(&self) -> bool {
         self.outstanding.iter().any(|(shard, versions)| *shard != ShardId::HOME && !versions.is_empty())
@@ -195,16 +181,20 @@ impl HomeState {
                 Err(error) => tracing::error!(%error, "Home's log holds a Place its placement map refuses"),
             }
         }
-        // Stage 2's records (SHARD-v1 §9, V7): where a shard's stream lives, and the version lease, which a waiting
-        // grant asks again on.
+        // Stage 2's records (SHARD-v1 §9, V7): where a shard's stream lives, and the Mark (SHARD-v2 §3), whose lease a
+        // waiting grant asks again on.
         let mut stage_2_record = false;
-        if let Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) = record {
+        if let Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. })) = record {
             match self.meta.fold_shard_record(stage_2, version.0) {
                 Ok(meta) => self.meta = meta,
                 Err(error) => tracing::error!(%error, "Home's log holds a stage-2 record its placement map refuses"),
             }
-            if let ShardRecord::VersionLease { through_version, through_micros } = stage_2 {
-                self.own.leased(Version(*through_version), Timestamp(*through_micros));
+            if let ShardRecord::Mark { w, lease_v, lease_t, .. } = stage_2 {
+                // A lease of version 0 is none: a Mark written before any lease carries it.
+                if *lease_v > 0 {
+                    self.own.leased(Version(*lease_v), Timestamp(*lease_t));
+                }
+                self.marks.landed(Version(*w));
             }
             stage_2_record = true;
         }
@@ -278,6 +268,11 @@ pub struct PendingGlobal {
 }
 
 impl PendingGlobal {
+    /// A global record of home's stream at `version`, taken already, that gates nothing: a Mark.
+    pub(super) fn of(home: Arc<Home>, version: Version, record: Record) -> Self {
+        Self { home, version, record: Some(record), sections: rtdb_history::Entry::default(), gate: false }
+    }
+
     pub fn version(&self) -> Version { self.version }
 
     /// Appends the record at its version and ships it to every shard with their next grant.
@@ -324,10 +319,10 @@ pub struct HomeResume {
     /// The highest home epoch the log names, 0 for none: a resuming home runs under a later one, or this one where the
     /// same seat resumes.
     pub home_epoch: u64,
-    /// The cross-shard transactions the log leaves open, each decided and its copies owed (SHARD-v2 §4 X7).
+    /// The cross-shard transactions the log leaves open: those it holds an `Xact` for are decided and their copies
+    /// owed; those only its Marks name stay undecided until their coordinators' installed ends are read (SHARD-v2 §4 X7,
+    /// [`Home::resolve_resumed`]).
     pub(super) xacts: XactLedger,
-    /// The cross-shard records the log holds, `(version, stream, record)`, which the ledger above was rebuilt from.
-    pub(super) cross: Vec<(Version, ShardId, Record)>,
 }
 
 impl HomeResume {
@@ -335,7 +330,7 @@ impl HomeResume {
     pub fn after(last: Version, last_time: Option<Timestamp>) -> Self {
         Self {
             last, last_time, last_commit_ts: Timestamp::MIN, stream: None, globals: Vec::new(), home_epoch: 0,
-            xacts: XactLedger::default(), cross: Vec::new(),
+            xacts: XactLedger::default(),
         }
     }
 
@@ -365,7 +360,7 @@ impl HomeResume {
             meta = admit_lazy_schemas(meta, sections)?;
             match record {
                 Record::Shard(placement @ (ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
-                    | ShardRecord::VersionLease { .. })) => {
+                    | ShardRecord::Mark { .. })) => {
                     meta = meta.fold_shard_record(placement, version.0)?;
                 }
                 _ => {}
@@ -377,19 +372,22 @@ impl HomeResume {
             }
         }
         cross.sort_by_key(|(version, ..)| *version);
-        // The Mark (SHARD-v2 §3) names the participants of a transaction no record of this log names; until it does,
-        // none are predicted.
-        resume.xacts = XactLedger::resumed(&cross, &BTreeMap::new());
-        resume.cross = cross;
+        // The Marks (SHARD-v2 §3) name the participants of a transaction no record of this log names, from the newest
+        // full Mark on: it lists every transaction open when it was written, and the deltas after it the ones opened since.
+        let mut predicted: BTreeMap<Version, Predicted> = BTreeMap::new();
+        let newest_full = home_frames.iter().rposition(|(_, record, _)| matches!(record, Record::Shard(ShardRecord::Mark { last_grant, .. }) if last_grant.is_full()));
+        for (_, record, _) in home_frames.iter().skip(newest_full.unwrap_or(0)) {
+            let Record::Shard(ShardRecord::Mark { last_grant, .. }) = record else { continue };
+            for grant in last_grant.grants() {
+                if let Some(coordinator) = grant.owed {
+                    let prediction = predicted.entry(Version(grant.version))
+                        .or_insert_with(|| Predicted { coordinator, participants: BTreeSet::new() });
+                    prediction.participants.insert(grant.shard);
+                }
+            }
+        }
+        resume.xacts = XactLedger::resumed(&cross, &predicted);
         Ok((resume, meta))
-    }
-
-    /// This resume with the participants a Mark (SHARD-v2 §3) names for the transactions no record of the log names: each
-    /// is voided like any other transaction the log holds no `Xact` for, and its participants are owed their `Void` copy.
-    #[allow(dead_code, reason = "the Mark (SHARD-v2 §3) names the participants of the transactions no record names")]
-    pub(super) fn predicting(mut self, predicted: BTreeMap<Version, super::xacts::Predicted>) -> Self {
-        self.xacts = XactLedger::resumed(&self.cross, &predicted);
-        self
     }
 
     /// Raises `last_time` and `last_commit_ts` to the timestamps `record` / `sections` took, where it is a
@@ -459,10 +457,10 @@ pub(super) fn restored_cap(sections: &rtdb_history::Entry) -> Result<Option<Time
 /// Whether home's record `record` / `sections` is one every shard folds (V6): a record that gates other shards' grants
 /// ([`rtdb_tx::log_entry::gates_shard_grants`]), a transaction a shard's replay folds without its gating a grant, such
 /// as a retention-only one ([`rtdb_tx::log_entry::folds_on_shards`]), so a live shard folds exactly what its replay
-/// folds, or one of stage 2's `Prepare`, `Stream` and `VersionLease`, which every replay of home's log folds into the
+/// folds, or one of stage 2's `Prepare`, `Stream` and `Mark`, which every replay of home's log folds into the
 /// placement map, whatever its scope (SHARD-v1 §9, V7), so a writer's root names the map a replay of it rebuilds.
 pub(super) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -> bool {
-    if matches!(record, Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) {
+    if matches!(record, Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. })) {
         return true;
     }
     let entry = probe(record, sections);
@@ -533,7 +531,7 @@ impl Home {
 
     fn open(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, meta: DbHead, resume: HomeResume) -> Arc<Self> {
         let HomeResume { last, last_time, last_commit_ts, stream: home_stream, globals, xacts, .. } = resume;
-        // V7: a home over a log that holds a version lease resumes above both its bounds, since a shard writing its own
+        // V7: a home over a log whose Marks hold a version lease resumes above both its bounds, since a shard writing its own
         // log may hold any version and time below them, and takes no such shard as complete through the old lease
         // until its stream holds a frame above it. It writes a lease of its own before granting any such shard.
         let lease = meta.shard_placement().lease();
@@ -543,6 +541,7 @@ impl Home {
             None => last_time,
         };
         let commit_ts = meta.census_fold().moment_time().max(last_commit_ts);
+        let meta_mark_w = meta.shard_placement().mark_w().unwrap_or(0);
         let unknown_through = match lease {
             Some(lease) => meta.shard_placement().own_streams().map(|(shard, _)| (shard, Version(lease.through_version))).collect(),
             None => BTreeMap::new(),
@@ -557,9 +556,6 @@ impl Home {
                 commit_ts,
                 meta,
                 appended: last,
-                content: last,
-                markers: BTreeSet::new(),
-                last_markers: BTreeMap::new(),
                 streams: home_stream.map(|version| (ShardId::HOME, version)).into_iter().collect(),
                 outstanding: BTreeMap::new(),
                 armed: Armed::default(),
@@ -573,10 +569,12 @@ impl Home {
                 appending: false,
                 xacts,
                 own: own::OwnStreams { unknown_through, ..Default::default() },
+                marks: mark::MarkLedger::resumed(Version(meta_mark_w)),
             }),
             globals_committed: watch::channel(0).0,
             idle: Notify::new(),
             pushed: watch::channel(0).0,
+            backstop_micros: AtomicU64::new(u64::try_from(MARK_BACKSTOP.as_micros()).unwrap_or(u64::MAX)),
         })
     }
 
@@ -666,7 +664,7 @@ impl Home {
     }
 
     /// Takes the next version for `record` / `sections`, a frame of home's own stream; a global record of the visible
-    /// class (`gate`) gates every other shard's grants until it commits, and any other, such as a `VersionLease`, gates
+    /// class (`gate`) gates every other shard's grants until it commits, and any other, such as a `Mark`, gates
     /// none.
     ///
     /// A `Restored` section or a `Place` changes what a transaction's copy at `v` would fold its effects against, so
@@ -721,9 +719,10 @@ impl Home {
         self.begin_waiting(Record::Shard(ShardRecord::Place { places, shard, epoch }), rtdb_history::Entry::default(), true, after_slot).await?.commit().await
     }
 
-    /// Appends the `SchemaAdmitted` of the lazy families this build writes ( `rtdb.fold.IdleMarker`) the first time the
-    /// database runs a shard, before any marker can be written, and never again: home's metadata holds the admission
-    /// from its landing on, and from a resume's frames. A database of one stream never places, so never admits it.
+    /// Appends the `SchemaAdmitted` of the lazy families this build writes (the placement map's, `rtdb.fold.ShardPlacementSnapshot`)
+    /// the first time the database runs a shard, before any Mark can be written, and never again: home's metadata holds
+    /// the admission from its landing on, and from a resume's frames. A database of one stream never places, so never
+    /// admits it.
     async fn admit_shard_schemas(self: &Arc<Self>) -> Result<()> {
         let admission = {
             let state = self.lock();
@@ -791,19 +790,10 @@ impl Home {
         Ok(())
     }
 
-    /// Appends a marker frame on home's own stream, with the log to itself, and returns where it landed: a `Beacon` holding
-    /// the `IdleMarker` section, which folds no row, takes no time and is no version a client sees. Home is the one
-    /// appender of its log, so once a later append of its own commits, an earlier one whose outcome was lost has landed
-    /// or never will: the marker settles home's end. Its two callers are [`Self::recover_lost`] and home's reopen of its
-    /// own writer ([`ShardPort::reopen`]), and no other path of home writes the section.
-    pub(super) async fn append_marker(self: &Arc<Self>) -> Result<Bound> {
-        self.append_exclusive(1, None, |_| async { Ok((vec![rtdb_fold_persisted::sections::idle_marker()], ())) }).await.map(|(bound, (), _)| bound)
-    }
-
     /// Recovers the endings whose append's outcome home lost (SHARD-v1 §6.3 step 6, §6.6), as a shard writer recovers a
     /// lost append ([`ShardPort::reopen`]), without waiting for a reseat. Home is the one appender of its log, so once a
-    /// later append of its own commits, the lost one has landed or never will: home appends an idle marker ([`Self::append_marker`]) on its own
-    /// stream, which folds no row and takes no time, then reads each participant's stream back above its head before
+    /// later append of its own commits, the lost one has landed or never will: home appends a Mark ([`Self::write_mark`])
+    /// on its own stream, which folds no row and takes no time, then reads each participant's stream back above its head before
     /// the lost append. An ending found there ends its slot on that participant, and the participant folds it; one not
     /// found is owed again at a fresh version. A participant whose ending is lost takes no version meanwhile, so nothing
     /// of its stream lands between. A failure leaves the endings lost: the next lost append, or a reseat, retries.
@@ -815,7 +805,7 @@ impl Home {
         if nothing_lost {
             return;
         }
-        if let Err(error) = self.append_marker().await {
+        if let Err(error) = self.settle_log_end().await {
             tracing::warn!(%error, "Home could not settle its log's end after losing a cross-shard ending's append");
             return;
         }
@@ -960,14 +950,6 @@ impl Home {
             if let Some(outstanding) = state.outstanding.get_mut(&ShardId::HOME) {
                 for version in &versions {
                     outstanding.remove(version);
-                }
-            }
-            if let Ok((_, records, _, _)) = &appended {
-                // A marker names no version a client sees, and raises no content, as one a stream appends.
-                for (at, sections) in versions.iter().zip(records) {
-                    if rtdb_fold_persisted::sections::is_idle_marker(&Record::Beacon, sections) {
-                        state.mark(ShardId::HOME, *at);
-                    }
                 }
             }
             if appended.is_ok() {
@@ -1343,7 +1325,7 @@ impl Home {
                     // Each stream's head before the group: where home reads a lost ending back from.
                     let before: BTreeMap<ShardId, Version> = accepted.iter()
                         .map(|(batch, _)| (batch.shard, state.streams.get(&batch.shard).copied().unwrap_or(Version(0)))).collect();
-                    for (version, index, record, sections) in &frames {
+                    for (version, index, record, _) in &frames {
                         let shard = accepted[*index].0.shard;
                         if behalf[*index] {
                             state.xacts.refused(shard, record, before.get(&shard).copied());
@@ -1352,12 +1334,6 @@ impl Home {
                         let last = state.streams.entry(shard).or_insert(*version);
                         *last = (*last).max(*version);
                         state.appended = state.appended.max(*version);
-                        // It may have landed: every other stream covers it as if it had.
-                        if rtdb_fold_persisted::sections::is_idle_marker(record, sections) {
-                            state.mark(shard, *version);
-                        } else {
-                            state.content = state.content.max(*version);
-                        }
                         if let Some(outstanding) = state.outstanding.get_mut(&shard) {
                             outstanding.remove(version);
                         }
@@ -1399,11 +1375,6 @@ impl Home {
                 let lsn = Lsn(first.0 + offset as u64);
                 let shard = accepted[index].0.shard;
                 state.appended = state.appended.max(version);
-                if rtdb_fold_persisted::sections::is_idle_marker(&record, &sections) {
-                    state.mark(shard, version);
-                } else {
-                    state.content = state.content.max(version);
-                }
                 state.streams.insert(shard, version);
                 resumed |= state.passed(shard, version);
                 if shard == ShardId::HOME {
@@ -1468,9 +1439,6 @@ impl Home {
             previous = Some(frame.version);
             if !outstanding.is_some_and(|outstanding| outstanding.contains(&frame.version)) {
                 return Err(stale("The frame's version was not granted to its shard, or was released"));
-            }
-            if rtdb_fold_persisted::sections::is_marker_with_data(&frame.record, &frame.sections) {
-                return Err(Anomaly::fault("rtdb/transaction-order", "A frame holding the IdleMarker section carries nothing else"));
             }
         }
         Ok(())
@@ -1725,8 +1693,21 @@ impl Home {
         }
     }
 
-    /// What the Mark (SHARD-v2 §3) would persist of the transactions open now ([`XactLedger::predictions`]).
-    pub(super) fn predictions(&self) -> BTreeMap<Version, super::xacts::Predicted> { self.lock().xacts.predictions() }
+    /// Decides the transactions a reseated home's log leaves undecided (SHARD-v2 §4 X6, X7): its Marks name them, and no
+    /// record of its log decides them, so each is decided by what its coordinator's own stream holds through the
+    /// coordinator's installed end: an `Xact` there commits (or refuses) it, none voids it. Never by a timeout, and never
+    /// by home's own log alone: a coordinator other than home appends its `Xact` to its own database. A coordinator whose
+    /// log home does not read yet is left undecided, which holds its participants; the next call tries again.
+    pub async fn resolve_resumed(self: &Arc<Self>) -> Result<()> {
+        let coordinators = self.lock().xacts.undecided_coordinators();
+        for coordinator in coordinators {
+            if coordinator != ShardId::HOME && !self.lock().own.readers.contains_key(&coordinator) {
+                continue;
+            }
+            self.install_end(coordinator, u64::MAX).await?;
+        }
+        Ok(())
+    }
 
     /// Whether home owes `shard` something its own port delivers: a frame of its own log (V7, X4), or a hold to
     /// acknowledge (X1).
@@ -1834,14 +1815,9 @@ impl ShardPort for Home {
 
     fn carried_witness(&self) -> Option<Timestamp> { self.log.carried_witness() }
 
-    fn lags(&self, shard: ShardId) -> bool {
-        let state = self.lock();
-        state.streams.get(&shard).copied().unwrap_or(Version(0)) < state.content
-    }
-
-    fn is_marker(&self, version: Version) -> bool {
-        let state = self.lock();
-        state.markers.contains(&version) || state.last_markers.values().any(|&last| last == version)
+    async fn mark(&self, through: Version) -> Result<Version> {
+        let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a reader asked for a Mark"))?;
+        home.mark_through(through).await
     }
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> {
@@ -1869,10 +1845,10 @@ impl ShardPort for Home {
         }
         let epoch = if shard == ShardId::HOME {
             // Home's own writer: its log is home's, appended by home alone, so a lost append of its stream is final only
-            // once a later append of home's commits. Home appends a marker, as `recover_lost` does, and every version
+            // once a later append of home's commits. Home appends a Mark, as `recover_lost` does, and every version
             // the writer was granted and did not land, below it, is a hole: it leaves the outstanding set.
             let home = self.this.upgrade().ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "Home stopped while its writer reopened"))?;
-            let marker = home.append_marker().await?;
+            let marker = home.settle_log_end().await?;
             let unlanded: Vec<Version> = self.lock().outstanding.get(&ShardId::HOME)
                 .map(|outstanding| outstanding.range(..=marker.through).copied().collect()).unwrap_or_default();
             home.release(ShardId::HOME, &unlanded);
@@ -1934,45 +1910,5 @@ mod group_tests {
 
         let mut queue = vec![queued(1, GROUP_FRAMES + 5, false), queued(2, 1, false)];
         assert_eq!(shards(&take_group(&mut queue)), vec![1], "the first batch is taken whatever its size");
-    }
-}
-
-#[cfg(test)]
-mod marker_tests {
-    use std::sync::Arc;
-
-    use logkeeper_contract::Lsn;
-    use rtdb_format::log_record::shard::ShardId;
-    use rtdb_fold_persisted::history::DbHead;
-    use rtdb_log::frame_header::FrameCoordinates;
-    use rtdb_value::coord::{Version, WriterEpoch};
-
-    use super::super::home_log::{HomeLog, MemoryHomeLog};
-    use super::super::port::ShardPort;
-    use super::{Home, MARKERS_KEPT};
-
-    /// A shard that is fenced stops marking while the others go on: its last marker is not evicted, however many newer
-    /// markers other streams append, and `is_marker` still answers true for it. A marker that is no stream's last and
-    /// has left the newest `MARKERS_KEPT` is forgotten.
-    #[test]
-    fn home_keeps_a_fenced_shards_last_marker_after_more_than_the_window_of_newer_markers() {
-        let log = Arc::new(MemoryHomeLog::starting_at(Lsn(1)));
-        let home = Home::new(log as Arc<dyn HomeLog>, FrameCoordinates::default(), WriterEpoch(7), Version(0), DbHead::genesis([1; 16]));
-        let fenced = Version(5);
-        let newer = u64::try_from(MARKERS_KEPT).unwrap() + 10;
-        {
-            let mut state = home.lock();
-            state.mark(ShardId(1), fenced);
-            // Shard 2 and home go on marking, more than the window holds.
-            for version in 6..6 + newer {
-                state.mark(if version % 2 == 0 { ShardId(2) } else { ShardId::HOME }, Version(version));
-            }
-            assert!(!state.markers.contains(&fenced), "the window alone no longer holds it");
-            assert!(state.markers.len() <= MARKERS_KEPT);
-        }
-        assert!(home.is_marker(fenced), "the fenced shard's last marker is not evicted");
-        assert!(home.is_marker(Version(5 + newer)), "the newest marker is held");
-        assert!(!home.is_marker(Version(6)), "a marker that is no stream's last and is past the window is forgotten");
-        assert!(!home.is_marker(Version(4)), "a version no marker holds is no marker");
     }
 }

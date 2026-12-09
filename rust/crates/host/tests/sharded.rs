@@ -125,13 +125,12 @@ async fn a_full_query_at_two_shards_through_the_session() {
         assert_eq!(opened, [Value::Utf8("far".into()), Value::Utf8("near".into()), Value::Utf8("far again".into())]);
 
         // A follower folds both shards from home's log. Home's last write is below shard 1's, so the follower proves
-        // home complete through shard 1's later write only once home's idle writer has covered its stream with a
-        // marker frame (V5), and refuses that basis Busy until then. Within the lanes' idle period the marker is in
-        // the log, and a follower assigned after it reads at the writer's version, every row once.
-        // The basis is the writer's head across shards. No version a client sees is an idle marker's (SHARD-v1 §13 A7),
-        // so once the lanes have idled for `IDLE_MARK` that head is still the version of shard 1's last write, not
-        // home's marker frame, and a follower proves every shard complete through it.
+        // home complete through shard 1's later write only from a Mark of home's that lists shard 1's last grant (V5',
+        // SHARD-v2 §3): it refuses that basis Busy until one is durable, and the node that runs home writes it when asked.
+        // Once it is in the log, a follower assigned after it reads at the writer's version, every row once.
         let fresh = writer.query().admit(ReadSelector::latest(), node.now(), &cancellation).await.unwrap().cut().basis;
+        let reads = writer.handle().shard_reads().await.unwrap().expect("this node writes the database across shards");
+        reads.mark(rtdb_value::coord::Version(fresh.position())).await.unwrap();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         let (follower, assigned, view) = loop {
             let follower = Arc::new(Attachment::new(
@@ -145,7 +144,7 @@ async fn a_full_query_at_two_shards_through_the_session() {
                     drop((assigned, follower));
                     tokio::time::sleep(Duration::from_millis(50)).await;
                 }
-                Err(error) => panic!("an idle home covers its stream, and the follower reads at the writer's version: {error:?}"),
+                Err(error) => panic!("home's Mark proves every shard complete, and the follower reads at the writer's version: {error:?}"),
             }
         };
         let files = follower.handle().files();
@@ -162,11 +161,11 @@ async fn a_full_query_at_two_shards_through_the_session() {
     }).await.unwrap();
 }
 
-/// No client-visible version is an idle marker's (SHARD-v1 §13 A7). Past `IDLE_MARK` home has covered its stream with a
-/// marker above shard 1's last write, yet the writer's head across shards is that write, as a read bounded to shard 1
-/// answers, and a follower `AtLeast` it returns on its first attempt, without waiting on the idle shards.
+/// An idle database writes nothing (SHARD-v2 §3): the writer's head across shards stays shard 1's last write, as a read
+/// bounded to shard 1 answers, and a follower `AtLeast` it returns on its first attempt once home's Mark, written when
+/// asked, lists shard 1's last grant, without waiting on the idle shards.
 #[tokio::test]
-async fn an_idle_database_s_head_is_its_last_real_version_and_a_follower_at_least_it_returns_at_once() {
+async fn an_idle_database_s_head_is_its_last_write_and_a_follower_at_least_it_returns_at_once_after_home_s_mark() {
     tokio::time::timeout(Duration::from_secs(30), async {
         let placed = Placed::start(local()).await;
         let node = &placed.node;
@@ -188,7 +187,7 @@ async fn an_idle_database_s_head_is_its_last_real_version_and_a_follower_at_leas
             let written = session.state_mut().execute_tx(vec![insert(id, customer, text)], AutonomousTxOptions::default()).await.unwrap();
             assert!(written.committed(), "{text}: {:?}", written.error());
         }
-        // Well past `IDLE_MARK` (100 ms): home's idle writer has appended its marker above shard 1's write.
+        // Well past the old idle period (100 ms): nothing is appended above shard 1's write while the database is idle.
         tokio::time::sleep(Duration::from_millis(600)).await;
 
         let writer = placed.serving("xtdb");
@@ -196,7 +195,9 @@ async fn an_idle_database_s_head_is_its_last_real_version_and_a_follower_at_leas
         let bounded_to_one = format!("SELECT note FROM orders WHERE customer = {far}");
         let last_real = writer.query().admit_sql(ReadSelector::latest(), "xtdb", &bounded_to_one, node.now(), &cancellation).await.unwrap().cut.basis;
         let head = writer.query().admit(ReadSelector::latest(), node.now(), &cancellation).await.unwrap().cut().basis;
-        assert_eq!(head, last_real, "the writer's head across shards is its last real version, never an idle marker's");
+        assert_eq!(head, last_real, "the writer's head across shards is shard 1's last write: nothing idle wrote above it");
+        let reads = writer.handle().shard_reads().await.unwrap().expect("this node writes the database across shards");
+        reads.mark(rtdb_value::coord::Version(head.position())).await.unwrap();
 
         let follower = Arc::new(Attachment::new(
             rtdb_cell::database_handle::DatabaseHandle::open(placed.cell.reader(placed.database_id("xtdb")).await),
@@ -207,8 +208,8 @@ async fn an_idle_database_s_head_is_its_last_real_version_and_a_follower_at_leas
             Duration::from_secs(5),
             assigned.query(ReadSelector::at_least(head), node.now(), false, &cancellation),
         ).await.expect("a follower AtLeast the head waits for no idle shard").expect("the follower proves every shard complete through the head");
-        assert_eq!(view.cut().basis, head, "the follower answers at the last real version");
-        // Delivery of the head is checked across every shard, home's marker above it notwithstanding.
+        assert_eq!(view.cut().basis, head, "the follower answers at the writer's head");
+        // Delivery of the head is checked across every shard.
         assigned.check_delivery(head, node.now(), &cancellation).await.unwrap();
         placed.stop().await;
     }).await.unwrap();

@@ -19,12 +19,14 @@
 //!   voided. A reseated home is its own installed end: every grant of the old home is refused (V9), so a transaction
 //!   whose `Xact` its log does not hold is voided.
 //!
-//! The Mark (SHARD-v2 §3) lists each predicted participant at `v`: [`XactLedger::predicted_participants`] is the one
-//! function it asks, and [`XactLedger::resumed`] takes the participants a Mark names for a transaction no record names.
+//! The Mark (SHARD-v2 §3) lists each predicted participant at `v`: [`XactLedger::owed_entries`] is the one function it
+//! asks, and [`XactLedger::resumed`] takes the participants the Marks of a reseated home's log name for a transaction no
+//! record of that log names. Such a transaction is left undecided: its coordinator's own stream may hold its `Xact`, which
+//! the reseated home reads through the coordinator's installed end ([`XactLedger::installed`], X6, X7).
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_format::log_record::{Record, shard::{CopyKind, Share, ShardId, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::{Record, shard::{CopyKind, MarkGrant, Share, ShardId, ShardRecord, XactOutcome}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
 use super::port::stale;
@@ -54,9 +56,9 @@ pub(super) struct Owed {
     pub(super) v: Version,
 }
 
-/// The participants a Mark (SHARD-v2 §3) names for a transaction whose coordinator's `Xact` the log does not hold.
+/// The participants the Marks of a log (SHARD-v2 §3) name for a transaction whose coordinator's `Xact` the log does not
+/// hold: each entry of a Mark with `owed` set names a participant at `v`, and its coordinator.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code, reason = "the Mark (SHARD-v2 §3) builds it when it lists participants")]
 pub(super) struct Predicted {
     pub(super) coordinator: ShardId,
     pub(super) participants: BTreeSet<ShardId>,
@@ -113,18 +115,27 @@ impl XactLedger {
         Ok(())
     }
 
-    /// The participants predicted for the transaction at `v`, the coordinator one (SHARD-v2 §3: the Mark lists them at
-    /// `v`, so a participant that is idle otherwise cannot look complete before its copy lands). `None` once every
+    /// The participants predicted for the transaction at `v`, the coordinator one (SHARD-v2 §3). `None` once every
     /// participant copied it.
-    #[allow(dead_code, reason = "the hook the Mark (SHARD-v2 §3) lists participants through")]
     pub(super) fn predicted_participants(&self, v: Version) -> Option<BTreeSet<ShardId>> {
         self.open.get(&v).map(|open| open.participants.clone())
     }
 
-    /// What the Mark (SHARD-v2 §3) persists of every open transaction: its coordinator and its predicted participants, from
-    /// which a home that resumes over a log holding no record of them voids and copies each ([`XactLedger::resumed`]).
-    pub(super) fn predictions(&self) -> BTreeMap<Version, Predicted> {
-        self.open.iter().map(|(v, open)| (*v, Predicted { coordinator: open.coordinator, participants: open.participants.clone() })).collect()
+    /// What a Mark (SHARD-v2 §3) lists of the open transactions: each predicted participant other than the coordinator
+    /// whose copy has not landed, at the transaction's version `v` and naming the coordinator, so a participant that is
+    /// idle otherwise cannot look complete before its copy lands, and a reseated home learns the transaction from the
+    /// Mark. A full Mark (`all`) lists every open transaction; a delta lists those not in `listed` yet.
+    pub(super) fn owed_entries(&self, listed: &BTreeSet<Version>, all: bool) -> Vec<(Version, MarkGrant)> {
+        self.open.iter().filter(|(v, _)| all || !listed.contains(v)).flat_map(|(v, open)| {
+            open.participants.iter()
+                .filter(|participant| **participant != open.coordinator && !open.copied.contains(participant))
+                .map(|&shard| (*v, MarkGrant { shard, version: v.0, owed: Some(open.coordinator) }))
+        }).collect()
+    }
+
+    /// The coordinators of the transactions the ledger has not decided.
+    pub(super) fn undecided_coordinators(&self) -> BTreeSet<ShardId> {
+        self.open.values().filter(|open| open.end.is_none()).map(|open| open.coordinator).collect()
     }
 
     /// Whether `shard` takes no version now: it is a participant of an open transaction whose copy it has not written.
@@ -357,9 +368,11 @@ impl XactLedger {
     }
 
     /// The ledger a home resuming over a log rebuilds from `frames`, every `(version, stream, record)` of the
-    /// cross-shard protocol the log holds, in version order: a transaction whose `Xact` the log holds is decided by it,
-    /// and, the reseat being its own installed end, every other open transaction is voided. `predicted` is what a Mark
-    /// names for transactions no record names. Every participant that has not copied its transaction is owed its copy.
+    /// cross-shard protocol the log holds, in version order: a transaction whose `Xact` the log holds is decided by it.
+    /// `predicted` is what the Marks of the log name for transactions no record of it names. Such a transaction stays
+    /// undecided: its coordinator's own stream may hold its `Xact` (X7: it commits iff its `Xact` is durable), so the
+    /// reseated home reads that stream through the coordinator's installed end and decides it then
+    /// ([`XactLedger::installed`]). Every participant that has not copied a decided transaction is owed its copy.
     pub(super) fn resumed(frames: &[(Version, ShardId, Record)], predicted: &BTreeMap<Version, Predicted>) -> Self {
         let mut ledger = Self::default();
         let fresh = |coordinator: ShardId, participants: BTreeSet<ShardId>| OpenXact {
@@ -393,11 +406,7 @@ impl XactLedger {
             ledger.landed(*shard, record);
         }
         ledger.waiting.clear();
-        let undecided: Vec<Version> = ledger.open.iter().filter(|(_, open)| open.end.is_none()).map(|(v, _)| *v).collect();
-        for v in undecided {
-            ledger.decide(v, XactEnd::Void, &[]);
-        }
-        let owed: Vec<Owed> = ledger.open.iter()
+        let owed: Vec<Owed> = ledger.open.iter().filter(|(_, open)| open.end.is_some())
             .flat_map(|(v, open)| open.participants.iter().filter(|shard| !open.copied.contains(shard)).map(|&shard| Owed { shard, v: *v }))
             .collect();
         for owed in owed {
@@ -436,6 +445,11 @@ mod tests {
         assert_eq!(ledger.unacked(ShardId(1)), Vec::<Version>::new(), "the coordinator holds from the opening");
         assert_eq!(ledger.ready(Version(10)), None);
         assert_eq!(ledger.predicted_participants(Version(10)), Some(participants(&[0, 1])));
+        let listed = ledger.owed_entries(&BTreeSet::new(), false);
+        assert_eq!(listed, vec![(Version(10), MarkGrant { shard: ShardId(0), version: 10, owed: Some(ShardId(1)) })],
+            "the Mark lists each participant but the coordinator at v, naming the coordinator");
+        assert!(ledger.owed_entries(&BTreeSet::from([Version(10)]), false).is_empty(), "a delta lists a transaction once");
+        assert_eq!(ledger.owed_entries(&BTreeSet::from([Version(10)]), true), listed, "a full Mark lists every open transaction");
 
         let committed = xact(10, XactOutcome::Commit, &[(0, &[9]), (1, &[8])]);
         assert_eq!(ledger.admit(ShardId(1), 3, Version(11), &committed).unwrap_err().code, super::super::SHARD_STALE,
@@ -523,7 +537,10 @@ mod tests {
         ];
         let predicted = BTreeMap::from([(Version(10), Predicted { coordinator: ShardId(1), participants: participants(&[0, 1]) })]);
         let mut resumed = XactLedger::resumed(&frames, &predicted);
-        assert_eq!(resumed.end(Version(10)), Some(XactEnd::Void), "no Xact in the log: the reseat voids it");
+        assert_eq!(resumed.end(Version(10)), None, "no Xact in the log: the reseat does not void it, its coordinator's stream may hold it");
+        assert_eq!(resumed.undecided_coordinators(), participants(&[1]));
+        resumed.installed(ShardId(1), u64::MAX);
+        assert_eq!(resumed.end(Version(10)), Some(XactEnd::Void), "the coordinator's installed end holds no Xact: it voids");
         assert_eq!(resumed.end(Version(20)), Some(XactEnd::Commit));
         let mut owed = resumed.take_waiting();
         owed.sort_by_key(|owed| (owed.v, owed.shard));

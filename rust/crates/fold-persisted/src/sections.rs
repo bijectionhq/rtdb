@@ -9,7 +9,6 @@ use std::collections::BTreeSet;
 
 use prost::Message;
 use rtdb_format::schema::{Schema, SchemaId};
-use rtdb_history::Entry;
 use rtdb_value::{
     coord::{DatabaseId, Version},
     error::{Anomaly, Result},
@@ -21,52 +20,9 @@ use crate::{
         CENSUS_REGISTER_EDIT_ID, CENSUS_REGISTER_EDIT_NAME, CENSUS_SNAPSHOT_ID, CENSUS_SNAPSHOT_NAME,
         HISTORY_PIN_ID, HISTORY_PIN_NAME, HISTORY_PIN_RELEASED_ID, HISTORY_PIN_RELEASED_NAME,
         HISTORY_WINDOW_ID, HISTORY_WINDOW_NAME, LINEAGE_MASK_ID, LINEAGE_MASK_NAME,
-        IDLE_MARKER_ID, IDLE_MARKER_NAME, PUNCTURED_ID, PUNCTURED_NAME,
+        PUNCTURED_ID, PUNCTURED_NAME,
     },
 };
-
-/// The section of an idle marker (SHARD-v1 A7): a frame an idle shard's writer appends so a follower can prove the shard
-/// complete (V5). It folds nothing and names no state of its own, so no version a client sees is its frame's. Only
-/// [`idle_marker`] makes it, and only [`is_idle_marker`] reads it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct IdleMarker;
-
-impl Schema for IdleMarker {
-    const NAME: &'static str = IDLE_MARKER_NAME;
-    const ID: SchemaId = IDLE_MARKER_ID;
-
-    fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::IdleMarker {}.encode_to_vec())
-    }
-
-    fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::IdleMarker::decode(bytes).map_err(|error| invalid(error.to_string()))?;
-        Ok(Self)
-    }
-}
-
-/// The sections of an idle marker frame: the one [`IdleMarker`] section, on a `Beacon` record. The only constructor of
-/// one. Its callers are the A7 idle path (`ShardWriter::mark_idle` and `close_holes`, through `append_idle_marker`) and
-/// home's own marker (`Home::append_marker`: `recover_lost` and home's reopen), which settle an end and carry no data.
-pub fn idle_marker() -> Entry {
-    Entry::single(&IdleMarker).expect("an idle marker section encodes")
-}
-
-/// Whether a frame of `record` and `sections` is an idle marker: a `Beacon` whose sections hold the [`IdleMarker`]
-/// section. It reads that section and never the shape of the `Beacon`: a `Beacon` also carries a sections-only frame
-/// (a transaction batch, genesis, a catalog or census entry) and the bare park, tip-seal and lease beacons, which are real
-/// frames and name versions a client sees.
-pub fn is_idle_marker(record: &rtdb_format::log_record::Record, sections: &Entry) -> bool {
-    matches!(record, rtdb_format::log_record::Record::Beacon) && sections.section(IdleMarker::NAME).is_some()
-}
-
-/// Whether a frame holds the [`IdleMarker`] section yet is more than a marker: a record other than `Beacon`, or another
-/// section beside it. A marker is data-free, so no client-visible version is its frame's; a frame that carried data
-/// under the section would hide it from every client, and no writer may append one.
-pub fn is_marker_with_data(record: &rtdb_format::log_record::Record, sections: &Entry) -> bool {
-    sections.section(IdleMarker::NAME).is_some()
-        && !(matches!(record, rtdb_format::log_record::Record::Beacon) && sections.sections().len() == 1)
-}
 
 /// Holds this database's history from system time `time` (microseconds) under `name` until `expires`.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -421,24 +377,6 @@ fn invalid(message: impl Into<String>) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn an_idle_marker_section_round_trips_and_only_it_classifies_a_frame_as_a_marker() {
-        use rtdb_format::log_record::Record;
-
-        assert_eq!(IdleMarker::try_decode(&IdleMarker.encode().unwrap()).unwrap(), IdleMarker);
-        assert!(IdleMarker::try_decode(&[0xff]).is_err());
-        let marker = idle_marker();
-        assert_eq!(marker.sections().len(), 1);
-        assert_eq!(marker.sections()[0].family(), IdleMarker::NAME);
-        assert_eq!(marker.decode_section::<IdleMarker>().unwrap(), Some(IdleMarker));
-        assert!(is_idle_marker(&Record::Beacon, &marker));
-        // The bare beacon (park, tip seal, lease) and a sections entry of another family are real frames.
-        assert!(!is_idle_marker(&Record::Beacon, &Entry::default()));
-        let other = Entry::single(&HistoryWindow { micros: 1 }).unwrap();
-        assert!(!is_idle_marker(&Record::Beacon, &other));
-        assert_eq!(IdleMarker::NAME, "rtdb.fold.IdleMarker");
-    }
 
     #[test]
     fn retention_and_erasure_sections_round_trip_and_refuse_absent_fields() {

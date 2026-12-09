@@ -1,18 +1,21 @@
-//! A follower's read across the logs of a stage-2 database (SHARD-v1 §4, §9 "Moving a shard to stage 2", V5, V7):
+//! A follower's read across the logs of a stage-2 database (SHARD-v1 §4, §9 "Moving a shard to stage 2", V5', V7):
 //! each stream is read from the log it lives in, home's through its `Stream` and its own above, and the streams are
 //! merged by version up to the frontier through which every stream is proven complete.
 //!
-//! A follower sees only logs, so it proves a stream complete through `x` (V5) only by the stream's own frames or by a
-//! fence: home appends a stream's frames, and a shard writer its own, only above its last (V1), so a frame at or above
-//! `x` makes every lower version of the stream final; and a `Place` that bumps a shard's epoch (V9) is the fence below
-//! which nothing of the old epoch lands. A version lease's void needs nothing more: once a new home took over, each
-//! moved shard's beacon is a frame of its stream above every version of the old lease, so its head covers them.
+//! A follower sees only logs, so it proves a stream complete through `v` (V5', SHARD-v2 §3) from home's Marks: the
+//! earliest Mark with `w ≥ v` lists the last version granted to each shard, and a shard is complete through `v` iff it
+//! has a frame at or above `min(last_grant, v)`, or is fenced past it ([`fences`]). Home appends a stream's frames, and a
+//! shard writer its own, only above its last (V1), so such a frame makes every lower version of the stream final, and a
+//! `Place` that bumps a shard's epoch (V9) is the fence below which nothing of the old epoch lands. A new home's beacon
+//! is a frame of every moved stream above the old lease. No idle shard writes anything for a follower: with no Mark at
+//! or above `v` the frontier stops below it.
 
 use std::collections::BTreeMap;
 
 use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord, XactOutcome}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
+use super::marks::{MarkVector, Marks};
 use super::port::CommittedFrame;
 
 /// One stream as a follower read it, in version order, and the highest fence of its epochs that home's stream holds.
@@ -25,16 +28,19 @@ pub struct StreamRead {
 }
 
 impl StreamRead {
-    /// The version through which the stream is proven complete (V5): its last frame, or its newest fence.
-    pub fn complete_through(&self) -> Version {
-        self.frames.last().map_or(Version(0), |frame| frame.version).max(self.fenced_through)
+    /// The version the stream reaches (V5'): the version of its last frame, or of its newest fence. A shard is complete
+    /// through `v` once it reaches `min(last_grant, v)`. A Mark is no frame of home's: the Mark that lists home at `v`
+    /// must not stand in for the copy it waits for.
+    pub fn reached(&self) -> Version {
+        let last = self.frames.iter().rev().find(|frame| !matches!(&frame.record, Record::Shard(ShardRecord::Mark { .. })));
+        last.map_or(Version(0), |frame| frame.version).max(self.fenced_through)
     }
 }
 
 /// The streams merged by version up to `frontier`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FollowerMerge {
-    /// The lowest version through which every stream is complete: a follower serves a read at it.
+    /// The highest version through which every stream is complete (V5'): a follower serves a read at it.
     pub frontier: Version,
     /// Every frame above `after` and at or below `frontier`, in version order, with its stream.
     pub frames: Vec<(ShardId, CommittedFrame)>,
@@ -59,10 +65,12 @@ impl FollowerMerge {
     }
 }
 
-/// Merges `reads`, one per stream, home's among them, from above `after`. Refuses a stream out of version order, and
-/// two streams holding one version: both break V1, which no follower repairs.
-pub fn merge_streams(reads: &[StreamRead], after: Version) -> Result<FollowerMerge> {
-    let frontier = reads.iter().map(StreamRead::complete_through).min().unwrap_or(after).max(after);
+/// Merges `reads`, one per stream, home's among them, from above `after`, up to the frontier `marks` prove every stream
+/// complete through (V5'): a stream with no frame above `after` reaches `after`, which the caller has folded. Refuses a
+/// stream out of version order, and two streams holding one version: both break V1, which no follower repairs.
+pub fn merge_streams(reads: &[StreamRead], marks: &Marks, after: Version) -> Result<FollowerMerge> {
+    let reached = reads.iter().map(|read| (read.shard, read.reached().max(after))).collect();
+    let frontier = marks.frontier(&reached, after);
     let mut frames = Vec::new();
     for read in reads {
         if read.frames.windows(2).any(|pair| pair[0].version >= pair[1].version) {
@@ -122,6 +130,8 @@ impl super::super::WriterCore {
         // Every `Place` of home's stream, so each fence is found whatever `after` is.
         let home = log.tail(ShardId::HOME, Version(0), everything).await?;
         let fenced = fences(&home);
+        // Home's Marks, from the first full one, and the newest the follower folded (home's root checkpoint carries it).
+        let marks = Marks::read(&home, MarkVector::of_placement(&placement));
         let mut reads = vec![StreamRead {
             shard: ShardId::HOME, frames: home.into_iter().filter(|frame| frame.version > after).collect(), fenced_through: Version(0),
         }];
@@ -134,7 +144,7 @@ impl super::super::WriterCore {
             let frames = super::own_tail(reader.as_ref(), shard, after, everything).await?;
             reads.push(StreamRead { shard, frames, fenced_through: fenced.get(&shard).copied().unwrap_or(Version(0)) });
         }
-        merge_streams(&reads, after)
+        merge_streams(&reads, &marks, after)
     }
 }
 
@@ -147,6 +157,9 @@ mod tests {
     fn frame(version: u64, record: ShardRecord) -> CommittedFrame {
         CommittedFrame::record(Version(version), Lsn(version), Record::Shard(record))
     }
+
+    /// The Marks of a log whose newest Mark, at `w`, lists no grant.
+    fn through(w: u64) -> Marks { Marks::newest(Some(MarkVector { w: Version(w), last_grant: Default::default() })) }
 
     fn read(shard: u32, frames: Vec<CommittedFrame>) -> StreamRead {
         StreamRead { shard: ShardId(shard), frames, fenced_through: Version(0) }
@@ -161,10 +174,10 @@ mod tests {
             writes: vec![Share { shard: ShardId(0), payload: vec![7] }, Share { shard: ShardId(1), payload: vec![8] }, Share { shard: ShardId(2), payload: vec![] }],
         });
         let copy = frame(12, ShardRecord::Copy { v: 10, kind: CopyKind::Xact { share: vec![7] } });
-        let without = merge_streams(&[read(0, vec![]), read(1, vec![xact.clone()])], Version(0)).unwrap();
+        let without = merge_streams(&[read(0, vec![]), read(1, vec![xact.clone()])], &through(20), Version(0)).unwrap();
         assert_eq!(without.shares(), vec![(Version(10), ShardId(0), vec![7]), (Version(10), ShardId(1), vec![8])],
             "the participant's writes come from the Xact while its copy is absent");
-        let with = merge_streams(&[read(0, vec![copy]), read(1, vec![xact])], Version(0)).unwrap();
+        let with = merge_streams(&[read(0, vec![copy]), read(1, vec![xact])], &through(20), Version(0)).unwrap();
         assert_eq!(with.shares(), without.shares(), "and once its copy is in, they are emitted once, not twice");
     }
 
@@ -174,7 +187,25 @@ mod tests {
             v: 10, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Refuse,
             writes: vec![Share { shard: ShardId(0), payload: vec![] }, Share { shard: ShardId(1), payload: vec![] }],
         });
-        let merged = merge_streams(&[read(0, vec![]), read(1, vec![refused])], Version(0)).unwrap();
+        let merged = merge_streams(&[read(0, vec![]), read(1, vec![refused])], &through(20), Version(0)).unwrap();
         assert!(merged.shares().is_empty());
+    }
+
+    #[test]
+    fn the_frontier_is_what_home_s_marks_prove_and_an_idle_shard_needs_no_frame_of_its_own() {
+        use rtdb_format::log_record::shard::{LastGrant, MarkGrant};
+        let mark = |version: u64, w: u64, last_grant: LastGrant| frame(version, ShardRecord::Mark { w, lease_v: 0, lease_t: 0, last_grant });
+        let grant = |shard: u32, version: u64| MarkGrant { shard: ShardId(shard), version, owed: None };
+        let plain = |version: u64| frame(version, ShardRecord::Prepare { shard: ShardId(9), database: uuid::Uuid::nil() });
+        // Shard 2 wrote at 5 and is idle; shard 1 wrote at 18. Home's Mark at 20 lists both.
+        let home = vec![plain(3), mark(11, 11, LastGrant::Full(vec![grant(1, 8), grant(2, 5)])), mark(20, 20, LastGrant::Delta(vec![grant(1, 18)]))];
+        let marks = Marks::read(&home, None);
+        let reads = [read(0, home), read(1, vec![frame(8, ShardRecord::Copy { v: 7, kind: rtdb_format::log_record::shard::CopyKind::Void })]), read(2, vec![frame(5, ShardRecord::Copy { v: 4, kind: rtdb_format::log_record::shard::CopyKind::Void })])];
+        assert_eq!(merge_streams(&reads, &marks, Version(0)).unwrap().frontier, Version(11), "shard 1 has not reached 18: only the Mark at 11 proves anything");
+        let mut caught_up = reads.to_vec();
+        caught_up[1].frames.push(frame(18, ShardRecord::Copy { v: 17, kind: rtdb_format::log_record::shard::CopyKind::Void }));
+        assert_eq!(merge_streams(&caught_up, &marks, Version(0)).unwrap().frontier, Version(20),
+            "idle shard 2 holds nothing above 5, and shard 1 reached 18: the Mark at 20 proves both");
+        assert_eq!(merge_streams(&caught_up, &Marks::default(), Version(0)).unwrap().frontier, Version(0), "no Mark, no frontier");
     }
 }

@@ -10,12 +10,10 @@
 //! - [`Lane::rest`] stops the task between two batches and hands the writer and its queue back, so a flush, a split, a
 //!   merge, a failover, a fork, a restore or a park runs over writers at rest. The queue keeps the requests not yet
 //!   taken, and the next lane over it answers them.
-//! - A lane whose writer has waited idle for [`IDLE_MARK`] has it cover its stream ([`ShardWriter::mark_idle`]): V5
-//!   makes a shard complete through `v` iff its stream holds a frame at or above `v`, or `last_grant` is in it or voided
-//!   by a fence, and a follower sees only the log, so an idle shard's marker is how its completeness reaches a follower
-//!   within a bounded delay.
+//! - An idle lane writes nothing: a shard's completeness reaches a follower through home's Mark (SHARD-v2 §3), never
+//!   through a frame the idle shard appends.
 
-use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::Duration};
+use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::transact::Receipt;
@@ -29,11 +27,6 @@ use super::{Home, PeerReads, SHARD_MOVED, ShardReader, ShardWriter, UnpublishedG
 /// How many times a request a writer answered `Moved` is routed again: once for the move it raced, once more for a
 /// second move landing meanwhile.
 pub const REROUTES: usize = 2;
-
-/// How long a lane's writer waits without covering its stream (V5): once this passes with no batch of its own, a
-/// writer whose stream lies below a frame home appended since writes a marker frame. It bounds how long a follower,
-/// which proves completeness from the log alone, waits on an idle shard before reading at a later version.
-pub const IDLE_MARK: Duration = Duration::from_millis(100);
 
 /// A request on its way to the writer of the shard that owns it, and where its answer goes.
 pub(crate) struct Job {
@@ -162,10 +155,6 @@ impl Lane {
 async fn drive(
     mut writer: ShardWriter, mut queue: Queue, routes: Arc<Routes>, trim: Arc<UnpublishedGate>, due: Arc<Notify>, stop: CancellationToken,
 ) -> (ShardWriter, Queue) {
-    // The period paces the cover on the runtime's timer, which tests and the simulator pause, with no clock read here.
-    let mut cover_due = tokio::time::interval(IDLE_MARK);
-    cover_due.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    cover_due.reset();
     // Home appends a cross-shard copy on a participant's behalf (SHARD-v2 §4 X4); an idle writer folds
     // them at once, so its fresh reads and the coordinators reading it see its stream's head.
     let mut pushed = routes.home().pushed();
@@ -177,10 +166,6 @@ async fn drive(
                 Some(job) => job,
                 None => break,
             },
-            _ = cover_due.tick() => {
-                cover(&mut writer).await;
-                continue;
-            }
             changed = pushed.changed() => {
                 if changed.is_err() {
                     break;
@@ -225,18 +210,6 @@ async fn drive(
         if trim.must_flush() {
             due.notify_one();
         }
-        // A writer kept busy by requests that append nothing covers its stream on the same period.
-        if futures::FutureExt::now_or_never(cover_due.tick()).is_some() {
-            cover(&mut writer).await;
-        }
     }
     (writer, queue)
-}
-
-/// Has `writer` cover its stream with a marker frame where it lags (V5, [`ShardWriter::mark_idle`]). A failed marker
-/// changes nothing a reader relies on: the next period, or the writer's next batch, covers the stream instead.
-async fn cover(writer: &mut ShardWriter) {
-    if let Err(error) = writer.mark_idle().await {
-        tracing::debug!(%error, shard = writer.shard().0, "An idle shard writer's marker frame failed");
-    }
 }

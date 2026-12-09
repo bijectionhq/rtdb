@@ -8,12 +8,12 @@
 //!
 //! **The version lease (V7).** A version or a time home grants such a shard is in no log home reads back, so a home
 //! that takes over could not resume above it. Home therefore grants such a shard only below the newest
-//! `VersionLease{through_v, through_t}` durable in its own log, renews the lease ahead of need, a window of
+//! lease (`lease_v`, `lease_t`) of the newest `Mark` durable in its own log (SHARD-v2 §3), renews the lease ahead of need, a window of
 //! [`LEASE_VERSIONS`] versions and [`LEASE_MICROS`] of time at a time, and a grant that would pass it waits for the
 //! renewal ([`SHARD_LEASE_DUE`]). A grant to home or to a shard whose stream is in home's log needs no lease: home's
 //! resume reads those versions and times back from its log. A new home resumes above both bounds of the newest lease
 //! its log holds ([`Home::resuming`]): every version and time the old home granted is below them, so none is granted
-//! twice and `t` never goes backwards. It writes a lease of its own before its first such grant, and owes each such
+//! twice and `t` never goes backwards. It writes a Mark of its own, carrying a lease, before its first such grant, and owes each such
 //! shard one **beacon**: a marker frame at a fresh version above the old lease, which the shard's writer appends to its
 //! own log. Once it lands, the stream holds a frame above every version of the old lease, so each one the stream does
 //! not hold is a hole (V5) — the lease's void — and until then home does not take that shard as complete through any
@@ -88,7 +88,7 @@ impl OwnStreams {
         self.lost.get(&shard).is_some_and(|lost| lost.range(..=v).next().is_some())
     }
 
-    /// Raises the lease to the one a `VersionLease` record durable in home's log names.
+    /// Raises the lease to the one a `Mark` durable in home's log names.
     pub(super) fn leased(&mut self, through: Version, time: Timestamp) {
         self.lease = Some(match self.lease {
             Some(lease) => Lease { through: lease.through.max(through), time: lease.time.max(time) },
@@ -107,14 +107,15 @@ fn lease_due() -> Anomaly {
     Anomaly::new(AnomalyCategory::Busy, SHARD_LEASE_DUE, "The grant waits for home to renew its version lease")
 }
 
-/// The record of the next lease: a window above the highest of the current lease, every version taken and every
-/// version or time a grant asked beyond it.
-pub(super) fn next_lease(state: &HomeState) -> Record {
+/// The next lease: a window above the highest of the current lease, every version taken and every version or time a
+/// grant asked beyond it. The Mark that carries it is written at lease extension (SHARD-v2 §3), and the lease is durable
+/// with it before any grant above it.
+pub(super) fn next_lease(state: &HomeState) -> Lease {
     let (lease_through, lease_time) = state.own.lease.map_or((Version(0), Timestamp::MIN), |lease| (lease.through, lease.time));
     let (wanted_version, wanted_time) = state.own.wanted.unwrap_or((Version(0), Timestamp::MIN));
     let through = lease_through.max(wanted_version).max(state.sequencer.last()).0.saturating_add(LEASE_VERSIONS);
     let from = lease_time.max(wanted_time).max(state.previous.unwrap_or(Timestamp::MIN)).0.max(0);
-    Record::Shard(ShardRecord::VersionLease { through_version: through, through_micros: from.saturating_add(LEASE_MICROS) })
+    Lease { through: Version(through), time: Timestamp(from.saturating_add(LEASE_MICROS)) }
 }
 
 impl Home {
@@ -155,17 +156,13 @@ impl Home {
         }
     }
 
-    /// Appends the next `VersionLease` on home's own stream (V7). It takes a version of home's stream, which home's log
-    /// holds, so it needs no lease itself. Home takes the lease once the record lands ([`Home::append_group`]), and
-    /// every grant waiting on it asks again then. A failed renewal leaves the lease where it was, and the next grant
-    /// past it starts another.
+    /// Appends the next Mark on home's own stream, carrying the extended lease (V7, SHARD-v2 §3: the lease is durable
+    /// before any grant above it). It takes a version of home's stream, which home's log holds, so it needs no lease
+    /// itself. Home takes the lease once the record lands ([`Home::append_group`]), and every grant waiting on it asks
+    /// again then. A failed renewal leaves the lease where it was, and the next grant past it starts another.
     pub(super) async fn renew_lease(self: Arc<Self>) {
-        let record = next_lease(&self.lock());
-        let renewed = match self.begin_record(record, rtdb_history::Entry::default(), false, false) {
-            Ok(pending) => pending.commit().await.map(|_| ()),
-            Err(error) => Err(error),
-        };
-        if let Err(error) = renewed {
+        let lease = next_lease(&self.lock());
+        if let Err(error) = self.write_mark(Some(lease)).await.map(|_| ()) {
             tracing::warn!(%error, "Home could not renew its version lease");
         }
         self.lock().own.renewing = false;
@@ -206,9 +203,11 @@ impl Home {
         self.lock().own.readers.get(&shard).cloned().unwrap_or_else(|| Arc::clone(&self.log))
     }
 
-    /// Owes every shard writing its own log one beacon (V7): a marker frame at a fresh version, taken under a lease of
-    /// this home's, which the shard's writer appends to its own log. A new home does this once, after it resumed.
+    /// Owes every shard writing its own log one beacon (V7): a bare `Beacon` frame at a fresh version, taken under a lease
+    /// of this home's, which the shard's writer appends to its own log. A new home does this once, after it resumed,
+    /// and first decides the transactions its log leaves open ([`Home::resolve_resumed`]).
     pub async fn beacon(self: &Arc<Self>) -> Result<()> {
+        self.resolve_resumed().await?;
         self.ensure_lease().await?;
         let mut state = self.lock();
         let home_epoch = state.sequencer.home_epoch();
@@ -291,11 +290,6 @@ impl Home {
             }
             for frame in frames {
                 state.appended = state.appended.max(frame.version);
-                if rtdb_fold_persisted::sections::is_idle_marker(&frame.record, &frame.sections) {
-                    state.mark(shard, frame.version);
-                } else {
-                    state.content = state.content.max(frame.version);
-                }
                 let head = state.streams.entry(shard).or_insert(frame.version);
                 *head = (*head).max(frame.version);
                 state.passed(shard, frame.version);
@@ -347,7 +341,6 @@ impl Home {
             let head = state.streams.entry(shard).or_insert(*version);
             *head = (*head).max(*version);
             state.appended = state.appended.max(*version);
-            state.content = state.content.max(*version);
             if let Some(outstanding) = state.outstanding.get_mut(&shard) {
                 outstanding.remove(version);
             }
