@@ -144,6 +144,12 @@ pub struct Binding {
     pub feed_key: Vec<u8>,
 }
 
+impl From<head_evidence::Binding> for Binding {
+    fn from(binding: head_evidence::Binding) -> Self {
+        Self { database: binding.db.0, pool: binding.pool.to_string(), feed_key: binding.feed_key }
+    }
+}
+
 /// A database's pool and RTDB's route generation for that placement.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DatabaseRoute {
@@ -175,8 +181,7 @@ impl HeadAccess {
     pub async fn binding(
         &self, database: Uuid, user: Option<&str>, may_read: impl FnOnce(&str) -> bool,
     ) -> Result<std::result::Result<Binding, BindingRefusal>> {
-        Ok(head_evidence::binding(&self.registers, &self.cell, Db(database), user, may_read)
-            .await?.map(|binding| Binding { database: binding.db.0, pool: binding.pool.to_string(), feed_key: binding.feed_key }))
+        Ok(head_evidence::binding(&self.registers, &self.cell, Db(database), user, may_read).await?.map(Binding::from))
     }
 
     /// Where a database lives (round 28 G3): its route's pool and generation, read from `route/<cell>/` and confirmed
