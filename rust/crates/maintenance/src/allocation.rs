@@ -14,7 +14,7 @@ pub(crate) struct FreshNames { database_id: uuid::Uuid, sequence: u64 }
 impl FreshNames {
     pub(crate) fn new() -> Self { Self { database_id: uuid::Uuid::new_v4(), sequence: 0 } }
 
-    fn next(&mut self) -> PhysicalObjectName {
+    pub(crate) fn next(&mut self) -> PhysicalObjectName {
         let name = PhysicalObjectName { database_id: self.database_id, sequence: self.sequence };
         self.sequence += 1;
         name

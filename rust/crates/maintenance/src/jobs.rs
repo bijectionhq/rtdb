@@ -73,6 +73,10 @@ pub enum JobKind {
     /// the intrinsic kind where `None` (K-20, K-23r).
     /// `repair` rebuilds the owner's covering record, whose artefact a reader reported damaged (K-18).
     Artefact { table: TableRef, kind: String, generation: Option<u64>, tries: Vec<String>, repair: bool },
+    /// The index sections the live files of `table` lack, for every index its database maintains at the root (wave 46
+    /// I1, I5): a staged generation's backfill, or a section a merge could not carry. Each file is replaced by a copy
+    /// carrying them, derived from its rows.
+    Sections { table: TableRef },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,10 +103,15 @@ impl JobRequest {
         } }
     }
 
+    /// The request to materialize the index sections the live files of `table` lack, planned at `root`.
+    pub fn sections(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, table: TableRef) -> Self {
+        Self { database_id, root, ledger, job: JobKind::Sections { table } }
+    }
+
     /// What a dispatcher ranks workers by: one table's jobs go to the same worker while it lives.
     pub fn affinity(&self) -> Vec<u8> {
         let mut key = self.database_id.to_vec();
-        let (JobKind::Compaction { table, .. } | JobKind::Artefact { table, .. }) = &self.job;
+        let (JobKind::Compaction { table, .. } | JobKind::Artefact { table, .. } | JobKind::Sections { table }) = &self.job;
         key.extend_from_slice(table.schema.as_bytes());
         key.push(0);
         key.extend_from_slice(table.table.as_bytes());
@@ -255,6 +264,14 @@ use std::sync::Mutex;
         let split = JobRoot::covering(40, 9, [2; 32], Timestamp::MIN, 1);
         assert_eq!((split.through, split.frontier()), (9, 40));
         assert_eq!(serde_json::from_slice::<JobRoot>(&serde_json::to_vec(&split).unwrap()).unwrap(), split);
+    }
+
+    #[test]
+    fn a_section_request_crosses_to_a_worker_and_goes_where_its_table_s_compactions_go() {
+        let sections = JobRequest::sections([1; 16], JobRoot::covering(9, 9, [2; 32], Timestamp::MIN, 1), LedgerMark::empty(),
+            TableRef::new("public", "docs"));
+        assert_eq!(serde_json::from_slice::<JobRequest>(&serde_json::to_vec(&sections).unwrap()).unwrap(), sections);
+        assert_eq!(sections.affinity(), request("a").affinity());
     }
 
     fn request(output: &str) -> JobRequest {

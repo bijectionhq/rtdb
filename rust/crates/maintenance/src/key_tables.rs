@@ -13,7 +13,7 @@ use rtdb_fold_persisted::index::{Beside, SectionKey, open_section, section_objec
 use rtdb_format::event::PageEvent;
 use rtdb_value::id::Iid;
 use rtdb_store::ObjectRead;
-use rtdb_unit_store::unit_name::UnitName;
+use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
 
 use crate::{CompactionJob, allocation::FreshNames, merge::{MergeOutput, SegmentCompactor, layout::Normalized}};
 
@@ -120,28 +120,32 @@ impl SegmentCompactor {
                 parts[carrier(entry, written)].push(entry.clone());
             }
             for (file, part) in files.iter_mut().zip(parts) {
-                file.sections.push(self.put_section(names, &key, &Section::new(part)).await?);
+                file.sections.push(put_section(&self.store, names, &key, &Section::new(part)).await?);
             }
         }
         Ok(())
     }
+}
 
-    async fn put_section(&self, names: &mut FreshNames, key: &SectionKey, section: &Section) -> Result<publication::IndexSection> {
-        let name = names.next();
-        let unit = ObjectKey::new(name.to_string()).and_then(UnitName::new).map_err(crate::invalid)?;
-        let stored = self.store.put_unit(&unit, ObjectForm::Opaque, Bytes::from(section.encode())).await?;
-        Ok(publication::IndexSection {
-            identity: Some(key.identity.to_vec()),
-            generation: Some(key.generation),
-            object: Some(publication::PhysicalObject {
-                sealed: rtdb_fold_persisted::catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
-                name: Some(name.history_name().into()),
-                sha256: Some(stored.sha256.to_vec()),
-                length: Some(stored.length),
-                version: None,
-            }),
-        })
-    }
+/// Writes `section`, an index section of `key`, under a fresh name through `store`, sealed if the store seals, and
+/// describes it as the publication's index section.
+pub(crate) async fn put_section(
+    store: &UnitStore, names: &mut FreshNames, key: &SectionKey, section: &Section,
+) -> Result<publication::IndexSection> {
+    let name = names.next();
+    let unit = ObjectKey::new(name.to_string()).and_then(UnitName::new).map_err(crate::invalid)?;
+    let stored = store.put_unit(&unit, ObjectForm::Opaque, Bytes::from(section.encode())).await?;
+    Ok(publication::IndexSection {
+        identity: Some(key.identity.to_vec()),
+        generation: Some(key.generation),
+        object: Some(publication::PhysicalObject {
+            sealed: rtdb_fold_persisted::catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
+            name: Some(name.history_name().into()),
+            sha256: Some(stored.sha256.to_vec()),
+            length: Some(stored.length),
+            version: None,
+        }),
+    })
 }
 
 /// The events one merge output holds, by iid, system time and ordinal: tracked where a merge splits rows over several

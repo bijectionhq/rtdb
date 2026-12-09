@@ -20,7 +20,11 @@ use rtdb_fold_persisted::ledger::erase_ledger;
 use rtdb_fold_persisted::live::LiveIndex;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_format::{derived::KindId, trie::TrieConfig};
-use rtdb_fold_persisted::catalog::PublishRecord;
+use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
+use rtdb_fold_persisted::index::{Repair, derive_section, unsectioned};
+use rtdb_budget::kernel::ObjectName;
+use rtdb_unit_store::cache::BufferPool;
+use crate::{allocation::FreshNames, key_tables::put_section};
 use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
 use rtdb_unit_store::collection::CollectionRecords;
 use rtdb_unit_store::crypt::StorageDomain;
@@ -255,6 +259,65 @@ impl DomainJobs {
             .collect()
     }
 
+    /// The head `catalog`'s root holds for `db_id`, every table resident, under its chain's erasures as they stand now.
+    async fn root_head(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<HeadState> {
+        let erased = self.chain_erasures_now(db_id, catalog).await?;
+        head_of(catalog, None, self.lineage_keys(db_id).await?, erased).await
+    }
+
+    /// A buffer pool over the domain's units for one section job's reads.
+    fn section_storage(&self) -> Arc<BufferPool> {
+        Arc::new(BufferPool::new(Arc::clone(&self.store), SECTION_POOL_BYTES, rtdb_effects::system::monotonic()))
+    }
+
+    /// The index sections `root` of `db_id` offers to materialize (wave 46 I1, I5; `dev/architecture/index.md`): one
+    /// request per table a live file of which lacks the section of an index the database maintains at the root (a
+    /// staged generation's backfill, or a section a merge could not carry).
+    pub async fn section_requests(&self, db_id: Uuid, root: JobRoot) -> Result<Vec<JobRequest>> {
+        let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
+        let chain = self.catalog_chain(db_id, &catalog).await?;
+        let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
+        let head = self.root_head(db_id, &catalog).await?;
+        let maintained = self.derived_kinds.sections().maintained(&head, &self.section_storage()).await?;
+        let tables: std::collections::BTreeSet<TableRef> = maintained.keys.iter()
+            .filter(|key| !unsectioned(head.snapshot(), key).is_empty())
+            .map(|key| key.table.clone())
+            .collect();
+        Ok(tables.into_iter().map(|table| JobRequest::sections(*db_id.as_bytes(), root, ledger.clone(), table)).collect())
+    }
+
+    /// Derives every section of an index the database maintains at `root` that a live file of `table` lacks, from the
+    /// file's rows and their histories, and publishes the copies of those files carrying them beside their own
+    /// ([`crate::rewrite::rewrite`]). `None` where no file lacks one, or where one is tainted by an erase (the erasure
+    /// rewrite runs first, and the next plan offers the job again).
+    async fn build_sections(
+        &self, db_id: Uuid, root: JobRoot, table: &TableRef, store: &Arc<UnitStore>, cancellation: &CancellationToken,
+    ) -> Result<Option<PublishRecord>> {
+        let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
+        let head = self.root_head(db_id, &catalog).await?;
+        let storage = self.section_storage();
+        let maintained = self.derived_kinds.sections().maintained(&head, &storage).await?;
+        let tries = catalog.tries(table).await?;
+        let named: std::collections::BTreeMap<String, ObjectName> = tries.files().iter().zip(tries.descriptors())
+            .filter_map(|(file, descriptor)| descriptor.trie_key.clone().map(|key| (key, file.object.name)))
+            .collect();
+        let snapshot = head.snapshot();
+        let mut names = FreshNames::new();
+        let mut added: std::collections::BTreeMap<ObjectName, Vec<publication::IndexSection>> = std::collections::BTreeMap::new();
+        for key in maintained.keys.iter().filter(|key| key.table == *table) {
+            for trie in unsectioned(snapshot, key) {
+                if cancellation.is_cancelled() { return Err(crate::closed()); }
+                let Some(name) = named.get(&trie.key.to_string()) else { continue };
+                let repair = Repair { memory: &self.memory, derivation: maintained.derivation.as_ref() };
+                let section = derive_section(snapshot, &storage, repair, trie, key).await?;
+                added.entry(*name).or_default().push(put_section(store, &mut names, key, &section).await?);
+            }
+        }
+        if added.is_empty() { return Ok(None); }
+        let files: Vec<ObjectName> = added.keys().copied().collect();
+        crate::rewrite::rewrite(&catalog, store, table, &files, catalog.at(), &added, cancellation).await
+    }
+
     /// The derived builds `root` of `db_id` offers, planned as its derived lane plans them, as requests a worker can
     /// build. A covered owner whose artefact a reader reported damaged is offered as a repair, and the report is
     /// settled once offered; a repair that fails leaves the artefact damaged, so the next read reports it again.
@@ -322,6 +385,7 @@ impl DomainJobs {
         let built = match job {
             JobKind::Compaction { table, output } => self.build_compaction(db_id, root, ledger, table, output, store, cancellation).await?,
             JobKind::Artefact { .. } => self.build_artefact(db_id, root, job, store, cancellation).await?,
+            JobKind::Sections { table } => self.build_sections(db_id, root, table, store, cancellation).await?,
         };
         if built.is_some() {
             publication.keys.publish().await?;
@@ -337,18 +401,28 @@ async fn partition_of(
     catalog: &BoundedCatalog, frontier: u64, tables: Option<&[TableRef]>, lineage_keys: LineageKeys,
     erased: Arc<LineageErasures>,
 ) -> Result<Arc<PartitionValue>> {
-    let meta = catalog.head_image()?
-        .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_META, "The job's root records no fold metadata"))?;
-    let all = catalog.tables().cloned().collect::<Vec<_>>();
-    let head = HeadState::from_parts(catalog.clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()), lineage_keys)?
-        .make_resident(tables.unwrap_or(&all)).await?
-        .with_lineage_erasures(erased);
+    let head = head_of(catalog, tables, lineage_keys, erased).await?;
     let flushed = TransactionKey {
         tx_id: TxId(i64::try_from(frontier).map_err(|_| Anomaly::from_code(crate::errors::ROOT, "The root's frontier overflows"))?),
         system_time: head.cut().system_time,
     };
     Ok(Arc::new(PartitionValue::at_head(&head, Some(flushed), TrieConfig::default())))
 }
+
+/// The head `catalog`'s root holds, with `tables` resident, or every table where `None`, under the lineage's erasures.
+async fn head_of(
+    catalog: &BoundedCatalog, tables: Option<&[TableRef]>, lineage_keys: LineageKeys, erased: Arc<LineageErasures>,
+) -> Result<HeadState> {
+    let meta = catalog.head_image()?
+        .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_META, "The job's root records no fold metadata"))?;
+    let all = catalog.tables().cloned().collect::<Vec<_>>();
+    Ok(HeadState::from_parts(catalog.clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()), lineage_keys)?
+        .make_resident(tables.unwrap_or(&all)).await?
+        .with_lineage_erasures(erased))
+}
+
+/// The bytes the files a section job reads may hold in its buffer pool.
+const SECTION_POOL_BYTES: usize = 64 << 20;
 
 fn unregistered(kind: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::KIND_UNREGISTERED, format!("This domain registers no {kind} artefact builder"))

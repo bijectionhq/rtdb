@@ -98,6 +98,17 @@ rule DeriveMissingSection {
         derived = file_entries
 }
 
+rule MaterializeMissingSections {
+    -- Stage 6: maintenance offers, for each table a live file of which lacks the section of an index the database
+    -- maintains (active or staged), a job that derives each such section from the file's rows and their histories and
+    -- replaces the file with a copy carrying it. This is a staged generation's backfill and the persistent repair of a
+    -- section a merge could not carry; reads never wait on it.
+    when: SectionsMaterialized(state, file_entries, written)
+
+    ensures:
+        written = file_entries
+}
+
 rule EraseLogically {
     -- I8: an erase removes the erased versions from every index structure at the erase cut, statistics and summaries
     -- included, by masking both their assertions and their retractions.

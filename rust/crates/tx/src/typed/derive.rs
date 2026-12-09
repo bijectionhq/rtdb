@@ -17,7 +17,14 @@ use rtdb_fold_core::{
     erasure::{LineageErasures, Slot},
     index::{projection::{FlatRouting, Kind, Projection, RowImage, VersionId}, section::{Section, SignedEntry}},
 };
-use rtdb_fold_persisted::{index::{IndexDelta, SectionDerivation, SectionKey}, live::StagedWrite};
+use std::sync::Arc;
+
+use rtdb_fold_persisted::{
+    head::HeadState,
+    index::{IndexDelta, Maintained, Projections, SectionDerivation, SectionKey},
+    live::StagedWrite,
+};
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::{event::{StoredEvent, StoredOperation}, index_key::FieldValue};
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -47,6 +54,12 @@ pub fn section_keys(def: &TableDef, generation: u64) -> impl Iterator<Item = (&s
         let key = SectionKey { table: table.clone(), identity: projection.identity(), generation };
         Some((index.name.as_str(), projection, key))
     })
+}
+
+/// Every index `defined` maintains, by name, with its section key under the table's `generation`: those its definition
+/// declares, which reads seek.
+pub fn maintained_keys(defined: &Defined, generation: u64) -> impl Iterator<Item = (&str, Projection, SectionKey)> + '_ {
+    section_keys(&defined.def, generation)
 }
 
 /// The section key `def`'s index `name` is read under at `generation`, where the typed store maintains it.
@@ -197,7 +210,7 @@ pub fn derive_write(
         let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
         let Some(defined) = definitions.get(&name) else { continue };
         let generation = generation(table);
-        let indexes: Vec<(Projection, SectionKey)> = section_keys(&defined.def, generation).map(|(_, projection, key)| (projection, key)).collect();
+        let indexes: Vec<(Projection, SectionKey)> = maintained_keys(defined, generation).map(|(_, projection, key)| (projection, key)).collect();
         if indexes.is_empty() { continue; }
         for (_, key) in &indexes { delta.entry(key.clone()).or_default(); }
         let Some(batch) = write.tables().get(table).and_then(|written| written.batch()) else { continue };
@@ -276,7 +289,7 @@ pub fn registry_definitions(events: Vec<StoredEvent>) -> Result<BTreeMap<TableNa
 /// commit order), as a filtered fork's birth file holds them: every put asserts its version and every later event of
 /// its row retracts what it leaves with no visible valid time.
 pub fn derive_rows(defined: &Defined, generation: u64, events: Vec<StoredEvent>) -> Result<BTreeMap<SectionKey, Vec<SignedEntry>>> {
-    let indexes: Vec<(Projection, SectionKey)> = section_keys(&defined.def, generation).map(|(_, projection, key)| (projection, key)).collect();
+    let indexes: Vec<(Projection, SectionKey)> = maintained_keys(defined, generation).map(|(_, projection, key)| (projection, key)).collect();
     derive_events(defined, generation, &indexes, events, |_| true)
 }
 
@@ -347,18 +360,42 @@ fn derive_events(
 }
 
 /// The typed store's [`SectionDerivation`] over the tables `definitions` defines at the read: what derives a file's
-/// section of one of their ordered indexes again where its stored one is missing or damaged.
-pub struct TypedDerivation<'a> {
-    pub definitions: &'a BTreeMap<TableName, Defined>,
+/// section of one of their ordered indexes again where its stored one is missing or damaged, or where a staged
+/// generation has none yet.
+pub struct TypedDerivation {
+    pub definitions: BTreeMap<TableName, Defined>,
 }
 
-impl SectionDerivation for TypedDerivation<'_> {
+impl SectionDerivation for TypedDerivation {
     fn derive(&self, key: &SectionKey, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>) -> Result<Section> {
         let missing = || rtdb_fold_persisted::index::section_missing(&key.table);
         let name = TableName::new(&key.table.schema, &key.table.table).ok_or_else(missing)?;
         let defined = self.definitions.get(&name).ok_or_else(missing)?;
-        let (_, projection, _) = section_keys(&defined.def, key.generation).find(|(.., held)| held == key).ok_or_else(missing)?;
+        let (_, projection, _) = maintained_keys(defined, key.generation).find(|(.., held)| held == key).ok_or_else(missing)?;
         derive_file(defined, key, projection, file, histories).map(Section::new)
+    }
+}
+
+/// The bytes one read of the definition registry may hold.
+const REGISTRY_READ_BYTES: u64 = 64 << 20;
+
+/// The typed store's [`Projections`]: at a head, the definitions the registry holds, and the key of every index they
+/// maintain under each table's generation there.
+pub struct TypedProjections;
+
+#[async_trait::async_trait]
+impl Projections for TypedProjections {
+    async fn maintained(&self, head: &HeadState, storage: &Arc<BufferPool>) -> Result<Maintained> {
+        let keys = std::collections::BTreeSet::from([crate::transact::db_writer::whole_table(&cells::definitions())]);
+        let reads = rtdb_fold_persisted::persisted::read_with_limit(head, storage, &keys, head.cut(), REGISTRY_READ_BYTES).await?;
+        let definitions = registry_definitions(RowHistories::registry(&reads)?.into_iter().flatten().collect())?;
+        let time = head.cut().system_time;
+        let keys = definitions.values().flat_map(|defined| {
+            let table = defined.def.table.table_ref();
+            let generation = head.meta.definitions().definition_at(&table, time).map_or(0, |definition| definition.generation);
+            maintained_keys(defined, generation).map(|(.., key)| key).collect::<Vec<_>>()
+        }).collect();
+        Ok(Maintained { keys, derivation: Box::new(TypedDerivation { definitions }) })
     }
 }
 
@@ -434,8 +471,7 @@ mod tests {
         let written = derive_rows(&defined, 0, [older.clone(), newer.clone()].concat()).unwrap().remove(&key).unwrap();
         let mut histories: BTreeMap<Iid, Vec<StoredEvent>> = BTreeMap::new();
         for event in [older.clone(), newer.clone()].concat() { histories.entry(event.iid).or_default().insert(0, event); }
-        let definitions = BTreeMap::from([(defined.def.table.clone(), defined.clone())]);
-        let derivation = TypedDerivation { definitions: &definitions };
+        let derivation = TypedDerivation { definitions: BTreeMap::from([(defined.def.table.clone(), defined.clone())]) };
         let parts = [derivation.derive(&key, &older, &histories).unwrap(), derivation.derive(&key, &newer, &histories).unwrap()];
         assert_eq!(Section::new(parts.iter().flat_map(|part| part.entries().to_vec()).collect()), Section::new(written.clone()));
         assert!(parts[1].entries().iter().any(|entry| entry.sign == rtdb_fold_core::index::section::Sign::Minus),

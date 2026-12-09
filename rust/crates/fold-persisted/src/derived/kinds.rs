@@ -4,16 +4,25 @@ use rtdb_format::derived::KindId;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{DerivedBuilder, DerivedRepairs, entity_history::{DESCRIPTOR, EntityHistoryBuilder}};
+use crate::index::{NoIndexes, Projections};
 
 /// The passive builder ports fixed when the host assembles a domain: one per registered side-index kind, and the
 /// intrinsic entity-history builder, which is in force for every table and cannot be registered (K-21, K-23r).
 /// It also carries the repair mailbox the host's decline policy posts to and the domain's derived builds drain
-/// (K-18, K-20); assembly hands the same mailbox to both.
-#[derive(Clone, Default)]
+/// (K-18, K-20); assembly hands the same mailbox to both. `sections` owns the domain's index projections (wave 46 I1):
+/// which index sections its databases maintain and how they derive; [`crate::index::NoIndexes`] where none.
+#[derive(Clone)]
 pub struct DerivedKinds {
     plugins: Arc<BTreeMap<KindId, Arc<dyn DerivedBuilder>>>,
     intrinsic: EntityHistoryBuilder,
     repairs: Arc<DerivedRepairs>,
+    sections: Arc<dyn Projections>,
+}
+
+impl Default for DerivedKinds {
+    fn default() -> Self {
+        Self { plugins: Arc::default(), intrinsic: EntityHistoryBuilder, repairs: Arc::default(), sections: Arc::new(NoIndexes) }
+    }
 }
 
 impl DerivedKinds {
@@ -25,8 +34,16 @@ impl DerivedKinds {
                 return Err(Anomaly::from_code(crate::errors::INVALID_OPTIONS, format!("Derived kind {id} is registered twice")));
             }
         }
-        Ok(Self { plugins: Arc::new(by_kind), intrinsic: EntityHistoryBuilder, repairs: Arc::default() })
+        Ok(Self { plugins: Arc::new(by_kind), intrinsic: EntityHistoryBuilder, repairs: Arc::default(), sections: Arc::new(NoIndexes) })
     }
+
+    /// These kinds with `sections` owning the domain's index projections.
+    pub fn with_sections(mut self, sections: Arc<dyn Projections>) -> Self {
+        self.sections = sections;
+        self
+    }
+
+    pub fn sections(&self) -> &Arc<dyn Projections> { &self.sections }
 
     /// These kinds draining `repairs`, the mailbox the host's decline policy posts damaged artefacts to.
     pub fn with_repairs(mut self, repairs: Arc<DerivedRepairs>) -> Self {

@@ -22,6 +22,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Times
 use sha2::{Digest as _, Sha256};
 
 use crate::catalog::{CatalogTrie, PublishedObject};
+use crate::head::HeadState;
 use crate::persisted::StoredEvent;
 use crate::snapshot::Snapshot;
 
@@ -118,6 +119,42 @@ pub trait SectionDerivation: Send + Sync {
     /// the versions before it and a put asserts its own, at the event's position and system time, exactly as the
     /// writer derived them at apply. A key that names no index of the table refuses `rtdb.index/section-missing`.
     fn derive(&self, key: &SectionKey, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>) -> Result<Section>;
+}
+
+/// The indexes a database maintains at one head, as the owner of its projections reads them there: the key of every
+/// active and staged index of every table, and the derivation of their sections.
+pub struct Maintained {
+    pub keys: Vec<SectionKey>,
+    pub derivation: Box<dyn SectionDerivation>,
+}
+
+/// The owner of a database's projections as maintenance reads it (wave 46 I1, I5): which indexes the database maintains
+/// at a head, and how their sections derive. Maintenance materializes the section of every maintained index that a
+/// live file lacks: a staged generation's backfill, and the repair of a section a merge could not carry.
+#[async_trait::async_trait]
+pub trait Projections: Send + Sync {
+    async fn maintained(&self, head: &HeadState, storage: &Arc<BufferPool>) -> Result<Maintained>;
+}
+
+/// The projections of a domain whose databases declare no index: it maintains no key.
+pub struct NoIndexes;
+
+#[async_trait::async_trait]
+impl Projections for NoIndexes {
+    async fn maintained(&self, _head: &HeadState, _storage: &Arc<BufferPool>) -> Result<Maintained> {
+        Ok(Maintained { keys: Vec::new(), derivation: Box::new(NoIndexes) })
+    }
+}
+
+impl SectionDerivation for NoIndexes {
+    fn derive(&self, key: &SectionKey, _file: &[StoredEvent], _histories: &BTreeMap<Iid, Vec<StoredEvent>>) -> Result<Section> {
+        Err(section_missing(&key.table))
+    }
+}
+
+/// Each live file of `key`'s table in `snapshot` that holds rows of the key's generation and carries no section of it.
+pub fn unsectioned<'a>(snapshot: &'a Snapshot, key: &SectionKey) -> Vec<&'a CatalogTrie> {
+    snapshot.trie_entries(&key.table).into_iter().filter(|trie| matches!(section_object(trie, key), Beside::Missing)).collect()
 }
 
 /// Where a file stands for one index: its rows all predate the index's generation (it holds none of its entries), its

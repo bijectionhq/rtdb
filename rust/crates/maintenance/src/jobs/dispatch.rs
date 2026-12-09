@@ -80,6 +80,7 @@ impl JobDispatcher {
         }
         let mut requests = self.jobs.compaction_requests(db_id, root).await?;
         requests.extend(self.jobs.artefact_requests(db_id, root, cancellation).await?);
+        requests.extend(self.jobs.section_requests(db_id, root).await?);
         let mut decisions = Vec::new();
         for request in requests {
             if cancellation.is_cancelled() { break; }

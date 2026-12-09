@@ -181,10 +181,10 @@ pub(crate) async fn read_typed_at(
         let read_whole = |place: &[u8]| every || places.contains(place);
         let mut named = BTreeSet::new();
         // A table read whole holds every row an entry could name.
+        let derivation = rtdb_tx::typed::derive::TypedDerivation { definitions: definitions.clone() };
         for ((index_table, _), (key, ranges)) in entry_ranges.into_iter().filter(|_| !every) {
             let entries: Vec<Vec<u8>> = match &key {
                 EntryKey::Ordered { section, .. } => {
-                    let derivation = rtdb_tx::typed::derive::TypedDerivation { definitions: &definitions };
                     captured.index_entries(section, &ranges.into_iter().collect::<Vec<_>>(), &derivation, &mut admission).await?
                 }
                 EntryKey::Units { .. } => {

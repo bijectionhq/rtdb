@@ -18,11 +18,12 @@ use tokio_util::sync::CancellationToken;
 const COPY_CHUNK: u64 = 8 << 20;
 
 /// The publication that replaces each of `files`, live in `table` of `catalog`, with a copy written through `store`,
-/// which seals under the rewrite's publication keyring. Returns `None` if any requested file is absent or tainted by an
-/// erase: a copy masks none.
+/// which seals under the rewrite's publication keyring, carrying beside it the index sections `added` holds for it
+/// (written already, so not copied again). Returns `None` if any requested file is absent or tainted by an erase: a
+/// copy masks none.
 pub async fn rewrite(
     catalog: &BoundedCatalog, store: &Arc<UnitStore>, table: &TableRef, files: &[ObjectName], base: Version,
-    cancellation: &CancellationToken,
+    added: &std::collections::BTreeMap<ObjectName, Vec<publication::IndexSection>>, cancellation: &CancellationToken,
 ) -> Result<Option<PublishRecord>> {
     let tries = catalog.tries(table).await?;
     let descriptors = files.iter().map(|name| {
@@ -33,7 +34,7 @@ pub async fn rewrite(
     let Some(descriptors) = descriptors else { return Ok(None); };
     let mut fresh = (uuid::Uuid::new_v4(), 0_u64);
     let mut outputs = Vec::with_capacity(descriptors.len());
-    for descriptor in descriptors {
+    for (name, descriptor) in files.iter().zip(descriptors) {
         let mut descriptor = descriptor.as_ref().clone();
         let objects = descriptor.data.iter_mut().map(|object| (ObjectForm::ArrowIpc, object))
             .chain(descriptor.metadata.iter_mut().map(|object| (ObjectForm::Opaque, object)))
@@ -45,6 +46,7 @@ pub async fn rewrite(
             }
             *object = copy(store, form, object, &mut fresh).await?;
         }
+        descriptor.sections.extend(added.get(name).cloned().unwrap_or_default());
         outputs.push(descriptor);
     }
     let publication = Publication {

@@ -123,7 +123,7 @@ async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
     assert_eq!(jobs[0].names().collect::<Vec<_>>(), [name(4)]);
     let empty_store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let cancellation = tokio_util::sync::CancellationToken::new();
-    let rewrite = crate::rewrite::rewrite(&current, &empty_store, &table, &[name(4), name(1)], current.at(), &cancellation).await;
+    let rewrite = crate::rewrite::rewrite(&current, &empty_store, &table, &[name(4), name(1)], current.at(), &Default::default(), &cancellation).await;
     assert!(rewrite.unwrap().is_none());
 }
 

@@ -38,10 +38,13 @@ pub fn default_side_indexes() -> Result<Arc<rtdb_query::SideIndexes>> {
 
 /// The derived builder ports of the default side-index plug-ins, which a placed domain's writers build beside the
 /// intrinsic entity history (K-20, K-21), draining `repairs`: the mailbox the serving node's decline policy posts to.
+/// The typed store owns the domain's index projections, so maintenance materializes every section its indexes lack
+/// (wave 46 I1, I5).
 pub fn default_derived_kinds(
     repairs: Arc<rtdb_fold_persisted::derived::DerivedRepairs>,
 ) -> Result<rtdb_fold_persisted::derived::DerivedKinds> {
-    Ok(rtdb_fold_persisted::derived::DerivedKinds::new(default_side_indexes()?.builders())?.with_repairs(repairs))
+    Ok(rtdb_fold_persisted::derived::DerivedKinds::new(default_side_indexes()?.builders())?.with_repairs(repairs)
+        .with_sections(Arc::new(rtdb_tx::typed::derive::TypedProjections)))
 }
 
 pub fn local_services(authorization: Arc<dyn TransactionAuthorization>, users: Arc<dyn AuthUsers>, metrics: Arc<dyn CatalogMetrics>) -> NodeServices {

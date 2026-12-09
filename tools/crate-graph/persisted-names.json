@@ -6791,6 +6791,7 @@
    "IntervalUnit::YearMonth",
    "JobKind::Artefact",
    "JobKind::Compaction",
+   "JobKind::Sections",
    "JoinKind::Anti",
    "JoinKind::Cross",
    "JoinKind::Full",
