@@ -4,10 +4,12 @@
 //! A follower runs only under a certificate the issuance function issued to a read follower (`PoolRole::Follower`,
 //! checked at assembly), and advertises `MemberRole::Follower` in its pool's membership; a node places a database's reads on the
 //! pool's followers by rendezvous (`PoolView::followers`) and relays each read over the peer protocol's adapter
-//! exchange. The follower serves it from a followed handle (`rtdb_cell::pool_reads::PoolReads`): a replica folds the
-//! database's log through Logkeeper, and the read is answered at an admitted cut at or above its min cut, or refused
-//! `rtdb/basis-ahead`. Its scope check reads the database's own log, never a seat. Writes and change feeds stay on
-//! the writer's node: a follower refuses them.
+//! exchange. Only a read bounded by its own min cut or exact position is relayed here. The follower serves it from a
+//! followed handle (`rtdb_cell::pool_reads::PoolReads`): a replica folds the database's log through Logkeeper, and the
+//! read is answered at an admitted cut at or above its min cut, or at its exact position, once the replica has applied
+//! it, or refused `rtdb/basis-ahead`. Its scope check reads the database's own log, never a seat. Writes, change feeds
+//! and linearizable reads (head reads and reads bound to a writer epoch) stay on the writer's node: a follower refuses
+//! them.
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -33,7 +35,8 @@ use crate::providers::FollowerProviders;
 use crate::spec::FollowerSections;
 use crate::{PlacedOptions, ServerDriver};
 
-/// A follower's pool ingress: every read is served here, from a followed handle; writes and change feeds are refused.
+/// A follower's pool ingress: every bounded read is served here, from a followed handle; writes, change feeds and
+/// linearizable reads, which the data service sends to the writer, are refused.
 struct FollowerAdapter {
     pool: String,
     memory: Arc<MemoryBudget>,
@@ -53,17 +56,18 @@ impl rtdb_data_api::AdapterIngress for FollowerAdapter {
 
     async fn reader(
         &self, name: &str, principal: &rtdb_auth::Principal, _: rtdb_session::admission::origin::RequestOrigin,
+        read: rtdb_cell::database_handle::ReplicaRead,
     ) -> Result<rtdb_data_api::ReaderTarget> {
         let reads = self.reads.get()
             .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The follower is starting"))?;
         let db_id = reads.admit(name, principal.user_id()).await?;
-        Ok(rtdb_data_api::ReaderTarget::Local(followed_attachment(reads, db_id, &self.pool, &self.memory).await?))
+        Ok(rtdb_data_api::ReaderTarget::Replica(followed_attachment(reads, db_id, &read, &self.pool, &self.memory).await?))
     }
 
     async fn writer(
         &self, _: &str, _: &rtdb_auth::Principal, _: rtdb_session::admission::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose,
     ) -> Result<rtdb_data_api::WriterTarget> {
-        Err(Anomaly::from_code(crate::errors::FOLLOWER_READS_ONLY, "A read follower serves reads only; writes and change feeds go to the database's writer"))
+        Err(Anomaly::from_code(crate::errors::FOLLOWER_READS_ONLY, "A read follower serves bounded reads only; writes, change feeds and linearizable reads go to the database's writer"))
     }
 }
 

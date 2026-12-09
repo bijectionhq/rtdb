@@ -1,8 +1,9 @@
 //! A pool member's reads of databases it may not write (Passive Object).
 //!
-//! A node and a follower serve a pool read alike: the name resolves through the pool's `name/` binding, the tenant's
-//! provisioned access admits the caller, and the read is served from a followed handle ([`Followers`]) whose replica
-//! folds the database's log. Nothing here reads a seat: the reader's scope check reads the database's own log
+//! A node and a follower serve a bounded pool read alike: the name resolves through the pool's `name/` binding, the
+//! tenant's provisioned access admits the caller, and the read is served from a followed handle ([`Followers`]) whose
+//! replica folds the database's log. Only a read bounded by its own cut ([`ReplicaRead`]) reaches a followed handle: a
+//! linearizable read goes to the database's writer. Nothing here reads a seat: the reader's scope check reads the database's own log
 //! ([`crate::database_handle::open_adapter_reader`]), so a process that seats no writer serves the same reads under
 //! the same checks.
 
@@ -13,7 +14,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::DatabaseOpener;
 use std::sync::Arc;
 
-use crate::database_handle::DatabaseHandle;
+use crate::database_handle::{DatabaseHandle, ReplicaRead};
 use crate::followers::Followers;
 use crate::records::{NameRecord, TenantAccess};
 use crate::registers::Registers;
@@ -67,9 +68,10 @@ impl PoolReads {
         Ok(rtdb_log::feed_key::at_birth(&named.value.feed_key, db_id.uuid()))
     }
 
-    /// The followed handle a pool read of `db_id` is served from: one replica per database, shared by every read of
-    /// it here, which follows the database's log for as long as reads keep it among this member's followed databases.
-    pub async fn reader(&self, db_id: DatabaseId) -> Result<Arc<DatabaseHandle>> {
+    /// The followed handle a bounded pool read of `db_id` (`_read`) is served from: one replica per database, shared
+    /// by every read of it here, which follows the database's log for as long as reads keep it among this member's
+    /// followed databases. A linearizable read has no [`ReplicaRead`], so it never reaches a replica.
+    pub async fn reader(&self, db_id: DatabaseId, _read: &ReplicaRead) -> Result<Arc<DatabaseHandle>> {
         self.followers.follow(db_id, || {
             crate::database_handle::open_adapter_reader(&self.pool, &self.log, &self.opener, db_id)
         }).await

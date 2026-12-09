@@ -7904,6 +7904,45 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_replica_serves_only_a_bounded_read_and_the_writer_every_linearizable_one(self):
+        shell = "read-consistency"
+        for law, original, replacements in (
+            ("a read bound to a writer epoch or naming no cut is linearizable; only a min cut or an exact position bounds it",
+             "        if writer_epoch.is_some() {\n            return Self::Linearizable;\n        }\n",
+             ("",)),
+            ("a read bound to a writer epoch or naming no cut is linearizable; only a min cut or an exact position bounds it",
+             "(None, None) => Self::Linearizable,",
+             ("(None, None) => Self::Bounded(ReplicaRead(ReplicaCut::AtLeast(0))),",)),
+            ("a followed replica refuses a head read, which only the writer confirms",
+             "        if self.follows() {\n            return Err(Anomaly::from_code(",
+             ("        if false {\n            return Err(Anomaly::from_code(",)),
+            ("a followed replica refuses a head read, which only the writer confirms",
+             "        }\n        self.confirm_linearizable().await\n    }",
+             ("        }\n        Ok(())\n    }",)),
+            ("a head read is captured only after the writer confirms it; a replica read only once its cut is applied",
+             "TypedCut::Head => self.handle.confirm_head_read().await?,",
+             ("TypedCut::Head => {}",)),
+            ("a head read is captured only after the writer confirms it; a replica read only once its cut is applied",
+             "TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) => {",
+             ("TypedCut::AtLeast(min_cut) => {",)),
+            ("a replica read answers at its own bound, never at the replica's head",
+             "ReplicaCut::Exact(_) => TypedCut::ExactApplied(min_cut),",
+             ("ReplicaCut::Exact(_) => TypedCut::Head,", "ReplicaCut::Exact(position) => TypedCut::Exact(position),")),
+            ("every linearizable read runs where the database's writer applies",
+             "            return self.at_writer(admitted, name, request.writer_epoch).await;\n",
+             ("            return self.reader_anywhere(admitted, name, request.writer_epoch).await;\n",)),
+            ("every linearizable read runs where the database's writer applies",
+             "ReadConsistency::of(request.writer_epoch, request.at, request.min_cut) else {",
+             ("ReadConsistency::of(None, request.at, request.min_cut) else {",)),
+            ("a replica-bound call answers only the bounded read it was bound to",
+             "attachment.adapter_read_replica(queries, *read, until, read_evidence, &self.cancellation).await",
+             ("attachment.adapter_read(queries, request.at, read_evidence, &self.cancellation).await",)),
+            ("a followed handle is handed out only for a bounded read",
+             "pub async fn reader(&self, db_id: DatabaseId, _read: &ReplicaRead) -> Result<Arc<DatabaseHandle>> {",
+             ("pub async fn reader(&self, db_id: DatabaseId) -> Result<Arc<DatabaseHandle>> {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
     def test_owner_declared_codes_keep_their_text_and_kind(self):
         for shell, law, original, replacements in OWNER_CODES:
             with self.subTest(shell=shell, law=law):

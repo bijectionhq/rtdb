@@ -36,7 +36,7 @@ A client replaces a pool's envelope only with one at a higher summary version.
 
 A member advertises one of `Node`, `Worker`, `Follower` or `Control` (`rtdb-cell::records::MemberRole`).
 `PoolView` keeps the pool's followers beside its nodes, and `PoolView::followers` ranks the live, undrained ones for a database by headroom-weighted rendezvous (`rank::follower_order`), as `placement_order` ranks nodes, so every node relays one database's reads to the same followers.
-Followers are addressed by (database, min cut): the relayed read carries its `ReadRequest.min_cut`, and a follower behind it refuses `rtdb/basis-ahead` (see `read.md`).
+Followers are addressed by (database, cut): only a read bounded by its own `ReadRequest.min_cut` or exact `at` is relayed to one, and a follower that has not applied that cut refuses `rtdb/basis-ahead`; a linearizable read (a head read, or one bound to a writer epoch) goes to the database's writer (see `read.md`, "Read consistency").
 
 ## Where a database lives
 

@@ -24,7 +24,72 @@ impl MinCut {
     }
 }
 
+/// Where a read of a database may be served, decided once from its request by [`ReadConsistency::of`]: the database's
+/// writer, or a followed replica that has applied through the read's cut.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReadConsistency {
+    /// The database's latest commit, as its writer confirms it now: every read naming neither a min cut nor an exact
+    /// position (a head read, its seal evidence whatever kind), and every read bound to a writer epoch. Only the
+    /// writer serves it; a replica's applied head may lag the writer's, so no replica ever answers it.
+    Linearizable,
+    /// A read bounded by a cut it names, which a replica may serve once it has applied through that cut.
+    Bounded(ReplicaRead),
+}
+
+/// A read a followed replica may serve: constructed only by [`ReadConsistency::of`], so a replica is handed only a read
+/// that named its own bound.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ReplicaRead(ReplicaCut);
+
+/// The cut a replica read is bounded by.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReplicaCut {
+    /// Answered at the replica's applied head once that head is at or above the cut.
+    AtLeast(u64),
+    /// Answered at exactly this retained position, once the replica has applied it.
+    Exact(u64),
+}
+
+impl ReadConsistency {
+    /// The consistency a read asks for: `Linearizable` when it is bound to a writer epoch or names no cut, and
+    /// otherwise bounded by its min cut, or else by its exact position.
+    pub fn of(writer_epoch: Option<u64>, at: Option<u64>, min_cut: Option<u64>) -> Self {
+        if writer_epoch.is_some() {
+            return Self::Linearizable;
+        }
+        match (min_cut, at) {
+            (Some(cut), _) => Self::Bounded(ReplicaRead(ReplicaCut::AtLeast(cut))),
+            (None, Some(at)) => Self::Bounded(ReplicaRead(ReplicaCut::Exact(at))),
+            (None, None) => Self::Linearizable,
+        }
+    }
+}
+
+impl ReplicaRead {
+    pub fn cut(&self) -> ReplicaCut { self.0 }
+
+    /// The least position the replica must have applied before it answers.
+    pub fn applied_through(&self) -> u64 {
+        match self.0 {
+            ReplicaCut::AtLeast(position) | ReplicaCut::Exact(position) => position,
+        }
+    }
+}
+
 impl DatabaseHandle {
+    /// Confirms a head read here is linearizable: this handle writes its database, and its applied head holds every
+    /// commit acknowledged before the call. A followed handle refuses `DATABASE_NOT_HELD`: its replica's head may lag
+    /// the writer's, so a head read goes to the database's writer.
+    pub async fn confirm_head_read(&self) -> Result<()> {
+        if self.follows() {
+            return Err(Anomaly::from_code(
+                crate::errors::DATABASE_NOT_HELD,
+                "A followed replica serves only a read bounded by a min cut or an exact position; a head read goes to the writer",
+            ));
+        }
+        self.confirm_linearizable().await
+    }
+
     /// Whether this handle follows its database through a replica rather than writing it.
     pub fn follows(&self) -> bool {
         self.follower.is_some()
@@ -98,4 +163,33 @@ fn basis_ahead(min_cut: u64) -> Anomaly {
 
 fn follower_unavailable() -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::FOLLOWER_UNAVAILABLE, "This database is not followed here")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_read_naming_no_cut_is_linearizable() {
+        assert_eq!(ReadConsistency::of(None, None, None), ReadConsistency::Linearizable);
+    }
+
+    #[test]
+    fn a_read_bound_to_a_writer_epoch_is_linearizable_whatever_cut_it_names() {
+        assert_eq!(ReadConsistency::of(Some(3), None, None), ReadConsistency::Linearizable);
+        assert_eq!(ReadConsistency::of(Some(3), None, Some(7)), ReadConsistency::Linearizable);
+        assert_eq!(ReadConsistency::of(Some(3), Some(7), None), ReadConsistency::Linearizable);
+    }
+
+    #[test]
+    fn a_read_naming_a_min_cut_or_an_exact_position_is_bounded_by_it() {
+        let ReadConsistency::Bounded(at_least) = ReadConsistency::of(None, None, Some(7)) else {
+            panic!("a min-cut read is bounded")
+        };
+        assert_eq!((at_least.cut(), at_least.applied_through()), (ReplicaCut::AtLeast(7), 7));
+        let ReadConsistency::Bounded(exact) = ReadConsistency::of(None, Some(5), None) else {
+            panic!("an exact read is bounded")
+        };
+        assert_eq!((exact.cut(), exact.applied_through()), (ReplicaCut::Exact(5), 5));
+    }
 }

@@ -1,0 +1,46 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/database_handle/read.rs"
+      ],
+      "require": {
+        "a read bound to a writer epoch or naming no cut is linearizable; only a min cut or an exact position bounds it": "(?s)pub fn of\\(writer_epoch: Option<u64>, at: Option<u64>, min_cut: Option<u64>\\) -> Self \\{\\s*if writer_epoch\\.is_some\\(\\) \\{\\s*return Self::Linearizable;\\s*\\}\\s*match \\(min_cut, at\\) \\{\\s*\\(Some\\(cut\\), _\\) => Self::Bounded\\(ReplicaRead\\(ReplicaCut::AtLeast\\(cut\\)\\)\\),\\s*\\(None, Some\\(at\\)\\) => Self::Bounded\\(ReplicaRead\\(ReplicaCut::Exact\\(at\\)\\)\\),\\s*\\(None, None\\) => Self::Linearizable,\\s*\\}",
+        "a followed replica refuses a head read, which only the writer confirms": "(?s)pub async fn confirm_head_read\\(&self\\) -> Result<\\(\\)> \\{\\s*if self\\.follows\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(\\s*crate::errors::DATABASE_NOT_HELD,.*?\\)\\);\\s*\\}\\s*self\\.confirm_linearizable\\(\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/serving/multi.rs"
+      ],
+      "require": {
+        "a head read is captured only after the writer confirms it; a replica read only once its cut is applied": "(?s)async fn typed_read\\(.*?match at \\{\\s*TypedCut::Head => self\\.handle\\.confirm_head_read\\(\\)\\.await\\?,\\s*TypedCut::AtLeast\\(min_cut\\) \\| TypedCut::ExactApplied\\(min_cut\\) => \\{\\s*self\\.handle\\.admitted_head\\(min_cut\\.position, min_cut\\.until\\)\\.await\\?;\\s*\\}\\s*TypedCut::Exact\\(_\\) => \\{\\}\\s*\\}\\s*self\\.handle\\.protected_answer\\(",
+        "a replica read answers at its own bound, never at the replica's head": "(?s)pub async fn adapter_read_replica\\(.*?let at = match read\\.cut\\(\\) \\{\\s*ReplicaCut::AtLeast\\(_\\) => TypedCut::AtLeast\\(min_cut\\),\\s*ReplicaCut::Exact\\(_\\) => TypedCut::ExactApplied\\(min_cut\\),\\s*\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/data-api/src/service.rs"
+      ],
+      "require": {
+        "every linearizable read runs where the database's writer applies": "(?s)async fn reader\\(&self, admitted: &Admitted, request: &proto::ReadRequest\\) -> Result<Placed<ReadCall>, Status> \\{\\s*let name = &request\\.database;\\s*let ReadConsistency::Bounded\\(read\\) = ReadConsistency::of\\(request\\.writer_epoch, request\\.at, request\\.min_cut\\) else \\{\\s*return self\\.at_writer\\(admitted, name, request\\.writer_epoch\\)\\.await;\\s*\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/data-api/src/adapter.rs"
+      ],
+      "require": {
+        "a replica-bound call answers only the bounded read it was bound to": "(?s)let read = match \\(&self\\.database, request\\.min_cut\\) \\{\\s*\\(Reading::Replica \\{ attachment, read \\}, _\\) => \\{\\s*attachment\\.adapter_read_replica\\(queries, \\*read, until, read_evidence, &self\\.cancellation\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/pool_reads.rs"
+      ],
+      "require": {
+        "a followed handle is handed out only for a bounded read": "pub async fn reader\\(&self, db_id: DatabaseId, _read: &ReplicaRead\\) -> Result<Arc<DatabaseHandle>> \\{"
+      }
+    }
+  ]
+}

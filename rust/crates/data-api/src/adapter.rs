@@ -1,8 +1,9 @@
 //! The data calls the service `rtdb.data.v1.Data` binds (Pass N §3.3: decode, then port): an admitted call bound to the
 //! database its request names, driving that database's session attachment directly.
 //!
-//! A read call binds a catalog attachment or, through pool ingress, a pool reader; a writer call binds only a catalog
-//! attachment, the one that serves the adapter's lifecycle verbs (feed holds, erase status) and its erasures.
+//! A read call binds a catalog attachment or, through pool ingress and only for a read bounded by its own cut, a
+//! followed replica; a writer call binds only a catalog attachment, the one that serves the adapter's lifecycle verbs
+//! (feed holds, erase status) and its erasures.
 
 
 use futures::StreamExt;
@@ -21,7 +22,7 @@ use rtdb_cell_api::protocol::{
     receipt_submit, typed_wire,
     interests::{Admission, InterestId, InterestIndex},
 };
-use rtdb_cell::database_handle::MinCut;
+use rtdb_cell::database_handle::{MinCut, ReplicaRead};
 use rtdb_value::coord::WriterEpoch;
 use sha2::{Digest, Sha256};
 use rtdb_auth::{Coverage, Principal, Right};
@@ -42,22 +43,27 @@ pub enum WriterPurpose {
     Erasure,
 }
 
-/// A pool member's ingress: the reader of a database another node may write, and the writer's node for a writer call.
+/// A pool member's ingress: the replica of a database another node may write, for a bounded read, and the writer's
+/// node for a writer call, a change feed and a linearizable read.
 #[async_trait::async_trait]
 pub trait AdapterIngress: Debug + Send + Sync {
     fn pool(&self) -> &str;
 
-    /// Where a typed read of `name` is served: here, from a followed handle, or relayed to the follower the pool
-    /// places the database's reads on. A relayed read (`origin.relayed`) is always served where it arrives.
-    async fn reader(&self, name: &str, principal: &Principal, origin: RequestOrigin) -> rtdb_value::error::Result<ReaderTarget>;
+    /// Where a bounded read of `name` (`read`, which only a read naming its own min cut or exact position carries) is
+    /// served: here, from a followed handle, or relayed to the follower the pool places the database's reads on. A
+    /// relayed read (`origin.relayed`) is always served where it arrives. A linearizable read never comes here: it
+    /// goes to [`AdapterIngress::writer`].
+    async fn reader(
+        &self, name: &str, principal: &Principal, origin: RequestOrigin, read: ReplicaRead,
+    ) -> rtdb_value::error::Result<ReaderTarget>;
 
     async fn writer(&self, name: &str, principal: &Principal, origin: RequestOrigin, purpose: WriterPurpose) -> rtdb_value::error::Result<WriterTarget>;
 }
 
-/// Where a typed read runs.
+/// Where a bounded read runs.
 pub enum ReaderTarget {
-    /// On this member, from the followed handle of the database.
-    Local(Arc<Attachment>),
+    /// On this member, from the followed replica of the database.
+    Replica(Arc<Attachment>),
     /// On the follower the pool placed the database's reads on, over the peer relay.
     Peer(Box<dyn rtdb_cell::peer::Transport>),
 }
@@ -70,19 +76,20 @@ pub enum WriterTarget {
 /// The database a read call is bound to.
 #[derive(Clone)]
 pub(crate) enum Reading {
-    /// This node's catalog attachment, which each delivered reply re-checks.
+    /// This node's catalog attachment, the database's writer here, which each delivered reply re-checks: it answers
+    /// every read, a linearizable one at its confirmed head.
     Catalog(Arc<Database>),
-    /// Through pool ingress, the followed database a node reads when another node may write it: its reads capture the
-    /// follower's applied head.
-    Reader(Arc<Attachment>),
+    /// Through pool ingress, the followed replica of a database another node may write, bound to the one bounded read
+    /// it may answer: at or above that read's cut, once the replica has applied it, never at the replica's own head.
+    Replica { attachment: Arc<Attachment>, read: ReplicaRead },
 }
 
 impl Reading {
-    /// The catalog attachment a read runs on, which each delivered reply re-checks; a pool reader has none.
+    /// The catalog attachment a read runs on, which each delivered reply re-checks; a replica has none.
     pub(crate) fn catalog(&self) -> Option<&Arc<Database>> {
         match self {
             Self::Catalog(database) => Some(database),
-            Self::Reader(_) => None,
+            Self::Replica { .. } => None,
         }
     }
 }
@@ -96,7 +103,7 @@ impl Serves for Reading {
     fn serving(&self) -> &Attachment {
         match self {
             Self::Catalog(database) => database.serving(),
-            Self::Reader(reader) => reader.as_ref(),
+            Self::Replica { attachment, .. } => attachment.as_ref(),
         }
     }
 }
@@ -248,9 +255,11 @@ pub(crate) struct AdapterRead {
 }
 
 impl ReadCall {
-    /// Every query answered over its table read whole at one admitted cut, the head or an exact position within the
-    /// history window, with the plaintext view of the read as its delivery fence. The lineage's erase ledgers apply
-    /// as they do to every read. Unchecked: a read is served only through [`ReadCall::checked_read`].
+    /// Every query answered over its table read whole at one admitted cut, with the plaintext view of the read as its
+    /// delivery fence: on the writer's catalog attachment, the confirmed head, the admitted head at or above the min
+    /// cut, or an exact position within the history window; on a replica, only the bounded read it was bound to. The
+    /// lineage's erase ledgers apply as they do to every read. Unchecked: a read is served only through
+    /// [`ReadCall::checked_read`].
     async fn read(&self, request: ReadRequest) -> Outcome<AdapterRead> {
         use rtdb_session::feeds::AdapterReadEvidence;
 
@@ -264,13 +273,19 @@ impl ReadCall {
             Some(proto::SealKind::Covering) => AdapterReadEvidence::Digest,
             None => AdapterReadEvidence::None,
         };
-        let read = match request.min_cut {
-            Some(position) => {
-                let wait = Duration::from_millis(u64::from(request.wait_millis)).min(verbs::MAX_READ_WAIT);
-                let min_cut = MinCut { position, until: self.monotonic.now().saturating_add(wait) };
+        let wait = Duration::from_millis(u64::from(request.wait_millis)).min(verbs::MAX_READ_WAIT);
+        let until = self.monotonic.now().saturating_add(wait);
+        let read = match (&self.database, request.min_cut) {
+            (Reading::Replica { attachment, read }, _) => {
+                attachment.adapter_read_replica(queries, *read, until, read_evidence, &self.cancellation).await
+            }
+            (Reading::Catalog(_), Some(position)) => {
+                let min_cut = MinCut { position, until };
                 self.attachment().adapter_read_at_least(queries, min_cut, read_evidence, &self.cancellation).await
             }
-            None => self.attachment().adapter_read(queries, request.at, read_evidence, &self.cancellation).await,
+            (Reading::Catalog(_), None) => {
+                self.attachment().adapter_read(queries, request.at, read_evidence, &self.cancellation).await
+            }
         };
         let (read, view) = read.map_err(|error| read_cut_refusal(database, request.at, &error))?;
         let cut = read_cut(database, &read);
@@ -804,9 +819,28 @@ mod tests {
             (writer, epoch)
         }
 
+        /// The bounded read a request names: a replica is bound only to one.
+        fn bounded(request: &ReadRequest) -> ReplicaRead {
+            match rtdb_cell::database_handle::ReadConsistency::of(request.writer_epoch, request.at, request.min_cut) {
+                rtdb_cell::database_handle::ReadConsistency::Bounded(read) => read,
+                rtdb_cell::database_handle::ReadConsistency::Linearizable => panic!("{request:?} is not a bounded read"),
+            }
+        }
+
+        /// `attachment` bound to the bounded read `request` names.
+        fn replica(attachment: Arc<Attachment>, request: &ReadRequest) -> Reading {
+            Reading::Replica { attachment, read: bounded(request) }
+        }
+
+        /// `writer`'s own attachment, answering at or above the empty prefix: the scope races drive a bound call's
+        /// checks over it.
+        fn writer_reading(writer: &Arc<Attachment>) -> Reading {
+            replica(Arc::clone(writer), &ReadRequest { min_cut: Some(0), ..read() })
+        }
+
         /// A read call bound to `writer`'s database at the writer epoch `epoch`.
         async fn reading(writer: &Arc<Attachment>, epoch: u64) -> Arc<ReadCall> {
-            Arc::new(call(Some(epoch)).await.bind(Reading::Reader(Arc::clone(writer)), Right::Read).unwrap())
+            Arc::new(call(Some(epoch)).await.bind(writer_reading(writer), Right::Read).unwrap())
         }
 
         fn table() -> proto::Table {
@@ -855,7 +889,7 @@ mod tests {
 
         /// A feed of `writer`'s database opened by a call bound to no writer epoch, under configured credentials.
         async fn feed(writer: &Arc<Attachment>) -> FeedPort {
-            let opened = call(None).await.bind(Reading::Reader(Arc::clone(writer)), Right::Read).unwrap();
+            let opened = call(None).await.bind(writer_reading(writer), Right::Read).unwrap();
             FeedPort::new(opened, None, RequestOrigin::default(), None)
         }
 
@@ -963,8 +997,8 @@ mod tests {
         /// `pause` once its page is captured.
         async fn paused_poll(writer: &Arc<Attachment>, epoch: u64, pause: &Arc<Pause>) -> tokio::task::JoinHandle<Outcome<FeedPage>> {
             let opened = call(None).await.paused_after_capture(Arc::clone(pause));
-            let opened = opened.bind(Reading::Reader(Arc::clone(writer)), Right::Read).unwrap();
-            let interest = call(Some(epoch)).await.bind(Reading::Reader(Arc::clone(writer)), Right::Read).unwrap();
+            let opened = opened.bind(writer_reading(writer), Right::Read).unwrap();
+            let interest = call(Some(epoch)).await.bind(writer_reading(writer), Right::Read).unwrap();
             let port = FeedPort::new(opened, None, RequestOrigin::default(), None);
             tokio::spawn(async move {
                 let mut interests = InterestIndex::default();
@@ -1056,17 +1090,72 @@ mod tests {
             let defined = writer.handle().current_head().await.unwrap().cut().basis.position();
             let followed = rtdb_cell::database_handle::DatabaseHandle::follow(cell.reader(DATABASE).await).await.unwrap();
             let follower = Arc::new(Attachment::new(followed, Arc::clone(&cell.memory)));
-            let reading = Arc::new(call(None).await.bind(Reading::Reader(follower), Right::Read).unwrap());
+            let read_on = |request: &ReadRequest| {
+                let reading = replica(Arc::clone(&follower), request);
+                let request = request.clone();
+                async move { Arc::new(call(None).await.bind(reading, Right::Read).unwrap()).checked_read(request).await }
+            };
 
             let at_least = ReadRequest { min_cut: Some(defined), wait_millis: 10_000, ..typed_read() };
-            let mut chunks = Arc::clone(&reading).checked_read(at_least).await.unwrap().chunks;
+            let mut chunks = read_on(&at_least).await.unwrap().chunks;
             let page = chunks.next().await.expect("the follower answers").unwrap();
             let answered = page.cut.unwrap().position;
             assert!(answered >= defined, "answered at {answered}, below the min cut {defined}");
 
             let ahead = ReadRequest { min_cut: Some(answered + 1), wait_millis: 0, ..typed_read() };
-            let refused = Arc::clone(&reading).checked_read(ahead).await.err();
+            let refused = read_on(&ahead).await.err();
             assert!(matches!(refused, Some(Reason::Unavailable(_))), "a follower behind the min cut refuses, to be retried");
+        }
+
+        /// An exact read is served by a replica only once the replica has applied its position; a position it has not
+        /// applied is refused, to be retried, never answered at the replica's own head.
+        #[tokio::test]
+        async fn a_replica_answers_an_exact_read_once_it_has_applied_the_position_and_refuses_one_it_has_not() {
+            let registers = Registers::in_memory();
+            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, _) = writer(&cell, &registers).await;
+            define(&writer).await;
+            writer.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
+            let defined = writer.handle().current_head().await.unwrap().cut().basis.position();
+            let followed = rtdb_cell::database_handle::DatabaseHandle::follow(cell.reader(DATABASE).await).await.unwrap();
+            let follower = Arc::new(Attachment::new(followed, Arc::clone(&cell.memory)));
+            let read_on = |request: &ReadRequest| {
+                let reading = replica(Arc::clone(&follower), request);
+                let request = request.clone();
+                async move { Arc::new(call(None).await.bind(reading, Right::Read).unwrap()).checked_read(request).await }
+            };
+
+            let exact = ReadRequest { at: Some(defined), wait_millis: 10_000, ..typed_read() };
+            let mut chunks = read_on(&exact).await.unwrap().chunks;
+            let page = chunks.next().await.expect("the replica answers once it applied the position").unwrap();
+            assert_eq!(page.cut.unwrap().position, defined);
+
+            let ahead = ReadRequest { at: Some(defined + 1), wait_millis: 0, ..typed_read() };
+            let refused = read_on(&ahead).await.err();
+            assert!(matches!(refused, Some(Reason::Unavailable(_))), "a replica behind the exact position refuses, to be retried");
+        }
+
+        /// A followed replica never answers a head read, its seal evidence whatever kind: its applied head may lag the
+        /// writer's, so a head read is the writer's alone.
+        #[tokio::test]
+        async fn a_followed_replica_refuses_a_head_read() {
+            let registers = Registers::in_memory();
+            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, _) = writer(&cell, &registers).await;
+            define(&writer).await;
+            let followed = rtdb_cell::database_handle::DatabaseHandle::follow(cell.reader(DATABASE).await).await.unwrap();
+            let follower = Attachment::new(followed, Arc::clone(&cell.memory));
+            for evidence in [
+                rtdb_session::feeds::AdapterReadEvidence::None,
+                rtdb_session::feeds::AdapterReadEvidence::Digest,
+                rtdb_session::feeds::AdapterReadEvidence::Exact,
+            ] {
+                let refused = follower.adapter_read(Vec::new(), None, evidence, &CancellationToken::new()).await.err()
+                    .expect("a replica refuses a head read");
+                assert_eq!(refused.code, rtdb_cell::errors::DATABASE_NOT_HELD.name);
+            }
+            writer.adapter_read(Vec::new(), None, rtdb_session::feeds::AdapterReadEvidence::None, &CancellationToken::new())
+                .await.expect("the writer answers a head read at its confirmed head");
         }
 
         #[tokio::test]

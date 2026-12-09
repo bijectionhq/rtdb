@@ -27,15 +27,21 @@ use work_gate::{GateEntry, WritePermit, WriterWorkGate, closing_anomaly};
 
 use rtdb_cell::database_handle::read_progress::AppliedProgress;
 use crate::{AdmittedQuery, ServingScope, cut};
-use rtdb_cell::database_handle::{MinCut, held_read::HeldRead, read_capture::DatabaseRead};
+use rtdb_cell::database_handle::{MinCut, ReplicaCut, ReplicaRead, held_read::HeldRead, read_capture::DatabaseRead};
 
 
 /// Where a typed read is answered: the head, an exact retained position, or the admitted cut at or above a min cut.
 #[derive(Clone, Copy)]
+/// The cut a typed read answers at.
 enum TypedCut {
+    /// The writer's head, confirmed linearizable before it is captured.
     Head,
+    /// One exact applied position.
     Exact(u64),
+    /// The admitted head at or above a min cut.
     AtLeast(MinCut),
+    /// One exact position a followed replica answers once it has applied it.
+    ExactApplied(MinCut),
 }
 
 /// Explicit attachment access policy: never an `Option` meaning admit-all.
@@ -683,9 +689,10 @@ impl FeedPort<'_> {
 /// The adapter's typed reads of this attachment's database: its queries at the head or at an applied position, the
 /// row changes after a feed cursor, a table's definition, and the wait for a later applied position.
 impl Attachment {
-    /// The adapter's typed queries at the head or at an applied position, with the plaintext view that fences their
-    /// delivery.
-    /// Every query answered at the head, or at the exact position `at`.
+    /// The adapter's typed queries at the writer's head or at an applied position, with the plaintext view that
+    /// fences their delivery. A head read is linearizable: it is captured only after the writer confirms its applied
+    /// head holds every commit acknowledged before the call, and a followed attachment refuses it
+    /// ([`DatabaseHandle::confirm_head_read`]).
     pub async fn adapter_read(
         &self, queries: Vec<rtdb_tx::typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, cancellation: &CancellationToken,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
@@ -703,6 +710,21 @@ impl Attachment {
         self.typed_read(queries, TypedCut::AtLeast(min_cut), evidence, cancellation).await
     }
 
+    /// Every query of a bounded read a followed replica serves (`read`), answered at the replica's admitted cut at or
+    /// above its min cut, or at its exact position, once the replica has applied that cut, waiting for it until
+    /// `until`. Refused `rtdb/basis-ahead` while the replica is still below it; never answered at the replica's own head.
+    pub async fn adapter_read_replica(
+        &self, queries: Vec<rtdb_tx::typed::query::Query>, read: ReplicaRead, until: rtdb_effects::Tick,
+        evidence: crate::feeds::AdapterReadEvidence, cancellation: &CancellationToken,
+    ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
+        let min_cut = MinCut { position: read.applied_through(), until };
+        let at = match read.cut() {
+            ReplicaCut::AtLeast(_) => TypedCut::AtLeast(min_cut),
+            ReplicaCut::Exact(_) => TypedCut::ExactApplied(min_cut),
+        };
+        self.typed_read(queries, at, evidence, cancellation).await
+    }
+
     async fn typed_read(
         &self, queries: Vec<rtdb_tx::typed::query::Query>, at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
         cancellation: &CancellationToken,
@@ -710,14 +732,18 @@ impl Attachment {
         use crate::feeds::{AdapterReadEvidence::{self, Digest, Exact}, read_typed_at};
         self.serve(async {
             let (rows, view) = cancellation.run_until_cancelled(async {
-                if let TypedCut::AtLeast(min_cut) = at {
-                    self.handle.admitted_head(min_cut.position, min_cut.until).await?;
+                match at {
+                    TypedCut::Head => self.handle.confirm_head_read().await?,
+                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) => {
+                        self.handle.admitted_head(min_cut.position, min_cut.until).await?;
+                    }
+                    TypedCut::Exact(_) => {}
                 }
                 self.handle.protected_answer(Arc::clone(&self.memory), |head, read_ctx| async move {
                     let storage = self.storage.with_read_context(&read_ctx);
                     let exact = match at {
                         TypedCut::Head => None,
-                        TypedCut::Exact(position) => Some(position),
+                        TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) => Some(position),
                         TypedCut::AtLeast(min_cut) => {
                             min_cut.admits(&head)?;
                             None

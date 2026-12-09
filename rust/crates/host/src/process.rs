@@ -286,10 +286,13 @@ impl PoolAdapter {
 impl rtdb_data_api::AdapterIngress for PoolAdapter {
     fn pool(&self) -> &str { &self.pool }
 
-    /// A client's read goes to the follower the pool places its database's reads on; a relayed read, or one whose pool
-    /// has no follower that accepts it, is served here from this node's followed handle.
+    /// A client's bounded read goes to the follower the pool places its database's reads on; a relayed one, or one
+    /// whose pool has no follower that accepts it, is served here from this node's followed replica once it has applied
+    /// the read's cut. A linearizable read never comes here: the data service sends it to the writer
+    /// ([`rtdb_data_api::AdapterIngress::writer`]).
     async fn reader(
         &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_session::admission::origin::RequestOrigin,
+        read: rtdb_cell::database_handle::ReplicaRead,
     ) -> Result<rtdb_data_api::ReaderTarget> {
         let agent = self.agent()?;
         let reads = agent.residency().reads();
@@ -297,7 +300,7 @@ impl rtdb_data_api::AdapterIngress for PoolAdapter {
         if !origin.relayed && let Some(follower) = agent.mover().read_follower(db_id, origin.proof, origin.remote).await {
             return Ok(rtdb_data_api::ReaderTarget::Peer(follower));
         }
-        Ok(rtdb_data_api::ReaderTarget::Local(followed_attachment(reads, db_id, &self.pool, &self.memory).await?))
+        Ok(rtdb_data_api::ReaderTarget::Replica(followed_attachment(reads, db_id, &read, &self.pool, &self.memory).await?))
     }
 
     async fn writer(
@@ -323,13 +326,15 @@ impl rtdb_data_api::AdapterIngress for PoolAdapter {
     }
 }
 
-/// The serving attachment of `db_id`'s followed handle, scoped to the capabilities of `pool` that cover its birth feed key.
+/// The serving attachment of `db_id`'s followed handle for the bounded read `read`, scoped to the capabilities of
+/// `pool` that cover its birth feed key.
 pub(crate) async fn followed_attachment(
-    reads: &rtdb_cell::pool_reads::PoolReads, db_id: rtdb_value::coord::DatabaseId, pool: &str, memory: &Arc<MemoryBudget>,
+    reads: &rtdb_cell::pool_reads::PoolReads, db_id: rtdb_value::coord::DatabaseId,
+    read: &rtdb_cell::database_handle::ReplicaRead, pool: &str, memory: &Arc<MemoryBudget>,
 ) -> Result<Arc<rtdb_session::serving::Attachment>> {
     let feed_key = reads.feed_key(db_id).await?;
     Ok(Arc::new(
-        rtdb_session::serving::Attachment::new(reads.reader(db_id).await?, Arc::clone(memory))
+        rtdb_session::serving::Attachment::new(reads.reader(db_id, read).await?, Arc::clone(memory))
             .with_capability_scope(pool.to_owned(), feed_key),
     ))
 }

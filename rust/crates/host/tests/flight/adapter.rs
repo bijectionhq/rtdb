@@ -279,10 +279,11 @@ impl rtdb_data_api::AdapterIngress for PoolRoute {
 
     async fn reader(
         &self, name: &str, _: &rtdb_auth::Principal, _: rtdb_session::admission::origin::RequestOrigin,
+        _: rtdb_cell::database_handle::ReplicaRead,
     ) -> rtdb_value::error::Result<rtdb_data_api::ReaderTarget> {
         let id = name.strip_prefix("db-").unwrap().parse::<u8>().unwrap();
         let reader = self.readers.reader(uuid::Uuid::from_bytes([id; 16])).await;
-        Ok(rtdb_data_api::ReaderTarget::Local(Arc::new(rtdb_session::serving::Attachment::new(
+        Ok(rtdb_data_api::ReaderTarget::Replica(Arc::new(rtdb_session::serving::Attachment::new(
             rtdb_cell::database_handle::DatabaseHandle::open(reader), Arc::clone(&self.readers.memory),
         ))))
     }
@@ -328,7 +329,7 @@ async fn pool_data_calls_route_many_databases_locally_and_relay_the_write() {
         let mut client = client.clone();
         let request = proto::ReadRequest {
             database: format!("db-{id}"), database_id: Some(Bytes::from(vec![id; 16])), require_cut_evidence: true,
-            ..Default::default()
+            min_cut: Some(0), ..Default::default()
         };
         async move {
             let replies = client.read(request).await.unwrap();
@@ -371,11 +372,12 @@ impl rtdb_data_api::AdapterIngress for FollowerRoute {
 
     async fn reader(
         &self, name: &str, _: &rtdb_auth::Principal, origin: rtdb_session::admission::origin::RequestOrigin,
+        _: rtdb_cell::database_handle::ReplicaRead,
     ) -> rtdb_value::error::Result<rtdb_data_api::ReaderTarget> {
         assert!(origin.relayed, "a follower is reached only through a node's relay");
         let id = name.strip_prefix("db-").unwrap().parse::<u8>().unwrap();
         let followed = rtdb_cell::database_handle::DatabaseHandle::follow(self.readers.reader(uuid::Uuid::from_bytes([id; 16])).await).await?;
-        Ok(rtdb_data_api::ReaderTarget::Local(Arc::new(rtdb_session::serving::Attachment::new(followed, Arc::clone(&self.readers.memory)))))
+        Ok(rtdb_data_api::ReaderTarget::Replica(Arc::new(rtdb_session::serving::Attachment::new(followed, Arc::clone(&self.readers.memory)))))
     }
 
     async fn writer(&self, _: &str, _: &rtdb_auth::Principal, _: rtdb_session::admission::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose) -> rtdb_value::error::Result<rtdb_data_api::WriterTarget> {
@@ -400,6 +402,7 @@ impl rtdb_data_api::AdapterIngress for RelayToFollower {
 
     async fn reader(
         &self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_session::admission::origin::RequestOrigin,
+        _: rtdb_cell::database_handle::ReplicaRead,
     ) -> rtdb_value::error::Result<rtdb_data_api::ReaderTarget> {
         let (ingress, target) = tokio::io::duplex(16 << 10);
         self.follower.accept_pool_relay(Box::new(target), origin.proof, origin.remote)?;
@@ -450,6 +453,123 @@ async fn a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_n
     drop(client);
     node.stop().await;
     follower.stop().await;
+    writer.stop().await;
+}
+
+/// A node's pool ingress that writes no database: it counts each read handed to its replica, and relays every writer
+/// call to the database's writer.
+struct CountingNode {
+    writer: rtdb_flight_sql::ServerHandle,
+    replica_reads: std::sync::atomic::AtomicUsize,
+    writer_calls: std::sync::atomic::AtomicUsize,
+}
+
+impl std::fmt::Debug for CountingNode {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("CountingNode").field("writer", &self.writer.address()).finish_non_exhaustive()
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_data_api::AdapterIngress for CountingNode {
+    fn pool(&self) -> &str { "pool" }
+
+    async fn reader(
+        &self, _: &str, _: &rtdb_auth::Principal, _: rtdb_session::admission::origin::RequestOrigin,
+        _: rtdb_cell::database_handle::ReplicaRead,
+    ) -> rtdb_value::error::Result<rtdb_data_api::ReaderTarget> {
+        self.replica_reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Err(rtdb_value::error::Anomaly::gone("This test's replica serves no read"))
+    }
+
+    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_session::admission::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose) -> rtdb_value::error::Result<rtdb_data_api::WriterTarget> {
+        self.writer_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let (ingress, target) = tokio::io::duplex(16 << 10);
+        self.writer.accept_pool_relay(Box::new(target), origin.proof, origin.remote)?;
+        Ok(rtdb_data_api::WriterTarget::Peer(Box::new(ingress)))
+    }
+}
+
+/// A writer serving `tenant`, and a node of its pool that does not write it, routing through [`CountingNode`].
+async fn writer_and_counting_node() -> (Running, Running, Arc<CountingNode>) {
+    let writer = Running::start_with_data(
+        Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"],
+    ).await;
+    let ingress = Arc::new(CountingNode {
+        writer: writer.server.clone(),
+        replica_reads: Default::default(),
+        writer_calls: Default::default(),
+    });
+    let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_data_api::PoolData {
+        ingress: ingress.clone(),
+        heads: unread_heads(),
+        successor: None,
+    }), &[]).await;
+    (writer, node, ingress)
+}
+
+fn tenant_read() -> proto::ReadRequest {
+    proto::ReadRequest {
+        database: "tenant".into(), database_id: Some(Bytes::copy_from_slice(&super::support::database_id("tenant"))),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn a_head_read_on_a_node_that_does_not_write_its_database_answers_the_writer_s_latest_commit() {
+    let (writer, node, ingress) = writer_and_counting_node().await;
+    let mut sql = Client::connect_with_database(&writer.server, Some("xtdb:secret"), Some("tenant")).await;
+    sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
+    let committed = writer.serving("tenant").maintenance().applied_head().await.unwrap().cut().basis.position();
+    assert!(committed > 0);
+    let mut client = Data::connect(&node.server, Some("xtdb:secret")).await;
+
+    let covering = proto::ReadRequest { require_cut_evidence: true, ..tenant_read() };
+    let proto::read_reply::Outcome::Page(page) = client.read_outcome(covering).await else {
+        panic!("the writer answers a head read")
+    };
+    assert_eq!(page.cut.unwrap().position, committed, "a head read sees the writer's latest commit");
+    let sealed_head = proto::ReadRequest {
+        require_cut_evidence: true, seal_evidence: proto::SealKind::Exact as i32, ..tenant_read()
+    };
+    if let proto::read_reply::Outcome::Page(page) = client.read_outcome(sealed_head).await {
+        assert_eq!(page.cut.unwrap().position, committed, "a sealed head read sees the writer's latest commit");
+    }
+    sql.update("INSERT INTO docs (_id) VALUES (2)", None).await;
+    let next = writer.serving("tenant").maintenance().applied_head().await.unwrap().cut().basis.position();
+    let proto::read_reply::Outcome::Page(page) = client.read_outcome(tenant_read()).await else {
+        panic!("the writer answers a head read")
+    };
+    assert_eq!(page.cut.unwrap().position, next, "the next head read sees the next commit");
+    assert_eq!(ingress.replica_reads.load(std::sync::atomic::Ordering::SeqCst), 0, "no head read reaches a replica");
+    assert!(ingress.writer_calls.load(std::sync::atomic::Ordering::SeqCst) >= 3);
+    drop(client);
+    node.stop().await;
+    writer.stop().await;
+}
+
+#[tokio::test]
+async fn a_read_bound_to_a_writer_epoch_never_reaches_a_replica_whatever_cut_it_names() {
+    let (writer, node, ingress) = writer_and_counting_node().await;
+    let epoch = writer.serving("tenant").local_writer_epoch().await.unwrap();
+    let head = writer.serving("tenant").maintenance().applied_head().await.unwrap().cut().basis.position();
+    let mut client = Data::connect(&node.server, Some("xtdb:secret")).await;
+    for request in [
+        proto::ReadRequest { writer_epoch: Some(epoch), ..tenant_read() },
+        proto::ReadRequest { writer_epoch: Some(epoch), min_cut: Some(0), ..tenant_read() },
+        proto::ReadRequest { writer_epoch: Some(epoch), at: Some(head), ..tenant_read() },
+    ] {
+        let outcome = client.read_outcome(request.clone()).await;
+        assert!(matches!(outcome, proto::read_reply::Outcome::Page(_)), "the writer answers {request:?}: {outcome:?}");
+    }
+    assert_eq!(ingress.replica_reads.load(std::sync::atomic::Ordering::SeqCst), 0, "no epoch-bound read reaches a replica");
+    assert_eq!(ingress.writer_calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+
+    let bounded = proto::ReadRequest { min_cut: Some(0), ..tenant_read() };
+    let _ = client.read(bounded).await;
+    assert_eq!(ingress.replica_reads.load(std::sync::atomic::Ordering::SeqCst), 1, "a read bounded by its own min cut may");
+    drop(client);
+    node.stop().await;
     writer.stop().await;
 }
 

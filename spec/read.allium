@@ -1,6 +1,7 @@
 -- allium: 3
 -- Read subsystem: capture, basis, visibility (Snapshot, visible, names), continuations,
--- readiness verdicts, CandidatesNarrowResolution, Undone reads, typed-table reads and feed, followed reads at a min cut,
+-- readiness verdicts, CandidatesNarrowResolution, Undone reads, typed-table reads and feed, read consistency and
+-- followed reads at a min cut or an exact position,
 -- SHARD-v1 cross-shard reads, and the read surface (CapturedRead, QueryContinuation, QueryClaim).
 -- Names no RTDB.Query item; RTDB.Query imports RTDB.Read.Snapshot, visible and names (X2'(d')).
 
@@ -12,6 +13,13 @@ enum Readiness {
     fresh
     replaying
     at_cut
+}
+
+enum ReadConsistency {
+    -- Where a read may be served, decided once from its request.
+    linearizable
+    at_least
+    exact
 }
 
 value Basis {
@@ -289,20 +297,65 @@ entity TypedChangeFeed {
     }
 }
 
+entity PoolRead {
+    -- One read of a pool's database, routed by the one consistency its request asks for.
+    -- A read bound to a writer epoch, or naming neither a min cut nor an exact position (a head read, whatever kind of
+    -- seal evidence it asks: an optimistic base, a writer's opening head read, a sealed head), is linearizable.
+    -- Otherwise a read naming a min cut is bounded at least by it, and else one naming an exact position by that.
+    -- A linearizable read runs only where the database's writer applies: relayed to the writer's node through pool
+    -- ingress, or here if this node writes it, at the writer's head confirmed after the call began, so it sees every
+    -- commit acknowledged before it.
+    -- Only a bounded read may reach a followed replica, a node's or a read follower's.
+    -- A pool's SQL sessions read only a database this node writes; on any other node they are refused, to be routed to
+    -- the writer, so they never read a replica.
+    writer_epoch_bound: Boolean
+    names_min_cut: Boolean
+    names_exact: Boolean
+    consistency: ReadConsistency
+    served_by_writer: Boolean
+    served_by_replica: Boolean
+    answered_cut: Integer?
+    writer_head_at_call: Integer
+
+    invariant ConsistencyDecidedOnce {
+        ((writer_epoch_bound or (not names_min_cut and not names_exact)) implies consistency == linearizable)
+            and ((not writer_epoch_bound and names_min_cut) implies consistency == at_least)
+            and ((not writer_epoch_bound and not names_min_cut and names_exact) implies consistency == exact)
+    }
+
+    invariant LinearizableOnlyAtTheWriter {
+        consistency == linearizable implies (not served_by_replica)
+    }
+
+    invariant LinearizableSeesEveryAcknowledgedCommit {
+        (consistency == linearizable and answered_cut != null and not names_exact and not names_min_cut)
+            implies answered_cut >= writer_head_at_call
+    }
+
+    invariant OneServer {
+        not (served_by_writer and served_by_replica)
+    }
+}
+
 entity FollowedRead {
-    -- One read of a database a process follows rather than writes: its replica folds the database's log as the log
-    -- grows, driven by no reader, and the read captures the replica's applied head.
-    -- A read names the least cut it must see (min_cut); it is answered at the follower's admitted cut, its applied
-    -- head once that head is at or above min_cut, and never below it.
-    -- A follower that has not applied min_cut within the read's bounded wait refuses BasisAhead, to be retried.
+    -- One bounded read of a database a process follows rather than writes: its replica folds the database's log as the
+    -- log grows, driven by no reader.
+    -- Only a read bounded by its own cut reaches it (PoolRead); a replica never answers a head read.
+    -- A read naming the least cut it must see (min_cut) is answered at the follower's admitted cut, its applied head
+    -- once that head is at or above min_cut, and never below it.
+    -- A read naming an exact position is answered at exactly that position once the replica has applied it.
+    -- A follower that has not applied the read's cut within the read's bounded wait refuses BasisAhead, to be retried.
     -- The follower folds the same head a writer does, visibility history included, so it serves every database.
     -- A replica follows the one writer segment it opened on: once a successor fences that segment, or when it opened on
     -- a parked database, it ends, and the next read follows the database afresh from its current head.
-    -- A followed read is admitted under the caller's capability scope: the capability's pool, its coverage of the
-    -- database, and, for a call bound to a writer epoch, the epoch and Standing the database's own head names now.
+    -- A followed read is admitted under the caller's capability scope: the capability's pool and its coverage of the
+    -- database; a call bound to a writer epoch is linearizable and never reaches a replica.
     -- The check reads only the database's log, never a seat, so a process that seats no writer admits the same reads.
+    -- min_cut is the read's cut: its least cut for at_least, its exact position for exact.
     -- A read relayed by a pool node to its read follower (ReadFollowerPlacement in control-plane) is admitted and answered
-    -- the same way at the follower: a follower behind min_cut refuses BasisAhead through the relay.
+    -- the same way at the follower: a follower behind the read's cut refuses BasisAhead through the relay, and a
+    -- linearizable read relayed to a follower is refused, never answered.
+    consistency: ReadConsistency
     min_cut: Integer
     scope_read_a_seat: Boolean
     applied_cut: Integer
@@ -311,8 +364,16 @@ entity FollowedRead {
     has_visibility_history: Boolean
     refused_for_visibility_history: Boolean
 
+    invariant OnlyBoundedReads {
+        consistency != linearizable
+    }
+
     invariant NeverBelowTheMinCut {
-        answered_cut != null implies (answered_cut >= min_cut and answered_cut == applied_cut)
+        (answered_cut != null and consistency == at_least) implies (answered_cut >= min_cut and answered_cut == applied_cut)
+    }
+
+    invariant ExactOnlyOnceApplied {
+        (answered_cut != null and consistency == exact) implies (answered_cut == min_cut and applied_cut >= min_cut)
     }
 
     invariant BehindRefusesBasisAhead {

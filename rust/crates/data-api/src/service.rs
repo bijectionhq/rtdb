@@ -22,6 +22,7 @@ use prost::Message;
 use rtdb_adapter_api::{DataClient, data_paths};
 use rtdb_auth::Right;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_cell::database_handle::ReadConsistency;
 use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant, egress::routed_answer_cutoff};
 use rtdb_cell_api::heads::route::{BoundHeads, NodeHeads};
 use rtdb_cell_api::protocol::{
@@ -299,13 +300,20 @@ impl DataService {
         }
     }
 
-    /// Where a read runs: through pool ingress, a followed reader of the database here, or relayed to the follower the
-    /// pool places its reads on; otherwise this node's catalog attachment.
-    async fn reader(&self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>) -> Result<Placed<ReadCall>, Status> {
+    /// Where a read runs, by the one consistency its request asks for ([`ReadConsistency::of`]). A linearizable read
+    /// (a head read, or any read bound to a writer epoch) runs where the database's writer applies
+    /// ([`DataService::at_writer`]). Through pool ingress, a read bounded by its own min cut or exact position runs on a
+    /// followed replica of the database here, or is relayed to the follower the pool places its reads on; otherwise it
+    /// runs on this node's catalog attachment.
+    async fn reader(&self, admitted: &Admitted, request: &proto::ReadRequest) -> Result<Placed<ReadCall>, Status> {
+        let name = &request.database;
+        let ReadConsistency::Bounded(read) = ReadConsistency::of(request.writer_epoch, request.at, request.min_cut) else {
+            return self.at_writer(admitted, name, request.writer_epoch).await;
+        };
         self.admit(admitted, name, Right::Read)?;
         let (database, held) = match self.ingress() {
-            Some(ingress) => match ingress.reader(name, admitted.principal(), admitted.origin()).await.map_err(pre)? {
-                ReaderTarget::Local(reader) => (Reading::Reader(reader), Held { _ingress: None, _active: None }),
+            Some(ingress) => match ingress.reader(name, admitted.principal(), admitted.origin(), read).await.map_err(pre)? {
+                ReaderTarget::Replica(attachment) => (Reading::Replica { attachment, read }, Held { _ingress: None, _active: None }),
                 ReaderTarget::Peer(peer) => return Ok(Placed::Peer(peer)),
             },
             None => {
@@ -313,7 +321,7 @@ impl DataService {
                 (Reading::Catalog(database), held)
             }
         };
-        let call = self.unbound(admitted, writer_epoch).bind(database, Right::Read).map_err(pre)?;
+        let call = self.unbound(admitted, request.writer_epoch).bind(database, Right::Read).map_err(pre)?;
         Ok(Placed::Here(call, held))
     }
 
@@ -346,7 +354,7 @@ impl DataService {
         let admitted = Admitted::of(&request)?;
         let (request_metadata, _, body) = request.into_parts();
         let charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        let (reading, held) = match self.reader(&admitted, &body.database, body.writer_epoch).await? {
+        let (reading, held) = match self.reader(&admitted, &body).await? {
             Placed::Here(reading, held) => (reading, held),
             Placed::Peer(peer) => return self.relay_read(admitted, peer, request_metadata, body).await,
         };
@@ -417,11 +425,12 @@ impl DataService {
         Ok(response)
     }
 
-    /// Where a change feed runs: where the database's writer applies, so the feed's head advances with each commit.
-    /// Through pool ingress that is the writer's node, this one (woken for serving) or relayed; otherwise this node's
-    /// catalog attachment. The opener's credentials must grant Read on the database, which is all they authorise: the
-    /// feed is bound as a read under no writer epoch, and holds its database while open.
-    async fn feed(&self, admitted: &Admitted, name: &str) -> Result<Placed<ReadCall>, Status> {
+    /// Where a change feed or a linearizable read runs: where the database's writer applies, so a feed's head advances
+    /// with each commit and a head read sees every commit acknowledged before it. Through pool ingress that is the
+    /// writer's node, this one (woken for serving) or relayed; otherwise this node's catalog attachment. The caller's
+    /// credentials must grant Read on the database: a feed's opener authorises only that, and is bound under no writer
+    /// epoch; a read is bound under its own. The call holds its database while open. No replica serves it.
+    async fn at_writer(&self, admitted: &Admitted, name: &str, writer_epoch: Option<u64>) -> Result<Placed<ReadCall>, Status> {
         self.admit(admitted, name, Right::Read)?;
         let (database, held) = match self.ingress() {
             Some(ingress) => match ingress.writer(name, admitted.principal(), admitted.origin(), WriterPurpose::Serving).await.map_err(pre)? {
@@ -430,7 +439,7 @@ impl DataService {
             },
             None => self.attachment(admitted, name, None)?,
         };
-        let call = self.unbound(admitted, None).bind(Reading::Catalog(database), Right::Read).map_err(pre)?;
+        let call = self.unbound(admitted, writer_epoch).bind(Reading::Catalog(database), Right::Read).map_err(pre)?;
         Ok(Placed::Here(call, held))
     }
 
@@ -465,7 +474,7 @@ impl DataService {
             return Err(invalid_request_status("A change feed is opened by its first command"));
         };
         let _charged = charge(admitted.memory(), first.encoded_len(), 32)?;
-        let (call, held) = match self.feed(&admitted, &open.database).await? {
+        let (call, held) = match self.at_writer(&admitted, &open.database, None).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => return self.relay_changes(admitted, peer, metadata, first, commands).await,
         };
@@ -508,8 +517,9 @@ impl DataService {
         Ok(Response::new(replies))
     }
 
-    /// Relays a read to the follower the pool placed its database's reads on. The follower answers at its admitted cut
-    /// at or above the read's min cut, or refuses `rtdb/basis-ahead`; either answer comes back unchanged.
+    /// Relays a read: a linearizable one to the database's writer's node, which answers at its confirmed head, and a
+    /// bounded one to the follower the pool placed the database's reads on, which answers at or above the read's cut
+    /// once it has applied it, or refuses `rtdb/basis-ahead`. Either answer comes back unchanged.
     async fn relay_read(
         &self, admitted: Admitted, peer: Box<dyn rtdb_cell::peer::Transport>, metadata: MetadataMap, body: proto::ReadRequest,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
