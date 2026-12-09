@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::WallClock;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use serde_json::Value;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
@@ -12,7 +12,7 @@ use url::Url;
 
 use crate::{
     AccessPolicy, AccountIdentity, Authority, HttpRequest, HttpResponse, HttpTransport, MethodRule,
-    OidcSub, Principal, Secret, forbidden,
+    OidcSub, Principal, Secret,
 };
 
 #[derive(Clone, Debug)]
@@ -197,14 +197,11 @@ impl Provider {
     async fn authenticate_token(self: &Arc<Self>, token: Token, grant: RefreshGrant) -> Result<(AccountIdentity, Credentials)> {
         let response = self.userinfo(&token).await?;
         if response.status != 200 {
-            return Err(forbidden(
-                "rtdb.auth/failed",
-                format!("Failed to obtain user info from {}", self.userinfo_endpoint),
-            )
+            return Err(Anomaly::from_code(crate::errors::FAILED, format!("Failed to obtain user info from {}", self.userinfo_endpoint))
             .with_context("status", response.status.into()));
         }
         if !self.audience_matches(&response.body) {
-            return Err(forbidden("rtdb.auth/failed", "OIDC userinfo audience does not match configuration"));
+            return Err(Anomaly::from_code(crate::errors::FAILED, "OIDC userinfo audience does not match configuration"));
         }
         let user = string(&response.body, "sub")?;
         let account = AccountIdentity::Oidc { issuer: self.issuer.clone(), sub: OidcSub::new(user)? };
@@ -234,7 +231,7 @@ impl Provider {
         ]))
         .await?;
         if response.status != 200 {
-            return Err(forbidden("rtdb.auth/failed", format!("Password authentication failed for user: {user}"))
+            return Err(Anomaly::from_code(crate::errors::FAILED, format!("Password authentication failed for user: {user}"))
                 .with_context("status", response.status.into()));
         }
         let token = Token::parse(&response.body, self.wall_timestamp(), None, &self.memory)?;
@@ -259,10 +256,7 @@ impl Provider {
         ]))
         .await?;
         if response.status != 200 {
-            return Err(forbidden(
-                "rtdb.auth/failed",
-                format!("Client credentials authentication failed for client: {id}"),
-            )
+            return Err(Anomaly::from_code(crate::errors::FAILED, format!("Client credentials authentication failed for client: {id}"))
             .with_context("status", response.status.into()));
         }
         let bytes = id.len()
@@ -285,16 +279,13 @@ impl Provider {
 
     pub async fn device(self: &Arc<Self>) -> Result<DeviceAuthorization> {
         let endpoint = self.device_endpoint.as_ref().ok_or_else(|| {
-            Anomaly::unsupported(
-                "rtdb.auth/device-auth-unsupported",
-                "OIDC provider does not support device authorization flow - missing device_authorization_endpoint",
-            )
+            Anomaly::from_code(crate::errors::DEVICE_AUTH_UNSUPPORTED, "OIDC provider does not support device authorization flow - missing device_authorization_endpoint")
         })?;
         let mut body = self.base_fields();
         body.insert("scope".into(), Secret::new("openid"));
         let response = self.http.request(HttpRequest::Form { url: endpoint.clone(), fields: body }).await?;
         if response.status != 200 {
-            return Err(forbidden("rtdb.auth/failed", format!("Failed to obtain device info from {endpoint}"))
+            return Err(Anomaly::from_code(crate::errors::FAILED, format!("Failed to obtain device info from {endpoint}"))
                 .with_context("status", response.status.into()));
         }
         let interval = response.body.get("interval").and_then(Value::as_u64)
@@ -338,7 +329,7 @@ impl DeviceAuthorization {
             .run_until_cancelled(async {
                 loop {
                     if self.provider.wall_timestamp() > self.expires_at {
-                        return Err(forbidden("rtdb.auth/failed", "Device authorization has expired"));
+                        return Err(Anomaly::from_code(crate::errors::FAILED, "Device authorization has expired"));
                     }
                     let response = self.provider.token(fields([
                         ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
@@ -359,17 +350,14 @@ impl DeviceAuthorization {
                             tokio::time::sleep(self.interval).await;
                         }
                         status => {
-                            return Err(forbidden(
-                                "rtdb.auth/failed",
-                                format!("Device authentication failed with status {status}"),
-                            )
+                            return Err(Anomaly::from_code(crate::errors::FAILED, format!("Device authentication failed with status {status}"))
                             .with_context("status", status.into()));
                         }
                     }
                 }
             })
             .await
-            .ok_or_else(|| Anomaly::new(AnomalyCategory::Interrupted, "rtdb.auth/cancelled", "Device authorization cancelled"))?
+            .ok_or_else(|| Anomaly::from_code(crate::errors::CANCELLED, "Device authorization cancelled"))?
     }
 }
 
@@ -394,11 +382,11 @@ fn expires_at(body: &Value, now: Timestamp) -> Result<Option<Timestamp>> {
 }
 
 fn discovery_failed(message: impl Into<String>) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.auth/oidc-discovery", message)
+    Anomaly::from_code(crate::errors::OIDC_DISCOVERY, message)
 }
 
 fn refresh_failed(status: Option<u16>) -> Anomaly {
-    let error = forbidden("rtdb.auth/refresh-failed", "Failed to refresh OIDC session");
+    let error = Anomaly::from_code(crate::errors::REFRESH_FAILED, "Failed to refresh OIDC session");
     match status {
         Some(status) => error.with_context("status", status.into()),
         None => error,
@@ -406,5 +394,5 @@ fn refresh_failed(status: Option<u16>) -> Anomaly {
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("rtdb.auth/invalid-response", message)
+    Anomaly::from_code(crate::errors::INVALID_RESPONSE, message)
 }

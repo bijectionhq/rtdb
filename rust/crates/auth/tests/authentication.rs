@@ -10,7 +10,7 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 struct NoHttp;
 #[async_trait]
 impl HttpTransport for NoHttp {
-    async fn request(&self, _: HttpRequest) -> Result<HttpResponse> { Err(Anomaly::fault("test/http", "Unexpected HTTP request")) }
+    async fn request(&self, _: HttpRequest) -> Result<HttpResponse> { Err(Anomaly::from_code(rtdb_value::error::Code::new("test/http", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "Unexpected HTTP request")) }
 }
 struct FixedWall;
 impl WallClock for FixedWall {
@@ -139,8 +139,8 @@ async fn configured_users_keep_trusted_embedded_and_unsupported_oauth_contracts(
     assert_eq!(wrong.category(), absent.category());
     assert_eq!(wrong.code, absent.code);
     assert_eq!(auth.authenticate_trusted("other").unwrap().user_id(), Some("other"));
-    assert_eq!(auth.verify_client_credentials("id", "secret").await.err().unwrap().code, "verifyClientCredentials");
-    assert_eq!(auth.start_device_auth("alice").await.err().unwrap().code, "startDeviceAuth");
+    assert_eq!(auth.verify_client_credentials("id", "secret").await.err().unwrap().code, "rtdb.auth/client-credentials-unsupported");
+    assert_eq!(auth.start_device_auth("alice").await.err().unwrap().code, "rtdb.auth/device-auth-unsupported");
 }
 
 #[tokio::test]

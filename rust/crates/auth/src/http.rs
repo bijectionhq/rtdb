@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde_json::Value;
 use url::Url;
 
@@ -51,10 +51,10 @@ impl NativeHttp {
         maximum_response_bytes: usize,
         issuer_ca_pem: Option<&str>,
     ) -> Result<Self> {
-        if maximum_response_bytes == 0 { return Err(Anomaly::incorrect("rtdb.auth/http-limit", "OIDC response limit must be positive")); }
+        if maximum_response_bytes == 0 { return Err(Anomaly::from_code(crate::errors::HTTP_LIMIT, "OIDC response limit must be positive")); }
         let mut builder = reqwest::Client::builder().timeout(timeout).redirect(reqwest::redirect::Policy::none());
         if let Some(pem) = issuer_ca_pem {
-            let invalid = || Anomaly::incorrect("rtdb.auth/issuer-ca", "OIDC issuer CA must be a nonempty PEM certificate bundle");
+            let invalid = || Anomaly::from_code(crate::errors::ISSUER_CA, "OIDC issuer CA must be a nonempty PEM certificate bundle");
             if pem.len() > 64 * 1024 { return Err(invalid()); }
             let certs = reqwest::Certificate::from_pem_bundle(pem.as_bytes()).map_err(|_| invalid())?;
             if certs.is_empty() { return Err(invalid()); }
@@ -93,7 +93,7 @@ impl HttpTransport for NativeHttp {
             bytes.extend_from_slice(&chunk);
         }
         let body: Value = serde_json::from_slice(&bytes)
-            .map_err(|_| Anomaly::incorrect("rtdb.auth/invalid-response", "OIDC endpoint returned invalid JSON"))?;
+            .map_err(|_| Anomaly::from_code(crate::errors::INVALID_RESPONSE, "OIDC endpoint returned invalid JSON"))?;
         drop(bytes);
         drop(_bytes_reservation);
         let reservation = self.memory.reserve(json_bytes(&body)?)?;
@@ -101,8 +101,8 @@ impl HttpTransport for NativeHttp {
     }
 }
 
-fn body_limit() -> Anomaly { Anomaly::incorrect("rtdb.auth/response-too-large", "OIDC response exceeds configured byte limit").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Configuration))) }
-fn http_error(_: reqwest::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.auth/http", "OIDC HTTP request failed") }
+fn body_limit() -> Anomaly { Anomaly::from_code(crate::errors::RESPONSE_TOO_LARGE, "OIDC response exceeds configured byte limit") }
+fn http_error(_: reqwest::Error) -> Anomaly { Anomaly::from_code(crate::errors::HTTP, "OIDC HTTP request failed") }
 fn json_bytes(value: &Value) -> Result<usize> {
     let extra = match value {
         Value::String(value) => value.capacity(),

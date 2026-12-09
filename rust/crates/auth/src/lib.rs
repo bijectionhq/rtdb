@@ -3,6 +3,7 @@
 mod http;
 mod oidc;
 mod password;
+pub mod errors;
 
 use std::collections::BTreeMap;
 use std::net::IpAddr;
@@ -18,7 +19,7 @@ use rtdb_trust::{
     trust_roots::{AdmittedCapability, TrustRootFreshness},
 };
 use rtdb_value::{
-    error::{Anomaly, AnomalyCategory, Code, ForbiddenKind, IncorrectKind, Kind, Result},
+    error::{Anomaly, Code, ForbiddenKind, IncorrectKind, Kind, Result},
     labels::LabelScope,
     timestamp::Timestamp,
 };
@@ -246,10 +247,7 @@ pub struct AddressBlock {
 impl AddressBlock {
     pub fn parse(text: &str) -> Result<Self> {
         let malformed = || {
-            Anomaly::incorrect(
-                "rtdb.auth/invalid-remote-address",
-                format!("remoteAddress must be an IP address or CIDR block: {text}"),
-            )
+            Anomaly::from_code(crate::errors::INVALID_REMOTE_ADDRESS, format!("remoteAddress must be an IP address or CIDR block: {text}"))
         };
         let (address, prefix) = match text.split_once('/') {
             Some((address, prefix)) => (address, Some(prefix)),
@@ -548,17 +546,11 @@ impl Authenticator {
             Authentication::OpenIdConnect(provider) => {
                 let (account, _) = provider.authenticate_client_credentials(id, secret).await?;
                 if self.method_for(Some(account.subject()), remote_address) != Some(Method::ClientCredentials) {
-                    return Err(forbidden(
-                        "rtdb.auth/failed",
-                        format!("Client credentials authentication failed for client: {id}"),
-                    ));
+                    return Err(Anomaly::from_code(crate::errors::FAILED, format!("Client credentials authentication failed for client: {id}")));
                 }
                 Ok(MethodOutcome::Proved(account))
             }
-            _ => Err(Anomaly::unsupported(
-                "verifyClientCredentials",
-                "Authenticator does not support client credentials",
-            )),
+            _ => Err(Anomaly::from_code(crate::errors::CLIENT_CREDENTIALS_UNSUPPORTED, "Authenticator does not support client credentials")),
         }
     }
 
@@ -708,38 +700,26 @@ impl Authenticator {
     pub async fn verify_client_credentials(&self, client_id: &str, client_secret: &str) -> Result<Arc<Principal>> {
         match &self.authentication {
             Authentication::OpenIdConnect(provider) => provider.client_credentials(client_id, client_secret).await,
-            _ => Err(Anomaly::unsupported(
-                "verifyClientCredentials",
-                "Authenticator does not support client credentials",
-            )),
+            _ => Err(Anomaly::from_code(crate::errors::CLIENT_CREDENTIALS_UNSUPPORTED, "Authenticator does not support client credentials")),
         }
     }
 
     pub async fn start_device_auth(&self, _user: &str) -> Result<DeviceAuthorization> {
         match &self.authentication {
             Authentication::OpenIdConnect(provider) => provider.device().await,
-            _ => Err(Anomaly::unsupported(
-                "startDeviceAuth",
-                "Authenticator does not support device authorization",
-            )),
+            _ => Err(Anomaly::from_code(crate::errors::DEVICE_AUTH_UNSUPPORTED, "Authenticator does not support device authorization")),
         }
     }
 
     pub fn check_role_membership(&self, database: &str, principal: Option<&str>) -> Result<()> {
         if database != "xtdb" {
-            return Err(Anomaly::incorrect(
-                "rtdb.resolve/role-membership-non-primary",
-                "Role membership can only be managed on the primary 'xtdb' database.",
-            )
+            return Err(Anomaly::from_code(crate::errors::ROLE_MEMBERSHIP_NON_PRIMARY, "Role membership can only be managed on the primary 'xtdb' database.")
             .with_context("db", database.into()));
         }
         if principal.is_some_and(|user| self.is_superuser(user)) {
             Ok(())
         } else {
-            Err(Anomaly::incorrect(
-                "rtdb.auth/not-authorized",
-                "Only a superuser may GRANT/REVOKE role membership.",
-            )
+            Err(Anomaly::from_code(crate::errors::NOT_AUTHORIZED, "Only a superuser may GRANT/REVOKE role membership.")
             .with_context("user", principal.map_or(serde_json::Value::Null, Into::into)))
         }
     }
@@ -781,10 +761,7 @@ impl AuthUsers for Authenticator {
             names.capacity() * std::mem::size_of::<AuthUser>(),
             |bytes, name| {
                 bytes.checked_add(name.len()).ok_or_else(|| {
-                    Anomaly::incorrect(
-                        "rtdb.auth/user-allocation",
-                        "Configured user allocation exceeds addressable memory",
-                    )
+                    Anomaly::from_code(crate::errors::USER_ALLOCATION, "Configured user allocation exceeds addressable memory")
                 })
             },
         )?;
@@ -803,7 +780,7 @@ pub struct UserName(String);
 impl UserName {
     pub fn new(name: &str) -> Result<Self> {
         if name.is_empty() || name.contains('\0') {
-            return Err(Anomaly::incorrect("rtdb.auth/user-name", "A user name must be nonempty and contain no NUL"));
+            return Err(Anomaly::from_code(crate::errors::USER_NAME, "A user name must be nonempty and contain no NUL"));
         }
         Ok(Self(name.to_owned()))
     }
@@ -819,7 +796,7 @@ pub struct OidcSub(String);
 impl OidcSub {
     pub fn new(subject: &str) -> Result<Self> {
         if subject.is_empty() {
-            return Err(Anomaly::incorrect("rtdb.auth/oidc-subject", "The OIDC subject must be nonempty"));
+            return Err(Anomaly::from_code(crate::errors::OIDC_SUBJECT, "The OIDC subject must be nonempty"));
         }
         Ok(Self(subject.to_owned()))
     }
@@ -1085,7 +1062,7 @@ impl Principal {
             }
         };
         let bytes = heap.checked_add(std::mem::size_of::<Self>()).ok_or_else(|| {
-            Anomaly::incorrect("rtdb.auth/principal-allocation", "Principal allocation exceeds addressable memory")
+            Anomaly::from_code(crate::errors::PRINCIPAL_ALLOCATION, "Principal allocation exceeds addressable memory")
         })?;
         let reservation = memory.reserve(bytes)?;
         let namespace = authority.receipt_namespace();
@@ -1185,18 +1162,12 @@ impl Principal {
                 }
                 let user = account.subject();
                 if right == Right::Write && rights.contains(Right::Read) {
-                    Err(forbidden("rtdb.auth/read-only-grant", format!("{user} may only read database '{database}'")))
+                    Err(Anomaly::from_code(crate::errors::READ_ONLY_GRANT, format!("{user} may only read database '{database}'")))
                 } else {
-                    Err(forbidden(
-                        "rtdb.auth/database-not-granted",
-                        format!("{user} has no access to database '{database}'"),
-                    ))
+                    Err(Anomaly::from_code(crate::errors::DATABASE_NOT_GRANTED, format!("{user} has no access to database '{database}'")))
                 }
             }
-            Authority::Capability { .. } => Err(forbidden(
-                "rtdb.auth/capability-target",
-                "A capability must be authorized against its target coordinates",
-            )),
+            Authority::Capability { .. } => Err(Anomaly::from_code(crate::errors::CAPABILITY_TARGET, "A capability must be authorized against its target coordinates")),
         }
     }
 
@@ -1228,25 +1199,21 @@ impl Principal {
 }
 
 fn invalid_capability() -> Anomaly {
-    forbidden("rtdb.auth/capability", "The capability cannot be admitted")
+    Anomaly::from_code(crate::errors::CAPABILITY, "The capability cannot be admitted")
 }
 
 fn authentication_required() -> Anomaly {
     Anomaly::from_code(
-        Code::new("rtdb.auth/no-matching-rule", Kind::Forbidden(ForbiddenKind::NoMatchingRule)),
+        crate::errors::NO_MATCHING_RULE,
         "Authentication is required",
     )
 }
 
 fn password_failed(user: &str) -> Anomaly {
     Anomaly::from_code(
-        Code::new("rtdb.auth/failed", Kind::Forbidden(ForbiddenKind::AuthenticationFailed)),
+        crate::errors::FAILED,
         format!("password authentication failed for user: {user}"),
     )
-}
-
-fn forbidden(code: &str, message: impl Into<String>) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Forbidden, code, message)
 }
 
 #[cfg(test)]
@@ -1346,7 +1313,7 @@ mod tests {
         #[async_trait]
         impl HttpTransport for NoHttp {
             async fn request(&self, _: HttpRequest) -> Result<HttpResponse> {
-                Err(Anomaly::fault("test/http", "Unexpected HTTP request"))
+                Err(Anomaly::from_code(rtdb_value::error::Code::new("test/http", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "Unexpected HTTP request"))
             }
         }
         let memory = MemoryBudget::new(1 << 20);

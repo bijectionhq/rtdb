@@ -288,6 +288,7 @@
    "rtdb.auth/capability",
    "rtdb.auth/capability-target",
    "rtdb.auth/chain-requires-key",
+   "rtdb.auth/client-credentials-unsupported",
    "rtdb.auth/database-not-granted",
    "rtdb.auth/device-auth-unsupported",
    "rtdb.auth/failed",

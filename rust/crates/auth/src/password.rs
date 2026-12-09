@@ -38,7 +38,7 @@ impl PasswordHash {
         let Some(parsed) = argon2id_hash(encoded) else { return Ok(0); };
         let Ok(params) = Params::try_from(&parsed) else { return Ok(0); };
         (params.m_cost() as usize).checked_mul(1024)
-            .ok_or_else(|| Anomaly::incorrect("rtdb.auth/password-memory", "Password memory cost exceeds addressable memory"))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::PASSWORD_MEMORY, "Password memory cost exceeds addressable memory"))
     }
 
     /// Derives an Argon2id v19 PHC hash with 64 MiB, three iterations, one lane and a random 16-byte salt.
@@ -60,7 +60,7 @@ fn argon2id_hash(encoded: &str) -> Option<PhcHash<'_>> {
     PhcHash::new(encoded).ok().filter(|parsed| parsed.algorithm.as_str() == "argon2id")
 }
 
-fn hash_error(error: impl std::fmt::Display) -> Anomaly { Anomaly::fault("rtdb.auth/password-hash", error.to_string()) }
+fn hash_error(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::PASSWORD_HASH, error.to_string()) }
 
 /// Admits password logins to verification on memory of their own, so a login never draws on the query budget.
 /// At most one verification per available core runs at a time, each on the blocking pool; a later login waits for a turn.
@@ -72,7 +72,7 @@ impl PasswordAdmission {
         let turns = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
         let costliest = hashes.into_iter().try_fold(0, |costliest: usize, hash| Ok::<_, Anomaly>(costliest.max(hash.verification_bytes()?)))?;
         let limit = costliest.checked_mul(turns)
-            .ok_or_else(|| Anomaly::incorrect("rtdb.auth/password-memory", "Concurrent password verification memory exceeds addressable memory"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::PASSWORD_MEMORY, "Concurrent password verification memory exceeds addressable memory"))?;
         Ok(Self { turns: Semaphore::new(turns), memory: MemoryBudget::new(limit) })
     }
 
@@ -83,7 +83,7 @@ impl PasswordAdmission {
     }
 }
 
-fn admission_error(error: impl std::fmt::Display) -> Anomaly { Anomaly::fault("rtdb.auth/password-admission", error.to_string()) }
+fn admission_error(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::PASSWORD_ADMISSION, error.to_string()) }
 
 #[cfg(test)]
 mod tests {
