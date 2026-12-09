@@ -748,16 +748,11 @@ pub(super) fn record_min_commit_ts(record: &Record, sections: &rtdb_history::Ent
         return Some(tx.commit_ts());
     }
     match record {
-        Record::Shard(rtdb_format::log_record::shard::ShardRecord::Apply { share, .. }) => {
+        // A cross-shard decision carries the shares it commits (SHARD-v2 §4): the earliest commit time of them.
+        Record::Shard(record) => rtdb_tx::log_entry::carried_shares(record).into_iter().filter_map(|share| {
             let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share).ok()?;
             Some(tx.commit_ts())
-        }
-        Record::Shard(rtdb_format::log_record::shard::ShardRecord::Settle { shares, .. }) => {
-            shares.iter().filter_map(|share| {
-                let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(&share.payload).ok()?;
-                Some(tx.commit_ts())
-            }).min()
-        }
+        }).min(),
         _ => None,
     }
 }

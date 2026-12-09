@@ -1,66 +1,30 @@
-//! The wire messages of the record kinds SHARD-v1 reserves, at tags 43 to 51 of the envelope's oneof.
+//! The wire messages of the record kinds SHARD-v1 and SHARD-v2 reserve, at tags 47 to 52 and 56 of the envelope's oneof.
 
 use prost::{Message, Oneof};
 use rtdb_value::error::Result;
 
 use super::{Kind, invalid};
 use crate::log_record::shard::{
-    AdoptedTail, Hold, HoldKey, HoldRange, PlaceRange, Share, ShardId, ShardOutcome, ShardRecord,
+    AdoptedTail, CopyKind, PlaceRange, Share, ShardId, ShardRecord, XactOutcome,
 };
 
-const COMMITTED: u32 = 1;
-const REFUSED: u32 = 2;
+const COMMIT: u32 = 1;
+const REFUSE: u32 = 2;
 
+/// SHARD-v2 §4 X3: the coordinator's one record of a cross-shard transaction at version `v`: its outcome and every
+/// participant's writes (an empty payload for a participant that writes nothing).
 #[derive(Message)]
-pub(super) struct Slot {
+pub(super) struct Xact {
     #[prost(uint64, tag = "1")]
-    slot: u64,
-    #[prost(bytes = "vec", tag = "2")]
-    transaction: Vec<u8>,
-    #[prost(uint32, tag = "3")]
-    coordinator: u32,
-    #[prost(uint64, tag = "4")]
-    coordinator_epoch: u64,
-    #[prost(message, optional, tag = "5")]
-    hold: Option<WireHold>,
-}
-
-#[derive(Message)]
-struct WireHold {
-    #[prost(message, repeated, tag = "1")]
-    keys: Vec<WireHoldKey>,
-    #[prost(message, repeated, tag = "2")]
-    ranges: Vec<WireHoldRange>,
-}
-
-#[derive(Message)]
-struct WireHoldKey {
-    #[prost(uint32, tag = "1")]
-    table_oid: u32,
-    #[prost(bytes = "vec", tag = "2")]
-    iid: Vec<u8>,
-}
-
-#[derive(Message)]
-struct WireHoldRange {
-    #[prost(uint32, tag = "1")]
-    table_oid: u32,
-    #[prost(bytes = "vec", tag = "2")]
-    start: Vec<u8>,
-    #[prost(bytes = "vec", optional, tag = "3")]
-    end: Option<Vec<u8>>,
-}
-
-#[derive(Message)]
-pub(super) struct ShardSettle {
-    #[prost(uint64, tag = "1")]
-    slot: u64,
+    v: u64,
     #[prost(bytes = "vec", tag = "2")]
     transaction: Vec<u8>,
     #[prost(uint32, tag = "3")]
     outcome: u32,
     #[prost(message, repeated, tag = "4")]
-    shares: Vec<WireShare>,
+    writes: Vec<WireShare>,
+    #[prost(uint32, tag = "5")]
+    coordinator: u32,
 }
 
 #[derive(Message)]
@@ -71,19 +35,33 @@ struct WireShare {
     payload: Vec<u8>,
 }
 
+/// SHARD-v2 §4 X4: a participant's copy of the decision at `v`, keyed by `v`.
 #[derive(Message)]
-pub(super) struct Apply {
+pub(super) struct XactCopy {
     #[prost(uint64, tag = "1")]
-    slot: u64,
-    #[prost(bytes = "vec", tag = "2")]
+    v: u64,
+    #[prost(oneof = "WireCopy", tags = "2, 3, 4")]
+    copy: Option<WireCopy>,
+}
+
+#[derive(Oneof)]
+enum WireCopy {
+    #[prost(message, tag = "2")]
+    Xact(CopyShare),
+    #[prost(message, tag = "3")]
+    Refuse(Empty),
+    #[prost(message, tag = "4")]
+    Void(Empty),
+}
+
+#[derive(Message)]
+struct CopyShare {
+    #[prost(bytes = "vec", tag = "1")]
     share: Vec<u8>,
 }
 
 #[derive(Message)]
-pub(super) struct Void {
-    #[prost(uint64, tag = "1")]
-    slot: u64,
-}
+struct Empty {}
 
 #[derive(Message)]
 pub(super) struct Place {
@@ -173,17 +151,19 @@ pub(super) struct VersionLease {
 
 pub(super) fn encode(record: &ShardRecord) -> Kind {
     match record {
-        ShardRecord::Slot { slot, transaction, coordinator, coordinator_epoch, hold } => Kind::Slot(Slot {
-            slot: *slot, transaction: transaction.to_vec(), coordinator: coordinator.0,
-            coordinator_epoch: *coordinator_epoch, hold: Some(WireHold::from(hold)),
+        ShardRecord::Xact { v, transaction, coordinator, outcome, writes } => Kind::Xact(Xact {
+            v: *v, transaction: transaction.to_vec(), coordinator: coordinator.0,
+            outcome: match outcome { XactOutcome::Commit => COMMIT, XactOutcome::Refuse => REFUSE },
+            writes: writes.iter().map(|share| WireShare { shard: share.shard.0, payload: share.payload.clone() }).collect(),
         }),
-        ShardRecord::Settle { slot, transaction, outcome, shares } => Kind::ShardSettle(ShardSettle {
-            slot: *slot, transaction: transaction.to_vec(),
-            outcome: match outcome { ShardOutcome::Committed => COMMITTED, ShardOutcome::Refused => REFUSED },
-            shares: shares.iter().map(|share| WireShare { shard: share.shard.0, payload: share.payload.clone() }).collect(),
+        ShardRecord::Copy { v, kind } => Kind::XactCopy(XactCopy {
+            v: *v,
+            copy: Some(match kind {
+                CopyKind::Xact { share } => WireCopy::Xact(CopyShare { share: share.clone() }),
+                CopyKind::Refuse => WireCopy::Refuse(Empty {}),
+                CopyKind::Void => WireCopy::Void(Empty {}),
+            }),
         }),
-        ShardRecord::Apply { slot, share } => Kind::Apply(Apply { slot: *slot, share: share.clone() }),
-        ShardRecord::Void { slot } => Kind::Void(Void { slot: *slot }),
         ShardRecord::Place { places, shard, epoch } => Kind::Place(Place {
             places: places.iter().map(|place| WirePlaceRange { span: Some(match place {
                 PlaceRange::Home => PlaceSpan::Home(HomePlace {}),
@@ -208,42 +188,12 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
     }
 }
 
-impl From<&Hold> for WireHold {
-    fn from(hold: &Hold) -> Self {
-        Self {
-            keys: hold.keys.iter().map(|key| WireHoldKey { table_oid: key.table_oid, iid: key.iid.to_vec() }).collect(),
-            ranges: hold.ranges.iter().map(|range| WireHoldRange {
-                table_oid: range.table_oid, start: range.start.to_vec(), end: range.end.map(|end| end.to_vec()),
-            }).collect(),
-        }
-    }
-}
-
 fn transaction(bytes: Vec<u8>) -> Result<[u8; 32]> {
     bytes.try_into().map_err(|_| invalid("A cross-shard record names its transaction by 32 bytes"))
 }
 
-fn iid(bytes: Vec<u8>) -> Result<[u8; 16]> {
-    bytes.try_into().map_err(|_| invalid("A hold names an iid by 16 bytes"))
-}
-
 fn prefix(bytes: Vec<u8>) -> Result<[u8; 4]> {
     bytes.try_into().map_err(|_| invalid("A place range is bounded by 4-byte prefixes"))
-}
-
-fn hold(hold: WireHold) -> Result<Hold> {
-    Ok(Hold {
-        keys: hold.keys.into_iter().map(|key| Ok(HoldKey { table_oid: key.table_oid, iid: iid(key.iid)? }))
-            .collect::<Result<_>>()?,
-        ranges: hold.ranges.into_iter().map(|range| {
-            let start = iid(range.start)?;
-            let end = range.end.map(iid).transpose()?;
-            if end.is_some_and(|end| end <= start) {
-                return Err(invalid("A hold range ends after it starts"));
-            }
-            Ok(HoldRange { table_oid: range.table_oid, start, end })
-        }).collect::<Result<_>>()?,
-    })
 }
 
 fn place(place: WirePlaceRange) -> Result<PlaceRange> {
@@ -260,32 +210,25 @@ fn place(place: WirePlaceRange) -> Result<PlaceRange> {
     }
 }
 
-pub(super) fn slot(slot: Slot) -> Result<ShardRecord> {
-    Ok(ShardRecord::Slot {
-        slot: slot.slot, transaction: transaction(slot.transaction)?, coordinator: ShardId(slot.coordinator),
-        coordinator_epoch: slot.coordinator_epoch,
-        hold: hold(slot.hold.ok_or_else(|| invalid("A slot carries its hold"))?)?,
-    })
-}
-
-pub(super) fn settle(settle: ShardSettle) -> Result<ShardRecord> {
-    let outcome = match settle.outcome {
-        COMMITTED => ShardOutcome::Committed,
-        REFUSED => ShardOutcome::Refused,
-        _ => return Err(invalid("A cross-shard settle is committed or refused")),
+pub(super) fn xact(xact: Xact) -> Result<ShardRecord> {
+    let outcome = match xact.outcome {
+        COMMIT => XactOutcome::Commit,
+        REFUSE => XactOutcome::Refuse,
+        _ => return Err(invalid("A cross-shard xact commits or refuses")),
     };
-    Ok(ShardRecord::Settle {
-        slot: settle.slot, transaction: transaction(settle.transaction)?, outcome,
-        shares: settle.shares.into_iter().map(|share| Share { shard: ShardId(share.shard), payload: share.payload }).collect(),
+    Ok(ShardRecord::Xact {
+        v: xact.v, transaction: transaction(xact.transaction)?, coordinator: ShardId(xact.coordinator), outcome,
+        writes: xact.writes.into_iter().map(|share| Share { shard: ShardId(share.shard), payload: share.payload }).collect(),
     })
 }
 
-pub(super) fn apply(apply: Apply) -> ShardRecord {
-    ShardRecord::Apply { slot: apply.slot, share: apply.share }
-}
-
-pub(super) fn void(void: Void) -> ShardRecord {
-    ShardRecord::Void { slot: void.slot }
+pub(super) fn copy(copy: XactCopy) -> Result<ShardRecord> {
+    let kind = match copy.copy.ok_or_else(|| invalid("A cross-shard copy is an xact, a refuse or a void"))? {
+        WireCopy::Xact(share) => CopyKind::Xact { share: share.share },
+        WireCopy::Refuse(_) => CopyKind::Refuse,
+        WireCopy::Void(_) => CopyKind::Void,
+    };
+    Ok(ShardRecord::Copy { v: copy.v, kind })
 }
 
 pub(super) fn placed(record: Place) -> Result<ShardRecord> {

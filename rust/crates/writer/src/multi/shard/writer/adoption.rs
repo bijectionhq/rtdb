@@ -56,7 +56,7 @@ impl ShardWriter {
             match &frame.record {
                 // A transaction (its `TxBatch` section, Pass B) folds at its version, and a cross-shard share at its
                 // slot's, restricted to the places this shard owns (SHARD-v1 §6).
-                record if holds_transaction(&frame.sections) || matches!(record, Record::Shard(ShardRecord::Apply { .. })) => {
+                record if holds_transaction(&frame.sections) || matches!(record, Record::Shard(ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
                     let Some((at, record)) = super::stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else { continue };
                     let TransactionRecord::Tx(tx) = record;
                     let head = self.pipeline.durable().head().clone();
@@ -131,7 +131,10 @@ impl ShardWriter {
     fn fold_copied(&mut self, held: Version, record: &Record, sections: &rtdb_history::Entry) -> Result<()> {
         let (at, transaction) = match (rtdb_tx::transact::TransactionRecord::from_entry(sections)?, record) {
             (Some(transaction), _) => (held, transaction),
-            (None, Record::Shard(ShardRecord::Apply { slot, share })) => (Version(*slot), rtdb_tx::log_entry::share_transaction(share)?),
+            (None, Record::Shard(record)) => match record.share_of() {
+                Some((v, share)) => (Version(v), rtdb_tx::log_entry::share_transaction(share)?),
+                None => return Ok(()),
+            },
             _ => return Ok(()),
         };
         if at.0 <= self.pipeline.durable().cut().basis.position() {

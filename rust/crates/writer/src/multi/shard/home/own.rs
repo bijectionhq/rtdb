@@ -19,11 +19,12 @@
 //! not hold is a hole (V5) — the lease's void — and until then home does not take that shard as complete through any
 //! version of the old lease. A shard that never appends its beacon is failed over (V9), which fixes its log's end.
 //!
-//! **Frames home owes (§6.8).** In stage 1 home appends a cross-shard participant's `Slot` and its ending on the
+//! **Frames home owes (SHARD-v2 §4 X1, X4).** In stage 1 home appends a cross-shard participant's copy on the
 //! participant's behalf. In stage 2 the participant's log is its own, which only its writer appends: home builds the
-//! same frames at the same versions, in the same order, and delivers them to the participant's port instead (its
-//! grant channel, §6.3 step 1), which appends them before anything else and reports them landed — the durability ack
-//! of §6.3 step 5. A participant's grant that would wait on its own owed frame returns to its port instead, which
+//! same copies at the same versions, in the same order, and delivers them to the participant's port instead (its
+//! grant channel), which appends them before anything else and reports them landed. Home delivers the hold of a
+//! transaction the same way: the port acknowledges it ([`Home::ack_holds`]) before home grants the participant
+//! anything above `v`. A participant's grant that would wait on what it owes returns to its port instead, which
 //! delivers it and asks again ([`Home::grant_for`]).
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -239,8 +240,9 @@ impl Home {
         *head = (*head).max(last);
     }
 
-    /// Whether home owes `shard` a frame its own writer appends: its lane folds what home owes it while idle.
-    pub fn owes(&self, shard: ShardId) -> bool { self.lock().own.owes(shard) }
+    /// Whether home owes `shard` a frame its own writer appends, or a hold it acknowledges: its lane folds what home
+    /// owes it while idle.
+    pub fn owes(&self, shard: ShardId) -> bool { Self::owes_frames(&self.lock(), shard) }
 
     /// The frames home owes `shard`, taken: its port appends each to the shard's own log, in order, and reports it
     /// landed ([`Home::landed_own`]) or refused ([`Home::refused_own`]).
@@ -260,7 +262,7 @@ impl Home {
     }
 
     /// Checks `batch` before `shard`'s writer appends it to its own log (V9, V1; §6.3 step 5 for a coordinator's
-    /// `Settle`), as home checks a batch it appends itself: the epochs are current, every frame holds a version the
+    /// `Xact`), as home checks a batch it appends itself: the epochs are current, every frame holds a version the
     /// shard was granted and has not written, above the last one its stream holds. `on_behalf` is a frame home owes
     /// the shard, which no writer may submit itself. A refusal is definite: the port releases the batch's versions
     /// ([`Home::refused_own`]).
@@ -269,7 +271,7 @@ impl Home {
         Self::admit_batch(&state, &state.meta, batch)?;
         if !on_behalf {
             for frame in &batch.frames {
-                state.slots.admit(batch.shard, batch.epoch, frame.version, &frame.record)?;
+                state.xacts.admit(batch.shard, batch.epoch, frame.version, &frame.record)?;
             }
         }
         Ok(())
@@ -300,10 +302,10 @@ impl Home {
                 if state.own.unknown_through.get(&shard).is_some_and(|floor| frame.version > *floor) {
                     state.own.unknown_through.remove(&shard);
                 }
-                if let Record::Shard(ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. }) = &frame.record {
-                    state.slots.landed(shard, &frame.record);
+                if let Record::Shard(ShardRecord::Xact { .. } | ShardRecord::Copy { .. }) = &frame.record {
+                    state.xacts.landed(shard, &frame.record);
                 }
-                // What home forwards the shard, as for a frame home appended itself: a `Settle`'s original, and the
+                // What home forwards the shard, as for a frame home appended itself: an `Xact`'s original, and the
                 // frames owed on its behalf that its next grant ships. A frame read back after a lost append may be
                 // reported twice, by its port's own recovery and by its writer's reopen: it is forwarded once.
                 let forwarded = state.forwarded.entry(shard).or_default();
@@ -318,13 +320,12 @@ impl Home {
     }
 
     /// Records that `batch`, which home owed `shard`, was refused, or its port read back that it did not land: a
-    /// `Slot` then never lands, so its slot can only be voided; an ending is owed again, under the shard's epoch then;
-    /// a beacon's version is a hole.
+    /// copy is owed again, under the shard's epoch then; a beacon's version is a hole.
     pub(crate) fn refused_own(self: &Arc<Self>, batch: &FrameBatch) {
         {
             let mut state = self.lock();
             for frame in &batch.frames {
-                state.slots.refused(batch.shard, &frame.record, None);
+                state.xacts.refused(batch.shard, &frame.record, None);
             }
         }
         let versions: Vec<Version> = batch.frames.iter().map(|frame| frame.version).collect();

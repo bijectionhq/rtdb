@@ -9,22 +9,14 @@ mod shard;
 pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
-    // Tags 1, 4, 5, 7, 8, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 42, 53, 54, 55 retired into owner sections or removed.
-    #[prost(oneof = "Kind", tags = "43, 44, 45, 46, 47, 48, 49, 50, 51")]
+    // Tags 1, 4, 5, 7, 8, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 42, 53, 54, 55 retired into owner sections or removed; 43 to 46 (Slot, Settle, Apply, Void) retired by SHARD-v2 section 4.
+    #[prost(oneof = "Kind", tags = "47, 48, 49, 50, 51, 52, 56")]
     kind: Option<Kind>,
 }
 
 #[derive(Oneof)]
 enum Kind {
-    // The record kinds SHARD-v1 reserves for a database of more than one stream.
-    #[prost(message, tag = "43")]
-    Slot(shard::Slot),
-    #[prost(message, tag = "44")]
-    ShardSettle(shard::ShardSettle),
-    #[prost(message, tag = "45")]
-    Apply(shard::Apply),
-    #[prost(message, tag = "46")]
-    Void(shard::Void),
+    // The record kinds SHARD-v1 and SHARD-v2 reserve for a database of more than one stream.
     #[prost(message, tag = "47")]
     Place(shard::Place),
     #[prost(message, tag = "48")]
@@ -35,6 +27,10 @@ enum Kind {
     Stream(shard::ShardDatabase),
     #[prost(message, tag = "51")]
     VersionLease(shard::VersionLease),
+    #[prost(message, tag = "52")]
+    Xact(shard::Xact),
+    #[prost(message, tag = "56")]
+    XactCopy(shard::XactCopy),
 }
 
 impl Record {
@@ -57,15 +53,13 @@ impl TryFrom<Record> for super::Record {
                 .kind
                 .ok_or_else(|| invalid("Log record has no recognised kind"))?
             {
-                Kind::Slot(slot) => Self::Shard(shard::slot(slot)?),
-                Kind::ShardSettle(settle) => Self::Shard(shard::settle(settle)?),
-                Kind::Apply(apply) => Self::Shard(shard::apply(apply)),
-                Kind::Void(void) => Self::Shard(shard::void(void)),
                 Kind::Place(place) => Self::Shard(shard::placed(place)?),
                 Kind::Adopted(adopted) => Self::Shard(shard::adopted(adopted)?),
                 Kind::Prepare(prepare) => Self::Shard(shard::prepare(prepare)?),
                 Kind::Stream(stream) => Self::Shard(shard::stream(stream)?),
                 Kind::VersionLease(lease) => Self::Shard(shard::lease(lease)),
+                Kind::Xact(xact) => Self::Shard(shard::xact(xact)?),
+                Kind::XactCopy(copy) => Self::Shard(shard::copy(copy)?),
             },
         )
     }
@@ -94,7 +88,7 @@ mod tests {
                 }).is_ok()
             })
             .collect();
-        assert!(variants.contains(&43), "{variants:?}");
+        assert!(variants.contains(&52), "{variants:?}");
         for tag in 1..=128 {
             let decoded = std::panic::catch_unwind(|| Record::decode(&field(tag)[..]))
                 .unwrap_or_else(|_| panic!("the envelope lists tag {tag}, which no variant has"))

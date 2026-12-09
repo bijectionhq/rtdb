@@ -254,8 +254,7 @@ impl ShardPlacement {
             ShardRecord::VersionLease { through_version, through_micros } => {
                 next.leased(VersionLease { through_version: *through_version, through_micros: *through_micros });
             }
-            ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. }
-            | ShardRecord::Adopted { .. } => {}
+            ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } => {}
         }
         Ok(next)
     }
@@ -512,7 +511,7 @@ mod tests {
         let staged = placed.fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(7) }, 6).unwrap()
             .fold_record(&ShardRecord::Stream { shard: ShardId(1), database: uuid::Uuid::from_u128(7) }, 7).unwrap()
             .fold_record(&ShardRecord::VersionLease { through_version: 9, through_micros: 10 }, 8).unwrap()
-            .fold_record(&ShardRecord::Void { slot: 3 }, 9).unwrap();
+            .fold_record(&ShardRecord::Copy { v: 3, kind: rtdb_format::log_record::shard::CopyKind::Void }, 9).unwrap();
         assert_eq!(staged.stream_of(ShardId(1)).map(|stream| stream.since), Some(7));
         assert_eq!(ShardPlacement::try_decode(&staged.encode().unwrap()).unwrap(), staged);
         assert_eq!(ShardPlacement::try_decode(&empty.encode().unwrap()).unwrap(), empty);

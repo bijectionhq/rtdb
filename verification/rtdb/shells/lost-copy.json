@@ -1,0 +1,26 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/xacts.rs"
+      ],
+      "require": {
+        "a refused copy is owed again at once at most IMMEDIATE_RETRIES times in a row, and a lost one waits for the read back": "\\(Record::Shard\\(ShardRecord::Copy\\s*\\{\\s*v,\\s*\\.\\.\\s*\\}\\),\\s*None\\)\\s*=>\\s*\\{\\s*let\\s*v\\s*=\\s*Version\\(\\*v\\);\\s*self\\.owe\\(Owed\\s*\\{\\s*shard,\\s*v\\s*\\}\\);\\s*let\\s*refusals\\s*=\\s*self\\.refusals\\.entry\\(\\(shard,\\s*v\\)\\)\\.or_default\\(\\);\\s*\\*refusals\\s*=\\s*refusals\\.saturating_add\\(1\\);\\s*\\*refusals\\s*<=\\s*IMMEDIATE_RETRIES\\s*\\}\\s*\\(Record::Shard\\(ShardRecord::Copy\\s*\\{\\s*v,\\s*\\.\\.\\s*\\}\\),\\s*Some\\(after\\)\\)\\s*=>\\s*\\{\\s*self\\.lost\\.insert\\(\\(shard,\\s*Version\\(\\*v\\)\\),\\s*after\\);\\s*false\\s*\\}",
+        "an immediate retry budget of four": "const\\s*IMMEDIATE_RETRIES:\\s*u32\\s*=\\s*4;",
+        "a lost copy is owed again only once the read back holds none and the participant has not copied the transaction": "if\\s*self\\.lost\\.remove\\(\\&\\(shard,\\s*v\\)\\)\\.is_some\\(\\)\\s*\\&\\&\\s*self\\.open\\.get\\(\\&v\\)\\.is_some_and\\(\\|open\\|\\s*!open\\.copied\\.contains\\(\\&shard\\)\\)\\s*\\{\\s*self\\.owe\\(Owed\\s*\\{\\s*shard,\\s*v\\s*\\}\\);\\s*\\}",
+        "a participant takes no version until its copy landed": "self\\.open\\.values\\(\\)\\.any\\(\\|open\\|\\s*open\\.participants\\.contains\\(\\&shard\\)\\s*\\&\\&\\s*!open\\.copied\\.contains\\(\\&shard\\)\\)",
+        "only a landed copy ends the transaction on its participant, clearing its lost and refused marks": "ShardRecord::Copy\\s*\\{\\s*v,\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{\\s*let\\s*v\\s*=\\s*Version\\(\\*v\\);\\s*self\\.lost\\.remove\\(\\&\\(shard,\\s*v\\)\\);\\s*self\\.refusals\\.remove\\(\\&\\(shard,\\s*v\\)\\);\\s*if\\s*let\\s*Some\\(open\\)\\s*=\\s*self\\.open\\.get_mut\\(\\&v\\)\\s*\\{\\s*open\\.copied\\.insert\\(shard\\);\\s*\\}\\s*self\\.close\\(v\\);\\s*true\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "a lost copy is read back above its stream's head before the lost group, only after a later append of home's committed": "if\\s+let\\s+Err\\(error\\)\\s*=\\s*self\\.append_marker\\(\\)\\.await\\s*\\{[\\s\\S]*?return;\\s*\\}[\\s\\S]*?for\\s*\\(shard,\\s*v,\\s*after\\)\\s*in\\s+lost\\s*\\{\\s*let\\s+read\\s*=\\s*self\\.log\\.stream_end\\(shard,\\s*after\\)\\.await;[\\s\\S]*?Some\\(frame\\)\\s*=>\\s*\\{\\s*state\\.xacts\\.landed\\(shard,\\s*\\&frame\\.record\\);[\\s\\S]*?None\\s*=>\\s*state\\.xacts\\.not_landed\\(shard,\\s*v\\),",
+        "a copy whose append's outcome is lost is recorded with its stream's head before the group, and recovered": "let\\s+before:\\s*BTreeMap<ShardId,\\s*Version>\\s*=\\s*accepted\\.iter\\(\\)\\s*\\.map\\(\\|\\(batch,\\s*_\\)\\|\\s*\\(batch\\.shard,\\s*state\\.streams\\.get\\(\\&batch\\.shard\\)\\.copied\\(\\)\\.unwrap_or\\(Version\\(0\\)\\)\\)\\)\\.collect\\(\\);[\\s\\S]*?state\\.xacts\\.refused\\(shard,\\s*record,\\s*before\\.get\\(\\&shard\\)\\.copied\\(\\)\\);[\\s\\S]*?drop\\(runtime\\.spawn\\(async\\s+move\\s*\\{\\s*home\\.recover_lost\\(\\)\\.await\\s*\\}\\)\\);",
+        "a copy owed again takes a fresh version under the participant's epoch then": "Some\\(epoch\\)\\s*=>\\s*epoch,[\\s\\S]*?let\\s*seat\\s*=\\s*Seat\\s*\\{\\s*shard,\\s*epoch\\s*\\};\\s*let\\s*ask\\s*=\\s*\\[GrantRequest::observed\\(state\\.previous\\.unwrap_or\\(Timestamp::MIN\\),\\s*false\\)\\];\\s*let\\s*version\\s*=\\s*self\\.take\\(state,\\s*seat,\\s*GlobalGate::Owner,\\s*\\&ask,\\s*false\\)\\?\\[0\\]\\.version;"
+      }
+    }
+  ]
+}

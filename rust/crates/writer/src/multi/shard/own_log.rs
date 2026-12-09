@@ -24,8 +24,8 @@ use uuid::Uuid;
 
 use super::home::{admit_terms, coordinates};
 use super::home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog};
-use super::port::{Bound, CommittedFrame, FrameBatch, Forwarded, GrantAsk, Granted, Reopened, ShardPort, SlotAsk, StreamRound, stale};
-use super::slots::SlotEnd;
+use super::port::{Bound, CommittedFrame, FrameBatch, Forwarded, GrantAsk, Granted, Reopened, ShardPort, StreamRound, XactAsk, stale};
+use super::xacts::XactEnd;
 use super::{FailedOver, GIVER_INCOMPLETE, Home, Merged, ShardWriter, StreamTail, give_back, retire, successor_node};
 
 /// The code of an append through a seat a later writer took over: nothing of it was appended.
@@ -106,6 +106,8 @@ impl OwnLogPort {
     /// V7), until it owes none.
     async fn deliver(&self) -> Result<()> {
         let home = self.home();
+        // X1: the holds home sends this shard are acknowledged as the port takes them.
+        home.ack_holds(self.shard);
         if !home.owes(self.shard) && home.lost_floor(self.shard).is_none() {
             return Ok(());
         }
@@ -196,8 +198,8 @@ impl OwnLogPort {
         Ok((frames, appended))
     }
 
-    /// Waits on `wait`, home's answer, appending what home owes the shard whenever home owes it more: a coordinator's
-    /// own `Slot` and a participant's own ending are among them.
+    /// Waits on `wait`, home's answer, appending what home owes the shard whenever home owes it more: a participant's
+    /// copy of a cross-shard transaction is among them.
     async fn delivering<T, F, Fut>(&self, wait: F) -> Result<T>
     where
         F: Fn(Arc<Home>) -> Fut,
@@ -228,21 +230,21 @@ impl ShardPort for OwnLogPort {
         }
     }
 
-    async fn grant_slot(&self, ask: SlotAsk) -> Result<Granted> {
+    async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> {
         loop {
             self.deliver().await?;
-            if let Some(granted) = self.home().grant_slot_for(ask.clone(), true).await? {
+            if let Some(granted) = self.home().grant_xact_for(ask.clone(), true).await? {
                 return Ok(granted);
             }
         }
     }
 
-    async fn slot_durable(&self, slot: Version) -> Result<()> {
-        self.delivering(|home| async move { home.slot_durable(slot).await }).await
+    async fn xact_ready(&self, v: Version) -> Result<()> {
+        self.delivering(|home| async move { home.xact_ready(v).await }).await
     }
 
-    async fn slot_end(&self, slot: Version) -> Result<SlotEnd> {
-        self.delivering(|home| async move { home.slot_end(slot).await }).await
+    async fn xact_end(&self, v: Version) -> Result<XactEnd> {
+        self.delivering(|home| async move { home.xact_end(v).await }).await
     }
 
     /// Admits `batch` with home, appends it to the shard's own log and reports it landed. Home's refusal appends

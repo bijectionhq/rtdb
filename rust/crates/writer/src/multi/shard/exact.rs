@@ -50,11 +50,11 @@ pub async fn fold_exact(
     // for every lifetime (rustc's higher-ranked auto-trait check), which a spawned shard writer needs.
     let globals: Vec<&GlobalRecord> = globals.iter().filter(|global| global.version <= v).collect();
     let mut globals = globals.into_iter().peekable();
-    // A share whose `Apply` landed above the head is already in it where its slot is not above the head: a participant
+    // A share whose copy landed above the head is already in it where its slot is not above the head: a participant
     // takes no version above an open slot until the slot ends (SHARD-v1 §13 A2), so it folded the share at the slot.
     let folded = Version(state.cut().basis.position());
     let frames: Vec<&CommittedFrame> = frames.iter().filter(|frame| folds_at(frame) <= v && folds_at(frame) > folded).collect();
-    // A cross-shard share folds at its slot's version (SHARD-v1 §6), however late its `Apply` landed.
+    // A cross-shard share folds at its slot's version (SHARD-v1 §6), however late its copy landed.
     for frame in frames {
         while let Some(global) = globals.next_if(|global| global.version < frame.version) {
             fold_global(state, global, own).await?;
@@ -73,9 +73,11 @@ pub async fn fold_exact(
             continue;
         }
         match &frame.record {
-            Record::Shard(ShardRecord::Apply { slot, share }) => {
-                let record = rtdb_tx::log_entry::share_for(share, state.head(), own)?;
-                state.apply(*slot, record)?;
+            Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
+                if let Some((v, share)) = record.share_of() {
+                    let record = rtdb_tx::log_entry::share_for(share, state.head(), own)?;
+                    state.apply(v, record)?;
+                }
             }
             Record::Shard(ShardRecord::Place { .. }) => {
                 fold_global(state, &GlobalRecord::record(frame.version, frame.record.clone()), own).await?;
@@ -89,10 +91,10 @@ pub async fn fold_exact(
     Ok(())
 }
 
-/// The version a frame of a shard's own stream folds at: a cross-shard share's slot, every other frame's own.
+/// The version a frame of a shard's stream folds at: a cross-shard share's decision `v`, every other frame's own.
 fn folds_at(frame: &CommittedFrame) -> Version {
     match &frame.record {
-        Record::Shard(ShardRecord::Apply { slot, .. }) => Version(*slot),
+        Record::Shard(record) => record.share_of().map_or(frame.version, |(v, _)| Version(v)),
         _ => frame.version,
     }
 }

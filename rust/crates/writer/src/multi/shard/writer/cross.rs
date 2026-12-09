@@ -1,34 +1,36 @@
-//! Cross-shard transactions on a shard writer (SHARD-v1 §6, stage 1): the writer that admitted a transaction is its
-//! coordinator.
+//! Cross-shard transactions on a shard writer (SHARD-v2 §4): the writer that admitted a transaction is its
+//! coordinator C.
 //!
 //! - **Reads anywhere at `v − 1`** (§6.2, §6.3 step 3). A decision at version `v` reads its own shard at its head and
-//!   every other shard exactly at `v − 1`: once that shard is complete through `v − 1` (V5), its writer's published head
-//!   plus the frames home forwards for its stream through `v − 1`, read by MVCC at `v − 1` where the head lies above
-//!   it ([`PeerContext::state_at`]). A single-shard write whose claim or reads reach another shard runs through
-//!   today's pipeline with these reads, and needs no slot: it writes only its own stream.
-//! - **Writes on several shards** (§6.3). The participants are the shards owning the places of the rows the request
-//!   writes, and the coordinator. The coordinator asks home a framed grant `(v, v + 1)` naming them, which opens the
-//!   slot; it decides at `(v, t)` with the reads above, splits the decision into one share per participant, waits until
-//!   every participant's `Slot` is durable, and appends `Settle{v + 1}`: the commit point. A write that lands on a shard
-//!   with no slot settles refused, and the retry names the shards the decision wrote; after two such misses it names
-//!   every shard (§6.3 step 4). Home appends each participant's `Apply` or `Void`; the coordinator folds its own before
-//!   it answers, so its receipt row is in its state.
-//! - **An unknown outcome** of the `Settle` is resolved definitely, as a lost append is (V9): home fences the
-//!   coordinator's epoch, which is its installed end (O-M2), and reads its stream back; the slot is then committed iff
-//!   the `Settle` landed before the fence, and a voided one is re-admitted under the fence's epoch as a definite `Stale`.
-//!
-//! Holds and taint are carried empty and inert in stage 1: a participant takes no version above an open slot until its
-//! ending lands (home's [`SlotLedger`](super::super::slots)), so no later work of its can see or miss the slot's writes.
+//!   every other shard exactly at `v − 1`: once that shard is complete through `v − 1` (V5, X2: every grant to it below
+//!   `v` is framed and durable or voided), its writer's published head plus the frames home forwards for its stream
+//!   through `v − 1`, read by MVCC at `v − 1` where the head lies above it ([`PeerContext::state_at`]). A single-shard
+//!   write whose claim or reads reach another shard runs through today's pipeline with these reads, and needs no
+//!   transaction: it writes only its own stream.
+//! - **Writes on several shards** (X1 to X3). The participants are the shards owning the places of the rows the request
+//!   writes, and the coordinator. C asks home a framed grant `(v, v + 1)` naming them, which holds each until it
+//!   acknowledges; it decides at `(v, t)` with the reads above, splits the decision into one share per participant,
+//!   waits until every participant answered (bounded by [`SLOT_WINDOW_MAX`], X8), and appends `Xact{v}` at `v + 1`: the
+//!   commit point. The record always lands, `Refuse` where the transaction does not commit: a write that lands on a
+//!   shard the grant named no participant refuses it, and the retry names the shards the decision wrote; after two
+//!   such misses it names every shard (§6.3 step 4). Home delivers each other participant its copy (X4); C folds its own
+//!   share from the `Xact` before it answers, so its receipt row is in its state.
+//! - **An unknown outcome** of the `Xact` is resolved definitely, as a lost append is (V9, X7): home fences C's epoch,
+//!   which is its installed end, and reads its stream back; the transaction is then committed iff the `Xact` landed
+//!   before the fence, and a voided one is re-admitted under the fence's epoch as a definite `Stale`.
+//! - **Timed writes** (SHARD-v2 §6). The window is judged once, here, on home's witnessed bounds: `not_before` on the
+//!   witnessed lower bound at the grant, and `before` on the witnessed upper bound. The upper bound is enforced again
+//!   by `admit_before` on the keeper witness of the `Xact`'s append: a late one lands nothing, and C appends `Refuse`.
 //!
 //! A definition, a custody change or any other operation only home runs is a global record (V6), never a cross-shard
-//! transaction, and a timed global is one record judged at ordering, which an expired deadline refuses and ships nothing: both stay refused
+//! transaction, and neither is a scoped write nor a global mixed with placed writes: they stay refused
 //! [`SHARD_CROSS_SHARD`](super::super::SHARD_CROSS_SHARD) where they reach another shard. At N = 1 no writer has peers,
 //! every key is its own, and none of this runs.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::log_record::{Record, shard::{Hold, Share, ShardId, ShardOutcome, ShardRecord}};
+use rtdb_format::log_record::{Record, shard::{Share, ShardId, ShardRecord, XactOutcome}};
 use rtdb_fold_persisted::{catalog::Admission, head::HeadState, persisted::{ReadKey, ReadSet, prefetch}};
 use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_value::coord::TimedCut as Cut;
@@ -41,11 +43,11 @@ use sha2::{Digest, Sha256};
 use super::super::super::writer::{FEATURES, resolve_rounds};
 use super::super::claims::SHARD_CROSS_SHARD;
 use super::super::exact::fold_exact;
-use super::super::port::{Ask, FrameBatch, Granted, ShardFrame, ShardPort, SlotAsk, is_definite, is_stale, moved, stale};
+use super::super::port::{AppendTerms, Ask, FrameBatch, Granted, ShardFrame, ShardPort, XactAsk, is_definite, is_stale, late, moved, stale};
 use super::super::read::{READ_PATIENCE, SHARD_INCOMPLETE, ShardReader};
-use super::super::slots::SlotEnd;
+use super::super::xacts::XactEnd;
 use super::entry::{Kind, Ready};
-use super::{READMISSIONS, ShardWriter, home_only, row_places};
+use super::{READMISSIONS, ShardWriter, home_only, row_places, stream_record};
 
 /// The first and the longest pause between two queries of a shard's completeness.
 const FIRST_PAUSE: Duration = Duration::from_millis(1);
@@ -53,6 +55,11 @@ const LONGEST_PAUSE: Duration = Duration::from_millis(50);
 
 /// How many times a peer's published head may move while its forwarded frames are read before the read gives up.
 const HEAD_RACES: usize = 16;
+
+/// `slot_window_max` (SHARD-v2 §4 X8): how long a coordinator waits for every participant to answer before it appends
+/// `Refuse`. It drives liveness only: no outcome is ever decided by it, which only the `Xact`'s durability or the
+/// coordinator's installed end decide (X7).
+pub const SLOT_WINDOW_MAX: Duration = Duration::from_secs(5);
 
 /// How many write misses (§6.3 step 4) a cross-shard transaction retries with the shards its decision wrote before its
 /// grant names every shard.
@@ -215,11 +222,11 @@ pub(super) async fn resolve_across(
 
 /// How one attempt at a cross-shard transaction ended.
 enum Attempted {
-    /// Its `Settle` committed it: its receipt.
+    /// Its `Xact` committed it: its receipt.
     Committed(Receipt),
-    /// Its decision appended nothing, and its slot settled refused: the decision's answer.
+    /// Its decision appended nothing, and its `Xact` refused: the decision's answer.
     Answered(Result<Receipt>),
-    /// Its decision wrote on shards its grant named no slot for (§6.3 step 4): the shards it wrote.
+    /// Its decision wrote on shards its grant named no participant for (§6.3 step 4): the shards it wrote.
     Missed(BTreeSet<ShardId>),
 }
 
@@ -236,7 +243,7 @@ impl ShardWriter {
     /// runtime calls it before the writer runs. A writer without peers reads its own places only.
     pub(crate) fn read_peers(&mut self, peers: Arc<dyn PeerReads>) { self.peers = Some(peers); }
 
-    /// The shards a cross-shard transaction of `ready` takes slots on (SHARD-v1 §6.1): this writer and every shard
+    /// The shards a cross-shard transaction of `ready` holds as participants (SHARD-v2 §4 X1): this writer and every shard
     /// owning a place of a row it writes, by this writer's placement map. `None` while it writes only this shard's
     /// places, or this writer has no peers to read the others through, or it is not plain row work.
     pub(super) fn cross_participants(&self, ready: &Ready<'_>) -> Option<BTreeSet<ShardId>> {
@@ -254,8 +261,8 @@ impl ShardWriter {
         Some(shards)
     }
 
-    /// Runs `ready`, which writes on the shards `participants` beside this one, as a cross-shard transaction (SHARD-v1
-    /// §6.3) and answers it. A definite `Stale` re-admits it after catching up, as a batch's does; a write miss retries
+    /// Runs `ready`, which writes on the shards `participants` beside this one, as a cross-shard transaction (SHARD-v2
+    /// §4) and answers it. A definite `Stale` re-admits it after catching up, as a batch's does; a write miss retries
     /// it naming the shards its decision wrote, and every shard after two misses.
     pub(super) async fn transact_cross(&mut self, ready: &Ready<'_>, participants: BTreeSet<ShardId>) -> Result<Receipt> {
         let mut participants = participants;
@@ -308,20 +315,16 @@ impl ShardWriter {
             return Err(Anomaly::unsupported(SHARD_CROSS_SHARD,
                 "A definition, custody change or other operation only home runs is a global record, never a cross-shard transaction"));
         }
-        // SHARD-v1 §13 A3: a timed write is refused across shards, permanently. Since Pass E a timed write is one
-        // record judged at ordering, so `window.before` is what makes a write timed.
-        if request.window.before.is_some() {
-            return Err(Anomaly::unsupported(SHARD_CROSS_SHARD,
-                "A timed write runs on one shard; across shards it is refused (SHARD-v1 A3)"));
-        }
+        // SHARD-v2 §6 lifts SHARD-v1's A3: a timed write is admitted across shards, its window judged once at the
+        // coordinator ([`ShardWriter::cross_attempt`]).
         let head = self.pipeline.durable().head();
         let max_l0 = request.tables().iter().map(|table| head.catalog().l0_count(table)).max().unwrap_or(0);
         self.unpublished.admit(request.admission_bytes()?, max_l0)
     }
 
-    /// One attempt (§6.3 steps 1 to 6): the slot's grant, the decision at `(v, t)` reading every shard at `v − 1`, the
-    /// shares, the wait for every `Slot`, the `Settle`, and this shard's own ending folded. Once the slot is granted,
-    /// every way out settles it, refused where it does not commit.
+    /// One attempt (SHARD-v2 §4 X1 to X8): the grant, the decision at `(v, t)` reading every shard at `v − 1`, the shares,
+    /// the wait for every participant's answer, the `Xact`, and this shard's own share folded from it. Once the grant
+    /// is made, every way out appends an `Xact`, a `Refuse` where the transaction does not commit (X3).
     async fn cross_attempt(&mut self, ready: &Ready<'_>, participants: &BTreeSet<ShardId>) -> Result<Attempted> {
         self.settle().await?;
         let request: &GuardedWrite = &ready.transact;
@@ -333,58 +336,75 @@ impl ShardWriter {
         let transaction = transaction_id(request);
         let _requested = self.progress.request();
         let ask = Ask::of(request, floor, false);
-        let granted = self.port.grant_slot(SlotAsk {
+        let granted = self.port.grant_xact(XactAsk {
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
             applied_through: Version(self.pipeline.durable().cut().basis.position()), ask, transaction,
-            participants: participants.iter().map(|shard| (*shard, Hold::default())).collect(),
+            participants: participants.clone(),
         }).await?;
-        // Every exit from here settles the slot refused (§6): a participant's Slot stays held until its ending lands.
+        // Every exit from here appends a `Refuse` where it does not commit (X3): a participant stays held until its copy
+        // lands.
         if let Err(error) = self.take_granted(&granted).await {
-            return Err(self.refuse_granted(&granted, transaction, error).await);
+            return Err(self.refuse_granted(&granted, transaction, participants, error).await);
         }
         let grant = match granted.grants.first().copied() {
             Some(grant) => grant,
-            // No grant names no slot: home granted nothing to settle.
+            // No grant names no transaction: home granted nothing to decide.
             None => return Err(Anomaly::fault("rtdb/transaction-order", "A grant answers every ask")),
         };
         if let Err(error) = self.check_grant(&grant) {
-            return Err(self.refuse_granted(&granted, transaction, error).await);
+            return Err(self.refuse_granted(&granted, transaction, participants, error).await);
         }
-        let slot = grant.version;
-        let Some(settle_at) = grant.terminal else {
+        let v = grant.version;
+        let Some(xact_at) = grant.terminal else {
             let error = Anomaly::fault("rtdb/transaction-order", "A cross-shard grant is framed");
-            return Err(self.refuse_granted(&granted, transaction, error).await);
+            return Err(self.refuse_granted(&granted, transaction, participants, error).await);
         };
 
         let decided = self.decide_cross(ready, grant, &mut admission, floor, &*opened, participants).await;
-        // The decision staged nothing this shard keeps: its own share comes back as its `Apply`.
+        // The decision staged nothing this shard keeps: its own share comes back from its `Xact`.
         self.pipeline.withdraw();
-        // §6.3 step 5: a Settle waits for every Slot, so no participant's Slot lands above it.
-        let durable = self.port.slot_durable(slot).await;
-        let (outcome, shares, attempted) = match decided {
-            Ok(Decided::Writes { shares, receipt }) if durable.is_ok() => (ShardOutcome::Committed, shares, Ok(Attempted::Committed(receipt))),
-            Ok(Decided::Writes { .. }) => (ShardOutcome::Refused, Vec::new(),
-                Err(durable.clone().err().unwrap_or_else(|| stale("A participant's Slot will never land")))),
-            Ok(Decided::Answered(reply)) => (ShardOutcome::Refused, Vec::new(), Ok(Attempted::Answered(reply))),
-            Ok(Decided::Missed(wrote)) => (ShardOutcome::Refused, Vec::new(), Ok(Attempted::Missed(wrote))),
-            Err(error) => (ShardOutcome::Refused, Vec::new(), Err(error)),
+        // X1, X2, X8: the `Xact` waits for every participant's answer; one that never answers makes it a `Refuse`.
+        let answered = match tokio::time::timeout(SLOT_WINDOW_MAX, self.port.xact_ready(v)).await {
+            Ok(answered) => answered,
+            Err(_) => Err(stale("A participant did not answer the hold within slot_window_max")),
         };
-        let committing = outcome == ShardOutcome::Committed;
-        let settle = Record::Shard(ShardRecord::Settle { slot: slot.0, transaction, outcome, shares });
+        // SHARD-v2 §6: the upper bound of a timed write's window, judged once here on home's witnessed upper bound.
+        let timed = match request.window.before {
+            Some(before) if before <= grant.commit_ts => Err(late()),
+            _ => Ok(()),
+        };
+        let (outcome, shares, attempted) = match decided {
+            Ok(Decided::Writes { shares, receipt }) => match (answered, timed) {
+                (Ok(()), Ok(())) => (XactOutcome::Commit, shares, Ok(Attempted::Committed(receipt))),
+                (Err(error), _) => (XactOutcome::Refuse, Vec::new(), Err(error)),
+                (Ok(()), Err(error)) => (XactOutcome::Refuse, Vec::new(), Ok(Attempted::Answered(Err(error)))),
+            },
+            Ok(Decided::Answered(reply)) => (XactOutcome::Refuse, Vec::new(), Ok(Attempted::Answered(reply))),
+            Ok(Decided::Missed(wrote)) => (XactOutcome::Refuse, Vec::new(), Ok(Attempted::Missed(wrote))),
+            Err(error) => (XactOutcome::Refuse, Vec::new(), Err(error)),
+        };
+        let committing = outcome == XactOutcome::Commit;
+        let record = xact_record(v, transaction, self.shard, outcome, &shares, participants);
+        let landed = record.clone();
         let before = self.stream_applied();
-        let batch = FrameBatch { terms: Default::default(), shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
-            frames: vec![ShardFrame::record(settle_at, settle)], released: Vec::new(),
+        // The upper bound is enforced again on the keeper witness of the append (SHARD-v2 §6): a late `Xact` lands
+        // nothing, and the `Refuse` that follows is not bound.
+        let terms = AppendTerms { admit_before: if committing { request.window.before } else { None }, alone: false };
+        let batch = FrameBatch { terms, shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
+            frames: vec![ShardFrame::record(xact_at, record)], released: Vec::new(),
         };
         match self.port.submit(batch).await {
+            Ok(Some(bound)) if committing => self.fold_own_xact(bound.through, bound.lsn, &landed),
             Ok(Some(bound)) => self.note_frame(bound.through, bound.lsn),
-            Ok(None) => return Err(Anomaly::fault("rtdb/transaction-order", "Home appended no Settle")),
+            Ok(None) => return Err(Anomaly::fault("rtdb/transaction-order", "Home appended no Xact")),
             Err(error) if is_definite(&error) => {
-                // Refused: nothing of it landed. A committed one refused is settled refused, so the slot ends now
-                // rather than at the coordinator's fence; a fenced coordinator's slot its fence voided already.
+                // Refused: nothing of it landed. A committed one refused is appended as a `Refuse`, so the transaction
+                // ends now rather than at the coordinator's fence; a fenced coordinator's transaction its fence voided
+                // already.
                 if committing {
-                    let refused = Record::Shard(ShardRecord::Settle { slot: slot.0, transaction, outcome: ShardOutcome::Refused, shares: Vec::new() });
+                    let refuse = xact_record(v, transaction, self.shard, XactOutcome::Refuse, &[], participants);
                     let batch = FrameBatch { terms: Default::default(), shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
-                        frames: vec![ShardFrame::record(settle_at, refused)], released: Vec::new(),
+                        frames: vec![ShardFrame::record(xact_at, refuse)], released: Vec::new(),
                     };
                     drop(self.port.submit(batch).await);
                 }
@@ -392,74 +412,88 @@ impl ShardWriter {
             }
             Err(error) => {
                 // The outcome is unknown: home fences this writer's epoch, the coordinator's installed end, and reads
-                // its stream back, so the slot's end is definite (O-M2).
+                // its stream back, so the transaction's end is definite (X7).
                 if self.reopen_lost(before).await.is_err() {
                     return Err(error);
                 }
-                let end = self.port.slot_end(slot).await?;
+                let end = self.port.xact_end(v).await?;
                 return match (end, attempted) {
-                    (SlotEnd::Committed, Ok(Attempted::Committed(receipt))) => {
-                        self.fold_own_ending(slot).await;
+                    (XactEnd::Commit, Ok(Attempted::Committed(receipt))) => {
+                        self.fold_own_share().await;
                         Ok(Attempted::Committed(receipt))
                     }
-                    (SlotEnd::Committed, _) => Err(Anomaly::fault("rtdb/transaction-order", "A slot this coordinator settled refused committed")),
-                    (SlotEnd::Voided, Ok(Attempted::Committed(_))) => Err(stale("The cross-shard transaction's Settle did not land before its coordinator's fence")),
-                    (SlotEnd::Voided, attempted) => attempted,
+                    (XactEnd::Commit, _) => Err(Anomaly::fault("rtdb/transaction-order", "A transaction this coordinator refused committed")),
+                    (XactEnd::Refuse | XactEnd::Void, Ok(Attempted::Committed(_))) => {
+                        Err(stale("The cross-shard transaction's Xact did not land before its coordinator's fence"))
+                    }
+                    (XactEnd::Refuse | XactEnd::Void, attempted) => attempted,
                 };
             }
         }
         if committing {
-            self.fold_own_ending(slot).await;
+            self.fold_own_share().await;
         }
         attempted
     }
 
-    /// Settles the slot of `granted` refused before an exit that decided nothing returns `cause` (SHARD-v1 §6: every exit
-    /// after the grant settles its slot), so no participant stays held until a fence or a reseat. A slot is settled once:
-    /// this runs only on those exits, before any decision, and the success path settles through `cross_attempt`'s own
-    /// `Settle`. A `Settle` that does not land is reported and leaves the writer uncertain, so its next request catches
-    /// up; home's installed end (O-M2) stays the backstop. The frame is not noted: a failed fold must not be skipped.
-    async fn refuse_granted(&mut self, granted: &Granted, transaction: [u8; 32], cause: Anomaly) -> Anomaly {
+    /// Appends a `Refuse` `Xact` for the transaction of `granted` before an exit that decided nothing returns `cause`
+    /// (SHARD-v2 §4 X3: every exit after the grant ends it), so no participant stays held until a fence or a reseat. A
+    /// transaction ends once: this runs only on those exits, before any decision, and the success path appends through
+    /// `cross_attempt`'s own `Xact`. An `Xact` that does not land is reported and leaves the writer uncertain, so its
+    /// next request catches up; home's installed end (X7) stays the backstop. The frame is not noted: a failed fold must
+    /// not be skipped.
+    async fn refuse_granted(&mut self, granted: &Granted, transaction: [u8; 32], participants: &BTreeSet<ShardId>, cause: Anomaly) -> Anomaly {
         let Some(grant) = granted.grants.first().copied() else { return cause };
-        let slot = grant.version;
-        // A framed grant is `(v, v + 1)`: its terminal is the slot's `Settle`'s.
-        let settle_at = grant.terminal.unwrap_or(Version(slot.0 + 1));
-        let refused = Record::Shard(ShardRecord::Settle { slot: slot.0, transaction, outcome: ShardOutcome::Refused, shares: Vec::new() });
+        let v = grant.version;
+        // A framed grant is `(v, v + 1)`: its terminal is the transaction's `Xact`'s.
+        let xact_at = grant.terminal.unwrap_or(Version(v.0 + 1));
+        let refuse = xact_record(v, transaction, self.shard, XactOutcome::Refuse, &[], participants);
         let batch = FrameBatch { terms: Default::default(), shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
-            frames: vec![ShardFrame::record(settle_at, refused)], released: Vec::new(),
+            frames: vec![ShardFrame::record(xact_at, refuse)], released: Vec::new(),
         };
         match self.port.submit(batch).await {
             Ok(Some(_)) => {}
             Ok(None) => {
-                tracing::warn!(shard = self.shard.0, slot = slot.0, "Home appended no refused Settle of an abandoned slot");
+                tracing::warn!(shard = self.shard.0, v = v.0, "Home appended no refusing Xact of an abandoned transaction");
                 self.uncertain = true;
             }
             Err(error) => {
-                tracing::warn!(code = %error.code, shard = self.shard.0, slot = slot.0, "A refused Settle of an abandoned slot did not land");
+                tracing::warn!(code = %error.code, shard = self.shard.0, v = v.0, "A refusing Xact of an abandoned transaction did not land");
                 self.uncertain |= !is_definite(&error);
             }
         }
         cause
     }
 
-    /// Waits until this shard's own ending of `slot` landed (SHARD-v1 §6.3 step 6), then folds it, so its receipt row
-    /// is in this writer's state when the transaction is answered. A wait past a read's patience leaves it to the next
-    /// catch-up: the `Settle` committed the transaction already.
-    async fn fold_own_ending(&mut self, slot: Version) {
-        let port = Arc::clone(&self.port);
-        let shard = self.shard;
-        let ended = async {
-            let mut pause = FIRST_PAUSE;
-            while !port.completeness(shard, slot).await.unwrap_or(false) {
-                tokio::time::sleep(pause).await;
-                pause = (pause * 2).min(LONGEST_PAUSE);
-            }
+    /// Folds this shard's own share from its `Xact`, which landed at `at` and `lsn` (SHARD-v2 §4 X3): a committed `Xact`
+    /// is the coordinator's own copy, folded at `v` before the frame at `v + 1` is noted, so its receipt row is in this
+    /// writer's state when the transaction is answered. A fold that fails leaves the frame unnoted: the next catch-up
+    /// reads it back from home and folds it, and the writer is uncertain until then.
+    fn fold_own_xact(&mut self, at: Version, lsn: logkeeper_contract::Lsn, record: &Record) {
+        self.pipeline.withdraw();
+        let folded = match stream_record(at, record, &rtdb_history::Entry::default(), self.head(), self.shard) {
+            Ok(Some((v, share))) => self.pipeline.durable_mut().apply(v.0, share).map(drop),
+            Ok(None) => Ok(()),
+            Err(error) => Err(error),
         };
-        if tokio::time::timeout(READ_PATIENCE, ended).await.is_err() {
-            tracing::warn!(shard = shard.0, slot = slot.0, "A coordinator's own ending did not land within a read's patience");
+        match folded {
+            Ok(()) => {
+                self.note_frame(at, lsn);
+                self.settle_live();
+            }
+            Err(error) => {
+                tracing::warn!(code = %error.code, shard = self.shard.0, "A coordinator did not fold its own Xact");
+                self.uncertain = true;
+            }
         }
+    }
+
+    /// Catches this writer up after its `Xact` landed, so the shares and globals home forwarded since are folded too
+    /// before the transaction is answered. A catch-up that fails is left to the next one: the `Xact` committed the
+    /// transaction already.
+    async fn fold_own_share(&mut self) {
         if let Err(error) = self.catch_up().await {
-            tracing::warn!(code = %error.code, shard = shard.0, "A coordinator did not fold its own ending");
+            tracing::warn!(code = %error.code, shard = self.shard.0, "A coordinator did not fold its own share");
         }
     }
 
@@ -507,8 +541,8 @@ impl ShardWriter {
         let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry)? else {
             return Err(Anomaly::fault("rtdb/transaction-order", "A decided append holds a transaction"));
         };
-        // A refused decision aborts (§6.3 step 4): its slot settles refused and every participant voids it, so no
-        // share, not even its receipt row, lands. The refusal is the answer.
+        // A refused decision aborts (§6.3 step 4): its `Xact` is a `Refuse` and every participant copies the refusal, so
+        // no share, not even its receipt row, lands. The refusal is the answer.
         if matches!(tx.receipt().outcome, rtdb_tx::transaction_api::settlement::Outcome::Refused { .. }) {
             return Ok(Decided::Answered(Ok(tx.receipt().clone())));
         }
@@ -536,10 +570,22 @@ impl ShardWriter {
     }
 }
 
-/// The transaction a slot names: a digest of its request's key, which a retry under the same key names again.
+/// The `Xact` of the transaction at `v` (SHARD-v2 §4 X3): its outcome and, for every participant, its share (an empty
+/// payload where it writes nothing, and for every participant of a `Refuse`).
+fn xact_record(
+    v: Version, transaction: [u8; 32], coordinator: ShardId, outcome: XactOutcome, shares: &[Share], participants: &BTreeSet<ShardId>,
+) -> Record {
+    let writes = participants.iter().map(|&shard| Share {
+        shard,
+        payload: shares.iter().find(|share| share.shard == shard).map(|share| share.payload.clone()).unwrap_or_default(),
+    }).collect();
+    Record::Shard(ShardRecord::Xact { v: v.0, transaction, coordinator, outcome, writes })
+}
+
+/// The transaction an `Xact` names: a digest of its request's key, which a retry under the same key names again.
 fn transaction_id(request: &GuardedWrite) -> [u8; 32] {
     let mut digest = Sha256::new();
-    digest.update(b"rtdb/shard/slot/v1");
+    digest.update(b"rtdb/shard/xact/v2");
     digest.update(&request.key);
     digest.finalize().into()
 }

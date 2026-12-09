@@ -25,7 +25,7 @@ nothing to catch up; home's installed end (O-M2) stays the backstop (`an_unlande
 Also on record: `Home appended no Settle`, a failed `reopen_lost` and a failed `slot_end` return after the decision's
 `Settle` was submitted, so they rest on O-M2 alone, as the task states; the model counts that `Settle`.
 
-Production correspondence (`shells/shard-cross-settle.json`):
+Production correspondence (`shells/xact-refuse.json`):
 - `rust/crates/writer/src/multi/shard/writer/cross.rs`: `ShardWriter::{cross_attempt, refuse_granted}`.
 -/
 

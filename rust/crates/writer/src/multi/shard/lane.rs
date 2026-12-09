@@ -166,7 +166,7 @@ async fn drive(
     let mut cover_due = tokio::time::interval(IDLE_MARK);
     cover_due.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     cover_due.reset();
-    // Home appends a cross-shard Slot and its ending on a participant's behalf (SHARD-v1 §6.8); an idle writer folds
+    // Home appends a cross-shard copy on a participant's behalf (SHARD-v2 §4 X4); an idle writer folds
     // them at once, so its fresh reads and the coordinators reading it see its stream's head.
     let mut pushed = routes.home().pushed();
     loop {

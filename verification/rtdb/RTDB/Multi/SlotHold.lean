@@ -16,7 +16,7 @@ after `A`'s ending of the slot landed; then home pushes that ending with `A`'s g
 (`take_granted`) before it decides. The write never decides against the row as it stood before the move, so it cannot
 resurrect the row at the old place.
 
-Production correspondence (`shells/slot-hold.json`; the grant wait and `take_granted`'s order are also bound in
+Production correspondence (`shells/xact-hold.json`; the grant wait and `take_granted`'s order are also bound in
 `shells/global-gate.json`):
 - `rust/crates/writer/src/multi/shard/writer/cross.rs`: `ShardWriter::cross_participants`.
 - `rust/crates/writer/src/multi/shard/slots.rs`: `SlotLedger::holds`.

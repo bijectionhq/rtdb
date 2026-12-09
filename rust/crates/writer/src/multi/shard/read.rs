@@ -228,8 +228,8 @@ impl ShardReader {
                 tokio::time::sleep(pause).await;
                 pause = (pause * 2).min(LONGEST_PAUSE);
             }
-            // A frame home appended on the shard's behalf at or below `through`, a participant's `Apply` or `Void`
-            // (§6.3 step 6), is in its stream once it is complete, and its writer folds it as it next catches up.
+            // A frame home appended on the shard's behalf at or below `through`, a participant's copy of a cross-shard
+            // decision (SHARD-v2 §4 X4, X5), is in its stream once it is complete, and its writer folds it as it next catches up.
             let stream = self.port.stream_round(self.shard, self.progress.epoch(), self.home_epoch).await?.head;
             if let Some(stream) = stream {
                 self.progress.applied_through_at_least(stream.min(through)).await;
@@ -253,10 +253,10 @@ impl ShardReader {
     ///
     /// Applies the one reader rule to the shard's stream, refusing `Stale` once the writer's `(shard, epoch)` or home
     /// epoch is no longer current, then waits until every grant the shard requested before the read is committed or
-    /// voided (O-M1), until its writer applied every frame the round saw in its stream, and until no slot of a
-    /// cross-shard transaction is open at or below the head it answers at (§6: "readers at versions ≥ `v` on a
-    /// participant wait for its `Apply` or `Void`"). Home appends a participant's `Slot` and its ending on its behalf,
-    /// and its writer folds them as it next catches up. A shard not caught up within the reader's patience is refused
+    /// voided (O-M1), until its writer applied every frame the round saw in its stream, and until no cross-shard
+    /// transaction is open at or below the head it answers at (SHARD-v2 §4 X5: a read on a participant at or above `v`
+    /// waits for the decision, and its copy lands in the stream, which its writer folds as it next catches up). The
+    /// wait is the conservative form of X10: the read takes the decision from the participant's own stream. A shard not caught up within the reader's patience is refused
     /// [`SHARD_FRESH_BEHIND`]. It answers at the shard's head, or at `basis` once the shard is complete through it when
     /// the client's basis lies above the head.
     ///
@@ -280,7 +280,7 @@ impl ShardReader {
                 if self.port.completeness(self.shard, head).await? {
                     return Ok::<Version, Anomaly>(real);
                 }
-                // A slot is open at or below the head: its ending lands in the stream, above it.
+                // A transaction is open at or below the head: its copy lands in the stream, above it.
                 tokio::time::sleep(pause).await;
                 pause = (pause * 2).min(LONGEST_PAUSE);
                 stream = self.port.stream_round(self.shard, self.progress.epoch(), self.home_epoch).await?.head;

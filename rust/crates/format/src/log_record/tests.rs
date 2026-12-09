@@ -66,7 +66,7 @@ fn a_flush_cut_carrying_a_format_88_seal_is_refused() {
 
 #[test]
 fn malformed_record_envelopes_are_refused() {
-    let mut bytes = Record::Shard(shard::ShardRecord::Void { slot: 7 }).encode().unwrap();
+    let mut bytes = Record::Shard(shard::ShardRecord::Copy { v: 7, kind: shard::CopyKind::Void }).encode().unwrap();
     for end in 1..bytes.len() {
         assert!(Record::decode(&bytes[..end]).is_err());
     }
@@ -128,21 +128,14 @@ fn key_parsing_accepts_only_canonical_paths() {
 }
 
 fn shard_records() -> Vec<shard::ShardRecord> {
-    use shard::{AdoptedTail, Hold, HoldKey, HoldRange, PlaceRange, Share, ShardId, ShardOutcome, ShardRecord};
+    use shard::{AdoptedTail, CopyKind, PlaceRange, Share, ShardId, ShardRecord, XactOutcome};
     vec![
-        ShardRecord::Slot {
-            slot: 9, transaction: [1; 32], coordinator: ShardId(2), coordinator_epoch: 3,
-            hold: Hold {
-                keys: vec![HoldKey { table_oid: 4, iid: [5; 16] }],
-                ranges: vec![HoldRange { table_oid: 4, start: [0; 16], end: Some([6; 16]) }, HoldRange { table_oid: 7, start: [8; 16], end: None }],
-            },
+        ShardRecord::Xact {
+            v: 9, transaction: [1; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Commit,
+            writes: vec![Share { shard: ShardId::HOME, payload: vec![1, 2] }, Share { shard: ShardId(2), payload: vec![3] }],
         },
-        ShardRecord::Settle {
-            slot: 9, transaction: [1; 32], outcome: ShardOutcome::Committed,
-            shares: vec![Share { shard: ShardId::HOME, payload: vec![1, 2] }, Share { shard: ShardId(2), payload: vec![3] }],
-        },
-        ShardRecord::Apply { slot: 9, share: vec![3] },
-        ShardRecord::Void { slot: 9 },
+        ShardRecord::Copy { v: 9, kind: CopyKind::Xact { share: vec![3] } },
+        ShardRecord::Copy { v: 9, kind: CopyKind::Void },
         ShardRecord::Place {
             places: vec![PlaceRange::Home, PlaceRange::Prefixes { start: [0, 0, 0, 0], end: Some([0x80, 0, 0, 0]) },
                 PlaceRange::Prefixes { start: [0x80, 0, 0, 0], end: None }],
@@ -157,11 +150,12 @@ fn shard_records() -> Vec<shard::ShardRecord> {
 
 #[test]
 fn the_reserved_shard_record_kinds_round_trip_at_their_own_tags() {
-    use shard::{AdoptedTail, ShardId, ShardOutcome, ShardRecord};
+    use shard::{AdoptedTail, CopyKind, ShardId, ShardRecord, XactOutcome};
     let mut records = shard_records();
-    records.push(ShardRecord::Settle { slot: 9, transaction: [1; 32], outcome: ShardOutcome::Refused, shares: vec![] });
+    records.push(ShardRecord::Xact { v: 9, transaction: [1; 32], coordinator: ShardId(2), outcome: XactOutcome::Refuse, writes: vec![] });
+    records.push(ShardRecord::Copy { v: 9, kind: CopyKind::Refuse });
     records.push(ShardRecord::Adopted { place: 11, from: ShardId(2), root: None, tail: AdoptedTail::Copied(vec![vec![1], vec![]]) });
-    let fields = [43u32, 44, 45, 46, 47, 48, 49, 50, 51, 44, 48];
+    let fields = [52u32, 56, 56, 47, 48, 49, 50, 51, 52, 56, 48];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let record = Record::Shard(record);
@@ -175,41 +169,37 @@ fn the_reserved_shard_record_kinds_round_trip_at_their_own_tags() {
 
 #[test]
 fn malformed_shard_records_are_refused() {
-    use shard::{AdoptedTail, Hold, HoldRange, PlaceRange, ShardId, ShardOutcome, ShardRecord};
+    use shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord, XactOutcome};
     let refused = |record: ShardRecord| Record::decode(&Record::Shard(record).encode().unwrap()).unwrap_err().code;
     let code = "rtdb.format/invalid-log-envelope";
     assert_eq!(refused(ShardRecord::Place { places: vec![], shard: ShardId(1), epoch: 1 }), code);
     assert_eq!(refused(ShardRecord::Place {
         places: vec![PlaceRange::Prefixes { start: [2, 0, 0, 0], end: Some([1, 0, 0, 0]) }], shard: ShardId(1), epoch: 1,
     }), code);
-    assert_eq!(refused(ShardRecord::Slot {
-        slot: 1, transaction: [0; 32], coordinator: ShardId::HOME, coordinator_epoch: 1,
-        hold: Hold { keys: vec![], ranges: vec![HoldRange { table_oid: 1, start: [1; 16], end: Some([1; 16]) }] },
-    }), code);
     assert_eq!(refused(ShardRecord::Adopted { place: 1, from: ShardId(1), root: None, tail: AdoptedTail::Reference { first: 2, last: 1 } }), code);
 
-    // A settle's outcome other than committed (1) or refused (2), and a transaction not of 32 bytes.
-    let mut settle = Vec::new();
-    prost::encoding::uint64::encode(1, &1, &mut settle);
-    prost::encoding::bytes::encode(2, &vec![0u8; 32], &mut settle);
-    prost::encoding::uint32::encode(3, &3, &mut settle);
+    // An xact's outcome other than commit (1) or refuse (2), and a transaction not of 32 bytes.
+    let mut xact = Vec::new();
+    prost::encoding::uint64::encode(1, &1, &mut xact);
+    prost::encoding::bytes::encode(2, &vec![0u8; 32], &mut xact);
+    prost::encoding::uint32::encode(3, &3, &mut xact);
     let mut bytes = RECORD_HEADER.to_vec();
-    prost::encoding::bytes::encode(44, &settle, &mut bytes);
+    prost::encoding::bytes::encode(52, &xact, &mut bytes);
     assert_eq!(Record::decode(&bytes).unwrap_err().code, code);
     let mut short = Vec::new();
     prost::encoding::bytes::encode(2, &vec![0u8; 31], &mut short);
     prost::encoding::uint32::encode(3, &1, &mut short);
     let mut bytes = RECORD_HEADER.to_vec();
-    prost::encoding::bytes::encode(44, &short, &mut bytes);
+    prost::encoding::bytes::encode(52, &short, &mut bytes);
     assert_eq!(Record::decode(&bytes).unwrap_err().code, code);
-    // A slot without its hold.
-    let mut slot = Vec::new();
-    prost::encoding::bytes::encode(2, &vec![0u8; 32], &mut slot);
+    // A copy that is none of an xact, a refuse and a void.
+    let mut copy = Vec::new();
+    prost::encoding::uint64::encode(1, &1, &mut copy);
     let mut bytes = RECORD_HEADER.to_vec();
-    prost::encoding::bytes::encode(43, &slot, &mut bytes);
+    prost::encoding::bytes::encode(56, &copy, &mut bytes);
     assert_eq!(Record::decode(&bytes).unwrap_err().code, code);
-    assert!(Record::decode(&Record::Shard(ShardRecord::Settle {
-        slot: 1, transaction: [0; 32], outcome: ShardOutcome::Refused, shares: vec![],
+    assert!(Record::decode(&Record::Shard(ShardRecord::Xact {
+        v: 1, transaction: [0; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Refuse, writes: vec![],
     }).encode().unwrap()).is_ok());
 }
 
@@ -236,8 +226,7 @@ fn a_records_scope_is_derived_from_its_kind() {
         let scope = match &record {
             ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
             | ShardRecord::VersionLease { .. } => Global,
-            ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. }
-            | ShardRecord::Adopted { .. } => Stream,
+            ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } => Stream,
         };
         assert_eq!(Record::Shard(record.clone()).scope(), scope, "{record:?}");
     }

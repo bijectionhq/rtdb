@@ -1,11 +1,11 @@
-//! Stage 2 (SHARD-v1 §9, V7, §6.8): a shard whose stream lives in its own database appends there through its own port,
+//! Stage 2 (SHARD-v1 §9, V7; SHARD-v2 §4): a shard whose stream lives in its own database appends there through its own port,
 //! home grants it only below a version lease durable in home's log, a new home resumes above that lease and owes the
-//! shard a beacon, and a cross-shard transaction spans separate logs, each participant's port appending what home owes
-//! it.
+//! shard a beacon, and a cross-shard transaction spans separate logs, each participant's port acknowledging its hold and
+//! appending the copy home owes it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_format::log_record::shard::{Hold, Share, ShardOutcome};
+use rtdb_format::log_record::shard::{CopyKind, Share, XactOutcome};
 use uuid::Uuid;
 
 use super::*;
@@ -151,83 +151,87 @@ async fn a_takeover_fences_every_earlier_seat_of_an_own_database() {
     assert!(second.append(vec![frame(2)]).await.is_err(), "a disposed database takes no append");
 }
 
-/// §6 across separate logs at N = 2 and N = 4: each participant's `Slot` and ending land in the log its stream lives
-/// in, home's in home's log and each moved shard's in its own, at the versions home chose; the coordinator's `Settle`
-/// lands in its own log and decides the slot.
+/// SHARD-v2 §4 across separate logs at N = 2 and N = 4: each participant acknowledges its hold when its port takes it,
+/// which no record of its log holds; the coordinator's `Xact` lands in its own log and decides the transaction; each
+/// other participant's copy lands in the log its stream lives in, home's in home's log and each moved shard's in its
+/// own, at the versions home chose.
 #[tokio::test]
 async fn a_cross_shard_transaction_commits_across_separate_logs() {
     for shards in [2, 4] {
         let (database, databases, ports) = staged(shards).await;
         let coordinator = ShardId(1);
         let port = &ports[&coordinator];
-        let mut participants = BTreeMap::from([(ShardId::HOME, Hold::default())]);
-        participants.extend(ports.keys().map(|shard| (*shard, Hold::default())));
-        let granted = port.grant_slot(SlotAsk {
+        let mut participants = BTreeSet::from([ShardId::HOME]);
+        participants.extend(ports.keys().copied());
+        let granted = port.grant_xact(XactAsk {
             shard: coordinator, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
             ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), global: false },
-            transaction: TRANSACTION, participants,
+            transaction: TRANSACTION, participants: participants.clone(),
         }).await.unwrap();
         let grant = granted.grants[0];
         let v = grant.version;
-        // The other participants' ports append what home owes them, as their idle lanes do.
+        // The other participants' ports take their holds and append what home owes them, as their idle lanes do.
         for (shard, other) in ports.iter().filter(|(shard, _)| **shard != coordinator) {
             other.forwarded(*shard, Version(0), Version(0)).await.unwrap();
         }
-        port.slot_durable(v).await.unwrap();
+        port.xact_ready(v).await.unwrap();
         for shard in ports.keys() {
-            assert!(own_records(&databases, shard.0).iter().any(|(at, record)| *at == v && matches!(record, Record::Shard(ShardRecord::Slot { .. }))),
-                "shard {} holds its Slot at v in its own log (N = {shards})", shard.0);
+            assert!(own_records(&databases, shard.0).iter().all(|(at, _)| *at != v),
+                "a hold is a message: shard {} holds no record at v in its own log (N = {shards})", shard.0);
         }
-        assert!(home_streams(&database).contains(&(0, v)), "home's Slot is in home's log");
 
-        let settle = Record::Shard(ShardRecord::Settle {
-            slot: v.0, transaction: TRANSACTION, outcome: ShardOutcome::Committed,
-            shares: vec![Share { shard: ShardId::HOME, payload: vec![1, 2] }],
+        let xact = Record::Shard(ShardRecord::Xact {
+            v: v.0, transaction: TRANSACTION, coordinator, outcome: XactOutcome::Commit,
+            writes: participants.iter().map(|shard| Share {
+                shard: *shard, payload: if *shard == ShardId::HOME { vec![1, 2] } else { Vec::new() },
+            }).collect(),
         });
         port.submit(FrameBatch {
             terms: Default::default(), shard: coordinator, epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),
-            frames: vec![ShardFrame::record(grant.terminal.unwrap(), settle)],
+            frames: vec![ShardFrame::record(grant.terminal.unwrap(), xact)],
         }).await.unwrap().unwrap();
-        assert_eq!(port.slot_end(v).await.unwrap(), SlotEnd::Committed);
-        assert!(own_records(&databases, 1).iter().any(|(_, record)| matches!(record, Record::Shard(ShardRecord::Settle { .. }))));
+        assert_eq!(port.xact_end(v).await.unwrap(), XactEnd::Commit);
+        assert!(own_records(&databases, 1).iter().any(|(_, record)| matches!(record, Record::Shard(ShardRecord::Xact { .. }))));
 
-        // Each participant's next call appends its ending first.
-        for (shard, each) in &ports {
+        // Each other participant's next call appends its copy first.
+        for (shard, each) in ports.iter().filter(|(shard, _)| **shard != coordinator) {
             each.forwarded(*shard, Version(0), Version(0)).await.unwrap();
             assert!(own_records(&databases, shard.0).iter()
-                .any(|(at, record)| *at > Version(v.0 + 1) && matches!(record, Record::Shard(ShardRecord::Void { slot }) if *slot == v.0)),
-                "shard {} voids its slot in its own log", shard.0);
-            assert!(database.home.completeness(*shard, v).await.unwrap(), "its ending landed, so it is complete through v");
+                .any(|(at, record)| *at > Version(v.0 + 1) && matches!(record, Record::Shard(ShardRecord::Copy { v: named, kind: CopyKind::Xact { .. } }) if *named == v.0)),
+                "shard {} copies the transaction in its own log", shard.0);
+        }
+        for shard in participants {
+            assert!(database.home.completeness(shard, v).await.unwrap(), "its copy landed, so it is complete through v");
         }
     }
 }
 
-/// Stage 2 failover (SHARD-v1 §9): the shard's database is taken over, which fences the dead writer's seat, and home's
-/// fence bumps the shard's epoch and installs the end of the slot it coordinated, read from its own log: no `Settle`
-/// there, so the slot is voided on every participant, each in the log its stream lives in.
+/// Stage 2 failover (SHARD-v1 §9; X6, X7): the shard's database is taken over, which fences the dead writer's seat, and
+/// home's fence bumps the shard's epoch and installs the end of the transaction it coordinated, read from its own log:
+/// no `Xact` there, so it is voided on every participant, each in the log its stream lives in.
 #[tokio::test]
-async fn a_failed_over_own_stream_shard_is_fenced_and_its_unsettled_slot_voided() {
+async fn a_failed_over_own_stream_shard_is_fenced_and_its_undecided_transaction_voided() {
     let (database, databases, ports) = staged(2).await;
     let old = &ports[&ShardId(1)];
-    let granted = old.grant_slot(SlotAsk {
+    let granted = old.grant_xact(XactAsk {
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), global: false },
         transaction: TRANSACTION,
-        participants: BTreeMap::from([(ShardId::HOME, Hold::default()), (ShardId(1), Hold::default())]),
+        participants: BTreeSet::from([ShardId::HOME, ShardId(1)]),
     }).await.unwrap();
     let v = granted.grants[0].version;
-    old.slot_durable(v).await.unwrap();
+    old.xact_ready(v).await.unwrap();
 
     let nodes = vec!["a".to_owned(), "b".to_owned()];
     let (failed, port) = fail_over_own(&database.home, Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(1), ShardId(1),
         &nodes, "a").await.unwrap();
     assert_eq!((failed.epoch, failed.node.as_deref()), (2, Some("b")));
-    assert_eq!(database.home.slot_end(v).await.unwrap(), SlotEnd::Voided);
+    assert_eq!(database.home.xact_end(v).await.unwrap(), XactEnd::Void);
     assert_eq!(database.home.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap_err().code, SHARD_STALE, "the old epoch is fenced (V9)");
 
-    // The successor's first call appends its own Void, owed under its epoch.
+    // The successor's first call appends its own Void copy, owed under its epoch.
     port.grant(ask(ShardId(1), 2, HOME_EPOCH)).await.unwrap();
-    assert!(own_records(&databases, 1).iter().any(|(_, record)| matches!(record, Record::Shard(ShardRecord::Void { slot }) if *slot == v.0)));
+    assert!(own_records(&databases, 1).iter().any(|(_, record)| matches!(record, Record::Shard(ShardRecord::Copy { v: named, kind: CopyKind::Void }) if *named == v.0)));
     assert!(database.home.completeness(ShardId(1), v).await.unwrap());
 }
 

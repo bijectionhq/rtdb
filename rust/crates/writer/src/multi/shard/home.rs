@@ -46,10 +46,10 @@ use tokio::sync::{Notify, oneshot, watch};
 use super::super::sequencer::{GlobalGate, GrantRequest, Predecessor, Seat, Sequencer, Slots};
 use super::home_log::{HomeAppended, HomeLog, LoggedFrame};
 use super::port::{
-    Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, ShardFrame, ShardGrant, ShardPort, SlotAsk,
+    Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, ShardFrame, ShardGrant, ShardPort, XactAsk,
     StreamRound, stale,
 };
-use super::slots::{Behalf, SlotEnd, SlotLedger};
+use super::xacts::{Owed, XactEnd, XactLedger};
 
 mod own;
 
@@ -114,8 +114,8 @@ struct HomeState {
     /// Home's own submissions that wait for a global record below them, in arrival order.
     deferred: Vec<Queued>,
     appending: bool,
-    /// The cross-shard transactions in flight (SHARD-v1 §6).
-    slots: SlotLedger,
+    /// The cross-shard transactions in flight (SHARD-v2 §4).
+    xacts: XactLedger,
     /// Stage 2: the version lease, and what home owes the shards that write their own logs (V7, §6.8).
     own: own::OwnStreams,
 }
@@ -123,8 +123,8 @@ struct HomeState {
 /// How many of the newest marker frames home remembers.
 const MARKERS_KEPT: usize = 4096;
 
-/// A restore or placement record refused because home is a participant of an open slot: it lands after the slot's
-/// ending, never inside the slot ([`Home::begin_global_after_slot`]).
+/// A restore or placement record refused because a participant it involves has an open cross-shard transaction: it
+/// lands after the participant's copy, never inside the transaction ([`Home::begin_global_after_slot`], A20).
 pub const HOME_SLOT_HELD: &str = "rtdb.shard/home-slot-held";
 
 /// Whether `error` is [`HOME_SLOT_HELD`].
@@ -248,7 +248,7 @@ struct LostGlobal {
 struct Queued {
     batch: FrameBatch,
     reply: oneshot::Sender<Result<Option<Bound>>>,
-    /// Home appends the batch on its shard's behalf (SHARD-v1 §6.8): a cross-shard Slot or its ending.
+    /// Home appends the batch on its shard's behalf (SHARD-v2 §4 X4): a participant's cross-shard copy.
     on_behalf: bool,
 }
 
@@ -259,6 +259,9 @@ pub struct PendingGlobal {
     version: Version,
     record: Option<Record>,
     sections: rtdb_history::Entry,
+    /// Whether the record gates grants (V6): its append then waits until every `Xact` below its version is decided
+    /// (SHARD-v2 §1, A20).
+    gate: bool,
 }
 
 impl PendingGlobal {
@@ -268,6 +271,9 @@ impl PendingGlobal {
     pub async fn commit(mut self) -> Result<Bound> {
         let record = self.record.take().ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A global record commits once"))?;
         let sections = std::mem::take(&mut self.sections);
+        if self.gate {
+            self.home.decided_below(self.version).await?;
+        }
         let epoch = self.home.home_epoch();
         let batch = FrameBatch { terms: Default::default(),
             shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch,
@@ -305,8 +311,10 @@ pub struct HomeResume {
     /// The highest home epoch the log names, 0 for none: a resuming home runs under a later one, or this one where the
     /// same seat resumes.
     pub home_epoch: u64,
-    /// The cross-shard transactions the log leaves open, each decided and its endings owed (SHARD-v1 §6.6).
-    pub(super) slots: SlotLedger,
+    /// The cross-shard transactions the log leaves open, each decided and its copies owed (SHARD-v2 §4 X7).
+    pub(super) xacts: XactLedger,
+    /// The cross-shard records the log holds, `(version, stream, record)`, which the ledger above was rebuilt from.
+    pub(super) cross: Vec<(Version, ShardId, Record)>,
 }
 
 impl HomeResume {
@@ -314,7 +322,7 @@ impl HomeResume {
     pub fn after(last: Version, last_time: Option<Timestamp>) -> Self {
         Self {
             last, last_time, last_commit_ts: Timestamp::MIN, stream: None, globals: Vec::new(), home_epoch: 0,
-            slots: SlotLedger::default(),
+            xacts: XactLedger::default(), cross: Vec::new(),
         }
     }
 
@@ -333,7 +341,7 @@ impl HomeResume {
             resume.last = resume.last.max(version);
             resume.stream = Some(resume.stream.map_or(version, |head| head.max(version)));
             resume.observe(&frame.record, &frame.sections)?;
-            if let Record::Shard(ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. }) = &frame.record {
+            if let Record::Shard(ShardRecord::Xact { .. } | ShardRecord::Copy { .. }) = &frame.record {
                 cross.push((version, ShardId::HOME, frame.record.clone()));
             }
             home_frames.push((version, frame.record.clone(), frame.sections.clone()));
@@ -356,8 +364,19 @@ impl HomeResume {
             }
         }
         cross.sort_by_key(|(version, ..)| *version);
-        resume.slots = SlotLedger::resumed(&cross);
+        // The Mark (SHARD-v2 §3) names the participants of a transaction no record of this log names; until it does,
+        // none are predicted.
+        resume.xacts = XactLedger::resumed(&cross, &BTreeMap::new());
+        resume.cross = cross;
         Ok((resume, meta))
+    }
+
+    /// This resume with the participants a Mark (SHARD-v2 §3) names for the transactions no record of the log names: each
+    /// is voided like any other transaction the log holds no `Xact` for, and its participants are owed their `Void` copy.
+    #[allow(dead_code, reason = "the Mark (SHARD-v2 §3) names the participants of the transactions no record names")]
+    pub(super) fn predicting(mut self, predicted: BTreeMap<Version, super::xacts::Predicted>) -> Self {
+        self.xacts = XactLedger::resumed(&self.cross, &predicted);
+        self
     }
 
     /// Raises `last_time` and `last_commit_ts` to the timestamps `record` / `sections` took, where it is a
@@ -375,11 +394,14 @@ impl HomeResume {
             self.last_time = Some(self.last_time.map_or(cap, |last| last.max(cap)));
             return Ok(());
         }
-        // A transaction is its entry's `TxBatch` section (Pass B); a cross-shard share is an `Apply`'s.
+        // A transaction is its entry's `TxBatch` section (Pass B); a cross-shard share is an `Xact`'s or a copy's.
         let tx = match (rtdb_tx::transact::TransactionRecord::from_entry(sections)?, record) {
             (Some(rtdb_tx::transact::TransactionRecord::Tx(tx)), _) => Some(tx),
-            (None, Record::Shard(ShardRecord::Apply { share, .. })) => match rtdb_tx::log_entry::share_transaction(share)? {
-                rtdb_tx::transact::TransactionRecord::Tx(tx) => Some(tx),
+            (None, Record::Shard(record)) => match record.share_of() {
+                Some((_, share)) => match rtdb_tx::log_entry::share_transaction(share)? {
+                    rtdb_tx::transact::TransactionRecord::Tx(tx) => Some(tx),
+                },
+                None => None,
             },
             _ => None,
         };
@@ -464,7 +486,7 @@ impl Home {
     }
 
     fn open(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, meta: DbHead, resume: HomeResume) -> Arc<Self> {
-        let HomeResume { last, last_time, last_commit_ts, stream: home_stream, globals, slots, .. } = resume;
+        let HomeResume { last, last_time, last_commit_ts, stream: home_stream, globals, xacts, .. } = resume;
         // V7: a home over a log that holds a version lease resumes above both its bounds, since a shard writing its own
         // log may hold any version and time below them, and takes no such shard as complete through the old lease
         // until its stream holds a frame above it. It writes a lease of its own before granting any such shard.
@@ -503,7 +525,7 @@ impl Home {
                 queue: Vec::new(),
                 deferred: Vec::new(),
                 appending: false,
-                slots,
+                xacts,
                 own: own::OwnStreams { unknown_through, ..Default::default() },
             }),
             globals_committed: watch::channel(0).0,
@@ -554,14 +576,14 @@ impl Home {
         self.begin_record(Record::Beacon, sections, true, true)
     }
 
-    /// [`Self::begin_global_sections`], waiting while home is a participant of an open slot when `sections` carry a
-    /// `Restored` (SHARD-v1 §6: no version above an open slot until its ending lands, as every other shard waits).
+    /// [`Self::begin_global_sections`], waiting while home is a participant of an open cross-shard transaction when
+    /// `sections` carry a `Restored` (SHARD-v2 §1 A20: no version above an open transaction until its copy lands).
     pub async fn begin_global_after_slot(self: &Arc<Self>, sections: rtdb_history::Entry) -> Result<PendingGlobal> {
         self.begin_waiting(Record::Beacon, sections, true, true).await
     }
 
     /// Takes the next version for `record` / `sections` as [`Self::begin_record`] does, waiting for the ending of an
-    /// open slot that holds home where the record is refused for it: the slot's landing wakes the wait.
+    /// open transaction that holds a participant where the record is refused for it: its copy's landing wakes the wait.
     async fn begin_waiting(self: &Arc<Self>, record: Record, sections: rtdb_history::Entry, gate: bool, after_slot: bool) -> Result<PendingGlobal> {
         let mut committed = self.globals_committed.subscribe();
         loop {
@@ -580,18 +602,27 @@ impl Home {
     /// class (`gate`) gates every other shard's grants until it commits, and any other, such as a `VersionLease`, gates
     /// none.
     ///
-    /// A `Restored` section or a `Place` changes what a slot's `Apply` at `v` would fold its effects against, so with
-    /// `after_slot` it lands only once no open slot holds home (`SlotLedger::holds`): it is refused [`HOME_SLOT_HELD`]
-    /// until then. Census sections, markers and a `RootPublish` change no fold state and take their version at once.
+    /// A `Restored` section or a `Place` changes what a transaction's copy at `v` would fold its effects against, so
+    /// with `after_slot` it lands only once no open transaction holds a participant it involves (`XactLedger::holds`):
+    /// it is refused [`HOME_SLOT_HELD`] until then (A20). Census sections, markers and a `RootPublish` change no fold
+    /// state and take their version at once.
     fn begin_record(
         self: &Arc<Self>, record: Record, sections: rtdb_history::Entry, gate: bool, after_slot: bool,
     ) -> Result<PendingGlobal> {
         debug_assert!(sections.is_empty() || record == Record::Beacon, "a frame carries a record or sections, never both");
         let mut state = self.lock();
-        if after_slot && matches!(record, Record::Shard(ShardRecord::Place { .. })) && state.slots.holds(ShardId::HOME) {
-            return Err(home_slot_held());
+        if after_slot && let Record::Shard(ShardRecord::Place { places, shard, .. }) = &record {
+            // A `Place` involves the shard it gives to, home, and each current owner of a range it moves.
+            let placement = state.meta.shard_placement();
+            let involved = std::iter::once(*shard).chain([ShardId::HOME]).chain(places.iter().map(|range| match range {
+                PlaceRange::Home => ShardId::HOME,
+                PlaceRange::Prefixes { start, .. } => placement.owner(rtdb_value::id::Place::At(*start)).shard,
+            }));
+            if involved.into_iter().any(|shard| state.xacts.holds(shard)) {
+                return Err(home_slot_held());
+            }
         }
-        if after_slot && restored_cap(&sections)?.is_some() && state.slots.holds(ShardId::HOME) {
+        if after_slot && restored_cap(&sections)?.is_some() && state.xacts.holds(ShardId::HOME) {
             return Err(home_slot_held());
         }
         let epoch = state.sequencer.home_epoch();
@@ -603,15 +634,15 @@ impl Home {
             state.armed.insert(version);
         }
         state.begun.insert(version);
-        Ok(PendingGlobal { home: Arc::clone(self), version, record: Some(record), sections })
+        Ok(PendingGlobal { home: Arc::clone(self), version, record: Some(record), sections, gate })
     }
 
     /// Gives `places` to `shard` under `epoch` with a global `Place` record (SHARD-v1 §9 step 3). The first `Place` of a
     /// database, the one that first runs a shard, is preceded by the admission of the lazy schema families
     /// ([`Self::admit_shard_schemas`]), so a database that never places keeps its bytes.
     ///
-    /// A `Place` waits while home is a participant of an open slot, until its ending lands: the slot's `Apply` at `v`
-    /// folds effects decided against the placement the slot began under.
+    /// A `Place` waits while a participant it involves has an open cross-shard transaction, until its copy lands: the
+    /// copy at `v` folds effects decided against the placement the transaction began under (A20).
     pub async fn place(self: &Arc<Self>, places: Vec<PlaceRange>, shard: ShardId, epoch: u64) -> Result<Bound> {
         self.place_record(places, shard, epoch, true).await
     }
@@ -659,19 +690,19 @@ impl Home {
         Ok(next)
     }
 
-    /// The installed end of `coordinator`'s epochs below `epoch` (SHARD-v1 §6.6, O-M2, stage 1), once home's `Place`
-    /// that bumped them is in the log: no `Settle` of theirs lands after it, so a `Settle` the log holds before it
-    /// commits its slot, read back from the log where an append's outcome was lost, and every other slot they
-    /// coordinate is voided. Each participant's ending is then owed.
+    /// The installed end of `coordinator`'s epochs below `epoch` (SHARD-v2 §4 X6, X7), once home's `Place` that bumped
+    /// them is in the log: no `Xact` of theirs lands after it, so an `Xact` the log holds before it decides its
+    /// transaction, read back from the log where an append's outcome was lost, and every other transaction they
+    /// coordinate is voided. Each participant's copy is then owed.
     async fn install_end(self: &Arc<Self>, coordinator: ShardId, epoch: u64) -> Result<()> {
-        let undecided = self.lock().slots.undecided_of(coordinator);
+        let undecided = self.lock().xacts.undecided_of(coordinator);
         if let Some(first) = undecided {
             // Stage 2: the coordinator's own log, whose end its failover fixed (§6.6, the successor's segment end).
             match self.stream_log(coordinator).stream_end(coordinator, Version(first.0.saturating_sub(1))).await {
                 Ok(frames) => {
                     let mut state = self.lock();
-                    for frame in frames.iter().filter(|frame| matches!(frame.record, Record::Shard(ShardRecord::Settle { .. }))) {
-                        state.slots.landed(coordinator, &frame.record);
+                    for frame in frames.iter().filter(|frame| matches!(frame.record, Record::Shard(ShardRecord::Xact { .. }))) {
+                        state.xacts.landed(coordinator, &frame.record);
                     }
                 }
                 // A log that reads no stream back loses no append's outcome to read: what home holds is the log.
@@ -681,7 +712,7 @@ impl Home {
         }
         let lead = {
             let mut state = self.lock();
-            state.slots.installed(coordinator, epoch);
+            state.xacts.installed(coordinator, epoch);
             self.queue_due(&mut state) && !std::mem::replace(&mut state.appending, true)
         };
         self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
@@ -710,7 +741,7 @@ impl Home {
     pub(super) async fn recover_lost(self: Arc<Self>) {
         let nothing_lost = {
             let state = self.lock();
-            state.slots.lost().is_empty() && state.lost_globals.is_empty()
+            state.xacts.lost().is_empty() && state.lost_globals.is_empty()
         };
         if nothing_lost {
             return;
@@ -720,28 +751,28 @@ impl Home {
             return;
         }
         let mut pushed = false;
-        let lost = self.lock().slots.lost();
-        for (shard, slot, after) in lost {
+        let lost = self.lock().xacts.lost();
+        for (shard, v, after) in lost {
             let read = self.log.stream_end(shard, after).await;
             let mut state = self.lock();
             match read {
                 Ok(frames) => {
                     let ended = frames.into_iter().find(|frame| matches!(&frame.record,
-                        Record::Shard(ShardRecord::Apply { slot: at, .. } | ShardRecord::Void { slot: at }) if *at == slot.0));
+                        Record::Shard(ShardRecord::Copy { v: at, .. }) if *at == v.0));
                     match ended {
                         Some(frame) => {
-                            state.slots.landed(shard, &frame.record);
+                            state.xacts.landed(shard, &frame.record);
                             let head = state.streams.entry(shard).or_insert(frame.version);
                             *head = (*head).max(frame.version);
                             state.forwarded.entry(shard).or_default().push(frame);
                             pushed = true;
                         }
-                        None => state.slots.not_landed(shard, slot),
+                        None => state.xacts.not_landed(shard, v),
                     }
                 }
                 // A log that reads no stream back holds only what its appends answered: the lost one did not land.
-                Err(error) if error.code == super::SHARD_UNSUPPORTED => state.slots.not_landed(shard, slot),
-                Err(error) => tracing::warn!(%error, shard = shard.0, "Home could not read back a participant's lost ending"),
+                Err(error) if error.code == super::SHARD_UNSUPPORTED => state.xacts.not_landed(shard, v),
+                Err(error) => tracing::warn!(%error, shard = shard.0, "Home could not read back a participant's lost copy"),
             }
         }
         // V6: home's own frames that may gate, whose append's outcome was lost, are read back the same way: one found is
@@ -934,7 +965,7 @@ impl Home {
     pub fn complete_through(&self, shard: ShardId, v: Version) -> bool {
         let state = self.lock();
         !state.outstanding.get(&shard).is_some_and(|outstanding| outstanding.range(..=v).next().is_some())
-            && !state.slots.open_through(shard, v)
+            && !state.xacts.open_through(shard, v)
             && !Self::below_lost_lease(&state, shard, v)
             && !state.own.lost_through(shard, v)
     }
@@ -951,15 +982,14 @@ impl Home {
     /// (SHARD-v1 §6.8).
     pub(crate) fn pushed(&self) -> watch::Receiver<u64> { self.pushed.subscribe() }
 
-    /// The frames home owes participants of the cross-shard transactions in flight (SHARD-v1 §6.8), each queued once it
-    /// is due: a participant's `Slot` once no lower version of its stream is outstanding (V1), and its ending once its
-    /// stream has nothing outstanding, its lower slots have ended on it, and, for a shard other than home, no global
-    /// record of the visible class is uncommitted (V6), at a fresh version that takes no time. Returns whether one was
-    /// queued; a caller outside the leader then leads.
+    /// The copies home owes participants of the cross-shard transactions in flight (SHARD-v2 §4 X4), each queued once
+    /// it is due: its stream has nothing outstanding, its lower transactions have been copied on it, and, for a shard
+    /// other than home, no global record of the visible class is uncommitted (V6), at a fresh version that takes no
+    /// time. Returns whether one was queued; a caller outside the leader then leads.
     fn queue_due(&self, state: &mut HomeState) -> bool {
         let mut queued = false;
         let mut mailed = false;
-        for behalf in state.slots.take_waiting() {
+        for behalf in state.xacts.take_waiting() {
             match self.behalf_batch(state, behalf) {
                 // A participant other than home writes its own log, which only its writer appends; its port delivers it.
                 Ok(Some(batch)) if batch.shard != ShardId::HOME => {
@@ -971,12 +1001,12 @@ impl Home {
                     state.queue.push(Queued { batch, reply, on_behalf: true });
                     queued = true;
                 }
-                Ok(None) => state.slots.owe(behalf),
-                // V7: the participant's ending waits for the lease, whose landing owes it again.
-                Err(error) if own::is_lease_due(&error) => state.slots.owe(behalf),
+                Ok(None) => state.xacts.owe(behalf),
+                // V7: the participant's copy waits for the lease, whose landing owes it again.
+                Err(error) if own::is_lease_due(&error) => state.xacts.owe(behalf),
                 Err(error) => {
-                    tracing::error!(%error, shard = behalf.shard().0, "Home could not build a frame it owes a cross-shard participant");
-                    state.slots.owe(behalf);
+                    tracing::error!(%error, shard = behalf.shard.0, "Home could not build a frame it owes a cross-shard participant");
+                    state.xacts.owe(behalf);
                 }
             }
         }
@@ -987,8 +1017,8 @@ impl Home {
     }
 
     /// The batch of `behalf` if it is due now, under its shard's current epoch.
-    fn behalf_batch(&self, state: &mut HomeState, behalf: Behalf) -> Result<Option<FrameBatch>> {
-        let shard = behalf.shard();
+    fn behalf_batch(&self, state: &mut HomeState, behalf: Owed) -> Result<Option<FrameBatch>> {
+        let shard = behalf.shard;
         let home_epoch = state.sequencer.home_epoch();
         let epoch = if shard == ShardId::HOME {
             home_epoch.0
@@ -999,25 +1029,15 @@ impl Home {
             }
         };
         let outstanding = state.outstanding.get(&shard);
-        let version = match behalf {
-            Behalf::Slot { slot, .. } => {
-                if outstanding.is_some_and(|outstanding| outstanding.range(..slot).next().is_some()) {
-                    return Ok(None);
-                }
-                slot
-            }
-            Behalf::End { slot, .. } => {
-                if outstanding.is_some_and(|outstanding| !outstanding.is_empty()) || !state.slots.may_end(shard, slot)
-                    || (shard != ShardId::HOME && !state.armed.is_empty())
-                {
-                    return Ok(None);
-                }
-                let seat = Seat { shard, epoch };
-                let ask = [GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];
-                self.take(state, seat, GlobalGate::Owner, &ask, false)?[0].version
-            }
-        };
-        let record = state.slots.record(behalf)?;
+        if outstanding.is_some_and(|outstanding| !outstanding.is_empty()) || !state.xacts.may_end(shard, behalf.v)
+            || (shard != ShardId::HOME && !state.armed.is_empty())
+        {
+            return Ok(None);
+        }
+        let seat = Seat { shard, epoch };
+        let ask = [GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];
+        let version = self.take(state, seat, GlobalGate::Owner, &ask, false)?[0].version;
+        let record = state.xacts.record(behalf)?;
         Ok(Some(FrameBatch {
             terms: Default::default(), shard, epoch, home_epoch, frames: vec![ShardFrame::record(version, record)], released: Vec::new(),
         }))
@@ -1162,16 +1182,16 @@ impl Home {
                 let verdict = fence_verdict
                     .and_then(|()| Self::admit_batch(&state, group_meta.as_ref().unwrap_or(&state.meta), &batch))
                     .and_then(|()| admit_terms(&batch, lower))
-                    // The cross-shard records (SHARD-v1 §6): a writer appends only its coordinator's `Settle`.
+                    // The cross-shard records (SHARD-v2 §4): a writer appends only its coordinator's `Xact`.
                     .and_then(|()| if on_behalf {
                         Ok(())
                     } else {
-                        batch.frames.iter().try_for_each(|frame| state.slots.admit(batch.shard, batch.epoch, frame.version, &frame.record))
+                        batch.frames.iter().try_for_each(|frame| state.xacts.admit(batch.shard, batch.epoch, frame.version, &frame.record))
                     });
                 if let Err(error) = verdict {
                     if on_behalf {
                         for frame in &batch.frames {
-                            retry |= state.slots.refused(batch.shard, &frame.record, None);
+                            retry |= state.xacts.refused(batch.shard, &frame.record, None);
                         }
                     }
                     // A refusal is definite: nothing of the batch is appended, now or later, so its versions are
@@ -1251,8 +1271,8 @@ impl Home {
                     for (version, index, record, sections) in &frames {
                         let shard = accepted[*index].0.shard;
                         if behalf[*index] {
-                            state.slots.refused(shard, record, before.get(&shard).copied());
-                            lost |= matches!(record, Record::Shard(ShardRecord::Apply { .. } | ShardRecord::Void { .. }));
+                            state.xacts.refused(shard, record, before.get(&shard).copied());
+                            lost |= matches!(record, Record::Shard(ShardRecord::Copy { .. }));
                         }
                         let last = state.streams.entry(shard).or_insert(*version);
                         *last = (*last).max(*version);
@@ -1321,10 +1341,10 @@ impl Home {
                         state.globals.push(GlobalRecord { version, record: record.clone(), sections: sections.clone() });
                     }
                 }
-                // A cross-shard record (SHARD-v1 §6) wakes whoever waits on its slot: a coordinator on its Slots, a
-                // participant's grant on its ending.
-                if let Record::Shard(ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. }) = &record {
-                    state.slots.landed(shard, &record);
+                // A cross-shard record (SHARD-v2 §4) wakes whoever waits on its transaction: a participant's grant on
+                // its copy, a gating global on every `Xact` below it.
+                if let Record::Shard(ShardRecord::Xact { .. } | ShardRecord::Copy { .. }) = &record {
+                    state.xacts.landed(shard, &record);
                     committed_globals = true;
                 }
                 pushed |= behalf[index];
@@ -1426,12 +1446,12 @@ pub(super) fn coordinates(batch: &FrameBatch, version: Version, at: Lsn) -> Resu
     Ok(FrameCoordinates { stream, offset, ordinal: 0 })
 }
 
-/// The frames of `shard`'s stream home appended on its behalf above `after` (SHARD-v1 §6.8), which it folds before it
-/// decides at a grant.
+/// The frames of `shard`'s stream home appended on its behalf above `after` (SHARD-v2 §4 X4), its copies, which it folds
+/// before it decides at a grant.
 fn pushed_frames(state: &HomeState, shard: ShardId, after: Version) -> Vec<CommittedFrame> {
     state.forwarded.get(&shard).into_iter().flatten()
         .filter(|frame| frame.version > after
-            && matches!(frame.record, Record::Shard(ShardRecord::Slot { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. })))
+            && matches!(frame.record, Record::Shard(ShardRecord::Copy { .. })))
         .cloned().collect()
 }
 
@@ -1465,7 +1485,7 @@ impl Home {
                 if let Some(frames) = state.forwarded.get_mut(&ask.shard) {
                     frames.retain(|frame| frame.version > ask.applied_through);
                 }
-                if own && state.own.owes(ask.shard) {
+                if own && Self::owes_frames(&state, ask.shard) {
                     return Ok(None);
                 }
                 let gate = if ask.shard == ShardId::HOME {
@@ -1473,9 +1493,10 @@ impl Home {
                 } else {
                     GlobalGate::Shard { uncommitted: state.armed.first().copied() }
                 };
-                // SHARD-v1 §6: a participant takes no version above an open slot until its ending lands, which folds
-                // below every later decision of its; the wait kicks the frames the slot owes.
-                let held = state.slots.holds(ask.shard);
+                // SHARD-v2 §4 X1, X4: a participant takes no version above an open transaction until it acknowledged
+                // the hold and its copy landed, which folds below every later decision of its; the wait kicks the
+                // copies the transaction owes.
+                let held = state.xacts.holds(ask.shard);
                 if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {
                     let seat = Seat { shard: ask.shard, epoch: ask.epoch };
                     let grants = match self.take(&mut state, seat, gate, &requests, true) {
@@ -1510,7 +1531,7 @@ impl Home {
                 }
                 let kick = held && self.queue_due(&mut state) && !std::mem::replace(&mut state.appending, true);
                 // Stage 2: the wait may have made a frame due that only this shard's own writer appends.
-                if !kick && own && state.own.owes(ask.shard) {
+                if !kick && own && Self::owes_frames(&state, ask.shard) {
                     return Ok(None);
                 }
                 kick
@@ -1519,16 +1540,17 @@ impl Home {
                 self.lead().await;
                 continue;
             }
-            // V6: wait for the gate's global records to commit or be released; §6: for the slot's ending to land.
+            // V6: wait for the gate's global records to commit or be released; X4: for the transaction's copy to land.
             if committed.changed().await.is_err() {
                 return Err(Anomaly::fault("rtdb/transaction-order", "Home stopped while a grant waited on a global record"));
             }
         }
     }
 
-    /// Grants a cross-shard transaction and opens its slot ([`ShardPort::grant_slot`]); `own` as for
-    /// [`Home::grant_for`].
-    pub(crate) async fn grant_slot_for(&self, ask: SlotAsk, own: bool) -> Result<Option<Granted>> {
+    /// Grants a cross-shard transaction `(v, v + 1)` and opens it at `v` ([`ShardPort::grant_xact`], SHARD-v2 §4 X1):
+    /// each predicted participant is held until it acknowledges, and anything it is granted above `v` waits for its
+    /// copy. `own` as for [`Home::grant_for`].
+    pub(crate) async fn grant_xact_for(&self, ask: XactAsk, own: bool) -> Result<Option<Granted>> {
         let (witnessed_lo, witnessed) = self.log.commit_window(ask.ask.floor).await?;
         let request = [GrantRequest {
             floor: if ask.ask.floor == Timestamp::MIN { witnessed } else { ask.ask.floor },
@@ -1541,9 +1563,8 @@ impl Home {
                 if !Self::current(&state, &state.meta, ask.shard, ask.epoch, ask.home_epoch) {
                     return Err(stale("The grant's shard epoch or home epoch is no longer current"));
                 }
-                // Each participant is granted against the epoch its Slot will name (§6.6 "Foreign epochs").
                 let home_epoch = state.sequencer.home_epoch();
-                for &participant in ask.participants.keys() {
+                for &participant in &ask.participants {
                     let placed = participant == ShardId::HOME || state.meta.shard_placement().epoch(participant).is_some();
                     if !placed {
                         return Err(stale("A participant of the cross-shard transaction is not a placed shard"));
@@ -1553,7 +1574,7 @@ impl Home {
                 if let Some(frames) = state.forwarded.get_mut(&ask.shard) {
                     frames.retain(|frame| frame.version > ask.applied_through);
                 }
-                if own && state.own.owes(ask.shard) {
+                if own && Self::owes_frames(&state, ask.shard) {
                     return Ok(None);
                 }
                 let gate = if ask.shard == ShardId::HOME {
@@ -1561,7 +1582,7 @@ impl Home {
                 } else {
                     GlobalGate::Shard { uncommitted: state.armed.first().copied() }
                 };
-                let held = state.slots.holds(ask.shard);
+                let held = state.xacts.holds(ask.shard);
                 if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {
                     let seat = Seat { shard: ask.shard, epoch: ask.epoch };
                     let grant = match self.take(&mut state, seat, gate, &request, true) {
@@ -1570,38 +1591,19 @@ impl Home {
                         Err(error) if own::is_lease_due(&error) => break 'step (None, false),
                         Err(error) => return Err(error),
                     };
-                    // V7: `v` is a version of every participant's stream, so a participant writing its own log takes it
-                    // only within the lease too. Past it, the grant's versions are the coordinator's holes, and the
-                    // grant waits for the renewal.
-                    let own_participant = ask.participants.keys()
-                        .any(|participant| state.meta.shard_placement().stream_of(*participant).is_some());
-                    if own_participant
-                        && let Err(error) = self.check_lease(&mut state, &[grant])
-                    {
+                    // `v` is a version of the coordinator's stream alone: a participant takes a fresh version for its
+                    // copy (X4), within the lease then, so the participants' streams hold nothing at `v`.
+                    //
+                    // A participant whose appender is home itself (stage 1) holds from the opening; a shard writing
+                    // its own log acknowledges when its port delivers the hold ([`Home::ack_holds`]).
+                    let acked: BTreeSet<ShardId> = ask.participants.iter().copied()
+                        .filter(|participant| state.meta.shard_placement().stream_of(*participant).is_none()).collect();
+                    let opened = state.xacts.open(grant.version, ask.transaction, ask.shard, ask.epoch, ask.participants.clone(), acked);
+                    if let Err(error) = opened {
                         if let Some(outstanding) = state.outstanding.get_mut(&ask.shard) {
                             outstanding.remove(&grant.version);
                             if let Some(terminal) = grant.terminal {
                                 outstanding.remove(&terminal);
-                            }
-                        }
-                        if own::is_lease_due(&error) {
-                            break 'step (None, false);
-                        }
-                        return Err(error);
-                    }
-                    // Each other participant owes its `Slot` at `v`; the coordinator holds `v` already, and `v + 1`
-                    // for its `Settle`.
-                    for &participant in ask.participants.keys().filter(|participant| **participant != ask.shard) {
-                        state.outstanding.entry(participant).or_default().insert(grant.version);
-                    }
-                    let opened = state.slots.open(grant.version, ask.transaction, ask.shard, ask.epoch, ask.participants.clone());
-                    if let Err(error) = opened {
-                        let versions: Vec<Version> = std::iter::once(grant.version).chain(grant.terminal).collect();
-                        for (shard, outstanding) in state.outstanding.iter_mut() {
-                            if ask.participants.contains_key(shard) {
-                                for version in &versions {
-                                    outstanding.remove(version);
-                                }
                             }
                         }
                         return Err(error);
@@ -1622,7 +1624,7 @@ impl Home {
                 } else {
                     let kick = held && self.queue_due(&mut state) && !std::mem::replace(&mut state.appending, true);
                     // Stage 2: the wait may have made a frame due that only this shard's own writer appends.
-                    if !kick && own && state.own.owes(ask.shard) {
+                    if !kick && own && Self::owes_frames(&state, ask.shard) {
                         return Ok(None);
                     }
                     (None, kick)
@@ -1632,6 +1634,8 @@ impl Home {
                 self.lead().await;
             }
             if let Some(granted) = granted {
+                // X1: each participant that writes its own log is sent its hold; its lane delivers it at once.
+                self.pushed.send_modify(|count| *count = count.wrapping_add(1));
                 return Ok(Some(granted));
             }
             if kick {
@@ -1639,6 +1643,40 @@ impl Home {
             }
             if committed.changed().await.is_err() {
                 return Err(Anomaly::fault("rtdb/transaction-order", "Home stopped while a cross-shard grant waited"));
+            }
+        }
+    }
+
+    /// Whether home owes `shard` something its own port delivers: a frame of its own log (V7, X4), or a hold to
+    /// acknowledge (X1).
+    fn owes_frames(state: &HomeState, shard: ShardId) -> bool {
+        state.own.owes(shard) || !state.xacts.unacked(shard).is_empty()
+    }
+
+    /// Delivers the holds `shard` owes an acknowledgement for, which its port does as it delivers what home owes it
+    /// (X1): the acknowledgement lets its coordinator append the `Xact`. Returns whether one was new.
+    pub(crate) fn ack_holds(&self, shard: ShardId) -> bool {
+        let acked = {
+            let mut state = self.lock();
+            let holds = state.xacts.unacked(shard);
+            holds.into_iter().fold(false, |acked, v| state.xacts.ack(shard, v) | acked)
+        };
+        if acked {
+            self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+        }
+        acked
+    }
+
+    /// Waits until every `Xact` below `version` is decided (SHARD-v2 §1, A20): a gating global's append lands only
+    /// then, so a `Restored{cap}` cannot commit while an `Xact` below it is open on another coordinator.
+    async fn decided_below(&self, version: Version) -> Result<()> {
+        let mut committed = self.globals_committed.subscribe();
+        loop {
+            if !self.lock().xacts.undecided_below(version) {
+                return Ok(());
+            }
+            if committed.changed().await.is_err() {
+                return Err(Anomaly::fault("rtdb/transaction-order", "Home stopped while a global record waited on a cross-shard transaction"));
             }
         }
     }
@@ -1651,31 +1689,31 @@ impl ShardPort for Home {
             .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A grant through home's log answers every ask"))
     }
 
-    async fn grant_slot(&self, ask: SlotAsk) -> Result<Granted> {
-        self.grant_slot_for(ask, false).await?
+    async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> {
+        self.grant_xact_for(ask, false).await?
             .ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "A grant through home's log answers every ask"))
     }
 
-    async fn slot_durable(&self, slot: Version) -> Result<()> {
+    async fn xact_ready(&self, v: Version) -> Result<()> {
         let mut committed = self.globals_committed.subscribe();
         loop {
-            if let Some(durable) = self.lock().slots.durable(slot) {
-                return durable;
+            if let Some(ready) = self.lock().xacts.ready(v) {
+                return ready;
             }
             if committed.changed().await.is_err() {
-                return Err(Anomaly::fault("rtdb/transaction-order", "Home stopped while a coordinator waited on its Slots"));
+                return Err(Anomaly::fault("rtdb/transaction-order", "Home stopped while a coordinator waited on its participants"));
             }
         }
     }
 
-    async fn slot_end(&self, slot: Version) -> Result<SlotEnd> {
+    async fn xact_end(&self, v: Version) -> Result<XactEnd> {
         let mut committed = self.globals_committed.subscribe();
         loop {
-            if let Some(end) = self.lock().slots.end(slot) {
+            if let Some(end) = self.lock().xacts.end(v) {
                 return Ok(end);
             }
             if committed.changed().await.is_err() {
-                return Err(Anomaly::fault("rtdb/transaction-order", "Home stopped while a slot waited on its end"));
+                return Err(Anomaly::fault("rtdb/transaction-order", "Home stopped while a cross-shard transaction waited on its end"));
             }
         }
     }
@@ -1731,8 +1769,8 @@ impl ShardPort for Home {
         // only above its last (V1), so an unwritten lower grant can only be a hole.
         let streamed = state.streams.get(&shard).is_some_and(|head| *head >= through);
         let unwritten = state.outstanding.get(&shard).is_some_and(|outstanding| outstanding.range(..=through).next().is_some());
-        // A participant of a slot at or below `through` is complete through it only once its ending lands (§6.3 step 6).
-        let slotted = state.slots.open_through(shard, through);
+        // A participant of a transaction at or below `through` is complete through it only once its copy lands (X4, V5).
+        let slotted = state.xacts.open_through(shard, through);
         // Stage 2: an append to the shard's own log whose outcome was lost may still land until it is resolved.
         if Self::below_lost_lease(&state, shard, through) || state.own.lost_through(shard, through) {
             return Ok(false);

@@ -610,7 +610,7 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
 ///
 /// - every frame is home's at its own log position: no stream tag (so no shard epoch), version offset 0, ordinal 0;
 /// - no frame is a marker on another shard's stream;
-/// - no record is a `Slot`, `Settle`, `Apply`, `Void`, `Place`, `Prepare`, `Stream`, `VersionLease` or `Adopted`;
+/// - no record is an `Xact`, a `Copy`, a `Place`, `Prepare`, `Stream`, `VersionLease` or `Adopted`;
 /// - no root a `RootPublish` names lists shard roots (`shards`);
 /// - every `Beacon` is one of three shapes. Anything else is named as a failure:
 ///   - a genesis frame (`OpenedBody::Created`, `EmptyLoss`, `Forked`);
@@ -664,10 +664,8 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
         match body {
             OpenedBody::Continuing(Record::Shard(shard)) => {
                 let kind = match shard {
-                    ShardRecord::Slot { .. } => "Slot",
-                    ShardRecord::Settle { .. } => "Settle",
-                    ShardRecord::Apply { .. } => "Apply",
-                    ShardRecord::Void { .. } => "Void",
+                    ShardRecord::Xact { .. } => "Xact",
+                    ShardRecord::Copy { .. } => "Copy",
                     ShardRecord::Place { .. } => "Place",
                     ShardRecord::Prepare { .. } => "Prepare",
                     ShardRecord::Stream { .. } => "Stream",

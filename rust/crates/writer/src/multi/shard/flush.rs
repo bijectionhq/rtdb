@@ -127,11 +127,11 @@ impl ShardPort for UnpublishedGate {
         self.port.reopen(shard, epoch, home_epoch, after, owed).await
     }
 
-    async fn grant_slot(&self, ask: super::SlotAsk) -> Result<Granted> { self.port.grant_slot(ask).await }
+    async fn grant_xact(&self, ask: super::XactAsk) -> Result<Granted> { self.port.grant_xact(ask).await }
 
-    async fn slot_durable(&self, slot: Version) -> Result<()> { self.port.slot_durable(slot).await }
+    async fn xact_ready(&self, v: Version) -> Result<()> { self.port.xact_ready(v).await }
 
-    async fn slot_end(&self, slot: Version) -> Result<super::SlotEnd> { self.port.slot_end(slot).await }
+    async fn xact_end(&self, v: Version) -> Result<super::XactEnd> { self.port.xact_end(v).await }
 }
 
 #[cfg(test)]

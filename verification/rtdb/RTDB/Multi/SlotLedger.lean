@@ -57,9 +57,9 @@ refused by `SlotLedger::admit`), so the landed `Slot`s are a subset of the parti
 holds.len()` means every participant's `Slot` landed, which the model states per participant; home is its log's one
 appender, so the stream read back once a later append of home's committed is final (as in `RTDB.Multi.LostEnding`).
 
-Production correspondence (`shells/slot-ledger.json`; `SlotLedger::holds`, the grant wait and (d')'s home hold
+Production correspondence (`shells/xact-ledger.json`; `SlotLedger::holds`, the grant wait and (d')'s home hold
 (`Home::{begin_record, begin_waiting, begin_global_after_slot, place, place_record}`, `fork::restore`) are also bound in
-`shells/slot-hold.json`, `take_granted`'s fold of the pushed frames in `shells/slot-hold.json` and
+`shells/xact-hold.json`, `take_granted`'s fold of the pushed frames in `shells/xact-hold.json` and
 `shells/global-gate.json`):
 - `rust/crates/writer/src/multi/shard/slots.rs`: `SlotLedger::{open, may_end, record, admit, landed, decide, refused,
   installed, open_through, resumed}`.

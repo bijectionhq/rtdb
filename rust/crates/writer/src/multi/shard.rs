@@ -42,7 +42,7 @@ mod port;
 mod read;
 mod runtime;
 mod sharded;
-mod slots;
+mod xacts;
 mod stream_merge;
 mod topology;
 mod writer;
@@ -62,10 +62,10 @@ pub use own_db::LogShardDatabases;
 pub use home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use port::{
     AppendTerms, Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
-    SHARD_STALE, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, SlotAsk, StreamRound, is_definite, is_stale,
+    SHARD_STALE, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, StreamRound, XactAsk, is_definite, is_stale,
 };
 pub(crate) use port::late;
-pub use slots::SlotEnd;
+pub use xacts::XactEnd;
 pub use stream_merge::{FollowerMerge, StreamRead, fences, merge_streams};
 pub use catalog_flush::CatalogFlush;
 pub use claims::{ClaimOpener, SHARD_CROSS_SHARD, TokenClaims};

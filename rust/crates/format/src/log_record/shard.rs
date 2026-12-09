@@ -1,4 +1,4 @@
-//! The record kinds SHARD-v1 reserves for a database of more than one stream (§2, §6, §8, §9).
+//! The record kinds SHARD-v1 and SHARD-v2 reserve for a database of more than one stream (v1 §2, §8, §9; v2 §4).
 //! A database of one stream writes none of them, and its replay refuses each with [`SHARD_RECORD_UNSUPPORTED`].
 
 use rtdb_value::error::Anomaly;
@@ -61,36 +61,16 @@ pub fn places_part(places: &[PlaceRange]) -> Vec<u8> {
     common
 }
 
-/// One key a cross-shard transaction may write on a participant: an iid of the table with catalog oid `table_oid`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HoldKey {
-    pub table_oid: u32,
-    pub iid: [u8; 16],
-}
-
-/// The iids `[start, end)` of one table, `end` `None` reaching the top: the range of a `Range`, `Count` or `Receipt`
-/// read a cross-shard transaction made on a participant, which its writes there may derive from.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HoldRange {
-    pub table_oid: u32,
-    pub start: [u8; 16],
-    pub end: Option<[u8; 16]>,
-}
-
-/// `H_p`: a superset of a cross-shard transaction's writes on one participant (SHARD-v1 §6).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Hold {
-    pub keys: Vec<HoldKey>,
-    pub ranges: Vec<HoldRange>,
-}
-
+/// The decision a coordinator's [`ShardRecord::Xact`] records (SHARD-v2 §4 X3). `Refuse` covers the timed window and the
+/// transaction's own refusals, and carries no writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShardOutcome {
-    Committed,
-    Refused,
+pub enum XactOutcome {
+    Commit,
+    Refuse,
 }
 
-/// A participant's writes in a coordinator's `Settle`: the encoded transaction record of its share.
+/// A participant's writes in a coordinator's `Xact`: the encoded transaction record of its share, empty for a participant
+/// that writes nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Share {
     pub shard: ShardId,
@@ -106,20 +86,30 @@ pub enum AdoptedTail {
     Copied(Vec<Vec<u8>>),
 }
 
+/// What a participant's copy of the decision at `v` holds (SHARD-v2 §4 X4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CopyKind {
+    /// The `Xact` copy: the participant's share of a committed transaction, empty where it writes nothing.
+    Xact { share: Vec<u8> },
+    /// The `Refuse` copy of a refused transaction: it carries no writes.
+    Refuse,
+    /// The `Void` copy of a voided `v`, which exists only when the coordinator failed before its `Xact` was durable
+    /// (X7).
+    Void,
+}
+
 /// A record kind reserved for a database of more than one stream.
 /// Every version field is a `Version`, never a log position, except where a field says so.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShardRecord {
-    /// A participant's slot for the cross-shard transaction `transaction` serialized at version `slot`, coordinated by
-    /// `coordinator` under its epoch `coordinator_epoch`. It installs `hold`.
-    Slot { slot: u64, transaction: [u8; 32], coordinator: ShardId, coordinator_epoch: u64, hold: Hold },
-    /// The coordinator's commit point for the transaction at `slot`, appended at `slot + 1`, carrying each
-    /// participant's share. Distinct from [`super::Record::Settle`], a timed write's terminal.
-    Settle { slot: u64, transaction: [u8; 32], outcome: ShardOutcome, shares: Vec<Share> },
-    /// A participant applies its share of the committed transaction at `slot` and releases its hold.
-    Apply { slot: u64, share: Vec<u8> },
-    /// A participant voids its slot at `slot` and releases its hold.
-    Void { slot: u64 },
+    /// SHARD-v2 §4 X3: the coordinator's one record of the cross-shard transaction granted `(v, v + 1)`, appended at
+    /// `v + 1`. It covers both versions and is the commit point: the record becoming durable decides the transaction
+    /// (X7). `coordinator` is the shard whose stream holds it. `writes` names every participant, the coordinator included, with its share (an empty payload where it
+    /// writes nothing), so a successor learns the participants from the record. A `Refuse` carries empty payloads.
+    Xact { v: u64, transaction: [u8; 32], coordinator: ShardId, outcome: XactOutcome, writes: Vec<Share> },
+    /// SHARD-v2 §4 X4: a participant's copy of the decision at `v`, written before any later frame of its stream.
+    /// Idempotent, keyed by `v`.
+    Copy { v: u64, kind: CopyKind },
     /// From this record's version, `places` belong to `shard` under its epoch `epoch`.
     Place { places: Vec<PlaceRange>, shard: ShardId, epoch: u64 },
     /// The receiving shard takes over `from`'s unflushed tail for the places the `Place` at version `place` moved, and
@@ -137,10 +127,8 @@ pub enum ShardRecord {
 impl ShardRecord {
     pub fn name(&self) -> &'static str {
         match self {
-            Self::Slot { .. } => "Slot",
-            Self::Settle { .. } => "Settle",
-            Self::Apply { .. } => "Apply",
-            Self::Void { .. } => "Void",
+            Self::Xact { .. } => "Xact",
+            Self::Copy { .. } => "Copy",
             Self::Place { .. } => "Place",
             Self::Adopted { .. } => "Adopted",
             Self::Prepare { .. } => "Prepare",
@@ -154,7 +142,21 @@ impl ShardRecord {
     pub fn scope(&self) -> RecordScope {
         match self {
             Self::Place { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::VersionLease { .. } => RecordScope::Global,
-            Self::Slot { .. } | Self::Settle { .. } | Self::Apply { .. } | Self::Void { .. } | Self::Adopted { .. } => RecordScope::Stream,
+            Self::Xact { .. } | Self::Copy { .. } | Self::Adopted { .. } => RecordScope::Stream,
+        }
+    }
+
+    /// The share of a cross-shard transaction this record folds on the stream that holds it, and the version it folds at: a
+    /// committed `Xact` folds its coordinator's own share (it lies on the coordinator's stream), and an `Xact` copy the participant's, each at `v`, the
+    /// transaction's one serialization point on every participant. `None` for a record that folds no share: a refused
+    /// or voided decision, and a participant that writes nothing.
+    pub fn share_of(&self) -> Option<(u64, &[u8])> {
+        match self {
+            Self::Copy { v, kind: CopyKind::Xact { share } } if !share.is_empty() => Some((*v, share.as_slice())),
+            Self::Xact { v, outcome: XactOutcome::Commit, coordinator, writes, .. } => writes.iter()
+                .find(|share| share.shard == *coordinator && !share.payload.is_empty())
+                .map(|share| (*v, share.payload.as_slice())),
+            _ => None,
         }
     }
 

@@ -26,8 +26,8 @@ async fn n1_frames_keyring_names_and_units_equal_the_pre_shard_build() {
 }
 
 /// The structural N = 1 law: at N = 1 no frame carries a stream tag, a version offset, an ordinal or a shard epoch; no
-/// frame is a marker on another shard's stream; no record is one of the multi-shard protocol's (`Slot`, `Settle`, `Apply`,
-/// `Void`, `Place`, `Prepare`, `Stream`, `VersionLease`, `Adopted`); no root lists shard roots; no frame carries an
+/// frame is a marker on another shard's stream; no record is one of the multi-shard protocol's (`Xact`, `Copy`,
+/// `Place`, `Prepare`, `Stream`, `VersionLease`, `Adopted`); no root lists shard roots; no frame carries an
 /// `IdleMarker` section, so no A7 idle marker is written on any stream (`is_idle_marker` reads that section alone, so
 /// the park and seal-tip beacons and every `TxBatch` entry are never taken for one), and no frame admits the
 /// `IdleMarker` schema (it is admitted at a database's first shard, never at an open); and every `Beacon` is a genesis

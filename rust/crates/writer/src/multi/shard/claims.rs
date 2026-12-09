@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 /// The code of the refusal a shard writer gives a claim whose footprint reaches a place another shard owns, or the
 /// whole database, while it has no peers to read the other shards through (SHARD-v1 §6.3 step 3); also the refusal of
-/// a write on several shards that §6 does not run in stage 1: a global record, a timed write, a session write whose
-/// resolution spans shards.
+/// a write on several shards that SHARD-v2 §4 does not run: a global record or one mixed with placed writes, a scoped
+/// write, a session write whose resolution spans shards. A timed write is admitted (SHARD-v2 §6).
 pub const SHARD_CROSS_SHARD: &str = "rtdb.shard/cross-shard";
 
 /// How a shard writer opens the claims of one batch: every claim at once, before the grant, since opening may wait on

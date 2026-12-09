@@ -38,7 +38,7 @@ impl ClaimVerifier for NoClaims {
 }
 
 /// The decision-clock substitution never runs a shard's granted time backwards. When an ask carries no floor
-/// (`Timestamp::MIN`), `Home::grant_for` and `Home::grant_slot_for` use the keepers' witnessed upper bound as its floor.
+/// (`Timestamp::MIN`), `Home::grant_for` and `Home::grant_xact_for` use the keepers' witnessed upper bound as its floor.
 /// The sequencer's `max(last + 1, ...)` keeps every grant's time above the last one, even when the witnessed upper bound
 /// falls below the last grant.
 #[tokio::test]
@@ -67,16 +67,13 @@ async fn a_witnessed_floor_below_the_last_grant_never_runs_granted_time_backward
     assert!(time(&third) > time(&second), "on any shard");
 
     upper.store(1, Ordering::SeqCst);
-    let slot = database.home.grant_slot(SlotAsk {
+    let slot = database.home.grant_xact(XactAsk {
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: unfloored, transaction: [9; 32],
-        participants: std::collections::BTreeMap::from([
-            (ShardId::HOME, rtdb_format::log_record::shard::Hold::default()),
-            (ShardId(1), rtdb_format::log_record::shard::Hold::default()),
-        ]),
+        participants: std::collections::BTreeSet::from([ShardId::HOME, ShardId(1)]),
     }).await.unwrap().grants[0];
     assert!(slot.version > third.version);
-    assert!(time(&slot) > time(&third), "nor through a cross-shard slot's grant");
+    assert!(time(&slot) > time(&third), "nor through a cross-shard transaction's grant");
 }
 
 /// A database of N shards over in-memory logs (SHARD-v2 §2): home's log holds home's stream alone, and each shard other
@@ -1100,11 +1097,11 @@ async fn home_s_own_timed_write_that_may_write_a_global_record_runs_and_ships_wh
 }
 
 
-/// A cross-shard share folds at its slot's version on a shard's own stream (SHARD-v1 §6), and the slot, the
-/// coordinator's settle and a void fold nothing.
+/// A cross-shard share folds at the decision's version on a shard's own stream (SHARD-v2 §4), a participant's from its
+/// copy and the coordinator's from its `Xact`, and a refusal, a void and an empty copy fold nothing.
 #[tokio::test]
-async fn a_shard_stream_folds_a_cross_shard_share_at_its_slot_and_nothing_else_of_the_protocol() {
-    use rtdb_format::log_record::shard::{Hold, ShardOutcome};
+async fn a_shard_stream_folds_a_cross_shard_share_at_its_version_and_nothing_else_of_the_protocol() {
+    use rtdb_format::log_record::shard::{CopyKind, Share, XactOutcome};
     let database = Database::new();
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     let receipt = home.transact(&[delete(b"a", Place::Home)]).await;
@@ -1114,14 +1111,21 @@ async fn a_shard_stream_folds_a_cross_shard_share_at_its_slot_and_nothing_else_o
         if held != at { return None; }
         rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections).ok().flatten().map(|record| record.encode().unwrap().to_vec())
     }).unwrap();
-    let apply = Record::Shard(ShardRecord::Apply { slot: 5, share });
-    let (folds_at, record) = writer::stream_record(Version(9), &apply, &rtdb_history::Entry::default(), home.head(), ShardId::HOME).unwrap().unwrap();
-    assert_eq!(folds_at, Version(5), "a share folds at its slot, not at its Apply's version");
+    let copy = Record::Shard(ShardRecord::Copy { v: 5, kind: CopyKind::Xact { share: share.clone() } });
+    let (folds_at, record) = writer::stream_record(Version(9), &copy, &rtdb_history::Entry::default(), home.head(), ShardId::HOME).unwrap().unwrap();
+    assert_eq!(folds_at, Version(5), "a share folds at the decision's version, not at its copy's");
     assert!(matches!(record, rtdb_tx::transact::TransactionRecord::Tx(_)));
 
-    let slot = ShardRecord::Slot { slot: 5, transaction: [2; 32], coordinator: ShardId(1), coordinator_epoch: 1, hold: Hold::default() };
-    let settle = ShardRecord::Settle { slot: 5, transaction: [2; 32], outcome: ShardOutcome::Refused, shares: Vec::new() };
-    for record in [slot, settle, ShardRecord::Void { slot: 5 }] {
+    let xact = Record::Shard(ShardRecord::Xact {
+        v: 5, transaction: [2; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Commit,
+        writes: vec![Share { shard: ShardId::HOME, payload: share }, Share { shard: ShardId(1), payload: vec![9] }],
+    });
+    let (folds_at, _) = writer::stream_record(Version(6), &xact, &rtdb_history::Entry::default(), home.head(), ShardId::HOME).unwrap().unwrap();
+    assert_eq!(folds_at, Version(5), "the coordinator folds its own share from its Xact, at the decision's version");
+
+    let refused = ShardRecord::Xact { v: 5, transaction: [2; 32], coordinator: ShardId(1), outcome: XactOutcome::Refuse, writes: Vec::new() };
+    let empty = ShardRecord::Copy { v: 5, kind: CopyKind::Xact { share: Vec::new() } };
+    for record in [refused, empty, ShardRecord::Copy { v: 5, kind: CopyKind::Refuse }, ShardRecord::Copy { v: 5, kind: CopyKind::Void }] {
         let record = Record::Shard(record);
         assert!(writer::stream_record(Version(9), &record, &rtdb_history::Entry::default(), home.head(), ShardId::HOME).unwrap().is_none(), "{record:?}");
     }

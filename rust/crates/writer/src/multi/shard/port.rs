@@ -2,10 +2,10 @@
 //! committed frames. Its one implementation today is home in the same process ([`super::Home`]); the same calls can go
 //! over the network later.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::{Record, shard::{Hold, ShardId}};
+use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::{system_time::TimeReq, transact::{Frame, GrantedTime}};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, coord::Version, timestamp::Timestamp};
@@ -143,7 +143,7 @@ impl GlobalRecord {
 }
 
 /// A grant, with every global record committed since the shard's `globals_through`, in version order, and the frames
-/// home appended on the shard's own stream on its behalf (SHARD-v1 §6.8: its cross-shard Slots and their endings) above
+/// home appended on the shard's own stream on its behalf (SHARD-v2 §4: its cross-shard copies) above
 /// its `applied_through`, which it folds before it decides at the grant.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Granted {
@@ -152,20 +152,21 @@ pub struct Granted {
     pub stream: Vec<CommittedFrame>,
 }
 
-/// A coordinator's ask for a cross-shard transaction's grant (SHARD-v1 §6.3 step 1): a framed grant `(v, v + 1)`, `v`
-/// the transaction's and `v + 1` its `Settle`'s, before which home owes each participant its `Slot` at `v`.
+/// A coordinator's ask for a cross-shard transaction's grant (SHARD-v2 §4 X1): a framed grant `(v, v + 1)`, `v` the
+/// transaction's and `v + 1` its `Xact`'s, whose predicted participants home holds until each acknowledges.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SlotAsk {
+pub struct XactAsk {
     pub shard: ShardId,
     pub epoch: u64,
     pub home_epoch: WriterEpoch,
     pub globals_through: Version,
     pub applied_through: Version,
-    /// The transaction's own ask; a slot is always framed `(v, v + 1)`, whatever the ask says: no batch grant is framed.
+    /// The transaction's own ask; a transaction is always framed `(v, v + 1)`, whatever the ask says: no batch grant is
+    /// framed.
     pub ask: Ask,
     pub transaction: [u8; 32],
-    /// Each predicted participant's footprint `Ĥ_p`, the coordinator's included.
-    pub participants: BTreeMap<ShardId, Hold>,
+    /// The predicted participants, the coordinator's included.
+    pub participants: BTreeSet<ShardId>,
 }
 
 /// A frame a shard decided at its granted version.
@@ -327,24 +328,25 @@ pub trait ShardPort: Send + Sync {
         Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "This port reopens no shard stream"))
     }
 
-    /// Grants a cross-shard transaction `(v, v + 1)` and opens its slot at `v` (SHARD-v1 §6.3 step 1): home owes each
-    /// participant its `Slot`. Refused [`SHARD_STALE`] when the coordinator's or a participant's epoch is not current.
-    /// The grant waits while the coordinator is a participant of an open slot, and on the V6 gate as any grant does.
-    async fn grant_slot(&self, ask: SlotAsk) -> Result<Granted> {
+    /// Grants a cross-shard transaction `(v, v + 1)` and opens it at `v` (SHARD-v2 §4 X1): home holds each predicted
+    /// participant until it acknowledges. Refused [`SHARD_STALE`] when the coordinator's or a participant's epoch is
+    /// not current. The grant waits while the coordinator is a participant of an open transaction, and on the V6 gate
+    /// as any grant does.
+    async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> {
         let _ = ask;
         Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "This port runs no cross-shard transaction"))
     }
 
-    /// Waits until every participant's `Slot` of `slot` is durable (§6.3 step 5; in stage 1, in home's log), or
-    /// refuses [`SHARD_STALE`] once one never will be.
-    async fn slot_durable(&self, slot: Version) -> Result<()> {
-        let _ = slot;
+    /// Waits until every participant acknowledged its hold of `v` (X1, X2), or refuses [`SHARD_STALE`] once the
+    /// transaction is voided. The coordinator bounds the wait by `slot_window_max` (X8).
+    async fn xact_ready(&self, v: Version) -> Result<()> {
+        let _ = v;
         Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "This port runs no cross-shard transaction"))
     }
 
-    /// Waits for the definite end of `slot` (§6.6): its coordinator's `Settle`, or the installed end (O-M2).
-    async fn slot_end(&self, slot: Version) -> Result<super::SlotEnd> {
-        let _ = slot;
+    /// Waits for the definite end of the transaction at `v` (X7): its coordinator's `Xact`, or the installed end.
+    async fn xact_end(&self, v: Version) -> Result<super::XactEnd> {
+        let _ = v;
         Err(Anomaly::unsupported(SHARD_UNSUPPORTED, "This port runs no cross-shard transaction"))
     }
 }

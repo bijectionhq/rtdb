@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord, XactOutcome}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
 use super::port::CommittedFrame;
@@ -38,6 +38,25 @@ pub struct FollowerMerge {
     pub frontier: Version,
     /// Every frame above `after` and at or below `frontier`, in version order, with its stream.
     pub frames: Vec<(ShardId, CommittedFrame)>,
+}
+
+impl FollowerMerge {
+    /// The cross-shard writes of the merged frames (SHARD-v2 §4 X10), `(v, shard, share)` in version order of the
+    /// decision `v`: each committed transaction once, every participant's share taken from the coordinator's `Xact`.
+    /// A participant's own copy lies above the `Xact` on the version line, so it is never the source: a feed that took
+    /// `p`'s writes from the copy would miss them while the copy is absent, and one that took them from both would
+    /// emit them twice. A `Refuse` and a void carry none.
+    pub fn shares(&self) -> Vec<(Version, ShardId, Vec<u8>)> {
+        let mut shares = Vec::new();
+        for (_, frame) in &self.frames {
+            if let Record::Shard(ShardRecord::Xact { v, outcome: XactOutcome::Commit, writes, .. }) = &frame.record {
+                shares.extend(writes.iter().filter(|write| !write.payload.is_empty())
+                    .map(|write| (Version(*v), write.shard, write.payload.clone())));
+            }
+        }
+        shares.sort_by_key(|(v, shard, _)| (*v, *shard));
+        shares
+    }
 }
 
 /// Merges `reads`, one per stream, home's among them, from above `after`. Refuses a stream out of version order, and
@@ -116,5 +135,46 @@ impl super::super::WriterCore {
             reads.push(StreamRead { shard, frames, fenced_through: fenced.get(&shard).copied().unwrap_or(Version(0)) });
         }
         merge_streams(&reads, after)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use logkeeper_contract::Lsn;
+    use rtdb_format::log_record::shard::{CopyKind, Share};
+
+    fn frame(version: u64, record: ShardRecord) -> CommittedFrame {
+        CommittedFrame::record(Version(version), Lsn(version), Record::Shard(record))
+    }
+
+    fn read(shard: u32, frames: Vec<CommittedFrame>) -> StreamRead {
+        StreamRead { shard: ShardId(shard), frames, fenced_through: Version(0) }
+    }
+
+    /// X10: the transaction is emitted once, each participant's writes from the coordinator's `Xact`, whether or not the
+    /// participant's copy is in yet.
+    #[test]
+    fn a_merge_takes_each_participants_writes_from_the_xact_once_with_or_without_its_copy() {
+        let xact = frame(11, ShardRecord::Xact {
+            v: 10, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit,
+            writes: vec![Share { shard: ShardId(0), payload: vec![7] }, Share { shard: ShardId(1), payload: vec![8] }, Share { shard: ShardId(2), payload: vec![] }],
+        });
+        let copy = frame(12, ShardRecord::Copy { v: 10, kind: CopyKind::Xact { share: vec![7] } });
+        let without = merge_streams(&[read(0, vec![]), read(1, vec![xact.clone()])], Version(0)).unwrap();
+        assert_eq!(without.shares(), vec![(Version(10), ShardId(0), vec![7]), (Version(10), ShardId(1), vec![8])],
+            "the participant's writes come from the Xact while its copy is absent");
+        let with = merge_streams(&[read(0, vec![copy]), read(1, vec![xact])], Version(0)).unwrap();
+        assert_eq!(with.shares(), without.shares(), "and once its copy is in, they are emitted once, not twice");
+    }
+
+    #[test]
+    fn a_refused_transaction_feeds_nothing() {
+        let refused = frame(11, ShardRecord::Xact {
+            v: 10, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Refuse,
+            writes: vec![Share { shard: ShardId(0), payload: vec![] }, Share { shard: ShardId(1), payload: vec![] }],
+        });
+        let merged = merge_streams(&[read(0, vec![]), read(1, vec![refused])], Version(0)).unwrap();
+        assert!(merged.shares().is_empty());
     }
 }

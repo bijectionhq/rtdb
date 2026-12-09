@@ -1590,7 +1590,7 @@ class ShellTests(unittest.TestCase):
             (group, "            return Err(record.unsupported());\n        }\n        let mut writes = Vec::with_capacity(records.len());\n        for record in records {\n            writes.push(self.reserve_control(writer_epoch, record)?);\n        }",
              "        }\n        let mut writes = Vec::with_capacity(records.len());\n        for record in records {\n            writes.push(self.reserve_control(writer_epoch, record)?);\n        }"),
             (fold, "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })) => {\n                if !self.rooted(frame_version) {\n                    self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;",
-             "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. } | ShardRecord::Slot { .. })) => {\n                if !self.rooted(frame_version) {\n                    self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;"),
+             "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. } | ShardRecord::Xact { .. })) => {\n                if !self.rooted(frame_version) {\n                    self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -1822,11 +1822,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_timed_write_is_admitted_across_shards(self):
+        law = "a timed write is refused across shards"
+        original = "        let head = self.pipeline.durable().head();\n        let max_l0 = request.tables()"
+        self.check_forbidden_replacements(
+            "write-kinds", law, original,
+            ("        if request.window.before.is_some() {\n            return Err(Anomaly::unsupported(SHARD_CROSS_SHARD, \"timed\"));\n        }\n" + original,))
+
     def test_every_write_kind_runs_on_its_shard_writer_at_n_above_one(self):
         # RTDB.Multi.WriteKinds laws and Controls.
         shell = "write-kinds"
         window = "a write is decided at its grant, its window judged on the witnessed lower bound where it names a not_before and its floor raised to it otherwise"
-        cross = "a timed write or one doing anything but row work is refused across shards"
+        cross = "one doing anything but row work is refused across shards"
         for law, original, replacement in (
             ("a home-only write anchored at another shard's place is refused definitely at home, without a reroute",
              "return Err(home_only_anchor_elsewhere(placement.version(), placement.owner(request.anchor).shard));",
@@ -1850,7 +1857,7 @@ class ShellTests(unittest.TestCase):
             ("a granted serving write's grant must outlive its admission", "if now >= *expiry", "if now > *expiry"),
             ("a cross-shard decision reads every other shard at the version below its own",
              "before: Version(version.0.saturating_sub(1))", "before: version"),
-            (cross, "if request.window.before.is_some() {\n            return Err(Anomaly::unsupported(SHARD_CROSS_SHARD,",
+            (cross, "if home_only(request) {\n            return Err(Anomaly::unsupported(SHARD_CROSS_SHARD,",
              "if false {\n            return Err(Anomaly::unsupported(SHARD_CROSS_SHARD,"),
             ("a cross-shard decision judges its window as a shard's does",
              "let floor = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };",
@@ -2794,6 +2801,9 @@ class ShellTests(unittest.TestCase):
 
     def test_the_cross_shard_coordinator_its_reads_at_v_minus_one_and_its_shares(self):
         shell = "cross-coordinator"
+        outcome = "an Xact commits only a writing decision every participant answered within its window, and every other decision refuses with no write"
+        unknown = "an unknown Xact outcome is resolved by the coordinator's fence and the transaction's end, and a refused or voided committed attempt answers a definite Stale"
+        admitted = "a committed Xact is admitted only with every participant's hold acknowledged and writes for participants only"
         for law, original, replacement in (
             ("a peer is read only once it is complete through the version below the decision",
              "self.port.completeness(shard, self.before)", "self.port.completeness(shard, Version(0))"),
@@ -2817,31 +2827,34 @@ class ShellTests(unittest.TestCase):
              "if !writes && shard != self.shard {", "if !writes {"),
             ("the shares partition the decision's effects by owner, the coordinator always keeps one, and a share outside the participants is a miss",
              "if !participants.contains(&shard) {", "if false {"),
-            ("a Settle commits only a writing decision after slot_durable, and every other decision settles refused with no share",
-             "Ok(Decided::Writes { shares, receipt }) if durable.is_ok() =>", "Ok(Decided::Writes { shares, receipt }) =>"),
-            ("a Settle commits only a writing decision after slot_durable, and every other decision settles refused with no share",
-             "Ok(Decided::Missed(wrote)) => (ShardOutcome::Refused,", "Ok(Decided::Missed(wrote)) => (ShardOutcome::Committed,"),
-            ("an unknown Settle outcome is resolved by the coordinator's fence and the slot's end, and a voided committed attempt answers a definite Stale",
-             "(SlotEnd::Voided, Ok(Attempted::Committed(_))) => Err(stale(",
-             "(SlotEnd::Voided, Ok(Attempted::Committed(receipt))) => Ok(Attempted::Committed(receipt)), (SlotEnd::Voided, _) => Err(stale("),
-            ("an unknown Settle outcome is resolved by the coordinator's fence and the slot's end, and a voided committed attempt answers a definite Stale",
-             "if self.reopen_lost(before).await.is_err() {", "if false {"),
-            ("a committing coordinator folds its own ending before it answers",
-             "if committing {\n            self.fold_own_ending(slot).await;\n        }\n", ""),
-            ("a committed Settle is admitted only with every participant's Slot in the log and shares for participants only",
-             "open.holds.contains_key(&share.shard) && named.insert(share.shard)", "named.insert(share.shard)"),
-            ("a committed Settle is admitted only with every participant's Slot in the log and shares for participants only",
-             "open.slotted.len() != open.holds.len() || !shares_known", "!shares_known"),
+            (outcome, "(Ok(()), Ok(())) => (XactOutcome::Commit,", "(Ok(()), _) => (XactOutcome::Commit,"),
+            (outcome, "Ok(Decided::Writes { shares, receipt }) => match (answered, timed) {",
+             "Ok(Decided::Writes { shares, receipt }) => match (Ok::<(), Anomaly>(()), timed) {"),
+            (outcome, "Ok(Decided::Missed(wrote)) => (XactOutcome::Refuse,", "Ok(Decided::Missed(wrote)) => (XactOutcome::Commit,"),
+            (unknown, "(XactEnd::Refuse | XactEnd::Void, Ok(Attempted::Committed(_))) => {",
+             "(XactEnd::Refuse | XactEnd::Void, Ok(Attempted::Committed(_))) if false => {"),
+            (unknown, "if self.reopen_lost(before).await.is_err() {", "if false {"),
+            ("a committing coordinator folds its own share from its Xact before it answers",
+             "if committing {\n            self.fold_own_share().await;\n        }\n", ""),
+            ("a coordinator waits for its participants at most slot_window_max, then refuses",
+             "tokio::time::timeout(SLOT_WINDOW_MAX, self.port.xact_ready(v)).await",
+             "Ok::<_, tokio::time::error::Elapsed>(self.port.xact_ready(v).await)"),
+            ("a timed write's upper bound is judged once at the coordinator on home's witnessed upper bound, and enforced again at the Xact's append",
+             "Some(before) if before <= grant.commit_ts => Err(late()),", "Some(before) if before < grant.commit_ts => Err(late()),"),
+            ("a timed write's upper bound is judged once at the coordinator on home's witnessed upper bound, and enforced again at the Xact's append",
+             "admit_before: if committing { request.window.before } else { None }", "admit_before: None"),
+            (admitted, "named.insert(write.shard)) || named != open.participants {", "named.insert(write.shard)) || false {"),
+            (admitted, "if open.acked != open.participants {", "if false {"),
             ("a share's receipt row folds only where the folding shard owns the anchor, by its placement at the fold",
              "tx.with_receipt_elsewhere(elsewhere)", "tx.with_receipt_elsewhere(false)"),
-            ("replay folds an Apply's share at its slot with home's receipt",
-             "receipt = self.transactions.apply(*slot, record)?;", "receipt = self.transactions.apply(frame_version, record)?;"),
-            ("an exact fold folds each frame at its slot through the read's version once, a share with its own receipt",
+            ("replay folds a share at the decision's version with home's receipt",
+             "receipt = self.transactions.apply(v, record)?;", "receipt = self.transactions.apply(frame_version.0, record)?;"),
+            ("an exact fold folds each frame at its decision's version through the read's version once, a share with its own receipt",
              "folds_at(frame) <= v && folds_at(frame) > folded", "frame.version <= v && folds_at(frame) > folded"),
-            ("an exact fold folds each frame at its slot through the read's version once, a share with its own receipt",
-             "state.apply(*slot, record)?;", "state.apply(frame.version.0, record)?;"),
-            ("a share folds at its slot's version",
-             "Record::Shard(ShardRecord::Apply { slot, .. }) => Version(*slot),", "Record::Shard(ShardRecord::Apply { .. }) => frame.version,"),
+            ("an exact fold folds each frame at its decision's version through the read's version once, a share with its own receipt",
+             "state.apply(v, record)?;", "state.apply(frame.version.0, record)?;"),
+            ("a share folds at its decision's version",
+             "record.share_of().map_or(frame.version, |(v, _)| Version(v))", "record.share_of().map_or(frame.version, |_| frame.version)"),
             ("a single-shard decision with peers reads every other shard at v − 1 too",
              "cross::resolve_across(&mut self.pipeline, &buffers, peers, request, &mut admission,",
              "cross::resolve_across(&mut self.pipeline, &buffers, None, request, &mut admission,"),
@@ -2853,87 +2866,108 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_home_s_slot_ledger_the_participant_hold_and_the_installed_end(self):
-        shell = "slot-ledger"
-        held = "let held = state.slots.holds(ask.shard);\n                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    "
+    def test_home_s_xact_ledger_the_participant_hold_and_the_installed_end(self):
+        shell = "xact-ledger"
+        held = "let held = state.xacts.holds(ask.shard);\n                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    "
         for law, original, replacement in (
-            ("a participant's Slot is due only once no lower version of its stream is outstanding, and its ending only once nothing is outstanding and may_end holds, at a fresh version",
-             "outstanding.range(..slot).next().is_some()", "false"),
-            ("a committed Settle is admitted only with every participant's Slot in the log and none failed",
-             "open.failed || open.slotted.len() != open.holds.len() || !shares_known", "open.failed || !shares_known"),
-            ("a refused or lost Slot fails its slot", "open.failed = true;", "open.failed = false;"),
-            ("the installed end folds the Settles read back from the coordinator's stream before it voids the rest",
-             "state.slots.landed(coordinator, &frame.record);", "drop(frame);"),
-            ("a held shard is granted no batch", held + "let grants = match",
-             held.replace("state.slots.holds(ask.shard)", "false") + "let grants = match"),
-            ("a held coordinator is granted no slot", held + "let grant = match",
-             held.replace("state.slots.holds(ask.shard)", "false") + "let grant = match"),
-            ("a participant's ending may land only once its slot is decided and every lower slot it holds has ended on it",
-             "\n            && !self.open.range(..slot).any(|(_, open)| open.holds.contains_key(&shard) && !open.ended.contains(&shard))", ""),
-            ("a slot is decided once, and its decision owes every participant that has not ended it its ending",
-             "self.open.get_mut(&slot).filter(|open| open.end.is_none()) else { return };", "self.open.get_mut(&slot) else { return };"),
-            ("the installed end voids every undecided slot of the coordinator's fenced epochs",
+            ("opening a transaction holds every participant and owes nothing before the decision",
+             "acked.insert(coordinator);\n        acked.retain", "acked.retain"),
+            ("a participant's copy is due only once nothing is outstanding to its stream and may_end holds, at a fresh version",
+             " || !state.xacts.may_end(shard, behalf.v)", ""),
+            ("a participant's copy is due only once nothing is outstanding to its stream and may_end holds, at a fresh version",
+             "outstanding.is_some_and(|outstanding| !outstanding.is_empty()) || ", ""),
+            ("a participant's copy is due only once nothing is outstanding to its stream and may_end holds, at a fresh version",
+             "(shard != ShardId::HOME && !state.armed.is_empty())", "false"),
+            ("an Xact names every participant exactly once, and a committed one is admitted only once every participant acknowledged its hold",
+             "|| named != open.participants {", "|| false {"),
+            ("an Xact names every participant exactly once, and a committed one is admitted only once every participant acknowledged its hold",
+             "if open.acked != open.participants {", "if false {"),
+            ("a refused Xact carries no writes", "if writes.iter().any(|write| !write.payload.is_empty()) {", "if false {"),
+            ("the installed end folds the Xacts read back from the coordinator's stream before it voids the rest",
+             "state.xacts.landed(coordinator, &frame.record);", "drop(frame);"),
+            ("a held shard is granted no batch", held + "let grants = match", held.replace("state.xacts.holds(ask.shard)", "false") + "let grants = match"),
+            ("a held coordinator is granted no transaction", held + "let grant = match", held.replace("state.xacts.holds(ask.shard)", "false") + "let grant = match"),
+            ("a participant's copy may land only once its transaction is decided and every lower open transaction it holds has been copied on it",
+             "\n            && !self.open.range(..v).any(|(_, open)| open.participants.contains(&shard) && !open.copied.contains(&shard))", ""),
+            ("a transaction is decided once, and its decision owes every participant that has not copied it its copy",
+             "self.open.get_mut(&v).filter(|open| open.end.is_none()) else { return };", "self.open.get_mut(&v) else { return };"),
+            ("a transaction is decided once, and its decision owes every participant that has not copied it its copy",
+             ".filter(|shard| !open.copied.contains(shard))\n            .map(|&shard| Owed { shard, v })", ".map(|&shard| Owed { shard, v })"),
+            ("the installed end voids every undecided transaction of the coordinator's fenced epochs",
              "open.coordinator_epoch < epoch", "open.coordinator_epoch <= epoch"),
-            ("an ending is an Apply of the participant's share only for a committed slot whose Settle named it, else a Void",
-             "(Some(SlotEnd::Committed), Some(share))", "(_, Some(share))"),
-            ("a participant is complete through a version only once no slot at or below it holds it unended",
-             "let slotted = state.slots.open_through(shard, through);", "let slotted = false;"),
-            ("a participant is complete through a version only once no slot at or below it holds it unended",
-             "&& !state.slots.open_through(shard, v)", ""),
-            ("a writer appends no Slot, Apply or Void, and a Settle only for its undecided open slot, as its coordinator under the epoch its Slots name, at the version after it",
-             "|| slot.checked_add(1) != Some(version.0)", ""),
-            ("a reseated home decides each slot by the Settle its log holds, voids every other and owes every unended participant its ending",
-             "ledger.decide(slot, SlotEnd::Voided, &[]);", "drop(slot);"),
+            ("a copy is the participant's share of a commit, a Refuse copy of a refusal and a Void copy of a voided transaction",
+             "Some(XactEnd::Refuse) => CopyKind::Refuse,", "Some(XactEnd::Refuse) => CopyKind::Void,"),
+            ("a copy is the participant's share of a commit, a Refuse copy of a refusal and a Void copy of a voided transaction",
+             "open.writes.get(&owed.shard)", "open.writes.get(&open.coordinator)"),
+            ("a landed Xact is its coordinator's own copy and decides its transaction by its outcome",
+             "XactOutcome::Refuse => XactEnd::Refuse,", "XactOutcome::Refuse => XactEnd::Commit,"),
+            ("a landed Xact is its coordinator's own copy and decides its transaction by its outcome",
+             "                    open.copied.insert(shard);\n                }\n                self.decide(v, end, writes);",
+             "                    let _ = shard;\n                }\n                self.decide(v, end, writes);"),
+            ("a participant is complete through a version only once no transaction at or below it holds it uncopied",
+             "let slotted = state.xacts.open_through(shard, through);", "let slotted = false;"),
+            ("a participant is complete through a version only once no transaction at or below it holds it uncopied",
+             "&& !state.xacts.open_through(shard, v)", ""),
+            ("a participant is open through a version while a transaction at or below it holds it uncopied",
+             "self.open.range(..=through).any(", "self.open.range(..through).any("),
+            ("a writer appends no copy, and an Xact only for its undecided open transaction, as its coordinator under the epoch it opened under, at the version after it",
+             "|| v.checked_add(1) != Some(version.0)", ""),
+            ("a writer appends no copy, and an Xact only for its undecided open transaction, as its coordinator under the epoch it opened under, at the version after it",
+             "|| *coordinator != shard", ""),
+            ("a reseated home decides each transaction by the Xact its log holds, voids every other and owes every uncopied participant its copy",
+             "ledger.decide(v, XactEnd::Void, &[]);", "drop(v);"),
+            ("a hold is acknowledged by its participant alone, and a transaction is ready only once every participant acknowledged",
+             "(open.acked == open.participants).then_some(Ok(()))", "Some(Ok(()))"),
+            ("a gating global waits until every Xact below its version is decided",
+             "self.open.range(..version).any(|(_, open)| open.end.is_none())", "self.open.range(..version).any(|(_, open)| false)"),
             ("home admits a frame only above its stream's last frame and at a version outstanding to the stream",
              "if previous.is_some_and(|previous| frame.version <= previous) {", "if false {"),
-            ("a writer's own frames pass the slot ledger's admission; only home's frames on a participant's behalf skip it",
-             "state.slots.admit(batch.shard, batch.epoch, frame.version, &frame.record)", "{ let _ = frame; Ok(()) }"),
+            ("a writer's own frames pass the ledger's admission; only home's frames on a participant's behalf skip it",
+             "state.xacts.admit(batch.shard, batch.epoch, frame.version, &frame.record)", "{ let _ = frame; Ok(()) }"),
             ("a fence installs the fenced coordinator's end under the new epoch once its Place committed",
              "self.install_end(shard, next).await?;", ""),
-            ("a resumed home rebuilds its slot ledger from the log's cross-shard records in version order",
-             "resume.slots = SlotLedger::resumed(&cross);", "resume.slots = SlotLedger::default();"),
+            ("a resumed home rebuilds its ledger from the log's cross-shard records in version order",
+             "resume.xacts = XactLedger::resumed(&cross, &BTreeMap::new());", "resume.xacts = XactLedger::default();"),
             ("an idle participant folds what home appended on its behalf",
              "head > writer.stream_through()", "head > Version(u64::MAX)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_a_lost_or_refused_cross_shard_ending(self):
-        shell = "lost-ending"
-        refused = "a refused ending is owed again at once at most IMMEDIATE_RETRIES times in a row, and a lost one waits for the read back"
-        recover = "a lost ending is read back above its stream's head before the lost group, only after a later append of home's committed"
+    def test_a_lost_or_refused_cross_shard_copy(self):
+        shell = "lost-copy"
+        refused = "a refused copy is owed again at once at most IMMEDIATE_RETRIES times in a row, and a lost one waits for the read back"
+        recover = "a lost copy is read back above its stream's head before the lost group, only after a later append of home's committed"
         for law, original, replacement in (
             (refused, "*refusals <= IMMEDIATE_RETRIES", "true"),
-            (refused, "self.lost.insert((shard, Version(*slot)), after);\n                false",
-             "self.owe(Behalf::End { shard, slot: Version(*slot) });\n                false"),
+            (refused, "self.lost.insert((shard, Version(*v)), after);\n                false",
+             "self.owe(Owed { shard, v: Version(*v) });\n                false"),
             ("an immediate retry budget of four", "const IMMEDIATE_RETRIES: u32 = 4;", "const IMMEDIATE_RETRIES: u32 = u32::MAX;"),
-            ("a lost ending is owed again only once the read back holds none and the participant has not ended the slot",
-             "self.open.get(&slot).is_some_and(|open| !open.ended.contains(&shard))", "true"),
-            ("a participant takes no version until its ending landed",
-             "self.open.values().any(|open| open.holds.contains_key(&shard) && !open.ended.contains(&shard))",
-             "self.open.values().any(|open| open.holds.contains_key(&shard) && !open.ended.contains(&shard) && !self.lost.keys().any(|(lost, _)| *lost == shard))"),
-            ("only a landed ending ends the slot on its participant, clearing its lost and refused marks",
-             "self.refusals.remove(&(shard, slot));\n                if let Some(open)", "if let Some(open)"),
-            (recover, "if let Err(error) = self.append_marker().await {",
-             "if let Err(error) = Ok::<(), Anomaly>(()) {"),
+            ("a lost copy is owed again only once the read back holds none and the participant has not copied the transaction",
+             "self.open.get(&v).is_some_and(|open| !open.copied.contains(&shard))", "true"),
+            ("a participant takes no version until its copy landed",
+             "self.open.values().any(|open| open.participants.contains(&shard) && !open.copied.contains(&shard))",
+             "self.open.values().any(|open| open.participants.contains(&shard) && !open.copied.contains(&shard) && !self.lost.keys().any(|(lost, _)| *lost == shard))"),
+            ("only a landed copy ends the transaction on its participant, clearing its lost and refused marks",
+             "self.refusals.remove(&(shard, v));\n                if let Some(open)", "if let Some(open)"),
+            (recover, "if let Err(error) = self.append_marker().await {", "if let Err(error) = Ok::<(), Anomaly>(()) {"),
             (recover, "let read = self.log.stream_end(shard, after).await;", "let read = self.log.stream_end(shard, state_head).await;"),
-            ("an ending whose append's outcome is lost is recorded with its stream's head before the group, and recovered",
-             "state.slots.refused(shard, record, before.get(&shard).copied());",
-             "state.slots.refused(shard, record, Some(*version));"),
-            ("an ending whose append's outcome is lost is recorded with its stream's head before the group, and recovered",
+            ("a copy whose append's outcome is lost is recorded with its stream's head before the group, and recovered",
+             "state.xacts.refused(shard, record, before.get(&shard).copied());", "state.xacts.refused(shard, record, Some(*version));"),
+            ("a copy whose append's outcome is lost is recorded with its stream's head before the group, and recovered",
              "drop(runtime.spawn(async move { home.recover_lost().await }));", "drop(runtime);"),
-            ("an ending owed again takes a fresh version under the participant's epoch then",
-             "self.take(state, seat, GlobalGate::Owner, &ask, false)?[0].version", "slot"),
+            ("a copy owed again takes a fresh version under the participant's epoch then",
+             "self.take(state, seat, GlobalGate::Owner, &ask, false)?[0].version", "behalf.v"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_the_slot_hold_serialises_an_old_place_write_against_a_move(self):
         shell = "placed-row-keys"
         for law, original, replacement in (
-            ("home grants a participant no version while it holds an open slot, so a one-shard write at a moved row's old place decides before the move or after its ending",
-             "let held = state.slots.holds(ask.shard);\n                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grants = match",
+            ("home grants a participant no version while it holds an open cross-shard transaction, so a one-shard write at a moved row's old place decides before the move or after its ending",
+             "let held = state.xacts.holds(ask.shard);\n                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grants = match",
              "let held = false;\n                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grants = match"),
-            ("home grants a coordinator no slot while it holds an open slot",
-             "let held = state.slots.holds(ask.shard);\n                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grant = match",
+            ("home grants a coordinator no slot while it holds an open cross-shard transaction",
+             "let held = state.xacts.holds(ask.shard);\n                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grant = match",
              "let held = false;\n                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    let grant = match"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -2971,8 +3005,6 @@ class ShellTests(unittest.TestCase):
              "let later = std::mem::replace(mail, batches);\n        mail.extend(later);", "mail.extend(batches);"),
             ("a grant to a shard writing its own log is checked against the lease before it is taken",
              "self.check_lease(state, &grants)?;", "let _ = &grants;"),
-            ("a slot whose participant writes its own log is checked against the lease",
-             "self.check_lease(&mut state, &[grant])", "Ok::<(), Anomaly>(())"),
             ("home takes a lease only once its record committed in home's log",
              "self.own.leased(Version(*through_version), Timestamp(*through_micros));", "let _ = (through_version, through_micros);"),
             ("a home over a lease takes every own-log shard as unknown through it",
@@ -3031,6 +3063,10 @@ class ShellTests(unittest.TestCase):
             ("only a Place that raises a shard's held epoch fences it", "epoch > held", "epoch >= held"),
             ("the follower reads every Place of home's stream for the fences and gives each stream its own",
              "fenced.get(&shard).copied().unwrap_or(Version(0))", "Version(u64::MAX)"),
+            ("a feed takes each committed transaction's writes once, every participant's from the coordinator's Xact and never from a copy",
+             "outcome: XactOutcome::Commit, writes, .. }) = &frame.record {", "outcome: XactOutcome::Refuse, writes, .. }) = &frame.record {"),
+            ("a feed takes each committed transaction's writes once, every participant's from the coordinator's Xact and never from a copy",
+             ".filter(|write| !write.payload.is_empty())", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -3056,35 +3092,36 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_every_exit_after_a_cross_shard_grant_settles_its_slot(self):
-        shell = "shard-cross-settle"
-        law = "every exit after a cross-shard grant settles its slot"
-        refuse = "return Err(self.refuse_granted(&granted, transaction, error).await);"
-        unsettled = "return Err(error);"
+    def test_every_exit_after_a_cross_shard_grant_appends_its_xact(self):
+        shell = "xact-refuse"
+        law = "every exit after a cross-shard grant appends its Xact, a Refuse where it does not commit"
+        refuse = "return Err(self.refuse_granted(&granted, transaction, participants, error).await);"
+        unrefused = "return Err(error);"
         take = "if let Err(error) = self.take_granted(&granted).await {\n            "
         check = "if let Err(error) = self.check_grant(&grant) {\n            "
         framed = "let error = Anomaly::fault(\"rtdb/transaction-order\", \"A cross-shard grant is framed\");\n            "
-        helper = "let settle_at = grant.terminal.unwrap_or(Version(slot.0 + 1));\n        let refused = Record::Shard(ShardRecord::Settle { slot: slot.0, transaction, outcome: ShardOutcome::"
+        helper = "let refuse = xact_record(v, transaction, self.shard, XactOutcome::"
+        tail = "&[], participants);\n        let batch = FrameBatch { terms: Default::default(), shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,\n            frames: vec![ShardFrame::record(xact_at, refuse)]"
         for original, replacement in (
-            # One mutant per exit between the grant and the decision: each leaves its slot held.
-            (take + refuse, take + unsettled),
-            (check + refuse, check + unsettled),
-            (framed + refuse, framed + unsettled),
-            # The helper settles refused, once, through the port.
-            (helper + "Refused", helper + "Committed"),
+            # One mutant per exit between the grant and the decision: each leaves its transaction held.
+            (take + refuse, take + unrefused),
+            (check + refuse, check + unrefused),
+            (framed + refuse, framed + unrefused),
+            # The helper appends a refusal, once, through the port.
+            (helper + "Refuse, " + tail, helper + "Commit, " + tail),
             ("match self.port.submit(batch).await {\n            Ok(Some(_)) => {}", "match self.port.submit(batch).await.map(|_| None::<()>) {\n            Ok(Some(_)) => {}"),
-            ("        cause\n    }", "        Anomaly::fault(\"rtdb/transaction-order\", \"settled\")\n    }"),
+            ("        cause\n    }", "        Anomaly::fault(\"rtdb/transaction-order\", \"refused\")\n    }"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_an_abandoned_slot_s_refused_settle_that_does_not_land_is_reported(self):
-        shell = "shard-cross-settle"
-        law = "an abandoned slot's refused Settle that does not land is warned of, and leaves the writer uncertain unless home refused it definitely"
-        lost = "\"A refused Settle of an abandoned slot did not land\");\n                "
+    def test_an_abandoned_transaction_s_refuse_that_does_not_land_is_reported(self):
+        shell = "xact-refuse"
+        law = "an abandoned transaction's Refuse that does not land is warned of, and leaves the writer uncertain unless home refused it definitely"
+        lost = "\"A refusing Xact of an abandoned transaction did not land\");\n                "
         for original, replacement in (
             ("self.uncertain = true;", "self.uncertain = false;"),
             (lost + "self.uncertain |= !is_definite(&error);", lost + "self.uncertain |= false;"),
-            ("Ok(None) => {\n                tracing::warn!(shard = self.shard.0, slot = slot.0, \"Home appended no refused Settle of an abandoned slot\");",
+            ("Ok(None) => {\n                tracing::warn!(shard = self.shard.0, v = v.0, \"Home appended no refusing Xact of an abandoned transaction\");",
              "Ok(None) => {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -3110,13 +3147,13 @@ class ShellTests(unittest.TestCase):
 
     def test_the_global_record_gate_holds_for_other_shards_and_never_for_home(self):
         shell = "global-gate"
-        grant_wait = ("                let held = state.slots.holds(ask.shard);\n"
+        grant_wait = ("                let held = state.xacts.holds(ask.shard);\n"
                       "                if !held && (gate == GlobalGate::Owner || state.armed.is_empty()) {\n"
                       "                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n"
                       "                    let grants = match")
         home_gate = ("                let gate = if ask.shard == ShardId::HOME {\n                    GlobalGate::Owner\n"
                      "                } else {\n                    GlobalGate::Shard { uncommitted: state.armed.first().copied() }\n"
-                     "                };\n                // SHARD-v1 §6: a participant")
+                     "                };\n                // SHARD-v2 §4 X1, X4: a participant")
         for law, original, replacement in (
             ("home's grants take the owner gate and another shard's wait while a global record is armed",
              grant_wait, grant_wait.replace("state.armed.is_empty()", "true")),
@@ -3152,8 +3189,8 @@ class ShellTests(unittest.TestCase):
              "        self.settle_home([version]);\n    }\n\n    /// Records that `shard`'s stream holds", "    }\n\n    /// Records that `shard`'s stream holds"),
             ("a recovered home global leaves the gate, and a landed one that ships joins the shipped list in version order",
              "let at = self.globals.partition_point(|global| global.version < version);", "let at = self.globals.len();"),
-            ("home recovers its lost globals as it recovers its lost endings",
-             "state.slots.lost().is_empty() && state.lost_globals.is_empty()", "state.slots.lost().is_empty()"),
+            ("home recovers its lost globals as it recovers its lost copies",
+             "state.xacts.lost().is_empty() && state.lost_globals.is_empty()", "state.xacts.lost().is_empty()"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -3217,20 +3254,21 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_a_move_s_participant_hold_serialises_writes_at_the_old_place(self):
-        shell = "slot-hold"
+        shell = "xact-hold"
         for law, original, replacement in (
-            ("a shard is held while an open slot names it and it has not ended it",
-             "self.open.values().any(|open| open.holds.contains_key(&shard) && !open.ended.contains(&shard))",
+            ("a shard is held while an open transaction names it and it has not copied it",
+             "self.open.values().any(|open| open.participants.contains(&shard) && !open.copied.contains(&shard))",
              "self.open.values().any(|open| false)"),
             ("a cross-shard write's participants are the owners of every row place it writes and the decider",
              ".map(|place| placement.owner(place).shard).collect();", ".map(|_| self.shard).collect();"),
-            ("a grant carries the slot frames and endings home appended on the shard's behalf above its applied version",
-             "ShardRecord::Slot { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. }))", "ShardRecord::Slot { .. }))"),
-            ("a restore or placement record never lands inside a slot that holds home: a Place is refused while home is held",
-             "if after_slot && matches!(record, Record::Shard(ShardRecord::Place { .. })) && state.slots.holds(ShardId::HOME) {",
-             "if after_slot && matches!(record, Record::Shard(ShardRecord::Place { .. })) && false {"),
-            ("a restore or placement record never lands inside a slot that holds home: a Restored section is refused while home is held",
-             "if after_slot && restored_cap(&sections)?.is_some() && state.slots.holds(ShardId::HOME) {",
+            ("a grant carries the copies home appended on the shard's behalf above its applied version",
+             "matches!(frame.record, Record::Shard(ShardRecord::Copy { .. }))", "false"),
+            ("a placement record never lands inside a transaction that holds a shard it involves: a Place is refused while its receiver, home or a giver is held",
+             "if involved.into_iter().any(|shard| state.xacts.holds(shard)) {", "if false {"),
+            ("a placement record never lands inside a transaction that holds a shard it involves: a Place is refused while its receiver, home or a giver is held",
+             ".chain([ShardId::HOME])", ""),
+            ("a restore record never lands inside a transaction that holds home: a Restored section is refused while home is held",
+             "if after_slot && restored_cap(&sections)?.is_some() && state.xacts.holds(ShardId::HOME) {",
              "if after_slot && restored_cap(&sections)?.is_some() && false {"),
             ("a placement change waits for the slot's ending, retrying a refusal until it lands",
              "Err(error) if is_home_slot_held(&error) => {", "Err(error) if false => {"),
@@ -3238,6 +3276,10 @@ class ShellTests(unittest.TestCase):
              "self.place_record(places, shard, epoch, true).await", "self.place_record(places, shard, epoch, false).await"),
             ("a restore of shards begins its Restored behind an open slot that holds home",
              "home.begin_global_after_slot(sections).await?;", "home.begin_global_sections(sections)?;"),
+            ("a gating global's append waits until every Xact below its version is decided",
+             "if self.gate {\n            self.home.decided_below(self.version).await?;\n        }\n", ""),
+            ("a global record waits on the ledger until no Xact below its version is undecided",
+             "if !self.lock().xacts.undecided_below(version) {", "if true {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -3319,7 +3361,7 @@ class ShellTests(unittest.TestCase):
     def test_home_grants_a_shard_the_lower_bound_of_a_fresh_keeper_round(self):
         shell = "window-pending"
         grant = "home's grant carries its fresh keeper round's lower bound as witnessed_lo and the round's commit time as commit_ts"
-        slot = "home's slot grant carries its fresh keeper round's lower bound as witnessed_lo and the round's commit time as commit_ts"
+        slot = "home's cross-shard grant carries its fresh keeper round's lower bound as witnessed_lo and the round's commit time as commit_ts"
         fallback = "a log without a keeper round gives its newest witnessed lower bound, never above the commit time"
         seated = "home's seated log takes the bound from a fresh keeper round, never below an earlier append's witness, and its commit time from the same round"
         for law, original, replacement in (
@@ -3342,35 +3384,32 @@ class ShellTests(unittest.TestCase):
     def test_the_cross_shard_records_fold_only_an_apply_s_share_at_its_slot(self):
         shell = "cross-fold"
         guard = "outside a multiplexed log a cross-shard record is refused before the frame's stream is read and its witness folds"
-        fold = "a Slot, a Settle and a Void fold nothing, and an Apply folds its share at its slot unless a root holds its own frame"
-        masks = "a Slot, a Settle and a Void mask nothing, and an Apply masks as its share's transaction does"
-        commits = "a Slot, a Settle and a Void commit nothing beyond erasure, and an Apply commits as its share's transaction does"
+        fold = "an Xact folds its coordinator's share and a Copy the participant's, at the decision's version, unless a root holds the frame"
+        masks = "a refused or voided decision masks nothing, and an Xact or a Copy masks as the shares it carries do"
+        commits = "a refused or voided decision commits nothing beyond erasure, and an Xact or a Copy commits as the shares it carries do"
         for law, original, replacement in (
             (guard, "!(self.multiplexed && (cross_shard(record) || stage_2(record)))",
              "!(cross_shard(record) || (self.multiplexed && stage_2(record)))"),
-            ("the cross-shard records are the Slot, the Settle, the Apply and the Void",
-             "ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. })\n}",
-             "ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Void { .. })\n}"),
-            (fold, "receipt = self.transactions.apply(*slot, record)?;", "receipt = self.transactions.apply(frame_version.0, record)?;"),
-            (fold, "if !self.rooted(frame_version) {\n                    let record = crate::log_entry::share_for(share, self.transactions.head(), ShardId::HOME)?;",
-             "if !self.rooted(Version(*slot)) {\n                    let record = crate::log_entry::share_for(share, self.transactions.head(), ShardId::HOME)?;"),
-            ("an adopted Apply is held at its giver frame's version and folds its share at its slot",
-             "Some((held, Version(*slot), crate::log_entry::share_transaction(share)?))",
+            ("the cross-shard records are the Xact and the Copy",
+             "ShardRecord::Xact { .. } | ShardRecord::Copy { .. })\n}",
+             "ShardRecord::Xact { .. })\n}"),
+            (fold, "receipt = self.transactions.apply(v, record)?;", "receipt = self.transactions.apply(frame_version.0, record)?;"),
+            (fold, "shard_record.share_of()\n                    && !self.rooted(frame_version)", "shard_record.share_of()\n                    && !self.rooted(Version(v))"),
+            ("an adopted share is held at its giver frame's version and folds at the decision's version",
+             "Some((held, Version(v), crate::log_entry::share_transaction(share)?))",
              "Some((held, held, crate::log_entry::share_transaction(share)?))"),
-            (masks, "let TransactionRecord::Tx(tx) = share_transaction(share)?;\n            tx.effects().iter().any(effect_masks)",
-             "let _ = share;\n            false"),
-            (commits, "let TransactionRecord::Tx(tx) = share_transaction(share)?;\n            tx_commits_beyond_erasure(&tx)",
-             "let _ = share;\n            false"),
+            (masks, "masks |= tx.effects().iter().any(effect_masks);", "let _ = tx;"),
+            (commits, "beyond |= tx_commits_beyond_erasure(&tx);", "let _ = tx;"),
             ("a transaction's batch masks by its effects, as an Apply's share does",
              "Some(TransactionRecord::Tx(tx)) => tx.effects().iter().any(effect_masks),",
              "Some(TransactionRecord::Tx(_)) => false,"),
-            ("a shard writer folds an Apply's share at its slot",
-             "Some((Version(*slot), rtdb_tx::log_entry::share_for(share, head, own)?))",
+            ("a shard writer folds a share at the decision's version",
+             "Some((Version(v), rtdb_tx::log_entry::share_for(share, head, own)?))",
              "Some((version, rtdb_tx::log_entry::share_for(share, head, own)?))"),
-            ("an exact read places an Apply at its slot and folds its share there",
-             "Record::Shard(ShardRecord::Apply { slot, .. }) => Version(*slot),", "Record::Shard(ShardRecord::Apply { .. }) => frame.version,"),
-            ("an exact read places an Apply at its slot and folds its share there",
-             "state.apply(*slot, record)?;", "state.apply(frame.version.0, record)?;"),
+            ("an exact read places a share at its decision's version and folds it there",
+             "record.share_of().map_or(frame.version, |(v, _)| Version(v))", "record.share_of().map_or(frame.version, |_| frame.version)"),
+            ("an exact read places a share at its decision's version and folds it there",
+             "state.apply(v, record)?;", "state.apply(frame.version.0, record)?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -6207,8 +6246,7 @@ class ShellTests(unittest.TestCase):
             ("let request = tx.canonical_request().and_then(|request| request.decode().ok());",
              "let request = tx.canonical_request().and_then(|request| request.decode().ok()).or_else(|| Some(GuardedWrite::default()));"),
             # A cross-shard share bypasses the classification.
-            ("let TransactionRecord::Tx(tx) = share_transaction(share)?;\n            tx_commits_beyond_erasure(&tx)",
-             "let TransactionRecord::Tx(_tx) = share_transaction(share)?;\n            false"),
+            ("beyond |= tx_commits_beyond_erasure(&tx);", "let _ = tx;"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         self.check_rejected_replacements(

@@ -1,10 +1,11 @@
-//! The coordinator's side of a cross-shard transaction (SHARD-v1 §6.3): a shard writer that admitted a request writing
-//! rows on other shards takes a slot on each, decides reading every other shard at `v − 1`, splits the decision into
-//! shares, and settles it; a refused decision, a fenced coordinator and a reseated home each void every slot.
+//! The coordinator's side of a cross-shard transaction (SHARD-v2 §4): a shard writer that admitted a request writing
+//! rows on other shards holds each, decides reading every other shard at `v − 1`, splits the decision into shares, and
+//! appends one `Xact`; a refused decision appends a `Refuse`, and a fenced coordinator and a reseated home each void
+//! the transaction on every participant.
 
 use std::{collections::BTreeMap, sync::Mutex};
 
-use rtdb_format::log_record::shard::ShardOutcome;
+use rtdb_format::log_record::shard::{CopyKind, XactOutcome};
 use rtdb_tx::transact::Row;
 use rtdb_value::id::PlacementClass;
 
@@ -81,47 +82,42 @@ fn put(key: &[u8], anchor: Place, ids: &[i64]) -> GuardedWrite {
     }
 }
 
-/// The cross-shard records the database's logs hold, home's and every shard's own, as `(stream, version, record)`, by
-/// version.
+/// The cross-shard records the database's logs hold (home's, and each shard's own), as `(stream, version, record)`.
 fn cross_frames(database: &Database) -> Vec<(u32, Version, ShardRecord)> {
-    let mut found = Vec::new();
-    for shard in 0..4u32 {
-        let frames = if shard == 0 { database.log.frames() } else { database.own_frames(ShardId(shard)) };
-        found.extend(frames.into_iter().filter_map(|(lsn, frame)| {
+    let logs = std::iter::once((0, database.log.frames())).chain((1..4).map(|shard| (shard, database.own_frames(ShardId(shard)))));
+    let mut frames = Vec::new();
+    for (stream, logged) in logs {
+        for (lsn, frame) in logged {
             let at = frame.version(lsn).unwrap();
-            match frame.record {
-                Record::Shard(record @ (ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. })) => {
-                    Some((shard, at, record))
-                }
-                _ => None,
+            if let Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) = frame.record {
+                frames.push((stream, at, record));
             }
-        }));
+        }
     }
-    found.sort_by_key(|(_, at, _)| *at);
-    found
+    frames
 }
 
-/// The streams holding a `Slot` at `slot`, an `Apply` of it and a `Void` of it, each sorted.
-fn streams_of(database: &Database, slot: u64) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
-    let (mut slots, mut applies, mut voids) = (Vec::new(), Vec::new(), Vec::new());
+/// The streams holding an `Xact` at `v`, a copy of its commit or refusal, and a `Void` copy of it, each sorted.
+fn streams_of(database: &Database, v: u64) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
+    let (mut xacts, mut copies, mut voids) = (Vec::new(), Vec::new(), Vec::new());
     for (stream, _, record) in cross_frames(database) {
         match record {
-            ShardRecord::Slot { slot: at, .. } if at == slot => slots.push(stream),
-            ShardRecord::Apply { slot: at, .. } if at == slot => applies.push(stream),
-            ShardRecord::Void { slot: at } if at == slot => voids.push(stream),
+            ShardRecord::Xact { v: at, .. } if at == v => xacts.push(stream),
+            ShardRecord::Copy { v: at, kind: CopyKind::Void } if at == v => voids.push(stream),
+            ShardRecord::Copy { v: at, .. } if at == v => copies.push(stream),
             _ => {}
         }
     }
-    [&mut slots, &mut applies, &mut voids].into_iter().for_each(|streams| streams.sort_unstable());
-    (slots, applies, voids)
+    [&mut xacts, &mut copies, &mut voids].into_iter().for_each(|streams| streams.sort_unstable());
+    (xacts, copies, voids)
 }
 
-/// The first slot the database's logs hold.
-fn first_slot(database: &Database) -> u64 {
+/// The version of the first cross-shard transaction the database's logs hold.
+fn first_xact(database: &Database) -> u64 {
     cross_frames(database).into_iter().find_map(|(_, _, record)| match record {
-        ShardRecord::Slot { slot, .. } => Some(slot),
+        ShardRecord::Xact { v, .. } | ShardRecord::Copy { v, .. } => Some(v),
         _ => None,
-    }).expect("a slot was opened")
+    }).expect("a transaction was opened")
 }
 
 async fn written(writer: &ShardWriter, id: i64) -> bool {
@@ -131,7 +127,7 @@ async fn written(writer: &ShardWriter, id: i64) -> bool {
 }
 
 /// Commits a put of one row on each of `shards` shards, coordinated by `coordinator`, and checks each participant
-/// folded exactly its own row at the slot's version.
+/// folded exactly its own row at the transaction's version.
 async fn commits_across(shards: u32, coordinator: usize) {
     let (database, mut writers) = placed(shards, plain, Arc::new(NoClaims)).await;
     let ids: Vec<i64> = (0..shards).map(|shard| id_on(&writers[coordinator], ShardId(shard))).collect();
@@ -146,22 +142,22 @@ async fn commits_across(shards: u32, coordinator: usize) {
     let receipt = writers[coordinator].transact(&[put(b"across", anchor, &ids)]).await.remove(0)
         .unwrap_or_else(|error| panic!("N = {shards}: {error:?}"));
     let slot = receipt.basis.position();
-    assert_eq!(first_slot(&database), slot, "N = {shards}: the receipt is the slot's version, the transaction's serialization point");
+    assert_eq!(first_xact(&database), slot, "N = {shards}: the receipt is the transaction's version, its serialization point");
 
-    let every: Vec<u32> = (0..shards).collect();
-    let (slots, applies, voids) = streams_of(&database, slot);
-    assert_eq!(slots, every, "N = {shards}: every participant's stream holds the Slot");
-    assert_eq!(applies, every, "N = {shards}: every participant applies its share");
+    let others: Vec<u32> = (0..shards).filter(|shard| usize::try_from(*shard).unwrap() != coordinator).collect();
+    let (xacts, copies, voids) = streams_of(&database, slot);
+    assert_eq!(xacts, vec![u32::try_from(coordinator).unwrap()], "N = {shards}: the coordinator's stream holds the one Xact");
+    assert_eq!(copies, others, "N = {shards}: every other participant copies its share");
     assert!(voids.is_empty(), "N = {shards}: nothing is voided");
-    let settles: Vec<ShardOutcome> = cross_frames(&database).into_iter().filter_map(|(stream, at, record)| match record {
-        ShardRecord::Settle { slot: settled, outcome, .. } if settled == slot => {
-            assert_eq!(stream, u32::try_from(coordinator).unwrap(), "the coordinator's stream holds the Settle");
+    let outcomes: Vec<XactOutcome> = cross_frames(&database).into_iter().filter_map(|(stream, at, record)| match record {
+        ShardRecord::Xact { v: decided, outcome, .. } if decided == slot => {
+            assert_eq!(stream, u32::try_from(coordinator).unwrap(), "the coordinator's stream holds the Xact");
             assert_eq!(at, Version(slot + 1), "at v + 1");
             Some(outcome)
         }
         _ => None,
     }).collect();
-    assert_eq!(settles, vec![ShardOutcome::Committed]);
+    assert_eq!(outcomes, vec![XactOutcome::Commit]);
 
     for (shard, writer) in writers.iter_mut().enumerate() {
         writer.catch_up().await.unwrap();
@@ -171,7 +167,7 @@ async fn commits_across(shards: u32, coordinator: usize) {
             }
         }
         assert!(database.home.completeness(ShardId(u32::try_from(shard).unwrap()), Version(slot)).await.unwrap(),
-            "N = {shards}: shard {shard} is complete through the slot once its ending landed");
+            "N = {shards}: shard {shard} is complete through the transaction once its copy landed");
     }
     // Every shard goes on writing its own places above the slot.
     let next = writers[coordinator].transact(&[put(b"after", anchor, &ids[coordinator..=coordinator])]).await.remove(0).unwrap();
@@ -188,12 +184,12 @@ async fn a_put_on_four_shards_commits_as_one_cross_shard_transaction() {
     tokio::time::timeout(std::time::Duration::from_secs(30), commits_across(4, 2)).await.expect("the transaction commits in time");
 }
 
-/// A fresh read on a participant begun as soon as a cross-shard transaction is answered sees it (SHARD-v1 §4, §6):
-/// home appended the participant's `Apply` on its behalf, which its writer folds only as it next catches up, so the
-/// read waits for the fold, as a reader at a version at or above an open slot waits for its `Apply` or `Void`, rather
-/// than refusing `rtdb.shard/fresh-behind`.
+/// A fresh read on a participant begun as soon as a cross-shard transaction is answered sees it (SHARD-v2 §4 X5, V5):
+/// home appended the participant's copy on its behalf, which its writer folds only as it next catches up, so the read
+/// waits for the fold, as a reader at a version at or above an open transaction waits for the decision, rather than
+/// refusing `rtdb.shard/fresh-behind`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_fresh_read_on_a_participant_right_after_a_cross_shard_commit_waits_for_its_apply_and_sees_it() {
+async fn a_fresh_read_on_a_participant_right_after_a_cross_shard_commit_waits_for_its_copy_and_sees_it() {
     let (_database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
     let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
     let receipt = writers[1].transact(&[put(b"across", ONE, &ids)]).await.remove(0).unwrap();
@@ -203,17 +199,17 @@ async fn a_fresh_read_on_a_participant_right_after_a_cross_shard_commit_waits_fo
 
     let mut read = Box::pin(participant.fresh(None));
     let pending = std::time::Duration::from_millis(50);
-    assert!(tokio::time::timeout(pending, &mut read).await.is_err(), "the read waits for the participant's Apply");
+    assert!(tokio::time::timeout(pending, &mut read).await.is_err(), "the read waits for the participant's copy");
     writers[0].catch_up().await.unwrap();
     let at = tokio::time::timeout(std::time::Duration::from_secs(5), read).await.expect("the fold ends the wait")
-        .unwrap_or_else(|error| panic!("the read answers once the participant folded its Apply: {error:?}"));
+        .unwrap_or_else(|error| panic!("the read answers once the participant folded its copy: {error:?}"));
     assert!(at >= slot, "the read answers at or above the transaction's version");
     assert!(written(&writers[0], ids[0]).await, "and the participant's state holds its row of the transaction");
 }
 
-/// A decision that refuses settles its slot refused: home voids it on every participant, and no row is written.
+/// A decision that refuses appends a `Refuse`: every participant copies the refusal, and no row is written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_refused_cross_shard_decision_aborts_through_a_void_on_every_participant() {
+async fn a_refused_cross_shard_decision_ends_in_a_refuse_every_participant_copies() {
     let (database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
     let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
     // The guard's claim no verifier opens: the decision refuses.
@@ -224,37 +220,36 @@ async fn a_refused_cross_shard_decision_aborts_through_a_void_on_every_participa
     let reply = writers[1].transact(&[refused]).await.remove(0);
     assert!(reply.as_ref().is_err() || matches!(reply.as_ref().unwrap().outcome, rtdb_tx::transaction_api::settlement::Outcome::Refused { .. }),
         "{reply:?}");
-    let slot = first_slot(&database);
-    assert_eq!(database.home.slot_end(Version(slot)).await.unwrap(), SlotEnd::Voided);
-    let (slots, applies, voids) = streams_of(&database, slot);
-    assert_eq!(slots, vec![0, 1]);
-    assert!(applies.is_empty(), "a refused slot applies nothing");
-    assert_eq!(voids, vec![0, 1], "every participant voids its slot");
-    assert!(cross_frames(&database).iter().any(|(stream, at, record)| *stream == 1 && *at == Version(slot + 1)
-        && matches!(record, ShardRecord::Settle { outcome: ShardOutcome::Refused, .. })), "the coordinator settles it refused");
+    let v = first_xact(&database);
+    assert_eq!(database.home.xact_end(Version(v)).await.unwrap(), XactEnd::Refuse);
+    let (xacts, copies, voids) = streams_of(&database, v);
+    assert_eq!(xacts, vec![1], "the coordinator appends the record even when it refuses");
+    assert_eq!(copies, vec![0], "home copies the refusal");
+    assert!(voids.is_empty(), "a void exists only when the coordinator fails");
+    assert!(cross_frames(&database).iter().any(|(stream, at, record)| *stream == 1 && *at == Version(v + 1)
+        && matches!(record, ShardRecord::Xact { outcome: XactOutcome::Refuse, .. })), "the coordinator's Xact is a Refuse");
     for writer in &mut writers {
         writer.catch_up().await.unwrap();
     }
     assert!(!written(&writers[0], ids[0]).await && !written(&writers[1], ids[1]).await);
-    // Both shards go on at once: neither waits on the voided slot.
+    // Both shards go on at once: neither waits on the refused transaction.
     writers[0].transact(&[put(b"home", Place::Home, &ids[..1])]).await.remove(0).unwrap();
     writers[1].transact(&[put(b"one", ONE, &ids[1..])]).await.remove(0).unwrap();
 }
 
-/// What a port does to home just before it submits a coordinator's `Settle`.
+/// What a port does to home just before it submits a coordinator's `Xact`.
 #[derive(Clone, Copy)]
 enum Interpose {
-    /// Home fences the coordinator's epoch (O-M2): its installed end holds no `Settle`.
+    /// Home fences the coordinator's epoch (X7): its installed end holds no `Xact`.
     Fence,
-    /// Home is reseated from its log, which holds no `Settle`, and the old home is dropped from the port.
+    /// Home is reseated from its log, which holds no `Xact`, and the old home is dropped from the port.
     Reseat,
 }
 
-/// A shard's own-log port that interposes once, before the first `Settle` it submits.
+/// A shard's own port that interposes once, before the first `Xact` it submits.
 struct Interposed {
+    inner: Arc<OwnLogPort>,
     home: Mutex<Arc<Home>>,
-    own: Arc<OwnLogPort>,
-    port: Arc<dyn ShardPort>,
     log: Arc<MemoryHomeLog>,
     interpose: Interpose,
     armed: std::sync::atomic::AtomicBool,
@@ -266,46 +261,45 @@ impl Interposed {
 
 #[async_trait::async_trait]
 impl ShardPort for Interposed {
-    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.port.grant(ask).await }
+    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.inner.grant(ask).await }
 
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
-        let settle = batch.frames.iter().any(|frame| matches!(frame.record, Record::Shard(ShardRecord::Settle { .. })));
-        if settle && self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        let xact = batch.frames.iter().any(|frame| matches!(frame.record, Record::Shard(ShardRecord::Xact { .. })));
+        if xact && self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
             match self.interpose {
                 Interpose::Fence => { self.home().fence(batch.shard).await?; }
                 Interpose::Reseat => {
                     let reseated = reseat_in_memory_home(&self.home(), &self.log, DbHead::genesis([1; 16]))?;
-                    self.own.follow(Arc::clone(&reseated));
-                    reseated.beacon().await?;
+                    self.inner.follow(Arc::clone(&reseated));
                     *self.home.lock().unwrap() = reseated;
                 }
             }
         }
-        self.port.submit(batch).await
+        self.inner.submit(batch).await
     }
 
     async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
-        self.port.forwarded(shard, after, globals_after).await
+        self.inner.forwarded(shard, after, globals_after).await
     }
 
     async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
-        self.port.stream_round(shard, epoch, home_epoch).await
+        self.inner.stream_round(shard, epoch, home_epoch).await
     }
 
-    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
 
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
-        self.port.reopen(shard, epoch, home_epoch, after, owed).await
+        self.inner.reopen(shard, epoch, home_epoch, after, owed).await
     }
 
-    async fn grant_slot(&self, ask: SlotAsk) -> Result<Granted> { self.port.grant_slot(ask).await }
+    async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> { self.inner.grant_xact(ask).await }
 
-    async fn slot_durable(&self, slot: Version) -> Result<()> { self.port.slot_durable(slot).await }
+    async fn xact_ready(&self, v: Version) -> Result<()> { self.inner.xact_ready(v).await }
 
-    async fn slot_end(&self, slot: Version) -> Result<SlotEnd> { self.port.slot_end(slot).await }
+    async fn xact_end(&self, v: Version) -> Result<XactEnd> { self.inner.xact_end(v).await }
 }
 
-/// A database of two shards whose shard 1 coordinates through a port interposing `interpose` before its `Settle`.
+/// A database of two shards whose shard 1 coordinates through a port interposing `interpose` before its `Xact`.
 async fn interposed(interpose: Interpose) -> (Database, Vec<ShardWriter>, Arc<Interposed>) {
     let ports: Arc<Mutex<Option<Arc<Interposed>>>> = Arc::default();
     let made = Arc::clone(&ports);
@@ -313,9 +307,9 @@ async fn interposed(interpose: Interpose) -> (Database, Vec<ShardWriter>, Arc<In
         if shard == ShardId::HOME {
             return base;
         }
-        let own = Arc::clone(database.ports.lock().unwrap().get(&shard).expect("the shard's port was made"));
+        let inner = Arc::clone(database.ports.lock().unwrap().get(&shard).expect("the shard's own port was made"));
         let port = Arc::new(Interposed {
-            home: Mutex::new(Arc::clone(&database.home)), own, port: base, log: Arc::clone(&database.log), interpose,
+            inner, home: Mutex::new(Arc::clone(&database.home)), log: Arc::clone(&database.log), interpose,
             armed: std::sync::atomic::AtomicBool::new(true),
         });
         *made.lock().unwrap() = Some(Arc::clone(&port));
@@ -325,55 +319,53 @@ async fn interposed(interpose: Interpose) -> (Database, Vec<ShardWriter>, Arc<In
     (database, writers, port)
 }
 
-/// O-M2: a coordinator fenced after every `Slot` landed and before its `Settle` loses the slot, which its fence voids
-/// on every participant; its `Settle` is refused definitely and the request is answered `Stale`.
+/// X7: a coordinator fenced after every participant acknowledged and before its `Xact` loses the transaction, which its
+/// fence voids on every participant; its `Xact` is refused definitely and the request is answered `Stale`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_coordinator_fenced_mid_flight_voids_its_slot_on_every_participant_and_answers_stale() {
+async fn a_coordinator_fenced_mid_flight_voids_its_transaction_on_every_participant_and_answers_stale() {
     let (database, mut writers, _) = interposed(Interpose::Fence).await;
     let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
     let reply = writers[1].transact(&[put(b"fenced", ONE, &ids)]).await.remove(0);
     let error = reply.expect_err("a fenced coordinator's transaction does not commit");
     assert!(is_stale(&error), "{error:?}");
-    let slot = first_slot(&database);
-    assert_eq!(database.home.slot_end(Version(slot)).await.unwrap(), SlotEnd::Voided);
-    let (slots, applies, voids) = streams_of(&database, slot);
-    assert_eq!(slots, vec![0, 1]);
-    assert!(applies.is_empty());
-    assert_eq!(voids, vec![0, 1], "the fence voids the slot on every participant");
-    assert!(!cross_frames(&database).iter().any(|(_, _, record)| matches!(record, ShardRecord::Settle { slot: settled, .. } if *settled == slot)),
-        "no Settle of the fenced epoch lands");
+    let v = first_xact(&database);
+    assert_eq!(database.home.xact_end(Version(v)).await.unwrap(), XactEnd::Void);
+    let (xacts, copies, voids) = streams_of(&database, v);
+    assert!(xacts.is_empty(), "no Xact of the fenced epoch lands");
+    assert!(copies.is_empty());
+    assert_eq!(voids, vec![0, 1], "the fence voids the transaction on every participant");
     writers[0].catch_up().await.unwrap();
-    assert!(!written(&writers[0], ids[0]).await, "home applied nothing of the voided slot");
+    assert!(!written(&writers[0], ids[0]).await, "home applied nothing of the voided transaction");
     writers[0].transact(&[put(b"home", Place::Home, &ids[..1])]).await.remove(0).unwrap();
 }
 
-/// A home reseated while a slot is open is its installed end (O-M2): its log holds no `Settle`, so the slot is voided,
-/// and the coordinator's `Settle` under the old home's epoch is refused. A readmission, if any, commits at a later slot
-/// and writes each row once.
+/// A home reseated while a transaction is open is its installed end (X7): its log holds no `Xact`, so the transaction is
+/// voided, and the coordinator's `Xact` under the old home's epoch is refused. A readmission, if any, commits at a later
+/// version and writes each row once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_home_reseated_with_an_open_slot_voids_it_and_the_transaction_commits_at_most_once_later() {
+async fn a_home_reseated_with_an_open_transaction_voids_it_and_the_transaction_commits_at_most_once_later() {
     let (database, mut writers, port) = interposed(Interpose::Reseat).await;
     let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
     let reply = writers[1].transact(&[put(b"reseated", ONE, &ids)]).await.remove(0);
-    let slot = first_slot(&database);
+    let v = first_xact(&database);
     let reseated = port.home();
     assert!(!Arc::ptr_eq(&reseated, &database.home), "home was reseated mid-flight");
-    assert_eq!(reseated.slot_end(Version(slot)).await.unwrap(), SlotEnd::Voided, "the reseated home voids the slot its log holds no Settle for");
-    let (_, applies, _) = streams_of(&database, slot);
-    assert!(applies.is_empty(), "the voided slot applies nothing");
+    assert_eq!(reseated.xact_end(Version(v)).await.unwrap(), XactEnd::Void, "the reseated home voids the transaction its log holds no Xact for");
+    let (_, copies, _) = streams_of(&database, v);
+    assert!(copies.is_empty(), "the voided transaction copies nothing");
     match reply {
         Err(error) => assert!(is_stale(&error), "{error:?}"),
         Ok(receipt) => {
-            assert!(receipt.basis.position() > slot + 1, "a readmission commits at a later slot");
-            let (_, applies, _) = streams_of(&database, receipt.basis.position());
-            assert_eq!(applies, vec![0, 1], "and applies each share once");
+            assert!(receipt.basis.position() > v + 1, "a readmission commits at a later version");
+            let (xacts, copies, _) = streams_of(&database, receipt.basis.position());
+            assert_eq!((xacts, copies), (vec![1], vec![0]), "and decides and copies each share once");
         }
     }
     // A participant's grant from the reseated home ships the Void it owes.
     let granted = reseated.grant(ask(ShardId::HOME, reseated.home_epoch().0, reseated.home_epoch())).await.unwrap();
-    assert!(granted.stream.iter().any(|frame| matches!(&frame.record, Record::Shard(ShardRecord::Void { slot: at }) if *at == slot))
-        || streams_of(&database, slot).2.contains(&0), "home's own stream ends the voided slot");
-    assert!(reseated.complete_through(ShardId::HOME, Version(slot)));
+    assert!(granted.stream.iter().any(|frame| matches!(&frame.record, Record::Shard(ShardRecord::Copy { v: at, kind: CopyKind::Void }) if *at == v))
+        || streams_of(&database, v).2.contains(&0), "home's own stream voids the transaction");
+    assert!(reseated.complete_through(ShardId::HOME, Version(v)));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -775,7 +767,7 @@ async fn a_cross_shard_write_with_a_not_before_waits_for_the_keepers_witnessed_l
 
     let early = writers[0].transact(&[write()]).await.remove(0);
     assert_eq!(early.expect_err("not yet: no receipt").code, "rtdb/window-pending");
-    assert!(cross_frames(&database).iter().all(|(_, _, record)| !matches!(record, ShardRecord::Apply { .. })),
+    assert!(cross_frames(&database).iter().all(|(_, _, record)| !matches!(record, ShardRecord::Copy { kind: CopyKind::Xact { .. }, .. })),
         "no share of it was applied on either shard");
 
     lower.store(900, Ordering::SeqCst);
@@ -785,35 +777,35 @@ async fn a_cross_shard_write_with_a_not_before_waits_for_the_keepers_witnessed_l
 }
 
 /// Home's port that poisons the first cross-shard grant it answers: the grant ships a global record whose census
-/// register edit carries no snapshot, so the coordinator's `take_granted` fails after home granted its slot.
+/// register edit carries no snapshot, so the coordinator's `take_granted` fails after home granted its transaction.
 struct PoisonedGrant {
-    port: Arc<dyn ShardPort>,
+    inner: Arc<dyn ShardPort>,
     armed: std::sync::atomic::AtomicBool,
     poison: rtdb_history::Entry,
 }
 
 #[async_trait::async_trait]
 impl ShardPort for PoisonedGrant {
-    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.port.grant(ask).await }
+    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.inner.grant(ask).await }
 
-    async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> { self.port.submit(batch).await }
+    async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> { self.inner.submit(batch).await }
 
     async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
-        self.port.forwarded(shard, after, globals_after).await
+        self.inner.forwarded(shard, after, globals_after).await
     }
 
     async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
-        self.port.stream_round(shard, epoch, home_epoch).await
+        self.inner.stream_round(shard, epoch, home_epoch).await
     }
 
-    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
 
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
-        self.port.reopen(shard, epoch, home_epoch, after, owed).await
+        self.inner.reopen(shard, epoch, home_epoch, after, owed).await
     }
 
-    async fn grant_slot(&self, ask: SlotAsk) -> Result<Granted> {
-        let mut granted = self.port.grant_slot(ask).await?;
+    async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> {
+        let mut granted = self.inner.grant_xact(ask).await?;
         if self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
             granted.globals.push(GlobalRecord {
                 version: Version(u64::MAX / 2), record: Record::Beacon, sections: self.poison.clone(),
@@ -822,16 +814,16 @@ impl ShardPort for PoisonedGrant {
         Ok(granted)
     }
 
-    async fn slot_durable(&self, slot: Version) -> Result<()> { self.port.slot_durable(slot).await }
+    async fn xact_ready(&self, v: Version) -> Result<()> { self.inner.xact_ready(v).await }
 
-    async fn slot_end(&self, slot: Version) -> Result<SlotEnd> { self.port.slot_end(slot).await }
+    async fn xact_end(&self, v: Version) -> Result<XactEnd> { self.inner.xact_end(v).await }
 }
 
-/// SHARD-v1 §6: every exit after the grant settles the slot. A coordinator whose `take_granted` fails after its slot
-/// was granted settles it refused, so home voids it on every participant and a later write to either proceeds, rather
-/// than waiting on a slot only a fence or a reseat would end.
+/// SHARD-v2 §4 X3: every exit after the grant appends the `Xact`. A coordinator whose `take_granted` fails after its
+/// transaction was granted appends a `Refuse`, so home has every participant copy it and a later write to either
+/// proceeds, rather than waiting on a transaction only a fence or a reseat would end.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_coordinator_whose_grant_cannot_be_taken_settles_its_slot_refused_and_releases_every_participant() {
+async fn a_coordinator_whose_grant_cannot_be_taken_refuses_its_transaction_and_releases_every_participant() {
     let poison = {
         use rtdb_format::schema::Framed;
         let register = rtdb_format::census::CensusRegister::ungrouped();
@@ -843,27 +835,27 @@ async fn a_coordinator_whose_grant_cannot_be_taken_settles_its_slot_refused_and_
         if shard == ShardId::HOME {
             return base;
         }
-        Arc::new(PoisonedGrant { port: base, armed: std::sync::atomic::AtomicBool::new(true), poison: poison.clone() })
+        Arc::new(PoisonedGrant { inner: base, armed: std::sync::atomic::AtomicBool::new(true), poison: poison.clone() })
     }, Arc::new(NoClaims)).await;
     let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
     let error = writers[1].transact(&[put(b"poisoned", ONE, &ids)]).await.remove(0)
         .expect_err("a grant that cannot be taken answers its fault");
     assert_eq!(error.code, "rtdb.census/missing-snapshot", "{error:?}");
-    let slot = first_slot(&database);
-    assert!(cross_frames(&database).iter().any(|(stream, at, record)| *stream == 1 && *at == Version(slot + 1)
-        && matches!(record, ShardRecord::Settle { slot: settled, outcome: ShardOutcome::Refused, .. } if *settled == slot)),
-        "the coordinator settles the slot it could not take refused");
-    assert_eq!(database.home.slot_end(Version(slot)).await.unwrap(), SlotEnd::Voided);
-    let (slots, applies, voids) = streams_of(&database, slot);
-    assert_eq!(slots, vec![0, 1]);
-    assert!(applies.is_empty(), "a refused slot applies nothing");
-    assert_eq!(voids, vec![0, 1], "every participant voids its slot");
-    // Neither participant waits on the slot: a later write to each proceeds, the coordinator's after it caught up.
+    let v = first_xact(&database);
+    assert!(cross_frames(&database).iter().any(|(stream, at, record)| *stream == 1 && *at == Version(v + 1)
+        && matches!(record, ShardRecord::Xact { v: decided, outcome: XactOutcome::Refuse, .. } if *decided == v)),
+        "the coordinator refuses the transaction it could not take");
+    assert_eq!(database.home.xact_end(Version(v)).await.unwrap(), XactEnd::Refuse);
+    let (xacts, copies, voids) = streams_of(&database, v);
+    assert_eq!(xacts, vec![1]);
+    assert_eq!(copies, vec![0], "home copies the refusal");
+    assert!(voids.is_empty(), "a void exists only when the coordinator fails");
+    // Neither participant waits on the transaction: a later write to each proceeds, the coordinator's after it caught up.
     let patience = std::time::Duration::from_secs(10);
     tokio::time::timeout(patience, writers[0].transact(&[put(b"home", Place::Home, &ids[..1])])).await
-        .expect("home's write does not wait on the slot").remove(0).unwrap();
+        .expect("home's write does not wait on the transaction").remove(0).unwrap();
     tokio::time::timeout(patience, writers[1].transact(&[put(b"one", ONE, &ids[1..])])).await
-        .expect("the coordinator's write does not wait on the slot").remove(0).unwrap();
+        .expect("the coordinator's write does not wait on the transaction").remove(0).unwrap();
     for writer in &mut writers {
         writer.catch_up().await.unwrap();
     }

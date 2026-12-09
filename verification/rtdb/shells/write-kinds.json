@@ -27,9 +27,12 @@
       ],
       "require": {
         "a cross-shard decision reads every other shard at the version below its own": "before:\\s*Version\\(version\\.0\\.saturating_sub\\(1\\)\\)",
-        "a timed write or one doing anything but row work is refused across shards": "if\\s+home_only\\(request\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::unsupported\\(SHARD_CROSS_SHARD,[^;]*\\);\\s*\\}[\\s\\S]*?if\\s+request\\.window\\.before\\.is_some\\(\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::unsupported\\(SHARD_CROSS_SHARD,",
+        "one doing anything but row work is refused across shards": "if\\s*home_only\\(request\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::unsupported\\(SHARD_CROSS_SHARD,",
         "a cross-shard decision judges its window as a shard's does": "let\\s+floor\\s*=\\s*floor\\.max\\(grant\\.witnessed_lo\\);[^;]*?let\\s+floor\\s*=\\s*if\\s+request\\.window\\.not_before\\.is_some\\(\\)\\s*\\{\\s*grant\\.witnessed_lo\\s*\\}\\s*else\\s*\\{\\s*floor\\s*\\};",
         "each participant's share holds the decision's effects at the places it owns": "let\\s+share\\s*=\\s*tx\\.retaining_places\\(&head,\\s*\\|place\\|\\s*placement\\.owner\\(place\\)\\.shard\\s*==\\s*shard\\)\\?;[\\s\\S]*?if\\s*!participants\\.contains\\(&shard\\)\\s*\\{\\s*missed\\.insert\\(shard\\);\\s*continue;\\s*\\}"
+      },
+      "forbid": {
+        "a timed write is refused across shards": "if\\s+request\\.window\\.before\\.is_some\\(\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::unsupported\\(SHARD_CROSS_SHARD"
       }
     },
     {

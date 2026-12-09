@@ -1322,15 +1322,16 @@ impl Committed {
                     self.fold_adopted(Version(*place), *from, root.is_some(), tail)?;
                 }
             }
-            // The cross-shard protocol (SHARD-v1 §6): a slot installs a hold, which is its writer's; the coordinator's
-            // settle is the commit point, whose shares the participants' applies carry; a void releases the hold. Only
-            // an apply folds: its share, at the slot's version, the transaction's one serialization point on every
-            // participant. Its frame's own version says whether a root already holds it.
-            Record::Shard(ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Void { .. }) => {}
-            Record::Shard(ShardRecord::Apply { slot, share }) => {
-                if !self.rooted(frame_version) {
+            // The cross-shard protocol (SHARD-v2 §4): the coordinator's `Xact` is the commit point and carries every
+            // participant's share; a participant's copy carries its own. Only a committed share folds, at the
+            // decision's version `v`, the transaction's one serialization point on every participant; a refused or
+            // voided decision folds nothing. Its frame's own version says whether a root already holds it.
+            Record::Shard(shard_record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
+                if let Some((v, share)) = shard_record.share_of()
+                    && !self.rooted(frame_version)
+                {
                     let record = crate::log_entry::share_for(share, self.transactions.head(), ShardId::HOME)?;
-                    receipt = self.transactions.apply(*slot, record)?;
+                    receipt = self.transactions.apply(v, record)?;
                 }
             }
             // Its header's witness is all it carries, folded above.
@@ -1341,9 +1342,9 @@ impl Committed {
     }
 }
 
-/// Whether `record` is one of the cross-shard protocol's (SHARD-v1 §6), which only home's log of a database of shards holds.
+/// Whether `record` is one of the cross-shard protocol's (SHARD-v2 §4), which only a multi-stream database holds.
 fn cross_shard(record: &ShardRecord) -> bool {
-    matches!(record, ShardRecord::Slot { .. } | ShardRecord::Settle { .. } | ShardRecord::Apply { .. } | ShardRecord::Void { .. })
+    matches!(record, ShardRecord::Xact { .. } | ShardRecord::Copy { .. })
 }
 
 /// Whether `entry` is a frame only home's log of a database of shards holds: another shard's (refused when read), a
@@ -1361,14 +1362,19 @@ fn stage_2(record: &ShardRecord) -> bool {
     matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::VersionLease { .. })
 }
 
-/// What a copied giver frame at `held` folds, and at which version: a transaction at its own, a cross-shard share at
-/// its slot's, whose frame's version says whether a root holds it; nothing for any other record.
-fn adopted_frame(held: Version, record: &Record, sections: &rtdb_history::Entry) -> Result<Option<(Version, Version, TransactionRecord)>> {
+/// What an adopted giver frame at `held` folds, and at which version: a transaction at its own, a cross-shard share at
+/// the decision's `v`, whose frame's version says whether a root holds it; nothing for any other record.
+fn adopted_frame(
+    held: Version, record: &Record, sections: &rtdb_history::Entry,
+) -> Result<Option<(Version, Version, TransactionRecord)>> {
     if let Some(transaction) = TransactionRecord::from_entry(sections)? {
         return Ok(Some((held, held, transaction)));
     }
     Ok(match record {
-        Record::Shard(ShardRecord::Apply { slot, share }) => Some((held, Version(*slot), crate::log_entry::share_transaction(share)?)),
+        Record::Shard(record) => match record.share_of() {
+            Some((v, share)) => Some((held, Version(v), crate::log_entry::share_transaction(share)?)),
+            None => None,
+        },
         _ => None,
     })
 }
@@ -1415,8 +1421,9 @@ mod stage_2_tests {
         assert_eq!(placement.stream_of(ShardId(1)), Some(OwnStream { database: database.into_bytes(), since: 5 }));
         assert_eq!(placement.prepared().count(), 0);
         assert_eq!(placement.lease(), Some(VersionLease { through_version: 90, through_micros: 7 }));
-        assert!(!stage_2(&ShardRecord::Void { slot: 1 }));
-        assert_eq!(meta.fold_shard_record(&ShardRecord::Void { slot: 1 }, 8).unwrap().shard_placement(), placement,
+        let void = ShardRecord::Copy { v: 1, kind: rtdb_format::log_record::shard::CopyKind::Void };
+        assert!(!stage_2(&void));
+        assert_eq!(meta.fold_shard_record(&void, 8).unwrap().shard_placement(), placement,
             "a record that moves no placement folds nothing");
     }
 }

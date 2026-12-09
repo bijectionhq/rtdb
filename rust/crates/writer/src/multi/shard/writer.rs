@@ -838,9 +838,10 @@ impl ShardWriter {
 }
 
 /// The transaction record the committed frame at `version` of a shard's own stream folds, and the version it folds at:
-/// a transaction, timed or not, at the frame's own version, and a cross-shard share at its slot's
-/// (SHARD-v1 §6), the transaction's one serialization point on every participant. `None` for a record that folds no
-/// transaction: a slot, a coordinator's settle and a void fold nothing. A share writes the transaction's receipt row only
+/// a transaction, timed or not, at the frame's own version, and a cross-shard share at the decision's `v`
+/// (SHARD-v2 §4), the transaction's one serialization point on every participant: a participant's copy of it, or the
+/// share its coordinator's own `Xact` carries. `None` for a record that folds no transaction: a refused or voided
+/// decision, and a copy with no writes. A share writes the transaction's receipt row only
 /// where `own`, by `head`'s placement map, owns the transaction's anchor ([`rtdb_tx::log_entry::share_for`]).
 pub(super) fn stream_record(
     version: Version, record: &Record, sections: &rtdb_history::Entry, head: &HeadState, own: ShardId,
@@ -850,7 +851,10 @@ pub(super) fn stream_record(
         return Ok(Some((version, transaction)));
     }
     Ok(match record {
-        Record::Shard(ShardRecord::Apply { slot, share }) => Some((Version(*slot), rtdb_tx::log_entry::share_for(share, head, own)?)),
+        Record::Shard(record) => match record.share_of() {
+            Some((v, share)) => Some((Version(v), rtdb_tx::log_entry::share_for(share, head, own)?)),
+            None => None,
+        },
         _ => None,
     })
 }

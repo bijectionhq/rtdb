@@ -327,7 +327,7 @@ impl Sharded {
     }
 
     /// Has every writer at rest fold what home appended on its behalf since it last caught up, as a running lane does
-    /// on home's push: a cross-shard participant's `Apply` or `Void` (SHARD-v1 §6.3 step 6). A lane halted before it
+    /// on home's push: a cross-shard participant's copy (SHARD-v2 §4 X4). A lane halted before it
     /// took the push leaves its writer's head below its stream, and a writer at rest folds nothing until it runs again,
     /// so a fresh read on it would wait for a fold no one makes (§4). A writer that fails to fold keeps its head, and a
     /// fresh read on it refuses `fresh-behind` after its patience; the operation that brought it to rest is not failed
