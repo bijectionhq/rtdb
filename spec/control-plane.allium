@@ -572,6 +572,31 @@ rule ClaimDueInvitation {
         successor.indexed = true
 }
 
+value DueChain {
+    -- The generations one due item has had: a claim, a back-off or a recurrence re-times the item under a new generation and time, keeping its kind and the deadline it was armed for.
+    item: String
+    indexed_generations: Integer
+    claimed: Boolean
+    rearmed: Boolean
+    retimed_by_arm: Boolean
+}
+
+rule ArmJoinsTheItemsChain {
+    -- An item is one chain whatever generation and time the queue indexes it under.
+    -- An arm (a report, a reconciliation) that finds its item already indexed, under its own key or under the key a claim or a back-off re-timed it to, re-enqueues it as it stands: it never indexes a second generation beside the chain and never re-times it.
+    -- So a failing item fires at the rate its back-off sets, whatever the rate of reports naming it, and escalates as one incident.
+    -- An arm that meets a claim marks the claim re-armed in the same CAS of the subject index, because the claim's act may have read what it acts on before the arm.
+    -- A settle that finds its claim re-armed re-times the item to fire again in the CAS that would have retired it, so no report is lost to an act that read before it; a source sample superseded before a report that names a source again keeps the sampling chain.
+    -- A reconciliation clears an item only when it no longer names the item's id and armed deadline, so it never clears or resets a claimed or backed-off successor.
+    when: DueItemArmed(chain)
+    requires: chain.indexed_generations = 1
+    ensures:
+        chain.indexed_generations = 1
+        chain.retimed_by_arm = false
+        if chain.claimed:
+            chain.rearmed = true
+}
+
 entity ArmedDeadlinePage {
     -- One page of rtdb.cell.v1 ArmedDeadlines: the pool's armed row deadlines across its databases, read from the due queue's per-shard time index (wave 46 C2).
     -- A deadline is armed from its edit until it fires; once fired its slot is pending, read per database by PendingRowDues and delivered by the pool feed's row dues, and it is in no page.

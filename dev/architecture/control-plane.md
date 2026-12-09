@@ -59,6 +59,13 @@ The fired index is keyed by row (table, then row key) and then firing, so `pendi
 `PoolFeed` maintains an opaque `FeedPosition` over LKVIEW-v1 range cursors: ranges close only on terminal `Successors`, merge successors wait until every intersecting predecessor is drained, and `keeper_floor` repair replays losslessly or surfaces explicit `Reset { reason: Gap }`.
 Under SHARD-v1, `rtdb-cell` manages intra-database shard placement registers, sharded due/timer queues, and pool moves within one storage domain.
 
+## Due queue
+
+Each node's `DueRunner` fires only the due-queue shards it ranks first for, and fires each invitation under a claim: one CAS of the item's subject index retires the fired generation and indexes a successor one escalation ceiling ahead (`ClaimDueInvitation`).
+An item is one chain across its generations: an arm finds the item under its own key or under the key a claim or back-off re-timed it to (same kind, same armed deadline), and re-enqueues it as it stands, so reports never add a second chain or re-time a backing-off one (`ArmJoinsTheItemsChain`).
+An arm that meets a claim marks it `rearmed`; the claim's settle then re-times the item to fire again instead of retiring it, so a report the act may have read before is never lost.
+Row-deadline reconciliation clears a deadline only by its id and armed deadline, never a claimed or backed-off successor.
+
 ## Deployment roots
 
 A cell deploys as one cell root and one root per pool (round 28 G2): `aws/terraform/rtdb-cell` holds the shared identity (cell CA and issuance function), the registers bucket and its control role, the storage domain, the keepers (Logkeeper's `logkeeper-cluster`, composed and placed by zone) and the edge; each pool is its own `aws/terraform/rtdb-pool` root, applied by Control over the cell root's `pool_contract` output.

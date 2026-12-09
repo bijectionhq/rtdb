@@ -388,7 +388,7 @@ async fn register_disposal_checks_the_pool_and_retains_a_recreated_route() {
     control.fire_register_disposal(&cell, &requester, &EveryOwner, 0, &key).await.unwrap();
     control.fire_register_disposal(&cell, &requester, &EveryOwner, 0, &key).await.unwrap();
     assert!(timers.armed(&claim.marker).await.unwrap(), "disposal leaves the claim to the firing node to settle");
-    timers.settle(&claim).await.unwrap();
+    timers.settle(&claim, 0).await.unwrap();
     assert!(timers.armed(&other).await.unwrap());
     assert_eq!(records.read_route(&cell, name).await.unwrap().unwrap().tag, replacement);
     assert!(records.name(&pool, name).await.unwrap().is_none());

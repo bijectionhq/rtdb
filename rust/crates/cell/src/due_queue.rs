@@ -27,7 +27,7 @@ async fn cas_env<T: Serialize>(
     store.cas(key, expected, encode_envelope(format, value)?).await
 }
 
-const DUE_FORMAT: u32 = 5;
+const DUE_FORMAT: u32 = 6;
 const SHARD_MAP_FORMAT: u32 = 2;
 const SUMMARY_FORMAT: u32 = 4;
 pub(crate) const CAPPED_ATTEMPT: u8 = 10;
@@ -292,6 +292,9 @@ struct MarkerBody {
 pub struct DueClaim {
     pub node: NodeId,
     pub shard: DueShard,
+    /// Whether an arm of the item met this claim while its act ran. The act may have read what it acts on before that
+    /// arm, so [`DueRegisters::settle`] re-times the item to fire again instead of retiring it.
+    pub rearmed: bool,
 }
 
 /// What a subject index holds for one marker.
@@ -335,7 +338,7 @@ impl Attempt<'_> {
 
     fn claim(self, from: &DueShard) -> Option<DueClaim> {
         match self {
-            Self::Claim { by } => Some(DueClaim { node: by.clone(), shard: from.clone() }),
+            Self::Claim { by } => Some(DueClaim { node: by.clone(), shard: from.clone(), rearmed: false }),
             Self::Succeeded | Self::Retry => None,
         }
     }
@@ -506,6 +509,21 @@ pub struct ArmedDeadlinePage {
     pub resume: Option<ArmedDeadlinePosition>,
 }
 
+/// The item an arm of `marker` (index key `item`, body `body`) finds already indexed by its subject, and the marker it is
+/// indexed under: `marker`'s own key; for an id with no token, the key a claim or a back-off re-timed the item to, which
+/// keeps the item's kind and the deadline it was armed for under any generation; and for a `sole` kind, any key of the
+/// kind.
+fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &MarkerBody, sole: bool) -> Option<(String, DueMarker)> {
+    if index.contains_key(item) {
+        return Some((item.to_owned(), marker.clone()));
+    }
+    let untokened = marker.id == marker.subject();
+    index.iter()
+        .filter_map(|(key, entry)| Some((key, entry, DueMarker::from_index(&marker.pool, marker.subject(), key)?)))
+        .find(|(_, entry, armed)| armed.kind == marker.kind && (sole || (untokened && entry.body.deadline == body.deadline)))
+        .map(|(key, _, armed)| (key.clone(), armed))
+}
+
 pub struct DueRegisters<'a> {
     pub(super) store: &'a RegisterStore,
     pub(super) maps: &'a ShardMaps,
@@ -535,7 +553,8 @@ impl DueRegisters<'_> {
     }
 
     /// Arms `marker` unless its subject already indexes a marker of its kind, in the same CAS of the subject's index: a
-    /// kind that recurs as one chain per subject (a database's [`DueKind::Source`] sample) is never armed twice.
+    /// kind that recurs as one chain per subject (a database's [`DueKind::Source`] sample) is never armed twice, and an
+    /// arm that meets the chain's claim marks it re-armed, so a sample that read the report before the arm samples again.
     pub async fn arm_sole(&self, marker: &DueMarker, armed_by: &str) -> Result<()> {
         let body = MarkerBody { failures: 0, name: None, segment: None, deadline: marker.at, armed_by: armed_by.into(), claim: None };
         self.arm_indexed(marker, body, true).await
@@ -545,21 +564,27 @@ impl DueRegisters<'_> {
         self.arm_indexed(marker, body, false).await
     }
 
+    /// Arms `marker` in one CAS of its subject's index, unless the index already holds the item
+    /// ([`Self::armed_occurrence`]): the item is then re-enqueued as it stands, and an arm that meets its claim marks the
+    /// claim re-armed in that CAS. So a report or a reconciliation never starts a second chain beside a claimed or
+    /// backed-off one, and never re-times it: the chain absorbs the arm, and fails at the rate its back-off sets.
     async fn arm_indexed(&self, marker: &DueMarker, body: MarkerBody, sole: bool) -> Result<()> {
         let key = subject_key(&marker.pool, marker.subject())?;
         let item = marker.index_key();
         loop {
             let observed = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await?;
-            let armed = observed.as_ref().and_then(|index| {
-                index.value.get(&item).map(|entry| (marker.clone(), entry.clone())).or_else(|| {
-                    if !sole { return None; }
-                    index.value.iter()
-                        .filter_map(|(item, entry)| Some((DueMarker::from_index(&marker.pool, marker.subject(), item)?, entry)))
-                        .find(|(armed, _)| armed.kind == marker.kind)
-                        .map(|(armed, entry)| (armed, entry.clone()))
-                })
-            });
-            if let Some((armed, entry)) = armed {
+            if let Some(index) = &observed
+                && let Some((armed_item, armed)) = armed_occurrence(&index.value, marker, &item, &body, sole)
+            {
+                let mut entry = index.value[&armed_item].clone();
+                if let Some(claim) = entry.body.claim.as_mut().filter(|claim| !claim.rearmed) {
+                    claim.rearmed = true;
+                    let mut value = index.value.clone();
+                    value.insert(armed_item, entry.clone());
+                    if cas_env(self.store, &key, Some(&index.tag), &value, DUE_FORMAT).await?.applied().is_none() {
+                        continue;
+                    }
+                }
                 return self.enqueue(&armed, entry).await.map(drop);
             }
             let topology = self.shard_map(&marker.pool).await?;
@@ -869,8 +894,9 @@ impl DueRegisters<'_> {
         index.value.keys().map(|item| DueMarker::from_index(pool, id, item).ok_or_else(|| invalid_key(item))).collect()
     }
 
-    /// Every `RowDeadline` marker currently armed for `db` in `pool`.
-    pub async fn row_deadline_markers_of(&self, pool: &Pool, db: Db) -> Result<Vec<DueMarker>> {
+    /// Every `RowDeadline` marker currently armed for `db` in `pool`, each with the deadline it was armed for: a claimed or
+    /// backed-off deadline is indexed under a later time than its own.
+    pub async fn row_deadline_markers_of(&self, pool: &Pool, db: Db) -> Result<Vec<(DueMarker, Millis)>> {
         let root_prefix = ControlFamily::DueItemState.prefix(pool.as_str(), &[])?.into_string();
         let prefix = format!("{root_prefix}{db}-");
         const PAGE: usize = 256;
@@ -881,9 +907,11 @@ impl DueRegisters<'_> {
             let complete = keys.len() < PAGE;
             for key in &keys {
                 let Some(subject) = key.strip_prefix(&root_prefix) else { continue; };
-                for marker in self.markers_of(pool, subject).await? {
+                let Some(index) = read_env::<MarkerIndex>(self.store, &subject_key(pool, subject)?, DUE_FORMAT).await? else { continue; };
+                for (item, entry) in index.value {
+                    let marker = DueMarker::from_index(pool, subject, &item).ok_or_else(|| invalid_key(&item))?;
                     if marker.kind == DueKind::RowDeadline {
-                        markers.push(marker);
+                        markers.push((marker, entry.body.deadline));
                     }
                 }
             }
@@ -992,8 +1020,14 @@ impl DueRegisters<'_> {
         }
     }
 
-    pub async fn settle(&self, work: &DueWork) -> Result<()> {
-        self.clear_generation(&work.marker, work.generation, false).await.map(drop)
+    /// Retires `work`'s generation once its fire completed. When an arm met the claim while the act ran
+    /// ([`DueClaim::rearmed`]), the CAS that would retire the generation finds it, and the item is re-timed to `now`
+    /// instead, so what the arm reported is acted on and never lost to a settle of an act that read before it.
+    pub async fn settle(&self, work: &DueWork, now: Millis) -> Result<()> {
+        if let Cleared::Rearmed = self.clear_generation(&work.marker, work.generation, Clearing::Settle).await? {
+            self.retime(work, now, Attempt::Succeeded).await?;
+        }
+        Ok(())
     }
 
     pub async fn clear(&self, marker: &DueMarker) -> Result<()> {
@@ -1005,8 +1039,9 @@ impl DueRegisters<'_> {
     }
 
     async fn clear_marker(&self, marker: &DueMarker, disposing: bool) -> Result<()> {
+        let clearing = if disposing { Clearing::Dispose } else { Clearing::Clear };
         if let Some(entry) = self.entry(marker).await?
-            && let Some(shard) = self.clear_generation(marker, entry.generation, disposing).await?
+            && let Cleared::Removed(shard) = self.clear_generation(marker, entry.generation, clearing).await?
             && (disposing || shard.parent().is_some())
         {
             self.refresh_summary(&marker.pool, &shard, Some(marker.at.max(0))).await?;
@@ -1020,13 +1055,16 @@ impl DueRegisters<'_> {
         Ok(())
     }
 
-    async fn clear_generation(&self, marker: &DueMarker, generation: uuid::Uuid, disposing: bool) -> Result<Option<DueShard>> {
+    async fn clear_generation(&self, marker: &DueMarker, generation: uuid::Uuid, clearing: Clearing) -> Result<Cleared> {
         let key = subject_key(&marker.pool, marker.subject())?;
         let item = marker.index_key();
         while let Some(mut index) = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? {
             let Some(entry) = index.value.remove(&item).filter(|entry| entry.generation == generation) else { break };
+            if clearing == Clearing::Settle && entry.body.claim.as_ref().is_some_and(|claim| claim.rearmed) {
+                return Ok(Cleared::Rearmed);
+            }
             let work = DueWork { marker: marker.clone(), shard: entry.shard, generation };
-            if disposing {
+            if clearing == Clearing::Dispose {
                 // Disposal has its own durable work item. Keep the index until it can no longer strand this invitation.
                 let invitation = work.key();
                 self.change_summary(&summary_key(&marker.pool, &work.shard), |summary| {
@@ -1040,14 +1078,35 @@ impl DueRegisters<'_> {
                 cas_env(self.store, &key, Some(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_some()
             };
             if cleared {
-                if !disposing {
+                if clearing != Clearing::Dispose {
                     self.remove_invitation(&work).await?;
                 }
-                return Ok(Some(work.shard));
+                return Ok(Cleared::Removed(work.shard));
             }
         }
-        Ok(None)
+        Ok(Cleared::Gone)
     }
+}
+
+/// Why a generation is cleared from its subject's index.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Clearing {
+    /// Removed outright: no longer owed.
+    Clear,
+    /// Removed by disposal, which has its own durable work item.
+    Dispose,
+    /// Its fire completed: removed unless an arm met its claim.
+    Settle,
+}
+
+/// What clearing a generation did.
+enum Cleared {
+    /// The generation was no longer indexed.
+    Gone,
+    /// The generation was removed; its invitation was in this shard.
+    Removed(DueShard),
+    /// The generation is a claim an arm met: [`DueRegisters::settle`] re-times it.
+    Rearmed,
 }
 
 #[cfg(test)]
@@ -1145,11 +1204,11 @@ mod tests {
         let marker = DueMarker::of_segment(pool.clone(), 20, DueKind::Fence, 1);
         timers.arm(&marker, "n").await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
-        timers.settle(&work).await.unwrap();
+        timers.settle(&work, 20).await.unwrap();
         let key = subject_key(&pool, marker.subject()).unwrap();
         assert!(store.get_tagged(&key).await.unwrap().is_none());
         timers.arm(&marker, "n").await.unwrap();
-        timers.settle(&work).await.unwrap();
+        timers.settle(&work, 20).await.unwrap();
         assert!(timers.armed(&marker).await.unwrap());
     }
 
@@ -1293,7 +1352,7 @@ mod tests {
             assert_eq!(retimed.work.marker.at, at);
             assert_eq!(timers.markers_of(&pool, &marker.subject().to_owned()).await.unwrap(), [retimed.work.marker.clone()]);
             assert_eq!(timers.marker_deadline(&retimed.work.marker).await.unwrap(), 20);
-            let claim = matches!(attempt, Attempt::Claim { .. }).then(|| DueClaim { node: node.clone(), shard: work.shard().clone() });
+            let claim = matches!(attempt, Attempt::Claim { .. }).then(|| DueClaim { node: node.clone(), shard: work.shard().clone(), rearmed: false });
             assert_eq!(timers.invitation(&retimed.work.marker).await.unwrap(), Invitation::Armed { claim }, "only a claim's successor records its claim");
             assert!(!timers.current(&work).await.unwrap(), "the retired generation is never fired again");
             work = retimed.work;
@@ -1425,5 +1484,58 @@ mod tests {
         assert!(ArmedDeadlinePosition::from_parts(&pool, "012".into(), &suffix).is_none());
         assert!(ArmedDeadlinePosition::from_parts(&pool, "01a1".into(), &suffix).is_none());
         assert!(ArmedDeadlinePosition::from_parts(&pool, shard.as_str().into(), "").is_none());
+    }
+
+    #[tokio::test]
+    async fn an_arm_finds_its_item_under_a_claimed_or_backed_off_generation_and_never_starts_a_second_chain() {
+        let registers = Registers::in_memory();
+        let pool = Pool::new("p");
+        let timers = registers.timers();
+        let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db(5));
+        timers.arm(&marker, "n").await.unwrap();
+        let work = timers.due(&pool, &marker.prefix(), 0, 1).await.unwrap().pop().unwrap();
+        let node = NodeId::new("n");
+        let claim = timers.retime(&work, 60_000, Attempt::Claim { by: &node }).await.unwrap().unwrap();
+        timers.arm(&marker, "report").await.unwrap();
+        assert_eq!(timers.markers_of(&pool, marker.subject()).await.unwrap(), [claim.work.marker.clone()]);
+        let Invitation::Armed { claim: Some(held) } = timers.invitation(&claim.work.marker).await.unwrap() else {
+            panic!("the claim stands");
+        };
+        assert!(held.rearmed, "the absorbed arm marks the claim re-armed");
+
+        let backoff = timers.retime(&claim.work, 61_000, Attempt::Retry).await.unwrap().unwrap();
+        for _ in 0..3 {
+            timers.arm(&marker, "report").await.unwrap();
+        }
+        assert_eq!(timers.markers_of(&pool, marker.subject()).await.unwrap(), [backoff.work.marker.clone()]);
+        assert_eq!(timers.invitation(&backoff.work.marker).await.unwrap(), Invitation::Armed { claim: None });
+        assert_eq!(backoff.work.marker.at, 61_000, "reports never re-time a backed-off chain");
+
+        let later = DueMarker { at: 7_000, ..marker.clone() };
+        timers.arm(&later, "report").await.unwrap();
+        assert_eq!(timers.markers_of(&pool, marker.subject()).await.unwrap().len(), 2, "another deadline is another item");
+    }
+
+    #[tokio::test]
+    async fn a_settle_re_times_an_item_an_arm_met_while_its_claim_ran() {
+        let registers = Registers::in_memory();
+        let pool = Pool::new("p");
+        let timers = registers.timers();
+        let node = NodeId::new("n");
+        let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Source, db(6));
+        timers.arm_sole(&marker, "n").await.unwrap();
+        let work = timers.due(&pool, &marker.prefix(), 0, 1).await.unwrap().pop().unwrap();
+        let claim = timers.retime(&work, 60_000, Attempt::Claim { by: &node }).await.unwrap().unwrap();
+        timers.arm_sole(&marker, "report").await.unwrap();
+        timers.settle(&claim.work, 5_000).await.unwrap();
+        let rearmed = timers.markers_of(&pool, marker.subject()).await.unwrap();
+        assert_eq!(rearmed.iter().map(|marker| (marker.kind, marker.at)).collect::<Vec<_>>(), [(DueKind::Source, 5_000)]);
+        assert_eq!(timers.invitation(&rearmed[0]).await.unwrap(), Invitation::Armed { claim: None });
+
+        let work = timers.due(&pool, &rearmed[0].prefix(), 5_000, 8).await.unwrap().into_iter()
+            .find(|work| work.marker == rearmed[0]).unwrap();
+        let claim = timers.retime(&work, 65_000, Attempt::Claim { by: &node }).await.unwrap().unwrap();
+        timers.settle(&claim.work, 6_000).await.unwrap();
+        assert!(timers.markers_of(&pool, marker.subject()).await.unwrap().is_empty(), "a claim no arm met settles");
     }
 }

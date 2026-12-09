@@ -50,7 +50,8 @@
       ],
       "require": {
         "a retime retires only the generation it was given, announces the successor before that CAS, and removes the retired invitation only after it": "pub\\s*async\\s*fn\\s*retime\\((?:(?!\\n    \\}\\n)[\\s\\S])*?\\.filter\\(\\|entry\\|\\s*entry\\.generation\\s*==\\s*work\\.generation\\)(?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s*!self\\.announce\\(&successor\\)\\.await\\?\\s*\\{\\s*continue;\\s*\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s*cas_env\\(self\\.store,\\s*&key,\\s*Some\\(&index\\.tag\\),\\s*&index\\.value,\\s*DUE_FORMAT\\)\\.await\\?\\.applied\\(\\)\\.is_some\\(\\)\\s*\\{\\s*self\\.publish\\(&summary,\\s*&successor\\.key\\(\\),\\s*later\\.at\\)\\.await\\?;\\s*self\\.notices\\.emit\\(successor\\.clone\\(\\),\\s*true\\);\\s*self\\.remove_invitation\\(work\\)\\.await\\?;",
-        "a sole kind is armed once per subject in the subject index's own CAS": "async\\s*fn\\s*arm_indexed\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s*!sole\\s*\\{\\s*return\\s*None;\\s*\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?\\.find\\(\\|\\(armed,\\s*_\\)\\|\\s*armed\\.kind\\s*==\\s*marker\\.kind\\)"
+        "an arm finds its item under any generation's key, a sole kind under any key of its kind, and never indexes it twice": "fn\\s*armed_occurrence\\((?:(?!\\n\\}\\n)[\\s\\S])*?if\\s*index\\.contains_key\\(item\\)\\s*\\{\\s*return\\s*Some\\(\\(item\\.to_owned\\(\\),\\s*marker\\.clone\\(\\)\\)\\);\\s*\\}\\s*let\\s*untokened\\s*=\\s*marker\\.id\\s*==\\s*marker\\.subject\\(\\);(?:(?!\\n\\}\\n)[\\s\\S])*?\\.find\\(\\|\\(_,\\s*entry,\\s*armed\\)\\|\\s*armed\\.kind\\s*==\\s*marker\\.kind\\s*&&\\s*\\(sole\\s*\\|\\|\\s*\\(untokened\\s*&&\\s*entry\\.body\\.deadline\\s*==\\s*body\\.deadline\\)\\)\\)[\\s\\S]*?async\\s*fn\\s*arm_indexed\\((?:(?!\\n    \\}\\n)[\\s\\S])*?&&\\s*let\\s*Some\\(\\(armed_item,\\s*armed\\)\\)\\s*=\\s*armed_occurrence\\(&index\\.value,\\s*marker,\\s*&item,\\s*&body,\\s*sole\\)\\s*\\{(?:(?!\\n    \\}\\n)[\\s\\S])*?return\\s*self\\.enqueue\\(&armed,\\s*entry\\)\\.await\\.map\\(drop\\);\\s*\\}",
+        "an arm that meets a claim marks it re-armed in the subject index's CAS, and a settle re-times a re-armed claim instead of retiring it": "if\\s*let\\s*Some\\(claim\\)\\s*=\\s*entry\\.body\\.claim\\.as_mut\\(\\)\\.filter\\(\\|claim\\|\\s*!claim\\.rearmed\\)\\s*\\{\\s*claim\\.rearmed\\s*=\\s*true;(?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s*cas_env\\(self\\.store,\\s*&key,\\s*Some\\(&index\\.tag\\),\\s*&value,\\s*DUE_FORMAT\\)\\.await\\?\\.applied\\(\\)\\.is_none\\(\\)\\s*\\{\\s*continue;\\s*\\}[\\s\\S]*?pub\\s*async\\s*fn\\s*settle\\(&self,\\s*work:\\s*&DueWork,\\s*now:\\s*Millis\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*let\\s*Cleared::Rearmed\\s*=\\s*self\\.clear_generation\\(&work\\.marker,\\s*work\\.generation,\\s*Clearing::Settle\\)\\.await\\?\\s*\\{\\s*self\\.retime\\(work,\\s*now,\\s*Attempt::Succeeded\\)\\.await\\?;\\s*\\}[\\s\\S]*?async\\s*fn\\s*clear_generation\\((?:(?!\\n    \\}\\n)[\\s\\S])*?\\.filter\\(\\|entry\\|\\s*entry\\.generation\\s*==\\s*generation\\)\\s*else\\s*\\{\\s*break\\s*\\};\\s*if\\s*clearing\\s*==\\s*Clearing::Settle\\s*&&\\s*entry\\.body\\.claim\\.as_ref\\(\\)\\.is_some_and\\(\\|claim\\|\\s*claim\\.rearmed\\)\\s*\\{\\s*return\\s*Ok\\(Cleared::Rearmed\\);\\s*\\}"
       }
     },
     {
@@ -60,6 +61,14 @@
       ],
       "forbid": {
         "obligations and row deadlines go through Pass C DueReporter instead of the deleted obligation_sink bridge": "obligation_sink|ObligationSink|TimerSink"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/row_deadlines.rs"
+      ],
+      "require": {
+        "a reconciliation keeps a claimed or backed-off row deadline and clears one only by its id and the deadline it was armed for": "pub\\(super\\)\\s*async\\s*fn\\s*reconcile_timers\\((?:(?!\\n\\}\\n)[\\s\\S])*?desired\\.insert\\(\\(marker\\.id,\\s*marker\\.at\\)\\);(?:(?!\\n\\}\\n)[\\s\\S])*?for\\s*\\(existing,\\s*deadline\\)\\s*in\\s*timers\\.row_deadline_markers_of\\(pool,\\s*db\\)\\.await\\?\\s*\\{\\s*if\\s*!desired\\.contains\\(&\\(existing\\.id\\.clone\\(\\),\\s*deadline\\)\\)\\s*\\{\\s*timers\\.clear\\(&existing\\)\\.await\\?;"
       }
     }
   ]

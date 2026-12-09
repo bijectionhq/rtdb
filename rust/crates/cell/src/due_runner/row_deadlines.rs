@@ -13,17 +13,21 @@ pub(super) async fn arm(registers: &Registers, pool: &Pool, db: Db, row: &RowDea
     registers.timers().arm_named(&DueMarker::of_row_deadline(pool.clone(), db, row), armed_by, Some(&payload)).await
 }
 
+/// Brings `db`'s armed row deadlines in step with `armed`. A deadline is one item whatever time the queue now indexes it
+/// under: arming one that a claim or a back-off re-timed finds it there and leaves it, and only a deadline `armed` no
+/// longer names, by its id and the deadline it was armed for, is cleared.
 pub(super) async fn reconcile_timers(
     registers: &Registers, pool: &Pool, db: Db, armed: &[RowDeadlineTimer], armed_by: &str,
 ) -> Result<()> {
     let mut desired = std::collections::BTreeSet::new();
     for row in armed {
-        desired.insert(DueMarker::of_row_deadline(pool.clone(), db, row));
+        let marker = DueMarker::of_row_deadline(pool.clone(), db, row);
+        desired.insert((marker.id, marker.at));
         arm(registers, pool, db, row, armed_by).await?;
     }
     let timers = registers.timers();
-    for existing in timers.row_deadline_markers_of(pool, db).await? {
-        if !desired.contains(&existing) {
+    for (existing, deadline) in timers.row_deadline_markers_of(pool, db).await? {
+        if !desired.contains(&(existing.id.clone(), deadline)) {
             timers.clear(&existing).await?;
         }
     }
@@ -925,7 +929,7 @@ mod tests {
 
         // (d) Cell due registers outside the fold contain ONLY the restored armed timers (no stale_above, no old fire_above_id).
         let mut due_ids = Vec::new();
-        for marker in registers.timers().row_deadline_markers_of(&pool, db).await.unwrap() {
+        for (marker, _) in registers.timers().row_deadline_markers_of(&pool, db).await.unwrap() {
             assert_eq!(marker.kind, crate::due_queue::DueKind::RowDeadline);
             let payload = registers.timers().marker_name(&marker).await.unwrap().expect("row deadline payload");
             let row_timer: RowDeadlineTimer = serde_json::from_str(&payload).unwrap();

@@ -114,7 +114,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let claim = claimed(&restarted, &retire, &node).await;
     let requester = DisposalRequester { pool: &pool, node: &node };
     restarted.fire_register_disposal(&cell, &requester, &EveryOwner, 0, &claim.marker.key()).await.unwrap();
-    restarted.timers().settle(&claim).await.unwrap();
+    restarted.timers().settle(&claim, 0).await.unwrap();
     let after = keys(&store).await;
     assert!(registers.control_records().quarantine(&cell, neighbour).await.unwrap().is_some());
     assert!(matches!(log.database(db.0).head().await.unwrap().value, Head::End { .. }));
