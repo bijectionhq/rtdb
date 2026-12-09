@@ -4,10 +4,9 @@
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_log::frame_header::FrameStream;
 
-use super::harness::Faults;
 use super::history::Body;
 use super::laws;
-use super::runtime::{Config, Recorded, record};
+use super::runtime::{Config, Faults, Recorded, record};
 use super::workload::Shape;
 
 fn checked(recorded: &Recorded, topology: &str) {

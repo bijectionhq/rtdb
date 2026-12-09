@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::id::Place;
 
 use super::rng::Rng;
@@ -47,11 +47,6 @@ impl Span {
         if width < 2 { return None; }
         Some(self.start + 1 + rng.below(width - 1) as u32)
     }
-
-    /// The span as the `Place` record names it.
-    pub fn range(self) -> PlaceRange {
-        PlaceRange::Prefixes { start: self.start.to_be_bytes(), end: self.end.map(u32::to_be_bytes) }
-    }
 }
 
 /// A unit of ownership: `HOME`, or one span of the placed prefixes.
@@ -67,13 +62,6 @@ impl Unit {
             (Self::Home, Place::Home) => true,
             (Self::Span(span), Place::At(prefix)) => span.contains(u32::from_be_bytes(prefix)),
             _ => false,
-        }
-    }
-
-    pub fn range(self) -> PlaceRange {
-        match self {
-            Self::Home => PlaceRange::Home,
-            Self::Span(span) => span.range(),
         }
     }
 }
@@ -126,10 +114,6 @@ impl Placement {
         placement
     }
 
-    pub fn home(&self) -> Owner {
-        self.home
-    }
-
     pub fn spans(&self) -> &[(Span, Owner)] {
         &self.spans
     }
@@ -141,18 +125,6 @@ impl Placement {
             Place::At(prefix) => {
                 let prefix = u32::from_be_bytes(prefix);
                 self.spans.iter().find(|(span, _)| span.contains(prefix)).map(|(_, owner)| *owner)
-                    .expect("the spans cover the prefix space")
-            }
-        }
-    }
-
-    /// The unit `place` falls in.
-    pub fn unit(&self, place: Place) -> Unit {
-        match place {
-            Place::Home => Unit::Home,
-            Place::At(prefix) => {
-                let prefix = u32::from_be_bytes(prefix);
-                self.spans.iter().find(|(span, _)| span.contains(prefix)).map(|(span, _)| Unit::Span(*span))
                     .expect("the spans cover the prefix space")
             }
         }
@@ -214,14 +186,5 @@ impl Placement {
             if owner.shard == shard { owner.epoch = epoch; }
         }
         Some(epoch)
-    }
-
-    /// Sets home's epoch (a new home's seal): home's own places carry the home epoch.
-    pub fn set_home_epoch(&mut self, epoch: u64) {
-        let shard = self.home.shard;
-        self.home.epoch = epoch;
-        for (_, owner) in &mut self.spans {
-            if owner.shard == shard { owner.epoch = epoch; }
-        }
     }
 }

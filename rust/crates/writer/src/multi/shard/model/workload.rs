@@ -1,15 +1,13 @@
 //! A sharded workload: single-place transactions over declared `PLACE BY` tables and undeclared tables, keyed by the
 //! iids and places the lineage keys derive (SHARD-v1 §7), and the serial fold every law compares against.
 //!
-//! Cross-shard transactions are built later (§6), so every transaction here touches one place, whose owner runs it.
+//! Every transaction here touches one place, whose owner runs it; the cross-shard `Xact` is in [`super::protocol`].
 //! An undeclared table's rows are all at `HOME`.
 
 use std::collections::BTreeMap;
 
 use rtdb_value::id::{EntityId, Iid, Place, PlacementClass, TableRef};
 use rtdb_value::coord::Version;
-
-use super::rng::Rng;
 
 /// A table of the workload and its immutable placement class.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,15 +103,6 @@ impl State {
                 .map(|(id, receipt)| (*id, receipt.clone())).collect(),
         }
     }
-
-    /// Replaces the rows and receipts at the places `holds` admits with `other`'s there.
-    pub fn adopt(&mut self, other: &Self, holds: impl Fn(Place) -> bool) {
-        self.rows.retain(|key, _| !holds(key.place));
-        self.receipts.retain(|_, receipt| !holds(receipt.anchor));
-        let adopted = other.filtered(holds);
-        self.rows.extend(adopted.rows);
-        self.receipts.extend(adopted.receipts);
-    }
 }
 
 /// Rows a transaction reads and writes.
@@ -132,31 +121,6 @@ impl Rows for BTreeMap<Key, i64> {
             Some(value) => { self.insert(key, value); }
             None => { self.remove(&key); }
         }
-    }
-}
-
-/// Speculative writes over committed rows: a shard resolves a batch here, and applies the writes once home acks.
-pub struct Overlay<'a> {
-    pub base: &'a BTreeMap<Key, i64>,
-    pub writes: BTreeMap<Key, Option<i64>>,
-}
-
-impl<'a> Overlay<'a> {
-    pub fn over(base: &'a BTreeMap<Key, i64>) -> Self {
-        Self { base, writes: BTreeMap::new() }
-    }
-}
-
-impl Rows for Overlay<'_> {
-    fn get(&self, key: &Key) -> Option<i64> {
-        match self.writes.get(key) {
-            Some(written) => *written,
-            None => self.base.get(key).copied(),
-        }
-    }
-
-    fn set(&mut self, key: Key, value: Option<i64>) {
-        self.writes.insert(key, value);
     }
 }
 
@@ -200,35 +164,4 @@ impl Default for Shape {
     fn default() -> Self {
         Self { transactions: 160, localities: 24, rows: 4, max_ops: 3 }
     }
-}
-
-/// `shape.transactions` transactions drawn from `rng`, each on the rows of one place of one table.
-pub fn generate(shape: Shape, rng: &mut Rng) -> Vec<Txn> {
-    let tables = tables();
-    (0..shape.transactions as u64).map(|index| {
-        let table = &tables[rng.index(tables.len())];
-        let locality = rng.below(shape.localities.max(1) as u64) as i64;
-        let ops = (0..1 + rng.index(shape.max_ops.max(1))).map(|_| {
-            let key = Key::of(table, locality, rng.below(shape.rows.max(1) as u64) as i64);
-            match rng.below(6) {
-                0 => Op::Put { key, value: rng.below(1_000) as i64 },
-                1 => Op::Delete { key },
-                _ => Op::Add { key, delta: 1 + rng.below(9) as i64 },
-            }
-        }).collect::<Vec<_>>();
-        let anchor = ops[0].key().place;
-        Txn { id: TxnId(index), anchor, ops }
-    }).collect()
-}
-
-/// `shape.transactions` transactions of one `Toggle` each, on a row of one place of one table, drawn from `rng`: the
-/// workload the runtime recorder runs, since one guarded transaction toggles one row (`shape.max_ops` is not read).
-pub fn generate_toggles(shape: Shape, rng: &mut Rng) -> Vec<Txn> {
-    let tables = tables();
-    (0..shape.transactions as u64).map(|index| {
-        let table = &tables[rng.index(tables.len())];
-        let locality = rng.below(shape.localities.max(1) as u64) as i64;
-        let key = Key::of(table, locality, rng.below(shape.rows.max(1) as u64) as i64);
-        Txn { id: TxnId(index), anchor: key.place, ops: vec![Op::Toggle { key }] }
-    }).collect()
 }

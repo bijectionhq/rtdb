@@ -25,7 +25,7 @@ pub struct LogRecord {
     /// The encoded v3 frame header the record was appended with.
     pub header: Vec<u8>,
     pub body: Body,
-    /// The harness step the record was appended at.
+    /// The model step the record was appended at.
     pub step: u64,
 }
 
@@ -94,8 +94,22 @@ pub struct GateRefusal {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct XactGrant {
     pub version: Version,
+    /// The home epoch that granted it.
+    pub home_epoch: u64,
     pub coordinator: ShardId,
     pub participants: Vec<ShardId>,
+    pub step: u64,
+}
+
+/// A frame of `shard` at `version` that was resolved over the result of the cross-shard transaction granted `on` while that
+/// transaction was still held (X4): its copy is at `on` on the same stream, and the frame stays valid only if the `Xact`
+/// is durable at or below the installed end of its coordinator's stream (SHARD-v2 §7 condition 5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Dependent {
+    pub shard: ShardId,
+    pub version: Version,
+    pub coordinator: ShardId,
+    pub on: Version,
     pub step: u64,
 }
 
@@ -171,7 +185,7 @@ impl LogRecord {
     }
 
     /// A record of the runtime's log at `lsn`, under the coordinates its frame was appended with, which it keeps as an
-    /// encoded header like every record the harness writes.
+    /// encoded header like every record the protocol model writes.
     pub fn appended(lsn: Lsn, coordinates: FrameCoordinates, body: Body, step: u64) -> Result<Self> {
         let time = match &body {
             Body::Tx { time, .. } | Body::Xact { time, .. } => ContinuingTime::Committed(Timestamp(*time)),
@@ -248,7 +262,7 @@ pub struct History {
     pub shards: u32,
     pub log: Vec<LogRecord>,
     /// The home epochs seated outside the log, each from the log position it was seated at, in order: the runtime's
-    /// home writer takes its epoch from Logkeeper's seal rather than by a record of its log, where the harness writes
+    /// home writer takes its epoch from Logkeeper's seal rather than by a record of its log, where the protocol model writes
     /// a [`Body::Seal`].
     pub seals: Vec<(Lsn, u64)>,
     /// The step each transaction was first submitted at.
@@ -262,6 +276,8 @@ pub struct History {
     pub gate_refusals: Vec<GateRefusal>,
     /// The cross-shard transactions the sequencer granted (V7').
     pub xacts: Vec<XactGrant>,
+    /// The frames that were resolved over a held `Xact` (V7', V9' condition 5).
+    pub dependents: Vec<Dependent>,
     /// The hold acknowledgements home received (V7' X1).
     pub hold_acks: Vec<HoldAcked>,
     /// Each shard's registration of each home epoch, or its failover (V9').
@@ -275,6 +291,6 @@ pub struct History {
     pub globals: Vec<GlobalEvent>,
     /// The globals shards applied (V6').
     pub global_applied: Vec<GlobalApplied>,
-    /// Faults the harness injected, for the failure report.
+    /// Faults the run injected, for the failure report.
     pub faults: Vec<String>,
 }

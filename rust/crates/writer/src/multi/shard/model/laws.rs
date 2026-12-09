@@ -15,10 +15,11 @@
 //!   until it is committed (or, after a home crash, found never to have landed).
 //! - **V7'** (SHARD-v2 §4) an `Xact` commits everywhere or nowhere: every participant has exactly one copy at `v`
 //!   (`Xact`, `Refuse` or `Void`), written before any later frame of its stream, and a hold is acknowledged before a
-//!   grant above it.
+//!   grant above it; a frame resolved over a held `Xact` is not kept over its `Void`. The coordinator may be home.
 //! - **V9'** (SHARD-v2 §7) across home failover, with a zombie old home: every shard registers the new epoch or is
 //!   failed over before the successor grants, a shard refuses older epochs once registered, no frame granted under an
-//!   old epoch lands above the successor's first beacon, and strict serializability holds.
+//!   old epoch lands above the successor's first beacon, a frame over a home `Xact` above home's installed end is voided
+//!   (condition 5), and strict serializability holds.
 //! - **V10** (SHARD-v2 §2) a shard's log bytes are independent of other shards' traffic ([`stream_content`]).
 //! - **L-Serial** every live shard's applied state, and every answer, is the serial fold of the log in version order.
 
@@ -424,6 +425,10 @@ pub fn v5_owed_completeness(history: &History) -> Checked {
 /// - X3, X7 every participant has exactly one copy at `v`: `Xact` where the coordinator's `Xact` is durable with outcome
 ///   `Commit`, `Refuse` where it is durable with `Refuse`, and `Void` where it is not durable at all.
 /// - X4 the participant writes no frame above `v` before its copy.
+/// - X7 a frame resolved over the transaction while it was held does not outlive its `Void` (it is re-resolved).
+///
+/// The coordinator may be home: its copy of the law is the same, and §7 condition 5 adds the failover cases to
+/// [`v9_failover`].
 pub fn v7_xact_atomic(history: &History) -> Checked {
     for grant in &history.xacts {
         let v = grant.version;
@@ -470,6 +475,18 @@ pub fn v7_xact_atomic(history: &History) -> Checked {
                     return Err(Violation::new("V7'", format!(
                         "participant {} was granted version {} at step {} before it acknowledged the hold at version {}",
                         participant.0, granted.version.0, granted.step, v.0,
+                    )));
+                }
+            }
+        }
+    }
+    for frame in &history.dependents {
+        for record in &history.log {
+            if let Body::Copy { shard, kind: CopyOf::Void, .. } = &record.body {
+                if *shard == frame.shard && version(record)? == frame.on {
+                    return Err(Violation::new("V7'", format!(
+                        "shard {} kept its frame at version {} (step {}) resolved over the transaction at version {}, whose copy it voided",
+                        frame.shard.0, frame.version.0, frame.step, frame.on.0,
                     )));
                 }
             }
@@ -576,7 +593,35 @@ pub fn v9_failover(history: &History) -> Checked {
             }
         }
     }
+    home_xact_frames_are_at_or_below_the_installed_end(history)?;
     real_time_order(history, "V9'")
+}
+
+/// V9' condition 5 (SHARD-v2 §7): a frame resolved over an `Xact` that home coordinated stays valid across a home
+/// failover only if the `Xact` is at or below home's installed end: its record precedes, in home's stream, the first seal
+/// of an epoch above the one that granted it. An `Xact` above the installed end is voided, with the frames over it.
+fn home_xact_frames_are_at_or_below_the_installed_end(history: &History) -> Checked {
+    for frame in history.dependents.iter().filter(|frame| frame.coordinator == ShardId::HOME) {
+        let Some(grant) = history.xacts.iter().find(|grant| grant.coordinator == ShardId::HOME && grant.version == frame.on) else { continue };
+        let mut installed_end = None;
+        let mut xact_at = None;
+        for record in &history.log {
+            match &record.body {
+                Body::Seal { home_epoch } if *home_epoch > grant.home_epoch && installed_end.is_none() => installed_end = Some(record.lsn),
+                Body::Xact { shard, .. } if *shard == ShardId::HOME && version(record)? == Version(frame.on.0 + 1) => xact_at = Some(record.lsn),
+                _ => {}
+            }
+        }
+        if let Some(end) = installed_end {
+            if xact_at.is_none_or(|at| at > end) {
+                return Err(Violation::new("V9'", format!(
+                    "shard {} kept its frame at version {} over home's transaction at version {}, which lies above home's installed end",
+                    frame.shard.0, frame.version.0, frame.on.0,
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A shard's log as its bytes carry it, independent of the version line and the clock: each record's kind, epoch and

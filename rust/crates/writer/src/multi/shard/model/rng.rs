@@ -1,4 +1,4 @@
-//! The harness's one source of choice: a small generator seeded per component, so a seed names one run and each part
+//! The model's one source of choice: a small generator seeded per component, so a seed names one run and each part
 //! of a run (workload, placement, schedule) draws from its own stream.
 //!
 //! The component mix is `rtdb_simulation::plan::component_seed`'s (SplitMix64 over the seed and the component), so a

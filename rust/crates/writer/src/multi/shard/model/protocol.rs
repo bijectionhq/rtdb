@@ -3,26 +3,36 @@
 //! per shard (§2). It runs N ∈ {1, 2, 4} shards under a seed and draws the faults of SHARD-v2 from it.
 //!
 //! - **Streams.** Every shard's database is its own stream of the merged history log; home's stream (shard 0) holds the
-//!   `Place` records, the `Mark`s, the `Seal` beacons of a new home epoch and the gating globals. A frame's version is its
-//!   grant from the one version line, and a stream's versions only rise (V1).
+//!   `Place` records, the `Mark`s, the `Seal` beacons of a new home epoch, the gating globals and the `Xact`s home
+//!   coordinates. A frame's version is its grant from the one version line, and a stream's versions only rise (V1).
+//! - **Placement.** The placed prefix space is cut among the shards, evenly or at random (`ProtoConfig::placed`); a `Place`
+//!   global between two shards hands the upper part of one of the giver's spans over, at the version after the global, and
+//!   each shard's transactions anchor at the first prefix of its first span, which a handoff never takes (V3).
 //! - **Plain work.** A shard asks home for a grant, sends the append to its own database, and learns the outcome from an
 //!   acknowledgement that may be lost; a shard that did not learn fences its own database (a storage epoch) and reads it
 //!   back, then releases the grant if the frame never landed.
-//! - **Cross-shard work.** The coordinator asks for a grant naming the participants. Home holds each participant (X1: no
-//!   grant above `v` until it acknowledges), each participant answers `Ready` once every grant below `v` is durable (X2),
-//!   the coordinator appends `Xact` as `Commit`, or as `Refuse` after `SLOT_WINDOW` ticks (X3, X8), and every participant
-//!   appends one copy at `v` before any later frame (X4). A participant that hears no decision fails the coordinator over
-//!   and reads its stream: the `Xact` is there, or the copy is a `Void` (X6, X7).
+//! - **Cross-shard work.** The coordinator, any shard and home too (`ProtoConfig::home_xacts`), asks for a grant naming
+//!   the participants. Home holds each participant (X1: no grant above `v` until it acknowledges), each participant answers
+//!   `Ready` once every grant below `v` is durable (X2), the coordinator appends `Xact` as `Commit`, or as `Refuse` after
+//!   `SLOT_WINDOW` ticks (X3, X8), and every participant appends one copy at `v` before any later frame (X4). A participant
+//!   that hears no decision fails the coordinator over and reads its stream: the `Xact` is there, or the copy is a `Void`
+//!   (X6, X7). Home's own stream is decided by the successor home from its installed end. A frame a participant resolved
+//!   over a held `Xact` (X4) is dropped and re-resolved if the copy is a `Void`; it is kept only by a defect (§7 condition 5).
 //! - **Marks and readers.** Home writes a `Mark` on demand and at lease extension, delta or full; a reader reports
 //!   shards complete through `v` from the earliest `Mark` with `w >= v` (V5').
 //! - **Gate.** A `Place` between two shards gates those two; an erase gates every shard but home until it is applied
 //!   there; the global's append waits for every `Xact` below it (A20). A lost append crashes home with its outcome
 //!   unknown, and the successor reads it back before granting (§7 condition 4).
 //! - **Failover.** A new home beacons every shard and grants nothing until each registered or was failed over; the
-//!   deposed home lives on as a zombie that grants within its lease until a shard that registered refuses it.
+//!   deposed home lives on as a zombie that grants within its lease until a shard that registered refuses it, and whose late
+//!   append of an `Xact` it had not yet made is refused. Home may crash inside an `Xact` it coordinates, before or between
+//!   its append and its decisions.
+//! - **Time.** Times are non-decreasing in the version (V11); a sequencer that ties gives consecutive versions one time.
 //!
 //! At N = 1 none of this runs but plain grants: no `Mark`, lease, `Xact`, gate, beacon or epoch record is written, and
 //! every frame is at its log position.
+//!
+//! The row workload (L-Serial, the fresh read of V5) is the runtime's ([`super::runtime`]): the transactions here fold no rows.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -32,11 +42,12 @@ use rtdb_value::coord::Version;
 use rtdb_value::id::Place;
 
 use super::history::{
-    Ack, Body, CopyOf, GateRefusal, GlobalApplied, GlobalEnd, GlobalEvent, GlobalKind, GrantEvent, History, HoldAcked, LogRecord,
-    Registration, Report, XactGrant,
+    Ack, Body, CopyOf, Dependent, GateRefusal, GlobalApplied, GlobalEnd, GlobalEvent, GlobalKind, GrantEvent, History, HoldAcked,
+    LogRecord, Registration, Report, XactGrant,
 };
 use super::laws::{self, Violation};
-use super::placement::{Owner, Span};
+use super::matrix::Topology;
+use super::placement::{Owner, Placement, Span};
 use super::rng::{Rng, component};
 use super::workload::{Txn, TxnId};
 
@@ -75,6 +86,8 @@ pub struct ProtoFaults {
     pub kill: u32,
     /// A coordinator crashes, before or between its `Xact` append and its decision messages.
     pub coordinator_crash: u32,
+    /// Home crashes while it coordinates an `Xact`, before or between its append and its decision messages (§7 condition 5).
+    pub home_xact_crash: u32,
     /// Home dies, and a successor takes over after the detection interval.
     pub home_failover: u32,
     /// Home is deposed while it lives on, granting from its lease: the successor takes over at once.
@@ -89,13 +102,13 @@ pub struct ProtoFaults {
 
 impl ProtoFaults {
     pub const NONE: Self = Self {
-        drop_append: 0, drop_reply: 0, drop_hold_ack: 0, drop_xact: 0, pause: 0, kill: 0, coordinator_crash: 0, home_failover: 0,
-        zombie_home: 0, silent_shard: 0, global: 0, lost_global: 0,
+        drop_append: 0, drop_reply: 0, drop_hold_ack: 0, drop_xact: 0, pause: 0, kill: 0, coordinator_crash: 0, home_xact_crash: 0,
+        home_failover: 0, zombie_home: 0, silent_shard: 0, global: 0, lost_global: 0,
     };
 
     pub const ALL: Self = Self {
-        drop_append: 2, drop_reply: 3, drop_hold_ack: 3, drop_xact: 2, pause: 1, kill: 1, coordinator_crash: 2, home_failover: 1,
-        zombie_home: 1, silent_shard: 1, global: 2, lost_global: 1,
+        drop_append: 2, drop_reply: 3, drop_hold_ack: 3, drop_xact: 2, pause: 1, kill: 1, coordinator_crash: 2, home_xact_crash: 2,
+        home_failover: 1, zombie_home: 1, silent_shard: 1, global: 2, lost_global: 1,
     };
 }
 
@@ -126,13 +139,23 @@ pub struct ProtoBugs {
     pub forget_gating: bool,
     /// An idle shard appends a marker whenever the version line moved on elsewhere: its log depends on others' traffic (V10).
     pub idle_markers: bool,
+    /// A participant keeps a frame resolved over a home `Xact` whose copy it voided: the `Xact` lies above home's installed
+    /// end (V7', V9' condition 5).
+    pub keep_dependent_frame: bool,
+    /// A shard accepts an append sent under an epoch its database was fenced past (V9).
+    pub skip_storage_fence: bool,
+    /// An idle shard takes a grant before its work arrives (V2).
+    pub prefetch_grants: bool,
+    /// The sequencer stamps a grant below its predecessor's time (V11).
+    pub regress_times: bool,
 }
 
 impl ProtoBugs {
     pub const NONE: Self = Self {
         omit_owed_copies: false, release_unfenced: false, append_above_copy: false, void_on_timeout: false, grant_before_ack: false,
         grant_before_registered: false, accept_old_epoch: false, ignore_lease: false, place_gates_all: false,
-        erase_unblocks_at_append: false, forget_gating: false, idle_markers: false,
+        erase_unblocks_at_append: false, forget_gating: false, idle_markers: false, keep_dependent_frame: false,
+        skip_storage_fence: false, prefetch_grants: false, regress_times: false,
     };
 }
 
@@ -150,6 +173,13 @@ pub struct ProtoConfig {
     pub elsewhere: usize,
     pub faults: ProtoFaults,
     pub bugs: ProtoBugs,
+    /// Home coordinates cross-shard transactions too (otherwise only the shards other than home do).
+    pub home_xacts: bool,
+    /// The placed prefix space is cut at random among the shards, and a `Place` between two shards hands a span over (V3);
+    /// otherwise each shard owns an even span for the whole run.
+    pub placed: bool,
+    /// The sequencer ties: two consecutive versions share a time, which V11 allows (never at N = 1).
+    pub ties: bool,
     pub tail: u64,
     pub max_actions: u64,
 }
@@ -158,8 +188,29 @@ impl ProtoConfig {
     pub fn new(shards: u32, seed: u64) -> Self {
         Self {
             shards: shards.max(1), seed, items: 80, cross_per_mille: 350, focus: None, elsewhere: 0, faults: ProtoFaults::NONE,
-            bugs: ProtoBugs::NONE, tail: TAIL, max_actions: 30_000,
+            bugs: ProtoBugs::NONE, home_xacts: false, placed: false, ties: false, tail: TAIL, max_actions: 30_000,
         }
+    }
+
+    /// The run of one cell of the scenario matrix: its shard count and seed, over a random placement (none at N = 1).
+    pub fn of(topology: &Topology) -> Self {
+        Self::new(topology.shards, topology.seed).with_placement()
+    }
+
+    /// Home coordinates cross-shard transactions as well (§4, §7 condition 5). Inert at N = 1.
+    pub fn with_home_xacts(self) -> Self {
+        Self { home_xacts: true, ..self }
+    }
+
+    /// A random placement of the placed prefix space, and spans handed between shards while the run goes on (V3).
+    /// Inert at N = 1.
+    pub fn with_placement(self) -> Self {
+        Self { placed: self.shards > 1, ..self }
+    }
+
+    /// A sequencer that ties (V11). Inert at N = 1.
+    pub fn with_ties(self) -> Self {
+        Self { ties: self.shards > 1, ..self }
     }
 
     pub fn with_faults(self, faults: ProtoFaults) -> Self {
@@ -196,6 +247,13 @@ impl ProtoConfig {
         Self { cross_per_mille: 800, faults, ..self }
     }
 
+    /// A workload where home coordinates: mostly cross-shard transactions, home crashing while it coordinates, with and
+    /// without a zombie old home, and lost decisions (§7 condition 5).
+    pub fn home_crashes(self) -> Self {
+        let faults = ProtoFaults { home_xact_crash: 8, zombie_home: 1, drop_xact: 3, drop_reply: 2, ..ProtoFaults::NONE };
+        Self { cross_per_mille: 800, home_xacts: true, faults, ..self }
+    }
+
     /// A workload with a zombie home: deposed while it lives, granting from its lease while clients still reach it.
     pub fn zombie_homes(self) -> Self {
         let faults = ProtoFaults { zombie_home: 3, drop_reply: 3, ..ProtoFaults::NONE };
@@ -222,8 +280,8 @@ enum Item {
     Cross { coordinator: ShardId, participants: Vec<ShardId> },
 }
 
-fn draw_item(pool: &[u32], cross_per_mille: u32, rng: &mut Rng) -> Item {
-    let coordinators: Vec<u32> = pool.iter().copied().filter(|&shard| shard != 0).collect();
+fn draw_item(pool: &[u32], cross_per_mille: u32, home_coordinates: bool, rng: &mut Rng) -> Item {
+    let coordinators: Vec<u32> = pool.iter().copied().filter(|&shard| shard != 0 || home_coordinates).collect();
     if !coordinators.is_empty() && pool.len() >= 2 && rng.chance(cross_per_mille) {
         let coordinator = coordinators[rng.index(coordinators.len())];
         let mut participants: Vec<ShardId> = pool.iter().copied().filter(|&shard| shard != coordinator).map(ShardId).collect();
@@ -243,12 +301,12 @@ fn generate(config: &ProtoConfig) -> Vec<Item> {
         let mut items: Vec<Item> = (0..count).map(|_| Item::Plain { shard: focus }).collect();
         let others: Vec<u32> = (0..config.shards).filter(|&shard| shard != focus.0).collect();
         if !others.is_empty() {
-            items.extend((0..config.elsewhere).map(|_| draw_item(&others, cross, &mut rng)));
+            items.extend((0..config.elsewhere).map(|_| draw_item(&others, cross, config.home_xacts, &mut rng)));
         }
         return items;
     }
     let pool: Vec<u32> = (0..config.shards).collect();
-    (0..config.items).map(|_| draw_item(&pool, cross, &mut rng)).collect()
+    (0..config.items).map(|_| draw_item(&pool, cross, config.home_xacts, &mut rng)).collect()
 }
 
 /// The place a shard's transactions anchor at: home's places, or the first prefix of the shard's span.
@@ -278,6 +336,8 @@ pub enum Step {
     Resume(u32),
     Kill(u32),
     CrashCoordinator(u32),
+    /// Home crashes while it coordinates an `Xact`.
+    HomeXactCrash { zombie: bool },
     HomeFailover { zombie: bool, draw: u32 },
     Global { erase: bool, lose: bool, draw: u32 },
 }
@@ -310,6 +370,27 @@ impl ProtoRun {
 
     pub fn faults(&self) -> String {
         self.history.faults.join("; ")
+    }
+}
+
+/// The broken law of a failing run and a shorter plan that still breaks the same law: the simulation crate's
+/// one-step-at-a-time reduction (`rtdb_simulation::replay::reduce_failure`), restated because the crate graph keeps the
+/// two test-support roots apart. Indices of a step are taken modulo what is there, so a shrunk plan stays applicable.
+pub fn shrink(config: &ProtoConfig, failing: &ProtoRun) -> Option<(Violation, Vec<Step>)> {
+    let violation = failing.check().err()?;
+    let breaks = |plan: &[Step]| replay(config, plan).check().err().is_some_and(|broken| broken.law == violation.law);
+    let mut plan = failing.plan.clone();
+    loop {
+        let before = plan.len();
+        let mut index = 0;
+        while index < plan.len() {
+            let step = plan.remove(index);
+            if !breaks(&plan) {
+                plan.insert(index, step);
+                index += 1;
+            }
+        }
+        if plan.len() == before { return Some((violation, plan)); }
     }
 }
 
@@ -364,6 +445,9 @@ struct Gate {
     event: usize,
     /// The append is lost with home crashing.
     lose: bool,
+    /// A `Place` that hands a span over (V3): the span and its receiver. It is a record of home's stream at the version
+    /// after the global's.
+    moved: Option<(Span, ShardId)>,
 }
 
 impl Gate {
@@ -451,6 +535,8 @@ struct Pending {
     home_epoch: u64,
     storage_epoch: u64,
     sent: Option<u64>,
+    /// The held `Xact`s the frame was resolved over (X4): `(coordinator, v)` of each hold below its version at its grant.
+    deps: Vec<(ShardId, Version)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -490,6 +576,8 @@ struct Node {
     /// The process a failover replaced while it still lived: its late `Xact` append must be refused.
     zombie_open: Option<(u64, Open)>,
     last_version: Version,
+    /// The grant an idle shard took before its work arrived (the `prefetch_grants` defect).
+    reserved: Option<Granted>,
 }
 
 impl Node {
@@ -497,6 +585,7 @@ impl Node {
         Self {
             id, epoch: 1, storage_epoch: 1, alive: true, paused: false, last_heard: 0, registered: 1, queue: VecDeque::new(), pending: None,
             holds: BTreeMap::new(), decided: BTreeMap::new(), open: None, zombie_open: None, last_version: Version(0),
+            reserved: None,
         }
     }
 
@@ -517,7 +606,7 @@ impl Node {
 
 #[derive(Clone, Debug)]
 enum Msg {
-    Append { shard: ShardId, storage_epoch: u64, home_epoch: u64, v: Version, item: usize },
+    Append { shard: ShardId, epoch: u64, storage_epoch: u64, home_epoch: u64, v: Version, item: usize },
     AppendAck { shard: ShardId, epoch: u64, v: Version, item: usize },
     HoldAck { shard: ShardId, v: Version },
     Ready { from: ShardId, coordinator: ShardId, v: Version },
@@ -550,6 +639,7 @@ enum Denied {
     Stale,
 }
 
+#[derive(Clone, Copy, Debug)]
 struct Granted {
     v: Version,
     epoch: u64,
@@ -560,10 +650,6 @@ fn copy_of(outcome: XactOutcome) -> CopyOf {
         XactOutcome::Commit => CopyOf::Xact,
         XactOutcome::Refuse => CopyOf::Refuse,
     }
-}
-
-fn time_of(v: Version) -> i64 {
-    v.0 as i64 * 1_000
 }
 
 struct Sim {
@@ -579,6 +665,8 @@ struct Sim {
     via: Vec<Who>,
     clients: Vec<Client>,
     submitted: usize,
+    /// The place each shard's transactions anchor at: it stays the shard's whatever spans are handed over.
+    anchors: Vec<Place>,
     log: Vec<LogRecord>,
     history: History,
     kills: u32,
@@ -592,16 +680,31 @@ impl Sim {
         let clients = vec![Client { retry_at: u64::MAX, acked: false }; items.len()];
         let via = vec![Who::Current; items.len()];
         let shards = config.shards;
+        let mut anchors: Vec<Place> = (0..shards).map(|id| anchor_of(ShardId(id), shards)).collect();
+        // The initial placement: even spans, or the spans of a random placement.
+        let mut initial: Vec<(Span, Owner)> = (1..shards).map(|id| {
+            let shard = ShardId(id);
+            (span_of(shard, shards), Owner { shard, epoch: 1 })
+        }).collect();
+        if config.placed && shards > 1 {
+            let placement = Placement::random(shards, 1, &mut Rng::of(config.seed, component::PLACEMENT));
+            initial = placement.spans().iter().filter(|(_, owner)| owner.shard != ShardId::HOME).copied().collect();
+            for id in 1..shards {
+                let shard = ShardId(id);
+                if let Some((span, _)) = placement.spans().iter().find(|(_, owner)| owner.shard == shard) {
+                    anchors[id as usize] = Place::At(span.start.to_be_bytes());
+                }
+            }
+        }
         let mut sim = Self {
             config, now: 0, step: 0, rng: Rng::of(config.seed, component::SCHEDULE), home: Home::fresh(1, 1, 0), zombie: None,
-            nodes: (0..shards).map(|id| Node::new(ShardId(id))).collect(), msgs: Vec::new(), items, via, clients, submitted: 0,
+            nodes: (0..shards).map(|id| Node::new(ShardId(id))).collect(), msgs: Vec::new(), items, via, clients, submitted: 0, anchors,
             log: Vec::new(), history: History { shards, seals: vec![(Lsn(1), 1)], ..History::default() }, kills: 0, failovers: 0, globals: 0,
         };
         if shards > 1 {
             // The initial placement is global records of home's stream, then the first Mark makes the first lease durable.
-            for id in 1..shards {
-                let shard = ShardId(id);
-                sim.append_home(Body::Place { spans: vec![span_of(shard, shards)], owner: Owner { shard, epoch: 1 } });
+            for (span, owner) in initial {
+                sim.append_home(Body::Place { spans: vec![span], owner });
             }
             assert!(sim.extend_lease(), "home is quiet at the start");
         }
@@ -645,7 +748,21 @@ impl Sim {
     }
 
     fn txn_of(&self, item: usize, shard: ShardId) -> Txn {
-        Txn { id: TxnId(item as u64), anchor: anchor_of(shard, self.config.shards), ops: Vec::new() }
+        Txn { id: TxnId(item as u64), anchor: self.anchors[shard.0 as usize], ops: Vec::new() }
+    }
+
+    /// The time of the frame at `v` (V11): non-decreasing in the version, equal at a tied pair; the `regress_times` defect
+    /// drops every third to the clock's origin, below its predecessor.
+    fn time_at(&self, v: Version) -> i64 {
+        let line = if self.config.ties { v.0.div_ceil(2) } else { v.0 };
+        let time = line as i64 * 1_000;
+        if self.config.bugs.regress_times && v.0 % 3 == 0 { 1 } else { time }
+    }
+
+    /// Whether `shard`'s copy of the transaction granted at `v` is a `Void` in the log.
+    fn copy_is_void(&self, shard: ShardId, v: Version) -> bool {
+        self.log.iter().any(|record| matches!(&record.body, Body::Copy { shard: owner, kind: CopyOf::Void, .. } if *owner == shard)
+            && record.version().is_ok_and(|at| at == v))
     }
 
     fn tx_version(&self, shard: ShardId, item: usize) -> Option<Version> {
@@ -833,7 +950,7 @@ impl Sim {
         let id = self.nodes[index].id;
         let txn = self.txn_of(open.item, id);
         let body = Body::Xact {
-            shard: id, epoch, home_epoch: open.home_epoch, time: time_of(open.v), outcome: XactOutcome::Commit,
+            shard: id, epoch, home_epoch: open.home_epoch, time: self.time_at(open.v), outcome: XactOutcome::Commit,
             participants: open.participants.clone(), txn,
         };
         self.append(index, Version(open.v.0 + 1), body);
@@ -915,7 +1032,7 @@ impl Sim {
                 let txn = self.txn_of(open.item, id);
                 let (epoch, _) = self.stamp(index);
                 let body = Body::Xact {
-                    shard: id, epoch, home_epoch: open.home_epoch, time: time_of(open.v), outcome, participants: open.participants.clone(), txn,
+                    shard: id, epoch, home_epoch: open.home_epoch, time: self.time_at(open.v), outcome, participants: open.participants.clone(), txn,
                 };
                 if self.append(index, Version(open.v.0 + 1), body) {
                     if let Some(open) = self.nodes[index].open.as_mut() { open.state = OpenState::Appended(outcome); }
@@ -925,7 +1042,7 @@ impl Sim {
                 for &participant in &open.participants {
                     self.msgs.push(Msg::Decision { to: participant, v: open.v, outcome });
                 }
-                if outcome == XactOutcome::Commit { self.acknowledge(open.item, open.v); }
+                if outcome == XactOutcome::Commit { self.acknowledge(open.item, Version(open.v.0 + 1)); }
                 if let Some(open) = self.nodes[index].open.as_mut() { open.state = OpenState::Sent; }
             }
             OpenState::Sent => {
@@ -944,8 +1061,18 @@ impl Sim {
                 None => {
                     let held = self.nodes[index].holds.range(..pending.v).next().is_some();
                     if !held || self.config.bugs.append_above_copy {
+                        if !held && self.voided_over(id, &pending) {
+                            // X7: a frame resolved over a transaction whose copy is a `Void` was resolved over a result that
+                            // never was: the shard drops it, releases its grant and re-resolves the work from its queue.
+                            self.settle_grant(id, pending.v, GrantState::Released);
+                            self.nodes[index].pending = None;
+                            self.nodes[index].queue.push_front(pending.item);
+                            return;
+                        }
+                        let epoch = self.nodes[index].epoch;
                         self.msgs.push(Msg::Append {
-                            shard: id, storage_epoch: pending.storage_epoch, home_epoch: pending.home_epoch, v: pending.v, item: pending.item,
+                            shard: id, epoch, storage_epoch: pending.storage_epoch, home_epoch: pending.home_epoch, v: pending.v,
+                            item: pending.item,
                         });
                         if let Some(pending) = self.nodes[index].pending.as_mut() { pending.sent = Some(self.now); }
                     }
@@ -955,7 +1082,10 @@ impl Sim {
             }
             return;
         }
-        let Some(&item) = self.nodes[index].queue.front() else { return };
+        let Some(&item) = self.nodes[index].queue.front() else {
+            self.prefetch(index);
+            return;
+        };
         match self.items[item].clone() {
             Item::Plain { .. } => {
                 if let Some(v) = self.tx_version(id, item) {
@@ -964,11 +1094,18 @@ impl Sim {
                     return;
                 }
                 let who = self.via[item];
-                match self.grant(who, &[id], &[], 1) {
+                let taken = match self.nodes[index].reserved.take() {
+                    Some(reserved) => Ok(reserved),
+                    None => self.grant(who, &[id], &[], 1),
+                };
+                match taken {
                     Ok(granted) => {
                         self.nodes[index].queue.pop_front();
                         let storage_epoch = self.nodes[index].storage_epoch;
-                        self.nodes[index].pending = Some(Pending { v: granted.v, item, home_epoch: granted.epoch, storage_epoch, sent: None });
+                        let deps = self.nodes[index].holds.range(..granted.v).map(|(v, hold)| (hold.coordinator, *v)).collect();
+                        self.nodes[index].pending = Some(Pending {
+                            v: granted.v, item, home_epoch: granted.epoch, storage_epoch, sent: None, deps,
+                        });
                     }
                     Err(Denied::Stale) => self.via[item] = Who::Current,
                     Err(Denied::Wait) => {}
@@ -984,7 +1121,9 @@ impl Sim {
                 shards.extend(participants.iter().copied());
                 if let Ok(granted) = self.grant(Who::Current, &shards, &participants, 2) {
                     self.nodes[index].queue.pop_front();
-                    self.history.xacts.push(XactGrant { version: granted.v, coordinator: id, participants: participants.clone(), step: self.step });
+                    self.history.xacts.push(XactGrant {
+                        version: granted.v, home_epoch: granted.epoch, coordinator: id, participants: participants.clone(), step: self.step,
+                    });
                     for &participant in &participants {
                         self.nodes[participant.0 as usize].holds.insert(granted.v, Hold { coordinator: id, since: self.now, ready: false });
                         let node = &self.nodes[participant.0 as usize];
@@ -997,6 +1136,21 @@ impl Sim {
                 }
             }
         }
+    }
+
+    /// Whether a frame of `shard` was resolved over a held transaction whose copy is a `Void`. The `keep_dependent_frame`
+    /// defect keeps it when home coordinated the transaction.
+    fn voided_over(&self, shard: ShardId, pending: &Pending) -> bool {
+        pending.deps.iter().any(|&(coordinator, v)| {
+            self.copy_is_void(shard, v) && !(self.config.bugs.keep_dependent_frame && coordinator == ShardId::HOME)
+        })
+    }
+
+    /// The prefetch defect (V2): an idle shard takes a grant before any work arrives, and keeps it for the next arrival.
+    fn prefetch(&mut self, index: usize) {
+        if !self.config.bugs.prefetch_grants || self.config.shards == 1 || self.nodes[index].reserved.is_some() { return; }
+        let id = self.nodes[index].id;
+        if let Ok(granted) = self.grant(Who::Current, &[id], &[], 1) { self.nodes[index].reserved = Some(granted); }
     }
 
     /// The shard did not learn what became of its append: it fences its own database (so a late append is refused), reads
@@ -1130,9 +1284,14 @@ impl Sim {
             self.nodes[0].holds.remove(&v);
             self.nodes[0].decided.remove(&v);
         }
+        let old_epoch = self.nodes[0].epoch;
         self.nodes[0].epoch = epoch;
+        // An `Xact` home had open when it crashed is decided below from home's installed end. A zombie that had not yet
+        // appended it lives on with it, but its append is refused: its epoch is no longer home's (X7).
+        if let Some(open) = self.nodes[0].open.take() {
+            if zombie && open.state == OpenState::Collecting { self.nodes[0].zombie_open = Some((old_epoch, open)); }
+        }
         let node = &mut self.nodes[0];
-        node.open = None;
         node.alive = true;
         node.paused = false;
         node.last_heard = self.now;
@@ -1153,9 +1312,23 @@ impl Sim {
         for id in 1..self.config.shards {
             self.msgs.push(Msg::Beacon { to: ShardId(id), epoch });
         }
+        self.settle_home_holds();
         self.history.faults.push(format!(
             "step {}: home failed over to epoch {epoch}{}", self.step, if zombie { " with a zombie old home" } else { "" },
         ));
+    }
+
+    /// X6, X7 for the `Xact`s home coordinated: the new home reads its installed end. A participant still holding a
+    /// transaction that home granted takes the decision of the `Xact` if it is at or below the installed end, and writes a
+    /// `Void` copy otherwise: a zombie old home's late append lies above the end and is refused (§7 condition 5).
+    fn settle_home_holds(&mut self) {
+        let held: Vec<(usize, Version)> = (1..self.nodes.len()).flat_map(|index| {
+            self.nodes[index].holds.iter().filter(|(_, hold)| hold.coordinator == ShardId::HOME).map(move |(v, _)| (index, *v))
+        }).collect();
+        for (index, v) in held {
+            let kind = self.xact_outcome(ShardId::HOME, v).map_or(CopyOf::Void, copy_of);
+            self.nodes[index].decided.entry(v).or_insert(kind);
+        }
     }
 
     fn finish_registration(&mut self) {
@@ -1183,9 +1356,10 @@ impl Sim {
     fn start_global(&mut self, erase: bool, lose: bool, draw: u32) {
         let shards = self.config.shards;
         if shards < 2 || !self.home.alive || self.home.registry.is_some() || self.home.gate.is_some() || self.globals >= MAX_GLOBALS { return; }
-        if self.home.next > self.home.lease_v { return; }
-        let vg = Version(self.home.next);
-        self.home.next += 1;
+        // A `Place` that hands a span over takes two versions: the global and the `Place` record after it.
+        let handoff = !erase && self.config.placed;
+        let width = if handoff { 2 } else { 1 };
+        if self.home.next + width - 1 > self.home.lease_v { return; }
         let (kind, mut reach) = if erase {
             (GlobalKind::Erase, (1..shards).map(ShardId).collect::<Vec<_>>())
         } else {
@@ -1193,12 +1367,46 @@ impl Sim {
             let to = ShardId((from.0 + 1 + (draw >> 16) % (shards - 1)) % shards);
             (GlobalKind::Place { from, to }, vec![from, to])
         };
+        let moved = if handoff {
+            let GlobalKind::Place { from, to } = kind else { return };
+            let Some(span) = self.handoff_span(from, draw) else { return };
+            Some((span, to))
+        } else {
+            None
+        };
+        let vg = Version(self.home.next);
+        self.home.next += width;
         if !erase && self.config.bugs.place_gates_all { reach = (0..shards).map(ShardId).collect(); }
         self.globals += 1;
         let event = self.history.globals.len();
         self.history.globals.push(GlobalEvent { vg, kind, reach: reach.clone(), assigned: self.step, ended: None });
-        self.home.gate = Some(Gate { vg, kind, reach, appended: false, applied: BTreeSet::new(), event, lose });
+        self.home.gate = Some(Gate { vg, kind, reach, appended: false, applied: BTreeSet::new(), event, lose, moved });
         self.history.faults.push(format!("step {}: global {kind:?} granted at version {}", self.step, vg.0));
+    }
+
+    /// The upper part of a span `from` owns, cut at random: the cut lies strictly inside the span, so a shard keeps the
+    /// first prefix of every span it owns, which its transactions anchor at (V3). `None` if no span can be cut.
+    fn handoff_span(&self, from: ShardId, draw: u32) -> Option<Span> {
+        let placement = laws::placement(&self.log).ok()?;
+        let mut rng = Rng::of(self.config.seed ^ u64::from(draw), component::SPLITS);
+        let spans: Vec<Span> = placement.spans().iter()
+            .filter(|(span, owner)| owner.shard == from && span.cut_point(&mut rng.clone()).is_some()).map(|(span, _)| *span).collect();
+        if spans.is_empty() { return None; }
+        let span = spans[rng.index(spans.len())];
+        let cut = span.cut_point(&mut rng)?;
+        Some(Span { start: cut, end: span.end })
+    }
+
+    /// Appends a gating global at its version, and the `Place` that hands a span over at the version after it.
+    fn append_global(&mut self, gate: &Gate, body: Body) {
+        self.push(gate.vg, body);
+        self.nodes[0].last_version = gate.vg;
+        if let Some((span, to)) = gate.moved {
+            let owner = Owner { shard: to, epoch: self.nodes[to.0 as usize].epoch };
+            let at = Version(gate.vg.0 + 1);
+            self.push(at, Body::Place { spans: vec![span], owner });
+            self.nodes[0].last_version = at;
+        }
     }
 
     fn advance_gate(&mut self) {
@@ -1213,16 +1421,12 @@ impl Sim {
             let body = Body::Global { home_epoch: self.home.epoch, kind: gate.kind };
             if gate.lose {
                 // The append is sent and home crashes before it learns whether it landed.
-                if vg.0 % 2 == 0 {
-                    self.push(vg, body);
-                    self.nodes[0].last_version = vg;
-                }
+                if vg.0 % 2 == 0 { self.append_global(&gate, body); }
                 self.fail_home(false);
                 if let Some(gate) = self.home.gate.as_mut() { gate.lose = false; }
                 return;
             }
-            self.push(vg, body);
-            self.nodes[0].last_version = vg;
+            self.append_global(&gate, body);
             self.history.globals[gate.event].ended = Some((self.step, GlobalEnd::Committed));
             if gate.kind == GlobalKind::Erase {
                 if let Some(held) = self.home.gate.as_mut() { held.appended = true; }
@@ -1377,6 +1581,18 @@ impl Sim {
         self.history.faults.push(format!("step {}: coordinator {index} crashed {at}", self.step));
     }
 
+    /// Home dies while it coordinates an `Xact`, before its append or between its append and its decision messages (§7
+    /// condition 5). A successor takes over (at once, with the old home living on as a zombie, or after the detection
+    /// interval).
+    fn crash_home_in_xact(&mut self, zombie: bool) {
+        if !self.nodes[0].alive || !self.home.alive || self.home.registry.is_some() { return; }
+        let Some(state) = self.nodes[0].open.as_ref().map(|open| open.state) else { return };
+        if state == OpenState::Sent { return; }
+        let at = if state == OpenState::Collecting { "before its Xact append" } else { "between its Xact append and its decision" };
+        self.history.faults.push(format!("step {}: home crashed {at} of an Xact it coordinates", self.step));
+        self.fail_home(zombie);
+    }
+
     fn drop_message(&mut self, draw: u32, class: DropClass) {
         let candidates: Vec<usize> = (0..self.msgs.len()).filter(|&index| self.msgs[index].class() == class).collect();
         if candidates.is_empty() { return; }
@@ -1400,13 +1616,17 @@ impl Sim {
         if candidates.is_empty() { return false; }
         let msg = self.msgs.remove(candidates[draw as usize % candidates.len()]);
         match msg {
-            Msg::Append { shard, storage_epoch, home_epoch, v, item } => {
+            Msg::Append { shard, epoch, storage_epoch, home_epoch, v, item } => {
                 let index = shard.0 as usize;
-                if self.nodes[index].storage_epoch != storage_epoch { return true; }
+                if self.nodes[index].storage_epoch != storage_epoch && !self.config.bugs.skip_storage_fence { return true; }
                 let txn = self.txn_of(item, shard);
-                let epoch = self.nodes[index].epoch;
-                let body = Body::Tx { shard, epoch, home_epoch, time: time_of(v), txn };
+                let body = Body::Tx { shard, epoch, home_epoch, time: self.time_at(v), txn };
+                let deps: Vec<(ShardId, Version)> = self.nodes[index].pending.as_ref()
+                    .filter(|pending| pending.v == v && pending.item == item).map(|pending| pending.deps.clone()).unwrap_or_default();
                 if self.append(index, v, body) {
+                    for (coordinator, on) in deps {
+                        self.history.dependents.push(Dependent { shard, version: v, coordinator, on, step: self.step });
+                    }
                     self.settle_grant(shard, v, GrantState::Landed);
                     self.msgs.push(Msg::AppendAck { shard, epoch, v, item });
                 }
@@ -1474,6 +1694,8 @@ impl Sim {
         let count = |class: DropClass| self.msgs.iter().filter(|msg| msg.class() == class).count();
         let paused: Vec<u32> = self.nodes.iter().filter(|node| node.paused).map(|node| node.id.0).collect();
         let coordinating = self.nodes.iter().skip(1).any(|node| node.alive && node.open.as_ref().is_some_and(|open| open.state != OpenState::Sent));
+        let home_coordinating = self.home.alive && self.home.registry.is_none() && self.nodes[0].alive
+            && self.nodes[0].open.as_ref().is_some_and(|open| open.state != OpenState::Sent);
         let weights = [
             if self.submitted < self.items.len() { 30 } else { 0 },
             30,
@@ -1492,6 +1714,7 @@ impl Sim {
             if many && self.failovers < MAX_FAILOVERS { faults.zombie_home } else { 0 },
             if many && self.globals < MAX_GLOBALS { faults.global } else { 0 },
             if many && self.globals < MAX_GLOBALS { faults.lost_global } else { 0 },
+            if many && self.failovers < MAX_FAILOVERS && home_coordinating { faults.home_xact_crash } else { 0 },
         ];
         let pick = self.rng.weighted(&weights).unwrap_or(3);
         let draw = self.rng.next_u64() as u32;
@@ -1512,7 +1735,8 @@ impl Sim {
             13 => Step::HomeFailover { zombie: false, draw },
             14 => Step::HomeFailover { zombie: true, draw },
             15 => Step::Global { erase: draw % 2 == 0, lose: false, draw },
-            _ => Step::Global { erase: draw % 2 == 0, lose: true, draw },
+            16 => Step::Global { erase: draw % 2 == 0, lose: true, draw },
+            _ => Step::HomeXactCrash { zombie: draw % 2 == 0 },
         }
     }
 
@@ -1534,6 +1758,7 @@ impl Sim {
             }
             Step::Kill(shard) => self.kill(shard),
             Step::CrashCoordinator(draw) => self.crash_coordinator(draw),
+            Step::HomeXactCrash { zombie } => self.crash_home_in_xact(zombie),
             Step::HomeFailover { zombie, draw } => {
                 self.fail_home(zombie);
                 if self.config.faults.silent_shard > 0 && self.config.shards > 1 {

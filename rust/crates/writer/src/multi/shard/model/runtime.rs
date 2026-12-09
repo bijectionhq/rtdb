@@ -1,6 +1,6 @@
 //! Histories recorded from the real runtime (SHARD-v1 §10 "N-shard testkit", SHARD-v2 §2): home over a log in memory
 //! ([`in_memory_home`]), which holds home's stream alone, and one [`ShardWriter`] per shard, each shard other than home
-//! over its own database in memory ([`MemoryShardDatabases`], through an [`OwnLogPort`]), driven through the harness's
+//! over its own database in memory ([`MemoryShardDatabases`], through an [`OwnLogPort`]), driven through its
 //! fault plans, and their logs, answers, fresh reads and applied rows handed to [`super::laws`] as a [`History`]. The
 //! history's log is every database's frames in the order they first landed (by the step each was first seen at, then
 //! by version), numbered from 1: a position of that merged log, not of any one database.
@@ -11,7 +11,7 @@
 //!   starts from home's head after that declaration.
 //! - **Rounds.** Each round submits some work, may inject one fault or move of places, runs every live writer's next
 //!   batch concurrently, recovers lost submissions, and may make a fresh read across every shard ([`fresh_across`]).
-//! - **Faults** (the harness's [`Faults`] weights): a paused shard, which home fences after [`DETECT`] silent rounds
+//! - **Faults** (the [`Faults`] weights): a paused shard, which home fences after [`DETECT`] silent rounds
 //!   while the paused writer lives on as a zombie whose late work must be refused; a dead shard, failed over to a
 //!   successor ([`fail_over_own`]); a submission lost before its database or an acknowledgement lost after it (see
 //!   [`Link`]); and home failover, which reseats home over its log under the next home epoch, every port following it.
@@ -67,7 +67,6 @@ use crate::multi::shard::{
     fail_over_own, fresh_across, in_memory_home, is_stale, merge_own_into_home, reseat_in_memory_home, split,
 };
 
-use super::harness::Faults;
 use super::history::{Ack, Applied, Body, History, LogRecord, Read};
 use super::laws::{self, Violation};
 use super::matrix::Topology;
@@ -348,6 +347,21 @@ impl ShardPort for Link {
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
 
     fn witnessed_lower(&self) -> Timestamp { self.inner.witnessed_lower() }
+}
+
+/// How often each fault is drawn, as weights against the ordinary actions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Faults {
+    pub drop_frames: u32,
+    pub drop_acks: u32,
+    pub pause: u32,
+    pub kill: u32,
+    pub home_failover: u32,
+}
+
+impl Faults {
+    pub const NONE: Self = Self { drop_frames: 0, drop_acks: 0, pause: 0, kill: 0, home_failover: 0 };
+    pub const ALL: Self = Self { drop_frames: 3, drop_acks: 3, pause: 2, kill: 1, home_failover: 1 };
 }
 
 /// One recorded run's parameters. A config names one run up to the interleaving of concurrent batches.
@@ -851,7 +865,7 @@ impl Runtime {
         }
     }
 
-    /// Home fences every shard silent for [`DETECT`] rounds (§9, stage 1).
+    /// Home fences every shard silent for [`DETECT`] rounds (SHARD-v2 §7).
     async fn detect(&mut self) {
         let round = self.round;
         let silent: Vec<ShardId> = self.slots.iter().filter(|(_, slot)| match slot.status {

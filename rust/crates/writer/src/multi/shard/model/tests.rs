@@ -1,5 +1,6 @@
-//! The N-shard testkit's own suite: the laws over random schedules at N ∈ {1, 2, 4}, with and without faults and
-//! splits; the N = 1 base case; determinism and shrinking; and a mutation control for every law.
+//! The model's own law and placement suite: the placement a `Place` record leaves, the workload's keys and rows, and the
+//! laws over hand-built histories (V1, V2, V9 and V11, including the time lookup a feed resumes from). The protocol model's
+//! suites are in [`super::protocol_tests`], the runtime's in [`super::runtime_tests`].
 
 use std::collections::BTreeMap;
 
@@ -8,77 +9,12 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::id::Place;
 use rtdb_value::coord::Version;
 
-use super::harness::{self, Bugs, Config, Faults, Run};
 use super::history::{Ack, Body, History, LogRecord};
 use super::laws;
 use super::matrix::Topology;
 use super::placement::{Owner, Placement, Span, Unit};
 use super::rng::Rng;
-use super::workload::{Key, Op, Shape, Txn, TxnId, tables};
-
-fn checked(run: &Run, topology: &str) {
-    if let Err(violation) = run.check() {
-        panic!("{topology}: {violation}; faults: {}", run.faults());
-    }
-}
-
-crate::multi::shard::model::matrix::shard_matrix! {
-    /// V1, V2, V3, V4, V5, V9 and L-Serial hold over random schedules with random placements and splits mid-run.
-    fn the_laws_hold_through_splits_without_faults(topology) {
-        let run = harness::run(&topology.config());
-        checked(&run, &format!("{topology:?}"));
-        assert!(!run.history.acks.is_empty(), "{topology:?}: the run answered nothing");
-        if topology.is_base_case() {
-            laws::n1_is_today(&run.history).unwrap();
-        }
-    }
-}
-
-crate::multi::shard::model::matrix::shard_matrix! {
-    /// The laws hold under slow, dead and fenced shards, lost frames and acknowledgements, home failover and frames
-    /// that arrive after an epoch bump.
-    fn the_laws_hold_under_every_fault(topology) {
-        let run = harness::run(&topology.config().with_faults(Faults::ALL));
-        checked(&run, &format!("{topology:?}"));
-        if topology.is_base_case() {
-            laws::n1_is_today(&run.history).unwrap();
-        }
-    }
-}
-
-crate::multi::shard::model::matrix::shard_matrix! {
-    /// With small batches and hot places, the laws hold under every fault.
-    fn the_laws_hold_on_hot_places_under_every_fault(topology) {
-        let shape = Shape { transactions: 120, localities: 3, rows: 2, max_ops: 2 };
-        let config = Config { batch: 2, ..topology.config().with_faults(Faults::ALL).with_shape(shape) };
-        checked(&harness::run(&config), &format!("{topology:?}"));
-    }
-}
-
-#[test]
-fn at_n1_the_log_is_one_dense_stream_of_today_s_frames() {
-    for seed in 1..=16 {
-        let run = harness::run(&Config::new(1, seed).with_faults(Faults::ALL));
-        checked(&run, &format!("N = 1, seed {seed}"));
-        laws::n1_is_today(&run.history).unwrap();
-        for record in &run.history.log {
-            assert_eq!(record.version().unwrap(), Version(record.lsn.0), "seed {seed}: version − lsn is 0");
-        }
-        assert!(run.history.applied.iter().all(|applied| applied.shard == ShardId::HOME));
-    }
-}
-
-#[test]
-fn a_seed_replays_the_same_history_and_its_plan_replays_it_too() {
-    for shards in [1, 2, 4] {
-        let config = Config::new(shards, 7).with_faults(Faults::ALL).with_splits(2);
-        let first = harness::run(&config);
-        let second = harness::run(&config);
-        assert_eq!(first.history, second.history, "N = {shards}: one seed, one run");
-        assert_eq!(first.plan, second.plan);
-        assert_eq!(harness::replay(&config, &first.plan).history, first.history, "N = {shards}: the plan replays the run");
-    }
-}
+use super::workload::{Key, Op, Txn, TxnId, tables};
 
 #[test]
 fn a_placement_s_spans_cover_the_prefix_space_and_a_split_moves_only_its_span() {
@@ -120,74 +56,6 @@ fn a_placed_row_s_iid_starts_with_its_place_and_an_undeclared_row_is_at_home() {
     assert!(matches!(line.place, Place::At(_)));
 }
 
-/// Some seed in the first `seeds` breaks `law` when `config` runs with `bugs`: the law's check is not vacuous.
-fn some_seed_breaks(law: fn(&History) -> laws::Checked, config: impl Fn(u64) -> Config, seeds: u64) -> bool {
-    (1..=seeds).any(|seed| {
-        let run = harness::run(&config(seed));
-        law(&run.history).is_err()
-    })
-}
-
-#[test]
-fn mutation_control_v9_appending_stale_epochs_is_caught() {
-    let bugs = Bugs { skip_epoch_check: true, ..Bugs::NONE };
-    assert!(some_seed_breaks(laws::v9_epochs, |seed| Config::new(4, seed).with_faults(Faults::ALL).with_bugs(bugs), 48));
-}
-
-#[test]
-fn mutation_control_v5_reading_before_completeness_is_caught() {
-    let bugs = Bugs { skip_completeness: true, ..Bugs::NONE };
-    assert!(some_seed_breaks(laws::v5_completeness, |seed| Config::new(4, seed).with_faults(Faults::ALL).with_bugs(bugs), 48));
-}
-
-#[test]
-fn mutation_control_l_serial_adopting_before_completeness_is_caught() {
-    let bugs = Bugs { adopt_early: true, ..Bugs::NONE };
-    let shape = Shape { transactions: 200, localities: 4, rows: 2, max_ops: 2 };
-    assert!(some_seed_breaks(
-        laws::l_serial,
-        |seed| Config::new(4, seed).with_faults(Faults::ALL).with_splits(4).with_shape(shape).with_bugs(bugs),
-        48,
-    ));
-}
-
-#[test]
-fn mutation_control_v2_granting_before_arrival_is_caught() {
-    let bugs = Bugs { prefetch_grants: true, ..Bugs::NONE };
-    assert!(some_seed_breaks(laws::v2_strict_serializability, |seed| Config::new(4, seed).with_bugs(bugs), 48));
-}
-
-#[test]
-fn mutation_control_v11_times_that_fall_with_versions_are_caught() {
-    let bugs = Bugs { regress_times: true, ..Bugs::NONE };
-    assert!(some_seed_breaks(laws::v11_time, |seed| Config::new(1, seed).with_bugs(bugs), 8));
-    assert!(some_seed_breaks(laws::v11_time, |seed| Config::new(4, seed).with_bugs(bugs), 8));
-}
-
-#[test]
-fn v11_a_sequencer_that_ties_breaks_no_law_and_some_run_holds_equal_times_at_consecutive_versions() {
-    let tied = (1..=16).any(|seed| {
-        let run = harness::run(&Config::new(4, seed).with_ties());
-        checked(&run, &format!("ties, N = 4, seed {seed}"));
-        let times: Vec<i64> = run.history.log.iter().filter_map(|record| match record.body {
-            Body::Tx { time, .. } => Some(time),
-            _ => None,
-        }).collect();
-        let mut sorted = times.clone();
-        sorted.sort_unstable();
-        sorted.windows(2).any(|pair| pair[0] == pair[1])
-    });
-    assert!(tied, "the tie mode emits equal times at consecutive versions");
-}
-
-#[test]
-fn v11_ties_at_n1_are_inert() {
-    let plain = harness::run(&Config::new(1, 3));
-    let tied = harness::run(&Config::new(1, 3).with_ties());
-    assert_eq!(plain.plan, tied.plan, "ties draw nothing at N = 1");
-    assert_eq!(plain.history.log.len(), tied.history.log.len());
-}
-
 #[test]
 fn v11_time_lookup_answers_the_last_version_at_or_below_and_a_feed_resumes_above_it() {
     let timed = [(Version(1), 10), (Version(2), 20), (Version(3), 20), (Version(4), 20), (Version(5), 30)];
@@ -211,17 +79,6 @@ fn v11_accepts_ties_and_refuses_a_fall() {
     laws::v11_time(&history([10, 10, 10])).expect("equal times at consecutive versions are lawful");
     laws::v1_one_line(&history([10, 10, 10])).expect("V1 no longer binds time");
     assert_eq!(laws::v11_time(&history([10, 11, 10])).unwrap_err().law, "V11", "a time may not fall with its version");
-}
-
-#[test]
-fn a_failing_plan_shrinks_and_still_fails() {
-    let shape = Shape { transactions: 6, ..Shape::default() };
-    let config = Config::new(2, 11).with_shape(shape).with_tail(8).with_bugs(Bugs { regress_times: true, ..Bugs::NONE });
-    let failing = harness::run(&config);
-    let (violation, reduced) = harness::shrink(&config, &failing).expect("falling times break V11");
-    assert_eq!(violation.law, "V11");
-    assert!(reduced.len() <= failing.plan.len());
-    assert_eq!(harness::replay(&config, &reduced).check().unwrap_err().law, "V11", "the shrunk plan still breaks V11");
 }
 
 #[test]
@@ -268,16 +125,6 @@ fn v1_takes_the_streams_in_arrival_order_and_refuses_only_a_stream_s_own_regress
     assert!(arrival.log[1].coordinates().unwrap().offset < 0, "the frame lands above its version");
     let regressed = History { log: vec![frame(4, 5, 1, 50), frame(5, 3, 1, 30)], ..History::default() };
     assert_eq!(laws::v1_one_line(&regressed).unwrap_err().law, "V1", "a stream's own versions only rise");
-}
-
-#[test]
-fn at_n_above_1_some_frame_lands_after_a_later_version_of_another_stream() {
-    let inverted = (1..=16).any(|seed| {
-        let run = harness::run(&Config::new(4, seed));
-        checked(&run, &format!("N = 4, seed {seed}"));
-        run.history.log.iter().any(|record| record.coordinates().unwrap().offset < 0)
-    });
-    assert!(inverted, "home appends in arrival order, so some frame carries a negative offset");
 }
 
 #[test]

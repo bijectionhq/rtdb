@@ -21,7 +21,9 @@
         "V9' no frame granted under an old epoch lands above the successor's first beacon": "if at > beacon \\{",
         "V9' strict serializability holds in real time across failover": "real_time_order\\(history, \\\"V9'\\\"\\)",
         "V9 a frame under an older home epoch is valid only below the successor's first beacon": "is_some_and\\(\\|beacon\\|\\s*at\\s*<\\s*beacon\\)",
-        "V10 a shard's log bytes beside other traffic are the bytes it holds alone": "if left != right \\{"
+        "V10 a shard's log bytes beside other traffic are the bytes it holds alone": "if left != right \\{",
+        "V7' a frame resolved over a Void copy is not kept": "if \\*shard == frame\\.shard \\&\\& version\\(record\\)\\? == frame\\.on \\{",
+        "V9' a frame over a home Xact above home's installed end is voided (condition 5)": "if xact_at\\.is_none_or\\(\\|at\\| at > end\\) \\{"
       }
     },
     {
@@ -49,7 +51,11 @@
         "the model's erase gates a shard until the shard applied it (V6')": "GlobalKind::Erase => !\\(bugs\\.erase_unblocks_at_append \\|\\| self\\.applied\\.contains\\(&shard\\)\\),",
         "the model's global is appended only after every Xact below it is decided (A20)": "node\\.holds\\.range\\(\\.\\.vg\\)\\.next\\(\\)\\.is_none\\(\\) && node\\.open\\.as_ref\\(\\)\\.is_none_or\\(\\|open\\| open\\.v > vg\\)",
         "the model's Place gates its two shards and no other (V6')": "\\(GlobalKind::Place \\{ from, to \\}, vec!\\[from, to\\]\\)",
-        "the model's grant takes no lease, registry or gate at N = 1": "if !n1 \\{"
+        "the model's grant takes no lease, registry or gate at N = 1": "if !n1 \\{",
+        "the model's frame resolved over a voided Xact is dropped unless the defect keeps it (X7)": "self\\.copy_is_void\\(shard, v\\) \\&\\& !\\(self\\.config\\.bugs\\.keep_dependent_frame \\&\\& coordinator == ShardId::HOME\\)",
+        "the model's successor home decides a held Xact from its installed end (\u00a77 condition 5)": "let kind = self\\.xact_outcome\\(ShardId::HOME, v\\)\\.map_or\\(CopyOf::Void, copy_of\\);\\\n            self\\.nodes\\[index\\]\\.decided\\.entry\\(v\\)\\.or_insert\\(kind\\);",
+        "the model's database refuses an append sent under an epoch it was fenced past (V9)": "if self\\.nodes\\[index\\]\\.storage_epoch != storage_epoch \\&\\& !self\\.config\\.bugs\\.skip_storage_fence \\{ return true; \\}",
+        "the model's Place handoff cuts a span strictly inside so the giver keeps its anchor (V3)": "let cut = span\\.cut_point\\(\\&mut rng\\)\\?;"
       }
     }
   ]

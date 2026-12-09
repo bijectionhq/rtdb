@@ -1,4 +1,4 @@
-//! The scenario matrix (SHARD-v1 §10 "N-shard testkit"): one scenario, run at N ∈ {1, 2, 4}, each over several seeds.
+//! The scenario matrix (SHARD-v1 §10 "N-shard testkit", SHARD-v2 §9): one scenario, run at N ∈ {1, 2, 4}, each over several seeds.
 //!
 //! A [`Topology`] is the shard count, a seed and the number of splits to draw mid-run. Its placement puts the declared
 //! `PLACE BY` tables' prefix space at random on the N shards; undeclared tables stay at `HOME`. At N = 1 there is no
@@ -9,7 +9,6 @@
 
 use std::future::Future;
 
-use super::harness::Config;
 use super::placement::Placement;
 use super::rng::{Rng, component};
 
@@ -41,11 +40,6 @@ impl Topology {
     /// The topology's placement of the declared tables, under home epoch `home_epoch`.
     pub fn placement(&self, home_epoch: u64) -> Placement {
         Placement::random(self.shards, home_epoch, &mut Rng::of(self.seed, component::PLACEMENT))
-    }
-
-    /// The harness configuration of this topology.
-    pub fn config(&self) -> Config {
-        Config::new(self.shards, self.seed).with_splits(self.splits)
     }
 }
 
