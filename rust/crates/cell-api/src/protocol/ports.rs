@@ -107,32 +107,6 @@ pub trait HandoffBackend: Send + Sync + 'static {
     async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<(WriterEpoch, proto::Handoff)>;
 }
 
-/// The control plane's lifecycle actions. Each is idempotent under the request's retry key.
-#[async_trait::async_trait]
-pub trait LifecycleBackend: Send + Sync + 'static {
-    /// Create a database, born parked under its name with its history window.
-    async fn create(&self, request: proto::CreateRequest) -> Outcome<proto::Created>;
-    async fn drop_database(&self, request: proto::DropRequest) -> Outcome<proto::Dropped>;
-    async fn fork(&self, request: proto::ForkRequest) -> Outcome<proto::Forked>;
-    async fn discard_fork(&self, request: proto::ForkRequest) -> Outcome<proto::ForkDiscarded>;
-    async fn attach(&self, request: proto::AttachRequest) -> Outcome<proto::Created>;
-    /// Restore the database in place, keeping its id.
-    async fn restore(&self, request: proto::RestoreRequest) -> Outcome<proto::RestoreDone>;
-    /// Seal the database terminally in favour of its successor (TERM-v1): one decision under the retry key, which an
-    /// ordered or replayed identical request answers again.
-    async fn seal_terminal(&self, request: proto::SealTerminalRequest) -> Outcome<proto::TerminalSealed>;
-    /// Bind the database's external source, replacing the one it runs.
-    async fn bind_source(&self, request: proto::BindSourceRequest) -> Outcome<proto::SourceBound>;
-    /// Stop the database's external source.
-    async fn unbind_source(&self, request: proto::UnbindSourceRequest) -> Outcome<proto::SourceUnbound>;
-    /// Park the database and record that it admits no commit until a resume, keyed by its serving scope.
-    async fn suspend(&self, request: proto::SuspendRequest) -> Outcome<proto::SuspensionReceipt>;
-    /// The scope's suspension as recorded, waking nothing: `Ok(None)` when nothing suspends it.
-    async fn read_suspension(&self, request: proto::ReadSuspensionRequest) -> Outcome<SuspensionRead>;
-    /// Clear the scope's suspension and admit a new writer epoch at the current head.
-    async fn resume(&self, request: proto::ResumeRequest) -> Outcome<proto::ResumptionReceipt>;
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum SuspensionRead {
     Running(proto::ServingScope),
@@ -141,49 +115,6 @@ pub enum SuspensionRead {
 
 pub type Subscription = BoxStream<'static, rtdb_value::error::Result<proto::SubscriptionEvent>>;
 pub type PoolFeedSubscription = BoxStream<'static, Outcome<proto::PoolWatchPage>>;
-
-/// The batched head read, served with no database route: each database is authorized and answered on its own, and none
-/// is woken.
-#[async_trait::async_trait]
-pub trait HeadsBackend: Send + Sync + 'static {
-    /// One evidence per query, in query order. A database the principal may not read is refused `Unauthorized` in its
-    /// own entry; a refusal of the whole read is for the read itself, such as `Unavailable`.
-    async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>>;
-    async fn retained_footprint(&self, _queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::RetainedFootprintEntry>> {
-        Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
-    }
-    async fn logical_census(&self, _queries: Vec<proto::LogicalCensusQuery>) -> Outcome<Vec<proto::LogicalCensusEntry>> {
-        Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
-    }
-    async fn serving_scope(&self, database_id: Bytes) -> Outcome<proto::ServingScope>;
-    async fn subscribe(&self, _request: proto::SubscribeRequest, _memory: Arc<rtdb_budget::memory::MemoryBudget>) -> rtdb_value::error::Result<Subscription> {
-        Err(rtdb_value::error::Anomaly::unsupported("rtdb.adapter/subscribe", "This listener has no subscription source"))
-    }
-    async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage>;
-    async fn pool_head_replay(&self, request: proto::PoolHeadReplayRequest) -> Outcome<proto::PoolHeadReplayPage>;
-    async fn subscribe_feed(
-        &self, _selection: proto::PoolWatchRequest, _memory: Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Outcome<PoolFeedSubscription> {
-        Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
-    }
-    async fn feed_position(&self, request: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition>;
-    async fn seals_after(&self, request: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage>;
-    async fn restore_chain(&self, _request: proto::RestoreChainRequest) -> Outcome<proto::RestoreChainPage> {
-        Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
-    }
-    async fn pending_row_dues(&self, _request: proto::PendingRowDuesRequest) -> Outcome<PendingRowDuesResponse> {
-        Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
-    }
-    async fn sealed_changes(&self, _request: proto::SealedChangesRequest) -> Outcome<RowChangeResponse> {
-        Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
-    }
-    async fn fork_filter_opening(&self, _request: proto::ForkFilterOpeningRequest) -> Outcome<proto::ForkFilterOpening> {
-        Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
-    }
-    async fn grant_roots(&self, _request: proto::GrantRootsRequest) -> Outcome<proto::GrantRootSet> {
-        Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
-    }
-}
 
 /// The selected change feed on one authenticated database route.
 #[async_trait::async_trait]

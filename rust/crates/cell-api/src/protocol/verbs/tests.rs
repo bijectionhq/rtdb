@@ -1732,58 +1732,8 @@ fn heads_validation_refuses_the_reserved_retired_head_tag() {
     assert!(validate::head_evidence(&request, &[reply]).is_err());
 }
 
-struct ParkedHeads;
-
-#[async_trait::async_trait]
-impl HeadsBackend for ParkedHeads {
-    async fn grant_roots(&self, request: proto::GrantRootsRequest) -> Outcome<proto::GrantRootSet> {
-        assert_eq!(request.pool, "p");
-        Ok(proto::GrantRootSet { version: 3, roots: vec![] })
-    }
-
-    async fn seals_after(&self, _: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage> {
-        Ok(proto::SealsAfterPage::default())
-    }
-
-    async fn feed_position(&self, request: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition> {
-        Ok(proto::PoolWatchPosition {
-            pool: request.pool,
-            intervals: request.intervals,
-            ..Default::default()
-        })
-    }
-
-    async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>> {
-        Ok(queries.iter().map(|query| parked(query.database_id[0])).collect())
-    }
-
-    async fn serving_scope(&self, database_id: Bytes) -> Outcome<proto::ServingScope> {
-        Ok(proto::ServingScope::placed(proto::ScopeRef { database_id, writer_epoch: 1 }, "p", "c"))
-    }
-
-    async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage> {
-        assert_eq!(request.pool, "p");
-        Ok(proto::PoolWatchPage { position: request.position, ..Default::default() })
-    }
-
-    async fn pool_head_replay(&self, request: proto::PoolHeadReplayRequest) -> Outcome<proto::PoolHeadReplayPage> {
-        assert_eq!(request.pool, "p");
-        Ok(proto::PoolHeadReplayPage {
-            position: request.through.clone(), from: request.after, through: request.through, interval: request.interval,
-            changes: Vec::new(), remainder: Some(proto::pool_head_replay_page::Remainder::Complete(proto::Empty {})),
-        })
-    }
-}
-
-#[tokio::test]
-async fn grant_roots_answers_the_cached_root_set() {
-    let request = proto::GrantRootsRequest { pool: "p".into() };
-    let answer = verbs::grant_roots(&ParkedHeads, request).await.unwrap();
-    assert_eq!(answer.outcome, Some(proto::grant_roots_reply::Outcome::Roots(proto::GrantRootSet { version: 3, roots: vec![] })));
-}
-
-#[tokio::test]
-async fn pool_head_replay_echoes_one_interval_and_requires_a_sampled_horizon() {
+#[test]
+fn pool_head_replay_names_one_interval_and_requires_a_sampled_horizon() {
     let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
     let after = proto::PoolWatchPosition { cell: "c".into(), pool: "p".into(), intervals: vec![interval.clone()], ..Default::default() };
     let through = proto::PoolWatchPosition {
@@ -1807,12 +1757,6 @@ async fn pool_head_replay_echoes_one_interval_and_requires_a_sampled_horizon() {
     assert!(validate::pool_head_replay(&proto::PoolHeadReplayRequest {
         continuation: Some(through.feed_position.clone()), ..request.clone()
     }).is_ok());
-
-    let reply = verbs::pool_head_replay(&ParkedHeads, request).await.unwrap();
-    let Some(proto::pool_head_replay_reply::Outcome::Page(page)) = reply.outcome else { panic!("expected a replay page") };
-    assert_eq!(page.position, Some(through.clone()));
-    assert_eq!((page.interval, page.from, page.through), (Some(interval), Some(after), Some(through)));
-    assert_eq!(page.remainder, Some(proto::pool_head_replay_page::Remainder::Complete(proto::Empty {})));
 }
 
 #[test]
@@ -1822,8 +1766,8 @@ fn append_envelope_capability_returns_the_admission_contract() {
     assert_eq!(reply.max_row_deadlines, rtdb_log::deadline::row::MAX_ROW_DEADLINES as u32);
 }
 
-#[tokio::test]
-async fn seals_after_reads_the_directory_and_requires_the_same_database() {
+#[test]
+fn seals_after_requires_a_start_and_the_same_database() {
     use proto::seals_after_request::Start;
     let database_id = head_query(1).database_id;
     let request = proto::SealsAfterRequest {
@@ -1835,8 +1779,7 @@ async fn seals_after_reads_the_directory_and_requires_the_same_database() {
         through: Some(proto::Cut { database_id, position: 5, time_micros: None }),
         writer_epoch: None,
     };
-    let reply = verbs::seals_after(&ParkedHeads, request.clone()).await.unwrap();
-    assert_eq!(reply.outcome, Some(proto::seals_after_reply::Outcome::Page(proto::SealsAfterPage::default())));
+    assert!(validate::seals_after(&request).is_ok());
     let genesis = proto::SealsAfterRequest {
         start: Some(Start::Genesis(proto::GenesisStart {
             segment_id: Bytes::from_static(&[1; 16]), chain_base: Bytes::from_static(&[2; 32]), position: 0,
@@ -1849,37 +1792,18 @@ async fn seals_after_reads_the_directory_and_requires_the_same_database() {
     assert!(validate::seals_after(&other).is_err());
 }
 
-#[tokio::test]
-async fn restore_chain_reads_the_directory_and_validates_from_marker() {
+#[test]
+fn restore_chain_validates_its_from_marker() {
     let database_id = head_query(1).database_id;
     let request = proto::RestoreChainRequest { database_id: database_id.clone(), from_marker: None, writer_epoch: None };
-    let reply = verbs::restore_chain(&ParkedHeads, request.clone()).await.unwrap();
-    assert_eq!(
-        reply.outcome,
-        Some(proto::restore_chain_reply::Outcome::Refusal(proto::Refusal::new(
-            proto::refusal::Reason::Unavailable(proto::Empty {}),
-            RefusalEffect::NotApplied,
-        ))),
-    );
     assert!(validate::restore_chain_request(&request).is_ok());
     assert!(validate::restore_chain_request(&proto::RestoreChainRequest { from_marker: Some(5), ..request.clone() }).is_ok());
     assert!(validate::restore_chain_request(&proto::RestoreChainRequest { from_marker: Some(0), ..request.clone() }).is_err());
     assert!(validate::restore_chain_request(&proto::RestoreChainRequest { database_id: Bytes::from_static(b"short"), ..request }).is_err());
 }
 
-#[tokio::test]
-async fn feed_position_reads_the_pool_feed_position() {
-    let request = proto::FeedPositionRequest {
-        pool: "p".into(), intervals: vec![proto::FeedKeyInterval { start: Bytes::new(), end: None }], writer_epoch: None,
-    };
-    let reply = verbs::feed_position(&ParkedHeads, request.clone()).await.unwrap();
-    assert_eq!(reply.outcome, Some(proto::feed_position_reply::Outcome::Position(proto::PoolWatchPosition {
-        pool: request.pool, intervals: request.intervals, ..Default::default()
-    })));
-}
-
-#[tokio::test]
-async fn pool_watch_polls_the_pool_feed_and_rejects_duplicate_cursors() {
+#[test]
+fn pool_watch_rejects_duplicate_cursors() {
     let intervals = vec![proto::FeedKeyInterval { start: b"a".as_slice().into(), end: Some(b"z".as_slice().into()) }];
     let request = proto::PoolWatchRequest {
         pool: "p".into(), position: Some(proto::PoolWatchPosition {
@@ -1887,10 +1811,7 @@ async fn pool_watch_polls_the_pool_feed_and_rejects_duplicate_cursors() {
             intervals: intervals.clone(), cell: "c".into(), pool: "p".into(), ..Default::default()
         }), intervals, databases: Vec::new(), writer_epoch: None,
     };
-    let reply = verbs::pool_watch(&ParkedHeads, request.clone()).await.unwrap();
-    assert_eq!(reply.outcome, Some(proto::pool_watch_reply::Outcome::Page(proto::PoolWatchPage {
-        position: request.position.clone(), ..Default::default()
-    })));
+    assert!(validate::pool_watch(&request).is_ok());
 
     let cursor = proto::PoolWatchDatabaseCursor {
         database_id: head_query(1).database_id,
@@ -1902,61 +1823,32 @@ async fn pool_watch_polls_the_pool_feed_and_rejects_duplicate_cursors() {
     };
     assert!(validate::pool_watch(&proto::PoolWatchRequest { databases: vec![cursor.clone()], ..request.clone() }).is_ok());
     let duplicate = proto::PoolWatchRequest { databases: vec![cursor.clone(), cursor], ..request };
-    assert_eq!(verbs::pool_watch(&ParkedHeads, duplicate).await.unwrap_err().code(), tonic::Code::InvalidArgument);
+    assert_eq!(validate::pool_watch(&duplicate).unwrap_err().code(), tonic::Code::InvalidArgument);
 }
 
-#[tokio::test]
-async fn a_serving_scope_reply_names_its_own_database() {
+#[test]
+fn a_serving_scope_reply_names_its_own_database() {
     let database_id = head_query(3).database_id;
-    let request = proto::ServingScopeRequest { database_id: database_id.clone(), writer_epoch: None };
-    let reply = verbs::serving_scope(&ParkedHeads, request).await.unwrap();
-    assert_eq!(reply.outcome, Some(proto::serving_scope_reply::Outcome::Scope(proto::ServingScope::placed(
-        proto::ScopeRef { database_id, writer_epoch: 1 }, "p", "c",
-    ))));
+    let scope = |database_id| proto::ServingScope::placed(proto::ScopeRef { database_id, writer_epoch: 1 }, "p", "c");
+    assert!(validate::serving_scope_reply(Some(&scope(database_id.clone())), &database_id).is_ok());
+    assert!(validate::serving_scope_reply(Some(&scope(head_query(4).database_id)), &database_id).is_err());
+    assert!(validate::serving_scope_reply(None, &database_id).is_err());
 }
 
-#[tokio::test]
-async fn confirm_scopes_answers_each_database_in_order_and_bounds_the_batch() {
+#[test]
+fn confirm_scopes_names_up_to_1024_distinct_databases() {
     let ids = (0u128..1024).map(|id| Bytes::copy_from_slice(&id.to_be_bytes())).collect::<Vec<_>>();
-    let confirm = |database_ids| verbs::confirm_scopes(&ParkedHeads, proto::ConfirmScopesRequest { database_ids, writer_epoch: None });
-    let reply = confirm(ids.clone()).await.unwrap();
-    assert_eq!(reply.scopes.into_iter().map(|scope| scope.database_id).collect::<Vec<_>>(), ids);
-
+    let confirm = |database_ids| confirm_scopes_request(&proto::ConfirmScopesRequest { database_ids, writer_epoch: None });
+    assert!(confirm(ids.clone()).is_ok());
     let mut oversized = ids.clone();
     oversized.push(Bytes::copy_from_slice(&1024u128.to_be_bytes()));
-    assert_eq!(confirm(oversized).await.unwrap_err().code(), tonic::Code::InvalidArgument);
+    assert_eq!(confirm(oversized).unwrap_err().code(), tonic::Code::InvalidArgument);
+    assert!(confirm(vec![ids[0].clone(), ids[0].clone()]).is_err(), "a database named twice");
+    assert!(confirm(Vec::new()).is_err(), "an empty batch");
 }
 
-#[tokio::test]
-async fn a_heads_read_needs_no_database_route() {
-    use proto::heads_reply::Outcome;
-
-    let request = proto::HeadsRequest { databases: vec![head_query(3), head_query(4)], writer_epoch: None };
-    let reply = verbs::heads(&ParkedHeads, request).await.unwrap();
-    let Some(Outcome::Read(read)) = reply.outcome else { panic!("a heads read") };
-    assert_eq!(read.heads, [parked(3), parked(4)]);
-}
-
-#[tokio::test]
-async fn retained_footprint_uses_the_directory_exchange_without_rows() {
-    let request = proto::RetainedFootprintRequest { databases: vec![head_query(1)] };
-    let reply = verbs::retained_footprint(&ParkedHeads, request).await.unwrap();
-    assert_eq!(reply.outcome, Some(proto::retained_footprint_reply::Outcome::Refusal(
-        proto::Refusal::new(proto::refusal::Reason::Unavailable(proto::Empty {}), RefusalEffect::NotApplied),
-    )));
-}
-
-#[tokio::test]
-async fn logical_census_uses_the_directory_exchange_without_rows() {
-    let request = proto::LogicalCensusRequest { databases: vec![
-        proto::LogicalCensusQuery { database_id: head_query(1).database_id, expected_head_version: 1 },
-        proto::LogicalCensusQuery { database_id: head_query(2).database_id, expected_head_version: 2 },
-    ] };
-    let reply = verbs::logical_census(&ParkedHeads, request).await.unwrap();
-    assert_eq!(reply.outcome, Some(proto::logical_census_reply::Outcome::Refusal(
-        proto::Refusal::new(proto::refusal::Reason::Unavailable(proto::Empty {}), RefusalEffect::NotApplied),
-    )));
-
+#[test]
+fn a_logical_census_head_change_carries_its_current_cut_and_a_valid_suspension_identity() {
     use proto::{SuspensionIdentity, logical_census_entry::{HeadChanged, Outcome}};
     let database_id = head_query(1).database_id;
     let request = proto::LogicalCensusQuery { database_id: database_id.clone(), expected_head_version: 2 };
@@ -2551,23 +2443,8 @@ async fn an_unrefused_watch_registration_persists_across_many_events_until_unsub
     assert!(events_tx.is_closed());
 }
 
-#[tokio::test]
-async fn sealed_changes_uses_the_directory_exchange_and_enforces_exact_seals() {
-    struct SealedBackend(std::sync::Mutex<Option<Outcome<RowChangeResponse>>>);
-
-    #[async_trait::async_trait]
-    impl HeadsBackend for SealedBackend {
-        async fn heads(&self, _: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>> { unreachable!() }
-        async fn serving_scope(&self, _: Bytes) -> Outcome<proto::ServingScope> { unreachable!() }
-        async fn pool_watch(&self, _: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage> { unreachable!() }
-        async fn pool_head_replay(&self, _: proto::PoolHeadReplayRequest) -> Outcome<proto::PoolHeadReplayPage> { unreachable!() }
-        async fn feed_position(&self, _: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition> { unreachable!() }
-        async fn seals_after(&self, _: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage> { unreachable!() }
-        async fn sealed_changes(&self, _: proto::SealedChangesRequest) -> Outcome<RowChangeResponse> {
-            self.0.lock().unwrap().take().unwrap()
-        }
-    }
-
+#[test]
+fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal() {
     let table = proto::Table { schema: "public".into(), name: "bytes".into() };
     let request = proto::SealedChangesRequest {
         database_id: BOUND.to_wire(),
@@ -2597,14 +2474,12 @@ async fn sealed_changes_uses_the_directory_exchange_and_enforces_exact_seals() {
     };
 
     for invalid in [None, Some(seal(3, proto::SealKind::Covering)), Some(seal(4, proto::SealKind::Exact))] {
-        let backend = SealedBackend(std::sync::Mutex::new(Some(Ok(RowChangeResponse::Page(page(invalid))))));
-        assert_eq!(verbs::sealed_changes(&backend, request.clone()).await.unwrap_err().code(), tonic::Code::Internal);
+        let answer = Ok(RowChangeResponse::Page(page(invalid)));
+        assert_eq!(sealed_changes_reply(request.clone(), answer).unwrap_err().code(), tonic::Code::Internal);
     }
 
-    let backend = SealedBackend(std::sync::Mutex::new(Some(Ok(RowChangeResponse::Page(
-        page(Some(seal(3, proto::SealKind::Exact))),
-    )))));
-    let reply = verbs::sealed_changes(&backend, request.clone()).await.unwrap();
+    let answer = Ok(RowChangeResponse::Page(page(Some(seal(3, proto::SealKind::Exact)))));
+    let reply = sealed_changes_reply(request.clone(), answer).unwrap();
     assert_eq!(reply.database_id, request.database_id);
     let Some(proto::sealed_changes_reply::Outcome::Page(returned)) = reply.outcome else {
         panic!("expected sealed changes page");
@@ -2626,28 +2501,16 @@ async fn sealed_changes_uses_the_directory_exchange_and_enforces_exact_seals() {
         floor: None,
         guard_index: None,
     });
-    let backend = SealedBackend(std::sync::Mutex::new(Some(Err(expired.clone()))));
-    let reply = verbs::sealed_changes(&backend, request).await.unwrap();
+    let restored = Ok(RowChangeResponse::Restored { cap: 1, at: 2, cap_time_micros: None });
+    assert!(sealed_changes_reply(request.clone(), restored).is_ok(), "a cursor in [cap, at) gets the marker");
+    let outside = Ok(RowChangeResponse::Restored { cap: 2, at: 3, cap_time_micros: None });
+    assert_eq!(sealed_changes_reply(request.clone(), outside).unwrap_err().code(), tonic::Code::Internal);
+    let reply = sealed_changes_reply(request, Err(expired.clone())).unwrap();
     assert_eq!(reply.outcome, Some(proto::sealed_changes_reply::Outcome::Refusal(proto::Refusal::new(expired, RefusalEffect::NotApplied))));
 }
 
-#[tokio::test]
-async fn pending_row_dues_reports_restore_discontinuity_and_last_restore_marker() {
-    struct PendingDueBackend(std::sync::Mutex<Option<Outcome<PendingRowDuesResponse>>>);
-
-    #[async_trait::async_trait]
-    impl HeadsBackend for PendingDueBackend {
-        async fn heads(&self, _: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>> { unreachable!() }
-        async fn serving_scope(&self, _: Bytes) -> Outcome<proto::ServingScope> { unreachable!() }
-        async fn pool_watch(&self, _: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage> { unreachable!() }
-        async fn pool_head_replay(&self, _: proto::PoolHeadReplayRequest) -> Outcome<proto::PoolHeadReplayPage> { unreachable!() }
-        async fn feed_position(&self, _: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition> { unreachable!() }
-        async fn seals_after(&self, _: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage> { unreachable!() }
-        async fn pending_row_dues(&self, _: proto::PendingRowDuesRequest) -> Outcome<PendingRowDuesResponse> {
-            self.0.lock().unwrap().take().unwrap()
-        }
-    }
-
+#[test]
+fn pending_row_dues_reports_restore_discontinuity_and_last_restore_marker() {
     let request = proto::PendingRowDuesRequest {
         database_id: BOUND.to_wire(),
         range: None,
@@ -2655,12 +2518,9 @@ async fn pending_row_dues_reports_restore_discontinuity_and_last_restore_marker(
         limit: 4,
         ..Default::default()
     };
-    let restored_backend = PendingDueBackend(std::sync::Mutex::new(Some(Ok(PendingRowDuesResponse::Restored {
-        cap: 3,
-        at: 7,
-        cap_time_micros: Some(10_000),
-    }))));
-    let reply = verbs::pending_row_dues(&restored_backend, request.clone()).await.unwrap();
+    assert!(validate::pending_row_dues(&request).is_ok());
+    let restored = Ok(PendingRowDuesResponse::Restored { cap: 3, at: 7, cap_time_micros: Some(10_000) });
+    let reply = pending_row_dues_reply(request.database_id.clone(), restored);
     assert_eq!(reply.database_id, request.database_id);
     assert_eq!(reply.outcome, Some(proto::pending_row_dues_reply::Outcome::Restored(proto::ChangesRestored {
         cap: Some(3),
@@ -2677,8 +2537,7 @@ async fn pending_row_dues_reports_restore_discontinuity_and_last_restore_marker(
         remainder: Some(proto::pending_row_dues_page::Remainder::Complete(proto::Empty {})),
         last_restore: Some(marker.clone()),
     };
-    let page_backend = PendingDueBackend(std::sync::Mutex::new(Some(Ok(PendingRowDuesResponse::Page(page)))));
-    let reply = verbs::pending_row_dues(&page_backend, proto::PendingRowDuesRequest { continuation: None, ..request }).await.unwrap();
+    let reply = pending_row_dues_reply(request.database_id, Ok(PendingRowDuesResponse::Page(page)));
     let Some(proto::pending_row_dues_reply::Outcome::Page(returned)) = reply.outcome else {
         panic!("expected pending row dues page");
     };

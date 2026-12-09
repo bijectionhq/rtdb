@@ -279,7 +279,6 @@
    "rtdb.adapter/row-deadline-frame",
    "rtdb.adapter/seal-unavailable",
    "rtdb.adapter/submit-unsealed",
-   "rtdb.adapter/subscribe",
    "rtdb.adapter/subscription-cursor",
    "rtdb.adapter/subscription-epoch",
    "rtdb.adapter/subscription-feed",
@@ -9757,6 +9756,12 @@
     "error.code rtdb.session/set-transaction-after-first-statement"
    ],
    "reason": "nx-sessionstate: TxnState has no closed phase (a closed session is cancelled: rtdb.session/connection-cancelled) and a late SET TRANSACTION is TransactionCharacteristicsFixed (rtdb.session/characteristics-fixed, rtdb.session/late-key), Pass N \u00a73.1"
+  },
+  {
+   "names": [
+    "error.code rtdb.adapter/subscribe"
+   ],
+   "reason": "nx-adapter-2: the HeadsBackend trait's default subscribe (no subscription source) is deleted with the trait; BoundHeads, its one implementation, always has a source"
   }
  ]
 }

@@ -10,7 +10,7 @@ use logkeeper_contract::{Ending, Head, Lsn, Next};
 use rtdb_cell_api::{
     heads::route::NodeHeads,
     protocol::{
-        HeadsBackend as _, RowChangeResponse,
+        RowChangeResponse,
         proto::{
             self, Empty,
             refusal::{BasisRetired, Reason, RetiredCause},

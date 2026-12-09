@@ -9,7 +9,7 @@ use bytes::Bytes;
 use futures::{StreamExt, stream};
 use logkeeper_contract::Refusal;
 use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
-use crate::protocol::{HeadsBackend, Outcome as Reply, gone, seal_evidence::seal_evidence};
+use crate::protocol::{Outcome as Reply, gone, seal_evidence::seal_evidence};
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch};
 use rtdb_cell::head_evidence::{BindingRefusal, NameGone};
@@ -113,37 +113,37 @@ impl BoundHeads {
     }
 }
 
-#[async_trait::async_trait]
-impl HeadsBackend for BoundHeads {
-    async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Reply<Vec<proto::HeadEvidence>> {
+/// The directory reads, each authorized for the bound principal and answered on its own.
+impl BoundHeads {
+    pub async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Reply<Vec<proto::HeadEvidence>> {
         Ok(self.heads.answer(&self.principal, queries, self.writer_epoch).await)
     }
 
-    async fn retained_footprint(&self, queries: Vec<proto::HeadQuery>) -> Reply<Vec<proto::RetainedFootprintEntry>> {
+    pub async fn retained_footprint(&self, queries: Vec<proto::HeadQuery>) -> Reply<Vec<proto::RetainedFootprintEntry>> {
         Ok(self.footprints(queries).await)
     }
 
-    async fn logical_census(&self, queries: Vec<proto::LogicalCensusQuery>) -> Reply<Vec<proto::LogicalCensusEntry>> {
+    pub async fn logical_census(&self, queries: Vec<proto::LogicalCensusQuery>) -> Reply<Vec<proto::LogicalCensusEntry>> {
         Ok(self.censuses(queries).await)
     }
 
-    async fn seals_after(&self, request: proto::SealsAfterRequest) -> Reply<proto::SealsAfterPage> {
+    pub async fn seals_after(&self, request: proto::SealsAfterRequest) -> Reply<proto::SealsAfterPage> {
         self.seal_history(request).await
     }
 
-    async fn restore_chain(&self, request: proto::RestoreChainRequest) -> Reply<proto::RestoreChainPage> {
+    pub async fn restore_chain(&self, request: proto::RestoreChainRequest) -> Reply<proto::RestoreChainPage> {
         self.restore_chain_page(request).await
     }
 
-    async fn pending_row_dues(&self, request: proto::PendingRowDuesRequest) -> Reply<crate::protocol::PendingRowDuesResponse> {
+    pub async fn pending_row_dues(&self, request: proto::PendingRowDuesRequest) -> Reply<crate::protocol::PendingRowDuesResponse> {
         self.read_pending_row_dues(request).await
     }
 
-    async fn sealed_changes(&self, request: proto::SealedChangesRequest) -> Reply<crate::protocol::RowChangeResponse> {
+    pub async fn sealed_changes(&self, request: proto::SealedChangesRequest) -> Reply<crate::protocol::RowChangeResponse> {
         self.sealed_changes_read(request).await
     }
 
-    async fn fork_filter_opening(&self, request: proto::ForkFilterOpeningRequest) -> Reply<proto::ForkFilterOpening> {
+    pub async fn fork_filter_opening(&self, request: proto::ForkFilterOpeningRequest) -> Reply<proto::ForkFilterOpening> {
         let id = uuid::Uuid::from_slice(&request.child_database_id)
             .map_err(|_| Reason::InvalidRequest(Empty {}))?;
         let pool = self.fork_filter_pool(&request.child_database_id, id).await?;
@@ -160,7 +160,7 @@ impl HeadsBackend for BoundHeads {
         })
     }
 
-    async fn grant_roots(&self, request: proto::GrantRootsRequest) -> Reply<proto::GrantRootSet> {
+    pub async fn grant_roots(&self, request: proto::GrantRootsRequest) -> Reply<proto::GrantRootSet> {
         if self.writer_epoch.is_some() { return Err(Reason::Forbidden(Empty {})); }
         let capability = self.principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
         let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
@@ -195,7 +195,7 @@ impl HeadsBackend for BoundHeads {
         Ok(proto::GrantRootSet { version: held.version(), roots })
     }
 
-    async fn feed_position(&self, request: proto::FeedPositionRequest) -> Reply<proto::PoolWatchPosition> {
+    pub async fn feed_position(&self, request: proto::FeedPositionRequest) -> Reply<proto::PoolWatchPosition> {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));
         }
@@ -203,7 +203,7 @@ impl HeadsBackend for BoundHeads {
         watch.position(&self.heads, &self.principal, request).await
     }
 
-    async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Reply<proto::PoolWatchPage> {
+    pub async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Reply<proto::PoolWatchPage> {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));
         }
@@ -211,7 +211,7 @@ impl HeadsBackend for BoundHeads {
         watch.poll(&self.heads, &self.principal, request).await
     }
 
-    async fn pool_head_replay(&self, request: proto::PoolHeadReplayRequest) -> Reply<proto::PoolHeadReplayPage> {
+    pub async fn pool_head_replay(&self, request: proto::PoolHeadReplayRequest) -> Reply<proto::PoolHeadReplayPage> {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));
         }
@@ -219,7 +219,7 @@ impl HeadsBackend for BoundHeads {
         watch.replay_heads(&self.heads, &self.principal, request).await
     }
 
-    async fn subscribe_feed(
+    pub async fn subscribe_feed(
         &self, selection: proto::PoolWatchRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Reply<crate::protocol::PoolFeedSubscription> {
         if self.writer_epoch.is_some() {
@@ -229,7 +229,7 @@ impl HeadsBackend for BoundHeads {
         watch.subscribe_feed(Arc::clone(&self.heads), Arc::clone(&self.principal), selection, memory).await
     }
 
-    async fn subscribe(&self, request: proto::SubscribeRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>) -> Result<crate::protocol::Subscription> {
+    pub async fn subscribe(&self, request: proto::SubscribeRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>) -> Result<crate::protocol::Subscription> {
         if self.writer_epoch.is_some() {
             return Err(Anomaly::incorrect("rtdb.adapter/subscription-epoch", "Subscriptions bind a feed grant"));
         }
@@ -239,7 +239,7 @@ impl HeadsBackend for BoundHeads {
         watch.subscribe(Arc::clone(&self.heads), Arc::clone(&self.principal), request, memory).await
     }
 
-    async fn serving_scope(&self, database_id: Bytes) -> Reply<proto::ServingScope> {
+    pub async fn serving_scope(&self, database_id: Bytes) -> Reply<proto::ServingScope> {
         let (db, pool) = if let Some(capability) = self.principal.capability() {
             let db = uuid::Uuid::from_slice(&database_id).map_err(|_| Reason::Unauthorized(Empty {}))?;
             let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;

@@ -10,11 +10,13 @@ use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::BoxStream};
 use tonic::Status;
 
+use crate::heads::route::BoundHeads;
+use crate::lifecycle::BoundLifecycle;
 use crate::protocol::{
     APPEND_ENVELOPE, DatabaseId, FeedHoldRequest, RefusalEffect, Verb,
     feed::poll_changes,
     ports::{
-        ChangesBackend, EraseBackend, EraseStatus, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend,
+        ChangesBackend, EraseBackend, EraseStatus, HandoffBackend, HoldBackend,
         Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse, SubmitBackend,
         SubmitResult, Subscription, SuspensionRead, WriterBinding,
     },
@@ -394,7 +396,7 @@ pub async fn erase_status(
     Ok(proto::EraseStatusReply { database_id, outcome: Some(outcome) })
 }
 
-pub async fn heads(backend: &impl HeadsBackend, request: proto::HeadsRequest) -> Result<proto::HeadsReply, Status> {
+pub async fn heads(backend: &BoundHeads, request: proto::HeadsRequest) -> Result<proto::HeadsReply, Status> {
     use proto::heads_reply::Outcome;
     validate::heads(&request)?;
     let outcome = match backend.heads(request.databases.clone()).await {
@@ -408,7 +410,7 @@ pub async fn heads(backend: &impl HeadsBackend, request: proto::HeadsRequest) ->
 }
 
 pub async fn retained_footprint(
-    backend: &impl HeadsBackend, request: proto::RetainedFootprintRequest,
+    backend: &BoundHeads, request: proto::RetainedFootprintRequest,
 ) -> Result<proto::RetainedFootprintReply, Status> {
     use proto::retained_footprint_reply::Outcome;
     validate::footprint_request(&request)?;
@@ -423,7 +425,7 @@ pub async fn retained_footprint(
 }
 
 pub async fn logical_census(
-    backend: &impl HeadsBackend, request: proto::LogicalCensusRequest,
+    backend: &BoundHeads, request: proto::LogicalCensusRequest,
 ) -> Result<proto::LogicalCensusReply, Status> {
     use proto::logical_census_reply::Outcome;
     validate::logical_census_request(&request)?;
@@ -438,7 +440,7 @@ pub async fn logical_census(
 }
 
 pub async fn serving_scope(
-    backend: &impl HeadsBackend,
+    backend: &BoundHeads,
     request: proto::ServingScopeRequest,
 ) -> Result<proto::ServingScopeReply, Status> {
     use proto::serving_scope_reply::Outcome;
@@ -455,23 +457,11 @@ pub async fn serving_scope(
 }
 
 pub async fn confirm_scopes(
-    backend: &impl HeadsBackend, request: proto::ConfirmScopesRequest,
+    backend: &BoundHeads, request: proto::ConfirmScopesRequest,
 ) -> Result<proto::ConfirmScopesReply, Status> {
     use proto::serving_scope_reply::Outcome;
 
-    if request.database_ids.len() > 1024 {
-        return Err(limit_exceeded_status(
-            proto::refusal::LimitKind::BatchSize,
-            Some(1024),
-            "Confirm scopes requires 1 to 1024 distinct database ids",
-        ));
-    }
-    if request.database_ids.is_empty()
-        || request.database_ids.iter().any(|id| id.len() != 16)
-        || request.database_ids.iter().collect::<std::collections::HashSet<_>>().len() != request.database_ids.len()
-    {
-        return Err(invalid_request_status("Confirm scopes requires 1 to 1024 distinct database ids"));
-    }
+    confirm_scopes_request(&request)?;
     let scopes = futures::stream::iter(request.database_ids)
         .map(|database_id| async move {
             let outcome = match backend.serving_scope(database_id.clone()).await {
@@ -490,8 +480,26 @@ pub async fn confirm_scopes(
     Ok(proto::ConfirmScopesReply { scopes })
 }
 
+/// A confirm-scopes batch names 1 to 1024 distinct database ids.
+fn confirm_scopes_request(request: &proto::ConfirmScopesRequest) -> Result<(), Status> {
+    if request.database_ids.len() > 1024 {
+        return Err(limit_exceeded_status(
+            proto::refusal::LimitKind::BatchSize,
+            Some(1024),
+            "Confirm scopes requires 1 to 1024 distinct database ids",
+        ));
+    }
+    if request.database_ids.is_empty()
+        || request.database_ids.iter().any(|id| id.len() != 16)
+        || request.database_ids.iter().collect::<std::collections::HashSet<_>>().len() != request.database_ids.len()
+    {
+        return Err(invalid_request_status("Confirm scopes requires 1 to 1024 distinct database ids"));
+    }
+    Ok(())
+}
+
 pub async fn seals_after(
-    backend: &impl HeadsBackend, request: proto::SealsAfterRequest,
+    backend: &BoundHeads, request: proto::SealsAfterRequest,
 ) -> Result<proto::SealsAfterReply, Status> {
     use proto::seals_after_reply::Outcome;
     validate::seals_after(&request)?;
@@ -503,7 +511,7 @@ pub async fn seals_after(
 }
 
 pub async fn restore_chain(
-    backend: &impl HeadsBackend, request: proto::RestoreChainRequest,
+    backend: &BoundHeads, request: proto::RestoreChainRequest,
 ) -> Result<proto::RestoreChainReply, Status> {
     use proto::restore_chain_reply::Outcome;
     validate::restore_chain_request(&request)?;
@@ -518,28 +526,42 @@ pub async fn restore_chain(
 }
 
 pub async fn pending_row_dues(
-    backend: &impl HeadsBackend, request: proto::PendingRowDuesRequest,
+    backend: &BoundHeads, request: proto::PendingRowDuesRequest,
 ) -> Result<proto::PendingRowDuesReply, Status> {
-    use proto::pending_row_dues_reply::Outcome;
     validate::pending_row_dues(&request)?;
     let database_id = request.database_id.clone();
-    let outcome = match backend.pending_row_dues(request).await {
+    Ok(pending_row_dues_reply(database_id, backend.pending_row_dues(request).await))
+}
+
+/// A pending row-dues answer as its reply: a page, the marker of the restore a continuation predated, or a refusal.
+fn pending_row_dues_reply(database_id: Bytes, answer: Outcome<PendingRowDuesResponse>) -> proto::PendingRowDuesReply {
+    use proto::pending_row_dues_reply::Outcome;
+    let outcome = match answer {
         Ok(PendingRowDuesResponse::Page(page)) => Outcome::Page(page),
         Ok(PendingRowDuesResponse::Restored { cap, at, cap_time_micros }) => {
             Outcome::Restored(proto::ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros })
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PendingRowDues, reason, true)),
     };
-    Ok(proto::PendingRowDuesReply { database_id, outcome: Some(outcome) })
+    proto::PendingRowDuesReply { database_id, outcome: Some(outcome) }
 }
 
 pub async fn sealed_changes(
-    backend: &impl HeadsBackend, request: proto::SealedChangesRequest,
+    backend: &BoundHeads, request: proto::SealedChangesRequest,
+) -> Result<proto::SealedChangesReply, Status> {
+    validate::sealed_changes(&request)?;
+    let answer = backend.sealed_changes(request.clone()).await;
+    sealed_changes_reply(request, answer)
+}
+
+/// A sealed-changes answer as its reply, checked against the request: a page under an Exact seal of its cut, the marker
+/// of the restore the cursor sits in, or a refusal.
+fn sealed_changes_reply(
+    request: proto::SealedChangesRequest, answer: Outcome<RowChangeResponse>,
 ) -> Result<proto::SealedChangesReply, Status> {
     use proto::sealed_changes_reply::Outcome;
-    validate::sealed_changes(&request)?;
     let database_id = request.database_id.clone();
-    let outcome = match backend.sealed_changes(request.clone()).await {
+    let outcome = match answer {
         Ok(RowChangeResponse::Page(page)) => {
             validate::sealed_change_page(&page, &request)?;
             Outcome::Page(page)
@@ -556,7 +578,7 @@ pub async fn sealed_changes(
 }
 
 pub async fn fork_filter_opening(
-    backend: &impl HeadsBackend, request: proto::ForkFilterOpeningRequest,
+    backend: &BoundHeads, request: proto::ForkFilterOpeningRequest,
 ) -> Result<proto::ForkFilterOpeningReply, Status> {
     use proto::fork_filter_opening_reply::Outcome;
     validate::database(&request.child_database_id)?;
@@ -568,7 +590,7 @@ pub async fn fork_filter_opening(
 }
 
 pub async fn feed_position(
-    backend: &impl HeadsBackend, request: proto::FeedPositionRequest,
+    backend: &BoundHeads, request: proto::FeedPositionRequest,
 ) -> Result<proto::FeedPositionReply, Status> {
     use proto::feed_position_reply::Outcome;
     validate::feed_position(&request)?;
@@ -580,7 +602,7 @@ pub async fn feed_position(
 }
 
 pub async fn grant_roots(
-    backend: &impl HeadsBackend, request: proto::GrantRootsRequest,
+    backend: &BoundHeads, request: proto::GrantRootsRequest,
 ) -> Result<proto::GrantRootsReply, Status> {
     use proto::grant_roots_reply::Outcome;
     if !validate::feed_component(&request.pool) {
@@ -602,7 +624,7 @@ pub fn capabilities() -> proto::Capabilities {
 }
 
 pub async fn pool_watch(
-    backend: &impl HeadsBackend,
+    backend: &BoundHeads,
     request: proto::PoolWatchRequest,
 ) -> Result<proto::PoolWatchReply, Status> {
     validate::pool_watch(&request)?;
@@ -610,7 +632,7 @@ pub async fn pool_watch(
 }
 
 pub async fn pool_head_replay(
-    backend: &impl HeadsBackend, request: proto::PoolHeadReplayRequest,
+    backend: &BoundHeads, request: proto::PoolHeadReplayRequest,
 ) -> Result<proto::PoolHeadReplayReply, Status> {
     use proto::pool_head_replay_reply::Outcome;
     validate::pool_head_replay(&request)?;
@@ -634,7 +656,7 @@ fn post_effect(verb: Verb) -> RefusalEffect {
     if verb.is_mutating() { RefusalEffect::MayHaveApplied } else { RefusalEffect::NotApplied }
 }
 
-pub async fn create(backend: &impl LifecycleBackend, request: proto::CreateRequest) -> Result<proto::CreateReply, Status> {
+pub async fn create(backend: &BoundLifecycle, request: proto::CreateRequest) -> Result<proto::CreateReply, Status> {
     use proto::create_reply::Outcome;
     let verb = Verb::Create;
     let post = |error| status_after_handoff(verb, error);
@@ -650,7 +672,7 @@ pub async fn create(backend: &impl LifecycleBackend, request: proto::CreateReque
     Ok(proto::CreateReply { database_id: database, outcome: Some(outcome) })
 }
 
-pub async fn drop_database(backend: &impl LifecycleBackend, request: proto::DropRequest) -> Result<proto::DropReply, Status> {
+pub async fn drop_database(backend: &BoundLifecycle, request: proto::DropRequest) -> Result<proto::DropReply, Status> {
     use proto::drop_reply::Outcome;
     let verb = Verb::Drop;
     validate::drop_database(&request)?;
@@ -667,7 +689,7 @@ pub async fn drop_database(backend: &impl LifecycleBackend, request: proto::Drop
     Ok(proto::DropReply { database_id: database, outcome: Some(outcome) })
 }
 
-pub async fn fork(backend: &impl LifecycleBackend, request: proto::ForkRequest) -> Result<proto::ForkReply, Status> {
+pub async fn fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Result<proto::ForkReply, Status> {
     use proto::fork_reply::Outcome;
     let verb = Verb::Fork;
     let post = |error| status_after_handoff(verb, error);
@@ -682,7 +704,7 @@ pub async fn fork(backend: &impl LifecycleBackend, request: proto::ForkRequest) 
     Ok(proto::ForkReply { database_id: request.child_database_id, outcome: Some(outcome) })
 }
 
-pub async fn discard_fork(backend: &impl LifecycleBackend, request: proto::ForkRequest) -> Result<proto::ForkDiscardReply, Status> {
+pub async fn discard_fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Result<proto::ForkDiscardReply, Status> {
     use proto::fork_discard_reply::Outcome;
     let verb = Verb::DiscardFork;
     validate::fork(&request)?;
@@ -698,7 +720,7 @@ pub async fn discard_fork(backend: &impl LifecycleBackend, request: proto::ForkR
     Ok(proto::ForkDiscardReply { database_id: child, outcome: Some(outcome) })
 }
 
-pub async fn attach(backend: &impl LifecycleBackend, request: proto::AttachRequest) -> Result<proto::AttachReply, Status> {
+pub async fn attach(backend: &BoundLifecycle, request: proto::AttachRequest) -> Result<proto::AttachReply, Status> {
     use proto::attach_reply::Outcome;
     let verb = Verb::Attach;
     let post = |error| status_after_handoff(verb, error);
@@ -714,7 +736,7 @@ pub async fn attach(backend: &impl LifecycleBackend, request: proto::AttachReque
     Ok(proto::AttachReply { database_id: child, outcome: Some(outcome) })
 }
 
-pub async fn restore(backend: &impl LifecycleBackend, request: proto::RestoreRequest) -> Result<proto::RestoreReply, Status> {
+pub async fn restore(backend: &BoundLifecycle, request: proto::RestoreRequest) -> Result<proto::RestoreReply, Status> {
     use proto::restore_reply::Outcome;
     let verb = Verb::Restore;
     let post = |error| status_after_handoff(verb, error);
@@ -732,7 +754,7 @@ pub async fn restore(backend: &impl LifecycleBackend, request: proto::RestoreReq
     Ok(proto::RestoreReply { database_id: scope.database_id, outcome: Some(outcome) })
 }
 
-pub async fn seal_terminal(backend: &impl LifecycleBackend, request: proto::SealTerminalRequest) -> Result<proto::SealTerminalReply, Status> {
+pub async fn seal_terminal(backend: &BoundLifecycle, request: proto::SealTerminalRequest) -> Result<proto::SealTerminalReply, Status> {
     use proto::seal_terminal_reply::Outcome;
     let verb = Verb::SealTerminal;
     let post = |error| status_after_handoff(verb, error);
@@ -748,7 +770,7 @@ pub async fn seal_terminal(backend: &impl LifecycleBackend, request: proto::Seal
     Ok(proto::SealTerminalReply { database_id: asked.database_id, outcome: Some(outcome) })
 }
 
-pub async fn bind_source(backend: &impl LifecycleBackend, request: proto::BindSourceRequest) -> Result<proto::BindSourceReply, Status> {
+pub async fn bind_source(backend: &BoundLifecycle, request: proto::BindSourceRequest) -> Result<proto::BindSourceReply, Status> {
     use proto::bind_source_reply::Outcome;
     let verb = Verb::BindSource;
     validate::bind_source(&request)?;
@@ -765,7 +787,7 @@ pub async fn bind_source(backend: &impl LifecycleBackend, request: proto::BindSo
     Ok(proto::BindSourceReply { database_id: database, outcome: Some(outcome) })
 }
 
-pub async fn unbind_source(backend: &impl LifecycleBackend, request: proto::UnbindSourceRequest) -> Result<proto::UnbindSourceReply, Status> {
+pub async fn unbind_source(backend: &BoundLifecycle, request: proto::UnbindSourceRequest) -> Result<proto::UnbindSourceReply, Status> {
     use proto::unbind_source_reply::Outcome;
     let verb = Verb::UnbindSource;
     validate::unbind_source(&request)?;
@@ -782,7 +804,7 @@ pub async fn unbind_source(backend: &impl LifecycleBackend, request: proto::Unbi
     Ok(proto::UnbindSourceReply { database_id: database, outcome: Some(outcome) })
 }
 
-pub async fn suspend(backend: &impl LifecycleBackend, request: proto::SuspendRequest) -> Result<proto::SuspendReply, Status> {
+pub async fn suspend(backend: &BoundLifecycle, request: proto::SuspendRequest) -> Result<proto::SuspendReply, Status> {
     use proto::suspend_reply::Result as Answer;
     let verb = Verb::Suspend;
     let post = |error| status_after_handoff(verb, error);
@@ -800,7 +822,7 @@ pub async fn suspend(backend: &impl LifecycleBackend, request: proto::SuspendReq
 }
 
 pub async fn read_suspension(
-    backend: &impl LifecycleBackend, request: proto::ReadSuspensionRequest,
+    backend: &BoundLifecycle, request: proto::ReadSuspensionRequest,
 ) -> Result<proto::ReadSuspensionReply, Status> {
     use proto::read_suspension_reply::State;
     let verb = Verb::ReadSuspension;
@@ -821,7 +843,7 @@ pub async fn read_suspension(
     Ok(proto::ReadSuspensionReply { database_id, state: Some(state) })
 }
 
-pub async fn resume(backend: &impl LifecycleBackend, request: proto::ResumeRequest) -> Result<proto::ResumeReply, Status> {
+pub async fn resume(backend: &BoundLifecycle, request: proto::ResumeRequest) -> Result<proto::ResumeReply, Status> {
     use proto::resume_reply::Result as Answer;
     let verb = Verb::Resume;
     let post = |error| status_after_handoff(verb, error);

@@ -36,7 +36,7 @@ use tonic_prost::ProstCodec;
 use tower::Service;
 
 use crate::protocol::{
-    HeadsBackend as _, RefusalEffect, Verb, WatchRequest, WatchSubscription, proto,
+    RefusalEffect, Verb, WatchRequest, WatchSubscription, proto,
     status::{
         cancelled_status, forbidden_status, status_from_anomaly, status_from_external, status_from_refusal,
         unauthorized_status, unsupported_status,

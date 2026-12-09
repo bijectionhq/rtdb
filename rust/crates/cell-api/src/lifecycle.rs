@@ -17,7 +17,7 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::protocol::proto::refusal::{NameTaken, Reason};
 use crate::protocol::proto::{self, Empty};
-use crate::protocol::{LifecycleBackend, Outcome as Reply, SuspensionRead, anomaly_refusal};
+use crate::protocol::{Outcome as Reply, SuspensionRead, anomaly_refusal};
 
 pub(crate) fn census_register(declaration: Option<&proto::CensusRegister>) -> Result<rtdb_format::census::CensusRegister> {
     use rtdb_format::census::{CensusCounter, CensusGroup, CensusRegister};
@@ -226,86 +226,86 @@ impl BoundLifecycle {
     }
 }
 
-#[async_trait::async_trait]
-impl LifecycleBackend for BoundLifecycle {
-    async fn create(&self, request: proto::CreateRequest) -> Reply<proto::Created> {
+/// The control plane's lifecycle actions. Each is idempotent under the request's retry key.
+impl BoundLifecycle {
+    pub async fn create(&self, request: proto::CreateRequest) -> Reply<proto::Created> {
         match self.run(Request::Create(request)).await? {
             Done::Created(created) => Ok(created),
             _ => Err(unavailable()),
         }
     }
 
-    async fn drop_database(&self, request: proto::DropRequest) -> Reply<proto::Dropped> {
+    pub async fn drop_database(&self, request: proto::DropRequest) -> Reply<proto::Dropped> {
         match self.run(Request::Drop(request)).await? {
             Done::Dropped(dropped) => Ok(dropped),
             _ => Err(unavailable()),
         }
     }
 
-    async fn fork(&self, request: proto::ForkRequest) -> Reply<proto::Forked> {
+    pub async fn fork(&self, request: proto::ForkRequest) -> Reply<proto::Forked> {
         match self.run(Request::Fork(request)).await? {
             Done::Forked(forked) => Ok(forked),
             _ => Err(unavailable()),
         }
     }
 
-    async fn discard_fork(&self, request: proto::ForkRequest) -> Reply<proto::ForkDiscarded> {
+    pub async fn discard_fork(&self, request: proto::ForkRequest) -> Reply<proto::ForkDiscarded> {
         match self.run(Request::DiscardFork(request)).await? {
             Done::ForkDiscarded(discarded) => Ok(discarded),
             _ => Err(unavailable()),
         }
     }
 
-    async fn attach(&self, request: proto::AttachRequest) -> Reply<proto::Created> {
+    pub async fn attach(&self, request: proto::AttachRequest) -> Reply<proto::Created> {
         match self.run(Request::Attach(request)).await? {
             Done::Created(created) => Ok(created),
             _ => Err(unavailable()),
         }
     }
 
-    async fn restore(&self, request: proto::RestoreRequest) -> Reply<proto::RestoreDone> {
+    pub async fn restore(&self, request: proto::RestoreRequest) -> Reply<proto::RestoreDone> {
         match self.run(Request::Restore(request)).await? {
             Done::Restored(done) => Ok(done),
             _ => Err(unavailable()),
         }
     }
 
-    async fn bind_source(&self, request: proto::BindSourceRequest) -> Reply<proto::SourceBound> {
+    pub async fn bind_source(&self, request: proto::BindSourceRequest) -> Reply<proto::SourceBound> {
         match self.run(Request::BindSource(request)).await? {
             Done::SourceBound(bound) => Ok(bound),
             _ => Err(unavailable()),
         }
     }
 
-    async fn unbind_source(&self, request: proto::UnbindSourceRequest) -> Reply<proto::SourceUnbound> {
+    pub async fn unbind_source(&self, request: proto::UnbindSourceRequest) -> Reply<proto::SourceUnbound> {
         match self.run(Request::UnbindSource(request)).await? {
             Done::SourceUnbound(unbound) => Ok(unbound),
             _ => Err(unavailable()),
         }
     }
 
-    async fn seal_terminal(&self, request: proto::SealTerminalRequest) -> Reply<proto::TerminalSealed> {
+    pub async fn seal_terminal(&self, request: proto::SealTerminalRequest) -> Reply<proto::TerminalSealed> {
         match self.run(Request::SealTerminal(request)).await? {
             Done::TerminalSealed(sealed) => Ok(sealed),
             _ => Err(unavailable()),
         }
     }
 
-    async fn suspend(&self, request: proto::SuspendRequest) -> Reply<proto::SuspensionReceipt> {
+    pub async fn suspend(&self, request: proto::SuspendRequest) -> Reply<proto::SuspensionReceipt> {
         match self.run(Request::Suspend(request)).await? {
             Done::Suspended(receipt) => Ok(receipt),
             _ => Err(unavailable()),
         }
     }
 
-    async fn read_suspension(&self, request: proto::ReadSuspensionRequest) -> Reply<SuspensionRead> {
+    pub async fn read_suspension(&self, request: proto::ReadSuspensionRequest) -> Reply<SuspensionRead> {
         match self.run(Request::ReadSuspension(request)).await? {
             Done::SuspensionRead(read) => Ok(read),
             _ => Err(unavailable()),
         }
     }
 
-    async fn resume(&self, request: proto::ResumeRequest) -> Reply<proto::ResumptionReceipt> {
+    pub async fn resume(&self, request: proto::ResumeRequest) -> Reply<proto::ResumptionReceipt> {
         match self.run(Request::Resume(request)).await? {
             Done::Resumed(receipt) => Ok(receipt),
             _ => Err(unavailable()),
