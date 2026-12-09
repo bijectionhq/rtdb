@@ -310,7 +310,7 @@ mod tests {
     #[test]
     fn only_a_row_error_runs_the_statement_again_row_by_row() {
         assert!(raised_by_a_row(&Anomaly::from_code(rtdb_value::error::Code::new("rtdb.lang/division-by-zero", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "division by zero")));
-        assert!(!raised_by_a_row(&Anomaly::from_code(rtdb_value::error::Code::new("rtdb.test/unsupported", rtdb_value::error::Kind::Unsupported), "unsupported")));
+        assert!(!raised_by_a_row(&Anomaly::from_code(rtdb_value::error::Code::new("rtdb.test/unsupported", rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::Unsupported)), "unsupported")));
         let exhausted = Anomaly::from_code(rtdb_value::error::Code::new("rtdb/memory-budget-exceeded", rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)), "no room");
         assert!(!raised_by_a_row(&exhausted));
         for limit in [LimitKind::Configuration, LimitKind::Program] {

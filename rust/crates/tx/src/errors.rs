@@ -1,6 +1,6 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
-use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, NotFoundKind};
+use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnsupportedKind, NotFoundKind};
 
 pub const ALREADY_PRESENT: Code = Code::new("rtdb/already-present", Kind::Conflict(ConflictKind::Conflict));
 pub const ANCHOR_UNSUPPORTED: Code =
@@ -17,7 +17,7 @@ pub const DOCUMENT_SCHEMA: Code = Code::new("rtdb.tx/document-schema", Kind::Inc
 pub const EMPTY_VALID_TIME: Code = Code::new("rtdb/empty-valid-time", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ENCODE_ANOMALY: Code = Code::new("rtdb.format/encode-anomaly", Kind::Fault(FaultKind::Internal));
 pub const ENTRY_METADATA: Code = Code::new("rtdb.tx/entry-metadata", Kind::Fault(FaultKind::Internal));
-pub const FEATURE_REQUIRED: Code = Code::new("rtdb/feature-required", Kind::Unsupported);
+pub const FEATURE_REQUIRED: Code = Code::new("rtdb/feature-required", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const FORK_DEPTH_MISMATCH: Code = Code::new("rtdb/fork-depth-mismatch", Kind::Fault(FaultKind::Internal));
 pub const FORK_HEADER: Code = Code::new("rtdb.log/fork-header", Kind::Fault(FaultKind::Internal));
 pub const FORWARDED_TRANSACTION: Code =
@@ -49,7 +49,7 @@ pub const INVALID_VALID_TIME: Code = Code::new("rtdb/invalid-valid-time", Kind::
 pub const INVALID_WINDOW: Code = Code::new("rtdb/invalid-window", Kind::Incorrect(IncorrectKind::Invalid));
 pub const KEY_EXPIRED: Code = Code::new("rtdb/key-expired", Kind::NotFound(NotFoundKind::KeyExpired));
 pub const KEY_WINDOW_TOO_LONG: Code = Code::new("rtdb/key-window-too-long", Kind::Incorrect(IncorrectKind::Invalid));
-pub const LABELLED_TIME: Code = Code::new("rtdb/labelled-time", Kind::Unsupported);
+pub const LABELLED_TIME: Code = Code::new("rtdb/labelled-time", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const METADATA_ERASURE_UNIT: Code =
     Code::new("rtdb.tx/metadata-erasure-unit", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MIXED_ENTRY: Code = Code::new("rtdb.log/mixed-entry", Kind::Incorrect(IncorrectKind::Invalid));
@@ -68,7 +68,7 @@ pub const REQUIREMENT_FAILED: Code = Code::new("rtdb/requirement-failed", Kind::
 pub const RETRY_UNVERIFIABLE: Code = Code::new("rtdb/retry-unverifiable", Kind::Conflict(ConflictKind::Conflict));
 pub const SCHEMA_HISTORY: Code = Code::new("rtdb/schema-history", Kind::Conflict(ConflictKind::Conflict));
 pub const SHARD_FRAME_STALE: Code = Code::new("rtdb/shard-frame-stale", Kind::Fault(FaultKind::Internal));
-pub const SHARD_FRAME_UNSUPPORTED: Code = Code::new(rtdb_log::errors::SHARD_FRAME_UNSUPPORTED.name, Kind::Unsupported);
+pub const SHARD_FRAME_UNSUPPORTED: Code = Code::new(rtdb_log::errors::SHARD_FRAME_UNSUPPORTED.name, Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const SHARE_INVALID: Code = Code::new("rtdb.shard/share-invalid", Kind::Incorrect(IncorrectKind::Invalid));
 pub const STORED_ROW: Code = Code::new("rtdb.typed/stored-row", Kind::Incorrect(IncorrectKind::Invalid));
 pub const STREAM_REGRESSED: Code = Code::new("rtdb/stream-regressed", Kind::Fault(FaultKind::Internal));

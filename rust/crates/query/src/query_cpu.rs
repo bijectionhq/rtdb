@@ -173,7 +173,7 @@ mod tests {
     impl CpuMeter for TestCpuMeter {
         fn thread_cpu(&self) -> Result<std::time::Duration> {
             self.nanos.as_ref().map(|nanos| std::time::Duration::from_nanos(nanos.load(Ordering::Relaxed)))
-                .ok_or_else(|| Anomaly::from_code(rtdb_value::error::Code::new("rtdb/test-cpu", rtdb_value::error::Kind::Unsupported), "This meter measures nothing"))
+                .ok_or_else(|| Anomaly::from_code(rtdb_value::error::Code::new("rtdb/test-cpu", rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::Unsupported)), "This meter measures nothing"))
         }
     }
 

@@ -84,7 +84,7 @@ fn reference_visitor_rejections_stay_unsupported() {
         ("SELECT LEAD(a, 1, 0) OVER (ORDER BY a) FROM docs", "rtdb.sql/lead-lag-default-expr", "LEAD/LAG default expressions are not currently supported"),
         ("WITH RECURSIVE q AS (SELECT 1 AS x) SELECT * FROM q", "rtdb.sql/recursive-ctes", "Recursive CTEs are not supported yet"),
     ] {
-        assert_eq!(rejection(sql), Anomaly::from_code(rtdb_value::error::Code::new(code, rtdb_value::error::Kind::Unsupported), message), "{sql}");
+        assert_eq!(rejection(sql), Anomaly::from_code(rtdb_value::error::Code::new(code, rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::Unsupported)), message), "{sql}");
     }
     assert_eq!(rejection("SELECT NTILE(2) OVER (ORDER BY a) FROM docs").category(), AnomalyCategory::Unsupported);
 }

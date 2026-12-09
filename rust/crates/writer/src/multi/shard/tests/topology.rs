@@ -13,7 +13,7 @@ struct NoFlush {
     asked: Mutex<Vec<(ShardId, Version)>>,
 }
 
-const NO_FLUSH: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/no-flush", rtdb_value::error::Kind::Unsupported);
+const NO_FLUSH: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/no-flush", rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::Unsupported));
 
 /// A shard flush that publishes a root reaching the version it is asked for, under the shard's catalog id, without
 /// rows: what the fork protocol asks of a shard's flush.

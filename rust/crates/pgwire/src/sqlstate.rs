@@ -49,7 +49,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
                 | LimitKind::RowDeadlines,
             ) => SqlState("54000"),
         },
-        Kind::Unsupported => SqlState("0A000"),
+        Kind::Unsupported(_) => SqlState("0A000"),
         Kind::NotFound(leaf) => match leaf {
             NotFoundKind::Database => SqlState("3D000"),
             NotFoundKind::Table => SqlState("42P01"),

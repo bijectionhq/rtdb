@@ -1,6 +1,6 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, InterruptedKind, Kind, UnavailableKind};
+use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, UnavailableKind};
 
 pub const SCAN_SCOPE: Code = Code::new(
     "rtdb.owned/scan-scope",
@@ -32,7 +32,7 @@ pub const CORRUPT_STATISTICS: Code = Code::new(
 );
 pub const CPU_TIME_UNMEASURABLE: Code = Code::new(
     "rtdb.query/cpu-time-unmeasurable",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const FRAGMENT_PARTITIONS: Code = Code::new(
     "rtdb.query/fragment-partitions",

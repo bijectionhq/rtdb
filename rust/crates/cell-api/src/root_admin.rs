@@ -136,7 +136,7 @@ impl Service<http::Request<Body>> for RootAdminService {
             }
             _ => Box::pin(async move {
                 let status = rtdb_native_api::error::anomaly(rtdb_value::error::Anomaly::from_code(
-                    rtdb_value::error::Code::new("rtdb.cell-api/unimplemented", rtdb_value::error::Kind::Unsupported),
+                    rtdb_value::error::Code::new("rtdb.cell-api/unimplemented", rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::Unsupported)),
                     "Unknown grant-root admin RPC method",
                 ));
                 Ok(status.into_http())

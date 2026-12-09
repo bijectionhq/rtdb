@@ -165,10 +165,10 @@ fn cut_undone(error: &Anomaly) -> Option<Reason> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::error::Code;
+    use rtdb_value::error::{Code, UnsupportedKind};
     const CAPABILITY_REFUSED: Code = Code::new("rtdb.auth/workload-grant", Kind::Forbidden(ForbiddenKind::PermissionDenied));
     const CLAIMED_ID_TAKEN: Code = Code::new("rtdb.multi/claimed-id-taken", Kind::Forbidden(ForbiddenKind::OutOfScope));
-    const ERASE_FAMILY: Code = Code::new("rtdb/erase-family", Kind::Unsupported);
+    const ERASE_FAMILY: Code = Code::new("rtdb/erase-family", Kind::Unsupported(UnsupportedKind::Unsupported));
     const FRAME_UNAVAILABLE: Code = Code::new("rtdb.adapter/frame-unavailable", Kind::NotFound(NotFoundKind::IncompleteHistory));
     const IDEMPOTENCY_KEY: Code = Code::new("rtdb/idempotency-key", Kind::Conflict(ConflictKind::KeyConflict));
     const KEY_EXPIRED: Code = Code::new("rtdb/key-expired", Kind::NotFound(NotFoundKind::KeyExpired));

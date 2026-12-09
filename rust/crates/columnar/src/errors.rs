@@ -1,6 +1,6 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind, LimitKind};
+use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind, UnsupportedKind, LimitKind};
 
 pub const MISSING_ID: Code = Code::new(
     "missing-id",
@@ -156,7 +156,7 @@ pub const ARROW_CELL: Code = Code::new(
 );
 pub const ARROW_TYPE: Code = Code::new(
     "rtdb/arrow-type",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const BATCH_COLUMN: Code = Code::new(
     "rtdb/batch-column",
@@ -196,7 +196,7 @@ pub const DUPLICATE_STRUCT_FIELD: Code = Code::new(
 );
 pub const ENCODED_UNION_LEG: Code = Code::new(
     "rtdb/encoded-union-leg",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const EXTENSION_STORAGE_TYPE: Code = Code::new(
     "rtdb/extension-storage-type",
@@ -272,7 +272,7 @@ pub const RUN_END_SELECTION_WIDTH: Code = Code::new(
 );
 pub const RUN_END_TYPE: Code = Code::new(
     "rtdb/run-end-type",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const RUN_END_WIDTH: Code = Code::new(
     "rtdb/run-end-width",
@@ -304,7 +304,7 @@ pub const TIMESTAMP_RANGE: Code = Code::new(
 );
 pub const TOO_MANY_UNION_LEGS: Code = Code::new(
     "rtdb/too-many-union-legs",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const UNADMITTED_CALENDAR_VALUE: Code = Code::new(
     "rtdb/unadmitted-calendar-value",
@@ -320,7 +320,7 @@ pub const UNION_VALUE: Code = Code::new(
 );
 pub const UNKNOWN_ARROW_EXTENSION: Code = Code::new(
     "rtdb/unknown-arrow-extension",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const INVALID_LOG_ENVELOPE: Code = Code::new(
     "rtdb.format/invalid-log-envelope",

@@ -3246,10 +3246,9 @@ fn an_unreadable_admitted_schema_redirects_as_behind_schema() {
         rtdb_format::schema::SchemaId([0xaa; 32]),
     );
     let refusal = inventory.require_reads(&unknown).unwrap_err();
-    assert_eq!(
-        rtdb_fold_persisted::catalog::roots::InstallRefusal::of(&refusal)
-            .map(rtdb_fold_persisted::catalog::roots::InstallRefusal::code),
-        Some(rtdb_format::BEHIND_SCHEMA),
+    assert!(
+        refusal.is(&rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::BehindSchema)),
+        "{refusal:?}",
     );
     let current = rtdb_history::admission::AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap();
     assert!(inventory.require_reads(&current).is_ok());

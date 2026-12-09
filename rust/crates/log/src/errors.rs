@@ -1,6 +1,6 @@
 //! The error codes `rtdb-log` raises, each bound to its `Kind` at declaration (Pass N §3.2).
 
-use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, LimitKind, NotFoundKind, RouteRefusal, UnavailableKind};
+use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind, NotFoundKind, RouteRefusal, UnavailableKind};
 
 /// The log moved backwards: its head is below what this process applied,
 /// or a position it applied holds a different record. A log never
@@ -64,7 +64,7 @@ pub const ROOT_UNSETTLED: Code = Code::new("rtdb.multi/root-unsettled", Kind::Bu
 pub const SEGMENT_EXPIRED: Code = Code::new("rtdb/segment-expired", Kind::Unavailable(UnavailableKind::SegmentExpired));
 pub const SEGMENT_NEEDED: Code = Code::new("rtdb/segment-needed", Kind::Conflict(ConflictKind::Conflict));
 /// A one-stream reader refuses frames that require multiplexed placement.
-pub const SHARD_FRAME_UNSUPPORTED: Code = Code::new("rtdb/shard-frame-unsupported", Kind::Unsupported);
+pub const SHARD_FRAME_UNSUPPORTED: Code = Code::new("rtdb/shard-frame-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const STALE_ROOT: Code = Code::new("rtdb/stale-root", Kind::Fault(FaultKind::Internal));
 pub const STREAM_MISALIGNED: Code = Code::new("rtdb/stream-misaligned", Kind::Fault(FaultKind::Internal));
 pub const TAIL_BEYOND_ROOT: Code = Code::new("rtdb/tail-beyond-root", Kind::Conflict(ConflictKind::Conflict));

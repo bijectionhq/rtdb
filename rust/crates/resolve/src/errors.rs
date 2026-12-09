@@ -1,6 +1,6 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind};
+use rtdb_value::error::{Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, NotFoundKind};
 
 pub const INDEX_DECLARATION: Code = Code::new(
     "rtdb.multi/index-declaration",
@@ -20,7 +20,7 @@ pub const SESSION_WRITE_FAILED: Code = Code::new(
 );
 pub const SYSTEM_TIME: Code = Code::new(
     "rtdb.multi/system-time",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const INVALID_VALID_TIMES: Code = Code::new(
     "rtdb.query-operators/invalid-valid-times",
@@ -68,7 +68,7 @@ pub const NO_PART: Code = Code::new(
 );
 pub const UNKNOWN_KIND: Code = Code::new(
     "rtdb.side-index/unknown-kind",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const INVALID_SQL_TX_OP: Code = Code::new(
     "rtdb.sql/invalid-sql-tx-op",

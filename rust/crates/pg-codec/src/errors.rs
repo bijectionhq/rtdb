@@ -1,5 +1,5 @@
 use rtdb_value::error::{
-    Anomaly, Code, FaultKind, IncorrectKind, Kind, LimitKind,
+    Anomaly, Code, FaultKind, IncorrectKind, Kind, UnsupportedKind, LimitKind,
 };
 
 pub const INVALID_VALUE: Code = Code::new(
@@ -40,11 +40,11 @@ pub const UNSUPPORTED_JSONB_VERSION: Code = Code::new(
 );
 pub const UNSUPPORTED_BINARY_TYPE: Code = Code::new(
     "rtdb.pg-codec/unsupported-binary-type",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const UNSUPPORTED_VALUE_OPERATION: Code = Code::new(
     "rtdb.pg-codec/unsupported-value-operation",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const UNSUPPORTED_NUMERIC_WIDTH: Code = Code::new(
     "rtdb.pg-codec/unsupported-numeric-width",
@@ -84,9 +84,9 @@ pub const PROTOCOL_ERROR: Code = Code::new(
 );
 pub const UNSUPPORTED_JSON_LD_VALUE: Code = Code::new(
     "rtdb.pg-codec/unsupported-json-ld-value",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const UNSUPPORTED_TEXT_TYPE: Code = Code::new(
     "rtdb.pg-codec/unsupported-text-type",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );

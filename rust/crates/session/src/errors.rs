@@ -1,6 +1,6 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, LimitKind, NotFoundKind, RouteRefusal, UnavailableKind};
+use rtdb_value::error::{Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind, NotFoundKind, RouteRefusal, UnavailableKind};
 
 pub const NOT_A_TYPED_TABLE: Code = Code::new(
     "rtdb.adapter/not-a-typed-table",
@@ -64,7 +64,7 @@ pub const PREPARATION_SIZE: Code = Code::new(
 );
 pub const PREPARED_SESSION_STATEMENT: Code = Code::new(
     "rtdb.node/prepared-session-statement",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const PRESENT_RESERVATION: Code = Code::new(
     "rtdb.node/present-reservation",
@@ -100,7 +100,7 @@ pub const TRANSACTION_STATE: Code = Code::new(
 );
 pub const ANCHOR_UNSUPPORTED: Code = Code::new(
     "rtdb.place/anchor-unsupported",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const CATALOG_RUNTIME: Code = Code::new(
     "rtdb.query/catalog-runtime",
@@ -128,7 +128,7 @@ pub const CONNECTION_CANCELLED: Code = Code::new(
 );
 pub const COPY_OUT_FRONTEND: Code = Code::new(
     "rtdb.session/copy-out-frontend",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const DATABASE_CLOSED: Code = Code::new(
     "rtdb.session/database-closed",
@@ -244,7 +244,7 @@ pub const READ_EMPTY: Code = Code::new(
 );
 pub const UNKNOWN_KIND: Code = Code::new(
     "rtdb.side-index/unknown-kind",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const BASIS_UNRETAINED: Code = Code::new(
     "rtdb/basis-unretained",
@@ -276,7 +276,7 @@ pub const FOLLOWER_PROGRESS_UNAVAILABLE: Code = Code::new(
 );
 pub const FOLLOWER_SOURCE: Code = Code::new(
     "rtdb/follower-source",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const FOREIGN_BASIS: Code = Code::new(
     "rtdb/foreign-basis",

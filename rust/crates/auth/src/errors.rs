@@ -1,6 +1,6 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{Code, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, LimitKind, UnavailableKind};
+use rtdb_value::error::{Code, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind, UnavailableKind};
 
 pub const CANCELLED: Code = Code::new(
     "rtdb.auth/cancelled",
@@ -16,7 +16,7 @@ pub const CAPABILITY_TARGET: Code = Code::new(
 );
 pub const CLIENT_CREDENTIALS_UNSUPPORTED: Code = Code::new(
     "rtdb.auth/client-credentials-unsupported",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const DATABASE_NOT_GRANTED: Code = Code::new(
     "rtdb.auth/database-not-granted",
@@ -24,7 +24,7 @@ pub const DATABASE_NOT_GRANTED: Code = Code::new(
 );
 pub const DEVICE_AUTH_UNSUPPORTED: Code = Code::new(
     "rtdb.auth/device-auth-unsupported",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const FAILED: Code = Code::new(
     "rtdb.auth/failed",

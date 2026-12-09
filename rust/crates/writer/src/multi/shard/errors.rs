@@ -4,7 +4,7 @@
 //! kind of each is the category the code was raised under. `SHARD_STALE`, `SHARD_UNSUPPORTED` and `INCOMPLETE` are in
 //! [`crate::errors`]; the rest of what the runtime raises is declared by the crate that owns it.
 
-use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, Kind};
+use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, Kind, UnsupportedKind};
 
 /// A head that kept moving through every attempt to dispose of a shard database. It is not the log's `HEAD_MOVED`, whose
 /// leaf carries the head a caller re-reads and retries from: disposal already re-read it each attempt and gave up.
@@ -17,7 +17,7 @@ pub const LOG_POSITION: Code = Code::new("rtdb/log-position", Kind::Fault(FaultK
 pub const READ_EMPTY: Code = Code::new("rtdb.shard/read-empty", Kind::Incorrect(IncorrectKind::Invalid));
 /// The shard runtime was started twice.
 pub const RUNTIME_RUNNING: Code = Code::new("rtdb.shard/runtime-running", Kind::Conflict(ConflictKind::Conflict));
-pub const SHARD_CROSS_SHARD: Code = Code::new(super::SHARD_CROSS_SHARD, Kind::Unsupported);
+pub const SHARD_CROSS_SHARD: Code = Code::new(super::SHARD_CROSS_SHARD, Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const SHARD_EXACT_ROOT_MISSING: Code = Code::new(super::SHARD_EXACT_ROOT_MISSING, Kind::Fault(FaultKind::Internal));
 pub const SHARD_FRESH_BEHIND: Code = Code::new(super::SHARD_FRESH_BEHIND, Kind::Busy(BusyKind::Busy));
 pub const SHARD_HOME_ONLY_ANCHOR_ELSEWHERE: Code =

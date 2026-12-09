@@ -1,6 +1,6 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, InterruptedKind, Kind, LimitKind};
+use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind};
 
 pub const INVALID_SLEEP_DURATION: Code = Code::new(
     "rtdb.lang/invalid-sleep-duration",
@@ -40,7 +40,7 @@ pub const BATCH_JOIN: Code = Code::new(
 );
 pub const BOOLEAN_SETTER: Code = Code::new(
     "rtdb.query/boolean-setter",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const DECIMAL_SUM: Code = Code::new(
     "rtdb.query/decimal-sum",
@@ -84,7 +84,7 @@ pub const LIST_RESULT: Code = Code::new(
 );
 pub const MIN_MAX_SETTER: Code = Code::new(
     "rtdb.query/min-max-setter",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const MISSING_MONOTONIC: Code = Code::new(
     "rtdb.query/missing-monotonic",
@@ -100,7 +100,7 @@ pub const SET_SIZE: Code = Code::new(
 );
 pub const SMALL_INTEGER_SUM: Code = Code::new(
     "rtdb.query/small-integer-sum",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const SORT_SIZE: Code = Code::new(
     "rtdb.query/sort-size",
@@ -120,7 +120,7 @@ pub const UNSUPPORTED_EXTENSION_EFFECT: Code = Code::new(
 );
 pub const VARIANCE_INPUT: Code = Code::new(
     "rtdb.query/variance-input",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const WINDOW_TOP_K_SIZE: Code = Code::new(
     "rtdb.query/window-top-k-size",
@@ -128,9 +128,9 @@ pub const WINDOW_TOP_K_SIZE: Code = Code::new(
 );
 pub const DECIMAL_SUM_INPUT: Code = Code::new(
     "rtdb.query/decimal-sum-input",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const SUM_INPUT: Code = Code::new(
     "rtdb.query/sum-input",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );

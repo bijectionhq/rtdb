@@ -11,7 +11,7 @@ use crate::history::DbHead;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::Version, coord::Cut as Basis, position::{TransactionKey, TxId}},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Kind, Result, UnsupportedKind}, timestamp::Timestamp, coord::Version, coord::Cut as Basis, position::{TransactionKey, TxId}},
     rtdb_budget::kernel::{RootPublish, Cut as KernelCut, ForkEdge, ObjectRef},
 };
 use uuid::Uuid;
@@ -73,40 +73,11 @@ pub fn empty(database: Uuid, catalogs: &Catalogs) -> HeadState {
         &catalogs.store, Arc::clone(&catalogs.cache), TrieConfig::default(), catalogs.lineage_keys.clone()))
 }
 
-/// Why a published root could not be installed, for the caller to act on: a deterministic refusal quarantines the
-/// database id, an unreadable admitted schema redirects it to a node that reads it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum InstallRefusal {
-    Refused,
-    BehindSchema,
-}
-
-impl InstallRefusal {
-    pub const REFUSED: &'static str = "rtdb.fold/install-refused";
-    pub const BEHIND_SCHEMA: &'static str = rtdb_format::BEHIND_SCHEMA;
-
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::Refused => Self::REFUSED,
-            Self::BehindSchema => Self::BEHIND_SCHEMA,
-        }
-    }
-
-    /// The refusal `error` carries, if it is one.
-    pub fn of(error: &Anomaly) -> Option<Self> {
-        match error.code.as_str() {
-            Self::REFUSED => Some(Self::Refused),
-            Self::BEHIND_SCHEMA => Some(Self::BehindSchema),
-            _ => None,
-        }
-    }
-
-    pub fn anomaly(self, detail: impl std::fmt::Display) -> Anomaly {
-        match self {
-            Self::Refused => Anomaly::from_code(crate::errors::INSTALL_REFUSED, format!("The published root cannot be installed: {detail}")),
-            Self::BehindSchema => Anomaly::from_code(crate::errors::BEHIND_SCHEMA, format!("This node cannot read the root's schema: {detail}")),
-        }
-    }
+/// A published root that cannot be installed: the caller quarantines the database id. A root whose admitted schema
+/// this node cannot read is not this refusal but `UnsupportedKind::BehindSchema`, which redirects the database to a node
+/// that reads it.
+fn install_refused(detail: impl std::fmt::Display) -> Anomaly {
+    Anomaly::from_code(crate::errors::INSTALL_REFUSED, format!("The published root cannot be installed: {detail}"))
 }
 
 /// The closed set of persisted schema families this build reads and writes (Pass B §3.3).
@@ -154,9 +125,9 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
 
 /// The head opened from a published root: the catalog and fold metadata `HeadState::install` restores, the state after the
 /// record at `through`, with an empty live index above it.
-/// Every failure but unavailable storage is an `InstallRefusal`.
+/// Every failure but unavailable storage and an unreadable schema is refused `INSTALL_REFUSED`.
 pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalogs) -> Result<HeadState> {
-    let refused = |detail: &dyn std::fmt::Display| InstallRefusal::Refused.anomaly(detail);
+    let refused = |detail: &dyn std::fmt::Display| install_refused(detail);
     let tx_id = i64::try_from(root_publish.frontier.0).map(TxId)
         .map_err(|_| refused(&"a published position exceeds the transaction id range"))?;
     let flushed = TransactionKey { tx_id, system_time: root_publish.t_through };
@@ -166,7 +137,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
             // Unavailable storage refuses nothing deterministically: the caller retries the install.
             AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
             // The image's head admits a schema this build cannot read ([`DbHead::restore`] checks it first).
-            _ if matches!(InstallRefusal::of(&error), Some(InstallRefusal::BehindSchema)) => error,
+            _ if error.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)) => error,
             _ => refused(&error),
         })?
         .with_limits(catalogs.fold_meta_limits);
@@ -188,7 +159,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
 /// A cap below the root's history floor is refused `basis-retired`: the root's files no longer hold every version there.
 /// Its history floor is the parent's once the pinned root's `RootPublish` is folded.
 pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: Timestamp, catalogs: &Catalogs) -> Result<HeadState> {
-    let refused = |detail: &dyn std::fmt::Display| InstallRefusal::Refused.anomaly(detail);
+    let refused = |detail: &dyn std::fmt::Display| install_refused(detail);
     let name = root_name(database_id(parent), rtdb_value::coord::Lsn(pin.at));
     let catalog = BoundedCatalog::install(ObjectRef { name, digest: pin.root }, catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache)).await
         .map_err(|error| match error.category() {
@@ -226,7 +197,7 @@ pub async fn open_fork_birth(database: Uuid, fork: &crate::placed_roots::ForkRoo
     if fork.filtered.is_none() && fork.shared.is_none() {
         return open_fork(database, fork.parent, ForkPin { at: fork.at, root: fork.root, cap: None, exact: None }, fork.birth_time, catalogs).await;
     }
-    let refused = |detail: &str| InstallRefusal::Refused.anomaly(detail);
+    let refused = |detail: &str| install_refused(detail);
     let tx_id = i64::try_from(fork.at).map(TxId).map_err(|_| refused("the fork position exceeds the transaction id range"))?;
     let owner = fork.catalog_owner();
     let mut catalog = BoundedCatalog::install(
@@ -438,7 +409,7 @@ mod tests {
         let above_catalogs = self::catalogs();
         let above = parent_meta().admit_schemas(future, &future_inventory).unwrap();
         let refusal = open_fork(CHILD, PARENT, pinned(&above_catalogs, &above).await, Timestamp(900), &above_catalogs).await.unwrap_err();
-        assert_eq!(InstallRefusal::of(&refusal).map(InstallRefusal::code), Some(InstallRefusal::BEHIND_SCHEMA));
+        assert!(refusal.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)), "{refusal:?}");
     }
 
     #[tokio::test]

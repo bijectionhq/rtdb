@@ -1283,7 +1283,7 @@ mod schema_admission_tests {
         let section = Framed::encode(&unknown).unwrap().into_untyped();
         let decoded: SchemaAdmitted = section.decode().unwrap();
         let meta = rtdb_fold_persisted::history::DbHead::genesis([1; 16]);
-        assert_eq!(meta.admit_schemas(decoded, &inventory).unwrap_err().code, rtdb_format::BEHIND_SCHEMA);
+        assert!(meta.admit_schemas(decoded, &inventory).unwrap_err().is(&rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::BehindSchema)));
     }
 }
 

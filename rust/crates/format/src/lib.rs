@@ -29,7 +29,6 @@ pub mod generated {
     include!(concat!(env!("OUT_DIR"), "/protos.rs"));
 }
 
-pub use schema::BEHIND_SCHEMA;
 pub use iid_prefix::{IID_PREFIX_BYTES, IidPrefixRange};
 pub mod log_record;
 

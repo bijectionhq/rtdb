@@ -1,6 +1,6 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{BusyKind, Code, FaultKind, ForbiddenKind, IncorrectKind, Kind, NotFoundKind, Overload, UnavailableKind};
+use rtdb_value::error::{BusyKind, Code, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnsupportedKind, NotFoundKind, Overload, UnavailableKind};
 
 pub const MALFORMED_CLIENT_CREDENTIALS: Code = Code::new(
     "rtdb.auth/malformed-client-credentials",
@@ -80,15 +80,15 @@ pub const TOO_MANY_CONNECTIONS: Code = Code::new(
 );
 pub const UNKNOWN_CLIENT_MSG: Code = Code::new(
     "rtdb.pgwire/unknown-client-msg",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const UNSUPPORTED_EXECUTE: Code = Code::new(
     "rtdb.pgwire/unsupported-execute",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const UNSUPPORTED_PARAM_TYPE: Code = Code::new(
     "rtdb.pgwire/unsupported-param-type",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const UNKNOWN: Code = Code::new(
     "rtdb.pgwire/unknown",

@@ -1,12 +1,12 @@
 //! The error codes `rtdb-cell` raises, each bound to its `Kind` at declaration (Pass N §3.2).
 
-use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, NotFoundKind, RouteRefusal, UnavailableKind};
+use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnsupportedKind, NotFoundKind, RouteRefusal, UnavailableKind};
 
 pub const ACCESS_DENIED: Code = Code::new("rtdb.auth/access-denied", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const ACT_ANSWER: Code = Code::new("rtdb.multi/act-answer", Kind::Fault(FaultKind::Internal));
 pub const ACT_OUTCOME: Code = Code::new("rtdb.multi/act-outcome", Kind::Unavailable(UnavailableKind::Unavailable));
 /// A read follower was asked to collect or erase its storage domain, which only the writing node does.
-pub const READ_ONLY_DOMAIN: Code = Code::new("rtdb.multi/read-only-domain", Kind::Unsupported);
+pub const READ_ONLY_DOMAIN: Code = Code::new("rtdb.multi/read-only-domain", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const ADAPTER_ACCESS: Code = Code::new("rtdb.multi/adapter-access", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const ADVERTISE: Code = Code::new("rtdb.multi/advertise", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ANCHOR_UNPLACED: Code = Code::new("rtdb.place/anchor-unplaced", Kind::Fault(FaultKind::Internal));
@@ -31,7 +31,7 @@ pub const DUE_CONFIG: Code = Code::new("rtdb.multi/due-config", Kind::Incorrect(
 pub const DUE_EXECUTOR: Code = Code::new("rtdb.cell/due-executor", Kind::Fault(FaultKind::Internal));
 pub const DUE_KEY: Code = Code::new("rtdb.directory/due-key", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FEED_KEY: Code = Code::new("rtdb.multi/feed-key", Kind::Incorrect(IncorrectKind::Invalid));
-pub const FOLLOWER_SOURCE: Code = Code::new("rtdb/follower-source", Kind::Unsupported);
+pub const FOLLOWER_SOURCE: Code = Code::new("rtdb/follower-source", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const FOOTPRINT_ROOT: Code = Code::new("rtdb.multi/footprint-root", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FORK: Code = Code::new("rtdb.multi/fork", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FORK_AT: Code = Code::new("rtdb.cell-logs/fork-at", Kind::Incorrect(IncorrectKind::Invalid));
@@ -83,7 +83,7 @@ pub const MOVE_UNBOUND: Code = Code::new("rtdb.multi/move-unbound", Kind::Unavai
 pub const MULTI_ATTACHMENT: Code = Code::new("rtdb/multi-attachment", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MULTI_HEAD_MOVED: Code = Code::new("rtdb.multi/head-moved", Kind::Conflict(ConflictKind::Conflict));
 pub const NAME_TRANSITION: Code = Code::new("rtdb.directory/name-transition", Kind::Incorrect(IncorrectKind::Invalid));
-pub const NOT_A_NODE: Code = Code::new("rtdb.multi/not-a-node", Kind::Unsupported);
+pub const NOT_A_NODE: Code = Code::new("rtdb.multi/not-a-node", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const NOT_FORKED_AT: Code = Code::new("rtdb.multi/not-forked-at", Kind::Conflict(ConflictKind::Conflict));
 pub const NO_MISSED_ERASE: Code = Code::new("rtdb.index/no-missed-erase", Kind::Fault(FaultKind::Internal));
 pub const NO_NODE: Code = Code::new("rtdb.multi/no-node", Kind::Unavailable(UnavailableKind::Unavailable));

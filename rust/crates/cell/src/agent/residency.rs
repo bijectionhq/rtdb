@@ -6,7 +6,7 @@ use rtdb_identity::Standing;
 use rtdb_log::{PoolLog, log_error};
 use rtdb_store::register::Db;
 use rtdb_tx::ingest::SourceRuntime;
-use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}}, rtdb_effects::Monotonic};
+use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Kind, Result, UnsupportedKind}}, rtdb_effects::Monotonic};
 use crate::residency::ResidencyOverload;
 use rtdb_maintenance::jobs::{JobDispatcher, JobPacing};
 use tokio::{sync::{Notify, watch::Receiver}, time::Instant};
@@ -475,7 +475,7 @@ impl Residency {
             }
             Ok(Outcome::Gone) => Ok(Verdict::Gone),
             Ok(_) => Ok(Verdict::Redirect { to: None }),
-            Err(error) if error.code == rtdb_format::BEHIND_SCHEMA => Ok(Verdict::Redirect { to: None }),
+            Err(error) if error.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)) => Ok(Verdict::Redirect { to: None }),
             Err(error) => Err(error),
         }
     }

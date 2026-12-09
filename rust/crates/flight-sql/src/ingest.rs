@@ -4,14 +4,14 @@
 //! every other option combination is refused with `Kind::Unsupported` at decode.
 
 use arrow_flight::sql::{TableDefinitionOptions, TableExistsOption, TableNotExistOption};
-use rtdb_value::error::{Anomaly, Code, Kind};
+use rtdb_value::error::{Anomaly, Code, Kind, UnsupportedKind};
 use tonic::Status;
 
 use rtdb_native_api::flight::error::status;
 
 pub const UNSUPPORTED_INGEST_MODE: Code = Code::new(
     "rtdb.flight-sql/unsupported-ingest-mode",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 
 /// Supported Flight SQL bulk-ingest table definition mode.

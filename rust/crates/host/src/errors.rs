@@ -1,13 +1,13 @@
 //! The error codes `rtdb-host` raises, each bound to its `Kind` at declaration (Pass N §3.2).
 
-use rtdb_value::error::{Code, FaultKind, ForbiddenKind, IncorrectKind, Kind, LimitKind, UnavailableKind};
+use rtdb_value::error::{Code, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnsupportedKind, LimitKind, UnavailableKind};
 
 pub(crate) const ADAPTER_STARTING: Code = Code::new("rtdb.multi/adapter-starting", Kind::Unavailable(UnavailableKind::Unavailable));
 pub(crate) const ATTACH_ROLE: Code = Code::new("rtdb.host/attach-role", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const AZURE_EXPORT: Code = Code::new("rtdb.metrics/azure-export", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const CELL: Code = Code::new("rtdb.multi/cell", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const CLOUDWATCH_EXPORT: Code = Code::new("rtdb.metrics/cloudwatch-export", Kind::Incorrect(IncorrectKind::Invalid));
-pub(crate) const CLOUDWATCH_NOT_COMPILED: Code = Code::new("rtdb.metrics/cloudwatch-not-compiled", Kind::Unsupported);
+pub(crate) const CLOUDWATCH_NOT_COMPILED: Code = Code::new("rtdb.metrics/cloudwatch-not-compiled", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub(crate) const COMPONENT: Code = Code::new("rtdb.host/component", Kind::Fault(FaultKind::Internal));
 pub(crate) const COMPONENT_STOPPED: Code = Code::new("rtdb.server/component-stopped", Kind::Fault(FaultKind::Internal));
 pub(crate) const CONNECTION_TASK: Code = Code::new("rtdb.health/connection-task", Kind::Fault(FaultKind::Internal));
@@ -16,7 +16,7 @@ pub(crate) const DISK_CACHE: Code = Code::new("rtdb.server/disk-cache", Kind::Un
 pub(crate) const DUPLICATE_REMOTE_ALIAS: Code = Code::new("rtdb.host/duplicate-remote-alias", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const EXPORT_SIZE: Code = Code::new("rtdb.metrics/export-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 /// A read follower was asked for a write or a change feed, which stay on the database's writer.
-pub(crate) const FOLLOWER_READS_ONLY: Code = Code::new("rtdb.host/follower-reads-only", Kind::Unsupported);
+pub(crate) const FOLLOWER_READS_ONLY: Code = Code::new("rtdb.host/follower-reads-only", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub(crate) const FORMAT: Code = Code::new("rtdb.logging/format", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const HANDSHAKE: Code = Code::new("rtdb.jobs/handshake", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const HEALTH_INVALID_CONFIG: Code = Code::new("rtdb.health/invalid-config", Kind::Incorrect(IncorrectKind::Invalid));

@@ -1,6 +1,6 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind, UnavailableKind};
+use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, NotFoundKind, UnavailableKind};
 
 pub const UNAUTHENTICATED: Code = Code::new(
     "rtdb.auth/unauthenticated",
@@ -8,11 +8,11 @@ pub const UNAUTHENTICATED: Code = Code::new(
 );
 pub const SERVICE_ABSENT: Code = Code::new(
     "rtdb.native-api/service-absent",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const UNIMPLEMENTED: Code = Code::new(
     "rtdb.native-api/unimplemented",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const INVALID_REQUEST: Code = Code::new(
     "rtdb.native/invalid-request",
@@ -24,11 +24,11 @@ pub const UNAVAILABLE: Code = Code::new(
 );
 pub const UNSUPPORTED: Code = Code::new(
     "rtdb.native/unsupported",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const BRANCHES_RETIRED: Code = Code::new(
     "rtdb/branches-retired",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const RTDB_INVALID_REQUEST: Code = Code::new(
     "rtdb/invalid-request",

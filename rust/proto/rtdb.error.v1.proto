@@ -126,6 +126,9 @@ enum ErrorKind {
   ERROR_KIND_FAULT_NON_ERASE_RECORD = 91;
   ERROR_KIND_FAULT_DISPOSED_MARK_LOST = 92;
   ERROR_KIND_FAULT_ERASURE_INCIDENT = 93;
+  // 94 is ERROR_KIND_CONFLICT_ERASED (lane er-units).
+  // The request needs a persisted schema this node cannot read yet; a node that reads it takes the request.
+  ERROR_KIND_UNSUPPORTED_BEHIND_SCHEMA = 95;
 }
 
 // The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is

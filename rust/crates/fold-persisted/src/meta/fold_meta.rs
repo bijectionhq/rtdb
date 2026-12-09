@@ -432,7 +432,7 @@ impl DbHead {
     }
 
     /// Folds a per-family [`SchemaAdmitted`] into the admitted-schema register, refusing any schema id
-    /// unreadable by `inventory` with [`rtdb_format::BEHIND_SCHEMA`].
+    /// unreadable by `inventory` with [`rtdb_format::errors::BEHIND_SCHEMA`].
     pub fn admit_schemas(&self, admission: SchemaAdmitted, inventory: &SchemaInventory) -> Result<Self> {
         let mut next = self.clone();
         next.index_mut().admitted = self.index.admitted.apply(admission, inventory)?;
@@ -721,7 +721,7 @@ mod tests {
         let admitted = meta.admit_schemas(admission, &inventory).unwrap();
         assert!(admitted.admitted_schemas().admissions(&inventory).unwrap().is_none());
         let unknown = SchemaAdmitted::from_single("rtdb.test.Unknown", rtdb_format::schema::SchemaId([9; 32]));
-        assert_eq!(admitted.admit_schemas(unknown, &inventory).unwrap_err().code, rtdb_format::BEHIND_SCHEMA);
+        assert!(admitted.admit_schemas(unknown, &inventory).unwrap_err().is(&rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::BehindSchema)));
     }
 
     #[test]

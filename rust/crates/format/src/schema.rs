@@ -73,8 +73,6 @@ impl Framed {
     }
 }
 
-pub const BEHIND_SCHEMA: &str = "rtdb.history/behind-schema";
-
 pub fn behind_schema(family: &str, schema: SchemaId) -> Anomaly {
     Anomaly::from_code(crate::errors::BEHIND_SCHEMA, format!(
         "This node cannot read schema {:02x?} for {family}", schema.0,

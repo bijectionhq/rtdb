@@ -4,7 +4,7 @@
 
 use prost::Message;
 use rtdb_value::error::{
-    Anomaly, BusyKind, FaultKind, ForbiddenKind, InterruptedKind, Kind, RouteRefusal,
+    Anomaly, BusyKind, FaultKind, ForbiddenKind, InterruptedKind, Kind, UnsupportedKind, RouteRefusal,
 };
 use rtdb_wire::error::v1::Error;
 use rtdb_wire::error_codec;
@@ -23,7 +23,7 @@ pub fn unsupported(feature: &str) -> Status {
         "Feature is unavailable",
     ));
     detail.feature = Some(feature.to_owned());
-    as_status(&Kind::Unsupported, detail)
+    as_status(&Kind::Unsupported(UnsupportedKind::Unsupported), detail)
 }
 
 pub fn unavailable(message: &str) -> Status {
@@ -36,7 +36,7 @@ pub fn unavailable(message: &str) -> Status {
 pub fn grpc_code(kind: &Kind) -> Code {
     match kind {
         Kind::Incorrect(_) => Code::InvalidArgument,
-        Kind::Unsupported => Code::Unimplemented,
+        Kind::Unsupported(_) => Code::Unimplemented,
         // A moved database is not in the addressed pool; the rtdb-error-bin detail names the pool that holds it.
         Kind::NotFound(_) | Kind::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. }) => Code::NotFound,
         Kind::Forbidden(ForbiddenKind::AuthenticationFailed | ForbiddenKind::NoMatchingRule) => {

@@ -1,6 +1,6 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{Code, FaultKind, IncorrectKind, InterruptedKind, Kind, LimitKind, UnavailableKind};
+use rtdb_value::error::{Code, FaultKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind, UnavailableKind};
 
 pub const UNKNOWN_PROCEDURE: Code = Code::new(
     "rtdb.catalog/unknown-procedure",
@@ -12,7 +12,7 @@ pub const UNKNOWN_RELATION: Code = Code::new(
 );
 pub const NO_ENTROPY: Code = Code::new(
     "rtdb.eval/no-entropy",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const REGEX_LIMIT: Code = Code::new(
     "rtdb.expr/regex-limit",
@@ -32,7 +32,7 @@ pub const ARRAY_ELEMENT_ERROR: Code = Code::new(
 );
 pub const ATTEMPTING_TO_CAST_INT_TO_MULTI_FIELD_INTERVAL: Code = Code::new(
     "rtdb.lang/attempting-to-cast-int-to-multi-field-interval",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const CANNOT_COMPARE_DIFFERENT_UNIT_INTERVALS: Code = Code::new(
     "rtdb.lang/cannot-compare-different-unit-intervals",
@@ -52,7 +52,7 @@ pub const CATALOG_NAME_CLASH: Code = Code::new(
 );
 pub const DECIMAL_PRECISION_UNSUPPORTED: Code = Code::new(
     "rtdb.lang/decimal-precision-unsupported",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const DIVISION_BY_ZERO: Code = Code::new(
     "rtdb.lang/division-by-zero",
@@ -132,7 +132,7 @@ pub const UNRECOGNIZED_CONFIGURATION_PARAMETER: Code = Code::new(
 );
 pub const UNSUPPORTED_CAST: Code = Code::new(
     "rtdb.lang/unsupported-cast",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const UNSUPPORTED_PRECISION: Code = Code::new(
     "rtdb.lang/unsupported-precision",
@@ -176,7 +176,7 @@ pub const INVALID: Code = Code::new(
 );
 pub const UNSUPPORTED: Code = Code::new(
     "rtdb.spatial/unsupported",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const WORK_LIMIT: Code = Code::new(
     "rtdb.spatial/work-limit",
@@ -212,5 +212,5 @@ pub const INVALID_FUNCTION_ARITY: Code = Code::new(
 );
 pub const UNSUPPORTED_MIN_MAX_TYPE: Code = Code::new(
     "rtdb.query-operators/unsupported-min-max-type",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );

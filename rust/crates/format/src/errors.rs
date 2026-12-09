@@ -1,6 +1,6 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, Kind, LimitKind};
+use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, Kind, UnsupportedKind, LimitKind};
 
 pub const REGISTER: Code = Code::new(
     "rtdb.census/register",
@@ -12,19 +12,19 @@ pub const ARROW_SCHEMA: Code = Code::new(
 );
 pub const COL_META_FLOAT_PRECISION: Code = Code::new(
     "rtdb.format/col-meta-float-precision",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const COL_META_TYPE: Code = Code::new(
     "rtdb.format/col-meta-type",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const COL_META_UNSIGNED_INT: Code = Code::new(
     "rtdb.format/col-meta-unsigned-int",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const DECIMAL_METADATA: Code = Code::new(
     "rtdb.format/decimal-metadata",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const ENTITY_HISTORY: Code = Code::new(
     "rtdb.format/entity-history",
@@ -76,11 +76,11 @@ pub const INVALID_TRIE_METADATA: Code = Code::new(
 );
 pub const METADATA_FLAVOUR: Code = Code::new(
     "rtdb.format/metadata-flavour",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const NON_BYTE_BLOOM: Code = Code::new(
     "rtdb.format/non-byte-bloom",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const PAGE_DIRECTORY: Code = Code::new(
     "rtdb.format/page-directory",
@@ -182,6 +182,7 @@ pub const TRIE_SORT_ALLOCATION: Code = Code::new(
     "rtdb/trie-sort-allocation",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const BEHIND_SCHEMA: Code = Code::new(crate::schema::BEHIND_SCHEMA, Kind::Unsupported);
+/// A persisted schema this node cannot read yet: a node that reads it takes the request.
+pub const BEHIND_SCHEMA: Code = Code::new("rtdb.history/behind-schema", Kind::Unsupported(UnsupportedKind::BehindSchema));
 pub const COW_TREE: Code = Code::new(crate::cow_page::COW_TREE_ERROR, Kind::Fault(FaultKind::Internal));
-pub const SHARD_RECORD_UNSUPPORTED: Code = Code::new(crate::log_record::shard::SHARD_RECORD_UNSUPPORTED, Kind::Unsupported);
+pub const SHARD_RECORD_UNSUPPORTED: Code = Code::new(crate::log_record::shard::SHARD_RECORD_UNSUPPORTED, Kind::Unsupported(UnsupportedKind::Unsupported));

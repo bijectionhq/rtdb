@@ -1,10 +1,10 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{Code, IncorrectKind, Kind};
+use rtdb_value::error::{Code, IncorrectKind, Kind, UnsupportedKind};
 
 pub const MISSING_STEP_PROVIDER: Code = Code::new(
     "rtdb.metrics/missing-step-provider",
-    Kind::Unsupported,
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const INVALID_METRIC_NAME: Code = Code::new(
     "rtdb.observe/invalid-metric-name",

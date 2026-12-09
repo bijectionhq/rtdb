@@ -130,11 +130,11 @@ mod tests {
 
     #[test]
     fn a_framed_record_reads_back_only_at_its_own_format() {
-        const TEST_FORMAT: Code = Code::new("rtdb/test-format", rtdb_value::error::Kind::Unsupported);
+        const TEST_FORMAT: Code = Code::new("rtdb/test-format", rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::Unsupported));
         let bytes = framed(1, b"body");
         assert_eq!(unframed(&bytes, 1, TEST_FORMAT, "A test record").unwrap(), b"body");
         let refused = unframed(&bytes, 2, TEST_FORMAT, "A test record").unwrap_err();
-        assert_eq!((refused.kind, refused.code.as_str()), (rtdb_value::error::Kind::Unsupported, "rtdb/test-format"));
+        assert_eq!((refused.kind, refused.code.as_str()), (rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::Unsupported), "rtdb/test-format"));
         let empty = unframed(&[], 1, TEST_FORMAT, "A test record").unwrap_err();
         assert_eq!(empty.code, crate::errors::EMPTY_RECORD.name);
         assert!(empty.is(&crate::errors::EMPTY_RECORD.kind));

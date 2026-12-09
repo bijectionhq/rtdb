@@ -6,7 +6,7 @@ use prost::Message;
 use rtdb_value::error::{
     Anomaly, BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind,
     InterruptedKind, Kind, LimitKind as NativeLimit, NotFoundKind, OutcomeEffect as NativeEffect,
-    Overload, RouteRefusal as NativeRoute, UnavailableKind,
+    Overload, RouteRefusal as NativeRoute, UnavailableKind, UnsupportedKind,
 };
 
 use crate::error::v1::{
@@ -35,7 +35,8 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Incorrect(IncorrectKind::InvalidPredicate) => ErrorKind::IncorrectInvalidPredicate,
         Kind::Incorrect(IncorrectKind::HoldConflict) => ErrorKind::IncorrectHoldConflict,
         Kind::Incorrect(IncorrectKind::OutOfWindow) => ErrorKind::IncorrectOutOfWindow,
-        Kind::Unsupported => ErrorKind::Unsupported,
+        Kind::Unsupported(UnsupportedKind::Unsupported) => ErrorKind::Unsupported,
+        Kind::Unsupported(UnsupportedKind::BehindSchema) => ErrorKind::UnsupportedBehindSchema,
         Kind::NotFound(NotFoundKind::NotFound) => ErrorKind::NotFound,
         Kind::NotFound(NotFoundKind::Database) => ErrorKind::NotFoundDatabase,
         Kind::NotFound(NotFoundKind::Table) => ErrorKind::NotFoundTable,
@@ -293,7 +294,8 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::IncorrectInvalidPredicate => Kind::Incorrect(IncorrectKind::InvalidPredicate),
         ErrorKind::IncorrectHoldConflict => Kind::Incorrect(IncorrectKind::HoldConflict),
         ErrorKind::IncorrectOutOfWindow => Kind::Incorrect(IncorrectKind::OutOfWindow),
-        ErrorKind::Unsupported => Kind::Unsupported,
+        ErrorKind::Unsupported => Kind::Unsupported(UnsupportedKind::Unsupported),
+        ErrorKind::UnsupportedBehindSchema => Kind::Unsupported(UnsupportedKind::BehindSchema),
         ErrorKind::NotFound => Kind::NotFound(NotFoundKind::NotFound),
         ErrorKind::NotFoundDatabase => Kind::NotFound(NotFoundKind::Database),
         ErrorKind::NotFoundTable => Kind::NotFound(NotFoundKind::Table),
@@ -552,6 +554,8 @@ mod tests {
             (Kind::Fault(FaultKind::DisposedMarkLost), ErrorKind::FaultDisposedMarkLost),
             (Kind::Fault(FaultKind::ErasureIncident), ErrorKind::FaultErasureIncident),
             (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::RowDeadlines)), ErrorKind::IncorrectLimitExceeded),
+            (Kind::Unsupported(UnsupportedKind::Unsupported), ErrorKind::Unsupported),
+            (Kind::Unsupported(UnsupportedKind::BehindSchema), ErrorKind::UnsupportedBehindSchema),
         ];
         let mut seen = std::collections::BTreeSet::new();
         for (kind, wire) in leaves {

@@ -135,6 +135,14 @@ pub enum IncorrectKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+pub enum UnsupportedKind {
+    Unsupported,
+    /// The request needs a persisted schema this node cannot read yet: a node that reads it takes the request.
+    BehindSchema,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum NotFoundKind {
     NotFound,
     Database,
@@ -352,7 +360,7 @@ impl Overload {
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
     Incorrect(IncorrectKind),
-    Unsupported,
+    Unsupported(UnsupportedKind),
     NotFound(NotFoundKind),
     Forbidden(ForbiddenKind),
     Conflict(ConflictKind),
@@ -367,7 +375,7 @@ impl Kind {
     pub fn default_for(category: AnomalyCategory) -> Self {
         match category {
             AnomalyCategory::Incorrect => Self::Incorrect(IncorrectKind::Invalid),
-            AnomalyCategory::Unsupported => Self::Unsupported,
+            AnomalyCategory::Unsupported => Self::Unsupported(UnsupportedKind::Unsupported),
             AnomalyCategory::NotFound => Self::NotFound(NotFoundKind::NotFound),
             AnomalyCategory::Forbidden => Self::Forbidden(ForbiddenKind::PermissionDenied),
             AnomalyCategory::Conflict => Self::Conflict(ConflictKind::Conflict),
@@ -381,7 +389,7 @@ impl Kind {
     pub fn category(&self) -> AnomalyCategory {
         match self {
             Self::Incorrect(_) => AnomalyCategory::Incorrect,
-            Self::Unsupported => AnomalyCategory::Unsupported,
+            Self::Unsupported(_) => AnomalyCategory::Unsupported,
             Self::NotFound(_) => AnomalyCategory::NotFound,
             Self::Forbidden(_) => AnomalyCategory::Forbidden,
             Self::Conflict(_) => AnomalyCategory::Conflict,
@@ -398,7 +406,7 @@ impl Kind {
 
     pub fn retry(&self) -> Retry {
         match self {
-            Self::Incorrect(_) | Self::Unsupported | Self::NotFound(_) | Self::Forbidden(_) | Self::Fault(_) => Retry::Never,
+            Self::Incorrect(_) | Self::Unsupported(_) | Self::NotFound(_) | Self::Forbidden(_) | Self::Fault(_) => Retry::Never,
             Self::Conflict(ConflictKind::SerializationFailure | ConflictKind::OptimisticConflict | ConflictKind::ReadExpired) => {
                 Retry::Later
             }
@@ -466,7 +474,7 @@ impl Kind {
                 OutcomeEffect::MayHaveApplied
             }
             Self::Incorrect(_)
-            | Self::Unsupported
+            | Self::Unsupported(_)
             | Self::NotFound(_)
             | Self::Forbidden(_)
             | Self::Conflict(_)
@@ -870,6 +878,7 @@ mod tests {
             Kind::Conflict(ConflictKind::ForkAttachSelected),
             Kind::Conflict(ConflictKind::ForkDiscardSelected),
             Kind::Conflict(ConflictKind::SourceStale),
+            Kind::Unsupported(UnsupportedKind::BehindSchema),
         ];
         for leaf in leaves {
             assert_eq!(leaf.retry(), Retry::Never, "{leaf:?}");

@@ -108,16 +108,16 @@ mod tests {
 
     #[test]
     fn absent_authentication_messages_follow_category_specific_policy() {
-        use rtdb_value::error::{Code, FaultKind, ForbiddenKind, Kind};
+        use rtdb_value::error::{Code, FaultKind, ForbiddenKind, Kind, UnsupportedKind};
         let raised = |kind: Kind, message: Option<&str>| {
             Anomaly { message: message.map(str::to_owned), ..Anomaly::from_code(Code::new("test/auth", kind), "") }
         };
-        for (kind, code, absent, present) in [(Kind::Fault(FaultKind::Internal), tonic::Code::Internal, "authentication failed", "authentication failed"), (Kind::Unsupported, tonic::Code::Unimplemented, "", ""), (Kind::Forbidden(ForbiddenKind::PermissionDenied), tonic::Code::Unauthenticated, "authentication failed", "")] {
+        for (kind, code, absent, present) in [(Kind::Fault(FaultKind::Internal), tonic::Code::Internal, "authentication failed", "authentication failed"), (Kind::Unsupported(UnsupportedKind::Unsupported), tonic::Code::Unimplemented, "", ""), (Kind::Forbidden(ForbiddenKind::PermissionDenied), tonic::Code::Unauthenticated, "authentication failed", "")] {
             let status = auth_error(raised(kind.clone(), None));
             assert_eq!(status.code(), code); assert_eq!(status.message(), absent);
             assert_eq!(auth_error(raised(kind, Some(""))).message(), present);
         }
-        let response = auth_error(raised(Kind::Unsupported, None)).into_http::<()>();
+        let response = auth_error(raised(Kind::Unsupported(UnsupportedKind::Unsupported), None)).into_http::<()>();
         assert!(!response.headers().contains_key("grpc-message"));
     }
     #[test]
