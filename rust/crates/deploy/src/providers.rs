@@ -16,7 +16,7 @@ use rtdb_host::providers::{
 use rtdb_identity::{Certificate, IdentityPort, NodeIdentity, NodeKey, Policy, PoolAddress, Renewal, Standing, Trust};
 use rtdb_log::keeper::Scale;
 use rtdb_net::{Network, TcpNetwork};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::watch;
 use tokio_rustls::rustls;
 
@@ -27,7 +27,7 @@ mod key_home;
 mod keepers;
 mod registers;
 
-pub use keepers::{KeeperTransport, NO_KEEPER_ZONES, keeper_zones};
+pub use keepers::{KeeperTransport, keeper_zones};
 
 #[cfg(test)]
 mod tests;
@@ -220,7 +220,7 @@ pub async fn register_store(deployment: &Deployment, effects: &Effects) -> Resul
         Deployment::Local(local) => {
             let dir = local.directory.join("registers");
             std::fs::create_dir_all(&dir).map_err(|error| {
-                Anomaly::new(AnomalyCategory::Unavailable, "rtdb.deploy/io", format!("{}: {error}", dir.display()))
+                Anomaly::from_code(crate::errors::IO, format!("{}: {error}", dir.display()))
             })?;
             let opened = rtdb_store_fs::FsConfig::new(dir)
                 .open(rtdb_blob::IoRegion::new(), &rtdb_blob::StorageRoot::root())
@@ -289,7 +289,7 @@ async fn local_objects(
 ) -> Result<OpenedObjects> {
     let dir = directory.join("objects");
     std::fs::create_dir_all(&dir).map_err(|error| {
-        Anomaly::new(AnomalyCategory::Unavailable, "rtdb.deploy/io", format!("{}: {error}", dir.display()))
+        Anomaly::from_code(crate::errors::IO, format!("{}: {error}", dir.display()))
     })?;
     let io = rtdb_blob::IoRegion::new();
     let config = rtdb_store_fs::FsConfig::new(dir);
@@ -347,5 +347,5 @@ fn client_tls(files: &CertificateFiles) -> Result<Arc<rustls::ServerConfig>> {
 }
 
 fn read(path: &Path) -> Result<Vec<u8>> {
-    std::fs::read(path).map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.deploy/io", format!("{}: {error}", path.display())))
+    std::fs::read(path).map_err(|error| Anomaly::from_code(crate::errors::IO, format!("{}: {error}", path.display())))
 }

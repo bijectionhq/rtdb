@@ -6,7 +6,7 @@ use std::sync::Arc;
 use keyhome::{AwsKms, KeyBucket, Kms, Versioning};
 use rtdb_host::KeyHomeMedia;
 use rtdb_unit_store::crypt::{BucketKeyService, StorageDomain};
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::deployment::{Deployment, KmsKeyArn};
 
@@ -59,7 +59,7 @@ pub(super) async fn key_service(deployment: &Deployment) -> Result<BucketKeyServ
 }
 
 fn key_home_error(error: keyhome::Error) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.server/key-home", format!("The domain's key home does not open: {error}"))
+    Anomaly::from_code(crate::errors::KEY_HOME, format!("The domain's key home does not open: {error}"))
 }
 
 struct S3KeyHomeBucket {
@@ -130,8 +130,7 @@ async fn bucket(name: &str, bucket: &str, key: &KmsKeyArn) -> Result<Arc<dyn Key
         .region(aws_config::Region::new(key.region().to_owned())).load().await;
     let client = aws_sdk_s3::Client::new(&aws);
     let versioning = client.get_bucket_versioning().bucket(bucket).send().await
-        .map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.server/key-home",
-            format!("The key-home bucket {bucket}'s versioning could not be read: {error}")))?;
+        .map_err(|error| Anomaly::from_code(crate::errors::KEY_HOME, format!("The key-home bucket {bucket}'s versioning could not be read: {error}")))?;
     require_never_versioned(bucket, &versioning)?;
     Ok(Arc::new(S3KeyHomeBucket {
         name: name.to_owned(),
@@ -151,8 +150,7 @@ async fn kms_client(key: &KmsKeyArn) -> aws_sdk_kms::Client {
 /// the versions it kept while enabled.
 fn require_never_versioned(bucket: &str, versioning: &aws_sdk_s3::operation::get_bucket_versioning::GetBucketVersioningOutput) -> Result<()> {
     if versioning.status().is_some() || versioning.mfa_delete().is_some() {
-        return Err(Anomaly::incorrect("rtdb.server/key-home-versioned",
-            format!("The key-home bucket {bucket} has a versioning configuration; a key home needs a bucket that was never versioned")));
+        return Err(Anomaly::from_code(crate::errors::KEY_HOME_VERSIONED, format!("The key-home bucket {bucket} has a versioning configuration; a key home needs a bucket that was never versioned")));
     }
     Ok(())
 }

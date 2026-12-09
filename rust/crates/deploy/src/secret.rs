@@ -7,12 +7,10 @@ use std::fmt;
 use std::path::PathBuf;
 
 use rtdb_host::config::yaml::Yaml;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
 use zeroize::Zeroizing;
 
-/// A secret reference is malformed, missing, or placed on a non-secret configuration field.
-pub const INVALID_SECRET_REF: &str = "rtdb.deploy/secret-ref";
 
 /// An opaque secret string zeroized on drop and redacted from `Debug` output.
 #[derive(Clone)]
@@ -90,11 +88,7 @@ impl SecretRef {
                     return Err(invalid("SecretRef::File requires a non-empty path"));
                 }
                 let raw = std::fs::read_to_string(path).map_err(|error| {
-                    Anomaly::new(
-                        AnomalyCategory::Unavailable,
-                        INVALID_SECRET_REF,
-                        format!("Secret file {}: {error}", path.display()),
-                    )
+                    Anomaly::from_code(crate::errors::SECRET_FILE_UNREADABLE, format!("Secret file {}: {error}", path.display()))
                 })?;
                 let trimmed = raw.strip_suffix("\r\n").or_else(|| raw.strip_suffix('\n')).unwrap_or(&raw);
                 Ok(Secret::new(trimmed))
@@ -270,7 +264,7 @@ fn scalar(value: &Yaml) -> Option<String> {
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect(INVALID_SECRET_REF, message.into())
+    Anomaly::from_code(crate::errors::INVALID_SECRET_REF, message.into())
 }
 
 #[cfg(test)]
@@ -291,8 +285,8 @@ mod tests {
         let env = Environment::from_map(map);
 
         assert_eq!(SecretRef::Env("RTDB_ROOT_PW".into()).resolve(&env).unwrap().expose(), "hunter2");
-        assert_eq!(SecretRef::Env("RTDB_ROOT_PW".into()).resolve(&Environment::empty()).unwrap_err().code, INVALID_SECRET_REF);
-        assert_eq!(SecretRef::Env("".into()).resolve(&env).unwrap_err().code, INVALID_SECRET_REF);
+        assert_eq!(SecretRef::Env("RTDB_ROOT_PW".into()).resolve(&Environment::empty()).unwrap_err().code, crate::errors::INVALID_SECRET_REF.name);
+        assert_eq!(SecretRef::Env("".into()).resolve(&env).unwrap_err().code, crate::errors::INVALID_SECRET_REF.name);
 
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("secret.txt");

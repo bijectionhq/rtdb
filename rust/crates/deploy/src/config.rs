@@ -150,8 +150,6 @@ pub struct ControlProcess {
 
 fn enabled() -> bool { true }
 
-/// A document that does not decode, or whose sections do not fit its deployment.
-pub const INVALID_CONFIG: &str = "rtdb.deploy/invalid-config";
 
 impl Config {
     /// Decodes and checks a document against an empty environment map (no `SecretRef::Env` lookups succeed).
@@ -343,7 +341,7 @@ impl ControlProcess {
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect(INVALID_CONFIG, message.into())
+    Anomaly::from_code(crate::errors::INVALID_CONFIG, message.into())
 }
 
 #[cfg(test)]

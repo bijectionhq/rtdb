@@ -168,8 +168,6 @@ impl KmsKeyArn {
     pub fn region(&self) -> &str { &self.region }
 }
 
-/// A deployment whose fields do not fit together.
-pub const INVALID_DEPLOYMENT: &str = "rtdb.deploy/invalid-deployment";
 
 impl Deployment {
     /// The checks the field types cannot carry: a local deployment's directories are absolute, a cloud key home is not
@@ -245,5 +243,5 @@ impl Keepers {
 }
 
 pub(crate) fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect(INVALID_DEPLOYMENT, message.into())
+    Anomaly::from_code(crate::errors::INVALID_DEPLOYMENT, message.into())
 }

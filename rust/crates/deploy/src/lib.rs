@@ -5,6 +5,7 @@
 //! on, the real providers each deployment opens ([`providers::providers`]), and the IAM policy of the cell's registers
 //! bucket, rendered from the register-family grant classes ([`iam`]).
 
+pub mod errors;
 pub mod config;
 pub mod deployment;
 pub mod iam;

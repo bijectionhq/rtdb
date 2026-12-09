@@ -13,14 +13,12 @@ use rtdb_identity::{NodeIdentity, Trust};
 use rtdb_log::keeper::{KeeperBoundary, Placement, Scale, Zones};
 use rtdb_blob::RegisterSpace;
 use rtdb_store::register::RegisterStore;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
-/// A node on keeper hints was told no zone, or an unnamed one, to read them in.
-pub const NO_KEEPER_ZONES: &str = "rtdb.deploy/no-keeper-zones";
 
 /// The cell's zones a node reads keeper hints in: at least one, each named.
 pub fn keeper_zones(zones: impl IntoIterator<Item = String>) -> Result<Zones> {
-    Zones::new(zones).ok_or_else(|| Anomaly::incorrect(NO_KEEPER_ZONES, "A node on keeper hints needs the cell's zones, each a valid Logkeeper zone"))
+    Zones::new(zones).ok_or_else(|| Anomaly::from_code(crate::errors::NO_KEEPER_ZONES, "A node on keeper hints needs the cell's zones, each a valid Logkeeper zone"))
 }
 
 /// The node's mTLS transport to the cell's keepers, which a certificate renewal re-keys in place.
@@ -43,7 +41,7 @@ pub(super) fn open(
 ) -> Result<(KeeperBoundary, KeeperTransport)> {
     let hints: Arc<dyn HintStore> = Arc::new(LogRegisters::new(RegisterStore::new(space), Arc::clone(effects.monotonic())));
     let cell = CellId::new(identity.scope().cell)
-        .ok_or_else(|| Anomaly::incorrect("rtdb.deploy/cell", "The node certificate names no valid cell"))?;
+        .ok_or_else(|| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
     let directory = Arc::new(KeeperDirectory::new(hints, cell, zones.names().to_vec(), scale.node_buckets, []).map_err(tier_error)?);
     let transport = connect(identity, directory.discovery().clone()).map_err(tier_error)?;
     let port: Arc<dyn KeeperPort> = Arc::new(TransportPort::new(Arc::clone(&transport)));
@@ -68,11 +66,11 @@ fn transport_identity(identity: &NodeIdentity) -> io::Result<logkeeper_net::Node
 }
 
 fn tier_error(error: io::Error) -> Anomaly {
-    let category = match error.kind() {
-        io::ErrorKind::InvalidInput => AnomalyCategory::Incorrect,
-        _ => AnomalyCategory::Unavailable,
+    let code = match error.kind() {
+        io::ErrorKind::InvalidInput => crate::errors::LOG_TIER_INVALID,
+        _ => crate::errors::LOG_TIER,
     };
-    Anomaly::new(category, "rtdb.deploy/log-tier", error.to_string())
+    Anomaly::from_code(code, error.to_string())
 }
 
 #[cfg(test)]
@@ -82,8 +80,8 @@ mod tests {
     #[test]
     fn a_node_on_keeper_hints_without_its_cells_zones_is_refused() {
         let refused = |names: &[&str]| keeper_zones(names.iter().map(|name| (*name).to_owned())).unwrap_err().code;
-        assert_eq!(refused(&[]), NO_KEEPER_ZONES);
-        assert_eq!(refused(&["a", ""]), NO_KEEPER_ZONES, "an unnamed zone");
+        assert_eq!(refused(&[]), crate::errors::NO_KEEPER_ZONES.name);
+        assert_eq!(refused(&["a", ""]), crate::errors::NO_KEEPER_ZONES.name, "an unnamed zone");
         assert_eq!(
             keeper_zones(["use1-az2", "use1-az1", "use1-az4"].map(str::to_owned)).unwrap().names().iter().map(|zone| zone.as_str()).collect::<Vec<_>>(),
             ["use1-az1", "use1-az2", "use1-az4"],

@@ -1,7 +1,7 @@
 use std::time::UNIX_EPOCH;
 
 use super::*;
-use crate::deployment::{IdentitySource, CloudObjects, INVALID_DEPLOYMENT};
+use crate::deployment::{IdentitySource, CloudObjects};
 
 const CLOUD: &str = "\
 deployment:
@@ -72,7 +72,7 @@ fn a_document_with_a_field_no_section_names_is_refused() {
         CLOUD.replace("    cache: /var/lib/rtdb/cache\n", "    cache: /var/lib/rtdb/cache\n    qCellMs: 10\n"),
         format!("{CLOUD}extra: true\n"),
     ] {
-        assert_eq!(Config::decode(&document).unwrap_err().code, INVALID_CONFIG, "{document}");
+        assert_eq!(Config::decode(&document).unwrap_err().code, crate::errors::INVALID_CONFIG.name, "{document}");
     }
 }
 
@@ -82,11 +82,11 @@ fn a_cloud_deployment_keeps_its_keys_under_kms() {
         "    keys:\n      primaryBucket: keys\n      replicaBucket: replica\n      kmsKeyArn: arn:aws:kms:eu-north-1:000000000000:key/mrk-0\n      replicaKmsKeyArn: arn:aws:kms:eu-west-1:000000000000:key/mrk-0\n",
         "    keys: {directory: /var/lib/rtdb/keys}\n",
     );
-    assert_eq!(Config::decode(&files).unwrap_err().code, INVALID_CONFIG);
+    assert_eq!(Config::decode(&files).unwrap_err().code, crate::errors::INVALID_CONFIG.name);
     let regionless = CLOUD.replace("arn:aws:kms:eu-north-1:000000000000:key/mrk-0", "arn:aws:kms::000000000000:key/mrk-0");
-    assert_eq!(Config::decode(&regionless).unwrap_err().code, INVALID_CONFIG);
+    assert_eq!(Config::decode(&regionless).unwrap_err().code, crate::errors::INVALID_CONFIG.name);
     let shared = CLOUD.replace("objects: {s3: {bucket: data", "objects: {s3: {bucket: keys");
-    assert_eq!(Config::decode(&shared).unwrap_err().code, INVALID_DEPLOYMENT);
+    assert_eq!(Config::decode(&shared).unwrap_err().code, crate::errors::INVALID_DEPLOYMENT.name);
 }
 
 #[test]
@@ -100,16 +100,16 @@ fn a_local_cell_lives_under_absolute_directories_on_loopback() {
     assert_eq!(sections.agent.park_after, None, "a local node never parks unless told to");
 
     let relative = local(LOCAL_NODE).replace("keys: {directory: /var/lib/rtdb/keys}", "keys: {directory: keys}");
-    assert_eq!(Config::decode(&relative).unwrap_err().code, INVALID_DEPLOYMENT);
+    assert_eq!(Config::decode(&relative).unwrap_err().code, crate::errors::INVALID_DEPLOYMENT.name);
     let wildcard = local(&LOCAL_NODE.replace("127.0.0.1:3001", "0.0.0.0:3001"));
-    assert_eq!(Config::decode(&wildcard).unwrap_err().code, INVALID_CONFIG);
+    assert_eq!(Config::decode(&wildcard).unwrap_err().code, crate::errors::INVALID_CONFIG.name);
     let advertised = local("  control: {listen: '127.0.0.1:3005', advertiseHost: node.example}\n");
-    assert_eq!(Config::decode(&advertised).unwrap_err().code, INVALID_CONFIG);
+    assert_eq!(Config::decode(&advertised).unwrap_err().code, crate::errors::INVALID_CONFIG.name);
     let issued = local(LOCAL_NODE).replace(
         "identity: {certificate: /var/lib/rtdb/node.pem, privateKey: /var/lib/rtdb/node.key}",
         "identity: {issued: {url: 'https://issuer.example'}}",
     );
-    assert_eq!(Config::decode(&issued).unwrap_err().code, INVALID_CONFIG, "a local cell holds a pre-issued identity");
+    assert_eq!(Config::decode(&issued).unwrap_err().code, crate::errors::INVALID_CONFIG.name, "a local cell holds a pre-issued identity");
 }
 
 #[test]
@@ -124,7 +124,7 @@ fn a_node_reads_logkeepers_scale_unless_its_section_names_another() {
         node(", nodeBuckets: 2, witnessReuseMs: 0").unwrap(),
         Scale { node_buckets: NonZeroUsize::new(2).unwrap(), witness_reuse: Duration::ZERO },
     );
-    assert_eq!(node(", nodeBuckets: 0").unwrap_err().code, INVALID_CONFIG, "a node reads at least one leaf per zone");
+    assert_eq!(node(", nodeBuckets: 0").unwrap_err().code, crate::errors::INVALID_CONFIG.name, "a node reads at least one leaf per zone");
 }
 
 #[test]
@@ -153,7 +153,7 @@ fn ingress_and_control_configs_produce_their_role_specs() {
 #[test]
 fn only_secret_engine_fields_accept_secret_refs_against_the_supplied_environment() {
     use std::collections::BTreeMap;
-    use crate::secret::{Environment, INVALID_SECRET_REF};
+    use crate::secret::Environment;
 
     let secret_dir = tempfile::tempdir().unwrap();
     let pw_file = secret_dir.path().join("root.pw");
@@ -164,7 +164,7 @@ fn only_secret_engine_fields_accept_secret_refs_against_the_supplied_environment
         "      server: {host: 127.0.0.1, port: 0}\n      authn: !SingleRootUser {password: {env: ROOT_PW}}\n",
     );
     // Default Config::decode passes an empty environment map, refusing SecretRef::Env.
-    assert_eq!(Config::decode(&with_env_secret).unwrap_err().code, INVALID_SECRET_REF);
+    assert_eq!(Config::decode(&with_env_secret).unwrap_err().code, crate::errors::INVALID_SECRET_REF.name);
 
     let env = Environment::from_map(BTreeMap::from([("ROOT_PW".into(), "env-secret".into())]));
     let decoded = Config::decode_with_environment(&with_env_secret, &env).unwrap();
@@ -189,5 +189,5 @@ fn only_secret_engine_fields_accept_secret_refs_against_the_supplied_environment
         "      server: {host: !Env HOST, port: 0}\n",
     );
     let env_with_host = Environment::from_map(BTreeMap::from([("HOST".into(), "127.0.0.1".into())]));
-    assert_eq!(Config::decode_with_environment(&non_secret, &env_with_host).unwrap_err().code, INVALID_SECRET_REF);
+    assert_eq!(Config::decode_with_environment(&non_secret, &env_with_host).unwrap_err().code, crate::errors::INVALID_SECRET_REF.name);
 }
