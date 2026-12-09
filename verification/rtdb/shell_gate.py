@@ -975,7 +975,7 @@ class ShellTests(unittest.TestCase):
         stored = "    let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;"
         one_now = "        let witnessed = witnessed.ok_or_else(no_writer)?;\n        let now = witnessed.lower();\n"
         group_now = "                let now = witnessed.lower();\n                if self.database.authority()?.epoch"
-        one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed)?;\n        let (head, reads) = writer.pipeline.read_keys_for(&kernel, scope)?;"
+        one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed)?;\n        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;"
         one_retry = "        if let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
         group_retry = "                if let Some(receipt) = self.database.write_view().retry_receipt(request, None).await? {\n                    return Ok(Planned::Answer(receipt));\n                }\n"
         took = "            self.next = next(stream.own_lsn(grant.last())?)?;\n        }\n        Ok(())"
@@ -1849,6 +1849,33 @@ class ShellTests(unittest.TestCase):
             ("on a multiplexed log the cut's position is its frame's, never through home's aligned offset",
              "        if state.sharded() {\n            return state.home.lsn(version)",
              "        if false {\n            return state.home.lsn(version)"),
+            ("a write's caller prefetches its reads at the writer's last published snapshot before queueing it",
+             "            work.prefetched = self.prefetch(&work.request, &work.claims).await;\n", ""),
+            ("the writer reads again only the snapshot keys a later decision touched and the first-round keys the snapshot lacks, at its own head",
+             "let mut stale = reads.touched(mark.position, &written);", "let mut stale = BTreeSet::new();"),
+            ("the writer reads again only the snapshot keys a later decision touched and the first-round keys the snapshot lacks, at its own head",
+             "    stale.extend(keys.into_iter().filter(|key| !reads.contains(key)));\n", ""),
+            ("the writer reads again only the snapshot keys a later decision touched and the first-round keys the snapshot lacks, at its own head",
+             "pipeline.written_since(prefetched.mark)", "Some(Vec::new())"),
+            ("a snapshot's reads are brought forward only while the head is the snapshot plus every decision staged on it",
+             "if mark.generation != self.generation || mark.position > head {", "if mark.position > head {"),
+            ("a snapshot's reads are brought forward only while the head is the snapshot plus every decision staged on it",
+             "(contiguous && through == head).then_some(written)", "contiguous.then_some(written)"),
+            ("every staged decision records what it wrote",
+             "        self.written.push_back(Arc::new(footprint));\n", ""),
+            ("a withdrawal, a recovered or folded record, new lineage erasures and any other change to the durable head end the snapshot generation",
+             "    pub(crate) fn withdraw(&mut self) -> Vec<TxKey> {\n        self.next_generation();\n",
+             "    pub(crate) fn withdraw(&mut self) -> Vec<TxKey> {\n"),
+            ("a withdrawal, a recovered or folded record, new lineage erasures and any other change to the durable head end the snapshot generation",
+             "    pub(crate) fn durable_mut(&mut self) -> &mut TransactState {\n        self.next_generation();\n",
+             "    pub(crate) fn durable_mut(&mut self) -> &mut TransactState {\n"),
+            ("a prefetched key is touched where a later write meets it, and a read at the cut's time by any write",
+             "if range.valid_at().is_none() || written.iter()", "if written.iter()"),
+            ("a prefetched key is touched where a later write meets it, and a read at the cut's time by any write",
+             "for pos in self.batch_times.keys().filter(|pos| **pos > snapshot) {",
+             "for pos in self.batch_times.keys().filter(|pos| **pos > snapshot + 1) {"),
+            ("a range or seek is touched by a put in its bounds or a write of an entity it holds",
+             "\n            || held.iter().any(|(_, events)| events.iter().any(|event| touch.rows.contains_key(&event.iid)))", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(shell, "a batch is never cut for an adapter submission", head,
@@ -5210,8 +5237,8 @@ class ShellTests(unittest.TestCase):
              "self.order(request, claims, |reply| Origin::Typed { epoch, grant, seal, reply }).await",
              "self.order(request, claims, |reply| Origin::Typed { epoch: 0, grant, seal, reply }).await"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
-             "self.input\n            .send(Submission::Write(Work { request, claims, origin: origin(reply) }))",
-             "self.control\n            .send(Submission::Write(Work { request, claims, origin: origin(reply) }))"),
+             "self.input\n            .send(Submission::Write(work))",
+             "self.control\n            .send(Submission::Write(work))"),
         ):
             self.check_rejected_replacements("adapter-erase", law, original, (replacement,))
 

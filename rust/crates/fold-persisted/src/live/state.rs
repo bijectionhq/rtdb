@@ -761,6 +761,9 @@ impl StagedWrite {
         &self.index_changes
     }
 
+    /// Whether applying this batch renews a dropped table under a fresh oid.
+    pub fn renews_tables(&self) -> bool { !self.renewed.is_empty() }
+
     /// `catalog` with the oids, placements, and side-index declarations applying this batch updates.
     pub fn register_tables(&self, catalog: &crate::catalog::TableCatalog) -> Result<crate::catalog::TableCatalog> {
         let mut next = catalog

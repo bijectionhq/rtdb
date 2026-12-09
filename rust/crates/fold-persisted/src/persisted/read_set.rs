@@ -243,6 +243,167 @@ impl ReadSet {
     }
 }
 
+/// What one staged write at `position` changed, as a read set fetched below it sees: per table, the entities it wrote,
+/// each with the `_id` key bytes of its put. A table the write names without rows, or whose ids have no byte order, it
+/// may have changed anywhere; a write that changes a table's schema (renews it or changes a side index) may have
+/// changed every read ([`ReadFootprint::everything`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadFootprint {
+    position: u64,
+    tables: Option<BTreeMap<TableRef, TableTouch>>,
+}
+
+/// One table's part of a [`ReadFootprint`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct TableTouch {
+    /// The write may have changed any row of the table.
+    whole: bool,
+    /// Each entity written, with the `_id` key bytes its put carried.
+    rows: BTreeMap<Iid, Option<Vec<u8>>>,
+}
+
+impl ReadFootprint {
+    /// The footprint of `write`, staged at `position`.
+    pub fn of(position: u64, write: &crate::live::StagedWrite) -> Result<Self> {
+        if !write.index_changes().is_empty() || write.renews_tables() {
+            return Ok(Self::everything(position));
+        }
+        let identity = ["_id".to_owned()];
+        let mut tables = BTreeMap::new();
+        for (table, staged) in write.tables() {
+            let touch: &mut TableTouch = tables.entry(table.clone()).or_default();
+            let Some(batch) = staged.batch() else {
+                touch.whole = true;
+                continue;
+            };
+            for row in 0..batch.len() {
+                let event = batch.view().read_event_with_put_columns(row, Some(&identity))?;
+                let key = match &event.operation {
+                    StoredOperation::Put(cells) => match cells.get("_id") {
+                        Some(id) => match key_bytes(id) {
+                            Some(key) => Some(key.to_vec()),
+                            None => {
+                                touch.whole = true;
+                                None
+                            }
+                        },
+                        None => None,
+                    },
+                    StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => None,
+                };
+                let kept = touch.rows.entry(event.iid).or_default();
+                if kept.is_none() { *kept = key; }
+            }
+        }
+        Ok(Self { position, tables: Some(tables) })
+    }
+
+    /// A write at `position` that may have changed every read.
+    pub fn everything(position: u64) -> Self { Self { position, tables: None } }
+
+    /// The position the write was staged at.
+    pub fn position(&self) -> u64 { self.position }
+
+    fn table(&self, table: &TableRef) -> Option<Option<&TableTouch>> {
+        self.tables.as_ref().map(|tables| tables.get(table))
+    }
+
+    /// Whether the write may have changed the entity `iid` of `table`.
+    fn meets_row(&self, table: &TableRef, iid: Iid) -> bool {
+        match self.table(table) {
+            None => true,
+            Some(None) => false,
+            Some(Some(touch)) => touch.whole || touch.rows.contains_key(&iid),
+        }
+    }
+
+    /// Whether the write may have changed which rows of `table` a key range `[lo, hi)` holds, or any of `held`.
+    fn meets_range(&self, table: &TableRef, lo: &[u8], hi: &[u8], held: &[(Vec<u8>, Vec<StoredEvent>)]) -> bool {
+        let touch = match self.table(table) {
+            None => return true,
+            Some(None) => return false,
+            Some(Some(touch)) => touch,
+        };
+        let within = |key: &[u8]| key >= lo && (hi.is_empty() || key < hi);
+        touch.whole
+            || touch.rows.values().any(|key| key.as_deref().is_some_and(within))
+            || held.iter().any(|(_, events)| events.iter().any(|event| touch.rows.contains_key(&event.iid)))
+    }
+
+    /// Whether the write wrote any row of `table`.
+    fn meets_table(&self, table: &TableRef) -> bool {
+        match self.table(table) {
+            None => true,
+            Some(None) => false,
+            Some(Some(touch)) => touch.whole || !touch.rows.is_empty(),
+        }
+    }
+}
+
+impl ReadSet {
+    /// The keys of this set, fetched at the speculative head of `snapshot` (the position its cut ends at), that a write
+    /// staged above it may have changed: `written` is the footprint of every write staged in `(snapshot, head]`, in
+    /// position order. A point is changed by a write of its entity, a range or seek (every retained version of the
+    /// entities in its bounds) by a put whose `_id` key lies in its bounds or a write of an entity it holds, a count by
+    /// any row of its table, and a batch or cut time above `snapshot` by any write at all. A receipt, and a count taken
+    /// at the cut's own time, are read at that time, which every later write advances, so any write changes them.
+    pub fn touched(&self, snapshot: u64, written: &[&ReadFootprint]) -> BTreeSet<ReadKey> {
+        let mut touched = BTreeSet::new();
+        if written.is_empty() {
+            return touched;
+        }
+        for ((table, iid), _) in &self.points {
+            if written.iter().any(|write| write.meets_row(table, *iid)) {
+                touched.insert(ReadKey::Point { table: table.clone(), iid: *iid });
+            }
+        }
+        for ((table, lo, hi), held) in &self.ranges {
+            if written.iter().any(|write| write.meets_range(table, lo, hi, held)) {
+                touched.insert(ReadKey::Range { table: table.clone(), lo: lo.clone(), hi: hi.clone() });
+            }
+        }
+        for ((table, lo, hi), held) in &self.seeks {
+            if written.iter().any(|write| write.meets_range(table, lo, hi, held)) {
+                touched.insert(ReadKey::Seek { table: table.clone(), lo: lo.clone(), hi: hi.clone() });
+            }
+        }
+        for (table, range) in self.counts.keys() {
+            if range.valid_at().is_none() || written.iter().any(|write| write.meets_table(table)) {
+                touched.insert(ReadKey::Count { table: table.clone(), range: range.clone() });
+            }
+        }
+        for (anchor, namespace, key) in self.receipts.keys() {
+            touched.insert(ReadKey::Receipt { anchor: *anchor, namespace: *namespace, key: key.clone() });
+        }
+        for pos in self.batch_times.keys().filter(|pos| **pos > snapshot) {
+            touched.insert(ReadKey::BatchTime { pos: *pos });
+        }
+        for pos in self.cut_times.keys().filter(|pos| **pos > snapshot) {
+            touched.insert(ReadKey::CutTime { pos: *pos });
+        }
+        touched
+    }
+
+    /// This set brought forward to `at`, the cut of a later speculative head: `fresh` holds every key of
+    /// [`Self::touched`] read again at `at`, and every other key reads there as it read at this set's cut.
+    pub fn rebase(mut self, at: Cut, fresh: ReadSet) -> Result<Self> {
+        if fresh.cut != at {
+            return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "A rebased read set's touched keys were read at another cut"));
+        }
+        self.cut = at;
+        self.points.extend(fresh.points);
+        self.ranges.extend(fresh.ranges);
+        self.seeks.extend(fresh.seeks);
+        self.counts.extend(fresh.counts);
+        self.receipts.extend(fresh.receipts);
+        self.batch_times.extend(fresh.batch_times);
+        self.cut_times.extend(fresh.cut_times);
+        self.across = self.across.or(fresh.across);
+        self.bytes = self.bytes.saturating_add(fresh.bytes);
+        Ok(self)
+    }
+}
+
 fn miss() -> Anomaly { Anomaly::from_code(crate::errors::READ_SET_MISS, "The resolve read a key its read set does not hold") }
 
 /// Fetches `keys` at `at`, charging every retained event to `admission`.
@@ -1439,6 +1600,79 @@ mod tests {
         newest_first(&mut events);
         assert_eq!(visible_at(&events, Timestamp(30)), Some(&reinserted), "a version written after an erase is visible");
         assert_eq!(visible_at(&events, Timestamp(5)), None, "versions before the erase stay erased");
+    }
+
+    fn footprint(position: u64, table: &TableRef, rows: &[(u8, Option<&[u8]>)]) -> ReadFootprint {
+        let touch = TableTouch { whole: false, rows: rows.iter().map(|(iid, key)| (Iid([*iid; 16]), key.map(<[u8]>::to_vec))).collect() };
+        ReadFootprint { position, tables: Some(BTreeMap::from([(table.clone(), touch)])) }
+    }
+
+    fn read_at(position: u64) -> ReadSet {
+        ReadSet::new(Cut { basis: rtdb_value::coord::Cut::new([1; 16], position), system_time: Timestamp(position as i64) })
+    }
+
+    #[test]
+    fn a_read_set_is_touched_only_where_a_later_write_meets_its_keys() {
+        let table = TableRef::new("public", "notes");
+        let other = TableRef::new("public", "other");
+        let row = |iid: u8, key: &[u8]| (key.to_vec(), vec![put(iid, 1, (0, i64::MAX), StructFields::from([("_id".into(), Value::Binary(key.to_vec()))]))]);
+        let mut set = read_at(4);
+        set.points.insert((table.clone(), Iid([1; 16])), Vec::new());
+        set.points.insert((table.clone(), Iid([2; 16])), Vec::new());
+        set.seeks.insert((table.clone(), b"p1/".to_vec(), b"p10".to_vec()), vec![row(7, b"p1/a")]);
+        set.ranges.insert((table.clone(), b"q".to_vec(), Vec::new()), Vec::new());
+        set.counts.insert((other.clone(), CountRange::Present { columns: vec!["v".into()], valid_at: Some(Timestamp(3)) }), 3);
+        set.batch_times.insert(4, None);
+        set.batch_times.insert(5, None);
+
+        assert!(set.touched(4, &[]).is_empty(), "nothing staged above the snapshot");
+        let elsewhere = footprint(5, &table, &[(3, Some(b"p2/a"))]);
+        assert_eq!(set.touched(4, &[&elsewhere]), BTreeSet::from([ReadKey::BatchTime { pos: 5 }]),
+            "a put in another place touches neither the point, the seek, nor the range below it");
+
+        let in_place = footprint(5, &table, &[(3, Some(b"p1/b"))]);
+        assert!(set.touched(4, &[&in_place]).contains(&ReadKey::Seek { table: table.clone(), lo: b"p1/".to_vec(), hi: b"p10".to_vec() }),
+            "a put inside the seek's bounds");
+        let deleted = footprint(5, &table, &[(7, None)]);
+        assert!(set.touched(4, &[&deleted]).contains(&ReadKey::Seek { table: table.clone(), lo: b"p1/".to_vec(), hi: b"p10".to_vec() }),
+            "a write of an entity the seek holds");
+        let point = footprint(5, &table, &[(2, None)]);
+        let touched = set.touched(4, &[&point]);
+        assert!(touched.contains(&ReadKey::Point { table: table.clone(), iid: Iid([2; 16]) }));
+        assert!(!touched.contains(&ReadKey::Point { table: table.clone(), iid: Iid([1; 16]) }));
+        let open = footprint(5, &table, &[(9, Some(b"zz"))]);
+        assert!(set.touched(4, &[&open]).contains(&ReadKey::Range { table: table.clone(), lo: b"q".to_vec(), hi: Vec::new() }),
+            "an empty upper bound is unbounded");
+
+        let counted = footprint(5, &other, &[(1, None)]);
+        assert!(set.touched(4, &[&counted]).iter().any(|key| matches!(key, ReadKey::Count { .. })), "any row of a counted table");
+        assert_eq!(set.touched(4, &[&ReadFootprint::everything(5)]).len(), 6, "a schema change touches every key but a batch time at or below the snapshot");
+
+        let mut timed = read_at(4);
+        timed.counts.insert((other.clone(), CountRange::Present { columns: vec!["v".into()], valid_at: None }), 3);
+        timed.receipts.insert((rtdb_value::id::Place::Home, None, b"retry".to_vec()), None);
+        assert_eq!(timed.touched(4, &[&elsewhere]).len(), 2, "a count and a receipt read at the cut's time move with any write");
+        assert!(timed.touched(4, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_rebased_read_set_takes_its_touched_keys_from_the_later_cut() {
+        let table = TableRef::new("public", "notes");
+        let mut set = read_at(4);
+        set.points.insert((table.clone(), Iid([1; 16])), Vec::new());
+        set.points.insert((table.clone(), Iid([2; 16])), Vec::new());
+        let mut fresh = read_at(6);
+        fresh.points.insert((table.clone(), Iid([2; 16])), vec![put(2, 6, (0, i64::MAX), StructFields::new())]);
+        assert_eq!(read_at(4).rebase(read_at(6).cut(), read_at(5)).unwrap_err().code, crate::errors::READ_SET_CUT.name);
+
+        let rebased = set.rebase(fresh.cut(), fresh).unwrap();
+        assert_eq!(rebased.cut(), read_at(6).cut());
+        assert!(rebased.point(&table, Iid([1; 16])).unwrap().is_empty(), "an untouched key keeps its read");
+        assert_eq!(rebased.point(&table, Iid([2; 16])).unwrap().len(), 1, "a touched key is the later cut's");
+        let mut later = read_at(6);
+        later.batch_times.insert(6, None);
+        let mut rebased = rebased;
+        rebased.merge(later).unwrap();
     }
 
     #[test]

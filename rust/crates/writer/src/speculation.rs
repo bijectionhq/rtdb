@@ -14,11 +14,14 @@ use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{
     live::StagedWrite,
     history::DbHead,
-    persisted::{ReadKey, ReadSet},
+    persisted::{ReadFootprint, ReadKey, ReadSet, prefetch},
+    catalog::Admission,
 };
+use rtdb_unit_store::cache::BufferPool;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_keys::claims::ClaimVerifier;
 use rtdb_tx::{
-    decide::{DecisionContext, Dispatched, dispatch_request, read_keys as dispatch_read_keys},
+    decide::{DecisionContext, Dispatched, WriteContext, dispatch_request, read_keys as dispatch_read_keys},
     request::{PublicationDecision, Request},
     transact::{
         Decision, Frame, GrantedTime, HeadState, Lookup, Metadata, PreparedAppend,
@@ -58,6 +61,55 @@ impl From<Decision> for SpeculationDecision {
     }
 }
 
+/// How many of the latest decisions' footprints the head keeps, acknowledged ones included, so that a read set
+/// prefetched at a recent [`DecisionSnapshot`] can be brought forward ([`SpeculativeHead::written_since`]).
+const KEPT_FOOTPRINTS: usize = 256;
+
+/// Which speculative head a [`DecisionSnapshot`] was taken of: the head's generation, which every change other than a
+/// staged decision or its acknowledgement ends, and the position its cut ends at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SnapshotMark {
+    generation: u64,
+    pub(crate) position: u64,
+}
+
+/// Passive: the speculative head as the writer last published it, for a caller to prefetch a write's reads on its own
+/// task ([`Self::prefetch`]) before the write joins the writer's queue.
+pub(crate) struct DecisionSnapshot {
+    pub(crate) mark: SnapshotMark,
+    head: HeadState,
+    memory: Arc<MemoryBudget>,
+    adapter_receipt_retention: std::time::Duration,
+}
+
+impl DecisionSnapshot {
+    /// Every read a decision of `request` makes at this snapshot, round by round as the pure decision asks for them,
+    /// charged to `admission`. The decision itself is discarded: the writer decides again at its own head with these
+    /// reads brought forward ([`ReadSet::touched`], [`ReadSet::rebase`]).
+    pub(crate) async fn prefetch(
+        &self, request: &GuardedWrite, features: &[&str], claims: &(dyn ClaimVerifier + Sync), buffers: &Arc<BufferPool>,
+        admission: &mut Admission,
+    ) -> Result<ReadSet> {
+        let kernel = Request::Write(Box::new(request.clone()));
+        let cut = self.head.cut();
+        let keys = dispatch_read_keys(&self.head, &kernel, None)?;
+        let mut reads = prefetch(&self.head, buffers, &keys, cut, admission).await?;
+        loop {
+            let mut write = WriteContext::new(features, claims, None);
+            write.adapter_receipt_retention = self.adapter_receipt_retention;
+            let frame = Frame::at(Version(self.mark.position + 1)).with_commit_ts(cut.system_time);
+            let context = DecisionContext::for_write(frame, cut.system_time, write);
+            let more = match dispatch_request(&self.head, &self.memory, &reads, &kernel, context)? {
+                Dispatched::NeedReads(more) => more,
+                Dispatched::Answered(_) | Dispatched::NotYet { .. } | Dispatched::Decided(..) | Dispatched::Publication(_) => {
+                    return Ok(reads);
+                }
+            };
+            reads.merge(prefetch(&self.head, buffers, &more, cut, admission).await?)?;
+        }
+    }
+}
+
 struct InFlight {
     position: u64,
     key: TxKey,
@@ -85,6 +137,10 @@ pub(crate) struct SpeculativeHead {
     staging_room: u64,
     /// The erases of the database's lineage chain, which every head a decision reads applies.
     erasures: Arc<LineageErasures>,
+    /// Ends with every change to the head other than a staged decision or its acknowledgement.
+    generation: u64,
+    /// What each of the latest decisions wrote, in position order, at most [`KEPT_FOOTPRINTS`] of them.
+    written: VecDeque<Arc<ReadFootprint>>,
 }
 
 impl SpeculativeHead {
@@ -101,17 +157,53 @@ impl SpeculativeHead {
             max_in_flight: max_in_flight.max(1),
             staging_room: u64::MAX,
             erasures: LineageErasures::none(),
+            generation: 0,
+            written: VecDeque::new(),
         })
     }
 
     /// Reads every later decision under `erasures`, the lineage chain's erases as its database last read them.
     pub(crate) fn set_lineage_erasures(&mut self, erasures: Arc<LineageErasures>) {
         self.erasures = erasures;
+        self.next_generation();
+    }
+
+    /// Ends every [`DecisionSnapshot`] taken so far: a read set prefetched at one is read again at the writer's head.
+    fn next_generation(&mut self) {
+        self.generation += 1;
+        self.written.clear();
+    }
+
+    /// The head as a caller may prefetch at it: the speculative head, its position and generation.
+    pub(crate) fn decision_snapshot(&self) -> Result<DecisionSnapshot> {
+        Ok(DecisionSnapshot {
+            mark: SnapshotMark { generation: self.generation, position: self.predecessor().basis.position() },
+            head: self.speculative()?,
+            memory: Arc::clone(self.durable.memory()),
+            adapter_receipt_retention: self.durable.adapter_receipt_retention(),
+        })
+    }
+
+    /// The footprint of every decision staged above `mark`'s position through the head's, in position order: `None`
+    /// when the head is no longer the one `mark` was taken of plus those decisions, because the generation ended or a
+    /// position above `mark` has no footprint kept.
+    pub(crate) fn written_since(&self, mark: SnapshotMark) -> Option<Vec<Arc<ReadFootprint>>> {
+        let head = self.predecessor().basis.position();
+        if mark.generation != self.generation || mark.position > head {
+            return None;
+        }
+        let written: Vec<_> = self.written.iter().filter(|write| write.position() > mark.position).cloned().collect();
+        let contiguous = written.iter().zip(mark.position + 1..).all(|(write, expected)| write.position() == expected);
+        let through = mark.position + written.len() as u64;
+        (contiguous && through == head).then_some(written)
     }
 
     /// The acknowledged state. Reads and `TxStatus` use only this.
     pub(crate) fn durable(&self) -> &TransactState { &self.durable }
-    pub(crate) fn durable_mut(&mut self) -> &mut TransactState { &mut self.durable }
+    pub(crate) fn durable_mut(&mut self) -> &mut TransactState {
+        self.next_generation();
+        &mut self.durable
+    }
     /// The durable state, as a shard writer that ended hands it back for disposal (SHARD-v1 §8 step 4).
     pub(crate) fn into_durable(self) -> TransactState { self.durable }
 
@@ -124,6 +216,7 @@ impl SpeculativeHead {
     /// Folds what a control frame carries ([`rtdb_tx::transact::TransactState::fold_control`]) into the durable head
     /// and into the metadata every staged decision publishes.
     pub(crate) fn fold_control(&mut self, fold: impl Fn(&DbHead) -> Result<DbHead>) -> Result<()> {
+        self.next_generation();
         self.durable.fold_control(&fold)?;
         self.update_staged_meta(|meta| fold(meta.as_ref()).map(Arc::new))
     }
@@ -135,6 +228,7 @@ impl SpeculativeHead {
         if !metadata.folds_globally() {
             return Ok(());
         }
+        self.next_generation();
         self.durable.fold_global(metadata, version, time)?;
         self.update_staged_meta(|meta| metadata.fold_global(meta, version, time).map(Arc::new))
     }
@@ -340,8 +434,13 @@ impl SpeculativeHead {
         let entry = prepared.entry()?;
         let cut = prepared.cut();
         let meta = Arc::clone(prepared.meta());
+        let footprint = ReadFootprint::of(cut.basis.position(), &write)?;
         let TransactionRecord::Tx(tx) = prepared.into_record();
         self.push_staged(cut.basis.position(), Arc::clone(&write), Arc::clone(&meta), cut);
+        if self.written.len() == KEPT_FOOTPRINTS {
+            self.written.pop_front();
+        }
+        self.written.push_back(Arc::new(footprint));
         self.deciding.insert(identity.clone(), position);
         self.in_flight.push_back(InFlight { position, key: identity, tx, write, meta, cut });
         Ok(Decision::Append { position, entry })
@@ -369,6 +468,7 @@ impl SpeculativeHead {
 
     /// Drops every unacknowledged decision and returns their keys.
     pub(crate) fn withdraw(&mut self) -> Vec<TxKey> {
+        self.next_generation();
         self.deciding.clear();
         self.staged.clear();
         self.meta = Arc::clone(&self.durable.head().meta);
@@ -381,6 +481,7 @@ impl SpeculativeHead {
         if !self.in_flight.is_empty() {
             return Err(order_error("Withdraw before recovering committed records"));
         }
+        self.next_generation();
         let receipt = self.durable.apply(position, record)?;
         self.meta = Arc::clone(&self.durable.head().meta);
         self.cut = self.durable.cut();
@@ -392,6 +493,7 @@ impl SpeculativeHead {
         if !self.in_flight.is_empty() {
             return Err(order_error("Withdraw before resuming"));
         }
+        self.next_generation();
         self.staged.clear();
         self.meta = Arc::clone(&self.durable.head().meta);
         self.cut = self.durable.cut();
@@ -662,5 +764,38 @@ mod tests {
             pub_decision,
             SpeculationDecision::Publication(decision) if decision != PublicationDecision::Applied
         ));
+    }
+
+    #[tokio::test]
+    async fn a_snapshot_is_brought_forward_by_the_decisions_staged_on_it_until_the_head_changes_otherwise() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let mut head = speculative(&store);
+        let mark = head.decision_snapshot().unwrap().mark;
+        assert_eq!(head.written_since(mark).unwrap().len(), 0);
+
+        let next = mark.position + 1;
+        decide_at(&mut head, &store, Frame::at(Version(next)), &delete(&[1; 16])).await.unwrap();
+        decide_at(&mut head, &store, Frame::at(Version(next + 1)), &delete(&[2; 16])).await.unwrap();
+        let written = head.written_since(mark).unwrap();
+        assert_eq!(written.iter().map(|write| write.position()).collect::<Vec<_>>(), vec![next, next + 1]);
+        let later = head.decision_snapshot().unwrap().mark;
+        assert_eq!(later.position, next + 1);
+        assert_eq!(head.written_since(later).unwrap().len(), 0);
+
+        head.acknowledge(next).unwrap();
+        assert_eq!(head.written_since(mark).unwrap().len(), 2, "an acknowledgement keeps the footprints");
+
+        head.withdraw();
+        assert!(head.written_since(mark).is_none());
+        assert!(head.written_since(later).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_gap_above_the_snapshot_leaves_nothing_to_bring_forward() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let mut head = speculative(&store);
+        let mark = head.decision_snapshot().unwrap().mark;
+        decide_at(&mut head, &store, Frame::at(Version(mark.position + 3)), &delete(&[1; 16])).await.unwrap();
+        assert!(head.written_since(mark).is_none());
     }
 }

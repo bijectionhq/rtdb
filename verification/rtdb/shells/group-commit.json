@@ -41,6 +41,34 @@
       "require": {
         "on a multiplexed log the cut's position is its frame's, never through home's aligned offset": "if\\s+state\\.sharded\\(\\)\\s*\\{\\s*return\\s+state\\.home\\.lsn\\(version\\)\\s*\\.ok_or_else\\("
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "a write's caller prefetches its reads at the writer's last published snapshot before queueing it": "let mut work = Work \\{ request, claims, origin, prefetched: None \\};\\s*if work\\.batchable\\(\\) && work\\.origin\\.scope\\(\\)\\.is_none\\(\\) \\{\\s*work\\.prefetched = self\\.prefetch\\(&work\\.request, &work\\.claims\\)\\.await;\\s*\\}",
+        "the writer reads again only the snapshot keys a later decision touched and the first-round keys the snapshot lacks, at its own head": "async fn first_reads\\((?:(?!\\n\\}\\n)[\\s\\S])*?pipeline\\.written_since\\(prefetched\\.mark\\)(?:(?!\\n\\}\\n)[\\s\\S])*?return prefetch\\(head, buffers, &keys, cut, admission\\)\\.await;(?:(?!\\n\\}\\n)[\\s\\S])*?let mut stale = reads\\.touched\\(mark\\.position, &written\\);\\s*stale\\.extend\\(keys\\.into_iter\\(\\)\\.filter\\(\\|key\\| !reads\\.contains\\(key\\)\\)\\);\\s*admission\\.charge\\(reads\\.bytes\\(\\) as u64\\)\\?;(?:(?!\\n\\}\\n)[\\s\\S])*?let fresh = prefetch\\(head, buffers, &stale, cut, admission\\)\\.await\\?;\\s*reads\\.rebase\\(cut, fresh\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/speculation.rs"
+      ],
+      "require": {
+        "a snapshot's reads are brought forward only while the head is the snapshot plus every decision staged on it": "pub\\(crate\\) fn written_since\\(&self, mark: SnapshotMark\\) -> Option<Vec<Arc<ReadFootprint>>> \\{\\s*let head = self\\.predecessor\\(\\)\\.basis\\.position\\(\\);\\s*if mark\\.generation != self\\.generation \\|\\| mark\\.position > head \\{\\s*return None;\\s*\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?\\(contiguous && through == head\\)\\.then_some\\(written\\)",
+        "every staged decision records what it wrote": "let footprint = ReadFootprint::of\\(cut\\.basis\\.position\\(\\), &write\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.written\\.push_back\\(Arc::new\\(footprint\\)\\);",
+        "a withdrawal, a recovered or folded record, new lineage erasures and any other change to the durable head end the snapshot generation": "pub\\(crate\\) fn durable_mut\\(&mut self\\) -> &mut TransactState \\{\\s*self\\.next_generation\\(\\);[\\s\\S]*?pub\\(crate\\) fn withdraw\\(&mut self\\) -> Vec<TxKey> \\{\\s*self\\.next_generation\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+      ],
+      "require": {
+        "a prefetched key is touched where a later write meets it, and a read at the cut's time by any write": "for \\(table, range\\) in self\\.counts\\.keys\\(\\) \\{\\s*if range\\.valid_at\\(\\)\\.is_none\\(\\) \\|\\| written\\.iter\\(\\)\\.any\\(\\|write\\| write\\.meets_table\\(table\\)\\) \\{[\\s\\S]*?for \\(anchor, namespace, key\\) in self\\.receipts\\.keys\\(\\) \\{\\s*touched\\.insert\\(ReadKey::Receipt[\\s\\S]*?for pos in self\\.batch_times\\.keys\\(\\)\\.filter\\(\\|pos\\| \\*\\*pos > snapshot\\) \\{",
+        "a range or seek is touched by a put in its bounds or a write of an entity it holds": "touch\\.whole\\s*\\|\\| touch\\.rows\\.values\\(\\)\\.any\\(\\|key\\| key\\.as_deref\\(\\)\\.is_some_and\\(within\\)\\)\\s*\\|\\| held\\.iter\\(\\)\\.any\\(\\|\\(_, events\\)\\| events\\.iter\\(\\)\\.any\\(\\|event\\| touch\\.rows\\.contains_key\\(&event\\.iid\\)\\)\\)"
+      }
     }
   ]
 }

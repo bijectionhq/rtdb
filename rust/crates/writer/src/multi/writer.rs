@@ -24,7 +24,7 @@ use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::catalog::{Admission, Decision as CatalogDecision, PublicationRequest, UnpublishedBudget};
 use rtdb_source_state::{HaltedReason, SourceBinding};
 use rtdb_maintenance::CapRewrite;
-use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
+use rtdb_fold_persisted::persisted::{ReadFootprint, ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use {
@@ -44,7 +44,7 @@ use rtdb_log::segment_log::retained_charge;
 
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_tx::request::{Request, RequestKind, SourceRetry, SourceStep};
-use crate::speculation::{SpeculationDecision, SpeculativeHead};
+use crate::speculation::{DecisionSnapshot, SnapshotMark, SpeculationDecision, SpeculativeHead};
 
 use super::flush::UploadedCut;
 use super::ingest::BindSourceRequest;
@@ -254,12 +254,12 @@ impl WriterCore {
             scope.map(|scope| scope.labels),
         )
         .await;
-        let planned = match self.writes().decide_one(request, scope, &claims).await {
+        let planned = match self.writes().decide_one(request, scope, &claims, None).await {
             Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => {
                 self.erasure_work().follow_successors().await?;
                 // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
                 self.erasure_work().refresh_ledgers_now().await?;
-                self.writes().decide_one(request, scope, &claims).await?
+                self.writes().decide_one(request, scope, &claims, None).await?
             }
             planned => planned?,
         };
@@ -298,6 +298,16 @@ struct Work {
     request: GuardedWrite,
     claims: VerifiedClaims,
     origin: Origin,
+    /// The write's reads, prefetched by its caller at the writer's last published snapshot ([`WriterHandle::order`]).
+    prefetched: Option<Prefetched>,
+}
+
+/// A write's reads as its caller prefetched them on its own task at a [`DecisionSnapshot`] of the speculative head, and
+/// the read admission they are charged to until the writer decides the write.
+pub(super) struct Prefetched {
+    mark: SnapshotMark,
+    reads: ReadSet,
+    admission: Admission,
 }
 
 impl Work {
@@ -327,6 +337,9 @@ pub struct WriterHandle {
     on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
     fresh: Arc<std::sync::Mutex<Option<rtdb_log::FreshProbe>>>,
     status: watch::Receiver<WriterStatus>,
+    /// The speculative head the writer last published, at which [`Self::order`] prefetches a write's reads.
+    snapshot: watch::Receiver<Option<Arc<DecisionSnapshot>>>,
+    memory: Arc<rtdb_budget::memory::MemoryBudget>,
     applied: rtdb_log::AppliedWatch,
     /// Whether the database is configured with more than one shard (`MultiOptions::shards`): only then does a read ask
     /// the pipeline for its shard runtime's read side.
@@ -362,12 +375,20 @@ impl WriterStatus {
 struct Observations {
     status: watch::Sender<WriterStatus>,
     fresh: Arc<std::sync::Mutex<Option<rtdb_log::FreshProbe>>>,
+    snapshot: watch::Sender<Option<Arc<DecisionSnapshot>>>,
 }
 
 impl Observations {
+    /// Publishes the writer's status and its speculative head as a [`DecisionSnapshot`]: none while it holds no writer,
+    /// is recovering, or at more than one shard, where every write is decided by its shard writer.
     fn publish(&self, database: &WriterCore) {
         *self.fresh.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = database.seat_status().fresh_probe();
         self.status.send_replace(WriterStatus::of(database));
+        let snapshot = match (&database.write_state.writer, &database.sharded) {
+            (Some(writer), None) if !writer.recovering => writer.pipeline.decision_snapshot().ok().map(Arc::new),
+            _ => None,
+        };
+        self.snapshot.send_replace(snapshot);
     }
 }
 
@@ -451,9 +472,13 @@ impl WriterHandle {
         let (input, receive) = mpsc::channel(CAPACITY);
         let (control, controls) = mpsc::channel(1);
         let (observations, status) = watch::channel(WriterStatus::of(&database));
+        let (snapshots, snapshot) = watch::channel(None);
+        let memory = Arc::clone(&database.options.memory);
+        let observations = Observations { status: observations, fresh: Arc::clone(&fresh), snapshot: snapshots };
+        observations.publish(&database);
         let writer = Writer {
             database,
-            status: Observations { status: observations, fresh: Arc::clone(&fresh) },
+            status: observations,
             input: receive,
             controls,
         };
@@ -472,6 +497,8 @@ impl WriterHandle {
             on_progress,
             fresh,
             status,
+            snapshot,
+            memory,
             applied,
             sharded,
         }
@@ -525,15 +552,33 @@ impl WriterHandle {
     }
 
     /// Queues `request` in arrival order behind every write before it.
+    /// Queues `request` for the writer. A write the writer decides in a group is first read here, on the caller's task,
+    /// at the speculative head the writer last published ([`Self::prefetch`]), so the writer's own task reads only what
+    /// the writes staged since have touched.
     async fn order<T>(
         &self, request: GuardedWrite, claims: VerifiedClaims, origin: impl FnOnce(Reply<T>) -> Origin,
     ) -> Result<T> {
         let (reply, result) = oneshot::channel();
+        let origin = origin(reply);
+        let mut work = Work { request, claims, origin, prefetched: None };
+        if work.batchable() && work.origin.scope().is_none() {
+            work.prefetched = self.prefetch(&work.request, &work.claims).await;
+        }
         self.input
-            .send(Submission::Write(Work { request, claims, origin: origin(reply) }))
+            .send(Submission::Write(work))
             .await
             .map_err(|_| pipeline_closed())?;
         result.await.map_err(|_| pipeline_closed())?
+    }
+
+    /// Every read a decision of `request` makes, fetched at the writer's last published [`DecisionSnapshot`] under a
+    /// read admission. `None` when the writer publishes none, or the read fails: the writer then reads the write at its
+    /// own head, where a failing read fails the write.
+    async fn prefetch(&self, request: &GuardedWrite, claims: &VerifiedClaims) -> Option<Prefetched> {
+        let snapshot = self.snapshot.borrow().clone()?;
+        let mut admission = Admission::read(&self.memory).ok()?;
+        let reads = snapshot.prefetch(request, self.write_features, claims, &self.buffers, &mut admission).await.ok()?;
+        Some(Prefetched { mark: snapshot.mark, reads, admission })
     }
 
     /// Admits a linearizable read under the seal: its fresh round is shared with every concurrent read and runs
@@ -1371,18 +1416,20 @@ async fn stage_distinct_batch(
             .iter()
             .all(|work| work.origin.scope().is_none())
     {
-        let requests: Vec<_> = ordered.iter().map(|work| work.request.clone()).collect();
+        let requests: Vec<_> = ordered.iter_mut().map(|work| (work.request.clone(), work.prefetched.take())).collect();
         let claims = VerifiedClaims::union(ordered.iter().map(|work| &work.claims));
-        let decisions = database.writes().decide_group(&requests, &claims).await;
+        let decisions = database.writes().decide_group(requests, &claims).await;
         for (work, decision) in ordered.into_iter().zip(decisions) {
             stage(database, staged, joined, work, decision).await;
         }
     } else {
-        for work in ordered {
+        for mut work in ordered {
+            let prefetched = work.prefetched.take();
             let decision = database.writes().decide_one(
                 &work.request,
                 work.origin.scope().map(Scope::authority),
                 &work.claims,
+                prefetched,
             ).await;
             stage(database, staged, joined, work, decision).await;
         }
@@ -1502,10 +1549,51 @@ async fn resolve_prefetched(
     buffers: &Arc<BufferPool>,
     keys: BTreeSet<ReadKey>,
     admission: &mut Admission,
+    decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
+) -> Result<Decision> {
+    let reads = prefetch(&head, buffers, &keys, head.cut(), admission).await?;
+    resolve_reads(pipeline, head, buffers, reads, admission, decide).await
+}
+
+/// The first round of a write's reads at `head`, the writer's speculative head: the reads its caller prefetched at a
+/// snapshot, brought forward by reading again only the keys the decisions staged since touched
+/// ([`ReadSet::touched`], [`ReadSet::rebase`]) and any first-round key the snapshot did not read. Without a usable
+/// snapshot read (none was prefetched, or the head is no longer the snapshot plus decisions staged on it) every key is
+/// read at `head`. The prefetched reads move from their read admission to `admission`, the write's.
+async fn first_reads(
+    pipeline: &SpeculativeHead,
+    head: &HeadState,
+    buffers: &Arc<BufferPool>,
+    keys: BTreeSet<ReadKey>,
+    prefetched: Option<Prefetched>,
+    admission: &mut Admission,
+) -> Result<ReadSet> {
+    let cut = head.cut();
+    let Some((Prefetched { mark, reads, admission: snapshot_admission }, written)) =
+        prefetched.and_then(|prefetched| pipeline.written_since(prefetched.mark).map(|written| (prefetched, written)))
+    else {
+        return prefetch(head, buffers, &keys, cut, admission).await;
+    };
+    let written: Vec<&ReadFootprint> = written.iter().map(Arc::as_ref).collect();
+    let mut stale = reads.touched(mark.position, &written);
+    stale.extend(keys.into_iter().filter(|key| !reads.contains(key)));
+    admission.charge(reads.bytes() as u64)?;
+    drop(snapshot_admission);
+    let fresh = prefetch(head, buffers, &stale, cut, admission).await?;
+    reads.rebase(cut, fresh)
+}
+
+/// Decides with `reads`, read at `head`; a decision that names more keys prefetches them at the same cut and decides
+/// again (§2.5).
+async fn resolve_reads(
+    pipeline: &mut SpeculativeHead,
+    head: HeadState,
+    buffers: &Arc<BufferPool>,
+    mut reads: ReadSet,
+    admission: &mut Admission,
     mut decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
     let cut = head.cut();
-    let mut reads = prefetch(&head, buffers, &keys, cut, admission).await?;
     loop {
         match pipeline.within_room(admission.staging_room(), |pipeline| decide(pipeline, &reads))? {
             Decision::NeedReads(more) => reads.merge(prefetch(&head, buffers, &more, cut, admission).await?)?,
@@ -1681,11 +1769,14 @@ impl Writes<'_> {
         }
     }
 
+    /// Decides `request` alone on the speculative head, from the reads its caller `prefetched` at a snapshot when it
+    /// has them ([`first_reads`]).
     pub(super) async fn decide_one(
         &mut self,
         request: &GuardedWrite,
         scope: Option<ScopedTransact<'_>>,
         claims: &dyn ClaimVerifier,
+        prefetched: Option<Prefetched>,
     ) -> Result<Planned> {
         if let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {
             return Ok(Planned::Answer(receipt));
@@ -1737,9 +1828,11 @@ impl Writes<'_> {
         let stream = self.database.state().stream;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed)?;
-        let (head, reads) = writer.pipeline.read_keys_for(&kernel, scope)?;
+        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;
+        let prefetched = prefetched.filter(|_| scope.is_none());
+        let reads = first_reads(&writer.pipeline, &head, &buffers, keys, prefetched, &mut admission).await?;
         let context = rtdb_tx::decide::DecisionContext::for_write(grant.frame().with_commit_ts(commit_ts), now, write_ctx);
-        let decision = resolve_prefetched(
+        let decision = resolve_reads(
             &mut writer.pipeline,
             head,
             &buffers,
@@ -1751,16 +1844,19 @@ impl Writes<'_> {
         plan(decision, writer_epoch, stream).map(|planned| planned.holding(admission))
     }
 
+    /// Decides `requests` in order on the speculative head, each from the reads its caller prefetched at a snapshot
+    /// when it has them ([`first_reads`]).
     async fn decide_group(
         &mut self,
-        requests: &[GuardedWrite],
+        requests: Vec<(GuardedWrite, Option<Prefetched>)>,
         claims: &dyn ClaimVerifier,
     ) -> Vec<Result<Planned>> {
         let features = self.database.write_view().write_features();
         let buffers = Arc::clone(&self.database.buffers);
         let mut decisions = Vec::with_capacity(requests.len());
         let mut group_commit_time = None;
-        for request in requests {
+        for (request, prefetched) in requests {
+            let request = &request;
             let decision = async {
                 if let Some(receipt) = self.database.write_view().retry_receipt(request, None).await? {
                     return Ok(Planned::Answer(receipt));
@@ -1784,13 +1880,14 @@ impl Writes<'_> {
                 let commit_ts = commit_ts.max(witnessed.upper());
                 let grant = writer.grant_witnessed(stream, &witnessed)?;
                 let kernel = Request::Write(Box::new(request.clone()));
-                let (head, reads) = writer.pipeline.read_keys_for(&kernel, None)?;
+                let (head, keys) = writer.pipeline.read_keys_for(&kernel, None)?;
+                let reads = first_reads(&writer.pipeline, &head, &buffers, keys, prefetched, &mut admission).await?;
                 let context = rtdb_tx::decide::DecisionContext::for_write(
                     grant.frame().with_commit_ts(commit_ts),
                     now,
                     rtdb_tx::decide::WriteContext::new(features, claims, None),
                 );
-                let decision = resolve_prefetched(
+                let decision = resolve_reads(
                     &mut writer.pipeline,
                     head,
                     &buffers,
@@ -2656,9 +2753,9 @@ mod waiting_tests {
         let claims = VerifiedClaims::default();
         let request = put(1, 1, "unavailable");
 
-        let single = writer.writes().decide_one(&request, None, &claims).await;
+        let single = writer.writes().decide_one(&request, None, &claims, None).await;
         assert!(matches!(single, Err(error) if error.code == "rtdb/no-writer"));
-        let group = writer.writes().decide_group(&[request, put(2, 2, "unavailable")], &claims).await;
+        let group = writer.writes().decide_group(vec![(request, None), (put(2, 2, "unavailable"), None)], &claims).await;
         assert_eq!(group.len(), 2);
         assert!(group.into_iter().all(|result| matches!(result, Err(error) if error.code == "rtdb/no-writer")));
     }
@@ -2680,7 +2777,7 @@ mod waiting_tests {
         assert_eq!(retry, Receipt { replayed: true, ..original });
 
         let claims = VerifiedClaims::default();
-        let mut decisions = writer.writes().decide_group(&[put(1, 2, "changed"), put(2, 2, "new")], &claims).await.into_iter();
+        let mut decisions = writer.writes().decide_group(vec![(put(1, 2, "changed"), None), (put(2, 2, "new"), None)], &claims).await.into_iter();
         assert!(matches!(decisions.next(), Some(Err(error)) if error.code == "rtdb/idempotency-key"));
         assert!(matches!(decisions.next(), Some(Err(error)) if error.code == "rtdb/parking"));
         assert_eq!(writer.db_log.head().await.unwrap(), before);
@@ -2696,7 +2793,7 @@ mod waiting_tests {
         let mut writer = cell.writer(DATABASE, 1).await;
         let work = |request| {
             let (reply, answer) = oneshot::channel();
-            (Work { request, claims: VerifiedClaims::default(), origin: Origin::Local(reply) }, answer)
+            (Work { request, claims: VerifiedClaims::default(), origin: Origin::Local(reply), prefetched: None }, answer)
         };
         let (original, mut original_answer) = work(put(1, 1, "original"));
         let (retry, mut retry_answer) = work(put(1, 1, "original"));
@@ -2753,7 +2850,7 @@ mod waiting_tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
-        let Planned::Append(sample) = writer.writes().decide_one(&put(1, 1, "planned"), None, &VerifiedClaims::default()).await.unwrap()
+        let Planned::Append(sample) = writer.writes().decide_one(&put(1, 1, "planned"), None, &VerifiedClaims::default(), None).await.unwrap()
         else { panic!("decide_one plans an append") };
         assert!(sample.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_format::schema::Schema>::NAME).is_some());
         let epoch = AppendAuthority { epoch: rtdb_value::coord::WriterEpoch(4) };

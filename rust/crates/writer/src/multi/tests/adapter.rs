@@ -348,7 +348,7 @@ async fn in_flight_append_retries_above_an_advanced_census_read_fence() {
     let claims = rtdb_unit_store::crypt::tokens::verify_claims_in(
         writer.options.database, writer.tokens.as_ref(), std::iter::empty(), None,
     ).await;
-    let crate::multi::writer::Planned::Append(write) = writer.writes().decide_one(&request, None, &claims).await.unwrap()
+    let crate::multi::writer::Planned::Append(write) = writer.writes().decide_one(&request, None, &claims, None).await.unwrap()
         else { panic!("expected append plan") };
     let writer_epoch = writer.authority().unwrap();
     fence.advance(DirectoryCell::new("cell"), Db(DATABASE), 75_000);
@@ -399,7 +399,7 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
 
     // Stage the first batch in flight at keeper time 50_000 without acknowledging it yet.
     let first_req = put(1, 1, "staged-one");
-    let crate::multi::writer::Planned::Append(first) = writer.writes().decide_one(&first_req, None, &claims).await.unwrap()
+    let crate::multi::writer::Planned::Append(first) = writer.writes().decide_one(&first_req, None, &claims, None).await.unwrap()
         else { panic!("expected append plan") };
     assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp::MIN);
 
@@ -407,7 +407,7 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
     // must clamp to 50_000.
     cell.logs.replace_keeper(logkeeper_contract::KeeperId(1), 20_000);
     let second_req = put(2, 2, "staged-two");
-    let crate::multi::writer::Planned::Append(second) = writer.writes().decide_one(&second_req, None, &claims).await.unwrap()
+    let crate::multi::writer::Planned::Append(second) = writer.writes().decide_one(&second_req, None, &claims, None).await.unwrap()
         else { panic!("expected append plan") };
     let writer_epoch = writer.authority().unwrap();
     writer.writes().commit_group(writer_epoch, vec![first, second]).await.unwrap();

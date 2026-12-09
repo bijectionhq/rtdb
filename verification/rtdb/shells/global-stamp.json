@@ -47,7 +47,7 @@
         "rust/crates/writer/src/speculation.rs"
       ],
       "require": {
-        "the speculative head folds a global transaction's metadata at home's version and time, durable and staged": "pub\\(crate\\)\\s*fn\\s*fold_global\\(&mut\\s*self,\\s*metadata:\\s*&Metadata,\\s*version:\\s*u64,\\s*time:\\s*Timestamp\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*!metadata\\.folds_globally\\(\\)\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}\\s*self\\.durable\\.fold_global\\(metadata,\\s*version,\\s*time\\)\\?;\\s*self\\.update_staged_meta\\(\\|meta\\|\\s*metadata\\.fold_global\\(meta,\\s*version,\\s*time\\)\\.map\\(Arc::new\\)\\)"
+        "the speculative head folds a global transaction's metadata at home's version and time, durable and staged": "pub\\(crate\\)\\s*fn\\s*fold_global\\(&mut\\s*self,\\s*metadata:\\s*&Metadata,\\s*version:\\s*u64,\\s*time:\\s*Timestamp\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*!metadata\\.folds_globally\\(\\)\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}\\s*self\\.next_generation\\(\\);\\s*self\\.durable\\.fold_global\\(metadata,\\s*version,\\s*time\\)\\?;\\s*self\\.update_staged_meta\\(\\|meta\\|\\s*metadata\\.fold_global\\(meta,\\s*version,\\s*time\\)\\.map\\(Arc::new\\)\\)"
       }
     },
     {
