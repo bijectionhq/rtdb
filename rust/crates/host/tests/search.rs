@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 use rtdb_store::ObjectRead;
 use std::sync::Arc;
 

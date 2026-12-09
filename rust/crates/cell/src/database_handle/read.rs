@@ -32,7 +32,7 @@ impl DatabaseHandle {
 
     /// Refuses `rtdb/follower-unavailable` unless this handle follows its database.
     pub fn require_follows(&self) -> Result<()> {
-        self.followed().map(drop)
+        self.followed_handle().map(drop)
     }
 
     /// Whether the followed database's replica follows no further: it latched a log regression, a successor writer
@@ -46,7 +46,7 @@ impl DatabaseHandle {
 
     /// The followed database's applied head, read from its replica's monitor without waiting.
     pub fn follower_head(&self) -> Result<CapturedHead> {
-        self.followed()?.replica.head().map(CapturedHead::from)
+        self.followed_handle()?.replica.head().map(CapturedHead::from)
     }
 
     /// The head a read that must see `min_cut` reads at: a followed database's applied head once its replica applied
@@ -64,7 +64,7 @@ impl DatabaseHandle {
     /// The followed database's head of every shard, home's first (SHARD-v1 §4); home's alone at one shard. Each comes
     /// with the last version of its shard's stream the follower read, through which the shard is complete (V5).
     pub async fn follower_shard_heads(&self) -> Result<Vec<super::sharded_read::FollowerPart>> {
-        let followed = self.followed()?;
+        let followed = self.followed_handle()?;
         let (heads, marks) = self.writes.follower_shard_heads(&followed.owner).await?;
         let marks = Arc::new(marks);
         let mut captured = Vec::with_capacity(heads.len());
@@ -79,14 +79,14 @@ impl DatabaseHandle {
     /// Catches the followed database's replica up to the log head now, and answers the writer head's basis and stream
     /// version.
     pub async fn follower_progress(&self) -> Result<(Basis, u64)> {
-        self.followed()?.replica.progress().await
+        self.followed_handle()?.replica.progress().await
     }
 
     pub async fn check_erased_since(&self, head: &CapturedHead, basis: &InflightBasis) -> Result<()> {
         read_progress::check_erased_since(self.writer(), head.fold(), basis).await
     }
 
-    fn followed(&self) -> Result<&super::Followed> {
+    fn followed_handle(&self) -> Result<&super::Followed> {
         self.follower.as_ref().ok_or_else(follower_unavailable)
     }
 }

@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, sync::atomic::Ordering};
 
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Effects, Receipt, Row, RowEffect, GuardedWrite, Window};
-use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, value::Value};
+use rtdb_value::{error::AnomalyCategory, id::{EntityId, TableRef}, ordered::StructFields, value::Value};
 use sha2::{Digest, Sha256};
 
 use super::*;

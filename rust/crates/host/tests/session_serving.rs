@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 mod fixtures;
 
 use std::collections::BTreeSet;
@@ -11,7 +12,7 @@ use rtdb_cell::database_handle::read_selector::ReadSelector;
 use rtdb_cell::database_handle::{AttachmentHealth, DatabaseHandle};
 use rtdb_session::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::serving::Attachment;
-use rtdb_session::{Adapter as _, ServingScope};
+use rtdb_session::ServingScope;
 use rtdb_value::coord::{Cut as Basis, TimedCut as Cut};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Kind, Result};
 use rtdb_value::id::TableRef;

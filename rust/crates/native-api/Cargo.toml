@@ -11,7 +11,6 @@ rtdb-auth.workspace = true
 rtdb-budget.workspace = true
 rtdb-cell.workspace = true
 rtdb-effects.workspace = true
-rtdb-crypto.workspace = true
 rtdb-history.workspace = true
 rtdb-session.workspace = true
 rtdb-trust.workspace = true
@@ -42,6 +41,9 @@ tonic = "=0.14.5"
 tonic-prost = "=0.14.5"
 tower = { version = "=0.5.3", features = ["util"] }
 uuid.workspace = true
+
+[dev-dependencies]
+rtdb-crypto.workspace = true
 
 [lints]
 workspace = true

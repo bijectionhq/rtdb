@@ -22,6 +22,8 @@ pub const FORK_DEPTH_MISMATCH: Code = Code::new("rtdb/fork-depth-mismatch", Kind
 pub const FORK_HEADER: Code = Code::new("rtdb.log/fork-header", Kind::Fault(FaultKind::Internal));
 pub const FORWARDED_TRANSACTION: Code =
     Code::new("rtdb/forwarded-transaction", Kind::Incorrect(IncorrectKind::Invalid));
+pub const GROUPED_COUNT_CONSTRAINT: Code =
+    Code::new("rtdb/grouped-count-constraint", Kind::Conflict(ConflictKind::Conflict));
 pub const IDEMPOTENCY_KEY: Code = Code::new("rtdb/idempotency-key", Kind::Conflict(ConflictKind::KeyConflict));
 pub const INCORRECT_SQL_ARG_COUNT: Code =
     Code::new("rtdb.resolve/incorrect-sql-arg-count", Kind::Incorrect(IncorrectKind::Invalid));
@@ -68,7 +70,7 @@ pub const REQUIREMENT_FAILED: Code = Code::new("rtdb/requirement-failed", Kind::
 pub const RETRY_UNVERIFIABLE: Code = Code::new("rtdb/retry-unverifiable", Kind::Conflict(ConflictKind::Conflict));
 pub const SCHEMA_HISTORY: Code = Code::new("rtdb/schema-history", Kind::Conflict(ConflictKind::Conflict));
 pub const SHARD_FRAME_STALE: Code = Code::new("rtdb/shard-frame-stale", Kind::Fault(FaultKind::Internal));
-pub const SHARD_FRAME_UNSUPPORTED: Code = Code::new(rtdb_log::errors::SHARD_FRAME_UNSUPPORTED.name, Kind::Unsupported(UnsupportedKind::Unsupported));
+pub const SHARD_FRAME_UNSUPPORTED: Code = rtdb_log::errors::SHARD_FRAME_UNSUPPORTED;
 pub const SHARE_INVALID: Code = Code::new("rtdb.shard/share-invalid", Kind::Incorrect(IncorrectKind::Invalid));
 pub const STORED_ROW: Code = Code::new("rtdb.typed/stored-row", Kind::Incorrect(IncorrectKind::Invalid));
 pub const STREAM_REGRESSED: Code = Code::new("rtdb/stream-regressed", Kind::Fault(FaultKind::Internal));

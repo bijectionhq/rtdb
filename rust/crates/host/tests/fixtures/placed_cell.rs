@@ -83,7 +83,7 @@ impl PlacedCell {
             rtdb_cell::CollectionParts {
                 domain: domain.clone(),
                 units: units.clone(),
-                keys: Arc::clone(&keys),
+                keys: keys.clone(),
                 options: rtdb_cell::erasure_options(&settings, Duration::from_secs(5 * 60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
                 registers: rtdb_store::directory::Registers::new(spaces.registers),
                 incidents: Arc::clone(&incidents),

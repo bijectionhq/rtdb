@@ -8,7 +8,6 @@ publish.workspace = true
 
 [dependencies]
 rtdb-blob.workspace = true
-rtdb-read-tiers.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
@@ -41,6 +40,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 arrow-ipc.workspace = true
+rtdb-read-tiers.workspace = true
 rtdb-unit-store.workspace = true
 serde.workspace = true
 serde_json.workspace = true

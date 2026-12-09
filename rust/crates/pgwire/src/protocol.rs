@@ -1,4 +1,3 @@
-use rtdb_unit_store::unit_store::UnitStore;
 use std::{borrow::Cow, collections::BTreeMap};
 use std::sync::{Arc, Weak};
 use arrow_schema::SchemaRef;
@@ -1772,12 +1771,12 @@ mod tests {
         }
         impl rtdb_maintenance::jobs::SuccessorSource for NoopCollection {
             fn followed_successors(
-                &self, _: Arc<UnitStore>, _: rtdb_unit_store::unit_store::UnitStore, _: uuid::Uuid,
+                &self, _: Arc<rtdb_unit_store::unit_store::UnitStore>, _: rtdb_unit_store::unit_store::UnitStore, _: uuid::Uuid,
             ) -> Arc<dyn rtdb_fold_persisted::catalog::roots::FollowedSuccessors> {
                 Arc::new(NoneFollowed)
             }
             fn successors_through(
-                &self, _: Arc<UnitStore>, _: rtdb_unit_store::unit_store::UnitStore, _: uuid::Uuid, _: &[uuid::Uuid],
+                &self, _: Arc<rtdb_unit_store::unit_store::UnitStore>, _: rtdb_unit_store::unit_store::UnitStore, _: uuid::Uuid, _: &[uuid::Uuid],
             ) -> Arc<dyn rtdb_fold_persisted::catalog::Successors> {
                 Arc::new(rtdb_fold_persisted::catalog::NoSuccessors)
             }

@@ -12,26 +12,26 @@ pub(crate) fn value(form: &Edn) -> Result<Value> {
         EdnKind::Integer(value) => Value::I64(*value),
         EdnKind::Float(value) => Value::F64(*value),
         EdnKind::Decimal(value) => decimal(value)?,
-        EdnKind::BigInteger(value) => Value::I64(BigInt::from_str(value).ok().and_then(|value| value.to_i64()).ok_or_else(|| error("xtql/invalid-literal", "Integer exceeds signed 64 bits"))?),
-        EdnKind::Ratio(_) => return Err(error("xtql/invalid-literal", "XTDB vectors do not support ratio objects")),
+        EdnKind::BigInteger(value) => Value::I64(BigInt::from_str(value).ok().and_then(|value| value.to_i64()).ok_or_else(|| error(crate::errors::INVALID_LITERAL, "Integer exceeds signed 64 bits"))?),
+        EdnKind::Ratio(_) => return Err(error(crate::errors::INVALID_LITERAL, "XTDB vectors do not support ratio objects")),
         EdnKind::String(value) => Value::Utf8(value.clone()),
         EdnKind::Keyword(value) => Value::Keyword(Keyword::from_name(value)),
-        EdnKind::Character(_) => return Err(error("xtql/invalid-literal", "XTDB vectors do not support character objects")),
+        EdnKind::Character(_) => return Err(error(crate::errors::INVALID_LITERAL, "XTDB vectors do not support character objects")),
         EdnKind::Tagged { tag, value: literal } => tagged(tag, literal)?,
-        _ => return Err(error("xtql/invalid-literal", "Form is an expression rather than a literal value")),
+        _ => return Err(error(crate::errors::INVALID_LITERAL, "Form is an expression rather than a literal value")),
     })
 }
 
 fn decimal(text: &str) -> Result<Value> {
     let spelling = rtdb_value::decimal_text::decimal_spelling(text)?;
     let scale = spelling.scale();
-    let decimal = BigDecimal::from_str(spelling.ascii()).map_err(|error_value| error("xtql/invalid-literal", error_value.to_string()))?;
+    let decimal = BigDecimal::from_str(spelling.ascii()).map_err(|error_value| error(crate::errors::INVALID_LITERAL, error_value.to_string()))?;
     let (coefficient, _) = decimal.as_bigint_and_exponent();
     let digits = coefficient.to_str_radix(10).trim_start_matches('-').len();
-    let (precision, bit_width) = if digits <= 32 { (32, 128) } else if digits <= 64 { (64, 256) } else { return Err(error("xtql/invalid-literal", "Decimal precision exceeds 64 digits")); };
+    let (precision, bit_width) = if digits <= 32 { (32, 128) } else if digits <= 64 { (64, 256) } else { return Err(error(crate::errors::INVALID_LITERAL, "Decimal precision exceeds 64 digits")); };
     let coefficient_bytes = coefficient.to_signed_bytes_be();
     let mut bytes = vec![if coefficient.sign() == Sign::Minus { 255 } else { 0 }; usize::from(bit_width / 8)];
-    if coefficient_bytes.len() > bytes.len() { return Err(error("xtql/invalid-literal", "Decimal coefficient exceeds physical width")); }
+    if coefficient_bytes.len() > bytes.len() { return Err(error(crate::errors::INVALID_LITERAL, "Decimal coefficient exceeds physical width")); }
     let offset = bytes.len() - coefficient_bytes.len();
     bytes[offset..].copy_from_slice(&coefficient_bytes);
     Ok(Value::Decimal(DecimalValue::new(bytes, precision, scale, bit_width)?))
@@ -39,16 +39,16 @@ fn decimal(text: &str) -> Result<Value> {
 
 fn string(form: &Edn) -> Result<&str> {
     if let EdnKind::String(value) = &form.kind { Ok(value) }
-    else { Err(error("xtql/invalid-literal", "Tagged literal requires a string payload")) }
+    else { Err(error(crate::errors::INVALID_LITERAL, "Tagged literal requires a string payload")) }
 }
 
 fn tagged(tag: &str, form: &Edn) -> Result<Value> {
     match tag {
-        "uuid" => uuid::Uuid::parse_str(string(form)?).map(|value| Value::Uuid(*value.as_bytes())).map_err(|e| error("xtql/invalid-literal", e.to_string())),
+        "uuid" => uuid::Uuid::parse_str(string(form)?).map(|value| Value::Uuid(*value.as_bytes())).map_err(|e| error(crate::errors::INVALID_LITERAL, e.to_string())),
         "bytes" => {
             let value = string(form)?;
-            if value.len() % 2 != 0 || !value.is_ascii() { return Err(error("xtql/invalid-literal", "Byte literal must contain pairs of hexadecimal digits")); }
-            Ok(Value::Binary((0..value.len()).step_by(2).map(|index| u8::from_str_radix(&value[index..index + 2], 16).map_err(|e| error("xtql/invalid-literal", e.to_string()))).collect::<Result<_>>()?))
+            if value.len() % 2 != 0 || !value.is_ascii() { return Err(error(crate::errors::INVALID_LITERAL, "Byte literal must contain pairs of hexadecimal digits")); }
+            Ok(Value::Binary((0..value.len()).step_by(2).map(|index| u8::from_str_radix(&value[index..index + 2], 16).map_err(|e| error(crate::errors::INVALID_LITERAL, e.to_string()))).collect::<Result<_>>()?))
         }
         "xt/uri" => { let text = string(form)?; rtdb_value::uri::UriParts::parse(text)?; Ok(Value::Uri(text.into())) },
         "xt/date" | "xt/local-date" => {
@@ -77,9 +77,9 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
         }
         "xt/duration" => {
             let IsoParts { months, days, nanos, components } = iso_interval(string(form)?)?;
-            if components == 0 { return Err(error("xtql/invalid-literal", "Incomplete ISO duration")); }
-            if months != 0 { return Err(error("xtql/invalid-literal", "Duration cannot contain calendar months")); }
-            let too_long = || error("xtql/invalid-literal", "Duration exceeds microsecond representation");
+            if components == 0 { return Err(error(crate::errors::INVALID_LITERAL, "Incomplete ISO duration")); }
+            if months != 0 { return Err(error(crate::errors::INVALID_LITERAL, "Duration cannot contain calendar months")); }
+            let too_long = || error(crate::errors::INVALID_LITERAL, "Duration exceeds microsecond representation");
             let micros = days.checked_mul(86_400_000_000).and_then(|micros| micros.checked_add(nanos.div_euclid(1000))).ok_or_else(too_long)?;
             Ok(Value::Duration { value: i64::try_from(micros).map_err(|_| too_long())?, unit: TimeUnit::Microsecond })
         }
@@ -89,10 +89,10 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
             Ok(interval(i32::try_from(months).map_err(overflow)?, i32::try_from(days).map_err(overflow)?, i64::try_from(nanos).map_err(overflow)?))
         }
         "xt/period-duration" => {
-            let values = form.vector().filter(|values| values.len() == 2).ok_or_else(|| error("xtql/invalid-literal", "Period-duration requires two strings"))?;
+            let values = form.vector().filter(|values| values.len() == 2).ok_or_else(|| error(crate::errors::INVALID_LITERAL, "Period-duration requires two strings"))?;
             let IsoParts { months, days, .. } = iso_interval(string(&values[0])?)?;
             let IsoParts { months: duration_months, days: duration_days, nanos, .. } = iso_interval(string(&values[1])?)?;
-            if duration_months != 0 { return Err(error("xtql/invalid-literal", "Duration cannot contain calendar months")); }
+            if duration_months != 0 { return Err(error(crate::errors::INVALID_LITERAL, "Duration cannot contain calendar months")); }
             // A PeriodDuration reaches past what an interval vector holds; the reference raises the
             // projection's overflow error when it emits such a literal.
             let overflow = |_| expression_overflow();
@@ -105,18 +105,18 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
                 else { Value::IntervalMonthDayNano { months, days, nanoseconds } })
         }
         "xt/tstz-range" => {
-            let values = form.vector().filter(|values| values.len() == 2).ok_or_else(|| error("xtql/invalid-literal", "Timestamp range requires two endpoints"))?;
+            let values = form.vector().filter(|values| values.len() == 2).ok_or_else(|| error(crate::errors::INVALID_LITERAL, "Timestamp range requires two endpoints"))?;
             let endpoint = |form: &Edn, default| -> Result<i64> {
                 if matches!(form.kind, EdnKind::Nil) { return Ok(default); }
                 if let EdnKind::String(value) = &form.kind { return rtdb_value::sql_time::parse_sql_zoned_datetime(value)?.0.as_micros().map(|value| value.0); }
-                match value(form)? { Value::Timestamp { value, .. } => Ok(value), _ => Err(error("xtql/invalid-literal", "Timestamp range endpoint must be temporal")) }
+                match value(form)? { Value::Timestamp { value, .. } => Ok(value), _ => Err(error(crate::errors::INVALID_LITERAL, "Timestamp range endpoint must be temporal")) }
             };
             let lower = endpoint(&values[0], i64::MIN)?;
             let upper = endpoint(&values[1], i64::MAX)?;
-            if lower > upper { return Err(error("xtql/invalid-literal", "Timestamp range is reversed")); }
+            if lower > upper { return Err(error(crate::errors::INVALID_LITERAL, "Timestamp range is reversed")); }
             Ok(Value::TimestampTzRange { lower, upper })
         }
-        _ => Err(error("xtql/unknown-tag", format!("No supported XTDB value reader for #{tag}"))),
+        _ => Err(error(crate::errors::UNKNOWN_TAG, format!("No supported XTDB value reader for #{tag}"))),
     }
 }
 
@@ -132,7 +132,7 @@ struct IsoParts { months: i128, days: i128, nanos: i128, components: usize }
 /// `P` and `PT` read as zero, since `Interval.ZERO` prints as `P`.
 fn iso_interval(text: &str) -> Result<IsoParts> {
     let (sign, text) = if let Some(text) = text.strip_prefix('-') { (-1i128, text) } else { (1, text.strip_prefix('+').unwrap_or(text)) };
-    let text = text.strip_prefix('P').ok_or_else(|| error("xtql/invalid-literal", "ISO interval requires P"))?;
+    let text = text.strip_prefix('P').ok_or_else(|| error(crate::errors::INVALID_LITERAL, "ISO interval requires P"))?;
     let mut time = false;
     let mut start = 0;
     let mut months = 0i128;
@@ -142,15 +142,15 @@ fn iso_interval(text: &str) -> Result<IsoParts> {
     let mut previous = None;
     for (offset, ch) in text.char_indices() {
         if ch == 'T' {
-            if time || start != offset { return Err(error("xtql/invalid-literal", "Invalid ISO interval time separator")); }
+            if time || start != offset { return Err(error(crate::errors::INVALID_LITERAL, "Invalid ISO interval time separator")); }
             time = true;
             start = offset + 1;
         } else if ch.is_ascii_alphabetic() {
             let number = &text[start..offset];
-            let rank = match (time, ch) { (false, 'Y') => 0, (false, 'M') => 1, (false, 'W') => 2, (false, 'D') => 3, (true, 'H') => 4, (true, 'M') => 5, (true, 'S') => 6, _ => return Err(error("xtql/invalid-literal", "Invalid ISO interval unit")) };
-            if previous.is_some_and(|previous| previous >= rank) { return Err(error("xtql/invalid-literal", "Repeated or out-of-order interval component")); }
+            let rank = match (time, ch) { (false, 'Y') => 0, (false, 'M') => 1, (false, 'W') => 2, (false, 'D') => 3, (true, 'H') => 4, (true, 'M') => 5, (true, 'S') => 6, _ => return Err(error(crate::errors::INVALID_LITERAL, "Invalid ISO interval unit")) };
+            if previous.is_some_and(|previous| previous >= rank) { return Err(error(crate::errors::INVALID_LITERAL, "Repeated or out-of-order interval component")); }
             previous = Some(rank);
-            let integer = || number.parse::<i128>().map_err(|_| error("xtql/invalid-literal", "Invalid interval component"));
+            let integer = || number.parse::<i128>().map_err(|_| error(crate::errors::INVALID_LITERAL, "Invalid interval component"));
             match (time, ch) {
                 (false, 'Y') => months = months.checked_add(integer()?.checked_mul(12).ok_or_else(interval_overflow)?).ok_or_else(interval_overflow)?,
                 (false, 'M') => months = months.checked_add(integer()?).ok_or_else(interval_overflow)?,
@@ -162,21 +162,21 @@ fn iso_interval(text: &str) -> Result<IsoParts> {
                 }
                 (true, 'S') => {
                     if number.split_once('.').or_else(|| number.split_once(',')).is_some_and(|(_, fraction)| fraction.len() > 9) {
-                        return Err(error("xtql/invalid-literal", "Interval seconds allow at most nine fractional digits"));
+                        return Err(error(crate::errors::INVALID_LITERAL, "Interval seconds allow at most nine fractional digits"));
                     }
-                    let number = BigDecimal::from_str(&number.replace(',', ".")).map_err(|e| error("xtql/invalid-literal", e.to_string()))?;
+                    let number = BigDecimal::from_str(&number.replace(',', ".")).map_err(|e| error(crate::errors::INVALID_LITERAL, e.to_string()))?;
                     let component = (number * BigDecimal::from(1_000_000_000i64)).to_i128().ok_or_else(interval_overflow)?;
                     nanos = nanos.checked_add(component).ok_or_else(interval_overflow)?;
                 }
-                _ => return Err(error("xtql/invalid-literal", "Invalid ISO interval unit")),
+                _ => return Err(error(crate::errors::INVALID_LITERAL, "Invalid ISO interval unit")),
             }
             components += 1;
             start = offset + ch.len_utf8();
         }
     }
-    if start != text.len() { return Err(error("xtql/invalid-literal", "Incomplete ISO interval")); }
+    if start != text.len() { return Err(error(crate::errors::INVALID_LITERAL, "Incomplete ISO interval")); }
     Ok(IsoParts { months: months * sign, days: days * sign, nanos: nanos * sign, components })
 }
 
-fn interval_overflow() -> rtdb_value::error::Anomaly { error("xtql/invalid-literal", "Interval exceeds its physical representation") }
-fn expression_overflow() -> rtdb_value::error::Anomaly { error("rtdb.lang/overflow-error", "data exception - overflow error") }
+fn interval_overflow() -> rtdb_value::error::Anomaly { error(crate::errors::INVALID_LITERAL, "Interval exceeds its physical representation") }
+fn expression_overflow() -> rtdb_value::error::Anomaly { error(rtdb_lang::errors::OVERFLOW_ERROR, "data exception - overflow error") }

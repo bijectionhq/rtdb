@@ -17,7 +17,7 @@ fn invalid(message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
 }
 
 fn closed() -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(crate::errors::CLOSED, "Maintenance scope ended")
+    rtdb_value::error::Anomaly::from_code(crate::errors::MAINTENANCE_CLOSED, "Maintenance scope ended")
 }
 
 pub fn create_file(path: &Path) -> Result<File> {

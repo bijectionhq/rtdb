@@ -64,7 +64,7 @@ impl ScanCursor {
         // A read across shards keeps each partition's scan to the rows its shard owns, which no index narrowing knows;
         // without acceleration no fragmenter splits it either.
         let accelerate = scan.nullness.is_empty() && !database.is_shared();
-        let bytes = scan.table.name.database.len().checked_add(scan.table.name.table.schema.len()).and_then(|bytes| bytes.checked_add(scan.table.name.table.table.len())).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid("scan-size", "Scan labels exceed allocation range"))?;
+        let bytes = scan.table.name.database.len().checked_add(scan.table.name.table.schema.len()).and_then(|bytes| bytes.checked_add(scan.table.name.table.table.len())).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid(crate::errors::SCAN_SIZE, "Scan labels exceed allocation range"))?;
         let reservation = execution.context.memory.reserve(bytes)?;
         let canonical_entity_iids = scan.access.points().is_none()
             && pushdowns.as_ref().is_some_and(|filters| filters.needs_entity_iid_proof(&scan.columns))

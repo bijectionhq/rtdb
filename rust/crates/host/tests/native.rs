@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 use rtdb_value::ordered::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};

@@ -35,13 +35,13 @@ impl<'a> InputBuilder<'a> {
     fn new(schema: &'a Schema) -> Self { Self { original: schema, fields: schema.fields().to_vec(), expressions: Vec::new(), key_positions: Vec::new() } }
     fn key(&mut self, expression: &mut Expr, next_id: &mut Option<u32>) -> Result<()> {
         self.project(expression, next_id)?;
-        let Expr::Column { id, .. } = expression else { return Err(invalid("join-key", "Join key is not a projected column")); };
-        self.key_positions.push(self.fields.iter().position(|field| field.id == *id).ok_or_else(|| invalid("join-key", "Join key column is absent"))?);
+        let Expr::Column { id, .. } = expression else { return Err(invalid(crate::errors::JOIN_KEY, "Join key is not a projected column")); };
+        self.key_positions.push(self.fields.iter().position(|field| field.id == *id).ok_or_else(|| invalid(crate::errors::JOIN_KEY, "Join key column is absent"))?);
         Ok(())
     }
     fn project(&mut self, expression: &mut Expr, next_id: &mut Option<u32>) -> Result<()> {
         if matches!(expression, Expr::Column { .. }) { return Ok(()); }
-        let id = next_id.ok_or_else(|| invalid("column-id", "Join key column identifiers are exhausted"))?;
+        let id = next_id.ok_or_else(|| invalid(crate::errors::COLUMN_ID, "Join key column identifiers are exhausted"))?;
         *next_id = id.checked_add(1);
         let field = Field { id: ColumnId(id), name: format!("?join-expr-{id}"), qualifier: None, qualified_only: false, unnamed: false, data_type: expression.data_type() };
         self.expressions.push(std::mem::replace(expression, field.expression()));
@@ -87,7 +87,7 @@ impl JoinLayout {
 
 impl JoinInput {
     fn resolve_types(&mut self,input: &Schema,_execution: &ExpressionExecution,_scope: &rtdb_budget::allocation::AllocationScope) -> Result<()> {
-        if self.original.fields().iter().map(|field|field.id).ne(input.fields().iter().map(|field|field.id)) { return Err(invalid("join-schema","Runtime join columns disagree with the planned layout")); }
+        if self.original.fields().iter().map(|field|field.id).ne(input.fields().iter().map(|field|field.id)) { return Err(invalid(crate::errors::JOIN_SCHEMA,"Runtime join columns disagree with the planned layout")); }
         let mut fields = input.fields().to_vec();
         for (field,expression) in self.schema.fields()[self.original.len()..].iter().zip(&self.expressions) {
             let data_type = expression.data_type();
@@ -151,7 +151,7 @@ fn maximum_id(relation: &Relation) -> Option<u32> {
     here.max(children)
 }
 
-fn size_error() -> rtdb_value::error::Anomaly { invalid("join-layout-size", "Join key layout exceeds addressable memory") }
+fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::JOIN_LAYOUT_SIZE, "Join key layout exceeds addressable memory") }
 
 #[cfg(test)]
 mod tests {

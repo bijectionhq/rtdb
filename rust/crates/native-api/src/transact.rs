@@ -534,7 +534,7 @@ mod tests {
         use prost::Message as _;
 
         let memory = MemoryBudget::new(1 << 20);
-        let unanchored = proto::TxStatusRequest { key: vec![7; 16], anchor: None };
+        let unanchored = proto::TxStatusRequest { key: vec![7; 16], anchor: None, database: String::new() };
         let bytes = unanchored.encode_to_vec();
         assert_eq!(bytes, [&[0x0a, 16][..], &[7; 16]].concat(), "an absent anchor adds no byte: today's requests are unchanged");
         let mut decoded = proto::TxStatusRequest::decode(bytes.as_slice()).unwrap();

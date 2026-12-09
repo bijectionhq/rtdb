@@ -6,7 +6,7 @@ macro_rules! writer_case_helpers {
 
         /// The names of the units in `cell`'s store.
         pub(crate) async fn unit_names(cell: &Cell) -> std::collections::BTreeSet<String> {
-            let raw: Arc<UnitStore> = cell.store.clone();
+            let raw: Arc<rtdb_unit_store::unit_store::UnitStore> = cell.store.clone();
             raw.list(None).await.unwrap().into_iter()
                 .filter(|object| rtdb_unit_store::unit_name::is_unit(&object.key))
                 .map(|object| object.key.as_str().to_owned()).collect()

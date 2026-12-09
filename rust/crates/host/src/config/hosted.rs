@@ -48,7 +48,7 @@ fn check_value(value: &Yaml, fields: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::yaml::parse_yaml;
+    use crate::config::yaml::parse_yaml;
 
     #[test]
     fn hosted_fields_check_nested_settings_and_provider_tags() {

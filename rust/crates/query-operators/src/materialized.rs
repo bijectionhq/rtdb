@@ -58,13 +58,13 @@ impl BindingScope {
         while let Some(current) = scope {
             if current.binding.definition.name == definition.name {
                 if current.binding.definition.relation != definition.relation {
-                    return Err(invalid("materialized-binding", "Reference definition differs from its lexical binding"));
+                    return Err(invalid(crate::errors::MATERIALIZED_BINDING, "Reference definition differs from its lexical binding"));
                 }
                 return Ok(&current.binding);
             }
             scope = current.parent.as_deref();
         }
-        Err(invalid("missing-relation", format!("Can't find relation '{}'", definition.name)))
+        Err(invalid(crate::errors::MISSING_RELATION, format!("Can't find relation '{}'", definition.name)))
     }
 }
 
@@ -92,7 +92,7 @@ impl BufferedReplay {
     }
 }
 
-fn materialized_size() -> Anomaly { invalid("materialized-size", "Materialized pages exceed addressable memory") }
+fn materialized_size() -> Anomaly { invalid(crate::errors::MATERIALIZED_SIZE, "Materialized pages exceed addressable memory") }
 
 fn cancelled() -> Anomaly {
     Anomaly::from_code(crate::errors::QUERY_CANCELLED, "Query cancelled")

@@ -253,7 +253,7 @@ impl<'a> Archive<'a> {
         };
         let range = pack.range;
         let Some(mut page) = self.page(range, &self.key(range)?, position, 1).await? else { return Ok(None); };
-        page.pop().ok_or_else(seal_pack::malformed)?.take(logkeeper_contract::Lsn(position)).map(Some)
+        page.pop().ok_or_else(seal_pack::malformed)?.take(rtdb_log::sealed_frame::Lsn(position)).map(Some)
     }
 
     /// The contiguous archive prefix above `after`. A missing pack leaves the caller at the last signed batch.

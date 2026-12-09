@@ -1,6 +1,6 @@
 use prost::Message;
 use rtdb_cell::head_access::{PendingRowDuesError, PendingRowPosition, SealedChangesError};
-use rtdb_cell::head_access::{ArmedDeadlinePosition, FiredKey, FiredRow, RowDeadlineTimer, RowRange};
+use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredKey, FiredRow, Pool, RowDeadlineTimer, RowRange};
 use rtdb_session::feeds::ExpiredRestore;
 use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
@@ -122,7 +122,7 @@ impl BoundHeads {
         let resume = request.continuation.as_deref()
             .map(|bytes| decode_armed_cursor(bytes, &binding, &request.pool)).transpose()?;
         let limit = if request.limit == 0 { 64 } else { request.limit as usize };
-        let selected = |_: rtdb_store::register::Db, timer: &RowDeadlineTimer| {
+        let selected = |_: Db, timer: &RowDeadlineTimer| {
             timer.table == table && timer.row_key.starts_with(&request.row_key_prefix)
                 && (request.purpose.is_empty() || timer.role == request.purpose)
         };
@@ -179,7 +179,7 @@ fn armed_binding(request: &proto::ArmedDeadlinesRequest, cell: &str) -> Bytes {
 }
 
 fn encode_armed_cursor(resume: &ArmedDeadlinePosition, binding: Bytes, pool: &str) -> Bytes {
-    let pool = rtdb_store::register::Pool::new(pool);
+    let pool = Pool::new(pool);
     proto::ArmedDeadlinesCursor {
         selection_digest: binding, shard: resume.shard().as_str().to_owned(), after: resume.suffix(&pool).to_owned(),
     }.encode_to_vec().into()
@@ -188,7 +188,7 @@ fn encode_armed_cursor(resume: &ArmedDeadlinePosition, binding: Bytes, pool: &st
 fn decode_armed_cursor(bytes: &[u8], binding: &Bytes, pool: &str) -> Reply<ArmedDeadlinePosition> {
     let cursor = proto::ArmedDeadlinesCursor::decode(bytes).map_err(|_| invalid_cursor())?;
     if &cursor.selection_digest != binding { return Err(invalid_cursor()); }
-    ArmedDeadlinePosition::from_parts(&rtdb_store::register::Pool::new(pool), cursor.shard, &cursor.after).ok_or_else(invalid_cursor)
+    ArmedDeadlinePosition::from_parts(&Pool::new(pool), cursor.shard, &cursor.after).ok_or_else(invalid_cursor)
 }
 
 fn selection_binding(request: &proto::PendingRowDuesRequest, pool: &str, cell: &str) -> Bytes {

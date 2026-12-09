@@ -26,7 +26,7 @@ pub fn compile_in(source: &str, catalog: &dyn Catalog, options: &CompileOptions,
     let query = crate::ast::parse_query_in(&edn, memory)?;
     let mut next_parameter = options.parameter_types.len();
     for index in options.named_parameters.values().map(|(index, _)| index).chain(options.parameter_indices.iter().flatten()) {
-        next_parameter = next_parameter.max(index.checked_add(1).ok_or_else(|| error("rtdb.plan/query-too-large", "Parameter identifier space is exhausted"))?);
+        next_parameter = next_parameter.max(index.checked_add(1).ok_or_else(|| error(rtdb_plan::errors::QUERY_TOO_LARGE, "Parameter identifier space is exhausted"))?);
     }
     let mut binder = Binder::default();
     let mut compiler = Compiler { catalog, binder: &mut binder, next_parameter: &mut next_parameter, timezone: &options.default_timezone, symbols: Symbols::Xtql };
@@ -37,12 +37,12 @@ pub fn compile_in(source: &str, catalog: &dyn Catalog, options: &CompileOptions,
     let body = if let Query::Function { parameters: names, body } = &query {
         if options.parameter_indices.as_ref().is_some_and(|indices| indices.len() != names.len())
             || (!options.parameter_types.is_empty() && options.parameter_indices.is_none() && options.parameter_types.len() != names.len())
-        { return Err(error("xtql/fn-arity-error", "XTQL function argument count differs from its parameter vector")); }
+        { return Err(error(crate::errors::FN_ARITY_ERROR, "XTQL function argument count differs from its parameter vector")); }
         for (position, name) in names.iter().enumerate() {
             let index = options.parameter_indices.as_ref().map_or(position, |indices| indices[position]);
             let data_type = options.parameter_types.get(index).cloned().unwrap_or(LogicalType::Null);
             parameters.lexical.insert(name.clone(), compiler.binder.parameter(index, data_type));
-            *compiler.next_parameter = (*compiler.next_parameter).max(index.checked_add(1).ok_or_else(|| error("rtdb.plan/query-too-large", "Parameter identifier space is exhausted"))?);
+            *compiler.next_parameter = (*compiler.next_parameter).max(index.checked_add(1).ok_or_else(|| error(rtdb_plan::errors::QUERY_TOO_LARGE, "Parameter identifier space is exhausted"))?);
         }
         body.as_ref()
     } else { &query };
@@ -54,9 +54,9 @@ pub fn compile_in(source: &str, catalog: &dyn Catalog, options: &CompileOptions,
 pub fn compile_query_in(query: &Query, catalog: &dyn Catalog, binder: &mut Binder, next_parameter: &mut usize, arguments: &[(usize, LogicalType)], timezone: &str, _memory: &Arc<MemoryBudget>) -> Result<Arc<Relation>> {
     let mut parameters = Parameters::default();
     let body = if let Query::Function { parameters: names, body } = query {
-        if names.len() != arguments.len() { return Err(error("xtql/fn-arity-error", format!("XTQL fn expects {} argument(s), got {}", names.len(), arguments.len()))); }
+        if names.len() != arguments.len() { return Err(error(crate::errors::FN_ARITY_ERROR, format!("XTQL fn expects {} argument(s), got {}", names.len(), arguments.len()))); }
         for (name, (index, data_type)) in names.iter().zip(arguments) {
-            *next_parameter = (*next_parameter).max(index.checked_add(1).ok_or_else(|| error("rtdb.plan/query-too-large", "Parameter identifier space is exhausted"))?);
+            *next_parameter = (*next_parameter).max(index.checked_add(1).ok_or_else(|| error(rtdb_plan::errors::QUERY_TOO_LARGE, "Parameter identifier space is exhausted"))?);
             parameters.lexical.insert(name.clone(), binder.parameter(*index, data_type.clone()));
         }
         body.as_ref()
@@ -83,8 +83,8 @@ enum Symbols { Xtql, Relational }
 impl Symbols {
     fn out_of_scope(self, name: &str) -> Anomaly {
         match self {
-            Self::Xtql => error("xtql/invalid-expression", format!("Not all variables in expression are in scope: {name}")),
-            Self::Relational => error("rtdb.lang/unknown-symbol", format!("Unknown symbol: '{name}'")).with_context("symbol", name.into()),
+            Self::Xtql => error(crate::errors::INVALID_EXPRESSION, format!("Not all variables in expression are in scope: {name}")),
+            Self::Relational => error(crate::errors::RTDB_LANG_UNKNOWN_SYMBOL, format!("Unknown symbol: '{name}'")).with_context("symbol", name.into()),
         }
     }
 
@@ -117,14 +117,14 @@ impl Bound {
 impl Compiler<'_, '_> {
     fn parameter_index(&mut self) -> Result<usize> {
         let index = *self.next_parameter;
-        *self.next_parameter = index.checked_add(1).ok_or_else(|| error("rtdb.plan/query-too-large", "Parameter identifier space is exhausted"))?;
+        *self.next_parameter = index.checked_add(1).ok_or_else(|| error(rtdb_plan::errors::QUERY_TOO_LARGE, "Parameter identifier space is exhausted"))?;
         Ok(index)
     }
 
     fn query(&mut self, query: &Query, parameters: &Parameters) -> Result<Bound> {
         match query {
             Query::Function { parameters: names, body } => {
-                if names.iter().any(|name| parameters.xtql(name).is_none()) { return Err(error("xtql/fn-arity-error", "Query function has unbound parameters")); }
+                if names.iter().any(|name| parameters.xtql(name).is_none()) { return Err(error(crate::errors::FN_ARITY_ERROR, "Query function has unbound parameters")); }
                 self.query(body, parameters)
             }
             Query::Pipeline { head, tails } => {
@@ -146,7 +146,7 @@ impl Compiler<'_, '_> {
                     *plan = Bound::from_relation(plan.relation.clone().project(expressions)?);
                 }
                 let mut plans = plans.into_iter();
-                let mut result = plans.next().ok_or_else(|| error("xtql/malformed-union", "Union requires an input"))?;
+                let mut result = plans.next().ok_or_else(|| error(crate::errors::MALFORMED_UNION, "Union requires an input"))?;
                 for right in plans {
                     let fields = result.relation.schema().fields().iter().zip(right.relation.schema().fields()).map(|(left, right)| {
                         self.binder.field(&left.name, None, left.data_type.join(&right.data_type))
@@ -162,7 +162,7 @@ impl Compiler<'_, '_> {
 
     fn from(&mut self, from: &From, parameters: &Parameters) -> Result<Bound> {
         let database = from.database.clone().unwrap_or_else(|| self.catalog.default_database().into());
-        if !self.catalog.databases().contains(&database) { return Err(error("rtdb.cell/unknown-db", format!("Unknown database: {database}"))); }
+        if !self.catalog.databases().contains(&database) { return Err(error(rtdb_plan::errors::UNKNOWN_DB, format!("Unknown database: {database}"))); }
         let name = QualifiedTable { database, table: from.table.clone() };
         let table = self.catalog.table(&name)?.unwrap_or(TableBinding::new(name, None, StructFields::new()));
         let star_names: BTreeSet<_> = table.columns.keys().cloned().collect();
@@ -179,8 +179,8 @@ impl Compiler<'_, '_> {
         let mut period_projections = Vec::new();
         for (period, lower_name, upper_name) in [("_valid_time", "_valid_from", "_valid_to"), ("_system_time", "_system_from", "_system_to")] {
             if from.bindings.iter().any(|binding| normal(&binding.name) == period) {
-                let lower = bound.variables.get(lower_name).ok_or_else(|| error("xtql/invalid-expression", "Temporal lower endpoint is missing"))?.expression();
-                let upper = bound.variables.get(upper_name).ok_or_else(|| error("xtql/invalid-expression", "Temporal upper endpoint is missing"))?.expression();
+                let lower = bound.variables.get(lower_name).ok_or_else(|| error(crate::errors::INVALID_EXPRESSION, "Temporal lower endpoint is missing"))?.expression();
+                let upper = bound.variables.get(upper_name).ok_or_else(|| error(crate::errors::INVALID_EXPRESSION, "Temporal upper endpoint is missing"))?.expression();
                 let data_type = LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(timestamp_type()) };
                 period_projections.push(NamedExpr { field: self.binder.field(period, None, data_type.clone())?, expr: PExpr::call(rtdb_plan::ScalarId::Period, vec![lower, upper])? });
             }
@@ -196,7 +196,7 @@ impl Compiler<'_, '_> {
     fn temporal(&mut self, filter: Option<&TemporalFilter>, parameters: &Parameters) -> Result<PTemporal> {
         let mut endpoint = |expr: &Expr| {
             if contains_subquery(expr) {
-                return Err(error("xtql/invalid-expression", "Temporal scan filters cannot contain relational subqueries; pass the bound as a query parameter"));
+                return Err(error(crate::errors::INVALID_EXPRESSION, "Temporal scan filters cannot contain relational subqueries; pass the bound as a query parameter"));
             }
             self.expr(expr, &mut Bound::unit(), parameters)
         };
@@ -223,7 +223,7 @@ impl Compiler<'_, '_> {
         let mut predicates = Vec::new();
         let mut expression_scope = BTreeMap::new();
         for binding in bindings {
-            let source = sources.get(&normal(&binding.name)).ok_or_else(|| error("xtql/invalid-expression", format!("Missing source column {}", binding.name)))?;
+            let source = sources.get(&normal(&binding.name)).ok_or_else(|| error(crate::errors::INVALID_EXPRESSION, format!("Missing source column {}", binding.name)))?;
             if let Some(variable) = binding_variable(&binding.expression, parameters) {
                 let variable = normal(variable);
                 if !order.contains(&variable) { order.push(variable.clone()); }
@@ -238,7 +238,7 @@ impl Compiler<'_, '_> {
         bound.variables = expression_scope;
         for binding in bindings {
             if binding_variable(&binding.expression, parameters).is_some() { continue; }
-            let source = sources.get(&normal(&binding.name)).ok_or_else(|| error("xtql/invalid-expression", "Missing binding source"))?.expression();
+            let source = sources.get(&normal(&binding.name)).ok_or_else(|| error(crate::errors::INVALID_EXPRESSION, "Missing binding source"))?.expression();
             let value = self.expr(&binding.expression, &mut bound, parameters)?;
             predicates.push(PExpr::binary(BinaryOp::Eq, source, value));
         }
@@ -283,7 +283,7 @@ impl Compiler<'_, '_> {
                 } else { Bound::from_relation(Relation::empty(schema)) }
             }
             RelationInput::Parameter(name) => {
-                let expression = parameters.xtql(name).cloned().ok_or_else(|| error("xtql/rel", "Illegal second argument to `rel`"))?;
+                let expression = parameters.xtql(name).cloned().ok_or_else(|| error(crate::errors::REL, "Illegal second argument to `rel`"))?;
                 let element_type = list_element(&expression.data_type());
                 let element = self.binder.field("xt$document", None, element_type.clone())?;
                 let relation = Relation::new(Schema::new(vec![element.clone()])?, RelationNode::Unnest {
@@ -327,8 +327,8 @@ impl Compiler<'_, '_> {
             Tail::Limit(expr) | Tail::Offset(expr) => {
                 let expression = self.expr(expr, &mut bound, parameters)?;
                 if !matches!(&expression, PExpr::Literal(Value::I64(value)) if *value >= 0) && !matches!(&expression, PExpr::Parameter { .. }) {
-                    return Err(if matches!(tail, Tail::Limit(_)) { error("xtql/invalid-limit", "Limit must be a non-negative integer literal or parameter") }
-                        else { error("xtql/invalid-offset", "Offset must be a non-negative integer literal or parameter") });
+                    return Err(if matches!(tail, Tail::Limit(_)) { error(crate::errors::INVALID_LIMIT, "Limit must be a non-negative integer literal or parameter") }
+                        else { error(crate::errors::INVALID_OFFSET, "Offset must be a non-negative integer literal or parameter") });
                 }
                 bound.relation = Arc::new(if matches!(tail, Tail::Limit(_)) { bound.relation.limit(None, Some(expression))? } else { bound.relation.limit(Some(expression), None)? });
                 Ok(bound)
@@ -379,7 +379,7 @@ impl Compiler<'_, '_> {
         for clause in clauses {
             match clause {
                 Clause::Source(source) => {
-                    if matches!(source, Query::From(From { star: true, .. })) { return Err(error("xtql/invalid-from", "* is not a valid in from when inside a unify context")); }
+                    if matches!(source, Query::From(From { star: true, .. })) { return Err(error(crate::errors::INVALID_FROM, "* is not a valid in from when inside a unify context")); }
                     let source = self.query(source, parameters)?;
                     bound = self.join(bound, source, false, None)?;
                 }
@@ -391,7 +391,7 @@ impl Compiler<'_, '_> {
         pending.sort_by_key(|clause| match clause { Clause::Where(_) => 0, Clause::With(_) => 1, Clause::Join { .. } => 2, Clause::Unnest(_) => 3, Clause::Source(_) => 4 });
         while !pending.is_empty() {
             let Some(index) = pending.iter().position(|clause| required_clause(clause, parameters).iter().all(|name| bound.variables.contains_key(name))) else {
-                return Err(error("no-available-clauses", "No available clauses: unresolved or cyclic variable dependencies"));
+                return Err(error(crate::errors::NO_AVAILABLE_CLAUSES, "No available clauses: unresolved or cyclic variable dependencies"));
             };
             match pending.remove(index) {
                 Clause::Where(predicates) => bound = self.tail(bound, &Tail::Where(predicates), parameters)?,
@@ -402,7 +402,7 @@ impl Compiler<'_, '_> {
                     let dependent = self.outputs(dependent, &bindings, None, parameters)?;
                     bound = self.join(bound, dependent, left, Some(arguments))?;
                 }
-                Clause::Source(_) => return Err(error("xtql/invalid-expression", "Source clause escaped source planning")),
+                Clause::Source(_) => return Err(error(crate::errors::INVALID_EXPRESSION, "Source clause escaped source planning")),
             }
         }
         Ok(bound)
@@ -438,7 +438,7 @@ impl Compiler<'_, '_> {
         let mut local = parameters.clone();
         let mut arguments = Vec::new();
         let body = if let Query::Function { parameters: names, body } = query {
-            if args.is_some_and(|args| args.len() != names.len()) { return Err(error("xtql/subquery-arity-error", "Subquery arity error")); }
+            if args.is_some_and(|args| args.len() != names.len()) { return Err(error(crate::errors::SUBQUERY_ARITY_ERROR, "Subquery arity error")); }
             for (position, name) in names.iter().enumerate() {
                 let implicit = Expr::Variable(name.clone());
                 let argument = self.expr(args.map_or(&implicit, |args| &args[position]), outer, parameters)?;
@@ -448,7 +448,7 @@ impl Compiler<'_, '_> {
             }
             body.as_ref()
         } else {
-            if args.is_some_and(|args| !args.is_empty()) { return Err(error("xtql/subquery-arity-error", "A query without a function takes no arguments")); }
+            if args.is_some_and(|args| !args.is_empty()) { return Err(error(crate::errors::SUBQUERY_ARITY_ERROR, "A query without a function takes no arguments")); }
             query
         };
         Ok((self.query(body, &local)?, arguments))
@@ -492,9 +492,9 @@ impl Compiler<'_, '_> {
                     && ["percentile-cont", "percentile_cont", "percentile-disc", "percentile_disc"]
                         .iter().any(|name| function.eq_ignore_ascii_case(name))
                 {
-                    return Err(error("xtql/invalid-expression", "Ordered-set percentiles require SQL PERCENTILE_CONT or PERCENTILE_DISC with WITHIN GROUP"));
+                    return Err(error(crate::errors::INVALID_EXPRESSION, "Ordered-set percentiles require SQL PERCENTILE_CONT or PERCENTILE_DISC with WITHIN GROUP"));
                 }
-                if aggregate_function(function).is_some() { return Err(error("xtql/invalid-expression", "Aggregate functions require an aggregate clause")); }
+                if aggregate_function(function).is_some() { return Err(error(crate::errors::INVALID_EXPRESSION, "Aggregate functions require an aggregate clause")); }
                 let args = arguments.iter().map(|value| self.expr(value, bound, parameters)).collect::<Result<Vec<_>>>()?;
                 rtdb_plan::bind_clock_timezone(scalar_call(function, args)?,Some(self.timezone))?
             }
@@ -503,7 +503,7 @@ impl Compiler<'_, '_> {
                 let document = LogicalType::Struct(dependent.variables.iter().map(|(name, field)| (name.clone(), field.data_type.clone())).collect());
                 let (kind, data_type) = match kind {
                     SubqueryKind::Scalar => {
-                        if dependent.relation.schema().len() != 1 { return Err(error("xtql/invalid-scalar-subquery", "Scalar subquery must only return a single column")); }
+                        if dependent.relation.schema().len() != 1 { return Err(error(crate::errors::INVALID_SCALAR_SUBQUERY, "Scalar subquery must only return a single column")); }
                         (ApplyKind::Scalar, dependent.relation.schema().fields()[0].data_type.clone().maybe())
                     }
                     SubqueryKind::Exists => (ApplyKind::Exists, LogicalType::Scalar(ScalarType::Bool)),
@@ -522,7 +522,7 @@ impl Compiler<'_, '_> {
         let mut groups = BTreeMap::new();
         for binding in bindings {
             if let Some(name) = binding_variable(&binding.expression, parameters) {
-                let field = bound.variables.get(&normal(name)).cloned().ok_or_else(|| error("xtql/invalid-expression", "Not all variables in expression are in scope"))?;
+                let field = bound.variables.get(&normal(name)).cloned().ok_or_else(|| error(crate::errors::INVALID_EXPRESSION, "Not all variables in expression are in scope"))?;
                 groups.insert(normal(name), NamedExpr { expr: field.expression(), field });
             }
         }
@@ -534,10 +534,10 @@ impl Compiler<'_, '_> {
             required_expr(&expression, parameters, &mut required);
             let ungrouped = || required.iter().filter(|name| !name.starts_with("xt$aggregate$") && !groups.contains_key(*name));
             if ungrouped().any(|name| !bound.variables.contains_key(name)) {
-                return Err(error("xtql/invalid-expression", "Not all variables in expression are in scope"));
+                return Err(error(crate::errors::INVALID_EXPRESSION, "Not all variables in expression are in scope"));
             }
             if ungrouped().next().is_some() {
-                return Err(error("xtql/invalid-expression", "Variables outside of aggregate expressions must be grouping columns"));
+                return Err(error(crate::errors::INVALID_EXPRESSION, "Variables outside of aggregate expressions must be grouping columns"));
             }
             outputs.push(Binding { name: binding.name.clone(), expression });
         }
@@ -559,13 +559,13 @@ impl Compiler<'_, '_> {
     fn rewrite_aggregates(&mut self, expr: &Expr, bound: &mut Bound, parameters: &Parameters, aggregates: &mut Vec<AggregateExpr>) -> Result<Expr> {
         Ok(match expr {
             Expr::Call { function, arguments } if aggregate_function(function).is_some() => {
-                let (function, distinct) = aggregate_function(function).ok_or_else(|| error("xtql/invalid-expression", "Unknown aggregate"))?;
-                if arguments.iter().any(contains_aggregate) { return Err(error("xtql/invalid-expression", "Aggregate functions cannot be nested")); }
+                let (function, distinct) = aggregate_function(function).ok_or_else(|| error(crate::errors::INVALID_EXPRESSION, "Unknown aggregate"))?;
+                if arguments.iter().any(contains_aggregate) { return Err(error(crate::errors::INVALID_EXPRESSION, "Aggregate functions cannot be nested")); }
                 let argument = if function == AggregateFunction::CountStar {
-                    if !arguments.is_empty() { return Err(error("xtql/invalid-expression", "row-count takes no arguments")); }
+                    if !arguments.is_empty() { return Err(error(crate::errors::INVALID_EXPRESSION, "row-count takes no arguments")); }
                     None
                 } else {
-                    if arguments.len() != 1 { return Err(error("xtql/invalid-expression", "Aggregate requires one argument")); }
+                    if arguments.len() != 1 { return Err(error(crate::errors::INVALID_EXPRESSION, "Aggregate requires one argument")); }
                     Some(self.expr(&arguments[0], bound, parameters)?)
                 };
                 let argument = match argument {
@@ -630,30 +630,30 @@ fn scalar_call(name: &str, args: Vec<PExpr>) -> Result<PExpr> {
         "=" | "==" => Some(BinaryOp::Eq), "<>" | "not=" => Some(BinaryOp::NotEq), "<" => Some(BinaryOp::Lt), "<=" => Some(BinaryOp::LtEq), ">" => Some(BinaryOp::Gt), ">=" => Some(BinaryOp::GtEq), "and" => Some(BinaryOp::And), "or" => Some(BinaryOp::Or), _ => None };
     if let Some(op) = binary {
         if args.is_empty() {
-            return match name { "+" => Ok(PExpr::Literal(Value::I64(0))), "*" => Ok(PExpr::Literal(Value::I64(1))), "and" | "=" | "==" => Ok(PExpr::Literal(Value::Bool(true))), "or" => Ok(PExpr::Literal(Value::Bool(false))), _ => Err(error("xtql/malformed-call", "Function requires arguments")) };
+            return match name { "+" => Ok(PExpr::Literal(Value::I64(0))), "*" => Ok(PExpr::Literal(Value::I64(1))), "and" | "=" | "==" => Ok(PExpr::Literal(Value::Bool(true))), "or" => Ok(PExpr::Literal(Value::Bool(false))), _ => Err(error(crate::errors::MALFORMED_CALL, "Function requires arguments")) };
         }
         if args.len() == 1 {
             return Ok(match name { "-" => PExpr::unary(UnaryOp::Negate, args[0].clone()), "/" => PExpr::binary(BinaryOp::Divide, PExpr::Literal(Value::I64(1)), args[0].clone()), "=" | "==" | "<" | "<=" | ">" | ">=" => PExpr::Literal(Value::Bool(true)), _ => args[0].clone() });
         }
         if matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) {
-            return and(args.windows(2).map(|pair| PExpr::binary(op, pair[0].clone(), pair[1].clone())).collect()).ok_or_else(|| error("xtql/malformed-call", "Comparison requires operands"));
+            return and(args.windows(2).map(|pair| PExpr::binary(op, pair[0].clone(), pair[1].clone())).collect()).ok_or_else(|| error(crate::errors::MALFORMED_CALL, "Comparison requires operands"));
         }
         let mut args = args.into_iter();
-        let first = args.next().ok_or_else(|| error("xtql/malformed-call", "Function requires an operand"))?;
+        let first = args.next().ok_or_else(|| error(crate::errors::MALFORMED_CALL, "Function requires an operand"))?;
         return Ok(args.fold(first, |left, right| PExpr::binary(op, left, right)));
     }
     if matches!(name, "not" | "nil?" | "null?" | "true?" | "false?") {
-        if args.len() != 1 { return Err(error("xtql/malformed-call", "Unary predicate requires one argument")); }
+        if args.len() != 1 { return Err(error(crate::errors::MALFORMED_CALL, "Unary predicate requires one argument")); }
         let op = match name { "not" => UnaryOp::Not, "nil?" | "null?" => UnaryOp::IsNull, "true?" => UnaryOp::IsTrue, _ => UnaryOp::IsFalse };
         return Ok(PExpr::unary(op, args[0].clone()));
     }
     if matches!(name,"between" | "between-symmetric" | "between_symmetric") {
-        let [operand,low,high]: [PExpr;3] = args.try_into().map_err(|_|error("xtql/malformed-call","BETWEEN requires three arguments"))?;
+        let [operand,low,high]: [PExpr;3] = args.try_into().map_err(|_|error(crate::errors::MALFORMED_CALL,"BETWEEN requires three arguments"))?;
         return Ok(PExpr::between(operand,low,high,name != "between"));
     }
     if name == "coalesce" { return Ok(PExpr::Coalesce(args)); }
     if name == "if" {
-        if args.len() != 3 { return Err(error("xtql/malformed-call", "if requires condition, consequent, and alternative")); }
+        if args.len() != 3 { return Err(error(crate::errors::MALFORMED_CALL, "if requires condition, consequent, and alternative")); }
         return Ok(PExpr::Case { branches: vec![(args[0].clone(), args[1].clone())], otherwise: Box::new(args[2].clone()) });
     }
     PExpr::call_named(&normal(name), args)

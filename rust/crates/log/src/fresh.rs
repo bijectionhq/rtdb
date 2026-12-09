@@ -152,9 +152,9 @@ impl WeakFreshProbe {
     pub fn upgrade(&self) -> Option<FreshProbe> { self.0.upgrade().map(FreshProbe) }
 }
 
-    const KEEPER_PARTITIONED: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.log/keeper-partitioned", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
 #[cfg(test)]
 mod tests {
+    const KEEPER_PARTITIONED: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.log/keeper-partitioned", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
     use std::{sync::Arc, time::Duration};
 
     use bytes::Bytes;

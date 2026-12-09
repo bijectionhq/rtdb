@@ -8,9 +8,9 @@ pub const PHYSICAL_ERASURE: &str = "erasure";
 pub const TIMED_TRANSACT: &str = "timed-transact";
 pub const TRANSACT_REQUIRES: &str = "transact.requires";
 
-pub const REQUIREMENT_FAILED: &str = crate::errors::REQUIREMENT_FAILED.name;
+pub const REQUIREMENT_FAILED: &str = "rtdb/requirement-failed";
 /// A native branch declared a table after writing rows of it: every branch applies its declarations first (Pass E §3.2).
-pub const DEFINITION_AFTER_ROWS: &str = crate::errors::DEFINITION_AFTER_ROWS.name;
+pub const DEFINITION_AFTER_ROWS: &str = "rtdb/definition-after-rows";
 
 pub struct NativeReceipt {
     pub key: Vec<u8>,

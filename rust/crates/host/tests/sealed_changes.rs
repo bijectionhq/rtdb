@@ -1,7 +1,8 @@
 
+#![cfg(feature = "hosted")]
+
 const HTTP_2: rtdb_value::error::Code = rtdb_value::error::Code::new("test/http", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
 const POOL: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/pool", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
-#![cfg(feature = "hosted")]
 
 mod fixtures;
 

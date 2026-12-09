@@ -1541,13 +1541,13 @@ async fn rtdb_v1_remote_consumer() {
         .unwrap();
     let mut client = NativeClient::new(transport);
     let database = std::env::var("RTDB_CONFORMANCE_DATABASE").unwrap_or_else(|_| DEFAULT_DATABASE.into());
-    let authorized = |message| {
+    fn authorized<T>(message: T) -> Request<T> {
         let mut request = Request::new(message);
         if let Ok(token) = std::env::var("RTDB_CONFORMANCE_AUTHORIZATION") {
             request.metadata_mut().insert("authorization", token.parse().unwrap());
         }
         request
-    };
+    }
     assert!(client.capabilities(authorized(v1::CapabilitiesRequest {})).await.unwrap().into_inner().limits.is_some());
     let request = v1::QueryRequest { database, ..input("SELECT 42::BIGINT AS value") };
     let frames: Vec<v1::QueryFrame> = client.query(authorized(request)).await.unwrap().into_inner().try_collect().await.unwrap();

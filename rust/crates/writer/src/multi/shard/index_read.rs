@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 
 use rtdb_fold_core::index::section::{EraseMask, IndexRead, Section};
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_format::trie::metadata::FileMeta;
+use rtdb_format::trie::FileMeta;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 /// Where the sections of an index come from.

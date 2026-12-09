@@ -1265,7 +1265,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                 name if rtdb_format::Period::from_name(name).is_some() && purpose == TablePurpose::Query => {
                     LogicalType::List {
                         kind: rtdb_value::logical::ListKind::TimestampTzRange,
-                        element: Box::new(crate::mutation::instant_type()),
+                        element: Box::new(crate::period::instant_type()),
                     }
                 }
                 _ => binding.scan_column_type(&name),
@@ -1361,7 +1361,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             if scan.valid_time == TemporalFilter::Default {
                 scan.valid_time = TemporalFilter::FromTo {
                     from: Expr::call(rtdb_plan::ScalarId::CurrentTimestamp, vec![])?,
-                    to: crate::mutation::timestamp_literal(i64::MAX),
+                    to: crate::period::timestamp_literal(i64::MAX),
                 };
             }
             if matches!(scan.valid_time, TemporalFilter::At(_) | TemporalFilter::Between { .. }) {
@@ -1372,8 +1372,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         let qualifier = scan.columns.first().and_then(|field| field.qualifier.clone());
         for (name, ty) in [
             ("_iid", LogicalType::Scalar(ScalarType::FixedSizeBinary(16))),
-            ("_valid_from", crate::mutation::instant_type()),
-            ("_valid_to", crate::mutation::instant_type().maybe()),
+            ("_valid_from", crate::period::instant_type()),
+            ("_valid_to", crate::period::instant_type().maybe()),
         ] {
             if !scan.columns.iter().any(|field| field.name == name) {
                 let mut field = self.expressions.ids.field(name, None, ty)?;

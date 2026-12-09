@@ -65,7 +65,7 @@ pub fn compatible_schema(schema: &Schema) -> bool {
 }
 
 pub fn layout_error() -> rtdb_value::error::Anomaly {
-    invalid("join-spill-layout", "Join spill input requires another Arrow layout")
+    invalid(crate::errors::JOIN_SPILL_LAYOUT, "Join spill input requires another Arrow layout")
 }
 
 struct SpillSchema {
@@ -127,7 +127,7 @@ impl SpillSchema {
         let Some((marker, _charge)) = reader.read_frame(1)? else { return Ok(None); };
         if marker == [3] {
             let record = reader.read_record(&self.physical, self.batch_metadata)?
-                .ok_or_else(|| invalid("join-spill", "Join spill ended before its frame"))?;
+                .ok_or_else(|| invalid(crate::errors::JOIN_SPILL, "Join spill ended before its frame"))?;
             return ColumnBatch::from_funded(record, reader.memory()).map(Some);
         }
         reader.read_columns_frame(&marker, self.logical.len())
@@ -354,11 +354,11 @@ impl Partitions {
 
     pub fn read(&mut self, partition: usize, frame: usize) -> Result<ColumnBatch> {
         let offset = self.offsets.get(partition).and_then(|frames| frames.get(frame))
-            .ok_or_else(|| invalid("join-spill", "Join spill frame is absent"))?;
+            .ok_or_else(|| invalid(crate::errors::JOIN_SPILL, "Join spill frame is absent"))?;
         self.reader.seek(*offset)?;
         self.schema.read(&mut self.reader)?
-            .ok_or_else(|| invalid("join-spill", "Join spill ended before its frame"))
+            .ok_or_else(|| invalid(crate::errors::JOIN_SPILL, "Join spill ended before its frame"))
     }
 }
 
-fn size_error() -> rtdb_value::error::Anomaly { invalid("join-size", "Join spill exceeds supported row or allocation bounds") }
+fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::JOIN_SIZE, "Join spill exceeds supported row or allocation bounds") }

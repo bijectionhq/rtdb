@@ -213,7 +213,7 @@ impl CatalogSnapshot {
     /// A committed read of `databases`, `default_database` among them.
     pub fn new(default_database: impl Into<String>, databases: BTreeMap<String, DatabaseSnapshot>) -> Result<Self> {
         let default_database = default_database.into();
-        if !databases.contains_key(&default_database) { return Err(invalid("missing-default-database", "Default database has no pinned snapshot")); }
+        if !databases.contains_key(&default_database) { return Err(invalid(crate::errors::MISSING_DEFAULT_DATABASE, "Default database has no pinned snapshot")); }
         Ok(Self::holding(default_database, databases, false))
     }
 
@@ -275,8 +275,7 @@ impl CatalogSnapshot {
     pub fn require_table_database(&self, name: &QualifiedTable) -> Result<&DatabaseSnapshot> {
         let database = self.database(&name.database)?;
         if !self.permits_table(name) {
-            return Err(invalid(
-                "scan-iid-scope",
+            return Err(invalid(crate::errors::SCAN_IID_SCOPE,
                 "The held catalog does not admit this table",
             ));
         }
@@ -318,7 +317,7 @@ impl CatalogSnapshot {
 
     /// Lists visible table identities in schema and table order under a name-only reservation.
     pub fn table_names_reserved(&self, database: &str, memory: &Arc<MemoryBudget>) -> Result<rtdb_observe::CatalogRows<TableRef>> {
-        let overflow = || invalid("catalog-size", "Table identities exceed addressable memory");
+        let overflow = || invalid(crate::errors::CATALOG_SIZE, "Table identities exceed addressable memory");
         let bytes = self.table_name_sources(database)?.try_fold(4096usize, |bytes, (schema, table)| {
             bytes.checked_add(schema.len()).and_then(|n| n.checked_add(table.len()))
                 .and_then(|n| n.checked_add(512)).ok_or_else(overflow)
@@ -348,7 +347,7 @@ impl CatalogSnapshot {
 
     pub(crate) fn binding_reserved(&self, database: &str, table: &TableRef, memory: &Arc<MemoryBudget>) -> Result<Option<(TableBinding, Arc<MemoryReservation>)>> {
         let snapshot = self.database(database)?;
-        let overflow = || invalid("catalog-size", "Table metadata allocation exceeds addressable memory");
+        let overflow = || invalid(crate::errors::CATALOG_SIZE, "Table metadata allocation exceeds addressable memory");
         let base = [database.len(), table.schema.len(), table.table.len()]
             .into_iter().try_fold(4096usize, |bytes, len| bytes.checked_add(len).ok_or_else(overflow))?;
         let virtual_catalog = VirtualCatalog::rtdb();
@@ -372,7 +371,7 @@ impl CatalogSnapshot {
     /// Reserves schema enumeration and joins before creating the returned table bindings.
     /// Clones of the result share its retained allocation charge.
     pub fn tables_reserved(&self, database: &str, memory: &Arc<MemoryBudget>) -> Result<rtdb_observe::CatalogRows<TableBinding>> {
-        let overflow = || invalid("catalog-size", "Table metadata allocation exceeds addressable memory");
+        let overflow = || invalid(crate::errors::CATALOG_SIZE, "Table metadata allocation exceeds addressable memory");
         let mut bytes = VirtualCatalog::rtdb().allocation_bound(database)?;
         for partition in &self.database(database)?.partitions { bytes = bytes.checked_add(partition.schema_allocation_bound(database)?).ok_or_else(overflow)?; }
         let reservation = memory.reserve(bytes)?;
@@ -414,7 +413,7 @@ impl Catalog for CatalogSnapshot {
     fn tables(&self, database: &str) -> Result<Vec<TableBinding>> {
         let names = self.table_name_sources(database)?.collect::<BTreeSet<_>>();
         names.into_iter().map(|(schema, table)| {
-            self.binding(database, &TableRef::new(schema, table))?.ok_or_else(|| invalid("missing-table", "Enumerated table has no binding"))
+            self.binding(database, &TableRef::new(schema, table))?.ok_or_else(|| invalid(crate::errors::MISSING_TABLE, "Enumerated table has no binding"))
         }).collect()
     }
     fn transaction_scoped(&self) -> bool { self.transaction_scoped }
@@ -455,7 +454,7 @@ impl rtdb_lang::PgCatalogLookup for CatalogSnapshot {
     fn relations(&self, allocation: &rtdb_budget::allocation::AllocationScope, visit: &mut dyn FnMut(i32, &TableRef) -> Result<()>) -> Result<()> {
         for (name, database) in self.database_snapshots() {
             let mut bytes = VirtualCatalog::rtdb().allocation_bound(name)?;
-            for partition in &database.partitions { bytes = bytes.checked_add(partition.schema_allocation_bound(name)?).ok_or_else(|| invalid("catalog-size", "Relation lookup exceeds addressable memory"))?; }
+            for partition in &database.partitions { bytes = bytes.checked_add(partition.schema_allocation_bound(name)?).ok_or_else(|| invalid(crate::errors::CATALOG_SIZE, "Relation lookup exceeds addressable memory"))?; }
             allocation.reserve(bytes)?;
             for table in self.tables(name)? { visit(rtdb_pg_codec::pg_table_oid(table.oid, &table.name.table), &table.name.table)?; }
         }
@@ -723,7 +722,7 @@ impl QueryContext {
     #[allow(clippy::too_many_arguments)]
     pub fn hosted(catalog: CatalogSnapshot, host: QueryHost, observation: Observation, settings: ReadSettings, memory: Arc<MemoryBudget>, options: QueryOptions, parent_cancellation: &CancellationToken, owner_cancellation: &CancellationToken) -> Result<Arc<Self>> {
         if options.batch_rows == 0 || options.list_batch_rows == 0 || options.sort_memory_bytes == 0 {
-            return Err(invalid("invalid-options", "Batch rows and sort bytes must be positive"));
+            return Err(invalid(crate::errors::INVALID_OPTIONS, "Batch rows and sort bytes must be positive"));
         }
         let _ = catalog.database(&catalog.default_database)?;
         let ReadSettings { clock: current_time, pinned, timezone, system_time_cap, snapshot_token, reader_scope, delivery_guard } = settings;
@@ -996,12 +995,12 @@ impl ApplyArguments {
         let schema = self.schema.schema();
         let memory = &execution.context.memory;
         let scope = execution.scope()?;
-        let size_error = || invalid("parameter-count", "Apply parameters exceed addressable memory");
+        let size_error = || invalid(crate::errors::PARAMETER_COUNT, "Apply parameters exceed addressable memory");
         let parent_types = execution.parameters.types();
         let width = if self.types.get().is_none() {
             Some(self.arguments.iter().try_fold(parent_types.len(), |count, (index, _)| {
                 index.checked_add(1).map(|next| count.max(next))
-                    .ok_or_else(|| invalid("parameter-count", "Apply parameter index overflow"))
+                    .ok_or_else(|| invalid(crate::errors::PARAMETER_COUNT, "Apply parameter index overflow"))
             })?)
         } else {
             None

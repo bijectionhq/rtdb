@@ -29,7 +29,7 @@ struct PatchLayout {
 fn read_iid(value: &Value) -> Result<Iid> {
     match value {
         Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => Iid::from_slice(bytes),
-        _ => Err(invalid("patch-iid", "Patch input IID is not sixteen bytes")),
+        _ => Err(invalid(crate::errors::PATCH_IID, "Patch input IID is not sixteen bytes")),
     }
 }
 
@@ -56,14 +56,14 @@ impl PatchLayout {
                     dt.resolve(zone)?.as_micros()
                 }
                 PatchEndpoint::Parameter(index) => {
-                    let value = execution.parameters.get(index.0)?.ok_or_else(|| invalid("patch-parameter", "Patch endpoint parameter is absent"))?;
+                    let value = execution.parameters.get(index.0)?.ok_or_else(|| invalid(crate::errors::PATCH_PARAMETER, "Patch endpoint parameter is absent"))?;
                     scope.reserve(
                         value
                             .retained_bytes()?
                             .checked_add(execution.context.timezone().len())
                             .and_then(|bytes| bytes.checked_mul(8))
                             .and_then(|bytes| bytes.checked_add(16_384))
-                            .ok_or_else(|| invalid("patch-endpoint-size", "Patch endpoint conversion exceeds addressable memory"))?,
+                            .ok_or_else(|| invalid(crate::errors::PATCH_ENDPOINT_SIZE, "Patch endpoint conversion exceeds addressable memory"))?,
                     )?;
                     rtdb_lang::query_clock_instant(value, execution.context.timezone())?.as_micros()
                 }
@@ -77,7 +77,7 @@ impl PatchLayout {
                 .with_context("valid-from", serde_json::Value::String(Instant::from(from).to_iso_string()?))
                 .with_context("valid-to", serde_json::Value::String(Instant::from(to).to_iso_string()?)));
         }
-        let columns = columns.map(|id| schema.position(id).ok_or_else(|| invalid("patch-column", "Patch column is absent")));
+        let columns = columns.map(|id| schema.position(id).ok_or_else(|| invalid(crate::errors::PATCH_COLUMN, "Patch column is absent")));
         let [iid, vf, vt, doc] = columns;
         Ok(Self { columns: [iid?, vf?, vt?, doc?], width: schema.len(), from, to, execution })
     }
@@ -220,4 +220,4 @@ impl BatchCursor for BatchPatchGaps {
     }
 }
 
-fn size_error() -> Anomaly { invalid("patch-size", "Patch page allocation exceeds addressable memory") }
+fn size_error() -> Anomaly { invalid(crate::errors::PATCH_SIZE, "Patch page allocation exceeds addressable memory") }

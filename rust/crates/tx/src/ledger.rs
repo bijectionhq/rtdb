@@ -27,13 +27,13 @@ use crate::transact::{Lookup, Receipt, TxKey, db_writer::ReceiptRow};
 pub const DEFAULT_MAX_RETRY_WINDOW: Duration = Duration::from_secs(3_600);
 
 /// Anomaly code for a retry key whose `not_after` has been reached by keeper-witnessed lower time.
-pub const KEY_EXPIRED: &str = crate::errors::KEY_EXPIRED.name;
+pub const KEY_EXPIRED: &str = "rtdb/key-expired";
 
 /// Anomaly code for a retry key whose `not_after` exceeds the configured window (refused, never clamped).
-pub const KEY_WINDOW_TOO_LONG: &str = crate::errors::KEY_WINDOW_TOO_LONG.name;
+pub const KEY_WINDOW_TOO_LONG: &str = "rtdb/key-window-too-long";
 
 /// Anomaly code for a different body submitted under an already-decided `(Principal, RetryKey)`.
-pub const KEY_CONFLICT: &str = crate::errors::IDEMPOTENCY_KEY.name;
+pub const KEY_CONFLICT: &str = "rtdb/idempotency-key";
 
 const CLIENT_KEY_TAG: u8 = 0x00;
 const SESSION_KEY_TAG: u8 = 0x01;

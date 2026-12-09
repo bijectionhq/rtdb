@@ -2,7 +2,7 @@ use rtdb_plan::{JoinKind, Relation, RelationNode};
 use rtdb_value::error::Result;
 use crate::{context::Execution, invalid};
 
-fn size_error() -> rtdb_value::error::Anomaly { invalid("join-size","Join output or comparator metadata exceeds supported allocation bounds") }
+fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::JOIN_SIZE,"Join output or comparator metadata exceeds supported allocation bounds") }
 
 pub(crate) fn build_left(left: &Relation,right: &Relation,kind: JoinKind,execution: &Execution) -> Result<bool> {
     Ok(match kind {
@@ -10,7 +10,7 @@ pub(crate) fn build_left(left: &Relation,right: &Relation,kind: JoinKind,executi
         JoinKind::Right => row_count(left,execution)? <= row_count(right,execution)?,
         JoinKind::Inner | JoinKind::Full => true,
         JoinKind::Semi | JoinKind::Anti | JoinKind::Single => false,
-        JoinKind::Cross => return Err(invalid("join-kind","Cross join has no hash build side")),
+        JoinKind::Cross => return Err(invalid(crate::errors::JOIN_KIND,"Cross join has no hash build side")),
     })
 }
 fn row_count(relation: &Relation,execution: &Execution) -> Result<i64> {

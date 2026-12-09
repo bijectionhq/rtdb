@@ -154,7 +154,7 @@ impl BatchMembership {
 
     async fn open(input: ProbeInput) -> Result<(BoxBatchCursor, bool)> {
         input.open().await?
-            .ok_or_else(|| invalid("mark-input", "Membership input cannot open as Arrow"))
+            .ok_or_else(|| invalid(crate::errors::MARK_INPUT, "Membership input cannot open as Arrow"))
     }
 
     fn is_null(column: &Column, row: usize, work: &dyn BatchWork) -> Result<bool> {
@@ -299,7 +299,7 @@ pub fn membership_hash(batch: &ColumnBatch, row: usize, key: usize, context: &dy
 }
 
 fn mark_size() -> Anomaly {
-    invalid("mark-size", "Membership state exceeds addressable memory")
+    invalid(crate::errors::MARK_SIZE, "Membership state exceeds addressable memory")
 }
 
 fn cancelled() -> Anomaly {
@@ -403,7 +403,7 @@ pub async fn compare_page(
             match execution.evaluate_invocation_row(&scope, invocation, rtdb_eval::ExpressionRow::Borrowed(&input)).await? {
                 Value::Bool(equal) => Some(equal),
                 Value::Null => None,
-                _ => return Err(invalid("mark-type", "Mark comparison must return Boolean or null")),
+                _ => return Err(invalid(crate::errors::MARK_TYPE, "Mark comparison must return Boolean or null")),
             }
         };
         match equal {

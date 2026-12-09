@@ -156,7 +156,7 @@ impl rtdb_eval::RowInput for JoinRow<'_> {
 impl Residual {
     pub fn new(layout: &JoinLayout, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let [expression] = &layout.comparisons[layout.left.key_count()..] else {
-            return Err(invalid("join-key", "A residual join requires one predicate"));
+            return Err(invalid(crate::errors::JOIN_KEY, "A residual join requires one predicate"));
         };
         let bytes = rtdb_plan::schema_allocation_bound(&layout.theta_schema)?
             .checked_add(rtdb_plan::expression_allocation_bound(expression)?).ok_or_else(size_error)?;
@@ -172,7 +172,7 @@ impl Residual {
                 fields.push(layout.right.schema.fields()[position].clone());
                 sides.push((false, position));
             } else {
-                return Err(invalid("join-key", "A join predicate column is absent"));
+                return Err(invalid(crate::errors::JOIN_KEY, "A join predicate column is absent"));
             }
         }
         Ok(Self { schema: rtdb_plan::Schema::new(fields)?, expression: expression.clone(), sides, _reservation: reservation })
@@ -1076,7 +1076,7 @@ impl BatchCursor for BatchJoin {
     }
 }
 
-fn size_error() -> rtdb_value::error::Anomaly { invalid("join-size", "Join output exceeds addressable memory") }
+fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::JOIN_SIZE, "Join output exceeds addressable memory") }
 
 #[test]
 fn join_probe_positions_keep_identity_gaps_and_fanout_in_output_order() {

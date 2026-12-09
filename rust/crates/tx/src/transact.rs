@@ -82,7 +82,7 @@ pub struct GuardedWrite {
 }
 
 /// The code an anchored request is refused with where only an ordinary transaction may anchor its receipt.
-pub const ANCHOR_UNSUPPORTED: &str = crate::errors::ANCHOR_UNSUPPORTED.name;
+pub const ANCHOR_UNSUPPORTED: &str = "rtdb.place/anchor-unsupported";
 
 /// Precedes an anchored request's canonical encoding, followed by its anchor place's 4 bytes. Its first byte, `0xff`,
 /// names wire type 7, which no protobuf key takes, so no `rtdb.tx.GuardedWrite` encoding begins with it.

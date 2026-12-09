@@ -752,7 +752,7 @@ async fn a_receipt_only_submit_keeps_the_original_seal_for_an_exact_retry() {
     let (retried, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None).await.unwrap();
     assert!(retried.replayed);
     assert_eq!(retried.basis, receipt.basis);
-    seals_exactly(seal, receipt.basis.position());
+    seals_exactly(seal.map(|sealed| sealed.witness), receipt.basis.position());
 }
 
 #[tokio::test]
@@ -991,12 +991,12 @@ async fn a_database_of_two_shards_answers_an_exact_submit_with_the_seal_of_its_o
         let (receipt, exact) = pipeline.adapter_submit(epoch, PRINCIPAL, write.clone(), adapter::SubmitSeal::Exact, None).await.unwrap();
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
         let exact = exact.expect("the seal of the append holding the submission");
-        let seal = exact.seal.clone().expect("an exact seal");
-        assert!(seal.verifies_batch(&exact.genesis.header()), "signed by the segment's writer key");
+        let seal = exact.witness.seal.clone().expect("an exact seal");
+        assert!(seal.verifies_batch(&exact.witness.genesis.header()), "signed by the segment's writer key");
         assert_eq!(seal.last.0, seal.previous_last.0 + 1, "home appended the submission's frame alone");
         let (retried, again) = pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None).await.unwrap();
         assert!(retried.replayed);
-        assert_eq!(again.and_then(|again| again.seal).map(|again| again.last), Some(seal.last), "a retry answers the same seal");
+        assert_eq!(again.and_then(|again| again.witness.seal).map(|again| again.last), Some(seal.last), "a retry answers the same seal");
     }
 }
 

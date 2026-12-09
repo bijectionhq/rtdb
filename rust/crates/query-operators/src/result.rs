@@ -48,7 +48,7 @@ impl ResultArrowSchema {
         logical: &Schema, indices: impl Iterator<Item = usize> + Clone, defer: &impl Fn(usize) -> bool,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
-        let overflow = || invalid("batch-size", "Output schema allocation bound overflow");
+        let overflow = || invalid(crate::errors::BATCH_SIZE, "Output schema allocation bound overflow");
         let bound = indices.clone().try_fold(256usize, |bytes, index| {
             let field = &logical.fields()[index];
             let ty = if defer(index) { 0 } else { field.data_type.retained_bytes()? };
@@ -81,7 +81,7 @@ impl ResultArrowSchema {
 }
 
 pub fn check_output_width(schema: &Schema, batch: &ColumnBatch) -> Result<()> {
-    if batch.columns.len() != schema.len() { return Err(invalid("row-width", "Operator output differs from its declared schema")); }
+    if batch.columns.len() != schema.len() { return Err(invalid(crate::errors::ROW_WIDTH, "Operator output differs from its declared schema")); }
     Ok(())
 }
 
@@ -140,7 +140,7 @@ fn emit_result_page(
     arrow: &ResultArrowSchema, memory: &Arc<MemoryBudget>, rows: usize,
     mut emit: impl FnMut(&ArrowField, &mut MemoryReservation) -> Result<FundedColumn>,
 ) -> Result<FundedBatch> {
-    let overflow = || invalid("batch-size", "Output batch allocation bound overflow");
+    let overflow = || invalid(crate::errors::BATCH_SIZE, "Output batch allocation bound overflow");
     let fields = arrow.schema.fields();
     let bytes = fields.len().checked_mul(std::mem::size_of::<FundedColumn>())
         .and_then(|bytes| bytes.checked_add(std::mem::size_of::<FundedBatch>() + 256)).ok_or_else(overflow)?;
@@ -157,7 +157,7 @@ fn emit_result_column<'a>(
     let column = &batch.columns[source];
     if let Column::Arrow { logical: Some(_), .. } = column {
         let bound = layout.size().checked_mul(4).and_then(|bytes| bytes.checked_add(512))
-            .ok_or_else(|| invalid("batch-size", "Output batch allocation bound overflow"))?;
+            .ok_or_else(|| invalid(crate::errors::BATCH_SIZE, "Output batch allocation bound overflow"))?;
         let scratch = memory.reserve(bound)?;
         if let Some(array) = rtdb_columnar::conform_column(column, logical, layout) {
             return Ok((array, scratch, EmittedFunding::Shared(batch.column_reservation(source))));

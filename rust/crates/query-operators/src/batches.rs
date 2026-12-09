@@ -160,7 +160,7 @@ impl BatchCursor for BatchSet {
             if batch.len == 0 { continue; }
             validate_set_types(&self.runtime)?;
             let selection = PredicateSelection::build(batch.len, memory, |bits| {
-                let built = self.built.as_mut().ok_or_else(|| invalid("set-state", "Set input was not built"))?;
+                let built = self.built.as_mut().ok_or_else(|| invalid(crate::errors::SET_STATE, "Set input was not built"))?;
                 let left_projected = self.left_projected;
                 let all = self.all;
                 let intersect = self.operator == SetOperator::Intersect;
@@ -237,7 +237,7 @@ impl BatchUnnest {
 
         let context = self.execution.context.as_ref();
         let memory = context.memory();
-        let too_large = || invalid("unnest-size", "Unnest output exceeds addressable memory");
+        let too_large = || invalid(crate::errors::UNNEST_SIZE, "Unnest output exceeds addressable memory");
         let scope = self.execution.scope()?;
         let invocation = self.execution.prepare_expression(&self.expr, &self.schema, &scope)?;
         let mut runs = UnnestRows::new(memory)?;

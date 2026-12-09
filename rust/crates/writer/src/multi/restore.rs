@@ -696,13 +696,29 @@ fn invalid_restore() -> Anomaly {
     Anomaly::from_code(crate::errors::RESTORE_EVIDENCE, "The restore's head, record or receipt disagrees with its scope")
 }
 
-fn restore_seal(cut: rtdb_log::sealed_frame::SealedFrame) -> Result<RestoredCutSeal> {
-    let frame_digest = cut.digest();
-    let sealed = cut.witness.bytes().ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_CUT_SEAL, "The surviving cut's Exact seal is missing"))?;
+trait RestoreSealInput {
+    fn into_digest_and_witness(self) -> ([u8; 32], rtdb_log::writer_seal::WriterSeal);
+}
+
+impl RestoreSealInput for rtdb_log::sealed_frame::SealedFrame {
+    fn into_digest_and_witness(self) -> ([u8; 32], rtdb_log::writer_seal::WriterSeal) {
+        (self.digest(), self.witness)
+    }
+}
+
+impl RestoreSealInput for ([u8; 32], rtdb_log::writer_seal::WriterSeal) {
+    fn into_digest_and_witness(self) -> ([u8; 32], rtdb_log::writer_seal::WriterSeal) {
+        self
+    }
+}
+
+fn restore_seal(cut: impl RestoreSealInput) -> Result<RestoredCutSeal> {
+    let (frame_digest, witness) = cut.into_digest_and_witness();
+    let sealed = witness.bytes().ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_CUT_SEAL, "The surviving cut's Exact seal is missing"))?;
     Ok(RestoredCutSeal { frame_digest, sealed })
 }
 
-pub const BIRTH_EVIDENCE_MISSING: &str = crate::errors::BIRTH_EVIDENCE_MISSING.name;
+pub const BIRTH_EVIDENCE_MISSING: &str = "rtdb/birth-evidence-missing";
 
 pub(super) fn birth_evidence_missing() -> Anomaly {
     Anomaly::from_code(
@@ -875,7 +891,7 @@ impl ForkHistory<'_> {
         } else {
             let view = self.database.write_view();
             let evidence = view.cut_evidence(view.cut_lsn(position)?, Some(log)).await?
-                .ok_or_else(|| Anomaly::from_code(rtdb_erasure::errors::SEAL_UNAVAILABLE, "The committed restore cut's seal is pending"))?;
+                .ok_or_else(|| Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The committed restore cut's seal is pending"))?;
             Some(RestoreCutProof::Exact(restore_seal(evidence)?))
         };
         Ok((time, proof))
@@ -912,7 +928,7 @@ fn unsealable_restore_cut() -> Anomaly {
 }
 
 fn missing_restore_evidence() -> Anomaly {
-    Anomaly::from_code(rtdb_erasure::errors::SEAL_UNAVAILABLE, "The restore cut's evidence is unavailable")
+    Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The restore cut's evidence is unavailable")
 }
 
 fn retired_restore_cut() -> Anomaly {

@@ -151,9 +151,9 @@ fn a_node_with_pgwire_off_runs_no_pgwire_server_and_names_no_engine_server() {
     assert!(configuration(", pgwire: served").unwrap().server.is_some());
     assert!(configuration(", pgwire: off").unwrap().server.is_none(), "no pgwire listener when off");
     let invalid = |extra: &str| configuration(extra).err().map(|error| error.code);
-    assert_eq!(invalid(", pgwire: off, engine: {server: {host: 127.0.0.1, port: 0}}"), Some(crate::errors::INVALID_CONFIG.name));
-    assert_eq!(invalid(", pgwire: off, engine: {server: null}"), Some(crate::errors::INVALID_CONFIG.name), "one switch, not two");
-    assert_eq!(invalid(", engine: {server: null}"), Some(crate::errors::INVALID_CONFIG.name), "served pgwire takes settings");
+    assert_eq!(invalid(", pgwire: off, engine: {server: {host: 127.0.0.1, port: 0}}").as_deref(), Some(crate::errors::INVALID_CONFIG.name));
+    assert_eq!(invalid(", pgwire: off, engine: {server: null}").as_deref(), Some(crate::errors::INVALID_CONFIG.name), "one switch, not two");
+    assert_eq!(invalid(", engine: {server: null}").as_deref(), Some(crate::errors::INVALID_CONFIG.name), "served pgwire takes settings");
     assert!(Config::decode(&local(&LOCAL_NODE.replace("maxRecordBytes: 64", "maxRecordBytes: 64, pgwire: maybe"))).is_err());
 }
 

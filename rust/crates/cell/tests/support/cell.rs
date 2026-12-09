@@ -175,7 +175,7 @@ impl FakeStorage {
                 rtdb_cell::CollectionParts {
                     domain: domain.clone(),
                     units: units.clone(),
-                    keys: Arc::clone(&keys),
+                    keys: keys.clone(),
                     options: rtdb_cell::erasure_options(
                         &settings,
                         Duration::from_secs(5 * 60),

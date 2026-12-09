@@ -77,9 +77,9 @@ impl PointGatherer<'_> {
                 pages = missing;
                 if pages.is_empty() { return Ok(loaded); }
             }
-            let entry = entry.ok_or_else(|| invalid("point-row", "Resolved point row has no table entry"))?;
+            let entry = entry.ok_or_else(|| invalid(crate::errors::POINT_ROW, "Resolved point row has no table entry"))?;
             let record = self.partition.trie_catalog().trie(table, &trie).filter(|entry| entry.state == TrieState::Live)
-                .ok_or_else(|| invalid("point-row", "Resolved point row has no live source in this snapshot"))?;
+                .ok_or_else(|| invalid(crate::errors::POINT_ROW, "Resolved point row has no live source in this snapshot"))?;
             let source = self.execution.context.catalog.database(&scan.table.name.database)?.source_for(self.storage);
             source.point_rows(PointRowRead {
                 slug: &entry.slug, trie: record, pages: &pages, put_columns, memory,
@@ -101,7 +101,7 @@ impl PointGatherer<'_> {
                 PointRowLocation::Live(source) => {
                     let batch = sources.len() as u32;
                     sources.push(Arc::clone(&source.batch));
-                    (batch, u32::try_from(source.row).map_err(|error| invalid("point-row", error))?)
+                    (batch, u32::try_from(source.row).map_err(|error| invalid(crate::errors::POINT_ROW, error))?)
                 }
             };
             let source = &sources[batch as usize];
@@ -109,7 +109,7 @@ impl PointGatherer<'_> {
             if header.version() != row.version || header.op != EventOp::Put
                 || (row.origin.is_some() && source.view().origin(position as usize)? != row.origin)
             {
-                return Err(invalid("point-row", "Resolved point location names a different version"));
+                return Err(invalid(crate::errors::POINT_ROW, "Resolved point location names a different version"));
             }
             resolved.push(ResolvedRow {
                 source: (batch, position),

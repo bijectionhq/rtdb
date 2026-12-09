@@ -81,11 +81,11 @@ impl PreparedQuery {
         Self::from_prepared_with(prepared, Some(catalog), memory)
     }
     fn from_prepared_with(prepared: rtdb_plan::PreparedStatement, catalog: Option<&crate::CatalogSnapshot>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let lexical_parameters = prepared.parameter_types.keys().next_back().map(|index| index.checked_add(1).ok_or_else(|| invalid("parameter-count", "Prepared parameter count overflow"))).transpose()?.unwrap_or(0);
+        let lexical_parameters = prepared.parameter_types.keys().next_back().map(|index| index.checked_add(1).ok_or_else(|| invalid(crate::errors::PARAMETER_COUNT, "Prepared parameter count overflow"))).transpose()?.unwrap_or(0);
         let (relation, mode) = match prepared.statement {
             rtdb_plan::Statement::Query(relation) => (relation, None),
             rtdb_plan::Statement::Explain { relation, mode } => (relation, Some(mode)),
-            _ => return Err(invalid("not-a-query", "Statement does not produce a query result")),
+            _ => return Err(invalid(crate::errors::NOT_A_QUERY, "Statement does not produce a query result")),
         };
         let mut plan_reservation = reserve_plan(&relation, &prepared.settings, memory)?;
         let mut join_statistics = JoinStatistics::default();
@@ -317,11 +317,11 @@ impl PreparedQuery {
     }
 
     async fn open_retained(&self, context: Arc<QueryContext>, mut parameters: Vec<Value>, text: Option<&str>, fill_row_batches: bool) -> Result<QueryCursor> {
-        if parameters.len() < self.required_parameter_count { return Err(invalid("missing-parameter", "Query has fewer parameters than its prepared plan")); }
+        if parameters.len() < self.required_parameter_count { return Err(invalid(crate::errors::MISSING_PARAMETER, "Query has fewer parameters than its prepared plan")); }
         let context = context.open_statement(&dependencies(self.relation())).await?;
         self.check_dependencies(&context)?;
         let bound = parameters.iter().try_fold(self.allocation_bound()?, |bytes, value| {
-            bytes.checked_add(value.retained_bytes()?.checked_mul(16).ok_or_else(|| invalid("parameter-size", "Parameter type allocation overflow"))?).ok_or_else(|| invalid("parameter-size", "Parameter type allocation overflow"))
+            bytes.checked_add(value.retained_bytes()?.checked_mul(16).ok_or_else(|| invalid(crate::errors::PARAMETER_SIZE, "Parameter type allocation overflow"))?).ok_or_else(|| invalid(crate::errors::PARAMETER_SIZE, "Parameter type allocation overflow"))
         })?;
         let temporary = context.memory.reserve(bound)?;
         let schema = self.emit_result_schema(&context, &declared_value_types(&self.declared(parameters.len(), EmissionMode::ArrowFields)?, &parameters))?;
@@ -336,10 +336,10 @@ impl PreparedQuery {
 
     async fn open_arrow(&self, context: Arc<QueryContext>, batch: FundedBatch, row: usize, types: &[LogicalType], text: Option<&str>,
                         fill_row_batches: bool, claim: Option<&mut ClaimFootprint>) -> Result<QueryCursor> {
-        if types.len() < self.required_parameter_count { return Err(invalid("missing-parameter", "Query has fewer parameters than its prepared plan")); }
+        if types.len() < self.required_parameter_count { return Err(invalid(crate::errors::MISSING_PARAMETER, "Query has fewer parameters than its prepared plan")); }
         let bound = types.iter().try_fold(self.allocation_bound()?, |bytes, ty| {
             ty.retained_bytes()?.checked_mul(8).and_then(|size| bytes.checked_add(size))
-                .ok_or_else(|| invalid("parameter-size", "Parameter type allocation overflow"))
+                .ok_or_else(|| invalid(crate::errors::PARAMETER_SIZE, "Parameter type allocation overflow"))
         })?;
         let temporary = context.memory.reserve(bound)?;
         let execution_types = declared_field_types(&self.declared(types.len(), EmissionMode::Execution)?, types, EmissionMode::Execution);
@@ -361,10 +361,10 @@ impl PreparedQuery {
         for dependency in dependencies(self.relation()) {
             let Some(current) = context.catalog.table(&dependency.name)? else {
                 if dependency.oid.is_none() && dependency.columns.is_empty() { continue; }
-                return Err(invalid("stale-plan", "Prepared table is no longer present"));
+                return Err(invalid(crate::errors::STALE_PLAN, "Prepared table is no longer present"));
             };
             if current.oid != dependency.oid || current.columns != dependency.columns {
-                return Err(invalid("stale-plan", "Prepared table OID or column types changed; prepare against the execution snapshot"));
+                return Err(invalid(crate::errors::STALE_PLAN, "Prepared table OID or column types changed; prepare against the execution snapshot"));
             }
         }
         Ok(())
@@ -418,7 +418,7 @@ impl PreparedQuery {
                     };
                     Ok(QueryInput::Columns(ColumnOutput { input, limit, pending: None }))
                 }
-                None => Err(invalid("column-plan", "Query could not open as Arrow")),
+                None => Err(invalid(crate::errors::COLUMN_PLAN, "Query could not open as Arrow")),
             }
         })).await.flatten().ok_or_else(cancelled)??;
         let sample = Some(ExecutionSample::new(context.tracing.observer.clone(), ExecutionTimer::Query));
@@ -429,7 +429,7 @@ impl PreparedQuery {
                         context.check_cancelled()?;
                     }
                 }
-                QueryInput::Rows { .. } | QueryInput::TypedRows(_) | QueryInput::Projection { .. } => return Err(invalid("analysis-input", "Query analysis requires an execution cursor")),
+                QueryInput::Rows { .. } | QueryInput::TypedRows(_) | QueryInput::Projection { .. } => return Err(invalid(crate::errors::ANALYSIS_INPUT, "Query analysis requires an execution cursor")),
             }
             let peak = context.memory.peak_bytes();
             let reservation = context.memory.reserve(analysis.output_bound()?)?;
@@ -444,11 +444,11 @@ impl PreparedQuery {
     }
 }
 
-async fn measured_open<T>(context: Arc<QueryContext>, mut open: std::pin::Pin<Box<impl std::future::Future<Output = Result<T>>>>) -> Result<T> {
+async fn measured_open<T>(context: Arc<QueryContext>, mut open: std::pin::Pin<Box<dyn std::future::Future<Output = Result<T>> + Send + '_>>) -> Result<T> {
     let counter = context.query_cpu.clone();
     let mut task = std::pin::pin!(context.reading(async {
         match counter {
-            Some(counter) => crate::query_cpu::measure(counter, open.as_mut()).await,
+            Some(counter) => crate::query_cpu::measure(counter, std::pin::Pin::new(&mut open)).await,
             None => open.await,
         }
     }));
@@ -478,7 +478,7 @@ fn projected_parameter(mut relation: &Relation, mut position: usize) -> Option<u
 }
 
 fn parameter_projection_size() -> rtdb_value::error::Anomaly {
-    invalid("parameter-size", "Projected parameters exceed addressable memory")
+    invalid(crate::errors::PARAMETER_SIZE, "Projected parameters exceed addressable memory")
 }
 
 const PARAMETER_PROJECTION_RETENTION_SLACK: usize = 4096;
@@ -662,7 +662,7 @@ fn direct_parameter_type(ty: &LogicalType) -> bool {
 fn reserve_plan(relation: &Relation, settings: &rtdb_plan::QuerySettings, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
     let settings_bytes = settings.retained_bytes()?;
     let bytes = rtdb_plan::relation_allocation_bound(relation)?.checked_mul(2).and_then(|bytes| bytes.checked_add(settings_bytes))
-        .ok_or_else(|| invalid("plan-size", "Prepared plan allocation overflow"))?;
+        .ok_or_else(|| invalid(crate::errors::PLAN_SIZE, "Prepared plan allocation overflow"))?;
     memory.reserve(bytes)
 }
 
@@ -764,7 +764,7 @@ impl rtdb_columnar::BatchCursor for RowBatchedColumns {
             let count = (batch.len - offset).min(limit - rows);
             if offset + count < batch.len { self.pending = Some((Arc::clone(&batch), offset + count)); }
             let bytes = (sources.len() + 1).checked_mul(256).and_then(|bytes| bytes.checked_add(256))
-                .ok_or_else(|| invalid("batch-size", "Output batch inventory exceeds addressable memory"))?;
+                .ok_or_else(|| invalid(crate::errors::BATCH_SIZE, "Output batch inventory exceeds addressable memory"))?;
             Arc::get_mut(&mut reservation).expect("The output owns its page inventory").grow_to(bytes)?;
             sources.push(batch);
             spans.push(offset..offset + count);
@@ -797,10 +797,10 @@ impl ColumnOutput {
         };
         let count = (batch.num_rows() - offset).min(self.limit);
         if count == batch.num_rows() { return Ok(Some(batch)); }
-        let first = u32::try_from(offset).map_err(|_| invalid("batch-size", "Arrow transport row offset exceeds 32 bits"))?;
-        let end = u32::try_from(offset + count).map_err(|_| invalid("batch-size", "Arrow transport row range exceeds 32 bits"))?;
+        let first = u32::try_from(offset).map_err(|_| invalid(crate::errors::BATCH_SIZE, "Arrow transport row offset exceeds 32 bits"))?;
+        let end = u32::try_from(offset + count).map_err(|_| invalid(crate::errors::BATCH_SIZE, "Arrow transport row range exceeds 32 bits"))?;
         let _indices = memory.reserve(count.checked_mul(std::mem::size_of::<u32>())
-            .ok_or_else(|| invalid("batch-size", "Arrow transport selection exceeds addressable memory"))?)?;
+            .ok_or_else(|| invalid(crate::errors::BATCH_SIZE, "Arrow transport selection exceeds addressable memory"))?)?;
         let selection = rtdb_columnar::Selection::Indices((first..end).collect());
         let output = batch.select(&selection, memory)?;
         if offset + count < batch.num_rows() { self.pending = Some((batch, offset + count)); }
@@ -812,9 +812,9 @@ fn row_bytes(values: &[Value], capacity: usize) -> Result<usize> {
     let spare = capacity.saturating_sub(values.len())
         .checked_mul(std::mem::size_of::<Value>())
         .and_then(|bytes| bytes.checked_add(256))
-        .ok_or_else(|| invalid("row-size", "Retained row capacity overflow"))?;
+        .ok_or_else(|| invalid(crate::errors::ROW_SIZE, "Retained row capacity overflow"))?;
     values.iter().try_fold(spare, |bytes, value| {
-        bytes.checked_add(value.retained_bytes()?).ok_or_else(|| invalid("row-size", "Retained row size overflow"))
+        bytes.checked_add(value.retained_bytes()?).ok_or_else(|| invalid(crate::errors::ROW_SIZE, "Retained row size overflow"))
     })
 }
 
@@ -826,11 +826,11 @@ impl QueryCursor {
         Self::from_rows_with_sample(schema, rows, context, reservation, None)
     }
     fn from_rows_with_sample(schema: Schema, rows: Vec<Vec<Value>>, context: Arc<QueryContext>, reservation: Arc<MemoryReservation>, sample: Option<ExecutionSample>) -> Result<Self> {
-        let retained = rows.iter().try_fold(rows.capacity().checked_mul(std::mem::size_of::<Vec<Value>>()).ok_or_else(|| invalid("row-size", "Row container size overflow"))?, |bytes, row| {
-            if row.len() != schema.len() { return Err(invalid("row-width", "Owned row differs from declared schema")); }
-            bytes.checked_add(row_bytes(row, row.capacity())?).ok_or_else(|| invalid("row-size", "Owned row size overflow"))
+        let retained = rows.iter().try_fold(rows.capacity().checked_mul(std::mem::size_of::<Vec<Value>>()).ok_or_else(|| invalid(crate::errors::ROW_SIZE, "Row container size overflow"))?, |bytes, row| {
+            if row.len() != schema.len() { return Err(invalid(crate::errors::ROW_WIDTH, "Owned row differs from declared schema")); }
+            bytes.checked_add(row_bytes(row, row.capacity())?).ok_or_else(|| invalid(crate::errors::ROW_SIZE, "Owned row size overflow"))
         })?;
-        if retained > reservation.bytes() { return Err(invalid("row-reservation", "Owned rows exceed their memory reservation")); }
+        if retained > reservation.bytes() { return Err(invalid(crate::errors::ROW_RESERVATION, "Owned rows exceed their memory reservation")); }
         Self::from_report_rows(&schema, ReportRows::Owned { rows: rows.into_iter(), _reservation: reservation }, context, sample)
     }
     fn from_report_rows(schema: &Schema, input: ReportRows, context: Arc<QueryContext>, sample: Option<ExecutionSample>) -> Result<Self> {

@@ -2500,8 +2500,13 @@ async fn closing_a_statement_closes_only_portals_bound_from_that_registration() 
 }
 
 
-#[derive(Debug)]
 struct FixedRoots(Arc<rtdb_trust::trust_roots::TrustRootFreshness>);
+
+impl std::fmt::Debug for FixedRoots {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FixedRoots")
+    }
+}
 
 #[async_trait::async_trait]
 impl rtdb_auth::TrustRootLookup for FixedRoots {

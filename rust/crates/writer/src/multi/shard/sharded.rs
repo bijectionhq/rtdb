@@ -668,7 +668,7 @@ impl WriterCore {
     /// ([`fold_exact`](super::fold_exact)). Also the last version of its own stream the cut holds, its root's frontier
     /// where it holds none above it: by V5 the shard is complete through it.
     pub(crate) async fn shard_head_through(
-        &self, home: &rtdb_fold_persisted::head::HeadState, end: Lsn, shard: ShardId, through: Version,
+        &self, home: &rtdb_fold_persisted::head::HeadState, end: logkeeper_contract::Lsn, shard: ShardId, through: Version,
     ) -> Result<(rtdb_fold_persisted::head::HeadState, Version)> {
         let stream = home.meta.shard_placement().stream_of(shard)
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A placed shard's stream lives in a database of its own"))?;

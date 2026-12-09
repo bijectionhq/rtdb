@@ -35,7 +35,7 @@ pub fn document_batch(
         }
     };
     let record = StructArray::try_new_with_length(fields, arrays, None, batch.len)
-        .map_err(|error| invalid("apply-document", error))?;
+        .map_err(|error| invalid(crate::errors::APPLY_DOCUMENT, error))?;
     let field = Arc::new(ArrowField::new("doc", record.data_type().clone(), false));
     let logical = rtdb_columnar::from_field(&field)?;
     admit(&mut reservation, field.size().checked_add(logical.retained_bytes()?).ok_or_else(size_error)?)?;

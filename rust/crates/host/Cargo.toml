@@ -67,7 +67,6 @@ rtdb-session.workspace = true
 rtdb-resolve.workspace = true
 rtdb-pgwire.workspace = true
 rtdb-tls.workspace = true
-rtdb-format.workspace = true
 rtdb-lang.workspace = true
 rtdb-metrics.workspace = true
 rtdb-flight-sql.workspace = true
@@ -116,6 +115,7 @@ rtdb-erasure.workspace = true
 rtdb-eval.workspace = true
 rtdb-flight-sql = { workspace = true, features = ["multi"] }
 rtdb-fold-core.workspace = true
+rtdb-format.workspace = true
 rtdb-history.workspace = true
 rtdb-identity.workspace = true
 rtdb-keys.workspace = true

@@ -771,15 +771,17 @@ impl UnitStore {
     }
 
     /// Reads an object's bytes as `read` asks; see [`ObjectRead`] for what each variant may be served from.
-    pub async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> Result<Bytes> {
-        match read {
-            ObjectRead::Whole => self.read_whole(key).await,
-            ObjectRead::Expecting(expected) => self.read_expecting(key, expected).await,
-            ObjectRead::Sealed(expected) => self.read_sealed(key, expected).await,
-            ObjectRead::Fresh => self.read_fresh(key).await,
-            ObjectRead::FreshExact(length) => self.read_fresh_exact(key, length).await,
-            ObjectRead::Range(range) => self.read_range(key, range).await,
-        }
+    pub fn read_object<'a>(&'a self, key: &'a ObjectKey, read: ObjectRead<'a>) -> futures::future::BoxFuture<'a, Result<Bytes>> {
+        Box::pin(async move {
+            match read {
+                ObjectRead::Whole => self.read_whole(key).await,
+                ObjectRead::Expecting(expected) => self.read_expecting(key, expected).await,
+                ObjectRead::Sealed(expected) => self.read_sealed(key, expected).await,
+                ObjectRead::Fresh => self.read_fresh(key).await,
+                ObjectRead::FreshExact(length) => self.read_fresh_exact(key, length).await,
+                ObjectRead::Range(range) => self.read_range(key, range).await,
+            }
+        })
     }
 
     /// [`ObjectRead::FreshExact`]: the provider cannot check the size in the same response, so it is read first.

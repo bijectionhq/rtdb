@@ -44,7 +44,6 @@ hmac = "=0.12.1"
 zeroize.workspace = true
 arrow-ipc.workspace = true
 async-trait.workspace = true
-rtdb-unit-store.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 

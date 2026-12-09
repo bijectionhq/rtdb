@@ -463,7 +463,8 @@ async fn adapter_hold_is_recorded_on_its_database_and_one_naming_another_databas
     let running = Running::start_with_data(None, FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"]).await;
     let mut sql = Client::connect_with_database(&running.server, Some("xtdb:"), Some("tenant")).await;
     let mut client = Data::connect(&running.server, Some("xtdb:")).await;
-    let maintenance = running.serving("tenant").maintenance();
+    let serving = running.serving("tenant");
+    let maintenance = serving.maintenance();
     let database = DatabaseId(running.database_id("tenant"));
     sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let first = maintenance.applied_head().await.unwrap().cut();

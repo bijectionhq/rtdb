@@ -128,7 +128,7 @@ mod tests {
     /// The rows the adapter answers from a newest-first history: each put's valid slices no newer version covers,
     /// nothing below an erase, and the put visible at the cut's own instant.
     fn answered(events: &[StoredEvent], now: i64) -> (Vec<(i64, i64, i64)>, Option<i64>) {
-        let mut covered = Vec::new();
+        let mut covered: Vec<(Timestamp, Timestamp)> = Vec::new();
         let mut rows = Vec::new();
         for event in events {
             if let StoredOperation::Erase = event.operation { break; }

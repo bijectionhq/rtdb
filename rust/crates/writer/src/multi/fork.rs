@@ -562,7 +562,7 @@ pub struct ForkPoint {
 
 /// The code of a fork whose inherited root carries no checkpoint. A child
 /// cannot be born on it.
-pub const FORK_UNCHECKPOINTED: &str = crate::errors::FORK_UNCHECKED.name;
+pub const FORK_UNCHECKPOINTED: &str = "rtdb/fork-unchecked";
 
 fn unrooted() -> Anomaly {
     Anomaly::from_code(crate::errors::FORK_UNROOTED, "A database forks once it has a root of its own")

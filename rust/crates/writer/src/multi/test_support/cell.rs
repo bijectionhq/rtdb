@@ -302,7 +302,7 @@ impl Cell {
         });
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, storage.units().clone(), Arc::clone(storage.page_cache()), Arc::clone(&storage.settings().lineage_secrets),
-            Arc::new(FixtureCollection(passes.clone(), objects)), Default::default(), Arc::clone(&storage.settings().memory),
+            Arc::new(FixtureCollection(passes.clone())), Default::default(), Arc::clone(&storage.settings().memory),
             storage.settings().erase_ledger_bytes,
         ));
         let logs = CellLogs::new(storage.clone(), Arc::clone(&jobs), store.clone()).with_limits(LIMITS);

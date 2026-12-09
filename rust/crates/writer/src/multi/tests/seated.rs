@@ -13,6 +13,8 @@ use logkeeper_testkit::{FaultLog, LogCall, MemoryLog, MemoryLogWorld, TestIdenti
 use rtdb_log::DatabaseLog;
 use rtdb_log::log_address::db_ref;
 
+use rtdb_value::error::AnomalyCategory;
+
 use super::*;
 use rtdb_fold_persisted::placed_roots::recovery::Won;
 use rtdb_fold_persisted::persisted::history::ForkFrom;
@@ -2948,14 +2950,14 @@ async fn today_s_writer_resumes_after_a_park_as_stream_zero_at_the_last_frame_s_
     let Ok(sharded) = Committed::read_head(&writer.db_log, &writer.catalogs, retention, None).await else {
         panic!("home's log replays");
     };
-    let top = sharded.streams.heads().map(|(_, held)| held).max().unwrap();
+    let top = sharded.home.last().unwrap().1;
 
     writer.park_shards().await.unwrap();
     writer.options.shards = std::num::NonZeroU32::new(1).unwrap();
     let Ok(parked) = Committed::read_head(&writer.db_log, &writer.catalogs, retention, None).await else {
         panic!("the parked log replays");
     };
-    let (lsn, version) = parked.streams.stream(0).unwrap().last().unwrap();
+    let (lsn, version) = parked.home.last().unwrap();
     assert!(version > top, "the park's own frames hold versions above every stream's (V1)");
     assert_eq!(parked.stream, FrameCoordinates::aligned_at(lsn, version).unwrap(), "the hand-back map is the last frame's offset");
 
@@ -2964,7 +2966,7 @@ async fn today_s_writer_resumes_after_a_park_as_stream_zero_at_the_last_frame_s_
     let Ok(after) = Committed::read_head(&writer.db_log, &writer.catalogs, retention, None).await else {
         panic!("the log replays after the hand-back");
     };
-    let (next_lsn, next_version) = after.streams.stream(0).unwrap().last().unwrap();
+    let (next_lsn, next_version) = after.home.last().unwrap();
     assert_eq!(next_version, Version(receipt.basis.position()), "the write is a frame of stream 0, at ordinal 0");
     assert_eq!(
         FrameCoordinates::aligned_at(next_lsn, next_version).unwrap().offset,

@@ -131,7 +131,7 @@ impl JoinFilterObservation for NodeJoinFilterObservation {
 
 impl AnalysisNode {
     fn observe(&self, elapsed: Duration, rows: Option<usize>, peak_memory: usize) -> Result<()> {
-        let mut counts = self.counts.lock().map_err(|_| invalid("analysis-state", "Analysis counters were poisoned"))?;
+        let mut counts = self.counts.lock().map_err(|_| invalid(crate::errors::ANALYSIS_STATE, "Analysis counters were poisoned"))?;
         counts.peak_memory = counts.peak_memory.max(peak_memory);
         counts.total = counts.total.saturating_add(elapsed);
         if let Some(rows) = rows {
@@ -206,7 +206,7 @@ impl AnalysisNode {
     }
 
     pub(crate) fn record_scan_path(&self, path: ScanPath) -> Result<()> {
-        let mut counts = self.counts.lock().map_err(|_| invalid("analysis-state", "Analysis counters were poisoned"))?;
+        let mut counts = self.counts.lock().map_err(|_| invalid(crate::errors::ANALYSIS_STATE, "Analysis counters were poisoned"))?;
         if let NodeKind::Scan(scan) = &mut counts.kind {
             scan.scan_path.record(path);
         }
@@ -216,7 +216,7 @@ impl AnalysisNode {
     pub fn set_pushdowns(&self, pushdowns: &rtdb_query_operators::join_filters::Pushdowns, fields: &[rtdb_plan::Field], canonical_entity_iids: bool, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
         let reservation = memory.reserve(pushdowns.description_bound(fields)?)?;
         let value = pushdowns.describe(fields, canonical_entity_iids)?;
-        self.counts.lock().map_err(|_| invalid("analysis-state", "Analysis counters were poisoned"))?.pushdowns = Some(MeasuredPushdowns { value, _reservation: reservation });
+        self.counts.lock().map_err(|_| invalid(crate::errors::ANALYSIS_STATE, "Analysis counters were poisoned"))?.pushdowns = Some(MeasuredPushdowns { value, _reservation: reservation });
         Ok(())
     }
 
@@ -271,9 +271,9 @@ impl AnalysisNode {
     }
 
     fn append_rows(&self, depth: usize, peak: usize, rows: &mut Vec<Vec<Value>>) -> Result<()> {
-        let mut counts = self.counts.lock().map_err(|_| invalid("analysis-state", "Analysis counters were poisoned"))?;
+        let mut counts = self.counts.lock().map_err(|_| invalid(crate::errors::ANALYSIS_STATE, "Analysis counters were poisoned"))?;
         let child_time = self.children.iter().try_fold(0i64, |sum, child| {
-            let counts = child.counts.lock().map_err(|_| invalid("analysis-state", "Analysis counters were poisoned"))?;
+            let counts = child.counts.lock().map_err(|_| invalid(crate::errors::ANALYSIS_STATE, "Analysis counters were poisoned"))?;
             Ok::<_, rtdb_value::error::Anomaly>(sum.saturating_add(micros(counts.total)))
         })?;
         let attributes = match &counts.kind {
@@ -314,7 +314,7 @@ impl AnalysisNode {
     }
 
     fn output_bound_at(&self, depth: usize) -> Result<usize> {
-        let counts = self.counts.lock().map_err(|_| invalid("analysis-state", "Analysis counters were poisoned"))?;
+        let counts = self.counts.lock().map_err(|_| invalid(crate::errors::ANALYSIS_STATE, "Analysis counters were poisoned"))?;
         let own = match &counts.kind {
             NodeKind::Operator(_) => 8192,
             NodeKind::Scan(scan) => 8192usize
@@ -432,7 +432,7 @@ fn bound(physical: &PhysicalNode) -> Result<usize> {
     physical.children().iter().try_fold(own, |bytes, child| bytes.checked_add(bound(child)?).ok_or_else(size_error))
 }
 
-fn size_error() -> rtdb_value::error::Anomaly { invalid("analysis-size", "Analysis metadata exceeds addressable memory") }
+fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::ANALYSIS_SIZE, "Analysis metadata exceeds addressable memory") }
 fn micros(value: Duration) -> i64 { value.as_micros().min(i64::MAX as u128) as i64 }
 fn integer(value: u64) -> Value { Value::I64(value.min(i64::MAX as u64) as i64) }
 fn duration(value: i64) -> Value { Value::Duration { value, unit: TimeUnit::Microsecond } }

@@ -39,8 +39,8 @@ impl<W: ScanEvaluator> Fragment<W> {
         match &mut self.state {
             FragmentState::Remote { batches } => Ok(batches.pop_front()),
             FragmentState::Pending | FragmentState::Local => self.fallback.next_batch().await,
-            FragmentState::Dispatched(_) => Err(invalid("fragment-state", "A dispatched fragment was not awaited")),
-            FragmentState::Failed => Err(invalid("fragment-state", "A failed fragment has no further rows")),
+            FragmentState::Dispatched(_) => Err(invalid(crate::errors::FRAGMENT_STATE, "A dispatched fragment was not awaited")),
+            FragmentState::Failed => Err(invalid(crate::errors::FRAGMENT_STATE, "A failed fragment has no further rows")),
         }
     }
     async fn answered(dispatch: FragmentDispatch, memory: &Arc<MemoryBudget>, observation: &dyn ScanObservation) -> Result<FragmentState> {

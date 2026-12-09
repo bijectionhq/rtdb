@@ -86,9 +86,9 @@ impl FileDescriptors {
         if self._reservation.is_some() { return Ok(()); }
         let bytes = count.checked_mul(descriptor_bytes)
             .and_then(|bytes| bytes.checked_add(256))
-            .ok_or_else(|| invalid("scan-file-size", "Scan file descriptor capacity exceeds addressable memory"))?;
+            .ok_or_else(|| invalid(crate::errors::SCAN_FILE_SIZE, "Scan file descriptor capacity exceeds addressable memory"))?;
         let reservation = memory.reserve(bytes)?;
-        self.entries.try_reserve_exact(count).map_err(|error| invalid("scan-file-size", error))?;
+        self.entries.try_reserve_exact(count).map_err(|error| invalid(crate::errors::SCAN_FILE_SIZE, error))?;
         self._reservation = Some(reservation);
         Ok(())
     }
@@ -108,12 +108,12 @@ struct PageDescriptors {
 impl PageDescriptors {
     fn push(&mut self, page: Page, memory: &Arc<MemoryBudget>) -> Result<()> {
         if self.entries.len() == self.capacity {
-            let size_error = || invalid("scan-page-size", "Scan page descriptor capacity exceeds addressable memory");
+            let size_error = || invalid(crate::errors::SCAN_PAGE_SIZE, "Scan page descriptor capacity exceeds addressable memory");
             let capacity = self.capacity.checked_mul(2).ok_or_else(size_error)?.max(1);
             let bytes = capacity.checked_mul(std::mem::size_of::<Page>())
                 .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
             let reservation = memory.reserve(bytes)?;
-            self.entries.try_reserve_exact(capacity - self.entries.len()).map_err(|error| invalid("scan-page-size", error))?;
+            self.entries.try_reserve_exact(capacity - self.entries.len()).map_err(|error| invalid(crate::errors::SCAN_PAGE_SIZE, error))?;
             self.capacity = capacity;
             self._reservation = Some(reservation);
         }
@@ -135,12 +135,12 @@ struct MetadataStack {
 impl MetadataStack {
     fn push(&mut self, visit: MetadataVisit, memory: &Arc<MemoryBudget>) -> Result<()> {
         if self.entries.len() == self.capacity {
-            let size_error = || invalid("scan-metadata-size", "Scan metadata traversal capacity exceeds addressable memory");
+            let size_error = || invalid(crate::errors::SCAN_METADATA_SIZE, "Scan metadata traversal capacity exceeds addressable memory");
             let capacity = self.capacity.checked_mul(2).ok_or_else(size_error)?.max(1);
             let bytes = capacity.checked_mul(std::mem::size_of::<MetadataVisit>())
                 .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
             let reservation = memory.reserve(bytes)?;
-            self.entries.try_reserve_exact(capacity - self.entries.len()).map_err(|error| invalid("scan-metadata-size", error))?;
+            self.entries.try_reserve_exact(capacity - self.entries.len()).map_err(|error| invalid(crate::errors::SCAN_METADATA_SIZE, error))?;
             self.capacity = capacity;
             self._reservation = Some(reservation);
         }
@@ -151,7 +151,7 @@ impl MetadataStack {
 
 fn summary_bytes(count: usize) -> Result<usize> {
     count.checked_mul(std::mem::size_of::<PageSummary>()).and_then(|bytes| bytes.checked_add(256))
-        .ok_or_else(|| invalid("scan-summary-size", "Scan summary capacity exceeds addressable memory"))
+        .ok_or_else(|| invalid(crate::errors::SCAN_SUMMARY_SIZE, "Scan summary capacity exceeds addressable memory"))
 }
 
 /// A loaded page's rows.
@@ -172,7 +172,7 @@ impl ActiveRows {
     fn batch(&self, index: usize) -> Result<(usize, &Arc<IndexBatch>, u32)> {
         match self {
             Self::Live { table, rows } => { let at = rows.located[index]; let (batch, row) = table.batch_at(at)?; Ok((at.0 as usize, batch, row)) }
-            Self::File(batch) => Ok((0, batch, u32::try_from(index).map_err(|_| invalid("page-size", "A page row exceeds u32 addressing"))?)),
+            Self::File(batch) => Ok((0, batch, u32::try_from(index).map_err(|_| invalid(crate::errors::PAGE_SIZE, "A page row exceeds u32 addressing"))?)),
             Self::Absent => Err(absent_row()),
         }
     }
@@ -203,7 +203,7 @@ impl ActiveRows {
         Ok(low)
     }
 }
-fn absent_row() -> Anomaly { invalid("absent-page", "A page the read law reads as absent holds no row") }
+fn absent_row() -> Anomaly { invalid(crate::errors::ABSENT_PAGE, "A page the read law reads as absent holds no row") }
 
 fn skip_entity(mut next: Option<Head>, heads: &mut BinaryHeap<Head>, active: &[&ActiveRows], iid: Iid, upper: Iid) -> Result<Option<Head>> {
     while let Some(pending) = next.filter(|pending| pending.header.iid == iid) {
@@ -413,17 +413,17 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let trie_count = current_tries().count();
         let candidate_reservation = if trie_count == 0 { None } else {
             let bytes = trie_count.checked_mul(std::mem::size_of::<&CatalogTrie>()).and_then(|bytes| bytes.checked_add(256))
-                .ok_or_else(|| invalid("scan-candidate-size", "Scan trie candidate capacity exceeds addressable memory"))?;
+                .ok_or_else(|| invalid(crate::errors::SCAN_CANDIDATE_SIZE, "Scan trie candidate capacity exceeds addressable memory"))?;
             Some(self.read.evaluator.memory().reserve(bytes)?)
         };
         let mut tries = Vec::new();
-        tries.try_reserve_exact(trie_count).map_err(|error| invalid("scan-candidate-size", error))?;
+        tries.try_reserve_exact(trie_count).map_err(|error| invalid(crate::errors::SCAN_CANDIDATE_SIZE, error))?;
         tries.extend(current_tries());
         tries.sort_unstable_by(|left, right| right.key.through().cmp(&left.key.through()).then_with(|| left.key.cmp(&right.key)));
         let memory = self.read.evaluator.memory();
         let mut summary_reservation = if tries.is_empty() { None } else { Some(memory.reserve(summary_bytes(tries.len())?)?) };
         let mut combined = Vec::new();
-        combined.try_reserve_exact(tries.len()).map_err(|error| invalid("scan-summary-size", error))?;
+        combined.try_reserve_exact(tries.len()).map_err(|error| invalid(crate::errors::SCAN_SUMMARY_SIZE, error))?;
         for (index, trie) in tries.iter().enumerate() {
             let temporal = trie.metadata.as_ref().and_then(|metadata| metadata.temporal_metadata.as_ref()).map(|metadata| TemporalSummary {
                 min_valid_from: Timestamp(metadata.min_valid_from.unwrap_or(i64::MIN)), max_valid_to: Timestamp(metadata.max_valid_to.unwrap_or(i64::MAX)),
@@ -432,7 +432,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             // A capped file's recency counts the versions its hidden events closed, which the fork still reads as open:
             // without a recency, the selection prunes nothing by time.
             let trie_recency = if trie.fork_cap.is_some() { None } else { Some(recency(trie.key.recency())?) };
-            combined.push(PageSummary { page_index: u32::try_from(index).map_err(|error| invalid("file-count", error))?, temporal,
+            combined.push(PageSummary { page_index: u32::try_from(index).map_err(|error| invalid(crate::errors::FILE_COUNT, error))?, temporal,
                 recency: trie_recency, iid_range: Some(file_iid_range(trie)?), iid_filter: None });
         }
         let slug = self.read.snapshot.table_entry(table).map(|entry| entry.slug.clone());
@@ -463,14 +463,14 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         }
         let live_count = pages.entries.len();
         if live_count != 0 {
-            let count = tries.len().checked_add(live_count).ok_or_else(|| invalid("page-count", "Candidate count overflow"))?;
+            let count = tries.len().checked_add(live_count).ok_or_else(|| invalid(crate::errors::PAGE_COUNT, "Candidate count overflow"))?;
             let reservation = memory.reserve(summary_bytes(count)?)?;
-            combined.try_reserve_exact(live_count).map_err(|error| invalid("scan-summary-size", error))?;
+            combined.try_reserve_exact(live_count).map_err(|error| invalid(crate::errors::SCAN_SUMMARY_SIZE, error))?;
             summary_reservation = Some(reservation);
         }
         for (index, page) in pages.entries.iter().enumerate() {
             let mut summary = page.summary.clone();
-            summary.page_index = u32::try_from(tries.len().checked_add(index).ok_or_else(|| invalid("page-count", "Candidate count overflow"))?).map_err(|error| invalid("page-count", error))?;
+            summary.page_index = u32::try_from(tries.len().checked_add(index).ok_or_else(|| invalid(crate::errors::PAGE_COUNT, "Candidate count overflow"))?).map_err(|error| invalid(crate::errors::PAGE_COUNT, error))?;
             combined.push(summary);
         }
         let (selected, selected_reservation) = {
@@ -478,12 +478,12 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             let _selector_reservation = if count == 0 { None } else {
                 let bytes = count.checked_mul(std::mem::size_of::<&PageSummary>()).and_then(|bytes| bytes.checked_add(256))
                     .and_then(|bytes| bytes.checked_mul(3))
-                    .ok_or_else(|| invalid("scan-selector-size", "Scan selector capacity exceeds addressable memory"))?;
+                    .ok_or_else(|| invalid(crate::errors::SCAN_SELECTOR_SIZE, "Scan selector capacity exceeds addressable memory"))?;
                 Some(memory.reserve(bytes)?)
             };
             let references = || -> Result<_> {
                 let mut entries = Vec::new();
-                entries.try_reserve_exact(count).map_err(|error| invalid("scan-selector-size", error))?;
+                entries.try_reserve_exact(count).map_err(|error| invalid(crate::errors::SCAN_SELECTOR_SIZE, error))?;
                 Ok(entries)
             };
             let mut eligible = references()?;
@@ -495,11 +495,11 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             let count = emitted.len();
             let selected_reservation = if count == 0 { None } else {
                 let bytes = count.checked_mul(std::mem::size_of::<usize>()).and_then(|bytes| bytes.checked_add(256))
-                    .ok_or_else(|| invalid("scan-selected-file-size", "Selected scan index capacity exceeds addressable memory"))?;
+                    .ok_or_else(|| invalid(crate::errors::SCAN_SELECTED_FILE_SIZE, "Selected scan index capacity exceeds addressable memory"))?;
                 Some(memory.reserve(bytes)?)
             };
             let mut selected = Vec::new();
-            selected.try_reserve_exact(count).map_err(|error| invalid("scan-selected-file-size", error))?;
+            selected.try_reserve_exact(count).map_err(|error| invalid(crate::errors::SCAN_SELECTED_FILE_SIZE, error))?;
             selected.extend(emitted.iter().map(|summary| summary.page_index as usize));
             (selected, selected_reservation)
         };
@@ -516,7 +516,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             let trie = &tries[index];
             let (lower, upper) = path_range(trie.key.part())?;
             if !self.path_matches(lower, upper) { continue; }
-            let slug = slug.as_ref().ok_or_else(|| invalid("missing-table-slug", "Persisted trie has no recorded table registry entry"))?;
+            let slug = slug.as_ref().ok_or_else(|| invalid(crate::errors::MISSING_TABLE_SLUG, "Persisted trie has no recorded table registry entry"))?;
             let source = &self.read.source;
             let memory = self.read.evaluator.memory();
             let OpenedRange { metadata, file: reader } = source.open_range(slug, trie, memory,
@@ -534,7 +534,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             while let Some(visit) = pending.entries.pop() {
                 self.read.evaluator.check_cancelled()?;
                 let path = visit.path.get(..visit.depth)
-                    .ok_or_else(|| invalid("iid-path", "Trie path exceeds 64 base-four buckets"))?;
+                    .ok_or_else(|| invalid(crate::errors::IID_PATH, "Trie path exceeds 64 base-four buckets"))?;
                 let (lower, upper) = path_range(path)?;
                 if !self.path_matches(lower, upper) { continue; }
                 match &metadata.nodes()[visit.node] {
@@ -565,7 +565,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         drop(selected_reservation);
         drop(tries);
         drop(candidate_reservation);
-        for (index, page) in pages.entries.iter_mut().enumerate() { page.summary.page_index = u32::try_from(index).map_err(|error| invalid("page-count", error))?; }
+        for (index, page) in pages.entries.iter_mut().enumerate() { page.summary.page_index = u32::try_from(index).map_err(|error| invalid(crate::errors::PAGE_COUNT, error))?; }
         self.tasks = Some(ScanTaskPlan::new(pages.entries.iter().map(|page|PageRange { lower: page.lower,upper: page.upper }),self.read.evaluator.memory())?);
         self.files = files;
         self.pages = pages;
@@ -671,7 +671,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         if let ActiveRows::File(batch) = &rows
             && batch.view().has_entity_keys()
         {
-            return Err(invalid("owned-entity-key", "Data page has the wrong physical entity-key layout"));
+            return Err(invalid(crate::errors::OWNED_ENTITY_KEY, "Data page has the wrong physical entity-key layout"));
         }
         // A live page is a slice of this process's own trie, ordered as it was built; a file page is checked when first decoded.
         if let ActiveRows::File(batch) = &rows { check_page_order(batch, page.lower, page.upper)?; }
@@ -734,7 +734,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     }
 
     async fn resolve_task(&mut self, task: ScanTask) -> Result<ResolvedScanTask> {
-        let bound = task.pages.len().checked_mul(std::mem::size_of::<PageSummary>() + std::mem::size_of::<Head>() + std::mem::size_of::<rtdb_columnar::ColumnBatch>() + 256).and_then(|bytes|bytes.checked_add(4096)).ok_or_else(||invalid("scan-task-size","Scan task scratch exceeds addressable memory"))?;
+        let bound = task.pages.len().checked_mul(std::mem::size_of::<PageSummary>() + std::mem::size_of::<Head>() + std::mem::size_of::<rtdb_columnar::ColumnBatch>() + 256).and_then(|bytes|bytes.checked_add(4096)).ok_or_else(||invalid(crate::errors::SCAN_TASK_SIZE,"Scan task scratch exceeds addressable memory"))?;
         let reservation = self.read.evaluator.memory().reserve(bound)?;
         let entries = &self.pages.entries;
         let summaries = task.pages.iter().map(|&index| &entries[index].summary);
@@ -767,7 +767,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             _ => None,
         };
         for (group,index) in selected.iter().copied().enumerate() {
-            if batch.is_none() && filter.is_none() { batch = self.scan_batch(&selected[group..]).await?; }
+            if batch.is_none() { batch = self.scan_batch(&selected[group..]).await?; }
             let wire = match &mut batch {
                 Some(current) => match current.pages.next().await {
                     Some(Ok(wire)) => {
@@ -780,7 +780,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                         None
                     }
                     Some(Err(error)) => return Err(error.into()),
-                    None => return Err(invalid("scan-ranges", "The scan returned fewer ranges than requested")),
+                    None => return Err(invalid(crate::errors::SCAN_RANGES, "The scan returned fewer ranges than requested")),
                 },
                 None => None,
             };
@@ -878,7 +878,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             if page.len() <= slot { page.resize(slot + 1, u32::MAX); }
             if page[slot] == u32::MAX {
                 batches.push(Arc::clone(batch));
-                page[slot] = u32::try_from(batches.len() - 1).map_err(|_| invalid("scan-row-size", "A task reads more batches than u32 names"))?;
+                page[slot] = u32::try_from(batches.len() - 1).map_err(|_| invalid(crate::errors::SCAN_ROW_SIZE, "A task reads more batches than u32 names"))?;
             }
             let source = (page[slot], row);
             let group: &mut Vec<_> = &mut groups[head.active];
@@ -899,7 +899,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 }
                 if group.len() == group.capacity() {
                     let capacity = group.capacity().saturating_mul(2).max(64);
-                    let bytes = capacity.checked_mul(std::mem::size_of::<ResolvedRow<(u32, u32)>>()).ok_or_else(|| invalid("scan-row-size", "Scan rows exceed addressable memory"))?;
+                    let bytes = capacity.checked_mul(std::mem::size_of::<ResolvedRow<(u32, u32)>>()).ok_or_else(|| invalid(crate::errors::SCAN_ROW_SIZE, "Scan rows exceed addressable memory"))?;
                     group_reservations.push(memory.reserve(bytes)?);
                     group.reserve_exact(capacity - group.len());
                 }
@@ -1000,5 +1000,5 @@ impl<W: ScanEvaluator> PartitionScan<W> {
 }
 
 fn recency(date: Option<rtdb_value::calendar::CivilDate>) -> Result<Timestamp> {
-    date.map(|date| date.epoch_day().checked_mul(86_400_000_000).map(Timestamp).ok_or_else(|| invalid("recency", "Trie recency exceeds microsecond range"))).unwrap_or(Ok(Timestamp::MAX))
+    date.map(|date| date.epoch_day().checked_mul(86_400_000_000).map(Timestamp).ok_or_else(|| invalid(crate::errors::RECENCY, "Trie recency exceeds microsecond range"))).unwrap_or(Ok(Timestamp::MAX))
 }

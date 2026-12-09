@@ -66,8 +66,7 @@ impl<W: ScanEvaluator> BoundMerge<W> {
         memory: Arc<MemoryBudget>,
     ) -> Result<Self> {
         if ordered.is_empty() {
-            return Err(invalid(
-                "bound-merge-empty",
+            return Err(invalid(crate::errors::BOUND_MERGE_EMPTY,
                 "BoundMerge requires at least one ordered head; use ScanParts::Union when all partitions decline",
             ));
         }

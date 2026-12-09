@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use logkeeper_contract::{DbRef, EndCause, Head, Lsn, Refusal, Versioned};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
-use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_store::register::Cell;
 use crate::records::{NameRecord, TenantAccess, suspension::{Resume, Suspension}};
 use crate::registers::Registers;
 use rtdb_store::directory::registers::terminal::TerminalEvidence;
@@ -24,6 +24,7 @@ pub use footprint::{FootprintBound, FootprintInventory, FootprintUnknown, Retain
 pub use logical_census::{Census, CensusAt, CensusContents, CensusHead, HeldSuspension};
 pub use row_deadlines::{ARMED_DEADLINE_SCAN, PendingRowDues, PendingRowDuesError, PendingRowPosition};
 pub use crate::due_queue::{ArmedDeadlinePage, ArmedDeadlinePosition, ArmedRowDeadline};
+pub use rtdb_store::register::{Db, Pool};
 pub use rtdb_fold_persisted::{
     census::GroupTotals,
     row_deadlines::{FiredKey, FiredRow, RowDeadlineTimer, RowRange},

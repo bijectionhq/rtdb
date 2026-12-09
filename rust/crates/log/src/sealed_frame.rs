@@ -1,6 +1,7 @@
 //! Keyless openings under a writer's position-bound plaintext batch root.
 
-use logkeeper_contract::{Lsn, PlainBatch, PlainCommitmentPath};
+pub use logkeeper_contract::Lsn;
+use logkeeper_contract::{PlainBatch, PlainCommitmentPath};
 
 use rtdb_history::lineage::{Birth, ForkPoint, ForkedBirth, RestoreMark};
 use rtdb_value::coord::{DatabaseId, WriterEpoch};

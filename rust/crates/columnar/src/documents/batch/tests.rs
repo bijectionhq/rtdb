@@ -6,7 +6,8 @@ use arrow_array::{Array, ArrayRef, ListArray, RecordBatch, StructArray, UnionArr
 use arrow_buffer::{NullBuffer, OffsetBuffer};
 use arrow_schema::{DataType, Field, Fields, Schema, UnionFields};
 use rtdb_budget::memory::MemoryBudget;
-use crate::documents::{DocumentCell, DocumentPage, canonical, document_struct};
+use crate::documents::{DocumentCell, DocumentPage, arrow_document_struct, canonical, copy_float_cells, document_struct};
+use crate::documents::shape::document_column;
 use crate::{ArrowCell, FundedBatch, build_array, copy_array, from_field, read_value, to_field};
 use rtdb_value::logical::{ListKind, LogicalType, ScalarType};
 use rtdb_value::{ordered::StructFields, value::Value};

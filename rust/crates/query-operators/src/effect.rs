@@ -104,7 +104,7 @@ async fn execute_effect(
     match handle.effect {
         EffectId::Builtin(BuiltinEffect::Sleep) => {
             let Some(arg) = args.first() else {
-                return Err(invalid("sleep-arity", "sleep requires 1 duration argument"));
+                return Err(invalid(crate::errors::SLEEP_ARITY, "sleep requires 1 duration argument"));
             };
             let duration = match arg {
                 Value::Null | Value::Undefined => return Ok(Value::Null),

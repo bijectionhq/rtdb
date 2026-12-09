@@ -236,7 +236,7 @@ pub fn arrow_document_struct(pages: &[&StructArray], length: usize, memory: &Arc
     crate::build_struct_array(fields.into(), &columns, length, None).map(Some)
 }
 
-fn document_column<'a>(page: &'a StructArray, name: &str) -> Option<(&'a Field, &'a ArrayRef)> {
+pub(super) fn document_column<'a>(page: &'a StructArray, name: &str) -> Option<(&'a Field, &'a ArrayRef)> {
     page.fields().iter().zip(page.columns()).find(|(field, _)| field.name() == name).map(|(field, array)| (field.as_ref(), array))
 }
 

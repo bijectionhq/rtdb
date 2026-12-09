@@ -30,7 +30,7 @@ pub fn materialize_literal_rows(rows: &[Vec<Expr>], context: &dyn BatchWork) -> 
         })?;
         let scratch = memory.reserve(bytes)?;
         let values = cells.cloned().collect::<Vec<_>>();
-        let ty = scalar_result_type(values.iter()).ok_or_else(|| invalid("column-literal", "An admitted literal column has mixed types"))?;
+        let ty = scalar_result_type(values.iter()).ok_or_else(|| invalid(crate::errors::COLUMN_LITERAL, "An admitted literal column has mixed types"))?;
         let (column, charge) = pack_scalar_values(&values, ty, memory)?;
         drop((values, scratch));
         batch.append_column(column, charge, memory)?;
@@ -50,7 +50,7 @@ pub async fn materialize_columns(
 
     if rows.is_empty() { return Ok(None); }
     let memory = execution.context.memory();
-    let size = || invalid("table-size", "Table column allocation overflow");
+    let size = || invalid(crate::errors::TABLE_SIZE, "Table column allocation overflow");
     let _inventory = memory.reserve(width.checked_mul(256).and_then(|size| size.checked_add(4096)).ok_or_else(size)?)?;
     if rows.len() > 1 && width != 0 {
         match materialize_bound_rows(rows, width, execution) {
@@ -70,7 +70,7 @@ pub async fn materialize_columns(
     let input = Schema::default();
     for (index, expressions) in rows.iter().enumerate() {
         execution.context.check_cancelled_at(index)?;
-        if expressions.len() != width { return Err(invalid("table-width", "Table row does not match its declared width")); }
+        if expressions.len() != width { return Err(invalid(crate::errors::TABLE_WIDTH, "Table row does not match its declared width")); }
         let scope = execution.scope()?;
         for (expression, (column, reservation, bound, gathered)) in expressions.iter().zip(&mut columns) {
             let invocation = execution.prepare_expression(expression, &input, &scope)?;
@@ -223,7 +223,7 @@ fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &Expressi
     }
 
     let memory = execution.context.memory();
-    let size = || invalid("table-size", "Table column allocation overflow");
+    let size = || invalid(crate::errors::TABLE_SIZE, "Table column allocation overflow");
     let input = Schema::default();
     for (index, row) in rows.iter().enumerate() {
         execution.context.check_cancelled_at(index)?;
@@ -290,13 +290,13 @@ impl rtdb_columnar::BatchCursor for ArrowLiteralCursor {
     async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> {
         use rtdb_columnar::{Column, ColumnBatch};
         self.context.check_cancelled()?;
-        let PhysicalOperator::ArrowLiteralPages { pages } = self.physical.operator() else { return Err(invalid("page-source", "Expected Arrow literal pages")); };
+        let PhysicalOperator::ArrowLiteralPages { pages } = self.physical.operator() else { return Err(invalid(crate::errors::PAGE_SOURCE, "Expected Arrow literal pages")); };
         let Some(page) = pages.pages().get(self.next) else { return Ok(None); };
         self.next += 1;
         let batch = page.as_record_batch();
         let bytes = batch.schema_ref().fields().iter().try_fold(256usize, |bytes, field| {
             bytes.checked_add(512).and_then(|bytes| bytes.checked_add(field.size()))
-                .ok_or_else(|| invalid("table-size", "Table column allocation overflow"))
+                .ok_or_else(|| invalid(crate::errors::TABLE_SIZE, "Table column allocation overflow"))
         })?;
         let reservation = match page.schema_reservation() {
             Some(schema_res) => self.context.memory().reserve_with_backing(bytes, std::iter::once(Arc::clone(schema_res)))?,
@@ -319,7 +319,7 @@ impl LiteralBatchCursor {
 #[async_trait]
 impl rtdb_columnar::BatchCursor for LiteralBatchCursor {
     async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> {
-        let PhysicalOperator::LiteralPages { pages } = self.physical.operator() else { return Err(invalid("page-source", "Expected literal pages")); };
+        let PhysicalOperator::LiteralPages { pages } = self.physical.operator() else { return Err(invalid(crate::errors::PAGE_SOURCE, "Expected literal pages")); };
         let Some(rows) = pages.get(self.next) else { return Ok(None); };
         self.next += 1;
         let batch = materialize_columns(rows, self.width, &self.execution).await?;

@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 //! A session's settings and transaction state machine, driven through a session a placed node opened (Pass N §3.1,
 //! cross-pass X10: a session is reached only through real assembly, never over a mock service).
 

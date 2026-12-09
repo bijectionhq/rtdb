@@ -30,7 +30,7 @@ use crate::history::{DbHead, IndexHead};
 /// split over pages the top page names.
 #[derive(Clone, Debug, Default)]
 pub(super) struct HeadImage {
-    bytes: Arc<Vec<u8>>,
+    pub(super) bytes: Arc<Vec<u8>>,
     pub(super) pages: Arc<[PageRef]>,
 }
 

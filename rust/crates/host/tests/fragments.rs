@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 //! A scan split into trie-prefix fragments, each read by `Node::scan_fragment` as another node would, returns the rows a
 //! whole scan returns.
 

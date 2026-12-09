@@ -50,7 +50,7 @@ impl SpillRegion {
 /// The spill quota refusing more bytes: SQLSTATE 53400, which PostgreSQL reports when a query's temporary files
 /// exceed `temp_file_limit`.
 fn spill_limit(message: &str) -> rtdb_value::error::Anomaly {
-    invalid("spill-limit", message).with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Configuration)))
+    invalid(crate::errors::SPILL_LIMIT, message)
 }
 
 pub struct SpillFile {
@@ -77,7 +77,7 @@ impl SpillWriter {
     }
 
     fn write_frame_parts(&mut self, parts: &[&[u8]]) -> Result<()> {
-        let overflow = || invalid("row-size", "Spill row size overflow");
+        let overflow = || invalid(crate::errors::ROW_SIZE, "Spill row size overflow");
         let length = parts.iter().try_fold(0u64, |bytes, part| bytes.checked_add(part.len() as u64).ok_or_else(overflow))?;
         self.write_frame_with(None, length, |file| {
             for part in parts { file.write_all(part).map_err(io_error)?; }
@@ -89,7 +89,7 @@ impl SpillWriter {
         &mut self, marker: Option<u8>, length: u64, write: impl FnOnce(&mut BufWriter<ScratchWriter>) -> Result<()>,
     ) -> Result<()> {
         let count = length.checked_add(8 + if marker.is_some() { 9 } else { 0 })
-            .ok_or_else(|| invalid("row-size", "Spill row size overflow"))?;
+            .ok_or_else(|| invalid(crate::errors::ROW_SIZE, "Spill row size overflow"))?;
         self.file.flush().map_err(io_error)?;
         let already_charged = self.file.get_ref().sealed_bytes_written();
         self.region
@@ -117,7 +117,7 @@ impl SpillWriter {
 
     /// Writes a batch whose fixed schema the caller retains through spill and replay.
     pub fn write_record(&mut self, batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
-        let overflow = || invalid("join-spill", "Arrow spill encoding exceeds addressable memory");
+        let overflow = || invalid(crate::errors::JOIN_SPILL, "Arrow spill encoding exceeds addressable memory");
         let bytes = batch.schema_ref().fields().iter().try_fold(8192usize, |bytes, field| {
             field.size().checked_mul(8).and_then(|size| bytes.checked_add(size)).ok_or_else(overflow)
         })?;
@@ -127,7 +127,7 @@ impl SpillWriter {
         let (dictionaries, data) = IpcDataGenerator::default().encode(
             batch, &mut DictionaryTracker::new(false), &IpcWriteOptions::default(), &mut CompressionContext::default(),
         ).map_err(ipc_error)?;
-        if !dictionaries.is_empty() { return Err(invalid("join-spill", "Spilled records require a dictionary-free schema")); }
+        if !dictionaries.is_empty() { return Err(invalid(crate::errors::JOIN_SPILL, "Spilled records require a dictionary-free schema")); }
         let header = (data.ipc_message.len() as u64).to_le_bytes();
         self.write_frame_parts(&[&header, &data.ipc_message, &data.arrow_data])
     }
@@ -136,7 +136,7 @@ impl SpillWriter {
         let (metadata, body) = record.metadata().map_err(ipc_error)?;
         let header = (metadata.len() as u64).to_le_bytes();
         let length = 8u64.checked_add(metadata.len() as u64).and_then(|len| len.checked_add(body as u64))
-            .ok_or_else(|| invalid("row-size", "Spill row size overflow"))?;
+            .ok_or_else(|| invalid(crate::errors::ROW_SIZE, "Spill row size overflow"))?;
         self.write_frame_with(None, length, |file| {
             file.write_all(&header).map_err(io_error)?;
             file.write_all(&metadata).map_err(io_error)?;
@@ -144,12 +144,12 @@ impl SpillWriter {
         })
     }
 
-    fn write_arrow(&mut self, marker: Option<u8>, batch: &RecordBatch, schema_bytes: usize, memory: &Arc<MemoryBudget>, error: &str) -> Result<()> {
+    fn write_arrow(&mut self, marker: Option<u8>, batch: &RecordBatch, schema_bytes: usize, memory: &Arc<MemoryBudget>, error: rtdb_value::error::Code) -> Result<()> {
         const MESSAGE_PREFIX_BYTES: usize = 8;
         const END_MARKER: [u8; MESSAGE_PREFIX_BYTES] = [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0];
         let ipc_error = |cause| match cause {
             ArrowError::IoError(_, cause) => io_error(cause),
-            cause => invalid(error, cause),
+            cause => invalid(error.clone(), cause),
         };
         let options = IpcWriteOptions::try_new(IPC_ALIGNMENT, false, MetadataVersion::V5).map_err(ipc_error)?;
         let generator = IpcDataGenerator::default();
@@ -158,20 +158,20 @@ impl SpillWriter {
             let bound = batch.get_array_memory_size().checked_mul(6)
                 .and_then(|bytes| bytes.checked_add(schema_bytes.checked_mul(8)?))
                 .and_then(|bytes| bytes.checked_add(8192))
-                .ok_or_else(|| invalid(error, "Arrow spill allocation bound overflow"))?;
+                .ok_or_else(|| invalid(error.clone(), "Arrow spill allocation bound overflow"))?;
             Some(memory.reserve(bound)?)
         } else { None };
         let mut tracker = DictionaryTracker::new(false);
         let schema = generator.schema_to_bytes_with_dictionary_tracker(batch.schema_ref(), &mut tracker, &options);
         let (dictionaries, record, span_body) = if let Some(spans) = &spans {
-            let (ipc_message, body) = spans.metadata().map_err(|cause| invalid(error, cause))?;
+            let (ipc_message, body) = spans.metadata().map_err(|cause| invalid(error.clone(), cause))?;
             (Vec::new(), EncodedData { ipc_message, arrow_data: Vec::new() }, body)
         } else {
             let (dictionaries, record) = generator.encode(batch, &mut tracker, &options, &mut CompressionContext::default())
                 .map_err(ipc_error)?;
             (dictionaries, record, 0)
         };
-        let overflow = || invalid(error, "Arrow spill frame size overflow");
+        let overflow = || invalid(error.clone(), "Arrow spill frame size overflow");
         let length = [&schema].into_iter().chain(&dictionaries).chain([&record])
             .try_fold(END_MARKER.len().checked_add(span_body).ok_or_else(overflow)?, |length, message| {
                 let metadata = message.ipc_message.len().checked_add(MESSAGE_PREFIX_BYTES)
@@ -195,7 +195,7 @@ impl SpillWriter {
         if batch.len == 0 { return self.write_frame(&[0]); }
         if with_borrowed_record(batch, schema, memory, |record| {
             let schema_bytes = rtdb_plan::schema_allocation_bound(schema)?;
-            self.write_arrow(Some(1), record, schema_bytes, memory, "spill-columns")
+            self.write_arrow(Some(1), record, schema_bytes, memory, crate::errors::SPILL_COLUMNS)
         })? {
             return Ok(());
         }
@@ -215,13 +215,13 @@ impl SpillWriter {
 type FragmentVector<'a> = (&'a ArrayRef, &'a Arc<ArrowField>, &'a Option<LogicalType>, &'a Arc<MemoryReservation>);
 
 fn reassemble_fragments(mut sources: Vec<ColumnBatch>, width: usize, memory: &Arc<MemoryBudget>) -> Result<ColumnBatch> {
-    let outside_source = || invalid("column-gather", "Row position is outside its source batch");
-    if sources.is_empty() { return Err(invalid("invalid-spill", "Spilled page has no Arrow fragments")); }
+    let outside_source = || invalid(crate::errors::COLUMN_GATHER, "Row position is outside its source batch");
+    if sources.is_empty() { return Err(invalid(crate::errors::INVALID_SPILL, "Spilled page has no Arrow fragments")); }
     if sources.iter().any(|source| source.columns.len() < width) { return Err(outside_source()); }
     if sources.len() == 1 { return Ok(sources.pop().expect("One spill fragment remains")); }
 
     let rows = sources.iter().try_fold(0usize, |rows, source| {
-        rows.checked_add(source.len).ok_or_else(|| invalid("invalid-spill", "Spilled page row count overflow"))
+        rows.checked_add(source.len).ok_or_else(|| invalid(crate::errors::INVALID_SPILL, "Spilled page row count overflow"))
     })?;
     if rows == 0 { return Err(outside_source()); }
     let nonempty = sources.iter().filter(|source| source.len != 0);
@@ -337,7 +337,7 @@ fn read_frame_body(file: &mut impl Read, bytes: &mut [u8], cancellation: &[Cance
 impl SpillReader {
     pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
     pub fn seek(&mut self, offset: u64) -> Result<()> {
-        if offset > self.retained.file.len() { return Err(invalid("invalid-spill","Spill offset exceeds its file")); }
+        if offset > self.retained.file.len() { return Err(invalid(crate::errors::INVALID_SPILL,"Spill offset exceeds its file")); }
         self.file.seek(SeekFrom::Start(offset)).map_err(io_error)?;
         Ok(())
     }
@@ -353,27 +353,27 @@ impl SpillReader {
         check_cancelled(&self.cancellation)?;
         let Some(length) = self.read_frame_length().map_err(io_error)? else { return Ok(None); };
         let length = usize::try_from(length).map_err(io_error)?;
-        if length as u64 > self.retained.file.len() { return Err(invalid("invalid-spill", "Spill row exceeds its file")); }
-        let bound = length.checked_mul(expansion).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid("row-size", "Decoded spill size overflow"))?;
+        if length as u64 > self.retained.file.len() { return Err(invalid(crate::errors::INVALID_SPILL, "Spill row exceeds its file")); }
+        let bound = length.checked_mul(expansion).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid(crate::errors::ROW_SIZE, "Decoded spill size overflow"))?;
         let reservation = self.memory.reserve(bound)?;
         let mut bytes = vec![0; length];
         read_frame_body(&mut self.file, &mut bytes, &self.cancellation)?;
         Ok(Some((bytes, reservation)))
     }
 
-    pub fn read_arrow(&mut self, allow_empty: bool, error: &str) -> Result<Option<FundedBatch>> {
+    pub fn read_arrow(&mut self, allow_empty: bool, error: rtdb_value::error::Code) -> Result<Option<FundedBatch>> {
         let Some((bytes, mut reservation)) = self.read_frame(6)? else { return Ok(None); };
-        let ipc_error = |cause: arrow_schema::ArrowError| invalid(error, cause);
+        let ipc_error = |cause: arrow_schema::ArrowError| invalid(error.clone(), cause);
         let mut bytes = Buffer::from_vec(bytes);
         let mut ipc = StreamDecoder::new();
         let batch = ipc.decode(&mut bytes).map_err(ipc_error)?
-            .ok_or_else(|| invalid("invalid-spill", "Arrow spill frame contains no batch"))?;
+            .ok_or_else(|| invalid(crate::errors::INVALID_SPILL, "Arrow spill frame contains no batch"))?;
         if (!allow_empty && batch.num_rows() == 0) || ipc.decode(&mut bytes).map_err(ipc_error)?.is_some() || !bytes.is_empty() {
-            return Err(invalid("invalid-spill", "Arrow spill frame must contain exactly one admissible batch"));
+            return Err(invalid(crate::errors::INVALID_SPILL, "Arrow spill frame must contain exactly one admissible batch"));
         }
         ipc.finish().map_err(ipc_error)?;
         drop(ipc);
-        let overflow = || invalid(error, "Arrow spill size overflow");
+        let overflow = || invalid(error.clone(), "Arrow spill size overflow");
         let schema = batch.schema_ref().fields().iter().try_fold(256usize, |bytes, field| {
             field.size().checked_mul(4).and_then(|size| bytes.checked_add(size))
                 .and_then(|bytes| bytes.checked_add(std::mem::size_of::<rtdb_columnar::Column>())).ok_or_else(overflow)
@@ -390,7 +390,7 @@ impl SpillReader {
         check_cancelled(&self.cancellation)?;
         let Some(length) = self.read_frame_length()
             .map_err(|error| io_error(format_args!("Reading spill page marker length: {error}")))? else { return Ok(None); };
-        if length != 1 { return Err(invalid("invalid-spill", "Spill page marker must be one byte")); }
+        if length != 1 { return Err(invalid(crate::errors::INVALID_SPILL, "Spill page marker must be one byte")); }
         let mut marker = [0];
         self.file.read_exact(&mut marker)
             .map_err(|error| io_error(format_args!("Reading spill page marker: {error}")))?;
@@ -401,25 +401,25 @@ impl SpillReader {
         match marker {
             [0] => ColumnBatch::empty_with_width(width, &self.memory).map(Some),
             [1] => {
-                let batch = self.read_arrow(false, "spill-columns")?
-                    .ok_or_else(|| invalid("invalid-spill", "Spilled Arrow page is absent"))?;
+                let batch = self.read_arrow(false, crate::errors::SPILL_COLUMNS)?
+                    .ok_or_else(|| invalid(crate::errors::INVALID_SPILL, "Spilled Arrow page is absent"))?;
                 ColumnBatch::from_funded(batch, &self.memory).map(Some)
             }
             [2] => {
                 let (bytes, charge) = self.read_frame(1)?
-                    .ok_or_else(|| invalid("invalid-spill", "Spilled Arrow fragments are absent"))?;
+                    .ok_or_else(|| invalid(crate::errors::INVALID_SPILL, "Spilled Arrow fragments are absent"))?;
                 let (bytes, _owner) = FundedAllocation::adopt_buffer(&Buffer::from_vec(bytes), charge, None);
                 let batches = decode_batches(bytes, &self.memory)?;
                 reassemble_fragments(batches, width, &self.memory).map(Some)
             }
-            _ => Err(invalid("invalid-spill", "Invalid spill page header")),
+            _ => Err(invalid(crate::errors::INVALID_SPILL, "Invalid spill page header")),
         }
     }
 
     pub fn read_record(&mut self, schema: &SchemaRef, retained_metadata: usize) -> Result<Option<FundedBatch>> {
         let Some((frame, reservation)) = self.read_frame(8)? else { return Ok(None); };
         let bytes = Buffer::from_vec(frame);
-        let type_error = || invalid("join-spill", "Malformed Arrow record frame");
+        let type_error = || invalid(crate::errors::JOIN_SPILL, "Malformed Arrow record frame");
         let size = bytes.get(..8).and_then(|prefix| prefix.try_into().ok())
             .map(u64::from_le_bytes).and_then(|size| usize::try_from(size).ok()).ok_or_else(type_error)?;
         let offset = size.checked_add(8).filter(|size| *size <= bytes.len()).ok_or_else(type_error)?;
@@ -450,7 +450,7 @@ impl SpillReader {
         )?;
         let retained = funded.retained_bytes().checked_add(512)
             .and_then(|bytes| bytes.checked_add(retained_metadata))
-            .ok_or_else(|| invalid("join-spill", "Decoded spill size exceeds addressable memory"))?;
+            .ok_or_else(|| invalid(crate::errors::JOIN_SPILL, "Decoded spill size exceeds addressable memory"))?;
         let reservation = self.memory.reserve(retained.saturating_sub(funded.retained_bytes()))?;
         Ok(Some(funded.with_schema_reservation(reservation)))
     }
@@ -459,7 +459,7 @@ impl SpillReader {
 /// The buffer of each spill writer.
 const WRITER_BUFFER_BYTES: usize = 8 << 10;
 
-fn ipc_error(error: impl std::fmt::Display) -> rtdb_value::error::Anomaly { invalid("join-spill", error) }
+fn ipc_error(error: impl std::fmt::Display) -> rtdb_value::error::Anomaly { invalid(crate::errors::JOIN_SPILL, error) }
 
 fn io_error(error: impl std::fmt::Display) -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::from_code(crate::errors::SPILL_IO, error.to_string()) }
 
@@ -652,8 +652,8 @@ fn homogeneous_spill_writes_exact_ipc_framing_and_checks_quota_before_writing() 
 
     let spill = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(size).unwrap()).unwrap());
     let mut writer = spill.create().unwrap();
-    writer.write_arrow(None, batch.as_record_batch(), 0, &memory, "spill-columns").unwrap();
-    assert_eq!(writer.write_arrow(None, batch.as_record_batch(), 0, &memory, "spill-columns").unwrap_err().code, "rtdb.query/spill-limit");
+    writer.write_arrow(None, batch.as_record_batch(), 0, &memory, crate::errors::SPILL_COLUMNS).unwrap();
+    assert_eq!(writer.write_arrow(None, batch.as_record_batch(), 0, &memory, crate::errors::SPILL_COLUMNS).unwrap_err().code, "rtdb.query/spill-limit");
     assert_eq!(writer.position().unwrap(), size);
     assert_eq!(spill.retained_bytes(), ScratchRegion::sealed_size_for(size).unwrap());
     let mut reader = writer.finish().unwrap().test_reader(&memory).unwrap();
@@ -761,8 +761,8 @@ fn homogeneous_spill_streams_exact_ipc_with_only_span_scratch() {
 
     let spill = Arc::new(SpillRegion::new(ScratchRegion::sealed_size_for(size + 9).unwrap()).unwrap());
     let mut writer = spill.create().unwrap();
-    writer.write_arrow(Some(1), batch.as_record_batch(), 0, &scratch, "spill-columns").unwrap();
-    let error = writer.write_arrow(Some(1), batch.as_record_batch(), 0, &scratch, "spill-columns").unwrap_err();
+    writer.write_arrow(Some(1), batch.as_record_batch(), 0, &scratch, crate::errors::SPILL_COLUMNS).unwrap();
+    let error = writer.write_arrow(Some(1), batch.as_record_batch(), 0, &scratch, crate::errors::SPILL_COLUMNS).unwrap_err();
     assert_eq!(error.code, "rtdb.query/spill-limit");
     assert_eq!(writer.position().unwrap(), size);
     assert_eq!(spill.retained_bytes(), ScratchRegion::sealed_size_for(size).unwrap());
@@ -792,7 +792,7 @@ fn homogeneous_spill_preserves_unused_bits_in_aligned_bitmap_slices() {
         let batch = FundedBatch::admit_raw(record, &memory).unwrap();
         let mut reference = StreamWriter::try_new(Vec::new(), batch.as_record_batch().schema_ref()).unwrap();
         reference.write(batch.as_record_batch()).unwrap();
-        writer.write_arrow(None, batch.as_record_batch(), 0, &memory, "spill-columns").unwrap();
+        writer.write_arrow(None, batch.as_record_batch(), 0, &memory, crate::errors::SPILL_COLUMNS).unwrap();
         reference.into_inner().unwrap()
     }).collect::<Vec<_>>();
     let mut reader = writer.finish().unwrap().test_reader(&memory).unwrap();

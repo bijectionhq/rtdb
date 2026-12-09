@@ -570,7 +570,7 @@ pub(super) async fn seat_version(seat: &SeatedLog) -> Result<HeadVersion> {
 }
 
 /// The code of a fork child whose head's basis is not a `Fork` naming the parent root its `ForkRoot` names.
-pub const FORK_ROOT_BASIS: &str = crate::errors::FORK_BASIS.name;
+pub const FORK_ROOT_BASIS: &str = "rtdb/fork-basis";
 
 
 #[cfg(test)]

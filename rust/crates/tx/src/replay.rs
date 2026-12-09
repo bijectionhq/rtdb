@@ -22,17 +22,17 @@ use uuid::Uuid;
 
 use rtdb_fold_persisted::catalog::roots::{Catalogs, ForkPin};
 use rtdb_log::segment_log::{Entry, Retained};
-use rtdb_log::frame_header::{FrameCoordinates, FrameStream, SHARD_FRAME_UNSUPPORTED};
+use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
 use crate::log_entry::{AppliedLogHead, RecordLog};
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
 
 /// The code of the definite refusal replay gives a frame of another shard that lies in home's log (SHARD-v2 §2): every
 /// shard other than home writes its own database, so home appends no such frame and a log holding one is not home's.
-pub const SHARD_FRAME_STALE: &str = crate::errors::SHARD_FRAME_STALE.name;
+pub const SHARD_FRAME_STALE: &str = "rtdb/shard-frame-stale";
 
 /// The code of the fault a stream's frame gives when it does not follow the stream's last frame in both its log
 /// position and its version (V1).
-pub const STREAM_REGRESSED: &str = crate::errors::STREAM_REGRESSED.name;
+pub const STREAM_REGRESSED: &str = "rtdb/stream-regressed";
 
 /// One stream's map on a log of a database of shards (SHARD-v1 §0, SHARD-v2 §2): home's stream holds the versions home
 /// took, which are not consecutive, so no one offset maps the stream's log positions to its versions. The index holds
@@ -1366,7 +1366,7 @@ mod stream_index_tests {
         let regressed = FrameCoordinates { stream: rtdb_log::frame_header::FrameStream::Home, offset: 8 - 12, ordinal: 0 };
         assert_eq!(home.push_frame(Lsn(12), &regressed).unwrap_err().code, STREAM_REGRESSED);
         let second = FrameCoordinates { stream: rtdb_log::frame_header::FrameStream::Home, offset: 0, ordinal: 1 };
-        assert_eq!(home.push_frame(Lsn(20), &second).unwrap_err().code, SHARD_FRAME_UNSUPPORTED);
+        assert_eq!(home.push_frame(Lsn(20), &second).unwrap_err().code, rtdb_log::errors::SHARD_FRAME_UNSUPPORTED.name);
         home.trim_below(Lsn(7));
         assert_eq!(home.lsn(Version(9)), None);
         assert_eq!(home.last(), Some((Lsn(9), Version(14))));

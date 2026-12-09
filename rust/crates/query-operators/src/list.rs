@@ -97,7 +97,7 @@ impl<W: BatchWork + Send + 'static> BatchCursor for ListCursor<W> {
 }
 
 fn ordinality_overflow() -> Anomaly {
-    invalid("ordinality-overflow", "Row ordinality exceeds the signed 64-bit range")
+    invalid(crate::errors::ORDINALITY_OVERFLOW, "Row ordinality exceeds the signed 64-bit range")
 }
 
 pub struct BatchOrdinality<W> {

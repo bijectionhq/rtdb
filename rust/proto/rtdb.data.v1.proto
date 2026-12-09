@@ -2035,5 +2035,5 @@ service Data {
   rpc EraseStatus(EraseStatusRequest) returns (EraseStatusReply);
   rpc RetainedFootprint(RetainedFootprintRequest) returns (RetainedFootprintReply);
   rpc LogicalCensus(LogicalCensusRequest) returns (LogicalCensusReply);
-  rpc Capabilities(Empty) returns (Capabilities);
+  rpc Capabilities(Empty) returns (rtdb.data.v1.Capabilities);
 }

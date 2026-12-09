@@ -292,10 +292,10 @@ impl CatalogColumns {
 }
 
 fn catalog_layout() -> Anomaly {
-    invalid("catalog-layout", "Catalog value differs from its Arrow field")
+    invalid(crate::errors::CATALOG_LAYOUT, "Catalog value differs from its Arrow field")
 }
 fn catalog_arrow(error: arrow_schema::ArrowError) -> Anomaly {
-    invalid("catalog-layout", error)
+    invalid(crate::errors::CATALOG_LAYOUT, error)
 }
 pub fn checked(left: usize, right: usize) -> Result<usize> {
     left.checked_add(right).ok_or_else(size_error)
@@ -304,7 +304,7 @@ pub fn scale(bytes: usize, factor: usize) -> Result<usize> {
     bytes.checked_mul(factor).ok_or_else(size_error)
 }
 pub fn size_error() -> Anomaly {
-    invalid("catalog-size", "Catalog allocation size exceeds usize")
+    invalid(crate::errors::CATALOG_SIZE, "Catalog allocation size exceeds usize")
 }
 pub fn type_scratch_bound(ty: &LogicalType) -> Result<usize> {
     checked(512, scale(ty.retained_bytes()?, 32)?)
@@ -719,7 +719,7 @@ fn catalog_pages(
                 ])? { yield page; }
             },
             VirtualRelationId::MetricsTimers | VirtualRelationId::MetricsGauges | VirtualRelationId::MetricsCounters => {
-                let metrics = metrics.as_ref().ok_or_else(|| invalid("catalog-runtime", "Telemetry snapshot is absent"))?;
+                let metrics = metrics.as_ref().ok_or_else(|| invalid(crate::errors::CATALOG_RUNTIME, "Telemetry snapshot is absent"))?;
                 for (index, metric) in metrics.rows().iter().enumerate() {
                     context.check_cancelled_at(index)?;
                     if let Some(page) = metric_record(&mut output, kind, metric)? { yield page; }
@@ -924,7 +924,7 @@ fn column_bindings<'a>(
         let (binding, mut grant) = context
             .catalog
             .binding_reserved(database, table, &context.memory)?
-            .ok_or_else(|| invalid("missing-table", "Enumerated table has no binding"))?;
+            .ok_or_else(|| invalid(crate::errors::MISSING_TABLE, "Enumerated table has no binding"))?;
         let bytes = [
             binding.name.database.capacity(),
             binding.name.table.schema.capacity(),
@@ -1088,7 +1088,7 @@ fn artefact_inventory<'a>(
                     let object = trie.artefact_key(&entry.slug, artefact)?.as_str().to_owned();
                     let owner = rtdb_format::artefact_keys::artefact_owner(&trie.key, artefact)?.to_string();
                     if artefact.file_size.is_some_and(|size| size < 0) {
-                        return Err(invalid("artefact-size", "A published artefact has a negative file size"));
+                        return Err(invalid(crate::errors::ARTEFACT_SIZE, "A published artefact has a negative file size"));
                     }
                     let key_bytes = checked(object.capacity(), owner.capacity())?;
                     match files.entry((table, object)) {
@@ -1101,7 +1101,7 @@ fn artefact_inventory<'a>(
                         }
                         Entry::Occupied(mut file) => match (file.get().2.file_size, artefact.file_size) {
                             (Some(first), Some(next)) if first != next => {
-                                return Err(invalid("artefact-size", "Published sizes disagree for one artefact"));
+                                return Err(invalid(crate::errors::ARTEFACT_SIZE, "Published sizes disagree for one artefact"));
                             }
                             (None, Some(_)) => {
                                 file.insert((historical, owner, artefact));
@@ -1253,7 +1253,7 @@ mod tests {
         columns
             .push(|name| match name {
                 "oid" => Ok(Cell::I32(7)),
-                _ => Err(invalid("catalog-layout", "Catalog value differs from its Arrow field")),
+                _ => Err(invalid(crate::errors::CATALOG_LAYOUT, "Catalog value differs from its Arrow field")),
             })
             .unwrap();
         let page = columns.finish().unwrap();

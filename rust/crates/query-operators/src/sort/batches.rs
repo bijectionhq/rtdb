@@ -65,7 +65,7 @@ impl BatchSort {
                 _ => None,
             })
             .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| invalid("sort-state", "Expected sort key columns"))?;
+            .ok_or_else(|| invalid(crate::errors::SORT_STATE, "Expected sort key columns"))?;
         let projection = (0..schema.len()).collect();
         Ok(Self {
             plan: SortPlan { schema, order, limit, work },
@@ -237,7 +237,7 @@ impl BatchSort {
         let file = runs
             .files
             .pop()
-            .ok_or_else(|| invalid("sort-state", "Sort spill has no output run"))?;
+            .ok_or_else(|| invalid(crate::errors::SORT_STATE, "Sort spill has no output run"))?;
         Ok(Sorted::Spill(file.reader()?))
     }
 
@@ -948,7 +948,7 @@ impl Run {
     fn advance(&mut self, plan: &SortPlan, columns: &[usize]) -> Result<(usize, bool)> {
         let state = std::mem::replace(&mut self.state, RunState::Empty);
         let RunState::Ready { batch, row, .. } = state else {
-            return Err(invalid("sort-state", "Attempted to advance a non-ready spill run"));
+            return Err(invalid(crate::errors::SORT_STATE, "Attempted to advance a non-ready spill run"));
         };
         let next_row = row + 1;
         if next_row == batch.len {
@@ -1254,11 +1254,11 @@ impl SortWork for TestWork {
             .iter()
             .map(|order| {
                 let Expr::Column { id, .. } = &order.expr else {
-                    return Err(invalid("sort-state", "Expected sort key columns"));
+                    return Err(invalid(crate::errors::SORT_STATE, "Expected sort key columns"));
                 };
                 Ok(schema
                     .get(*id)
-                    .ok_or_else(|| invalid("sort-state", "Sort key is absent"))?
+                    .ok_or_else(|| invalid(crate::errors::SORT_STATE, "Sort key is absent"))?
                     .data_type
                     .clone())
             })

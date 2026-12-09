@@ -1,4 +1,5 @@
 #![cfg(feature = "hosted")]
+#![recursion_limit = "256"]
 
 //! RTDB Multi on Logkeeper end to end: one cell of Logkeeper's in-process keepers, two nodes, every database act
 //! through the node's lifecycle, every write through `rtdb.v1.Transact`'s serving call and every read through pgwire.

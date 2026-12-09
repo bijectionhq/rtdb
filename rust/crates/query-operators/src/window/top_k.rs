@@ -135,7 +135,7 @@ impl TopKWindow {
             partitions.validate()?;
             if batch.len == 0 { continue; }
             let next = seen.checked_add(batch.len).filter(|&total| i64::try_from(total).is_ok())
-                .ok_or_else(|| invalid("window-count", "Window row number overflow"))?;
+                .ok_or_else(|| invalid(crate::errors::WINDOW_COUNT, "Window row number overflow"))?;
             let batch = Arc::new(batch);
             let readers = order.map(|column| bind_numeric_batch(column, &batch));
             let mut compatible = true;

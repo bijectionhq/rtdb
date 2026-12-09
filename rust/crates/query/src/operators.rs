@@ -135,7 +135,7 @@ async fn build_batches_at(
                 Some(stacked) => {
                     for bound in stacked.bounds.iter() {
                         let lease = Arc::get_mut(&mut state).expect("Stacked filters own their reservation");
-                        lease.grow_to(lease.bytes().checked_add(*bound).ok_or_else(|| invalid("operator-size", "Filter stages exceed addressable memory"))?)?;
+                        lease.grow_to(lease.bytes().checked_add(*bound).ok_or_else(|| invalid(crate::errors::OPERATOR_SIZE, "Filter stages exceed addressable memory"))?)?;
                         stage_analysis.push(input_execution.analysis.clone().map(|node| node as Arc<dyn rtdb_query_operators::trace::OperatorObservation>));
                         input = input.child(0)?;
                         input_execution = input_execution.child(0);
@@ -147,7 +147,7 @@ async fn build_batches_at(
                     while let Op::Filter { predicate, .. } = input.physical().operator() {
                         let bound = rtdb_plan::local_relation_allocation_bound(input.relation())?;
                         let lease = Arc::get_mut(&mut state).expect("Stacked filters own their reservation");
-                        lease.grow_to(lease.bytes().checked_add(bound).ok_or_else(|| invalid("operator-size", "Filter stages exceed addressable memory"))?)?;
+                        lease.grow_to(lease.bytes().checked_add(bound).ok_or_else(|| invalid(crate::errors::OPERATOR_SIZE, "Filter stages exceed addressable memory"))?)?;
                         stages.push(predicate.clone());
                         stage_analysis.push(input_execution.analysis.clone().map(|node| node as Arc<dyn rtdb_query_operators::trace::OperatorObservation>));
                         input = input.child(0)?;
@@ -267,7 +267,7 @@ async fn build_batches_at(
                 let reopen = Box::new(move || {
                     Box::pin(async move {
                         build_batch_input(runtime, window_execution, None).await?
-                            .map(|(input, _)| input).ok_or_else(|| invalid("window-input", "Could not replay window input"))
+                            .map(|(input, _)| input).ok_or_else(|| invalid(crate::errors::WINDOW_INPUT, "Could not replay window input"))
                     }) as futures::future::BoxFuture<'static, _>
                 });
                 let observation = execution.operator_observation();
@@ -306,7 +306,7 @@ async fn build_batches_at(
             build_materialized_columns(&runtime, binding, execution).await
         }
         Op::Reference { binding } => {
-            let scope = execution.bindings.as_ref().ok_or_else(|| invalid("missing-relation", "Reference has no lexical binding"))?;
+            let scope = execution.bindings.as_ref().ok_or_else(|| invalid(crate::errors::MISSING_RELATION, "Reference has no lexical binding"))?;
             Ok(Some((scope.open_columns(binding).await?, false)))
         }
         Op::Sort { order_by, .. } | Op::SortLimit { order_by, .. } => {
@@ -534,7 +534,7 @@ async fn build_materialized_columns(runtime: &Arc<EmittedRelation>, binding: &Ar
     let mut body_execution = execution.child(1);
     body_execution.bindings = Some(Arc::clone(&scope));
     let (body, projected) = build_batch_input(body, body_execution, None).await?
-        .ok_or_else(|| invalid("materialized-binding", "Materialized body cannot open as Arrow"))?;
+        .ok_or_else(|| invalid(crate::errors::MATERIALIZED_BINDING, "Materialized body cannot open as Arrow"))?;
     let cursor = Box::new(rtdb_query_operators::materialized::ColumnLetCursor { body, _binding: scope });
     let cursor = rtdb_query_operators::expressions::retain_batch_state(cursor, reservation);
     Ok(Some((cursor, projected)))
@@ -544,8 +544,8 @@ fn state_reservation(runtime: &Arc<EmittedRelation>, execution: &Execution) -> R
     let state_bound = runtime.operators().state_bound(|| {
         let relation = runtime.relation();
         let mut state_bound = rtdb_plan::local_relation_allocation_bound(relation)?;
-        state_bound = state_bound.checked_add(rtdb_plan::schema_allocation_bound(runtime.schema())?).ok_or_else(||invalid("operator-size","Operator schema copies exceed addressable memory"))?;
-        for (index, _) in runtime.physical().children().iter().enumerate() { state_bound = state_bound.checked_add(rtdb_plan::schema_allocation_bound(runtime.child(index)?.schema())?).ok_or_else(|| invalid("operator-size", "Operator schema copies exceed addressable memory"))?; }
+        state_bound = state_bound.checked_add(rtdb_plan::schema_allocation_bound(runtime.schema())?).ok_or_else(||invalid(crate::errors::OPERATOR_SIZE,"Operator schema copies exceed addressable memory"))?;
+        for (index, _) in runtime.physical().children().iter().enumerate() { state_bound = state_bound.checked_add(rtdb_plan::schema_allocation_bound(runtime.child(index)?.schema())?).ok_or_else(|| invalid(crate::errors::OPERATOR_SIZE, "Operator schema copies exceed addressable memory"))?; }
         Ok(state_bound)
     })?;
     execution.context.memory.reserve(state_bound)
@@ -556,7 +556,7 @@ fn batch_shape(runtime: &Arc<EmittedRelation>) -> Result<Option<bool>> {
     runtime.operators().shape(|| stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || batch_shape_at(runtime)))
 }
 
-fn template_mismatch() -> rtdb_value::error::Anomaly { invalid("operator-template", "Operator template disagrees with its plan") }
+fn template_mismatch() -> rtdb_value::error::Anomaly { invalid(crate::errors::OPERATOR_TEMPLATE, "Operator template disagrees with its plan") }
 
 /// What `runtime`'s node alone decides about its operator.
 fn operator_template(runtime: &EmittedRelation) -> Result<OperatorTemplate> {
@@ -616,7 +616,7 @@ fn project_sort_keys(
         }
         let ty = key.expr.data_type();
         let id = max_id.checked_add(1).or_else(|| (0..u32::MAX).find(|id| !fields.iter().any(|field| field.id.0 == *id)))
-            .ok_or_else(|| invalid("sort-key", "Sort key column ID exceeds its range"))?;
+            .ok_or_else(|| invalid(crate::errors::SORT_KEY, "Sort key column ID exceeds its range"))?;
         max_id = max_id.max(id);
         let field = rtdb_plan::Field { id: rtdb_plan::ColumnId(id), name: format!("sort_key_{id}"),
             qualifier: None, qualified_only: false, unnamed: true, data_type: ty };
@@ -937,7 +937,7 @@ impl BatchApplyPlan {
         let execution = execution.child(1);
         let runtime = Arc::clone(&self.dependent);
         let input = build_columns(runtime, execution).await?;
-        input.ok_or_else(|| invalid("apply-input", "Dependent plan cannot open as Arrow"))
+        input.ok_or_else(|| invalid(crate::errors::APPLY_INPUT, "Dependent plan cannot open as Arrow"))
     }
 
     fn completed(&self, rows: usize) -> Option<CompletedApplies> {
@@ -952,7 +952,7 @@ impl BatchApplyPlan {
         let memory = &context.memory;
         let many = self.kind == ApplyKind::PullMany;
         let fields = self.dependent.schema().fields();
-        let width = fields.len().checked_mul(256).ok_or_else(|| invalid("row-size", "Apply document fields overflow"))?;
+        let width = fields.len().checked_mul(256).ok_or_else(|| invalid(crate::errors::ROW_SIZE, "Apply document fields overflow"))?;
         let _fields = memory.reserve(width)?;
         let order: BTreeMap<_, _> = fields.iter().enumerate().map(|(index, field)| (field.name.as_str(), index)).collect();
         let positions = order.values().copied().collect::<Vec<_>>();
@@ -960,7 +960,7 @@ impl BatchApplyPlan {
         let mut pages = ApplyPages::new(memory)?;
         let mut list = if many {
             let bytes = batch.len.checked_mul(32).and_then(|bytes| bytes.checked_add(4096))
-                .ok_or_else(|| invalid("row-size", "Apply list offsets overflow"))?;
+                .ok_or_else(|| invalid(crate::errors::ROW_SIZE, "Apply list offsets overflow"))?;
             let reservation = memory.reserve(bytes)?;
             let mut offsets = Vec::with_capacity(batch.len + 1);
             offsets.push(0i32);
@@ -1002,7 +1002,7 @@ impl BatchApplyPlan {
         }
         drop(completed);
         context.check_cancelled()?;
-        let mut batch = Arc::try_unwrap(batch).map_err(|_| invalid("apply-input", "Apply document input remains borrowed"))?;
+        let mut batch = Arc::try_unwrap(batch).map_err(|_| invalid(crate::errors::APPLY_INPUT, "Apply document input remains borrowed"))?;
         if let Some((offsets, valid, reservation)) = list {
             pages.append_lists(&mut batch, offsets, valid, &output.name, &output.data_type, reservation, memory)?;
         } else {
@@ -1072,7 +1072,7 @@ impl rtdb_columnar::BatchCursor for BatchApply {
             }
             let row_bytes = std::mem::size_of::<bool>() + std::mem::size_of::<Option<bool>>() + 1;
             let bytes = batch.len.checked_mul(row_bytes).and_then(|bytes| bytes.checked_add(512))
-                .ok_or_else(|| invalid("row-size", "Apply output allocation overflow"))?;
+                .ok_or_else(|| invalid(crate::errors::ROW_SIZE, "Apply output allocation overflow"))?;
             let reservation = memory.reserve(bytes)?;
             let mut selected = Vec::with_capacity(batch.len);
             let mut marks = Vec::with_capacity(batch.len);
@@ -1097,7 +1097,7 @@ impl rtdb_columnar::BatchCursor for BatchApply {
                     _ => unreachable!("The apply mode was checked"),
                 }
             }
-            let mut batch = Arc::try_unwrap(batch).map_err(|_| invalid("apply-input", "Apply input remains borrowed"))?;
+            let mut batch = Arc::try_unwrap(batch).map_err(|_| invalid(crate::errors::APPLY_INPUT, "Apply input remains borrowed"))?;
             if matches!(plan.kind, ApplyKind::Semi | ApplyKind::Anti) {
                 if !selected.iter().any(|keep| *keep) { continue; }
                 return batch.select(&selected, memory).map(Some);
@@ -1120,7 +1120,7 @@ async fn apply_batch_mark(cursor: &mut rtdb_columnar::BoxBatchCursor, mut next: 
         page.validate_readable(context)?;
         for row in 0..page.len {
             context.check_cancelled_at(row)?;
-            let column = page.columns.first().ok_or_else(|| invalid("mark-type", "Mark comparison must return Boolean or null"))?;
+            let column = page.columns.first().ok_or_else(|| invalid(crate::errors::MARK_TYPE, "Mark comparison must return Boolean or null"))?;
             match column.arrow_cell(row).and_then(ScalarKey::read) {
                 Some(ScalarKey::Bool(true)) => return Ok(Some(true)),
                 Some(ScalarKey::Bool(false)) => continue,
@@ -1131,7 +1131,7 @@ async fn apply_batch_mark(cursor: &mut rtdb_columnar::BoxBatchCursor, mut next: 
                         Value::Bool(true) => return Ok(Some(true)),
                         Value::Bool(false) => (),
                         Value::Null | Value::Undefined => mark = None,
-                        _ => return Err(invalid("mark-type", "Mark comparison must return Boolean or null")),
+                        _ => return Err(invalid(crate::errors::MARK_TYPE, "Mark comparison must return Boolean or null")),
                     }
                 }
             }

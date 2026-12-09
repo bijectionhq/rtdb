@@ -107,7 +107,7 @@ impl BatchWindow {
             }
             offsets.push(total);
             total = total.checked_add(batch.len).filter(|total| i64::try_from(*total).is_ok())
-                .ok_or_else(|| invalid("window-count", "Window row number overflow"))?;
+                .ok_or_else(|| invalid(crate::errors::WINDOW_COUNT, "Window row number overflow"))?;
             batches.push(batch);
             if ordered_input.is_some() { rtdb_effects::consume_budget().await; }
         }
@@ -126,7 +126,7 @@ impl BatchWindow {
                 for row in 0..batch.len {
                     context.check_cancelled_at(row)?;
                     let Some(ScalarKey::Signed(group)) = column.arrow_cell(row).and_then(ScalarKey::read) else {
-                        return Err(invalid("window-partition", "Window batch lacks its partition identifier"));
+                        return Err(invalid(crate::errors::WINDOW_PARTITION, "Window batch lacks its partition identifier"));
                     };
                     if previous == Some(group) { continue; }
                     let bound = partitions.len().checked_add(1).and_then(|len| len.checked_mul(4 * size_of::<usize>()))
@@ -154,7 +154,7 @@ impl BatchWindow {
                         (index - group(index).0) as i64 + 1
                     })?,
                     WindowFunction::Lead { column, offset } | WindowFunction::Lag { column, offset } => {
-                        let position = self.schema.position(column).ok_or_else(|| invalid("window-column", "Window value column is absent"))?;
+                        let position = self.schema.position(column).ok_or_else(|| invalid(crate::errors::WINDOW_COLUMN, "Window value column is absent"))?;
                         let single_source = shifted_span(expression.function, start, batch.len, offset, group).and_then(|span| {
                             let source = offsets.partition_point(|&start| start <= span.start) - 1;
                             let base = offsets[source];
@@ -253,7 +253,7 @@ struct WindowPartitions {
 
 impl WindowPartitions {
     fn new(schema: &Schema, partition_by: &[ColumnId], context: &dyn KeyWork) -> Result<Self> {
-        let positions = partition_by.iter().map(|&column| schema.position(column).ok_or_else(|| invalid("window-column", "Window partition column is absent")))
+        let positions = partition_by.iter().map(|&column| schema.position(column).ok_or_else(|| invalid(crate::errors::WINDOW_COLUMN, "Window partition column is absent")))
             .collect::<Result<Vec<_>>>()?;
         let keys = Schema::new(positions.iter().enumerate().map(|(index, &position)| {
             let mut field = schema.fields()[position].clone();
@@ -285,7 +285,7 @@ impl BatchCursor for PartitionBatches {
             let reservation = memory.reserve(bytes)?;
             let mut groups = Vec::with_capacity(batch.len);
             self.partitions.identify(&batch, self.projected, self.context.as_ref(), |_, group, _| {
-                groups.push(i64::try_from(group).map_err(|_| invalid("window-count", "Window partition count overflow"))?);
+                groups.push(i64::try_from(group).map_err(|_| invalid(crate::errors::WINDOW_COUNT, "Window partition count overflow"))?);
                 Ok(())
             })?;
             let array = Arc::new(arrow_array::Int64Array::from(groups));
@@ -308,7 +308,7 @@ impl BatchCursor for WindowInput {
     }
 }
 
-fn window_size() -> rtdb_value::error::Anomaly { invalid("window-size", "Window batch inventory exceeds addressable memory") }
+fn window_size() -> rtdb_value::error::Anomaly { invalid(crate::errors::WINDOW_SIZE, "Window batch inventory exceeds addressable memory") }
 
 fn shifted_span(function: WindowFunction, start: usize, len: usize, offset: u64,
     group: impl Fn(usize) -> (usize, usize),
@@ -364,7 +364,7 @@ fn shifted_runs<'a>(
 fn shifted_index(function: WindowFunction, index: u64, offset: u64) -> Result<Option<u64>> {
     if matches!(function, WindowFunction::Lead { .. }) {
         index.checked_add(offset).filter(|&index| index <= i64::MAX as u64).map(Some)
-            .ok_or_else(|| invalid("window-offset", "Window row offset overflow"))
+            .ok_or_else(|| invalid(crate::errors::WINDOW_OFFSET, "Window row offset overflow"))
     } else { Ok(index.checked_sub(offset)) }
 }
 

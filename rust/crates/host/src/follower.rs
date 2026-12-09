@@ -134,9 +134,9 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
             PoolSeat { registers: &registers, pool: &pool, node: &node, cell: cell.clone() },
             parent_roots,
         )?;
-        let grants = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), pool.clone());
+        let grants = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), cell.clone(), pool.clone());
         let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
-        let rotations = rtdb_cell::grant_roots::GrantRotations::new(registers.shared().clone(), pool.clone());
+        let rotations = rtdb_cell::grant_roots::GrantRotations::new(registers.shared().clone(), cell.clone(), pool.clone());
         heads.attach_pool_watch(pool.to_string(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), roots.freshness());
         Ok::<_, Anomaly>((own_log, opener, roots, rotations))
     }.await;

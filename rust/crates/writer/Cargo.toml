@@ -42,7 +42,6 @@ uuid.workspace = true
 
 [dev-dependencies]
 rtdb-erasure = { workspace = true, features = ["test-support"] }
-rtdb-identity.workspace = true
 async-trait.workspace = true
 keyhome = { workspace = true, features = ["logkeeper"] }
 logkeeper.workspace = true

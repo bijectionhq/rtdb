@@ -53,11 +53,10 @@ impl Marks {
                 vector = Some(BTreeMap::new());
             }
             let Some(held) = vector.as_mut() else { continue };
-            let (plain, owed): (Vec<_>, Vec<_>) = last_grant.grants().iter().partition(|grant| grant.owed.is_none());
-            for grant in plain {
+            for grant in last_grant.grants().iter().filter(|grant| grant.owed.is_none()) {
                 held.insert(grant.shard, Version(grant.version));
             }
-            for grant in owed {
+            for grant in last_grant.grants().iter().filter(|grant| grant.owed.is_some()) {
                 let entry = held.entry(grant.shard).or_insert(Version(0));
                 *entry = (*entry).max(Version(grant.version));
             }

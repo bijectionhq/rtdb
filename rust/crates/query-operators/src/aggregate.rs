@@ -60,7 +60,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
         Self::with_input(AggregateInput { batches: input, projected }, schema, groups, aggregates, runtime, execution)
     }
     fn with_input(input: AggregateInput, schema: Schema, groups: Vec<NamedExpr>, mut aggregates: Vec<AggregateExpr>, runtime: Arc<dyn AggregateSchema>, execution: W) -> Result<Self> {
-        if runtime.aggregates()?.len() != aggregates.len() { return Err(invalid("runtime-plan", "Aggregate factories disagree with their expressions")); }
+        if runtime.aggregates()?.len() != aggregates.len() { return Err(invalid(crate::errors::RUNTIME_PLAN, "Aggregate factories disagree with their expressions")); }
         for aggregate in &mut aggregates {
             if let AggregateFunction::Percentile { fraction, .. } = &mut aggregate.function {
                 if let PercentileFraction::Integer(value) = *fraction { *fraction = PercentileFraction::Literal(value as f64); }
@@ -109,7 +109,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
         let positions = Self::positions(&self.schema, &self.groups, &self.aggregates);
         while let Some(batch) = batches.next_batch().await? {
             let mapping = GroupMapping::Global(batch.len);
-            let positions = positions.as_ref().ok_or_else(|| invalid("aggregate-input", "A batch input reached an aggregate that reads whole rows"))?;
+            let positions = positions.as_ref().ok_or_else(|| invalid(crate::errors::AGGREGATE_INPUT, "A batch input reached an aggregate that reads whole rows"))?;
             let rows = Rows::columns(&batch, positions, projected, &self.execution)?;
             self.execution.check_cancelled()?;
             for (((column, aggregate), filter), types) in columns.iter_mut().zip(&self.aggregates).zip(&self.filters).zip(self.runtime.aggregates()?) {
@@ -121,7 +121,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
 
     fn accumulators(&self) -> Result<(Vec<AggregateColumn>, Arc<rtdb_budget::memory::MemoryReservation>)> {
         let bytes = self.aggregates.len().checked_mul(std::mem::size_of::<AggregateColumn>())
-            .ok_or_else(|| invalid("aggregate-size", "Aggregate column container overflow"))?;
+            .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Aggregate column container overflow"))?;
         let reservation = self.execution.memory().reserve(bytes)?;
         let columns = self.aggregates.iter().map(|aggregate| AggregateColumn::new(aggregate, &self.schema, &self.execution)).collect::<Result<_>>()?;
         Ok((columns, reservation))
@@ -133,7 +133,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
         let memory = context.memory();
         let group_width = self.groups.len();
         let key_schema = Schema::new(self.runtime.schema().fields()[..group_width].to_vec())?;
-        let positions = Self::positions(&self.schema, &self.groups, &self.aggregates).ok_or_else(|| invalid("aggregate-input", "Arrow group key column is absent"))?;
+        let positions = Self::positions(&self.schema, &self.groups, &self.aggregates).ok_or_else(|| invalid(crate::errors::AGGREGATE_INPUT, "Arrow group key column is absent"))?;
         let (group_positions, arguments) = positions.split_at(group_width);
         let mut index = BatchKeyIndex::vector_hashing(context)?;
         let (mut columns, reservation) = self.accumulators()?;
@@ -142,12 +142,12 @@ impl<W: AggregateWork> AggregateCursor<W> {
             crate::keys::validate_distinct_types(&key_schema)?;
             if batch.len == 0 { continue; }
             let _mapping = memory.reserve(batch.len.checked_mul(size_of::<i32>())
-                .ok_or_else(|| invalid("aggregate-size", "Group mapping exceeds addressable memory"))?)?;
+                .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Group mapping exceeds addressable memory"))?)?;
             let keys = KeyColumns::projection(&batch, group_positions);
             let mut mapping = Vec::with_capacity(batch.len);
             index.identify(keys, projected, context, &key_schema, |_, ordinal, _| {
                 if ordinal >= i32::MAX as usize {
-                    return Err(invalid("group-count", "Aggregate group count exceeds the reference vector limit"));
+                    return Err(invalid(crate::errors::GROUP_COUNT, "Aggregate group count exceeds the reference vector limit"));
                 }
                 mapping.push(ordinal as i32);
                 Ok(())
@@ -221,7 +221,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
             };
             states.ensure(batch.len)?;
             let bytes = batch.len.checked_mul(std::mem::size_of::<Value>().max(40)).and_then(|bytes| bytes.checked_add(field.name.len()))
-                .and_then(|bytes| bytes.checked_add(512)).ok_or_else(|| invalid("aggregate-size", "Aggregate output exceeds addressable memory"))?;
+                .and_then(|bytes| bytes.checked_add(512)).ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Aggregate output exceeds addressable memory"))?;
             let reservation = context.memory().reserve(bytes)?;
             let scope = self.execution.scope()?;
             let mut reservation = reservation;
@@ -231,7 +231,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
                 context.check_cancelled_at(row)?;
                 let value = state.finish(aggregate, types.output_type(), &scope)?;
                 lease.grow_to(lease.bytes().checked_add(value.retained_bytes()?)
-                    .ok_or_else(|| invalid("aggregate-size", "Aggregate output exceeds addressable memory"))?)?;
+                    .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Aggregate output exceeds addressable memory"))?)?;
                 values.push(value);
                 scope.reset()?;
             }
@@ -283,7 +283,7 @@ impl DistinctSeen {
             match self {
                 Self::Columns(index) => {
                     let (Rows { batch, projected, .. }, Some(argument)) = (input, argument) else {
-                        return Err(invalid("aggregate-input", "A distinct batch argument is absent"));
+                        return Err(invalid(crate::errors::AGGREGATE_INPUT, "A distinct batch argument is absent"));
                     };
                     *selected = index.insert_distinct_argument(batch, argument, row, group, projected, typed.as_ref(), &mut retained_source, execution)?;
                 }
@@ -303,7 +303,7 @@ impl DistinctSeen {
                         candidates.push(values.len());
                         let charge = value.retained_bytes()?
                             .checked_add(std::mem::size_of::<Value>() + 256)
-                            .ok_or_else(|| invalid("aggregate-size", "Distinct aggregate value exceeds addressable memory"))?;
+                            .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Distinct aggregate value exceeds addressable memory"))?;
                         let reservation = execution.memory().reserve(charge)?;
                         values.push((value.clone(), reservation));
                     }
@@ -387,7 +387,7 @@ impl AggregateColumn {
             }
             Accumulation::Vectors(vectors) => {
                 let Rows { batch, projected, .. } = input;
-                let argument = argument.ok_or_else(|| invalid("aggregate-state", "Collected aggregate argument is absent"))?;
+                let argument = argument.ok_or_else(|| invalid(crate::errors::AGGREGATE_STATE, "Collected aggregate argument is absent"))?;
                 if matches!(aggregate.function, AggregateFunction::Percentile { .. }) {
                     for (row, selected) in mask.flags(input.len(), &scope)?.iter_mut().enumerate() {
                         execution.check_cancelled_at(row)?;
@@ -459,14 +459,14 @@ impl CollectionVectors {
 
     fn admit_positions(&mut self, count: usize, groups: usize) -> Result<()> {
         self.selected = self.selected.checked_add(count).filter(|count| *count <= i32::MAX as usize)
-            .ok_or_else(|| invalid("aggregate-size", "List aggregate result exceeds signed Arrow offsets"))?;
+            .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "List aggregate result exceeds signed Arrow offsets"))?;
         self.account_pages(self.selected, groups)?;
         self.groups.resize_with(groups, Vec::new);
         Ok(())
     }
 
     fn push_position(&mut self, group: usize, page: usize, row: usize) -> Result<()> {
-        self.groups.get_mut(group).ok_or_else(|| invalid("aggregate-group", "List aggregate group is absent"))?.push((page, row));
+        self.groups.get_mut(group).ok_or_else(|| invalid(crate::errors::AGGREGATE_GROUP, "List aggregate group is absent"))?.push((page, row));
         Ok(())
     }
 
@@ -474,7 +474,7 @@ impl CollectionVectors {
         let bytes = positions.checked_mul(4 * std::mem::size_of::<(usize, usize)>())
             .and_then(|bytes| bytes.checked_add(groups.checked_mul(96)?))
             .and_then(|bytes| bytes.checked_add((self.batches.len() + 1).checked_mul(4 * std::mem::size_of::<ColumnBatch>())?))
-            .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid("aggregate-size", "List aggregate allocation overflow"))?;
+            .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "List aggregate allocation overflow"))?;
         Arc::get_mut(&mut self.reservation).expect("The list aggregate owns its result positions").grow_to(bytes)
     }
 
@@ -490,7 +490,7 @@ impl CollectionVectors {
         let context = execution;
         let memory = context.memory();
         let base = groups.checked_mul(64).and_then(|bytes| bytes.checked_add(4096))
-            .ok_or_else(|| invalid("aggregate-size", "List aggregate allocation overflow"))?;
+            .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "List aggregate allocation overflow"))?;
         let _scratch = memory.reserve(base)?;
         let mut offsets = Vec::with_capacity(groups + 1);
         let mut valid = Vec::with_capacity(groups);
@@ -512,7 +512,7 @@ impl CollectionVectors {
         let context = execution;
         let memory = context.memory();
         let bytes = groups.checked_mul(2 * std::mem::size_of::<Value>()).and_then(|bytes| bytes.checked_add(512))
-            .ok_or_else(|| invalid("aggregate-size", "Percentile results exceed addressable memory"))?;
+            .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Percentile results exceed addressable memory"))?;
         let mut reservation = memory.reserve(bytes)?;
         let mut values = Vec::with_capacity(groups);
         let batches = Arc::new(self.batches);
@@ -520,7 +520,7 @@ impl CollectionVectors {
         let read = |(batch, row): (usize, usize)| Rows { batch: &batches[batch], projected: self.projected, memory }.value(row, Some(0));
         let read_number = |position: (usize, usize)| -> Result<f64> {
             let cell = read(position)?;
-            number(cell.as_ref()).ok_or_else(|| invalid("percentile-input", "Continuous percentile requires numeric values"))
+            number(cell.as_ref()).ok_or_else(|| invalid(crate::errors::PERCENTILE_INPUT, "Continuous percentile requires numeric values"))
         };
         let zone = rtdb_value::zone::ZoneId::parse(context.timezone())?;
         for group in 0..groups {
@@ -566,10 +566,10 @@ impl CollectionVectors {
             let scope = execution.scope()?;
             let lower = read(lower)?;
             let value = lower.as_ref();
-            scope.reserve(value.retained_bytes()?.checked_mul(2).ok_or_else(|| invalid("aggregate-size", "Percentile output overflow"))?)?;
+            scope.reserve(value.retained_bytes()?.checked_mul(2).ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Percentile output overflow"))?)?;
             let value = execution.evaluate_constant(&scope, &rtdb_plan::Expr::Literal(value.clone())).await?;
             let lease = Arc::get_mut(&mut reservation).expect("The percentile aggregate owns its result reservation");
-            lease.grow_to(lease.bytes().checked_add(value.retained_bytes()?).ok_or_else(|| invalid("aggregate-size", "Percentile output overflow"))?)?;
+            lease.grow_to(lease.bytes().checked_add(value.retained_bytes()?).ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Percentile output overflow"))?)?;
             values.push(value);
         }
         drop(reservation);
@@ -593,15 +593,15 @@ impl CollectionVectors {
         while let Some(batch) = sorted.next_batch().await? {
             for row in 0..batch.len {
                 let Value::I64(ordinal) = batch.columns[1].value(row)? else {
-                    return Err(invalid("percentile-state", "Sorted percentile position is absent"));
+                    return Err(invalid(crate::errors::PERCENTILE_STATE, "Sorted percentile position is absent"));
                 };
                 let value = rows.get(ordinal as usize).copied()
-                    .ok_or_else(|| invalid("percentile-state", "Sorted percentile position is outside its group"))?;
+                    .ok_or_else(|| invalid(crate::errors::PERCENTILE_STATE, "Sorted percentile position is outside its group"))?;
                 first.get_or_insert(value);
                 last = Some(value);
             }
         }
-        first.zip(last).ok_or_else(|| invalid("percentile-state", "Sorted percentile has no ranks"))
+        first.zip(last).ok_or_else(|| invalid(crate::errors::PERCENTILE_STATE, "Sorted percentile has no ranks"))
     }
 }
 
@@ -643,7 +643,7 @@ struct CollectionOrder {
 impl CollectionOrder {
     fn new(aggregate: &AggregateExpr, input: &Schema) -> Result<Option<Self>> {
         if aggregate.order_by.is_empty() || aggregate.function != AggregateFunction::ArrayAgg { return Ok(None); }
-        let argument = aggregate.argument.as_ref().ok_or_else(|| invalid("aggregate-state", "Ordered aggregate argument is absent"))?;
+        let argument = aggregate.argument.as_ref().ok_or_else(|| invalid(crate::errors::AGGREGATE_STATE, "Ordered aggregate argument is absent"))?;
         let argument = argument_position(argument, input)?;
         let mut positions = vec![argument];
         for order in &aggregate.order_by {
@@ -660,7 +660,7 @@ impl CollectionOrder {
         let memory = context.memory();
         let mut output = project_columns(batch, &self.positions, SelectionCustody::Copy, memory)?;
         let bytes = batch.len.checked_mul(16).and_then(|bytes| bytes.checked_add(512))
-            .ok_or_else(|| invalid("aggregate-size", "Ordered list aggregate group vector overflow"))?;
+            .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Ordered list aggregate group vector overflow"))?;
         let reservation = memory.reserve(bytes)?;
         let mut groups = arrow_array::builder::Int64Builder::with_capacity(batch.len);
         for (row, group) in mapping.iter().enumerate() {
@@ -691,7 +691,7 @@ impl CollectionOrder {
                     _ => match batch.columns[group].value(row)? {
                         Value::I64(value) => Some(value as usize),
                         Value::Null | Value::Undefined => None,
-                        _ => return Err(invalid("aggregate-group", "Expected a group index for an ordered aggregate")),
+                        _ => return Err(invalid(crate::errors::AGGREGATE_GROUP, "Expected a group index for an ordered aggregate")),
                     },
                 })
             };
@@ -719,7 +719,7 @@ impl CollectionOrder {
             let retained = if span.len() == count { crate::list_collection::retain_ordered_list_span(&batch, span.clone(), memory)? } else { None };
             let _positions = if retained.is_none() {
                 Some(memory.reserve(count.checked_mul(size_of::<(usize, usize)>())
-                    .ok_or_else(|| invalid("aggregate-size", "Ordered list positions overflow"))?)?)
+                    .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Ordered list positions overflow"))?)?)
             } else {
                 None
             };
@@ -755,7 +755,7 @@ impl BatchCursor for CollectionInput {
 
 
 fn argument_position(argument: &rtdb_plan::Expr,schema: &Schema) -> Result<usize> {
-    match argument { rtdb_plan::Expr::Column { id,.. } => schema.position(*id).ok_or_else(||invalid("aggregate-column","Aggregate argument column is absent")),_ => Err(invalid("aggregate-column","Aggregate argument must be projected before aggregation")) }
+    match argument { rtdb_plan::Expr::Column { id,.. } => schema.position(*id).ok_or_else(||invalid(crate::errors::AGGREGATE_COLUMN,"Aggregate argument column is absent")),_ => Err(invalid(crate::errors::AGGREGATE_COLUMN,"Aggregate argument must be projected before aggregation")) }
 }
 
 #[cfg(test)]

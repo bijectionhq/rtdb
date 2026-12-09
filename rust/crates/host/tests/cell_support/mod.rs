@@ -513,7 +513,7 @@ impl Cell {
             rtdb_cell::CollectionParts {
                 domain: domain.clone(),
                 units: units.clone(),
-                keys: Arc::clone(&keys),
+                keys: keys.clone(),
                 options: rtdb_cell::erasure_options(&settings, Duration::from_secs(60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
                 registers: self.registers.shared().clone(),
                 incidents: Arc::clone(&incidents),

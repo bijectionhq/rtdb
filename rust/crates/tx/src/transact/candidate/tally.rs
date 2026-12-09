@@ -141,7 +141,10 @@ impl Candidate<'_> {
             let Some(rule) = self.meta.table(&counted.table).and_then(|definition| definition.grouped_constraints.get(&counted.constraint)) else { continue; };
             if self.meta.group_count_epoch(&counted.table, &counted.constraint) != Some(counted.epoch) { continue; }
             if count.at(rule.valid_at.unwrap_or(self.cut.system_time)) > rule.n {
-                return Err(conflict("rtdb/grouped-count-constraint", format!("Grouped count constraint {} failed", counted.constraint)));
+                return Err(rtdb_value::error::Anomaly::from_code(
+                    crate::errors::GROUPED_COUNT_CONSTRAINT,
+                    format!("Grouped count constraint {} failed", counted.constraint),
+                ));
             }
         }
         Ok(())

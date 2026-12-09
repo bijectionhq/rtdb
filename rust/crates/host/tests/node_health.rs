@@ -1,4 +1,5 @@
 //! The node's health probes read the Multi databases placed on it.
+#![recursion_limit = "256"]
 
 use std::sync::Arc;
 use std::time::Duration;

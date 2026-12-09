@@ -79,6 +79,8 @@ pub const ROW_DEADLINE_LIMIT: Code =
     Code::new("rtdb.adapter/row-deadline-limit", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)));
 pub const ROW_DEADLINE_FRAME: Code = Code::new("rtdb.adapter/row-deadline-frame", Kind::Fault(FaultKind::Internal));
 pub const ROW_DEADLINE_TIMER: Code = Code::new("rtdb.cell/row-deadline-timer", Kind::Unsupported(UnsupportedKind::Unsupported));
+pub const SEAL_UNAVAILABLE: Code =
+    Code::new("rtdb.adapter/seal-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const SHARD_STALE: Code = Code::new(crate::multi::shard::SHARD_STALE, Kind::Conflict(ConflictKind::Conflict));
 pub const SHARD_UNSUPPORTED: Code = Code::new(crate::multi::shard::SHARD_UNSUPPORTED, Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const SPECULATIVE_WRITE_WITHDRAWN: Code =
@@ -94,8 +96,7 @@ pub const WORKLOAD_GRANT: Code =
     Code::new("rtdb.auth/workload-grant", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const WRITER_EPOCH_STALE: Code =
     Code::new(rtdb_value::error::WRITER_EPOCH_STALE, Kind::Conflict(ConflictKind::WriterEpochStale));
-pub const WRITER_EQUIVOCATED: Code =
-    Code::new(rtdb_log::errors::WRITER_EQUIVOCATED.name, Kind::Interrupted(InterruptedKind::Equivocated));
+pub const WRITER_EQUIVOCATED: Code = rtdb_log::errors::WRITER_EQUIVOCATED;
 pub const WRITER_QUARANTINED: Code =
     Code::new(rtdb_value::error::WRITER_QUARANTINED, Kind::Conflict(ConflictKind::Quarantined));
 pub const WRITE_PIPELINE_CLOSED: Code =

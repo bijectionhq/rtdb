@@ -350,7 +350,7 @@ async fn run(workload: &Workload) -> Result<(DifferentialCell, Vec<Json>)> {
         keepers(at(index));
         match (request(*write, index), write) {
             (Some(request), _) => {
-                requests.push(serde_json::to_value(&request).map_err(json_error)?);
+                requests.push(json!(hex(&rtdb_tx::transact::peer::encode(&request)?)));
                 pipeline.transact(request).await?;
             }
             (None, Write::Park) => {

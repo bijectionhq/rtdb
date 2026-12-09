@@ -93,7 +93,7 @@ impl PlacedCell {
             crate::CollectionParts {
                 domain: domain.clone(),
                 units: units.clone(),
-                keys: Arc::clone(&keys),
+                keys: keys.clone(),
                 options: crate::erasure_options(&settings, Duration::from_secs(5 * 60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
                 registers: registers.unwrap_or_else(|| rtdb_store::directory::Registers::new(spaces.registers)),
                 incidents: Arc::clone(&incidents),

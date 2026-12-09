@@ -415,10 +415,10 @@ impl PushdownBuilder {
         for key in &mut self.keys {
             let Some(seed) = key.filter.bloom.as_ref().map(|bloom| bloom.seed) else { continue; };
             let Expr::Column { id, .. } = &key.expression else {
-                return Err(invalid("pushdown-key", "Arrow join filter requires a column key"));
+                return Err(invalid(crate::errors::PUSHDOWN_KEY, "Arrow join filter requires a column key"));
             };
             let column = schema.position(*id).and_then(|position| batch.columns.get(position))
-                .ok_or_else(|| invalid("pushdown-key", "Build key column is outside its batch"))?;
+                .ok_or_else(|| invalid(crate::errors::PUSHDOWN_KEY, "Build key column is outside its batch"))?;
             if let Some(BloomKey { hashes: (xxhash, murmur3), scalar, retain_iid_limit }) = direct_bloom_hashes(column, row, seed) {
                 if let Some(ScalarKey::Signed(value)) = scalar && !key.recorded.record((value, xxhash, murmur3), memory)? { continue; }
                 key.add(rtdb_format::bloom::hashes(xxhash, murmur3));
@@ -504,7 +504,7 @@ fn iid_candidate_limit(probe_rows: Option<u64>) -> usize {
 }
 
 fn map_bound(count: usize) -> Result<usize> { count.checked_mul(512).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error) }
-fn size_error() -> rtdb_value::error::Anomaly { invalid("pushdown-size", "Join filter allocation exceeds addressable memory") }
+fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::PUSHDOWN_SIZE, "Join filter allocation exceeds addressable memory") }
 
 #[cfg(test)]
 mod tests {

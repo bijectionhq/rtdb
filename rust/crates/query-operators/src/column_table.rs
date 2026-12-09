@@ -137,7 +137,7 @@ pub async fn collect_list_pages<W: BatchWork + Send + 'static>(
 }
 
 fn size_error() -> rtdb_value::error::Anomaly {
-    invalid("column-table-size", "Column table exceeds addressable memory")
+    invalid(crate::errors::COLUMN_TABLE_SIZE, "Column table exceeds addressable memory")
 }
 
 async fn assemble_flat_pages(
@@ -195,7 +195,7 @@ async fn assemble_flat_pages(
         .and_then(|bytes| bytes.checked_add(4096))
         .ok_or_else(size_error)?;
     let reservation = context.memory().reserve(bound)?;
-    let arrow_error = |error| invalid("column-gather", error);
+    let arrow_error = |error| invalid(crate::errors::COLUMN_GATHER, error);
     macro_rules! bytes {
         ($ty:ty) => {
             build_spans(pages, context, GenericByteBuilder::<$ty>::with_capacity(rows, payload), |out, span|

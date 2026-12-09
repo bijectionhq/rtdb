@@ -1,7 +1,8 @@
 
-const MISSING_OBJECT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.storage/missing-object", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject));
 //! A side-index read whose object was collected mid-read fails `MissingObject`; the session restarts the read and the
 //! client sees the exact answer (Pass K K-18, owed back from the deleted `IndexAccess` port).
+
+const MISSING_OBJECT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.storage/missing-object", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject));
 mod fixtures;
 #[path = "wire_support/mod.rs"]
 mod support;

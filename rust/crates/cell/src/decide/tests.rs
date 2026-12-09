@@ -240,7 +240,7 @@ fn a_successor_passes_only_as_a_direct_fork_at_the_expected_cut() {
 
     let untimed = TerminalCut { position: 7, time_micros: None };
     assert_eq!(successor_fork(forked(7, Some(1)), &untimed), SuccessorFork::At, "no batch time for an as-of cut to miss");
-    assert_eq!(successor_unrecorded(db(2)).category(), AnomalyCategory::Unavailable, "retryable");
+    assert_eq!(successor_unrecorded(db(2)).category(), rtdb_value::error::AnomalyCategory::Unavailable, "retryable");
     assert_eq!(successor_unrecorded(db(2)).code, crate::errors::TERMINAL_SUCCESSOR_UNRECORDED.name);
 }
 

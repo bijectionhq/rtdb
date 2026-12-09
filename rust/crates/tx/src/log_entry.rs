@@ -305,11 +305,11 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
 }
 
 /// The code of the refusal of a cross-shard share that is not one resolved transaction.
-pub const SHARD_SHARE_INVALID: &str = crate::errors::SHARE_INVALID.name;
+pub const SHARD_SHARE_INVALID: &str = "rtdb.shard/share-invalid";
 
 /// The code of the refusal to copy a frame that carries both a record other than a `Beacon` and sections: its body
 /// encodes one or the other, so copying it would drop the record.
-pub const SHARD_COPIED_FRAME_AMBIGUOUS: &str = crate::errors::COPIED_FRAME_AMBIGUOUS.name;
+pub const SHARD_COPIED_FRAME_AMBIGUOUS: &str = "rtdb.shard/copied-frame-ambiguous";
 
 /// One frame of stage 2's copied adopted tail (SHARD-v1 §8 step 2, `AdoptedTail::Copied`): the giver's frame at
 /// `version`, as its version in eight big-endian bytes and then its body's encoding (sections when non-empty, else

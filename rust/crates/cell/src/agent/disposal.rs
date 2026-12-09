@@ -460,7 +460,7 @@ pub(super) async fn claimed(registers: &Registers, marker: &DueMarker, by: &Node
     let timers = registers.timers();
     let work = timers.due(&marker.pool, &marker.prefix(), marker.at, 16).await.unwrap().into_iter()
         .find(|work| work.marker == *marker).expect("the invitation is queued in its root shard");
-    timers.retime(&work, marker.at + 1_000, crate::due_queue::Attempt::Claim { by }).await.unwrap().expect("the claim wins")
+    timers.retime(&work, marker.at + 1_000, crate::due_queue::Attempt::Claim { by }).await.unwrap().expect("the claim wins").work
 }
 
 #[cfg(test)]

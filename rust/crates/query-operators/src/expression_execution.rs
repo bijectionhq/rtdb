@@ -312,7 +312,7 @@ impl OuterRows {
         memory: &Arc<MemoryBudget>,
     ) -> Result<Arc<Self>> {
         let len = self.len.checked_add(1).ok_or_else(|| {
-            invalid("outer-size", "Outer row bindings exceed addressable memory")
+            invalid(crate::errors::OUTER_SIZE, "Outer row bindings exceed addressable memory")
         })?;
         let reservation = memory.reserve(256)?;
         let frame = OuterFrame {

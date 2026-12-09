@@ -25,7 +25,7 @@ fn incorrect_anomaly(status: i32, error: u64, code: &str) -> rtdb_value::error::
     assert_eq!(status, 1);
     let Handle::Error(diagnostic) = handles::get(error).unwrap() else { panic!("expected diagnostic") };
     handles::release(error).unwrap();
-    assert_eq!(diagnostic.error.category(), AnomalyCategory::Incorrect);
+    assert_eq!(diagnostic.error.category(), rtdb_value::error::AnomalyCategory::Incorrect);
     assert_eq!(diagnostic.error.code, code);
     (*diagnostic.error).clone()
 }

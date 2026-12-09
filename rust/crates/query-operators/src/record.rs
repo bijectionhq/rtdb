@@ -60,7 +60,7 @@ fn physical_record(batch: &ColumnBatch, schema: &rtdb_plan::Schema, memory: &Arc
     }
     let options = arrow_array::RecordBatchOptions::new().with_row_count(Some(batch.len));
     let schema = Arc::new(arrow_schema::Schema::new(fields));
-    let batch = arrow_array::RecordBatch::try_new_with_options(schema, arrays, &options).map_err(|error| invalid("spill-layout", error))?;
+    let batch = arrow_array::RecordBatch::try_new_with_options(schema, arrays, &options).map_err(|error| invalid(crate::errors::SPILL_LAYOUT, error))?;
     Ok(Some((batch, reservation)))
 }
 

@@ -263,7 +263,7 @@ impl DomainJobs {
         let chain = self.catalog_chain(db_id, &catalog).await?;
         let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
         let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(Vec::new()); };
-        let repairs = self.options.derived_kinds.repairs();
+        let repairs = self.derived_kinds.repairs();
         let jobs = plan_derived_jobs(&value, &self.derived_builders(), &|artefact| repairs.is_pending(artefact), &mut 0);
         for artefact in jobs.iter().filter_map(|job| job.repair.as_ref()) {
             repairs.settle(artefact);

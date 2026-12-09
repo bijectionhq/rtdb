@@ -60,7 +60,8 @@ mod tests {
         let kms = Arc::new(MemoryKms::new(Key32::new([7; 32])));
         let (domain, cell, pool) = names();
         let node = || SessionStateKeys::new(&domain, &cell, &pool, primary.clone(), replica.clone(), kms.clone());
-        let (a, b) = tokio::join!(node().stage(1), node().stage(1));
+        let (node_a, node_b) = (node(), node());
+        let (a, b) = tokio::join!(node_a.stage(1), node_b.stage(1));
         let key = a.unwrap();
         assert_eq!(b.unwrap().as_bytes(), key.as_bytes());
         assert_eq!(node().open(1).await.unwrap().as_bytes(), key.as_bytes());

@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 mod fixtures;
 
 use std::{collections::BTreeSet, sync::Arc};

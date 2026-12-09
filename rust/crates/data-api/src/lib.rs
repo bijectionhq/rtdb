@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 #![forbid(unsafe_code)]
 
 //! Tonic gRPC service and data-plane handlers for `rtdb.data.v1` (typed-table reads, submits, holds, the typed change

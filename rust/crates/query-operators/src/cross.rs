@@ -85,7 +85,7 @@ fn product(left: usize, right: usize) -> Result<usize> {
     left.checked_mul(right).filter(|count|*count <= i32::MAX as usize).ok_or_else(size_error)
 }
 
-fn size_error() -> rtdb_value::error::Anomaly { invalid("cross-join-size","Cross join page exceeds its supported row or allocation size") }
+fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::CROSS_JOIN_SIZE,"Cross join page exceeds its supported row or allocation size") }
 
 #[cfg(test)]
 mod tests {

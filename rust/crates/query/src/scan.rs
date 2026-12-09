@@ -119,7 +119,7 @@ impl ScanFilter {
         let bytes = rtdb_plan::schema_allocation_bound(&schema)?.checked_add(compiled.retained_bytes()?)
             .and_then(|bytes| bytes.checked_add(expression))
             .and_then(|bytes| bytes.checked_add(size_of::<Self>()))
-            .ok_or_else(|| invalid("scan-filter-size", "Scan predicate exceeds addressable memory"))?;
+            .ok_or_else(|| invalid(crate::errors::SCAN_FILTER_SIZE, "Scan predicate exceeds addressable memory"))?;
         let reservation = match memory.reserve(bytes) {
             Err(error) if !range && error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => return Ok(None),
             result => result?,

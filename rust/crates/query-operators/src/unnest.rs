@@ -203,7 +203,7 @@ pub(crate) fn finish_filtered_unnest(batch: &ColumnBatch, expansion: &UnnestExpa
             for ordinal in 0..group.len {
                 context.check_cancelled_at(ordinal)?;
                 let original = i64::try_from(group.ordinal_start + ordinal + 1)
-                    .map_err(|_| invalid("ordinality-overflow", "List ordinal exceeds signed64 bits"))?;
+                    .map_err(|_| invalid(crate::errors::ORDINALITY_OVERFLOW, "List ordinal exceeds signed64 bits"))?;
                 values.append_value(original);
             }
         }

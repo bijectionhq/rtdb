@@ -88,11 +88,11 @@ impl EmittedRelation {
         match (&self.node, index) {
             (EmittedNode::Unary(input) | EmittedNode::Aggregate { input, .. } | EmittedNode::Binary(input, _), 0) => Ok(Arc::clone(input)),
             (EmittedNode::Binary(_, right), 1) => Ok(Arc::clone(right)),
-            _ => Err(invalid("runtime-plan", "Runtime relation child is absent")),
+            _ => Err(invalid(crate::errors::RUNTIME_PLAN, "Runtime relation child is absent")),
         }
     }
     pub fn aggregates(&self) -> Result<&[crate::AggregateTypes]> {
-        match &self.node { EmittedNode::Aggregate { types, .. } => Ok(types), _ => Err(invalid("runtime-plan", "Runtime relation is not an aggregate")) }
+        match &self.node { EmittedNode::Aggregate { types, .. } => Ok(types), _ => Err(invalid(crate::errors::RUNTIME_PLAN, "Runtime relation is not an aggregate")) }
     }
     pub fn operators(&self) -> &crate::compiled::Operators { &self.operators }
 }
@@ -107,7 +107,7 @@ impl EmittedRelation {
             ty.retained_bytes()?.checked_mul(4)
                 .and_then(|size| size.checked_add(512))
                 .and_then(|size| bytes.checked_add(size))
-                .ok_or_else(|| invalid("runtime-schema-size", "Runtime schema allocation exceeds addressable memory"))
+                .ok_or_else(|| invalid(crate::errors::RUNTIME_SCHEMA_SIZE, "Runtime schema allocation exceeds addressable memory"))
         })?;
         let reservation = memory.reserve(bound)?;
         let parameters = parameters.iter().enumerate().map(|(index, ty)| (index, ty.clone())).collect();
@@ -142,7 +142,7 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
     let mut aggregates = Vec::new();
     let mut inputs = physical.children().iter();
     let mut child = || {
-        let input = inputs.next().ok_or_else(|| invalid("runtime-plan", "Runtime relation child is absent"))?;
+        let input = inputs.next().ok_or_else(|| invalid(crate::errors::RUNTIME_PLAN, "Runtime relation child is absent"))?;
         let runtime = relation_types(input, emitter)?;
         let schema = runtime.schema().clone();
         children.push(runtime);
@@ -320,7 +320,7 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
     Ok(match expr {
         Expr::Literal(value) => value.logical_type(),
         Expr::DurationLiteral(_) => expr.data_type(),
-        Expr::Column { id, .. } => input.get(*id).ok_or_else(|| invalid("runtime-column", "Runtime input column is absent"))?.data_type.clone(),
+        Expr::Column { id, .. } => input.get(*id).ok_or_else(|| invalid(crate::errors::RUNTIME_COLUMN, "Runtime input column is absent"))?.data_type.clone(),
         Expr::Parameter { index, data_type } => emitter.parameters.get(index).cloned().unwrap_or_else(|| if *data_type == L::Nothing { L::Null } else { emitter.mode.field_type(data_type) }),
         Expr::Correlated { depth, id, data_type } => emitter.outer.iter().rev().nth(*depth).and_then(|schema| schema.get(*id)).map_or_else(|| data_type.clone(), |field| field.data_type.clone()),
         Expr::Cast { expr, plan } => {
@@ -389,7 +389,7 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
         Expr::List(args) => L::list(L::join_all(&args.iter().map(child).collect::<Result<Vec<_>>>()?)),
         Expr::Struct(fields) => L::Struct(fields.iter().map(|(name, expr)| Ok((name.clone(), child(expr)?))).collect::<Result<_>>()?),
         Expr::RowCopy(fields) => L::Struct(fields.iter().map(|field| {
-            let actual = input.get(field.id).ok_or_else(|| invalid("runtime-column", "Raw record input column is absent"))?;
+            let actual = input.get(field.id).ok_or_else(|| invalid(crate::errors::RUNTIME_COLUMN, "Raw record input column is absent"))?;
             Ok((field.name.clone(), actual.data_type.clone()))
         }).collect::<Result<_>>()?),
         Expr::Field { expr, name, data_type } => {

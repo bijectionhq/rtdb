@@ -50,7 +50,7 @@ pub fn collect_lists_from_rows(
         && scalar_layout(array.data_type()) && array.data_type() != &DataType::Null && array.null_count() == 0
     {
         let physical = rtdb_columnar::to_field(&output.name, &output.data_type)?;
-        let DataType::List(item) = physical.data_type() else { return Err(invalid("column-list", "Expected a list result field")); };
+        let DataType::List(item) = physical.data_type() else { return Err(invalid(crate::errors::COLUMN_LIST, "Expected a list result field")); };
         let bytes = valid.len().checked_mul(32)
             .and_then(|bytes| field.size().checked_mul(8).and_then(|size| bytes.checked_add(size)))
             .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
@@ -72,7 +72,7 @@ pub fn collect_lists(
     batch: &ColumnBatch, offsets: Vec<i32>, valid: Vec<bool>, field: &rtdb_plan::Field, memory: &Arc<MemoryBudget>,
 ) -> Result<(Column, Arc<MemoryReservation>)> {
     let physical = rtdb_columnar::to_field(&field.name, &field.data_type)?;
-    let DataType::List(item) = physical.data_type() else { return Err(invalid("column-list", "Expected a list result field")); };
+    let DataType::List(item) = physical.data_type() else { return Err(invalid(crate::errors::COLUMN_LIST, "Expected a list result field")); };
     let mut child_field = field.clone();
     child_field.name = item.name().clone();
     child_field.data_type = rtdb_columnar::from_field(item)?;
@@ -103,7 +103,7 @@ pub fn collect_lists(
 fn finish_list(physical: &ArrowField, offsets: Vec<i32>, valid: Vec<bool>, child: ArrayRef, item: Arc<ArrowField>) -> Result<Column> {
     use arrow_buffer::{NullBuffer, OffsetBuffer, ScalarBuffer};
     let array = ListArray::try_new(item, OffsetBuffer::new(ScalarBuffer::from(offsets)), child, Some(NullBuffer::from(valid)))
-        .map_err(|error| invalid("column-list", error))?;
+        .map_err(|error| invalid(crate::errors::COLUMN_LIST, error))?;
     let field = Arc::new(ArrowField::new(physical.name(), array.data_type().clone(), physical.is_nullable() || array.null_count() != 0));
     let logical = rtdb_columnar::from_field(&field)?;
     Ok(Column::Arrow { array: Arc::new(array), field, logical: Some(logical) })

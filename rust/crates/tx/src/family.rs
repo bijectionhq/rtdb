@@ -29,7 +29,7 @@ pub(crate) mod typed;
 
 /// The code a record of the family that does not decode, or that holds a value its type does not admit, is refused
 /// with.
-pub const INVALID: &str = crate::errors::INVALID_FAMILY_RECORD.name;
+pub const INVALID: &str = "rtdb.tx/invalid-family-record";
 
 pub(crate) fn invalid(message: impl Into<String>) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_FAMILY_RECORD, message.into())
@@ -329,7 +329,7 @@ pub(crate) fn value(value: Option<proto::Value>) -> Result<Value> {
         Kind::Set(set) => Value::Set(values_of(Some(set))?),
         Kind::Map(map) => Value::Map {
             entries: map.entries.into_iter()
-                .map(|entry| Ok((value(entry.key)?, value(entry.value)?)))
+                .map(|entry| Ok((self::value(entry.key)?, self::value(entry.value)?)))
                 .collect::<Result<_>>()?,
             sorted: required(map.sorted, "whether a map is sorted")?,
         },

@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 //! A database written across two shards, read end to end through a placed session (SHARD-v1 §3, §4).
 
 use std::collections::BTreeSet;
