@@ -4778,8 +4778,8 @@ class ShellTests(unittest.TestCase):
             ("",),
         )
 
-    def test_flight_change_feed_cannot_drop_post_read_attachment_and_delivery_check(self):
-        law = "Flight re-checks attachment and delivery before emitting change-feed frames"
+    def test_rtdb_v1_change_feed_cannot_drop_post_read_attachment_and_delivery_check(self):
+        law = "rtdb.v1 re-checks attachment and delivery before emitting change-feed frames"
         self.check_rejected_replacements(
             "change-feed", law,
             "let (page, context) = admitted.changes(change, call.memory()).await.map_err(error::anomaly)?;\n            self.check_attachment(&call, &database)?;",
@@ -4789,6 +4789,18 @@ class ShellTests(unittest.TestCase):
             "change-feed", law,
             "service.check_query_delivery(&call, &database, page.through, page.key_generation).await?;\n            service.check_attachment(&call, &database)?;\n            call.handoff(initial, cutoff.clone()).map_err(error::map_status)?;\n            yield schema_frame;",
             ("call.handoff(initial, cutoff.clone()).map_err(error::map_status)?;\n            yield schema_frame;",),
+        )
+
+    def test_rtdb_v1_query_cannot_open_its_view_inside_the_response_stream(self):
+        self.check_rejected_replacements(
+            "view-cache", "an rtdb.v1 query finishes opening its first batch before constructing the response stream",
+            "let (opened, first) = self.open_first_batch(&call, request).await?;",
+            ("let (opened, first) = (todo!(), todo!());",),
+        )
+        self.check_forbidden_replacements(
+            "view-cache", "an rtdb.v1 query reopens the view inside the response stream",
+            "let stream: Output<proto::QueryFrame> = Box::pin(async_stream::try_stream! {\n",
+            ("let stream: Output<proto::QueryFrame> = Box::pin(async_stream::try_stream! {\n            let _reopened = service.open_first_batch(&call, proto::QueryRequest::default()).await?;\n",),
         )
 
     def test_adapter_change_feed_cannot_drop_post_snapshot_authority_check(self):

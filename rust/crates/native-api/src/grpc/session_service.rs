@@ -1,31 +1,55 @@
-//! Session-backed `rtdb.v1` native service (`Transact`, `TxStatus`, `Query`, `Changes`).
+//! The passive tonic gRPC service `rtdb.v1.Rtdb` (Pass N §3.3): native SQL reads, transactions, receipt reads and the
+//! change feed, through the session, served on the pool's one HTTP/2 listener behind the shared admission
+//! ([`rtdb_session::admission::grpc`]).
 //!
-//! Replaces the legacy `flight-sql/src/v1*` module tree with a concrete session-driven
-//! native service in `rtdb-native-api::grpc`.
+//! Each RPC reads its admitted caller from the request extensions, binds the call to the database its typed `database`
+//! field names, and admits it through the session ([`rtdb_session::admit`]) on this node's catalog. A query naming a
+//! database this node does not write is read on an enrolled exact replica ([`ExactReplicaResolver`]). Every answer frame
+//! is handed to the connection's answer egress under its delivery grant.
 
-use std::{collections::VecDeque, pin::Pin, sync::{Arc, Mutex}, time::Duration};
+use std::{
+    collections::VecDeque,
+    convert::Infallible,
+    future::Future,
+    pin::Pin,
+    sync::{Arc, Mutex},
+    task::{Context, Poll},
+    time::Duration,
+};
 
 use arrow_flight::FlightData;
 use bytes::Bytes;
 use futures::Stream;
 use prost::Message;
-use rtdb_auth::Right;
+use rtdb_auth::{Principal, Right};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
-use rtdb_session::connection::Caller;
-use rtdb_session::host::SessionHost;
-use rtdb_session::node_runtime::Database;
+use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant, egress::routed_answer_cutoff};
+use rtdb_effects::{Monotonic, WallClock};
+use rtdb_session::admission::grpc::{self as admission, AdmittedRoutes, Route};
+use rtdb_session::admission::origin::GATEWAY_ANSWER_DEADLINE_HEADER;
+use rtdb_session::connection::{Caller, CallerOwner};
+use rtdb_session::node_runtime::{Database, Node};
 use rtdb_session::{Admitted, AdmittedStatus, NativeWrite, PreparedSql, SharedPlans, StatementOptions, StatementRead};
-use rtdb_value::{error::{Anomaly, Result as ValueResult}, logical::LogicalType};
+use rtdb_value::{error::{Anomaly, Code, Kind, Result as ValueResult}, logical::LogicalType};
+use rtdb_wire::session::v1::Capabilities;
 use tokio_util::sync::CancellationToken;
-use tonic::Status;
+use tonic::{
+    Request, Response, Status,
+    body::Body,
+    metadata::MetadataMap,
+    server::{Grpc, NamedService, ServerStreamingService, UnaryService},
+};
+use tonic_prost::ProstCodec;
+use tower::Service;
 use uuid::Uuid;
 
 use crate::{
-    action::decode_action_body,
     error,
     flight::wire,
-    grpc::replica::{ExactReplicaAttachment, ExactReplicaResolver},
+    grpc::{
+        frames, native_capabilities, native_paths,
+        replica::{ExactReplicaAttachment, ExactReplicaResolver},
+    },
     transact::{self, check_key, require_main_source},
     v1 as proto,
 };
@@ -34,35 +58,52 @@ pub(crate) const MAX_PAGE_ROWS: u32 = 4096;
 pub(crate) const MAX_CHANGE_GROUPS: u32 = 256;
 pub(crate) const MAX_WAIT: Duration = Duration::from_secs(30);
 
+/// The largest request or reply message the service decodes or encodes.
+pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
+
 pub type Output<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send + 'static>>;
 
-/// Delivery fence callback provided by the transport layer for streaming native replies.
-pub trait NativeDelivery: Send + Sync {
-    fn delivery_headers(
-        &self,
-        grant: &DeliveryGrant,
-        streaming: bool,
-    ) -> Result<(tonic::metadata::MetadataMap, Option<DeliveryCutoff>), Status>;
+type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
-    fn handoff(&self, grant: DeliveryGrant, cutoff: Option<DeliveryCutoff>) -> Result<(), Status>;
-}
-
-/// Per-call context for an admitted `rtdb.v1` native RPC.
+/// One admitted `rtdb.v1` call: its caller, the database its request names, and the memory, cancellation and answer
+/// egress it runs under.
 pub struct NativeCall {
-    pub caller: Arc<Caller<rtdb_auth::Principal>>,
+    pub caller: Arc<Caller<Principal>>,
     pub database: String,
-    pub memory: Arc<MemoryBudget>,
-    pub reservation: Arc<MemoryReservation>,
     pub cancellation: CancellationToken,
-    pub exact_replica: Option<(String, Uuid, Uuid)>,
-    pub exact_read_only: bool,
-    pub fresh_replica: bool,
-    pub delivery: Option<Arc<dyn NativeDelivery>>,
+    admitted: admission::Admitted,
+    reservation: Arc<MemoryReservation>,
+    monotonic: Arc<dyn Monotonic>,
+    wall: Arc<dyn WallClock>,
 }
 
 impl NativeCall {
+    /// The call `admitted` makes on `database`, charging its `request_bytes` request to the call's memory scope.
+    fn new(admitted: admission::Admitted, database: String, request_bytes: usize, node: &Node) -> Result<Self, Status> {
+        if database.is_empty() {
+            return Err(error::incorrect("An rtdb.v1 request names its database"));
+        }
+        let reservation = admitted.memory()
+            .reserve(request_bytes.saturating_mul(32).saturating_add(512))
+            .map_err(error::anomaly)?;
+        let caller = Arc::new(Caller {
+            owner: CallerOwner::Authenticated(Uuid::new_v4()),
+            principal: Arc::clone(admitted.principal()),
+            mac: None,
+        });
+        Ok(Self {
+            caller,
+            database,
+            cancellation: admitted.cancellation().clone(),
+            admitted,
+            reservation,
+            monotonic: node.monotonic(),
+            wall: Arc::clone(node.clock()),
+        })
+    }
+
     pub fn memory(&self) -> &Arc<MemoryBudget> {
-        &self.memory
+        self.admitted.memory()
     }
 
     pub fn request_reservation(&self) -> Arc<MemoryReservation> {
@@ -73,31 +114,35 @@ impl NativeCall {
         wire::retain(bytes, self.request_reservation())
     }
 
+    /// The response headers of an answer whose first frame `grant` delivers, and the routed cutoff every frame of it
+    /// is fenced by when a gateway routes the call's answers.
     pub fn delivery_headers(
         &self,
         grant: &DeliveryGrant,
         streaming: bool,
-    ) -> Result<(tonic::metadata::MetadataMap, Option<DeliveryCutoff>), Status> {
-        if let Some(delivery) = &self.delivery {
-            return delivery.delivery_headers(grant, streaming);
+    ) -> Result<(MetadataMap, Option<DeliveryCutoff>), Status> {
+        let cutoff = if self.admitted.routed_delivery() {
+            routed_answer_cutoff(grant.transport_deadline(), streaming, Arc::clone(&self.monotonic), Arc::clone(&self.wall))
+        } else {
+            None
+        };
+        let mut headers = MetadataMap::new();
+        if let Some(cutoff) = &cutoff {
+            let wire = cutoff.wire_nanos().ok_or_else(|| Status::unavailable("The answer deadline cannot be routed"))?;
+            let wire = wire.to_string().parse().map_err(|_| Status::internal("Invalid answer deadline"))?;
+            headers.insert(GATEWAY_ANSWER_DEADLINE_HEADER, wire);
         }
-        Ok((tonic::metadata::MetadataMap::new(), None))
+        Ok((headers, cutoff))
     }
 
+    /// Hands one answer frame to the connection's answer egress under `grant` and, on a routed call, `cutoff`.
     pub fn handoff(&self, grant: DeliveryGrant, cutoff: Option<DeliveryCutoff>) -> Result<(), Status> {
-        if let Some(delivery) = &self.delivery {
-            return delivery.handoff(grant, cutoff);
-        }
-        grant.check().map_err(crate::flight::error::status)?;
-        if grant.is_bounded() || cutoff.is_some() {
-            return Err(Status::unavailable("Native answer transport has no delivery fence"));
-        }
-        grant.observe_answer();
-        Ok(())
+        self.admitted.connection().egress.admit(grant, cutoff).map_err(error::anomaly)
     }
 
-    pub fn error(&self, status: Status) -> Status {
-        status
+    /// Runs `work` until the call is cancelled.
+    async fn run<T>(&self, work: impl Future<Output = Result<T, Status>>) -> Result<T, Status> {
+        self.cancellation.run_until_cancelled(work).await.ok_or_else(|| Status::cancelled("The rtdb.v1 call was cancelled"))?
     }
 }
 
@@ -151,32 +196,33 @@ fn prepare_read(
     Ok(prepared)
 }
 
-/// Concrete session-backed `rtdb.v1` service over [`SessionHost`].
+/// The passive tonic service of `rtdb.v1.Rtdb`, through the session on this node's catalog. The listener serves it only
+/// behind its admission ([`rtdb_session::admission::grpc::AdmissionLayer::admit`]).
 #[derive(Clone)]
 pub struct NativeService {
-    pub(crate) host: SessionHost,
+    pub(crate) node: Node,
     pub(crate) plans: Arc<ReadPlanCache>,
     pub(crate) page_token_ttl: Duration,
     pub(crate) exact_replicas: Option<Arc<dyn ExactReplicaResolver>>,
 }
 
 impl NativeService {
-    pub fn new(host: SessionHost, page_token_ttl: Duration) -> Self {
+    pub fn new(node: Node, page_token_ttl: Duration) -> Self {
         Self {
-            host,
+            node,
             plans: Arc::new(ReadPlanCache::default()),
             page_token_ttl,
             exact_replicas: None,
         }
     }
 
+    /// Reads a database this node does not write on the exact replica `resolver` enrolls under its name.
     pub fn with_exact_replicas(mut self, resolver: Arc<dyn ExactReplicaResolver>) -> Self {
         self.exact_replicas = Some(resolver);
         self
     }
 
-    pub async fn v1_transact(&self, call: &NativeCall, source: Bytes) -> Result<Vec<u8>, Status> {
-        let request: proto::TransactRequest = decode_action_body(source)?;
+    pub async fn v1_transact(&self, call: &NativeCall, request: proto::TransactRequest) -> Result<proto::Receipt, Status> {
         check_key(&request.key)?;
         let right = if request.ops.is_empty() && request.otherwise.is_empty() {
             Right::Read
@@ -194,20 +240,20 @@ impl NativeService {
         )?;
         let transaction = NativeWrite::from_request(request, call.request_reservation()).map_err(error::anomaly)?;
         let receipt = admitted.transact(transaction).await.map_err(error::anomaly)?;
-        Ok(transact::receipt(receipt).encode_to_vec())
+        Ok(transact::receipt(receipt))
     }
 
     pub async fn v1_tx_status(
         &self,
         call: &NativeCall,
         mut request: proto::TxStatusRequest,
-    ) -> Result<Vec<u8>, Status> {
+    ) -> Result<proto::Receipt, Status> {
         check_key(&request.key)?;
         let anchor = transact::status_anchor(&mut request, call.memory())?;
         let database = self.wire_attachment(call, Right::Write).await?;
         let admitted = self.admit_attached(call, &database, Right::Write)?;
         match admitted.tx_status(request.key, anchor).await.map_err(error::anomaly)? {
-            AdmittedStatus::Unscoped(receipt) | AdmittedStatus::Labelled(receipt) => Ok(transact::receipt(receipt).encode_to_vec()),
+            AdmittedStatus::Unscoped(receipt) | AdmittedStatus::Labelled(receipt) => Ok(transact::receipt(receipt)),
         }
     }
 
@@ -223,16 +269,18 @@ impl NativeService {
         Ok(database)
     }
 
+    /// The database `call` names on this node's catalog, admitted for `right`. A configured principal must hold the
+    /// right on the name before the name is resolved; a capability is authorized against the resolved database's
+    /// identity by the session admission.
     pub(crate) async fn wire_attachment(
         &self,
         call: &NativeCall,
         right: Right,
     ) -> Result<Arc<Database>, Status> {
-        if call.fresh_replica {
-            return Err(error::unsupported("rtdb.v1.route"));
+        if call.caller.principal.capability().is_none() {
+            call.caller.principal.authorize_right(&call.database, right).map_err(error::anomaly)?;
         }
-        call.caller.principal.authorize_right(&call.database, right).map_err(error::anomaly)?;
-        let database = self.host.node().catalog().database(&call.database).map_err(error::anomaly)?;
+        let database = self.node.catalog().database(&call.database).map_err(error::anomaly)?;
         self.admit_attached(call, &database, right)?;
         Ok(database)
     }
@@ -243,24 +291,58 @@ impl NativeService {
         database: &'a Arc<Database>,
         right: Right,
     ) -> Result<Admitted<'a>, Status> {
-        rtdb_session::admit(&call.caller, database, right, self.host.node(), &call.cancellation)
+        rtdb_session::admit(&call.caller, database, right, &self.node, &call.cancellation)
             .map_err(error::anomaly)
     }
 
     pub(crate) fn check_attachment(&self, call: &NativeCall, database: &Arc<Database>) -> Result<(), Status> {
-        rtdb_session::check_attachment(&call.caller.principal, database, self.host.node(), &call.cancellation)
+        rtdb_session::check_attachment(&call.caller.principal, database, &self.node, &call.cancellation)
             .map_err(error::anomaly)
     }
 
+    /// The exact replica enrolled under the database `call` names; a replica no longer enrolled has moved.
     pub(crate) fn exact_replica(&self, call: &NativeCall) -> Result<ExactReplicaAttachment, Status> {
-        let (name, installation, instance) = call
-            .exact_replica
-            .as_ref()
-            .ok_or_else(|| error::unsupported("rtdb.v1.route"))?;
         self.exact_replicas
             .as_ref()
-            .and_then(|resolver| resolver.resolve(name, *installation, *instance))
+            .and_then(|resolver| resolver.resolve(&call.database))
             .ok_or_else(|| error::map_status(placement_changed()))
+    }
+
+    fn call(&self, admitted: admission::Admitted, database: String, request_bytes: usize) -> Result<NativeCall, Status> {
+        NativeCall::new(admitted, database, request_bytes, &self.node)
+    }
+
+    async fn query(&self, request: Request<proto::QueryRequest>) -> Result<Response<Output<proto::QueryFrame>>, Status> {
+        let admitted = admission::Admitted::of(&request)?;
+        let body = request.into_inner();
+        let call = self.call(admitted, body.database.clone(), body.encoded_len())?;
+        self.v1_query(call, body).await
+    }
+
+    async fn changes(&self, request: Request<proto::ChangesRequest>) -> Result<Response<Output<proto::ChangesFrame>>, Status> {
+        let admitted = admission::Admitted::of(&request)?;
+        let body = request.into_inner();
+        let call = self.call(admitted, body.database.clone(), body.encoded_len())?;
+        self.v1_changes(call, body).await
+    }
+
+    async fn transact(&self, request: Request<proto::TransactRequest>) -> Result<Response<proto::Receipt>, Status> {
+        let admitted = admission::Admitted::of(&request)?;
+        let body = request.into_inner();
+        let call = self.call(admitted, body.database.clone(), body.encoded_len())?;
+        call.run(self.v1_transact(&call, body)).await.map(Response::new)
+    }
+
+    async fn tx_status(&self, request: Request<proto::TxStatusRequest>) -> Result<Response<proto::Receipt>, Status> {
+        let admitted = admission::Admitted::of(&request)?;
+        let body = request.into_inner();
+        let call = self.call(admitted, body.database.clone(), body.encoded_len())?;
+        call.run(self.v1_tx_status(&call, body)).await.map(Response::new)
+    }
+
+    async fn capabilities(&self, request: Request<proto::CapabilitiesRequest>) -> Result<Response<Capabilities>, Status> {
+        admission::Admitted::of(&request)?;
+        Ok(Response::new(native_capabilities()))
     }
 }
 
@@ -268,9 +350,139 @@ pub(crate) fn placement_changed() -> Status {
     Status::unavailable("This node no longer holds the native session's deployment")
 }
 
-pub(crate) fn trailer(message: impl Message) -> FlightData {
-    FlightData {
-        app_metadata: message.encode_to_vec().into(),
-        ..Default::default()
+/// The reply frame carrying one Arrow IPC message of a query answer.
+pub(crate) fn query_ipc(frame: FlightData, memory: &Arc<MemoryBudget>) -> Result<proto::QueryFrame, Status> {
+    Ok(proto::QueryFrame { frame: Some(proto::query_frame::Frame::ArrowIpc(frames::encapsulate(frame, memory)?)) })
+}
+
+/// The reply frame carrying one Arrow IPC message of a change page.
+pub(crate) fn changes_ipc(frame: FlightData, memory: &Arc<MemoryBudget>) -> Result<proto::ChangesFrame, Status> {
+    Ok(proto::ChangesFrame { frame: Some(proto::changes_frame::Frame::ArrowIpc(frames::encapsulate(frame, memory)?)) })
+}
+
+impl NamedService for NativeService {
+    const NAME: &'static str = native_paths::SERVICE;
+}
+
+impl AdmittedRoutes for NativeService {
+    fn route(path: &str) -> Option<Route> {
+        match path {
+            native_paths::CAPABILITIES | native_paths::QUERY | native_paths::TRANSACT | native_paths::TX_STATUS
+            | native_paths::CHANGES => Some(Route::Ordinary),
+            _ => None,
+        }
+    }
+
+    fn refusal(status: Status) -> Status {
+        error::map_status(status)
+    }
+}
+
+/// The answer to a path this service does not serve.
+pub(crate) fn unimplemented() -> http::Response<Body> {
+    error::anomaly(Anomaly::from_code(
+        Code::new("rtdb.native-api/unimplemented", Kind::Unsupported),
+        "Unknown rtdb.v1.Rtdb method",
+    ))
+    .into_http()
+}
+
+macro_rules! unary {
+    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty) => {{
+        struct Method(NativeService);
+        impl UnaryService<$req> for Method {
+            type Response = $reply;
+            type Future = BoxFuture<Result<Response<$reply>, Status>>;
+            fn call(&mut self, request: Request<$req>) -> Self::Future {
+                let service = self.0.clone();
+                Box::pin(async move { service.$handler(request).await })
+            }
+        }
+        let service = $service;
+        let request = $request;
+        Box::pin(async move {
+            let mut grpc = Grpc::new(ProstCodec::default())
+                .max_decoding_message_size(MAX_MESSAGE_BYTES)
+                .max_encoding_message_size(MAX_MESSAGE_BYTES);
+            Ok(grpc.unary(Method(service), request).await)
+        })
+    }};
+}
+
+macro_rules! server_streaming {
+    ($service:expr, $request:expr, $handler:ident, $req:ty, $reply:ty) => {{
+        struct Method(NativeService);
+        impl ServerStreamingService<$req> for Method {
+            type Response = $reply;
+            type ResponseStream = Output<$reply>;
+            type Future = BoxFuture<Result<Response<Self::ResponseStream>, Status>>;
+            fn call(&mut self, request: Request<$req>) -> Self::Future {
+                let service = self.0.clone();
+                Box::pin(async move { service.$handler(request).await })
+            }
+        }
+        let service = $service;
+        let request = $request;
+        Box::pin(async move {
+            let mut grpc = Grpc::new(ProstCodec::default())
+                .max_decoding_message_size(MAX_MESSAGE_BYTES)
+                .max_encoding_message_size(MAX_MESSAGE_BYTES);
+            Ok(grpc.server_streaming(Method(service), request).await)
+        })
+    }};
+}
+
+impl Service<http::Request<Body>> for NativeService {
+    type Response = http::Response<Body>;
+    type Error = Infallible;
+    type Future = BoxFuture<Result<Self::Response, Self::Error>>;
+
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+        let service = self.clone();
+        match request.uri().path() {
+            native_paths::QUERY => server_streaming!(service, request, query, proto::QueryRequest, proto::QueryFrame),
+            native_paths::CHANGES => server_streaming!(service, request, changes, proto::ChangesRequest, proto::ChangesFrame),
+            native_paths::TRANSACT => unary!(service, request, transact, proto::TransactRequest, proto::Receipt),
+            native_paths::TX_STATUS => unary!(service, request, tx_status, proto::TxStatusRequest, proto::Receipt),
+            native_paths::CAPABILITIES => unary!(service, request, capabilities, proto::CapabilitiesRequest, Capabilities),
+            _ => Box::pin(async move { Ok(unimplemented()) }),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_native_rpc_admits_as_an_ordinary_call_and_no_other_path_is_routed() {
+        for path in [
+            native_paths::CAPABILITIES, native_paths::QUERY, native_paths::TRANSACT, native_paths::TX_STATUS,
+            native_paths::CHANGES,
+        ] {
+            assert_eq!(NativeService::route(path), Some(Route::Ordinary), "{path}");
+        }
+        assert_eq!(NativeService::route("/rtdb.v1.Rtdb/OpenExactRead"), None);
+        assert_eq!(NativeService::route("/rtdb.data.v1.Data/Read"), None);
+    }
+
+    #[test]
+    fn an_unknown_native_method_is_unimplemented_with_a_typed_error() {
+        let response = unimplemented();
+        let code = response.headers().get("grpc-status").expect("grpc-status");
+        assert_eq!(code, (tonic::Code::Unimplemented as i32).to_string().as_str());
+        assert!(response.headers().contains_key("rtdb-error-bin"));
+    }
+
+    #[test]
+    fn capabilities_advertise_the_limits_the_service_enforces() {
+        let limits = native_capabilities().limits.expect("limits");
+        assert_eq!(limits.max_page_rows, MAX_PAGE_ROWS);
+        assert_eq!(limits.max_change_groups, MAX_CHANGE_GROUPS);
+        assert_eq!(limits.max_wait_millis, MAX_WAIT.as_millis() as u64);
     }
 }

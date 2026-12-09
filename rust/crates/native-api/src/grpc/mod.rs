@@ -1,5 +1,5 @@
-//! Tonic HTTP/2 `tower::Service` for `rtdb.v1` (`/rtdb.v1.Rtdb/*`), session-backed native
-//! service implementation, and single-listener HTTP/2 gRPC path router (`GrpcPathRouter`, Pass N §3.3).
+//! `rtdb.v1` (`/rtdb.v1.Rtdb/*`) as a tonic gRPC service through the session ([`NativeService`]), its client
+//! ([`NativeClient`]), and the single-listener HTTP/2 gRPC path router (`GrpcPathRouter`, Pass N §3.3).
 //!
 //! `GrpcPathRouter` routes requests by gRPC service prefix (`/rtdb.v1.Rtdb/`,
 //! `/rtdb.data.v1.Data/`, `/rtdb.cell.v1.Cell/`, or Flight SQL) on one HTTP/2 listener; every gRPC service is served
@@ -8,35 +8,42 @@
 //! carrying `rtdb-error-bin` (Amendment 9).
 
 pub mod changes;
+pub mod client;
+pub(crate) mod frames;
 pub mod query;
 pub mod replica;
 pub mod session_service;
 
+pub use client::NativeClient;
 pub use replica::{ExactReplicaAttachment, ExactReplicaRead, ExactReplicaResolver};
-pub use session_service::{NativeCall, NativeService, Output};
+pub use session_service::{MAX_MESSAGE_BYTES, NativeCall, NativeService, Output};
 
 use std::convert::Infallible;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use async_trait::async_trait;
 use futures::Future;
-use rtdb_value::error::{Anomaly, Code, Kind, Result};
-use rtdb_wire::session::v1::{ArrowFrame, Capabilities, Feature, ServiceLimits};
-use rtdb_wire::v1 as proto;
+use rtdb_value::error::{Anomaly, Code, Kind};
+use rtdb_wire::session::v1::{Capabilities, Feature, ServiceLimits};
 use tonic::body::Body;
-use tonic::server::{Grpc, NamedService, UnaryService};
-use tonic::{Request, Response, Status};
-use tonic_prost::ProstCodec;
 use rtdb_session::admission::grpc::AdmittedService;
 use tower::Service;
 
-pub const NATIVE_SERVICE_NAME: &str = "rtdb.v1.Rtdb";
+use session_service::{MAX_CHANGE_GROUPS, MAX_PAGE_ROWS, MAX_WAIT};
 
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
-/// Returns typed `rtdb.session.v1.Capabilities` for `rtdb.v1`.
+/// gRPC paths of `rtdb.v1.Rtdb`.
+pub mod native_paths {
+    pub const SERVICE: &str = "rtdb.v1.Rtdb";
+    pub const CAPABILITIES: &str = "/rtdb.v1.Rtdb/Capabilities";
+    pub const QUERY: &str = "/rtdb.v1.Rtdb/Query";
+    pub const TRANSACT: &str = "/rtdb.v1.Rtdb/Transact";
+    pub const TX_STATUS: &str = "/rtdb.v1.Rtdb/TxStatus";
+    pub const CHANGES: &str = "/rtdb.v1.Rtdb/Changes";
+}
+
+/// The typed `rtdb.session.v1.Capabilities` of `rtdb.v1`: the features it serves and the limits it enforces.
 pub fn native_capabilities() -> Capabilities {
     Capabilities {
         features: vec![
@@ -45,163 +52,13 @@ pub fn native_capabilities() -> Capabilities {
             Feature::ChangesAppliedPositions as i32,
         ],
         limits: Some(ServiceLimits {
-            max_page_rows: 10_000,
-            max_change_groups: 1_024,
-            max_wait_millis: 60_000,
-            min_key_bytes: 1,
-            max_key_bytes: 4_096,
+            max_page_rows: MAX_PAGE_ROWS,
+            max_change_groups: MAX_CHANGE_GROUPS,
+            max_wait_millis: u64::try_from(MAX_WAIT.as_millis()).unwrap_or(u64::MAX),
+            min_key_bytes: crate::transact::MIN_KEY_BYTES as u32,
+            max_key_bytes: crate::transact::MAX_KEY_BYTES as u32,
             max_row_deadlines: 0,
         }),
-    }
-}
-
-/// Session-side execution port driven by [`NativeGrpcService`].
-#[async_trait]
-pub trait NativePort: Send + Sync + 'static {
-    async fn transact(&self, request: proto::TransactRequest) -> Result<proto::Receipt>;
-    async fn tx_status(&self, request: proto::TxStatusRequest) -> Result<proto::Receipt>;
-    async fn query(&self, request: proto::QueryRequest) -> Result<ArrowFrame>;
-    async fn changes(&self, request: proto::ChangesRequest) -> Result<ArrowFrame>;
-    fn capabilities(&self) -> Capabilities {
-        native_capabilities()
-    }
-}
-
-/// Passive tonic gRPC handler for `rtdb.v1.Rtdb`.
-#[derive(Clone)]
-pub struct NativeGrpcService<P: NativePort> {
-    port: Arc<P>,
-}
-
-impl<P: NativePort> NativeGrpcService<P> {
-    pub fn new(port: Arc<P>) -> Self {
-        Self { port }
-    }
-}
-
-impl<P: NativePort> NamedService for NativeGrpcService<P> {
-    const NAME: &'static str = NATIVE_SERVICE_NAME;
-}
-
-fn map_err(anomaly: Anomaly) -> Status {
-    crate::error::anomaly(anomaly)
-}
-
-impl<P: NativePort> Service<http::Request<Body>> for NativeGrpcService<P> {
-    type Response = http::Response<Body>;
-    type Error = Infallible;
-    type Future = BoxFuture<std::result::Result<Self::Response, Self::Error>>;
-
-    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<std::result::Result<(), Self::Error>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn call(&mut self, req: http::Request<Body>) -> Self::Future {
-        let port = Arc::clone(&self.port);
-        match req.uri().path() {
-            "/rtdb.v1.Rtdb/Transact" => {
-                struct Method<P>(Arc<P>);
-                impl<P: NativePort> UnaryService<proto::TransactRequest> for Method<P> {
-                    type Response = proto::Receipt;
-                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, request: Request<proto::TransactRequest>) -> Self::Future {
-                        let port = Arc::clone(&self.0);
-                        Box::pin(async move {
-                            port.transact(request.into_inner())
-                                .await
-                                .map(Response::new)
-                                .map_err(map_err)
-                        })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default());
-                    Ok(grpc.unary(Method(port), req).await)
-                })
-            }
-            "/rtdb.v1.Rtdb/TxStatus" => {
-                struct Method<P>(Arc<P>);
-                impl<P: NativePort> UnaryService<proto::TxStatusRequest> for Method<P> {
-                    type Response = proto::Receipt;
-                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, request: Request<proto::TxStatusRequest>) -> Self::Future {
-                        let port = Arc::clone(&self.0);
-                        Box::pin(async move {
-                            port.tx_status(request.into_inner())
-                                .await
-                                .map(Response::new)
-                                .map_err(map_err)
-                        })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default());
-                    Ok(grpc.unary(Method(port), req).await)
-                })
-            }
-            "/rtdb.v1.Rtdb/Query" => {
-                struct Method<P>(Arc<P>);
-                impl<P: NativePort> UnaryService<proto::QueryRequest> for Method<P> {
-                    type Response = ArrowFrame;
-                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, request: Request<proto::QueryRequest>) -> Self::Future {
-                        let port = Arc::clone(&self.0);
-                        Box::pin(async move {
-                            port.query(request.into_inner())
-                                .await
-                                .map(Response::new)
-                                .map_err(map_err)
-                        })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default());
-                    Ok(grpc.unary(Method(port), req).await)
-                })
-            }
-            "/rtdb.v1.Rtdb/Changes" => {
-                struct Method<P>(Arc<P>);
-                impl<P: NativePort> UnaryService<proto::ChangesRequest> for Method<P> {
-                    type Response = ArrowFrame;
-                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, request: Request<proto::ChangesRequest>) -> Self::Future {
-                        let port = Arc::clone(&self.0);
-                        Box::pin(async move {
-                            port.changes(request.into_inner())
-                                .await
-                                .map(Response::new)
-                                .map_err(map_err)
-                        })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default());
-                    Ok(grpc.unary(Method(port), req).await)
-                })
-            }
-            "/rtdb.v1.Rtdb/Capabilities" => {
-                struct Method<P>(Arc<P>);
-                impl<P: NativePort> UnaryService<rtdb_wire::data::v1::Empty> for Method<P> {
-                    type Response = Capabilities;
-                    type Future = BoxFuture<std::result::Result<Response<Self::Response>, Status>>;
-                    fn call(&mut self, _request: Request<rtdb_wire::data::v1::Empty>) -> Self::Future {
-                        let port = Arc::clone(&self.0);
-                        Box::pin(async move { Ok(Response::new(port.capabilities())) })
-                    }
-                }
-                Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default());
-                    Ok(grpc.unary(Method(port), req).await)
-                })
-            }
-            _ => Box::pin(async move {
-                let status = crate::error::anomaly(Anomaly::from_code(
-                    Code::new("rtdb.native-api/unimplemented", Kind::Unsupported),
-                    "Unknown rtdb.v1.Rtdb RPC method",
-                ));
-                Ok(status.into_http())
-            }),
-        }
     }
 }
 

@@ -206,15 +206,14 @@ Raw host failures still require their source-specific conversion before entering
 
 The generic adapter contract is `rtdb.data.v1` and `rtdb.cell.v1`: see link:../../../dev/architecture/transaction.md[transaction architecture].
 
-== RTDB v1 Flight service
+== RTDB v1 gRPC service
 
-The public protobuf descriptors are in link:../../proto/rtdb.v1.proto[rtdb.v1] and link:../../proto/rtdb.admin.v1.proto[rtdb.admin.v1].
-Select the database with `x-xtdb-database` and discover the route's features and limits via `DoAction` with type `rtdb.v1.Capabilities`.
-Action bodies and replies are serialized protobuf messages.
-For `Query` and `Changes`, put the request in a `google.protobuf.Any` and use its serialized bytes as a `DoGet` ticket.
-Flight sends the Arrow IPC schema and batches first, then one metadata-only `FlightData` carrying the corresponding protobuf trailer.
+Arrow Flight serves Flight SQL only.
+`rtdb.v1.Rtdb` (link:../../proto/rtdb.v1.proto[rtdb.v1]) is a tonic gRPC service on the same HTTP/2 listener, routed by path and admitted like `rtdb.data.v1` and `rtdb.cell.v1`.
+Each request names its database in its typed `database` field and carries its credentials in `authorization` on every call; there is no handshake or session.
+`Capabilities` answers the typed `rtdb.session.v1.Capabilities`: the features served and the limits enforced.
+`Query` and `Changes` stream frames: each `arrow_ipc` frame holds one encapsulated Arrow IPC stream message, so the frames concatenate to an Arrow IPC stream (schema first), then one protobuf trailer frame ends the reply.
 A failed call carries a protobuf `Error` in the `rtdb-error-bin` status detail.
-`Query` returns gRPC `Unauthenticated` for an unknown bearer session so clients can request a new handshake.
 
 `Query` accepts a read-only SQL statement and an optional Arrow IPC stream containing one positional parameter row.
 Use a deterministic total `ORDER BY` for queries whose results span pages and repeat the request with the returned continuation and the desired page limit.

@@ -7,7 +7,6 @@ use arrow_array::{
     UInt64Array,
 };
 use arrow_buffer::{Buffer, OffsetBuffer};
-use arrow_flight::FlightData;
 use arrow_schema::{ArrowError, DataType, Field, Schema, TimeUnit as ArrowTime};
 use rtdb_auth::Right;
 use rtdb_history::lineage::RestoreMark;
@@ -26,7 +25,7 @@ use tonic::{Response, Status};
 use crate::{
     error::{self, cursor_expired},
     flight::wire,
-    grpc::session_service::{MAX_CHANGE_GROUPS, MAX_WAIT, NativeCall, NativeService, Output, trailer},
+    grpc::session_service::{MAX_CHANGE_GROUPS, MAX_WAIT, NativeCall, NativeService, Output, changes_ipc},
     v1 as proto,
 };
 
@@ -38,11 +37,8 @@ impl NativeService {
         &self,
         call: NativeCall,
         request: proto::ChangesRequest,
-    ) -> Result<Response<Output<FlightData>>, Status> {
-        let database = self
-            .wire_database(&call, proto::Layer::Merged, Right::Read)
-            .await
-            .map_err(|status| call.error(status))?;
+    ) -> Result<Response<Output<proto::ChangesFrame>>, Status> {
+        let database = self.wire_database(&call, proto::Layer::Merged, Right::Read).await?;
         self.applied_changes(call, database, request).await
     }
 
@@ -51,12 +47,12 @@ impl NativeService {
         call: NativeCall,
         database: Arc<Database>,
         request: proto::ChangesRequest,
-    ) -> Result<Response<Output<FlightData>>, Status> {
+    ) -> Result<Response<Output<proto::ChangesFrame>>, Status> {
         let progress_only = request.progress_only;
         let observe_positions = request.observe_applied_positions;
         let (page, images, context, initial, headers, cutoff) = async {
             let admitted = self.admit_attached(&call, &database, Right::Read)?;
-            if observe_positions && (admitted.scope().is_some() || call.fresh_replica) {
+            if observe_positions && admitted.scope().is_some() {
                 return Err(error::unsupported(APPLIED_POSITIONS));
             }
             let database_id = admitted.scope().map_or_else(
@@ -114,8 +110,7 @@ impl NativeService {
                 .map_err(error::map_status)?;
             Ok((page, images, context, initial, headers, cutoff))
         }
-        .await
-        .map_err(|status| call.error(status))?;
+        .await?;
         let mut fields = schema().fields().to_vec();
         fields.push(Arc::new(Field::new("erased", DataType::Boolean, false)));
         if observe_positions {
@@ -124,9 +119,9 @@ impl NativeService {
         let schema = Arc::new(Schema::new(fields));
         let service = self.clone();
         let memory = Arc::clone(call.memory());
-        let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
+        let stream: Output<proto::ChangesFrame> = Box::pin(async_stream::try_stream! {
             let mut encoder = wire::Encoder::new(&schema, &memory).map_err(error::map_status)?;
-            let schema_frame = wire::schema_data(&schema, &memory).map_err(error::map_status)?;
+            let schema_frame = changes_ipc(wire::schema_data(&schema, &memory).map_err(error::map_status)?, &memory)?;
             service.check_query_delivery(&call, &database, page.through, page.key_generation).await?;
             service.check_attachment(&call, &database)?;
             call.handoff(initial, cutoff.clone()).map_err(error::map_status)?;
@@ -177,7 +172,7 @@ impl NativeService {
                         service.check_query_delivery(&call, &database, page.through, page.key_generation).await?;
                         service.check_attachment(&call, &database)?;
                         call.handoff(grant, cutoff.clone()).map_err(error::map_status)?;
-                        yield frame;
+                        yield changes_ipc(frame, &memory)?;
                     }
                 }
             }
@@ -185,7 +180,12 @@ impl NativeService {
             service.check_query_delivery(&call, &database, page.through, page.key_generation).await?;
             service.check_attachment(&call, &database)?;
             call.handoff(grant, cutoff.clone()).map_err(error::map_status)?;
-            yield trailer(proto::ChangesTrailer { through: Some(page.through.into()), complete: page.complete });
+            yield proto::ChangesFrame {
+                frame: Some(proto::changes_frame::Frame::Trailer(proto::ChangesTrailer {
+                    through: Some(page.through.into()),
+                    complete: page.complete,
+                })),
+            };
         });
         let mut response = Response::new(stream);
         *response.metadata_mut() = headers;
@@ -193,14 +193,14 @@ impl NativeService {
     }
 }
 
-fn restored_frame(database_id: [u8; 16], mark: RestoreMark) -> FlightData {
-    trailer(proto::ChangesFrame {
+fn restored_frame(database_id: [u8; 16], mark: RestoreMark) -> proto::ChangesFrame {
+    proto::ChangesFrame {
         frame: Some(proto::changes_frame::Frame::Restored(proto::ChangesRestored {
             position: Some(Basis::new(database_id, mark.position).into()),
             cap_micros: mark.cap.0,
             at: Some(Basis::new(database_id, mark.at).into()),
         })),
-    })
+    }
 }
 
 fn applied_image_array(image: Option<bytes::Bytes>) -> Result<BinaryArray, ArrowError> {

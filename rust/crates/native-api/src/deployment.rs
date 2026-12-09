@@ -4,7 +4,7 @@ use bytes::Bytes;
 use prost::Message;
 use tonic::Status;
 
-use crate::{action::MANAGED_CREATE, error};
+use crate::error;
 use crate::admin::v1 as proto;
 
 /// CreateDeployment and DeleteDeployment once admitted: the cell's lifecycle create and drop, which the control plane
@@ -22,8 +22,9 @@ impl fmt::Debug for dyn DeploymentLifecycle {
     }
 }
 
+pub const CREATE: &str = "rtdb.admin.v1.CreateDeployment";
 pub const DELETE: &str = "rtdb.admin.v1.DeleteDeployment";
-pub const ACTIONS: [&str; 2] = [MANAGED_CREATE, DELETE];
+pub const ACTIONS: [&str; 2] = [CREATE, DELETE];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeploymentAdminAction<'a> {
@@ -53,7 +54,7 @@ pub async fn dispatch_admin_action<P: ?Sized>(
     deployments: Option<&dyn DeploymentLifecycle>,
 ) -> Result<Vec<u8>, Status> {
     match name {
-        MANAGED_CREATE => {
+        CREATE => {
             let request: proto::CreateDeploymentRequest = decode_admin_body(body)?;
             authority
                 .authorize(principal, DeploymentAdminAction::Create { deployment: &request.deployment })

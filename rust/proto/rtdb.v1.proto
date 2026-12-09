@@ -5,11 +5,26 @@ import "google/protobuf/empty.proto";
 import "rtdb.error.v1.proto";
 import "rtdb.session.v1.proto";
 
-// Native database API served over tonic gRPC on the node's HTTP/2 listener.
+// rtdb.v1: native SQL reads, transactions, receipts and the change feed (Pass N §3.3).
+//
+// A tonic gRPC service on the pool's one HTTP/2 listener, routed by path beside Flight SQL, rtdb.data.v1.Data and
+// rtdb.cell.v1.Cell, behind the listener's shared admission. Authentication is request metadata: `authorization`, or a
+// capability chain in `x-rtdb-capability-chain` bound to the connection's TLS client key. Each request names its
+// database in its typed `database` field.
+//
+// | path                       | shape         | request -> reply                          |
+// |----------------------------|---------------|-------------------------------------------|
+// | /rtdb.v1.Rtdb/Capabilities | unary         | CapabilitiesRequest -> rtdb.session.v1.Capabilities |
+// | /rtdb.v1.Rtdb/Query        | server stream | QueryRequest -> stream QueryFrame          |
+// | /rtdb.v1.Rtdb/Transact     | unary         | TransactRequest -> Receipt                 |
+// | /rtdb.v1.Rtdb/TxStatus     | unary         | TxStatusRequest -> Receipt                 |
+// | /rtdb.v1.Rtdb/Changes      | server stream | ChangesRequest -> stream ChangesFrame      |
+//
+// A Query or Changes reply is Arrow IPC stream messages, one per `arrow_ipc` frame (the schema first, then dictionary
+// and record batches), whose bytes concatenate to an Arrow IPC stream, ended by one trailer frame. A refusal is the
+// gRPC status with `rtdb-error-bin` (rtdb.error.v1.Error).
 service Rtdb {
-  rpc Capabilities(CapabilitiesRequest) returns (CapabilitiesResponse);
-  rpc OpenExactRead(OpenExactReadRequest) returns (OpenExactReadResponse);
-  rpc CloseExactRead(CloseExactReadRequest) returns (google.protobuf.Empty);
+  rpc Capabilities(CapabilitiesRequest) returns (rtdb.session.v1.Capabilities);
   rpc Query(QueryRequest) returns (stream QueryFrame);
   rpc Transact(TransactRequest) returns (Receipt);
   rpc TxStatus(TxStatusRequest) returns (Receipt);
@@ -37,41 +52,12 @@ message Source {
   At at = 2;
   Layer layer = 3;
 }
-message Limits {
-  uint32 max_page_rows = 1;
-  uint32 max_change_groups = 2;
-  uint64 max_wait_millis = 3;
-  uint32 min_key_bytes = 4;
-  uint32 max_key_bytes = 5;
-}
 message CapabilitiesRequest {}
-message CapabilitiesResponse {
-  string api = 1;
-  repeated string features = 2;
-  Limits limits = 3;
-  sint64 server_time_micros = 4;
-}
 message Page {
   uint32 limit = 1;
   // Resume with the same Source, SQL, parameters and track flag.
   bytes after = 2;
 }
-message OpenExactReadRequest {
-  Basis basis = 1;
-  uint32 ttl_millis = 2;
-  bool track = 3;
-}
-message OpenExactReadResponse {
-  bytes scope = 1;
-  ExactReadCut cut = 2;
-}
-message ExactReadCut {
-  Basis basis = 1;
-  optional sint64 system_time_micros = 2;
-  optional uint64 applied_position = 3;
-  FollowerProgress assignment = 4;
-}
-message CloseExactReadRequest { bytes scope = 1; }
 message QueryRequest {
   Source source = 1;
   // Read-only SQL. Source supplies the statement-wide read settings. Omit for ranked_ivf.
@@ -80,12 +66,11 @@ message QueryRequest {
   optional bytes params_ipc = 3;
   bool track = 4;
   Page page = 5;
-  reserved 6, 7, 13;
-  reserved "observe_receiver_clock";
+  reserved 6, 7, 13, 16;
+  reserved "observe_receiver_clock", "exact_read_scope";
   // Require a tracked exact cut whose full applied branch view is proved clear.
   bool require_clear_rank_input = 8;
   // Obtain the comparable position of this Query's selected native cut.
-  // Also available on an assigned follower's exact read scope.
   bool observe_applied_position = 9;
   // Inspect persisted ranked artefacts for a tracked, clear exact-cut catalog read.
   bool verify_ranked_artefacts = 10;
@@ -94,8 +79,9 @@ message QueryRequest {
   RankedIvf ranked_ivf = 11;
   // Reopen the held projected Exactly basis at its original valid observation.
   optional bytes scoped_hold = 12;
-  // Reuse the retained view owned by this assigned follower session.
-  optional bytes exact_read_scope = 16;
+  // The database the query reads. A database this node does not write is read on an enrolled exact replica, which
+  // admits only an untracked Exactly or AtLeast read.
+  string database = 17;
 }
 message RankedIvf {
   string schema = 1;
@@ -135,32 +121,19 @@ message RankedIvfResult {
   uint32 candidate_count = 3;
 }
 message QueryTrailer {
-  reserved 5, 6, 7;
-  reserved "receiver_clock";
+  reserved 5, 6, 7, 9;
+  reserved "receiver_clock", "follower_progress";
   Basis basis = 1;
   sint64 system_time_micros = 2;
   Claim claim = 3;
   optional bytes next = 4;
   // Compare positions only within the same database id and branch.
   optional uint64 applied_position = 8;
-  // Present for observe_applied_position on an assigned Multi follower.
-  // On exact-scope pages only the assignment fields are present.
-  FollowerProgress follower_progress = 9;
   RankedIvfResult ranked_ivf = 10;
-}
-message FollowerProgress {
-  string database = 1;
-  bytes database_id = 2;
-  uint64 placement_epoch = 3;
-  bytes assignment = 4;
-  string endpoint = 5;
-  Basis writer_head = 6;
-  uint64 writer_head_position = 7;
-  Basis retained_from = 8;
-  uint64 retained_from_position = 9;
 }
 message QueryFrame {
   oneof frame {
+    // One encapsulated Arrow IPC stream message.
     bytes arrow_ipc = 1;
     QueryTrailer trailer = 2;
   }
@@ -181,6 +154,8 @@ message TransactRequest {
   Anchor anchor = 10;
   // Client retry key validity cutoff in microseconds since Unix epoch.
   optional sint64 not_after_micros = 11;
+  // The database the transaction writes.
+  string database = 12;
 }
 // The locality value a request's receipt is anchored at, under the locality
 // group that places it; the empty group names an ungrouped PLACE BY.
@@ -194,6 +169,8 @@ message TxStatusRequest {
   // receipt (SHARD-v1 §7). Absent reads the receipt at Home, as before; a
   // cross-shard transaction's receipt is at its anchor.
   Anchor anchor = 2;
+  // The database whose receipt is read.
+  string database = 3;
 }
 
 message Guard {
@@ -370,6 +347,8 @@ message ChangesRequest {
   // Positions are comparable within the issuing database id and branch.
   bool observe_applied_positions = 10;
   reserved 11;
+  // The database whose changes are read.
+  string database = 12;
 }
 message ChangesTrailer {
   reserved 3;
@@ -388,6 +367,7 @@ message ChangesRestored {
 }
 message ChangesFrame {
   oneof frame {
+    // One encapsulated Arrow IPC stream message.
     bytes arrow_ipc = 1;
     ChangesTrailer trailer = 2;
     // Field 4, not 3: decoded as a ChangesTrailer, field 3 would read as a custody_release_proof.

@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use arrow_buffer::Buffer;
-use arrow_flight::FlightData;
 use prost::Message;
 use rtdb_auth::{LabelCoverage, Right};
 use rtdb_budget::memory::MemoryBudget;
@@ -31,7 +30,7 @@ use crate::{
     flight::wire,
     grpc::{
         replica::ExactReplicaAttachment,
-        session_service::{MAX_PAGE_ROWS, NativeCall, NativeService, Output, placement_changed, trailer},
+        session_service::{MAX_PAGE_ROWS, NativeCall, NativeService, Output, placement_changed, query_ipc},
     },
     transact::require_main_source,
     v1::{self as proto, at::Selection},
@@ -66,10 +65,6 @@ fn fingerprint(query: &proto::QueryRequest) -> [u8; 32] {
         hash.update(Sha256::digest(params));
     }
     hash.update([query.track.into()]);
-    if let Some(read) = &query.exact_read_scope {
-        hash.update(b"exact-read");
-        hash.update(read);
-    }
     if query.require_clear_rank_input {
         hash.update(b"clear-rank-input");
     }
@@ -118,8 +113,8 @@ impl NativeService {
         &self,
         call: NativeCall,
         request: proto::QueryRequest,
-    ) -> Result<Response<Output<FlightData>>, Status> {
-        let (opened, first) = self.open_first_batch(&call, request).await.map_err(|status| call.error(status))?;
+    ) -> Result<Response<Output<proto::QueryFrame>>, Status> {
+        let (opened, first) = self.open_first_batch(&call, request).await?;
         let OpenedQuery { mut cursor, target, issuer, labels, page, limit, trailer: mut trailer_msg, key_generation, inflight } = opened;
         let memory = match &target {
             QueryTarget::Catalog(_) => call.memory().clone(),
@@ -131,9 +126,9 @@ impl NativeService {
             .delivery_headers(&initial, true)
             .map_err(error::map_status)?;
         let service = self.clone();
-        let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
+        let stream: Output<proto::QueryFrame> = Box::pin(async_stream::try_stream! {
             let mut encoder = wire::Encoder::new(&schema, &memory).map_err(error::map_status)?;
-            let schema_frame = wire::schema_data(&schema, &memory).map_err(error::map_status)?;
+            let schema_frame = query_ipc(wire::schema_data(&schema, &memory).map_err(error::map_status)?, &memory)?;
             service.check_target_delivery(&call, &target, page.basis, key_generation, inflight.as_ref()).await?;
             call.handoff(initial, cutoff.clone()).map_err(error::map_status)?;
             yield schema_frame;
@@ -155,6 +150,7 @@ impl NativeService {
                         let slice = batch.slice(discard as usize, take as usize).map_err(error::anomaly)?;
                         let declared = rtdb_columnar::conform_batch(slice, &schema, &memory).map_err(error::anomaly)?;
                         encoder.declared_batch(&declared, &memory).map_err(error::map_status)?
+                            .into_iter().map(|frame| query_ipc(frame, &memory)).collect::<Result<Vec<_>, Status>>()?
                     };
                     Ok((data, rows > take))
                 };
@@ -186,7 +182,7 @@ impl NativeService {
             let grant = cursor.delivery_grant().await.map_err(error::anomaly)?;
             service.check_target_delivery(&call, &target, page.basis, key_generation, inflight.as_ref()).await?;
             call.handoff(grant, cutoff).map_err(error::map_status)?;
-            yield trailer(trailer_msg);
+            yield proto::QueryFrame { frame: Some(proto::query_frame::Frame::Trailer(trailer_msg)) };
         });
         let mut response = Response::new(stream);
         *response.metadata_mut() = headers;
@@ -263,7 +259,7 @@ impl NativeService {
 
     fn page_token_expiry(&self) -> Timestamp {
         let ttl = i64::try_from(self.page_token_ttl.as_micros()).unwrap_or(i64::MAX);
-        Timestamp(self.host.node().now().0.saturating_add(ttl))
+        Timestamp(self.node.now().0.saturating_add(ttl))
     }
 
     pub(crate) async fn check_query_delivery(
@@ -283,6 +279,7 @@ impl NativeService {
         &self,
         call: &NativeCall,
         request: proto::QueryRequest,
+        replica: ExactReplicaAttachment,
     ) -> Result<OpenedQuery, Status> {
         let source = request
             .source
@@ -302,7 +299,6 @@ impl NativeService {
             || request.require_clear_rank_input
             || request.verify_ranked_artefacts
             || request.ranked_ivf.is_some()
-            || request.exact_read_scope.is_some()
         {
             return Err(error::unsupported("query.exact-read"));
         }
@@ -310,7 +306,6 @@ impl NativeService {
             .principal
             .authorize_right(&call.database, Right::Read)
             .map_err(error::anomaly)?;
-        let replica = self.exact_replica(call)?;
         let authority = if request.page.is_some() {
             Some(replica.read.read_tokens())
         } else {
@@ -329,7 +324,7 @@ impl NativeService {
         let (continuation, issuer) = match authority {
             Some(authority) if !after.is_empty() => {
                 let (page, issuer) = authority
-                    .resume_page_in(after, None, self.host.node().now())
+                    .resume_page_in(after, None, self.node.now())
                     .await
                     .map_err(error::anomaly)?;
                 if page.request != request_hash {
@@ -340,7 +335,7 @@ impl NativeService {
             Some(authority) => (None, Some(authority.issuer().await.map_err(error::anomaly)?)),
             None => (None, None),
         };
-        let now = self.host.node().now();
+        let now = self.node.now();
         let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
         let (at, clock, offset) = applied_at(selection, continuation, now)?;
         let AdmittedQuery { read, cut: read_cut, key_generation, .. } = replica
@@ -358,7 +353,7 @@ impl NativeService {
             Arc::clone(&replica.memory),
             clock,
             ReaderScope::Unrestricted,
-            self.host.node().wire_observation(replica.cpu.as_ref()),
+            self.node.wire_observation(replica.cpu.as_ref()),
             &call.cancellation,
         )
         .map_err(error::anomaly)?;
@@ -408,8 +403,11 @@ impl NativeService {
         call: &NativeCall,
         request: proto::QueryRequest,
     ) -> Result<OpenedQuery, Status> {
-        if call.exact_replica.is_some() {
-            return self.open_exact_replica_query(call, request).await;
+        // A database this node does not write is read on the exact replica enrolled under its name.
+        if self.node.catalog().database(&call.database).is_err()
+            && let Ok(replica) = self.exact_replica(call)
+        {
+            return self.open_exact_replica_query(call, request, replica).await;
         }
         let source = request
             .source
@@ -424,20 +422,6 @@ impl NativeService {
         }
         if request.scoped_hold.is_some() {
             return Err(error::unsupported("row-visibility.exact-hold"));
-        }
-        if call.exact_read_only
-            && (!matches!(selection, Some(Selection::Exactly(_) | Selection::AtLeast(_)))
-                || request.track
-                || request.observe_applied_position
-                || request.require_clear_rank_input
-                || request.verify_ranked_artefacts
-                || request.ranked_ivf.is_some()
-                || request.exact_read_scope.is_some())
-        {
-            return Err(error::unsupported("query.exact-read"));
-        }
-        if request.exact_read_scope.is_some() {
-            return Err(error::unsupported("query.exact-scope"));
         }
         let database = self.wire_database(call, layer, Right::Read).await?;
         let admitted = self.admit_attached(call, &database, Right::Read)?;
@@ -454,7 +438,7 @@ impl NativeService {
         if request.ranked_ivf.is_some() {
             return Err(error::unsupported(RANKED_IVF));
         }
-        if request.observe_applied_position && (admitted.scope().is_some() || call.fresh_replica) {
+        if request.observe_applied_position && admitted.scope().is_some() {
             return Err(error::unsupported(APPLIED_POSITION));
         }
         let authority = if request.track || request.page.is_some() {
@@ -482,7 +466,7 @@ impl NativeService {
                     .resume_page_in(
                         after,
                         admitted.scope().map(|scope| &scope.labels),
-                        self.host.node().now(),
+                        self.node.now(),
                     )
                     .await
                     .map_err(error::anomaly)?;
@@ -494,7 +478,7 @@ impl NativeService {
             Some(authority) => (None, Some(authority.issuer().await.map_err(error::anomaly)?)),
             None => (None, None),
         };
-        let now = self.host.node().now();
+        let now = self.node.now();
         let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
         let (at, clock, offset) = applied_at(selection, continuation, now)?;
         let AdmittedQuery { read, cut: view_cut, claim: view_claim, reader_scope, key_generation } =
@@ -511,20 +495,20 @@ impl NativeService {
                 Arc::clone(call.memory()),
                 clock,
                 reader_scope,
-                self.host.node().wire_observation(None),
+                self.node.wire_observation(None),
                 &call.cancellation,
             )
             .map_err(error::anomaly)?;
             (context, clock)
         } else {
             let clock = if exact { cut } else { clock };
-            shared_plans = Some(self.host.shared_plans().clone());
+            shared_plans = Some(self.node.shared_plans().clone());
             if matches!(call.caller.principal.labels_on(&call.database), LabelCoverage::Only(_)) {
                 return Err(error::unsupported(ROW_VISIBILITY));
             }
             let context = call
                 .cancellation
-                .run_until_cancelled(self.host.node().wire_query_context_at_read(
+                .run_until_cancelled(self.node.wire_query_context_at_read(
                     &call.database,
                     call.caller.principal.as_ref(),
                     read,
@@ -583,7 +567,6 @@ impl NativeService {
             claim,
             next: None,
             applied_position,
-            follower_progress: None,
             ranked_ivf: None,
         };
         let labels = admitted.scope().map(|scope| scope.labels.clone());
@@ -637,16 +620,16 @@ mod tests {
     }
 
     #[test]
-    fn continuation_fingerprint_binds_the_exact_read_scope() {
+    fn continuation_fingerprint_binds_the_source_and_the_sql_but_not_the_page() {
         let mut request = proto::QueryRequest {
             sql: "SELECT _id FROM items ORDER BY _id".into(),
-            exact_read_scope: Some(vec![1; 16]),
+            database: "items".into(),
             ..Default::default()
         };
         let first = fingerprint(&request);
         request.page = Some(proto::Page { limit: 1, after: vec![3] });
         assert_eq!(first, fingerprint(&request));
-        request.exact_read_scope = Some(vec![2; 16]);
+        request.sql = "SELECT _id FROM items ORDER BY _id DESC".into();
         assert_ne!(first, fingerprint(&request));
     }
 

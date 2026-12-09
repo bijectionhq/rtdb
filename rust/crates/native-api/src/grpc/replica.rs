@@ -64,6 +64,7 @@ pub struct ExactReplicaAttachment {
     pub cpu: Option<rtdb_session::ReadCpuAllowance>,
 }
 
+/// The exact replicas a node enrolls: the replica serving exact reads of `database`, a database this node does not write.
 pub trait ExactReplicaResolver: std::fmt::Debug + Send + Sync {
-    fn resolve(&self, database: &str, installation: Uuid, instance: Uuid) -> Option<ExactReplicaAttachment>;
+    fn resolve(&self, database: &str) -> Option<ExactReplicaAttachment>;
 }

@@ -2,19 +2,20 @@
 """Measure rtdb.v1 Transact commits: the write path's throughput baseline (W14, P6).
 
 The rtdb.v1 port of placed_commits.py. Each client commits distinct-key single-row
-`Put`s through the `rtdb.v1.Transact` DoAction and waits for its receipt. The
+`Put`s through the `rtdb.v1.Rtdb/Transact` gRPC call and waits for its receipt. The
 benchmark reports commits per second and latency percentiles per client count, then
-checks every acknowledged key with `rtdb.v1.TxStatus` and verifies distinct
+checks every acknowledged key with `rtdb.v1.Rtdb/TxStatus` and verifies distinct
 opaque bases. Given the official `rtdb` binary it starts `rtdb dev` (Default mode).
 Use `--endpoint` for a separately prepared local topology, such as a Multi cell's
 ingress, and label it with `--mode`.
 
-Requires PyArrow. Request bodies are hand-encoded protobuf for rust/proto/rtdb.v1.proto,
-so no generated stubs are needed.
+Requires PyArrow and grpcio. Request bodies are hand-encoded protobuf for
+rust/proto/rtdb.v1.proto, so no generated stubs are needed.
 
 """
 
 import argparse
+import base64
 import concurrent.futures
 import contextlib
 import ipaddress
@@ -29,10 +30,11 @@ import time
 import urllib.parse
 import uuid
 
+import grpc
 import pyarrow as pa
-from pyarrow import flight
 
 BRANCH = "main"
+DEFAULT_DATABASE = "xtdb"
 
 
 # --- protobuf encoding (proto3, only what TransactRequest and TxStatusRequest need) ---
@@ -94,12 +96,13 @@ def delete_op(table, identity):
     return length_delimited(2, string(1, BRANCH) + string(2, table) + length_delimited(3, entity))
 
 
-def transact_request(key, table, identity, *, payload=NO_PAYLOAD):
-    return length_delimited(1, key) + length_delimited(5, put_op(table, identity, identity ^ 0x5A5A, payload=payload))
+def transact_request(database, key, table, identity, *, payload=NO_PAYLOAD):
+    return (length_delimited(1, key) + length_delimited(5, put_op(table, identity, identity ^ 0x5A5A, payload=payload))
+            + string(12, database))
 
 
-def tx_status_request(key):
-    return length_delimited(1, key)
+def tx_status_request(database, key):
+    return length_delimited(1, key) + string(3, database)
 
 
 # --- protobuf decoding (Receipt) ---
@@ -156,26 +159,44 @@ def key_for(trial, client_id, sequence):
     return trial.bytes + struct.pack(">QQ", client_id, sequence)
 
 
-def action(client, options, name, body):
-    (result,) = client.do_action(flight.Action(name, body), options)
-    return result.body.to_pybytes()
+class Client:
+    """One HTTP/2 channel to the listener, calling `rtdb.v1.Rtdb` with raw protobuf bodies."""
+
+    def __init__(self, endpoint, database, authorization, ca):
+        url = urllib.parse.urlsplit(endpoint)
+        target = f"{url.hostname}:{url.port}"
+        self.channel = (grpc.secure_channel(target, grpc.ssl_channel_credentials(root_certificates=ca))
+                        if url.scheme == "grpc+tls" else grpc.insecure_channel(target))
+        self.database = database
+        self.metadata = (("authorization", authorization),)
+
+    def call(self, method, body):
+        rpc = self.channel.unary_unary(f"/rtdb.v1.Rtdb/{method}")
+        return rpc(body, timeout=30, metadata=self.metadata)
+
+    def transact(self, key, table, identity):
+        return receipt(self.call("Transact", transact_request(self.database, key, table, identity)))
+
+    def tx_status(self, key):
+        return receipt(self.call("TxStatus", tx_status_request(self.database, key)))
+
+    def close(self):
+        self.channel.close()
 
 
-def require_transact(client, options, trial, table):
+def require_transact(client, trial, table):
     key = key_for(trial, 0, 0)
-    probe = transact_request(key, table, -1)
     deadline = time.monotonic() + 45
     while True:
         try:
-            reply = receipt(action(client, options, "rtdb.v1.Transact", probe))
+            reply = client.transact(key, table, -1)
             break
-        except flight.FlightUnavailableError:
-            if time.monotonic() >= deadline:
-                raise
-            time.sleep(0.05)
-        except flight.FlightError as error:
-            if "unsupported" in str(error).lower() or "feature-required" in str(error):
-                raise SystemExit(f"This server does not serve rtdb.v1.Transact: {error}") from error
+        except grpc.RpcError as error:
+            if error.code() == grpc.StatusCode.UNAVAILABLE and time.monotonic() < deadline:
+                time.sleep(0.05)
+                continue
+            if error.code() == grpc.StatusCode.UNIMPLEMENTED:
+                raise SystemExit(f"This server does not serve rtdb.v1.Rtdb/Transact: {error.details()}") from error
             raise
     if reply["key"] != key or reply["outcome"] != "then" or not reply["basis"]:
         raise RuntimeError(f"RTDB did not accept the v1 startup probe: {reply}")
@@ -192,7 +213,7 @@ def measure(connect, trial, table, count, seconds, warmup, rate):
 
     def worker(client_id):
         try:
-            client, options = connect()
+            client = connect()
             acknowledged, latencies = [], []
             try:
                 gate.wait(timeout=45)
@@ -206,8 +227,7 @@ def measure(connect, trial, table, count, seconds, warmup, rate):
                         break
                     key = key_for(trial, client_id + 1, sequence)
                     submitted = time.perf_counter()
-                    answer = receipt(action(client, options, "rtdb.v1.Transact",
-                                            transact_request(key, table, (client_id << 40) | sequence)))
+                    answer = client.transact(key, table, (client_id << 40) | sequence)
                     finished = time.perf_counter()
                     if answer["key"] != key or answer["outcome"] != "then" or answer["replayed"]:
                         raise AssertionError(f"Unexpected receipt {answer}")
@@ -240,10 +260,10 @@ def measure(connect, trial, table, count, seconds, warmup, rate):
 
 def verify(connect, acknowledged):
     """Every acknowledged key replays its exact receipt through TxStatus."""
-    client, options = connect()
+    client = connect()
     try:
         for answer in acknowledged:
-            replay = receipt(action(client, options, "rtdb.v1.TxStatus", tx_status_request(answer["key"])))
+            replay = client.tx_status(answer["key"])
             if replay != {**answer, "replayed": True}:
                 raise AssertionError(f"TxStatus differs for {answer['key'].hex()}: {replay} != {answer}")
     finally:
@@ -290,17 +310,11 @@ def endpoint_is_local(endpoint):
 
 
 def connector(endpoint, database, user, password, ca):
+    credentials = (user or "xtdb").encode() + b":" + (password or b"")
+    authorization = "Basic " + base64.b64encode(credentials).decode()
+
     def connect():
-        client = flight.FlightClient(endpoint, tls_root_certs=ca)
-        headers = [(b"x-xtdb-database", database.encode())] if database else []
-        try:
-            if user is not None:
-                options = flight.FlightCallOptions(timeout=30, headers=headers)
-                headers.append(client.authenticate_basic_token(user.encode(), password, options))
-            return client, flight.FlightCallOptions(timeout=30, headers=headers)
-        except BaseException:
-            client.close()
-            raise
+        return Client(endpoint, database or DEFAULT_DATABASE, authorization, ca)
     return connect
 
 
@@ -308,8 +322,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("binary", type=pathlib.Path, nargs="?", help="official rtdb executable")
     parser.add_argument("output", type=pathlib.Path)
-    parser.add_argument("--endpoint", help="connect to an existing local native Flight listener")
-    parser.add_argument("--database", help="exact database selector on --endpoint")
+    parser.add_argument("--endpoint", help="connect to an existing local rtdb.v1 gRPC listener")
+    parser.add_argument("--database", help="the database --endpoint requests name")
     parser.add_argument("--user", help="Basic principal on --endpoint")
     parser.add_argument("--password-file", type=pathlib.Path)
     parser.add_argument("--ca-file", type=pathlib.Path)
@@ -341,9 +355,9 @@ def main():
             for count in args.clients:
                 trial = uuid.uuid4()
                 table = f"public.v1_bench_{trial.hex}"
-                client, options = connect()
+                client = connect()
                 try:
-                    require_transact(client, options, trial, table)
+                    require_transact(client, trial, table)
                 finally:
                     client.close()
                 row = dict(mode=args.mode, topology="existing" if args.endpoint else "native-dev",

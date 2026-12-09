@@ -28,6 +28,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     core_config.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
     core_config.enable_type_names();
     core_config.type_name_domain(["."], "type.googleapis.com");
+    // A native reply frame carries an Arrow IPC message that keeps its memory charge until the frame is encoded.
+    core_config.bytes([".rtdb.v1.QueryFrame", ".rtdb.v1.ChangesFrame"]);
     core_config.compile_protos(&core_protos, &include)?;
 
     let birth_proto = "../history/proto/birth.proto";

@@ -431,8 +431,12 @@ pub fn receipt(receipt: NativeReceipt) -> proto::Receipt {
     }
 }
 
+/// The shortest and longest retry key a transaction may carry.
+pub const MIN_KEY_BYTES: usize = 16;
+pub const MAX_KEY_BYTES: usize = 64;
+
 pub fn check_key(key: &[u8]) -> Result<(), Status> {
-    if (16..=64).contains(&key.len()) {
+    if (MIN_KEY_BYTES..=MAX_KEY_BYTES).contains(&key.len()) {
         Ok(())
     } else {
         Err(error::incorrect("Key must contain 16 to 64 bytes"))

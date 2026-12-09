@@ -3,15 +3,148 @@ use super::*;
 use rtdb_unit_store::cache::BufferPool;
 
 use arrow_array::ArrayRef;
-use arrow_flight::{FlightData, Ticket};
-use prost::Name;
+use rtdb_native_api::grpc::NativeClient;
+use rtdb_native_api::session_v1::v1::{Capabilities, Feature};
 use rtdb_native_api::v1::{self as v1, at::Selection};
 use rtdb_value::{error::AnomalyCategory, id::EntityId};
 
 const CHANGE_IMAGE_HEADER: &str = "x-rtdb-changes-images";
 
+/// A caller of `rtdb.v1.Rtdb` on the listener, beside a Flight SQL session it writes fixtures through. Each rtdb.v1
+/// call carries `headers` (the caller's Basic credentials) and names `database` in its typed request.
+struct V1 {
+    flight: Client,
+    native: NativeClient<Channel>,
+    headers: MetadataMap,
+    database: String,
+}
+
+impl std::ops::Deref for V1 {
+    type Target = Client;
+    fn deref(&self) -> &Client { &self.flight }
+}
+
+impl std::ops::DerefMut for V1 {
+    fn deref_mut(&mut self) -> &mut Client { &mut self.flight }
+}
+
+/// One frame of an rtdb.v1 reply stream.
+enum Frame<T> {
+    Ipc(Bytes),
+    Restored,
+    Trailer(T),
+}
+
+impl V1 {
+    async fn connect(server: &ServerHandle, basic: Option<&str>) -> Self {
+        Self::connect_with_database(server, basic, None).await
+    }
+
+    /// rtdb.v1 calls on `database`, beside a Flight SQL session on it.
+    async fn connect_with_database(server: &ServerHandle, basic: Option<&str>, database: Option<&str>) -> Self {
+        let flight = Client::connect_with_database(server, basic, database).await;
+        Self::beside(server, flight, basic, database.unwrap_or(DEFAULT_DATABASE)).await
+    }
+
+    /// rtdb.v1 calls on `database`, which this node's catalog need not hold, beside a Flight SQL session on the default
+    /// database.
+    async fn naming(server: &ServerHandle, basic: Option<&str>, database: &str) -> Self {
+        let flight = Client::connect(server, basic).await;
+        Self::beside(server, flight, basic, database).await
+    }
+
+    async fn beside(server: &ServerHandle, flight: Client, basic: Option<&str>, database: &str) -> Self {
+        use base64::Engine;
+        let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap().connect().await.unwrap();
+        let mut headers = MetadataMap::new();
+        let basic = base64::engine::general_purpose::STANDARD.encode(basic.unwrap_or("xtdb:"));
+        headers.insert("authorization", format!("Basic {basic}").parse().unwrap());
+        Self { flight, native: NativeClient::new(channel), headers, database: database.into() }
+    }
+
+    fn call<T>(&self, message: T) -> Request<T> {
+        let mut request = Request::new(message);
+        *request.metadata_mut() = self.headers.clone();
+        request
+    }
+
+    async fn capabilities(&mut self) -> std::result::Result<Capabilities, Status> {
+        let request = self.call(v1::CapabilitiesRequest {});
+        Ok(self.native.capabilities(request).await?.into_inner())
+    }
+
+    async fn transact(&mut self, mut request: v1::TransactRequest) -> std::result::Result<v1::Receipt, Status> {
+        if request.database.is_empty() { request.database = self.database.clone(); }
+        let request = self.call(request);
+        Ok(self.native.transact(request).await?.into_inner())
+    }
+
+    async fn tx_status(&mut self, mut request: v1::TxStatusRequest) -> std::result::Result<v1::Receipt, Status> {
+        if request.database.is_empty() { request.database = self.database.clone(); }
+        let request = self.call(request);
+        Ok(self.native.tx_status(request).await?.into_inner())
+    }
+
+    async fn query_stream(
+        &mut self, mut request: v1::QueryRequest,
+    ) -> std::result::Result<tonic::Response<tonic::Streaming<v1::QueryFrame>>, Status> {
+        if request.database.is_empty() { request.database = self.database.clone(); }
+        let request = self.call(request);
+        self.native.query(request).await
+    }
+}
+
+/// An rtdb.v1 streamed read: its reply frames, ending in a typed trailer.
+trait Streamed {
+    type Trailer;
+    async fn frames(self, client: &mut V1) -> std::result::Result<(MetadataMap, Vec<Frame<Self::Trailer>>), Status>;
+}
+
+impl Streamed for v1::QueryRequest {
+    type Trailer = v1::QueryTrailer;
+    async fn frames(self, client: &mut V1) -> std::result::Result<(MetadataMap, Vec<Frame<v1::QueryTrailer>>), Status> {
+        use v1::query_frame::Frame as Reply;
+        let response = client.query_stream(self).await?;
+        let metadata = response.metadata().clone();
+        let frames: Vec<v1::QueryFrame> = response.into_inner().try_collect().await?;
+        Ok((metadata, frames.into_iter().map(|frame| match frame.frame.expect("a query frame") {
+            Reply::ArrowIpc(bytes) => Frame::Ipc(bytes),
+            Reply::Trailer(trailer) => Frame::Trailer(trailer),
+        }).collect()))
+    }
+}
+
+impl Streamed for v1::ChangesRequest {
+    type Trailer = v1::ChangesTrailer;
+    async fn frames(mut self, client: &mut V1) -> std::result::Result<(MetadataMap, Vec<Frame<v1::ChangesTrailer>>), Status> {
+        use v1::changes_frame::Frame as Reply;
+        if self.database.is_empty() { self.database = client.database.clone(); }
+        let request = client.call(self);
+        let response = client.native.changes(request).await?;
+        let metadata = response.metadata().clone();
+        let frames: Vec<v1::ChangesFrame> = response.into_inner().try_collect().await?;
+        Ok((metadata, frames.into_iter().map(|frame| match frame.frame.expect("a change frame") {
+            Reply::ArrowIpc(bytes) => Frame::Ipc(bytes),
+            Reply::Restored(_) => Frame::Restored,
+            Reply::Trailer(trailer) => Frame::Trailer(trailer),
+        }).collect()))
+    }
+}
+
+/// The record batches the Arrow IPC stream `messages` concatenate to.
+fn ipc_batches(messages: impl IntoIterator<Item = Bytes>) -> Vec<RecordBatch> {
+    let stream: Vec<u8> = messages.into_iter().flat_map(|message| message.to_vec()).collect();
+    StreamReader::try_new(stream.as_slice(), None).unwrap().collect::<std::result::Result<_, _>>().unwrap()
+}
+
+/// Whether the encapsulated Arrow IPC message `message` is a schema.
+fn is_schema(message: &[u8]) -> bool {
+    assert_eq!(message[..4], [0xff; 4]);
+    arrow_ipc::root_as_message(&message[8..]).unwrap().header_as_schema().is_some()
+}
+
 #[tokio::test]
-async fn forwarded_handshake_and_tx_status_report_detached_placements_unavailable() {
+async fn forwarded_handshakes_report_detached_placements_unavailable_and_rtdb_v1_refuses_their_name() {
     #[derive(Debug)]
     struct WriterPeer;
 
@@ -39,57 +172,39 @@ async fn forwarded_handshake_and_tx_status_report_detached_placements_unavailabl
     let missing = raw.handshake(handshake("unattached")).await.err().expect("missing placement must be unavailable");
     assert_eq!(missing.code(), tonic::Code::Unavailable);
 
-    let mut session = Client::connect_with_peer(
+    let _session = Client::connect_with_peer(
         &running.server, Some("xtdb:secret"), Some("application"), Some("writer-fixture"),
     ).await;
+    let mut native = V1::naming(&running.server, Some("xtdb:secret"), "application").await;
     running.detach("application").await;
-    let retry = v1::TxStatusRequest { key: vec![7; 16], anchor: None }.encode_to_vec();
-    let detached = session.action("rtdb.v1.TxStatus", retry.into()).await.unwrap_err();
-    assert_eq!(detached.code(), tonic::Code::Unavailable);
+    let detached = native.tx_status(v1::TxStatusRequest { key: vec![7; 16], ..Default::default() }).await.unwrap_err();
+    assert_eq!(detached.code(), tonic::Code::InvalidArgument);
+    error(detached, AnomalyCategory::Incorrect, "rtdb.cell/unknown-db");
     let reopened = raw.handshake(handshake("application")).await.err().expect("detached placement must be unavailable");
     assert_eq!(reopened.code(), tonic::Code::Unavailable);
     running.stop().await;
 }
 
 #[tokio::test]
-async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_catalog() {
+async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_writer_catalog() {
     use rtdb_native_api::grpc::{ExactReplicaAttachment, ExactReplicaResolver};
 
     let installation = uuid::Uuid::new_v4();
     let instance = uuid::Uuid::new_v4();
-
-    #[derive(Debug)]
-    struct ExactPeer { installation: uuid::Uuid, instance: uuid::Uuid }
-    impl rtdb_flight_sql::FlightPeerVerifier for ExactPeer {
-        fn verify(&self, _: &str, _: &rtdb_session::node_runtime::Database) -> Result<(std::net::IpAddr, bool)> {
-            Ok((std::net::Ipv4Addr::LOCALHOST.into(), false))
-        }
-        fn verify_exact_replica(&self, proof: &str) -> Result<Option<(std::net::IpAddr, uuid::Uuid, uuid::Uuid)>> {
-            Ok((proof == "exact-replica").then_some((std::net::Ipv4Addr::LOCALHOST.into(), self.installation, self.instance)))
-        }
-        fn verify_exact_writer(&self, proof: &str, _: &rtdb_session::node_runtime::Database) -> Result<Option<std::net::IpAddr>> {
-            Ok((proof == "exact-writer").then_some(std::net::Ipv4Addr::LOCALHOST.into()))
-        }
-    }
 
     struct Resolver(std::sync::Mutex<Option<ExactReplicaAttachment>>);
     impl std::fmt::Debug for Resolver {
         fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("Resolver") }
     }
     impl ExactReplicaResolver for Resolver {
-        fn resolve(&self, database: &str, installation: uuid::Uuid, instance: uuid::Uuid) -> Option<ExactReplicaAttachment> {
-            self.0.lock().unwrap().as_ref()
-                .filter(|item| item.database == database && item.installation == installation && item.instance == instance)
-                .cloned()
+        fn resolve(&self, database: &str) -> Option<ExactReplicaAttachment> {
+            self.0.lock().unwrap().as_ref().filter(|item| item.database == database).cloned()
         }
     }
 
     let resolver = Arc::new(Resolver(std::sync::Mutex::new(None)));
-    let ports = FlightPorts {
-        forwarded_peer: Some(Arc::new(ExactPeer { installation, instance })),
-        ..Default::default()
-    };
-    let running = Running::start_with_ports(Some("secret"), FlightTransport::default(), ports, &["writer-db"]).await;
+    let native = support::Native { exact_replicas: Some(resolver.clone()) };
+    let running = Running::start_native(Some("secret"), FlightTransport::default(), native, &["writer-db"]).await;
     let driver = running.serving("writer-db");
     *resolver.0.lock().unwrap() = Some(ExactReplicaAttachment {
         database: "replica-only".into(),
@@ -102,10 +217,8 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
     });
     assert!(running.node.catalog().database("replica-only").is_err());
 
-    let mut writer = Client::connect_with_peer(
-        &running.server, Some("xtdb:secret"), Some("writer-db"), Some("writer"),
-    ).await;
-    async fn commit(writer: &mut Client, id: i64, key_byte: u8) -> v1::Basis {
+    let mut writer = V1::connect_with_database(&running.server, Some("xtdb:secret"), Some("writer-db")).await;
+    async fn commit(writer: &mut V1, id: i64, key_byte: u8) -> v1::Basis {
         let request = v1::TransactRequest {
             key: vec![key_byte; 16],
             ops: vec![v1::Op {
@@ -123,19 +236,14 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
             }],
             ..Default::default()
         };
-        let reply = writer.action("rtdb.v1.Transact", request.encode_to_vec().into()).await.unwrap();
-        v1::Receipt::decode(reply[0].body.as_ref()).unwrap().basis.unwrap()
+        writer.transact(request).await.unwrap().basis.unwrap()
     }
     let first = commit(&mut writer, 1, 1).await;
     let second = commit(&mut writer, 2, 2).await;
 
-    let mut replica = Client::connect_with_peer(
-        &running.server, Some("xtdb:secret"), Some("replica-only"), Some("exact-replica"),
-    ).await;
-    let capabilities = v1::CapabilitiesResponse::decode(
-        replica.action("rtdb.v1.Capabilities", v1::CapabilitiesRequest {}.encode_to_vec().into()).await.unwrap()[0].body.as_ref(),
-    ).unwrap();
-    assert_eq!(capabilities.features, vec!["query", "query.page"]);
+    let mut replica = V1::naming(&running.server, Some("xtdb:secret"), "replica-only").await;
+    let capabilities = replica.capabilities().await.unwrap();
+    assert!(capabilities.features.contains(&(Feature::ExactRead as i32)));
 
     let exact_request = |basis: v1::Basis| v1::QueryRequest {
         source: Some(v1::Source {
@@ -197,8 +305,8 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
     let mut tracked = exact_request(first.clone());
     tracked.track = true;
     assert_eq!(get::<_, v1::QueryTrailer>(&mut replica, tracked).await.unwrap_err().code(), tonic::Code::Unimplemented);
-    assert_eq!(replica.action("rtdb.v1.TxStatus", v1::TxStatusRequest { key: vec![1; 16], anchor: None }.encode_to_vec().into()).await.unwrap_err().code(), tonic::Code::PermissionDenied);
-    assert_eq!(replica.action("rtdb.v1.Transact", v1::TransactRequest { key: vec![9; 16], ..Default::default() }.encode_to_vec().into()).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+    assert_eq!(replica.tx_status(v1::TxStatusRequest { key: vec![1; 16], ..Default::default() }).await.unwrap_err().code(), tonic::Code::InvalidArgument);
+    assert_eq!(replica.transact(v1::TransactRequest { key: vec![9; 16], ..Default::default() }).await.unwrap_err().code(), tonic::Code::InvalidArgument);
 
     *resolver.0.lock().unwrap() = None;
     assert_eq!(
@@ -206,13 +314,7 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
         tonic::Code::Unavailable,
     );
 
-    let mut db_writer = Client::connect_with_peer(
-        &running.server, Some("xtdb:secret"), Some("writer-db"), Some("exact-writer"),
-    ).await;
-    let writer_capabilities = v1::CapabilitiesResponse::decode(
-        db_writer.action("rtdb.v1.Capabilities", v1::CapabilitiesRequest {}.encode_to_vec().into()).await.unwrap()[0].body.as_ref(),
-    ).unwrap();
-    assert_eq!(writer_capabilities.features, vec!["query", "query.page"]);
+    let mut db_writer = V1::connect_with_database(&running.server, Some("xtdb:secret"), Some("writer-db")).await;
     let (batches, resumed): (Vec<RecordBatch>, v1::QueryTrailer) = get(
         &mut db_writer,
         at_least_request(first.clone(), Some(v1::Page { limit: 1, after: next })),
@@ -223,7 +325,6 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
     let (batches, trailer): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut db_writer, exact_request(first.clone())).await.unwrap();
     assert_eq!(ints(&batches), vec![1]);
     assert_eq!(trailer.basis.unwrap().value, first.value);
-    assert_eq!(db_writer.action("rtdb.v1.Transact", v1::TransactRequest { key: vec![9; 16], ..Default::default() }.encode_to_vec().into()).await.unwrap_err().code(), tonic::Code::PermissionDenied);
     let linearizable = v1::QueryRequest {
         source: Some(v1::Source {
                         at: Some(v1::At { selection: Some(v1::at::Selection::Linearizable(())) }),
@@ -232,7 +333,7 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
         sql: "SELECT 1".into(),
         ..Default::default()
     };
-    assert_eq!(get::<_, v1::QueryTrailer>(&mut db_writer, linearizable).await.unwrap_err().code(), tonic::Code::Unimplemented);
+    get::<_, v1::QueryTrailer>(&mut db_writer, linearizable).await.unwrap();
     running.stop().await;
 }
 
@@ -317,35 +418,19 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
         }
     }
 
-    #[derive(Debug)]
-    struct ExactPeer { installation: uuid::Uuid, instance: uuid::Uuid }
-    impl rtdb_flight_sql::FlightPeerVerifier for ExactPeer {
-        fn verify(&self, _: &str, _: &rtdb_session::node_runtime::Database) -> Result<(std::net::IpAddr, bool)> {
-            Ok((std::net::Ipv4Addr::LOCALHOST.into(), false))
-        }
-        fn verify_exact_replica(&self, proof: &str) -> Result<Option<(std::net::IpAddr, uuid::Uuid, uuid::Uuid)>> {
-            Ok((proof == "exact-replica").then_some((std::net::Ipv4Addr::LOCALHOST.into(), self.installation, self.instance)))
-        }
-    }
-
     struct Resolver(std::sync::Mutex<Option<ExactReplicaAttachment>>);
     impl std::fmt::Debug for Resolver {
         fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("Resolver") }
     }
     impl ExactReplicaResolver for Resolver {
-        fn resolve(&self, database: &str, installation: uuid::Uuid, instance: uuid::Uuid) -> Option<ExactReplicaAttachment> {
-            self.0.lock().unwrap().as_ref()
-                .filter(|item| item.database == database && item.installation == installation && item.instance == instance)
-                .cloned()
+        fn resolve(&self, database: &str) -> Option<ExactReplicaAttachment> {
+            self.0.lock().unwrap().as_ref().filter(|item| item.database == database).cloned()
         }
     }
 
     let resolver = Arc::new(Resolver(std::sync::Mutex::new(None)));
-    let ports = FlightPorts {
-        forwarded_peer: Some(Arc::new(ExactPeer { installation, instance })),
-        ..Default::default()
-    };
-    let running = Running::start_with_ports(Some("secret"), FlightTransport::default(), ports, &["writer-db"]).await;
+    let native = support::Native { exact_replicas: Some(resolver.clone()) };
+    let running = Running::start_native(Some("secret"), FlightTransport::default(), native, &["writer-db"]).await;
     let inner = running.serving("writer-db");
     assert_eq!(inner.database_id(), *database.as_bytes());
     let storage = inner.files().clone();
@@ -371,10 +456,8 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     };
     *resolver.0.lock().unwrap() = Some(attachment(instance));
 
-    let mut writer = Client::connect_with_peer(
-        &running.server, Some("xtdb:secret"), Some("writer-db"), Some("writer"),
-    ).await;
-    async fn commit(writer: &mut Client, id: i64, key_byte: u8) -> v1::Basis {
+    let mut writer = V1::connect_with_database(&running.server, Some("xtdb:secret"), Some("writer-db")).await;
+    async fn commit(writer: &mut V1, id: i64, key_byte: u8) -> v1::Basis {
         let request = v1::TransactRequest {
             key: vec![key_byte; 16],
             ops: vec![v1::Op {
@@ -392,15 +475,12 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
             }],
             ..Default::default()
         };
-        let reply = writer.action("rtdb.v1.Transact", request.encode_to_vec().into()).await.unwrap();
-        v1::Receipt::decode(reply[0].body.as_ref()).unwrap().basis.unwrap()
+        writer.transact(request).await.unwrap().basis.unwrap()
     }
     let first = commit(&mut writer, 1, 1).await;
     let _second = commit(&mut writer, 2, 2).await;
 
-    let mut replica = Client::connect_with_peer(
-        &running.server, Some("xtdb:secret"), Some("replica-only"), Some("exact-replica"),
-    ).await;
+    let mut replica = V1::naming(&running.server, Some("xtdb:secret"), "replica-only").await;
     let multi_batch_query = v1::QueryRequest {
         source: Some(v1::Source {
                         at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(first.clone())) }),
@@ -410,25 +490,24 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
         ..Default::default()
     };
     async fn open_stream(
-        client: &mut Client, request: v1::QueryRequest,
-    ) -> std::result::Result<tonic::Streaming<FlightData>, Status> {
-        let command = Any {
-            type_url: v1::QueryRequest::type_url(),
-            value: request.encode_to_vec().into(),
-        };
-        let ticket = client.request(Ticket { ticket: command.encode_to_vec().into() });
-        Ok(client.client.do_get(ticket).await?.into_inner())
+        client: &mut V1, request: v1::QueryRequest,
+    ) -> std::result::Result<tonic::Streaming<v1::QueryFrame>, Status> {
+        Ok(client.query_stream(request).await?.into_inner())
+    }
+    fn ipc(frame: v1::QueryFrame) -> Bytes {
+        match frame.frame {
+            Some(v1::query_frame::Frame::ArrowIpc(bytes)) => bytes,
+            _ => panic!("expected an Arrow IPC frame"),
+        }
     }
 
     fenced.delivery_calls.store(0, Ordering::SeqCst);
     fenced.pause_on_call.store(3, Ordering::SeqCst);
     let mut stream = open_stream(&mut replica, multi_batch_query.clone()).await.unwrap();
-    let schema_frame = stream.next().await.unwrap().unwrap();
-    assert!(arrow_ipc::root_as_message(&schema_frame.data_header).unwrap().header_as_schema().is_some());
-    let first_batch_frame = stream.next().await.unwrap().unwrap();
-    let batch_one: Vec<RecordBatch> = arrow_flight::decode::FlightRecordBatchStream::new_from_flight_data(
-        futures::stream::iter([Ok(schema_frame), Ok(first_batch_frame)]),
-    ).try_collect().await.unwrap();
+    let schema_frame = ipc(stream.next().await.unwrap().unwrap());
+    assert!(is_schema(&schema_frame));
+    let first_batch_frame = ipc(stream.next().await.unwrap().unwrap());
+    let batch_one = ipc_batches([schema_frame, first_batch_frame]);
     assert!(!ints(&batch_one).is_empty());
 
     tokio::time::timeout(Duration::from_secs(5), fenced.paused.notified()).await.unwrap();
@@ -454,11 +533,9 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     fenced.delivery_calls.store(0, Ordering::SeqCst);
     fenced.pause_on_call.store(3, Ordering::SeqCst);
     let mut stream = open_stream(&mut replica, multi_batch_query.clone()).await.unwrap();
-    let schema_frame = stream.next().await.unwrap().unwrap();
-    let first_batch_frame = stream.next().await.unwrap().unwrap();
-    let batch_one: Vec<RecordBatch> = arrow_flight::decode::FlightRecordBatchStream::new_from_flight_data(
-        futures::stream::iter([Ok(schema_frame), Ok(first_batch_frame)]),
-    ).try_collect().await.unwrap();
+    let schema_frame = ipc(stream.next().await.unwrap().unwrap());
+    let first_batch_frame = ipc(stream.next().await.unwrap().unwrap());
+    let batch_one = ipc_batches([schema_frame, first_batch_frame]);
     assert!(!ints(&batch_one).is_empty());
 
     tokio::time::timeout(Duration::from_secs(5), fenced.paused.notified()).await.unwrap();
@@ -503,40 +580,27 @@ fn input(sql: &str) -> v1::QueryRequest {
     }
 }
 
-async fn get<M: Message + Name, R: Message + Default>(
-    client: &mut Client,
+async fn get<M: Streamed<Trailer = R>, R>(
+    client: &mut V1,
     message: M,
 ) -> std::result::Result<(Vec<RecordBatch>, R), Status> {
     let (batches, trailer, _) = get_response(client, message).await?;
     Ok((batches, trailer))
 }
 
-async fn get_response<M: Message + Name, R: Message + Default>(
-    client: &mut Client,
+async fn get_response<M: Streamed<Trailer = R>, R>(
+    client: &mut V1,
     message: M,
 ) -> std::result::Result<(Vec<RecordBatch>, R, MetadataMap), Status> {
-    let command = Any {
-        type_url: M::type_url(),
-        value: message.encode_to_vec().into(),
-    };
-    let request = client.request(Ticket {
-        ticket: command.encode_to_vec().into(),
-    });
-    let response = client.client.do_get(request).await?;
-    let metadata = response.metadata().clone();
-    let mut frames: Vec<FlightData> = response.into_inner().try_collect().await?;
-    let last = frames.pop().expect("typed trailer");
-    assert!(last.data_header.is_empty() && last.data_body.is_empty());
-    let trailer = R::decode(last.app_metadata).expect("protobuf stream trailer");
-    let schema =
-        arrow_ipc::root_as_message(&frames.first().expect("Arrow schema").data_header).unwrap();
-    assert!(schema.header_as_schema().is_some());
-    let stream = futures::stream::iter(frames.into_iter().map(Ok));
-    let batches = arrow_flight::decode::FlightRecordBatchStream::new_from_flight_data(stream)
-        .try_collect()
-        .await
-        .unwrap();
-    Ok((batches, trailer, metadata))
+    let (metadata, mut frames) = message.frames(client).await?;
+    let Some(Frame::Trailer(trailer)) = frames.pop() else { panic!("a reply ends in its typed trailer") };
+    let messages: Vec<Bytes> = frames.into_iter().filter_map(|frame| match frame {
+        Frame::Ipc(message) => Some(message),
+        Frame::Restored => None,
+        Frame::Trailer(_) => panic!("a reply carries one trailer, last"),
+    }).collect();
+    assert!(is_schema(messages.first().expect("Arrow schema")));
+    Ok((ipc_batches(messages), trailer, metadata))
 }
 
 fn error(
@@ -555,7 +619,7 @@ fn error(
 }
 
 async fn query(
-    client: &mut Client,
+    client: &mut V1,
     query: v1::QueryRequest,
 ) -> (Vec<RecordBatch>, v1::QueryTrailer) {
     get(client, query).await.unwrap()
@@ -571,7 +635,7 @@ fn ints(batches: &[RecordBatch]) -> Vec<i64> {
 #[tokio::test]
 async fn page_tokens_resume_within_their_ttl_and_are_refused_after_it() {
     let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, None).await;
+    let mut client = V1::connect(&running.server, None).await;
     client.update("INSERT INTO pagettl (_id) VALUES (1), (2), (3)", None).await;
     let mut request = input("SELECT _id FROM pagettl ORDER BY _id");
     request.page = Some(v1::Page { limit: 1, after: vec![] });
@@ -583,7 +647,7 @@ async fn page_tokens_resume_within_their_ttl_and_are_refused_after_it() {
     running.stop().await;
 
     let running = Running::start(None, FlightTransport { page_token_ttl: Duration::from_micros(1), ..Default::default() }).await;
-    let mut client = Client::connect(&running.server, None).await;
+    let mut client = V1::connect(&running.server, None).await;
     client.update("INSERT INTO pagettl (_id) VALUES (1), (2), (3)", None).await;
     let (_, first) = query(&mut client, request.clone()).await;
     let mut continuation = request.clone();
@@ -606,7 +670,7 @@ async fn query_parameters_require_one_row_and_continuations_bind_the_exact_ipc()
     }
 
     let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, None).await;
+    let mut client = V1::connect(&running.server, None).await;
     client.update("INSERT INTO wire_params (_id) VALUES (1), (2), (3)", None).await;
 
     let mut request = input("SELECT _id FROM wire_params WHERE _id >= $1 ORDER BY _id");
@@ -656,7 +720,7 @@ async fn query_parameter_binding_preserves_result_types_and_errors() {
     }
 
     let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, None).await;
+    let mut client = V1::connect(&running.server, None).await;
     let single_nan = f32::from_bits(0x7fc0_0042);
     let double_nan = f64::from_bits(0x7ff8_0000_0000_0042);
     for (values, data_type, expected) in [
@@ -887,7 +951,7 @@ async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
     use {rtdb_value::id::TableRef, rtdb_keys::claims::{Claim, ClaimRegion}};
 
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, Some("xtdb:secret")).await;
+    let mut client = V1::connect(&running.server, Some("xtdb:secret")).await;
     client.update("INSERT INTO bound_claim_rows (_id, n) VALUES (-1, 10), (1, 20)", None).await;
     let mut bound = input("SELECT n FROM bound_claim_rows WHERE _id = $1");
     bound.source.as_mut().unwrap().at = Some(v1::At { selection: Some(Selection::Linearizable(())) });
@@ -930,7 +994,7 @@ async fn tracked_query_retains_mixed_integer_list_parameters_without_changing_cl
     use arrow_buffer::OffsetBuffer;
 
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, Some("xtdb:secret")).await;
+    let mut client = V1::connect(&running.server, Some("xtdb:secret")).await;
     client.update("INSERT INTO mixed_claim_rows (_id, n) VALUES (-1, 10), (1, 20)", None).await;
     let mut request = input("SELECT n, CAST(ARRAY_LENGTH($2, 1) AS BIGINT) AS len FROM mixed_claim_rows WHERE _id = $1");
     request.source.as_mut().unwrap().at = Some(v1::At { selection: Some(Selection::Linearizable(())) });
@@ -963,7 +1027,7 @@ async fn tracked_query_keeps_plain_byte_arguments_with_client_annotations() {
     use arrow_array::{BinaryArray, StringArray};
 
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, Some("xtdb:secret")).await;
+    let mut client = V1::connect(&running.server, Some("xtdb:secret")).await;
     client.update("INSERT INTO byte_claim_rows (_id, n) VALUES ('left', 10), ('right', 20)", None).await;
     let payload = &b"\0\xfe\xff"[..];
     let parameters = |annotate| {
@@ -999,7 +1063,7 @@ async fn scalar_run_query_conversion_preserves_rows_and_tracked_claims() {
     use arrow_array::{Array, Int32Array, Int64Array, RunArray, types::Int32Type};
 
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, Some("xtdb:secret")).await;
+    let mut client = V1::connect(&running.server, Some("xtdb:secret")).await;
     client.update("INSERT INTO run_claim_rows (_id, n) VALUES (-1, 10), (1, 20)", None).await;
     let sql = "SELECT n, CAST($2 AS BIGINT) AS bound_value FROM run_claim_rows WHERE _id = $1";
     let parameters = |annotate| {
@@ -1039,7 +1103,7 @@ async fn all_byte_run_query_bindings_preserve_the_scalar_result_and_claim() {
     use rtdb_value::value::Value;
 
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, Some("xtdb:secret")).await;
+    let mut client = V1::connect(&running.server, Some("xtdb:secret")).await;
     const UUID: &str = "aa353fc0-ba11-4e1c-a7b7-4bcd7cb8f3f6";
     client.update(
         &format!("INSERT INTO byte_run_claim_rows (_id, n) VALUES ('left', 10), ('right', 20), (UUID '{UUID}', 30)"),
@@ -1100,17 +1164,13 @@ async fn all_byte_run_query_bindings_preserve_the_scalar_result_and_claim() {
 #[tokio::test]
 async fn rtdb_v1_capabilities_paging_and_stable_errors() {
     let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, None).await;
-    let reply = client
-        .action("rtdb.v1.Capabilities", Bytes::new())
-        .await
-        .unwrap();
-    let caps = v1::CapabilitiesResponse::decode(reply[0].body.clone()).unwrap();
-    assert_eq!(caps.api, "rtdb.v1");
-    assert!(caps.features.iter().any(|feature| feature == "query.track"));
-    assert!(caps.features.iter().any(|feature| feature == "changes.progress-only"));
-    assert!(!caps.features.iter().any(|feature| feature == "changes.images.stream-v1"));
-    assert_eq!(caps.limits.unwrap().min_key_bytes, 16);
+    let mut client = V1::connect(&running.server, None).await;
+    let caps = client.capabilities().await.unwrap();
+    assert!(caps.features.contains(&(Feature::ChangesProgressOnly as i32)));
+    assert!(caps.features.contains(&(Feature::ChangesAppliedPositions as i32)));
+    assert!(!caps.features.contains(&(Feature::RowDeadlines as i32)));
+    let limits = caps.limits.unwrap();
+    assert_eq!((limits.min_key_bytes, limits.max_key_bytes), (16, 64));
     client
         .update(
             "INSERT INTO wire_rows (_id, n) VALUES (1, 10), (2, 20), (3, 30)",
@@ -1133,7 +1193,7 @@ async fn rtdb_v1_capabilities_paging_and_stable_errors() {
         .update("UPDATE wire_rows SET n = 300 WHERE _id = 3", None)
         .await;
     request.page.as_mut().unwrap().after = first.next.unwrap();
-    let mut other_session = Client::connect(&running.server, None).await;
+    let mut other_session = V1::connect(&running.server, None).await;
     let (rows, second) = query(&mut other_session, request.clone()).await;
     assert_eq!(ints(&rows), [30]);
     assert_eq!(first.basis, second.basis);
@@ -1175,7 +1235,7 @@ async fn rtdb_v1_capabilities_paging_and_stable_errors() {
         "rtdb/invalid-request",
     );
     let status = client
-        .action("rtdb.v1.TxStatus", Bytes::new())
+        .tx_status(v1::TxStatusRequest::default())
         .await
         .unwrap_err();
     error(
@@ -1197,7 +1257,7 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
     request.page = Some(v1::Page { limit: 1, after: Vec::new() });
 
     let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, None).await;
+    let mut client = V1::connect(&running.server, None).await;
     client.update("INSERT INTO wire_rows (_id, n) VALUES (1, 10), (2, 20), (3, 30)", None).await;
     let (rows, first) = query(&mut client, request.clone()).await;
     assert_eq!(ints(&rows), [10]);
@@ -1217,7 +1277,7 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
 
     request.page.as_mut().unwrap().after = first.next.clone().unwrap();
     let rerouted = running.restart().await;
-    let mut client = Client::connect(&rerouted.server, None).await;
+    let mut client = V1::connect(&rerouted.server, None).await;
     let (rows, second) = query(&mut client, request.clone()).await;
     assert_eq!(ints(&rows), [20]);
     assert_eq!(first.basis, second.basis);
@@ -1233,7 +1293,7 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
     rerouted.stop().await;
 
     let foreign = Running::start(None, FlightTransport::default()).await;
-    let mut client = Client::connect(&foreign.server, None).await;
+    let mut client = V1::connect(&foreign.server, None).await;
     let status = get::<_, v1::QueryTrailer>(&mut client, request).await.unwrap_err();
     error(status, AnomalyCategory::NotFound, "rtdb/cursor-expired");
     foreign.stop().await;
@@ -1242,7 +1302,7 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
 #[tokio::test]
 async fn rtdb_v1_sql_parameters_search_nearest_and_history() {
     let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, None).await;
+    let mut client = V1::connect(&running.server, None).await;
     client.update("INSERT INTO wire_docs (_id, body, embedding) VALUES (1, 'red invoice', ARRAY[1.0, 0.0]), (2, 'blue receipts', ARRAY[0.0, 1.0])", None).await;
     client
         .update(
@@ -1289,8 +1349,8 @@ async fn rtdb_v1_sql_parameters_search_nearest_and_history() {
 async fn rtdb_v1_changes_whole_groups_images_wait_and_expiry() {
     use arrow_array::BinaryArray;
     let running = Running::start(None, FlightTransport::default()).await;
-    let mut reader = Client::connect(&running.server, None).await;
-    let mut writer = Client::connect(&running.server, None).await;
+    let mut reader = V1::connect(&running.server, None).await;
+    let mut writer = V1::connect(&running.server, None).await;
     writer
         .update("INSERT INTO wire_changes (_id, n) VALUES (1, 10)", None)
         .await;
@@ -1363,7 +1423,7 @@ async fn rtdb_v1_changes_returns_singleton_images_and_progress_covers_the_same_g
     use arrow_array::{Array, cast::AsArray, types::TimestampMicrosecondType};
 
     let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, None).await;
+    let mut client = V1::connect(&running.server, None).await;
     let put = |table: &str, ids: &[i64]| v1::Op {
         op: Some(v1::op::Op::Put(v1::Put {
                         table: table.into(),
@@ -1471,7 +1531,7 @@ async fn rtdb_v1_changes_returns_singleton_images_and_progress_covers_the_same_g
 }
 
 #[tokio::test]
-#[ignore = "requires a running Flight endpoint"]
+#[ignore = "requires a running rtdb.v1 endpoint"]
 async fn rtdb_v1_remote_consumer() {
     let endpoint = std::env::var("RTDB_CONFORMANCE_ENDPOINT").expect("conformance endpoint");
     let transport = Channel::from_shared(endpoint)
@@ -1479,32 +1539,26 @@ async fn rtdb_v1_remote_consumer() {
         .connect()
         .await
         .unwrap();
-    let mut client = Client {
-        client: FlightServiceClient::new(transport),
-        headers: MetadataMap::new(),
+    let mut client = NativeClient::new(transport);
+    let database = std::env::var("RTDB_CONFORMANCE_DATABASE").unwrap_or_else(|_| DEFAULT_DATABASE.into());
+    let authorized = |message| {
+        let mut request = Request::new(message);
+        if let Ok(token) = std::env::var("RTDB_CONFORMANCE_AUTHORIZATION") {
+            request.metadata_mut().insert("authorization", token.parse().unwrap());
+        }
+        request
     };
-    if let Ok(database) = std::env::var("RTDB_CONFORMANCE_DATABASE") {
-        client
-            .headers
-            .insert("x-xtdb-database", database.parse().unwrap());
-    }
-    if let Ok(token) = std::env::var("RTDB_CONFORMANCE_AUTHORIZATION") {
-        client
-            .headers
-            .insert("authorization", token.parse().unwrap());
-    }
-    let reply = client
-        .action("rtdb.v1.Capabilities", Bytes::new())
-        .await
-        .unwrap();
-    assert_eq!(
-        v1::CapabilitiesResponse::decode(reply[0].body.clone())
-            .unwrap()
-            .api,
-        "rtdb.v1"
-    );
-    let (rows, trailer) = query(&mut client, input("SELECT 42::BIGINT AS value")).await;
-    assert_eq!(ints(&rows), [42]);
+    assert!(client.capabilities(authorized(v1::CapabilitiesRequest {})).await.unwrap().into_inner().limits.is_some());
+    let request = v1::QueryRequest { database, ..input("SELECT 42::BIGINT AS value") };
+    let frames: Vec<v1::QueryFrame> = client.query(authorized(request)).await.unwrap().into_inner().try_collect().await.unwrap();
+    let (messages, trailers): (Vec<_>, Vec<_>) = frames.into_iter().map(|frame| frame.frame.unwrap())
+        .partition(|frame| matches!(frame, v1::query_frame::Frame::ArrowIpc(_)));
+    let messages = messages.into_iter().map(|frame| match frame {
+        v1::query_frame::Frame::ArrowIpc(bytes) => bytes,
+        v1::query_frame::Frame::Trailer(_) => unreachable!(),
+    });
+    assert_eq!(ints(&ipc_batches(messages)), [42]);
+    let [v1::query_frame::Frame::Trailer(trailer)] = trailers.as_slice() else { panic!("one trailer") };
     assert!(trailer.basis.is_some());
 }
 
@@ -1553,7 +1607,7 @@ fn scalar_cell(value: arrow_array::ArrayRef) -> v1::Cell {
 #[tokio::test]
 async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
     let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, None).await;
+    let mut client = V1::connect(&running.server, None).await;
     let geometry = [0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     let row = |id, text, vector: [f32; 2]| {
         let embedding = arrow_array::ListArray::from_iter_primitive::<arrow_array::types::Float32Type, _, _>([
@@ -1667,23 +1721,16 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
 }
 
 async fn transact_wire(
-    client: &mut Client,
+    client: &mut V1,
     request: v1::TransactRequest,
 ) -> std::result::Result<v1::Receipt, Status> {
-    let result = client
-        .action("rtdb.v1.Transact", request.encode_to_vec().into())
-        .await?;
-    Ok(v1::Receipt::decode(result[0].body.clone()).unwrap())
+    client.transact(request).await
 }
 
 #[tokio::test]
 async fn an_attachment_without_a_ranked_reader_refuses_rank_verification() {
     let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, None).await;
-    let response = client.action("rtdb.v1.Capabilities", v1::CapabilitiesRequest {}.encode_to_vec().into()).await.unwrap();
-    let capabilities = v1::CapabilitiesResponse::decode(response[0].body.as_ref()).unwrap();
-    let readiness = rtdb_native_api::capability_names::RANKED_ARTEFACT_READINESS;
-    assert!(!capabilities.features.iter().any(|feature| feature == readiness));
+    let mut client = V1::connect(&running.server, None).await;
     let request = v1::QueryRequest {
         source: Some(v1::Source { layer: v1::Layer::Merged as i32, at: None }),
         sql: "SELECT 1".into(),
@@ -1697,7 +1744,7 @@ async fn an_attachment_without_a_ranked_reader_refuses_rank_verification() {
 #[tokio::test]
 async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, None).await;
+    let mut client = V1::connect(&running.server, None).await;
     let declare_index = |name: &str, columns: &[&str]| v1::Op {
         op: Some(v1::op::Op::Declare(v1::Declare {
             table: "public.events".into(),
@@ -1822,10 +1869,7 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     use v1::{receipt::Outcome, version::Expect};
 
     let running = Running::start(None, FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, None).await;
-    let caps = client.action("rtdb.v1.Capabilities", Bytes::new()).await.unwrap();
-    let caps = v1::CapabilitiesResponse::decode(caps[0].body.clone()).unwrap();
-    assert!(caps.features.iter().any(|feature| feature == "transact.requires"));
+    let mut client = V1::connect(&running.server, None).await;
 
     let put = |id, n| v1::Op { op: Some(v1::op::Op::Put(v1::Put {
         table: "public.wire_owner".into(), if_absent: false,
@@ -1841,7 +1885,6 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     let successor = transact_wire(&mut client, v1::TransactRequest {
         key: vec![2; 16], ops: vec![put(1, 20)], ..Default::default()
     }).await.unwrap();
-    assert!(caps.features.iter().any(|feature| feature == "query.written-basis"));
     let read_version = input("SELECT _rtdb_written_basis FROM wire_owner WHERE _id = 1");
     let (versions, _) = query(&mut client, read_version).await;
     let written = versions[0].column(0).as_any().downcast_ref::<arrow_array::BinaryArray>().unwrap();
@@ -1866,10 +1909,8 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     assert_eq!(ints(&query(&mut client, read.clone()).await.0), [20]);
     let replayed = v1::Receipt { replayed: true, ..refused };
     assert_eq!(transact_wire(&mut client, stale.clone()).await.unwrap(), replayed);
-    let tx_status = client.action(
-        "rtdb.v1.TxStatus", v1::TxStatusRequest { key: stale.key.clone(), anchor: None }.encode_to_vec().into(),
-    ).await.unwrap();
-    assert_eq!(v1::Receipt::decode(tx_status[0].body.clone()).unwrap(), replayed);
+    let tx_status = client.tx_status(v1::TxStatusRequest { key: stale.key.clone(), ..Default::default() }).await.unwrap();
+    assert_eq!(tx_status, replayed);
 
     let selected = transact_wire(&mut client, v1::TransactRequest {
         key: vec![4; 16], requires: vec![version(1, Expect::Written(written))], ..stale.clone()
@@ -1879,10 +1920,10 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     drop(client);
 
     let running = running.restart().await;
-    let mut client = Client::connect(&running.server, None).await;
-    let status_request = v1::TxStatusRequest { key: stale.key.clone(), anchor: None }.encode_to_vec();
-    let tx_status = client.action("rtdb.v1.TxStatus", status_request.clone().into()).await.unwrap();
-    assert_eq!(v1::Receipt::decode(tx_status[0].body.clone()).unwrap(), replayed);
+    let mut client = V1::connect(&running.server, None).await;
+    let status_request = v1::TxStatusRequest { key: stale.key.clone(), ..Default::default() };
+    let tx_status = client.tx_status(status_request.clone()).await.unwrap();
+    assert_eq!(tx_status, replayed);
     assert_eq!(transact_wire(&mut client, stale).await.unwrap(), replayed);
     let mut read = read;
     read.source.as_mut().unwrap().at = Some(v1::At { selection: selected.basis.clone().map(Selection::Exactly) });
@@ -1892,10 +1933,9 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
 
     client.update("INSERT INTO classic_only (_id, n) VALUES (1, 50)", None).await;
     assert_eq!(ints(&client.query("SELECT n FROM classic_only FOR ALL VALID_TIME").await), [50]);
-    let caps = client.action("rtdb.v1.Capabilities", Bytes::new()).await.unwrap();
-    assert!(v1::CapabilitiesResponse::decode(caps[0].body.clone()).unwrap().features.iter().any(|feature| feature == "transact"));
-    let shared_status = client.action("rtdb.v1.TxStatus", status_request.into()).await.unwrap();
-    assert_eq!(v1::Receipt::decode(shared_status[0].body.clone()).unwrap(), replayed);
+    assert!(client.capabilities().await.unwrap().limits.is_some());
+    let shared_status = client.tx_status(status_request).await.unwrap();
+    assert_eq!(shared_status, replayed);
     running.stop().await;
 }
 

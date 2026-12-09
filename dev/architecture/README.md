@@ -222,7 +222,8 @@ The concrete resolver and side-index plug-ins are supplied at assembly.
 `rtdb-data-api` serves the `rtdb.data.v1` tonic gRPC protocol strictly through `rtdb-session` ports.
 `rtdb-cell-api` serves the `rtdb.cell.v1` tonic gRPC protocol strictly through `rtdb-cell` ports with constructor-injected collaborators.
 `rtdb-adapter-api` owns the generated `rtdb.data.v1` and `rtdb.cell.v1` messages and their gRPC clients.
-`rtdb-native-api` owns the native protocol messages and the Flight SQL framing; `rtdb-adapter-api` owns the adapter protocol messages.
+`rtdb-native-api` serves the `rtdb.v1` tonic gRPC protocol strictly through `rtdb-session` ports, routes the listener's gRPC services by path beside Flight SQL, and owns the native protocol messages and the Flight SQL framing; `rtdb-adapter-api` owns the adapter protocol messages.
+Arrow Flight carries Flight SQL only.
 `rtdb-xtdb-wire` is the wire-layer compatibility leaf owning the passive Transit client codec; no engine crate depends on it.
 
 **Forbidden knowledge.** Keep planning, query execution, kernel operations, runtime assembly and direct database state access out of protocol code.
