@@ -205,7 +205,7 @@ impl SchemaRegistryClient {
             RegistryAuth::OAuthBearer { .. } => {
                 let source = self.oauth.as_ref().expect("initialized above");
                 let tok = source.token().await.map_err(|e| {
-                    if e.code == "rtdb/outbound-oauth-unauthorized" {
+                    if matches!(e.kind, rtdb_value::error::Kind::Forbidden(_)) {
                         classify_kafka(KafkaSite::RegistryFetch, KafkaErrorInput::HttpStatus(401))
                     } else {
                         classify_kafka(KafkaSite::RegistryFetch, KafkaErrorInput::Transport)
