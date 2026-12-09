@@ -2576,6 +2576,99 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     assert!(crate::protocol::verbs::directory::head_evidence(&proto::HeadsRequest { databases: vec![query(db)], writer_epoch: None }, &tampered_heads).is_err());
 }
 
+#[tokio::test]
+async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lowered_by_a_promotable_fork() {
+    use proto::incarnation::Opened;
+    use rtdb_cell::seal_history::SealHistory;
+    use rtdb_log::{frame_header::RestoredControlFields, restorable_floor::RestorableFloor};
+
+    let fixture = Fixture::new();
+    let db = fixture.create("orders", 43).await;
+    let db_address = address(db);
+    let pool = Pool::new("pool");
+    let store = rtdb_unit_store::memory::writer();
+    fixture.heads.attach_seal_history(SealHistory::new(store.clone(), "domain".into()));
+
+    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
+        .await.unwrap().into_parts();
+    let segment = hot.value.segment().unwrap();
+    let writer = writer.unwrap();
+    for at in 1_u64..=3 {
+        writer.append(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).await.unwrap();
+    }
+    let first_fields = RestoredControlFields {
+        marker_position: 4, cap_position: 2, cap_time_micros: Some(2), previous_marker: None, restore_time_micros: Some(2),
+    };
+    let (first_record, first_frame, first_opening) = restored_evidence_record(first_fields, [0xd1; 32], b"first");
+    writer.append(Lsn(4), vec![first_record]).await.unwrap();
+    for at in 5_u64..=6 {
+        writer.append(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).await.unwrap();
+    }
+    let second_fields = RestoredControlFields {
+        marker_position: 7, cap_position: 1, cap_time_micros: Some(1), previous_marker: Some(4), restore_time_micros: Some(1),
+    };
+    let (second_record, second_frame, second_opening) = restored_evidence_record(second_fields, [0xd2; 32], b"second");
+    writer.append(Lsn(7), vec![second_record]).await.unwrap();
+    let seals = fixture.log.seals_after(&segment, Lsn(0), 7).await.unwrap();
+    let log = fixture.logs.of(&pool).unwrap().database(db.0);
+    for sealed in [
+        sealed_restore_from_singleton(&segment.genesis, seals[3], first_frame, first_opening),
+        sealed_restore_from_singleton(&segment.genesis, seals[6], second_frame, second_opening),
+    ] {
+        rtdb_unit_store::receipt_seals::record_restore_opening(
+            store.as_ref(), "domain", db.0, sealed.marker_position(), sealed.encode().unwrap().into(),
+        ).await.unwrap();
+        log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &sealed).await.unwrap();
+    }
+
+    let id = query(db).database_id;
+    let route = fixture.heads.clone().bind(reader(&["orders"]).await, None);
+    let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
+    assert_eq!(denied.restorable_floors(&id).await, Err(Reason::Unauthorized(Empty {})));
+
+    let cut = |position: u64| Some(proto::Cut { database_id: id.clone(), position, time_micros: Some(position as i64) });
+    let restored_at = |marker| Some(proto::Incarnation { opened: Some(Opened::RestoredAt(marker)) });
+    let birth = Some(proto::Incarnation { opened: Some(Opened::Birth(Empty {})) });
+    let retired = |marker, cap: u64| Some(proto::Retirement { marker, cap: cut(cap) });
+    let keyed = |floors: &proto::RestorableFloors| floors.incarnations.iter()
+        .map(|entry| (entry.incarnation.clone(), entry.retired.clone(), entry.floor.as_ref().map(|floor| floor.position)))
+        .collect::<Vec<_>>();
+
+    // The floor 0 lies at or below both caps: every incarnation, live and retired, takes it.
+    let floors = route.restorable_floors(&id).await.unwrap();
+    crate::protocol::verbs::directory::restorable_floors_reply(&id, &floors).unwrap();
+    assert_eq!(keyed(&floors), vec![
+        (restored_at(7), None, Some(0)),
+        (restored_at(4), retired(7, 1), Some(0)),
+        (birth.clone(), retired(4, 2), Some(0)),
+    ]);
+    assert!(floors.seal.is_empty(), "a call under a configured principal is answered unsealed");
+
+    // Raised to 6, above both caps: the live incarnation takes the floor, the incarnation the restore at 7 retired
+    // takes that restore's cap, and birth, retired at 4, lies wholly below the floor and is not listed.
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 6, time_micros: Some(6) }).await.unwrap();
+    let floors = route.restorable_floors(&id).await.unwrap();
+    crate::protocol::verbs::directory::restorable_floors_reply(&id, &floors).unwrap();
+    assert_eq!(floors.database_floor, cut(6));
+    assert_eq!(keyed(&floors), vec![(restored_at(7), None, Some(6)), (restored_at(4), retired(7, 1), Some(1))]);
+    assert!(floors.targets.is_empty());
+
+    // A promotable fork born at 5 lowers every floor above its birth cut to it.
+    let child = uuid::Uuid::from_u128(0xf0);
+    rtdb_unit_store::crypt::lineage::record_child(
+        store.as_ref(), db.0, child, rtdb_unit_store::crypt::lineage::Birth::Fork { at: 5, as_of: Some(5) },
+    ).await.unwrap();
+    let floors = route.restorable_floors(&id).await.unwrap();
+    crate::protocol::verbs::directory::restorable_floors_reply(&id, &floors).unwrap();
+    assert_eq!(floors.database_floor, cut(6));
+    assert_eq!(keyed(&floors), vec![(restored_at(7), None, Some(5)), (restored_at(4), retired(7, 1), Some(1))]);
+    assert_eq!(floors.targets, vec![Bytes::copy_from_slice(child.as_bytes())]);
+
+    let mut forged = floors.clone();
+    forged.incarnations.swap(0, 1);
+    assert!(crate::protocol::verbs::directory::restorable_floors_reply(&id, &forged).is_err());
+}
+
 /// Two keeper ranges over the reader's interval `[a, b)`: `expiring` (`[a, a\x80)`) whose live
 /// reads below `floor` expire, and `steady` (`[a\x80, b)`) that never has an advance.
 struct ScriptedRanges {

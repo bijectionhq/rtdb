@@ -14,7 +14,7 @@ package rtdb.data.v1;
 //                                       one typed change feed over a
 //                                       persistent interest index
 //   /rtdb.data.v1.Data/SealedChanges, SealedRead, PendingRowDues, Hold, Unhold,
-//     Handoff, EraseStatus, RetainedFootprint, LogicalCensus
+//     Handoff, EraseStatus, RetainedFootprint, RestorableFloors, LogicalCensus
 //                                       unary: the same-named Request -> Reply
 //   /rtdb.data.v1.Data/Capabilities     unary: Empty -> Capabilities
 // Cell lifecycle, head inspection, the watch session and the pool feed live in
@@ -1529,6 +1529,88 @@ message RetainedFootprintReply {
   }
 }
 
+// RestorableFloors. Unary, with no rows or database route, admitted as
+// RetainedFootprint is (a footprint capability or permission to read the
+// database's head). It never wakes, attaches, or resumes a database.
+// The restorable floor of every writer incarnation of the database, read in
+// one head observation, so a reader keys its records by incarnation and never
+// pairs restore records with incarnations itself. An incarnation is the
+// database's birth or an in-place restore, which opens a new one at its
+// marker and retires the one before it.
+//   - The live incarnation's floor is the database's restorable floor F, the
+//     restore chain's end.
+//   - A retired incarnation's floor is F where F lies at or below the cap of
+//     the restore that retired it, otherwise that cap.
+//   - An incarnation not listed was retired below F: all of it is below the
+//     floor.
+// Every floor is lowered to the lowest birth cut of the database's linked fork
+// children: a restore may promote one in the database's place (its own
+// descendants hold only what it holds of the database). Nothing below an
+// incarnation's floor can come back. Refuses Gone or Moved as
+// RetainedFootprint does, and LimitExceeded{BATCH_SIZE} past 1024
+// incarnations or 1024 promotable descendants.
+
+message RestorableFloorsRequest {
+  bytes database_id = 1;
+}
+
+// One writer incarnation of a database.
+message Incarnation {
+  oneof opened {
+    // The database's birth, until its first in-place restore.
+    Empty birth = 1;
+    // The marker position of the in-place restore that opened it.
+    uint64 restored_at = 2;
+  }
+}
+
+// The in-place restore that retired an incarnation.
+message Retirement {
+  // The restore record's position, where the next incarnation opened.
+  uint64 marker = 1;
+  // The last cut the restore kept; the incarnation's batches in
+  // (cap, marker) were undone.
+  Cut cap = 2;
+}
+
+message IncarnationFloor {
+  Incarnation incarnation = 1;
+  // Absent for the live incarnation.
+  Retirement retired = 2;
+  // The lowest cut, in the database's positions, a restore may still
+  // reinstate of the incarnation.
+  Cut floor = 3;
+}
+
+message RestorableFloors {
+  // The head version of the one observation the floors were read in.
+  uint64 head_version = 1;
+  // The database's own restorable floor, the restore chain's end.
+  Cut database_floor = 2;
+  // Newest first: the live incarnation, then each the restore chain retired,
+  // back to the floor or birth.
+  repeated IncarnationFloor incarnations = 3;
+  // The 16-byte ids of every promotable descendant whose birth bounds the
+  // floors, ascending; the database itself is not listed.
+  repeated bytes targets = 4;
+  // The pool signer's COSE_Sign1 seal, domain
+  // "rtdb.data.v1/restorable-floors/v1", over CBOR
+  // [activation, cell, pool, digest], where digest is the SHA-256 of the
+  // floors' canonical content: every field but this one, in field order
+  // (rtdb_cell_api::floor_seal::restorable_floors_digest). Empty when the
+  // call was not admitted under a capability, whose deployment has no pool
+  // signer.
+  bytes seal = 5;
+}
+
+message RestorableFloorsReply {
+  bytes database_id = 100;
+  oneof outcome {
+    RestorableFloors floors = 1;
+    Refusal refusal = 2;
+  }
+}
+
 // LogicalCensus. A batched footprint read with no rows or
 // database route. An expected version addresses that head's recorded cut.
 
@@ -2044,6 +2126,7 @@ service Data {
   rpc Handoff(HandoffRequest) returns (HandoffReply);
   rpc EraseStatus(EraseStatusRequest) returns (EraseStatusReply);
   rpc RetainedFootprint(RetainedFootprintRequest) returns (RetainedFootprintReply);
+  rpc RestorableFloors(RestorableFloorsRequest) returns (RestorableFloorsReply);
   rpc LogicalCensus(LogicalCensusRequest) returns (LogicalCensusReply);
   rpc Capabilities(Empty) returns (rtdb.data.v1.Capabilities);
 }

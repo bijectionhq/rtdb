@@ -125,6 +125,10 @@ impl BoundHeads {
         Ok(self.footprints(queries).await)
     }
 
+    pub async fn restorable_floors(&self, database_id: &Bytes) -> Reply<proto::RestorableFloors> {
+        self.incarnation_floors(database_id).await
+    }
+
     pub async fn logical_census(&self, queries: Vec<proto::LogicalCensusQuery>) -> Reply<Vec<proto::LogicalCensusEntry>> {
         Ok(self.censuses(queries).await)
     }

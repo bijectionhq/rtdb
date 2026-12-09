@@ -85,26 +85,7 @@ impl BoundHeads {
         let page = self.heads.access
             .restore_chain(&pool, db, self.writer_epoch, history, request.from_marker, PAGE_RESTORES)
             .await
-            .map_err(|error| match error {
-                HistoryError::Moved { pool, route_generation } => crate::heads::name_gone(NameGone::Moved { pool, route_generation }),
-                HistoryError::Retired(position) => Reason::CutRetired(proto::refusal::CutRetired {
-                    cut: Some(proto::Cut { database_id: request.database_id.clone(), position, time_micros: None }),
-                }),
-                HistoryError::Undone(mark) => {
-                    let time_micros = (mark.position > 0 && mark.cap != rtdb_value::timestamp::Timestamp::MIN).then_some(mark.cap.0);
-                    Reason::Undone(proto::refusal::Undone {
-                        restored_marker: Some(proto::Cut { database_id: request.database_id.clone(), position: mark.at, time_micros }),
-                        cap: Some(proto::Cut { database_id: request.database_id.clone(), position: mark.position, time_micros }),
-                    })
-                }
-                HistoryError::Unsealable => Reason::CutUnsealable(proto::refusal::CutUnsealable {
-                    cut: request.from_marker.map(|position| proto::Cut {
-                        database_id: request.database_id.clone(), position, time_micros: None,
-                    }),
-                }),
-                HistoryError::Discontinuous => Reason::IncompleteHistory(Empty {}),
-                HistoryError::Read(error) => refusal(&error),
-            })?;
+            .map_err(|error| chain_refusal(&request.database_id, request.from_marker, error))?;
         let entries = page.entries.iter()
             .map(|entry| crate::protocol::seal_evidence::sealed_restore(&request.database_id, entry))
             .collect::<std::result::Result<Vec<_>, _>>()
@@ -117,6 +98,28 @@ impl BoundHeads {
             ),
         };
         Ok(proto::RestoreChainPage { entries, end: Some(end) })
+    }
+}
+
+/// The refusal a restore chain read meets, `from_marker` the marker it read back from (the newest when absent).
+pub(super) fn chain_refusal(database_id: &bytes::Bytes, from_marker: Option<u64>, error: HistoryError) -> Reason {
+    match error {
+        HistoryError::Moved { pool, route_generation } => crate::heads::name_gone(NameGone::Moved { pool, route_generation }),
+        HistoryError::Retired(position) => Reason::CutRetired(proto::refusal::CutRetired {
+            cut: Some(proto::Cut { database_id: database_id.clone(), position, time_micros: None }),
+        }),
+        HistoryError::Undone(mark) => {
+            let time_micros = (mark.position > 0 && mark.cap != rtdb_value::timestamp::Timestamp::MIN).then_some(mark.cap.0);
+            Reason::Undone(proto::refusal::Undone {
+                restored_marker: Some(proto::Cut { database_id: database_id.clone(), position: mark.at, time_micros }),
+                cap: Some(proto::Cut { database_id: database_id.clone(), position: mark.position, time_micros }),
+            })
+        }
+        HistoryError::Unsealable => Reason::CutUnsealable(proto::refusal::CutUnsealable {
+            cut: from_marker.map(|position| proto::Cut { database_id: database_id.clone(), position, time_micros: None }),
+        }),
+        HistoryError::Discontinuous => Reason::IncompleteHistory(Empty {}),
+        HistoryError::Read(error) => refusal(&error),
     }
 }
 

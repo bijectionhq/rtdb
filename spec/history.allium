@@ -105,6 +105,32 @@ entity HistoryFold {
     }
 }
 
+entity IncarnationFloor {
+    -- The restorable floor of one writer incarnation of a database (rtdb.data.v1 RestorableFloors, wave 46 R2), read in one head observation and sealed by the pool signer under its own domain.
+    -- A database's writer incarnations are its birth and each in-place restore, which opens one at its marker and retires the one before; RTDB pairs every restore record of the chain with the incarnation it retired, so a reader never pairs them itself.
+    -- The live incarnation's floor is the database's restorable floor, the restore chain's end.
+    -- A retired incarnation's floor is the chain end's floor where that floor lies at or below the cap of the restore that retired it, otherwise that cap: a restore may still reinstate any cut from the chain end's floor up, and nothing of the incarnation above its cap can come back, a cut inside an undone span being never reinstated.
+    -- An incarnation the chain does not list was retired by a restore whose marker lies below the database's floor, and lies wholly below it.
+    -- Every floor is lowered to the lowest birth cut among the database's linked fork children, each of which a restore may promote in its place; an unlinked (disposed) child is not a target.
+    database: DatabaseId
+    -- The marker of the restore that opened it; null for the birth incarnation.
+    opened_by: Version?
+    -- The restore that retired it; null for the live incarnation.
+    retired_by: RestoreLink?
+    database_floor: Version
+    lowest_fork_birth: Version?
+    floor: Version
+
+    invariant ARetiredIncarnationsFloorNeverPassesItsCap {
+        retired_by != null implies floor.value <= retired_by.cap.value
+    }
+
+    invariant NoIncarnationsFloorPassesTheDatabasesOrAPromotableForksBirth {
+        floor.value <= database_floor.value
+        and (lowest_fork_birth == null or floor.value <= lowest_fork_birth.value)
+    }
+}
+
 entity ReplayCursor {
     fold: HistoryFold
     expected_position: LogPosition

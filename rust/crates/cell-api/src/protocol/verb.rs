@@ -15,6 +15,7 @@ pub enum Verb {
     EraseStatus,
     Heads,
     RetainedFootprint,
+    RestorableFloors,
     LogicalCensus,
     PoolWatch,
     PoolHeadReplay,

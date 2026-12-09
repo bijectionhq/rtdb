@@ -1,7 +1,7 @@
 use rtdb_effects::WallClock;
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_cell::{head_access::{
-    Census, CensusAt, CensusContents, FootprintBound, FootprintInventory, FootprintUnknown,
+    Census, CensusAt, CensusContents, FootprintBound, FootprintInventory, FootprintUnknown, Incarnation, IncarnationFloors,
 }, head_evidence::NameGone};
 use rtdb_trust::{capability::{AccessTarget, LabelCoverage}, rights::Right};
 
@@ -137,6 +137,26 @@ impl BoundHeads {
         })
     }
 
+    /// The restorable floor of every writer incarnation of one database, admitted as its footprint is, sealed by the
+    /// pool signer of a capability's pool (wave 46 R2).
+    pub(super) async fn incarnation_floors(&self, database_id: &Bytes) -> Reply<proto::RestorableFloors> {
+        let grant = self.footprint_grant().await?;
+        let access = self.footprint_access(database_id, grant.as_ref()).await?;
+        let Binding { pool, database, .. } = &access.binding;
+        let node = &self.heads;
+        let history = node.seal_history.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let read = node.access.incarnation_floors(pool, *database, history).await;
+        access.check()?;
+        let read = read.map_err(|error| super::seal_history::chain_refusal(database_id, None, error))?;
+        let mut floors = restorable_floors(database_id, &read);
+        if let Some(grant) = &grant {
+            let signer = grant.capability.pool_signer().ok_or(Reason::Unavailable(Empty {}))?;
+            crate::floor_seal::seal(&mut floors, grant.capability.cell().as_str(), grant.pool, &signer)
+                .map_err(|error| refusal(&error))?;
+        }
+        Ok(floors)
+    }
+
     pub(super) async fn censuses(&self, queries: Vec<proto::LogicalCensusQuery>) -> Vec<proto::LogicalCensusEntry> {
         use proto::logical_census_entry::Outcome;
 
@@ -218,5 +238,30 @@ fn census_totals(group: rtdb_cell::head_access::GroupTotals) -> proto::CensusTot
         logical_key_bytes_moment: group.moments[1].to_be_bytes().to_vec().into(),
         logical_value_bytes_moment: group.moments[2].to_be_bytes().to_vec().into(),
         index_bytes_moment: group.moments[3].to_be_bytes().to_vec().into(),
+    }
+}
+
+/// The wire form of `read`, the floors of the database `database_id`, unsealed.
+pub(crate) fn restorable_floors(database_id: &Bytes, read: &IncarnationFloors) -> proto::RestorableFloors {
+    use proto::incarnation::Opened;
+    let cut = |position, time_micros| Some(proto::Cut { database_id: database_id.clone(), position, time_micros });
+    let floor = |floor: rtdb_log::restorable_floor::RestorableFloor| cut(floor.position, floor.time_micros);
+    proto::RestorableFloors {
+        head_version: read.head_version,
+        database_floor: floor(read.database),
+        incarnations: read.incarnations.iter().map(|entry| proto::IncarnationFloor {
+            incarnation: Some(proto::Incarnation {
+                opened: Some(match entry.incarnation {
+                    Incarnation::Birth => Opened::Birth(Empty {}),
+                    Incarnation::Restored { marker } => Opened::RestoredAt(marker),
+                }),
+            }),
+            retired: entry.retired.map(|retired| proto::Retirement {
+                marker: retired.marker, cap: cut(retired.cap, retired.cap_time_micros),
+            }),
+            floor: floor(entry.floor),
+        }).collect(),
+        targets: read.targets.iter().map(|target| Bytes::copy_from_slice(target.as_bytes())).collect(),
+        seal: Bytes::new(),
     }
 }

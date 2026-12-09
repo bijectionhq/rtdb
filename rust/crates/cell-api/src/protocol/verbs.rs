@@ -555,6 +555,21 @@ pub async fn heads(backend: &BoundHeads, request: proto::HeadsRequest) -> Result
     Ok(proto::HeadsReply { outcome: Some(outcome) })
 }
 
+pub async fn restorable_floors(
+    backend: &BoundHeads, request: proto::RestorableFloorsRequest,
+) -> Result<proto::RestorableFloorsReply, Status> {
+    use proto::restorable_floors_reply::Outcome;
+    directory::restorable_floors_request(&request)?;
+    let outcome = match backend.restorable_floors(&request.database_id).await {
+        Ok(floors) => {
+            directory::restorable_floors_reply(&request.database_id, &floors)?;
+            Outcome::Floors(floors)
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RestorableFloors, reason, true)),
+    };
+    Ok(proto::RestorableFloorsReply { database_id: request.database_id, outcome: Some(outcome) })
+}
+
 pub async fn retained_footprint(
     backend: &BoundHeads, request: proto::RetainedFootprintRequest,
 ) -> Result<proto::RetainedFootprintReply, Status> {

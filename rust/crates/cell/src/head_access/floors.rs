@@ -1,0 +1,297 @@
+//! The restorable floors an installation reads (round 30 item 2, wave 46 R2): one per writer incarnation of a
+//! database, live and retired, across its restore chain, each lowered to the birth cut of every database a restore may
+//! promote in its place.
+//!
+//! A database's writer incarnations are its birth and each in-place restore, which opens a new one at its marker and
+//! retires the one before it. RTDB pairs every restore record with the incarnation it retired, so a reader keys its
+//! own records by incarnation and never pairs them itself.
+//!
+//! - The live incarnation's floor is the database's restorable floor `F`, the restore chain's end.
+//! - A retired incarnation's floor is `F` where `F` lies at or below the cap of the restore that retired it (inside
+//!   the history it still shares with the live line, or below its opening), otherwise that cap: nothing of it above
+//!   the cap can come back, since a restore never reinstates a cut inside an undone span.
+//! - An incarnation the chain does not list was retired by a restore whose marker lies below `F`: all of it is below
+//!   the floor.
+//!
+//! A restore may also promote a linked lineage child in the database's place: a fork child holds the database's
+//! history through its birth cut and nothing restorable below it, and a child's own descendants hold only what the
+//! child holds of the database. So every floor is lowered to the lowest birth cut among the linked fork children. The
+//! lineage manifests are the only authority for the children; an unlinked (disposed) child is not a target.
+
+use std::collections::BTreeSet;
+
+use rtdb_unit_store::crypt::lineage::{self, Birth, Parent};
+use rtdb_value::error::{IncorrectKind, Kind, LimitKind};
+
+use super::*;
+
+/// The most promotable descendants one answer covers.
+pub const MAX_RESTORE_TARGETS: usize = 1024;
+/// The most writer incarnations one answer lists.
+pub const MAX_INCARNATIONS: usize = 1024;
+
+const PAGE_RESTORES: usize = 64;
+
+const RESTORE_TARGETS: rtdb_value::error::Code = rtdb_value::error::Code::new(
+    "rtdb.cell/restore-targets", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::BatchSize)),
+);
+
+/// One writer incarnation of a database.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Incarnation {
+    /// The database's birth, until its first in-place restore.
+    Birth,
+    /// The incarnation the in-place restore whose record lies at `marker` opened.
+    Restored { marker: u64 },
+}
+
+impl Incarnation {
+    fn opened_by(marker: Option<u64>) -> Self {
+        marker.map_or(Self::Birth, |marker| Self::Restored { marker })
+    }
+}
+
+/// The in-place restore that retired an incarnation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Retirement {
+    /// The restore record's position, where the next incarnation opened.
+    pub marker: u64,
+    /// The last position the restore kept: everything of the retired incarnation in `(cap, marker)` was undone.
+    pub cap: u64,
+    pub cap_time_micros: Option<i64>,
+}
+
+/// One restore record of the chain, newest first, as the floors read it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ChainRestore {
+    pub(crate) retirement: Retirement,
+    pub(crate) previous_marker: Option<u64>,
+}
+
+impl ChainRestore {
+    fn of(entry: &rtdb_log::sealed_frame::SealedRestore) -> Self {
+        Self {
+            retirement: Retirement {
+                marker: entry.marker_position(), cap: entry.cap_position(), cap_time_micros: entry.cap_time_micros(),
+            },
+            previous_marker: entry.previous_marker(),
+        }
+    }
+}
+
+/// The restorable floor of one writer incarnation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IncarnationFloor {
+    pub incarnation: Incarnation,
+    /// The restore that retired it; `None` for the live incarnation.
+    pub retired: Option<Retirement>,
+    /// The lowest cut, in the database's positions, a restore may still reinstate of it.
+    pub floor: RestorableFloor,
+}
+
+/// The restorable floors of a database's writer incarnations, read in one head observation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IncarnationFloors {
+    pub head_version: u64,
+    /// The database's own restorable floor: the restore chain's end.
+    pub database: RestorableFloor,
+    /// Newest first: the live incarnation, then each one the restore chain retired, back to the floor or birth.
+    pub incarnations: Vec<IncarnationFloor>,
+    /// Every promotable descendant whose birth bounds the floors, ascending; the database itself is not listed.
+    pub targets: BTreeSet<Uuid>,
+}
+
+impl IncarnationFloors {
+    /// The floors over `restores`, the chain newest first, with `database` the chain end's floor and `lowest_birth`
+    /// the lowest birth cut among the database's linked fork children.
+    pub(crate) fn of_chain(
+        head_version: u64, database: RestorableFloor, restores: &[ChainRestore], lowest_birth: Option<RestorableFloor>,
+        targets: BTreeSet<Uuid>,
+    ) -> Self {
+        let lowered = |floor: RestorableFloor| match lowest_birth {
+            Some(birth) if birth.position < floor.position => birth,
+            _ => floor,
+        };
+        let live = IncarnationFloor {
+            incarnation: Incarnation::opened_by(restores.first().map(|restore| restore.retirement.marker)),
+            retired: None,
+            floor: lowered(database),
+        };
+        let retired = restores.iter().map(|restore| {
+            let Retirement { cap, cap_time_micros, .. } = restore.retirement;
+            let floor = if database.position <= cap {
+                database
+            } else {
+                RestorableFloor { position: cap, time_micros: cap_time_micros }
+            };
+            IncarnationFloor {
+                incarnation: Incarnation::opened_by(restore.previous_marker),
+                retired: Some(restore.retirement),
+                floor: lowered(floor),
+            }
+        });
+        Self { head_version, database, incarnations: std::iter::once(live).chain(retired).collect(), targets }
+    }
+}
+
+/// The database's own restorable floor: the head annex's, or for a fork that has not raised it, its birth cut.
+pub(super) fn own_floor(observed: &rtdb_log::scoped_head::HeadObservation, log: &DatabaseLog) -> Result<RestorableFloor> {
+    use logkeeper_contract::RootBasis;
+    let mut floor = RestorableFloor::from_head(&observed.head).map_err(keeper_refusal)?;
+    if floor.position == 0 {
+        if let Some(birth) = observed.fork_birth(&log.db).map_err(keeper_refusal)? {
+            let fork = birth.forked().ok_or_else(rtdb_log::seal_pack::malformed)?;
+            if let Some(cut) = fork.point() {
+                floor = RestorableFloor { position: cut.cut.basis.version.0, time_micros: cut.time_micros() };
+            }
+        } else if let Head::Cold(logkeeper_contract::ColdImage { basis: RootBasis::Fork { cap, .. }, .. }) = &observed.head.value {
+            floor.position = cap.0;
+        }
+    }
+    Ok(floor)
+}
+
+fn too_many() -> Anomaly {
+    Anomaly::from_code(RESTORE_TARGETS, "More incarnations or promotable databases than one answer covers")
+}
+
+impl HeadAccess {
+    /// The restorable floor of every writer incarnation of `database` in `pool` ([`IncarnationFloors`]), its restore
+    /// chain read through `history`, confirmed against an unchanged head. A moved or ended database is refused as the
+    /// footprint is; past [`MAX_INCARNATIONS`] incarnations or [`MAX_RESTORE_TARGETS`] promotable descendants it is
+    /// refused `rtdb.cell/restore-targets`.
+    pub async fn incarnation_floors(
+        &self, pool: &str, database: Uuid, history: &SealHistory,
+    ) -> std::result::Result<IncarnationFloors, HistoryError> {
+        let db = Db(database);
+        let here = Pool::new(pool);
+        let logs = self.logs.of(&here)?;
+        let log = logs.database(database);
+        let observed = head_evidence::observe(&logs, db).await?;
+        self.ended_or_moved(&here, db, &observed.head.value).await?;
+        let own = own_floor(&observed, &log)?;
+
+        let mut restores = Vec::new();
+        let mut from = None;
+        loop {
+            let page = history.restore_chain(&log, &self.registers, (&self.cell, &here), from, PAGE_RESTORES).await?;
+            restores.extend(page.entries.iter().map(ChainRestore::of));
+            if restores.len() >= MAX_INCARNATIONS {
+                return Err(too_many().into());
+            }
+            match page.end {
+                crate::seal_history::ChainEnd::More(next) => from = Some(next),
+                crate::seal_history::ChainEnd::Birth | crate::seal_history::ChainEnd::Floor(_) => break,
+            }
+        }
+
+        let store = history.store();
+        let mut targets = BTreeSet::new();
+        let mut lowest_birth = None::<RestorableFloor>;
+        let mut pending = vec![database];
+        while let Some(parent) = pending.pop() {
+            for child in lineage::children(store, parent).await? {
+                if child == database || !targets.insert(child) { continue; }
+                if targets.len() > MAX_RESTORE_TARGETS {
+                    return Err(too_many().into());
+                }
+                if parent == database
+                    && let Some(Parent { birth: Birth::Fork { at, as_of }, .. }) = lineage::lineage(store, child).await?.born_of
+                    && lowest_birth.is_none_or(|lowest| at < lowest.position)
+                {
+                    lowest_birth = Some(RestorableFloor { position: at, time_micros: as_of });
+                }
+                pending.push(child);
+            }
+        }
+
+        if log.observe_head().await.map_err(keeper_refusal)?.head.version != observed.head.version {
+            return Err(keeper_refusal(Refusal::HeadMoved { current: Box::new(observed.head) }).into());
+        }
+        Ok(IncarnationFloors::of_chain(observed.head.version.0, own, &restores, lowest_birth, targets))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn floor(position: u64) -> RestorableFloor {
+        RestorableFloor { position, time_micros: Some(position as i64 * 10) }
+    }
+
+    fn restore(marker: u64, cap: u64, previous_marker: Option<u64>) -> ChainRestore {
+        ChainRestore {
+            retirement: Retirement { marker, cap, cap_time_micros: Some(cap as i64 * 10) },
+            previous_marker,
+        }
+    }
+
+    fn floors(database: u64, restores: &[ChainRestore], lowest_birth: Option<u64>) -> Vec<(Incarnation, u64)> {
+        IncarnationFloors::of_chain(1, floor(database), restores, lowest_birth.map(floor), BTreeSet::new())
+            .incarnations.iter().map(|entry| (entry.incarnation, entry.floor.position)).collect()
+    }
+
+    #[test]
+    fn a_database_never_restored_has_one_live_birth_incarnation_at_its_floor() {
+        assert_eq!(floors(40, &[], None), vec![(Incarnation::Birth, 40)]);
+    }
+
+    #[test]
+    fn a_retired_incarnation_the_floor_lies_inside_takes_the_chain_ends_floor() {
+        // Birth retired by the restore at 50 that kept through 30; the floor 10 lies in what birth still shares.
+        let incarnations = IncarnationFloors::of_chain(1, floor(10), &[restore(50, 30, None)], None, BTreeSet::new()).incarnations;
+        assert_eq!(incarnations[0], IncarnationFloor {
+            incarnation: Incarnation::Restored { marker: 50 }, retired: None, floor: floor(10),
+        });
+        assert_eq!(incarnations[1].incarnation, Incarnation::Birth);
+        assert_eq!(incarnations[1].retired, Some(Retirement { marker: 50, cap: 30, cap_time_micros: Some(300) }));
+        assert_eq!(incarnations[1].floor, floor(10));
+    }
+
+    #[test]
+    fn a_retired_incarnation_the_floor_passed_above_its_cap_takes_the_restores_cap() {
+        // The floor 40 was raised into the span (30, 50) the restore undid: birth keeps nothing above 30 to restore.
+        assert_eq!(floors(40, &[restore(50, 30, None)], None), vec![
+            (Incarnation::Restored { marker: 50 }, 40),
+            (Incarnation::Birth, 30),
+        ]);
+    }
+
+    #[test]
+    fn a_retired_incarnation_opened_above_the_floor_keeps_the_floor_a_later_restore_may_still_reach() {
+        // A restore at 80 kept through 60 of the incarnation the restore at 50 opened; a restore may still reinstate
+        // any cut from 10, so none of that incarnation's history is below its floor.
+        assert_eq!(floors(10, &[restore(80, 60, Some(50)), restore(50, 30, None)], None), vec![
+            (Incarnation::Restored { marker: 80 }, 10),
+            (Incarnation::Restored { marker: 50 }, 10),
+            (Incarnation::Birth, 10),
+        ]);
+    }
+
+    #[test]
+    fn a_chain_ending_at_the_floor_lists_the_incarnation_the_floor_lies_in() {
+        // The restore at 50 follows one at 5, below the floor 20: the incarnation the restore at 5 opened is listed,
+        // and nothing older.
+        assert_eq!(floors(20, &[restore(50, 30, Some(5))], None), vec![
+            (Incarnation::Restored { marker: 50 }, 20),
+            (Incarnation::Restored { marker: 5 }, 20),
+        ]);
+    }
+
+    #[test]
+    fn a_promotable_fork_born_below_the_floor_lowers_every_incarnation_to_its_birth_cut() {
+        assert_eq!(floors(40, &[restore(50, 30, None)], Some(25)), vec![
+            (Incarnation::Restored { marker: 50 }, 25),
+            (Incarnation::Birth, 25),
+        ]);
+    }
+
+    #[test]
+    fn a_promotable_fork_born_above_a_floor_leaves_it() {
+        assert_eq!(floors(40, &[restore(70, 60, None)], Some(45)), vec![
+            (Incarnation::Restored { marker: 70 }, 40),
+            (Incarnation::Birth, 40),
+        ]);
+    }
+}

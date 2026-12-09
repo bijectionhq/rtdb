@@ -8,6 +8,7 @@ pub mod errors;
 pub mod adapter;
 pub mod admin;
 pub mod decode;
+pub mod floor_seal;
 pub mod heads;
 pub mod lifecycle;
 pub mod protocol;

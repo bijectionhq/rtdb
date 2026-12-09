@@ -20,6 +20,8 @@ use crate::seal_history::{HistoryError, HistoryStart, SealHistory};
 mod row_deadlines;
 mod footprint;
 mod logical_census;
+mod floors;
+pub use floors::{Incarnation, IncarnationFloor, IncarnationFloors, MAX_INCARNATIONS, MAX_RESTORE_TARGETS, Retirement};
 pub use footprint::{FootprintBound, FootprintInventory, FootprintUnknown, RetainedFootprint};
 pub use logical_census::{Census, CensusAt, CensusContents, CensusHead, HeldSuspension};
 pub use row_deadlines::{ARMED_DEADLINE_SCAN, PendingRowDues, PendingRowDuesError, PendingRowPosition};

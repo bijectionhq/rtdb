@@ -22,6 +22,7 @@ fn all_verbs() -> Vec<Verb> {
         Verb::EraseStatus,
         Verb::Heads,
         Verb::RetainedFootprint,
+        Verb::RestorableFloors,
         Verb::LogicalCensus,
         Verb::PoolWatch,
         Verb::PoolHeadReplay,

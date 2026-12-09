@@ -197,6 +197,44 @@ pub(crate) fn restore_chain_reply(
     Ok(())
 }
 
+pub(crate) fn restorable_floors_request(request: &proto::RestorableFloorsRequest) -> Result<(), Status> {
+    database(&request.database_id)
+}
+
+/// The floors are well formed for `database_id`: every cut names it, the live incarnation comes first and only
+/// first, every retired one names the restore that retired it, whose marker opened the incarnation before it in the
+/// list and lies above both its cap and the retired incarnation's own opening, no floor lies above the database's own,
+/// and the promotable targets are other databases' ids, ascending.
+pub(crate) fn restorable_floors_reply(database_id: &[u8], floors: &proto::RestorableFloors) -> Result<(), Status> {
+    use proto::incarnation::Opened;
+    let invalid = || internal("invalid adapter restorable floors");
+    let ours = |cut: Option<&proto::Cut>| cut.filter(|cut| cut.database_id.as_ref() == database_id).ok_or_else(invalid);
+    let database = ours(floors.database_floor.as_ref())?.position;
+    let (live, retired) = floors.incarnations.split_first().ok_or_else(invalid)?;
+    let opened = |entry: &proto::IncarnationFloor| -> Result<Option<u64>, Status> {
+        if ours(entry.floor.as_ref())?.position > database { return Err(invalid()); }
+        match entry.incarnation.as_ref().and_then(|incarnation| incarnation.opened.as_ref()) {
+            Some(Opened::Birth(_)) => Ok(None),
+            Some(Opened::RestoredAt(marker)) if *marker > 0 => Ok(Some(*marker)),
+            _ => Err(invalid()),
+        }
+    };
+    if live.retired.is_some() { return Err(invalid()); }
+    let mut newer = opened(live)?;
+    for entry in retired {
+        let retirement = entry.retired.as_ref().ok_or_else(invalid)?;
+        let cap = ours(retirement.cap.as_ref())?.position;
+        if newer != Some(retirement.marker) || cap >= retirement.marker { return Err(invalid()); }
+        newer = opened(entry)?;
+        if newer.is_some_and(|marker| marker >= retirement.marker) { return Err(invalid()); }
+    }
+    let ascending = floors.targets.windows(2).all(|pair| pair[0] < pair[1]);
+    if !ascending || floors.targets.iter().any(|target| target.len() != 16 || target.as_ref() == database_id) {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 pub(crate) fn pool_watch_position(pool: &str, position: &proto::PoolWatchPosition) -> Result<(), Status> {
     require(feed_component(&position.cell) && position.pool == pool, "invalid adapter pool watch position scope")?;
     require((1..=rtdb_log::feed_key::MAX_FEED_INTERVALS).contains(&position.intervals.len())

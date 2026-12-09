@@ -47,6 +47,9 @@ impl SealHistory {
         Self { store, domain }
     }
 
+    /// The unit store the history and the lineage manifests are read from.
+    pub(crate) fn store(&self) -> &UnitStore { &self.store }
+
     pub(crate) async fn kept_cut(&self, log: &DatabaseLog, position: u64) -> rtdb_value::error::Result<Option<WriterSeal>> {
         let archive = Archive::new(self.store.as_ref(), &self.domain, log.database());
         Ok(archive.cut(position).await?.map(|cut| cut.witness).filter(|witness| witness.genesis.db.same_database(&log.db)))

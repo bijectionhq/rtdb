@@ -2,7 +2,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::BTreeSet;
 
 use futures::StreamExt;
-use logkeeper_contract::{Head, Lsn, RootBasis};
+use logkeeper_contract::{Lsn, RootBasis};
 use rtdb_fold_persisted::{catalog, placed_roots::{self, ColdImage, ColdRoot}};
 use rtdb_blob::{error::Error as StoreError};
 use rtdb_store::ObjectRead;
@@ -126,17 +126,7 @@ impl HeadAccess {
         let observed = head_evidence::observe(&pool, db).await?;
         let head = &observed.head;
         self.ended_or_moved(&here, db, &head.value).await?;
-        let mut floor = RestorableFloor::from_head(head).map_err(keeper_refusal)?;
-        if floor.position == 0 {
-            if let Some(birth) = observed.fork_birth(&log.db).map_err(keeper_refusal)? {
-                let fork = birth.forked().ok_or_else(rtdb_log::seal_pack::malformed)?;
-                if let Some(cut) = fork.point() {
-                    floor = RestorableFloor { position: cut.cut.basis.version.0, time_micros: cut.time_micros() };
-                }
-            } else if let Head::Cold(logkeeper_contract::ColdImage { basis: RootBasis::Fork { cap, .. }, .. }) = &head.value {
-                floor.position = cap.0;
-            }
-        }
+        let floor = super::floors::own_floor(&observed, &log)?;
         let bytes = if quarantined().await? {
             FootprintBound::Unknown(WriterQuarantined)
         } else if let Some(image) = ColdImage::of_cold_head(&head.value) {
