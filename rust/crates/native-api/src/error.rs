@@ -4,8 +4,7 @@
 
 use prost::Message;
 use rtdb_value::error::{
-    Anomaly, AnomalyCategory as Native, BusyKind, ConflictKind, FaultKind, ForbiddenKind,
-    IncorrectKind, InterruptedKind, Kind, NotFoundKind, RouteRefusal, UnavailableKind,
+    Anomaly, BusyKind, FaultKind, ForbiddenKind, InterruptedKind, Kind, RouteRefusal,
 };
 use rtdb_wire::error::v1::Error;
 use rtdb_wire::error_codec;
@@ -13,33 +12,23 @@ use tonic::{Code, Status, metadata::MetadataValue};
 
 pub fn incorrect(message: &str) -> Status {
     anomaly(Anomaly::from_code(
-        rtdb_value::error::Code::new(
-            "rtdb.native/invalid-request",
-            Kind::Incorrect(IncorrectKind::Invalid),
-        ),
+        crate::errors::INVALID_REQUEST,
         message,
     ))
 }
 
 pub fn unsupported(feature: &str) -> Status {
     let mut detail = detail(Anomaly::from_code(
-        rtdb_value::error::Code::new("rtdb.native/unsupported", Kind::Unsupported),
+        crate::errors::UNSUPPORTED,
         "Feature is unavailable",
     ));
     detail.feature = Some(feature.to_owned());
     as_status(&Kind::Unsupported, detail)
 }
 
-pub fn not_found(code: &str, message: &str) -> Status {
-    anomaly(Anomaly::new(Native::NotFound, code, message))
-}
-
 pub fn unavailable(message: &str) -> Status {
     anomaly(Anomaly::from_code(
-        rtdb_value::error::Code::new(
-            "rtdb.native/unavailable",
-            Kind::Unavailable(UnavailableKind::Unavailable),
-        ),
+        crate::errors::UNAVAILABLE,
         message,
     ))
 }
@@ -98,7 +87,7 @@ pub fn detail(native: Anomaly) -> Error {
 }
 
 pub fn cursor_expired() -> Status {
-    not_found("rtdb/cursor-expired", "Resume from a fresh query")
+    anomaly(Anomaly::from_code(rtdb_session::errors::CURSOR_EXPIRED, "Resume from a fresh query"))
 }
 
 pub fn map_read_status(status: Status) -> Status {
@@ -109,10 +98,7 @@ pub fn map_read_status(status: Status) -> Status {
         return status;
     }
     let detail = error_codec::encode_code(
-        rtdb_value::error::Code::new(
-            "rtdb.auth/unauthenticated",
-            Kind::Forbidden(ForbiddenKind::AuthenticationFailed),
-        ),
+        crate::errors::UNAUTHENTICATED,
         status.message(),
     );
     with_error_detail(status, detail)
@@ -122,26 +108,22 @@ pub fn map_status(status: Status) -> Status {
     if status.metadata().get_bin("rtdb-error-bin").is_some() {
         return status;
     }
-    let kind = match status.code() {
-        Code::InvalidArgument | Code::OutOfRange => Kind::Incorrect(IncorrectKind::Invalid),
-        Code::Unimplemented => Kind::Unsupported,
-        Code::NotFound => Kind::NotFound(NotFoundKind::NotFound),
-        Code::Unauthenticated => Kind::Forbidden(ForbiddenKind::AuthenticationFailed),
-        Code::PermissionDenied => Kind::Forbidden(ForbiddenKind::PermissionDenied),
-        Code::Aborted | Code::AlreadyExists => Kind::Conflict(ConflictKind::Conflict),
-        Code::ResourceExhausted => Kind::Busy(BusyKind::Busy),
-        Code::Unavailable => Kind::Unavailable(UnavailableKind::Unavailable),
-        Code::DeadlineExceeded => Kind::Interrupted(InterruptedKind::DeadlineExceeded),
-        Code::Cancelled => Kind::Interrupted(InterruptedKind::Cancelled),
-        Code::Unknown => Kind::Interrupted(InterruptedKind::CompletionUnknown),
-        _ => Kind::Fault(FaultKind::Internal),
+    let code = match status.code() {
+        Code::InvalidArgument | Code::OutOfRange => crate::errors::STATUS_INCORRECT,
+        Code::Unimplemented => crate::errors::UNSUPPORTED,
+        Code::NotFound => crate::errors::STATUS_NOT_FOUND,
+        Code::Unauthenticated => crate::errors::STATUS_UNAUTHENTICATED,
+        Code::PermissionDenied => crate::errors::STATUS_FORBIDDEN,
+        Code::Aborted | Code::AlreadyExists => crate::errors::STATUS_CONFLICT,
+        Code::ResourceExhausted => crate::errors::STATUS_BUSY,
+        Code::Unavailable => crate::errors::UNAVAILABLE,
+        Code::DeadlineExceeded => crate::errors::STATUS_DEADLINE_EXCEEDED,
+        Code::Cancelled => crate::errors::STATUS_CANCELLED,
+        Code::Unknown => crate::errors::STATUS_COMPLETION_UNKNOWN,
+        _ => crate::errors::STATUS_FAULT,
     };
-    let native = Anomaly::new(
-        kind.category(),
-        format!("rtdb.native/{:?}", kind.category()).to_ascii_lowercase(),
-        status.message().to_owned(),
-    )
-    .with_kind(kind.clone());
+    let kind = code.kind.clone();
+    let native = Anomaly::from_code(code, status.message().to_owned());
     let mut mapped = as_status(&kind, detail(native));
     for key in ["set-cookie", "authorization"] {
         if let Some(value) = status.metadata().get(key) {
@@ -198,15 +180,14 @@ mod tests {
 
     #[test]
     fn retry_after_is_present_only_when_diagnosed_with_no_fabricated_default() {
-        let undiagnosed = detail(Anomaly::new(
-            Native::Busy,
-            "rtdb/erased-since-basis",
+        let undiagnosed = detail(Anomaly::from_code(
+            ErrorCode::new("rtdb/erased-since-basis", Kind::Busy(BusyKind::Busy)),
             "Rewrite pending",
         ));
         assert!(undiagnosed.diagnostics.as_ref().unwrap().retry_after.is_none());
 
         let diagnosed = detail(
-            Anomaly::new(Native::Busy, "rtdb/window-pending", "Not open yet")
+            Anomaly::from_code(ErrorCode::new("rtdb/window-pending", Kind::Busy(BusyKind::Busy)), "Not open yet")
                 .with_retry_after(Duration::from_millis(42)),
         );
         let delay = diagnosed
@@ -222,9 +203,8 @@ mod tests {
     #[test]
     fn every_code_travels_unchanged_without_allowlist_and_pre_exchange_status_carries_rtdb_error_bin()
     {
-        let custom = anomaly(Anomaly::new(
-            Native::Fault,
-            "rtdb.custom/any-code",
+        let custom = anomaly(Anomaly::from_code(
+            ErrorCode::new("rtdb.custom/any-code", Kind::Fault(FaultKind::Internal)),
             "detail",
         ));
         assert_eq!(custom.code(), Code::Internal);

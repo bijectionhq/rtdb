@@ -13,3 +13,4 @@ pub mod transact;
 pub mod flight;
 
 pub mod capability_names;
+pub mod errors;

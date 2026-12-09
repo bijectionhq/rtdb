@@ -41,16 +41,10 @@ const APPLIED_POSITION: &str = "query.applied-position";
 fn decode_query_arguments(bytes: Buffer, memory: &Arc<MemoryBudget>) -> ValueResult<ArgumentBatch> {
     let stream = rtdb_format::ipc::OwnedStream::read_buffer(bytes, memory)?;
     let [batch] = stream.pages() else {
-        return Err(Anomaly::incorrect(
-            "rtdb/invalid-request",
-            "Parameters require exactly one Arrow batch",
-        ));
+        return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_REQUEST, "Parameters require exactly one Arrow batch"));
     };
     if batch.as_record_batch().num_rows() != 1 {
-        return Err(Anomaly::incorrect(
-            "rtdb/invalid-request",
-            "Parameters require exactly one row",
-        ));
+        return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_REQUEST, "Parameters require exactly one row"));
     }
     ArgumentBatch::from_funded(batch.clone(), memory, ArgumentLimits::single_row())
 }

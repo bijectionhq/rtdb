@@ -448,10 +448,7 @@ pub fn require_main_source(layer: proto::Layer) -> Result<(), Status> {
     if layer == proto::Layer::Merged {
         Ok(())
     } else {
-        Err(error::anomaly(rtdb_value::error::Anomaly::unsupported(
-            "rtdb/branches-retired",
-            "Named branches have been retired; only the merged layer is supported",
-        )))
+        Err(error::anomaly(rtdb_value::error::Anomaly::from_code(crate::errors::BRANCHES_RETIRED, "Named branches have been retired; only the merged layer is supported")))
     }
 }
 

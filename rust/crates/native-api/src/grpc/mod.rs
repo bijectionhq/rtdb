@@ -23,7 +23,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use futures::Future;
-use rtdb_value::error::{Anomaly, Code, Kind};
+use rtdb_value::error::{Anomaly, Code};
 use rtdb_wire::session::v1::{Capabilities, Feature, ServiceLimits};
 use tonic::body::Body;
 use rtdb_session::admission::grpc::AdmittedService;
@@ -124,7 +124,7 @@ where
             }
             Some(None) | None => Box::pin(async move {
                 let status = crate::error::anomaly(Anomaly::from_code(
-                    Code::new("rtdb.native-api/service-absent", Kind::Unsupported),
+                    crate::errors::SERVICE_ABSENT,
                     "Requested gRPC service is not assembled on this listener",
                 ));
                 Ok(status.into_http())

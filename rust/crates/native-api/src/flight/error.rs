@@ -13,29 +13,31 @@ pub fn unsupported() -> Status { Status::unimplemented("Flight operation is not 
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::error::{AnomalyCategory, ConflictKind, Kind};
+    use rtdb_value::error::{ConflictKind, Kind};
     use tonic::Code;
 
     use super::*;
 
     #[test]
     fn a_flight_error_is_the_typed_rtdb_error_with_its_kind_status_and_no_xtdb_projection() {
-        let conflict = Anomaly::new(AnomalyCategory::Conflict, "rtdb.native-api/conflict", "conflict")
-            .with_kind(Kind::Conflict(ConflictKind::AssertFailed))
+        let conflict = Anomaly::from_code(rtdb_value::error::Code::new("rtdb.native-api/conflict", rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::AssertFailed)), "conflict")
             .with_context("key", 42.into());
         let rendered = status(conflict.clone());
         assert_eq!(rendered.code(), Code::Aborted);
         assert!(rendered.metadata().get_bin("xtdb-anomaly-bin").is_none());
         let decoded = crate::error::decode_status_anomaly(&rendered).unwrap();
         assert_eq!((decoded.kind, decoded.code, decoded.message), (conflict.kind, conflict.code, conflict.message));
-        let forbidden = status(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.native-api/auth", "denied"));
+        let forbidden = status(Anomaly::from_code(rtdb_value::error::Code::new("rtdb.native-api/auth", rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied)), "denied"));
         assert_eq!(forbidden.code(), Code::PermissionDenied);
         assert_eq!(crate::error::decode_status_anomaly(&forbidden).unwrap().code, "rtdb.native-api/auth");
     }
 
     #[test]
     fn an_absent_message_renders_the_code_not_an_xtdb_class_name() {
-        let rendered = status(Anomaly::new_nullable(AnomalyCategory::Busy, "test/error", None));
+        let rendered = status(Anomaly {
+            message: None,
+            ..Anomaly::from_code(rtdb_value::error::Code::new("test/error", rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Busy)), "")
+        });
         assert_eq!(rendered.code(), Code::ResourceExhausted);
         assert_eq!(rendered.message(), "test/error");
     }

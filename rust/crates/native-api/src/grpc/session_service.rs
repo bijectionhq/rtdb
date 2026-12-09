@@ -31,7 +31,7 @@ use rtdb_session::connection::{Caller, CallerOwner};
 use rtdb_session::host::SessionHost;
 use rtdb_session::node_runtime::{Database, Node};
 use rtdb_session::{Admitted, AdmittedStatus, NativeWrite, PreparedSql, SharedPlans, StatementOptions, StatementRead};
-use rtdb_value::{error::{Anomaly, Code, Kind, Result as ValueResult}, logical::LogicalType};
+use rtdb_value::{error::{Anomaly, Code, Result as ValueResult}, logical::LogicalType};
 use rtdb_wire::session::v1::Capabilities;
 use tokio_util::sync::CancellationToken;
 use tonic::{
@@ -189,10 +189,7 @@ fn prepare_read(
 ) -> ValueResult<PreparedSql> {
     let prepared = context.prepare(StatementOptions::with_parameter_types(types), sql, plans)?;
     if prepared.is_dml() || prepared.selects_read_settings() {
-        return Err(Anomaly::incorrect(
-            "rtdb/invalid-request",
-            "Query requires read-only SQL and uses Source for its read settings",
-        ));
+        return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_REQUEST, "Query requires read-only SQL and uses Source for its read settings"));
     }
     Ok(prepared)
 }
@@ -388,7 +385,7 @@ impl AdmittedRoutes for NativeService {
 /// The answer to a path this service does not serve.
 pub(crate) fn unimplemented() -> http::Response<Body> {
     error::anomaly(Anomaly::from_code(
-        Code::new("rtdb.native-api/unimplemented", Kind::Unsupported),
+        crate::errors::UNIMPLEMENTED,
         "Unknown rtdb.v1.Rtdb method",
     ))
     .into_http()
