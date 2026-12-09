@@ -322,3 +322,7 @@ pub const UNKNOWN_ARROW_EXTENSION: Code = Code::new(
     "rtdb/unknown-arrow-extension",
     Kind::Unsupported,
 );
+pub const INVALID_LOG_ENVELOPE: Code = Code::new(
+    "rtdb.format/invalid-log-envelope",
+    Kind::Fault(FaultKind::Internal),
+);

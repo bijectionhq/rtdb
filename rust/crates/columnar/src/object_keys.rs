@@ -586,6 +586,6 @@ impl FromStr for ObjectId {
 
         parse(key)
             .filter(|id| id.to_string() == key)
-            .ok_or_else(|| Anomaly::from_code(rtdb_value::error::Code::new("rtdb.format/invalid-log-envelope", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "Expected a canonical epoch-scoped object key"))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_LOG_ENVELOPE, "Expected a canonical epoch-scoped object key"))
     }
 }
