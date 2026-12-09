@@ -2,7 +2,7 @@
 
 use bytes::Bytes;
 use keyhome::Keyring;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_history::lineage::{ForkFilter, ForkFilterOpening, fork_filter_digest, fork_filter_salt};
 use rtdb_log::frame_header::{FrameAddress, FrameHeader, RestoredControlFields, RestoredRecordOpening, hiding_digest, record_leaf, restore_digest, restore_open_salt};
 use rtdb_budget::kernel::UnitSeal;
@@ -19,7 +19,7 @@ impl RecordPayload {
     pub fn new(plaintext: &[u8]) -> Result<Self> {
         let mut salt = Zeroizing::new([0; 32]);
         fill_random(&mut *salt)
-            .map_err(|_| Anomaly::fault("rtdb.crypt/randomness", "System randomness unavailable"))?;
+            .map_err(|_| Anomaly::from_code(rtdb_keys::errors::RANDOMNESS, "System randomness unavailable"))?;
         Ok(Self::with_salt(&salt, plaintext))
     }
 
@@ -88,18 +88,18 @@ impl RecordPayload {
         if bytes.len() < 32 { return Err(invalid_payload()); }
         let payload = Self(Zeroizing::new(bytes.to_vec()));
         if header.digest() != payload.digest() || header.commitment(&payload.leaf())? != *commit {
-            return Err(Anomaly::fault("rtdb.log/plain-commitment", "The decrypted record differs from its signed plaintext commitment"));
+            return Err(Anomaly::from_code(crate::errors::PLAIN_COMMITMENT, "The decrypted record differs from its signed plaintext commitment"));
         }
         Ok(Some(payload))
     }
 }
 
 fn expired_lease() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.log/record-key-lease", "The log record key lease expired")
+    Anomaly::from_code(crate::errors::RECORD_KEY_LEASE, "The log record key lease expired")
 }
 
 fn invalid_payload() -> Anomaly {
-    Anomaly::fault("rtdb.log/record-payload", "Invalid erasable log record payload")
+    Anomaly::from_code(crate::errors::RECORD_PAYLOAD, "Invalid erasable log record payload")
 }
 
 #[cfg(test)]

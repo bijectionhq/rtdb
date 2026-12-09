@@ -13,11 +13,11 @@ use rtdb_blob::read_reservation::{ReadReservation, RetainedBytes};
 
 // The codes are persisted names, kept from when these reads lived in rtdb-maintenance.
 fn invalid(message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::incorrect("rtdb.maintenance/invalid-state", message.to_string())
+    rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_STATE, message.to_string())
 }
 
 fn closed() -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::fault("rtdb.maintenance/closed", "Maintenance scope ended")
+    rtdb_value::error::Anomaly::from_code(crate::errors::CLOSED, "Maintenance scope ended")
 }
 
 pub fn create_file(path: &Path) -> Result<File> {

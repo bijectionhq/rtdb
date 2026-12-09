@@ -38,8 +38,6 @@ pub const PUNCTURES_PREFIX: &str = "collection/punctures";
 /// Wire format version for `RootRegister`, `Retirement`, `FinalRetirement`, and retirement seal records.
 pub const COLLECTION_FORMAT: u8 = 1;
 
-/// Refusal code for a stale writer epoch attempting to overwrite `RootRegister`.
-pub const WRITER_FENCED: &str = "rtdb/writer-fenced";
 
 /// A registered root: the position it covers and its top digest.
 pub type RegisteredRoot = (u64, [u8; 32]);
@@ -82,11 +80,11 @@ fn parse_u64_hex16(text: &str) -> Option<u64> {
 }
 
 fn bad_key(key: &ObjectKey, detail: &str) -> Anomaly {
-    Anomaly::fault("rtdb/collection-key", format!("Malformed collection key {}: {detail}", key.as_str()))
+    Anomaly::from_code(crate::errors::COLLECTION_KEY, format!("Malformed collection key {}: {detail}", key.as_str()))
 }
 
 pub fn malformed_retirement() -> Anomaly {
-    Anomaly::fault("rtdb/retirement-record", "A retirement record is malformed")
+    Anomaly::from_code(crate::errors::RETIREMENT_RECORD, "A retirement record is malformed")
 }
 
 /// Returns the owning database UUID when `key` belongs to a per-database family that is never shared across a
@@ -131,8 +129,8 @@ pub fn validate_relative_key(key: &ObjectKey) -> Result<()> {
         || raw.contains("://")
         || raw.split('/').any(|segment| segment.is_empty() || segment == "." || segment == "..")
     {
-        return Err(Anomaly::fault(
-            "rtdb/collection-key",
+        return Err(Anomaly::from_code(
+            crate::errors::COLLECTION_KEY,
             format!("Collection record object key {raw} is not storage-root-relative"),
         ));
     }
@@ -363,8 +361,8 @@ impl RetiredObject {
             KeyFamily::AdapterEvidence => Ok(Self::AdapterEvidence(key)),
             KeyFamily::EraseLedger => Ok(Self::EraseLedger(key)),
             KeyFamily::ErasurePatch => Ok(Self::ErasurePatch(key)),
-            other => Err(Anomaly::fault(
-                "rtdb/retirement-record",
+            other => Err(Anomaly::from_code(
+                crate::errors::RETIREMENT_RECORD,
                 format!("Key {} of family {:?} is not a retirable object", key.as_str(), other),
             )),
         }
@@ -433,7 +431,7 @@ impl RootRegister {
             format: COLLECTION_FORMAT,
             register: self.clone(),
         })
-        .map_err(|_| Anomaly::fault("rtdb/root-registry", "Failed to encode root register"))?;
+        .map_err(|_| Anomaly::from_code(crate::errors::ROOT_REGISTRY, "Failed to encode root register"))?;
         Ok(Bytes::from(bytes))
     }
 
@@ -443,15 +441,15 @@ impl RootRegister {
             format: u8,
         }
         let header: Header = serde_json::from_slice(bytes)
-            .map_err(|_| Anomaly::fault("rtdb/root-registry", "A root register is malformed"))?;
+            .map_err(|_| Anomaly::from_code(crate::errors::ROOT_REGISTRY, "A root register is malformed"))?;
         if header.format != COLLECTION_FORMAT {
-            return Err(Anomaly::unsupported(
-                "rtdb/root-registry-format",
+            return Err(Anomaly::from_code(
+                crate::errors::ROOT_REGISTRY_FORMAT,
                 format!("Root register format {} is not known to this node", header.format),
             ));
         }
         let envelope: RootRegisterEnvelope = serde_json::from_slice(bytes)
-            .map_err(|_| Anomaly::fault("rtdb/root-registry", "A root register is malformed"))?;
+            .map_err(|_| Anomaly::from_code(crate::errors::ROOT_REGISTRY, "A root register is malformed"))?;
         Ok(envelope.register)
     }
 }
@@ -509,8 +507,8 @@ impl Retirement {
         }
         let header: Header = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
         if header.format != COLLECTION_FORMAT {
-            return Err(Anomaly::unsupported(
-                "rtdb/retirement-format",
+            return Err(Anomaly::from_code(
+                crate::errors::RETIREMENT_FORMAT,
                 format!("Retirement record format {} is not known to this node", header.format),
             ));
         }
@@ -560,8 +558,8 @@ impl FinalRetirement {
         }
         let header: Header = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
         if header.format != COLLECTION_FORMAT {
-            return Err(Anomaly::unsupported(
-                "rtdb/retirement-format",
+            return Err(Anomaly::from_code(
+                crate::errors::RETIREMENT_FORMAT,
                 format!("Final retirement record format {} is not known to this node", header.format),
             ));
         }
@@ -686,9 +684,8 @@ impl<'a> CollectionRecords<'a> {
             if let Some((bytes, _)) = &observed {
                 let current = RootRegister::decode(bytes)?;
                 if current.epoch > epoch {
-                    return Err(Anomaly::new(
-                        AnomalyCategory::Conflict,
-                        WRITER_FENCED,
+                    return Err(Anomaly::from_code(
+                        crate::errors::WRITER_FENCED,
                         format!(
                             "Root register for {database} is at writer epoch {}, refusing stale epoch {epoch}",
                             current.epoch,
@@ -913,7 +910,7 @@ impl<'a> CollectionRecords<'a> {
             match self.store.read_object(&listed.key, ObjectRead::Fresh).await {
                 Ok(bytes) => {
                     let parent = Uuid::from_slice(&bytes).map_err(|_| {
-                        Anomaly::fault("rtdb/disposal-tombstone", "A disposal tombstone has a malformed parent id")
+                        Anomaly::from_code(crate::errors::DISPOSAL_TOMBSTONE, "A disposal tombstone has a malformed parent id")
                     })?;
                     observed.push(Tombstone { key: listed.key, parent: (parent != database).then_some(parent) });
                 }
@@ -1019,7 +1016,7 @@ mod tests {
         assert_eq!(current.root_published().collect::<Vec<_>>(), vec![(10, [1; 32])]);
 
         let fenced = records.write_root_register(db, 4, [(8, [3; 32])], None).await.unwrap_err();
-        assert_eq!((fenced.category(), fenced.code.as_str()), (AnomalyCategory::Conflict, WRITER_FENCED));
+        assert_eq!((fenced.category(), fenced.code.as_str()), (AnomalyCategory::Conflict, crate::errors::WRITER_FENCED.name));
 
         let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
         let bad = br#"{"format":99,"register":{"epoch":1,"live":[],"pending":[]}}"#;

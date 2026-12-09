@@ -16,12 +16,12 @@ impl StorageRoot {
 
     pub fn partitioned(version: StorageVersion, epoch: StorageEpoch, partition: u32, partitions: u32) -> Result<Self> {
         if partitions == 0 {
-            return Err(Anomaly::incorrect("rtdb.unit-store/invalid-total-partitions", "totalPartitions must be >= 1, got 0")
+            return Err(Anomaly::from_code(crate::errors::INVALID_TOTAL_PARTITIONS, "totalPartitions must be >= 1, got 0")
                 .with_context("total-partitions", partitions.into()));
         }
         if partition >= partitions {
-            return Err(Anomaly::incorrect(
-                "rtdb.unit-store/invalid-partition",
+            return Err(Anomaly::from_code(
+                crate::errors::INVALID_PARTITION,
                 format!("partition must be in 0..<{partitions}, got {partition}"),
             )
             .with_context("partition", partition.into())
@@ -44,7 +44,7 @@ impl StorageRoot {
 }
 
 fn nonnegative(value: i64, name: &str) -> Result<u64> {
-    u64::try_from(value).map_err(|_| Anomaly::incorrect("rtdb.format/negative-position", format!("{name} must be non-negative")))
+    u64::try_from(value).map_err(|_| Anomaly::from_code(crate::errors::NEGATIVE_POSITION, format!("{name} must be non-negative")))
 }
 
 #[cfg(test)]

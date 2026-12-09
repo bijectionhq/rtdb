@@ -25,8 +25,8 @@ impl ObjectAllocator {
         let mut sequence = self.next.load(Ordering::Relaxed);
         loop {
             let next = sequence.checked_add(1).ok_or_else(|| {
-                Anomaly::fault(
-                    "rtdb.storage/allocation-exhausted",
+                Anomaly::from_code(
+                    crate::errors::ALLOCATION_EXHAUSTED,
                     "The object allocator exhausted its sequence numbers",
                 )
             })?;
@@ -63,8 +63,8 @@ pub fn snapshot_file(path: &Path, length: u64) -> Result<Bytes> {
             .map_err(|error| Error::io(path, error))?
             != 0
     {
-        return Err(Anomaly::fault(
-            "rtdb.storage/allocation-file-length",
+        return Err(Anomaly::from_code(
+            crate::errors::ALLOCATION_FILE_LENGTH,
             "The completed file length differs from its recorded length",
         ));
     }

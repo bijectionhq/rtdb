@@ -9,7 +9,7 @@ use bytes::Bytes;
 use rtdb_store::{ObjectObservation, ObjectVersionHold};
 use rtdb_blob::{error::Error, key::ObjectKey};
 use crate::passthrough::Passthrough;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::PhysicalObjectVersion}, rtdb_budget::kernel::{DatabaseId, KeyName}};
+use {rtdb_value::{error::{Anomaly, Result}, position::PhysicalObjectVersion}, rtdb_budget::kernel::{DatabaseId, KeyName}};
 
 pub struct StoredTokenKeys {
     store: Arc<UnitStore>,
@@ -97,10 +97,10 @@ async fn read_versioned_bytes(
     store: &UnitStore, key: &ObjectKey, limit: usize, hold: Option<&dyn ObjectVersionHold>,
 ) -> Result<(Bytes, PhysicalObjectVersion)> {
     let size = usize::try_from(store.head_fresh(key).await?.size).ok().filter(|size| *size <= limit)
-        .ok_or_else(|| Anomaly::unsupported("rtdb.store/file-size", "The encrypted object exceeds the read budget"))?;
+        .ok_or_else(|| Anomaly::from_code(crate::errors::FILE_SIZE, "The encrypted object exceeds the read budget"))?;
     let ObjectObservation { value, version } = store.observe_object(key, ObservedRead::Exact(size)).await?;
-    let version = version.ok_or_else(|| Anomaly::unsupported(
-        "rtdb.store/backup-object-version", "The provider did not identify an immutable version of the backup object",
+    let version = version.ok_or_else(|| Anomaly::from_code(
+        crate::errors::BACKUP_OBJECT_VERSION, "The provider did not identify an immutable version of the backup object",
     ))?;
     if let Some(hold) = hold {
         hold.require_held(key, &version).await?;
@@ -109,16 +109,15 @@ async fn read_versioned_bytes(
 }
 
 fn unavailable() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Unavailable,
-        "rtdb/token-authority-unavailable",
+    Anomaly::from_code(
+        crate::errors::TOKEN_AUTHORITY_UNAVAILABLE,
         "The database token authority is unavailable",
     )
 }
 
 fn invalid_metadata() -> Anomaly {
-    Anomaly::fault(
-        "rtdb/token-authority-metadata",
+    Anomaly::from_code(
+        crate::errors::TOKEN_AUTHORITY_METADATA,
         "Invalid database token authority metadata",
     )
 }

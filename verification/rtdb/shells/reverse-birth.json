@@ -136,7 +136,7 @@
         "rust/crates/unit-store/src/crypt/lineage.rs"
       ],
       "require": {
-        "an incoming reference follows loss lineage to its catalog owner": "pub async fn incoming_birth_catalog\\([\\s\\S]*?if\\s+!seen\\.insert\\(birth\\.database\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::fault\\(\"rtdb/lineage\\-cycle\",\\s+\"A\\s+database's\\s+lineage\\s+contains\\s+a\\s+parent\\s+cycle\"\\)\\);\\s+\\}\\s*if\\s+let\\s+Some\\(\\(at,\\s+digest\\)\\)\\s+=\\s+birth_root_reference\\(store,\\s+birth\\.database,\\s+child\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Some\\(\\(birth\\.database,\\s+\\(at,\\s+digest\\)\\)\\)\\);\\s+\\}\\s+if\\s+birth\\.birth\\s+!=\\s+Birth::DeclaredLoss\\s+\\{\\s+break;\\s+\\}\\s+parent\\s+=\\s+lineage\\(store,\\s+birth\\.database\\)\\.await\\?\\.born_of;"
+        "an incoming reference follows loss lineage to its catalog owner": "pub async fn incoming_birth_catalog\\([\\s\\S]*?if\\s+!seen\\.insert\\(birth\\.database\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::LINEAGE_CYCLE,\\s+\"A\\s+database's\\s+lineage\\s+contains\\s+a\\s+parent\\s+cycle\"\\)\\);\\s+\\}\\s*if\\s+let\\s+Some\\(\\(at,\\s+digest\\)\\)\\s+=\\s+birth_root_reference\\(store,\\s+birth\\.database,\\s+child\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Some\\(\\(birth\\.database,\\s+\\(at,\\s+digest\\)\\)\\)\\);\\s+\\}\\s+if\\s+birth\\.birth\\s+!=\\s+Birth::DeclaredLoss\\s+\\{\\s+break;\\s+\\}\\s+parent\\s+=\\s+lineage\\(store,\\s+birth\\.database\\)\\.await\\?\\.born_of;"
       }
     },
     {
@@ -162,6 +162,14 @@
       "require": {
         "orphan generations must have ended or be older than the registered epoch": "pub\\s+fn\\s+claim_collectable_step\\(ended:\\s+bool,\\s+claimant:\\s+ClaimStep,\\s+registered_epoch:\\s+u64,\\s+has_live_roots:\\s+bool\\)\\s+\\->\\s+bool\\s+\\{\\s+if\\s+ended\\s+\\{\\s+return\\s+true;\\s+\\}\\s+match\\s+claimant\\s+\\{\\s+ClaimStep::WriterEpoch\\(0\\)\\s+=>\\s+has_live_roots\\s+\\&\\&\\s+0\\s+<\\s+registered_epoch,\\s+ClaimStep::WriterEpoch\\(epoch\\)\\s+=>\\s+epoch\\s+<\\s+registered_epoch,\\s+ClaimStep::EraseJob\\s+\\{\\s+active\\s+\\}\\s+=>\\s+!active,\\s+ClaimStep::Held\\s+=>\\s+false,\\s+\\}\\s+\\}",
         "uncertified generation ranges project to Unknown": "pub\\s+fn\\s+project_step\\(after:\\s+u64,\\s+through:\\s+u64,\\s+certified_prefix:\\s+u64,\\s+covered:\\s+u64\\)\\s+\\->\\s+bool\\s+\\{\\s+if\\s+after\\s+<\\s+certified_prefix\\s+\\|\\|\\s+after\\s+>\\s+through\\s+\\{\\s+return\\s+false;\\s+\\}\\s+if\\s+after\\s+==\\s+through\\s+\\{\\s+return\\s+true;\\s+\\}\\s+covered\\s+==\\s+through\\s+\\-\\s+after\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/errors.rs"
+      ],
+      "require": {
+        "LINEAGE_CYCLE is declared rtdb/lineage-cycle with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+LINEAGE_CYCLE:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/lineage\\-cycle\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);"
       }
     }
   ]

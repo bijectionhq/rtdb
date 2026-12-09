@@ -11,7 +11,7 @@ use keyhome::LineageSecrets as KeyHomeSecrets;
 use rtdb_blob::error::Error as StorageError;
 use crate::passthrough::Passthrough;
 use rtdb_blob::key::ObjectKey;
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_keys::lineage::{LineageSecret, LineageSecrets}, rtdb_budget::lru::Lru};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_keys::lineage::{LineageSecret, LineageSecrets}, rtdb_budget::lru::Lru};
 use uuid::Uuid;
 
 
@@ -37,7 +37,7 @@ pub async fn write_birth(store: &UnitStore, database: Uuid, parent: Uuid) -> Res
     let founder = if database == parent { database } else { lineage_of(store, parent).await? };
     match record(database)?.write(store, framed(FAMILY_FORMAT, founder.as_bytes())).await {
         Ok(_) => Ok(()),
-        Err(StorageError::ConflictingObject(_)) => Err(Anomaly::fault("rtdb/birth-record",
+        Err(StorageError::ConflictingObject(_)) => Err(Anomaly::from_code(crate::errors::BIRTH_RECORD,
             format!("{database} was already born into another fork family"))),
         Err(error) => Err(error.into()),
     }
@@ -57,11 +57,11 @@ async fn birth_founder(store: &UnitStore, database: Uuid) -> Result<Option<Uuid>
     match store.read_object(&record_key(database)?, ObjectRead::Fresh).await {
         Ok(bytes) => {
             if bytes.len() == 16 {
-                return Err(Anomaly::unsupported("rtdb/birth-record-format", "A legacy birth record needs the lineage cutover"));
+                return Err(Anomaly::from_code(crate::errors::BIRTH_RECORD_FORMAT, "A legacy birth record needs the lineage cutover"));
             }
-            let founder = unframed(&bytes, FAMILY_FORMAT, "rtdb/birth-record-format", "A family birth record")?;
+            let founder = unframed(&bytes, FAMILY_FORMAT, crate::errors::BIRTH_RECORD_FORMAT, "A family birth record")?;
             Uuid::from_slice(founder).map(Some)
-                .map_err(|_| Anomaly::fault("rtdb/birth-record", format!("The birth record of {database} is malformed")))
+                .map_err(|_| Anomaly::from_code(crate::errors::BIRTH_RECORD, format!("The birth record of {database} is malformed")))
         }
         Err(StorageError::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
@@ -69,7 +69,7 @@ async fn birth_founder(store: &UnitStore, database: Uuid) -> Result<Option<Uuid>
 }
 
 pub async fn lineage_of(store: &UnitStore, database: Uuid) -> Result<Uuid> {
-    birth_founder(store, database).await?.ok_or_else(|| Anomaly::incorrect("rtdb/lineage-unresolved",
+    birth_founder(store, database).await?.ok_or_else(|| Anomaly::from_code(crate::errors::LINEAGE_UNRESOLVED,
         format!("{database} has no birth record, so its fork family and lineage secret are unknown")))
 }
 
@@ -149,12 +149,11 @@ impl Families {
 
 fn key_home_error(founder: Uuid, error: keyhome::Error) -> Anomaly {
     match error {
-        keyhome::Error::Punctured => Anomaly::incorrect("rtdb/lineage-deleted", format!("The fork family of {founder} was deleted")),
-        keyhome::Error::Destroyed => Anomaly::new(AnomalyCategory::NotFound, "rtdb/lineage-destroyed",
+        keyhome::Error::Punctured => Anomaly::from_code(crate::errors::LINEAGE_DELETED, format!("The fork family of {founder} was deleted")),
+        keyhome::Error::Destroyed => Anomaly::from_code(crate::errors::LINEAGE_DESTROYED,
             format!("The fork family of {founder} was destroyed with its last member")),
-        keyhome::Error::Unavailable(_) | keyhome::Error::Busy(_) | keyhome::Error::Conflict => Anomaly::new(AnomalyCategory::Unavailable,
-            "rtdb/key-home", format!("The key home gives no lineage secret for the fork family of {founder}: {error}")),
-        error => Anomaly::fault("rtdb/key-home", format!("The key home gives no lineage secret for the fork family of {founder}: {error}")),
+        keyhome::Error::Unavailable(_) | keyhome::Error::Busy(_) | keyhome::Error::Conflict => Anomaly::from_code(rtdb_keys::errors::KEY_HOME, format!("The key home gives no lineage secret for the fork family of {founder}: {error}")),
+        error => Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, format!("The key home gives no lineage secret for the fork family of {founder}: {error}")),
     }
 }
 
@@ -222,7 +221,7 @@ mod tests {
     async fn an_unframed_birth_record_is_refused() {
         let store = crate::memory::units();
         record(CHILD).unwrap().write(&store, bytes::Bytes::copy_from_slice(ROOT.as_bytes())).await.unwrap();
-        assert_eq!(lineage_of(&store, CHILD).await.unwrap_err().code, "rtdb/birth-record-format");
+        assert_eq!(lineage_of(&store, CHILD).await.unwrap_err().code, crate::errors::BIRTH_RECORD_FORMAT.name);
     }
 
     #[tokio::test]

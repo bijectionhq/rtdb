@@ -145,11 +145,11 @@ impl Manifest {
     }
 }
 
-fn malformed() -> Anomaly { Anomaly::fault("rtdb/lineage-manifest", "A lineage manifest is malformed") }
+fn malformed() -> Anomaly { Anomaly::from_code(crate::errors::LINEAGE_MANIFEST, "A lineage manifest is malformed") }
 
 fn decode(bytes: Option<&bytes::Bytes>) -> Result<Lineage> {
     let Some(bytes) = bytes else { return Ok(Lineage::default()) };
-    let body = unframed(bytes, FORMAT, "rtdb/lineage-manifest-format", "A lineage manifest")?;
+    let body = unframed(bytes, FORMAT, crate::errors::LINEAGE_MANIFEST_FORMAT, "A lineage manifest")?;
     serde_json::from_slice(body).map_err(|_| malformed())
 }
 
@@ -180,7 +180,7 @@ pub async fn root_edge(store: &UnitStore, parent: Uuid, child: Uuid, at: u64, ro
     let child = edge_key(child);
     edit(store, parent, |lineage| {
         let Some(edge) = lineage.edges.get_mut(&child) else {
-            return Err(Anomaly::fault("rtdb/fork-edge-missing", "A fork's edge closed before it recorded its root"));
+            return Err(Anomaly::from_code(crate::errors::FORK_EDGE_MISSING, "A fork's edge closed before it recorded its root"));
         };
         if edge.roots.contains(&(at, root)) { return Ok(false); }
         edge.roots.push((at, root));
@@ -202,7 +202,7 @@ fn child_entry(parent: Uuid, index: &str, child: Uuid) -> Result<Passthrough> {
 async fn contains(store: &UnitStore, entry: &Passthrough) -> Result<bool> {
     match store.read_object(entry.key(), ObjectRead::Fresh).await {
         Ok(bytes) => {
-            if !unframed(&bytes, FORMAT, "rtdb/lineage-manifest-format", "A lineage index entry")?.is_empty() {
+            if !unframed(&bytes, FORMAT, crate::errors::LINEAGE_MANIFEST_FORMAT, "A lineage index entry")?.is_empty() {
                 return Err(malformed());
             }
             Ok(true)
@@ -273,7 +273,7 @@ pub async fn birth_root_reference(store: &UnitStore, parent: Uuid, child: Uuid) 
         Err(StorageError::MissingObject(_)) => return Ok(None),
         Err(error) => return Err(error.into()),
     };
-    let body = unframed(&bytes, BIRTH_ROOT_FORMAT, "rtdb/fork-root-reference-format", "A fork root reference")?;
+    let body = unframed(&bytes, BIRTH_ROOT_FORMAT, crate::errors::FORK_ROOT_REFERENCE_FORMAT, "A fork root reference")?;
     let (at, root) = body.split_first_chunk::<8>().ok_or_else(malformed)?;
     Ok(Some((u64::from_be_bytes(*at), root.try_into().map_err(|_| malformed())?)))
 }
@@ -294,7 +294,7 @@ pub async fn incoming_birth_catalog(store: &UnitStore, child: Uuid) -> Result<Op
     let mut seen = BTreeSet::from([child]);
     while let Some(birth) = parent {
         if !seen.insert(birth.database) {
-            return Err(Anomaly::fault("rtdb/lineage-cycle", "A database's lineage contains a parent cycle"));
+            return Err(Anomaly::from_code(crate::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
         }
         if let Some((at, digest)) = birth_root_reference(store, birth.database, child).await? {
             return Ok(Some((birth.database, (at, digest))));
@@ -319,14 +319,14 @@ pub async fn live_birth_catalogs(store: &UnitStore, parent: Uuid) -> Result<Vec<
 /// Publishes the child's birth before making it visible in the parent's child index.
 pub async fn record_child(store: &UnitStore, parent: Uuid, child: Uuid, birth: Birth) -> Result<()> {
     if child == parent {
-        return Err(Anomaly::fault("rtdb/fork-parent-conflict", "A fork child needs a distinct parent"));
+        return Err(Anomaly::from_code(crate::errors::FORK_PARENT_CONFLICT, "A fork child needs a distinct parent"));
     }
     let born = Parent { database: parent, birth };
     edit(store, child, |lineage| {
         if lineage.unlinked { return Err(unlinked()); }
         match lineage.born_of {
             Some(recorded) if recorded == born => Ok(false),
-            Some(_) => Err(Anomaly::fault("rtdb/fork-parent-conflict", "A fork child is already recorded under another parent")),
+            Some(_) => Err(Anomaly::from_code(crate::errors::FORK_PARENT_CONFLICT, "A fork child is already recorded under another parent")),
             None => { lineage.born_of = Some(born); Ok(true) }
         }
     }).await?;
@@ -334,7 +334,7 @@ pub async fn record_child(store: &UnitStore, parent: Uuid, child: Uuid, birth: B
 }
 
 fn unlinked() -> Anomaly {
-    Anomaly::fault("rtdb/lineage-unlinked", "A disposed child cannot rejoin its lineage")
+    Anomaly::from_code(crate::errors::LINEAGE_UNLINKED, "A disposed child cannot rejoin its lineage")
 }
 
 /// Deletes the parent's index entries, leaving the birth on the child's manifest for disposal retries.
@@ -565,7 +565,7 @@ mod tests {
         let observed = other.read(store.as_ref()).await.unwrap();
         assert!(other.swap(store.as_ref(), &observed, framed(FORMAT + 1, b"{}")).await.unwrap());
         let refused = lineage(store.as_ref(), Uuid::from_u128(3)).await.unwrap_err();
-        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Unsupported, "rtdb/lineage-manifest-format"));
+        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Unsupported, crate::errors::LINEAGE_MANIFEST_FORMAT.name));
     }
 
     #[tokio::test]
@@ -656,7 +656,7 @@ mod tests {
         let observed = register.read(&store).await.unwrap();
         let old = framed(3, br#"{"born_of":null,"edges":{}}"#);
         assert!(register.swap(&store, &observed, old).await.unwrap());
-        assert_eq!(lineage(&store, parent).await.unwrap_err().code, "rtdb/lineage-manifest-format");
+        assert_eq!(lineage(&store, parent).await.unwrap_err().code, crate::errors::LINEAGE_MANIFEST_FORMAT.name);
     }
 
     #[tokio::test]
@@ -677,7 +677,7 @@ mod tests {
         let store = crate::memory::units();
         let [parent, child] = [1, 2].map(Uuid::from_u128);
         child_entry(parent, BIRTH_ROOTS, child).unwrap().write(&store, framed(1, &[0; 40])).await.unwrap();
-        assert_eq!(birth_root_references(&store, parent).await.unwrap_err().code, "rtdb/fork-root-reference-format");
+        assert_eq!(birth_root_references(&store, parent).await.unwrap_err().code, crate::errors::FORK_ROOT_REFERENCE_FORMAT.name);
     }
 
     #[tokio::test]
@@ -689,7 +689,7 @@ mod tests {
         let body = br#"{"born_of":{"database":"00000000-0000-0000-0000-000000000001","birth":{"Fork":{"at":7,"as_of":null}}},"children":[],"edges":{}}"#;
         assert!(old.swap(store.as_ref(), &observed, framed(2, body)).await.unwrap());
         let refused = lineage(store.as_ref(), child).await.unwrap_err();
-        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Unsupported, "rtdb/lineage-manifest-format"));
+        assert_eq!((refused.category(), refused.code.as_str()), (AnomalyCategory::Unsupported, crate::errors::LINEAGE_MANIFEST_FORMAT.name));
     }
 
     #[tokio::test]

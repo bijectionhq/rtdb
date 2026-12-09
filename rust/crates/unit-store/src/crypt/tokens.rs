@@ -4,7 +4,7 @@ use std::sync::Arc;
 use rtdb_keys::tokens::{TokenKeyMaterial, TokenKeyRing, TokenPayload, TokenSealer};
 use rtdb_crypto::symmetric::fill_random;
 use {
-    rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
+    rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
     rtdb_keys::claims::{Claim, ClaimBinding, ClaimEvidence, ClaimVerifier},
     rtdb_budget::kernel::DatabaseId,
 };
@@ -207,11 +207,11 @@ macro_rules! token_payload {
 struct QueryPage;
 
 token_payload!(ExportTicket, "rtdb.read/export", EXPORT_BYTES,
-    Anomaly::incorrect("rtdb/invalid-export", "Invalid checkpoint export ticket"));
+    Anomaly::from_code(crate::errors::INVALID_EXPORT, "Invalid checkpoint export ticket"));
 token_payload!(QueryPage, "rtdb.read/page", Basis::WIDTH + 8 + 8 + 32 + 8,
-    Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired", "Resume from a fresh query"));
+    Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "Resume from a fresh query"));
 token_payload!(DeploymentErasureEvidence, "rtdb.erasure/deployment", ERASURE_EVIDENCE_BYTES,
-    Anomaly::incorrect("rtdb/invalid-deployment-erasure", "Invalid deployment erasure evidence"));
+    Anomaly::from_code(crate::errors::INVALID_DEPLOYMENT_ERASURE, "Invalid deployment erasure evidence"));
 
 pub async fn issuer(database_id: Uuid, keys: Arc<dyn TokenKeyRing>) -> Result<TokenIssuer> {
     let material = keys.current().await?;
@@ -352,7 +352,7 @@ impl TokenIssuer {
         let database_id = *self.database_id.as_bytes();
         if basis.database_id() != database_id { return Err(Claim::invalid()); }
         let mut nonce = [0; 16];
-        fill_random(&mut nonce).map_err(|_| Anomaly::fault("rtdb/claim-randomness", "Could not generate a claim nonce"))?;
+        fill_random(&mut nonce).map_err(|_| Anomaly::from_code(crate::errors::CLAIM_RANDOMNESS, "Could not generate a claim nonce"))?;
         let mut bytes = Zeroizing::new(SCOPED_CLAIM_DOMAIN.to_vec());
         bytes.extend_from_slice(&basis.to_bytes());
         bytes.extend_from_slice(&scope.main_read_database_id(database_id));
@@ -406,12 +406,12 @@ impl ClaimVerifier for VerifiedClaims {
 }
 
 fn page_token_expired() -> Anomaly {
-    Anomaly::incorrect("rtdb/page-token-expired", "The page token has expired; restart the query")
+    Anomaly::from_code(crate::errors::PAGE_TOKEN_EXPIRED, "The page token has expired; restart the query")
 }
 
 fn invalid_metadata() -> Anomaly {
-    Anomaly::fault(
-        "rtdb.crypt/token-key",
+    Anomaly::from_code(
+        rtdb_keys::errors::TOKEN_KEY,
         "Invalid token key generation metadata",
     )
 }
@@ -454,13 +454,13 @@ mod tests {
     async fn query_reader_refuses_tokens_for_retired_purposes() {
         struct RetiredCustodyRead;
         token_payload!(RetiredCustodyRead, "rtdb.read/custody", 64,
-            Anomaly::incorrect("test/retired-custody-proof", "Retired custody proof"));
+            Anomaly::from_code(rtdb_value::error::Code::new("test/retired-custody-proof", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "Retired custody proof"));
         struct RetiredPeerRequest;
         struct RetiredPeerReply;
         token_payload!(RetiredPeerRequest, "rtdb.peer/request", 64,
-            Anomaly::incorrect("test/retired-peer-request", "Retired peer request"));
+            Anomaly::from_code(rtdb_value::error::Code::new("test/retired-peer-request", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "Retired peer request"));
         token_payload!(RetiredPeerReply, "rtdb.peer/reply", 64,
-            Anomaly::incorrect("test/retired-peer-reply", "Retired peer reply"));
+            Anomaly::from_code(rtdb_value::error::Code::new("test/retired-peer-reply", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "Retired peer reply"));
         let database = Uuid::from_u128(42);
         let kms = service().await;
         let metadata = TokenKey::create(kms.as_ref(), generation(0)).await.unwrap().encode();

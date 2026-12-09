@@ -279,7 +279,7 @@ impl<'a> Archive<'a> {
 
     async fn page(&self, range: SegmentRange, key: &ObjectKey, at: u64, max: usize) -> Result<Option<Vec<SealedFrames>>> {
         match self.read_page(range, key, at, max).await {
-            Err(error) if error.code == "rtdb.storage/missing-object" => Ok(None),
+            Err(error) if error.is(&rtdb_blob::error::MISSING_OBJECT.kind) => Ok(None),
             result => result.map(Some),
         }
     }

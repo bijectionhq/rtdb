@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use keyhome::{KeyBucket, Kms, Result};
 use rtdb_trust::capability::{PoolSigner, SignerCustody};
-use rtdb_value::{error::{Anomaly, AnomalyCategory}, names::{CellName, DomainName, PoolName}};
+use rtdb_value::{error::Anomaly, names::{CellName, DomainName, PoolName}};
 
 use super::pool_keys::{PoolKeyPurpose, PoolKeys};
 
@@ -48,7 +48,7 @@ impl SignerCustody for DueSigningKeys {
 }
 
 fn unavailable(_: keyhome::Error) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/grant-roots", "Pool grant trust roots are unavailable")
+    Anomaly::from_code(crate::errors::GRANT_ROOTS, "Pool grant trust roots are unavailable")
 }
 
 #[cfg(test)]

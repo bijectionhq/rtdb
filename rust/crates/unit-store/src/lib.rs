@@ -18,6 +18,7 @@ pub mod page_view;
 pub mod passthrough;
 pub mod publication;
 pub mod collection;
+pub mod errors;
 pub mod receipt_seals;
 pub mod retirement;
 pub mod seal_archive;

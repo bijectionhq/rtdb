@@ -55,9 +55,8 @@ impl ReleasePermit {
 }
 
 pub fn erased_under_view() -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::new(
-        rtdb_value::error::AnomalyCategory::NotFound,
-        "rtdb/erased-under-view",
+    rtdb_value::error::Anomaly::from_code(
+        rtdb_blob::error::ERASED_UNDER_VIEW,
         "The view requires an erased key generation",
     )
 }
@@ -472,12 +471,10 @@ impl PlaintextDependencies {
 }
 
 fn expired() -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::new(
-        rtdb_value::error::AnomalyCategory::Unavailable,
-        "rtdb.storage/plaintext-delivery-expired",
+    rtdb_value::error::Anomaly::from_code(
+        crate::errors::PLAINTEXT_DELIVERY_EXPIRED,
         "The live unit-key grant expired during answer delivery",
     )
-    .with_kind(rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReadExpired))
 }
 
 pub struct PlaintextDelivery {

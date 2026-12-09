@@ -8,7 +8,7 @@ use bytes::Bytes;
 use uuid::Uuid;
 
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
-use rtdb_value::error::Anomaly;
+use rtdb_value::error::{Anomaly, Code};
 
 /// The roots whose objects are registers: replaceable values and their index entries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,11 +88,13 @@ pub fn framed(format: u8, body: &[u8]) -> Bytes {
 }
 
 /// The body of a record `what` framed at `format`, refusing a record of any other format before reading its body.
-pub fn unframed<'a>(bytes: &'a [u8], format: u8, code: &'static str, what: &str) -> rtdb_value::error::Result<&'a [u8]> {
+/// `unknown` is the record family's own code for a format this node does not know; an empty record is
+/// [`crate::errors::EMPTY_RECORD`].
+pub fn unframed<'a>(bytes: &'a [u8], format: u8, unknown: Code, what: &str) -> rtdb_value::error::Result<&'a [u8]> {
     match bytes.split_first() {
         Some((found, body)) if *found == format => Ok(body),
-        Some((found, _)) => Err(Anomaly::unsupported(code, format!("{what} format {found} is not known to this node"))),
-        None => Err(Anomaly::fault(code, format!("{what} is empty"))),
+        Some((found, _)) => Err(Anomaly::from_code(unknown, format!("{what} format {found} is not known to this node"))),
+        None => Err(Anomaly::from_code(crate::errors::EMPTY_RECORD, format!("{what} is empty"))),
     }
 }
 
@@ -128,11 +130,14 @@ mod tests {
 
     #[test]
     fn a_framed_record_reads_back_only_at_its_own_format() {
+        const TEST_FORMAT: Code = Code::new("rtdb/test-format", rtdb_value::error::Kind::Unsupported);
         let bytes = framed(1, b"body");
-        assert_eq!(unframed(&bytes, 1, "rtdb/test-format", "A test record").unwrap(), b"body");
-        let refused = unframed(&bytes, 2, "rtdb/test-format", "A test record").unwrap_err();
-        assert_eq!((refused.category(), refused.code.as_str()), (rtdb_value::error::AnomalyCategory::Unsupported, "rtdb/test-format"));
-        assert!(unframed(&[], 1, "rtdb/test-format", "A test record").is_err());
+        assert_eq!(unframed(&bytes, 1, TEST_FORMAT, "A test record").unwrap(), b"body");
+        let refused = unframed(&bytes, 2, TEST_FORMAT, "A test record").unwrap_err();
+        assert_eq!((refused.kind, refused.code.as_str()), (rtdb_value::error::Kind::Unsupported, "rtdb/test-format"));
+        let empty = unframed(&[], 1, TEST_FORMAT, "A test record").unwrap_err();
+        assert_eq!(empty.code, crate::errors::EMPTY_RECORD.name);
+        assert!(empty.is(&crate::errors::EMPTY_RECORD.kind));
     }
 
     #[tokio::test]

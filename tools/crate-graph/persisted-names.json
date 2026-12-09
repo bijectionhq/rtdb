@@ -1218,6 +1218,7 @@
    "rtdb.tx/unstable-oids",
    "rtdb.tx/write-intent-digest",
    "rtdb.typed/stored-row",
+   "rtdb.unit-store/empty-record",
    "rtdb.unit-store/invalid-partition",
    "rtdb.unit-store/invalid-total-partitions",
    "rtdb.v1/main-merged-visibility",

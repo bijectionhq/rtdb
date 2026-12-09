@@ -37,10 +37,10 @@
         "rust/crates/unit-store/src/record_payload.rs"
       ],
       "require": {
-        "the writer prefixes plaintext with a fresh salt": "let\\s+mut\\s+salt\\s*=\\s*Zeroizing::new\\(\\[0;\\s*32\\]\\);\\s*fill_random\\(&mut \\*salt\\)\\s*\\.map_err\\(\\|_\\|\\s*Anomaly::fault\\(\"rtdb\\.crypt/randomness\",\\s*\"System randomness unavailable\"\\)\\)\\?;\\s*Ok\\(Self::with_salt\\(\\&salt,\\ plaintext\\)\\)\\s*\\}\\s*\\s*fn\\ with_salt\\(salt:\\ \\&\\[u8;\\ 32\\],\\ plaintext:\\ \\&\\[u8\\]\\)\\ \\->\\ Self\\ \\{\\s*let\\ mut\\ bytes\\ =\\ Zeroizing::new\\(Vec::with_capacity\\(salt\\.len\\(\\)\\ \\+\\ plaintext\\.len\\(\\)\\)\\);\\s*bytes\\.extend_from_slice\\(salt\\);\\s*bytes\\.extend_from_slice\\(plaintext\\);\\s*Self\\(bytes\\)\\s*\\}",
+        "the writer prefixes plaintext with a fresh salt": "let\\s+mut\\s+salt\\s*=\\s*Zeroizing::new\\(\\[0;\\s*32\\]\\);\\s*fill_random\\(&mut \\*salt\\)\\s*\\.map_err\\(\\|_\\|\\s*Anomaly::from_code\\(rtdb_keys::errors::RANDOMNESS,\\s*\"System randomness unavailable\"\\)\\)\\?;\\s*Ok\\(Self::with_salt\\(\\&salt,\\ plaintext\\)\\)\\s*\\}\\s*\\s*fn\\ with_salt\\(salt:\\ \\&\\[u8;\\ 32\\],\\ plaintext:\\ \\&\\[u8\\]\\)\\ \\->\\ Self\\ \\{\\s*let\\ mut\\ bytes\\ =\\ Zeroizing::new\\(Vec::with_capacity\\(salt\\.len\\(\\)\\ \\+\\ plaintext\\.len\\(\\)\\)\\);\\s*bytes\\.extend_from_slice\\(salt\\);\\s*bytes\\.extend_from_slice\\(plaintext\\);\\s*Self\\(bytes\\)\\s*\\}",
         "the opening projects the salted digest and leaf": "pub\\s+fn\\s+leaf\\(\\&self\\)\\s+\\->\\s+\\[u8;\\s+32\\]\\s+\\{\\s+record_leaf\\(self\\.salt\\(\\),\\s+self\\.plaintext\\(\\)\\)\\s+\\}\\s+fn\\s+salt\\(\\&self\\)\\s+\\->\\s+\\&\\[u8;\\s+32\\]\\s+\\{\\s+self\\.0\\[\\.\\.32\\]\\.try_into\\(\\)\\.expect\\(\"record\\s+payload\\s+contains\\s+its\\s+salt\"\\)\\s+\\}\\s+pub\\s+fn\\s+digest\\(\\&self\\)\\s+\\->\\s+\\[u8;\\s+32\\]\\s+\\{\\s+hiding_digest\\(self\\.salt\\(\\),\\s+self\\.plaintext\\(\\)\\)\\s+\\}",
         "the one page ciphertext seals the whole payload": "let\\s+length\\s+=\\s+u32::try_from\\(self\\.0\\.len\\(\\)\\)\\.map_err\\(\\|_\\|\\s+invalid_payload\\(\\)\\)\\?;\\s+let\\s+layout\\s+=\\s+PageLayout::new\\(vec!\\[vec!\\[Chunk\\s+\\{\\s+length,\\s+of:\\s+ChunkOf::Page\\s+\\}\\]\\]\\)\\?;\\s+unit::seal\\(keyring,\\s+seal,\\s+name,\\s+\\&layout,\\s+self\\.0\\.as_ref\\(\\)\\)",
-        "the decrypted salt and payload must recompute the commitment": "let\\s+bytes\\s+=\\s+match\\s+unit::open\\(keyring,\\s+name,\\s+bytes\\)\\s+\\{\\s+Ok\\(bytes\\)\\s+=>\\s+bytes,\\s+Err\\(Error::KeyPunctured\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+return\\s+Ok\\(None\\),\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(error\\.into\\(\\)\\),\\s+\\};\\s+if\\s+bytes\\.len\\(\\)\\s+<\\s+32\\s+\\{\\s+return\\s+Err\\(invalid_payload\\(\\)\\);\\s+\\}\\s+let\\s+payload\\s+=\\s+Self\\(Zeroizing::new\\(bytes\\.to_vec\\(\\)\\)\\);\\s+if\\s+header\\.digest\\(\\)\\s+!=\\s+payload\\.digest\\(\\)\\s+\\|\\|\\s+header\\.commitment\\(\\&payload\\.leaf\\(\\)\\)\\?\\s+!=\\s+\\*commit\\s+\\{[^\\n]*\\n[^\\n]*rtdb\\.log/plain-commitment[^\\n]*\\n\\s*\\}\\s*Ok\\(Some\\(payload\\)\\)",
+        "the decrypted salt and payload must recompute the commitment": "let\\s+bytes\\s+=\\s+match\\s+unit::open\\(keyring,\\s+name,\\s+bytes\\)\\s+\\{\\s+Ok\\(bytes\\)\\s+=>\\s+bytes,\\s+Err\\(Error::KeyPunctured\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+return\\s+Ok\\(None\\),\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(error\\.into\\(\\)\\),\\s+\\};\\s+if\\s+bytes\\.len\\(\\)\\s+<\\s+32\\s+\\{\\s+return\\s+Err\\(invalid_payload\\(\\)\\);\\s+\\}\\s+let\\s+payload\\s+=\\s+Self\\(Zeroizing::new\\(bytes\\.to_vec\\(\\)\\)\\);\\s+if\\s+header\\.digest\\(\\)\\s+!=\\s+payload\\.digest\\(\\)\\s+\\|\\|\\s+header\\.commitment\\(\\&payload\\.leaf\\(\\)\\)\\?\\s+!=\\s+\\*commit\\s+\\{[^\\n]*\\n[^\\n]*Anomaly::from_code\\(crate::errors::PLAIN_COMMITMENT,[^\\n]*\\n\\s*\\}\\s*Ok\\(Some\\(payload\\)\\)",
         "the same address names the unit the read and the puncture use": "Ok\\(ObjectKey::new\\(format!\\(\"log\\-records/\\{\\}/\\{stream:08x\\}/\\{:016x\\}/\\{ordinal:08x\\}\",\\s+database\\.simple\\(\\),\\s+version\\.0\\)\\)\\?\\)[\\s\\S]*?pub\\s+async\\s+fn\\s+puncture\\(\\&self,\\s+address:\\s+FrameAddress,\\s+bytes:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+name\\s+=\\s+record_object\\(self\\.database, address\\)\\?;\\s+let\\s+seal\\s+=\\s+self\\.unit_seal\\(\\&name,\\s+bytes\\)\\?;\\s+Ok\\(self\\.keys\\.puncture_object\\(\\&name,\\s+seal\\)\\.await\\?\\)\\s+\\}",
         "sealing assigns the frame's address its own unit": "pub\\s+async\\s+fn\\s+seal\\(\\&self,\\s+address:\\s+FrameAddress,\\s+payload:\\s+\\&RecordPayload\\)\\s+\\->\\s+Result<Bytes>\\s+\\{\\s+let\\s+name\\s+=\\s+record_object\\(self\\.database, address\\)\\?;\\s+let\\s+keys\\s+=\\s+crate::keyrings::PublicationKeys::new\\(self\\.keys\\.clone\\(\\),\\s+self\\.lineage\\);\\s+let\\s+assigned\\s+=\\s+keys\\.assign\\(\\&name\\)\\.await\\?;\\s+payload\\.seal\\(\\&assigned,\\s+assigned\\.seal,\\s+\\&name\\)\\s+\\}",
         "the fork digest is computed from the same salt as the record leaf": "pub\\s+fn\\s+fork_filter_digest\\(\\&self,\\s+filter:\\s+\\&ForkFilter\\)\\s+\\->\\s+Result<\\[u8;\\s+32\\]>\\s+\\{\\s+fork_filter_digest\\(\\&fork_filter_salt\\(self\\.salt\\(\\)\\),\\s+filter\\)\\s+\\}[\\s\\S]*?pub\\s+fn\\s+leaf\\(\\&self\\)\\s+\\->\\s+\\[u8;\\s+32\\]\\s+\\{\\s+record_leaf\\(self\\.salt\\(\\),\\s+self\\.plaintext\\(\\)\\)\\s+\\}",
@@ -155,6 +155,22 @@
       ],
       "require": {
         "heads report the shared restore cap time": "return Ok\\(rtdb_history::lineage::restore::restore_cap_time_micros\\(restore\\.cap\\.0, restore\\.scope_change\\.as_ref\\(\\)\\)\\.map\\(Timestamp\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/errors.rs"
+      ],
+      "require": {
+        "RANDOMNESS is declared rtdb.crypt/randomness with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+RANDOMNESS:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.crypt/randomness\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/errors.rs"
+      ],
+      "require": {
+        "PLAIN_COMMITMENT is declared rtdb.log/plain-commitment with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+PLAIN_COMMITMENT:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.log/plain\\-commitment\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);"
       }
     }
   ]
