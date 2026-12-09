@@ -81,7 +81,14 @@ entity LogTier {
     quiet_ms: Integer
     keepers_quiet_ms: Integer
     call_timeout_ms: Integer
+    -- How many appends each writer on the tier keeps claimed and undelivered (Logkeeper API-v1 §5.4, LogConfig::pipeline_depth).
+    -- The node's pipelineDepth names it (Scale::pipeline_depth); Logkeeper's default is 16.
+    pipeline_depth: Integer
     open: Boolean
+
+    invariant PipelineDepthIsLogkeepersBound {
+        open implies pipeline_depth >= 1 and pipeline_depth <= 1024
+    }
 
     invariant HeldReadEndsWithTheKeepersAnswer {
         -- Logkeeper holds an advance read for up to 20 s (MAX_ADVANCE_HOLD_MS) and then allows the call timeout, under its keeper transport's 30 s per call.
@@ -170,12 +177,14 @@ rule EncodeGenesisAtOffsetZero {
 }
 
 rule OpenLogTier {
-    -- A tier opens only on the keepers' own q, more than zero, and a keeper call timeout of at most 10 s (MAX_CALL_TIMEOUT).
+    -- A tier opens only on the keepers' own q, more than zero, a keeper call timeout of at most 10 s (MAX_CALL_TIMEOUT), and a writer pipeline depth from 1 to 1024.
     -- Any other configuration is refused at construction with its typed TierRefusal (Quiet, CallTimeout or Logkeeper's Config).
     when: LogTierOpened(tier)
     requires: tier.quiet_ms == tier.keepers_quiet_ms
         and tier.quiet_ms > 0
         and tier.call_timeout_ms <= 10000
+        and tier.pipeline_depth >= 1
+        and tier.pipeline_depth <= 1024
 
     ensures:
         tier.open = true

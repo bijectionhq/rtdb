@@ -85,6 +85,10 @@ pub struct NodeProcess {
     /// How long a bound on now reuses keeper-witnessed time; Logkeeper's default when absent.
     #[serde(default)]
     pub witness_reuse_ms: Option<u64>,
+    /// How many appends each of the node's writers keeps in flight (Logkeeper API-v1 §5.4), from 1 to 1024;
+    /// Logkeeper's default (16) when absent.
+    #[serde(default)]
+    pub pipeline_depth: Option<usize>,
     /// How long an idle database stays awake; `0` never parks. Absent: the agent's default, and never in a local cell.
     #[serde(default)]
     pub park_after_secs: Option<u64>,
@@ -275,9 +279,14 @@ impl NodeProcess {
             Some(buckets) => NonZeroUsize::new(buckets).ok_or_else(|| invalid("nodeBuckets must be positive"))?,
             None => defaults.node_buckets,
         };
+        let pipeline_depth = match self.pipeline_depth {
+            Some(depth) => Some(NonZeroUsize::new(depth).ok_or_else(|| invalid("pipelineDepth must be positive"))?),
+            None => defaults.pipeline_depth,
+        };
         Ok(Scale {
             node_buckets,
             witness_reuse: self.witness_reuse_ms.map_or(defaults.witness_reuse, Duration::from_millis),
+            pipeline_depth,
         })
     }
 
@@ -346,6 +355,7 @@ impl FollowerProcess {
         Ok(Scale {
             node_buckets,
             witness_reuse: self.witness_reuse_ms.map_or(defaults.witness_reuse, Duration::from_millis),
+            pipeline_depth: defaults.pipeline_depth,
         })
     }
 

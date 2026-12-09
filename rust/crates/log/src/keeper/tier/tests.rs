@@ -62,6 +62,31 @@ fn a_tier_whose_writer_silence_is_not_the_cells_q_refuses_to_open() {
 }
 
 #[test]
+fn a_scale_sets_the_writers_pipeline_depth_only_when_it_names_one_and_the_tier_refuses_one_past_logkeepers_bound() {
+    let default = LogConfig::new(Q);
+    assert_eq!(Scale::default().log_config(LogConfig::new(Q)).pipeline_depth, default.pipeline_depth);
+    let deep = Scale { pipeline_depth: std::num::NonZeroUsize::new(64), ..Scale::default() };
+    assert_eq!(deep.log_config(LogConfig::new(Q)).pipeline_depth, 64);
+
+    let keepers = MemoryKeepers::new(6, 3, 1000);
+    let pool = PoolId::new("pool").unwrap();
+    let cell = CellId::new("cell").unwrap();
+    let too_deep = Scale { pipeline_depth: std::num::NonZeroUsize::new(1025), ..Scale::default() };
+    let refused = LogTier::new(
+        keepers.port([1; 32], NodeId(1), cell.clone(), pool),
+        Arc::new(MemoryRegisters::new()),
+        Placement::Static(keepers.members()),
+        cell,
+        Q.as_millis() as u64,
+        too_deep.log_config(LogConfig::new(Q)),
+        keepers.identities(),
+        Arc::new(MemorySegmentKeys::new()),
+        Arc::new(NoRoots),
+    );
+    assert!(matches!(refused, Err(TierRefusal::Config(_))), "Logkeeper bounds the pipeline depth at 1024");
+}
+
+#[test]
 fn a_tier_whose_keeper_call_timeout_would_outlast_a_held_read_refuses_to_open() {
     let keepers = MemoryKeepers::new(6, 3, 1000);
     let (cell, pool) = (CellId::new("cell").unwrap(), PoolId::new("pool").unwrap());

@@ -18,26 +18,37 @@ use logkeeper_contract::{CellId, IdentityVerifier, MAX_ADVANCE_HOLD_MS, Member, 
 
 use crate::scoped_head::{RootTime, ScopedHeadRegisters};
 
-/// How much of the cell's keeper hints a node reads (Logkeeper SCALE-v1.1 S6) and how long a bound on now reuses
-/// witnessed time (SCALE-v1 S3). A zone's hint buckets split as it grows, so no bucket count is configured.
+/// How much of the cell's keeper hints a node reads (Logkeeper SCALE-v1.1 S6), how long a bound on now reuses
+/// witnessed time (SCALE-v1 S3), and how many appends each of the node's writers keeps in flight (API-v1 §5.4). A
+/// zone's hint buckets split as it grows, so no bucket count is configured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Scale {
     /// `b`: the hash points of each zone a node reads, one leaf each.
     pub node_buckets: NonZeroUsize,
     /// How long `Clock::bounded_time` reuses a witnessed interval.
     pub witness_reuse: Duration,
+    /// `LogConfig::pipeline_depth`: the most appends one writer keeps claimed and undelivered (EG5.1); Logkeeper's
+    /// default (16) when `None`. Logkeeper bounds it at 1024, and [`LogTier::new`] refuses a deeper one.
+    pub pipeline_depth: Option<NonZeroUsize>,
 }
 
 impl Default for Scale {
     fn default() -> Self {
-        Self { node_buckets: NonZeroUsize::new(NODE_BUCKETS).expect("positive default bucket count"), witness_reuse: WITNESS_REUSE }
+        Self {
+            node_buckets: NonZeroUsize::new(NODE_BUCKETS).expect("positive default bucket count"),
+            witness_reuse: WITNESS_REUSE,
+            pipeline_depth: None,
+        }
     }
 }
 
 impl Scale {
-    /// Clock policy for the clients that share this directory.
+    /// Clock and append-pipeline policy for the clients that share this directory.
     pub fn log_config(&self, mut config: LogConfig) -> LogConfig {
         config.witness_reuse = self.witness_reuse;
+        if let Some(depth) = self.pipeline_depth {
+            config.pipeline_depth = depth.get();
+        }
         config
     }
 }
