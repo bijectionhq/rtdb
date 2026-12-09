@@ -73,7 +73,7 @@ pub use home_side::{BatchGranted, CallKey, DropReplies, HomeEndpoint, HomeSide, 
 pub use home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use port::{
     AppendTerms, Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Registration, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
-    SHARD_STALE, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, StreamRound, XactAsk, is_definite, is_stale,
+    SHARD_STALE, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, StreamRound, XactAsk, is_database_gone, is_definite, is_fenced, is_stale, is_unsupported,
 };
 pub(crate) use port::late;
 pub use xacts::XactEnd;

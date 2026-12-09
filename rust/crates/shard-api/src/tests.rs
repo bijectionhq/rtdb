@@ -8,8 +8,10 @@ use rtdb_tx::system_time::TimeReq;
 use rtdb_value::{coord::{Version, WriterEpoch}, timestamp::Timestamp};
 use rtdb_writer::shard::{
     ATTACH_TTL, Ask, CallKey, CommittedFrame, FrameBatch, GrantAsk, HomeEndpoint, HomeSide, MemoryShardDatabases, ShardDatabases,
-    ShardFrame, in_memory_home, is_stale,
+    ShardFrame, in_memory_home, is_database_gone, is_definite, is_fenced, is_stale, is_unsupported,
 };
+use rtdb_value::error::{Anomaly, Code};
+use rtdb_wire::error_codec::{decode_anomaly, encode_anomaly};
 
 use crate::{CallerRole, Dial, Duplex, GrpcHome, codec, errors, serve_connection};
 
@@ -88,4 +90,36 @@ async fn a_refusal_of_home_keeps_its_kind_over_the_wire() {
     let writer = client(&endpoint, CallerRole::Shard(ShardId(1)));
     let refused = writer.grant(CallKey { id: 1, after: 1 }, grant_ask(1)).await.unwrap_err();
     assert!(is_stale(&refused), "a grant under an epoch home does not hold is Stale, not a lost call");
+}
+
+/// What the decoder rebuilds of an error that crossed a process: rtdb.error.v1 carries the kind alone.
+fn across_the_wire(code: Code) -> Anomaly { decode_anomaly(&encode_anomaly(&Anomaly::from_code(code, "crossed"))) }
+
+#[test]
+fn a_decision_on_a_refusal_from_another_process_reads_its_kind_alone() {
+    use rtdb_value::error::{ConflictKind, Kind};
+    const SHARD_LATE: Code = Code::new("rtdb.shard/late", Kind::Conflict(ConflictKind::ShardLate));
+    const SHARD_HOME_ONLY_ANCHOR_ELSEWHERE: Code =
+        Code::new("rtdb.shard/home-only-anchor-elsewhere", Kind::Conflict(ConflictKind::ShardAnchorElsewhere));
+    const SHARD_MOVED: Code = Code::new("rtdb.shard/moved", Kind::Conflict(ConflictKind::Conflict));
+    let stale = across_the_wire(rtdb_writer::errors::SHARD_STALE);
+    assert!(is_stale(&stale) && is_definite(&stale) && !is_fenced(&stale));
+    let late = across_the_wire(SHARD_LATE);
+    assert!(is_definite(&late) && !is_stale(&late));
+    let elsewhere = across_the_wire(SHARD_HOME_ONLY_ANCHOR_ELSEWHERE);
+    assert!(is_definite(&elsewhere) && !is_stale(&elsewhere));
+    // the log's fenced seat: the shard writer returns the mail to home
+    let fenced = across_the_wire(rtdb_log::errors::WRITER_FENCED);
+    assert!(is_fenced(&fenced) && !is_stale(&fenced));
+    // a log that reads no stream back: home treats the lost copy as not landed
+    let unsupported = across_the_wire(rtdb_writer::errors::SHARD_UNSUPPORTED);
+    assert!(is_unsupported(&unsupported) && !is_database_gone(&unsupported));
+    // a database the log service no longer has: disposal has nothing left to do
+    for code in [rtdb_log::errors::UNKNOWN_DATABASE, rtdb_log::errors::DATABASE_ENDED] {
+        let gone = across_the_wire(code);
+        assert!(is_database_gone(&gone) && !is_unsupported(&gone));
+    }
+    // a moved refusal is decided where it is raised, never over the wire: it matches none of these
+    let moved = across_the_wire(SHARD_MOVED);
+    assert!(!is_stale(&moved) && !is_definite(&moved) && !is_fenced(&moved) && !is_unsupported(&moved) && !is_database_gone(&moved));
 }

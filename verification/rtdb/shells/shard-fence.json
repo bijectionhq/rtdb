@@ -54,6 +54,16 @@
       "require": {
         "a Place that bumps a shard's epoch records the fence at its own version, the version a reader proves the shard complete through (V5')": "if\\s+self\\.epochs\\.get\\(&shard\\.0\\)\\.is_some_and\\(\\|current\\|\\s*epoch\\s*>\\s*\\*current\\)\\s*\\{\\s*self\\.fences\\.insert\\(shard\\.0,\\s*at\\);\\s*\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/own_log.rs",
+        "rust/crates/writer/src/multi/shard/home.rs",
+        "rust/crates/writer/src/multi/shard/model/runtime.rs"
+      ],
+      "forbid": {
+        "a refusal the log service sends is decided on its kind, never on its code (SHARD-v2 R4; rtdb.error.v1 field 2 is reserved)": "\\.code\\s*(==|!=)\\s*(rtdb_log::errors::|crate::errors::SHARD_UNSUPPORTED)"
+      }
     }
   ]
 }

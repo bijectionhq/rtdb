@@ -2467,6 +2467,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_log_refusal_is_decided_on_its_code(self):
+        law = "a refusal the log service sends is decided on its kind, never on its code (SHARD-v2 R4; rtdb.error.v1 field 2 is reserved)"
+        for original, replacement in (
+            ("Err(error) if crate::multi::shard::is_fenced(&error) =>", "Err(error) if error.code == rtdb_log::errors::WRITER_FENCED =>"),
+            ("Err(error) if crate::multi::shard::is_database_gone(&error) => {}",
+             "Err(error) if error.code == rtdb_log::errors::UNKNOWN_DATABASE => {}"),
+            ("Err(error) if crate::multi::shard::is_unsupported(&error) => state.xacts.not_landed(shard, v),",
+             "Err(error) if error.code == crate::errors::SHARD_UNSUPPORTED => state.xacts.not_landed(shard, v),"),
+            ("crate::multi::shard::is_fenced(&error) => {}", "error.code == rtdb_log::errors::WRITER_FENCED => {}"),
+        ):
+            self.check_forbidden_replacements("shard-fence", law, original, (replacement,))
+
     def test_a_timed_write_is_admitted_across_shards(self):
         law = "a timed write is refused across shards"
         original = "        let head = self.pipeline.durable().head();\n        let max_l0 = request.tables()"

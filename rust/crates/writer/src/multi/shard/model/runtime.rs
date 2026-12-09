@@ -1103,7 +1103,7 @@ impl Runtime {
                 Some(results) => self.history.acks.push(Ack { txn: write.txn, version: Version(receipt.basis.position()), results, step: at }),
                 None => self.problem(format!("the zombie of shard {} answered {:?}", shard.0, receipt.outcome)),
             },
-            Some(Err(error)) if is_stale(&error) || error.code == crate::multi::shard::errors::SHARD_MOVED || error.code == crate::multi::shard::errors::SHARD_MOVED_UNROUTED || error.code == rtdb_log::errors::WRITER_FENCED => {}
+            Some(Err(error)) if is_stale(&error) || error.code == crate::multi::shard::errors::SHARD_MOVED || error.code == crate::multi::shard::errors::SHARD_MOVED_UNROUTED || crate::multi::shard::is_fenced(&error) => {}
             Some(Err(error)) => self.problem(format!("the zombie of shard {} failed otherwise than Stale: {error}", shard.0)),
             None => {}
         }

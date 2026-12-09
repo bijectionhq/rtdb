@@ -830,7 +830,7 @@ impl Home {
                     }
                 }
                 // A log that reads no stream back loses no append's outcome to read: what home holds is the log.
-                Err(error) if error.code == crate::errors::SHARD_UNSUPPORTED => {}
+                Err(error) if crate::multi::shard::is_unsupported(&error) => {}
                 Err(error) => return Err(error),
             }
         }
@@ -886,7 +886,7 @@ impl Home {
                     }
                 }
                 // A log that reads no stream back holds only what its appends answered: the lost one did not land.
-                Err(error) if error.code == crate::errors::SHARD_UNSUPPORTED => state.xacts.not_landed(shard, v),
+                Err(error) if crate::multi::shard::is_unsupported(&error) => state.xacts.not_landed(shard, v),
                 Err(error) => tracing::warn!(%error, shard = shard.0, "Home could not read back a participant's lost copy"),
             }
         }
@@ -899,7 +899,7 @@ impl Home {
             match read {
                 Ok(frames) => state.recovered_global(version, frames.into_iter().find(|frame| frame.version == version)),
                 // A log that reads no stream back holds only what its appends answered: the lost one did not land.
-                Err(error) if error.code == crate::errors::SHARD_UNSUPPORTED => state.recovered_global(version, None),
+                Err(error) if crate::multi::shard::is_unsupported(&error) => state.recovered_global(version, None),
                 Err(error) => tracing::warn!(%error, version = version.0, "Home could not read back its own lost global record"),
             }
         }

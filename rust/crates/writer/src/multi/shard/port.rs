@@ -8,7 +8,7 @@ use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::{system_time::TimeReq, transact::{Frame, GrantedTime}};
-use rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, coord::Version, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, UnsupportedKind}, coord::Version, timestamp::Timestamp};
 
 /// The code of the definite refusal home gives a grant or a frame whose `(shard, epoch)` or home epoch is no longer
 /// current (V9), or a frame whose version is not above the last one appended for its own stream (V1). Nothing it names
@@ -71,6 +71,17 @@ pub fn is_definite(error: &Anomaly) -> bool {
         || error.is(&Kind::Conflict(ConflictKind::ShardLate))
         || error.is(&Kind::Conflict(ConflictKind::ShardAnchorElsewhere))
 }
+
+/// Whether `error` is the log's fenced-writer refusal: the seat's epoch is past. It arrives from the log service, which is
+/// another process, so it is read by its kind alone (a decoded anomaly keeps nothing else).
+pub fn is_fenced(error: &Anomaly) -> bool { error.is(&Kind::Conflict(ConflictKind::Fenced)) }
+
+/// Whether `error` is a log's refusal to read a stream back, answered by a log whose service may be another process.
+pub fn is_unsupported(error: &Anomaly) -> bool { error.is(&Kind::Unsupported(UnsupportedKind::Unsupported)) }
+
+/// Whether `error` is the log service's answer that the database it was asked to dispose is not there (unknown, or already
+/// ended): disposing it again has nothing left to do.
+pub fn is_database_gone(error: &Anomaly) -> bool { error.is(&Kind::NotFound(NotFoundKind::NotFound)) }
 
 /// One arrived transaction's ask (SHARD-v1 §3 step 2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
