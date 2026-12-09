@@ -2308,6 +2308,24 @@ class ShellTests(unittest.TestCase):
             "pub(crate) fn verify<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",
             ("pub(crate) fn verify_cose<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",))
 
+    def test_a_place_range_boundary_is_always_prefix_aligned(self):
+        shell = "place-aligned"
+        aligned = "a place is never split: a Place range boundary is the whole four-byte prefix the record names (SHARD-v2 ix-interface 5)"
+        whole = "a Place range is read whole from its four big-endian bytes"
+        masked = "no Place range boundary is masked, shifted or truncated below a whole prefix"
+        original = "PlacedRange::Prefixes { start, end } => (start, end.map_or(TOP, u64::from)),"
+        self.check_rejected_replacements(shell, aligned, original, (
+            "PlacedRange::Prefixes { start, end } => (start & !0xff, end.map_or(TOP, u64::from)),",
+            "PlacedRange::Prefixes { start, end } => (start, end.map_or(TOP, |end| u64::from(end) >> 8 << 8)),"))
+        self.check_rejected_replacements(
+            shell, whole, "start: u32::from_be_bytes(*start),",
+            ("start: u32::from_be_bytes(*start) >> 8,", "start: u32::from(start[0]),"))
+        self.check_forbidden_replacements(
+            shell, masked, "            carve(&mut next, start, end);",
+            ("            let start = start & !0xff;\n            carve(&mut next, start, end);",
+             "            let end = end >> 8;\n            carve(&mut next, start, end);",
+             "            let start = u32::try_from(end as u16).unwrap_or(start);\n            carve(&mut next, start, end);"))
+
     def test_only_the_fence_places_without_waiting_on_home_s_slot(self):
         shell = "fence-place"
         only = "only the fence places without waiting on home's slot: a place_record outside fn fence passes false"

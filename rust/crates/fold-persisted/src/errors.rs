@@ -87,6 +87,7 @@ pub const PLACED_NOT_ID_KEYED: Code =
     Code::new("rtdb.index/placed-not-id-keyed", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PLACEMENT_IMMUTABLE: Code =
     Code::new(rtdb_value::id::PLACEMENT_IMMUTABLE, Kind::Incorrect(IncorrectKind::Invalid));
+pub const PLACEMENT_TRIMMED: Code = Code::new("rtdb.shard/placement-trimmed", Kind::NotFound(NotFoundKind::NotFound));
 pub const PLACEMENT_INVALID: Code = Code::new(crate::history::PLACEMENT_INVALID, Kind::Incorrect(IncorrectKind::Invalid));
 pub const PLACEMENT_LOCALITY: Code =
     Code::new(rtdb_value::id::PLACEMENT_LOCALITY, Kind::Incorrect(IncorrectKind::Invalid));

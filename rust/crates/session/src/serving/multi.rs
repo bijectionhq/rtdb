@@ -593,7 +593,7 @@ impl FeedPort<'_> {
         let streams: Vec<StreamFeed<'_>> = heads.iter()
             .map(|(born, head)| StreamFeed { source: self.0.change_source_with(head, storage), born: *born, complete: fresh.version.0 })
             .collect();
-        merged_change_page(&streams, request).await
+        merged_change_page(&streams, request, |after, through| reads.placement.changes(after, through)).await
     }
 
     pub async fn changes_with_delivery(

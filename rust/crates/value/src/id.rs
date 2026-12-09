@@ -39,6 +39,10 @@ impl Iid {
 /// The unit of ownership a row's iid names (SHARD-v1 §1, §7): `Home`, the place of every row of a table declared with
 /// no placement, or a placed table's four-byte iid prefix.
 /// Every row of a database that never placed a table is at `Home`, and its iid is the whole 16-byte keyed digest.
+///
+/// **A place is never split.** One four-byte prefix is the finest grain of ownership: every row of a place has one owner
+/// at every version, and a `Place` record moves ranges of whole prefixes, so a range boundary is always prefix-aligned.
+/// A reader of a place therefore asks one shard at a cut (`owner_at`), never two.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Place {
     #[default]

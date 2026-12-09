@@ -2,6 +2,8 @@
 
 use std::{sync::atomic::{AtomicBool, Ordering}, time::Duration};
 
+use std::collections::BTreeSet;
+
 use tokio::sync::Notify;
 
 use super::*;
@@ -208,4 +210,91 @@ async fn a_fresh_read_across_shards_never_answers_above_the_version_it_checked_c
     for shard in [ShardId(1), ShardId(2)] {
         assert!(database.home.completeness(shard, at).await.unwrap(), "every touched shard is complete through the answer");
     }
+}
+
+/// The reads of a database whose shard writers are `readers`, over home's placement map as it stands.
+fn reads_of(database: &Database, readers: impl IntoIterator<Item = ShardReader>) -> ShardReads {
+    ShardReads {
+        readers: readers.into_iter().map(|reader| (reader.shard(), reader)).collect(),
+        placement: database.home.placement(),
+        born: std::collections::BTreeMap::new(),
+    }
+}
+
+#[tokio::test]
+async fn the_owner_of_a_moved_place_changes_at_the_place_version_and_a_failover_changes_its_epoch() {
+    let database = Database::new();
+    two_placed_shards(&database).await;
+    let tail = Place::At([0x70, 0, 0, 0]);
+    let split = database.home.place(vec![tail_of_one()], ShardId(3), 1).await.unwrap().through;
+    let failover = database.home.place(vec![quarter(0x80)], ShardId(2), 2).await.unwrap().through;
+    let reads = reads_of(&database, []);
+    let before = Version(split.0 - 1);
+    assert_eq!(reads.owner_at(tail, before).unwrap().shard, ShardId(1), "the moved place had its giver before the Place version");
+    assert_eq!(reads.owner_at(tail, split).unwrap().shard, ShardId(3), "and its receiver from it");
+    assert_eq!(reads.owner_at(tail, split).unwrap().epoch, Some(1));
+    assert_eq!(reads.owner_at(ONE, split).unwrap().shard, ShardId(1), "a place the Place left alone keeps its owner");
+    assert_eq!(reads.owner_at(TWO, Version(failover.0 - 1)).unwrap().epoch, Some(1));
+    assert_eq!(reads.owner_at(TWO, failover).unwrap().epoch, Some(2), "a failover is a Place over the same ranges at epoch + 1");
+    assert_eq!(reads.owner_at(TWO, failover).unwrap().shard, ShardId(2));
+    assert_eq!(reads.owner_at(Place::Home, failover).unwrap().shard, ShardId::HOME);
+}
+
+#[tokio::test]
+async fn a_database_of_one_shard_has_home_own_every_place_at_every_cut() {
+    let database = Database::new();
+    let reads = reads_of(&database, []);
+    for cut in [Version(0), Version(7), Version(u64::MAX)] {
+        assert_eq!(reads.owner_at(ONE, cut).unwrap().shard, ShardId::HOME);
+        assert_eq!(reads.owner_at(Place::Home, cut).unwrap().epoch, None);
+    }
+}
+
+#[tokio::test]
+async fn two_phases_through_one_pinned_cut_see_one_snapshot_while_writes_land_in_between() {
+    let database = Database::new();
+    two_placed_shards(&database).await;
+    let mut a = database.writer(ShardId(1), 1).await;
+    let b = database.writer(ShardId(2), 1).await;
+    let ten = Version(version(&a.transact(&[delete(b"ten", ONE)]).await[0]));
+    let reads = reads_of(&database, [a.reader(), b.reader()]);
+    let cut = reads.pin_cut_for(&BTreeSet::from([ONE, TWO]), ten).await.unwrap();
+    assert_eq!(cut.version(), ten);
+    assert_eq!(cut.shards().collect::<Vec<_>>(), vec![ShardId(1), ShardId(2)]);
+    let phase = |cut: &PinnedCut| cut.parts().map(|part| (part.shard(), part.head().cut().basis.position())).collect::<Vec<_>>();
+    let statistics = phase(&cut);
+    assert!(a.reader().pinned() && b.reader().pinned(), "the cut holds each owning shard's retention");
+
+    let later = Version(version(&a.transact(&[delete(b"later", ONE)]).await[0]));
+    a.settle().await.unwrap();
+    assert!(a.head().cut().basis.position() >= later.0, "the live shard moved on");
+    assert_eq!(phase(&cut), statistics, "the scoring phase reads the statistics phase's snapshot");
+
+    drop(cut);
+    assert!(!a.reader().pinned() && !b.reader().pinned(), "the pins release when the cut drops");
+}
+
+#[tokio::test]
+async fn a_pinned_cut_not_complete_in_time_is_refused_busy_incomplete_and_holds_nothing() {
+    let database = Database::new();
+    two_placed_shards(&database).await;
+    let mut a = database.writer(ShardId(1), 1).await;
+    let b = database.writer(ShardId(2), 1).await;
+    let ten = Version(version(&a.transact(&[delete(b"ten", ONE)]).await[0]));
+    let reads = reads_of(&database, [a.reader().with_patience(PENDING), b.reader().with_patience(PENDING)]);
+    let error = reads.pin_cut(&BTreeSet::from([ShardId(1), ShardId(2)]), Version(ten.0 + 100)).await.err().unwrap();
+    assert_eq!(error.code, crate::errors::INCOMPLETE.name);
+    assert!(!a.reader().pinned() && !b.reader().pinned(), "a refused cut releases its pins");
+    let unrun = reads.pin_cut(&BTreeSet::from([ShardId(3)]), ten).await.err().unwrap();
+    assert_eq!(unrun.code, crate::errors::INCOMPLETE.name, "a shard no writer runs for here is Busy too");
+}
+
+#[tokio::test]
+async fn at_one_shard_the_pinned_cut_is_home_s_single_reader() {
+    let database = Database::new();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let head = Version(version(&home.transact(&[delete(b"a", Place::Home)]).await[0]));
+    let reads = reads_of(&database, [home.reader()]);
+    let cut = reads.pin_cut_for(&BTreeSet::from([ONE, Place::Home]), head).await.unwrap();
+    assert_eq!(cut.shards().collect::<Vec<_>>(), vec![ShardId::HOME]);
 }

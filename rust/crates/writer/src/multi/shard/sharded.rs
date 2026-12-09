@@ -119,6 +119,13 @@ impl Sharded {
         Ok(())
     }
 
+    /// Whether a pinned reader holds `shard`'s retention ([`super::ShardProgress::pin`]): its trim waits while one does.
+    pub fn pinned(&self, shard: ShardId) -> bool {
+        self.writers.get(&shard).map(|writer| writer.reader())
+            .or_else(|| self.lanes.get(&shard).map(|lane| lane.reader()))
+            .is_some_and(|reader| reader.pinned())
+    }
+
     /// The shards running here, home included, at rest or as tasks.
     pub fn shards(&self) -> BTreeSet<ShardId> { self.writers.keys().chain(self.lanes.keys()).copied().collect() }
 
@@ -402,6 +409,10 @@ impl Sharded {
         let databases = Arc::clone(&self.own);
         let placement = self.home.placement();
         let due: Vec<(ShardId, uuid::Uuid, ShardRoot)> = self.own_ports.iter().filter_map(|(shard, port)| {
+            // A reader pinned on the shard (SHARD-v2 ix-interface 2) holds its log: the next root of roots trims it.
+            if self.pinned(*shard) {
+                return None;
+            }
             let (root, stream) = (self.roots.get(shard)?, placement.stream_of(*shard)?);
             let covers_own_log = root.frontier > Version(stream.since) && root.through.0 > 0;
             (covers_own_log && self.trimmed.get(shard).is_none_or(|through| *through < root.through))
@@ -894,6 +905,10 @@ impl WriterCore {
     /// flush drops the segments its root covers (SHARD-v2 §2): home's log holds no other stream, so nothing holds the
     /// drop back. A trim that fails drops nothing and fails nothing: the next flush round tries again.
     async fn trim_home(&mut self) {
+        // A reader pinned on home (SHARD-v2 ix-interface 2) holds its log: the next flush round trims it.
+        if self.sharded().is_some_and(|sharded| sharded.pinned(ShardId::HOME)) {
+            return;
+        }
         let result = match self.authority() {
             Ok(epoch) => match self.publish_home_checkpoint(epoch).await {
                 Ok(()) => self.flush_writer().drop_covered_segments(epoch).await,

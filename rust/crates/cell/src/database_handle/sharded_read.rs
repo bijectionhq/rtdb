@@ -9,7 +9,9 @@ use rtdb_fold_persisted::read::{AdmittedRead, AdmittedShards, NonEmpty};
 use super::read_selector::{ReadPoint, ReadSelector};
 use rtdb_value::coord::TimedCut as Cut;
 
-pub use rtdb_writer::shard::{FreshRead, Marks, SHARD_CROSS_SHARD, SHARD_INCOMPLETE, ShardHead, ShardReads};
+pub use rtdb_writer::shard::{
+    FreshRead, Marks, PinnedCut, PinnedShard, PlacementChange, SHARD_CROSS_SHARD, SHARD_INCOMPLETE, ShardHead, ShardReads,
+};
 
 use super::{DatabaseHandle, read_capture::{CapturedHead, DatabaseRead, admit_cut, exact}, read_files::DatabaseFiles};
 

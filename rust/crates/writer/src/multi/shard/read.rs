@@ -58,14 +58,32 @@ pub struct ShardProgress {
     /// The `(shard, epoch)` epoch the writer holds now: a self-recovery fence moves it, and every reader of the writer
     /// applies the one reader rule under it from then on (V9).
     epoch: AtomicU64,
+    /// The versions pinned readers hold, with how many hold each: the retention floor of this shard's database
+    /// ([`ReadPin`]).
+    pins: std::sync::Mutex<BTreeMap<Version, usize>>,
 }
 
 impl ShardProgress {
     pub fn new(applied: Version, epoch: u64) -> Arc<Self> {
         Arc::new(Self {
             progress: watch::channel(Progress { applied, ..Progress::default() }).0, published: watch::channel(None).0,
-            epoch: AtomicU64::new(epoch),
+            epoch: AtomicU64::new(epoch), pins: std::sync::Mutex::new(BTreeMap::new()),
         })
+    }
+
+    /// Holds retention at `at` on this shard until the returned pin drops: its log and files are neither trimmed nor
+    /// flushed away while any pin is held ([`ShardProgress::pinned_floor`]).
+    pub fn pin(self: &Arc<Self>, at: Version) -> ReadPin {
+        *self.pins_lock().entry(at).or_insert(0) += 1;
+        ReadPin { progress: Arc::clone(self), at }
+    }
+
+    /// The lowest version a pinned reader holds on this shard, `None` while none does: what the shard's trim and
+    /// flush consult before dropping anything a two-phase read may still read.
+    pub fn pinned_floor(&self) -> Option<Version> { self.pins_lock().keys().next().copied() }
+
+    fn pins_lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<Version, usize>> {
+        self.pins.lock().unwrap_or_else(|error| error.into_inner())
     }
 
     /// The epoch the writer holds now.
@@ -134,6 +152,33 @@ impl ShardProgress {
         let mut progress = self.progress.subscribe();
         // The sender lives as long as `self`, so the wait ends only once the predicate holds.
         drop(progress.wait_for(|progress| progress.unsettled.first().is_none_or(|first| *first >= issued)).await);
+    }
+}
+
+/// A reader's hold on a shard's retention at one version (SHARD-v2 ix-interface 2): while it lives, the shard's own log is
+/// not trimmed and its history is not flushed away below the pinned version, so a read in two phases cannot straddle a
+/// trim. It releases when it drops.
+#[must_use]
+#[derive(Debug)]
+pub struct ReadPin {
+    progress: Arc<ShardProgress>,
+    at: Version,
+}
+
+impl ReadPin {
+    /// The version this pin holds.
+    pub fn at(&self) -> Version { self.at }
+}
+
+impl Drop for ReadPin {
+    fn drop(&mut self) {
+        let mut pins = self.progress.pins_lock();
+        if let Some(count) = pins.get_mut(&self.at) {
+            *count -= 1;
+            if *count == 0 {
+                pins.remove(&self.at);
+            }
+        }
     }
 }
 
@@ -213,6 +258,12 @@ impl ShardReader {
 
     /// The writer's acknowledged head: the last version of its stream its state applied.
     pub fn applied(&self) -> Version { self.progress.applied() }
+
+    /// Holds this shard's retention at `at` until the pin drops ([`ShardProgress::pin`]).
+    pub fn pin(&self, at: Version) -> ReadPin { self.progress.pin(at) }
+
+    /// Whether any reader holds this shard's retention: its trim waits while one does.
+    pub fn pinned(&self) -> bool { self.progress.pinned_floor().is_some() }
 
     /// Asks home for a durable Mark at or above `through` (SHARD-v2 §3, on demand): what a feed or follower that sees
     /// only logs waits for before it proves this shard complete through `through`. Returns the `w` of the newest durable
@@ -378,6 +429,15 @@ impl ShardReads {
             .collect()
     }
 
+    /// The shard that owns `place` at the cut `cut`, and its epoch then (SHARD-v2 ix-interface 1): home at every cut of a
+    /// database of one shard. The query layer routes a place's index sections by it, so a place a `Place` moved at `v` has
+    /// its old owner below `v` and its new one from `v`, and a failover (a `Place` at epoch + 1) changes the epoch at its
+    /// version. Answered from the placement map's `Place` records, or from the root checkpoint's map where home's log is
+    /// trimmed; a cut below that is refused `rtdb.shard/placement-trimmed`.
+    pub fn owner_at(&self, place: rtdb_value::id::Place, cut: Version) -> Result<rtdb_fold_persisted::history::PlaceOwner> {
+        self.placement.owner_at(place, cut.0)
+    }
+
     /// The version `shard` was born at: it contributes to the change feed only above it.
     pub fn born(&self, shard: ShardId) -> Version { self.born.get(&shard).copied().unwrap_or(Version(0)) }
 
@@ -412,7 +472,7 @@ impl ShardReads {
     }
 }
 
-fn not_running(shard: ShardId) -> Anomaly {
+pub(super) fn not_running(shard: ShardId) -> Anomaly {
     Anomaly::from_code(crate::errors::INCOMPLETE, "No writer of a shard the read touches serves here")
         .with_context("shard", shard.0.into())
 }
@@ -420,6 +480,21 @@ fn not_running(shard: ShardId) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pin_holds_the_shard_s_floor_at_its_lowest_version_until_every_pin_there_drops() {
+        let progress = ShardProgress::new(Version(3), 1);
+        assert_eq!(progress.pinned_floor(), None);
+        let (high, low, again) = (progress.pin(Version(9)), progress.pin(Version(4)), progress.pin(Version(4)));
+        assert_eq!(progress.pinned_floor(), Some(Version(4)));
+        assert_eq!(low.at(), Version(4));
+        drop(low);
+        assert_eq!(progress.pinned_floor(), Some(Version(4)), "a second pin at the same version still holds it");
+        drop(again);
+        assert_eq!(progress.pinned_floor(), Some(Version(9)), "the floor rises to the next pin");
+        drop(high);
+        assert_eq!(progress.pinned_floor(), None);
+    }
 
     #[tokio::test]
     async fn a_waiter_on_a_shard_s_progress_wakes_once_its_writer_applies_a_later_version() {

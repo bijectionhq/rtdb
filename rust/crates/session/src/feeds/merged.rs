@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeSet, BinaryHeap};
 
-use rtdb_cell::database_handle::retained_batches::{AppliedBatch, FeedHistory};
+use rtdb_cell::database_handle::{retained_batches::{AppliedBatch, FeedHistory}, sharded_read::PlacementChange};
 use rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis};
 
 use super::feed::{CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows, change_page};
@@ -62,9 +62,22 @@ pub fn owned_window(after: u64, upper: u64, born: u64) -> Option<(u64, u64)> {
     (after < upper).then_some((after, upper))
 }
 
+/// The window `(from, to]` of versions whose placement changes a page carries: the versions the page covers, which a
+/// page's neighbours never overlap, so a `Place` is emitted once. Going up it is `(after, through]`; going down the
+/// page read the versions above its resume point `through`, up to `upper`.
+fn placement_window(descending: bool, after: u64, through: u64, upper: u64) -> (u64, u64) {
+    if descending { (through, upper) } else { (after, through) }
+}
+
 /// A page of the feed of a database of several shards (SHARD-v1 §4). `streams[0]` is home's, whose database id the
 /// cursors name and whose head carries the restore boundaries (global records). One stream is [`change_page`].
-pub async fn merged_change_page(streams: &[StreamFeed<'_>], request: &Changes) -> Result<ChangePage> {
+///
+/// `changes` are the placement changes the database's `Place` records left (SHARD-v2 ix-interface 3, from the placement
+/// map the feed reads through): the page carries those at versions in the window it covers, `(after, through]` going up
+/// and `(through, upper]` going down, so each is emitted once, ordered at its `Place` version, across pages.
+pub async fn merged_change_page(
+    streams: &[StreamFeed<'_>], request: &Changes, changes: impl Fn(u64, u64) -> Vec<PlacementChange>,
+) -> Result<ChangePage> {
     let home = match streams {
         [] => return Err(Anomaly::from_code(crate::errors::READ_EMPTY, "A feed reads at least one stream")),
         [one] => {
@@ -146,9 +159,12 @@ pub async fn merged_change_page(streams: &[StreamFeed<'_>], request: &Changes) -
         (true, None, _) => after,
         _ => upper.max(after),
     };
+    let (from, to) = placement_window(descending, after, through, upper);
+    let placements = changes(from, to);
     Ok(ChangePage {
         restored: bound.restored,
         groups: page,
+        placements,
         through: Basis::new(database_id, through),
         complete: next.is_none() && until.is_none_or(|until| until <= head),
         key_generation: home.source.generation,
@@ -158,6 +174,16 @@ pub async fn merged_change_page(streams: &[StreamFeed<'_>], request: &Changes) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_placement_windows_of_successive_pages_never_overlap_so_a_place_is_emitted_once() {
+        // Up: pages (0, 5], (5, 9], (9, 12] cover every version once.
+        let up = [placement_window(false, 0, 5, 12), placement_window(false, 5, 9, 12), placement_window(false, 9, 12, 12)];
+        assert_eq!(up, [(0, 5), (5, 9), (9, 12)]);
+        // Down: the first page read (7, 12] and resumed at 7, the next read (3, 7], and the last (0, 3].
+        let down = [placement_window(true, 0, 7, 12), placement_window(true, 0, 3, 7), placement_window(true, 0, 0, 3)];
+        assert_eq!(down, [(7, 12), (3, 7), (0, 3)]);
+    }
 
     #[test]
     fn the_feed_merges_its_streams_by_version_and_emits_a_version_two_streams_hold_once() {

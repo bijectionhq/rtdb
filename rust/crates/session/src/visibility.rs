@@ -134,6 +134,7 @@ impl ServingScope {
         Ok(ChangePage {
             restored: bound.restored,
             groups,
+            placements: Vec::new(),
             through: Basis::new(projected_head.database_id(), through),
             complete: !more && until.is_none_or(|until| until <= projected_head.position()),
             key_generation: source.generation,

@@ -80,7 +80,7 @@ impl Changes {
                 applied.mark_seen();
                 let page = read().await?;
                 let remaining = self.wait.saturating_sub(now().saturating_duration_since(start));
-                if !page.groups.is_empty() || page.restored.is_some() || self.until.is_some() && page.complete || remaining.is_zero() {
+                if !page.groups.is_empty() || !page.placements.is_empty() || page.restored.is_some() || self.until.is_some() && page.complete || remaining.is_zero() {
                     return Ok(page);
                 }
                 applied.changed(now() + remaining).await?;
@@ -94,6 +94,10 @@ pub struct ChangePage {
     /// record reads as never written. A cursor at its position reads on without a rebuild.
     pub restored: Option<RestoreMark>,
     pub groups: Vec<ChangeGroup>,
+    /// The placement changes of a database of shards in the page's window, each once at the version of its `Place`
+    /// (SHARD-v2 ix-interface 3): the query layer re-routes the live queries on the moved places and wakes them. Empty at
+    /// N = 1 and for a page that crosses no `Place`.
+    pub placements: Vec<rtdb_cell::database_handle::sharded_read::PlacementChange>,
     pub through: Basis,
     pub complete: bool,
     pub key_generation: Option<u64>,
@@ -274,6 +278,7 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes) -> Result<
     Ok(ChangePage {
         restored: bound.restored,
         groups: page,
+        placements: Vec::new(),
         through: Basis::new(database_id, through),
         complete: next.is_none() && until.is_none_or(|until| until <= head),
         key_generation: source.generation,

@@ -9,7 +9,7 @@
 //! shard that writes its own log, and whose last grants the map folds so that a home root checkpoint carries the full
 //! vector. A database that never moved a shard to stage 2 folds none of them, and encodes no byte of them.
 
-use std::collections::BTreeMap;
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use prost::Message;
 use rtdb_format::{log_record::shard::{LastGrant, PlaceRange, ShardId, ShardRecord}, schema::{Framed, Schema, SchemaId}};
@@ -28,6 +28,11 @@ const TOP: u64 = 1 << 32;
 
 /// A place range as the placement map keeps it: `Home`, or the four-byte iid prefixes `[start, end)` read big-endian,
 /// `end` `None` reaching the top of the prefix space.
+///
+/// **Granularity.** A place is one four-byte iid prefix, and a place is never split: a range moves whole, so a `Place`
+/// range boundary is always a prefix boundary, never inside one prefix's rows, and every row of a place has one owner at
+/// every version. The `Place` fold ([`ShardPlacement::place`]) carves ranges only at the whole-prefix `start` and `end`
+/// the record names, and no record names a finer cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum PlacedRange {
     Home,
@@ -99,7 +104,52 @@ pub struct ShardPlacement {
     /// version is complete through it whatever its stream holds (V5').
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     fences: BTreeMap<u32, u64>,
+    /// Every state of the map since this one began, for [`ShardPlacement::owner_at`]; not persisted.
+    #[serde(skip)]
+    trail: PlacementTrail,
 }
+
+/// The typed event a `Place` leaves in the change feed (SHARD-v2 ix-interface 3): at its version `version`, `places` moved
+/// from the shards `from` to `to`. The query layer re-routes the live queries on those places by it and wakes them.
+///
+/// A failover, a `Place` over the same ranges at epoch + 1, is one too: `from` holds the shard itself and `to` the same
+/// shard under its new epoch, because the owner's epoch changed. A `Place` of no range moves no place and emits none.
+/// Each `Place` emits exactly one, ordered at its version.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlacementChange {
+    /// The version of the `Place`.
+    pub version: u64,
+    /// The ranges the `Place` named, as folded.
+    pub places: Vec<PlacedRange>,
+    /// The shards that owned any of `places` just below `version`, home included where it did.
+    pub from: BTreeSet<ShardId>,
+    /// The receiving shard and the epoch it holds from `version` (`None` for home).
+    pub to: Owner,
+}
+
+/// One state of the placement map in the trail of its `Place` folds: the ranges and epochs from `version` until the
+/// next step.
+#[derive(Clone, Debug)]
+struct PlacementStep {
+    version: u64,
+    ranges: BTreeMap<u32, (u64, u32)>,
+    epochs: BTreeMap<u32, u64>,
+    /// What the `Place` that made this state moved; `None` for the state the trail began at.
+    change: Option<PlacementChange>,
+}
+
+/// The versions of the placement map this process folded: what [`ShardPlacement::owner_at`] answers a past cut from.
+/// It is derived, never persisted, and equality ignores it: a map restored from a root checkpoint holds none, and
+/// answers cuts from its own version on (the checkpoint's map stands for the `Place` records a trimmed home log no
+/// longer holds). Empty at N = 1, where no `Place` folds.
+#[derive(Clone, Debug, Default)]
+struct PlacementTrail(Arc<Vec<PlacementStep>>);
+
+impl PartialEq for PlacementTrail {
+    fn eq(&self, _: &Self) -> bool { true }
+}
+
+impl Eq for PlacementTrail {}
 
 /// A shard's own database (SHARD-v1 §9, stage 2): its Logkeeper database id, and the version of home's record that
 /// named it, above which the shard's versions lie in that database.
@@ -236,6 +286,60 @@ impl ShardPlacement {
         }
     }
 
+    /// The shard that owns `place` at the cut `at`, and its epoch then: the map as the `Place` records at or below `at`
+    /// left it, so a place moved by a `Place` at `v` has its old owner at `v - 1` and its new one at `v`, and a failover
+    /// (a `Place` over the same ranges at epoch + 1) changes the epoch at its version. Home owns `Place::Home` and every
+    /// prefix no range covers, with no epoch here.
+    ///
+    /// Answers from the `Place` records this map folded, or from the map a root checkpoint restored it from when home's
+    /// log is trimmed: a cut below the version that map stands at is refused [`crate::errors::PLACEMENT_TRIMMED`]. A
+    /// database of one shard folded no `Place`, so it answers home at every cut.
+    pub fn owner_at(&self, place: Place, at: u64) -> Result<Owner> {
+        let steps = &self.trail.0;
+        let floor = steps.first().map_or(self.version, |step| step.version);
+        if at < floor {
+            return Err(Anomaly::from_code(crate::errors::PLACEMENT_TRIMMED,
+                "The placement map no longer holds the Place records below the cut")
+                .with_context("cut", at.into()).with_context("floor", floor.into()));
+        }
+        let Place::At(prefix) = place else { return Ok(self.home()) };
+        let prefix = u32::from_be_bytes(prefix);
+        let found = steps.partition_point(|step| step.version <= at).checked_sub(1).map(|index| &steps[index]);
+        let (ranges, epochs) = found.map_or((&self.ranges, &self.epochs), |step| (&step.ranges, &step.epochs));
+        Ok(match ranges.range(..=prefix).next_back() {
+            Some((_, &(end, shard))) if u64::from(prefix) < end => Owner { shard: ShardId(shard), epoch: epochs.get(&shard).copied() },
+            _ => self.home(),
+        })
+    }
+
+    /// The placement changes of the `Place` records at versions in `(after, through]`, in version order, each once
+    /// (SHARD-v2 ix-interface 3): what a change feed emits for that window. Answered from the `Place` records this map
+    /// folded, so a window below the version a restored map stands at holds none of what the trimmed log held.
+    pub fn changes(&self, after: u64, through: u64) -> Vec<PlacementChange> {
+        self.trail.0.iter().filter(|step| after < step.version && step.version <= through)
+            .filter_map(|step| step.change.clone()).collect()
+    }
+
+    /// The shards that own any prefix in `[start, end)` now, home where no range covers it.
+    fn givers(&self, start: u32, end: u64) -> impl Iterator<Item = ShardId> + '_ {
+        let mut found = BTreeSet::new();
+        let mut cursor = u64::from(start);
+        for (&first, &(last, shard)) in &self.ranges {
+            if u64::from(first) >= end || last <= u64::from(start) {
+                continue;
+            }
+            if u64::from(first) > cursor {
+                found.insert(ShardId::HOME);
+            }
+            found.insert(ShardId(shard));
+            cursor = cursor.max(last);
+        }
+        if cursor < end {
+            found.insert(ShardId::HOME);
+        }
+        found.into_iter()
+    }
+
     /// The current epoch of `shard`, `None` for home and for a shard no `Place` named.
     pub fn epoch(&self, shard: ShardId) -> Option<u64> {
         if shard == ShardId::HOME { None } else { self.epochs.get(&shard.0).copied() }
@@ -263,6 +367,8 @@ impl ShardPlacement {
             return Err(invalid("A Place names an epoch below the shard's current one"));
         }
         let mut next = self.ranges.clone();
+        let mut moved = Vec::new();
+        let mut from = BTreeSet::new();
         for range in places {
             let (start, end) = match *range {
                 PlacedRange::Home if shard == ShardId::HOME => continue,
@@ -272,10 +378,16 @@ impl ShardPlacement {
             if u64::from(start) >= end {
                 return Err(invalid("A Place names an empty prefix range"));
             }
+            from.extend(self.givers(start, end));
+            moved.push(*range);
             carve(&mut next, start, end);
             if shard != ShardId::HOME {
                 next.insert(start, (end, shard.0));
             }
+        }
+        let trail = Arc::make_mut(&mut self.trail.0);
+        if trail.is_empty() {
+            trail.push(PlacementStep { version: self.version, ranges: self.ranges.clone(), epochs: self.epochs.clone(), change: None });
         }
         self.ranges = next;
         if shard != ShardId::HOME {
@@ -285,6 +397,9 @@ impl ShardPlacement {
             self.epochs.insert(shard.0, epoch);
         }
         self.version = at;
+        let to = Owner { shard, epoch: self.epoch(shard) };
+        let change = (!moved.is_empty()).then(|| PlacementChange { version: at, places: moved, from, to });
+        Arc::make_mut(&mut self.trail.0).push(PlacementStep { version: at, ranges: self.ranges.clone(), epochs: self.epochs.clone(), change });
         Ok(())
     }
 
@@ -407,6 +522,7 @@ impl Schema for ShardPlacement {
             mark_w: snapshot.mark_w,
             last_grants: versions_by_shard(snapshot.last_grants.into_iter().map(|entry| (entry.shard, entry.version)), "a last grant")?,
             fences: versions_by_shard(snapshot.fences.into_iter().map(|entry| (entry.shard, entry.version)), "a fence")?,
+            trail: PlacementTrail::default(),
         })
     }
 }
@@ -641,6 +757,80 @@ mod tests {
         for refused in [vec![(0, 10, 1), (5, 20, 2)], vec![(4, 4, 1)], vec![(0, TOP + 1, 1)], vec![(0, 10, 0)]] {
             assert_eq!(ShardPlacement::try_decode(&snapshot(refused)).unwrap_err().code, "rtdb.shard/invalid-placement-snapshot");
         }
+    }
+
+    #[test]
+    fn the_owner_of_a_moved_place_changes_at_the_place_version_and_not_before() {
+        let mut placement = ShardPlacement::default();
+        placement.place(&[prefixes(0x4000_0000, Some(0x8000_0000))], ShardId(1), 1, 10).unwrap();
+        placement.place(&[prefixes(0x5000_0000, Some(0x6000_0000))], ShardId(2), 1, 20).unwrap();
+        let moved = at(0x5500_0000);
+        assert_eq!(placement.owner_at(moved, 10).unwrap(), Owner { shard: ShardId(1), epoch: Some(1) });
+        assert_eq!(placement.owner_at(moved, 19).unwrap(), Owner { shard: ShardId(1), epoch: Some(1) }, "before the Place version");
+        assert_eq!(placement.owner_at(moved, 20).unwrap(), Owner { shard: ShardId(2), epoch: Some(1) }, "at the Place version");
+        assert_eq!(placement.owner_at(moved, 1_000).unwrap(), placement.owner(moved), "after it, the current owner");
+        assert_eq!(placement.owner_at(at(0x4000_0000), 20).unwrap().shard, ShardId(1), "a place the Place left alone keeps its owner");
+        assert_eq!(placement.owner_at(moved, 9).unwrap().shard, ShardId::HOME, "before any Place everything is home's");
+        assert_eq!(placement.owner_at(Place::Home, 15).unwrap().shard, ShardId::HOME);
+    }
+
+    #[test]
+    fn a_failover_place_changes_the_owner_s_epoch_at_its_version() {
+        let mut placement = ShardPlacement::default();
+        placement.place(&[prefixes(0x4000_0000, Some(0x8000_0000))], ShardId(1), 1, 10).unwrap();
+        placement.place(&[prefixes(0x4000_0000, Some(0x8000_0000))], ShardId(1), 2, 30).unwrap();
+        assert_eq!(placement.owner_at(at(0x4100_0000), 29).unwrap(), Owner { shard: ShardId(1), epoch: Some(1) });
+        assert_eq!(placement.owner_at(at(0x4100_0000), 30).unwrap(), Owner { shard: ShardId(1), epoch: Some(2) });
+    }
+
+    #[test]
+    fn a_map_restored_from_a_checkpoint_answers_from_its_own_version_and_refuses_a_trimmed_cut() {
+        let mut placement = ShardPlacement::default();
+        placement.place(&[prefixes(0x4000_0000, Some(0x8000_0000))], ShardId(1), 1, 10).unwrap();
+        placement.place(&[prefixes(0x5000_0000, Some(0x6000_0000))], ShardId(2), 1, 20).unwrap();
+        let mut restored = ShardPlacement::try_decode(&placement.encode().unwrap()).unwrap();
+        assert_eq!(restored, placement, "the trail is no state of the map");
+        assert_eq!(restored.owner_at(at(0x5500_0000), 20).unwrap().shard, ShardId(2));
+        assert_eq!(restored.owner_at(at(0x5500_0000), 19).unwrap_err().code, "rtdb.shard/placement-trimmed");
+        restored.place(&[prefixes(0x5000_0000, Some(0x6000_0000))], ShardId(3), 1, 40).unwrap();
+        assert_eq!(restored.owner_at(at(0x5500_0000), 39).unwrap().shard, ShardId(2));
+        assert_eq!(restored.owner_at(at(0x5500_0000), 40).unwrap().shard, ShardId(3));
+        assert_eq!(restored.owner_at(at(0x5500_0000), 19).unwrap_err().code, "rtdb.shard/placement-trimmed");
+    }
+
+    #[test]
+    fn an_unplaced_database_answers_home_at_every_cut() {
+        let placement = ShardPlacement::default();
+        for cut in [0, 1, u64::MAX] {
+            assert_eq!(placement.owner_at(at(5), cut).unwrap(), Owner { shard: ShardId::HOME, epoch: None });
+        }
+    }
+
+    #[test]
+    fn each_place_leaves_one_change_at_its_version_naming_the_givers_and_the_receiver_s_epoch() {
+        let mut placement = ShardPlacement::default();
+        placement.place(&[prefixes(0x4000_0000, Some(0x8000_0000))], ShardId(1), 1, 10).unwrap();
+        // A split: shard 2 takes part of shard 1's range and part that was home's.
+        placement.place(&[prefixes(0x7000_0000, Some(0x9000_0000))], ShardId(2), 1, 20).unwrap();
+        // A failover: the same ranges under epoch + 1.
+        placement.place(&[prefixes(0x7000_0000, Some(0x9000_0000))], ShardId(2), 2, 30).unwrap();
+        // A merge gives them back to home; a Place of no range moves no place.
+        placement.place(&[prefixes(0x7000_0000, Some(0x9000_0000))], ShardId::HOME, 0, 40).unwrap();
+        placement.place(&[], ShardId(1), 2, 50).unwrap();
+        let all = placement.changes(0, u64::MAX);
+        assert_eq!(all.iter().map(|change| change.version).collect::<Vec<_>>(), vec![10, 20, 30, 40], "once each, at the Place version");
+        assert_eq!(all[0].from, BTreeSet::from([ShardId::HOME]));
+        assert_eq!(all[0].to, Owner { shard: ShardId(1), epoch: Some(1) });
+        assert_eq!(all[1].places, vec![prefixes(0x7000_0000, Some(0x9000_0000))]);
+        assert_eq!(all[1].from, BTreeSet::from([ShardId::HOME, ShardId(1)]), "both the giving shard and the home part");
+        assert_eq!(all[1].to, Owner { shard: ShardId(2), epoch: Some(1) });
+        assert_eq!(all[2].from, BTreeSet::from([ShardId(2)]), "a failover gives from the shard itself");
+        assert_eq!(all[2].to, Owner { shard: ShardId(2), epoch: Some(2) }, "to the same shard under the next epoch");
+        assert_eq!(all[3].to, Owner { shard: ShardId::HOME, epoch: None });
+        assert_eq!(all[3].from, BTreeSet::from([ShardId(2)]));
+        assert_eq!(placement.changes(10, 30).iter().map(|change| change.version).collect::<Vec<_>>(), vec![20, 30], "a window is (after, through]");
+        assert!(placement.changes(40, u64::MAX).is_empty());
+        assert!(ShardPlacement::default().changes(0, u64::MAX).is_empty(), "N = 1 emits none");
     }
 
     #[test]

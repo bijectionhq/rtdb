@@ -41,6 +41,7 @@ mod errors;
 mod own_db;
 mod own_log;
 mod park;
+mod pinned;
 mod port;
 mod read;
 mod runtime;
@@ -77,9 +78,11 @@ pub use exact::{SHARD_EXACT_ROOT_MISSING, fold_exact};
 pub use flush::{ShardFlush, Unpublished, UnpublishedGate};
 pub use fork::{FORK_UNFLUSHED, child_catalog, restore, roots_for_fork, shards_to_flush};
 pub use read::{
-    FreshRead, GrantRequested, HomeRegistration, READ_PATIENCE, SHARD_FRESH_BEHIND, SHARD_INCOMPLETE, ShardHead, ShardProgress, ShardReader, ShardReads,
+    FreshRead, GrantRequested, HomeRegistration, READ_PATIENCE, ReadPin, SHARD_FRESH_BEHIND, SHARD_INCOMPLETE, ShardHead, ShardProgress, ShardReader, ShardReads,
     fresh_across,
 };
+pub use pinned::{PinnedCut, PinnedShard};
+pub use rtdb_fold_persisted::history::PlacementChange;
 pub use runtime::ShardRuntime;
 pub use lane::REROUTES;
 pub(crate) use lane::Reply as ShardReply;

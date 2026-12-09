@@ -142,3 +142,43 @@ async fn a_window_opens_at_once_when_no_shard_holds_a_grant() {
     tokio::time::timeout(Duration::from_secs(5), database.home.grant(global_asks(1)))
         .await.expect("nobody is held back, so the gap is moot").unwrap();
 }
+
+/// A global of the erase class: an erase keyring swap's `Punctured`, a masking record, so a visible-class global (V6′).
+fn erase_global() -> rtdb_history::Entry {
+    let issuer = uuid::Uuid::from_bytes([3; 16]);
+    let section = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::Punctured {
+        issuer: issuer.into(), erase: Version(1),
+    }).unwrap().into_untyped();
+    rtdb_history::Entry::new(vec![section]).unwrap()
+}
+
+/// SHARD-v2 §5 and A13: an erase global at `vg` is applied (shipped, stamped at `vg`) on every shard other than home
+/// before any grant above `vg` to that shard: the gate holds each shard's grant until `vg` commits, and the grant
+/// that follows carries the record, which the shard folds before it decides at a later version.
+#[tokio::test]
+async fn an_erase_global_at_vg_reaches_every_non_home_shard_before_any_grant_above_vg() {
+    let database = three_shards().await;
+    let pending = database.home.begin_global_sections(erase_global()).await.unwrap();
+    let vg = pending.version();
+
+    let mut gated: Vec<_> = [1, 2, 3].into_iter()
+        .map(|shard| (shard, Box::pin(database.home.grant(ask(ShardId(shard), 1, HOME_EPOCH))))).collect();
+    for (shard, grant) in &mut gated {
+        assert!(futures::poll!(grant.as_mut()).is_pending(), "no grant to shard {shard} passes the uncommitted erase");
+    }
+    pending.commit().await.unwrap();
+    for (shard, grant) in gated {
+        let granted = tokio::time::timeout(Duration::from_secs(5), grant).await.expect("the erase committed").unwrap();
+        assert!(granted.grants.iter().all(|grant| grant.version > vg), "shard {shard}: every grant it gets lies above vg");
+        let shipped: Vec<_> = granted.globals.iter().map(|global| global.version).collect();
+        assert!(shipped.contains(&vg), "shard {shard}: the grant ships the erase at its own version vg (A13)");
+        assert!(shipped.iter().all(|version| *version < granted.grants[0].version),
+            "shard {shard}: every global it must fold lies below its first grant, so it folds before it decides");
+    }
+
+    // A shard that already applied vg asks past it and is shipped nothing again.
+    let mut again = ask(ShardId(1), 1, HOME_EPOCH);
+    again.globals_through = vg;
+    let granted = database.home.grant(again).await.unwrap();
+    assert!(granted.globals.iter().all(|global| global.version > vg), "an applied erase is not shipped twice");
+}

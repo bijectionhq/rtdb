@@ -1209,6 +1209,7 @@
    "rtdb.shard/no-part",
    "rtdb.shard/part-cut",
    "rtdb.shard/placement-invalid",
+   "rtdb.shard/placement-trimmed",
    "rtdb.shard/read-empty",
    "rtdb.shard/readmit",
    "rtdb.shard/runtime-running",
