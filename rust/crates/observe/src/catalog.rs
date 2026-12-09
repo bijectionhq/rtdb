@@ -43,7 +43,7 @@ pub trait CatalogMetrics: Send + Sync {
     async fn sample_step(&self) -> Result<CatalogRows<CatalogMetric>> {
         let rows = self.sample().await?;
         if rows.rows().iter().any(|row| !matches!(row, CatalogMetric::Gauge { .. })) {
-            return Err(rtdb_value::error::Anomaly::unsupported("rtdb.metrics/missing-step-provider", "Cumulative metric provider has no step accumulation implementation"));
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::MISSING_STEP_PROVIDER, "Cumulative metric provider has no step accumulation implementation"));
         }
         Ok(rows)
     }

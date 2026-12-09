@@ -87,12 +87,12 @@ pub fn trace_recording_with_effects(
     entropy: Arc<dyn Entropy>,
 ) -> Result<(Arc<SpanRecorder>, SpanReceiver)> {
     if capacity == 0 {
-        return Err(Anomaly::incorrect("rtdb.tracing/capacity", "Trace capacity must be positive"));
+        return Err(Anomaly::from_code(crate::errors::CAPACITY, "Trace capacity must be positive"));
     }
     let bytes = capacity
         .checked_mul(std::mem::size_of::<RecordedSpan>())
         .and_then(|bytes| bytes.checked_add(4096))
-        .ok_or_else(|| Anomaly::incorrect("rtdb.tracing/size", "Trace allocation size overflow"))?;
+        .ok_or_else(|| Anomaly::from_code(crate::errors::SIZE, "Trace allocation size overflow"))?;
     let reservation = memory.reserve(bytes)?;
     let shared = Arc::new(Shared {
         queue: Mutex::new(Queue {

@@ -41,10 +41,7 @@ impl MetricName {
             || rest.is_empty()
             || !rest.iter().copied().all(valid_segment)
         {
-            return Err(Anomaly::incorrect(
-                "rtdb.observe/invalid-metric-name",
-                format!("Metric name must follow rtdb.<owner>.<metric>: {name}"),
-            ));
+            return Err(Anomaly::from_code(crate::errors::INVALID_METRIC_NAME, format!("Metric name must follow rtdb.<owner>.<metric>: {name}")));
         }
         Ok(Self(name))
     }
