@@ -323,8 +323,7 @@ pub fn parse_statement_batch<'input>(source: &'input str, memory: &'input Arc<Me
     let storage = memory.reserve(bytes.checked_add(256).ok_or_else(batch_size)?)?;
     let mut statements = Vec::new();
     statements.try_reserve_exact(count).map_err(|error| {
-        Anomaly::incorrect("rtdb/allocation-failed", error.to_string())
-            .with_kind(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted))
+        Anomaly::from_code(rtdb_format::errors::ALLOCATION_FAILED, error.to_string())
     })?;
     let mut next = 0;
     for range in ranges {
@@ -347,8 +346,7 @@ pub fn parse_statement_batch<'input>(source: &'input str, memory: &'input Arc<Me
 }
 
 fn batch_size() -> Anomaly {
-    Anomaly::incorrect("rtdb.sql/batch-size", "SQL batch exceeds addressable memory")
-        .with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)))
+    Anomaly::from_code(crate::errors::BATCH_SIZE, "SQL batch exceeds addressable memory")
 }
 
 fn parse_batch_statement<'input>(

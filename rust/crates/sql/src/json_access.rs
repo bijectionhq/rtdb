@@ -56,13 +56,10 @@ impl JsonAccess {
             return Ok(vec![step(argument)?]);
         }
         let ast::ExprKind::Array(elements) = &unwrap(argument).kind else {
-            return Err(Anomaly::unsupported(
-                "rtdb.sql/non-literal-json-path",
-                format!(
+            return Err(Anomaly::from_code(crate::errors::NON_LITERAL_JSON_PATH, format!(
                     "PostgreSQL {} operator currently only supports literal array paths",
                     if matches!(self, Self::Path) { "#>" } else { "#>>" }
-                ),
-            ));
+                )));
         };
         elements.iter().map(step).collect()
     }
@@ -112,8 +109,5 @@ fn integer(expression: &ast::Expr) -> Result<Option<i64>> {
 }
 
 fn nonliteral() -> Anomaly {
-    Anomaly::unsupported(
-        "rtdb.sql/non-literal-field-access",
-        "PostgreSQL JSON operators currently only support string/integer literal field names",
-    )
+    Anomaly::from_code(crate::errors::NON_LITERAL_FIELD_ACCESS, "PostgreSQL JSON operators currently only support string/integer literal field names")
 }

@@ -13,6 +13,7 @@ mod literal_admission;
 mod planning_diagnostic;
 mod json_access;
 mod batch;
+pub mod errors;
 
 pub use parse::{
     CachedReadSyntax, DeferredStatementSyntax, ParsedStatement, StatementKind, StatementSyntax, StatementSyntaxBatch,
@@ -61,10 +62,7 @@ pub fn prepare_in(
 ) -> Result<PreparedStatement> {
     let mut statements = parse::parse_in(sql, memory)?;
     if statements.len() != 1 {
-        return Err(rtdb_value::error::Anomaly::incorrect(
-            "rtdb.sql/sql-error",
-            "A prepared statement must contain exactly one SQL statement",
-        ));
+        return Err(rtdb_value::error::Anomaly::from_code(rtdb_plan::errors::SQL_ERROR, "A prepared statement must contain exactly one SQL statement"));
     }
     statements.remove(0).bind(catalog, options)
 }

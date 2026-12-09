@@ -42,7 +42,7 @@ impl PlanningDiagnostic {
             write!(message, "\n  - {}", error.message).expect("writing to a String cannot fail");
             errors.push(Value::Object(error.details));
         }
-        Anomaly::incorrect("rtdb.sql/sql-error", message).with_context("errors", errors.into())
+        Anomaly::from_code(rtdb_plan::errors::SQL_ERROR, message).with_context("errors", errors.into())
     }
 }
 

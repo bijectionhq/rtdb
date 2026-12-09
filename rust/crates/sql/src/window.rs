@@ -105,22 +105,13 @@ pub(crate) fn bind_window(
             }
             let offset = arguments.get(1).map(|argument| offset(argument)).transpose()?.unwrap_or(1);
             if arguments.len() == 3 {
-                return Err(Anomaly::unsupported(
-                    "rtdb.sql/lead-lag-default-expr",
-                    "LEAD/LAG default expressions are not currently supported",
-                ));
+                return Err(Anomaly::from_code(crate::errors::LEAD_LAG_DEFAULT_EXPR, "LEAD/LAG default expressions are not currently supported"));
             }
             if null_treatment.is_some() {
-                return Err(Anomaly::unsupported(
-                    "rtdb.sql/lead-lag-ignore-nulls",
-                    "LEAD/LAG IGNORE NULLS is not currently supported",
-                ));
+                return Err(Anomaly::from_code(crate::errors::LEAD_LAG_IGNORE_NULLS, "LEAD/LAG IGNORE NULLS is not currently supported"));
             }
             let Expr::Column { id: column, .. } = expressions.expr(arguments[0], schema, replacements)? else {
-                return Err(Anomaly::unsupported(
-                    "rtdb.sql/lead-lag-expr",
-                    "LEAD/LAG currently only supports column references, not arbitrary expressions",
-                ));
+                return Err(Anomaly::from_code(crate::errors::LEAD_LAG_EXPR, "LEAD/LAG currently only supports column references, not arbitrary expressions"));
             };
             if name == "lead" {
                 WindowFunction::Lead { column, offset }

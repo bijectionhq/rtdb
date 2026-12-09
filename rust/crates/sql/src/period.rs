@@ -28,12 +28,12 @@ pub(crate) fn predicate(name: &str, left: Expr, right: Expr) -> Result<Expr> {
         "leads" => and(comparison(B::Lt, lf, rf), comparison(B::LtEq, lt, rt)),
         "strictly_leads" => and(comparison(B::Lt, lf, rf), comparison(B::Lt, lt, rt)),
         "immediately_leads" => and(comparison(B::Lt, lf, rf), comparison(B::Eq, lt, rt)),
-        _ => return Err(Anomaly::fault("rtdb.sql/period-predicate", format!("Unknown period predicate: {name}"))),
+        _ => return Err(Anomaly::from_code(crate::errors::PERIOD_PREDICATE, format!("Unknown period predicate: {name}"))),
     })
 }
 
 pub(crate) fn overlaps(periods: Vec<Expr>) -> Result<Expr> {
-    if periods.len() < 2 { return Err(Anomaly::incorrect("rtdb.lang/invalid-function-arity", "OVERLAPS requires at least two periods")); }
+    if periods.len() < 2 { return Err(Anomaly::from_code(rtdb_lang::errors::INVALID_FUNCTION_ARITY, "OVERLAPS requires at least two periods")); }
     let lower = periods.iter().map(lower).collect::<Result<Vec<_>>>()?;
     let upper = periods.iter().map(upper).collect::<Result<Vec<_>>>()?;
     Ok(Expr::binary(B::Lt, Expr::call(F::Greatest, lower)?, Expr::call(F::Least, upper)?))

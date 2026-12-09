@@ -17,10 +17,7 @@ pub(crate) fn cast_target(data_type: &ast::DataType, timezone: Option<&str>) -> 
             let precision = precision
                 .map(|precision| {
                     if precision > 64 {
-                        return Err(rtdb_value::error::Anomaly::incorrect(
-                            "rtdb.lang/unsupported-precision",
-                            format!("Unsupported precision: {precision}"),
-                        ));
+                        return Err(rtdb_value::error::Anomaly::from_code(rtdb_lang::errors::UNSUPPORTED_PRECISION, format!("Unsupported precision: {precision}")));
                     }
                     Ok(precision as i64)
                 })
@@ -181,10 +178,7 @@ fn decimal_type(precision: Option<u64>, scale: Option<i64>) -> Result<ScalarType
         (None, Some(s)) => (64, s),
     };
     if precision > 64 {
-        return Err(rtdb_value::error::Anomaly::incorrect(
-            "rtdb.lang/unsupported-precision",
-            format!("Unsupported precision: {precision}"),
-        ));
+        return Err(rtdb_value::error::Anomaly::from_code(rtdb_lang::errors::UNSUPPORTED_PRECISION, format!("Unsupported precision: {precision}")));
     }
     if scale < 0 {
         return Err(error("SQL decimal scale must be unsigned"));

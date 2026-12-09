@@ -835,20 +835,17 @@ pub(crate) fn identifiers(name: &ast::ObjectName) -> Vec<Identifier> {
 }
 
 pub(crate) fn error(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect("rtdb.sql/sql-error", message.to_string())
+    Anomaly::from_code(rtdb_plan::errors::SQL_ERROR, message.to_string())
 }
 
 pub(crate) fn unsupported(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::unsupported("rtdb.sql/sql-unsupported", message.to_string())
+    Anomaly::from_code(crate::errors::SQL_UNSUPPORTED, message.to_string())
 }
 
 const GRAMMAR_REJECTION: &str = "Errors parsing SQL statement:\n  - ";
 
 pub(crate) fn grammar_rejected(construct: impl std::fmt::Display) -> Anomaly {
-    Anomaly::incorrect(
-        "rtdb.sql/sql-error",
-        format!("{GRAMMAR_REJECTION}{construct} is not part of the XTDB SQL grammar"),
-    )
+    Anomaly::from_code(rtdb_plan::errors::SQL_ERROR, format!("{GRAMMAR_REJECTION}{construct} is not part of the XTDB SQL grammar"))
 }
 
 pub(crate) fn grammar_records(records: &[ast::Expr]) -> Result<()> {
@@ -909,7 +906,7 @@ mod tests {
     #[test]
     fn limits_stand_alone_but_a_missing_table_joins_the_planning_report() {
         assert!(stands_alone(
-            &Anomaly::incorrect("rtdb/type-size", "too big").with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)))
+            &Anomaly::from_code(rtdb_value::error::Code::new("rtdb/type-size", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))), "too big")
         ));
         assert!(!stands_alone(&rtdb_plan::table_not_found("Table not found: t")));
     }

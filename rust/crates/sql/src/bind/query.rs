@@ -226,10 +226,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             .iter()
             .any(|record| matches!(record, Expr::Parameter { data_type, .. } if data_type.legs().is_empty()))
         {
-            return Err(Anomaly::incorrect(
-                "rtdb.sql/records-param-outside-DML",
-                "RECORDS ? not supported outside of DML",
-            ));
+            return Err(Anomaly::from_code(crate::errors::RECORDS_PARAM_OUTSIDE_DML, "RECORDS ? not supported outside of DML"));
         }
         self.records(records, Vec::new())
     }
@@ -299,7 +296,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         let mut bindings = Vec::new();
         if let Some(with) = &query.with {
             if with.recursive {
-                return Err(Anomaly::unsupported("rtdb.sql/recursive-ctes", "Recursive CTEs are not supported yet"));
+                return Err(Anomaly::from_code(crate::errors::RECURSIVE_CTES, "Recursive CTEs are not supported yet"));
             }
             for cte in &with.ctes {
                 if !cte.columns.is_empty() {
@@ -725,10 +722,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             input = Arc::new(Relation::new(input.schema().clone(), RelationNode::Distinct { input })?);
         }
         if empty_grouping_set {
-            return Err(Anomaly::incorrect(
-                "rtdb.sql/invalid-query-plan",
-                "internal error conforming query plan",
-            ));
+            return Err(Anomaly::from_code(crate::errors::INVALID_QUERY_PLAN, "internal error conforming query plan"));
         }
         Ok(input)
     }

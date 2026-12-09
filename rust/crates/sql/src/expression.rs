@@ -963,10 +963,7 @@ fn character_length_function(unit: &ast::Ident) -> Result<B> {
     match unit.value.as_str() {
         "CHARACTERS" => Ok(B::Length),
         "OCTETS" => Ok(B::OctetLength),
-        other => Err(rtdb_value::error::Anomaly::incorrect(
-            "rtdb.sql/illegal-arg",
-            format!("No matching clause: {other}"),
-        )),
+        other => Err(rtdb_value::error::Anomaly::from_code(crate::errors::ILLEGAL_ARG, format!("No matching clause: {other}"))),
     }
 }
 
@@ -974,10 +971,7 @@ fn position_unit_function(unit: &ast::Ident) -> Result<B> {
     match unit.value.as_str() {
         "CHARACTERS" => Ok(B::Position),
         "OCTETS" => Ok(B::OctetPosition),
-        other => Err(rtdb_value::error::Anomaly::incorrect(
-            "rtdb.sql/illegal-arg",
-            format!("No matching clause: {other}"),
-        )),
+        other => Err(rtdb_value::error::Anomaly::from_code(crate::errors::ILLEGAL_ARG, format!("No matching clause: {other}"))),
     }
 }
 

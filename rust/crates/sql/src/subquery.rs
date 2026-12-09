@@ -37,10 +37,7 @@ impl ExpressionScope<'_> {
             Self::Columns(schema) => columns.resolve_column(names, schema, ids),
             Self::TablePeriod => {
                 let column = names.last().ok_or_else(|| error("Missing column reference"))?.normalized();
-                Err(Anomaly::incorrect(
-                    "rtdb.sql/no-column-refs-allowed",
-                    format!("No column reference allowed in table period specification: {column}"),
-                ))
+                Err(Anomaly::from_code(crate::errors::NO_COLUMN_REFS_ALLOWED, format!("No column reference allowed in table period specification: {column}")))
             }
         }
     }

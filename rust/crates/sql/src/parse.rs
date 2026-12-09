@@ -171,7 +171,7 @@ impl RetainedStatementSyntax {
 
 fn require_syntax_budget(origin: &Arc<MemoryBudget>, memory: &Arc<MemoryBudget>) -> Result<()> {
     if !Arc::ptr_eq(origin, memory) {
-        return Err(Anomaly::fault("rtdb.sql/syntax-budget", "SQL syntax belongs to a different raw metadata budget"));
+        return Err(Anomaly::from_code(crate::errors::SYNTAX_BUDGET, "SQL syntax belongs to a different raw metadata budget"));
     }
     Ok(())
 }
@@ -461,7 +461,7 @@ pub(crate) fn parse_error_to_anomaly(error: ParseError, _source: &str) -> Anomal
                 ) => msg.to_owned(),
                 _ => format!("Errors parsing SQL statement:\n  - {err}"),
             };
-            Anomaly::incorrect("rtdb.sql/sql-error", message)
+            Anomaly::from_code(rtdb_plan::errors::SQL_ERROR, message)
                 .with_context("position", serde_json::json!(span.start + 1))
                 .with_context("span", serde_json::json!({"start": span.start, "end": span.end}))
         }
@@ -469,7 +469,7 @@ pub(crate) fn parse_error_to_anomaly(error: ParseError, _source: &str) -> Anomal
 }
 
 pub(crate) fn sql_error(message: impl Into<String>, _source: &str, span: Span) -> Anomaly {
-    Anomaly::incorrect("rtdb.sql/sql-error", message)
+    Anomaly::from_code(rtdb_plan::errors::SQL_ERROR, message)
         .with_context("position", serde_json::json!(span.start + 1))
         .with_context("span", serde_json::json!({"start": span.start, "end": span.end}))
 }
@@ -728,10 +728,7 @@ impl OperandResolver<'_> {
         if let Some(arity) = arity {
             if arity != parameters.len() {
                 return Err(located(
-                    Anomaly::incorrect(
-                        "xtql/fn-arity-error",
-                        format!("XTQL fn expects {arity} argument(s), got {}", parameters.len()),
-                    ),
+                    Anomaly::from_code(crate::errors::FN_ARITY_ERROR, format!("XTQL fn expects {arity} argument(s), got {}", parameters.len())),
                     xtql.span,
                 ));
             }
