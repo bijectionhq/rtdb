@@ -35,6 +35,7 @@ mod fork;
 mod gate;
 mod home;
 mod home_log;
+mod home_side;
 mod lane;
 mod marks;
 mod errors;
@@ -65,6 +66,7 @@ pub use own_log::{
     merge_own_into_home, own_tail,
 };
 pub use own_db::LogShardDatabases;
+pub use home_side::{CallKey, DropReplies, HomeEndpoint, HomeSide, LocalHome, LossyHome, Owing, RemoteShardPort, Resending, is_peer_lost, peer_lost, resending};
 pub use home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use port::{
     AppendTerms, Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Registration, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,

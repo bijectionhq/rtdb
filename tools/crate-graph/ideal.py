@@ -19,7 +19,7 @@ BANDS = {
     'Foundation': 'budget columnar crypto effects format geometry history observe pg-codec record-decode seal source-state sql-syntax text value wire',
     'Storage and log': 'azure blob gcs identity identity-aws keys log net outbound read-tiers s3 scratch store store-fs tls trust unit-store',
     'Index': 'fold-core fold-persisted',
-    'Write path': 'erasure maintenance reclaim tx writer',
+    'Write path': 'erasure maintenance reclaim shard-api tx writer',
     'Query engine': 'eval lang ordered-index plan query '
                     'query-operators query-scan resolve search spatial sql vector xtql',
     'Ingestion': 'source source-kafka source-postgres',
@@ -84,6 +84,7 @@ USES = {
     'auth': 'trust',
     'session': 'auth cell keys log tx',
     'cell-api': 'native-api trust log tx',
+    'shard-api': 'tx writer',
     'data-api': 'cell-api native-api tx',
     'flight-sql': 'native-api trust',
     'native-api': 'trust keys plan tx',

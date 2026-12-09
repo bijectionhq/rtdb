@@ -26,6 +26,7 @@ allocator-api2 = "=0.2.21"
 stacker = "0.1.25"
 rtdb-adapter-api = { path = "rust/crates/adapter-api" }
 rtdb-cell-api = { path = "rust/crates/cell-api" }
+rtdb-shard-api = { path = "rust/crates/shard-api" }
 rtdb-data-api = { path = "rust/crates/data-api" }
 rtdb-auth = { path = "rust/crates/auth" }
 rtdb-fold-core = { path = "rust/crates/fold-core" }

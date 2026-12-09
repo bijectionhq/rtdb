@@ -4,7 +4,7 @@
 //! kind of each is the category the code was raised under. `SHARD_STALE`, `SHARD_UNSUPPORTED` and `INCOMPLETE` are in
 //! [`crate::errors`]; the rest of what the runtime raises is declared by the crate that owns it.
 
-use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, Kind, UnsupportedKind};
+use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind};
 
 /// A head that kept moving through every attempt to dispose of a shard database. It is not the log's `HEAD_MOVED`, whose
 /// leaf carries the head a caller re-reads and retries from: disposal already re-read it each attempt and gave up.
@@ -12,6 +12,9 @@ pub const DISPOSE_HEAD_MOVED: Code = Code::new("rtdb.shard/dispose-head-moved", 
 pub const FORK_UNFLUSHED: Code = Code::new(super::FORK_UNFLUSHED, Kind::Busy(BusyKind::Busy));
 pub const GIVER_INCOMPLETE: Code = Code::new(super::GIVER_INCOMPLETE, Kind::Busy(BusyKind::Busy));
 pub const HOME_SLOT_HELD: Code = Code::new(super::home::HOME_SLOT_HELD, Kind::Busy(BusyKind::Busy));
+/// A call to home whose reply never arrived, or that the transport refused before home saw it: it may or may not have run,
+/// and repeating it with its key is safe (SHARD-v2 §0 R4).
+pub const HOME_UNREACHABLE: Code = Code::new("rtdb.shard/home-unreachable", Kind::Unavailable(UnavailableKind::PeerIo));
 pub const INVALID_CLAIM: Code = Code::new("rtdb/invalid-claim", Kind::Incorrect(IncorrectKind::Invalid));
 pub const LOG_POSITION: Code = Code::new("rtdb/log-position", Kind::Fault(FaultKind::Internal));
 pub const READ_EMPTY: Code = Code::new("rtdb.shard/read-empty", Kind::Incorrect(IncorrectKind::Invalid));

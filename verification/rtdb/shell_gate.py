@@ -2463,6 +2463,59 @@ class ShellTests(unittest.TestCase):
             ("        let mut ask = Ask::of(request, floor, false);\n        ask.framed = true;\n",
              "        let ask = Ask { framed: true, ..Ask::of(request, floor, false) };\n"))
 
+    def test_every_remote_shard_call_is_keyed_or_idempotent_and_safe_under_a_lost_reply(self):
+        shell = "remote-port"
+        for law, original, replacement in (
+            ("a grant is answered from home's memo under its call key",
+             "cell.get_or_try_init(|| self.local.grant(key, ask)).await.cloned()", "self.local.grant(key, ask).await"),
+            ("a cross-shard grant is answered from home's memo under its call key",
+             "cell.get_or_try_init(|| self.local.grant_xact(key, ask)).await.cloned()", "self.local.grant_xact(key, ask).await"),
+            ("home forgets a memoed grant only below the oldest call in flight",
+             "let kept = memo.split_off(&key.after);", "let kept = memo.split_off(&key.id);"),
+            ("home hands again every batch no report settled", "Ok(pending.clone())", "Ok(fresh_only)"),
+            ("a report settles only the batches still pending",
+             "found.push(pending.remove(at));", "found.push(pending[at].clone());"),
+            ("a landed copy settles the mail it names",
+             "pending.retain(|batch| batch.frames.is_empty() || !batch.frames.iter().all(|frame| landed.contains(&frame.version)));",
+             "let _ = &landed;"),
+            ("a lost grant is repeated with the same key",
+             "resending(self.attempts, || self.inner.grant(key, ask.clone())).await", "self.inner.grant(key, ask).await"),
+            ("a lost cross-shard grant is repeated with the same key",
+             "resending(self.attempts, || self.inner.grant_xact(key, ask.clone())).await", "self.inner.grant_xact(key, ask).await"),
+            ("only a lost call is repeated",
+             "Err(error) if is_peer_lost(&error) && tried < attempts =>", "Err(_) if tried < attempts =>"),
+            ("a port keys each grant under its own call number",
+             "self.keyed(|key| home.grant(key, ask.clone())).await?", "home.grant(CallKey::default(), ask.clone()).await?"),
+            ("a port keys each cross-shard grant under its own call number",
+             "self.keyed(|key| home.grant_xact(key, ask.clone())).await?", "home.grant_xact(CallKey::default(), ask.clone()).await?"),
+            ("a keyed call names the oldest call still in flight",
+             "CallKey { id, after: flying.first().copied().unwrap_or(id) }", "CallKey { id, after: id }"),
+            ("what home was not told goes first at the port's next call",
+             "async fn deliver(&self) -> Result<()> {\n        self.flush().await?;\n", "async fn deliver(&self) -> Result<()> {\n"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_database_of_one_shard_runs_no_shard_endpoint_and_nothing_listens(self):
+        shell = "remote-port"
+        self.check_rejected_replacements(
+            shell, "a database of one shard builds no shard runtime, so no endpoint and no listener",
+            "if shards.get() == 1 {", ("if shards.get() == 0 {",))
+        self.check_forbidden_replacements(
+            shell, "the shard runtime builds no peer endpoint",
+            "let claims: Arc<dyn ClaimOpener> = Arc::new(TokenClaims {",
+            ("let _peer = HomeEndpoint::new;\n        let claims: Arc<dyn ClaimOpener> = Arc::new(TokenClaims {",))
+        self.check_forbidden_replacements(
+            shell, "the shard peer service binds no listener of its own",
+            "pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;",
+            ("pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;\nfn listen() { let _ = TcpListener::bind(\"0.0.0.0:0\"); }",))
+
+    def test_no_shard_peer_call_decides_on_a_clock(self):
+        self.check_forbidden_replacements(
+            "remote-port", "no shard peer call decides on a clock or a timeout",
+            "pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;",
+            ("pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;\nfn late() { let _ = std::time::Instant::now(); }",
+             "pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;\nfn late() { let _ = tokio::time::timeout(d, f); }"))
+
     def test_a_threshold_root_needs_k_distinct_signers(self):
         shell = "threshold-root"
         for law, original, replacements in (
@@ -3107,8 +3160,8 @@ class ShellTests(unittest.TestCase):
              "    let log = databases.take_over(database).await?;\n    let floor = home.lost_floor(shard);",
              "    let log = databases.open(database).await?;\n    let floor = home.lost_floor(shard);"),
             ("the port resolves a lost append only from a read after taking the database over",
-             "        let Some(floor) = home.lost_floor(self.shard) else { return Ok(()) };\n        let log = self.databases.take_over(self.database).await?;",
-             "        let Some(floor) = home.lost_floor(self.shard) else { return Ok(()) };\n        let log = self.databases.open(self.database).await?;"),
+             "        let Some(floor) = home.owed(self.shard).await?.lost_floor else { return Ok(()) };\n        let log = self.databases.take_over(self.database).await?;",
+             "        let Some(floor) = home.owed(self.shard).await?.lost_floor else { return Ok(()) };\n        let log = self.databases.open(self.database).await?;"),
             ("the read back starts below the lowest lost version", "lost.first()", "lost.last()"),
             ("completeness checks the lost appends", " || state.own.lost_through(shard, through)", ""),
             ("a landed frame is forwarded at most once",
@@ -3457,7 +3510,7 @@ class ShellTests(unittest.TestCase):
             (refused, "home_epoch == home &&", "home_epoch <= home &&"),
             (follows, "home.registered(self.shard);", "let _ = &home;"),
             (fails_over, "home.successor_registered(shard)?;", ""),
-            (lands_first, "if batch.home_epoch >= home.home_epoch() {", "if true {"),
+            (lands_first, "if batch.home_epoch >= home.home_epoch().await? {", "if true {"),
             (wakes, "home.registered(shard);\n            sharded.writers.insert(shard, writer);", "sharded.writers.insert(shard, writer);"),
             (arms, ".filter(|version| *version > installed) {", ".filter(|version| *version > Version(u64::MAX)) {"),
             (arms, "armed.insert(version, Reach::Visible);\n            lost_globals.insert(version, LostGlobal { after: installed });", "lost_globals.insert(version, LostGlobal { after: installed });"),

@@ -1,0 +1,247 @@
+//! The messages of `rtdb.shard.v1` and the shard runtime's own types, each into the other. A record travels as the log
+//! record's own wire bytes and a section list as the history entry's, so a frame is the bytes the shard appends.
+
+use std::{collections::BTreeSet, time::Duration};
+
+use logkeeper_contract::Lsn;
+use rtdb_format::{log_record::{Record, shard::ShardId}, schema::Schema};
+use rtdb_history::Entry;
+use rtdb_tx::system_time::{TimeReq, TimeRefusal};
+use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_wire::shard::v1 as pb;
+use rtdb_writer::shard::{
+    AppendTerms, Ask, CommittedFrame, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, Owing, Registration, ShardFrame,
+    ShardGrant, StreamRound, XactAsk, XactEnd,
+};
+
+use crate::errors::MALFORMED;
+
+fn malformed(what: &str) -> Anomaly { Anomaly::from_code(MALFORMED, format!("A shard peer message names no valid {what}")) }
+
+pub fn versions(from: &[Version]) -> Vec<u64> { from.iter().map(|version| version.0).collect() }
+
+pub fn versions_from(from: &[u64]) -> Vec<Version> { from.iter().map(|version| Version(*version)).collect() }
+
+fn record_bytes(record: &Record) -> Result<Vec<u8>> { record.encode() }
+
+fn sections_bytes(sections: &Entry) -> Result<Vec<u8>> { Schema::encode(sections) }
+
+fn sections_from(bytes: &[u8]) -> Result<Entry> { <Entry as Schema>::try_decode(bytes) }
+
+pub fn ask(ask: &Ask) -> pb::Ask {
+    let time = match ask.time {
+        TimeReq::Observed(observed) => pb::ask::Time::Observed(observed),
+        TimeReq::Hint { hint, observed } => pb::ask::Time::Hint(pb::Hint { hint, observed }),
+    };
+    pb::Ask { floor: ask.floor.0, time: Some(time), global: ask.global }
+}
+
+pub fn ask_from(wire: &pb::Ask) -> Result<Ask> {
+    let time = match wire.time.as_ref().ok_or_else(|| malformed("time request"))? {
+        pb::ask::Time::Observed(observed) => TimeReq::Observed(*observed),
+        pb::ask::Time::Hint(hint) => TimeReq::Hint { hint: hint.hint, observed: hint.observed },
+    };
+    Ok(Ask { floor: Timestamp(wire.floor), time, global: wire.global })
+}
+
+pub fn grant_ask(ask_: &GrantAsk) -> pb::GrantAsk {
+    pb::GrantAsk {
+        shard: ask_.shard.0, epoch: ask_.epoch, home_epoch: ask_.home_epoch.0, globals_through: ask_.globals_through.0,
+        applied_through: ask_.applied_through.0, asks: ask_.asks.iter().map(ask).collect(),
+    }
+}
+
+pub fn grant_ask_from(wire: &pb::GrantAsk) -> Result<GrantAsk> {
+    Ok(GrantAsk {
+        shard: ShardId(wire.shard), epoch: wire.epoch, home_epoch: WriterEpoch(wire.home_epoch),
+        globals_through: Version(wire.globals_through), applied_through: Version(wire.applied_through),
+        asks: wire.asks.iter().map(ask_from).collect::<Result<_>>()?,
+    })
+}
+
+pub fn xact_ask(ask_: &XactAsk) -> pb::XactAsk {
+    pb::XactAsk {
+        shard: ask_.shard.0, epoch: ask_.epoch, home_epoch: ask_.home_epoch.0, globals_through: ask_.globals_through.0,
+        applied_through: ask_.applied_through.0, ask: Some(ask(&ask_.ask)), transaction: ask_.transaction.to_vec(),
+        participants: ask_.participants.iter().map(|shard| shard.0).collect(),
+    }
+}
+
+pub fn xact_ask_from(wire: &pb::XactAsk) -> Result<XactAsk> {
+    let transaction: [u8; 32] = wire.transaction.as_slice().try_into().map_err(|_| malformed("transaction id"))?;
+    Ok(XactAsk {
+        shard: ShardId(wire.shard), epoch: wire.epoch, home_epoch: WriterEpoch(wire.home_epoch),
+        globals_through: Version(wire.globals_through), applied_through: Version(wire.applied_through),
+        ask: ask_from(wire.ask.as_ref().ok_or_else(|| malformed("ask"))?)?, transaction,
+        participants: wire.participants.iter().map(|shard| ShardId(*shard)).collect::<BTreeSet<_>>(),
+    })
+}
+
+fn time_refusal(refusal: TimeRefusal) -> pb::TimeRefusal {
+    use pb::time_refusal::Kind;
+    match refusal {
+        TimeRefusal::NotAfterPredecessor { predecessor } => {
+            pb::TimeRefusal { kind: Kind::NotAfterPredecessor as i32, predecessor }
+        }
+        TimeRefusal::LeadsTooFar => pb::TimeRefusal { kind: Kind::LeadsTooFar as i32, predecessor: 0 },
+        TimeRefusal::Exhausted => pb::TimeRefusal { kind: Kind::Exhausted as i32, predecessor: 0 },
+    }
+}
+
+fn time_refusal_from(wire: &pb::TimeRefusal) -> Result<TimeRefusal> {
+    use pb::time_refusal::Kind;
+    match Kind::try_from(wire.kind).map_err(|_| malformed("time refusal"))? {
+        Kind::NotAfterPredecessor => Ok(TimeRefusal::NotAfterPredecessor { predecessor: wire.predecessor }),
+        Kind::LeadsTooFar => Ok(TimeRefusal::LeadsTooFar),
+        Kind::Exhausted => Ok(TimeRefusal::Exhausted),
+        Kind::Unspecified => Err(malformed("time refusal")),
+    }
+}
+
+fn grant(grant: &ShardGrant) -> pb::Grant {
+    let time = match grant.time {
+        Ok(time) => pb::grant::Time::Granted(time.0),
+        Err(refusal) => pb::grant::Time::Refused(time_refusal(refusal)),
+    };
+    pb::Grant {
+        version: grant.version.0, terminal: grant.terminal.map(|version| version.0), time: Some(time),
+        commit_ts: grant.commit_ts.0, witnessed_lo: grant.witnessed_lo.0, shard: grant.shard.0, epoch: grant.epoch,
+        home_epoch: grant.home_epoch.0,
+    }
+}
+
+fn grant_from(wire: &pb::Grant) -> Result<ShardGrant> {
+    let time = match wire.time.as_ref().ok_or_else(|| malformed("granted time"))? {
+        pb::grant::Time::Granted(time) => Ok(Timestamp(*time)),
+        pb::grant::Time::Refused(refusal) => Err(time_refusal_from(refusal)?),
+    };
+    Ok(ShardGrant {
+        version: Version(wire.version), terminal: wire.terminal.map(Version), time, commit_ts: Timestamp(wire.commit_ts),
+        witnessed_lo: Timestamp(wire.witnessed_lo), shard: ShardId(wire.shard), epoch: wire.epoch,
+        home_epoch: WriterEpoch(wire.home_epoch),
+    })
+}
+
+fn global(global: &GlobalRecord) -> Result<pb::GlobalRecord> {
+    Ok(pb::GlobalRecord { version: global.version.0, record: record_bytes(&global.record)?, sections: sections_bytes(&global.sections)? })
+}
+
+fn global_from(wire: &pb::GlobalRecord) -> Result<GlobalRecord> {
+    Ok(GlobalRecord { version: Version(wire.version), record: Record::decode(&wire.record)?, sections: sections_from(&wire.sections)? })
+}
+
+pub fn committed(frame: &CommittedFrame) -> Result<pb::CommittedFrame> {
+    Ok(pb::CommittedFrame {
+        version: frame.version.0, lsn: frame.lsn.0, record: record_bytes(&frame.record)?, sections: sections_bytes(&frame.sections)?,
+    })
+}
+
+pub fn committed_from(wire: &pb::CommittedFrame) -> Result<CommittedFrame> {
+    Ok(CommittedFrame {
+        version: Version(wire.version), lsn: Lsn(wire.lsn), record: Record::decode(&wire.record)?,
+        sections: sections_from(&wire.sections)?,
+    })
+}
+
+pub fn committed_all(frames: &[CommittedFrame]) -> Result<Vec<pb::CommittedFrame>> { frames.iter().map(committed).collect() }
+
+pub fn committed_all_from(frames: &[pb::CommittedFrame]) -> Result<Vec<CommittedFrame>> { frames.iter().map(committed_from).collect() }
+
+pub fn granted(granted: &Granted) -> Result<pb::Granted> {
+    Ok(pb::Granted {
+        grants: granted.grants.iter().map(grant).collect(),
+        globals: granted.globals.iter().map(global).collect::<Result<_>>()?,
+        stream: committed_all(&granted.stream)?,
+    })
+}
+
+pub fn granted_from(wire: &pb::Granted) -> Result<Granted> {
+    Ok(Granted {
+        grants: wire.grants.iter().map(grant_from).collect::<Result<_>>()?,
+        globals: wire.globals.iter().map(global_from).collect::<Result<_>>()?,
+        stream: committed_all_from(&wire.stream)?,
+    })
+}
+
+pub fn forwarded(forwarded: &Forwarded) -> Result<pb::ForwardedReply> {
+    Ok(pb::ForwardedReply {
+        frames: committed_all(&forwarded.frames)?,
+        globals: forwarded.globals.iter().map(global).collect::<Result<_>>()?,
+        error: None,
+    })
+}
+
+pub fn forwarded_from(wire: &pb::ForwardedReply) -> Result<Forwarded> {
+    Ok(Forwarded {
+        frames: committed_all_from(&wire.frames)?,
+        globals: wire.globals.iter().map(global_from).collect::<Result<_>>()?,
+    })
+}
+
+fn frame(frame: &ShardFrame) -> Result<pb::Frame> {
+    Ok(pb::Frame { version: frame.version.0, record: record_bytes(&frame.record)?, sections: sections_bytes(&frame.sections)? })
+}
+
+fn frame_from(wire: &pb::Frame) -> Result<ShardFrame> {
+    Ok(ShardFrame { version: Version(wire.version), record: Record::decode(&wire.record)?, sections: sections_from(&wire.sections)? })
+}
+
+pub fn batch(batch: &FrameBatch) -> Result<pb::FrameBatch> {
+    Ok(pb::FrameBatch {
+        shard: batch.shard.0, epoch: batch.epoch, home_epoch: batch.home_epoch.0,
+        frames: batch.frames.iter().map(frame).collect::<Result<_>>()?, released: versions(&batch.released),
+        admit_before: batch.terms.admit_before.map(|time| time.0),
+    })
+}
+
+pub fn batch_from(wire: &pb::FrameBatch) -> Result<FrameBatch> {
+    Ok(FrameBatch {
+        shard: ShardId(wire.shard), epoch: wire.epoch, home_epoch: WriterEpoch(wire.home_epoch),
+        frames: wire.frames.iter().map(frame_from).collect::<Result<_>>()?, released: versions_from(&wire.released),
+        terms: AppendTerms { admit_before: wire.admit_before.map(Timestamp) },
+    })
+}
+
+pub fn batches(batches: &[FrameBatch]) -> Result<Vec<pb::FrameBatch>> { batches.iter().map(batch).collect() }
+
+pub fn batches_from(batches: &[pb::FrameBatch]) -> Result<Vec<FrameBatch>> { batches.iter().map(batch_from).collect() }
+
+pub fn round(round: StreamRound) -> pb::StreamRoundReply { pb::StreamRoundReply { head: round.head.map(|head| head.0), error: None } }
+
+pub fn registration(registration: Registration) -> pb::RegisterReply {
+    let ttl_nanos = u64::try_from(registration.ttl.as_nanos()).unwrap_or(u64::MAX);
+    pb::RegisterReply { id: registration.id, ttl_nanos, error: None }
+}
+
+pub fn registration_from(wire: &pb::RegisterReply) -> Registration {
+    let ttl = if wire.ttl_nanos == u64::MAX { Duration::MAX } else { Duration::from_nanos(wire.ttl_nanos) };
+    Registration { id: wire.id, ttl }
+}
+
+pub fn end(end: XactEnd) -> pb::XactEndReply {
+    use pb::xact_end_reply::End;
+    let end = match end {
+        XactEnd::Commit => End::Commit,
+        XactEnd::Refuse => End::Refuse,
+        XactEnd::Void => End::Void,
+    };
+    pb::XactEndReply { end: end as i32, error: None }
+}
+
+pub fn end_from(wire: &pb::XactEndReply) -> Result<XactEnd> {
+    use pb::xact_end_reply::End;
+    match End::try_from(wire.end).map_err(|_| malformed("transaction end"))? {
+        End::Commit => Ok(XactEnd::Commit),
+        End::Refuse => Ok(XactEnd::Refuse),
+        End::Void => Ok(XactEnd::Void),
+        End::Unspecified => Err(malformed("transaction end")),
+    }
+}
+
+pub fn owed(owing: Owing) -> pb::OwedReply { pb::OwedReply { owes: owing.owes, lost_floor: owing.lost_floor.map(|floor| floor.0), error: None } }
+
+pub fn owed_from(wire: &pb::OwedReply) -> Owing { Owing { owes: wire.owes, lost_floor: wire.lost_floor.map(Version) } }
+
+pub fn database(wire: &[u8]) -> Result<uuid::Uuid> {
+    uuid::Uuid::from_slice(wire).map_err(|_| malformed("database id"))
+}

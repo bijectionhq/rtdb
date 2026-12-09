@@ -1,0 +1,33 @@
+//! The gRPC paths of `rtdb.shard.v1.ShardPort`.
+
+pub const SERVICE: &str = "rtdb.shard.v1.ShardPort";
+pub const GRANT: &str = "/rtdb.shard.v1.ShardPort/Grant";
+pub const GRANT_XACT: &str = "/rtdb.shard.v1.ShardPort/GrantXact";
+pub const XACT_READY: &str = "/rtdb.shard.v1.ShardPort/XactReady";
+pub const XACT_END: &str = "/rtdb.shard.v1.ShardPort/XactEnd";
+pub const FORWARDED: &str = "/rtdb.shard.v1.ShardPort/Forwarded";
+pub const STREAM_ROUND: &str = "/rtdb.shard.v1.ShardPort/StreamRound";
+pub const COMPLETENESS: &str = "/rtdb.shard.v1.ShardPort/Completeness";
+pub const MARK: &str = "/rtdb.shard.v1.ShardPort/Mark";
+pub const REGISTER: &str = "/rtdb.shard.v1.ShardPort/Register";
+pub const ATTACH: &str = "/rtdb.shard.v1.ShardPort/Attach";
+pub const HOME_EPOCH: &str = "/rtdb.shard.v1.ShardPort/HomeEpoch";
+pub const ACK_HOLDS: &str = "/rtdb.shard.v1.ShardPort/AckHolds";
+pub const OWED: &str = "/rtdb.shard.v1.ShardPort/Owed";
+pub const MAIL: &str = "/rtdb.shard.v1.ShardPort/Mail";
+pub const ADMIT: &str = "/rtdb.shard.v1.ShardPort/Admit";
+pub const LANDED: &str = "/rtdb.shard.v1.ShardPort/Landed";
+pub const REFUSED: &str = "/rtdb.shard.v1.ShardPort/Refused";
+pub const RELEASE: &str = "/rtdb.shard.v1.ShardPort/Release";
+pub const LOST: &str = "/rtdb.shard.v1.ShardPort/Lost";
+pub const REMAIL: &str = "/rtdb.shard.v1.ShardPort/Remail";
+pub const LOST_MAIL: &str = "/rtdb.shard.v1.ShardPort/LostMail";
+pub const RESOLVE_LOST: &str = "/rtdb.shard.v1.ShardPort/ResolveLost";
+pub const REOPENED: &str = "/rtdb.shard.v1.ShardPort/Reopened";
+pub const CENSUS_FENCE: &str = "/rtdb.shard.v1.ShardPort/CensusFence";
+pub const PUSHED: &str = "/rtdb.shard.v1.ShardPort/Pushed";
+pub const PUSHED_AFTER: &str = "/rtdb.shard.v1.ShardPort/PushedAfter";
+pub const REGISTERED: &str = "/rtdb.shard.v1.ShardPort/Registered";
+
+/// The calls a follower or a feed on a pool node may make: reads of home, and the on-demand Mark and registration.
+pub const FOLLOWER_CALLS: [&str; 7] = [FORWARDED, STREAM_ROUND, COMPLETENESS, MARK, REGISTER, XACT_READY, XACT_END];

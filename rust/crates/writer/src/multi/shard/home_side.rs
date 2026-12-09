@@ -1,0 +1,613 @@
+//! Home as a shard's port sees it, and the calls that cross the network when the shard writes on another machine
+//! (SHARD-v2 §0 R4, §3, §4, §7).
+//!
+//! # What crosses, what stays local
+//!
+//! A shard other than home appends its frames to its own Logkeeper database ([`super::OwnLogPort`]); that append, the
+//! shard's replay and its flush stay in the shard's process. Everything an own-log port asks of home is [`HomeSide`]:
+//!
+//! | call | SHARD-v2 | idempotency |
+//! |---|---|---|
+//! | `grant`, `grant_xact` | grants per batch, X1 hold | keyed by [`CallKey`]; [`HomeEndpoint`] answers a repeated key from its memo |
+//! | `ack_holds` | X1 hold-ack | a hold acknowledged twice is acknowledged once |
+//! | `owed`, `mail`, `landed`, `refused`, `remail`, `lost_mail` | X3/X4/X6 decision delivery: the copies home owes | a mail batch is pending at the endpoint until a report settles it; a repeated report finds it settled |
+//! | `admit`, `release`, `lost`, `landed` (own frames), `reopened`, `resolve_lost` | frame admission, V1, V9 | keyed by version; home's handlers are idempotent |
+//! | `xact_ready`, `xact_end` | X2 durable-prefix answer, X7 end | level-triggered reads of home's ledger |
+//! | `forwarded`, `stream_round`, `completeness` | V5, §4 reads | reads |
+//! | `mark`, `register` | §3 on-demand Mark, lease registration | a Mark is keyed by its `w`; a registration is a TTL lease, so a lost reply leaks one that expires |
+//! | `attach`, `registered`, `census_fence`, `home_epoch`, `pushed`, `pushed_after` | §7 beacon and registration of a home epoch, wake-ups | reads, set-inserts and monotone raises |
+//!
+//! A participant's read at `v - 1` (X2) is not a call to home: the coordinator reads the participant through its
+//! database and the object store, as a follower does, and asks home only [`HomeSide::completeness`]. A shard writer
+//! therefore listens on nothing: every call above goes from a shard to home, and home's mail is pulled, which is what
+//! makes every call safe under a lost reply.
+//!
+//! A transport that loses a reply answers [`peer_lost`]. [`Resending`] repeats the call with the same key until it
+//! answers or its attempts end; no decision reads how long that took. Home's own refusals ([`super::SHARD_STALE`] and
+//! the rest) travel in-band and are never repeated.
+
+use std::{
+    collections::BTreeMap,
+    future::Future,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Kind, Result, UnavailableKind}, timestamp::Timestamp};
+use tokio::sync::OnceCell;
+use uuid::Uuid;
+
+use super::home::Home;
+use super::home_log::HomeLog;
+use super::own_log::ShardDatabases;
+use super::port::{
+    CommittedFrame, Forwarded, FrameBatch, GrantAsk, Granted, Registration, ShardPort, StreamRound, XactAsk,
+};
+use super::xacts::XactEnd;
+
+/// The key of one call that is not idempotent by its content: a grant. A port numbers its calls; a retry repeats the
+/// number, and `after` names the oldest call still in flight, below which the endpoint forgets its answers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CallKey {
+    pub id: u64,
+    pub after: u64,
+}
+
+/// What home owes one shard right now: a copy or hold to deliver, and the lowest lost append to resolve.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Owing {
+    pub owes: bool,
+    pub lost_floor: Option<Version>,
+}
+
+/// The error of a call whose reply never arrived, or whose request was refused by the transport before home saw it. The
+/// call may or may not have run; repeating it with its key is safe.
+pub fn peer_lost(message: impl Into<String>) -> Anomaly {
+    Anomaly::from_code(crate::multi::shard::errors::HOME_UNREACHABLE, message.into())
+}
+
+/// Whether `error` is a transport's lost call ([`peer_lost`]).
+pub fn is_peer_lost(error: &Anomaly) -> bool { matches!(error.kind, Kind::Unavailable(UnavailableKind::PeerIo)) }
+
+/// What an own-log port, and a follower on a pool node, ask of home. In process it is [`LocalHome`]; across a network,
+/// a transport client behind [`Resending`], served by [`HomeEndpoint`].
+#[async_trait::async_trait]
+pub trait HomeSide: Send + Sync {
+    /// A batch grant, or `None` when home first owes the shard something its port delivers and asks again.
+    async fn grant(&self, key: CallKey, ask: GrantAsk) -> Result<Option<Granted>>;
+    /// A cross-shard transaction's framed grant `(v, v + 1)` (X1).
+    async fn grant_xact(&self, key: CallKey, ask: XactAsk) -> Result<Option<Granted>>;
+    async fn xact_ready(&self, v: Version) -> Result<()>;
+    async fn xact_end(&self, v: Version) -> Result<XactEnd>;
+    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded>;
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound>;
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool>;
+    async fn mark(&self, through: Version) -> Result<Version>;
+    async fn register(&self, held: Option<u64>) -> Result<Registration>;
+
+    /// Tells home where `shard`'s own database lives, so it reads a coordinator's installed end and the stream after a
+    /// failover from it (§6.6). `log` is the writer's seat, which only a home in the same process uses.
+    async fn attach(&self, shard: ShardId, database: Uuid, log: Arc<dyn HomeLog>) -> Result<()>;
+    async fn home_epoch(&self) -> Result<WriterEpoch>;
+    /// Acknowledges every hold home sent `shard` (X1); whether any was new.
+    async fn ack_holds(&self, shard: ShardId) -> Result<bool>;
+    async fn owed(&self, shard: ShardId) -> Result<Owing>;
+    /// The frames home owes `shard`, in order: every one not yet settled by a report below.
+    async fn mail(&self, shard: ShardId) -> Result<Vec<FrameBatch>>;
+    async fn admit(&self, batch: &FrameBatch, on_behalf: bool) -> Result<()>;
+    async fn landed(&self, shard: ShardId, frames: Vec<CommittedFrame>, released: Vec<Version>) -> Result<()>;
+    async fn refused(&self, batch: FrameBatch) -> Result<()>;
+    async fn release(&self, shard: ShardId, versions: Vec<Version>) -> Result<()>;
+    async fn lost(&self, shard: ShardId, versions: Vec<Version>) -> Result<()>;
+    async fn remail(&self, shard: ShardId, batches: Vec<FrameBatch>) -> Result<()>;
+    async fn lost_mail(&self, shard: ShardId, batches: Vec<FrameBatch>) -> Result<()>;
+    async fn resolve_lost(&self, shard: ShardId, read: Vec<CommittedFrame>, reported_above: Option<Version>) -> Result<()>;
+    async fn reopened(
+        &self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, landed: Vec<CommittedFrame>, owed: Vec<Version>,
+    ) -> Result<()>;
+    /// The census read fence, which home also raises its commit times to.
+    async fn census_fence(&self) -> Result<Option<Timestamp>>;
+    /// The counter that moves whenever home has something new for its shards.
+    async fn pushed(&self) -> Result<u64>;
+    /// Waits until the counter differs from `seen`, and answers it.
+    async fn pushed_after(&self, seen: u64) -> Result<u64>;
+    /// Registers `shard` with this home's epoch (§7 step 4).
+    async fn registered(&self, shard: ShardId) -> Result<()>;
+}
+
+/// Home in the same process: every call is lossless and its key is ignored.
+pub struct LocalHome(pub Arc<Home>);
+
+fn home_stopped() -> Anomaly {
+    Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a shard waited on it")
+}
+
+#[async_trait::async_trait]
+impl HomeSide for LocalHome {
+    async fn grant(&self, _key: CallKey, ask: GrantAsk) -> Result<Option<Granted>> { self.0.grant_for(ask, true).await }
+    async fn grant_xact(&self, _key: CallKey, ask: XactAsk) -> Result<Option<Granted>> { self.0.grant_xact_for(ask, true).await }
+    async fn xact_ready(&self, v: Version) -> Result<()> { ShardPort::xact_ready(&*self.0, v).await }
+    async fn xact_end(&self, v: Version) -> Result<XactEnd> { ShardPort::xact_end(&*self.0, v).await }
+    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
+        ShardPort::forwarded(&*self.0, shard, after, globals_after).await
+    }
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
+        ShardPort::stream_round(&*self.0, shard, epoch, home_epoch).await
+    }
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { ShardPort::completeness(&*self.0, shard, through).await }
+    async fn mark(&self, through: Version) -> Result<Version> { ShardPort::mark(&*self.0, through).await }
+    async fn register(&self, held: Option<u64>) -> Result<Registration> { ShardPort::register(&*self.0, held).await }
+
+    async fn attach(&self, shard: ShardId, _database: Uuid, log: Arc<dyn HomeLog>) -> Result<()> {
+        self.0.read_own_log(shard, log);
+        Ok(())
+    }
+    async fn home_epoch(&self) -> Result<WriterEpoch> { Ok(self.0.home_epoch()) }
+    async fn ack_holds(&self, shard: ShardId) -> Result<bool> { Ok(self.0.ack_holds(shard)) }
+    async fn owed(&self, shard: ShardId) -> Result<Owing> {
+        Ok(Owing { owes: self.0.owes(shard), lost_floor: self.0.lost_floor(shard) })
+    }
+    async fn mail(&self, shard: ShardId) -> Result<Vec<FrameBatch>> { Ok(self.0.take_mail(shard)) }
+    async fn admit(&self, batch: &FrameBatch, on_behalf: bool) -> Result<()> { self.0.admit_own(batch, on_behalf) }
+    async fn landed(&self, shard: ShardId, frames: Vec<CommittedFrame>, released: Vec<Version>) -> Result<()> {
+        self.0.landed_own(shard, &frames, &released);
+        Ok(())
+    }
+    async fn refused(&self, batch: FrameBatch) -> Result<()> {
+        self.0.refused_own(&batch);
+        Ok(())
+    }
+    async fn release(&self, shard: ShardId, versions: Vec<Version>) -> Result<()> {
+        self.0.release_own(shard, &versions);
+        Ok(())
+    }
+    async fn lost(&self, shard: ShardId, versions: Vec<Version>) -> Result<()> {
+        self.0.lost_own(shard, &versions);
+        Ok(())
+    }
+    async fn remail(&self, shard: ShardId, batches: Vec<FrameBatch>) -> Result<()> {
+        self.0.remail(shard, batches);
+        Ok(())
+    }
+    async fn lost_mail(&self, shard: ShardId, batches: Vec<FrameBatch>) -> Result<()> {
+        self.0.lost_mail_own(shard, batches);
+        Ok(())
+    }
+    async fn resolve_lost(&self, shard: ShardId, read: Vec<CommittedFrame>, reported_above: Option<Version>) -> Result<()> {
+        self.0.resolve_lost_own(shard, &read, reported_above);
+        Ok(())
+    }
+    async fn reopened(
+        &self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, landed: Vec<CommittedFrame>, owed: Vec<Version>,
+    ) -> Result<()> {
+        self.0.reopened_own(shard, epoch, home_epoch, after, &landed, owed)
+    }
+    async fn census_fence(&self) -> Result<Option<Timestamp>> {
+        let fence = self.0.census_fence().await?;
+        if let Some(fence) = fence {
+            self.0.raise_commit_ts(fence);
+        }
+        Ok(fence)
+    }
+    async fn pushed(&self) -> Result<u64> { Ok(*self.0.pushed().borrow()) }
+    async fn pushed_after(&self, seen: u64) -> Result<u64> {
+        let mut pushed = self.0.pushed();
+        let now = *pushed.borrow();
+        if now != seen {
+            return Ok(now);
+        }
+        pushed.changed().await.map_err(|_| home_stopped())?;
+        let now = *pushed.borrow();
+        Ok(now)
+    }
+    async fn registered(&self, shard: ShardId) -> Result<()> {
+        self.0.registered(shard);
+        Ok(())
+    }
+}
+
+/// How many grant answers one shard's memo holds at most, beyond the keys in flight.
+const MEMO_KEPT: usize = 256;
+
+#[derive(Default)]
+struct Ledger {
+    /// A grant's answer by shard and key: a repeated key answers the same grant and takes no new version.
+    grants: BTreeMap<ShardId, BTreeMap<u64, Arc<OnceCell<Option<Granted>>>>>,
+    /// The batches home handed a shard and no report settled: handed again by the next `mail`.
+    mail: BTreeMap<ShardId, Vec<FrameBatch>>,
+}
+
+fn versions_of(batch: &FrameBatch) -> Vec<Version> { batch.frames.iter().map(|frame| frame.version).collect() }
+
+/// Home's side of a network of shards: [`HomeSide`] over [`Home`], where a repeated call is answered as the first was.
+/// The transport service calls it; the tests call it directly.
+pub struct HomeEndpoint {
+    home: Arc<Home>,
+    databases: Arc<dyn ShardDatabases>,
+    local: LocalHome,
+    ledger: Mutex<Ledger>,
+}
+
+impl HomeEndpoint {
+    /// `databases` opens the read side of a shard's own database, as the home that serves it would.
+    pub fn new(home: Arc<Home>, databases: Arc<dyn ShardDatabases>) -> Self {
+        Self { local: LocalHome(Arc::clone(&home)), home, databases, ledger: Mutex::new(Ledger::default()) }
+    }
+
+    pub fn home(&self) -> &Arc<Home> { &self.home }
+
+    fn ledger(&self) -> std::sync::MutexGuard<'_, Ledger> { self.ledger.lock().unwrap_or_else(|error| error.into_inner()) }
+
+    /// Registers the read side of `shard`'s own database `database`, opened here (the shard's writer is elsewhere).
+    pub async fn attach_database(&self, shard: ShardId, database: Uuid) -> Result<()> {
+        let log = self.databases.reader(database).await?;
+        self.home.read_own_log(shard, log);
+        Ok(())
+    }
+
+    fn cell(&self, shard: ShardId, key: CallKey) -> Arc<OnceCell<Option<Granted>>> {
+        let mut ledger = self.ledger();
+        let memo = ledger.grants.entry(shard).or_default();
+        let kept = memo.split_off(&key.after);
+        *memo = kept;
+        while memo.len() >= MEMO_KEPT {
+            memo.pop_first();
+        }
+        Arc::clone(memo.entry(key.id).or_default())
+    }
+
+    /// Takes from `pending` the batches of `settled` that are still pending, in `settled`'s order.
+    fn pending_of(&self, shard: ShardId, settled: Vec<FrameBatch>) -> Vec<FrameBatch> {
+        let mut ledger = self.ledger();
+        let pending = ledger.mail.entry(shard).or_default();
+        let mut found = Vec::new();
+        for batch in settled {
+            let versions = versions_of(&batch);
+            if let Some(at) = pending.iter().position(|held| versions_of(held) == versions) {
+                found.push(pending.remove(at));
+            }
+        }
+        found
+    }
+}
+
+#[async_trait::async_trait]
+impl HomeSide for HomeEndpoint {
+    async fn grant(&self, key: CallKey, ask: GrantAsk) -> Result<Option<Granted>> {
+        let cell = self.cell(ask.shard, key);
+        cell.get_or_try_init(|| self.local.grant(key, ask)).await.cloned()
+    }
+
+    async fn grant_xact(&self, key: CallKey, ask: XactAsk) -> Result<Option<Granted>> {
+        let cell = self.cell(ask.shard, key);
+        cell.get_or_try_init(|| self.local.grant_xact(key, ask)).await.cloned()
+    }
+
+    async fn xact_ready(&self, v: Version) -> Result<()> { self.local.xact_ready(v).await }
+    async fn xact_end(&self, v: Version) -> Result<XactEnd> { self.local.xact_end(v).await }
+    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
+        self.local.forwarded(shard, after, globals_after).await
+    }
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
+        self.local.stream_round(shard, epoch, home_epoch).await
+    }
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.local.completeness(shard, through).await }
+    async fn mark(&self, through: Version) -> Result<Version> { self.local.mark(through).await }
+    async fn register(&self, held: Option<u64>) -> Result<Registration> { self.local.register(held).await }
+    async fn attach(&self, shard: ShardId, database: Uuid, log: Arc<dyn HomeLog>) -> Result<()> {
+        self.local.attach(shard, database, log).await
+    }
+    async fn home_epoch(&self) -> Result<WriterEpoch> { self.local.home_epoch().await }
+    async fn ack_holds(&self, shard: ShardId) -> Result<bool> { self.local.ack_holds(shard).await }
+    async fn owed(&self, shard: ShardId) -> Result<Owing> {
+        let mut owing = self.local.owed(shard).await?;
+        owing.owes |= self.ledger().mail.get(&shard).is_some_and(|pending| !pending.is_empty());
+        Ok(owing)
+    }
+
+    async fn mail(&self, shard: ShardId) -> Result<Vec<FrameBatch>> {
+        let fresh = self.home.take_mail(shard);
+        let mut ledger = self.ledger();
+        let pending = ledger.mail.entry(shard).or_default();
+        pending.extend(fresh);
+        Ok(pending.clone())
+    }
+
+    async fn admit(&self, batch: &FrameBatch, on_behalf: bool) -> Result<()> { self.local.admit(batch, on_behalf).await }
+
+    async fn landed(&self, shard: ShardId, frames: Vec<CommittedFrame>, released: Vec<Version>) -> Result<()> {
+        {
+            let landed: Vec<Version> = frames.iter().map(|frame| frame.version).collect();
+            let mut ledger = self.ledger();
+            if let Some(pending) = ledger.mail.get_mut(&shard) {
+                pending.retain(|batch| batch.frames.is_empty() || !batch.frames.iter().all(|frame| landed.contains(&frame.version)));
+            }
+        }
+        self.local.landed(shard, frames, released).await
+    }
+
+    async fn refused(&self, batch: FrameBatch) -> Result<()> {
+        let shard = batch.shard;
+        match self.pending_of(shard, vec![batch]).pop() {
+            Some(batch) => self.local.refused(batch).await,
+            None => Ok(()),
+        }
+    }
+
+    async fn release(&self, shard: ShardId, versions: Vec<Version>) -> Result<()> { self.local.release(shard, versions).await }
+    async fn lost(&self, shard: ShardId, versions: Vec<Version>) -> Result<()> { self.local.lost(shard, versions).await }
+
+    async fn remail(&self, shard: ShardId, batches: Vec<FrameBatch>) -> Result<()> {
+        let pending = self.pending_of(shard, batches);
+        if pending.is_empty() {
+            return Ok(());
+        }
+        self.local.remail(shard, pending).await
+    }
+
+    async fn lost_mail(&self, shard: ShardId, batches: Vec<FrameBatch>) -> Result<()> {
+        let pending = self.pending_of(shard, batches);
+        if pending.is_empty() {
+            return Ok(());
+        }
+        self.local.lost_mail(shard, pending).await
+    }
+
+    async fn resolve_lost(&self, shard: ShardId, read: Vec<CommittedFrame>, reported_above: Option<Version>) -> Result<()> {
+        self.local.resolve_lost(shard, read, reported_above).await
+    }
+
+    async fn reopened(
+        &self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, landed: Vec<CommittedFrame>, owed: Vec<Version>,
+    ) -> Result<()> {
+        // What the reopened stream holds settles the mail it already carries: a successor's port is not handed again a
+        // copy its predecessor appended and never reported.
+        {
+            let held: Vec<Version> = landed.iter().map(|frame| frame.version).collect();
+            let mut ledger = self.ledger();
+            if let Some(pending) = ledger.mail.get_mut(&shard) {
+                pending.retain(|batch| batch.frames.is_empty() || !batch.frames.iter().all(|frame| held.contains(&frame.version)));
+            }
+        }
+        self.local.reopened(shard, epoch, home_epoch, after, landed, owed).await
+    }
+
+    async fn census_fence(&self) -> Result<Option<Timestamp>> { self.local.census_fence().await }
+    async fn pushed(&self) -> Result<u64> { self.local.pushed().await }
+    async fn pushed_after(&self, seen: u64) -> Result<u64> { self.local.pushed_after(seen).await }
+    async fn registered(&self, shard: ShardId) -> Result<()> { self.local.registered(shard).await }
+}
+
+/// Repeats a call whose reply was lost ([`is_peer_lost`]), `attempts` times at most, with the same arguments and so the
+/// same key. Only liveness depends on the pause between attempts: what the call decides does not.
+pub async fn resending<T, F, Fut>(attempts: usize, mut call: F) -> Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T>>,
+{
+    let mut tried = 1;
+    loop {
+        match call().await {
+            Err(error) if is_peer_lost(&error) && tried < attempts => {
+                tried += 1;
+                tokio::time::sleep(Duration::from_millis(10u64 << tried.min(6))).await;
+            }
+            answer => return answer,
+        }
+    }
+}
+
+/// A [`HomeSide`] transport made safe under a lost reply: each call is repeated, unchanged, while it answers
+/// [`peer_lost`].
+pub struct Resending<H> {
+    inner: H,
+    attempts: usize,
+}
+
+impl<H: HomeSide> Resending<H> {
+    pub fn new(inner: H, attempts: usize) -> Self { Self { inner, attempts: attempts.max(1) } }
+}
+
+#[async_trait::async_trait]
+impl<H: HomeSide> HomeSide for Resending<H> {
+    async fn grant(&self, key: CallKey, ask: GrantAsk) -> Result<Option<Granted>> {
+        resending(self.attempts, || self.inner.grant(key, ask.clone())).await
+    }
+    async fn grant_xact(&self, key: CallKey, ask: XactAsk) -> Result<Option<Granted>> {
+        resending(self.attempts, || self.inner.grant_xact(key, ask.clone())).await
+    }
+    async fn xact_ready(&self, v: Version) -> Result<()> { resending(self.attempts, || self.inner.xact_ready(v)).await }
+    async fn xact_end(&self, v: Version) -> Result<XactEnd> { resending(self.attempts, || self.inner.xact_end(v)).await }
+    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
+        resending(self.attempts, || self.inner.forwarded(shard, after, globals_after)).await
+    }
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
+        resending(self.attempts, || self.inner.stream_round(shard, epoch, home_epoch)).await
+    }
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> {
+        resending(self.attempts, || self.inner.completeness(shard, through)).await
+    }
+    async fn mark(&self, through: Version) -> Result<Version> { resending(self.attempts, || self.inner.mark(through)).await }
+    async fn register(&self, held: Option<u64>) -> Result<Registration> {
+        resending(self.attempts, || self.inner.register(held)).await
+    }
+    async fn attach(&self, shard: ShardId, database: Uuid, log: Arc<dyn HomeLog>) -> Result<()> {
+        resending(self.attempts, || self.inner.attach(shard, database, Arc::clone(&log))).await
+    }
+    async fn home_epoch(&self) -> Result<WriterEpoch> { resending(self.attempts, || self.inner.home_epoch()).await }
+    async fn ack_holds(&self, shard: ShardId) -> Result<bool> { resending(self.attempts, || self.inner.ack_holds(shard)).await }
+    async fn owed(&self, shard: ShardId) -> Result<Owing> { resending(self.attempts, || self.inner.owed(shard)).await }
+    async fn mail(&self, shard: ShardId) -> Result<Vec<FrameBatch>> { resending(self.attempts, || self.inner.mail(shard)).await }
+    async fn admit(&self, batch: &FrameBatch, on_behalf: bool) -> Result<()> {
+        resending(self.attempts, || self.inner.admit(batch, on_behalf)).await
+    }
+    async fn landed(&self, shard: ShardId, frames: Vec<CommittedFrame>, released: Vec<Version>) -> Result<()> {
+        resending(self.attempts, || self.inner.landed(shard, frames.clone(), released.clone())).await
+    }
+    async fn refused(&self, batch: FrameBatch) -> Result<()> { resending(self.attempts, || self.inner.refused(batch.clone())).await }
+    async fn release(&self, shard: ShardId, versions: Vec<Version>) -> Result<()> {
+        resending(self.attempts, || self.inner.release(shard, versions.clone())).await
+    }
+    async fn lost(&self, shard: ShardId, versions: Vec<Version>) -> Result<()> {
+        resending(self.attempts, || self.inner.lost(shard, versions.clone())).await
+    }
+    async fn remail(&self, shard: ShardId, batches: Vec<FrameBatch>) -> Result<()> {
+        resending(self.attempts, || self.inner.remail(shard, batches.clone())).await
+    }
+    async fn lost_mail(&self, shard: ShardId, batches: Vec<FrameBatch>) -> Result<()> {
+        resending(self.attempts, || self.inner.lost_mail(shard, batches.clone())).await
+    }
+    async fn resolve_lost(&self, shard: ShardId, read: Vec<CommittedFrame>, reported_above: Option<Version>) -> Result<()> {
+        resending(self.attempts, || self.inner.resolve_lost(shard, read.clone(), reported_above)).await
+    }
+    async fn reopened(
+        &self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, landed: Vec<CommittedFrame>, owed: Vec<Version>,
+    ) -> Result<()> {
+        resending(self.attempts, || self.inner.reopened(shard, epoch, home_epoch, after, landed.clone(), owed.clone())).await
+    }
+    async fn census_fence(&self) -> Result<Option<Timestamp>> { resending(self.attempts, || self.inner.census_fence()).await }
+    async fn pushed(&self) -> Result<u64> { resending(self.attempts, || self.inner.pushed()).await }
+    async fn pushed_after(&self, seen: u64) -> Result<u64> { resending(self.attempts, || self.inner.pushed_after(seen)).await }
+    async fn registered(&self, shard: ShardId) -> Result<()> { resending(self.attempts, || self.inner.registered(shard)).await }
+}
+
+/// The [`ShardPort`] of a node that runs no writer of the database (SHARD-v2 §3): a follower or a feed on a pool node.
+/// It reads home and asks it for a Mark or a registration; it owns no stream, so it grants nothing and submits nothing.
+pub struct RemoteShardPort {
+    home: Arc<dyn HomeSide>,
+}
+
+impl RemoteShardPort {
+    pub fn new(home: Arc<dyn HomeSide>) -> Self { Self { home } }
+}
+
+fn owns_no_stream() -> Anomaly {
+    Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "A node without a shard writer owns no stream to grant or submit")
+}
+
+#[async_trait::async_trait]
+impl ShardPort for RemoteShardPort {
+    async fn grant(&self, _ask: GrantAsk) -> Result<Granted> { Err(owns_no_stream()) }
+    async fn submit(&self, _batch: FrameBatch) -> Result<Option<super::port::Bound>> { Err(owns_no_stream()) }
+    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
+        self.home.forwarded(shard, after, globals_after).await
+    }
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
+        self.home.stream_round(shard, epoch, home_epoch).await
+    }
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home.completeness(shard, through).await }
+    async fn mark(&self, through: Version) -> Result<Version> { self.home.mark(through).await }
+    async fn register(&self, held: Option<u64>) -> Result<Registration> { self.home.register(held).await }
+    async fn xact_ready(&self, v: Version) -> Result<()> { self.home.xact_ready(v).await }
+    async fn xact_end(&self, v: Version) -> Result<XactEnd> { self.home.xact_end(v).await }
+}
+
+/// Which replies a [`LossyHome`] drops, and how many calls each method saw.
+#[derive(Default)]
+pub struct DropReplies {
+    plan: Mutex<BTreeMap<&'static str, usize>>,
+    calls: Mutex<BTreeMap<&'static str, usize>>,
+}
+
+impl DropReplies {
+    pub fn new() -> Arc<Self> { Arc::new(Self::default()) }
+
+    /// Drops the replies of the next `times` calls of `method`: the calls run, and their callers see [`peer_lost`].
+    pub fn drop_next(&self, method: &'static str, times: usize) {
+        *self.plan.lock().unwrap_or_else(|error| error.into_inner()).entry(method).or_default() += times;
+    }
+
+    /// How many times `method` was called, dropped replies included.
+    pub fn calls(&self, method: &'static str) -> usize {
+        self.calls.lock().unwrap_or_else(|error| error.into_inner()).get(method).copied().unwrap_or(0)
+    }
+
+    fn reply_lost(&self, method: &'static str) -> bool {
+        *self.calls.lock().unwrap_or_else(|error| error.into_inner()).entry(method).or_default() += 1;
+        let mut plan = self.plan.lock().unwrap_or_else(|error| error.into_inner());
+        match plan.get_mut(method) {
+            Some(left) if *left > 0 => {
+                *left -= 1;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// A [`HomeSide`] whose replies are lost as [`DropReplies`] plans: the call reaches `inner` and runs, and its caller is
+/// told [`peer_lost`], as a network that loses a reply tells it. The fault decorator the idempotency tests run over.
+pub struct LossyHome {
+    inner: Arc<dyn HomeSide>,
+    plan: Arc<DropReplies>,
+}
+
+impl LossyHome {
+    pub fn new(inner: Arc<dyn HomeSide>, plan: Arc<DropReplies>) -> Self { Self { inner, plan } }
+}
+
+macro_rules! lossy {
+    ($self:ident, $name:literal, $call:expr) => {{
+        let answer = $call.await;
+        if $self.plan.reply_lost($name) {
+            return Err(peer_lost(concat!("The reply of ", $name, " was lost")));
+        }
+        answer
+    }};
+}
+
+#[async_trait::async_trait]
+impl HomeSide for LossyHome {
+    async fn grant(&self, key: CallKey, ask: GrantAsk) -> Result<Option<Granted>> { lossy!(self, "grant", self.inner.grant(key, ask)) }
+    async fn grant_xact(&self, key: CallKey, ask: XactAsk) -> Result<Option<Granted>> {
+        lossy!(self, "grant_xact", self.inner.grant_xact(key, ask))
+    }
+    async fn xact_ready(&self, v: Version) -> Result<()> { lossy!(self, "xact_ready", self.inner.xact_ready(v)) }
+    async fn xact_end(&self, v: Version) -> Result<XactEnd> { lossy!(self, "xact_end", self.inner.xact_end(v)) }
+    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
+        lossy!(self, "forwarded", self.inner.forwarded(shard, after, globals_after))
+    }
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
+        lossy!(self, "stream_round", self.inner.stream_round(shard, epoch, home_epoch))
+    }
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> {
+        lossy!(self, "completeness", self.inner.completeness(shard, through))
+    }
+    async fn mark(&self, through: Version) -> Result<Version> { lossy!(self, "mark", self.inner.mark(through)) }
+    async fn register(&self, held: Option<u64>) -> Result<Registration> { lossy!(self, "register", self.inner.register(held)) }
+    async fn attach(&self, shard: ShardId, database: Uuid, log: Arc<dyn HomeLog>) -> Result<()> {
+        lossy!(self, "attach", self.inner.attach(shard, database, log))
+    }
+    async fn home_epoch(&self) -> Result<WriterEpoch> { lossy!(self, "home_epoch", self.inner.home_epoch()) }
+    async fn ack_holds(&self, shard: ShardId) -> Result<bool> { lossy!(self, "ack_holds", self.inner.ack_holds(shard)) }
+    async fn owed(&self, shard: ShardId) -> Result<Owing> { lossy!(self, "owed", self.inner.owed(shard)) }
+    async fn mail(&self, shard: ShardId) -> Result<Vec<FrameBatch>> { lossy!(self, "mail", self.inner.mail(shard)) }
+    async fn admit(&self, batch: &FrameBatch, on_behalf: bool) -> Result<()> { lossy!(self, "admit", self.inner.admit(batch, on_behalf)) }
+    async fn landed(&self, shard: ShardId, frames: Vec<CommittedFrame>, released: Vec<Version>) -> Result<()> {
+        lossy!(self, "landed", self.inner.landed(shard, frames, released))
+    }
+    async fn refused(&self, batch: FrameBatch) -> Result<()> { lossy!(self, "refused", self.inner.refused(batch)) }
+    async fn release(&self, shard: ShardId, versions: Vec<Version>) -> Result<()> {
+        lossy!(self, "release", self.inner.release(shard, versions))
+    }
+    async fn lost(&self, shard: ShardId, versions: Vec<Version>) -> Result<()> { lossy!(self, "lost", self.inner.lost(shard, versions)) }
+    async fn remail(&self, shard: ShardId, batches: Vec<FrameBatch>) -> Result<()> {
+        lossy!(self, "remail", self.inner.remail(shard, batches))
+    }
+    async fn lost_mail(&self, shard: ShardId, batches: Vec<FrameBatch>) -> Result<()> {
+        lossy!(self, "lost_mail", self.inner.lost_mail(shard, batches))
+    }
+    async fn resolve_lost(&self, shard: ShardId, read: Vec<CommittedFrame>, reported_above: Option<Version>) -> Result<()> {
+        lossy!(self, "resolve_lost", self.inner.resolve_lost(shard, read, reported_above))
+    }
+    async fn reopened(
+        &self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, landed: Vec<CommittedFrame>, owed: Vec<Version>,
+    ) -> Result<()> {
+        lossy!(self, "reopened", self.inner.reopened(shard, epoch, home_epoch, after, landed, owed))
+    }
+    async fn census_fence(&self) -> Result<Option<Timestamp>> { lossy!(self, "census_fence", self.inner.census_fence()) }
+    async fn pushed(&self) -> Result<u64> { lossy!(self, "pushed", self.inner.pushed()) }
+    async fn pushed_after(&self, seen: u64) -> Result<u64> { lossy!(self, "pushed_after", self.inner.pushed_after(seen)) }
+    async fn registered(&self, shard: ShardId) -> Result<()> { lossy!(self, "registered", self.inner.registered(shard)) }
+}

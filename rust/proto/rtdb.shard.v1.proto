@@ -1,0 +1,324 @@
+syntax = "proto3";
+
+package rtdb.shard.v1;
+
+import "rtdb.error.v1.proto";
+
+// The internal peer service rtdb.shard.v1.ShardPort (SHARD-v2 R4, section 3): what a shard writer on one machine, or a
+// follower or feed on a pool node, asks of home on another. Served by the node that holds home, over the nodes' mutually
+// authenticated peer channel; a node of the database's own pool only, which the caller's certificate names.
+//
+// Every call goes from a shard to home. Home's mail (the copies and holds it owes a participant) is pulled by Mail, so
+// no shard listens. Each call is safe under a lost reply:
+//   - Grant and GrantXact carry a Call key, and home answers a repeated key with the grant it made;
+//   - Mail hands again every batch no report settled, and a repeated report finds its batch settled;
+//   - the remaining calls are reads, set insertions keyed by version, or monotone raises.
+// A refusal home gives travels in the reply's error field with its code, so a definite refusal is never mistaken for
+// a lost reply, which is a gRPC status.
+//
+// Record and Entry bytes are the log record's own wire encoding (rtdb_format::log_record) and the history entry's.
+
+message Call {
+  uint64 id = 1;
+  // The oldest call still in flight: home forgets its answers below it.
+  uint64 after = 2;
+}
+
+message Hint {
+  int64 hint = 1;
+  int64 observed = 2;
+}
+
+message Ask {
+  int64 floor = 1;
+  oneof time {
+    int64 observed = 2;
+    Hint hint = 3;
+  }
+  bool global = 4;
+}
+
+message GrantAsk {
+  uint32 shard = 1;
+  uint64 epoch = 2;
+  uint64 home_epoch = 3;
+  uint64 globals_through = 4;
+  uint64 applied_through = 5;
+  repeated Ask asks = 6;
+}
+
+message XactAsk {
+  uint32 shard = 1;
+  uint64 epoch = 2;
+  uint64 home_epoch = 3;
+  uint64 globals_through = 4;
+  uint64 applied_through = 5;
+  Ask ask = 6;
+  bytes transaction = 7;
+  repeated uint32 participants = 8;
+}
+
+message TimeRefusal {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_NOT_AFTER_PREDECESSOR = 1;
+    KIND_LEADS_TOO_FAR = 2;
+    KIND_EXHAUSTED = 3;
+  }
+  Kind kind = 1;
+  int64 predecessor = 2;
+}
+
+message Grant {
+  uint64 version = 1;
+  optional uint64 terminal = 2;
+  oneof time {
+    int64 granted = 3;
+    TimeRefusal refused = 4;
+  }
+  int64 commit_ts = 5;
+  int64 witnessed_lo = 6;
+  uint32 shard = 7;
+  uint64 epoch = 8;
+  uint64 home_epoch = 9;
+}
+
+message GlobalRecord {
+  uint64 version = 1;
+  bytes record = 2;
+  bytes sections = 3;
+}
+
+message CommittedFrame {
+  uint64 version = 1;
+  uint64 lsn = 2;
+  bytes record = 3;
+  bytes sections = 4;
+}
+
+message Frame {
+  uint64 version = 1;
+  bytes record = 2;
+  bytes sections = 3;
+}
+
+message FrameBatch {
+  uint32 shard = 1;
+  uint64 epoch = 2;
+  uint64 home_epoch = 3;
+  repeated Frame frames = 4;
+  repeated uint64 released = 5;
+  optional int64 admit_before = 6;
+}
+
+message Granted {
+  repeated Grant grants = 1;
+  repeated GlobalRecord globals = 2;
+  repeated CommittedFrame stream = 3;
+}
+
+// Every reply carries error, set when home refused the call; the other fields are then empty.
+message Done {
+  rtdb.error.v1.Error error = 15;
+}
+
+message GrantRequest {
+  Call key = 1;
+  GrantAsk ask = 2;
+}
+
+message XactGrantRequest {
+  Call key = 1;
+  XactAsk ask = 2;
+}
+
+// Absent granted: home owes the shard something its port delivers first, so the port asks again under a new key.
+message GrantReply {
+  Granted granted = 1;
+  rtdb.error.v1.Error error = 15;
+}
+
+message VersionRequest {
+  uint64 v = 1;
+}
+
+message XactEndReply {
+  enum End {
+    END_UNSPECIFIED = 0;
+    END_COMMIT = 1;
+    END_REFUSE = 2;
+    END_VOID = 3;
+  }
+  End end = 1;
+  rtdb.error.v1.Error error = 15;
+}
+
+message ForwardedRequest {
+  uint32 shard = 1;
+  uint64 after = 2;
+  uint64 globals_after = 3;
+}
+
+message ForwardedReply {
+  repeated CommittedFrame frames = 1;
+  repeated GlobalRecord globals = 2;
+  rtdb.error.v1.Error error = 15;
+}
+
+message StreamRoundRequest {
+  uint32 shard = 1;
+  uint64 epoch = 2;
+  uint64 home_epoch = 3;
+}
+
+message StreamRoundReply {
+  optional uint64 head = 1;
+  rtdb.error.v1.Error error = 15;
+}
+
+message CompletenessRequest {
+  uint32 shard = 1;
+  uint64 through = 2;
+}
+
+message CompletenessReply {
+  bool complete = 1;
+  rtdb.error.v1.Error error = 15;
+}
+
+message MarkRequest {
+  uint64 through = 1;
+}
+
+message MarkReply {
+  uint64 w = 1;
+  rtdb.error.v1.Error error = 15;
+}
+
+// A registration is a lease: a lost reply leaks one that expires ttl after its last renewal.
+message RegisterRequest {
+  optional uint64 held = 1;
+}
+
+message RegisterReply {
+  uint64 id = 1;
+  // u64::MAX: never expires.
+  uint64 ttl_nanos = 2;
+  rtdb.error.v1.Error error = 15;
+}
+
+message AttachRequest {
+  uint32 shard = 1;
+  bytes database = 2;
+}
+
+message HomeEpochReply {
+  uint64 epoch = 1;
+  rtdb.error.v1.Error error = 15;
+}
+
+message ShardRequest {
+  uint32 shard = 1;
+}
+
+message AckHoldsReply {
+  bool acked = 1;
+  rtdb.error.v1.Error error = 15;
+}
+
+message OwedReply {
+  bool owes = 1;
+  optional uint64 lost_floor = 2;
+  rtdb.error.v1.Error error = 15;
+}
+
+message MailReply {
+  repeated FrameBatch batches = 1;
+  rtdb.error.v1.Error error = 15;
+}
+
+message AdmitRequest {
+  FrameBatch batch = 1;
+  bool on_behalf = 2;
+}
+
+message LandedRequest {
+  uint32 shard = 1;
+  repeated CommittedFrame frames = 2;
+  repeated uint64 released = 3;
+}
+
+message RefusedRequest {
+  FrameBatch batch = 1;
+}
+
+message VersionsRequest {
+  uint32 shard = 1;
+  repeated uint64 versions = 2;
+}
+
+message BatchesRequest {
+  uint32 shard = 1;
+  repeated FrameBatch batches = 2;
+}
+
+message ResolveLostRequest {
+  uint32 shard = 1;
+  repeated CommittedFrame read = 2;
+  optional uint64 reported_above = 3;
+}
+
+message ReopenedRequest {
+  uint32 shard = 1;
+  uint64 epoch = 2;
+  uint64 home_epoch = 3;
+  uint64 after = 4;
+  repeated CommittedFrame landed = 5;
+  repeated uint64 owed = 6;
+}
+
+message Empty {}
+
+message CensusFenceReply {
+  optional int64 fence = 1;
+  rtdb.error.v1.Error error = 15;
+}
+
+message PushedReply {
+  uint64 count = 1;
+  rtdb.error.v1.Error error = 15;
+}
+
+message PushedAfterRequest {
+  uint64 seen = 1;
+}
+
+service ShardPort {
+  rpc Grant(GrantRequest) returns (GrantReply);
+  rpc GrantXact(XactGrantRequest) returns (GrantReply);
+  rpc XactReady(VersionRequest) returns (Done);
+  rpc XactEnd(VersionRequest) returns (XactEndReply);
+  rpc Forwarded(ForwardedRequest) returns (ForwardedReply);
+  rpc StreamRound(StreamRoundRequest) returns (StreamRoundReply);
+  rpc Completeness(CompletenessRequest) returns (CompletenessReply);
+  rpc Mark(MarkRequest) returns (MarkReply);
+  rpc Register(RegisterRequest) returns (RegisterReply);
+  rpc Attach(AttachRequest) returns (Done);
+  rpc HomeEpoch(Empty) returns (HomeEpochReply);
+  rpc AckHolds(ShardRequest) returns (AckHoldsReply);
+  rpc Owed(ShardRequest) returns (OwedReply);
+  rpc Mail(ShardRequest) returns (MailReply);
+  rpc Admit(AdmitRequest) returns (Done);
+  rpc Landed(LandedRequest) returns (Done);
+  rpc Refused(RefusedRequest) returns (Done);
+  rpc Release(VersionsRequest) returns (Done);
+  rpc Lost(VersionsRequest) returns (Done);
+  rpc Remail(BatchesRequest) returns (Done);
+  rpc LostMail(BatchesRequest) returns (Done);
+  rpc ResolveLost(ResolveLostRequest) returns (Done);
+  rpc Reopened(ReopenedRequest) returns (Done);
+  rpc CensusFence(Empty) returns (CensusFenceReply);
+  rpc Pushed(Empty) returns (PushedReply);
+  rpc PushedAfter(PushedAfterRequest) returns (PushedReply);
+  rpc Registered(ShardRequest) returns (Done);
+}

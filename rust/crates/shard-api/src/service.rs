@@ -1,0 +1,343 @@
+//! The tonic service `rtdb.shard.v1.ShardPort` over [`HomeEndpoint`].
+//!
+//! One [`ShardService`] serves one accepted peer connection, whose caller the host identified from its certificate
+//! ([`CallerRole`]). A call the role may not make is refused before it reaches home; a shard writer's call that names
+//! another shard is refused in-band [`FORBIDDEN`]. Home's own refusals travel in the reply's error field with their
+//! codes, never as a gRPC status, so only a lost call looks lost.
+
+use std::{
+    convert::Infallible,
+    future::Future,
+    marker::PhantomData,
+    pin::Pin,
+    sync::Arc,
+    task::{Context, Poll},
+};
+
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}};
+use rtdb_wire::{error_codec::encode_anomaly, shard::v1 as pb};
+use rtdb_writer::shard::{CallKey, HomeEndpoint, HomeSide, peer_lost};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tonic::{
+    Request, Response, Status,
+    body::Body,
+    server::{Grpc, NamedService, UnaryService},
+};
+use tonic_prost::ProstCodec;
+use tower::Service;
+
+use crate::{
+    client::{Duplex, Link},
+    codec,
+    errors::{FORBIDDEN, MALFORMED},
+    paths,
+    wire::Wire,
+};
+
+/// The largest request or reply the service decodes or encodes: a grant carries the globals and frames since the shard's
+/// last, and a mail batch a participant's whole share.
+pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
+
+type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
+
+/// Who is calling, from the certificate of the connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallerRole {
+    /// A follower or a feed on a pool node: it reads home, and asks for a Mark and a registration.
+    Follower,
+    /// The writer of one shard, for which it makes every call.
+    Shard(ShardId),
+}
+
+impl CallerRole {
+    fn allows(self, path: &str) -> bool {
+        match self {
+            Self::Shard(_) => true,
+            Self::Follower => paths::FOLLOWER_CALLS.contains(&path),
+        }
+    }
+
+    fn owns(self, shard: u32) -> Result<()> {
+        match self {
+            Self::Shard(own) if own.0 == shard => Ok(()),
+            _ => Err(Anomaly::from_code(FORBIDDEN, format!("This peer does not write shard {shard}"))),
+        }
+    }
+}
+
+/// The passive tonic service of `rtdb.shard.v1.ShardPort` for one connection.
+#[derive(Clone)]
+pub struct ShardService {
+    endpoint: Arc<HomeEndpoint>,
+    role: CallerRole,
+}
+
+impl ShardService {
+    pub fn new(endpoint: Arc<HomeEndpoint>, role: CallerRole) -> Self { Self { endpoint, role } }
+}
+
+impl NamedService for ShardService {
+    const NAME: &'static str = paths::SERVICE;
+}
+
+/// Serves `stream`, one accepted connection of a peer the host identified as `role`, until it closes.
+pub async fn serve_connection<S>(endpoint: Arc<HomeEndpoint>, role: CallerRole, stream: S) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let incoming = tokio_stream::once(Ok::<_, std::io::Error>(Link::new(Box::new(stream) as Box<dyn Duplex>)));
+    tonic::transport::Server::builder()
+        .add_service(ShardService::new(endpoint, role))
+        .serve_with_incoming(incoming)
+        .await
+        .map_err(|error| peer_lost(error.to_string()))
+}
+
+fn malformed(what: &str) -> Anomaly { Anomaly::from_code(MALFORMED, format!("A shard peer message names no {what}")) }
+
+fn key(call: Option<&pb::Call>) -> Result<CallKey> {
+    let call = call.ok_or_else(|| malformed("call key"))?;
+    Ok(CallKey { id: call.id, after: call.after })
+}
+
+fn batch_of(batch: Option<&pb::FrameBatch>) -> Result<rtdb_writer::shard::FrameBatch> {
+    codec::batch_from(batch.ok_or_else(|| malformed("batch"))?)
+}
+
+async fn grant(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::GrantRequest) -> Result<pb::GrantReply> {
+    let ask = codec::grant_ask_from(q.ask.as_ref().ok_or_else(|| malformed("ask"))?)?;
+    role.owns(ask.shard.0)?;
+    let granted = endpoint.grant(key(q.key.as_ref())?, ask).await?;
+    Ok(pb::GrantReply { granted: granted.as_ref().map(codec::granted).transpose()?, error: None })
+}
+
+async fn grant_xact(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::XactGrantRequest) -> Result<pb::GrantReply> {
+    let ask = codec::xact_ask_from(q.ask.as_ref().ok_or_else(|| malformed("ask"))?)?;
+    role.owns(ask.shard.0)?;
+    let granted = endpoint.grant_xact(key(q.key.as_ref())?, ask).await?;
+    Ok(pb::GrantReply { granted: granted.as_ref().map(codec::granted).transpose()?, error: None })
+}
+
+async fn xact_ready(endpoint: Arc<HomeEndpoint>, q: pb::VersionRequest) -> Result<pb::Done> {
+    endpoint.xact_ready(Version(q.v)).await?;
+    Ok(pb::Done::default())
+}
+
+async fn xact_end(endpoint: Arc<HomeEndpoint>, q: pb::VersionRequest) -> Result<pb::XactEndReply> {
+    Ok(codec::end(endpoint.xact_end(Version(q.v)).await?))
+}
+
+async fn forwarded(endpoint: Arc<HomeEndpoint>, q: pb::ForwardedRequest) -> Result<pb::ForwardedReply> {
+    codec::forwarded(&endpoint.forwarded(ShardId(q.shard), Version(q.after), Version(q.globals_after)).await?)
+}
+
+async fn stream_round(endpoint: Arc<HomeEndpoint>, q: pb::StreamRoundRequest) -> Result<pb::StreamRoundReply> {
+    Ok(codec::round(endpoint.stream_round(ShardId(q.shard), q.epoch, WriterEpoch(q.home_epoch)).await?))
+}
+
+async fn completeness(endpoint: Arc<HomeEndpoint>, q: pb::CompletenessRequest) -> Result<pb::CompletenessReply> {
+    Ok(pb::CompletenessReply { complete: endpoint.completeness(ShardId(q.shard), Version(q.through)).await?, error: None })
+}
+
+async fn mark(endpoint: Arc<HomeEndpoint>, q: pb::MarkRequest) -> Result<pb::MarkReply> {
+    Ok(pb::MarkReply { w: endpoint.mark(Version(q.through)).await?.0, error: None })
+}
+
+async fn register(endpoint: Arc<HomeEndpoint>, q: pb::RegisterRequest) -> Result<pb::RegisterReply> {
+    Ok(codec::registration(endpoint.register(q.held).await?))
+}
+
+async fn attach(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::AttachRequest) -> Result<pb::Done> {
+    role.owns(q.shard)?;
+    endpoint.attach_database(ShardId(q.shard), codec::database(&q.database)?).await?;
+    Ok(pb::Done::default())
+}
+
+async fn home_epoch(endpoint: Arc<HomeEndpoint>) -> Result<pb::HomeEpochReply> {
+    Ok(pb::HomeEpochReply { epoch: endpoint.home_epoch().await?.0, error: None })
+}
+
+async fn ack_holds(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ShardRequest) -> Result<pb::AckHoldsReply> {
+    role.owns(q.shard)?;
+    Ok(pb::AckHoldsReply { acked: endpoint.ack_holds(ShardId(q.shard)).await?, error: None })
+}
+
+async fn owed(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ShardRequest) -> Result<pb::OwedReply> {
+    role.owns(q.shard)?;
+    Ok(codec::owed(endpoint.owed(ShardId(q.shard)).await?))
+}
+
+async fn mail(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ShardRequest) -> Result<pb::MailReply> {
+    role.owns(q.shard)?;
+    Ok(pb::MailReply { batches: codec::batches(&endpoint.mail(ShardId(q.shard)).await?)?, error: None })
+}
+
+async fn admit(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::AdmitRequest) -> Result<pb::Done> {
+    let batch = batch_of(q.batch.as_ref())?;
+    role.owns(batch.shard.0)?;
+    endpoint.admit(&batch, q.on_behalf).await?;
+    Ok(pb::Done::default())
+}
+
+async fn landed(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::LandedRequest) -> Result<pb::Done> {
+    role.owns(q.shard)?;
+    endpoint.landed(ShardId(q.shard), codec::committed_all_from(&q.frames)?, codec::versions_from(&q.released)).await?;
+    Ok(pb::Done::default())
+}
+
+async fn refused(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::RefusedRequest) -> Result<pb::Done> {
+    let batch = batch_of(q.batch.as_ref())?;
+    role.owns(batch.shard.0)?;
+    endpoint.refused(batch).await?;
+    Ok(pb::Done::default())
+}
+
+async fn release(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::VersionsRequest) -> Result<pb::Done> {
+    role.owns(q.shard)?;
+    endpoint.release(ShardId(q.shard), codec::versions_from(&q.versions)).await?;
+    Ok(pb::Done::default())
+}
+
+async fn lost(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::VersionsRequest) -> Result<pb::Done> {
+    role.owns(q.shard)?;
+    endpoint.lost(ShardId(q.shard), codec::versions_from(&q.versions)).await?;
+    Ok(pb::Done::default())
+}
+
+async fn remail(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::BatchesRequest) -> Result<pb::Done> {
+    role.owns(q.shard)?;
+    endpoint.remail(ShardId(q.shard), codec::batches_from(&q.batches)?).await?;
+    Ok(pb::Done::default())
+}
+
+async fn lost_mail(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::BatchesRequest) -> Result<pb::Done> {
+    role.owns(q.shard)?;
+    endpoint.lost_mail(ShardId(q.shard), codec::batches_from(&q.batches)?).await?;
+    Ok(pb::Done::default())
+}
+
+async fn resolve_lost(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ResolveLostRequest) -> Result<pb::Done> {
+    role.owns(q.shard)?;
+    endpoint.resolve_lost(ShardId(q.shard), codec::committed_all_from(&q.read)?, q.reported_above.map(Version)).await?;
+    Ok(pb::Done::default())
+}
+
+async fn reopened(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ReopenedRequest) -> Result<pb::Done> {
+    role.owns(q.shard)?;
+    endpoint.reopened(
+        ShardId(q.shard), q.epoch, WriterEpoch(q.home_epoch), Version(q.after), codec::committed_all_from(&q.landed)?,
+        codec::versions_from(&q.owed),
+    ).await?;
+    Ok(pb::Done::default())
+}
+
+async fn census_fence(endpoint: Arc<HomeEndpoint>) -> Result<pb::CensusFenceReply> {
+    Ok(pb::CensusFenceReply { fence: endpoint.census_fence().await?.map(|fence| fence.0), error: None })
+}
+
+async fn pushed(endpoint: Arc<HomeEndpoint>) -> Result<pb::PushedReply> {
+    Ok(pb::PushedReply { count: endpoint.pushed().await?, error: None })
+}
+
+async fn pushed_after(endpoint: Arc<HomeEndpoint>, q: pb::PushedAfterRequest) -> Result<pb::PushedReply> {
+    Ok(pb::PushedReply { count: endpoint.pushed_after(q.seen).await?, error: None })
+}
+
+async fn registered(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ShardRequest) -> Result<pb::Done> {
+    role.owns(q.shard)?;
+    endpoint.registered(ShardId(q.shard)).await?;
+    Ok(pb::Done::default())
+}
+
+/// One unary call: `handle` answers the decoded request, and its refusal becomes the reply's error.
+fn unary<Q, R, Fut>(
+    endpoint: Arc<HomeEndpoint>, request: http::Request<Body>, handle: impl FnOnce(Arc<HomeEndpoint>, Q) -> Fut + Send + 'static,
+) -> BoxFuture<std::result::Result<http::Response<Body>, Infallible>>
+where
+    Q: prost::Message + Default + Send + Sync + 'static,
+    R: Wire,
+    Fut: Future<Output = Result<R>> + Send + 'static,
+{
+    struct Method<Q, R, H>(Option<(Arc<HomeEndpoint>, H)>, PhantomData<fn(Q) -> R>);
+
+    impl<Q, R, H, Fut> UnaryService<Q> for Method<Q, R, H>
+    where
+        Q: prost::Message + Default + Send + Sync + 'static,
+        R: Wire,
+        H: FnOnce(Arc<HomeEndpoint>, Q) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<R>> + Send + 'static,
+    {
+        type Response = R;
+        type Future = BoxFuture<std::result::Result<Response<R>, Status>>;
+
+        fn call(&mut self, request: Request<Q>) -> Self::Future {
+            let taken = self.0.take();
+            Box::pin(async move {
+                let Some((endpoint, handle)) = taken else { return Err(Status::internal("A unary call runs once")) };
+                let reply = match handle(endpoint, request.into_inner()).await {
+                    Ok(reply) => reply,
+                    Err(error) => R::refused(encode_anomaly(&error)),
+                };
+                Ok(Response::new(reply))
+            })
+        }
+    }
+
+    Box::pin(async move {
+        let mut grpc = Grpc::new(ProstCodec::default())
+            .max_decoding_message_size(MAX_MESSAGE_BYTES)
+            .max_encoding_message_size(MAX_MESSAGE_BYTES);
+        Ok(grpc.unary(Method(Some((endpoint, handle)), PhantomData), request).await)
+    })
+}
+
+impl Service<http::Request<Body>> for ShardService {
+    type Response = http::Response<Body>;
+    type Error = Infallible;
+    type Future = BoxFuture<std::result::Result<Self::Response, Self::Error>>;
+
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<std::result::Result<(), Self::Error>> { Poll::Ready(Ok(())) }
+
+    fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+        let (endpoint, role) = (Arc::clone(&self.endpoint), self.role);
+        let path = request.uri().path().to_owned();
+        if !role.allows(&path) {
+            return Box::pin(async { Ok(Status::permission_denied("This peer may not make this shard call").into_http()) });
+        }
+        macro_rules! call {
+            ($handler:ident, role) => { unary(endpoint, request, move |endpoint, q| $handler(endpoint, role, q)) };
+            ($handler:ident) => { unary(endpoint, request, move |endpoint, q| $handler(endpoint, q)) };
+        }
+        match path.as_str() {
+            paths::GRANT => call!(grant, role),
+            paths::GRANT_XACT => call!(grant_xact, role),
+            paths::XACT_READY => call!(xact_ready),
+            paths::XACT_END => call!(xact_end),
+            paths::FORWARDED => call!(forwarded),
+            paths::STREAM_ROUND => call!(stream_round),
+            paths::COMPLETENESS => call!(completeness),
+            paths::MARK => call!(mark),
+            paths::REGISTER => call!(register),
+            paths::ATTACH => call!(attach, role),
+            paths::HOME_EPOCH => unary(endpoint, request, move |endpoint, _: pb::Empty| home_epoch(endpoint)),
+            paths::ACK_HOLDS => call!(ack_holds, role),
+            paths::OWED => call!(owed, role),
+            paths::MAIL => call!(mail, role),
+            paths::ADMIT => call!(admit, role),
+            paths::LANDED => call!(landed, role),
+            paths::REFUSED => call!(refused, role),
+            paths::RELEASE => call!(release, role),
+            paths::LOST => call!(lost, role),
+            paths::REMAIL => call!(remail, role),
+            paths::LOST_MAIL => call!(lost_mail, role),
+            paths::RESOLVE_LOST => call!(resolve_lost, role),
+            paths::REOPENED => call!(reopened, role),
+            paths::CENSUS_FENCE => unary(endpoint, request, move |endpoint, _: pb::Empty| census_fence(endpoint)),
+            paths::PUSHED => unary(endpoint, request, move |endpoint, _: pb::Empty| pushed(endpoint)),
+            paths::PUSHED_AFTER => call!(pushed_after),
+            paths::REGISTERED => call!(registered, role),
+            _ => Box::pin(async { Ok(Status::unimplemented("Unknown shard peer call").into_http()) }),
+        }
+    }
+}

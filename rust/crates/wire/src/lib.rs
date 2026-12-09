@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 //! Compiled protobuf wire messages for every RTDB protocol (`rtdb.error.v1`, `rtdb.session.v1`,
-//! `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.history` birth)
+//! `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.shard.v1`, `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.history` birth)
 //! and the single canonical `rtdb.error.v1.Error` <-> `Anomaly` codec.
 
 pub mod error {
@@ -29,6 +29,12 @@ pub mod v1 {
         fn from(cut: rtdb_value::coord::Cut) -> Self {
             Self { value: cut.to_bytes().to_vec() }
         }
+    }
+}
+
+pub mod shard {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/rtdb.shard.v1.rs"));
     }
 }
 

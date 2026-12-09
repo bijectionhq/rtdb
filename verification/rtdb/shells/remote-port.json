@@ -1,0 +1,51 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home_side.rs"
+      ],
+      "require": {
+        "a grant is answered from home's memo under its call key": "cell\\.get_or_try_init\\(\\|\\| self\\.local\\.grant\\(key, ask\\)\\)\\.await",
+        "a cross-shard grant is answered from home's memo under its call key": "cell\\.get_or_try_init\\(\\|\\| self\\.local\\.grant_xact\\(key, ask\\)\\)\\.await",
+        "home forgets a memoed grant only below the oldest call in flight": "memo\\.split_off\\(&key\\.after\\)",
+        "home hands again every batch no report settled": "pending\\.extend\\(fresh\\);\\s*Ok\\(pending\\.clone\\(\\)\\)",
+        "a report settles only the batches still pending": "found\\.push\\(pending\\.remove\\(at\\)\\)",
+        "a landed copy settles the mail it names": "landed\\.contains\\(&frame\\.version\\)",
+        "a lost grant is repeated with the same key": "resending\\(self\\.attempts, \\|\\| self\\.inner\\.grant\\(key, ask\\.clone\\(\\)\\)\\)",
+        "a lost cross-shard grant is repeated with the same key": "resending\\(self\\.attempts, \\|\\| self\\.inner\\.grant_xact\\(key, ask\\.clone\\(\\)\\)\\)",
+        "only a lost call is repeated": "Err\\(error\\) if is_peer_lost\\(&error\\) && tried < attempts"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/own_log.rs"
+      ],
+      "require": {
+        "a port keys each grant under its own call number": "self\\.keyed\\(\\|key\\| home\\.grant\\(key, ask\\.clone\\(\\)\\)\\)",
+        "a port keys each cross-shard grant under its own call number": "self\\.keyed\\(\\|key\\| home\\.grant_xact\\(key, ask\\.clone\\(\\)\\)\\)",
+        "a keyed call names the oldest call still in flight": "after: flying\\.first\\(\\)\\.copied\\(\\)\\.unwrap_or\\(id\\)",
+        "what home was not told goes first at the port's next call": "async fn deliver\\(&self\\) -> Result<\\(\\)> \\{\\s*self\\.flush\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/**/*.rs"
+      ],
+      "forbid": {
+        "no shard peer call decides on a clock or a timeout": "Instant::now|SystemTime|tokio::time::timeout|\\.timeout\\(",
+        "the shard peer service binds no listener of its own": "TcpListener|UnixListener|\\.bind\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/runtime.rs"
+      ],
+      "require": {
+        "a database of one shard builds no shard runtime, so no endpoint and no listener": "if shards\\.get\\(\\) == 1 \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED"
+      },
+      "forbid": {
+        "the shard runtime builds no peer endpoint": "HomeEndpoint|ShardService|serve_connection"
+      }
+    }
+  ]
+}

@@ -1,0 +1,245 @@
+//! The remote shard port (SHARD-v2 R4, §3): an own-log port whose home is behind the network seam, [`HomeEndpoint`] under
+//! [`Resending`] over a [`LossyHome`] that loses the replies a test plans. Every call must be safe under a lost reply:
+//! grants keyed by call, copies keyed by version, holds keyed by shard, registrations leases.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rtdb_format::log_record::shard::{CopyKind, Share, XactOutcome};
+use uuid::Uuid;
+
+use super::*;
+use crate::multi::shard::{CallKey, DropReplies, HomeEndpoint, HomeSide, LossyHome, RemoteShardPort, Resending};
+
+const TRANSACTION: [u8; 32] = [9; 32];
+
+fn database_of(shard: u32) -> Uuid { Uuid::from_u128(0x8_0000 + u128::from(shard)) }
+
+/// The attempts a test port gives a call whose reply is lost.
+const ATTEMPTS: usize = 3;
+
+struct Remote {
+    database: Database,
+    databases: Arc<MemoryShardDatabases>,
+    endpoint: Arc<HomeEndpoint>,
+    plan: Arc<DropReplies>,
+    ports: BTreeMap<ShardId, Arc<OwnLogPort>>,
+}
+
+impl Remote {
+    /// The home a remote shard sees: the endpoint, its replies lost as planned, its lost calls repeated.
+    fn home_side(&self) -> Arc<dyn HomeSide> {
+        let lossy = LossyHome::new(Arc::clone(&self.endpoint) as Arc<dyn HomeSide>, Arc::clone(&self.plan));
+        Arc::new(Resending::new(lossy, ATTEMPTS))
+    }
+}
+
+/// A database whose shards `1..shards` own one quarter each from `0x40` and write their own log, each through a port
+/// whose home is across the seam.
+async fn staged_remote(shards: u32) -> Remote {
+    let database = Database::new();
+    let databases = Arc::new(MemoryShardDatabases::new());
+    let endpoint = Arc::new(HomeEndpoint::new(Arc::clone(&database.home), Arc::clone(&databases) as Arc<dyn ShardDatabases>));
+    let plan = DropReplies::new();
+    let mut remote = Remote { database, databases, endpoint, plan, ports: BTreeMap::new() };
+    for shard in 1..shards {
+        let first = 0x40 * u8::try_from(shard).unwrap();
+        remote.database.home.place(vec![quarter(first)], ShardId(shard), 1).await.unwrap();
+        // Home creates the shard's database; the shard's node then takes its seat over and speaks to home across the seam.
+        super::super::own_log::stream_to_own(
+            &remote.database.home, ShardId(shard), Arc::clone(&remote.databases) as Arc<dyn ShardDatabases>, database_of(shard),
+        ).await.unwrap();
+        let log = remote.databases.take_over(database_of(shard)).await.unwrap();
+        let port = OwnLogPort::over(
+            ShardId(shard), remote.home_side(), Arc::clone(&remote.databases) as Arc<dyn ShardDatabases>, database_of(shard), log,
+        ).await.unwrap();
+        remote.ports.insert(ShardId(shard), Arc::new(port));
+    }
+    remote
+}
+
+fn own_records(databases: &MemoryShardDatabases, shard: u32) -> Vec<(Version, Record)> {
+    databases.frames(database_of(shard)).unwrap().into_iter()
+        .filter(|(_, frame)| frame.sections.is_empty())
+        .map(|(lsn, frame)| (frame.version(lsn).unwrap(), frame.record)).collect()
+}
+
+fn xact_ask(coordinator: ShardId, participants: BTreeSet<ShardId>) -> XactAsk {
+    XactAsk {
+        shard: coordinator, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
+        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), global: false },
+        transaction: TRANSACTION, participants,
+    }
+}
+
+fn committed_xact(v: Version, coordinator: ShardId, participants: &BTreeSet<ShardId>) -> Record {
+    Record::Shard(ShardRecord::Xact {
+        v: v.0, transaction: TRANSACTION, coordinator, outcome: XactOutcome::Commit,
+        writes: participants.iter().map(|shard| Share {
+            shard: *shard, payload: if *shard == ShardId::HOME { vec![1, 2] } else { Vec::new() },
+        }).collect(),
+    })
+}
+
+/// A shard writer's transaction through a remote port lands in its own log, and home takes it as complete.
+#[tokio::test]
+async fn a_shard_writes_its_own_log_through_a_port_whose_home_is_remote() {
+    let remote = staged_remote(2).await;
+    let mut one = remote.database.writer_on(ShardId(1), 1, Arc::clone(&remote.ports[&ShardId(1)]) as Arc<dyn ShardPort>).await;
+    let receipt = one.transact(&[delete(b"a", ONE)]).await;
+    let v = Version(version(&receipt[0]));
+    assert!(remote.databases.frames(database_of(1)).unwrap().into_iter()
+        .any(|(lsn, frame)| frame.version(lsn).unwrap() == v && super::super::writer::holds_transaction(&frame.sections)));
+    assert!(remote.database.home.completeness(ShardId(1), v).await.unwrap());
+    assert_eq!(remote.database.home.stream_head(ShardId(1)), Some(v));
+}
+
+/// The cross-shard commit of `a_cross_shard_transaction_commits_across_separate_logs`, over the remote port.
+#[tokio::test]
+async fn a_cross_shard_transaction_commits_over_the_remote_port() {
+    let remote = staged_remote(3).await;
+    let coordinator = ShardId(1);
+    let port = &remote.ports[&coordinator];
+    let mut participants = BTreeSet::from([ShardId::HOME]);
+    participants.extend(remote.ports.keys().copied());
+    let granted = port.grant_xact(xact_ask(coordinator, participants.clone())).await.unwrap();
+    let grant = granted.grants[0];
+    let v = grant.version;
+    for (shard, other) in remote.ports.iter().filter(|(shard, _)| **shard != coordinator) {
+        other.forwarded(*shard, Version(0), Version(0)).await.unwrap();
+    }
+    port.xact_ready(v).await.unwrap();
+    port.submit(FrameBatch {
+        terms: Default::default(), shard: coordinator, epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),
+        frames: vec![ShardFrame::record(grant.terminal.unwrap(), committed_xact(v, coordinator, &participants))],
+    }).await.unwrap().unwrap();
+    assert_eq!(port.xact_end(v).await.unwrap(), XactEnd::Commit);
+    for (shard, each) in remote.ports.iter().filter(|(shard, _)| **shard != coordinator) {
+        each.forwarded(*shard, Version(0), Version(0)).await.unwrap();
+        assert!(own_records(&remote.databases, shard.0).iter()
+            .any(|(_, record)| matches!(record, Record::Shard(ShardRecord::Copy { v: named, kind: CopyKind::Xact { .. } }) if *named == v.0)),
+            "shard {} copies the transaction in its own log", shard.0);
+    }
+    for shard in participants {
+        assert!(remote.database.home.completeness(shard, v).await.unwrap());
+    }
+}
+
+/// A grant whose reply is lost is answered again from home's memo under its key: home made one grant, not two.
+#[tokio::test]
+async fn a_lost_reply_to_a_grant_is_answered_again_and_takes_no_second_version() {
+    let remote = staged_remote(2).await;
+    let port = &remote.ports[&ShardId(1)];
+    remote.plan.drop_next("grant", 1);
+    let granted = port.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap();
+    assert_eq!(remote.plan.calls("grant"), 2, "the call was repeated once");
+    // The port's first keyed call is number one: its key answers the grant the port was handed, whoever asks.
+    let again = remote.endpoint.grant(CallKey { id: 1, after: 1 }, ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap();
+    assert_eq!(again.as_ref(), Some(&granted), "the same key answers the same grant");
+    let next = remote.endpoint.grant(CallKey { id: 2, after: 2 }, ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().unwrap();
+    assert!(next.grants[0].version > granted.grants[0].version, "a new key is a new grant");
+}
+
+/// Two calls of one key return one grant even when the first still runs: no version is taken twice.
+#[tokio::test]
+async fn a_grant_called_twice_with_one_key_is_one_grant() {
+    let remote = staged_remote(2).await;
+    let key = CallKey { id: 40, after: 40 };
+    let (first, second) = tokio::join!(
+        remote.endpoint.grant(key, ask(ShardId(1), 1, HOME_EPOCH)),
+        remote.endpoint.grant(key, ask(ShardId(1), 1, HOME_EPOCH)),
+    );
+    assert_eq!(first.unwrap(), second.unwrap());
+}
+
+/// A hold acknowledged twice, and an acknowledgement whose reply is lost, acknowledge it once: the coordinator's wait
+/// ends and no participant is held a second time.
+#[tokio::test]
+async fn a_hold_acknowledged_twice_is_acknowledged_once() {
+    let remote = staged_remote(3).await;
+    let (coordinator, participant) = (ShardId(1), ShardId(2));
+    let participants = BTreeSet::from([ShardId::HOME, coordinator, participant]);
+    let v = remote.ports[&coordinator].grant_xact(xact_ask(coordinator, participants)).await.unwrap().grants[0].version;
+
+    remote.plan.drop_next("ack_holds", 1);
+    remote.ports[&participant].forwarded(participant, Version(0), Version(0)).await.unwrap();
+    assert!(remote.plan.calls("ack_holds") >= 2, "the lost acknowledgement was repeated");
+    assert!(!remote.endpoint.ack_holds(participant).await.unwrap(), "no hold is left to acknowledge a second time");
+    remote.ports[&coordinator].xact_ready(v).await.unwrap();
+}
+
+/// A decision the coordinator appended reaches a participant as its copy, once, however often home hands the mail and
+/// however often the participant reports it.
+#[tokio::test]
+async fn a_decision_delivered_twice_lands_one_copy() {
+    let remote = staged_remote(3).await;
+    let (coordinator, participant) = (ShardId(1), ShardId(2));
+    let participants = BTreeSet::from([ShardId::HOME, coordinator, participant]);
+    let port = &remote.ports[&coordinator];
+    let grant = port.grant_xact(xact_ask(coordinator, participants.clone())).await.unwrap().grants[0];
+    let v = grant.version;
+    remote.ports[&participant].forwarded(participant, Version(0), Version(0)).await.unwrap();
+    port.xact_ready(v).await.unwrap();
+    port.submit(FrameBatch {
+        terms: Default::default(), shard: coordinator, epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),
+        frames: vec![ShardFrame::record(grant.terminal.unwrap(), committed_xact(v, coordinator, &participants))],
+    }).await.unwrap().unwrap();
+
+    // Home hands the mail twice before the participant's port takes it: the batch is pending until a report settles it.
+    let first = remote.endpoint.mail(participant).await.unwrap();
+    let second = remote.endpoint.mail(participant).await.unwrap();
+    assert!(!first.is_empty(), "home owes the participant its copy");
+    assert_eq!(first, second, "an unsettled batch is handed again");
+
+    // The participant's port loses the reply of its own mail call and of its report.
+    remote.plan.drop_next("mail", 1);
+    remote.plan.drop_next("landed", 1);
+    remote.ports[&participant].forwarded(participant, Version(0), Version(0)).await.unwrap();
+    remote.ports[&participant].forwarded(participant, Version(0), Version(0)).await.unwrap();
+    let copies = own_records(&remote.databases, participant.0).iter()
+        .filter(|(_, record)| matches!(record, Record::Shard(ShardRecord::Copy { v: named, .. }) if *named == v.0)).count();
+    assert_eq!(copies, 1, "the copy is keyed by v: it lands once");
+    assert!(remote.endpoint.mail(participant).await.unwrap().is_empty(), "the report settled the batch");
+    // A report repeated after it settled is a no-op.
+    let landed: Vec<CommittedFrame> = remote.databases.frames(database_of(participant.0)).unwrap().into_iter()
+        .filter(|(_, frame)| matches!(&frame.record, Record::Shard(ShardRecord::Copy { .. })))
+        .map(|(lsn, frame)| CommittedFrame::record(frame.version(lsn).unwrap(), lsn, frame.record)).collect();
+    remote.endpoint.landed(participant, landed, Vec::new()).await.unwrap();
+    assert!(remote.endpoint.mail(participant).await.unwrap().is_empty());
+    assert!(remote.database.home.completeness(participant, v).await.unwrap());
+}
+
+/// A registration whose reply is lost is a lease that expires: the repeated call took a new one, and the lost one is
+/// gone once its lease ran out, so a renewal of it is answered a new registration.
+#[tokio::test]
+async fn a_registration_whose_reply_was_lost_expires() {
+    let remote = staged_remote(1).await;
+    let port = RemoteShardPort::new(remote.home_side());
+    remote.plan.drop_next("register", 1);
+    let kept = port.register(None).await.unwrap();
+    assert_eq!(remote.plan.calls("register"), 2);
+    let leaked = kept.id - 1;
+    assert_ne!(leaked, kept.id);
+    tokio::time::sleep(crate::multi::shard::ATTACH_TTL + std::time::Duration::from_millis(100)).await;
+    let renewed = port.register(Some(leaked)).await.unwrap();
+    assert_ne!(renewed.id, leaked, "the lost registration expired: its renewal is a new registration");
+}
+
+/// A node without a writer asks home for a Mark and for state, and grants nothing.
+#[tokio::test]
+async fn a_follower_port_marks_and_registers_and_owns_no_stream() {
+    let remote = staged_remote(2).await;
+    let port = RemoteShardPort::new(remote.home_side());
+    assert!(port.mark(Version(0)).await.unwrap() >= Version(0));
+    assert!(port.register(None).await.is_ok());
+    let refused = port.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap_err();
+    assert_eq!(refused.kind, crate::errors::SHARD_UNSUPPORTED.kind);
+}
+
+/// N = 1: nothing is built; a one-shard database has no endpoint, no listener and no peer call to make.
+#[tokio::test]
+async fn a_database_of_one_shard_makes_no_remote_call() {
+    let remote = staged_remote(1).await;
+    assert!(remote.ports.is_empty());
+    assert_eq!(remote.plan.calls("grant"), 0);
+    assert!(remote.database.home.placement().own_streams().next().is_none());
+}

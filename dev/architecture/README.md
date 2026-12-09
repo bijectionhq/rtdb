@@ -120,10 +120,11 @@ It owns copy-on-write traversal and editing, with separate ports for reading pag
 
 ## 4. Write path
 
-**Crates.** `rtdb-erasure`, `rtdb-maintenance`, `rtdb-reclaim`, `rtdb-tx`, `rtdb-writer`.
+**Crates.** `rtdb-erasure`, `rtdb-maintenance`, `rtdb-reclaim`, `rtdb-shard-api`, `rtdb-tx`, `rtdb-writer`.
 
 **Owns.** Transaction admission, replay, the resolution port and the decision pipeline live in `rtdb-tx`.
 `rtdb-writer` sequences, applies, publishes and flushes database writes.
+`rtdb-shard-api` serves and calls the internal `rtdb.shard.v1.ShardPort` tonic protocol between a shard writer, or a follower on a pool node, and home (SHARD-v2 R4): it carries the writer's `HomeSide` calls, keyed or idempotent under a lost reply, and listens only where a database runs more than one shard.
 `rtdb-maintenance` plans and runs compaction and derived-file maintenance.
 `rtdb-reclaim` owns reachability and reclaim decisions, and `rtdb-erasure` carries out physical erasure, collection and key retirement.
 

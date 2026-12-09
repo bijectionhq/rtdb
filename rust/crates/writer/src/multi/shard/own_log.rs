@@ -13,7 +13,7 @@
 //! append in flight through an earlier seat lands before the new seat's first, or never: what a reopened stream reads
 //! back is final. A database at N = 1 never creates one.
 
-use std::{collections::BTreeMap, sync::{Arc, Mutex}};
+use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}}};
 
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::catalog::ShardRoot;
@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 use super::home::{admit_terms, coordinates};
 use super::home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog};
+use super::home_side::{CallKey, HomeSide, LocalHome, is_peer_lost};
 use super::port::{Bound, CommittedFrame, FrameBatch, Forwarded, GrantAsk, Granted, Registration, Reopened, ShardPort, StreamRound, XactAsk, stale};
 use super::xacts::XactEnd;
 use super::{FailedOver, Home, Merged, ShardWriter, StreamTail, give_back, retire, successor_node};
@@ -62,18 +63,40 @@ pub trait ShardDatabases: Send + Sync {
 /// above its root is short, and the handoff is tried again.
 pub const SHARD_TAIL_OVER_U: &str = "rtdb.shard/tail-over-u";
 
+/// A notice for home that must reach it, in order, before the port goes on: what landed, what was refused or released,
+/// what was lost. Home's handlers are idempotent, so a notice sent twice, as a lost reply makes it, does no harm; one
+/// not sent yet is sent first by the port's next call.
+#[derive(Clone)]
+enum Report {
+    Landed { frames: Vec<CommittedFrame>, released: Vec<Version> },
+    Refused(FrameBatch),
+    Release(Vec<Version>),
+    Lost(Vec<Version>),
+    Remail(Vec<FrameBatch>),
+    LostMail(Vec<FrameBatch>),
+}
+
 /// The port of a shard writing its own log (stage 2).
 pub struct OwnLogPort {
     shard: ShardId,
-    /// Home, which a home failover replaces ([`OwnLogPort::follow`]).
-    home: Mutex<Arc<Home>>,
+    /// Home, which a home failover replaces ([`OwnLogPort::follow`]): in this process ([`LocalHome`]) or across the
+    /// network.
+    home: Mutex<Arc<dyn HomeSide>>,
     databases: Arc<dyn ShardDatabases>,
     database: Uuid,
     /// The shard's own log, through the seat this port appends with; a reopen takes the database over.
     log: Mutex<Arc<dyn HomeLog>>,
     /// One append to the own log at a time, so the stream's frames land in version order (V1).
     appending: tokio::sync::Mutex<()>,
+    /// The number of the last keyed call, and the numbers still in flight.
+    calls: AtomicU64,
+    in_flight: Mutex<BTreeSet<u64>>,
+    /// What home has not been told yet, and the one task telling it.
+    outbox: Mutex<VecDeque<Report>>,
+    flushing: tokio::sync::Mutex<()>,
 }
+
+fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> { mutex.lock().unwrap_or_else(|error| error.into_inner()) }
 
 impl OwnLogPort {
     /// The port of `shard`, whose stream lives in `database`, appended through `log`, the seat
@@ -81,8 +104,23 @@ impl OwnLogPort {
     /// coordinator's installed end from it (§6.6).
     pub fn new(shard: ShardId, home: Arc<Home>, databases: Arc<dyn ShardDatabases>, database: Uuid, log: Arc<dyn HomeLog>) -> Self {
         home.read_own_log(shard, Arc::clone(&log));
+        Self::seated(shard, Arc::new(LocalHome(home)), databases, database, log)
+    }
+
+    /// The port of a shard whose home is across the network: `home` is a transport client behind [`Resending`], which
+    /// learns where the shard's database lives.
+    pub async fn over(
+        shard: ShardId, home: Arc<dyn HomeSide>, databases: Arc<dyn ShardDatabases>, database: Uuid, log: Arc<dyn HomeLog>,
+    ) -> Result<Self> {
+        home.attach(shard, database, Arc::clone(&log)).await?;
+        Ok(Self::seated(shard, home, databases, database, log))
+    }
+
+    fn seated(shard: ShardId, home: Arc<dyn HomeSide>, databases: Arc<dyn ShardDatabases>, database: Uuid, log: Arc<dyn HomeLog>) -> Self {
         Self {
             shard, home: Mutex::new(home), databases, database, log: Mutex::new(log), appending: tokio::sync::Mutex::new(()),
+            calls: AtomicU64::new(0), in_flight: Mutex::new(BTreeSet::new()), outbox: Mutex::new(VecDeque::new()),
+            flushing: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -93,21 +131,72 @@ impl OwnLogPort {
     /// The shard registers the new home's epoch with it (SHARD-v2 §7): home grants nothing until every shard did.
     pub fn follow(&self, home: Arc<Home>) {
         home.read_own_log(self.shard, self.log());
-        *self.home.lock().unwrap_or_else(|error| error.into_inner()) = Arc::clone(&home);
+        *locked(&self.home) = Arc::new(LocalHome(Arc::clone(&home))) as Arc<dyn HomeSide>;
         home.registered(self.shard);
     }
 
-    fn home(&self) -> Arc<Home> { Arc::clone(&self.home.lock().unwrap_or_else(|error| error.into_inner())) }
+    /// [`OwnLogPort::follow`] for a home across the network.
+    pub async fn follow_remote(&self, home: Arc<dyn HomeSide>) -> Result<()> {
+        home.attach(self.shard, self.database, self.log()).await?;
+        home.registered(self.shard).await?;
+        *locked(&self.home) = home;
+        Ok(())
+    }
 
-    pub(super) fn log(&self) -> Arc<dyn HomeLog> { Arc::clone(&self.log.lock().unwrap_or_else(|error| error.into_inner())) }
+    fn home(&self) -> Arc<dyn HomeSide> { Arc::clone(&locked(&self.home)) }
+
+    pub(super) fn log(&self) -> Arc<dyn HomeLog> { Arc::clone(&locked(&self.log)) }
+
+    /// Runs `call` under a fresh key, kept in flight until it answers, so the endpoint forgets no answer a retry may
+    /// still need.
+    async fn keyed<T, Fut: std::future::Future<Output = Result<T>>>(&self, call: impl FnOnce(CallKey) -> Fut) -> Result<T> {
+        let key = {
+            let mut flying = locked(&self.in_flight);
+            let id = self.calls.fetch_add(1, Ordering::Relaxed) + 1;
+            flying.insert(id);
+            CallKey { id, after: flying.first().copied().unwrap_or(id) }
+        };
+        let answer = call(key).await;
+        locked(&self.in_flight).remove(&key.id);
+        answer
+    }
+
+    /// Queues `report` for home and sends everything queued, in order. A failure leaves what was not sent queued, to be
+    /// sent before the port's next call goes on.
+    async fn report(&self, report: Report) -> Result<()> {
+        locked(&self.outbox).push_back(report);
+        self.flush().await
+    }
+
+    fn queued(&self) -> Option<Report> { locked(&self.outbox).front().cloned() }
+
+    async fn flush(&self) -> Result<()> {
+        let _flushing = self.flushing.lock().await;
+        while let Some(report) = self.queued() {
+            let home = self.home();
+            let shard = self.shard;
+            match report {
+                Report::Landed { frames, released } => home.landed(shard, frames, released).await?,
+                Report::Refused(batch) => home.refused(batch).await?,
+                Report::Release(versions) => home.release(shard, versions).await?,
+                Report::Lost(versions) => home.lost(shard, versions).await?,
+                Report::Remail(batches) => home.remail(shard, batches).await?,
+                Report::LostMail(batches) => home.lost_mail(shard, batches).await?,
+            }
+            locked(&self.outbox).pop_front();
+        }
+        Ok(())
+    }
 
     /// Resolves every lost append to the shard's own log, then appends the frames home owes the shard, in order (§6.8,
     /// V7), until it owes none.
     async fn deliver(&self) -> Result<()> {
+        self.flush().await?;
         let home = self.home();
         // X1: the holds home sends this shard are acknowledged as the port takes them.
-        home.ack_holds(self.shard);
-        if !home.owes(self.shard) && home.lost_floor(self.shard).is_none() {
+        home.ack_holds(self.shard).await?;
+        let owing = home.owed(self.shard).await?;
+        if !owing.owes && owing.lost_floor.is_none() {
             return Ok(());
         }
         let _appending = self.appending.lock().await;
@@ -115,56 +204,62 @@ impl OwnLogPort {
         self.deliver_held(&home).await
     }
 
-    /// Resolves every append to the shard's own log whose outcome was lost, without the writer's reopen (SHARD-v1 §3,
+    /// Resolves every lost append to the shard's own log, without the writer's reopen (SHARD-v1 §3,
     /// V5, V9): a writer whose lane is idle, or one that died, never reopens, and a frame home owed it was never the
     /// writer's to reopen. The port takes the shard's database over, which fences every earlier seat, its own
     /// included, so nothing lost lands after; it reads the stream back above the lowest lost version and reports it to
-    /// home ([`Home::resolve_lost_own`]): a lost frame the log holds landed, and one it does not hold never will. The
+    /// home ([`HomeSide::resolve_lost`]): a lost frame the log holds landed, and one it does not hold never will. The
     /// shard's epoch stays: the takeover is the fence. Nothing to do when nothing is lost.
     pub async fn recover_lost(&self) -> Result<()> {
         let _appending = self.appending.lock().await;
+        self.flush().await?;
         self.recover_held(&self.home()).await
     }
 
     /// [`OwnLogPort::recover_lost`] while this port holds the append.
-    async fn recover_held(&self, home: &Arc<Home>) -> Result<()> {
-        let Some(floor) = home.lost_floor(self.shard) else { return Ok(()) };
+    async fn recover_held(&self, home: &Arc<dyn HomeSide>) -> Result<()> {
+        let Some(floor) = home.owed(self.shard).await?.lost_floor else { return Ok(()) };
         let log = self.databases.take_over(self.database).await?;
-        *self.log.lock().unwrap_or_else(|error| error.into_inner()) = Arc::clone(&log);
-        home.read_own_log(self.shard, Arc::clone(&log));
+        *locked(&self.log) = Arc::clone(&log);
+        home.attach(self.shard, self.database, Arc::clone(&log)).await?;
         let read = log.stream_end(self.shard, floor).await?;
-        home.resolve_lost_own(self.shard, &read, None);
-        Ok(())
+        home.resolve_lost(self.shard, read, None).await
     }
 
     /// [`OwnLogPort::deliver`] while this port holds the append. A batch home refuses is reported refused, and home owes
     /// what it covered again; an append that fails with its outcome unknown is lost, with the rest of the mail, and the
     /// port resolves it at once ([`OwnLogPort::recover_lost`]), so what did not land is owed again, and delivers what
-    /// home owes then; a second loss in one call fails it, and the port's next call resolves it.
-    async fn deliver_held(&self, home: &Arc<Home>) -> Result<()> {
+    /// home owes then; a second loss in one call fails it, and the port's next call resolves it. A call to home that
+    /// is lost leaves the mail pending at home, which hands it again once the port's reports reached it.
+    async fn deliver_held(&self, home: &Arc<dyn HomeSide>) -> Result<()> {
         let mut recovered = false;
         loop {
-            let mail = home.take_mail(self.shard);
+            self.flush().await?;
+            let mail = home.mail(self.shard).await?;
             if mail.is_empty() {
                 return Ok(());
             }
             let mut mail = mail.into_iter();
             while let Some(batch) = mail.next() {
-                if home.admit_own(&batch, true).is_err() {
-                    home.refused_own(&batch);
-                    continue;
+                match home.admit(&batch, true).await {
+                    Ok(()) => {}
+                    Err(error) if is_peer_lost(&error) => return Err(error),
+                    Err(_) => {
+                        self.report(Report::Refused(batch)).await?;
+                        continue;
+                    }
                 }
                 match self.append(&batch).await {
-                    Ok((frames, _)) => home.landed_own(self.shard, &frames, &[]),
+                    Ok((frames, _)) => self.report(Report::Landed { frames, released: Vec::new() }).await?,
                     // A fenced seat appended nothing, and a successor's port appends what home owes the shard: the
                     // mail goes back to home, in order.
                     Err(error) if error.code == rtdb_log::errors::WRITER_FENCED.name => {
-                        home.remail(self.shard, std::iter::once(batch).chain(mail).collect());
+                        drop(self.report(Report::Remail(std::iter::once(batch).chain(mail).collect())).await);
                         return Err(error);
                     }
                     Err(error) => {
                         // What was not tried is lost with it: it is owed again once the stream's end is known.
-                        home.lost_mail_own(self.shard, std::iter::once(batch).chain(mail).collect());
+                        self.report(Report::LostMail(std::iter::once(batch).chain(mail).collect())).await?;
                         if recovered || self.recover_held(home).await.is_err() {
                             return Err(error);
                         }
@@ -201,18 +296,16 @@ impl OwnLogPort {
     /// copy of a cross-shard transaction is among them.
     async fn delivering<T, F, Fut>(&self, wait: F) -> Result<T>
     where
-        F: Fn(Arc<Home>) -> Fut,
+        F: Fn(Arc<dyn HomeSide>) -> Fut,
         Fut: std::future::Future<Output = Result<T>>,
     {
         loop {
             let home = self.home();
-            let mut pushed = home.pushed();
+            let seen = home.pushed().await?;
             self.deliver().await?;
             tokio::select! {
                 answer = wait(Arc::clone(&home)) => return answer,
-                changed = pushed.changed() => if changed.is_err() {
-                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a shard waited on it"));
-                },
+                pushed = home.pushed_after(seen) => { pushed?; }
             }
         }
     }
@@ -223,7 +316,8 @@ impl ShardPort for OwnLogPort {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> {
         loop {
             self.deliver().await?;
-            if let Some(granted) = self.home().grant_for(ask.clone(), true).await? {
+            let home = self.home();
+            if let Some(granted) = self.keyed(|key| home.grant(key, ask.clone())).await? {
                 return Ok(granted);
             }
         }
@@ -232,7 +326,8 @@ impl ShardPort for OwnLogPort {
     async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> {
         loop {
             self.deliver().await?;
-            if let Some(granted) = self.home().grant_xact_for(ask.clone(), true).await? {
+            let home = self.home();
+            if let Some(granted) = self.keyed(|key| home.grant_xact(key, ask.clone())).await? {
                 return Ok(granted);
             }
         }
@@ -249,22 +344,21 @@ impl ShardPort for OwnLogPort {
     /// Admits `batch` with home, appends it to the shard's own log and reports it landed. Home's refusal appends
     /// nothing and releases the batch's versions; an append that fails leaves its outcome unknown, and the stream goes
     /// on above its versions, the shard complete through none of them, until the writer reopens it or the port's next
-    /// call resolves it ([`OwnLogPort::recover_lost`]).
+    /// call resolves it ([`OwnLogPort::recover_lost`]). What the port could not tell home stays queued, and goes first
+    /// at its next call.
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
         let _appending = self.appending.lock().await;
+        self.flush().await?;
         let home = self.home();
         self.recover_held(&home).await?;
         // SHARD-v2 §7: a frame the old home granted lies below the new home's beacon, which the stream's version order
         // then refuses it after: it lands before what home owes the shard, or not at all.
-        if batch.home_epoch >= home.home_epoch() {
+        if batch.home_epoch >= home.home_epoch().await? {
             self.deliver_held(&home).await?;
         }
         let shard = batch.shard;
         let versions: Vec<Version> = batch.frames.iter().map(|frame| frame.version).chain(batch.released.iter().copied()).collect();
         let fence = home.census_fence().await;
-        if let Ok(Some(fence)) = fence {
-            home.raise_commit_ts(fence);
-        }
         let fence_verdict = match fence {
             Ok(Some(fence)) if batch.frames.iter().any(|frame| {
                 super::super::writer::record_min_commit_ts(&frame.record, &frame.sections).is_some_and(|ts| ts < fence)
@@ -272,27 +366,28 @@ impl ShardPort for OwnLogPort {
             Ok(_) => Ok(()),
             Err(error) => Err(error),
         };
-        let admitted = fence_verdict
-            .and_then(|()| home.admit_own(&batch, false))
-            .and_then(|()| admit_terms(&batch, self.log().witnessed_lower()));
+        let admitted = match fence_verdict {
+            Ok(()) => home.admit(&batch, false).await.and_then(|()| admit_terms(&batch, self.log().witnessed_lower())),
+            Err(error) => Err(error),
+        };
         if let Err(error) = admitted {
-            home.release_own(shard, &versions);
+            drop(self.report(Report::Release(versions)).await);
             return Err(error);
         }
         if batch.frames.is_empty() {
-            home.landed_own(shard, &[], &batch.released);
+            drop(self.report(Report::Landed { frames: Vec::new(), released: batch.released.clone() }).await);
             return Ok(None);
         }
         match self.append(&batch).await {
             Ok((frames, HomeAppended { seal, upper })) => {
                 let last = frames.last().map(|frame| (frame.lsn, frame.version));
-                home.landed_own(shard, &frames, &batch.released);
+                drop(self.report(Report::Landed { frames, released: batch.released.clone() }).await);
                 Ok(last.map(|(lsn, through)| Bound { lsn, seal, through, upper }))
             }
             Err(error) => {
                 let written: Vec<Version> = batch.frames.iter().map(|frame| frame.version).collect();
-                home.lost_own(shard, &written);
-                home.release_own(shard, &batch.released);
+                locked(&self.outbox).push_back(Report::Lost(written));
+                drop(self.report(Report::Release(batch.released.clone())).await);
                 Err(error)
             }
         }
@@ -322,16 +417,18 @@ impl ShardPort for OwnLogPort {
     /// landed if the log holds it and refused otherwise, so home owes it again.
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         let _appending = self.appending.lock().await;
+        self.flush().await?;
         let home = self.home();
         let log = self.databases.take_over(self.database).await?;
-        *self.log.lock().unwrap_or_else(|error| error.into_inner()) = Arc::clone(&log);
-        home.read_own_log(shard, Arc::clone(&log));
-        let floor = home.lost_floor(shard).map_or(after, |lost| after.min(lost));
+        *locked(&self.log) = Arc::clone(&log);
+        home.attach(shard, self.database, Arc::clone(&log)).await?;
+        let lost = home.owed(shard).await?.lost_floor;
+        let floor = lost.map_or(after, |lost| after.min(lost));
         let read = log.stream_end(shard, floor).await?;
         let landed: Vec<CommittedFrame> = read.iter().filter(|frame| frame.version > after).cloned().collect();
-        home.reopened_own(shard, epoch, home_epoch, after, &landed, owed)?;
+        home.reopened(shard, epoch, home_epoch, after, landed.clone(), owed).await?;
         // Every lost append is resolved from what the log holds; those above `after` were reported with `landed`.
-        home.resolve_lost_own(shard, &read, Some(after));
+        home.resolve_lost(shard, read, Some(after)).await?;
         Ok(Reopened { epoch, landed })
     }
 }
