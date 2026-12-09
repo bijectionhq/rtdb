@@ -50,6 +50,20 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/multi/shard/remote_peers.rs"
+      ],
+      "require": {
+        "a remote participant is read through its own database's read seat, not through a call to it": "self\\.databases\\.reader\\(stream\\.database\\(\\)\\)\\.await\\?",
+        "a remote participant is read at its durable end, above its root's frontier": "own_tail\\(log\\.as_ref\\(\\), shard, listed\\.frontier, Version\\(u64::MAX\\)\\)",
+        "the X2 answer for a remote participant is home's, after home's Mark": "self\\.port\\.mark\\(v\\)\\.await\\?;\\s*self\\.port\\.completeness\\(shard, v\\)\\.await"
+      },
+      "forbid": {
+        "a coordinator's reads of a remote participant grant and submit nothing": "\\.grant\\(|\\.grant_xact\\(|\\.submit\\(|\\.admit\\(",
+        "remote participant reads decide on no clock": "Instant::now|SystemTime|tokio::time::timeout|tokio::time::sleep"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard-api/src/client.rs"
       ],
       "require": {

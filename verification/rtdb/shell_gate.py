@@ -2636,6 +2636,28 @@ class ShellTests(unittest.TestCase):
             shell, "remote topology decides on no clock",
             "/// The shard's database and the node", ("fn late() { let _ = std::time::Instant::now(); }\n/// The shard's database and the node",))
 
+    def test_a_remote_participant_is_read_through_its_database_and_x2_is_home_s_answer(self):
+        shell = "remote-port"
+        for law, original, replacement in (
+            ("a remote participant is read through its own database's read seat, not through a call to it",
+             "self.databases.reader(stream.database()).await?", "self.databases.take_over(stream.database()).await?"),
+            ("a remote participant is read at its durable end, above its root's frontier",
+             "own_tail(log.as_ref(), shard, listed.frontier, Version(u64::MAX))", "own_tail(log.as_ref(), shard, Version(0), Version(u64::MAX))"),
+            ("the X2 answer for a remote participant is home's, after home's Mark",
+             "self.port.mark(v).await?;\n        self.port.completeness(shard, v).await", "self.port.completeness(shard, v).await"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(
+            shell, "a coordinator's reads of a remote participant grant and submit nothing",
+            "    pub fn new(home_epoch: WriterEpoch, port: Arc<dyn ShardPort>, heads: Arc<dyn ParticipantHeads>) -> Self {",
+            ("    pub async fn push(&self) { let _ = self.port.submit(todo!()).await; }\n"
+             "    pub fn new(home_epoch: WriterEpoch, port: Arc<dyn ShardPort>, heads: Arc<dyn ParticipantHeads>) -> Self {",))
+        self.check_forbidden_replacements(
+            shell, "remote participant reads decide on no clock",
+            "    pub fn new(home_epoch: WriterEpoch, port: Arc<dyn ShardPort>, heads: Arc<dyn ParticipantHeads>) -> Self {",
+            ("    fn late() { let _ = std::time::Instant::now(); }\n"
+             "    pub fn new(home_epoch: WriterEpoch, port: Arc<dyn ShardPort>, heads: Arc<dyn ParticipantHeads>) -> Self {",))
+
     def test_a_database_of_one_shard_runs_no_shard_endpoint_and_nothing_listens(self):
         shell = "remote-port"
         self.check_rejected_replacements(
