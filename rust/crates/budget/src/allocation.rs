@@ -96,12 +96,11 @@ impl Drop for AllocationScope {
 }
 
 fn scope_poisoned() -> Anomaly {
-    Anomaly::fault("rtdb.expr/allocation-scope", "Expression allocation scope was poisoned")
+    Anomaly::from_code(crate::errors::ALLOCATION_SCOPE, "Expression allocation scope was poisoned")
 }
 
 pub fn allocation_overflow() -> Anomaly {
-    Anomaly::incorrect("rtdb.tx/allocation-overflow", "Transaction allocation exceeds address space")
-        .with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program)))
+    Anomaly::from_code(crate::errors::ALLOCATION_OVERFLOW, "Transaction allocation exceeds address space")
 }
 
 pub fn checked_add(left: usize, right: usize) -> Result<usize> {

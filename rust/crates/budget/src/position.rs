@@ -40,10 +40,10 @@ fn is_encodable_log_epoch(epoch: i32) -> bool { (0..EPOCH_LIMIT).contains(&epoch
 
 fn encode_message_id(epoch: StorageEpoch, offset: i64) -> Result<i64> {
     if !is_encodable_log_epoch(epoch.0) {
-        return Err(Anomaly::incorrect("rtdb.budget/invalid-log-epoch", "Log epoch must be in 0..=32767"));
+        return Err(Anomaly::from_code(crate::errors::INVALID_LOG_EPOCH, "Log epoch must be in 0..=32767"));
     }
     if !(-1..OFFSET_LIMIT).contains(&offset) {
-        return Err(Anomaly::incorrect("rtdb.budget/invalid-log-offset", "Log offset must be the empty prefix or a nonnegative 48-bit value"));
+        return Err(Anomaly::from_code(crate::errors::INVALID_LOG_OFFSET, "Log offset must be the empty prefix or a nonnegative 48-bit value"));
     }
     Ok((i64::from(epoch.0) << 48) + offset)
 }

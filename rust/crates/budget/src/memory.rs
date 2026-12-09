@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}};
 
-use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 /// Finite byte admission shared across retained allocation leases.
 /// Child scopes track their own retained/peak bytes while charging every ancestor.
@@ -32,8 +32,7 @@ struct Refusal { bytes: usize, limit: usize, retained: usize }
 impl Refusal {
     fn into_anomaly(self) -> Anomaly {
         let Self { bytes, limit, retained } = self;
-        Anomaly::incorrect("rtdb/memory-budget-exceeded", format!("Cannot reserve {bytes} bytes from budget {limit} with {retained} retained"))
-            .with_kind(Kind::Busy(BusyKind::ResourceExhausted))
+        Anomaly::from_code(crate::errors::MEMORY_BUDGET_EXCEEDED, format!("Cannot reserve {bytes} bytes from budget {limit} with {retained} retained"))
     }
 }
 
@@ -123,7 +122,7 @@ impl MemoryBudget {
     ) -> Result<Arc<MemoryReservation>> {
         let bytes = backing.len().checked_mul(std::mem::size_of::<Arc<MemoryReservation>>())
             .and_then(|slots| bytes.checked_add(slots))
-            .ok_or_else(|| Anomaly::incorrect("rtdb/reservation-size", "Combined reservation exceeds addressable memory").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::RESERVATION_SIZE, "Combined reservation exceeds addressable memory"))?;
         self.admit(bytes).map_err(Refusal::into_anomaly)?;
         Ok(Arc::new(MemoryReservation { budget: Arc::clone(self), bytes, backing: backing.collect() }))
     }
@@ -168,7 +167,7 @@ impl MemoryBudget {
         let mut count = 1usize;
         let mut budget = self;
         while let Some(parent) = &budget.parent {
-            count = count.checked_add(1).ok_or_else(|| Anomaly::incorrect("rtdb/allocation-overflow", "Reservation ancestor count exceeds range").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?;
+            count = count.checked_add(1).ok_or_else(|| Anomaly::from_code(crate::errors::RTDB_ALLOCATION_OVERFLOW, "Reservation ancestor count exceeds range"))?;
             budget = parent;
         }
         Ok(count)
@@ -230,7 +229,7 @@ impl MemoryReservation {
     /// - An admission failure preserves retained bytes and lease sizes; ancestor peaks may record temporary admission.
     pub fn grow_to(&mut self, bytes: usize) -> Result<()> {
         let additional = bytes.checked_sub(self.bytes)
-            .ok_or_else(|| Anomaly::incorrect("rtdb/reservation-shrink", "Reservation growth requires at least the held bytes"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::RESERVATION_SHRINK, "Reservation growth requires at least the held bytes"))?;
         self.budget.admit(additional).map_err(Refusal::into_anomaly)?;
         self.bytes = bytes;
         Ok(())
@@ -241,7 +240,7 @@ impl MemoryReservation {
     /// Requesting more than the held bytes returns an error without changing any counters.
     pub fn shrink_to(&mut self, bytes: usize) -> Result<()> {
         if bytes > self.bytes {
-            return Err(Anomaly::incorrect("rtdb/reservation-growth", "A memory reservation can only shrink"));
+            return Err(Anomaly::from_code(crate::errors::RESERVATION_GROWTH, "A memory reservation can only shrink"));
         }
         self.release_to(bytes);
         Ok(())
@@ -250,20 +249,20 @@ impl MemoryReservation {
     /// Transfers part of this grant to an independently released reservation for storage with independent backing.
     pub fn split_off(&mut self, bytes: usize) -> Result<Arc<Self>> {
         self.bytes = self.bytes.checked_sub(bytes)
-            .ok_or_else(|| Anomaly::incorrect("rtdb/undersized-reservation", "Allocation exceeds its reservation"))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::UNDERSIZED_RESERVATION, "Allocation exceeds its reservation"))?;
         Ok(Arc::new(Self { budget: Arc::clone(&self.budget), bytes, backing: Box::default() }))
     }
 
     /// Moves an independent charge between reservations on the same budget without acquiring it again.
     pub fn absorb(&mut self, other: &mut Self) -> Result<()> {
         if !Arc::ptr_eq(&self.budget, &other.budget) {
-            return Err(Anomaly::incorrect("rtdb/reservation-budget", "Reservations belong to different budgets"));
+            return Err(Anomaly::from_code(crate::errors::RESERVATION_BUDGET, "Reservations belong to different budgets"));
         }
         if !other.backing.is_empty() {
-            return Err(Anomaly::incorrect("rtdb/reservation-backing", "Reservation depends on other allocations"));
+            return Err(Anomaly::from_code(crate::errors::RESERVATION_BACKING, "Reservation depends on other allocations"));
         }
         let bytes = self.bytes.checked_add(other.bytes)
-            .ok_or_else(|| Anomaly::incorrect("rtdb/reservation-size", "Combined reservation exceeds addressable memory").with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))))?;
+            .ok_or_else(|| Anomaly::from_code(crate::errors::RESERVATION_SIZE, "Combined reservation exceeds addressable memory"))?;
         self.bytes = bytes;
         other.bytes = 0;
         Ok(())

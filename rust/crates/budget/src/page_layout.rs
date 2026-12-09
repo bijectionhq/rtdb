@@ -41,7 +41,7 @@ impl PageLayout {
 
     /// A layout of the given pages, refusing an empty one or an empty page.
     pub fn new(pages: Vec<Vec<Chunk>>) -> Result<Self> {
-        if pages.is_empty() || pages.iter().any(Vec::is_empty) { return Err(Anomaly::incorrect("rtdb.format/page-layout", "A page layout has an empty page")); }
+        if pages.is_empty() || pages.iter().any(Vec::is_empty) { return Err(Anomaly::from_code(crate::errors::PAGE_LAYOUT, "A page layout has an empty page")); }
         Ok(Self { pages })
     }
 

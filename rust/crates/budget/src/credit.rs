@@ -11,7 +11,7 @@ pub type FundedBox<T> = allocator_api2::boxed::Box<T, BudgetAlloc>;
 pub type FundedVec<T> = allocator_api2::vec::Vec<T, BudgetAlloc>;
 
 use allocator_api2::alloc::Global;
-use rtdb_value::error::{Anomaly, BusyKind, IncorrectKind, Kind, LimitKind, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::memory::{MemoryBudget, MemoryReservation};
 
@@ -317,16 +317,12 @@ unsafe impl Allocator for BudgetAlloc {
 pub fn map_reserve_error(error: TryReserveError, budget: &MemoryBudget) -> Anomaly {
     match error.kind() {
         TryReserveErrorKind::CapacityOverflow => allocation_size_overflow(),
-        TryReserveErrorKind::AllocError { layout, .. } => Anomaly::incorrect(
-            "rtdb/memory-budget-exceeded",
-            format!(
+        TryReserveErrorKind::AllocError { layout, .. } => Anomaly::from_code(crate::errors::MEMORY_BUDGET_EXCEEDED, format!(
                 "Cannot allocate {} bytes from budget {} with {} retained",
                 layout.size(),
                 budget.limit_bytes(),
                 budget.used_bytes()
-            ),
-        )
-        .with_kind(Kind::Busy(BusyKind::ResourceExhausted)),
+            )),
     }
 }
 
@@ -384,12 +380,11 @@ pub fn try_resize<T: Clone>(vec: &mut FundedVec<T>, new_len: usize, value: T) ->
 }
 
 fn credit_poisoned() -> Anomaly {
-    Anomaly::fault("rtdb.expr/allocation-scope", "Budget credit state was poisoned")
+    Anomaly::from_code(crate::errors::ALLOCATION_SCOPE, "Budget credit state was poisoned")
 }
 
 pub(crate) fn allocation_size_overflow() -> Anomaly {
-    Anomaly::incorrect("rtdb.expr/allocation-size", "Expression allocation exceeds addressable memory")
-        .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)))
+    Anomaly::from_code(crate::errors::ALLOCATION_SIZE, "Expression allocation exceeds addressable memory")
 }
 
 #[cfg(test)]

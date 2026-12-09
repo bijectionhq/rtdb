@@ -43,7 +43,7 @@ pub fn install_runtime_version(xtdb_version: Option<&str>, git_sha: Option<&str>
     let version = Version::from_sources(xtdb_version, git_sha, option_env!("RTDB_REVISION"));
     let installed = VERSION.get_or_init(|| Version { number: version.number.clone(), revision: version.revision.clone() });
     if installed.number == version.number && installed.revision == version.revision { Ok(()) }
-    else { Err(rtdb_value::error::Anomaly::fault("rtdb.version/already-selected", "The process version was reported before its overrides were installed")) }
+    else { Err(rtdb_value::error::Anomaly::from_code(crate::errors::ALREADY_SELECTED, "The process version was reported before its overrides were installed")) }
 }
 
 /// Returns the process version, shared by SQL version functions and the native command line:
