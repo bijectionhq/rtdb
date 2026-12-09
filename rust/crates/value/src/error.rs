@@ -54,7 +54,8 @@ pub const PIN_OUT_OF_WINDOW: &str = "rtdb/pin-out-of-window";
 /// A pin's name is held at another time, or a feed hold's id names a hold from another cursor.
 pub const PIN_CONFLICT: &str = "rtdb/pin-conflict";
 
-/// The top level of `Kind`: derived by `Kind::category()`, never stored in an `Anomaly`.
+/// The top level of `Kind`: a view derived by `Kind::category()`, never stored in an `Anomaly` and never an input to
+/// building one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AnomalyCategory {
@@ -372,20 +373,6 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub fn default_for(category: AnomalyCategory) -> Self {
-        match category {
-            AnomalyCategory::Incorrect => Self::Incorrect(IncorrectKind::Invalid),
-            AnomalyCategory::Unsupported => Self::Unsupported(UnsupportedKind::Unsupported),
-            AnomalyCategory::NotFound => Self::NotFound(NotFoundKind::NotFound),
-            AnomalyCategory::Forbidden => Self::Forbidden(ForbiddenKind::PermissionDenied),
-            AnomalyCategory::Conflict => Self::Conflict(ConflictKind::Conflict),
-            AnomalyCategory::Busy => Self::Busy(BusyKind::Busy),
-            AnomalyCategory::Unavailable => Self::Unavailable(UnavailableKind::Unavailable),
-            AnomalyCategory::Interrupted => Self::Interrupted(InterruptedKind::Cancelled),
-            AnomalyCategory::Fault => Self::Fault(FaultKind::Internal),
-        }
-    }
-
     pub fn category(&self) -> AnomalyCategory {
         match self {
             Self::Incorrect(_) => AnomalyCategory::Incorrect,
@@ -568,33 +555,8 @@ impl Anomaly {
         Self { kind, code: code.into(), message, context: BTreeMap::new(), diagnostics: Diagnostics::default() }
     }
 
-    pub fn new(category: AnomalyCategory, code: impl Into<String>, message: impl Into<String>) -> Self {
-        Self::new_nullable(category, code, Some(message.into()))
-    }
-
-    pub fn new_nullable(category: AnomalyCategory, code: impl Into<String>, message: Option<String>) -> Self {
-        Self::of_kind(Kind::default_for(category), code, message)
-    }
-
-    pub fn incorrect(code: impl Into<String>, message: impl Into<String>) -> Self {
-        Self::new(AnomalyCategory::Incorrect, code, message)
-    }
-
     pub fn invalid_entity_id(message: impl Into<String>) -> Self {
-        Self::incorrect("rtdb.value/invalid-id", message).with_kind(Kind::Incorrect(IncorrectKind::InvalidEntityId))
-    }
-
-    pub fn unsupported(code: impl Into<String>, message: impl Into<String>) -> Self {
-        Self::new(AnomalyCategory::Unsupported, code, message)
-    }
-
-    pub fn fault(code: impl Into<String>, message: impl Into<String>) -> Self {
-        Self::new(AnomalyCategory::Fault, code, message)
-    }
-
-    /// Work stopped because its caller cancelled it.
-    pub fn interrupted(code: impl Into<String>, message: impl Into<String>) -> Self {
-        Self::new(AnomalyCategory::Interrupted, code, message)
+        Self::from_code(crate::errors::INVALID_ENTITY_ID, message)
     }
 
     pub fn ended() -> Self {
@@ -704,12 +666,6 @@ impl Anomaly {
         self
     }
 
-    /// Narrows the anomaly to the leaf `kind`, replacing the category's default leaf.
-    pub fn with_kind(mut self, kind: Kind) -> Self {
-        self.kind = kind;
-        self
-    }
-
     /// Sets the diagnosed minimum delay floor for a `Retry::Later` retrier.
     pub fn with_retry_after(mut self, retry_after: Duration) -> Self {
         self.diagnostics.retry_after = Some(retry_after);
@@ -758,23 +714,40 @@ impl std::error::Error for Anomaly {}
 mod tests {
     use super::*;
 
-    #[test]
-    fn constructors_preserve_present_empty_and_absent_messages() {
-        for error in [Anomaly::new(AnomalyCategory::Fault, "test/error", ""), Anomaly::fault("test/error", ""), Anomaly::incorrect("test/error", ""), Anomaly::unsupported("test/error", "")] {
-            assert_eq!(error.message.as_deref(), Some(""));
+    const TEST_FAULT: Code = Code::new("test/error", Kind::Fault(FaultKind::Internal));
+    const TEST_EXHAUSTED: Code = Code::new("test/exhausted", Kind::Busy(BusyKind::ResourceExhausted));
+    const TEST_ROW_LIMIT: Code = Code::new("test/row-limit", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)));
+    const TEST_CORRUPT: Code = Code::new("test/corrupt", Kind::Fault(FaultKind::CorruptObject));
+
+    /// The leaf each family's codes most often declare, so a test can tell a decision leaf from it.
+    fn family_default(category: AnomalyCategory) -> Kind {
+        match category {
+            AnomalyCategory::Incorrect => Kind::Incorrect(IncorrectKind::Invalid),
+            AnomalyCategory::Unsupported => Kind::Unsupported(UnsupportedKind::Unsupported),
+            AnomalyCategory::NotFound => Kind::NotFound(NotFoundKind::NotFound),
+            AnomalyCategory::Forbidden => Kind::Forbidden(ForbiddenKind::PermissionDenied),
+            AnomalyCategory::Conflict => Kind::Conflict(ConflictKind::Conflict),
+            AnomalyCategory::Busy => Kind::Busy(BusyKind::Busy),
+            AnomalyCategory::Unavailable => Kind::Unavailable(UnavailableKind::Unavailable),
+            AnomalyCategory::Interrupted => Kind::Interrupted(InterruptedKind::Cancelled),
+            AnomalyCategory::Fault => Kind::Fault(FaultKind::Internal),
         }
-        for message in [None, Some(String::new()), Some("detail".into())] {
-            let error = Anomaly::new_nullable(AnomalyCategory::Fault, "test/error", message.clone());
-            assert_eq!(error.message, message);
-            assert_eq!(error.clone(), error);
-            assert_eq!(serde_json::from_str::<Anomaly>(&serde_json::to_string(&error).unwrap()).unwrap(), error);
-        }
-        assert_ne!(Anomaly::new_nullable(AnomalyCategory::Fault, "test/error", None), Anomaly::fault("test/error", ""));
     }
 
     #[test]
-    fn a_leaf_kind_survives_serialisation_and_is_the_only_stored_kind() {
-        let exhausted = Anomaly::incorrect("test/error", "detail").with_kind(Kind::Busy(BusyKind::ResourceExhausted));
+    fn constructors_preserve_present_empty_and_absent_messages() {
+        assert_eq!(Anomaly::from_code(TEST_FAULT, "").message.as_deref(), Some(""));
+        for message in [None, Some(String::new()), Some("detail".into())] {
+            let error = Anomaly { message: message.clone(), ..Anomaly::from_code(TEST_FAULT, "") };
+            assert_eq!(error.message, message);
+            assert_eq!(error.clone(), error);
+        }
+        assert_ne!(Anomaly { message: None, ..Anomaly::from_code(TEST_FAULT, "") }, Anomaly::from_code(TEST_FAULT, ""));
+    }
+
+    #[test]
+    fn a_code_binds_its_kind_and_the_kind_alone_is_stored() {
+        let exhausted = Anomaly::from_code(TEST_EXHAUSTED, "detail");
         assert!(exhausted.is(&Kind::Busy(BusyKind::ResourceExhausted)));
         assert_eq!(exhausted.category(), AnomalyCategory::Busy);
         assert_eq!(exhausted.limit(), Some(LimitKind::MemoryBudget));
@@ -785,22 +758,15 @@ mod tests {
         }
         assert!(json["diagnostics"].get("limit").is_none());
         assert!(json["diagnostics"].get("effect").is_none());
-        assert_eq!(serde_json::from_value::<Anomaly>(json).unwrap(), exhausted);
-
-        let plain = Anomaly::incorrect("test/error", "detail");
-        assert_eq!(plain.kind, Kind::Incorrect(IncorrectKind::Invalid));
-        assert!(!plain.is(&Kind::Busy(BusyKind::ResourceExhausted)));
-        assert_eq!(serde_json::from_value::<Anomaly>(serde_json::to_value(&plain).unwrap()).unwrap(), plain);
     }
 
     #[test]
-    fn narrowing_a_kind_moves_its_category_limit_and_effect_with_it() {
-        let limited = Anomaly::fault("test/error", "detail")
-            .with_kind(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)));
+    fn a_codes_kind_carries_its_category_limit_and_effect() {
+        let limited = Anomaly::from_code(TEST_ROW_LIMIT, "detail");
         assert_eq!(limited.category(), AnomalyCategory::Incorrect);
         assert_eq!(limited.limit(), Some(LimitKind::RowCount));
         assert_eq!(limited.effect(), OutcomeEffect::NotApplied);
-        let corrupt = Anomaly::fault("test/error", "detail").with_kind(Kind::Fault(FaultKind::CorruptObject));
+        let corrupt = Anomaly::from_code(TEST_CORRUPT, "detail");
         assert_eq!(corrupt.category(), AnomalyCategory::Fault);
         assert_eq!(corrupt.limit(), None);
         assert_eq!(corrupt.effect(), OutcomeEffect::MayHaveApplied);
@@ -883,7 +849,7 @@ mod tests {
         for leaf in leaves {
             assert_eq!(leaf.retry(), Retry::Never, "{leaf:?}");
             assert_eq!(leaf.effect(), OutcomeEffect::NotApplied, "{leaf:?}");
-            assert_ne!(leaf, Kind::default_for(leaf.category()), "{leaf:?} is a leaf, not its family's default");
+            assert_ne!(leaf, family_default(leaf.category()), "{leaf:?} is a leaf, not its family's default");
             let json = serde_json::to_value(&leaf).unwrap();
             assert_eq!(serde_json::from_value::<Kind>(json).unwrap(), leaf);
         }
@@ -931,23 +897,21 @@ mod tests {
         let overloaded = Anomaly::overloaded(Overload::UnpublishedBytes, "full");
         assert_eq!((overloaded.overload(), overloaded.code.as_str()), (Some(Overload::UnpublishedBytes), "rtdb/overloaded-unpublished-bytes"));
         assert_eq!(overloaded.retry(), Retry::Now);
-        assert!(!Anomaly::fault("rtdb/overloaded-unpublished-bytes", "").is_overloaded());
-        assert!(!Anomaly::new(AnomalyCategory::Busy, "rtdb/overloaded-unpublished-bytes", "").is_overloaded());
+        assert!(!Anomaly::from_code(Code::new("rtdb/overloaded-unpublished-bytes", Kind::Busy(BusyKind::Busy)), "").is_overloaded());
         let gone = Anomaly::gone("ended");
         assert!(gone.is_gone());
         assert_eq!(gone.code, "rtdb/gone");
         let not_held = Anomaly::from_code(Code::new(NOT_HELD, Kind::Route(RouteRefusal::NotHere { redirect: None })), "moved on");
         assert!(not_held.is_not_here() && !not_held.is_gone());
         assert_eq!(not_held.retry(), Retry::Now);
-        assert!(!Anomaly::new(AnomalyCategory::Unavailable, NOT_HELD, "").is_not_here(), "the code text names no route");
-        assert!(!Anomaly::new(AnomalyCategory::Busy, GONE, "").is_gone());
-        assert!(!Anomaly::new(AnomalyCategory::NotFound, GONE, "").is_gone(), "the code text names no route");
+        assert!(!Anomaly::from_code(Code::new(NOT_HELD, Kind::Unavailable(UnavailableKind::Unavailable)), "").is_not_here(), "the code text names no route");
+        assert!(!Anomaly::from_code(Code::new(GONE, Kind::NotFound(NotFoundKind::NotFound)), "").is_gone(), "the code text names no route");
     }
 
     #[test]
     fn display_omits_the_separator_only_for_absent_messages() {
-        assert_eq!(Anomaly::new_nullable(AnomalyCategory::Fault, "test/error", None).to_string(), "test/error");
-        assert_eq!(Anomaly::fault("test/error", "").to_string(), "test/error: ");
-        assert_eq!(Anomaly::fault("test/error", "detail").to_string(), "test/error: detail");
+        assert_eq!(Anomaly { message: None, ..Anomaly::from_code(TEST_FAULT, "") }.to_string(), "test/error");
+        assert_eq!(Anomaly::from_code(TEST_FAULT, "").to_string(), "test/error: ");
+        assert_eq!(Anomaly::from_code(TEST_FAULT, "detail").to_string(), "test/error: detail");
     }
 }

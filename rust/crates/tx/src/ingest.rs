@@ -14,7 +14,7 @@ use rtdb_source_state::{
     RefusalCode, SourceBinding, SourceKindId, SourcePhase, UpstreamId,
 };
 use rtdb_value::{
-    error::{Anomaly, AnomalyCategory, Result},
+    error::{Anomaly, Code, Result},
     id::{EntityId, TableRef},
     ordered::StructFields,
     timestamp::Timestamp,
@@ -270,12 +270,11 @@ pub trait SourceRuntime: Send + Sync {
 /// Helper building an Amendment 9 compliant source refusal anomaly carrying `NOT_APPLIED` or
 /// `MAY_HAVE_APPLIED`.
 pub fn source_refusal(
-    category: AnomalyCategory,
-    code: &'static str,
+    code: Code,
     message: impl Into<String>,
     apply_status: ApplyStatus,
 ) -> Anomaly {
-    Anomaly::new(category, code, message).with_context(
+    Anomaly::from_code(code, message).with_context(
         "apply_status",
         match apply_status {
             ApplyStatus::NotApplied => "NOT_APPLIED",
@@ -292,8 +291,7 @@ pub fn source_not_running() -> Anomaly {
 
 pub fn frontier_unfixed() -> Anomaly {
     source_refusal(
-        AnomalyCategory::Incorrect,
-        "rtdb/source-frontier",
+        rtdb_source_state::errors::SOURCE_FRONTIER,
         "Row-bearing ingest batch refused while the binding frontier is unfixed",
         ApplyStatus::NotApplied,
     )

@@ -559,8 +559,7 @@ impl SourceRuntime for SourceKinds {
         };
         adapter.validate_settings(settings).map_err(|fault| {
             rtdb_tx::ingest::source_refusal(
-                rtdb_value::error::AnomalyCategory::Incorrect,
-                "rtdb/source-misconfigured",
+                rtdb_source_state::errors::SOURCE_MISCONFIGURED,
                 format!("{fault}"),
                 rtdb_source_state::ApplyStatus::NotApplied,
             )
@@ -568,16 +567,14 @@ impl SourceRuntime for SourceKinds {
         let ctx = DecodeContext::from_environment(&rtdb_source_state::DecodeEnvironment::default())
             .map_err(|e| {
                 rtdb_tx::ingest::source_refusal(
-                    rtdb_value::error::AnomalyCategory::Incorrect,
-                    "rtdb/source-misconfigured",
+                    rtdb_source_state::errors::SOURCE_MISCONFIGURED,
                     format!("{e}"),
                     rtdb_source_state::ApplyStatus::NotApplied,
                 )
             })?;
         self.mappers().build(mapper, &ctx).map(|_| ()).map_err(|refusal| {
             rtdb_tx::ingest::source_refusal(
-                rtdb_value::error::AnomalyCategory::Incorrect,
-                "rtdb/source-misconfigured",
+                rtdb_source_state::errors::SOURCE_MISCONFIGURED,
                 format!("{refusal}"),
                 rtdb_source_state::ApplyStatus::NotApplied,
             )

@@ -1089,16 +1089,14 @@ mod arrow_support {
             return Ok(());
         };
         if lu != ru {
-            return Err(Anomaly::incorrect(
-                "rtdb.lang/cannot-compare-different-unit-intervals",
+            return Err(Anomaly::from_code(crate::errors::INTERVAL_UNITS_DIFFER,
                 "Cannot compare intervals with different units",
             )
             .with_context("x-unit", lu.into())
             .with_context("y-unit", ru.into()));
         }
         if matches!(left, Value::IntervalDayTime { .. }) {
-            return Err(Anomaly::incorrect(
-                "rtdb.lang/function-type-mismatch",
+            return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH,
                 "compare is not applicable to day-time intervals",
             ));
         }
@@ -1106,8 +1104,7 @@ mod arrow_support {
         | Value::IntervalMonthDayMicro { months, .. } = left
         {
             if *months != 0 {
-                return Err(Anomaly::incorrect(
-                    "rtdb.lang/cannot-compare-mdn-interval-with-months",
+                return Err(Anomaly::from_code(crate::errors::INTERVAL_MONTHS_UNCOMPARABLE,
                     "Cannot compare month-day-micro/nano intervals when month component is non-zero.",
                 ));
             }
@@ -1116,8 +1113,7 @@ mod arrow_support {
         | Value::IntervalMonthDayMicro { months, .. } = right
         {
             if *months != 0 {
-                return Err(Anomaly::incorrect(
-                    "rtdb.lang/cannot-compare-mdn-interval-with-months",
+                return Err(Anomaly::from_code(crate::errors::INTERVAL_MONTHS_UNCOMPARABLE,
                     "Cannot compare month-day-micro/nano intervals when month component is non-zero.",
                 ));
             }
@@ -1152,7 +1148,7 @@ mod arrow_support {
     }
 
     fn format_err(message: impl Into<String>) -> Anomaly {
-        Anomaly::incorrect("rtdb/order-key", message)
+        Anomaly::from_code(crate::errors::ORDER_KEY, message)
     }
 
     fn downcast<'a, T: 'static>(array: &'a dyn Array) -> Result<&'a T> {
@@ -1379,8 +1375,7 @@ mod arrow_support {
                     }
                     Some(ExtensionType::Interval) => {}
                     None => {
-                        return Err(Anomaly::unsupported(
-                            "rtdb/unknown-arrow-extension",
+                        return Err(Anomaly::from_code(crate::errors::UNKNOWN_ARROW_EXTENSION,
                             format!("Unknown Arrow extension {ext_name}"),
                         ));
                     }

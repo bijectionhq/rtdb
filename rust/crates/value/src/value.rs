@@ -34,7 +34,7 @@ fn float_bound(len: usize, nulls: usize, present: &Value) -> Result<usize> {
 }
 
 fn text_size_overflow() -> Anomaly {
-    Anomaly::incorrect("rtdb.lang/overflow-error", "data exception - overflow error")
+    Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error")
 }
 
 mod float32_bits {
@@ -305,7 +305,7 @@ impl Value {
     pub fn is_null(&self) -> bool { matches!(self, Self::Null) }
 }
 
-fn size_overflow() -> Anomaly { Anomaly::incorrect("rtdb/value-size-overflow", "Retained value memory exceeds usize").with_kind(crate::error::Kind::Incorrect(crate::error::IncorrectKind::LimitExceeded(crate::error::LimitKind::Program))) }
+fn size_overflow() -> Anomaly { Anomaly::from_code(crate::errors::VALUE_SIZE_OVERFLOW, "Retained value memory exceeds usize") }
 
 pub fn float_order(left: f64, right: f64) -> std::cmp::Ordering {
     use std::cmp::Ordering;

@@ -124,7 +124,7 @@ impl Cut {
 }
 
 fn invalid_basis() -> Anomaly {
-    Anomaly::incorrect("rtdb/invalid-basis", "Invalid basis encoding")
+    Anomaly::from_code(crate::errors::BASIS_ENCODING, "Invalid basis encoding")
 }
 
 /// An applied transaction cut: the position a request reads or writes at, and its system time.

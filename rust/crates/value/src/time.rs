@@ -11,7 +11,7 @@ pub struct TimedLogCutoff {
 impl TimedLogCutoff {
     pub fn new(before: Timestamp, certificate_sha256: [u8; 32]) -> Result<Self> {
         if before.0 <= 0 || certificate_sha256 == [0; 32] {
-            return Err(Anomaly::incorrect("rtdb.owned/timed-log-cutoff", "A timed log cutoff needs a positive time and exact certificate digest"));
+            return Err(Anomaly::from_code(crate::errors::TIMED_LOG_CUTOFF, "A timed log cutoff needs a positive time and exact certificate digest"));
         }
         Ok(Self { before, certificate_sha256 })
     }
@@ -33,7 +33,7 @@ impl Interval {
 
     pub fn new(lower: Timestamp, upper: Timestamp) -> Result<Self> {
         if lower > upper {
-            return Err(Anomaly::incorrect("rtdb.value/invalid-temporal-range", "Temporal range must have lower <= upper"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_TEMPORAL_RANGE, "Temporal range must have lower <= upper"));
         }
         Ok(Self { lower, upper })
     }

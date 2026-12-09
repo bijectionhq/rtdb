@@ -62,7 +62,7 @@ impl<'a> SpatialValue<'a> {
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
-    Anomaly::incorrect("rtdb.spatial/invalid", message)
+    Anomaly::from_code(crate::errors::INVALID_GEOMETRY, message)
 }
 
 #[cfg(test)]

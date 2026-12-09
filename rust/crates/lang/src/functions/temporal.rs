@@ -581,9 +581,9 @@ pub fn range_bin_element_type() -> LogicalType {
 
 /// Validates and parses a timezone string for `DATE_TRUNC`.
 pub fn truncation_zone(timezone: &str) -> Result<rtdb_value::zone::ZoneId> {
-    rtdb_value::zone::ZoneId::parse(timezone).map_err(|mut error| {
-        error.code = "rtdb.lang/invalid-timezone".into();
-        error.with_context("timezone", timezone.into())
+    rtdb_value::zone::ZoneId::parse(timezone).map_err(|error| {
+        rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_TIMEZONE, error.message.unwrap_or_default())
+            .with_context("timezone", timezone.into())
     })
 }
 

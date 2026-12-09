@@ -9,7 +9,7 @@ use crate::{
 };
 
 fn invalid() -> Anomaly {
-    Anomaly::incorrect("rtdb/invalid-timestamp", "Invalid SQL temporal literal")
+    Anomaly::from_code(crate::errors::INVALID_TIMESTAMP, "Invalid SQL temporal literal")
 }
 
 struct ParsedTimestamp<'a> {
@@ -72,8 +72,7 @@ enum TimestampParseError {
 impl TimestampParseError {
     fn into_anomaly(self, source: &str) -> Anomaly {
         match self.parse_message(source) {
-            Some(message) => Anomaly::incorrect(
-                "rtdb/invalid-date-time",
+            Some(message) => Anomaly::from_code(crate::errors::INVALID_DATE_TIME,
                 format!("invalid timestamp: {message}"),
             )
             .with_context("timestamp", source.into()),
@@ -83,7 +82,7 @@ impl TimestampParseError {
 
     fn into_date_time_parse(self, source: &str) -> Anomaly {
         match self.parse_message(source) {
-            Some(message) => Anomaly::incorrect("rtdb/date-time-parse", message)
+            Some(message) => Anomaly::from_code(crate::errors::DATE_TIME_PARSE, message)
                 .with_context("date-time", source.replace(' ', "T").into()),
             None => invalid(),
         }
@@ -356,8 +355,7 @@ pub fn parse_sql_timestamp_cast(text: &str, zoned: bool) -> Result<i128> {
 /// Parses a SQL DATE literal.
 pub fn parse_sql_date_literal(text: &str) -> Result<CivilDate> {
     CivilDate::parse_iso(text).map_err(|_| match date_field_message(text) {
-        Some(message) => Anomaly::incorrect(
-            "rtdb/date-time-parse",
+        Some(message) => Anomaly::from_code(crate::errors::DATE_TIME_PARSE,
             format!("Text '{text}' could not be parsed: {message}"),
         ),
         None => invalid(),

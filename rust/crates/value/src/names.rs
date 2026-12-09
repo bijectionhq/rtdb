@@ -27,7 +27,7 @@ impl TryFrom<String> for CellName {
 
     fn try_from(name: String) -> Result<Self> {
         if !valid_segment(&name) {
-            return Err(Anomaly::incorrect("rtdb/invalid-cell-name", "A cell name requires 1 to 63 bytes of [a-z0-9-]"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_CELL_NAME, "A cell name requires 1 to 63 bytes of [a-z0-9-]"));
         }
         Ok(Self(name))
     }
@@ -60,7 +60,7 @@ impl TryFrom<String> for PoolName {
 
     fn try_from(name: String) -> Result<Self> {
         if !valid_segment(&name) || name == "control" {
-            return Err(Anomaly::incorrect("rtdb/invalid-pool-name", "A data pool requires 1 to 63 bytes of [a-z0-9-] and a non-reserved name"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_POOL_NAME, "A data pool requires 1 to 63 bytes of [a-z0-9-] and a non-reserved name"));
         }
         Ok(Self(name))
     }
@@ -93,7 +93,7 @@ impl TryFrom<String> for DomainName {
 
     fn try_from(name: String) -> Result<Self> {
         if !valid_segment(&name) {
-            return Err(Anomaly::incorrect("rtdb/invalid-domain-name", "A domain name requires 1 to 63 bytes of [a-z0-9-]"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_DOMAIN_NAME, "A domain name requires 1 to 63 bytes of [a-z0-9-]"));
         }
         Ok(Self(name))
     }
@@ -126,7 +126,7 @@ impl TryFrom<String> for RootId {
 
     fn try_from(name: String) -> Result<Self> {
         if !valid_root_id(&name) {
-            return Err(Anomaly::incorrect("rtdb/invalid-root-id", "A root id requires 1 to 128 ASCII letters, digits, '-', '_' or '.'"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_ROOT_ID, "A root id requires 1 to 128 ASCII letters, digits, '-', '_' or '.'"));
         }
         Ok(Self(name))
     }
@@ -153,7 +153,7 @@ pub struct NodeId(Uuid);
 impl NodeId {
     pub fn new(id: Uuid) -> Result<Self> {
         if id.is_nil() {
-            return Err(Anomaly::incorrect("rtdb/invalid-node-id", "A node id must be a nonzero UUID"));
+            return Err(Anomaly::from_code(crate::errors::INVALID_NODE_ID, "A node id must be a nonzero UUID"));
         }
         Ok(Self(id))
     }

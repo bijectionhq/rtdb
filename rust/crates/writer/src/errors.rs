@@ -99,5 +99,8 @@ pub const WRITER_EPOCH_STALE: Code =
 pub const WRITER_EQUIVOCATED: Code = rtdb_log::errors::WRITER_EQUIVOCATED;
 pub const WRITER_QUARANTINED: Code =
     Code::new(rtdb_value::error::WRITER_QUARANTINED, Kind::Conflict(ConflictKind::Quarantined));
+/// A write whose log append may or may not have landed: the caller resolves it by key before re-running it.
+pub const WRITE_OUTCOME_UNKNOWN: Code =
+    Code::new("rtdb.writer/write-outcome-unknown", Kind::Interrupted(InterruptedKind::CompletionUnknown));
 pub const WRITE_PIPELINE_CLOSED: Code =
     Code::new("rtdb/write-pipeline-closed", Kind::Unavailable(UnavailableKind::Unavailable));

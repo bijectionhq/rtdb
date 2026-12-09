@@ -12,7 +12,7 @@ use crate::value::Value;
 const MAX_DEPTH: usize = 128;
 
 fn overflow() -> Anomaly {
-    Anomaly::fault("rtdb.value/canonical-size-overflow", "Canonical value measurement exceeded bounds")
+    Anomaly::from_code(crate::errors::CANONICAL_SIZE_OVERFLOW, "Canonical value measurement exceeded bounds")
 }
 
 fn add(total: u64, delta: u64) -> Result<u64> {

@@ -13,6 +13,7 @@ pub mod decimal_float;
 pub mod decimal_text;
 pub mod epoch_timestamp;
 pub mod error;
+pub mod errors;
 pub mod extension;
 pub mod float_text;
 pub mod hash;

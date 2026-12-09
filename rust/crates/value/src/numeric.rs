@@ -45,8 +45,8 @@ pub fn integer_cell(value: i128, ty: &ScalarType) -> Result<NumericCell> {
     }
 }
 
-fn overflow() -> Anomaly { Anomaly::incorrect("rtdb.expression/overflow-error", "data exception - overflow error") }
-fn number_format(message: String) -> Anomaly { Anomaly::incorrect("rtdb.expression/number-format-error", message) }
+fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::EXPRESSION_OVERFLOW, "data exception - overflow error") }
+fn number_format(message: String) -> Anomaly { Anomaly::from_code(crate::errors::NUMBER_FORMAT, message) }
 fn inapplicable(name: &str, values: &[&Value]) -> Anomaly {
     crate::type_edn::function_type_mismatch(name, &values.iter().map(|value| value.logical_type()).collect::<Vec<_>>())
 }

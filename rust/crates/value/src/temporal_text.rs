@@ -465,11 +465,11 @@ fn write_iso_duration(output: &mut impl fmt::Write, nanos: i128) -> fmt::Result 
 }
 
 fn invalid(error: impl fmt::Display) -> Anomaly {
-    Anomaly::incorrect("rtdb.format/temporal-text", error.to_string())
+    Anomaly::from_code(crate::errors::TEMPORAL_TEXT, error.to_string())
 }
 
 fn overflow() -> Anomaly {
-    Anomaly::incorrect("rtdb.expression/overflow-error", "data exception - overflow error")
+    Anomaly::from_code(crate::errors::EXPRESSION_OVERFLOW, "data exception - overflow error")
 }
 
 /// Failure kind returned when parsing an unqualified SQL interval literal.

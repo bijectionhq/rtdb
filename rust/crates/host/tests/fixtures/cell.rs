@@ -65,7 +65,7 @@ use rtdb_tx::ingest::{
 };
 use rtdb_unit_store::crypt::StorageDomain;
 use rtdb_value::coord::DatabaseId;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, WriterHandle};
 use tokio_util::sync::CancellationToken;
 const CREATE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.testkit/create", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
@@ -286,8 +286,7 @@ struct NoSources;
 impl SourceRuntime for NoSources {
     fn validate(&self, kind: SourceKindId, _settings: &[u8], _mapper: &MapperSpec) -> Result<()> {
         Err(source_refusal(
-            AnomalyCategory::Unsupported,
-            "rtdb/source-kind",
+            rtdb_source_state::errors::SOURCE_KIND_NOT_INSTALLED,
             format!("Source kind '{}' is not installed on this node", kind.as_str()),
             ApplyStatus::NotApplied,
         ))

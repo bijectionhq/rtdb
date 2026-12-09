@@ -6,8 +6,8 @@ use crate::tzdb::{self, Database, Rule, Rules};
 const MIN_INSTANT_SECOND: i64 = -31_557_014_167_219_200;
 const MAX_INSTANT_SECOND: i64 = 31_556_889_864_403_199;
 
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb/invalid-timezone", message) }
-fn overflow() -> Anomaly { Anomaly::incorrect("rtdb/time-overflow", "Temporal value exceeds its calendar representation") }
+fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TIMEZONE, message) }
+fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::ZONE_TIME_OVERFLOW, "Temporal value exceeds its calendar representation") }
 
 /// An integral UTC offset in the inclusive range −18 through +18 hours.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -240,7 +240,7 @@ static DATABASE: OnceLock<Result<Database>> = OnceLock::new();
 
 fn database() -> Result<&'static Database> {
     DATABASE.get_or_init(|| tzdb::decode(BUNDLED_TZDB).map_err(|message| {
-        Anomaly::fault("rtdb/tzdb-unavailable", format!("Unable to load TZDB time-zone rules from the bundled tzdb.dat: {message}"))
+        Anomaly::from_code(crate::errors::TZDB_UNAVAILABLE, format!("Unable to load TZDB time-zone rules from the bundled tzdb.dat: {message}"))
     })).as_ref().map_err(Clone::clone)
 }
 

@@ -8,8 +8,8 @@ pub const MAX_EPOCH_DAY: i64 = 365_241_780_471;
 pub const MILLIS_PER_DAY: i64 = 86_400_000;
 pub const NANOS_PER_DAY: u64 = 86_400_000_000_000;
 
-fn invalid() -> Anomaly { Anomaly::incorrect("rtdb.value/invalid-date", "Date is outside the ISO proleptic Gregorian calendar") }
-fn overflow() -> Anomaly { Anomaly::incorrect("rtdb.value/time-overflow", "Temporal value exceeds its calendar representation") }
+fn invalid() -> Anomaly { Anomaly::from_code(crate::errors::INVALID_DATE, "Date is outside the ISO proleptic Gregorian calendar") }
+fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::TIME_OVERFLOW, "Temporal value exceeds its calendar representation") }
 
 /// An ISO proleptic Gregorian date in Java's inclusive year range −999,999,999 through +999,999,999.
 /// Arrow storage narrowing belongs to the caller and is not performed by this value.
@@ -146,7 +146,7 @@ pub struct CivilDateTime { date: CivilDate, nano_of_day: u64 }
 impl CivilDateTime {
     /// Accepts nanoseconds since midnight in `[0, 86_400_000_000_000)`.
     pub fn new(date: CivilDate, nano_of_day: u64) -> Result<Self> {
-        if nano_of_day >= NANOS_PER_DAY { return Err(Anomaly::incorrect("rtdb.value/invalid-time", "Time is outside a day")); }
+        if nano_of_day >= NANOS_PER_DAY { return Err(Anomaly::from_code(crate::errors::INVALID_TIME, "Time is outside a day")); }
         Ok(Self { date, nano_of_day })
     }
     pub fn midnight(date: CivilDate) -> Self { Self { date, nano_of_day: 0 } }
@@ -160,7 +160,7 @@ impl CivilDateTime {
     /// Interprets seconds from the Unix epoch as a local-clock count, with a nanosecond component below one second.
     /// Calendar-range violations return an error.
     pub fn from_epoch_second(seconds: i64, nanos: u32) -> Result<Self> {
-        if nanos >= 1_000_000_000 { return Err(Anomaly::incorrect("rtdb.value/invalid-time", "Nanoseconds must be within one second")); }
+        if nanos >= 1_000_000_000 { return Err(Anomaly::from_code(crate::errors::INVALID_TIME, "Nanoseconds must be within one second")); }
         let date = CivilDate::from_epoch_day(seconds.div_euclid(86_400))?;
         Ok(Self { date, nano_of_day: seconds.rem_euclid(86_400) as u64 * 1_000_000_000 + u64::from(nanos) })
     }
@@ -181,7 +181,7 @@ impl CivilDateTime {
 /// Values outside one day, offsets and leap seconds return an error.
 pub fn parse_iso_local_time(text: &str) -> Result<u64> {
     let bytes = text.as_bytes();
-    let bad = || Anomaly::incorrect("rtdb.value/invalid-time", "Invalid ISO local time");
+    let bad = || Anomaly::from_code(crate::errors::INVALID_TIME, "Invalid ISO local time");
     if bytes.len() < 5 || bytes[2] != b':' || !bytes[..2].iter().chain(&bytes[3..5]).all(u8::is_ascii_digit) { return Err(bad()); }
     if bytes.len() != 5 {
         if bytes.len() < 8 || bytes[5] != b':' || !bytes[6..8].iter().all(u8::is_ascii_digit) { return Err(bad()); }

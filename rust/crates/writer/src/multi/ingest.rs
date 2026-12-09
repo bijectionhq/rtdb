@@ -216,8 +216,7 @@ impl SourceIngest<'_> {
             (None, Some(ff)) => Some(&ff.frontier),
             (Some(_), Some(_)) => {
                 return Err(rtdb_tx::ingest::source_refusal(
-                    rtdb_value::error::AnomalyCategory::Incorrect,
-                    "rtdb/source-frontier",
+                    rtdb_source_state::errors::SOURCE_FRONTIER,
                     "Frontier is already fixed for this binding",
                     rtdb_source_state::ApplyStatus::NotApplied,
                 ));
@@ -245,8 +244,7 @@ impl SourceIngest<'_> {
                     CursorComparison::Covered => false,
                     CursorComparison::Incomparable => {
                         return Err(rtdb_tx::ingest::source_refusal(
-                            rtdb_value::error::AnomalyCategory::Incorrect,
-                            "rtdb/source-upstream-mismatch",
+                            rtdb_source_state::errors::SOURCE_UPSTREAM_MISMATCH,
                             "Ingest row upstream does not match cursor upstream",
                             rtdb_source_state::ApplyStatus::NotApplied,
                         ));

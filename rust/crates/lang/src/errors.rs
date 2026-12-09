@@ -2,6 +2,12 @@
 
 use rtdb_value::error::{Code, FaultKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind, UnavailableKind};
 
+/// A `DATE_TRUNC` time zone that does not parse.
+pub const INVALID_TIMEZONE: Code = Code::new(
+    "rtdb.lang/invalid-timezone",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+
 pub const UNKNOWN_PROCEDURE: Code = Code::new(
     "rtdb.catalog/unknown-procedure",
     Kind::Incorrect(IncorrectKind::Invalid),

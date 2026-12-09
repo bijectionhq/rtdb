@@ -74,7 +74,7 @@ pub fn with_decimal_scale(field: Field, scale: i32) -> Result<Field> {
     with_decimal_parameters(field, parameters)
 }
 
-fn invalid(message: &str) -> Anomaly { Anomaly::incorrect("rtdb/decimal-metadata", message) }
+fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::DECIMAL_METADATA, message) }
 
 
 pub fn decimal_coefficient_display(coefficient: [u8; 32], scale: i32) -> impl std::fmt::Display {

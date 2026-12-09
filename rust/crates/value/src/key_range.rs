@@ -25,8 +25,7 @@ impl KeyRange {
         if start.len() > MAX_KEY_RANGE_BYTES
             || end.as_ref().is_some_and(|upper| upper.len() > MAX_KEY_RANGE_BYTES || *upper <= start)
         {
-            return Err(Anomaly::incorrect(
-                "rtdb/invalid-key-range",
+            return Err(Anomaly::from_code(crate::errors::INVALID_KEY_RANGE,
                 "A key range requires bounds of at most 64 bytes with start < end",
             ));
         }

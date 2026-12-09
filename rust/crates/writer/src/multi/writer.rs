@@ -28,7 +28,7 @@ use rtdb_fold_persisted::persisted::{ReadFootprint, ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use {
-    rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, BusyKind, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
+    rtdb_value::{labels::LabelScope, error::{Anomaly, BusyKind, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
     rtdb_budget::memory::MemoryReservation,
     rtdb_keys::claims::ClaimVerifier,
 };
@@ -2572,12 +2572,10 @@ pub(super) fn receipt_for(receipts: Vec<Receipt>, position: u64, key: &[u8]) -> 
         .ok_or_else(missing_receipt)
 }
 
+/// A write whose append may or may not have landed: its refusal is kept as the diagnostic `cause`.
 fn interrupted(error: Anomaly) -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Interrupted,
-        error.code,
-        "The write outcome is unknown. Recover it with TxStatus",
-    )
+    Anomaly::from_code(crate::errors::WRITE_OUTCOME_UNKNOWN, "The write outcome is unknown. Recover it with TxStatus")
+        .with_context("cause", error.code.into())
 }
 
 pub(super) fn order_error(message: &str) -> Anomaly {

@@ -22,11 +22,10 @@ use crate::{
 };
 
 /// The refusal of a bind naming a kind this node's registry does not hold (Pass F §1.2 `SourceKinds`, M7): an
-/// uninstalled kind is refused at bind, `rtdb/source-kind`, and nothing is applied.
+/// uninstalled kind is refused at bind, `rtdb/source-kind-not-installed`, and nothing is applied.
 pub(crate) fn kind_not_installed(kind: SourceKindId) -> rtdb_value::error::Anomaly {
     rtdb_tx::ingest::source_refusal(
-        rtdb_value::error::AnomalyCategory::Unsupported,
-        "rtdb/source-kind",
+        rtdb_source_state::errors::SOURCE_KIND_NOT_INSTALLED,
         format!("Source kind '{kind}' is not installed on this node"),
         rtdb_source_state::ApplyStatus::NotApplied,
     )

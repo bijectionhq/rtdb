@@ -1463,6 +1463,7 @@
    "rtdb.writer/fork-cap-uncut",
    "rtdb.writer/ingestion-interrupted",
    "rtdb.writer/parked-root-unapplied",
+   "rtdb.writer/write-outcome-unknown",
    "rtdb.xtdb-wire/allocation-overflow",
    "rtdb.xtdb-wire/clojure-form",
    "rtdb.xtdb-wire/invalid-transit",

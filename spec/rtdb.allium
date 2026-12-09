@@ -167,6 +167,7 @@ guarantee DefiniteOutcome {
     -- A write refused because a newer writer epoch fenced its writer applied nothing, and the current writer may take it at once; a source batch prepared under a binding the database no longer holds ends its source session.
     -- Every internal decision on a refusal reads its Kind leaf as well: a writer resolves again a batch the census read fence overtook, plans again a job an erase ledger overtook, reads more before a decision that needs reads, and flushes under log pressure; a park, a disposal, an erasure pass and a due item each choose their next step from the leaf they were refused with.
     -- A node that cannot read a persisted schema yet refuses BehindSchema, a leaf of Unsupported: its placement redirects the database to a node that reads the schema, and a root install passes the refusal through rather than quarantining the database.
+    -- Every anomaly is raised from a code its owner declared bound to one kind; no anomaly is built from a free category or narrowed to another kind after it is raised, and one code text names one kind.
     -- An anomaly's code and message are diagnostic, and its context only fills the typed answer's payload: neither chooses a decision.
     for s in SystemState:
         s.every_outcome_states_apply_status

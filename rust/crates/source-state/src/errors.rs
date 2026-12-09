@@ -1,6 +1,6 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{Code, ConflictKind, FaultKind, IncorrectKind, Kind};
+use rtdb_value::error::{Code, ConflictKind, UnsupportedKind, FaultKind, IncorrectKind, Kind};
 
 pub const ENCODE: Code = Code::new(
     "rtdb.source-state/encode",
@@ -25,6 +25,11 @@ pub const SOURCE_INVALID_CHARSET: Code = Code::new(
 pub const SOURCE_KIND: Code = Code::new(
     "rtdb/source-kind",
     Kind::Incorrect(IncorrectKind::Invalid),
+);
+/// The bind names a source kind this node's registry does not hold: nothing is applied.
+pub const SOURCE_KIND_NOT_INSTALLED: Code = Code::new(
+    "rtdb/source-kind-not-installed",
+    Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const SOURCE_LEASE: Code = Code::new(
     "rtdb/source-lease",
