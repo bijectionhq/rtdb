@@ -30,7 +30,7 @@ Production correspondence (`shells/cross-coordinator.json`):
 - `writer/src/multi/shard/writer.rs`: `run` (a write on several shards runs alone through `transact_cross`) and the
   granted decision's `peer_context` and `resolve_across`.
 - `writer/src/multi/shard/exact.rs`: `fold_exact`, `folds_at`; `tx/src/replay.rs`: the `Apply` fold;
-  `tx/src/log_entry.rs`: `share_for`; `writer/src/multi/shard/slots.rs`: `SlotLedger::admit`;
+  `tx/src/log_entry.rs`: `share_for`; `writer/src/multi/shard/xacts.rs`: `SlotLedger::admit`;
   `writer/src/multi/shard/lane.rs`: `Routes` as `PeerReads`.
 -/
 

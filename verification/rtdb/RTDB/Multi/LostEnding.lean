@@ -18,7 +18,7 @@ slot: every frame of the lost group lies above that head, so a landed ending is 
 retried at once at most `IMMEDIATE_RETRIES` times in a row.
 
 Production correspondence (`shells/lost-copy.json`):
-- `writer/src/multi/shard/slots.rs`: `SlotLedger::{refused, not_landed, holds, landed}`, `IMMEDIATE_RETRIES`.
+- `writer/src/multi/shard/xacts.rs`: `SlotLedger::{refused, not_landed, holds, landed}`, `IMMEDIATE_RETRIES`.
 - `writer/src/multi/shard/home.rs`: `Home::{append_group, recover_lost, behalf_batch}`.
 -/
 

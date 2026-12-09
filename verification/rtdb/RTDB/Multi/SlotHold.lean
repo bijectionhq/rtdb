@@ -19,7 +19,8 @@ resurrect the row at the old place.
 Production correspondence (`shells/xact-hold.json`; the grant wait and `take_granted`'s order are also bound in
 `shells/global-gate.json`):
 - `rust/crates/writer/src/multi/shard/writer/cross.rs`: `ShardWriter::cross_participants`.
-- `rust/crates/writer/src/multi/shard/slots.rs`: `SlotLedger::holds`.
+- `rust/crates/writer/src/multi/shard/xacts.rs`: `XactLedger::holds`.
+- `rust/crates/writer/src/multi/shard/home.rs`: `Home::ack_holds` (X1, the participant acknowledges the hold).
 - `rust/crates/writer/src/multi/shard/home.rs`: `Home::grant_for`'s `held`, `pushed_frames`.
 
 Shards and versions are naturals; a slot is its participants and those that ended it.
