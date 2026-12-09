@@ -444,7 +444,7 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 mod tests {
     use std::sync::Arc;
 
-    use logkeeper_contract::{BoxFuture, CellId, DbId, Head, Heads, Maintenance, Next, NoRoots, NodeId, PoolId, ResealFailed, Sealed};
+    use logkeeper_contract::{BoxFuture, CellId, DbId, Head, Heads, Maintenance, Next, NoRoots, NodeId, Pending, PoolId, ResealFailed, Sealed};
     use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
 
     use super::*;
@@ -467,13 +467,17 @@ mod tests {
 
     impl Writer for DelayedAck {
         fn segment(&self) -> &SegmentRef { self.0.segment() }
-        fn append<'a>(&'a self, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, WriteResult<Appended>> {
-            Box::pin(async move {
-                let result = self.0.append(at, records).await;
-                self.1.sleep(Duration::from_millis(100)).await;
+        fn send(&self, at: Lsn, records: Vec<Record>) -> WriteResult<Pending> {
+            let pending = self.0.send(at, records)?;
+            let (at, last) = (pending.at(), pending.last());
+            let monotonic = Arc::clone(&self.1);
+            Ok(Pending::new(at, last, Box::pin(async move {
+                let result = pending.await;
+                monotonic.sleep(Duration::from_millis(100)).await;
                 result
-            })
+            })))
         }
+        fn ready(&self) -> BoxFuture<'_, ()> { self.0.ready() }
         fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
             self.0.checkpoint(through, root, last_masking)
         }
@@ -546,7 +550,8 @@ mod tests {
 
     impl Writer for RefusingReseal {
         fn segment(&self) -> &SegmentRef { self.0.segment() }
-        fn append<'a>(&'a self, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, WriteResult<Appended>> { self.0.append(at, records) }
+        fn send(&self, at: Lsn, records: Vec<Record>) -> WriteResult<Pending> { self.0.send(at, records) }
+        fn ready(&self) -> BoxFuture<'_, ()> { self.0.ready() }
         fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
             self.0.checkpoint(through, root, last_masking)
         }
@@ -569,7 +574,8 @@ mod tests {
 
     impl Writer for FencerSealsFirst {
         fn segment(&self) -> &SegmentRef { self.inner.segment() }
-        fn append<'a>(&'a self, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, WriteResult<Appended>> { self.inner.append(at, records) }
+        fn send(&self, at: Lsn, records: Vec<Record>) -> WriteResult<Pending> { self.inner.send(at, records) }
+        fn ready(&self) -> BoxFuture<'_, ()> { self.inner.ready() }
         fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
             self.inner.checkpoint(through, root, last_masking)
         }

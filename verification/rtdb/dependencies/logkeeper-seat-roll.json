@@ -63,10 +63,10 @@
     },
     {
       "paths": [
-        "src/writer/append.rs"
+        "src/writer/pipeline.rs"
       ],
       "require": {
-        "an append acknowledges only after a quorum has accepted its batch": "if\\s+acks\\.len\\(\\)\\s*>=\\s*QUORUM\\s*\\{\\s*(?://[^\\n]*\\n\\s*)*io\\.note_acks\\(\\&acks,\\s*sent_at\\);(?s:.*?)Ok\\(Appended\\s*\\{\\s*end:\\s*last,"
+        "an append acknowledges only after a quorum has accepted its batch": "Stage::Sent\\(Some\\(sent\\)\\)\\s+if\\s+sent\\.acks\\.len\\(\\)\\s*>=\\s*QUORUM\\s*=>\\s*\\{\\s*(?://[^\\n]*\\n\\s*)*(?s:.*?)io\\.note_acks\\(&sent\\.acks,\\s*sent\\.sent_at\\);(?s:.*?)Ok\\(appended\\(front\\.last,\\s*front\\.chain,\\s*sent\\.acks\\.clone\\(\\)\\)\\)"
       }
     },
     {
