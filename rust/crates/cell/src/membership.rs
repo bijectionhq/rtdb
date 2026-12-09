@@ -37,10 +37,15 @@ use crate::rank::{Candidate, K, MemberKey, order, placement_order};
 
 pub mod agent;
 pub(crate) mod gossip;
-pub mod pool;
 pub mod renew_step;
 pub mod snapshot_step;
 pub use gossip::MembershipClient;
+
+use snapshot_step::{LookupStatus, SnapshotMember, SnapshotView, lookup_by_node, lookup_by_writer_key, should_install_snapshot};
+
+/// A three-valued member lookup in a published view (I05-15, T24): a view past its refresh deadline answers
+/// [`LookupStatus::Unknown`], never collapsed into `Absent`.
+pub type MemberStatus = LookupStatus<MemberRecord>;
 
 pub(crate) const POLL_EVERY: Duration = Duration::from_secs(2);
 const DISCOVER_EVERY: Duration = Duration::from_secs(10);
@@ -289,12 +294,37 @@ impl PoolView {
         self.nodes.iter().filter(move |candidate| candidate.record.expires_at_millis > now)
     }
 
-    pub(crate) fn by_writer(&self, writer_key: [u8; 32], now: Millis) -> Option<&Candidate> {
-        self.nodes.iter().find(|candidate| candidate.record.writer_key() == Some(writer_key) && candidate.record.expires_at_millis > now)
+    /// How long after its publish this view answers lookups: through its summary's refresh deadline.
+    fn staleness(&self) -> Millis { self.refresh_by().saturating_sub(self.updated_at()) }
+
+    fn lookup_members(&self) -> Vec<SnapshotMember<&NodeId, &MemberRecord>> {
+        self.records.iter()
+            .map(|record| SnapshotMember {
+                node: &record.node, writer_key: record.writer_key(), expires_at_millis: record.expires_at_millis, record,
+            })
+            .collect()
     }
 
-    pub(crate) fn contains_node(&self, node: &NodeId, now: Millis) -> bool {
-        self.node_positions.get(node).is_some_and(|&index| self.nodes[index].record.expires_at_millis > now)
+    /// The live node advertising writer key `writer_key` (for redirects and placement only).
+    pub fn by_writer_key(&self, writer_key: [u8; 32], now_millis: i64) -> MemberStatus {
+        let members = self.lookup_members();
+        let view = SnapshotView { updated_at_millis: self.updated_at(), members: &members };
+        match lookup_by_writer_key(Some(view), self.staleness(), writer_key, now_millis) {
+            LookupStatus::Live(record) => MemberStatus::Live(record.clone()),
+            LookupStatus::Absent => MemberStatus::Absent,
+            LookupStatus::Unknown => MemberStatus::Unknown,
+        }
+    }
+
+    /// The live member whose certificate names `node`, by node id (no `alias/` indirection).
+    pub fn by_node(&self, node: &NodeId, now_millis: i64) -> MemberStatus {
+        let members = self.lookup_members();
+        let view = SnapshotView { updated_at_millis: self.updated_at(), members: &members };
+        match lookup_by_node(Some(view), self.staleness(), &node, now_millis) {
+            LookupStatus::Live(record) => MemberStatus::Live(record.clone()),
+            LookupStatus::Absent => MemberStatus::Absent,
+            LookupStatus::Unknown => MemberStatus::Unknown,
+        }
     }
 
     pub fn rank(&self, key: &str, now: Millis, schemas: Option<&AdmittedSchemas>) -> Vec<Candidate> {
@@ -397,11 +427,15 @@ impl Membership {
 
     fn replace(&self, pool: &Pool, current: Option<&PoolView>, next: Option<PoolView>) {
         let mut pools = self.pools.write();
-        if pools.get(pool).map(|view| view.version) != current.map(|view| view.version) { return; }
-        if let Some(next) = next {
-            pools.insert(pool.clone(), Arc::new(next));
-        } else {
-            pools.remove(pool);
+        let held = pools.get(pool).map(|view| view.version);
+        if held != current.map(|view| view.version) { return; }
+        match next {
+            Some(next) => {
+                if should_install_snapshot(held, next.version) {
+                    pools.insert(pool.clone(), Arc::new(next));
+                }
+            }
+            None => { pools.remove(pool); }
         }
     }
 
@@ -656,6 +690,18 @@ mod tests {
 
     fn view(refresh_by: Millis, members: Vec<MemberRecord>) -> PoolView {
         PoolView::published(1, 0, refresh_by, members)
+    }
+
+    #[test]
+    fn a_view_replaces_the_held_one_only_at_an_equal_or_higher_version() {
+        let membership = Membership::default();
+        let pool = Pool::new("p");
+        membership.replace(&pool, None, Some(PoolView::published(2, 0, 10, Vec::new())));
+        let held = membership.pool(&pool).unwrap();
+        membership.replace(&pool, Some(&held), Some(PoolView::published(1, 0, 10, Vec::new())));
+        assert_eq!(membership.pool(&pool).unwrap().version, 2, "an older view never replaces a newer one");
+        membership.replace(&pool, Some(&held), Some(PoolView::published(3, 0, 10, Vec::new())));
+        assert_eq!(membership.pool(&pool).unwrap().version, 3);
     }
 
     fn node_record(node: &str, expires_at: Millis) -> MemberRecord {

@@ -39,15 +39,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/membership/pool.rs"
-      ],
-      "require": {
-        "pool snapshot install delegates monotonicity to should_install_snapshot": "if\\s*should_install_snapshot\\(guard\\.as_ref\\(\\)\\.map\\(\\|cur\\|\\s*cur\\.version\\),\\s*snapshot\\.version\\)\\s*\\{\\s*\\*guard\\s*=\\s*Some\\(snapshot\\);\\s*\\}",
-        "pool lookups delegate writer-key and node queries to snapshot_step": "pub\\s*fn\\s+by_writer_key\\(\\&self,\\s*writer_key:\\s*\\[u8;\\s*32\\],\\s*now_millis:\\s*i64\\)\\s*->\\s*MemberStatus\\s*\\{[\\s\\S]*?match\\s+lookup_by_writer_key\\(view,\\s*self\\.max_staleness_millis,\\s*writer_key,\\s*now_millis\\)[\\s\\S]*?pub\\s*fn\\s+by_node\\(\\&self,\\s*node:\\s*\\&NodeId,\\s*now_millis:\\s*i64\\)\\s*->\\s*MemberStatus\\s*\\{[\\s\\S]*?match\\s+lookup_by_node\\(view,\\s*self\\.max_staleness_millis,\\s*&node,\\s*now_millis\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/membership.rs"
       ],
       "require": {
@@ -59,7 +50,9 @@
         "a reader catches up from the log only at or above the summary's log floor": "\\(summary\\.log_floor\\.\\.=summary\\.through\\)\\.contains\\(&view\\.through\\(\\)\\)",
         "a view's log takes only the entry after its log version": "fn\\s+push\\(&mut\\s+self,\\s*delta:\\s*MembershipDelta\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+delta\\.version\\s*!=\\s*self\\.through\\(\\)\\s*\\+\\s*1\\s*\\{\\s*return\\s+Err\\(",
         "a view serves log entries only above its retained floor": "fn\\s+since\\(&self,\\s*after:\\s*u64\\)\\s*->\\s*Option<Vec<MembershipDelta>>\\s*\\{\\s*if\\s+after\\s*<\\s*self\\.floor\\s*\\|\\|\\s*after\\s*>\\s*self\\.through\\(\\)\\s*\\{\\s*return\\s+None;\\s*\\}",
-        "a view replaces another only at a higher summary version": "if\\s+current\\.as_ref\\(\\)\\.is_some_and\\(\\|view\\|\\s*summary\\.value\\.version\\s*<=\\s*view\\.version\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}"
+        "a view replaces another only at a higher summary version": "if\\s+current\\.as_ref\\(\\)\\.is_some_and\\(\\|view\\|\\s*summary\\.value\\.version\\s*<=\\s*view\\.version\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}",
+        "pool snapshot install delegates monotonicity to should_install_snapshot": "let\\s+held\\s*=\\s*pools\\.get\\(pool\\)\\.map\\(\\|view\\|\\s*view\\.version\\);[\\s\\S]*?if\\s+should_install_snapshot\\(held,\\s*next\\.version\\)\\s*\\{\\s*pools\\.insert\\(pool\\.clone\\(\\),\\s*Arc::new\\(next\\)\\);\\s*\\}",
+        "pool lookups delegate writer-key and node queries to snapshot_step": "fn\\s+staleness\\(&self\\)\\s*->\\s*Millis\\s*\\{\\s*self\\.refresh_by\\(\\)\\.saturating_sub\\(self\\.updated_at\\(\\)\\)\\s*\\}[\\s\\S]*?pub\\s+fn\\s+by_writer_key\\(&self,\\s*writer_key:\\s*\\[u8;\\s*32\\],\\s*now_millis:\\s*i64\\)\\s*->\\s*MemberStatus\\s*\\{[\\s\\S]*?match\\s+lookup_by_writer_key\\(Some\\(view\\),\\s*self\\.staleness\\(\\),\\s*writer_key,\\s*now_millis\\)[\\s\\S]*?pub\\s+fn\\s+by_node\\(&self,\\s*node:\\s*&NodeId,\\s*now_millis:\\s*i64\\)\\s*->\\s*MemberStatus\\s*\\{[\\s\\S]*?match\\s+lookup_by_node\\(Some\\(view\\),\\s*self\\.staleness\\(\\),\\s*&node,\\s*now_millis\\)"
       }
     },
     {

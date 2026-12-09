@@ -1,6 +1,6 @@
 // Pass C4 `membership_step`: laws of `MembershipAgent::renew_once`'s pure steps
-// (`rust/crates/cell/src/membership/renew_step.rs`) and of `PoolMembership`'s snapshot steps
-// (`rust/crates/cell/src/membership/snapshot_step.rs`), a4f401bd49. `agent.rs` and `pool.rs` call them, as
+// (`rust/crates/cell/src/membership/renew_step.rs`) and of a published `PoolView`'s snapshot steps
+// (`rust/crates/cell/src/membership/snapshot_step.rs`), a4f401bd49. `agent.rs` and `membership.rs` call them, as
 // `shells/membership.json` binds; `RTDB.Cell.Membership` states them as `renew`, `install`, `fresh` and `lookup`.
 use crate::renew::{RenewState, RenewWriteOutcome, plan_renew, renew_step};
 use crate::snapshot::{

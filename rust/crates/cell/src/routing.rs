@@ -1,7 +1,6 @@
-//! Passive routing port for `rtdb-edge` (`RoutingPort`, Pass C §2, §4, I05-29).
-//!
-//! Resolves database names through [`ControlRecords`] routes and [`PoolMembership`] without
-//! shadowing `rtdb-edge` or duplicating hex digest helpers.
+//! Cell routing for `rtdb-edge` ingress and the control process (Pass C §2, §4): `route/` resolves a name to its pool,
+//! the pool's published [`PoolView`](crate::membership::PoolView) ranks the members to try, and a node's answer says
+//! where the request goes next.
 
 use std::{sync::Arc, time::Duration};
 
@@ -14,60 +13,10 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::decide::Outcome;
 use crate::lifecycle::millis;
-use crate::membership::Membership;
-use crate::membership::pool::{MemberStatus, PoolMembership};
-use crate::name::DatabaseName;
+use crate::membership::{MemberStatus, Membership};
 use crate::rank::{Candidate, K};
-use crate::records::{ControlRecords, MemberRecord, NameRecord, RouteRecord};
+use crate::records::{NameRecord, RouteRecord};
 use crate::registers::Registers;
-
-/// Canonical lowercase hex formatting of a 32-byte writer key digest (I05-29: one helper).
-pub fn writer_key_hex(digest: [u8; 32]) -> String {
-    rtdb_value::ordered_hex::hex_bytes(&digest)
-}
-
-/// Passive routing facade consumed by `rtdb-edge`.
-pub struct RoutingPort {
-    wall: Arc<dyn WallClock>,
-    cell: Cell,
-    records: ControlRecords,
-    membership: Arc<PoolMembership>,
-}
-
-impl RoutingPort {
-    pub fn new(
-        wall: Arc<dyn WallClock>,
-        cell: Cell,
-        records: ControlRecords,
-        membership: Arc<PoolMembership>,
-    ) -> Self {
-        Self { wall, cell, records, membership }
-    }
-
-    /// Resolves the pool `name` currently routes to.
-    pub async fn pool_of(&self, name: &DatabaseName) -> Result<Pool> {
-        let key = self.records.route_key(&self.cell, name)?;
-        let Some(tagged) = self.records.routes().read(&key).await? else {
-            return Err(Anomaly::from_code(crate::errors::UNKNOWN_NAME, format!("{name} has no route")));
-        };
-        Ok(tagged.value.pool)
-    }
-
-    /// Ranked placement candidates for `db`, filtered by `required_schemas`.
-    pub fn candidates(
-        &self,
-        db: Db,
-        required_schemas: Option<&rtdb_history::admission::AdmittedSchemas>,
-    ) -> Option<Vec<MemberRecord>> {
-        let now = crate::wall_millis(self.wall.as_ref());
-        self.membership.candidates(&db.to_string(), now, required_schemas)
-    }
-
-    /// Resolves a redirect writer key through [`PoolMembership`], preserving `Live | Absent | Unknown`.
-    pub fn redirect_target(&self, writer_key: [u8; 32]) -> MemberStatus {
-        self.membership.by_writer_key(writer_key, crate::wall_millis(self.wall.as_ref()))
-    }
-}
 
 /// A name as the router resolved it: its pool, its database, and the members to try, best first.
 #[derive(Clone, Debug, PartialEq)]
@@ -215,10 +164,11 @@ impl CellRouter {
     /// The member whose writer key is `writer`.
     pub async fn writer(&self, pool: &Pool, writer: KeyDigest) -> Result<Option<Candidate>> {
         let now = crate::wall_millis(self.wall.as_ref());
+        // A writer that joined after the view was published is absent from it: only the register settles it.
         if let Some(view) = self.membership.pool(pool)
-            && let Some(candidate) = view.by_writer(writer, now)
+            && let MemberStatus::Live(record) = view.by_writer_key(writer, now)
         {
-            return Ok(Some(candidate.clone()));
+            return Ok(Some(Candidate::of(record)));
         }
         Ok(self
             .registers
@@ -285,73 +235,5 @@ impl RouteControl {
         self.registers.control_records().read_route(&self.cell, name).await?.ok_or_else(|| {
             Anomaly::from_code(crate::errors::UNKNOWN_NAME, format!("{name} has no route"))
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::records::{MemberRole, RouteRecord};
-    use rtdb_store::register::NodeId;
-    use uuid::Uuid;
-
-    #[tokio::test]
-    async fn routing_port_resolves_routes_and_format_filtered_candidates() {
-        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
-        let cell = Cell::new("c1");
-        let name = DatabaseName::parse("orders").unwrap();
-        let route_key = records.route_key(&cell, &name).unwrap();
-        records
-            .routes()
-            .create(&route_key, &RouteRecord::new(Pool::new("p1")))
-            .await
-            .unwrap();
-
-        let wall = rtdb_effects::system::wall();
-        let membership = Arc::new(PoolMembership::new(60_000));
-        let now = crate::wall_millis(wall.as_ref());
-        let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
-        let current = rtdb_history::admission::AdmittedSchemas::default()
-            .apply(rtdb_history::admission::AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap(), &inventory)
-            .unwrap();
-        let unknown = rtdb_history::admission::AdmittedSchemas::default()
-            .apply(
-                rtdb_history::admission::SchemaAdmitted::from_single("rtdb.test.Unknown", rtdb_format::schema::SchemaId([9; 32])),
-                &{
-                    struct Unknown;
-                    impl rtdb_format::schema::Schema for Unknown {
-                        const NAME: &'static str = "rtdb.test.Unknown";
-                        const ID: rtdb_format::schema::SchemaId = rtdb_format::schema::SchemaId([9; 32]);
-                        fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
-                        fn try_decode(_: &[u8]) -> Result<Self> { Ok(Self) }
-                    }
-                    let mut inv = rtdb_history::admission::SchemaInventory::default();
-                    inv.add::<Unknown>().unwrap();
-                    inv
-                },
-            )
-            .unwrap();
-        membership.install(Arc::new(crate::membership::PoolView::published(1, now, now + 30_000, vec![MemberRecord {
-                node: NodeId::new("n1"),
-                instance: Default::default(),
-                zone: "z1".into(),
-                role: MemberRole::Node {
-                    writer_key: [0xab; 32],
-                    addr: "10.0.0.1:1".into(),
-                    peer_cache: None,
-                    cache: None,
-                    schemas: inventory.advertised(),
-                    draining: false,
-                },
-                expires_at_millis: now + 30_000,
-                utilization: 0.0,
-            }])));
-
-        let port = RoutingPort::new(wall, cell, records, membership);
-        assert_eq!(port.pool_of(&name).await.unwrap(), Pool::new("p1"));
-        assert_eq!(port.candidates(Db(Uuid::from_u128(1)), Some(&current)).unwrap().len(), 1);
-        assert!(port.candidates(Db(Uuid::from_u128(1)), Some(&unknown)).unwrap().is_empty());
-        assert!(matches!(port.redirect_target([0xab; 32]), MemberStatus::Live(_)));
-        assert_eq!(writer_key_hex([0xab; 32]).len(), 64);
     }
 }

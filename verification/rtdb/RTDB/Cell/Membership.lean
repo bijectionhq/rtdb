@@ -3,7 +3,7 @@ import Std
 set_option linter.unusedSimpArgs false
 
 /-!
-Pass C4: the membership agent's conditional own-tag advertisement and `PoolMembership`'s three-valued liveness.
+Pass C4: the membership agent's conditional own-tag advertisement and a published `PoolView`'s three-valued liveness.
 
 Production correspondence (`shells/membership.json`):
 - `rust/crates/cell/src/membership/agent.rs`: `MembershipConfig::new`, `MembershipAgent::renew_once` (its write and
@@ -14,8 +14,8 @@ Production correspondence (`shells/membership.json`):
   Since be1c9003b7 a readback that finds this process's own record (same node and instance, e.g. a renewal whose CAS
   applied but whose reply was lost) adopts that record's tag and rewrites over it (`ConflictOwnPresent`); only a present
   foreign record displaces.
-- `rust/crates/cell/src/membership/pool.rs`: `PoolMembership::{install, invalidate, fresh_snapshot, by_writer_key,
-  by_node}` (`install`, `fresh`, `lookup`).
+- `rust/crates/cell/src/membership.rs`: `Membership::replace` and `PoolView::{staleness, by_writer_key, by_node}`
+  (`install`, `fresh`, `lookup`); `PoolMembership` was deleted as a duplicate monitor of the same view.
 Since 6745f4187b the pure steps live in `membership/renew_step.rs` (`plan_renew`, `renew_step`) and
 `membership/snapshot_step.rs` (`should_install_snapshot`, `is_snapshot_fresh`, `lookup_by_writer_key`, `lookup_by_node`),
 called from `agent.rs` and `pool.rs`.
@@ -380,7 +380,7 @@ theorem an_absent_record_drains_nothing {Tag : Type} (membershipConfig : Config)
   rw [lapsed]
   rfl
 
-/-! `PoolMembership`. -/
+/-! A published `PoolView` and `Membership::replace`. -/
 
 structure Snapshot (Member : Type) where
   version : Nat
@@ -395,12 +395,12 @@ inductive Status (Member : Type) where
   | unknown
   deriving DecidableEq
 
-/-- `PoolMembership::install`: a snapshot replaces the held one only at an equal or higher version. -/
+/-- `Membership::replace`: a view replaces the held one only at an equal or higher version. -/
 def install {Member : Type} (incoming : Snapshot Member) : Option (Snapshot Member) → Option (Snapshot Member)
   | none => some incoming
   | some current => if current.version ≤ incoming.version then some incoming else some current
 
-/-- `PoolMembership::fresh_snapshot`. -/
+/-- `PoolView::staleness`: a view answers through its summary's refresh deadline. -/
 def fresh {Member : Type} (maxStale now : Int) : Option (Snapshot Member) → Option (Snapshot Member)
   | none => none
   | some snapshot => if now - snapshot.updatedAt ≤ maxStale then some snapshot else none
@@ -410,7 +410,7 @@ def liveMatch {Member : Type} (keyed : Member → Bool) (expiresAt : Member → 
     Bool :=
   keyed member && decide (now < expiresAt member)
 
-/-- `PoolMembership::by_writer_key` and `PoolMembership::by_node`. -/
+/-- `PoolView::by_writer_key` and `PoolView::by_node`. -/
 def lookup {Member : Type} (maxStale now : Int) (keyed : Member → Bool) (expiresAt : Member → Int)
     (held : Option (Snapshot Member)) : Status Member :=
   match fresh maxStale now held with

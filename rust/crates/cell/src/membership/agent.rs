@@ -371,7 +371,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use super::*;
-    use crate::membership::pool::{MemberStatus, PoolMembership};
+    use crate::membership::{MemberStatus, PoolView};
 
     struct RecordingDrain(AtomicBool);
     #[async_trait]
@@ -425,7 +425,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn snapshot_refresher_expires_stale_members_and_pool_membership_answers_three_states() {
+    async fn snapshot_refresher_expires_stale_members_and_a_pool_view_answers_three_states() {
         let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let pool = Pool::new("p1");
         let stale_node = NodeId::new("dead-node");
@@ -455,8 +455,6 @@ mod tests {
         assert_eq!(agent.expire_stale_members().await.unwrap(), 1);
         assert!(records.members().read(&stale_key).await.unwrap().is_none());
 
-        let monitor = PoolMembership::new(5_000);
-        assert_eq!(monitor.by_node(&stale_node, 100), MemberStatus::Unknown);
         let live = MemberRecord {
             node: NodeId::new("n1"),
             instance: uuid::Uuid::from_u128(2),
@@ -472,10 +470,13 @@ mod tests {
             expires_at_millis: 500,
             utilization: 0.1,
         };
-        monitor.install(Arc::new(crate::membership::PoolView::published(1, 100, 500, vec![live.clone()])));
-        assert_eq!(monitor.by_writer_key([3; 32], 200), MemberStatus::Live(live));
-        assert_eq!(monitor.by_writer_key([4; 32], 200), MemberStatus::Absent);
-        assert_eq!(monitor.by_writer_key([3; 32], 10_000), MemberStatus::Unknown, "stale snapshot answers Unknown");
+        let view = PoolView::published(1, 100, 5_100, vec![live.clone()]);
+        assert_eq!(view.by_writer_key([3; 32], 200), MemberStatus::Live(live.clone()));
+        assert_eq!(view.by_node(&NodeId::new("n1"), 200), MemberStatus::Live(live));
+        assert_eq!(view.by_writer_key([4; 32], 200), MemberStatus::Absent);
+        assert_eq!(view.by_node(&stale_node, 200), MemberStatus::Absent);
+        assert_eq!(view.by_writer_key([3; 32], 10_000), MemberStatus::Unknown, "a view past its refresh deadline answers Unknown");
+        assert_eq!(view.by_node(&stale_node, 10_000), MemberStatus::Unknown, "a view past its refresh deadline answers Unknown");
     }
 
     #[tokio::test]

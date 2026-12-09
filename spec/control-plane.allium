@@ -1,7 +1,7 @@
 -- allium: 3
 -- Control-plane subsystem: class-based registers, Standing in the head annex, LifecycleDesk
 -- receipt idempotence, passive LifecycleActs over Seats and PoolHeads, DueRunner with
--- NodeDueExecutor, MembershipAgent and PoolMembership, the pool membership log, restore with writer epoch handoff,
+-- NodeDueExecutor, MembershipAgent and the published PoolView's three-valued lookups, the pool membership log, restore with writer epoch handoff,
 -- fork filters (MAX_FORK_FILTER_ENTRIES = 64), row deadlines, suspension, LKVIEW-v1 pool feed,
 -- SHARD-v1 intra-database shard placement and sharded due/feed topology, and due-queue shard
 -- ownership: only a shard's owner reconciles and fires it, each invitation under a claim.
@@ -194,8 +194,16 @@ entity MembershipLog {
 
 entity MembershipReader {
     -- A refresher, follower or cell edge holding a view of one pool's membership at a log version and summary version.
+    -- A lookup by writer key or node in the view answers Live, Absent or Unknown; a view past its summary's refresh deadline answers Unknown, never Absent.
+    -- A view replaces the held one only at an equal or higher summary version.
     through: Integer
     summary_version: Integer
+    past_refresh_deadline: Boolean
+    answered_absent: Boolean
+
+    invariant StaleViewNeverAnswersAbsent {
+        past_refresh_deadline implies not answered_absent
+    }
 }
 
 entity PoolFeed {

@@ -33,7 +33,7 @@ use crate::{
         seats::{Seats, SeatsParts},
     },
     membership::{
-        self, Membership, MembershipClient,
+        self, MemberStatus, Membership, MembershipClient,
         agent::{DisplacedDrain, MembershipAgent, MembershipConfig, MembershipExit, PresenceState},
     },
     peer::NodeRef,
@@ -197,8 +197,9 @@ impl NodePresence {
 
     pub(super) async fn writer_advertised(&self, writer: KeyDigest) -> bool {
         let now = crate::wall_millis(self.wall.as_ref());
+        // A writer that joined after the view was published is absent from it: only the register settles it.
         if let Some(view) = self.membership.pool(&self.pool)
-            && view.by_writer(writer, now).is_some()
+            && matches!(view.by_writer_key(writer, now), MemberStatus::Live(_))
         {
             return true;
         }
@@ -209,12 +210,9 @@ impl NodePresence {
     pub(super) async fn node_of(&self, writer: KeyDigest) -> Option<NodeRef> {
         let now = crate::wall_millis(self.wall.as_ref());
         if let Some(view) = self.membership.pool(&self.pool)
-            && let Some(candidate) = view.by_writer(writer, now)
+            && let MemberStatus::Live(record) = view.by_writer_key(writer, now)
         {
-            return Some(NodeRef {
-                node: candidate.key.node.to_string(),
-                addr: Some(candidate.record.addr().to_owned()),
-            });
+            return Some(NodeRef { node: record.node.to_string(), addr: Some(record.addr().to_owned()) });
         }
         let record = self.registers.control_records().member_by_writer(&self.pool, writer, now).await.ok()??;
         (record.is_node() && record.expires_at_millis > now)
@@ -223,7 +221,14 @@ impl NodePresence {
 
     /// The writer key and address of the member whose node id is `node`.
     pub(super) async fn member_named(&self, node: &str) -> Option<(KeyDigest, String)> {
-        let record = self.registers.control_records().read_member(&self.pool, &MemberNode::new(node)).await.ok()??;
+        let node = MemberNode::new(node);
+        let now = crate::wall_millis(self.wall.as_ref());
+        if let Some(view) = self.membership.pool(&self.pool)
+            && let MemberStatus::Live(record) = view.by_node(&node, now)
+        {
+            return Some((record.writer_key()?, record.addr().to_owned()));
+        }
+        let record = self.registers.control_records().read_member(&self.pool, &node).await.ok()??;
         Some((record.writer_key()?, record.addr().to_owned()))
     }
 

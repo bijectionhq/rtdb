@@ -1363,7 +1363,6 @@ def main():
         "rust/crates/cell/src/agent.rs",
         "rust/crates/cell/src/agent/disposal.rs",
         "rust/crates/cell/src/membership/agent.rs",
-        "rust/crates/cell/src/membership/pool.rs",
         "rust/crates/cell/src/agent/mover.rs",
         "rust/crates/cell/src/agent/pool_acts.rs",
         "rust/crates/cell/src/agent/residency.rs",
