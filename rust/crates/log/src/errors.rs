@@ -32,11 +32,11 @@ pub const LOG_CORRUPTED: Code = Code::new("rtdb/log-corrupted", Kind::Fault(Faul
 pub const LOG_ENTRY: Code = Code::new("rtdb/log-entry", Kind::Fault(FaultKind::Internal));
 pub const LOG_EXHAUSTED: Code = Code::new("rtdb/log-exhausted", Kind::Fault(FaultKind::Internal));
 pub const LOG_FORMAT: Code = Code::new("rtdb/log-format", Kind::Fault(FaultKind::Internal));
-pub const LOG_FULL: Code = Code::new("rtdb/log-full", Kind::Busy(BusyKind::Busy));
+pub const LOG_FULL: Code = Code::new("rtdb/log-full", Kind::Busy(BusyKind::LogFull));
 pub const LOG_RECORD_COMPRESSION: Code = Code::new("rtdb/log-record-compression", Kind::Fault(FaultKind::Internal));
 pub const LOG_REGRESSED: Code = Code::new("rtdb/log-regressed", Kind::Fault(FaultKind::Regressed));
 pub const LOG_SCOPE: Code = Code::new("rtdb/log-scope", Kind::Fault(FaultKind::Internal));
-pub const LOG_UNAVAILABLE: Code = Code::new("rtdb/log-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const LOG_UNAVAILABLE: Code = Code::new("rtdb/log-unavailable", Kind::Unavailable(UnavailableKind::LogUnavailable));
 /// The code of a write whose outcome Logkeeper could not settle: it may or may not have taken effect.
 pub const LOG_UNKNOWN: Code = Code::new("rtdb.multi/log-unknown", Kind::Unavailable(UnavailableKind::Unavailable));
 /// Refusal code when a loss-born database attempts to acquire a seat before its predecessor's checked
@@ -61,7 +61,7 @@ pub const ROOT_BEYOND_TAIL: Code = Code::new("rtdb/root-beyond-tail", Kind::Faul
 pub const ROOT_UNSETTLED: Code = Code::new("rtdb.multi/root-unsettled", Kind::Busy(BusyKind::Busy));
 /// A write the log refused, appending nothing, because its segment reached its lifetime: the writer rolls at once, and a
 /// retry lands on the fresh segment.
-pub const SEGMENT_EXPIRED: Code = Code::new("rtdb/segment-expired", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const SEGMENT_EXPIRED: Code = Code::new("rtdb/segment-expired", Kind::Unavailable(UnavailableKind::SegmentExpired));
 pub const SEGMENT_NEEDED: Code = Code::new("rtdb/segment-needed", Kind::Conflict(ConflictKind::Conflict));
 /// A one-stream reader refuses frames that require multiplexed placement.
 pub const SHARD_FRAME_UNSUPPORTED: Code = Code::new("rtdb/shard-frame-unsupported", Kind::Unsupported);

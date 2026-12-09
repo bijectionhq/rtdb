@@ -325,7 +325,7 @@
         "rust/crates/writer/src/errors.rs"
       ],
       "require": {
-        "SUSPENSION_NON_ERASE_RECORD is declared rtdb.multi/suspension-non-erase-record with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+SUSPENSION_NON_ERASE_RECORD:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/suspension\\-non\\-erase\\-record\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);",
+        "SUSPENSION_NON_ERASE_RECORD is declared rtdb.multi/suspension-non-erase-record with kind Kind::Fault(FaultKind::NonEraseRecord)": "pub\\s+const\\s+SUSPENSION_NON_ERASE_RECORD:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/suspension\\-non\\-erase\\-record\",\\s*Kind::Fault\\(FaultKind::NonEraseRecord\\),?\\s*\\);",
         "WRITER_EPOCH_STALE is declared WRITER_EPOCH_STALE with kind Kind::Conflict(ConflictKind::WriterEpochStale)": "pub\\s+const\\s+WRITER_EPOCH_STALE:\\s*Code\\s*=\\s*Code::new\\(\\s*rtdb_value::error::WRITER_EPOCH_STALE,\\s*Kind::Conflict\\(ConflictKind::WriterEpochStale\\),?\\s*\\);",
         "SUSPENDED is declared SUSPENDED with kind Kind::Conflict(ConflictKind::Suspended)": "pub\\s+const\\s+SUSPENDED:\\s*Code\\s*=\\s*Code::new\\(\\s*rtdb_value::error::SUSPENDED,\\s*Kind::Conflict\\(ConflictKind::Suspended\\),?\\s*\\);"
       }

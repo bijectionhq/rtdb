@@ -8,7 +8,7 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use rtdb_fold_persisted::catalog::Decision;
 use rtdb_unit_store::crypt::StorageDomain;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, ConflictKind, Kind, Result};
 use rtdb_value::names::NodeId;
 use sha2::{Digest, Sha256};
 use tokio::net::TcpStream;
@@ -86,7 +86,7 @@ impl JobDispatcher {
             match self.dispatch(request.clone()).await {
                 // A job planned before an entry some erase ledger of the chain now holds is refused, and planned again.
                 Ok(Some(JobReply::Built(record))) => match db_writer.publish_job(record, request.ledger.clone()).await {
-                    Err(error) if error.code == rtdb_fold_persisted::errors::PUBLISH_LEDGER_OVERTAKEN.name => {}
+                    Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => {}
                     decided => decisions.push(decided?),
                 },
                 Ok(Some(JobReply::NotOffered) | None) => {}

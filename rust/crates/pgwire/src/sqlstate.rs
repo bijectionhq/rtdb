@@ -28,7 +28,9 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | IncorrectKind::UnknownBasis
             | IncorrectKind::InvalidPredicate
             | IncorrectKind::HoldConflict
-            | IncorrectKind::OutOfWindow => SqlState("08P01"),
+            | IncorrectKind::OutOfWindow
+            | IncorrectKind::NotDisposed
+            | IncorrectKind::NotEnded => SqlState("08P01"),
             IncorrectKind::TransactionCharacteristicsFixed => SqlState("25001"),
             IncorrectKind::NumericValueOutOfRange => SqlState("22003"),
             IncorrectKind::UnindexedTx => SqlState("0B000"),
@@ -56,7 +58,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | NotFoundKind::KeyExpired
             | NotFoundKind::CutRetired
             | NotFoundKind::CutUnsealable
-            | NotFoundKind::IncompleteHistory => SqlState("XX000"),
+            | NotFoundKind::IncompleteHistory
+            | NotFoundKind::NoHead => SqlState("XX000"),
         },
         Kind::Forbidden(leaf) => match leaf {
             ForbiddenKind::NoMatchingRule => SqlState("28000"),
@@ -81,13 +84,25 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::ForkNeverAdmitted
             | ConflictKind::ForkAttachSelected
             | ConflictKind::ForkDiscardSelected
-            | ConflictKind::SourceStale => SqlState("XX000"),
+            | ConflictKind::SourceStale
+            | ConflictKind::ReadFenceAdvanced
+            | ConflictKind::LedgerOvertaken
+            | ConflictKind::ClockRefused
+            | ConflictKind::SuccessorMoved
+            | ConflictKind::LossRefuted
+            | ConflictKind::StandingState => SqlState("XX000"),
         },
         Kind::Busy(leaf) => match leaf {
             BusyKind::ErasurePending => SqlState("40001"),
-            BusyKind::Busy | BusyKind::Overloaded(_) | BusyKind::ResourceExhausted | BusyKind::BasisAhead => {
-                SqlState("XX000")
-            }
+            BusyKind::Busy
+            | BusyKind::Overloaded(_)
+            | BusyKind::ResourceExhausted
+            | BusyKind::BasisAhead
+            | BusyKind::FlushPressure
+            | BusyKind::LogFull
+            | BusyKind::NeedReads
+            | BusyKind::UncertifiedCoverage
+            | BusyKind::ParkUnsettled => SqlState("XX000"),
         },
         Kind::Unavailable(leaf) => match leaf {
             UnavailableKind::ReadRestartsExhausted => SqlState("40001"),
@@ -96,14 +111,25 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | UnavailableKind::PeerIo
             | UnavailableKind::TerminalUnsealed
             | UnavailableKind::KeyMissing
-            | UnavailableKind::OutcomeUnknown => SqlState("XX000"),
+            | UnavailableKind::OutcomeUnknown
+            | UnavailableKind::LogUnavailable
+            | UnavailableKind::SegmentExpired => SqlState("XX000"),
         },
         Kind::Interrupted(leaf) => match leaf {
             InterruptedKind::Cancelled | InterruptedKind::Equivocated => SqlState("57014"),
             InterruptedKind::DeadlineExceeded => SqlState("57014"),
             InterruptedKind::CompletionUnknown => SqlState("40003"),
         },
-        Kind::Fault(FaultKind::Internal | FaultKind::CorruptObject | FaultKind::KeyLost | FaultKind::Regressed) => SqlState("XX000"),
+        Kind::Fault(
+            FaultKind::Internal
+            | FaultKind::CorruptObject
+            | FaultKind::KeyLost
+            | FaultKind::Regressed
+            | FaultKind::PlainCommitment
+            | FaultKind::NonEraseRecord
+            | FaultKind::DisposedMarkLost
+            | FaultKind::ErasureIncident,
+        ) => SqlState("XX000"),
         Kind::Route(route) => match route {
             RouteRefusal::Gone => SqlState("3D000"),
             // The connection reached a pool that no longer holds the database: the ErrorResponse names the pool.
@@ -125,8 +151,20 @@ pub const fn is_uncaught(kind: &Kind) -> bool {
                     | UnavailableKind::TerminalUnsealed
                     | UnavailableKind::KeyMissing
                     | UnavailableKind::OutcomeUnknown
+                    | UnavailableKind::LogUnavailable
+                    | UnavailableKind::SegmentExpired
             )
-            | Kind::Busy(BusyKind::Busy | BusyKind::Overloaded(_) | BusyKind::ResourceExhausted | BusyKind::BasisAhead)
+            | Kind::Busy(
+                BusyKind::Busy
+                    | BusyKind::Overloaded(_)
+                    | BusyKind::ResourceExhausted
+                    | BusyKind::BasisAhead
+                    | BusyKind::FlushPressure
+                    | BusyKind::LogFull
+                    | BusyKind::NeedReads
+                    | BusyKind::UncertifiedCoverage
+                    | BusyKind::ParkUnsettled
+            )
             | Kind::NotFound(
                 NotFoundKind::NotFound
                     | NotFoundKind::MissingObject
@@ -134,6 +172,7 @@ pub const fn is_uncaught(kind: &Kind) -> bool {
                     | NotFoundKind::CutRetired
                     | NotFoundKind::CutUnsealable
                     | NotFoundKind::IncompleteHistory
+                    | NotFoundKind::NoHead
             )
     )
 }
@@ -185,9 +224,28 @@ mod tests {
         for leaf in [
             ConflictKind::Fenced, ConflictKind::WriterEpochStale, ConflictKind::Quarantined, ConflictKind::NameTaken,
             ConflictKind::ForkNeverAdmitted, ConflictKind::ForkAttachSelected, ConflictKind::ForkDiscardSelected,
-            ConflictKind::SourceStale,
+            ConflictKind::SourceStale, ConflictKind::ReadFenceAdvanced, ConflictKind::LedgerOvertaken,
+            ConflictKind::ClockRefused, ConflictKind::SuccessorMoved, ConflictKind::LossRefuted, ConflictKind::StandingState,
         ] {
             assert_eq!(sqlstate(&Kind::Conflict(leaf)), sqlstate(&Kind::Conflict(ConflictKind::Conflict)));
+        }
+        for (leaf, was) in [
+            (Kind::Incorrect(IncorrectKind::NotDisposed), Kind::Incorrect(IncorrectKind::Invalid)),
+            (Kind::Incorrect(IncorrectKind::NotEnded), Kind::Incorrect(IncorrectKind::Invalid)),
+            (Kind::NotFound(NotFoundKind::NoHead), Kind::NotFound(NotFoundKind::NotFound)),
+            (Kind::Busy(BusyKind::FlushPressure), Kind::Busy(BusyKind::Busy)),
+            (Kind::Busy(BusyKind::LogFull), Kind::Busy(BusyKind::Busy)),
+            (Kind::Busy(BusyKind::NeedReads), Kind::Busy(BusyKind::Busy)),
+            (Kind::Busy(BusyKind::UncertifiedCoverage), Kind::Busy(BusyKind::Busy)),
+            (Kind::Busy(BusyKind::ParkUnsettled), Kind::Busy(BusyKind::Busy)),
+            (Kind::Unavailable(UnavailableKind::LogUnavailable), Kind::Unavailable(UnavailableKind::Unavailable)),
+            (Kind::Unavailable(UnavailableKind::SegmentExpired), Kind::Unavailable(UnavailableKind::Unavailable)),
+            (Kind::Fault(FaultKind::PlainCommitment), Kind::Fault(FaultKind::Internal)),
+            (Kind::Fault(FaultKind::NonEraseRecord), Kind::Fault(FaultKind::Internal)),
+            (Kind::Fault(FaultKind::DisposedMarkLost), Kind::Fault(FaultKind::Internal)),
+            (Kind::Fault(FaultKind::ErasureIncident), Kind::Fault(FaultKind::Internal)),
+        ] {
+            assert_eq!((sqlstate(&leaf), is_uncaught(&leaf)), (sqlstate(&was), is_uncaught(&was)), "{leaf:?}");
         }
     }
 }

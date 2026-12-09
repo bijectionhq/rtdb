@@ -10,7 +10,7 @@ pub const FORK_STAGING_PENDING: Code =
 pub const FORMAT_UNSUPPORTED: Code =
     Code::new("rtdb.directory/format-unsupported", Kind::Incorrect(IncorrectKind::Invalid));
 pub const KEY: Code = Code::new("rtdb.directory/key", Kind::Incorrect(IncorrectKind::Invalid));
-pub const NOT_ENDED: Code = Code::new(crate::directory::log_ended::NOT_ENDED, Kind::Incorrect(IncorrectKind::Invalid));
+pub const NOT_ENDED: Code = Code::new(crate::directory::log_ended::NOT_ENDED, Kind::Incorrect(IncorrectKind::NotEnded));
 pub const OUTCOME_UNKNOWN: Code =
     Code::new(crate::register::OUTCOME_UNKNOWN, Kind::Unavailable(UnavailableKind::OutcomeUnknown));
 pub const S3: Code = Code::new("rtdb.directory/s3", Kind::Unavailable(UnavailableKind::Unavailable));

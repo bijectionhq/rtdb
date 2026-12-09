@@ -11,7 +11,7 @@ use bytes::Bytes;
 use logkeeper_contract::{
     BatchSeal, Fresh, Lsn, Record as KeeperRecord, Refusal, SegmentRef, TimeWitness, Unknown, UnknownCause, WriteError,
 };
-use rtdb_value::{coord::WriterEpoch, error::{Anomaly, AnomalyCategory, Result}};
+use rtdb_value::{coord::WriterEpoch, error::{Anomaly, AnomalyCategory, FaultKind, Kind, Result}};
 use uuid::Uuid;
 
 /// Wakes a waiter when its database applies a new log position, or when the log holds an entry the database has not applied, such as one another writer appended.
@@ -547,7 +547,7 @@ impl SegmentLog {
         let protection = self.protection.as_ref().ok_or(SegmentLogError::Corrupted)?;
         match protection.open_restore_opening(at, &frame.opening, &record.plain_commit, frame.ciphertext).await {
             Ok(opening) => Ok(opening),
-            Err(error) if error.code == "rtdb.log/plain-commitment" => Err(fault().await),
+            Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => Err(fault().await),
             Err(error) if error.category() == AnomalyCategory::Unavailable => Err(SegmentLogError::Unavailable),
             Err(_) => Err(SegmentLogError::Corrupted),
         }
@@ -563,7 +563,7 @@ impl SegmentLog {
         let plain = match protection.open(at, &frame.opening, &record.plain_commit, frame.ciphertext).await {
             Ok(Some(plain)) => plain,
             Ok(None) => return Ok(None),
-            Err(error) if error.code == "rtdb.log/plain-commitment" => return Err(fault().await),
+            Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => return Err(fault().await),
             Err(error) if error.category() == AnomalyCategory::Unavailable => return Err(SegmentLogError::Unavailable),
             Err(_) => return Err(SegmentLogError::Corrupted),
         };

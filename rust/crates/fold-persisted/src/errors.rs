@@ -96,7 +96,7 @@ pub const PUBLISH_BEFORE_RESTORE: Code =
     Code::new("rtdb/publish-before-restore", Kind::Incorrect(IncorrectKind::Invalid));
 /// A writer refuses a job's output once a ledger of its chain holds an entry newer than the job was planned against.
 pub const PUBLISH_LEDGER_OVERTAKEN: Code =
-    Code::new("rtdb/publish-ledger-overtaken", Kind::Conflict(ConflictKind::Conflict));
+    Code::new("rtdb/publish-ledger-overtaken", Kind::Conflict(ConflictKind::LedgerOvertaken));
 pub const PURGE_RETENTION: Code = Code::new("rtdb.store/purge-retention", Kind::Conflict(ConflictKind::Conflict));
 pub const QUERY_BASIS: Code = Code::new("rtdb/query-basis", Kind::Unsupported);
 pub const QUERY_CANCELLED: Code = Code::new("rtdb.query/cancelled", Kind::Interrupted(InterruptedKind::Cancelled));

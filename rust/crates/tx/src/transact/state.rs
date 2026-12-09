@@ -7,7 +7,7 @@ use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_value::coord::TimedCut as Cut;
 
 use super::db_writer::{
-    Effect, DbHead, HeadState, NEED_READS, ReceiptRow, Reads, RecordBody, Staged,
+    Effect, DbHead, HeadState, ReceiptRow, Reads, RecordBody, Staged,
     Version, head_cut, point, stage, visible, whole_table,
 };
 use rtdb_source_state::register::SourceSection;
@@ -481,7 +481,7 @@ pub(crate) fn prepare(
     let view = View { head, cut: head_cut(head), reads: &reads };
     let result = decide(&view);
     let misses = reads.misses();
-    if !misses.is_empty() || matches!(&result, Err(error) if error.code == NEED_READS) {
+    if !misses.is_empty() || matches!(&result, Err(error) if db_writer::needs_reads(error)) {
         return Ok(Resolved::NeedReads(misses));
     }
     match result? {

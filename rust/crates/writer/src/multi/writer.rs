@@ -28,7 +28,7 @@ use rtdb_fold_persisted::persisted::{ReadFootprint, ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use {
-    rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
+    rtdb_value::{labels::LabelScope, error::{Anomaly, AnomalyCategory, BusyKind, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis},
     rtdb_budget::memory::MemoryReservation,
     rtdb_keys::claims::ClaimVerifier,
 };
@@ -200,7 +200,7 @@ impl WriterCore {
                 Ok(receipt) => break receipt,
                 Err(error) => {
                     Box::pin(self.writes().recover_after_failure()).await;
-                    if error.code == CENSUS_FENCE_ADVANCED && attempts < 3 {
+                    if error.is(&Kind::Conflict(ConflictKind::ReadFenceAdvanced)) && attempts < 3 {
                         attempts += 1;
                         continue;
                     }
@@ -846,8 +846,6 @@ impl Authority {
         Ok(Appended { upper, accepted, frame_digests, restore_opening })
     }
 }
-
-pub(super) const CENSUS_FENCE_ADVANCED: &str = crate::errors::READ_FENCE.name;
 
 fn census_fence_advanced() -> Anomaly {
     Anomaly::from_code(crate::errors::READ_FENCE, "The census read fence advanced past the batch's commit time; retry")
@@ -1723,7 +1721,7 @@ impl Writes<'_> {
             let result = Box::pin(self.apply_source_once(step, &retry)).await;
             if let Err(error) = &result {
                 Box::pin(self.recover_after_failure()).await;
-                if error.code == CENSUS_FENCE_ADVANCED && retries < 3 {
+                if error.is(&Kind::Conflict(ConflictKind::ReadFenceAdvanced)) && retries < 3 {
                     retries += 1;
                     continue;
                 }
@@ -2020,8 +2018,8 @@ impl Writes<'_> {
             self.withdraw_writer();
             return anomaly;
         }
-        let pressure = anomaly.code == "rtdb/log-flush-pressure";
-        if pressure || self.database.db_log.quota_bytes().is_some() && anomaly.code == "rtdb/log-full" {
+        let pressure = anomaly.is(&Kind::Busy(BusyKind::FlushPressure));
+        if pressure || self.database.db_log.quota_bytes().is_some() && anomaly.is(&Kind::Busy(BusyKind::LogFull)) {
             self.note_flush_pressure();
         }
         let local_expired_reset = expired

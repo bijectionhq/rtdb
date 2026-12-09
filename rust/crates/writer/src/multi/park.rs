@@ -6,7 +6,7 @@ use rtdb_fold_persisted::placed_roots::{ColdImage, RootRef, publication::put_col
 use rtdb_log::{fenced_end, no_writer, scoped_head::RecordedCut};
 use rtdb_log::write_anomaly;
 use logkeeper_contract::{Digest32, Head, Lsn, Refusal, Versioned, WriteError};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
 
 use super::{
     AppendAuthority,
@@ -32,10 +32,11 @@ pub struct ColdParked {
 
 impl SeatLifecycle<'_> {
     /// What a park makes of `error`. A round that finds records above the log's commit names no head, which any read
-    /// answers `rtdb/log-unavailable`; to a park, before its fence, that is the tail moving, and it refuses as such.
+    /// answers [`UnavailableKind::LogUnavailable`]; to a park, before its fence, that is the tail moving, and it refuses
+    /// as such.
     async fn tail_moving_or(&self, error: Anomaly) -> Anomaly {
         match self.database.db_log.fresh_head().await {
-            Ok(rtdb_log::segment_log::FreshHead::Uncommitted) if error.code == "rtdb/log-unavailable" => tail_moving(),
+            Ok(rtdb_log::segment_log::FreshHead::Uncommitted) if error.is(&Kind::Unavailable(UnavailableKind::LogUnavailable)) => tail_moving(),
             _ => error,
         }
     }

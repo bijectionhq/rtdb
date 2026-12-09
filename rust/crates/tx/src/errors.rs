@@ -6,7 +6,7 @@ pub const ALREADY_PRESENT: Code = Code::new("rtdb/already-present", Kind::Confli
 pub const ANCHOR_UNSUPPORTED: Code =
     Code::new("rtdb.place/anchor-unsupported", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ARGUMENT_SCHEMA: Code = Code::new("rtdb.tx/argument-schema", Kind::Incorrect(IncorrectKind::Invalid));
-pub const CLOCK_REFUSED: Code = Code::new("rtdb.adapter/clock-refused", Kind::Conflict(ConflictKind::Conflict));
+pub const CLOCK_REFUSED: Code = Code::new("rtdb.adapter/clock-refused", Kind::Conflict(ConflictKind::ClockRefused));
 pub const CONSTRAINT_EXISTS: Code = Code::new("rtdb/constraint-exists", Kind::Conflict(ConflictKind::Conflict));
 pub const COPIED_FRAME_AMBIGUOUS: Code =
     Code::new("rtdb.shard/copied-frame-ambiguous", Kind::Incorrect(IncorrectKind::Invalid));
@@ -56,7 +56,7 @@ pub const MIXED_ENTRY: Code = Code::new("rtdb.log/mixed-entry", Kind::Incorrect(
 pub const MIXED_VISIBILITY_LABELS: Code =
     Code::new("rtdb/mixed-visibility-labels", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MULTI_REPLAY: Code = Code::new("rtdb/multi-replay", Kind::Fault(FaultKind::Internal));
-pub const NEED_READS: Code = Code::new("rtdb.tx/need-reads", Kind::Busy(BusyKind::Busy));
+pub const NEED_READS: Code = Code::new("rtdb.tx/need-reads", Kind::Busy(BusyKind::NeedReads));
 pub const OVERFLOW: Code = Code::new("rtdb.tx/overflow", Kind::Fault(FaultKind::Internal));
 pub const PLACEMENT_DECLARATION: Code = Code::new("rtdb/placement-declaration", Kind::Fault(FaultKind::Internal));
 pub const RECEIPT_DECODING: Code = Code::new("rtdb/receipt-decoding", Kind::Fault(FaultKind::Internal));

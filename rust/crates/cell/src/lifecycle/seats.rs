@@ -539,7 +539,7 @@ impl Seats {
         let segment = decide::parked_segment(&before.head.value, self.me);
         let parked = match serving.writer().park_cold().await {
             Ok(parked) => parked,
-            Err(error) => match decide::park_refused(&error.code) {
+            Err(error) => match decide::park_refused(&error.kind) {
                 decide::ParkRefused::Again => {
                     // The segment expired under the park: roll onto a fresh segment of this node and park once more.
                     if !matches!(self.roll(db, no_reopening()).await?, Rolled::Reseated | Rolled::InPlace) {

@@ -52,7 +52,7 @@ pub(crate) fn decide_source(
     };
     let (outcome, Decided { metadata, effects }) = match decided(view, step, cut, &retry.key.key) {
         Ok(decided) => (Outcome::Then, decided),
-        Err(error) if error.code == db_writer::NEED_READS => return Err(error),
+        Err(error) if db_writer::needs_reads(&error) => return Err(error),
         Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Decided::default()),
         Err(error) => return Err(error),
     };

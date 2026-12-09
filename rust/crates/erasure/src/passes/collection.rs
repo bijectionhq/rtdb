@@ -40,7 +40,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_blob::error::Error as StorageError;
 use rtdb_unit_store::passthrough::Passthrough;
 use rtdb_unit_store::unit_store::UnitStore;
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_budget::kernel::{KeyringId, ObjectRef, UnitSeal}};
+use {rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_budget::kernel::{KeyringId, ObjectRef, UnitSeal}};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
 use uuid::Uuid;
 
@@ -164,7 +164,7 @@ impl ByReachability {
         }.await;
         match disposed {
             Ok(()) => {},
-            Err(error) if error.code == crate::errors::UNCERTIFIED_COVERAGE.name => {
+            Err(error) if error.is(&Kind::Busy(BusyKind::UncertifiedCoverage)) => {
                 return Ok(DisposalStep::Deferred);
             }
             Err(error) => return Err(error),
@@ -172,7 +172,7 @@ impl ByReachability {
         match reclamation.collect_disposed(ended.db()).await {
             Ok(DisposalProgress::Gone) => Ok(DisposalStep::Gone),
             Ok(DisposalProgress::Remaining { until }) => Ok(DisposalStep::Remaining { until }),
-            Err(error) if [crate::errors::NOT_DISPOSED.name, crate::errors::DISPOSED_MARK_LOST.name].contains(&error.code.as_str()) => {
+            Err(error) if matches!(error.kind, Kind::Incorrect(IncorrectKind::NotDisposed) | Kind::Fault(FaultKind::DisposedMarkLost)) => {
                 Ok(DisposalStep::Deferred)
             }
             Err(error) => Err(error),

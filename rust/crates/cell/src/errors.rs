@@ -61,7 +61,7 @@ pub const LOSS_EVIDENCE_REQUIRED: Code = Code::new("rtdb.multi/loss-evidence-req
 pub const LOSS_NOT_HOT: Code = Code::new("rtdb.multi/loss-not-hot", Kind::Incorrect(IncorrectKind::Invalid));
 /// The code of a declared loss whose segment a quorum still answers: nothing was lost, the name still binds the
 /// database, and it failed over as a takeover does.
-pub const LOSS_REFUTED: Code = Code::new("rtdb.multi/loss-refuted", Kind::Conflict(ConflictKind::Conflict));
+pub const LOSS_REFUTED: Code = Code::new("rtdb.multi/loss-refuted", Kind::Conflict(ConflictKind::LossRefuted));
 /// The code of a loss whose prepared successor was ended before the seal: nothing was decided.
 pub const LOSS_SUCCESSOR_ENDED: Code = Code::new("rtdb.multi/loss-successor-ended", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const LOSS_UNCONFIRMED: Code = Code::new("rtdb.multi/loss-unconfirmed", Kind::Forbidden(ForbiddenKind::PermissionDenied));
@@ -146,7 +146,7 @@ pub const SPLIT_CHILD_NOT_RESERVED: Code = Code::new("rtdb.multi/split-child-not
 pub const SPLIT_CHILD_WRONG_CUT: Code = Code::new("rtdb.multi/split-child-wrong-cut", Kind::Conflict(ConflictKind::Conflict));
 pub const SPLIT_CHILD_WRONG_FILTER: Code = Code::new("rtdb.multi/split-child-wrong-filter", Kind::Conflict(ConflictKind::Conflict));
 pub const STANDING_NON_ERASE_RECORD: Code = Code::new("rtdb.multi/standing-non-erase-record", Kind::Conflict(ConflictKind::Conflict));
-pub const STANDING_STATE: Code = Code::new("rtdb.multi/standing-state", Kind::Conflict(ConflictKind::Conflict));
+pub const STANDING_STATE: Code = Code::new("rtdb.multi/standing-state", Kind::Conflict(ConflictKind::StandingState));
 pub const STANDING_STEP: Code = Code::new("rtdb.multi/standing-step", Kind::Fault(FaultKind::Internal));
 pub const STORAGE_UNAVAILABLE: Code = Code::new("rtdb.census/storage-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const STREAM_COORDINATES: Code = Code::new("rtdb.multi/stream-coordinates", Kind::Unavailable(UnavailableKind::Unavailable));
@@ -166,7 +166,7 @@ pub const TERMINAL_UNDECIDED: Code = Code::new("rtdb/terminal-undecided", Kind::
 pub const TIMER: Code = Code::new("rtdb.multi/timer", Kind::Incorrect(IncorrectKind::Invalid));
 pub const UNAVAILABLE: Code = Code::new("rtdb.pool_feed/unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const UNEXPECTED_ANSWER: Code = Code::new("rtdb.peer/unexpected-answer", Kind::Fault(FaultKind::Internal));
-pub const UNKNOWN_DATABASE: Code = Code::new("rtdb.multi/unknown-database", Kind::NotFound(NotFoundKind::NotFound));
+pub const UNKNOWN_DATABASE: Code = Code::new("rtdb.multi/unknown-database", Kind::NotFound(NotFoundKind::NoHead));
 pub const UNKNOWN_DB: Code = Code::new("rtdb.cell/unknown-db", Kind::Incorrect(IncorrectKind::Invalid));
 pub const UNKNOWN_ERASURE: Code = Code::new("rtdb.adapter/unknown-erasure", Kind::NotFound(NotFoundKind::NotFound));
 pub const UNKNOWN_NAME: Code = Code::new("rtdb.multi/unknown-name", Kind::NotFound(NotFoundKind::NotFound));

@@ -165,6 +165,7 @@ guarantee DefiniteOutcome {
     -- Moved is its own Kind leaf and error kind on every surface (rtdb.data.v1 Refusal.moved, rtdb.error.v1 RouteRefusal.moved, SQLSTATE 08004 with the pool and generation in their own ErrorResponse fields), with the pool in a typed field, never in message text.
     -- While a move's route does not name its destination yet, the stale pool refuses move-in-flight (Unavailable, retry later), never a guessed pool.
     -- A write refused because a newer writer epoch fenced its writer applied nothing, and the current writer may take it at once; a source batch prepared under a binding the database no longer holds ends its source session.
+    -- Every internal decision on a refusal reads its Kind leaf as well: a writer resolves again a batch the census read fence overtook, plans again a job an erase ledger overtook, reads more before a decision that needs reads, and flushes under log pressure; a park, a disposal, an erasure pass and a due item each choose their next step from the leaf they were refused with.
     -- An anomaly's code and message are diagnostic, and its context only fills the typed answer's payload: neither chooses a decision.
     for s in SystemState:
         s.every_outcome_states_apply_status

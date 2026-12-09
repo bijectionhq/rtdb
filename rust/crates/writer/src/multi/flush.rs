@@ -249,7 +249,7 @@ impl FlushWriter<'_> {
         match reply {
             JobReply::Built(record) => {
                 let decision = match self.publish_derived(PublicationRequest::new(record, request.ledger.clone())).await {
-                    Err(error) if error.code == rtdb_fold_persisted::errors::PUBLISH_LEDGER_OVERTAKEN.name => return Ok(None),
+                    Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LedgerOvertaken)) => return Ok(None),
                     decided => decided?,
                 };
                 // A compaction that rewrote a fork ancestor's last capped file drops its caps; a failure here

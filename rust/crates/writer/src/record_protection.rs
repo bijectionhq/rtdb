@@ -250,7 +250,7 @@ mod tests {
         let wrong_commit = wrong_opening.commitment().unwrap();
         assert!(matches!(
             protection.open_payload(Lsn(5), &wrong_opening, &wrong_commit, &wrong_sealed).await,
-            Err(error) if error.code == rtdb_unit_store::errors::PLAIN_COMMITMENT.name
+            Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::PlainCommitment))
         ));
     }
 
@@ -297,7 +297,7 @@ mod tests {
         let commit = opening.commitment().unwrap();
         assert!(matches!(
             protection.open_payload(Lsn(1), &opening, &commit, &sealed).await,
-            Err(error) if error.code == rtdb_unit_store::errors::PLAIN_COMMITMENT.name
+            Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::PlainCommitment))
         ));
 
         let signer = Signer::generate();

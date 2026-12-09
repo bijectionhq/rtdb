@@ -206,7 +206,7 @@
         "rust/crates/erasure/src/errors.rs"
       ],
       "require": {
-        "DISPOSED_MARK_LOST is declared rtdb.erasure/disposed-mark-lost with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+DISPOSED_MARK_LOST:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.erasure/disposed\\-mark\\-lost\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);",
+        "DISPOSED_MARK_LOST is declared rtdb.erasure/disposed-mark-lost with kind Kind::Fault(FaultKind::DisposedMarkLost)": "pub\\s+const\\s+DISPOSED_MARK_LOST:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.erasure/disposed\\-mark\\-lost\",\\s*Kind::Fault\\(FaultKind::DisposedMarkLost\\),?\\s*\\);",
         "DISPOSAL_RETAINED is declared rtdb.multi/disposal-retained with kind Kind::Busy(BusyKind::Busy)": "pub\\s+const\\s+DISPOSAL_RETAINED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/disposal\\-retained\",\\s*Kind::Busy\\(BusyKind::Busy\\),?\\s*\\);"
       }
     }

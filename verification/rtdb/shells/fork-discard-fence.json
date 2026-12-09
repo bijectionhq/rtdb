@@ -54,7 +54,7 @@
         "rust/crates/store/src/errors.rs"
       ],
       "require": {
-        "NOT_ENDED is declared NOT_ENDED with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+NOT_ENDED:\\s*Code\\s*=\\s*Code::new\\(\\s*crate::directory::log_ended::NOT_ENDED,\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
+        "NOT_ENDED is declared NOT_ENDED with kind Kind::Incorrect(IncorrectKind::NotEnded)": "pub\\s+const\\s+NOT_ENDED:\\s*Code\\s*=\\s*Code::new\\(\\s*crate::directory::log_ended::NOT_ENDED,\\s*Kind::Incorrect\\(IncorrectKind::NotEnded\\),?\\s*\\);"
       }
     }
   ]

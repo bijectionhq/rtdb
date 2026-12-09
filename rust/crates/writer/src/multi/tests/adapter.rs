@@ -353,7 +353,7 @@ async fn in_flight_append_retries_above_an_advanced_census_read_fence() {
     let writer_epoch = writer.authority().unwrap();
     fence.advance(DirectoryCell::new("cell"), Db(DATABASE), 75_000);
     let refused = writer.writes().commit_one(writer_epoch, write).await.unwrap_err();
-    assert_eq!(refused.code, crate::multi::writer::CENSUS_FENCE_ADVANCED);
+    assert!(refused.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ReadFenceAdvanced)), "{refused:?}");
     writer.writes().recover_after_failure().await;
 
     // Retrying the transaction re-decides at or above the durable fence even while keeper time stays at 10_000.

@@ -18,7 +18,7 @@ use logkeeper_contract::{
     RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
 };
 use rtdb_log::log_address;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, BusyKind, Kind, Result, UnavailableKind};
 
 use crate::pool_of;
 
@@ -273,10 +273,6 @@ pub fn reseal(needs_reseal: bool, withdrawn: bool) -> Reseal {
     }
 }
 
-/// Whether a refusal coded `code` says the segment expired under the act: Logkeeper refuses a segment's appends once
-/// it is `D_SEG` old, before the writer tick rolls it, and the act appended nothing of the refused batch.
-pub fn expired(code: &str) -> bool { code == rtdb_log::errors::SEGMENT_EXPIRED.name }
-
 /// What a park does after it was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ParkRefused {
@@ -284,19 +280,18 @@ pub enum ParkRefused {
     /// a new segment of this node (`Hot → Hot{me}`) and answer the refusal, rather than retry the park.
     SealOnward,
     /// The segment expired under the park, which released the writer: seal onto a fresh segment of this node and park
-    /// from there, once.
+    /// from there, once. Logkeeper refuses a segment's appends once it is `D_SEG` old, before the writer tick rolls it,
+    /// and the park appended nothing of the refused batch.
     Again,
     /// The park fails with it.
     Fail,
 }
 
-pub fn park_refused(code: &str) -> ParkRefused {
-    if code == "rtdb/park-unsettled" {
-        ParkRefused::SealOnward
-    } else if expired(code) {
-        ParkRefused::Again
-    } else {
-        ParkRefused::Fail
+pub fn park_refused(kind: &Kind) -> ParkRefused {
+    match kind {
+        Kind::Busy(BusyKind::ParkUnsettled) => ParkRefused::SealOnward,
+        Kind::Unavailable(UnavailableKind::SegmentExpired) => ParkRefused::Again,
+        _ => ParkRefused::Fail,
     }
 }
 

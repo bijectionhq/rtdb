@@ -8,10 +8,10 @@ use async_trait::async_trait;
 use logkeeper_contract::{EndCause, Head, KeeperId, KeyDigest, Member, Refusal, SegmentId, WriteError};
 use rtdb_effects::WallClock;
 use rtdb_log::{KeeperTime, PoolLog, log_error, write_error};
-use rtdb_store::directory::log_ended::{LogEnded, NOT_ENDED};
+use rtdb_store::directory::log_ended::LogEnded;
 use rtdb_store::fork_upload::staging::{ForkStagingPhase, staging_pending};
 use rtdb_store::register::{Cell, Db, Millis, Pool};
-use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
+use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, NotFoundKind, Result};
 use uuid::Uuid;
 
 use super::{
@@ -342,8 +342,8 @@ impl NodeDueExecutor {
             Err(error)
                 if error.is(&Kind::Conflict(ConflictKind::HeadMoved))
                     || error.is_not_here()
-                    || error.code == "rtdb.multi/standing-state"
-                    || error.code == "rtdb.multi/unknown-database" =>
+                    || error.is(&Kind::Conflict(ConflictKind::StandingState))
+                    || error.is(&Kind::NotFound(NotFoundKind::NoHead)) =>
             {
                 Ok(false)
             }
@@ -369,7 +369,7 @@ impl NodeDueExecutor {
                         Some(_) => Ok(FireOutcome::NotYet),
                     },
                     Err(error)
-                        if error.code == NOT_ENDED
+                        if error.is(&Kind::Incorrect(IncorrectKind::NotEnded))
                             && self.registers.control_records().dropped(&self.pool, db).await?.is_none() =>
                     {
                         Ok(FireOutcome::Superseded)

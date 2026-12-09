@@ -127,6 +127,10 @@ pub enum IncorrectKind {
     HoldConflict,
     /// A pin's expiry is absent or beyond the history window.
     OutOfWindow,
+    /// A disposal step names a database id that is not disposed yet: the step waits for its disposal.
+    NotDisposed,
+    /// A database's log has not ended in a drop, so it is not disposed.
+    NotEnded,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,6 +148,8 @@ pub enum NotFoundKind {
     CutUnsealable,
     /// The history a read names is incomplete here: a frame it needs is not available.
     IncompleteHistory,
+    /// The cell holds no head for the database an act names: it does not exist.
+    NoHead,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -189,6 +195,19 @@ pub enum ConflictKind {
     /// The source binding a batch or halt was prepared under is no longer the database's: the source was bound again,
     /// or the database runs no source.
     SourceStale,
+    /// The census read fence advanced past a batch's commit time: the writer resolves the batch again.
+    ReadFenceAdvanced,
+    /// A derived publication was planned before an entry an erase ledger of its lineage chain now holds: it is planned
+    /// again.
+    LedgerOvertaken,
+    /// An adapter submission's requested time cannot be assigned by the database's clock.
+    ClockRefused,
+    /// A leaf gained a successor since an erasure pass read it: the pass rebuilds its swap over the new view.
+    SuccessorMoved,
+    /// A declared loss whose segment a quorum still answers: nothing was lost, and the prepared successor is ended.
+    LossRefuted,
+    /// The database's standing state does not admit the act: it has ended, or is not in the state the act needs.
+    StandingState,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -199,6 +218,16 @@ pub enum BusyKind {
     ResourceExhausted,
     BasisAhead,
     ErasurePending,
+    /// The writer's unflushed log bytes are at its flush threshold: it flushes before it admits more.
+    FlushPressure,
+    /// The log refused an append because the database's log quota is full.
+    LogFull,
+    /// A decision reads beyond its prefetched read set: the writer reads the missing rows and decides again.
+    NeedReads,
+    /// A collection's coverage is not certified yet: the disposal waits for its certificate.
+    UncertifiedCoverage,
+    /// A park found a timed write with no terminal record on its segment: the park seals onward instead.
+    ParkUnsettled,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -213,6 +242,11 @@ pub enum UnavailableKind {
     KeyMissing,
     /// A register compare-and-set may or may not have landed; the register is read again before it is retried.
     OutcomeUnknown,
+    /// The log did not answer, or a read found records above its commit that name no head yet.
+    LogUnavailable,
+    /// The log refused an append, appending nothing, because its segment reached its lifetime: a retry lands on a
+    /// fresh segment.
+    SegmentExpired,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -234,6 +268,14 @@ pub enum FaultKind {
     KeyLost,
     /// The log's history moved backwards under the writer's.
     Regressed,
+    /// A decrypted record differs from its signed plaintext commitment.
+    PlainCommitment,
+    /// A suspended database's log holds a record other than an erasure where only erasures may follow the fence.
+    NonEraseRecord,
+    /// A disposed database id is no longer marked disposed.
+    DisposedMarkLost,
+    /// An erasure pass missed erasure deadlines: the incident is raised.
+    ErasureIncident,
 }
 
 /// The only payload-bearing anomaly kind, carrying Foundation routing values only.
@@ -376,12 +418,26 @@ impl Kind {
                 | ConflictKind::ForkNeverAdmitted
                 | ConflictKind::ForkAttachSelected
                 | ConflictKind::ForkDiscardSelected
-                | ConflictKind::SourceStale,
+                | ConflictKind::SourceStale
+                | ConflictKind::ReadFenceAdvanced
+                | ConflictKind::LedgerOvertaken
+                | ConflictKind::ClockRefused
+                | ConflictKind::SuccessorMoved
+                | ConflictKind::LossRefuted
+                | ConflictKind::StandingState,
             ) => Retry::Never,
             Self::Busy(BusyKind::Overloaded(_)) => Retry::Now,
-            Self::Busy(BusyKind::Busy | BusyKind::ResourceExhausted | BusyKind::BasisAhead | BusyKind::ErasurePending) => {
-                Retry::Later
-            }
+            Self::Busy(
+                BusyKind::Busy
+                | BusyKind::ResourceExhausted
+                | BusyKind::BasisAhead
+                | BusyKind::ErasurePending
+                | BusyKind::FlushPressure
+                | BusyKind::LogFull
+                | BusyKind::NeedReads
+                | BusyKind::UncertifiedCoverage
+                | BusyKind::ParkUnsettled,
+            ) => Retry::Later,
             Self::Unavailable(UnavailableKind::Stopping | UnavailableKind::PeerIo | UnavailableKind::TerminalUnsealed) => {
                 Retry::Now
             }
@@ -389,7 +445,9 @@ impl Kind {
                 UnavailableKind::Unavailable
                 | UnavailableKind::ReadRestartsExhausted
                 | UnavailableKind::KeyMissing
-                | UnavailableKind::OutcomeUnknown,
+                | UnavailableKind::OutcomeUnknown
+                | UnavailableKind::LogUnavailable
+                | UnavailableKind::SegmentExpired,
             ) => Retry::Later,
             Self::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Equivocated) => Retry::Never,
             Self::Interrupted(InterruptedKind::DeadlineExceeded) => Retry::Later,
@@ -829,8 +887,31 @@ mod tests {
             (Kind::Unavailable(UnavailableKind::KeyMissing), Kind::Unavailable(UnavailableKind::Unavailable)),
             (Kind::Unavailable(UnavailableKind::OutcomeUnknown), Kind::Unavailable(UnavailableKind::Unavailable)),
             (Kind::Interrupted(InterruptedKind::Equivocated), Kind::Interrupted(InterruptedKind::Cancelled)),
+            (Kind::Incorrect(IncorrectKind::NotDisposed), Kind::Incorrect(IncorrectKind::Invalid)),
+            (Kind::Incorrect(IncorrectKind::NotEnded), Kind::Incorrect(IncorrectKind::Invalid)),
+            (Kind::NotFound(NotFoundKind::NoHead), Kind::NotFound(NotFoundKind::NotFound)),
+            (Kind::Conflict(ConflictKind::ReadFenceAdvanced), Kind::Conflict(ConflictKind::Conflict)),
+            (Kind::Conflict(ConflictKind::LedgerOvertaken), Kind::Conflict(ConflictKind::Conflict)),
+            (Kind::Conflict(ConflictKind::ClockRefused), Kind::Conflict(ConflictKind::Conflict)),
+            (Kind::Conflict(ConflictKind::SuccessorMoved), Kind::Conflict(ConflictKind::Conflict)),
+            (Kind::Conflict(ConflictKind::LossRefuted), Kind::Conflict(ConflictKind::Conflict)),
+            (Kind::Conflict(ConflictKind::StandingState), Kind::Conflict(ConflictKind::Conflict)),
+            (Kind::Busy(BusyKind::FlushPressure), Kind::Busy(BusyKind::Busy)),
+            (Kind::Busy(BusyKind::LogFull), Kind::Busy(BusyKind::Busy)),
+            (Kind::Busy(BusyKind::NeedReads), Kind::Busy(BusyKind::Busy)),
+            (Kind::Busy(BusyKind::UncertifiedCoverage), Kind::Busy(BusyKind::Busy)),
+            (Kind::Busy(BusyKind::ParkUnsettled), Kind::Busy(BusyKind::Busy)),
+            (Kind::Unavailable(UnavailableKind::LogUnavailable), Kind::Unavailable(UnavailableKind::Unavailable)),
+            (Kind::Unavailable(UnavailableKind::SegmentExpired), Kind::Unavailable(UnavailableKind::Unavailable)),
+            (Kind::Fault(FaultKind::PlainCommitment), Kind::Fault(FaultKind::Internal)),
+            (Kind::Fault(FaultKind::NonEraseRecord), Kind::Fault(FaultKind::Internal)),
+            (Kind::Fault(FaultKind::DisposedMarkLost), Kind::Fault(FaultKind::Internal)),
+            (Kind::Fault(FaultKind::ErasureIncident), Kind::Fault(FaultKind::Internal)),
         ] {
             assert_eq!((leaf.category(), leaf.retry(), leaf.effect()), (was.category(), was.retry(), was.effect()), "{leaf:?}");
+            assert_ne!(leaf, was, "{leaf:?} is a leaf, not its family's default");
+            let json = serde_json::to_value(&leaf).unwrap();
+            assert_eq!(serde_json::from_value::<Kind>(json).unwrap(), leaf);
         }
         let fenced = Kind::Conflict(ConflictKind::Fenced);
         assert_eq!((fenced.retry(), fenced.effect()), (Retry::Now, OutcomeEffect::NotApplied), "the current writer takes a fenced request");

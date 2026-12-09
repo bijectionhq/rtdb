@@ -93,7 +93,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     let result = decide_ops(view, claims, OpsDecisionInput { request, cut, sample: now, time: decision_time, features, scope });
     let (outcome, Decided { metadata, effects }) = match result {
         Ok(decision) => decision,
-        Err(error) if error.code == db_writer::NEED_READS => return Err(error),
+        Err(error) if db_writer::needs_reads(&error) => return Err(error),
         Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Decided::default()),
         Err(error) => return Err(error),
     };

@@ -31,7 +31,10 @@ use {
     rtdb_format::SystemColumn,
 };
 
-pub(crate) const NEED_READS: &str = crate::errors::NEED_READS.name;
+/// Whether `error` says the decision read beyond its prefetched read set.
+pub(crate) fn needs_reads(error: &Anomaly) -> bool {
+    error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::NeedReads))
+}
 
 pub(crate) fn need_reads() -> Anomaly {
     Anomaly::from_code(crate::errors::NEED_READS, "The decision reads beyond its prefetched read set")

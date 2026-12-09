@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 mod adapter_resolve;
-pub use adapter_resolve::{ADAPTER_CLOCK_REFUSED, ADAPTER_RECEIPT_RETENTION, adapter_receipt_retention};
+pub use adapter_resolve::{ADAPTER_RECEIPT_RETENTION, adapter_receipt_retention};
 mod candidate;
 mod outcome;
 pub(crate) mod decide;

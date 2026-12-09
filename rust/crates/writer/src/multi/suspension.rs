@@ -6,15 +6,11 @@ use logkeeper_contract::Lsn;
 use super::grant::WriterAdmission;
 use rtdb_format::log_record::Record;
 use rtdb_log::{SegmentLogError, segment_log::{FindTxError, ScanError, next, segment_log_error}};
-use rtdb_value::{error::{Anomaly, Result}, coord::Version};
+use rtdb_value::{error::{Anomaly, FaultKind, Kind, Result}, coord::Version};
 
 use rtdb_tx::log_entry::{RecordLog, commits_beyond_erasure};
 
 use super::{admission::Admission, WriterCore, writer::WriteView, seat::SeatLifecycle};
-
-/// A record past a suspension's fence commits more than erasure: a bug, which pages through
-/// `rtdb_observe::reclaim::writer_incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL`. The `position` context names it.
-pub const SUSPENSION_NON_ERASE_RECORD: &str = crate::errors::SUSPENSION_NON_ERASE_RECORD.name;
 
 impl WriterCore {
     pub fn admission(&self) -> WriterAdmission { self.seat.admission.suspension }
@@ -149,7 +145,7 @@ impl WriteView<'_> {
         };
         Ok(Some(match self.erasures_only_between(from, end).await {
             Ok(Some(through)) if through >= end => SegmentReading::Erasure { from, end },
-            Err(error) if error.code == SUSPENSION_NON_ERASE_RECORD => {
+            Err(error) if error.is(&Kind::Fault(FaultKind::NonEraseRecord)) => {
                 let position = error.context.get("position").and_then(|at| at.as_u64()).unwrap_or(end);
                 SegmentReading::NonErase { from, end, position }
             }
@@ -185,7 +181,7 @@ impl WriteView<'_> {
     }
 
     /// The head, at most `through`, through which every record this writer's log holds in `(after, through]` commits
-    /// nothing but erasure; `None` where the log no longer holds one of them. Refuses [`SUSPENSION_NON_ERASE_RECORD`] at
+    /// nothing but erasure; `None` where the log no longer holds one of them. Refuses [`FaultKind::NonEraseRecord`] at
     /// the first record that commits more, and raises its incident.
     pub async fn erasures_only_between(&self, after: u64, through: u64) -> Result<Option<u64>> {
         let state = self.database.state();

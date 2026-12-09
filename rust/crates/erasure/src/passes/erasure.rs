@@ -21,11 +21,11 @@ use rtdb_fold_persisted::catalog::proto::publication;
 use rtdb_columnar::object_keys::{TableSlug, published_object_key};
 use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::catalog::Successors;
-use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
+use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_unit_store::keyrings::{KeyringRead, PublicationKeys, Successor};
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_budget::kernel::{ObjectName, UnitSeal}};
+use {rtdb_value::{error::{Anomaly, ConflictKind, FaultKind, Kind, Result}, timestamp::Timestamp}, rtdb_budget::kernel::{ObjectName, UnitSeal}};
 use rtdb_log::KeeperTime;
 use uuid::Uuid;
 
@@ -354,7 +354,7 @@ pub enum ErasureIncident {
     /// still reads its files. The job refuses rather than report them done.
     IssuerUnresolved { issuer: Uuid, positions: Vec<u64> },
     /// A pass of the erase at `position` of `issuer`, within [`DEADLINE_MARGIN`] of `erase_by`, lost its swap to another
-    /// pass's successor ([`SUCCESSOR_MOVED`]) after `rebuilds` rebuilds, and failed without landing. `erase_by` is
+    /// pass's successor ([`ConflictKind::SuccessorMoved`]) after `rebuilds` rebuilds, and failed without landing. `erase_by` is
     /// `None` where the erase's ledger entry could not be read, which pages as if it were within the margin.
     PassContended { issuer: Uuid, position: u64, erase_by: Option<Timestamp>, rebuilds: usize },
     /// A pass that still owed the erase at `position` of `issuer` failed with `code` within [`DEADLINE_MARGIN`] of
@@ -474,7 +474,7 @@ impl Collector {
     /// none of them until the pass's keyring compare-and-swap has named it, so no successor it records can name a
     /// replacement collection has taken. A pass that fails before its swaps leaves its uploads to the issuer's disposal.
     ///
-    /// A swap refused because a leaf gained a successor since the pass read it ([`SUCCESSOR_MOVED`]) is rebuilt over the
+    /// A swap refused because a leaf gained a successor since the pass read it ([`ConflictKind::SuccessorMoved`]) is rebuilt over the
     /// leaves as they stand, up to [`MOVED_REBUILDS`](swap::MOVED_REBUILDS) times, and past that fails the pass.
     ///
     /// A pass that fails within [`DEADLINE_MARGIN`] of the deadline of an erase it still owes raises, for that erase,
@@ -490,7 +490,7 @@ impl Collector {
         }
         let mut owed = None;
         let error = match self.erase_positions(issuer, positions.clone(), &mut owed).await {
-            Err(error) if error.code != crate::errors::ERASURE_INCIDENT.name => error,
+            Err(error) if !error.is(&Kind::Fault(FaultKind::ErasureIncident)) => error,
             done => return done,
         };
         let owed = owed.unwrap_or_else(|| still_owed(&[], &positions));
@@ -504,7 +504,7 @@ impl Collector {
                 None => true,
             };
             if paged {
-                let incident = if error.code == SUCCESSOR_MOVED.name {
+                let incident = if error.is(&Kind::Conflict(ConflictKind::SuccessorMoved)) {
                     ErasureIncident::PassContended { issuer, position, erase_by, rebuilds: swap::MOVED_REBUILDS }
                 } else {
                     ErasureIncident::PassFailedNearDeadline { issuer, position, erase_by, code: error.code.clone() }

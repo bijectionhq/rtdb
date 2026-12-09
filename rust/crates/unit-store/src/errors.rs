@@ -40,7 +40,7 @@ pub const NEGATIVE_POSITION: Code = Code::new("rtdb.format/negative-position", K
 pub const PAGE_TOKEN_EXPIRED: Code = Code::new("rtdb/page-token-expired", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PLAINTEXT_DELIVERY_EXPIRED: Code =
     Code::new("rtdb.storage/plaintext-delivery-expired", Kind::Conflict(ConflictKind::ReadExpired));
-pub const PLAIN_COMMITMENT: Code = Code::new("rtdb.log/plain-commitment", Kind::Fault(FaultKind::Internal));
+pub const PLAIN_COMMITMENT: Code = Code::new("rtdb.log/plain-commitment", Kind::Fault(FaultKind::PlainCommitment));
 pub const PUBLICATION_DESCRIPTOR: Code =
     Code::new("rtdb.format/publication-descriptor", Kind::Fault(FaultKind::Internal));
 pub const RECORD_KEY_LEASE: Code =

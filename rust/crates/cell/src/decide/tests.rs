@@ -101,9 +101,10 @@ fn a_withdrawn_writer_is_dropped_rather_than_resealed() {
 
 #[test]
 fn an_expired_park_retries_once_and_an_unsettled_one_seals_onward() {
-    assert_eq!(park_refused(rtdb_log::errors::SEGMENT_EXPIRED.name), ParkRefused::Again);
-    assert_eq!(park_refused("rtdb/park-unsettled"), ParkRefused::SealOnward);
-    assert_eq!(park_refused("rtdb.multi/log"), ParkRefused::Fail);
+    assert_eq!(park_refused(&rtdb_log::errors::SEGMENT_EXPIRED.kind), ParkRefused::Again);
+    assert_eq!(park_refused(&Kind::Busy(BusyKind::ParkUnsettled)), ParkRefused::SealOnward);
+    assert_eq!(park_refused(&Kind::Busy(BusyKind::Busy)), ParkRefused::Fail, "a plain busy refusal is not an unsettled park");
+    assert_eq!(park_refused(&Kind::Unavailable(UnavailableKind::Unavailable)), ParkRefused::Fail, "only an expired segment parks again");
 }
 
 #[test]

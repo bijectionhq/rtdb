@@ -23,8 +23,6 @@ use super::frame::GrantedTime;
 use crate::adapter_request::{self as adapter, ChangeError, Evidence, Head, Predecessor, Refusal, RetainedReceipt, TableChanges, UnitVersion, VersionAt};
 use crate::typed::{cells, filter::Predicate, index::{self, Index, PlaceSeeks}, model::{self as typed, Defined, TableDef, TableName}};
 
-pub const ADAPTER_CLOCK_REFUSED: &str = crate::errors::CLOCK_REFUSED.name;
-
 /// Writer-internal lowered operation produced by [`lower`] for an adapter submission, in the submission's order.
 /// Keeps `EraseVersions` strictly writer-internal: no [`Effects`] branch can carry it.
 pub(super) enum LoweredOp {
@@ -342,7 +340,7 @@ fn all_read<T>(reads: impl IntoIterator<Item = Result<T>>) -> Result<Vec<T>> {
     for read in reads {
         match read {
             Ok(value) => found.push(value),
-            Err(error) if error.code == db_writer::NEED_READS => missing = Some(error),
+            Err(error) if db_writer::needs_reads(&error) => missing = Some(error),
             Err(error) => return Err(error),
         }
     }
@@ -429,7 +427,7 @@ fn place_changes(view: &View<'_>, defined: &Defined, predicate: &Predicate, sinc
     let head = view.cut;
     let after = match view.exact(Basis::new(head.basis.database_id(), since.0)) {
         Ok(cut) => cut.system_time,
-        Err(error) if error.code == db_writer::NEED_READS => return Err(error),
+        Err(error) if db_writer::needs_reads(&error) => return Err(error),
         Err(_) => return Ok(Err(ChangeError::Unavailable)),
     };
     let window = i64::try_from(view.meta().readable_window().as_micros()).unwrap_or(i64::MAX);
@@ -814,7 +812,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
             }
         }
         BatchOutcome::Refused(_) => {
-            if !matches!(&receipt.outcome, Outcome::Refused { error } if error.code == ADAPTER_CLOCK_REFUSED)
+            if !matches!(&receipt.outcome, Outcome::Refused { error } if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ClockRefused)))
                 || !tx.effects.is_empty() || !tx.metadata.is_empty()
             {
                 return Err(invalid_record());

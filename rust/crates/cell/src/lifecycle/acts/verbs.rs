@@ -674,7 +674,7 @@ impl LifecycleActs {
                 birth_bytes: born.birth_bytes,
             }),
             Ok(SealOutcome::Equivocated(_)) => Err(quarantined_during("declared loss")),
-            Err(error) if error.code == crate::errors::LOSS_REFUTED.name => {
+            Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LossRefuted)) => {
                 let _ = self.end_unbound(successor).await;
                 Err(error)
             }
