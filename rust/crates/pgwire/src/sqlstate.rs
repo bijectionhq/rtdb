@@ -25,7 +25,11 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | IncorrectKind::ProtocolViolation
             | IncorrectKind::InputOutOfOrder
             | IncorrectKind::InvalidEntityId
-            | IncorrectKind::UnknownBasis => SqlState("08P01"),
+            | IncorrectKind::UnknownBasis
+            | IncorrectKind::NotErasable
+            | IncorrectKind::InvalidPredicate
+            | IncorrectKind::HoldConflict
+            | IncorrectKind::OutOfWindow => SqlState("08P01"),
             IncorrectKind::TransactionCharacteristicsFixed => SqlState("25001"),
             IncorrectKind::NumericValueOutOfRange => SqlState("22003"),
             IncorrectKind::UnindexedTx => SqlState("0B000"),
@@ -40,19 +44,26 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
                 | LimitKind::QuerySpill
                 | LimitKind::BatchSize
                 | LimitKind::KeySize
-                | LimitKind::RowCount,
+                | LimitKind::RowCount
+                | LimitKind::CallerLabelBytes
+                | LimitKind::RowDeadlines,
             ) => SqlState("54000"),
         },
         Kind::Unsupported => SqlState("0A000"),
         Kind::NotFound(leaf) => match leaf {
             NotFoundKind::Database => SqlState("3D000"),
             NotFoundKind::Table => SqlState("42P01"),
-            NotFoundKind::NotFound | NotFoundKind::MissingObject => SqlState("XX000"),
+            NotFoundKind::NotFound
+            | NotFoundKind::MissingObject
+            | NotFoundKind::KeyExpired
+            | NotFoundKind::CutRetired
+            | NotFoundKind::CutUnsealable
+            | NotFoundKind::IncompleteHistory => SqlState("XX000"),
         },
         Kind::Forbidden(leaf) => match leaf {
             ForbiddenKind::NoMatchingRule => SqlState("28000"),
             ForbiddenKind::AuthenticationFailed => SqlState("28P01"),
-            ForbiddenKind::PermissionDenied => SqlState("42501"),
+            ForbiddenKind::PermissionDenied | ForbiddenKind::OutOfScope | ForbiddenKind::LedgerClass => SqlState("42501"),
         },
         Kind::Conflict(leaf) => match leaf {
             ConflictKind::SerializationFailure
@@ -61,9 +72,17 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::KeyConflict => SqlState("40001"),
             ConflictKind::AssertFailed => SqlState("P0004"),
             ConflictKind::PreparedQueryOutOfDate => SqlState("0A000"),
-            ConflictKind::Conflict | ConflictKind::Suspended | ConflictKind::HeadMoved | ConflictKind::CutUndone => {
-                SqlState("XX000")
-            }
+            ConflictKind::Conflict
+            | ConflictKind::Suspended
+            | ConflictKind::HeadMoved
+            | ConflictKind::CutUndone
+            | ConflictKind::Fenced
+            | ConflictKind::WriterEpochStale
+            | ConflictKind::Quarantined
+            | ConflictKind::NameTaken
+            | ConflictKind::ForkNeverAdmitted
+            | ConflictKind::ForkAttachSelected
+            | ConflictKind::ForkDiscardSelected => SqlState("XX000"),
         },
         Kind::Busy(leaf) => match leaf {
             BusyKind::ErasurePending => SqlState("40001"),
@@ -103,7 +122,14 @@ pub const fn is_uncaught(kind: &Kind) -> bool {
                     | UnavailableKind::TerminalUnsealed
             )
             | Kind::Busy(BusyKind::Busy | BusyKind::Overloaded(_) | BusyKind::ResourceExhausted | BusyKind::BasisAhead)
-            | Kind::NotFound(NotFoundKind::NotFound | NotFoundKind::MissingObject)
+            | Kind::NotFound(
+                NotFoundKind::NotFound
+                    | NotFoundKind::MissingObject
+                    | NotFoundKind::KeyExpired
+                    | NotFoundKind::CutRetired
+                    | NotFoundKind::CutUnsealable
+                    | NotFoundKind::IncompleteHistory
+            )
     )
 }
 
@@ -133,5 +159,28 @@ mod tests {
         assert_eq!(sqlstate(&Kind::Route(RouteRefusal::Gone { rescope: None })), SqlState("3D000"));
         assert_eq!(sqlstate(&Kind::Route(RouteRefusal::NotHere { redirect: None })), SqlState("57P01"));
         assert_eq!(sqlstate(&Kind::Route(RouteRefusal::WriterClosing)), SqlState("57P01"));
+    }
+
+    #[test]
+    fn decision_leaves_render_as_their_family_rendered_before_the_leaf() {
+        for leaf in [IncorrectKind::NotErasable, IncorrectKind::InvalidPredicate, IncorrectKind::HoldConflict, IncorrectKind::OutOfWindow] {
+            assert_eq!(sqlstate(&Kind::Incorrect(leaf)), sqlstate(&Kind::Incorrect(IncorrectKind::Invalid)));
+        }
+        for limit in [LimitKind::CallerLabelBytes, LimitKind::RowDeadlines] {
+            assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::LimitExceeded(limit))), SqlState("54000"));
+        }
+        for leaf in [NotFoundKind::KeyExpired, NotFoundKind::CutRetired, NotFoundKind::CutUnsealable, NotFoundKind::IncompleteHistory] {
+            assert_eq!(sqlstate(&Kind::NotFound(leaf)), sqlstate(&Kind::NotFound(NotFoundKind::NotFound)));
+            assert!(is_uncaught(&Kind::NotFound(leaf)));
+        }
+        for leaf in [ForbiddenKind::OutOfScope, ForbiddenKind::LedgerClass] {
+            assert_eq!(sqlstate(&Kind::Forbidden(leaf)), SqlState("42501"));
+        }
+        for leaf in [
+            ConflictKind::Fenced, ConflictKind::WriterEpochStale, ConflictKind::Quarantined, ConflictKind::NameTaken,
+            ConflictKind::ForkNeverAdmitted, ConflictKind::ForkAttachSelected, ConflictKind::ForkDiscardSelected,
+        ] {
+            assert_eq!(sqlstate(&Kind::Conflict(leaf)), sqlstate(&Kind::Conflict(ConflictKind::Conflict)));
+        }
     }
 }

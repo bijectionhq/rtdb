@@ -32,16 +32,26 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Incorrect(IncorrectKind::InvalidArgBinary) => ErrorKind::IncorrectInvalidArgBinary,
         Kind::Incorrect(IncorrectKind::UnknownBasis) => ErrorKind::IncorrectUnknownBasis,
         Kind::Incorrect(IncorrectKind::LimitExceeded(_)) => ErrorKind::IncorrectLimitExceeded,
+        Kind::Incorrect(IncorrectKind::NotErasable) => ErrorKind::IncorrectNotErasable,
+        Kind::Incorrect(IncorrectKind::InvalidPredicate) => ErrorKind::IncorrectInvalidPredicate,
+        Kind::Incorrect(IncorrectKind::HoldConflict) => ErrorKind::IncorrectHoldConflict,
+        Kind::Incorrect(IncorrectKind::OutOfWindow) => ErrorKind::IncorrectOutOfWindow,
         Kind::Unsupported => ErrorKind::Unsupported,
         Kind::NotFound(NotFoundKind::NotFound) => ErrorKind::NotFound,
         Kind::NotFound(NotFoundKind::Database) => ErrorKind::NotFoundDatabase,
         Kind::NotFound(NotFoundKind::Table) => ErrorKind::NotFoundTable,
         Kind::NotFound(NotFoundKind::MissingObject) => ErrorKind::NotFoundMissingObject,
+        Kind::NotFound(NotFoundKind::KeyExpired) => ErrorKind::NotFoundKeyExpired,
+        Kind::NotFound(NotFoundKind::CutRetired) => ErrorKind::NotFoundCutRetired,
+        Kind::NotFound(NotFoundKind::CutUnsealable) => ErrorKind::NotFoundCutUnsealable,
+        Kind::NotFound(NotFoundKind::IncompleteHistory) => ErrorKind::NotFoundIncompleteHistory,
         Kind::Forbidden(ForbiddenKind::PermissionDenied) => ErrorKind::ForbiddenPermissionDenied,
         Kind::Forbidden(ForbiddenKind::AuthenticationFailed) => {
             ErrorKind::ForbiddenAuthenticationFailed
         }
         Kind::Forbidden(ForbiddenKind::NoMatchingRule) => ErrorKind::ForbiddenNoMatchingRule,
+        Kind::Forbidden(ForbiddenKind::OutOfScope) => ErrorKind::ForbiddenOutOfScope,
+        Kind::Forbidden(ForbiddenKind::LedgerClass) => ErrorKind::ForbiddenLedgerClass,
         Kind::Conflict(ConflictKind::Conflict) => ErrorKind::Conflict,
         Kind::Conflict(ConflictKind::OptimisticConflict) => ErrorKind::ConflictOptimistic,
         Kind::Conflict(ConflictKind::SerializationFailure) => {
@@ -56,6 +66,13 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Conflict(ConflictKind::Suspended) => ErrorKind::ConflictSuspended,
         Kind::Conflict(ConflictKind::HeadMoved) => ErrorKind::ConflictHeadMoved,
         Kind::Conflict(ConflictKind::CutUndone) => ErrorKind::ConflictCutUndone,
+        Kind::Conflict(ConflictKind::Fenced) => ErrorKind::ConflictFenced,
+        Kind::Conflict(ConflictKind::WriterEpochStale) => ErrorKind::ConflictWriterEpochStale,
+        Kind::Conflict(ConflictKind::Quarantined) => ErrorKind::ConflictQuarantined,
+        Kind::Conflict(ConflictKind::NameTaken) => ErrorKind::ConflictNameTaken,
+        Kind::Conflict(ConflictKind::ForkNeverAdmitted) => ErrorKind::ConflictForkNeverAdmitted,
+        Kind::Conflict(ConflictKind::ForkAttachSelected) => ErrorKind::ConflictForkAttachSelected,
+        Kind::Conflict(ConflictKind::ForkDiscardSelected) => ErrorKind::ConflictForkDiscardSelected,
         Kind::Busy(BusyKind::Busy) => ErrorKind::Busy,
         Kind::Busy(BusyKind::Overloaded(_)) => ErrorKind::BusyOverloaded,
         Kind::Busy(BusyKind::ResourceExhausted) => ErrorKind::BusyResourceExhausted,
@@ -104,6 +121,8 @@ pub fn wire_limit(limit: NativeLimit) -> WireLimit {
         NativeLimit::BatchSize => WireLimit::BatchSize,
         NativeLimit::KeySize => WireLimit::KeySize,
         NativeLimit::RowCount => WireLimit::RowCount,
+        NativeLimit::CallerLabelBytes => WireLimit::CallerLabelBytes,
+        NativeLimit::RowDeadlines => WireLimit::RowDeadlines,
     }
 }
 
@@ -119,6 +138,8 @@ pub fn native_limit(limit: WireLimit) -> Option<NativeLimit> {
         WireLimit::BatchSize => NativeLimit::BatchSize,
         WireLimit::KeySize => NativeLimit::KeySize,
         WireLimit::RowCount => NativeLimit::RowCount,
+        WireLimit::CallerLabelBytes => NativeLimit::CallerLabelBytes,
+        WireLimit::RowDeadlines => NativeLimit::RowDeadlines,
     })
 }
 
@@ -243,16 +264,26 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::IncorrectLimitExceeded => {
             Kind::Incorrect(IncorrectKind::LimitExceeded(limit.unwrap_or(NativeLimit::Program)))
         }
+        ErrorKind::IncorrectNotErasable => Kind::Incorrect(IncorrectKind::NotErasable),
+        ErrorKind::IncorrectInvalidPredicate => Kind::Incorrect(IncorrectKind::InvalidPredicate),
+        ErrorKind::IncorrectHoldConflict => Kind::Incorrect(IncorrectKind::HoldConflict),
+        ErrorKind::IncorrectOutOfWindow => Kind::Incorrect(IncorrectKind::OutOfWindow),
         ErrorKind::Unsupported => Kind::Unsupported,
         ErrorKind::NotFound => Kind::NotFound(NotFoundKind::NotFound),
         ErrorKind::NotFoundDatabase => Kind::NotFound(NotFoundKind::Database),
         ErrorKind::NotFoundTable => Kind::NotFound(NotFoundKind::Table),
         ErrorKind::NotFoundMissingObject => Kind::NotFound(NotFoundKind::MissingObject),
+        ErrorKind::NotFoundKeyExpired => Kind::NotFound(NotFoundKind::KeyExpired),
+        ErrorKind::NotFoundCutRetired => Kind::NotFound(NotFoundKind::CutRetired),
+        ErrorKind::NotFoundCutUnsealable => Kind::NotFound(NotFoundKind::CutUnsealable),
+        ErrorKind::NotFoundIncompleteHistory => Kind::NotFound(NotFoundKind::IncompleteHistory),
         ErrorKind::ForbiddenPermissionDenied => Kind::Forbidden(ForbiddenKind::PermissionDenied),
         ErrorKind::ForbiddenAuthenticationFailed => {
             Kind::Forbidden(ForbiddenKind::AuthenticationFailed)
         }
         ErrorKind::ForbiddenNoMatchingRule => Kind::Forbidden(ForbiddenKind::NoMatchingRule),
+        ErrorKind::ForbiddenOutOfScope => Kind::Forbidden(ForbiddenKind::OutOfScope),
+        ErrorKind::ForbiddenLedgerClass => Kind::Forbidden(ForbiddenKind::LedgerClass),
         ErrorKind::Conflict => Kind::Conflict(ConflictKind::Conflict),
         ErrorKind::ConflictOptimistic => Kind::Conflict(ConflictKind::OptimisticConflict),
         ErrorKind::ConflictSerializationFailure => {
@@ -267,6 +298,13 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::ConflictSuspended => Kind::Conflict(ConflictKind::Suspended),
         ErrorKind::ConflictHeadMoved => Kind::Conflict(ConflictKind::HeadMoved),
         ErrorKind::ConflictCutUndone => Kind::Conflict(ConflictKind::CutUndone),
+        ErrorKind::ConflictFenced => Kind::Conflict(ConflictKind::Fenced),
+        ErrorKind::ConflictWriterEpochStale => Kind::Conflict(ConflictKind::WriterEpochStale),
+        ErrorKind::ConflictQuarantined => Kind::Conflict(ConflictKind::Quarantined),
+        ErrorKind::ConflictNameTaken => Kind::Conflict(ConflictKind::NameTaken),
+        ErrorKind::ConflictForkNeverAdmitted => Kind::Conflict(ConflictKind::ForkNeverAdmitted),
+        ErrorKind::ConflictForkAttachSelected => Kind::Conflict(ConflictKind::ForkAttachSelected),
+        ErrorKind::ConflictForkDiscardSelected => Kind::Conflict(ConflictKind::ForkDiscardSelected),
         ErrorKind::Busy => Kind::Busy(BusyKind::Busy),
         // An overload names its dimension; one without a known dimension is a plain, later-retried Busy.
         ErrorKind::BusyOverloaded => wire
@@ -406,6 +444,39 @@ mod tests {
             assert_eq!(actual.effect(), expected.effect());
             assert_eq!(actual.retry_after(), expected.retry_after());
             assert_eq!(actual.limit(), expected.limit());
+        }
+    }
+
+    #[test]
+    fn every_decision_leaf_round_trips_on_its_own_error_kind() {
+        let leaves = [
+            (Kind::Incorrect(IncorrectKind::NotErasable), ErrorKind::IncorrectNotErasable),
+            (Kind::Incorrect(IncorrectKind::InvalidPredicate), ErrorKind::IncorrectInvalidPredicate),
+            (Kind::Incorrect(IncorrectKind::HoldConflict), ErrorKind::IncorrectHoldConflict),
+            (Kind::Incorrect(IncorrectKind::OutOfWindow), ErrorKind::IncorrectOutOfWindow),
+            (Kind::NotFound(NotFoundKind::KeyExpired), ErrorKind::NotFoundKeyExpired),
+            (Kind::NotFound(NotFoundKind::CutRetired), ErrorKind::NotFoundCutRetired),
+            (Kind::NotFound(NotFoundKind::CutUnsealable), ErrorKind::NotFoundCutUnsealable),
+            (Kind::NotFound(NotFoundKind::IncompleteHistory), ErrorKind::NotFoundIncompleteHistory),
+            (Kind::Forbidden(ForbiddenKind::OutOfScope), ErrorKind::ForbiddenOutOfScope),
+            (Kind::Forbidden(ForbiddenKind::LedgerClass), ErrorKind::ForbiddenLedgerClass),
+            (Kind::Conflict(ConflictKind::Fenced), ErrorKind::ConflictFenced),
+            (Kind::Conflict(ConflictKind::WriterEpochStale), ErrorKind::ConflictWriterEpochStale),
+            (Kind::Conflict(ConflictKind::Quarantined), ErrorKind::ConflictQuarantined),
+            (Kind::Conflict(ConflictKind::NameTaken), ErrorKind::ConflictNameTaken),
+            (Kind::Conflict(ConflictKind::ForkNeverAdmitted), ErrorKind::ConflictForkNeverAdmitted),
+            (Kind::Conflict(ConflictKind::ForkAttachSelected), ErrorKind::ConflictForkAttachSelected),
+            (Kind::Conflict(ConflictKind::ForkDiscardSelected), ErrorKind::ConflictForkDiscardSelected),
+            (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::CallerLabelBytes)), ErrorKind::IncorrectLimitExceeded),
+            (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::RowDeadlines)), ErrorKind::IncorrectLimitExceeded),
+        ];
+        let mut seen = std::collections::BTreeSet::new();
+        for (kind, wire) in leaves {
+            assert_eq!(wire_kind(&kind), wire, "{kind:?}");
+            assert!(seen.insert(wire as i32) || wire == ErrorKind::IncorrectLimitExceeded, "{wire:?} names one leaf");
+            let decoded = decode_error_bytes(&encode_error_bytes(&Anomaly::from_code(Code::new("rtdb.test/leaf", kind.clone()), "leaf"))).unwrap();
+            assert_eq!(decoded.kind, kind);
+            assert_eq!(decoded.limit(), kind.limit());
         }
     }
 

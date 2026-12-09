@@ -116,6 +116,10 @@ pub enum LimitKind {
     BatchSize,
     KeySize,
     RowCount,
+    /// A drop's caller label is longer than a drop record holds.
+    CallerLabelBytes,
+    /// A row carries more row deadlines than its head holds.
+    RowDeadlines,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,6 +136,14 @@ pub enum IncorrectKind {
     InvalidArgBinary,
     UnknownBasis,
     LimitExceeded(LimitKind),
+    /// An erase names a table that is not declared erasable.
+    NotErasable,
+    /// An erase predicate has no ranges, or a range whose end is not above its start.
+    InvalidPredicate,
+    /// A pin's name is held at another time, or a feed hold's id names a hold from another cursor.
+    HoldConflict,
+    /// A pin's expiry is absent or beyond the history window.
+    OutOfWindow,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,6 +153,14 @@ pub enum NotFoundKind {
     Database,
     Table,
     MissingObject,
+    /// A retry key was answered once, but its receipt is no longer retained: the request is not run again.
+    KeyExpired,
+    /// A read names a position below the database's published history floor.
+    CutRetired,
+    /// A cut has no committed frame in the database's log, so no Exact seal names it.
+    CutUnsealable,
+    /// The history a read names is incomplete here: a frame it needs is not available.
+    IncompleteHistory,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,6 +169,11 @@ pub enum ForbiddenKind {
     PermissionDenied,
     AuthenticationFailed,
     NoMatchingRule,
+    /// The request's target lies outside what its caller may act on, whatever its authority: a family erase from a
+    /// database other than its lineage root, or a database id another deployment holds.
+    OutOfScope,
+    /// The database's class refuses the request.
+    LedgerClass,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -164,6 +189,20 @@ pub enum ConflictKind {
     Suspended,
     HeadMoved,
     CutUndone,
+    /// A newer writer epoch fenced the writer binding the call or append was made under.
+    Fenced,
+    /// The call named a writer epoch other than the current scope's.
+    WriterEpochStale,
+    /// A writer equivocated: the database is quarantined until an operator resolves it.
+    Quarantined,
+    /// The name binds another database.
+    NameTaken,
+    /// The fork was never admitted.
+    ForkNeverAdmitted,
+    /// The fork's disposition already attached it.
+    ForkAttachSelected,
+    /// The fork's disposition already discarded it.
+    ForkDiscardSelected,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -326,7 +365,14 @@ impl Kind {
                 | ConflictKind::KeyConflict
                 | ConflictKind::Suspended
                 | ConflictKind::HeadMoved
-                | ConflictKind::CutUndone,
+                | ConflictKind::CutUndone
+                | ConflictKind::Fenced
+                | ConflictKind::WriterEpochStale
+                | ConflictKind::Quarantined
+                | ConflictKind::NameTaken
+                | ConflictKind::ForkNeverAdmitted
+                | ConflictKind::ForkAttachSelected
+                | ConflictKind::ForkDiscardSelected,
             ) => Retry::Never,
             Self::Busy(BusyKind::Overloaded(_)) => Retry::Now,
             Self::Busy(BusyKind::Busy | BusyKind::ResourceExhausted | BusyKind::BasisAhead | BusyKind::ErasurePending) => {
@@ -704,6 +750,39 @@ mod tests {
         assert_eq!(gone.category(), AnomalyCategory::NotFound);
         assert_eq!(gone.retry(), Retry::Never);
         assert_eq!(gone.effect(), OutcomeEffect::NotApplied);
+    }
+
+    #[test]
+    fn decision_leaves_keep_their_family_category_and_take_no_automatic_retry() {
+        let leaves = [
+            Kind::Incorrect(IncorrectKind::NotErasable),
+            Kind::Incorrect(IncorrectKind::InvalidPredicate),
+            Kind::Incorrect(IncorrectKind::HoldConflict),
+            Kind::Incorrect(IncorrectKind::OutOfWindow),
+            Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::CallerLabelBytes)),
+            Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)),
+            Kind::NotFound(NotFoundKind::KeyExpired),
+            Kind::NotFound(NotFoundKind::CutRetired),
+            Kind::NotFound(NotFoundKind::CutUnsealable),
+            Kind::NotFound(NotFoundKind::IncompleteHistory),
+            Kind::Forbidden(ForbiddenKind::OutOfScope),
+            Kind::Forbidden(ForbiddenKind::LedgerClass),
+            Kind::Conflict(ConflictKind::Fenced),
+            Kind::Conflict(ConflictKind::WriterEpochStale),
+            Kind::Conflict(ConflictKind::Quarantined),
+            Kind::Conflict(ConflictKind::NameTaken),
+            Kind::Conflict(ConflictKind::ForkNeverAdmitted),
+            Kind::Conflict(ConflictKind::ForkAttachSelected),
+            Kind::Conflict(ConflictKind::ForkDiscardSelected),
+        ];
+        for leaf in leaves {
+            assert_eq!(leaf.retry(), Retry::Never, "{leaf:?}");
+            assert_eq!(leaf.effect(), OutcomeEffect::NotApplied, "{leaf:?}");
+            assert_ne!(leaf, Kind::default_for(leaf.category()), "{leaf:?} is a leaf, not its family's default");
+            let json = serde_json::to_value(&leaf).unwrap();
+            assert_eq!(serde_json::from_value::<Kind>(json).unwrap(), leaf);
+        }
+        assert_eq!(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)).limit(), Some(LimitKind::RowDeadlines));
     }
 
     #[test]

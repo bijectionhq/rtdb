@@ -41,7 +41,9 @@ pub fn grpc_code(kind: &Kind) -> Code {
         Kind::Forbidden(ForbiddenKind::AuthenticationFailed | ForbiddenKind::NoMatchingRule) => {
             Code::Unauthenticated
         }
-        Kind::Forbidden(ForbiddenKind::PermissionDenied) => Code::PermissionDenied,
+        Kind::Forbidden(
+            ForbiddenKind::PermissionDenied | ForbiddenKind::OutOfScope | ForbiddenKind::LedgerClass,
+        ) => Code::PermissionDenied,
         Kind::Conflict(_) => Code::Aborted,
         Kind::Busy(_) => Code::ResourceExhausted,
         Kind::Unavailable(_)
