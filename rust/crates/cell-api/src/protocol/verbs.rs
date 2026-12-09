@@ -708,6 +708,32 @@ where
     Ok(proto::EraseStatusReply { database_id, outcome: Some(outcome) })
 }
 
+/// A raise of the bound database's history floor, which `raise` records and answers sealed: where it went, the floor in
+/// force after it, and what clamped it. A refusal once admitted may have raised the floor.
+pub async fn raise_floor<F>(
+    bound: DatabaseId,
+    request: proto::RaiseFloorRequest,
+    raise: impl FnOnce(proto::RaiseFloorRequest) -> F,
+) -> Result<proto::RaiseFloorReply, Status>
+where
+    F: Future<Output = Outcome<proto::RaisedFloor>>,
+{
+    use proto::raise_floor_reply::Outcome;
+    data::raise_floor(&request)?;
+    let database_id = request.database_id.clone();
+    let outcome = match bound.admit(&request.database_id) {
+        Ok(()) => match raise(request).await {
+            Ok(raised) => {
+                data::raised_floor(&database_id, &raised)?;
+                Outcome::Raised(raised)
+            }
+            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RaiseFloor, reason, true)),
+        },
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RaiseFloor, reason, false)),
+    };
+    Ok(proto::RaiseFloorReply { database_id, outcome: Some(outcome) })
+}
+
 pub async fn heads(backend: &BoundHeads, request: proto::HeadsRequest) -> Result<proto::HeadsReply, Status> {
     use proto::heads_reply::Outcome;
     directory::heads(&request)?;

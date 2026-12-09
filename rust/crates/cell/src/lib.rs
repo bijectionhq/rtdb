@@ -62,6 +62,7 @@ pub mod standing;
 pub mod lifecycle;
 pub mod log_registers;
 pub use adapter_lifecycle::{ErasureState, PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
+pub use rtdb_writer::{FloorClamp, FloorHolder, FloorRaise};
 mod local_catalog;
 pub use local_catalog::{LocalAttachment, LocalCatalog, LocalCatalogDriver, LocalPlacement, PlacedOpenPermit, OpenDatabases, PlacementAt, PlacementToken, Reopen};
 pub mod followers;

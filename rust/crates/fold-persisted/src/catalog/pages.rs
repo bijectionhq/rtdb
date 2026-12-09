@@ -266,9 +266,10 @@ impl FoldImage {
 
     /// The history floor: the earliest system time from which the database's files still hold every version, and so
     /// the earliest a read below the head is served at and the earliest a definition may still be resolved at.
-    /// This is the only place the floor is read, and [`FoldImage::fold_publish`] the only place it moves.
-    /// It is a function of `RootPublish` and `HistoryWindow` records alone, never of a clock or a replica's retained
-    /// log, so writer, followers and roots agree on it. Compaction's drop test is to read it too.
+    /// This is the only place the floor is read, and [`FoldImage::fold_publish`] and [`FoldImage::fold_raise`] the only
+    /// places it moves.
+    /// It is a function of `RootPublish`, `HistoryWindow` and `HistoryFloorRaised` records alone, never of a clock or a
+    /// replica's retained log, so writer, followers and roots agree on it. Compaction's drop test is to read it too.
     pub fn read_floor(&self) -> Timestamp { self.readable_from.map_or(Timestamp::MIN, Timestamp) }
 
     /// Folds the `RootPublish` of a root through `t_through` under the history window `window` and the oldest pin `pin`
@@ -279,6 +280,13 @@ impl FoldImage {
         let window = i64::try_from(window.as_micros()).unwrap_or(i64::MAX);
         let floor = t_through.0.saturating_sub(window).min(pin.map_or(i64::MAX, |pin| pin.0));
         self.readable_from = Some(self.readable_from.map_or(floor, |previous| previous.max(floor)));
+    }
+
+    /// Folds a `HistoryFloorRaised` whose batch's system time is `time`: the floor rises to `time` and never falls, so
+    /// from the record on no read below it is served, and the next root that publishes it lets collection go below it.
+    /// The writer clamped the raise below every live pin before it logged it, so no pin is consulted here.
+    pub fn fold_raise(&mut self, time: Timestamp) {
+        self.readable_from = Some(self.readable_from.map_or(time.0, |previous| previous.max(time.0)));
     }
 
     /// The intake high-water marks: the source's at `(t_through, intake_hw)`, then each external source's.
@@ -2058,6 +2066,20 @@ mod tests {
         assert_eq!(fold.read_floor(), Timestamp(micros(4)), "the floor stays at the pin while it holds");
         fold.fold_publish(Timestamp(micros(21)), day, None);
         assert_eq!(fold.read_floor(), Timestamp(micros(20)), "once released, the floor rises to the window");
+    }
+
+    #[test]
+    fn a_raise_lifts_the_history_floor_above_the_window_and_no_later_publish_lowers_it() {
+        let day = std::time::Duration::from_secs(24 * 60 * 60);
+        let micros = |days: i64| days * 24 * 60 * 60 * 1_000_000;
+        let mut fold = FoldImage::default();
+        fold.fold_publish(Timestamp(micros(10)), 7 * day, None);
+        fold.fold_raise(Timestamp(micros(8)));
+        assert_eq!(fold.read_floor(), Timestamp(micros(8)), "the raise lifts the floor past the window's");
+        fold.fold_raise(Timestamp(micros(5)));
+        assert_eq!(fold.read_floor(), Timestamp(micros(8)), "a lower raise never lowers it");
+        fold.fold_publish(Timestamp(micros(11)), 7 * day, Some(Timestamp(micros(6))));
+        assert_eq!(fold.read_floor(), Timestamp(micros(8)), "a later publish, pinned below, keeps the raised floor");
     }
 
     fn holds(bytes: &[u8], needle: &str) -> bool { bytes.windows(needle.len()).any(|window| window == needle.as_bytes()) }

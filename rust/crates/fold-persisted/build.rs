@@ -21,6 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("HISTORY_PIN", "retention.proto", "HistoryPin"),
         ("HISTORY_PIN_RELEASED", "retention.proto", "HistoryPinReleased"),
         ("HISTORY_WINDOW", "retention.proto", "HistoryWindow"),
+        ("HISTORY_FLOOR_RAISED", "retention.proto", "HistoryFloorRaised"),
         ("PUNCTURED", "erasure.proto", "Punctured"),
         ("LINEAGE_MASK", "erasure.proto", "LineageMask"),
         ("CENSUS_REGISTER_EDIT", "census.proto", "CensusRegisterEdit"),

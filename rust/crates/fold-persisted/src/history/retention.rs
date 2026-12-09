@@ -1,9 +1,9 @@
-//! What holds a database's history back from compaction: scoped holds, named pins and
-//! the history window.
+//! What holds a database's history back from compaction, and what releases it: scoped holds, named pins, the history
+//! window and the raised history floor.
 
 use std::time::Duration;
 
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use crate::meta::{DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW, Map};
 
@@ -16,6 +16,16 @@ pub(crate) struct Retention {
     pub(crate) pins: Map<String, HeldPin>,
     /// How far back in system time compaction keeps superseded versions in the current files.
     pub(crate) window_micros: u64,
+    /// The history floor the last `HistoryFloorRaised` raised this database's history to, if any.
+    pub(crate) raised: Option<RaisedFloor>,
+}
+
+/// A history floor raised by a `HistoryFloorRaised` record: the batch at `position`, whose system time is `time`.
+/// Reads below `time` are refused, and history below `position` is collectable (spec/history.allium `RaiseFloor`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RaisedFloor {
+    pub position: u64,
+    pub time: Timestamp,
 }
 
 impl Retention {
@@ -36,11 +46,42 @@ impl Retention {
         Ok(())
     }
 
+    /// Folds a raise of the history floor to `raised`, which must lie above the floor raised last at both its position
+    /// and its time: a raise is monotone, and the writer appends none that would not raise.
+    pub(crate) fn raise_floor(&mut self, raised: RaisedFloor) -> Result<()> {
+        if self.raised.is_some_and(|current| raised.position <= current.position || raised.time < current.time) {
+            return Err(Anomaly::from_code(crate::errors::HISTORY_FLOOR_LOWERED,
+                "A history floor raise does not lie above the floor raised last"));
+        }
+        self.raised = Some(raised);
+        Ok(())
+    }
+
     pub(crate) fn set_window(&mut self, micros: u64) -> Result<()> {
         if Duration::from_micros(micros) > MAX_HISTORY_WINDOW {
             return Err(Anomaly::from_code(crate::errors::HISTORY_WINDOW, "A database's history window is at most 35 days"));
         }
         self.window_micros = micros;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_raise_folds_only_above_the_floor_raised_last() {
+        let mut retention = Retention::default();
+        retention.raise_floor(RaisedFloor { position: 5, time: Timestamp(50) }).unwrap();
+        assert_eq!(retention.raise_floor(RaisedFloor { position: 5, time: Timestamp(60) }).unwrap_err().code,
+            crate::errors::HISTORY_FLOOR_LOWERED.name);
+        assert_eq!(retention.raise_floor(RaisedFloor { position: 4, time: Timestamp(60) }).unwrap_err().code,
+            crate::errors::HISTORY_FLOOR_LOWERED.name);
+        assert_eq!(retention.raise_floor(RaisedFloor { position: 6, time: Timestamp(49) }).unwrap_err().code,
+            crate::errors::HISTORY_FLOOR_LOWERED.name);
+        assert_eq!(retention.raised, Some(RaisedFloor { position: 5, time: Timestamp(50) }), "a refused raise leaves the floor");
+        retention.raise_floor(RaisedFloor { position: 9, time: Timestamp(50) }).unwrap();
+        assert_eq!(retention.raised, Some(RaisedFloor { position: 9, time: Timestamp(50) }));
     }
 }

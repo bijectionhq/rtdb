@@ -79,6 +79,7 @@ impl DbHead {
                 scoped: _, // (2)
                 pins: _, // (2)
                 window_micros: history_window_micros, // (1)
+                raised: _, // (2): the child's birth catalog carries the parent's floor, and its own raises are its own
             },
             admitted, // (1)
             erasure: _, // (2): the parent's erases before the fork are absent from the copy

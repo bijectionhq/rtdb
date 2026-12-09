@@ -1,4 +1,4 @@
-//! The pool signer's seal over a database's restorable floors (wave 46 R2).
+//! The pool signer's seals over a database's restorable floors (wave 46 R2) and over a raise of its floor (wave 46 R1).
 //!
 //! The floors are sealed as a purge receipt is ([`crate::purge_seal`]): a COSE_Sign1 envelope by the pool signer of
 //! the database's pool, under its own domain, over the signer's activation, the cell and pool, and the SHA-256 digest
@@ -126,6 +126,78 @@ pub fn verify(floors: &proto::RestorableFloors, slot: &PoolSignerSlot) -> Result
     Ok(statement)
 }
 
+/// What the pool signer signs for a raise of a database's floor.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RaiseSeal {
+    /// The pool signer's activation version.
+    pub activation: u64,
+    pub cell: String,
+    pub pool: String,
+    /// [`raised_floor_digest`] of the sealed raise.
+    pub raised: [u8; 32],
+}
+
+impl Signable for RaiseSeal {
+    const DOMAIN: &'static str = "rtdb.data.v1/raised-floor/v1";
+    const MAX_PAYLOAD_BYTES: usize = 4 * 1024;
+
+    fn encode_cbor(&self) -> Vec<u8> {
+        let mut buffer = Encoder::new(Vec::new());
+        buffer.array(4)
+            .and_then(|b| b.u64(self.activation)?.str(&self.cell)?.str(&self.pool)?.bytes(&self.raised))
+            .expect("Vec write");
+        buffer.into_writer()
+    }
+
+    fn decode_cbor(bytes: &[u8]) -> Option<Self> {
+        let mut decoder = Decoder::new(bytes);
+        if decoder.array().ok()? != Some(4) {
+            return None;
+        }
+        let activation = decoder.u64().ok()?;
+        let cell = decoder.str().ok()?.to_owned();
+        let pool = decoder.str().ok()?.to_owned();
+        let raised = decoder.bytes().ok()?.try_into().ok()?;
+        (decoder.position() == bytes.len()).then_some(Self { activation, cell, pool, raised })
+    }
+}
+
+/// The SHA-256 digest of a raise of `database_id`'s floor: the database id, then `raised`'s canonical content, its
+/// `seal` excluded.
+pub fn raised_floor_digest(database_id: &[u8], raised: &proto::RaisedFloor) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(b"rtdb.data.v1.raised-floor.v1");
+    put_bytes(&mut hash, database_id);
+    hash.update(raised.requested.to_be_bytes());
+    hash.update(raised.raised_to.to_be_bytes());
+    put_cut(&mut hash, raised.floor.as_ref());
+    put_present(&mut hash, raised.clamp.is_some());
+    if let Some(clamp) = &raised.clamp {
+        hash.update(clamp.holder.to_be_bytes());
+        hash.update(clamp.at.to_be_bytes());
+    }
+    hash.finalize().into()
+}
+
+/// Seals a raise of `database_id`'s floor with `signer`, the pool signer of the database's `pool` in `cell`.
+pub fn seal_raise(raised: &mut proto::RaisedFloor, database_id: &[u8], cell: &str, pool: &str, signer: &PoolSigner) -> Result<()> {
+    raised.seal = Bytes::new();
+    let statement = RaiseSeal {
+        activation: signer.version(), cell: cell.to_owned(), pool: pool.to_owned(), raised: raised_floor_digest(database_id, raised),
+    };
+    raised.seal = Bytes::from(Signed::sign(&statement, signer)?.into_bytes());
+    Ok(())
+}
+
+/// Verifies the seal of a raise of `database_id`'s floor under the pool signer `slot`, and answers what it signed.
+pub fn verify_raise(raised: &proto::RaisedFloor, database_id: &[u8], slot: &PoolSignerSlot) -> Result<RaiseSeal> {
+    let statement = Signed::<RaiseSeal>::from_bytes(&raised.seal)?.verify(slot.key())?;
+    if statement.activation != slot.version() || statement.raised != raised_floor_digest(database_id, raised) {
+        return Err(Anomaly::from_code(crate::errors::FLOORS_SEAL, "The raised floor's seal does not bind its content"));
+    }
+    Ok(statement)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,5 +266,41 @@ mod tests {
         let statement = FloorsSeal { activation: 2, cell: "c".into(), pool: "p".into(), floors: [5; 32] };
         assert_eq!(FloorsSeal::decode_cbor(&statement.encode_cbor()), Some(statement));
         assert_ne!(FloorsSeal::DOMAIN, crate::purge_seal::PurgeSeal::DOMAIN);
+    }
+
+    fn raised() -> proto::RaisedFloor {
+        proto::RaisedFloor {
+            requested: 40,
+            raised_to: 30,
+            floor: cut(30),
+            clamp: Some(proto::FloorClamp { holder: proto::FloorHolder::Hold as i32, at: 30 }),
+            seal: Bytes::new(),
+        }
+    }
+
+    #[test]
+    fn a_raise_seal_binds_the_database_the_ask_the_floor_and_the_clamp() {
+        let database = [7u8; 16];
+        let base = raised_floor_digest(&database, &raised());
+        let changed = |change: fn(&mut proto::RaisedFloor)| {
+            let mut raised = raised();
+            change(&mut raised);
+            raised_floor_digest(&database, &raised)
+        };
+        assert_ne!(base, raised_floor_digest(&[8; 16], &raised()));
+        assert_ne!(base, changed(|raised| raised.requested = 41));
+        assert_ne!(base, changed(|raised| raised.raised_to = 29));
+        assert_ne!(base, changed(|raised| raised.floor = cut(31)));
+        assert_ne!(base, changed(|raised| raised.clamp = None));
+        assert_ne!(base, changed(|raised| raised.clamp = Some(proto::FloorClamp { holder: proto::FloorHolder::ForkBirth as i32, at: 30 })));
+        assert_eq!(base, changed(|raised| raised.seal = Bytes::from_static(b"x")));
+
+        let signer = PoolSigner::new(1, &[7; 32]);
+        let mut sealed = raised();
+        seal_raise(&mut sealed, &database, "cell", "pool", &signer).unwrap();
+        let statement = verify_raise(&sealed, &database, &signer.slot()).unwrap();
+        assert_eq!((statement.cell.as_str(), statement.pool.as_str()), ("cell", "pool"));
+        assert!(verify_raise(&sealed, &[8; 16], &signer.slot()).is_err(), "another database");
+        assert_ne!(RaiseSeal::DOMAIN, FloorsSeal::DOMAIN);
     }
 }

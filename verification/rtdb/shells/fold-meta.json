@@ -41,7 +41,7 @@
         "Witnessed expires pins at the newly folded lower bound": "fn\\s+witness\\(&mut\\s+self,\\s+lo:\\s+Timestamp\\)\\s+\\{\\s+self\\.witness\\.witness\\(lo\\);\\s+self\\.retention\\.expire_pins\\(self\\.witness\\.0\\);\\s+\\}",
         "a control frame's witness folds into a clone of the head": "pub\\s+fn\\s+witnessed\\(&self,\\s+lo:\\s+Timestamp\\)\\s+->\\s+Self\\s+\\{\\s+let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s+Arc::make_mut\\(&mut\\s+next\\.index\\)\\.witness\\(lo\\);\\s+next\\s+\\}",
         "a control section folds only a control family, stamped at its version, and leaves the head's cut where it was": "pub\\s+fn\\s+fold_control\\(&self,\\s+section:\\s+&Section,\\s+version:\\s+u64\\)\\s+->\\s+Result<Self>\\s+\\{\\s+if\\s+!IndexHead::is_control\\(section\\.family\\(\\)\\)\\s+\\{\\s+return\\s+Err\\([\\s\\S]*?\\);\\s+\\}\\s+let\\s+record\\s+=\\s+IndexFamily::decode\\(section\\)\\?[\\s\\S]*?;\\s+let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s+let\\s+index\\s+=\\s+Arc::make_mut\\(&mut\\s+next\\.index\\);\\s+let\\s+cut\\s+=\\s+index\\.cut;\\s+index\\.cut\\s+=\\s+TimedCut\\s+\\{\\s+basis:\\s+Cut::new\\(cut\\.basis\\.database_id\\(\\),\\s+version\\),\\s+system_time:\\s+cut\\.system_time\\s+\\};\\s+index\\.fold\\(record,\\s+cut,\\s+&SchemaInventory::default\\(\\)\\)\\?;\\s+index\\.cut\\s+=\\s+cut;\\s+index\\.require_limits\\(\\)\\?;\\s+Ok\\(next\\)\\s+\\}",
-        "the control families are the fork pins and their release and materialization, the history pins and their release, and the history window": "const\\s+CONTROL:\\s+&\\[&str\\]\\s+=\\s+&\\[\\s+ForkPinned::NAME,\\s+ForkReleased::NAME,\\s+ForkMaterialized::NAME,\\s+HistoryPin::NAME,\\s+HistoryPinReleased::NAME,\\s+HistoryWindow::NAME,\\s+\\];"
+        "the control families are the fork pins and their release and materialization, the history pins and their release, the history window and a raise of the history floor": "const\\s+CONTROL:\\s+&\\[&str\\]\\s+=\\s+&\\[\\s+ForkPinned::NAME,\\s+ForkReleased::NAME,\\s+ForkMaterialized::NAME,\\s+HistoryPin::NAME,\\s+HistoryPinReleased::NAME,\\s+HistoryWindow::NAME,\\s+HistoryFloorRaised::NAME,\\s+\\];"
       }
     },
     {
@@ -58,6 +58,22 @@
       ],
       "require": {
         "a transaction's metadata folds its definitions, then its hold over its write's addresses, then its source step": "pub\\(crate\\)\\s+fn\\s+fold\\(&self,\\s+head:\\s+&DbHead,\\s+floor:\\s+Timestamp,\\s+addresses:\\s+&Addresses<'_>\\)\\s+->\\s+Result<DbHead>\\s+\\{\\s*let\\s+mut\\s+head\\s+=\\s+self\\.defines\\.iter\\(\\)\\s*\\.try_fold\\(head\\.clone\\(\\),\\s+\\|head,\\s+\\(table,\\s+definition\\)\\|\\s+head\\.define\\(table\\.clone\\(\\),\\s+definition\\.clone\\(\\),\\s+floor\\)\\)\\?;\\s*if\\s+let\\s+Some\\(HoldStep\\s+\\{\\s+command,\\s+observed_at,\\s+floor\\s+\\}\\)\\s+=\\s+&self\\.hold\\s+\\{\\s*head\\s+=\\s+head\\.hold\\(command\\.clone\\(\\),\\s+\\*observed_at,\\s+\\*floor,\\s+Some\\(addresses\\)\\)\\?;\\s*\\}\\s*match\\s+&self\\.source\\s+\\{\\s*Some\\(step\\)\\s+=>\\s+head\\.source_step\\(step\\),\\s*None\\s+=>\\s+Ok\\(head\\),\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "a control fold that raises the history floor raises the head catalog's read floor in the same fold": "pub\\s+fn\\s+fold_control\\(&mut\\s+self,\\s+fold:\\s+impl\\s+FnOnce\\(&DbHead\\)\\s+->\\s+Result<DbHead>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+meta\\s+=\\s+Arc::new\\(fold\\(self\\.head\\.meta\\.as_ref\\(\\)\\)\\?\\);\\s+let\\s+raised\\s+=\\s+meta\\.raised_floor\\(\\)\\.filter\\(\\|raised\\|\\s+raised\\.time\\s+>\\s+self\\.head\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\)\\);\\s+let\\s+mut\\s+head\\s+=\\s+self\\.head\\.clone\\(\\)\\.with_meta\\(meta\\);\\s+if\\s+let\\s+Some\\(raised\\)\\s+=\\s+raised\\s+\\{\\s+let\\s+catalog\\s+=\\s+Arc::new\\(head\\.catalog\\(\\)\\.with_floor_raised\\(raised\\.time\\)\\);\\s+head\\s+=\\s+head\\.with_catalog\\(catalog\\);\\s+\\}\\s+self\\.head\\s+=\\s+head;\\s+Ok\\(\\(\\)\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/retention.rs"
+      ],
+      "require": {
+        "a raise of the history floor folds only above the floor raised last, at its position and its time": "if\\s+self\\.raised\\.is_some_and\\(\\|current\\|\\s+raised\\.position\\s+<=\\s+current\\.position\\s+\\|\\|\\s+raised\\.time\\s+<\\s+current\\.time\\)\\s+\\{\\s+return\\s+Err\\("
       }
     }
   ]

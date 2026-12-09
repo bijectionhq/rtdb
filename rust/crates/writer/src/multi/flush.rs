@@ -546,6 +546,18 @@ impl FlushWriter<'_> {
         Ok(Some(root_published))
     }
 
+    /// Flushes every live row and publishes a root at the head, whose `RootPublish` records the restorable floor a raise
+    /// left in force as its `writer_history_floor`, then drops the segments it covers and collects: the half of a floor
+    /// raise that lets the history below the floor go (spec/history.allium `RaiseFloor`).
+    pub(super) async fn publish_raised_floor(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
+        while self.flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
+        self.publish_current_root(writer_epoch).await?;
+        self.database.flush_read().register_roots(writer_epoch, None).await?;
+        self.drop_covered_segments(writer_epoch).await?;
+        self.database.flush_read().collect_or_warn().await;
+        Ok(())
+    }
+
     pub(super) async fn publish_current_root(&mut self, writer_epoch: AppendAuthority) -> Result<Lsn> {
         if !self.database.flush_read().settled_for_flush(writer_epoch)? {
             return Err(Anomaly::from_code(crate::errors::ROOT_UNSETTLED, "A root would be cut below an appended record"));

@@ -1,0 +1,168 @@
+//! Raising a database's history floor (spec/history.allium `RaiseFloor`): reads below it refused on the writer, its
+//! followers and its next writer, collection below it, monotone, clamped by what still reads, one advance per raise.
+
+use rtdb_erasure::Reclamation;
+use rtdb_log::restorable_floor::RestorableFloor;
+use rtdb_value::coord::TimedCut;
+
+use super::*;
+use crate::{FloorClamp, FloorHolder};
+
+/// Four writes a second apart, each flushed into its own root; returns their receipts.
+async fn four_rooted_writes(cell: &Cell, writer: &mut WriterCore) -> Vec<Receipt> {
+    let mut receipts = Vec::new();
+    for key in 1..=4u8 {
+        cell.at(i64::from(key) * 1_000_000);
+        receipts.push(writer.apply_transaction(&put(key, i64::from(key), "raised over")).await.unwrap());
+        writer.flush_writer().flush().await.unwrap();
+    }
+    receipts
+}
+
+fn cut(receipt: &Receipt) -> TimedCut { TimedCut { basis: receipt.basis, system_time: receipt.system_time } }
+
+fn refused_below_the_floor(writer: &WriterCore, receipt: &Receipt) -> bool {
+    rtdb_fold_persisted::read::read(&writer.head(), None, cut(receipt))
+        .is_err_and(|refusal| refusal.code == rtdb_value::error::HISTORY_WINDOW)
+}
+
+#[tokio::test]
+async fn a_raise_refuses_reads_below_it_on_the_writer_its_followers_and_its_next_writer() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let receipts = four_rooted_writes(&cell, &mut writer).await;
+    let (below, at) = (&receipts[1], &receipts[2]);
+    rtdb_fold_persisted::read::read(&writer.head(), None, cut(below)).unwrap();
+
+    let raised = writer.raise_floor(at.basis.position()).await.unwrap();
+
+    assert_eq!((raised.requested, raised.raised_to, raised.clamp), (at.basis.position(), at.basis.position(), None));
+    assert!((below.basis.position() + 1..=at.basis.position()).contains(&raised.floor.position),
+        "the restorable floor rose to the raised batch");
+    assert_eq!(writer.history_floor(), at.system_time, "the catalog's read floor moved in the same act");
+    assert!(refused_below_the_floor(&writer, below), "a read below the floor is refused CutRetired");
+    rtdb_fold_persisted::read::read(&writer.head(), None, cut(at)).unwrap();
+    let observed = RestorableFloor::from_head(&cell.logs.observer(DATABASE).head().await.unwrap()).unwrap();
+    assert_eq!(observed, raised.floor);
+    assert_eq!(writer.state().newest_root().unwrap().root_publish.writer_history_floor, raised.floor.position,
+        "the root the raise published records it");
+
+    let follower = cell.reader(DATABASE).await;
+    assert_eq!(follower.history_floor(), at.system_time, "replay folds the same floor");
+    assert_eq!(follower.head().meta.raised_floor(), writer.head().meta.raised_floor());
+    assert!(refused_below_the_floor(&follower, below));
+    drop(writer);
+    let next = cell.writer(DATABASE, 2).await;
+    assert_eq!(next.history_floor(), at.system_time, "the next writer opens from the root at the raised floor");
+    assert!(refused_below_the_floor(&next, below));
+}
+
+#[tokio::test]
+async fn a_raise_is_monotone_and_a_raise_at_or_below_the_floor_logs_nothing() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let receipts = four_rooted_writes(&cell, &mut writer).await;
+    let raised = writer.raise_floor(receipts[2].basis.position()).await.unwrap();
+    let committed = cell.committed(DATABASE).await;
+
+    for lower in [receipts[0].basis.position(), receipts[2].basis.position()] {
+        let again = writer.raise_floor(lower).await.unwrap();
+        assert_eq!(again.floor, raised.floor, "the floor never falls");
+    }
+    assert_eq!(cell.committed(DATABASE).await, committed, "a raise at or below the floor appends nothing");
+    assert_eq!(writer.history_floor(), receipts[2].system_time);
+    assert!(refused_below_the_floor(&writer, &receipts[1]));
+
+    let higher = writer.raise_floor(receipts[3].basis.position()).await.unwrap();
+    assert!(higher.floor.position > raised.floor.position);
+    assert_eq!(writer.history_floor(), receipts[3].system_time);
+    let past_head = writer.head().cut().basis.position() + 1;
+    assert_eq!(writer.raise_floor(past_head).await.unwrap_err().code, "rtdb.multi/floor-past-head");
+}
+
+#[tokio::test]
+async fn a_raise_is_clamped_by_a_live_hold() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let receipts = four_rooted_writes(&cell, &mut writer).await;
+    let held = receipts[1].basis.position();
+    writer.forks().hold_feed("feed", held, longest(receipts[1].system_time)).await.unwrap();
+
+    let raised = writer.raise_floor(receipts[3].basis.position()).await.unwrap();
+
+    assert_eq!(raised.clamp, Some(FloorClamp { holder: FloorHolder::Hold, at: held }));
+    assert_eq!(raised.raised_to, held);
+    rtdb_fold_persisted::read::read(&writer.head(), None, cut(&receipts[1])).unwrap();
+    assert!(refused_below_the_floor(&writer, &receipts[0]), "the raise went as far as the hold");
+
+    writer.forks().release_pin("feed").await.unwrap();
+    let released = writer.raise_floor(receipts[3].basis.position()).await.unwrap();
+    assert_eq!(released.clamp, None, "released, the hold clamps nothing");
+    assert!(refused_below_the_floor(&writer, &receipts[2]));
+}
+
+#[tokio::test]
+async fn a_raise_is_clamped_by_a_fork_childs_birth_cut() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    let receipts = four_rooted_writes(&cell, &mut parent).await;
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
+    cell.at(5_000_000);
+    parent.apply_transaction(&put(5, 5, "after the fork")).await.unwrap();
+    parent.flush_writer().flush().await.unwrap();
+
+    let pending = parent.raise_floor(parent.head().cut().basis.position()).await.unwrap();
+    assert_eq!(pending.clamp, Some(FloorClamp { holder: FloorHolder::ForkBirth, at }), "a pending fork's pin clamps the raise");
+
+    rtdb_unit_store::crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, None).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let linked = parent.raise_floor(parent.head().cut().basis.position()).await.unwrap();
+    assert_eq!(linked.clamp, Some(FloorClamp { holder: FloorHolder::ForkBirth, at }), "a linked child's birth clamps it");
+    assert!(linked.floor.position <= at, "the parent keeps every cut the child was born from");
+    let born_over = receipts.iter().rev().find(|receipt| receipt.basis.position() <= at).unwrap();
+    rtdb_fold_persisted::read::read(&parent.head(), None, cut(born_over)).unwrap();
+}
+
+#[tokio::test]
+async fn collection_reaps_the_roots_below_a_raised_floor() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    for key in 1..=5 {
+        publish_root(&mut writer, key).await;
+    }
+    let before = root_objects(&cell, DATABASE).await;
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+    assert_eq!(root_objects(&cell, DATABASE).await, before, "under the default window every root is restorable");
+
+    let raised = writer.raise_floor(writer.head().cut().basis.position()).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
+
+    let after = root_objects(&cell, DATABASE).await;
+    assert!(after.len() < before.len(), "the roots below the raised floor are collected");
+    assert!(after.iter().filter(|(_, through, _)| *through < raised.floor.position).count() <= 1,
+        "at most the newest root at or below the floor stays");
+}
+
+#[tokio::test]
+async fn a_raise_advances_the_restorable_floor_once() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let receipts = four_rooted_writes(&cell, &mut writer).await;
+    let mut floors = writer.watch_restorable_floor();
+    floors.borrow_and_update();
+
+    let raised = writer.raise_floor(receipts[2].basis.position()).await.unwrap();
+
+    assert!(floors.has_changed().unwrap(), "the raise advances the floor");
+    assert_eq!(*floors.borrow_and_update(), raised.floor.position);
+    writer.raise_floor(receipts[2].basis.position()).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    assert!(!floors.has_changed().unwrap(), "a repeat raise advances nothing more");
+}

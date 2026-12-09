@@ -81,6 +81,17 @@ rule CollectUnreachableObjects {
             state.retained_objects = state.retained_objects.remove(obj)
 }
 
+rule CollectBelowARaisedFloor {
+    -- A raised history floor (history.allium RaisedFloor) releases what lies below it: the raise moves the head annex's restorable floor and the catalog's read floor, and publishes a root whose reader lease and writer history floors are raised with them.
+    -- Collection then ranks every root below that floor retirable but the newest at or below it, drops the covered log segments, and compaction drops the versions below it; no live pin, scoped hold, pinned read or fork child's birth lies below it, because the raise was clamped to them.
+    when: CollectionPassRan(state, candidates)
+    requires: for obj in candidates: not state.reachable_objects.contains(obj)
+
+    ensures:
+        for obj in candidates:
+            state.retained_objects = state.retained_objects.remove(obj)
+}
+
 rule CollectRetiredAndStrayArtefacts {
     -- Retired and stray derived artefacts outside live catalog references are deleted unconditionally.
     when: ArtefactSweepRan(state, targets)

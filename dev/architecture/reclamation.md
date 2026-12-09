@@ -7,6 +7,8 @@ Spec: [reclamation.allium](../../spec/reclamation.allium) · Lean namespace: `RT
 `rtdb-reclaim` is a pure decision kernel computing reachability, orphan/retired-artefact collection verdicts, two-phase disposed fork-leaf birth release (`BirthReleaseCheck`), and disposal verdicts; `rtdb-erasure` executes physical erasure, page patching, collection, and generation-series destruction through `KeyRetirement<CondemnedSeries>`.
 Custody groups and per-group keys are application concerns outside RTDB (cross-pass X13).
 
+A raised history floor (`RaiseFloor`, history.md) is what purges retained history on request: the raise moves the annex's restorable floor, the catalog's read floor and the next root's reader lease and writer history floors together, so `retire_root_objects` ranks every root below it retirable but the newest at or below it, the covered log segments drop, and compaction drops the versions below it.
+
 ## Exact census and first moments
 
 Each database keeps a versioned `CensusRegister` of at most 64 groups and `BoundedAdd` counters plus an exact ungrouped remainder; writer quarantine is the sole unknown census state.

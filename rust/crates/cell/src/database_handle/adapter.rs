@@ -102,6 +102,12 @@ impl DatabaseHandle {
         self.writes.hold_feed(name, after, until).await
     }
 
+    /// Raises the database's history floor to the batch at `requested`, clamped below what still reads it
+    /// (spec/history.allium `RaiseFloor`).
+    pub async fn raise_floor(&self, requested: u64) -> Result<rtdb_writer::FloorRaise> {
+        self.writes.raise_floor(requested).await
+    }
+
     /// The state of the erase recorded at the batch `erased`, read at `head`: purged once this database's erase job
     /// covered its position and found the recovery region's copy of every keyring it punctured holding the punctures,
     /// with the evidence the job recorded, and otherwise owed by the purge target and the legal deadline. The serving

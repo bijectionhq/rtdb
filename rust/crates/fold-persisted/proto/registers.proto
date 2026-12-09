@@ -103,6 +103,9 @@ message RetentionSnapshot {
   repeated ScopedHoldEntry scoped = 1;
   repeated HistoryPin pins = 2;
   optional uint64 window_micros = 3;
+  // The history floor raised by the last `HistoryFloorRaised`, both or neither.
+  optional uint64 raised_position = 4;
+  optional sint64 raised_time = 5;
 }
 
 message EraseDeadlineEntry {

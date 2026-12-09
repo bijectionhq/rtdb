@@ -33,6 +33,7 @@ pub mod data_paths {
     pub const ERASE_STATUS: &str = "/rtdb.data.v1.Data/EraseStatus";
     pub const RETAINED_FOOTPRINT: &str = "/rtdb.data.v1.Data/RetainedFootprint";
     pub const RESTORABLE_FLOORS: &str = "/rtdb.data.v1.Data/RestorableFloors";
+    pub const RAISE_FLOOR: &str = "/rtdb.data.v1.Data/RaiseFloor";
     pub const LOGICAL_CENSUS: &str = "/rtdb.data.v1.Data/LogicalCensus";
     pub const CAPABILITIES: &str = "/rtdb.data.v1.Data/Capabilities";
 }
@@ -182,6 +183,7 @@ where
     unary!(erase_status, data_paths::ERASE_STATUS, data::EraseStatusRequest, data::EraseStatusReply);
     unary!(retained_footprint, data_paths::RETAINED_FOOTPRINT, data::RetainedFootprintRequest, data::RetainedFootprintReply);
     unary!(restorable_floors, data_paths::RESTORABLE_FLOORS, data::RestorableFloorsRequest, data::RestorableFloorsReply);
+    unary!(raise_floor, data_paths::RAISE_FLOOR, data::RaiseFloorRequest, data::RaiseFloorReply);
     unary!(logical_census, data_paths::LOGICAL_CENSUS, data::LogicalCensusRequest, data::LogicalCensusReply);
     unary!(capabilities, data_paths::CAPABILITIES, data::Empty, data::Capabilities);
 }
@@ -329,13 +331,14 @@ mod tests {
         client.erase_status(data::EraseStatusRequest::default()).await.unwrap_err();
         client.retained_footprint(data::RetainedFootprintRequest::default()).await.unwrap_err();
         client.restorable_floors(data::RestorableFloorsRequest::default()).await.unwrap_err();
+        client.raise_floor(data::RaiseFloorRequest::default()).await.unwrap_err();
         client.logical_census(data::LogicalCensusRequest::default()).await.unwrap_err();
         client.capabilities(data::Empty::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT, data_paths::SEALED_CHANGES, data_paths::SEALED_READ,
             data_paths::PENDING_ROW_DUES, data_paths::HOLD, data_paths::UNHOLD, data_paths::HANDOFF,
-            data_paths::ERASE_STATUS, data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::LOGICAL_CENSUS,
-            data_paths::CAPABILITIES,
+            data_paths::ERASE_STATUS, data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RAISE_FLOOR,
+            data_paths::LOGICAL_CENSUS, data_paths::CAPABILITIES,
         ]);
     }
 

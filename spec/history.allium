@@ -131,6 +131,45 @@ entity IncarnationFloor {
     }
 }
 
+entity RaisedFloor {
+    -- A database's history floor raised by one act (rtdb.data.v1 RaiseFloor, wave 46 R1): a HistoryFloorRaised control record at the batch it raises to, with that batch's system time, folded into the retention register and, in the same fold, into the head catalog's read floor.
+    -- From the record on, every read below the raised time is refused CutRetired, on the writer, on every follower that applied the record and on every later writer, because the catalog's read floor is what both the live and the sealed read law read; a sealed database's pinned floor is the restorable floor its seal left, which the raise already moved.
+    -- The act then raises the head annex's restorable floor and publishes a root at the head, which records that floor as its writer history floor; collection then reaps the roots, files and log segments below it, compaction drops the versions below it, and the Changes feed pushes one RestorableFloorsAdvanced for it (read.allium).
+    -- Clamping rule: a raise never passes a cut something still reads. It goes to the lowest of the requested cut and the cut each holder keeps: a live history pin (a feed Hold among them) from its cursor, or its batch where it has none; a live scoped hold from its floor's batch; a read pinned on the database from its batch; a pending fork's pinned cut; a linked fork child's birth cut. A disposed, unlinked child holds nothing. The answer names the holder that clamped it.
+    -- A raise to or below the floor in force changes nothing and logs nothing; a repeat after an interrupted raise finishes it.
+    -- A raise past the head is refused; a database of more than one shard refuses a raise until its shard runtime raises its shards' floors.
+    -- An in-place restore keeps the raised floor: the retention register is monotone across a restore, and every restorable cut lies at or above it.
+    -- A fork child starts with no raised floor of its own: its birth catalog carries the parent's read floor.
+    database: DatabaseId
+    requested: Version
+    raised_to: Version
+    raised_time_micros: Integer
+    previous: Version?
+    lowest_held: Version?
+    catalog_floor_micros: Integer
+    root_history_floor: Version
+
+    invariant ARaiseNeverPassesWhatStillReads {
+        lowest_held == null or raised_to.value <= lowest_held.value
+    }
+
+    invariant ARaiseGoesNoHigherThanAsked {
+        raised_to.value <= requested.value
+    }
+
+    invariant ARaiseIsMonotone {
+        previous == null or raised_to.value > previous.value
+    }
+
+    invariant TheCatalogFloorFollowsTheRaise {
+        catalog_floor_micros >= raised_time_micros
+    }
+
+    invariant TheNextRootRecordsTheRaise {
+        root_history_floor.value <= raised_to.value
+    }
+}
+
 entity ReplayCursor {
     fold: HistoryFold
     expected_position: LogPosition
@@ -266,6 +305,18 @@ rule RestoreEntryRewindsSource {
 
     ensures:
         fold.source_rewound_at = marker
+}
+
+rule RaiseFloor {
+    -- A raise folds at the head as a control entry: the head's cut stays, the raised floor rises in the retention register, and the head catalog's read floor rises to its time in the same fold (FoldImage fold_raise), on the writer and in replay alike.
+    -- The writer clamps the requested cut to the lowest held cut (RaisedFloor clamping rule) before it logs the record; the fold refuses a raise that does not lie above the one before it.
+    when: FloorRaiseFolded(raised, held_cut)
+    requires: raised.raised_to.value <= raised.requested.value
+        and (raised.previous == null or raised.raised_to.value > raised.previous.value)
+
+    ensures:
+        raised.lowest_held = held_cut
+        raised.catalog_floor_micros = raised.raised_time_micros
 }
 
 rule TransactionEntryLeadsWithItsMetadata {

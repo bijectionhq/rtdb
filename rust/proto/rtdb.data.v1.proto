@@ -1732,6 +1732,77 @@ message RestorableFloorsReply {
   }
 }
 
+// RaiseFloor. Unary. Raises a database's history floor to the batch at a
+// cut: from the raise on, no read below it is served (CutRetired, live and
+// sealed alike), and the history below it, pages, roots and log, is left to
+// collection. Monotone: the floor never falls, and a raise to or below the
+// floor in force changes nothing. Never past a cut something still reads:
+// the raise is clamped to the lowest cut a live hold, a scoped hold, a
+// pinned read or a fork child's birth (pending or linked) keeps, and the
+// reply names what clamped it. The raise is recorded as the restorable
+// floor of the root it publishes (writer_history_floor), and a Changes feed
+// on the database receives one RestorableFloorsAdvanced for it.
+// Admitted under Write as EraseStatus is: one under the database's own
+// authority wakes a parked database, and a suspended one is still raised.
+// Refuses InvalidRequest for a cut past the head.
+
+message RaiseFloorRequest {
+  bytes database_id = 1;
+  // The database's current name, which routes the call; the id in the body
+  // must be its id.
+  string database = 2;
+  // The writer epoch the call is bound to; absent for a call under the
+  // database's own authority.
+  optional uint64 writer_epoch = 3;
+  // The position of the batch the floor is raised to.
+  uint64 floor = 4;
+}
+
+enum FloorHolder {
+  FLOOR_HOLDER_UNSPECIFIED = 0;
+  // A live history pin, a feed Hold among them.
+  FLOOR_HOLDER_HOLD = 1;
+  // A live scoped hold.
+  FLOOR_HOLDER_SCOPED_HOLD = 2;
+  // A read pinned at a cut of the database.
+  FLOOR_HOLDER_PINNED_CUT = 3;
+  // A fork child's birth cut, pending or linked.
+  FLOOR_HOLDER_FORK_BIRTH = 4;
+}
+
+// What held a raise below the cut it asked for.
+message FloorClamp {
+  FloorHolder holder = 1;
+  // The lowest position the holder keeps readable, which the raise went to.
+  uint64 at = 2;
+}
+
+message RaisedFloor {
+  // The position the raise asked for.
+  uint64 requested = 1;
+  // The position the raise went to: requested, or the clamp below it.
+  uint64 raised_to = 2;
+  // The restorable floor in force after the raise, which the root it
+  // published records.
+  Cut floor = 3;
+  // Absent when nothing held the raise below requested.
+  FloorClamp clamp = 4;
+  // The pool signer's COSE_Sign1 seal, domain "rtdb.data.v1/raised-floor/v1",
+  // over CBOR [activation, cell, pool, digest], where digest is the SHA-256
+  // of the raise's canonical content: the database id, then every field but
+  // this one, in field order (rtdb_cell_api::floor_seal::raised_floor_digest).
+  // Empty when the call was not admitted under a capability.
+  bytes seal = 5;
+}
+
+message RaiseFloorReply {
+  bytes database_id = 100;
+  oneof outcome {
+    RaisedFloor raised = 1;
+    Refusal refusal = 2;
+  }
+}
+
 // LogicalCensus. A batched footprint read with no rows or
 // database route. An expected version addresses that head's recorded cut.
 
@@ -2264,6 +2335,7 @@ service Data {
   rpc EraseStatus(EraseStatusRequest) returns (EraseStatusReply);
   rpc RetainedFootprint(RetainedFootprintRequest) returns (RetainedFootprintReply);
   rpc RestorableFloors(RestorableFloorsRequest) returns (RestorableFloorsReply);
+  rpc RaiseFloor(RaiseFloorRequest) returns (RaiseFloorReply);
   rpc LogicalCensus(LogicalCensusRequest) returns (LogicalCensusReply);
   rpc Capabilities(Empty) returns (rtdb.data.v1.Capabilities);
 }

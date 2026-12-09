@@ -385,6 +385,28 @@ pub(crate) fn change_page<A>(
     change_groups(page, interests, through)
 }
 
+pub(crate) fn raise_floor(request: &proto::RaiseFloorRequest) -> Result<(), Status> {
+    database(&request.database_id)
+}
+
+/// A raise's answer: it goes no higher than it asked, a clamp lies below the ask and is where it went, and the floor in
+/// force is the database's.
+pub(crate) fn raised_floor(database_id: &[u8], raised: &proto::RaisedFloor) -> Result<(), Status> {
+    let answer = |valid: bool, message: &'static str| {
+        valid.then_some(()).ok_or_else(|| internal_status(message, RefusalEffect::MayHaveApplied))
+    };
+    answer(raised.raised_to <= raised.requested, "a raise went higher than it asked")?;
+    match &raised.clamp {
+        Some(clamp) => {
+            answer(clamp.at < raised.requested && clamp.at == raised.raised_to, "a clamped raise did not go to its clamp")?;
+            answer(clamp.holder != proto::FloorHolder::Unspecified as i32, "a clamp names no holder")?;
+        }
+        None => answer(raised.raised_to == raised.requested, "an unclamped raise did not go where it asked")?,
+    }
+    answer(raised.floor.as_ref().is_some_and(|floor| floor.database_id.as_ref() == database_id),
+        "a raise did not name the database's floor in force")
+}
+
 pub(crate) fn erase_status(request: &proto::EraseStatusRequest) -> Result<(), Status> {
     database(&request.database_id)?;
     require(request.erasure.len() == 16, "an erasure id is 16 bytes")

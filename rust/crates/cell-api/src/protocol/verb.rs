@@ -16,6 +16,7 @@ pub enum Verb {
     Heads,
     RetainedFootprint,
     RestorableFloors,
+    RaiseFloor,
     LogicalCensus,
     PoolWatch,
     PoolHeadReplay,
@@ -54,6 +55,7 @@ impl Verb {
             Self::Submit
                 | Self::Hold
                 | Self::Unhold
+                | Self::RaiseFloor
                 | Self::Handoff
                 | Self::Create
                 | Self::Drop

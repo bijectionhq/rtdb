@@ -623,6 +623,39 @@ impl WriteCall {
         })
     }
 
+    /// Raises the database's history floor to the batch at `request.floor` and answers the raise sealed: where it went,
+    /// the restorable floor in force after it, and what clamped it.
+    async fn raise_floor_bound(&self, request: proto::RaiseFloorRequest) -> Outcome<proto::RaisedFloor> {
+        use rtdb_cell::FloorHolder;
+        let raise = self.lifecycle()
+            .raise_floor(request.floor, &self.cancellation).await
+            .map_err(|error| refusal_of(&error))?;
+        let holder = |holder: FloorHolder| match holder {
+            FloorHolder::Hold => proto::FloorHolder::Hold,
+            FloorHolder::ScopedHold => proto::FloorHolder::ScopedHold,
+            FloorHolder::PinnedCut => proto::FloorHolder::PinnedCut,
+            FloorHolder::ForkBirth => proto::FloorHolder::ForkBirth,
+        };
+        let mut raised = proto::RaisedFloor {
+            requested: raise.requested,
+            raised_to: raise.raised_to,
+            floor: Some(proto::Cut {
+                database_id: request.database_id.clone(),
+                position: raise.floor.position,
+                time_micros: raise.floor.time_micros,
+            }),
+            clamp: raise.clamp.map(|clamp| proto::FloorClamp { holder: holder(clamp.holder) as i32, at: clamp.at }),
+            seal: bytes::Bytes::new(),
+        };
+        if let Some(capability) = self.principal.capability() {
+            let signer = capability.pool_signer().ok_or(Reason::Unavailable(proto::Empty {}))?;
+            rtdb_cell_api::floor_seal::seal_raise(
+                &mut raised, &request.database_id, capability.cell().as_str(), capability.pool().as_str(), &signer,
+            ).map_err(|error| refusal_of(&error))?;
+        }
+        Ok(raised)
+    }
+
     /// Seals `receipt` with the pool signer of the capability the call was admitted under, as row-due tickets are
     /// attested. A call under a configured principal, whose deployment has no pool signer, is answered unsealed; a
     /// capability call whose pool signer is not open here is refused Unavailable, to retry.
@@ -664,6 +697,12 @@ impl WriteCall {
     pub(crate) async fn erase_status(&self, request: proto::EraseStatusRequest) -> Outcome<EraseStatus> {
         self.bound_scope().await?;
         self.erase_status_bound(request).await
+    }
+
+    /// A raise of the database's history floor (spec/history.allium `RaiseFloor`).
+    pub(crate) async fn raise_floor(&self, request: proto::RaiseFloorRequest) -> Outcome<proto::RaisedFloor> {
+        self.bound_scope().await?;
+        self.raise_floor_bound(request).await
     }
 
     /// One submission of the call's submit session, bound to `writer`.

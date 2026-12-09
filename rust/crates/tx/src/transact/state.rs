@@ -279,9 +279,18 @@ impl TransactState {
     /// Folds what a control frame carries, which no transaction does, into the head's metadata through `fold`: its
     /// keeper witness ([`DbHead::witnessed`]), a control section ([`DbHead::fold_control`]) or a SHARD-v1 record
     /// ([`DbHead::fold_shard_record`]). The cut is unchanged.
+    /// A `HistoryFloorRaised` moves the head catalog's read floor in the same fold
+    /// ([`rtdb_fold_persisted::catalog::BoundedCatalog::with_floor_raised`]), so a read below the raised floor is refused
+    /// from the record on, on the writer and on every replica that applies it (spec/history.allium `RaiseFloor`).
     pub fn fold_control(&mut self, fold: impl FnOnce(&DbHead) -> Result<DbHead>) -> Result<()> {
-        let meta = fold(self.head.meta.as_ref())?;
-        self.head = self.head.clone().with_meta(Arc::new(meta));
+        let meta = Arc::new(fold(self.head.meta.as_ref())?);
+        let raised = meta.raised_floor().filter(|raised| raised.time > self.head.catalog().fold().read_floor());
+        let mut head = self.head.clone().with_meta(meta);
+        if let Some(raised) = raised {
+            let catalog = Arc::new(head.catalog().with_floor_raised(raised.time));
+            head = head.with_catalog(catalog);
+        }
+        self.head = head;
         Ok(())
     }
 

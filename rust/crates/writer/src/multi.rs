@@ -28,6 +28,7 @@ use rtdb_tx::replay::Committed;
 
 mod admission;
 pub(crate) mod flush;
+pub mod floor_raise;
 mod grant;
 pub use grant::{Drained, EquivocationReport, Narrowing, ScopeRef, SeatGrant, WriterAdmission};
 mod lineage_masks;

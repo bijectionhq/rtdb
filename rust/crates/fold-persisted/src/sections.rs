@@ -19,7 +19,7 @@ use crate::{
     schemas::{
         CENSUS_REGISTER_EDIT_ID, CENSUS_REGISTER_EDIT_NAME, CENSUS_SNAPSHOT_ID, CENSUS_SNAPSHOT_NAME,
         HISTORY_PIN_ID, HISTORY_PIN_NAME, HISTORY_PIN_RELEASED_ID, HISTORY_PIN_RELEASED_NAME,
-        HISTORY_WINDOW_ID, HISTORY_WINDOW_NAME, LINEAGE_MASK_ID, LINEAGE_MASK_NAME,
+        HISTORY_FLOOR_RAISED_ID, HISTORY_FLOOR_RAISED_NAME, HISTORY_WINDOW_ID, HISTORY_WINDOW_NAME, LINEAGE_MASK_ID, LINEAGE_MASK_NAME,
         PUNCTURED_ID, PUNCTURED_NAME,
     },
 };
@@ -123,6 +123,38 @@ impl TryFrom<proto::HistoryWindow> for HistoryWindow {
     fn try_from(window: proto::HistoryWindow) -> Result<Self> {
         let micros = window.micros.ok_or_else(|| invalid("A history window requires its duration in microseconds"))?;
         Ok(Self { micros })
+    }
+}
+
+/// Raises the database's history floor to its batch at `position`, whose system time is `time` (microseconds): reads
+/// below it are refused `CutRetired` from the record on, and the history below it becomes collectable. A raise is
+/// monotone: the head refuses one that does not lie above the floor it raised last (spec/history.allium `RaiseFloor`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HistoryFloorRaised {
+    pub position: Version,
+    pub time: i64,
+}
+
+impl Schema for HistoryFloorRaised {
+    const NAME: &'static str = HISTORY_FLOOR_RAISED_NAME;
+    const ID: SchemaId = HISTORY_FLOOR_RAISED_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        Ok(proto::HistoryFloorRaised { position: Some(self.position.0), time: Some(self.time) }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        proto::HistoryFloorRaised::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
+    }
+}
+
+impl TryFrom<proto::HistoryFloorRaised> for HistoryFloorRaised {
+    type Error = Anomaly;
+
+    fn try_from(raised: proto::HistoryFloorRaised) -> Result<Self> {
+        let position = raised.position.ok_or_else(|| invalid("A history floor raise requires its position"))?;
+        let time = raised.time.ok_or_else(|| invalid("A history floor raise requires its system time"))?;
+        Ok(Self { position: Version(position), time })
     }
 }
 
@@ -399,6 +431,9 @@ mod tests {
         let window = HistoryWindow { micros: 35 * 24 * 60 * 60 * 1_000_000 };
         assert_eq!(HistoryWindow::try_decode(&window.encode().unwrap()).unwrap(), window);
         assert!(HistoryWindow::try_decode(&proto::HistoryWindow { micros: None }.encode_to_vec()).is_err());
+        let raised = HistoryFloorRaised { position: Version(7), time: 70 };
+        assert_eq!(HistoryFloorRaised::try_decode(&raised.encode().unwrap()).unwrap(), raised);
+        assert!(HistoryFloorRaised::try_decode(&proto::HistoryFloorRaised { position: Some(7), time: None }.encode_to_vec()).is_err());
 
         let punctured = Punctured { issuer: DatabaseId([11; 16]), erase: Version(4) };
         assert_eq!(Punctured::try_decode(&punctured.encode().unwrap()).unwrap(), punctured);

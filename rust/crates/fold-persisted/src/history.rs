@@ -21,6 +21,7 @@ mod snapshots;
 mod source;
 
 pub(crate) use {definitions::Definitions, erasure::Erasure, lineage::Lineage, retention::Retention, scoped_hold::HeldScope};
+pub use retention::RaisedFloor;
 pub use source::Source;
 pub use edits::{HoldChange, ScopedHoldEdit, TableDefinitions};
 pub use addresses::Addresses;
@@ -47,7 +48,7 @@ use rtdb_history::{
 use crate::{
     census::{CensusFold, CensusHostRegister, LiveRows},
     sections::{
-        CatalogPublish, FlushCut, HistoryPin, HistoryPinReleased, HistoryWindow, LineageMask, Punctured, Removed,
+        CatalogPublish, FlushCut, HistoryFloorRaised, HistoryPin, HistoryPinReleased, HistoryWindow, LineageMask, Punctured, Removed,
         RootPublish, SketchesDropped, TxBatch,
     },
 };
@@ -99,6 +100,7 @@ enum IndexFamily {
     HistoryPin(HistoryPin),
     HistoryPinReleased(HistoryPinReleased),
     HistoryWindow(HistoryWindow),
+    HistoryFloorRaised(HistoryFloorRaised),
     Punctured(Punctured),
     LineageMask(LineageMask),
     CatalogPublish(CatalogPublish),
@@ -122,6 +124,7 @@ impl IndexFamily {
             HistoryPin::NAME => Ok(Some(Self::HistoryPin(section.decode()?))),
             HistoryPinReleased::NAME => Ok(Some(Self::HistoryPinReleased(section.decode()?))),
             HistoryWindow::NAME => Ok(Some(Self::HistoryWindow(section.decode()?))),
+            HistoryFloorRaised::NAME => Ok(Some(Self::HistoryFloorRaised(section.decode()?))),
             Punctured::NAME => Ok(Some(Self::Punctured(section.decode()?))),
             LineageMask::NAME => Ok(Some(Self::LineageMask(section.decode()?))),
             CatalogPublish::NAME => Ok(Some(Self::CatalogPublish(section.decode()?))),
@@ -147,6 +150,7 @@ impl IndexHead {
         HistoryPin::NAME,
         HistoryPinReleased::NAME,
         HistoryWindow::NAME,
+        HistoryFloorRaised::NAME,
         Punctured::NAME,
         LineageMask::NAME,
         CatalogPublish::NAME,
@@ -162,7 +166,7 @@ impl IndexHead {
     pub fn families() -> &'static [&'static str] { Self::FAMILIES }
 
     /// The control families a log entry carries outside any transaction: fork pins, their release and
-    /// materialization, history pins and their release, and the history window.
+    /// materialization, history pins and their release, the history window and a raise of the history floor.
     const CONTROL: &[&str] = &[
         ForkPinned::NAME,
         ForkReleased::NAME,
@@ -170,6 +174,7 @@ impl IndexHead {
         HistoryPin::NAME,
         HistoryPinReleased::NAME,
         HistoryWindow::NAME,
+        HistoryFloorRaised::NAME,
     ];
 
     /// Whether `family` is a control section, which [`Head::fold_control`] folds at the head's cut.
@@ -360,6 +365,9 @@ impl IndexHead {
             }
             IndexFamily::HistoryPinReleased(record) => self.retention.release_pin(&record.name, self.witness.0),
             IndexFamily::HistoryWindow(record) => self.retention.set_window(record.micros)?,
+            IndexFamily::HistoryFloorRaised(record) => self.retention.raise_floor(retention::RaisedFloor {
+                position: record.position.0, time: Timestamp(record.time),
+            })?,
             IndexFamily::Punctured(record) => self.catalog.puncture(record),
             IndexFamily::LineageMask(record) => {
                 let erases = record.erases.iter().map(|(ancestor, position)| (ancestor.0, position.0)).collect::<Vec<_>>();
@@ -1060,6 +1068,17 @@ mod tests {
         }).unwrap();
         assert_eq!(restored.rest().0.register, expected);
         assert_eq!(restored.index().restores().len(), 1);
+    }
+
+    #[test]
+    fn a_raised_floor_folds_as_a_control_section_survives_the_register_snapshot_and_never_falls() {
+        let raise = |position, time| control_section(&HistoryFloorRaised { position: rtdb_value::coord::Version(position), time });
+        assert!(IndexHead::is_control(HistoryFloorRaised::NAME));
+        let head = DbHead::genesis([1; 16]).fold_control(&raise(5, 50), 7).unwrap();
+        assert_eq!(head.raised_floor(), Some(RaisedFloor { position: 5, time: Timestamp(50) }));
+        assert_eq!(head.fold_control(&raise(4, 60), 8).unwrap_err().code, crate::errors::HISTORY_FLOOR_LOWERED.name);
+        let restored = DbHead::restore(&head.snapshots().unwrap(), &crate::catalog::roots::host_inventory()).unwrap();
+        assert_eq!(restored.raised_floor(), head.raised_floor(), "a root image carries the raised floor");
     }
 
     #[test]

@@ -20,3 +20,10 @@ message HistoryPinReleased {
 message HistoryWindow {
   optional uint64 micros = 1;
 }
+
+// Raises the database's history floor to its batch at `position`, whose system time is `time`: no read below it is
+// served again, and history below it becomes collectable.
+message HistoryFloorRaised {
+  optional uint64 position = 1;
+  optional sint64 time = 2;
+}

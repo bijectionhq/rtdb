@@ -406,6 +406,23 @@ impl BoundedCatalog {
         next
     }
 
+    /// This catalog folding a `HistoryFloorRaised` whose batch's system time is `time`: the history floor raised to it
+    /// ([`FoldImage::fold_raise`]) and the definitions ended at or below the floor pruned, as a publish prunes them.
+    /// Unchanged where the floor already lies at or above `time`.
+    pub fn with_floor_raised(&self, time: Timestamp) -> Self {
+        if self.root.fold.read_floor() >= time {
+            return self.clone();
+        }
+        let mut fold = self.root.fold.clone();
+        fold.fold_raise(time);
+        let mut next = self.with_fold(fold);
+        if let Some(schema) = next.schema.without_definitions_ended_by(next.root.fold.read_floor()) {
+            next.schema = Arc::new(schema);
+            next.root.rename_schema(&next.schema);
+        }
+        next
+    }
+
     /// `schema` without the definitions ended at or below this catalog's history floor, which a registry adopted from
     /// a head's transactions may still hold.
     pub(super) fn pruned(&self, schema: Arc<TableCatalog>) -> Arc<TableCatalog> {

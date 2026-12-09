@@ -6485,6 +6485,26 @@ class ShellTests(unittest.TestCase):
             ("        if false && !IndexHead::is_control(section.family()) {",),
         )
 
+    def test_fold_meta_a_floor_raise_is_a_control_family_that_moves_the_catalog_floor_and_never_falls(self):
+        self.check_rejected_replacements(
+            "fold-meta",
+            "the control families are the fork pins and their release and materialization, the history pins and their release, "
+            "the history window and a raise of the history floor",
+            "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n    ];",
+            ("        HistoryWindow::NAME,\n    ];",),
+        )
+        self.check_rejected_replacements(
+            "fold-meta", "a control fold that raises the history floor raises the head catalog's read floor in the same fold",
+            "            head = head.with_catalog(catalog);\n",
+            ("            let _ = catalog;\n",),
+        )
+        self.check_rejected_replacements(
+            "fold-meta", "a raise of the history floor folds only above the floor raised last, at its position and its time",
+            "raised.position <= current.position || raised.time < current.time",
+            ("raised.position < current.position || raised.time < current.time",
+             "raised.position <= current.position"),
+        )
+
     def test_fold_meta_a_witness_never_falls(self):
         self.check_rejected_replacements(
             "fold-meta", "a witness folds the maximum lower bound",

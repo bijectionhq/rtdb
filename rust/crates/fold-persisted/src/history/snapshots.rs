@@ -274,6 +274,8 @@ impl Schema for Retention {
                 original_at: pin.at,
             }).collect(),
             window_micros: Some(self.window_micros),
+            raised_position: self.raised.map(|raised| raised.position),
+            raised_time: self.raised.map(|raised| raised.time.0),
         }.encode_to_vec())
     }
 
@@ -312,7 +314,12 @@ impl Schema for Retention {
                 return Err(invalid("A retention snapshot names a pin twice"));
             }
         }
-        Ok(Self { scoped, pins, window_micros: required(snapshot.window_micros, "the history window")? })
+        let raised = match (snapshot.raised_position, snapshot.raised_time) {
+            (None, None) => None,
+            (Some(position), Some(time)) => Some(super::retention::RaisedFloor { position, time: Timestamp(time) }),
+            _ => return Err(invalid("A retention snapshot's raised floor needs both its position and its time")),
+        };
+        Ok(Self { scoped, pins, window_micros: required(snapshot.window_micros, "the history window")?, raised })
     }
 }
 

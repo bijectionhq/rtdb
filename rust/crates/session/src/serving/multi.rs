@@ -453,7 +453,7 @@ pub struct LifecyclePort<'a>(&'a Attachment);
 #[derive(Clone, Copy)]
 pub struct HealthPort<'a>(&'a Attachment);
 
-/// The adapter's lifecycle verbs on one catalog attachment: feed holds, pin release and erase status. Only a catalog
+/// The adapter's lifecycle verbs on one catalog attachment: feed holds, pin release, floor raises and erase status. Only a catalog
 /// attachment hands one out (`crate::node_runtime::Database::adapter_lifecycle`); a pool reader has none.
 pub struct AdapterLifecyclePort<'a>(pub(crate) &'a Attachment);
 
@@ -466,6 +466,11 @@ impl AdapterLifecyclePort<'_> {
     /// Release a feed pin by its scoped name. Releasing an absent pin succeeds.
     pub async fn release_pin(&self, name: String, cancellation: &CancellationToken) -> Result<()> {
         self.0.release_pin(name, cancellation).await
+    }
+
+    /// Raises the database's history floor to the batch at `requested`, clamped below what still reads it.
+    pub async fn raise_floor(&self, requested: u64, cancellation: &CancellationToken) -> Result<rtdb_cell::FloorRaise> {
+        self.0.raise_floor(requested, cancellation).await
     }
 
     /// The state of the erase the batch at `position` recorded; a position not yet applied is refused not found.
@@ -882,6 +887,10 @@ impl Attachment {
 
     pub(crate) async fn release_pin(&self, name: String, _cancellation: &CancellationToken) -> Result<()> {
         self.serve(async { self.maintenance().release_pin(&name).await }).await
+    }
+
+    pub(crate) async fn raise_floor(&self, requested: u64, _cancellation: &CancellationToken) -> Result<rtdb_cell::FloorRaise> {
+        self.serve(async { self.handle.raise_floor(requested).await }).await
     }
 
     pub(crate) async fn erase_status(&self, position: u64, _cancellation: &CancellationToken) -> Result<rtdb_cell::ErasureState> {

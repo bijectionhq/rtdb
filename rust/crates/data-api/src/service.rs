@@ -109,7 +109,7 @@ impl AdmittedRoutes for DataService {
     fn route(path: &str) -> Option<Route> {
         match path {
             data_paths::SUBMIT | data_paths::CHANGES | data_paths::ERASE_STATUS | data_paths::HOLD | data_paths::UNHOLD
-            | data_paths::HANDOFF => Some(Route::Writer),
+            | data_paths::HANDOFF | data_paths::RAISE_FLOOR => Some(Route::Writer),
             data_paths::READ | data_paths::SEALED_CHANGES | data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::LOGICAL_CENSUS
             | data_paths::CAPABILITIES => Some(Route::Ordinary),
@@ -615,6 +615,27 @@ impl DataService {
         Ok(Response::new(reply))
     }
 
+    /// Raises a database's history floor on its writer, as an erase status is served: under the database's own authority
+    /// it wakes a parked database for erasure; one bound to a writer epoch asks the serving writer.
+    async fn raise_floor(&self, request: Request<proto::RaiseFloorRequest>) -> Result<Response<proto::RaiseFloorReply>, Status> {
+        let admitted = Admitted::of(&request)?;
+        let (metadata, _, body) = request.into_parts();
+        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let purpose = match body.writer_epoch { None => WriterPurpose::Erasure, Some(_) => WriterPurpose::Serving };
+        let (call, _held) = match self.writer(&admitted, &body.database, body.writer_epoch, Right::Write, purpose).await? {
+            Placed::Here(call, held) => (call, held),
+            Placed::Peer(peer) => {
+                let mut client = relay(peer).await?;
+                return relayed_reply(run(&admitted, client.raise_floor(relayed(&metadata, body)), RefusalEffect::MayHaveApplied).await);
+            }
+        };
+        let bound = call.database_id();
+        let raised = verbs::raise_floor(bound, body, |request| call.raise_floor(request));
+        let reply = run(&admitted, raised, RefusalEffect::MayHaveApplied).await??;
+        self.check(&admitted, call.database(), RefusalEffect::MayHaveApplied)?;
+        Ok(Response::new(reply))
+    }
+
     /// One submit session. Its first request binds the session's database and writer epoch; a later request naming
     /// others is refused `InvalidRequest`. Replies follow request order, and the session ends after a session-ending
     /// refusal.
@@ -876,6 +897,9 @@ impl Service<http::Request<Body>> for DataService {
             data_paths::ERASE_STATUS => {
                 unary!(service, request, erase_status, proto::EraseStatusRequest, proto::EraseStatusReply)
             }
+            data_paths::RAISE_FLOOR => {
+                unary!(service, request, raise_floor, proto::RaiseFloorRequest, proto::RaiseFloorReply)
+            }
             data_paths::RETAINED_FOOTPRINT => {
                 unary!(service, request, retained_footprint, proto::RetainedFootprintRequest, proto::RetainedFootprintReply)
             }
@@ -899,7 +923,7 @@ mod tests {
     fn writer_rpcs_and_the_change_feed_admit_as_writer_calls_and_every_other_data_rpc_as_an_ordinary_call() {
         for path in [
             data_paths::SUBMIT, data_paths::CHANGES, data_paths::ERASE_STATUS, data_paths::HOLD, data_paths::UNHOLD,
-            data_paths::HANDOFF,
+            data_paths::HANDOFF, data_paths::RAISE_FLOOR,
         ] {
             assert_eq!(DataService::route(path), Some(Route::Writer), "{path}");
         }

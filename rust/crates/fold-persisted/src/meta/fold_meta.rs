@@ -623,6 +623,10 @@ impl DbHead {
 
     pub fn readable_window(&self) -> Duration { self.index.retention.readable_window() }
 
+    /// The history floor the last `HistoryFloorRaised` this head folded raised it to, if any; the head catalog's read
+    /// floor never lies below its time ([`crate::catalog::FoldImage::fold_raise`]).
+    pub fn raised_floor(&self) -> Option<crate::history::RaisedFloor> { self.index.retention.raised }
+
     pub fn scoped_hold(&self, id: [u8; 16], owner: [u8; 32]) -> Option<&ScopedHold> {
         self.index.retention.scoped_hold(id, owner)
     }
