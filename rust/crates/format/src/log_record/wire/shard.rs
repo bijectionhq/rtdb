@@ -71,6 +71,8 @@ pub(super) struct Place {
     shard: u32,
     #[prost(uint64, tag = "3")]
     epoch: u64,
+    #[prost(string, optional, tag = "4")]
+    seat: Option<String>,
 }
 
 #[derive(Message)]
@@ -181,14 +183,14 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
                 CopyKind::Void => WireCopy::Void(Empty {}),
             }),
         }),
-        ShardRecord::Place { places, shard, epoch } => Kind::Place(Place {
+        ShardRecord::Place { places, shard, epoch, seat } => Kind::Place(Place {
             places: places.iter().map(|place| WirePlaceRange { span: Some(match place {
                 PlaceRange::Home => PlaceSpan::Home(HomePlace {}),
                 PlaceRange::Prefixes { start, end } => PlaceSpan::Prefixes(PrefixRange {
                     start: start.to_vec(), end: end.map(|end| end.to_vec()),
                 }),
             }) }).collect(),
-            shard: shard.0, epoch: *epoch,
+            shard: shard.0, epoch: *epoch, seat: seat.clone(),
         }),
         ShardRecord::Adopted { place, from, root, tail } => Kind::Adopted(Adopted {
             place: *place, from: from.0, root: root.map(|root| root.to_vec()),
@@ -257,7 +259,7 @@ pub(super) fn placed(record: Place) -> Result<ShardRecord> {
     }
     Ok(ShardRecord::Place {
         places: record.places.into_iter().map(place).collect::<Result<_>>()?,
-        shard: ShardId(record.shard), epoch: record.epoch,
+        shard: ShardId(record.shard), epoch: record.epoch, seat: record.seat,
     })
 }
 

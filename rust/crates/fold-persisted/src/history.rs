@@ -1026,7 +1026,7 @@ mod tests {
         let inventory = crate::catalog::roots::host_inventory();
         let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, HostRegisters::default()).unwrap();
         let place = Record::Shard(ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: None }], shard: ShardId(1), epoch: 1,
+            places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: None }], shard: ShardId(1), epoch: 1, seat: None,
         });
         let placed = head.fold_frame(Cut::new([1; 16], 1), None, None, &Entry::default(), &place, &inventory).unwrap();
         assert_eq!(placed.rest().2.version(), 1);
@@ -1035,7 +1035,7 @@ mod tests {
         assert_eq!(beacon.rest().2, placed.rest().2);
         let restored = DbHead::restore(&beacon.snapshots().unwrap(), &inventory).unwrap();
         assert_eq!(restored.rest(), beacon.rest());
-        let stale = Record::Shard(ShardRecord::Place { places: vec![], shard: ShardId(1), epoch: 0 });
+        let stale = Record::Shard(ShardRecord::Place { places: vec![], shard: ShardId(1), epoch: 0, seat: None });
         assert_eq!(beacon.fold_frame(Cut::new([1; 16], 3), None, None, &Entry::default(), &stale, &inventory).unwrap_err().code.name,
             PLACEMENT_INVALID);
         assert_eq!(beacon.index().cut().basis, Cut::new([1; 16], 2), "a refused frame leaves the head standing");

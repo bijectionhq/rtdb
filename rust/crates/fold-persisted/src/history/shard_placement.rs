@@ -109,6 +109,11 @@ pub struct ShardPlacement {
     /// erased-units ledger, which its writer reads at the version below a decision and a replay of home's log rebuilds.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     erased_units: BTreeMap<[u8; 32], u64>,
+    /// The node that holds each shard's writer seat, by shard number, as the `Place` that seated it recorded it
+    /// (SHARD-v2 R4). A shard that runs in home's process has none. The seat is set by the same record as the shard's
+    /// ranges and epoch, and a failover's `Place` moves it with the epoch.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    seats: BTreeMap<u32, String>,
     /// Every state of the map since this one began, for [`ShardPlacement::owner_at`]; not persisted.
     #[serde(skip)]
     trail: PlacementTrail,
@@ -182,6 +187,19 @@ impl ShardPlacement {
         self.version == 0 && self.ranges.is_empty() && self.epochs.is_empty() && self.streams.is_empty() && self.prepared.is_empty()
             && self.lease.is_none() && self.mark_w.is_none() && self.last_grants.is_empty() && self.fences.is_empty()
             && self.erased_units.is_empty()
+            && self.seats.is_empty()
+    }
+
+    /// The node that holds `shard`'s writer seat, as its newest `Place` recorded it; `None` for home, for a shard that
+    /// runs in home's process, and for a shard no `Place` seated.
+    pub fn seat_of(&self, shard: ShardId) -> Option<&str> { self.seats.get(&shard.0).map(String::as_str) }
+
+    /// Whether `node` holds `shard`'s writer seat.
+    pub fn is_seated(&self, shard: ShardId, node: &str) -> bool { self.seat_of(shard) == Some(node) }
+
+    /// The shards whose writer seat is `node`, in shard order: what the node starts (SHARD-v2 R4).
+    pub fn seated_on<'a>(&'a self, node: &'a str) -> impl Iterator<Item = ShardId> + 'a {
+        self.seats.iter().filter(move |(_, seat)| seat.as_str() == node).map(|(&shard, _)| ShardId(shard))
     }
 
     /// Whether an erase of the unit with `digest` is folded: the unit is closed (SHARD-v2 A13). A shard folds every
@@ -423,6 +441,16 @@ impl ShardPlacement {
         Ok(())
     }
 
+    /// Seats `shard`'s writer on `node`, in the record that just placed it: a seat of a shard no `Place` named, of home, or
+    /// of no node is refused.
+    fn seat(&mut self, shard: ShardId, node: &str) -> Result<()> {
+        if shard == ShardId::HOME || node.is_empty() || !self.epochs.contains_key(&shard.0) {
+            return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "A seat names a node and a placed shard other than home"));
+        }
+        self.seats.insert(shard.0, node.to_owned());
+        Ok(())
+    }
+
     fn home(&self) -> Owner { Owner { shard: ShardId::HOME, epoch: None } }
 }
 
@@ -433,8 +461,11 @@ impl ShardPlacement {
     pub fn fold_record(&self, record: &ShardRecord, at: u64) -> Result<Self> {
         let mut next = self.clone();
         match record {
-            ShardRecord::Place { places, shard, epoch } => {
+            ShardRecord::Place { places, shard, epoch, seat } => {
                 next.place(&places.iter().map(PlacedRange::from).collect::<Vec<_>>(), *shard, *epoch, at)?;
+                if let Some(seat) = seat {
+                    next.seat(*shard, seat)?;
+                }
             }
             ShardRecord::Prepare { shard, database } => next.prepare(*shard, database.into_bytes(), at)?,
             ShardRecord::Stream { shard, database } => next.stream(*shard, database.into_bytes(), at)?,
@@ -493,6 +524,7 @@ impl Schema for ShardPlacement {
             erased_units: self.erased_units.iter().map(|(digest, &version)| proto::ErasedUnitEntry {
                 digest: Some(digest.to_vec()), version: Some(version),
             }).collect(),
+            seats: self.seats.iter().map(|(&shard, node)| proto::ShardSeatEntry { shard: Some(shard), node: Some(node.clone()) }).collect(),
         }.encode_to_vec())
     }
 
@@ -532,6 +564,7 @@ impl Schema for ShardPlacement {
             }
             Ok(streams)
         };
+        let seats = snapshot_seats(snapshot.seats, &epochs)?;
         Ok(Self {
             version: snapshot.version.ok_or_else(|| field("its version"))?,
             ranges,
@@ -546,9 +579,26 @@ impl Schema for ShardPlacement {
             last_grants: versions_by_shard(snapshot.last_grants.into_iter().map(|entry| (entry.shard, entry.version)), "a last grant")?,
             fences: versions_by_shard(snapshot.fences.into_iter().map(|entry| (entry.shard, entry.version)), "a fence")?,
             erased_units: erased_units(snapshot.erased_units)?,
+            seats,
             trail: PlacementTrail::default(),
         })
     }
+}
+
+/// The seats of a snapshot: each placed shard's node once, a node name that is not empty.
+fn snapshot_seats(entries: Vec<proto::ShardSeatEntry>, epochs: &BTreeMap<u32, u64>) -> Result<BTreeMap<u32, String>> {
+    let mut seats = BTreeMap::new();
+    for entry in entries {
+        let shard = entry.shard.ok_or_else(|| invalid_snapshot("The placement snapshot requires a seat's shard"))?;
+        let node = entry.node.filter(|node| !node.is_empty()).ok_or_else(|| invalid_snapshot("The placement snapshot requires a seat's node"))?;
+        if !epochs.contains_key(&shard) {
+            return Err(invalid_snapshot("A seat names a placed shard"));
+        }
+        if seats.insert(shard, node).is_some() {
+            return Err(invalid_snapshot("A shard has one seat"));
+        }
+    }
+    Ok(seats)
 }
 
 /// The erased-unit ledger of a snapshot: each 32-byte digest once, with its version.
@@ -609,7 +659,7 @@ mod tests {
     /// The `Place` record giving the prefixes `[start, end)` to shard 1 under epoch 1.
     fn place_record(start: u32, end: u32) -> ShardRecord {
         ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) }], shard: ShardId(1), epoch: 1,
+            places: vec![PlaceRange::Prefixes { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) }], shard: ShardId(1), epoch: 1, seat: None,
         }
     }
 
@@ -702,6 +752,49 @@ mod tests {
         assert_eq!(placement.stream(ShardId::HOME, [1; 16], 10).unwrap_err().code.name, PLACEMENT_INVALID);
     }
 
+    fn seated(shard: u32, epoch: u64, seat: Option<&str>) -> ShardRecord {
+        ShardRecord::Place {
+            places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }],
+            shard: ShardId(shard), epoch, seat: seat.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn a_place_records_the_shard_s_seat_in_the_same_record_and_a_failover_moves_it() {
+        let placed = ShardPlacement::default().fold_record(&seated(1, 1, Some("node-a")), 4).unwrap();
+        assert_eq!(placed.epoch(ShardId(1)), Some(1));
+        assert_eq!(placed.seat_of(ShardId(1)), Some("node-a"), "the Place that gives the ranges seats the writer");
+        assert!(placed.is_seated(ShardId(1), "node-a") && !placed.is_seated(ShardId(1), "node-b"));
+        assert_eq!(placed.seated_on("node-a").collect::<Vec<_>>(), vec![ShardId(1)]);
+        assert_eq!(placed.seated_on("node-b").count(), 0);
+        assert_eq!(placed.owner_at(Place::At([0x40, 0, 0, 0]), 4).unwrap(), Owner { shard: ShardId(1), epoch: Some(1) },
+            "the owner and its seat are of the one record");
+
+        let failed_over = placed.fold_record(&seated(1, 2, Some("node-b")), 9).unwrap();
+        assert_eq!(failed_over.epoch(ShardId(1)), Some(2));
+        assert_eq!(failed_over.seat_of(ShardId(1)), Some("node-b"), "the failover's Place reseats the successor's node");
+
+        let home = ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId::HOME, epoch: 0, seat: Some("node-a".to_owned()) };
+        assert_eq!(placed.fold_record(&home, 10).unwrap_err().code.name, PLACEMENT_INVALID, "home has no seat");
+        let unseated = placed.fold_record(&seated(1, 3, None), 12).unwrap();
+        assert_eq!(unseated.seat_of(ShardId(1)), Some("node-a"), "a Place that names no seat leaves the recorded one");
+    }
+
+    #[test]
+    fn a_placement_without_a_seat_is_byte_identical_and_a_seat_survives_a_snapshot() {
+        let plain = ShardPlacement::default().fold_record(&seated(1, 1, None), 4).unwrap();
+        assert_eq!(plain.seat_of(ShardId(1)), None);
+        assert!(proto::ShardPlacementSnapshot::decode(plain.encode().unwrap().as_slice()).unwrap().seats.is_empty(), "no seat, no seat byte");
+        let with_seat = plain.fold_record(&seated(1, 2, Some("node-a")), 9).unwrap();
+        let decoded = ShardPlacement::try_decode(&with_seat.encode().unwrap()).unwrap();
+        assert_eq!(decoded, with_seat);
+        assert_eq!(decoded.seat_of(ShardId(1)), Some("node-a"));
+        let json = serde_json::to_string(&plain).unwrap();
+        assert!(!json.contains("seats"), "an unseated map's self-describing form carries no seats key");
+        let refused = proto::ShardPlacementSnapshot { seats: vec![proto::ShardSeatEntry { shard: Some(7), node: Some("a".into()) }], version: Some(0), ..Default::default() };
+        assert_eq!(ShardPlacement::try_decode(&refused.encode_to_vec()).unwrap_err().code.name, crate::errors::INVALID_PLACEMENT_SNAPSHOT.name, "a seat names a placed shard");
+    }
+
     fn mark(w: u64, lease_v: u64, last_grant: LastGrant) -> ShardRecord {
         ShardRecord::Mark { w, lease_v, lease_t: 50, last_grant }
     }
@@ -756,10 +849,10 @@ mod tests {
     #[test]
     fn a_place_that_bumps_an_epoch_fences_the_shard_at_its_version() {
         let placement = ShardPlacement::default()
-            .fold_record(&ShardRecord::Place { places: vec![PlaceRange::Prefixes { start: [0, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch: 1 }, 4).unwrap();
+            .fold_record(&ShardRecord::Place { places: vec![PlaceRange::Prefixes { start: [0, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch: 1, seat: None }, 4).unwrap();
         assert_eq!(placement.fenced_through(ShardId(1)), 0, "a first Place fences nothing");
         let fenced = placement
-            .fold_record(&ShardRecord::Place { places: vec![PlaceRange::Prefixes { start: [0, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch: 2 }, 9).unwrap();
+            .fold_record(&ShardRecord::Place { places: vec![PlaceRange::Prefixes { start: [0, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch: 2, seat: None }, 9).unwrap();
         assert_eq!(fenced.fenced_through(ShardId(1)), 9);
         let decoded = ShardPlacement::try_decode(&fenced.encode().unwrap()).unwrap();
         assert_eq!(decoded, fenced, "the fence and the last grants survive a snapshot");
@@ -785,7 +878,7 @@ mod tests {
     fn the_placement_register_folds_the_frame_s_shard_record_and_round_trips_its_snapshot() {
         let empty = ShardPlacement::default();
         let place = ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch: 2,
+            places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch: 2, seat: None,
         };
         let placed = empty.fold_record(&place, 5).unwrap();
         assert_eq!(placed.owner(at(0x4000_0000)), Owner { shard: ShardId(1), epoch: Some(2) });

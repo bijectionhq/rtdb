@@ -332,7 +332,7 @@ async fn a_frame_not_above_its_own_stream_s_last_version_is_refused_stale_and_ap
 #[tokio::test]
 async fn home_s_own_frame_above_a_begun_global_record_waits_for_it_and_home_s_stream_stays_in_order() {
     let database = Database::new();
-    let split = Record::Shard(ShardRecord::Place { places: vec![quarter(0x40)], shard: ShardId(1), epoch: 1 });
+    let split = Record::Shard(ShardRecord::Place { places: vec![quarter(0x40)], shard: ShardId(1), epoch: 1, seat: None });
     let pending = database.home.begin_global(split).unwrap();
     let global = pending.version();
     let own = database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap().grants[0].version;
@@ -361,7 +361,7 @@ async fn a_fenced_epoch_is_refused_stale_and_its_successor_takes_over() {
     let mut old = database.writer(ShardId(1), 1).await;
     let written = version(&old.transact(&[delete(b"a", ONE)]).await[0]);
 
-    assert_eq!(database.home.fence(ShardId(1)).await.unwrap(), 2);
+    assert_eq!(database.home.fence(ShardId(1), None).await.unwrap(), 2);
     assert_eq!(database.home.route(ONE).epoch, Some(2));
     let refused = old.transact(&[delete(b"b", ONE)]).await;
     assert!(is_stale(refused[0].as_ref().unwrap_err()), "the old epoch's grant is refused for good once it sees the fence");
@@ -386,7 +386,7 @@ async fn a_shard_s_grant_waits_on_an_uncommitted_global_record_and_applies_it_fi
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
 
-    let split = Record::Shard(ShardRecord::Place { places: vec![tail_of_one()], shard: ShardId(2), epoch: 1 });
+    let split = Record::Shard(ShardRecord::Place { places: vec![tail_of_one()], shard: ShardId(2), epoch: 1, seat: None });
     let pending = database.home.begin_global(split).unwrap();
     let global = pending.version();
     let mut gated_ask = ask(ShardId(1), 1, HOME_EPOCH);

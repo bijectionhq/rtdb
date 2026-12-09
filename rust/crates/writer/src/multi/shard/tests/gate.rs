@@ -37,7 +37,7 @@ async fn release(database: &Database, versions: Vec<Version>) {
 #[tokio::test]
 async fn a_place_between_shards_one_and_two_does_not_delay_a_grant_to_shard_three() {
     let database = three_shards().await;
-    let place = Record::Shard(ShardRecord::Place { places: vec![tail_of_one()], shard: ShardId(2), epoch: 1 });
+    let place = Record::Shard(ShardRecord::Place { places: vec![tail_of_one()], shard: ShardId(2), epoch: 1, seat: None });
     let pending = database.home.begin_global(place).unwrap();
 
     let granted = tokio::time::timeout(Duration::from_secs(5), database.home.grant(ask(ShardId(3), 1, HOME_EPOCH)))
@@ -56,7 +56,7 @@ async fn a_place_between_shards_one_and_two_does_not_delay_a_grant_to_shard_thre
 #[tokio::test]
 async fn a_shard_failover_gates_nobody() {
     let database = three_shards().await;
-    let failover = Record::Shard(ShardRecord::Place { places: vec![quarter(0x40)], shard: ShardId(1), epoch: 2 });
+    let failover = Record::Shard(ShardRecord::Place { places: vec![quarter(0x40)], shard: ShardId(1), epoch: 2, seat: None });
     let pending = database.home.begin_global(failover).unwrap();
     for shard in [1, 2, 3] {
         tokio::time::timeout(Duration::from_secs(5), database.home.grant(ask(ShardId(shard), 1, HOME_EPOCH)))
@@ -81,7 +81,7 @@ fn each_global_record_reaches_the_shards_its_class_names() {
     let database = Database::new();
     let placement = database.home.placement();
     let none = rtdb_history::Entry::default();
-    let place = |places: Vec<PlaceRange>, shard: u32, epoch: u64| Record::Shard(ShardRecord::Place { places, shard: ShardId(shard), epoch });
+    let place = |places: Vec<PlaceRange>, shard: u32, epoch: u64| Record::Shard(ShardRecord::Place { places, shard: ShardId(shard), epoch, seat: None });
     let shards = |ids: &[u32]| Some(Reach::Shards(ids.iter().map(|id| ShardId(*id)).collect()));
 
     assert_eq!(reach_of(&placement, &place(vec![quarter(0x40)], 1, 1), &none), shards(&[1]), "a Place gates its receiver");

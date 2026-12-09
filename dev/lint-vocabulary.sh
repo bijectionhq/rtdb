@@ -53,7 +53,7 @@ self_describing_skips=(
   'rust/crates/fold-persisted/src/meta/fold_meta.rs:(admitted_schemas|ancestors|attached|count_epochs|custody|definitions|edge|erase_by|erasures_closed_through|evicted_restore|fork_caps|fork_depth|fork_pins|history_window_micros|index_since|kept_names|latest_custody_revocation|pins|restores|scoped_holds|shard_placement|source|source_cursor|source_reinstated|source_replay_below|succeeds_loss|witnessed_lo)'
   'rust/crates/fold-persisted/src/meta/fold_meta/custody.rs:(created_at|original|releases|reservations|revoked_at)'
   # The placement map is reached only through fold metadata's CBOR.
-  'rust/crates/fold-persisted/src/history/shard_placement.rs:(erased_units|fences|last_grants|lease|mark_w|prepared|streams)'
+  'rust/crates/fold-persisted/src/history/shard_placement.rs:(erased_units|fences|last_grants|lease|mark_w|prepared|seats|streams)'
   'rust/crates/plan/src/relation.rs:(ascending_id|corpus|nullness|offset|ordered_top_k|score)'
   'rust/crates/storage/src/reclaim/image.rs:key_settlements'
   # The binary record writes a receipt through `record_receipt`, which leaves this out.

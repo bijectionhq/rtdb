@@ -479,7 +479,7 @@ pub async fn fail_over_own(
     let log = databases.take_over(database).await?;
     let floor = home.lost_floor(shard);
     let port = OwnLogPort::new(shard, Arc::clone(home), databases, database, Arc::clone(&log));
-    let epoch = home.fence(shard).await?;
+    let epoch = home.fence(shard, None).await?;
     // The head CAS that installed the successor completed: it registers this home's epoch before it accepts a grant
     // (SHARD-v2 §7), and is owed the beacon its dead seat never appended.
     home.successor_registered(shard)?;

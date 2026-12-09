@@ -45,6 +45,12 @@ message ErasedUnitEntry {
   optional uint64 version = 2;
 }
 
+// The node that holds `shard`'s writer seat, as the shard's newest `Place` recorded it (SHARD-v2 R4).
+message ShardSeatEntry {
+  optional uint32 shard = 1;
+  optional string node = 2;
+}
+
 message ShardPlacementSnapshot {
   optional uint64 version = 1;
   repeated PlacedRangeEntry ranges = 2;
@@ -56,4 +62,5 @@ message ShardPlacementSnapshot {
   repeated LastGrantEntry last_grants = 8;
   repeated ShardFenceEntry fences = 9;
   repeated ErasedUnitEntry erased_units = 10;
+  repeated ShardSeatEntry seats = 11;
 }

@@ -5,7 +5,7 @@
         "rust/crates/writer/src/multi/shard/home.rs"
       ],
       "require": {
-        "a reopen refuses a writer whose epochs are not current, and fences a shard other than home before it reads the stream's end": "async\\s+fn\\s+reopen\\(&self,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64,\\s*home_epoch:\\s*WriterEpoch,\\s*after:\\s*Version,\\s*owed:\\s*Vec<Version>\\)\\s*->\\s*Result<Reopened>\\s*\\{\\s*\\{\\s*let\\s+state\\s*=\\s*self\\.lock\\(\\);\\s*if\\s*!Self::current\\(&state,\\s*&state\\.meta,\\s*shard,\\s*epoch,\\s*home_epoch\\)\\s*\\{\\s*return\\s+Err\\(stale\\([^;]*\\)\\);\\s*\\}\\s*\\}\\s*let\\s+epoch\\s*=\\s*if\\s+shard\\s*==\\s*ShardId::HOME\\s*\\{[^{}]*?\\bepoch\\s*\\}\\s*else\\s*\\{[^{}]*?home\\.fence\\(shard\\)\\.await\\?\\s*\\};\\s*let\\s+landed\\s*=\\s*self\\.log\\.stream_end\\(shard,\\s*after\\)\\.await\\?;"
+        "a reopen refuses a writer whose epochs are not current, and fences a shard other than home before it reads the stream's end": "async\\s+fn\\s+reopen\\(&self,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64,\\s*home_epoch:\\s*WriterEpoch,\\s*after:\\s*Version,\\s*owed:\\s*Vec<Version>\\)\\s*->\\s*Result<Reopened>\\s*\\{\\s*\\{\\s*let\\s+state\\s*=\\s*self\\.lock\\(\\);\\s*if\\s*!Self::current\\(&state,\\s*&state\\.meta,\\s*shard,\\s*epoch,\\s*home_epoch\\)\\s*\\{\\s*return\\s+Err\\(stale\\([^;]*\\)\\);\\s*\\}\\s*\\}\\s*let\\s+epoch\\s*=\\s*if\\s+shard\\s*==\\s*ShardId::HOME\\s*\\{[^{}]*?\\bepoch\\s*\\}\\s*else\\s*\\{[^{}]*?home\\.fence\\(shard,\\s*None\\)\\.await\\?\\s*\\};\\s*let\\s+landed\\s*=\\s*self\\.log\\.stream_end\\(shard,\\s*after\\)\\.await\\?;"
       }
     },
     {

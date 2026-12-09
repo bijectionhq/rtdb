@@ -328,7 +328,7 @@ fn a_follower_refuses_streams_that_break_v1() {
 /// places under the epoch the shard holds.
 #[test]
 fn a_place_that_bumps_an_epoch_is_a_fence_and_a_plain_place_is_not() {
-    let place = |shard: u32, epoch: u64| Record::Shard(ShardRecord::Place { places: vec![quarter(0x40)], shard: ShardId(shard), epoch });
+    let place = |shard: u32, epoch: u64| Record::Shard(ShardRecord::Place { places: vec![quarter(0x40)], shard: ShardId(shard), epoch, seat: None });
     let home = vec![frame(1, place(1, 1)), frame(4, place(1, 1)), frame(7, place(2, 1)), frame(9, place(1, 2))];
     assert_eq!(fences(&home), BTreeMap::from([(ShardId(1), Version(9))]));
 }

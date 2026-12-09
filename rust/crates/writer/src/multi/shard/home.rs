@@ -522,7 +522,7 @@ fn probe(record: &Record, sections: &rtdb_history::Entry) -> rtdb_log::segment_l
 /// - A record that only retention changes, and the version lease, hold nobody back (A21).
 pub(super) fn reach_of(placement: &ShardPlacement, record: &Record, sections: &rtdb_history::Entry) -> Option<Reach> {
     match record {
-        Record::Shard(ShardRecord::Place { places, shard, epoch }) => {
+        Record::Shard(ShardRecord::Place { places, shard, epoch, .. }) => {
             let held: Vec<PlaceRange> = placement.ranges_of(*shard).iter().map(place_range).collect();
             if placement.epoch(*shard).is_some_and(|current| current.checked_add(1) == Some(*epoch)) && held == *places {
                 return None;
@@ -767,12 +767,20 @@ impl Home {
     /// A `Place` waits while a participant it involves has an open cross-shard transaction, until its copy lands: the
     /// copy at `v` folds effects decided against the placement the transaction began under (A20).
     pub async fn place(self: &Arc<Self>, places: Vec<PlaceRange>, shard: ShardId, epoch: u64) -> Result<Bound> {
-        self.place_record(places, shard, epoch, true).await
+        self.place_record(places, shard, epoch, None, true).await
     }
 
-    async fn place_record(self: &Arc<Self>, places: Vec<PlaceRange>, shard: ShardId, epoch: u64, after_slot: bool) -> Result<Bound> {
+    /// [`Self::place`] for a shard whose writer runs on another node: the same `Place` record names `seat`, the node that
+    /// holds the shard's writer, so the placement map and the seat change atomically, in one frame (SHARD-v2 R4).
+    pub async fn place_seated(self: &Arc<Self>, places: Vec<PlaceRange>, shard: ShardId, epoch: u64, seat: String) -> Result<Bound> {
+        self.place_record(places, shard, epoch, Some(seat), true).await
+    }
+
+    async fn place_record(
+        self: &Arc<Self>, places: Vec<PlaceRange>, shard: ShardId, epoch: u64, seat: Option<String>, after_slot: bool,
+    ) -> Result<Bound> {
         self.admit_shard_schemas().await?;
-        self.begin_waiting(Record::Shard(ShardRecord::Place { places, shard, epoch }), rtdb_history::Entry::default(), true, after_slot).await?.commit().await
+        self.begin_waiting(Record::Shard(ShardRecord::Place { places, shard, epoch, seat }), rtdb_history::Entry::default(), true, after_slot).await?.commit().await
     }
 
     /// Appends the `SchemaAdmitted` of the lazy families this build writes (the placement map's, `rtdb.fold.ShardPlacementSnapshot`)
@@ -792,7 +800,13 @@ impl Home {
     /// Fences `shard` after its writer died (SHARD-v1 §9, stage 1): a unilateral `Place` of every place it owns to the
     /// same shard under `epoch + 1`. From its commit home refuses the old epoch's frames, and the old epoch's unwritten
     /// versions are holes. Returns the new epoch.
-    pub async fn fence(self: &Arc<Self>, shard: ShardId) -> Result<u64> {
+    ///
+    /// A shard whose writer runs on another node names the successor's node as `seat`: the same `Place` that bumps the
+    /// epoch records it (SHARD-v2 R4). A shard in home's process has none.
+    ///
+    /// A shard whose writer runs on another node names the successor's node as `seat`: the same `Place` that bumps the
+    /// epoch records it (SHARD-v2 R4). A shard in home's process has none.
+    pub async fn fence(self: &Arc<Self>, shard: ShardId, seat: Option<String>) -> Result<u64> {
         let (places, epoch) = {
             let state = self.lock();
             let placement = state.meta.shard_placement();
@@ -804,7 +818,7 @@ impl Home {
         let places = places.iter().map(place_range).collect();
         // Not held behind a slot: a slot its dead coordinator never settled is voided by this very fence
         // ([`Self::install_end`]), and the fence moves no place, only the epoch.
-        let fenced = self.place_record(places, shard, next, false).await?;
+        let fenced = self.place_record(places, shard, next, seat, false).await?;
         // Every version granted to the old epoch is below the fence, since the gate held the shard's grants while the
         // `Place` was in flight: each is a hole now, which completeness no longer waits for (V5).
         if let Some(outstanding) = self.lock().outstanding.get_mut(&shard) {
@@ -1929,7 +1943,7 @@ impl ShardPort for Home {
         } else {
             let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a shard reopened"))?;
             // From the fence's commit no frame of the old epoch is appended, so the log's end is final for it.
-            home.fence(shard).await?
+            home.fence(shard, None).await?
         };
         let landed = self.log.stream_end(shard, after).await?;
         let mut state = self.lock();

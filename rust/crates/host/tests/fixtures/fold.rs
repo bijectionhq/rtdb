@@ -68,7 +68,7 @@ pub fn empty_capture(database: [u8; 16]) -> DatabaseCapture {
 
 /// The placement in which shard `shard` owns `ranges` and home the rest, as one placement record at version 1 sets it.
 pub fn placement(ranges: &[PlaceRange], shard: ShardId) -> ShardPlacement {
-    let place = ShardRecord::Place { places: ranges.to_vec(), shard, epoch: 1 };
+    let place = ShardRecord::Place { places: ranges.to_vec(), shard, epoch: 1, seat: None };
     DbHead::genesis([1; 16]).fold_shard_record(&place, 1).unwrap().shard_placement().clone()
 }
 

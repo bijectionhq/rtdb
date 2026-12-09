@@ -72,7 +72,10 @@ pub async fn prepare_own(home: &Arc<Home>, shard: ShardId, databases: &dyn Shard
 /// on another machine: home appends the `Place`, and the giver's node applies it from the globals it pulls, so it answers
 /// `Moved` for the moved places from the `Place`'s version on. Asked again for the same places and receiver it answers the
 /// `Place` already appended, so a lost reply costs no second `Place`.
-pub async fn split_remote(home: &Arc<Home>, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {
+///
+/// The same `Place` records `seat`, the node that holds the receiver's writer, so the placement map and the seat change in
+/// one frame (SHARD-v2 R4): a node that claims the shard is checked against it, and the node starts the shard from it.
+pub async fn split_remote(home: &Arc<Home>, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, seat: &str) -> Result<Handoff> {
     let placement = home.placement();
     let named: Vec<PlacedRange> = places.iter().map(PlacedRange::from).collect();
     let epoch = 1;
@@ -80,6 +83,9 @@ pub async fn split_remote(home: &Arc<Home>, giver: ShardId, receiver: ShardId, p
         .find(|change| change.to.shard == receiver && change.to.epoch == Some(epoch));
     if let Some(change) = appended {
         if change.places == named && change.from.len() == 1 && change.from.contains(&giver) {
+            if placement.seat_of(receiver) != Some(seat) {
+                return Err(invalid("A repeated split names the seat its Place recorded"));
+            }
             return Ok(Handoff { giver, receiver, places, epoch, place: Version(change.version) });
         }
         return Err(invalid("A split gives places to a new shard"));
@@ -90,7 +96,7 @@ pub async fn split_remote(home: &Arc<Home>, giver: ShardId, receiver: ShardId, p
     if places.is_empty() || !places.iter().all(|range| owns(&placement, giver, range)) {
         return Err(invalid("A split gives only prefix ranges its giver owns"));
     }
-    let Bound { through, .. } = home.place(places.clone(), receiver, epoch).await?;
+    let Bound { through, .. } = home.place_seated(places.clone(), receiver, epoch, seat.to_owned()).await?;
     Ok(Handoff { giver, receiver, places, epoch, place: through })
 }
 
@@ -135,7 +141,8 @@ pub async fn fail_over_remote(
     let log = databases.take_over(database).await?;
     let floor = home.lost_floor(shard);
     home.read_own_log(shard, Arc::clone(&log));
-    let epoch = home.fence(shard).await?;
+    // The successor's node is the shard's seat from the epoch the fence installs, in the fence's own record.
+    let epoch = home.fence(shard, node.clone()).await?;
     home.successor_registered(shard)?;
     // The dead writer never reopens: what it lost is resolved by the takeover and the fence (V9), read back from the
     // log whose end they fixed.

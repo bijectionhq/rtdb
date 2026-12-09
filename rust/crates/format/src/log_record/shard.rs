@@ -139,8 +139,12 @@ pub enum ShardRecord {
     /// SHARD-v2 §4 X4: a participant's copy of the decision at `v`, written before any later frame of its stream.
     /// Idempotent, keyed by `v`.
     Copy { v: u64, kind: CopyKind },
-    /// From this record's version, `places` belong to `shard` under its epoch `epoch`.
-    Place { places: Vec<PlaceRange>, shard: ShardId, epoch: u64 },
+    /// From this record's version, `places` belong to `shard` under its epoch `epoch`, and `seat`, the node that holds
+    /// the shard's writer, is recorded in the same record (SHARD-v2 R4): the placement map names the node with the
+    /// shard's owner, so a node's claim to run a shard is checked against what home's log recorded. A failover is a
+    /// `Place` over the same ranges at `epoch + 1` that names the successor's node. `None` for a shard that runs in
+    /// home's process (it has no node of its own) and at N = 1, where no `Place` is written.
+    Place { places: Vec<PlaceRange>, shard: ShardId, epoch: u64, seat: Option<String> },
     /// The receiving shard takes over `from`'s unflushed tail for the places the `Place` at version `place` moved, and
     /// `root`, the top-page digest of `from`'s catalog root, on a merge. Idempotent, keyed by `place`.
     Adopted { place: u64, from: ShardId, root: Option<[u8; 32]>, tail: AdoptedTail },

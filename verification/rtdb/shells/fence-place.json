@@ -5,8 +5,8 @@
         "rust/crates/writer/src/multi/shard/**/*.rs"
       ],
       "require": {
-        "the fence places without waiting on home's open slot": "\\bfn\\s+fence\\b(?:(?!\\bfn\\s)[\\s\\S])*?\\.place_record\\(places, shard, next, false\\)",
-        "a placement waits on home's open slot": "\\bfn\\s+place\\b(?:(?!\\bfn\\s)[\\s\\S])*?\\.place_record\\(places, shard, epoch, true\\)"
+        "the fence places without waiting on home's open slot": "\\bfn\\s+fence\\b(?:(?!\\bfn\\s)[\\s\\S])*?\\.place_record\\(places, shard, next, seat, false\\)",
+        "a placement waits on home's open slot": "\\bfn\\s+place\\b(?:(?!\\bfn\\s)[\\s\\S])*?\\.place_record\\(places, shard, epoch, None, true\\)"
       },
       "forbid": {
         "only the fence places without waiting on home's slot: a place_record outside fn fence passes false": "\\bfn\\s+(?!fence\\b)\\w+[^{;]*\\{(?:(?!\\bfn\\s)[\\s\\S])*?\\.place_record\\([^;]*\\bfalse\\s*\\)",

@@ -530,7 +530,7 @@ mod tests {
         let frames = [
             (Version(1), Record::Beacon, HistoryEntry::default()),
             (Version(7), Record::Shard(ShardRecord::Place {
-                places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch: 3,
+                places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch: 3, seat: None,
             }), HistoryEntry::default()),
             (Version(9), Record::Shard(ShardRecord::Copy { v: 5, kind: rtdb_format::log_record::shard::CopyKind::Xact { share: vec![1, 2, 3] } }), HistoryEntry::default()),
             (Version(u64::MAX), Record::Beacon, entry(rtdb_format::schema::Framed::encode(
@@ -550,7 +550,7 @@ mod tests {
         let window = entry(rtdb_format::schema::Framed::encode(
             &rtdb_fold_persisted::sections::HistoryWindow { micros: 2 },
         ).unwrap().into_untyped());
-        let place = Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId(2), epoch: 1 });
+        let place = Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId(2), epoch: 1, seat: None });
         assert_eq!(copied_frame(Version(4), &place, &window).unwrap_err().code.name, SHARD_COPIED_FRAME_AMBIGUOUS);
         let bytes = copied_frame(Version(4), &Record::Beacon, &window).unwrap();
         assert_eq!(decode_copied(&bytes).unwrap(), (Version(4), Record::Beacon, window), "a Beacon with sections round-trips");
@@ -708,7 +708,7 @@ mod tests {
     #[test]
     fn a_place_is_classified_unmasking_and_committing_beyond_erasure() {
         use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-        let place = entry_of(Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Prefixes { start: [1, 0, 0, 0], end: None }], shard: ShardId(1), epoch: 1 }));
+        let place = entry_of(Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Prefixes { start: [1, 0, 0, 0], end: None }], shard: ShardId(1), epoch: 1, seat: None }));
         assert!(!masking(&place.record).unwrap());
         assert!(commits_beyond_erasure(&place).unwrap());
     }
@@ -725,7 +725,7 @@ mod tests {
     #[test]
     fn only_the_visible_class_of_global_records_gates_a_shard_grant() {
         use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-        let place = entry_of(Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId::HOME, epoch: 0 }));
+        let place = entry_of(Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId::HOME, epoch: 0, seat: None }));
         assert!(gates_shard_grants(&place).unwrap());
         assert!(gates_shard_grants(&section_entry(&rtdb_history::lineage::Restored {
             cap: 4, position: Version(3), at: rtdb_value::coord::Lsn(10), root: [1; 32], kept: None, scope_change: None,

@@ -2615,7 +2615,7 @@ class ShellTests(unittest.TestCase):
                            "        } else {\n"
                            "            let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, \"Home stopped while a shard reopened\"))?;\n"
                            "            // From the fence's commit no frame of the old epoch is appended, so the log's end is final for it.\n"
-                           "            home.fence(shard).await?\n"
+                           "            home.fence(shard, None).await?\n"
                            "        };\n")
         read = "        let landed = self.log.stream_end(shard, after).await?;\n"
         reopen = "a reopen refuses a writer whose epochs are not current, and fences a shard other than home before it reads the stream's end"
@@ -2624,7 +2624,7 @@ class ShellTests(unittest.TestCase):
         control = "a lost control frame counts as landed only where the reopen found the stream at its grant, and a failed reopen leaves the writer uncertain"
         for law, original, replacement in (
             (reopen, fence_then_read + read, read + fence_then_read),
-            (reopen, "            home.fence(shard).await?\n", "            epoch\n"),
+            (reopen, "            home.fence(shard, None).await?\n", "            epoch\n"),
             (reopen, "if !Self::current(&state, &state.meta, shard, epoch, home_epoch) {\n                return Err(stale(\"The reopened stream's",
              "if false {\n                return Err(stale(\"The reopened stream's"),
             (answered, "receipts = landed;", "receipts = Vec::new();"),
@@ -3105,24 +3105,24 @@ class ShellTests(unittest.TestCase):
         only = "only the fence places without waiting on home's slot: a place_record outside fn fence passes false"
         self.check_forbidden_replacements(
             shell, only,
-            "self.place_record(places, shard, epoch, true)",
-            ("self.place_record(places, shard, epoch, false)",))
+            "self.place_record(places, shard, epoch, None, true)",
+            ("self.place_record(places, shard, epoch, None, false)",))
         self.check_forbidden_replacements(
             shell, only,
             "        self.admit_shard_schemas().await?;\n        self.begin_waiting",
-            ("        self.admit_shard_schemas().await?;\n        self.place_record(Vec::new(), shard, epoch, false).await?;\n        self.begin_waiting",))
+            ("        self.admit_shard_schemas().await?;\n        self.place_record(Vec::new(), shard, epoch, None, false).await?;\n        self.begin_waiting",))
         self.check_forbidden_replacements(
             shell, "place_record's wait flag is the literal true or false",
-            "self.place_record(places, shard, epoch, true)",
-            ("self.place_record(places, shard, epoch, after_slot)",))
+            "self.place_record(places, shard, epoch, None, true)",
+            ("self.place_record(places, shard, epoch, None, after_slot)",))
         self.check_rejected_replacements(
             shell, "the fence places without waiting on home's open slot",
-            "self.place_record(places, shard, next, false)",
-            ("self.place_record(places, shard, next, true)",))
+            "self.place_record(places, shard, next, seat, false)",
+            ("self.place_record(places, shard, next, seat, true)",))
         self.check_rejected_replacements(
             shell, "a placement waits on home's open slot",
-            "self.place_record(places, shard, epoch, true)",
-            ("self.place_record(places, shard, epoch, false)",))
+            "self.place_record(places, shard, epoch, None, true)",
+            ("self.place_record(places, shard, epoch, None, false)",))
 
     def test_a_handoff_moves_each_receipt_with_its_anchor_place(self):
         shell = "receipt-handoff"
@@ -4326,7 +4326,7 @@ class ShellTests(unittest.TestCase):
             ("a placement change waits for the slot's ending, retrying a refusal until it lands",
              "Err(error) if is_home_slot_held(&error) => {", "Err(error) if false => {"),
             ("a public placement change waits behind a slot, and only a fence, which voids the slot, does not",
-             "self.place_record(places, shard, epoch, true).await", "self.place_record(places, shard, epoch, false).await"),
+             "self.place_record(places, shard, epoch, None, true).await", "self.place_record(places, shard, epoch, None, false).await"),
             ("a restore of shards begins its Restored behind an open slot that holds home",
              "home.begin_global_after_slot(sections).await?;", "home.begin_global_sections(sections)?;"),
             ("a gating global's append waits until every Xact below its version is decided",

@@ -55,7 +55,7 @@ mod tests {
     fn placement() -> ShardPlacement {
         let meta = DbHead::genesis([1; 16]);
         let place = |start, end, shard| ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start, end: Some(end) }], shard: ShardId(shard), epoch: 1,
+            places: vec![PlaceRange::Prefixes { start, end: Some(end) }], shard: ShardId(shard), epoch: 1, seat: None,
         };
         let meta = meta.fold_shard_record(&place([0x40, 0, 0, 0], [0x80, 0, 0, 0], 1), 1).unwrap();
         let meta = meta.fold_shard_record(&place([0x80, 0, 0, 0], [0xc0, 0, 0, 0], 2), 2).unwrap();

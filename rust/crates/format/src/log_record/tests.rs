@@ -139,8 +139,9 @@ fn shard_records() -> Vec<shard::ShardRecord> {
         ShardRecord::Place {
             places: vec![PlaceRange::Home, PlaceRange::Prefixes { start: [0, 0, 0, 0], end: Some([0x80, 0, 0, 0]) },
                 PlaceRange::Prefixes { start: [0x80, 0, 0, 0], end: None }],
-            shard: ShardId(2), epoch: 4,
+            shard: ShardId(2), epoch: 4, seat: Some("node-b".to_owned()),
         },
+        ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId(2), epoch: 5, seat: None },
         ShardRecord::Adopted { place: 11, from: ShardId(2), root: Some([7; 32]), tail: AdoptedTail::Reference { first: 5, last: 10 } },
         ShardRecord::Prepare { shard: ShardId(3), database: Uuid::from_u128(12) },
         ShardRecord::Stream { shard: ShardId(3), database: Uuid::from_u128(12) },
@@ -175,9 +176,9 @@ fn malformed_shard_records_are_refused() {
     use shard::{AdoptedTail, LastGrant, MarkGrant, PlaceRange, ShardId, ShardRecord, XactOutcome};
     let refused = |record: ShardRecord| Record::decode(&Record::Shard(record).encode().unwrap()).unwrap_err().code;
     let code = "rtdb.format/invalid-log-envelope";
-    assert_eq!(refused(ShardRecord::Place { places: vec![], shard: ShardId(1), epoch: 1 }), code);
+    assert_eq!(refused(ShardRecord::Place { places: vec![], shard: ShardId(1), epoch: 1, seat: None }), code);
     assert_eq!(refused(ShardRecord::Place {
-        places: vec![PlaceRange::Prefixes { start: [2, 0, 0, 0], end: Some([1, 0, 0, 0]) }], shard: ShardId(1), epoch: 1,
+        places: vec![PlaceRange::Prefixes { start: [2, 0, 0, 0], end: Some([1, 0, 0, 0]) }], shard: ShardId(1), epoch: 1, seat: None,
     }), code);
     assert_eq!(refused(ShardRecord::Adopted { place: 1, from: ShardId(1), root: None, tail: AdoptedTail::Reference { first: 2, last: 1 } }), code);
     assert_eq!(refused(ShardRecord::Mark { w: 5, lease_v: 9, lease_t: 0, last_grant: LastGrant::Delta(vec![

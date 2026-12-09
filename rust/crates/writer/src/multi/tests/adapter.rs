@@ -1292,7 +1292,7 @@ async fn home_appends_a_place_and_its_head_folds_the_placement_map() {
     let writer_epoch = writer.authority().unwrap();
     assert!(writer.head().meta.shard_placement().is_absent(), "a database of one shard has no placement");
     let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
-    let place = Record::Shard(ShardRecord::Place { places, shard: ShardId(1), epoch: 1 });
+    let place = Record::Shard(ShardRecord::Place { places, shard: ShardId(1), epoch: 1, seat: None });
     let at = writer.writes().append_group(writer_epoch, vec![place]).await.unwrap();
     let placement = writer.head().meta.shard_placement().clone();
     assert_eq!(placement.version(), at.0, "the map's version is the Place's, at offset 0");

@@ -267,7 +267,7 @@ impl ShardPort for Interposed {
         let xact = batch.frames.iter().any(|frame| matches!(frame.record, Record::Shard(ShardRecord::Xact { .. })));
         if xact && self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
             match self.interpose {
-                Interpose::Fence => { self.home().fence(batch.shard).await?; }
+                Interpose::Fence => { self.home().fence(batch.shard, None).await?; }
                 Interpose::Reseat => {
                     let reseated = reseat_in_memory_home(&self.home(), &self.log, DbHead::genesis([1; 16]))?;
                     self.inner.follow(Arc::clone(&reseated));

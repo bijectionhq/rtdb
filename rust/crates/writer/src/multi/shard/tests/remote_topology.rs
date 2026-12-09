@@ -98,13 +98,17 @@ async fn a_split_is_placed_once_and_adopted_once_by_a_receiver_on_another_machin
     let receiver = ShardId(2);
     let side = loopback.side(&loopback.database.home);
     prepare_own(&loopback.database.home, receiver, &*loopback.shards(), database_of(2)).await.unwrap();
-    let handoff = split_remote(&loopback.database.home, giver, receiver, vec![prefixes(0x40, 0x60)]).await.unwrap();
-    let again = split_remote(&loopback.database.home, giver, receiver, vec![prefixes(0x40, 0x60)]).await.unwrap();
+    let handoff = split_remote(&loopback.database.home, giver, receiver, vec![prefixes(0x40, 0x60)], "node-b").await.unwrap();
+    let again = split_remote(&loopback.database.home, giver, receiver, vec![prefixes(0x40, 0x60)], "node-b").await.unwrap();
     assert_eq!(handoff, again, "asked again, home answers the Place it appended");
     assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Place { shard, .. } if *shard == receiver)), 1);
-    assert!(split_remote(&loopback.database.home, giver, receiver, vec![prefixes(0x40, 0x50)]).await.is_err(),
+    assert!(split_remote(&loopback.database.home, giver, receiver, vec![prefixes(0x40, 0x50)], "node-b").await.is_err(),
         "the receiver is not new to a different split");
-    assert!(split_remote(&loopback.database.home, giver, ShardId::HOME, vec![prefixes(0x40, 0x60)]).await.is_err());
+    assert!(split_remote(&loopback.database.home, giver, receiver, vec![prefixes(0x40, 0x60)], "node-c").await.is_err(),
+        "a repeat that names another seat is not the Place appended");
+    assert_eq!(loopback.database.home.placement().seat_of(receiver), Some("node-b"),
+        "the Place that gave the receiver its ranges seated its writer, in one record");
+    assert!(split_remote(&loopback.database.home, giver, ShardId::HOME, vec![prefixes(0x40, 0x60)], "node-b").await.is_err());
 
     one.catch_up().await.unwrap();
     let receiver_port = loopback.node_of(2, Arc::clone(&side)).await;
@@ -139,6 +143,7 @@ async fn a_remote_shard_is_failed_over_once_per_failed_epoch_and_its_successor_r
     let again = fail_over_remote(&loopback.database.home, &*loopback.shards(), database_of(1), shard, 1, &nodes, "a").await.unwrap();
     assert_eq!(again, first, "a repeat answers the failover done");
     assert_eq!(loopback.database.home.placement().epoch(shard), Some(2), "the epoch was bumped once");
+    assert_eq!(loopback.database.home.placement().seat_of(shard), Some("b"), "the failover's Place reseats the successor's node");
     assert!(fail_over_remote(&loopback.database.home, &*loopback.shards(), database_of(1), shard, 5, &nodes, "a").await.is_err(),
         "no writer of an epoch the shard never held is failed over");
 

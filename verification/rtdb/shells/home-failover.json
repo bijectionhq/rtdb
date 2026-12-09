@@ -33,7 +33,7 @@
       ],
       "require": {
         "V9': a shard registers with the home its port turns to": "\\*locked\\(&self\\.home\\)\\s*=\\s*Arc::new\\(LocalHome\\(Arc::clone\\(&home\\)\\)\\)\\s*as\\s*Arc<dyn HomeSide>;\\s*home\\.registered\\(self\\.shard\\);",
-        "V9': a failed-over shard's successor registers once the fence is installed, before it accepts a grant": "let\\s*epoch\\s*=\\s*home\\.fence\\(shard\\)\\.await\\?;[\\s\\S]*?home\\.successor_registered\\(shard\\)\\?;",
+        "V9': a failed-over shard's successor registers once the fence is installed, before it accepts a grant": "let\\s*epoch\\s*=\\s*home\\.fence\\(shard,\\s*None\\)\\.await\\?;[\\s\\S]*?home\\.successor_registered\\(shard\\)\\?;",
         "V9': a shard whose home is across the network registers with it before its port turns to it": "home\\.registered\\(self\\.shard\\)\\.await\\?;\\s*\\*locked\\(&self\\.home\\)\\s*=\\s*home;"
       }
     },

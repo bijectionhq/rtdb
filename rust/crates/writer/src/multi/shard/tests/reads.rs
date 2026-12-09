@@ -171,7 +171,7 @@ async fn a_fenced_writer_answers_no_fresh_read_and_its_unwritten_grant_is_voided
     let one = database.writer(ShardId(1), 1).await;
     let granted = database.port(ShardId(1)).await.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.unwrap().grants[0].version;
     assert!(!database.home.completeness(ShardId(1), granted).await.unwrap(), "the grant is neither written nor voided");
-    database.home.fence(ShardId(1)).await.unwrap();
+    database.home.fence(ShardId(1), None).await.unwrap();
     assert!(database.home.completeness(ShardId(1), granted).await.unwrap(), "the fence voids the old epoch's grant (V5)");
     assert!(is_stale(&one.reader().fresh(None).await.unwrap_err()), "only a current (shard, epoch) answers (V9)");
 }

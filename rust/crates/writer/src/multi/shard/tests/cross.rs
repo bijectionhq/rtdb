@@ -89,7 +89,7 @@ async fn a_gating_global_appends_only_after_every_xact_below_it_is_decided() {
     let (database, grant) = opened().await;
     database.home.xact_ready(grant.version).await.unwrap();
     let home = Arc::clone(&database.home);
-    let fencing = tokio::spawn(async move { home.fence(PARTICIPANT).await });
+    let fencing = tokio::spawn(async move { home.fence(PARTICIPANT, None).await });
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert!(!fencing.is_finished(), "the global waits for the Xact below it");
     commit(&database, grant).await.unwrap().unwrap();
@@ -171,7 +171,7 @@ async fn an_xact_from_another_shard_or_epoch_or_transaction_is_refused_stale_and
 async fn a_fenced_coordinator_s_undecided_transaction_is_voided_on_every_participant() {
     let (database, grant) = opened().await;
     database.home.xact_ready(grant.version).await.unwrap();
-    database.home.fence(PARTICIPANT).await.unwrap();
+    database.home.fence(PARTICIPANT, None).await.unwrap();
     assert_eq!(database.home.xact_end(grant.version).await.unwrap(), XactEnd::Void);
     // The coordinator's port appends the `Void` copy home owes it, as its idle lane does.
     database.port(PARTICIPANT).await.forwarded(PARTICIPANT, Version(0), Version(0)).await.unwrap();
