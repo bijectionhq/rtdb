@@ -299,6 +299,16 @@ impl TransactState {
         Ok(true)
     }
 
+    /// Folds the units `tx`, home's global record at `version`, closes into the shard's erased-units ledger (SHARD-v2
+    /// A13), as a shard other than home applies it; the cut is unchanged. Answers whether it closed any.
+    pub fn fold_erased_units(&mut self, tx: &super::ResolvedTransact, version: u64) -> Result<bool> {
+        let digests = crate::erased_units::closed_by(tx.effects());
+        if digests.is_empty() { return Ok(false); }
+        let digests: Vec<[u8; 32]> = digests.into_iter().map(|digest| digest.0).collect();
+        self.head = self.head.clone().with_meta(Arc::new(self.head.meta.close_units(&digests, version)));
+        Ok(true)
+    }
+
     /// The last applied cut.
     pub fn cut(&self) -> Cut { head_cut(&self.head) }
 

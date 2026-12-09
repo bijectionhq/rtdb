@@ -104,6 +104,11 @@ pub struct ShardPlacement {
     /// version is complete through it whatever its stream holds (V5').
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     fences: BTreeMap<u32, u64>,
+    /// The units an erase by unit closed, by the unit's digest (`rtdb_tx::erased_units::UnitDigest`), each with the
+    /// version of the erase's global record, which every shard stamps at its own version (SHARD-v2 A13): the shard's
+    /// erased-units ledger, which its writer reads at the version below a decision and a replay of home's log rebuilds.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    erased_units: BTreeMap<[u8; 32], u64>,
     /// Every state of the map since this one began, for [`ShardPlacement::owner_at`]; not persisted.
     #[serde(skip)]
     trail: PlacementTrail,
@@ -176,6 +181,21 @@ impl ShardPlacement {
     pub fn is_absent(&self) -> bool {
         self.version == 0 && self.ranges.is_empty() && self.epochs.is_empty() && self.streams.is_empty() && self.prepared.is_empty()
             && self.lease.is_none() && self.mark_w.is_none() && self.last_grants.is_empty() && self.fences.is_empty()
+            && self.erased_units.is_empty()
+    }
+
+    /// Whether an erase of the unit with `digest` is folded: the unit is closed (SHARD-v2 A13). A shard folds every
+    /// global record before any later version, so the map holds the erases stamped below the version it decides at.
+    pub fn is_unit_erased(&self, digest: &[u8; 32]) -> bool { self.erased_units.contains_key(digest) }
+
+    /// Closes the units `digests` at the version `at` of the erase's global record; a unit closed already keeps its
+    /// first version, so a record folded twice, once in a root and once in a replay, changes nothing.
+    pub fn close_units(&self, digests: &[[u8; 32]], at: u64) -> Self {
+        let mut next = self.clone();
+        for digest in digests {
+            next.erased_units.entry(*digest).or_insert(at);
+        }
+        next
     }
 
     /// `shard`'s own database, where its stream lives in stage 2; `None` for a shard whose stream is in home's log.
@@ -470,6 +490,9 @@ impl Schema for ShardPlacement {
             mark_w: self.mark_w,
             last_grants: self.last_grants.iter().map(|(&shard, &version)| proto::LastGrantEntry { shard: Some(shard), version: Some(version) }).collect(),
             fences: self.fences.iter().map(|(&shard, &version)| proto::ShardFenceEntry { shard: Some(shard), version: Some(version) }).collect(),
+            erased_units: self.erased_units.iter().map(|(digest, &version)| proto::ErasedUnitEntry {
+                digest: Some(digest.to_vec()), version: Some(version),
+            }).collect(),
         }.encode_to_vec())
     }
 
@@ -522,9 +545,24 @@ impl Schema for ShardPlacement {
             mark_w: snapshot.mark_w,
             last_grants: versions_by_shard(snapshot.last_grants.into_iter().map(|entry| (entry.shard, entry.version)), "a last grant")?,
             fences: versions_by_shard(snapshot.fences.into_iter().map(|entry| (entry.shard, entry.version)), "a fence")?,
+            erased_units: erased_units(snapshot.erased_units)?,
             trail: PlacementTrail::default(),
         })
     }
+}
+
+/// The erased-unit ledger of a snapshot: each 32-byte digest once, with its version.
+fn erased_units(entries: Vec<proto::ErasedUnitEntry>) -> Result<BTreeMap<[u8; 32], u64>> {
+    let mut units = BTreeMap::new();
+    for entry in entries {
+        let digest: [u8; 32] = entry.digest.and_then(|bytes| bytes.try_into().ok())
+            .ok_or_else(|| invalid_snapshot("The placement snapshot requires a 32-byte erased-unit digest"))?;
+        let version = entry.version.ok_or_else(|| invalid_snapshot("The placement snapshot requires an erased unit's version"))?;
+        if units.insert(digest, version).is_some() {
+            return Err(invalid_snapshot("An erased unit has one entry"));
+        }
+    }
+    Ok(units)
 }
 
 /// The `(shard, version)` entries of a snapshot as a map: each shard once, every field present.
@@ -698,6 +736,21 @@ mod tests {
         let owed = rtdb_format::log_record::shard::MarkGrant { shard: ShardId(2), version: 33, owed: Some(ShardId(1)) };
         let predicted = placement.fold_record(&mark(50, 0, LastGrant::Delta(vec![owed])), 50).unwrap();
         assert_eq!(predicted.last_grant(ShardId(2)), Some(33), "a predicted participant owes its copy at the transaction's version");
+    }
+
+    #[test]
+    fn an_erased_unit_ledger_keeps_its_first_version_and_round_trips_a_snapshot() {
+        let closed = ShardPlacement::default().close_units(&[[1; 32]], 7);
+        assert!(!closed.is_absent());
+        assert!(closed.is_unit_erased(&[1; 32]) && !closed.is_unit_erased(&[2; 32]));
+        assert_eq!(closed.close_units(&[[1; 32]], 9), closed, "a record folded again changes nothing");
+        let decoded = ShardPlacement::try_decode(&closed.encode().unwrap()).unwrap();
+        assert_eq!(decoded, closed);
+        let wire = proto::ShardPlacementSnapshot::decode(closed.encode().unwrap().as_slice()).unwrap();
+        assert_eq!(wire.erased_units.len(), 1);
+        assert!(ShardPlacement::try_decode(&proto::ShardPlacementSnapshot {
+            version: Some(0), erased_units: vec![proto::ErasedUnitEntry { digest: Some(vec![1; 3]), version: Some(1) }], ..Default::default()
+        }.encode_to_vec()).is_err(), "a digest of another length is refused");
     }
 
     #[test]

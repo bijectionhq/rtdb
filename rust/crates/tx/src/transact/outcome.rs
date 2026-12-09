@@ -452,4 +452,30 @@ mod tests {
         }
         assert!(evidence(&Evidence::Unrecorded(Refusal::KeyConflict)).is_err(), "an unrecorded refusal is never stored");
     }
+
+    /// SHARD-v2 A13, V6': an erase by unit is a global record of the visible class, so every shard's ledger learns its
+    /// units at its version; its units travel as digests, and a record that puts no marker gates nothing.
+    #[test]
+    fn an_erase_by_unit_is_a_visible_global_that_names_its_units_by_digest() {
+        use crate::erased_units::{UnitDigest, closed_by, marker_id, marker_table};
+        let marker = |unit: &[u8]| Effect::Put {
+            table: marker_table(), valid: Interval::ALL, cells: StructFields::from([("_id".to_owned(), marker_id(unit).as_value())]),
+        };
+        let entry_of = |tx: ResolvedTransact| rtdb_log::segment_log::Entry {
+            epoch: rtdb_value::coord::WriterEpoch(1), record: rtdb_format::log_record::Record::Beacon, witnessed: Vec::new(), fork: None,
+            sections: TransactionRecord::Tx(tx).entry(&MetadataSections::default()).unwrap(),
+            coordinates: rtdb_log::frame_header::FrameCoordinates::default(),
+        };
+
+        let erase = record(vec![marker(b"a"), marker(b"b")], Metadata::default());
+        assert_eq!(closed_by(erase.effects()), vec![UnitDigest::of(b"a"), UnitDigest::of(b"b")]);
+        assert!(crate::log_entry::gates_shard_grants(&entry_of(erase)).unwrap(), "an erase by unit gates grants to other shards");
+
+        let docs = Effect::Put {
+            table: TableRef::new("public", "docs"), valid: Interval::ALL, cells: StructFields::from([("_id".to_owned(), Value::I64(1))]),
+        };
+        let write = record(vec![docs], Metadata::default());
+        assert!(closed_by(write.effects()).is_empty());
+        assert!(!crate::log_entry::gates_shard_grants(&entry_of(write)).unwrap(), "a row write closes no unit");
+    }
 }

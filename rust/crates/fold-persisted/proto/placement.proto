@@ -39,6 +39,12 @@ message ShardFenceEntry {
   optional uint64 version = 2;
 }
 
+// A unit an erase by unit closed: its domain-separated digest and the version of the erase's global record (SHARD-v2 A13).
+message ErasedUnitEntry {
+  optional bytes digest = 1;
+  optional uint64 version = 2;
+}
+
 message ShardPlacementSnapshot {
   optional uint64 version = 1;
   repeated PlacedRangeEntry ranges = 2;
@@ -49,4 +55,5 @@ message ShardPlacementSnapshot {
   optional uint64 mark_w = 7;
   repeated LastGrantEntry last_grants = 8;
   repeated ShardFenceEntry fences = 9;
+  repeated ErasedUnitEntry erased_units = 10;
 }

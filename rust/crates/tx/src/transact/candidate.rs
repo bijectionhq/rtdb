@@ -104,6 +104,11 @@ impl Rows for Candidate<'_> {
 /// version at the speculative head this decision reads, or in this decision's own writes.
 impl erased_units::ErasedUnits for Candidate<'_> {
     fn is_erased(&self, unit: &[u8]) -> Result<bool> {
+        // A shard other than home holds no marker row (the table is home's): it learns an erase from the global record
+        // at its stamped version, which its ledger holds before any later decision (SHARD-v2 A13).
+        if self.meta.shard_placement().is_unit_erased(&erased_units::UnitDigest::of(unit).0) {
+            return Ok(true);
+        }
         Ok(self.history(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some()))
     }
 }

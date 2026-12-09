@@ -503,6 +503,14 @@ impl Head<HostRegisters> {
         Ok(next)
     }
 
+    /// Closes the units `digests` in the erased-units ledger of the placement map at the version `version` of the erase's
+    /// global record (SHARD-v2 A13). The head's cut and every other register stay.
+    pub fn close_units(&self, digests: &[[u8; 32]], version: u64) -> Self {
+        let mut next = self.clone();
+        next.rest.2 = self.rest.2.close_units(digests, version);
+        next
+    }
+
     /// Folds a keeper witness whose lower bound on now is `lo`, carried by a frame the head folds at its cut: the bound
     /// never falls, and the pins it passes expire.
     pub fn witnessed(&self, lo: Timestamp) -> Self {

@@ -478,7 +478,8 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
 
 /// Whether `entry`, appended by home, is a global record of the visible class (SHARD-v1 V6), which no grant to another
 /// shard may pass until it commits: a definition or a table's placement class, a `Place` or a
-/// `Stream`, a `Restored`, or any masking record. Retention records (pins, holds, the window)
+/// `Stream`, a `Restored`, any masking record, or an erase by unit, whose marker rows every shard's ledger of closed
+/// units folds at the record's version (SHARD-v2 A13, [`crate::erased_units::closed_by`]). Retention records (pins, holds, the window)
 /// are global but never gate a grant.
 pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
     if sections_masking(&entry.sections)? {
@@ -489,7 +490,8 @@ pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
     }
     if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry.sections)?
         && (!tx.metadata().defines().is_empty()
-            || tx.effects().iter().any(|effect| effect_masks(effect) || matches!(effect, Effect::Place { .. })))
+            || tx.effects().iter().any(|effect| effect_masks(effect) || matches!(effect, Effect::Place { .. }))
+            || !crate::erased_units::closed_by(tx.effects()).is_empty())
     {
         return Ok(true);
     }

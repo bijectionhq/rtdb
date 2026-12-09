@@ -150,7 +150,7 @@
   "rtdb.fold.ShardPlacementSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "ShardPlacement",
-   "schema_id": "proto:49d56ac124853dc15df0006149cb72f8712d1b22bc52643a80bd530079b1c91c",
+   "schema_id": "proto:9d4725136f5d19c7bd14309643f10c7cabbcd0039dc48ad08d5341b269475b2c",
    "ancestors": [],
    "proto_scope": "rtdb.fold.ShardPlacementSnapshot"
   },
@@ -3367,6 +3367,8 @@
    "rtdb.fold.DroppedSketches.through=2",
    "rtdb.fold.EraseDeadlineEntry.at=1",
    "rtdb.fold.EraseDeadlineEntry.deadline=2",
+   "rtdb.fold.ErasedUnitEntry.digest=1",
+   "rtdb.fold.ErasedUnitEntry.version=2",
    "rtdb.fold.ErasureSnapshot.applied_lineage_erases=3",
    "rtdb.fold.ErasureSnapshot.closed_through=2",
    "rtdb.fold.ErasureSnapshot.deadlines=1",
@@ -3545,6 +3547,7 @@
    "rtdb.fold.ShardFenceEntry.shard=1",
    "rtdb.fold.ShardFenceEntry.version=2",
    "rtdb.fold.ShardPlacementSnapshot.epochs=3",
+   "rtdb.fold.ShardPlacementSnapshot.erased_units=10",
    "rtdb.fold.ShardPlacementSnapshot.fences=9",
    "rtdb.fold.ShardPlacementSnapshot.last_grants=8",
    "rtdb.fold.ShardPlacementSnapshot.lease=6",
@@ -5047,6 +5050,7 @@
    "rtdb.fold.DroppedSketches",
    "rtdb.fold.EmptyType",
    "rtdb.fold.EraseDeadlineEntry",
+   "rtdb.fold.ErasedUnitEntry",
    "rtdb.fold.ErasureSnapshot",
    "rtdb.fold.FilteredBirthCensusEntry",
    "rtdb.fold.FlushCut",

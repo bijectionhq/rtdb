@@ -860,3 +860,103 @@ async fn a_coordinator_whose_grant_cannot_be_taken_refuses_its_transaction_and_r
         writer.catch_up().await.unwrap();
     }
 }
+
+/// `put`, whose row `id` carries `units` in its `_units` cell.
+fn put_carrying(key: &[u8], anchor: Place, id: i64, units: &[&[u8]]) -> GuardedWrite {
+    let mut write = put(key, anchor, &[id]);
+    carry_units(&mut write, units);
+    write
+}
+
+/// Sets the `_units` cell of the first row `write` puts to `units`.
+fn carry_units(write: &mut GuardedWrite, units: &[&[u8]]) {
+    let RowEffect::Put { rows, .. } = &mut write.then.rows[0] else { unreachable!("a put") };
+    let units = rtdb_value::list_value::ListValue::try_from_cells(units.iter().map(|unit| Ok(rtdb_value::value::Value::Binary(unit.to_vec())))).unwrap();
+    rows[0].cells.insert(rtdb_tx::typed::model::UNITS.into(), rtdb_tx::transact::Cell::Value(rtdb_value::value::Value::List(units)));
+}
+
+/// The unit a write's reply refuses `Erased{unit}`, `None` for any other reply.
+fn erased_unit_of(reply: &Result<Receipt>) -> Option<Vec<u8>> {
+    match reply {
+        Err(error) => error.erased_unit().map(<[u8]>::to_vec),
+        Ok(receipt) => match &receipt.outcome {
+            rtdb_tx::transaction_api::settlement::Outcome::Refused { error } => error.erased_unit().map(<[u8]>::to_vec),
+            _ => None,
+        },
+    }
+}
+
+/// Folds the erase of `units` at `at` into `writer`'s ledger, as every shard folds home's global erase record at its own
+/// version (SHARD-v2 A13).
+fn fold_erase(writer: &mut ShardWriter, units: &[&[u8]], at: Version) {
+    let digests: Vec<[u8; 32]> = units.iter().map(|unit| rtdb_tx::erased_units::UnitDigest::of(unit).0).collect();
+    writer.close_units(&digests, at).unwrap();
+}
+
+/// The shard of the place the `orders` id `id` lies at, by `writer`'s placement map.
+fn id_on_shard(writer: &ShardWriter, id: i64) -> ShardId {
+    let head = writer.head();
+    let class = PlacementClass::PlaceBy { column: "_id".into() };
+    head.meta.shard_placement().owner(head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(id))).shard
+}
+
+/// R5 on a shard other than home (SHARD-v2 A13): once the erase by unit is stamped on the shard, a write at a later version
+/// carrying the unit is refused `Erased{unit}`, and a batch-mate that carries none commits: the refusal is per submit.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_write_on_a_shard_carrying_an_erased_unit_is_refused_and_its_batch_mate_commits() {
+    let (_database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
+    let carrier = id_on(&writers[1], ShardId(1));
+    let mate = (carrier + 1..).find(|id| id_on_shard(&writers[1], *id) == ShardId(1)).unwrap();
+    let erase_at = Version(writers[1].head().cut().basis.position());
+    fold_erase(&mut writers[1], &[b"gone"], erase_at);
+
+    let requests = [
+        put_carrying(b"carries", ONE, carrier, &[b"kept", b"gone"]),
+        put_carrying(b"mate", ONE, mate, &[b"kept"]),
+    ].map(ShardRequest::Plain);
+    let replies = writers[1].run(&requests).await;
+    assert_eq!(erased_unit_of(&replies[0]).as_deref(), Some(&b"gone"[..]), "{replies:?}");
+    assert!(replies[1].as_ref().is_ok_and(|receipt| matches!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then)),
+        "the batch-mate without the unit commits: {replies:?}");
+    assert!(!written(&writers[1], carrier).await && written(&writers[1], mate).await, "the refused write landed nothing");
+}
+
+/// The ledger is part of the shard's placement map, which its root persists and a replay of home's log rebuilds: a
+/// snapshot of the head's map round-trips it, so a restarted shard still refuses (SHARD-v2 A13).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_shard_s_erased_unit_ledger_survives_a_snapshot_of_its_placement_map() {
+    use rtdb_format::schema::Schema;
+    let (_database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
+    fold_erase(&mut writers[1], &[b"gone"], Version(5));
+    let placement = writers[1].head().meta.shard_placement().clone();
+    let restored = rtdb_fold_persisted::history::ShardPlacement::try_decode(&placement.encode().unwrap()).unwrap();
+    assert!(restored.is_unit_erased(&rtdb_tx::erased_units::UnitDigest::of(b"gone").0));
+    assert!(!restored.is_unit_erased(&rtdb_tx::erased_units::UnitDigest::of(b"kept").0));
+    assert_eq!(restored, placement);
+}
+
+/// X2, X3 (SHARD-v2 §4): a cross-shard write whose row on one participant carries an erased unit is decided by the
+/// coordinator over the ledger every shard folds at `v - 1`, and refuses as a `Refuse` every participant copies, with
+/// no row written on either shard.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cross_shard_write_with_an_erased_unit_at_one_participant_is_a_refuse_everywhere() {
+    let (database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
+    let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
+    for writer in &mut writers {
+        let at = Version(writer.head().cut().basis.position());
+        fold_erase(writer, &[b"gone"], at);
+    }
+    let mut write = put(b"across-erased", ONE, &ids);
+    carry_units(&mut write, &[b"gone"]);
+
+    let reply = writers[1].transact(&[write]).await.remove(0);
+    assert_eq!(erased_unit_of(&reply).as_deref(), Some(&b"gone"[..]), "{reply:?}");
+    let v = first_xact(&database);
+    assert_eq!(database.home.xact_end(Version(v)).await.unwrap(), XactEnd::Refuse);
+    let (xacts, copies, voids) = streams_of(&database, v);
+    assert_eq!((xacts, copies, voids), (vec![1], vec![0], Vec::new()), "the coordinator's Refuse, copied by home");
+    for writer in &mut writers {
+        writer.catch_up().await.unwrap();
+    }
+    assert!(!written(&writers[0], ids[0]).await && !written(&writers[1], ids[1]).await, "no shard wrote its row");
+}

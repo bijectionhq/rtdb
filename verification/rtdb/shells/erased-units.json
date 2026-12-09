@@ -23,8 +23,9 @@
       ],
       "require": {
         "every row a decision puts is checked against the units closed at its head before it is written": "self\\.key_placed\\(table,\\s*&row\\.id,\\s*Some\\(&cells\\)\\)\\?;(?:\\s*//[^\\n]*)*\\s*let\\s+units\\s*=\\s*erased_units::row_units\\(cells\\.get\\(crate::typed::model::UNITS\\)\\);\\s*erased_units::check_units\\(&\\*self,\\s*units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;",
-        "a unit is closed once its marker holds a version at the decision's head or in its own writes": "impl\\s+erased_units::ErasedUnits\\s+for\\s+Candidate<'_>\\s*\\{\\s*fn\\s+is_erased\\(&self,\\s*unit:\\s*&\\[u8\\]\\)\\s*->\\s*Result<bool>\\s*\\{\\s*Ok\\(self\\.history\\(&erased_units::marker_table\\(\\),\\s*&erased_units::marker_id\\(unit\\)\\)\\?\\.iter\\(\\)\\.any\\(\\|version\\|\\s*version\\.cells\\.is_some\\(\\)\\)\\)",
-        "an erase by unit closes each of its units in its own decision": "LoweredOp::CloseUnits\\(units\\)\\s*=>\\s*\\{\\s*for\\s+unit\\s+in\\s+units\\s*\\{\\s*self\\.close_unit\\(unit\\)\\?;\\s*\\}\\s*\\}"
+        "a unit is closed once its marker holds a version at the decision's head or in its own writes": "impl\\s+erased_units::ErasedUnits\\s+for\\s+Candidate<'_>\\s*\\{\\s*fn\\s+is_erased\\(&self,\\s*unit:\\s*&\\[u8\\]\\)\\s*->\\s*Result<bool>\\s*\\{(?:\\s*//[^\\n]*)*\\s*if\\s+self\\.meta\\.shard_placement\\(\\)\\.is_unit_erased\\(&erased_units::UnitDigest::of\\(unit\\)\\.0\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}\\s*Ok\\(self\\.history\\(&erased_units::marker_table\\(\\),\\s*&erased_units::marker_id\\(unit\\)\\)\\?\\.iter\\(\\)\\.any\\(\\|version\\|\\s*version\\.cells\\.is_some\\(\\)\\)\\)",
+        "an erase by unit closes each of its units in its own decision": "LoweredOp::CloseUnits\\(units\\)\\s*=>\\s*\\{\\s*for\\s+unit\\s+in\\s+units\\s*\\{\\s*self\\.close_unit\\(unit\\)\\?;\\s*\\}\\s*\\}",
+        "a shard other than home holds no marker row: it closes a unit from the ledger its erase global stamped on it (SHARD-v2 A13)": "self\\.meta\\.shard_placement\\(\\)\\.is_unit_erased\\(&erased_units::UnitDigest::of\\(unit\\)\\.0\\)"
       }
     },
     {
@@ -53,6 +54,66 @@
       "require": {
         "a plain or SQL put reads the marker of every unit its row carries in its first round, so a staged erase touches it": "for\\s+row\\s+in\\s+put\\s*\\{\\s*if\\s+let\\s+Some\\(Cell::Value\\(units\\)\\)\\s*=\\s*row\\.cells\\.get\\(crate::typed::model::UNITS\\)\\s*\\{\\s*keys\\.extend\\(unit_markers\\(lineage_keys,\\s*Some\\(units\\)\\)\\);\\s*\\}\\s*\\}",
         "a source step reads the marker of every unit its rows carry in its first round": "keys\\.extend\\(unit_markers\\(head\\.snapshot\\(\\)\\.lineage_keys\\(\\),\\s*cells\\.and_then\\(\\|cells\\|\\s*cells\\.get\\(crate::typed::model::UNITS\\)\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "a typed submit's judge reads a unit closed by the shard's ledger as closed (SHARD-v2 A13)": "pub\\(super\\)\\s+fn\\s+erased_unit\\(view:\\s*&View<'_>,\\s*unit:\\s*&\\[u8\\]\\)\\s*->\\s*Result<bool>\\s*\\{\\s*if\\s+view\\.meta\\(\\)\\.shard_placement\\(\\)\\.is_unit_erased\\(&erased_units::UnitDigest::of\\(unit\\)\\.0\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "an erase by unit is a global record of the visible class, so no shard is granted above it before it committed (SHARD-v2 A13, \u00a75 V6')": "effect_masks\\(effect\\)\\s*\\|\\|\\s*matches!\\(effect,\\s*Effect::Place\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\|\\|\\s*!crate::erased_units::closed_by\\(tx\\.effects\\(\\)\\)\\.is_empty\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/erased_units.rs"
+      ],
+      "require": {
+        "an erase's units travel and rest as digests of the unit, one shape for the marker row, the global record and the ledger": "pub\\s+fn\\s+marker_id\\(unit:\\s*&\\[u8\\]\\)\\s*->\\s*EntityId\\s*\\{\\s*EntityId::Binary\\(UnitDigest::of\\(unit\\)\\.0\\.to_vec\\(\\)\\)\\s*\\}",
+        "a record closes the units whose marker rows it puts into the marker table": "Effect::Put\\s*\\{\\s*table:\\s*put,\\s*\\.\\.\\s*\\}\\s*if\\s*\\*put\\s*==\\s*table\\s*=>\\s*\\{\\s*effect\\.row_key\\(\\)\\.and_then\\(\\|\\(_,\\s*id\\)\\|\\s*UnitDigest::of_marker_id\\(&id\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "a shard folds the units an erase global closes into its head's ledger at the record's version": "pub\\s+fn\\s+fold_erased_units\\(&mut\\s+self,\\s*tx:\\s*&super::ResolvedTransact,\\s*version:\\s*u64\\)\\s*->\\s*Result<bool>\\s*\\{\\s*let\\s+digests\\s*=\\s*crate::erased_units::closed_by\\(tx\\.effects\\(\\)\\);\\s*if\\s+digests\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Ok\\(false\\);\\s*\\}\\s*let\\s+digests:\\s*Vec<\\[u8;\\s*32\\]>\\s*=\\s*digests\\.into_iter\\(\\)\\.map\\(\\|digest\\|\\s*digest\\.0\\)\\.collect\\(\\);[\\s\\S]*?close_units\\(&digests,\\s*version\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/exact.rs"
+      ],
+      "require": {
+        "a replay of home's log folds each erase global into the shard's ledger at its version, as the live shard does": "state\\.fold_declared_placements\\(&tx\\)\\?;\\s*state\\.fold_erased_units\\(&tx,\\s*version\\.0\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer.rs"
+      ],
+      "require": {
+        "a shard applies an erase global to its ledger before any later version, in the durable head and every staged decision's metadata": "closed_by\\(tx\\.effects\\(\\)\\)\\.into_iter\\(\\)\\.map\\(\\|digest\\|\\s*digest\\.0\\)\\.collect\\(\\);\\s*self\\.close_units\\(&closed,\\s*global\\.version\\)\\?;",
+        "a shard's ledger folds through the pipeline's control fold, which updates the durable head and the staged metadata": "self\\.pipeline\\.fold_control\\(\\|meta\\|\\s*Ok\\(meta\\.close_units\\(digests,\\s*at\\.0\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "a unit closed keeps its first version, so a record folded twice changes nothing": "next\\.erased_units\\.entry\\(\\*digest\\)\\.or_insert\\(at\\);",
+        "the erased-unit ledger rests in the placement snapshot a root persists": "erased_units:\\s*self\\.erased_units\\.iter\\(\\)\\.map\\(\\|\\(digest,\\s*&version\\)\\|\\s*proto::ErasedUnitEntry\\s*\\{",
+        "a placement map holding an erased unit is not absent, so its root image carries it": "&&\\s*self\\.erased_units\\.is_empty\\(\\)"
       }
     }
   ]

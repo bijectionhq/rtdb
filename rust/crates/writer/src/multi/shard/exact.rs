@@ -159,5 +159,6 @@ fn fold_table_free_meta(state: &mut TransactState, version: Version, sections: &
     let Some(TransactionRecord::Tx(tx)) = rtdb_tx::transact::TransactionRecord::from_entry(sections)? else { return Ok(()) };
     state.fold_global(tx.metadata(), version.0, tx.receipt().system_time)?;
     state.fold_declared_placements(&tx)?;
+    state.fold_erased_units(&tx, version.0)?;
     Ok(())
 }

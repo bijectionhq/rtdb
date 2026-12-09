@@ -754,9 +754,23 @@ impl ShardWriter {
             if !placements.is_empty() {
                 self.rebase(self.pipeline.durable().head().with_declared_placements(&placements)?)?;
             }
+            // An erase by unit closes its units on this shard at the record's own version (SHARD-v2 A13): the shard's
+            // erased-units ledger, in the placement map its root persists and a replay of home's log rebuilds.
+            let closed: Vec<[u8; 32]> = rtdb_tx::erased_units::closed_by(tx.effects()).into_iter().map(|digest| digest.0).collect();
+            self.close_units(&closed, global.version)?;
         }
         self.globals_through = global.version;
         Ok(())
+    }
+
+    /// Closes the units `digests` in the shard's erased-units ledger at the version `at` of the erase's global record
+    /// (SHARD-v2 A13), in the durable head and in the metadata every staged decision publishes, so the next decision of
+    /// the shard, which reads the ledger at the version below it, refuses a row carrying one of them.
+    pub(crate) fn close_units(&mut self, digests: &[[u8; 32]], at: Version) -> Result<()> {
+        if digests.is_empty() {
+            return Ok(());
+        }
+        self.pipeline.fold_control(|meta| Ok(meta.close_units(digests, at.0)))
     }
 
     /// The shard's `U` counts its live index once a batch is in it.
