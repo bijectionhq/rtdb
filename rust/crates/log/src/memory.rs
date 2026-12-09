@@ -47,17 +47,11 @@ impl SharedKeepers {
         let dir = self.root.join(member.keeper.0.to_string());
         if media == KeeperMedia::Fresh && dir.exists() {
             fs::remove_dir_all(&dir).map_err(|err| {
-                Anomaly::fault(
-                    "rtdb.log/keeper-media",
-                    format!("Could not wipe keeper {} media: {err}", member.keeper.0),
-                )
+                Anomaly::from_code(crate::errors::KEEPER_MEDIA, format!("Could not wipe keeper {} media: {err}", member.keeper.0))
             })?;
         }
         fs::create_dir_all(&dir).map_err(|err| {
-            Anomaly::fault(
-                "rtdb.log/keeper-media",
-                format!("Could not create keeper {} media dir: {err}", member.keeper.0),
-            )
+            Anomaly::from_code(crate::errors::KEEPER_MEDIA, format!("Could not create keeper {} media dir: {err}", member.keeper.0))
         })?;
         open_segment_store(
             &dir,
@@ -90,10 +84,7 @@ fn open_segment_store(
     let clock = Skewed::new(wall, skew);
     SegmentStore::open_with_clock(dir, settings, Arc::new(move || clock.now().as_micros())).map_err(
         |err| {
-            Anomaly::fault(
-                "rtdb.log/keeper-open",
-                format!("Could not open in-process keeper {}: {err}", member.keeper.0),
-            )
+            Anomaly::from_code(crate::errors::KEEPER_OPEN, format!("Could not open in-process keeper {}: {err}", member.keeper.0))
         },
     )
 }
@@ -137,10 +128,7 @@ impl KeeperSet {
             .find(|m| m.keeper == keeper)
             .cloned()
             .ok_or_else(|| {
-                Anomaly::incorrect(
-                    "rtdb.log/unknown-keeper",
-                    format!("Unknown in-process keeper {}", keeper.0),
-                )
+                Anomaly::from_code(crate::errors::UNKNOWN_KEEPER, format!("Unknown in-process keeper {}", keeper.0))
             })?;
         let store = self.shared.open_one(&member, media, skew)?;
         self.shared.slots.lock().insert(keeper, Some(store));
@@ -223,16 +211,10 @@ pub fn in_process(
     wall: Arc<dyn WallClock>,
 ) -> Result<(KeeperSet, KeeperPorts)> {
     if keeper_count == 0 || zone_count == 0 {
-        return Err(Anomaly::incorrect(
-            "rtdb.log/invalid-keepers",
-            "In-process keeper set requires at least one keeper and one zone",
-        ));
+        return Err(Anomaly::from_code(crate::errors::INVALID_KEEPERS, "In-process keeper set requires at least one keeper and one zone"));
     }
     let root_guard = tempfile::tempdir().map_err(|err| {
-        Anomaly::fault(
-            "rtdb.log/keeper-media",
-            format!("Could not create keeper tempdir: {err}"),
-        )
+        Anomaly::from_code(crate::errors::KEEPER_MEDIA, format!("Could not create keeper tempdir: {err}"))
     })?;
     let root = root_guard.path().to_path_buf();
     let identities = Arc::new(TestIdentities::new());
@@ -247,10 +229,7 @@ pub fn in_process(
     for member in &members {
         let dir = root.join(member.keeper.0.to_string());
         fs::create_dir_all(&dir).map_err(|err| {
-            Anomaly::fault(
-                "rtdb.log/keeper-media",
-                format!("Could not create keeper dir: {err}"),
-            )
+            Anomaly::from_code(crate::errors::KEEPER_MEDIA, format!("Could not create keeper dir: {err}"))
         })?;
         let store = open_segment_store(
             &dir,

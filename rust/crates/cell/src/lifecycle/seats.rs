@@ -394,7 +394,7 @@ impl Seats {
                 }
             }
         }
-        Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_log::LOG_UNKNOWN,
+        Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_log::errors::LOG_UNKNOWN.name,
             format!("{db}: the log could not settle a seal's outcome; retry")))
     }
 
@@ -929,7 +929,7 @@ impl Seats {
                 }
             }
         }
-        Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_log::LOG_UNKNOWN,
+        Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_log::errors::LOG_UNKNOWN.name,
             format!("{db}: the log could not settle a seal's outcome; retry")))
     }
 

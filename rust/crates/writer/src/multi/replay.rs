@@ -92,7 +92,7 @@ impl WriterCore {
             match state.verify_unchanged_head(&self.db_log).await {
                 Ok(true) => return Ok(()),
                 Ok(false) => (),
-                Err(error) if error.code == "rtdb/log-regressed" || error.code == rtdb_log::WRITER_EQUIVOCATED => return Err(self.fail_regressed(error)),
+                Err(error) if error.code == "rtdb/log-regressed" || error.code == rtdb_log::errors::WRITER_EQUIVOCATED.name => return Err(self.fail_regressed(error)),
                 Err(error) => return Err(error),
             }
         }
@@ -126,7 +126,7 @@ impl WriterCore {
             ReplayError::Failed { error, resume } => {
                 self.seat.health = resume.map_or(Health::Unloaded, |resume| Health::Ready(*resume));
                 self.publish_exact_mirror();
-                if error.code == rtdb_log::WRITER_EQUIVOCATED { return self.fail_regressed(error); }
+                if error.code == rtdb_log::errors::WRITER_EQUIVOCATED.name { return self.fail_regressed(error); }
                 if self.seat.health.prefix().is_none() { self.writes().withdraw_writer(); }
                 error
             }

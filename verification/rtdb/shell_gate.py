@@ -3995,6 +3995,19 @@ class ShellTests(unittest.TestCase):
             source_root=self.logkeeper_root, manifest=LOGKEEPER_PAGE_SUCCESSORS,
         )
 
+    def test_loss_witness_refuses_every_head_but_a_checked_loss_as_a_caller_error(self):
+        law = "the loss witness requires a checked loss naming a successor"
+        refusal = "_ => Err(Anomaly::from_code(crate::errors::MULTI_NOT_LOST,"
+        self.check_rejected_replacements("lost-roots", law, refusal, (
+            "_ => Err(Anomaly::from_code(crate::errors::LOG_UNAVAILABLE,",
+            "_ => Err(Anomaly::from_code(crate::errors::NOT_LOST,",
+        ))
+        kind = 'Code::new("rtdb.multi/not-lost", Kind::Incorrect(IncorrectKind::Invalid));'
+        self.check_rejected_replacements("lost-roots", "the loss witness refusal is an Incorrect caller error", kind, (
+            kind.replace("Kind::Incorrect(IncorrectKind::Invalid)", "Kind::Unavailable(UnavailableKind::Unavailable)"),
+            kind.replace("Kind::Incorrect(IncorrectKind::Invalid)", "Kind::Conflict(ConflictKind::Conflict)"),
+        ))
+
     def test_loss_release_cannot_bypass_a_witness_or_disposal_guard(self):
         rooted = "let rooted = SuccessorRooted::read(store, self.storage.domain_name(), lost).await?;"
         self.check_rejected_replacements(

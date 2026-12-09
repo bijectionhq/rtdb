@@ -2810,7 +2810,7 @@ impl WriterEquivocation {
             seal.put(&mut bytes);
             bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>()
         };
-        tracing::error!(target: "rtdb::incident", database = %self.database, code = rtdb_log::WRITER_EQUIVOCATED,
+        tracing::error!(target: "rtdb::incident", database = %self.database, code = rtdb_log::errors::WRITER_EQUIVOCATED.name,
             held = ?self.held.as_ref().map(seal), sent = %seal(&self.sent), unverified_after = self.sent.previous_last.0,
             "Possible key compromise: a keeper answered this writer's append as equivocation, a writer bug or a second process signing with the segment's key; history after position {} is unverified",
             self.sent.previous_last.0);

@@ -179,7 +179,7 @@ impl RecordProtection for LogRecordProtection {
     async fn fault(&self, segment: &SegmentRef, at: Lsn, _seal: BatchSeal) {
         let db = rtdb_log::log_address::database(&segment.genesis.db);
         self.incidents.record_writer_equivocated();
-        tracing::error!(target: "rtdb::incident", database = %db, position = at.0, code = rtdb_log::WRITER_EQUIVOCATED,
+        tracing::error!(target: "rtdb::incident", database = %db, position = at.0, code = rtdb_log::errors::WRITER_EQUIVOCATED.name,
             "A committed log record does not open its writer's plaintext commitment");
     }
 }
@@ -332,7 +332,7 @@ mod tests {
         let log = SegmentLog::new(db).with_record_protection(Arc::clone(&protection) as Arc<dyn RecordProtection>);
 
         let err = log.puncture_frame(Lsn(1), &keeper_record, &segment, &batch).await.unwrap_err();
-        assert_eq!(err.code, rtdb_log::WRITER_EQUIVOCATED);
+        assert_eq!(err.code, rtdb_log::errors::WRITER_EQUIVOCATED.name);
         assert_eq!(incidents.writer_equivocated(), 1);
 
         let address = opening.header.address(Lsn(1)).unwrap();

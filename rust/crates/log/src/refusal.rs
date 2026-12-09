@@ -2,19 +2,10 @@
 
 use logkeeper_contract::{EndCause, Head, Refusal, WriteError};
 use crate::DatabaseLog;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
-
-/// The code of a head whose fence certificate or root basis does not admit the end and chain it records.
-pub const FENCE_CERTIFICATE: &str = "rtdb/fence-certificate";
-
-/// The code of a park whose root and the log's recovered end disagree: the park retries over a fresh root.
-pub const ROOT_UNSETTLED: &str = "rtdb.multi/root-unsettled";
-
-/// The code of a write whose outcome Logkeeper could not settle: it may or may not have taken effect.
-pub const LOG_UNKNOWN: &str = "rtdb.multi/log-unknown";
+use rtdb_value::error::{Anomaly, Result};
 
 pub fn fence_refused() -> Anomaly {
-    Anomaly::fault(FENCE_CERTIFICATE, "A head's root basis does not admit the end and chain it records")
+    Anomaly::from_code(crate::errors::FENCE_CERTIFICATE, "A head's root basis does not admit the end and chain it records")
 }
 
 /// A definite refusal: the call changed nothing it was asked to change.
@@ -28,22 +19,22 @@ pub fn log_error(error: Refusal) -> Anomaly {
         return fence_refused();
     }
     if let Refusal::TailBeyondRoot { .. } | Refusal::RootBeyondTail { .. } = &error {
-        return Anomaly::new(AnomalyCategory::Busy, ROOT_UNSETTLED, format!("{error:?}; the park retries"));
+        return Anomaly::from_code(crate::errors::ROOT_UNSETTLED, format!("{error:?}; the park retries"));
     }
-    let category = match &error {
+    let code = match &error {
         Refusal::HeadMoved { .. } | Refusal::Exists | Refusal::RetireUnbornConflict | Refusal::Gap { .. } | Refusal::StaleRoot { .. } | Refusal::NotFenced
-        | Refusal::Needed { .. } | Refusal::NotLost | Refusal::EndMismatch { .. } => AnomalyCategory::Conflict,
-        Refusal::TailBeyondRoot { .. } | Refusal::RootBeyondTail { .. } | Refusal::Busy | Refusal::Full => AnomalyCategory::Busy,
-        Refusal::NotFound | Refusal::RetiredUnborn { .. } | Refusal::Ended { .. } | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::CursorExpired { .. } => AnomalyCategory::NotFound,
+        | Refusal::Needed { .. } | Refusal::NotLost | Refusal::EndMismatch { .. } => crate::errors::REFUSED_CONFLICT,
+        Refusal::TailBeyondRoot { .. } | Refusal::RootBeyondTail { .. } | Refusal::Busy | Refusal::Full => crate::errors::REFUSED_BUSY,
+        Refusal::NotFound | Refusal::RetiredUnborn { .. } | Refusal::Ended { .. } | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::CursorExpired { .. } => crate::errors::REFUSED_NOT_FOUND,
         Refusal::NotWriter | Refusal::NotSilent { .. } | Refusal::NotInScope | Refusal::Fenced | Refusal::Expired => {
-            AnomalyCategory::Forbidden
+            crate::errors::REFUSED_FORBIDDEN
         }
-        Refusal::UnprovenLoss | Refusal::TooLarge { .. } | Refusal::MemoTooLarge { .. } => AnomalyCategory::Incorrect,
+        Refusal::UnprovenLoss | Refusal::TooLarge { .. } | Refusal::MemoTooLarge { .. } => crate::errors::REFUSED_INCORRECT,
         Refusal::FormatUnsupported | Refusal::Corrupted | Refusal::ChainMismatch { .. } | Refusal::InvalidFence
-        | Refusal::InvalidBasis | Refusal::ForkParent | Refusal::Exhausted | Refusal::Equivocated { .. } => AnomalyCategory::Fault,
-        Refusal::Unreachable | Refusal::Uncommitted { .. } | Refusal::RootUnavailable => AnomalyCategory::Unavailable,
+        | Refusal::InvalidBasis | Refusal::ForkParent | Refusal::Exhausted | Refusal::Equivocated { .. } => crate::errors::REFUSED_FAULT,
+        Refusal::Unreachable | Refusal::Uncommitted { .. } | Refusal::RootUnavailable => crate::errors::REFUSED_UNAVAILABLE,
     };
-    Anomaly::new(category, "rtdb.multi/log", format!("{error:?}"))
+    Anomaly::from_code(code, format!("{error:?}"))
 }
 
 /// A write's failure: a definite refusal as [`log_error`] maps it, or an outcome nobody settled, which the caller resolves
@@ -51,8 +42,7 @@ pub fn log_error(error: Refusal) -> Anomaly {
 pub fn write_error(error: WriteError) -> Anomaly {
     match error {
         WriteError::Definite(refusal) => log_error(refusal),
-        WriteError::Unknown(unknown) => Anomaly::new(AnomalyCategory::Unavailable, LOG_UNKNOWN,
-            format!("The log may or may not have applied the write ({:?})", unknown.cause)),
+        WriteError::Unknown(unknown) => Anomaly::from_code(crate::errors::LOG_UNKNOWN, format!("The log may or may not have applied the write ({:?})", unknown.cause)),
     }
 }
 
@@ -60,7 +50,7 @@ pub fn write_error(error: WriteError) -> Anomaly {
 /// answering `Gone` or `Elsewhere` from it, waking, restoring, reading or forking from it, a timer settling on it. The
 /// register's compare-and-set cannot inspect values (the TLA+ round-2 reader rule), so every reader checks the
 /// `RootBasis` a `Cold` or `End` carries rather than trust whoever wrote it: [`DatabaseLog::check_head`], under the cell
-/// CA's verifier. Refuses [`FENCE_CERTIFICATE`] when:
+/// CA's verifier. Refuses [`crate::errors::FENCE_CERTIFICATE`] when:
 /// - the basis does not admit the position and chain the head records: a fence certificate whose replies are not from
 ///   distinct members of the sealed segment under keeper identities the cell CA issued, a quorum's certificate on a
 ///   declared loss or a minority's anywhere else, a re-root whose leaves do not fold the previous chain to this one, or
@@ -73,76 +63,62 @@ pub fn checked_head(log: &DatabaseLog, head: &Head) -> Result<()> {
 }
 
 pub fn no_writer() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Unavailable,
-        "rtdb/no-writer",
-        "This node has no active writer epoch",
-    ).with_kind(rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::NoWriter))
+    Anomaly::from_code(crate::errors::NO_WRITER, "This node has no active writer epoch")
 }
 
 /// A log refusal as the anomaly a caller of the writer's entry points sees.
 pub fn log_anomaly(error: Refusal) -> Anomaly {
     match error {
-        Refusal::HeadMoved { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/head-moved",
-            "The head moved since it was read"),
-        Refusal::TailBeyondRoot { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/tail-beyond-root",
-            "The log recovered records past the root"),
-        Refusal::RootBeyondTail { .. } => Anomaly::fault("rtdb/root-beyond-tail", "A root claims positions the log does not hold"),
-        Refusal::StaleRoot { .. } => Anomaly::fault("rtdb/stale-root", "A re-root does not move past the parked root"),
-        Refusal::ChainMismatch { .. } => Anomaly::fault("rtdb/chain-mismatch",
-            "A park names a log chain digest other than the one its fence recovered"),
-        Refusal::EndMismatch { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/end-mismatch",
-            "The log recovered an end other than the one the terminal seal expected"),
-        Refusal::InvalidFence | Refusal::InvalidBasis => Anomaly::fault(FENCE_CERTIFICATE,
-            "A fence certificate or root basis does not admit the recorded end and chain"),
-        Refusal::ForkParent => Anomaly::fault(FENCE_CERTIFICATE, "The child's `RootBasis::Fork` does not match the parent root"),
-        Refusal::RootUnavailable => Anomaly::new(AnomalyCategory::Unavailable, "rtdb/log-unavailable",
-            "The fork's parent root could not be read"),
-        Refusal::NotLost => Anomaly::new(AnomalyCategory::Conflict, "rtdb/not-lost",
-            "A quorum of the segment answered its fence: nothing is lost, so seal or fail over instead"),
+        Refusal::HeadMoved { .. } => Anomaly::from_code(crate::errors::HEAD_MOVED, "The head moved since it was read"),
+        Refusal::TailBeyondRoot { .. } => Anomaly::from_code(crate::errors::TAIL_BEYOND_ROOT, "The log recovered records past the root"),
+        Refusal::RootBeyondTail { .. } => Anomaly::from_code(crate::errors::ROOT_BEYOND_TAIL, "A root claims positions the log does not hold"),
+        Refusal::StaleRoot { .. } => Anomaly::from_code(crate::errors::STALE_ROOT, "A re-root does not move past the parked root"),
+        Refusal::ChainMismatch { .. } => Anomaly::from_code(crate::errors::CHAIN_MISMATCH, "A park names a log chain digest other than the one its fence recovered"),
+        Refusal::EndMismatch { .. } => Anomaly::from_code(crate::errors::END_MISMATCH, "The log recovered an end other than the one the terminal seal expected"),
+        Refusal::InvalidFence | Refusal::InvalidBasis => Anomaly::from_code( "A fence certificate or root basis does not admit the recorded end and chain"),
+        Refusal::ForkParent => Anomaly::from_code(crate::errors::FENCE_CERTIFICATE, "The child's `RootBasis::Fork` does not match the parent root"),
+        Refusal::RootUnavailable => Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "The fork's parent root could not be read"),
+        Refusal::NotLost => Anomaly::from_code( "A quorum of the segment answered its fence: nothing is lost, so seal or fail over instead"),
         Refusal::Fenced | Refusal::Expired | Refusal::NotWriter | Refusal::NotSilent { .. } => no_writer(),
-        Refusal::NotInScope => Anomaly::fault("rtdb/log-scope", "The log refused this node's certificate for the database's cell and pool"),
-        Refusal::UnprovenLoss => Anomaly::incorrect("rtdb/unproven-loss", "A declared loss needs evidence naming a lost quorum"),
-        Refusal::Ended { current } if matches!(current.value, Head::End { cause: EndCause::Split { .. }, .. }) => Anomaly::ended(),
+        Refusal::NotInScope => Anomaly::from_code(crate::errors::LOG_SCOPE, "The log refused this node's certificate for the database's cell and pool"),
+        Refusal::UnprovenLoss => Anomaly::from_code(crate::errors::UNPROVEN_LOSS, "A declared loss needs evidence naming a lost quorum"),
+        Refusal::Ended current if matches!(current.value, Head::End { cause: EndCause::Split { .. }, .. }) => Anomaly::ended(),
         Refusal::Ended { .. } => Anomaly::gone("The database has ended"),
         Refusal::RetiredUnborn { .. } => Anomaly::gone("The database reservation was permanently retired before birth"),
-        Refusal::RetireUnbornConflict => Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/fork-disposition", "A different retirement occupies the reserved head"),
-        Refusal::NotFound => Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-database", "The database has no head"),
-        Refusal::Exists => Anomaly::new(AnomalyCategory::Conflict, "rtdb/database-exists", "The database already has a head"),
-        Refusal::Busy => Anomaly::new(AnomalyCategory::Busy, "rtdb/log-busy", "The log is throttling"),
-        Refusal::Equivocated { .. } => Anomaly::fault(crate::WRITER_EQUIVOCATED,
-            "An append's seal equivocates with one the keepers hold under the writer's key"),
+        Refusal::RetireUnbornConflict => Anomaly::from_code(crate::errors::FORK_DISPOSITION, "A different retirement occupies the reserved head"),
+        Refusal::NotFound => Anomaly::from_code(crate::errors::UNKNOWN_DATABASE, "The database has no head"),
+        Refusal::Exists => Anomaly::from_code(crate::errors::DATABASE_EXISTS, "The database already has a head"),
+        Refusal::Busy => Anomaly::from_code(crate::errors::LOG_BUSY, "The log is throttling"),
+        Refusal::Equivocated { .. } => Anomaly::from_code( "An append's seal equivocates with one the keepers hold under the writer's key"),
         Refusal::FormatUnsupported | Refusal::Corrupted | Refusal::Exhausted => {
-            Anomaly::fault("rtdb/log-format", "The log served a value this build cannot read")
+            Anomaly::from_code(crate::errors::LOG_FORMAT, "The log served a value this build cannot read")
         }
-        Refusal::NotFenced | Refusal::Needed { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/segment-needed",
-            "The database still needs the segment"),
-        Refusal::Trimmed { .. } => Anomaly::incorrect(rtdb_value::error::HISTORY_WINDOW,
-            "The read is below what the log retains; its records are in the root a trim was covered by"),
-        Refusal::CursorExpired { .. } => Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired",
-            "The log feed cursor is below the retained floor"),
+        Refusal::NotFenced | Refusal::Needed { .. } => Anomaly::from_code(crate::errors::SEGMENT_NEEDED, "The database still needs the segment"),
+        Refusal::Trimmed { .. } => Anomaly::from_code(crate::errors::HISTORY_WINDOW, "The read is below what the log retains; its records are in the root a trim was covered by"),
+        Refusal::CursorExpired { .. } => Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "The log feed cursor is below the retained floor"),
         memo @ Refusal::MemoTooLarge { .. } => crate::log_error(memo),
         Refusal::Gap { .. } | Refusal::Full | Refusal::Punctured | Refusal::TooLarge { .. } | Refusal::Unreachable
         | Refusal::Uncommitted { .. } => {
-            Anomaly::new(AnomalyCategory::Unavailable, "rtdb/log-unavailable", "The log did not answer")
+            Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "The log did not answer")
         }
     }
 }
 
 /// A log write's failure as the anomaly a caller of the writer's entry points sees: a definite refusal as
-/// [`log_anomaly`] maps it, and an outcome nobody settled as [`LOG_UNKNOWN`], which the caller settles by re-reading
+/// [`log_anomaly`] maps it, and an outcome nobody settled as [`crate::errors::LOG_UNKNOWN`], which the caller settles by re-reading
 /// the head before it acts on the write.
 pub fn write_anomaly(error: WriteError) -> Anomaly {
     match error {
         WriteError::Definite(refusal) => log_anomaly(refusal),
-        WriteError::Unknown(unknown) => Anomaly::new(AnomalyCategory::Unavailable, LOG_UNKNOWN,
-            format!("The log may or may not have applied the write ({:?})", unknown.cause)),
+        WriteError::Unknown(unknown) => Anomaly::from_code(crate::errors::LOG_UNKNOWN, format!("The log may or may not have applied the write ({:?})", unknown.cause)),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use logkeeper_contract::{BatchSeal, Lsn, Signature, UnknownCause};
+
+    use rtdb_value::error::AnomalyCategory;
 
     use super::*;
     use crate::segment_log::SegmentLogError;
@@ -196,18 +172,18 @@ mod tests {
         let equivocated = crate::segment_log::write_error(unknown);
         assert_eq!(equivocated, SegmentLogError::Equivocated { held: None, sent }, "not an unavailable log, nor nothing appended");
         let anomaly = crate::segment_log::segment_log_error(equivocated);
-        assert_eq!((anomaly.category(), anomaly.code.as_ref()), (AnomalyCategory::Interrupted, crate::WRITER_EQUIVOCATED));
+        assert_eq!((anomaly.category(), anomaly.code.as_ref()), (AnomalyCategory::Interrupted, crate::errors::WRITER_EQUIVOCATED.name));
     }
 
     #[test]
     fn an_unknown_write_is_never_reported_as_a_definite_refusal() {
         for cause in [UnknownCause::Append, UnknownCause::Register, UnknownCause::Keepers] {
             let anomaly = write_error(WriteError::unknown(cause));
-            assert_eq!((anomaly.category(), anomaly.code.as_ref()), (AnomalyCategory::Unavailable, LOG_UNKNOWN));
+            assert_eq!((anomaly.category(), anomaly.code.as_ref()), (AnomalyCategory::Unavailable, crate::errors::LOG_UNKNOWN.name));
         }
         assert_eq!(write_error(WriteError::Definite(Refusal::Fenced)).category(), AnomalyCategory::Forbidden);
         assert_eq!(crate::segment_log::write_error(WriteError::Definite(Refusal::Corrupted)), crate::segment_log::SegmentLogError::Corrupted);
         assert_eq!(log_error(Refusal::Unreachable).category(), AnomalyCategory::Unavailable);
-        assert_eq!(log_error(Refusal::InvalidFence).code, FENCE_CERTIFICATE);
+        assert_eq!(log_error(Refusal::InvalidFence).code, crate::errors::FENCE_CERTIFICATE.name);
     }
 }

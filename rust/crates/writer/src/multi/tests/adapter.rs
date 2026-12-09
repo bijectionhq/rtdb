@@ -1021,7 +1021,7 @@ async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_wri
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
     faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Equivocated { held: Some(Box::new(seal)), sent: Box::new(seal) }));
     let interrupted = writer.writes().adapter_submit(epoch, PRINCIPAL, write.clone()).await.unwrap_err();
-    assert_eq!((interrupted.category(), interrupted.code.as_ref()), (AnomalyCategory::Interrupted, rtdb_log::WRITER_EQUIVOCATED),
+    assert_eq!((interrupted.category(), interrupted.code.as_ref()), (AnomalyCategory::Interrupted, rtdb_log::errors::WRITER_EQUIVOCATED.name),
         "{interrupted:?}");
     assert!(cell.storage.incidents().writer_equivocated() > before, "the incident is counted");
     assert!(writer.write_state.writer.is_none(), "the writer is withdrawn");

@@ -258,7 +258,6 @@ pub fn after_unknown_seal(next: &Next, expected: HeadVersion, current: &Versione
 }
 
 /// The code a declared-loss successor answers until its parent's `End` names it as a lost successor.
-pub use rtdb_log::seat::LOSS_UNDECLARED;
 
 // -------------------------------------------------------------------------------------------------
 // Self-seal, park
@@ -287,7 +286,7 @@ pub fn reseal(needs_reseal: bool, withdrawn: bool) -> Reseal {
 
 /// Whether a refusal coded `code` says the segment expired under the act: Logkeeper refuses a segment's appends once
 /// it is `D_SEG` old, before the writer tick rolls it, and the act appended nothing of the refused batch.
-pub fn expired(code: &str) -> bool { code == rtdb_log::SEGMENT_EXPIRED }
+pub fn expired(code: &str) -> bool { code == rtdb_log::errors::SEGMENT_EXPIRED.name }
 
 /// What a park does after it was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

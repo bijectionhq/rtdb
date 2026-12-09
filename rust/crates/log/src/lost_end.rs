@@ -2,9 +2,6 @@ use logkeeper_contract::{DurablePoint, EndCause, Head, RootBasis};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-/// The code of a loss witness asked of a head that is not a declared loss's `End` naming a successor.
-pub const NOT_LOST: &str = "rtdb.multi/not-lost";
-
 /// Passive: `db`'s log ended in a declared loss whose `End` names `successor`, as a checked head read it. Only
 /// [`LostEnd::checked`] builds one, so no caller can release a database's roots on its own belief that it was lost.
 ///
@@ -25,7 +22,7 @@ impl LostEnd {
         matches!(head, Head::End { cause: EndCause::Lost { .. }, .. })
     }
 
-    /// The witness of `db`'s declared loss, from `head`, `db`'s head as read from its log. Refuses [`NOT_LOST`] for any
+    /// The witness of `db`'s declared loss, from `head`, `db`'s head as read from its log. Refuses [`crate::errors::MULTI_NOT_LOST`] for any
     /// other head, and for a loss that names no successor: nothing then reads the lost database's files in its place.
     pub fn checked(db: Uuid, head: &Head) -> Result<Self> {
         match head {
@@ -37,7 +34,7 @@ impl LostEnd {
                 };
                 Ok(Self { db, successor: crate::log_address::successor(successor).1, end: end.0, durable })
             }
-            _ => Err(Anomaly::incorrect(NOT_LOST, format!("{db} has not ended in a declared loss naming a successor, so its roots stay"))),
+            _ => Err(Anomaly::from_code(crate::errors::MULTI_NOT_LOST, format!("{db} has not ended in a declared loss naming a successor, so its roots stay"))),
         }
     }
 
@@ -90,7 +87,7 @@ mod tests {
         assert_eq!((lost.db(), lost.successor()), (db, successor));
         let cold = Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through: Lsn(3), chain: [0; 32], last_masking: Lsn(0) }, root: Bytes::new(), basis: RootBasis::Empty });
         for head in [cold, end(EndCause::Lost { successor: None }), end(EndCause::Moved { to: named }), end(terminal(Bytes::new())), decided_head()] {
-            assert_eq!(LostEnd::checked(db, &head).unwrap_err().code, NOT_LOST, "{head:?}");
+            assert_eq!(LostEnd::checked(db, &head).unwrap_err().code, crate::errors::MULTI_NOT_LOST.name, "{head:?}");
         }
     }
 

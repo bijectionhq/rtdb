@@ -17,7 +17,7 @@ use futures::future::{BoxFuture, FutureExt, Shared};
 use logkeeper_contract::{Fresh, Head, Lsn, Refusal, SegmentId};
 use crate::DatabaseLog;
 use uuid::Uuid;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::{QuorumHead, checked_head, log_anomaly};
 
@@ -120,7 +120,7 @@ impl FreshProbe {
         match self.0.join().await.map_err(log_anomaly)? {
             Fresh::Hot { segment, query, .. } => {
                 if !query.committed() {
-                    return Err(Anomaly::fault("rtdb/fresh-uncommitted-round", "A fresh round answered an uncommitted or fenced query"));
+                    return Err(Anomaly::from_code(crate::errors::FRESH_UNCOMMITTED_ROUND, "A fresh round answered an uncommitted or fenced query"));
                 }
                 Ok(FreshCut::Hot { segment: segment.id, target: query.target, last_masking: query.last_masking })
             }
@@ -129,7 +129,7 @@ impl FreshProbe {
                 match head.value {
                     Head::Cold(image) => Ok(FreshCut::Cold { through: image.cut.through, last_masking: image.cut.last_masking }),
                     Head::End { .. } => Err(Anomaly::gone("The database has ended")),
-                    Head::Hot { .. } => Err(Anomaly::fault("rtdb/fresh-settled-hot", "A settled fresh read named a Hot head")),
+                    Head::Hot { .. } => Err(Anomaly::from_code(crate::errors::FRESH_SETTLED_HOT, "A settled fresh read named a Hot head")),
                 }
             }
         }
@@ -152,6 +152,7 @@ impl WeakFreshProbe {
     pub fn upgrade(&self) -> Option<FreshProbe> { self.0.upgrade().map(FreshProbe) }
 }
 
+    const KEEPER_PARTITIONED: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.log/keeper-partitioned", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
 #[cfg(test)]
 mod tests {
     use std::{sync::Arc, time::Duration};
@@ -166,7 +167,7 @@ mod tests {
     use rtdb_effects::deterministic::{
         CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed,
     };
-    use rtdb_value::error::{Anomaly, AnomalyCategory};
+    use rtdb_value::error::Anomaly;
     use crate::{
         DatabaseLog,
         keeper::{LogTier, faulty::{ArcKeeperPort, Faulty}},
@@ -215,7 +216,7 @@ mod tests {
             operation: Some("append".into()),
             detail: Some(keeper.into()),
             occurrence: Occurrence::Every,
-            fault: CallFault::Refuse(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.log/keeper-partitioned", "The keeper is out of reach")),
+            fault: CallFault::Refuse(Anomaly::from_code(KEEPER_PARTITIONED, "The keeper is out of reach")),
         }))
     }
 

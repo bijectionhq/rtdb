@@ -59,4 +59,3 @@ pub fn millis(duration: Duration) -> Millis {
     i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
 }
 
-pub use rtdb_log::{FENCE_CERTIFICATE, ROOT_UNSETTLED};

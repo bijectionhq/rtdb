@@ -666,6 +666,7 @@
    "rtdb.log/invalid-keepers",
    "rtdb.log/keeper-media",
    "rtdb.log/keeper-open",
+   "rtdb.log/keeper-partitioned",
    "rtdb.log/mixed-entry",
    "rtdb.log/plain-commitment",
    "rtdb.log/record-key-lease",

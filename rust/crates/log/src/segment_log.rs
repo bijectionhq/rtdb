@@ -34,9 +34,7 @@ impl AppliedWatch {
     pub async fn changed(&mut self, until: tokio::time::Instant) -> Result<()> {
         let applied = Lsn(*self.applied.borrow());
         tokio::select! {
-            changed = self.applied.changed() => changed.map_err(|_| Anomaly::new(
-                AnomalyCategory::Unavailable, "rtdb/database-closed", "The database closed",
-            )),
+            changed = self.applied.changed() => changed.map_err(|_| Anomaly::from_code(crate::errors::DATABASE_CLOSED, "The database closed")),
             held = self.db_log.wait_after(applied, until) => held,
             _ = tokio::time::sleep_until(until) => Ok(()),
         }
@@ -45,9 +43,7 @@ impl AppliedWatch {
     /// Waits until this database applies a local log position not yet marked seen,
     /// without starting a log long poll.
     pub async fn local_changed(&mut self) -> Result<()> {
-        self.applied.changed().await.map_err(|_| Anomaly::new(
-            AnomalyCategory::Unavailable, "rtdb/database-closed", "The database closed",
-        ))
+        self.applied.changed().await.map_err(|_| Anomaly::from_code(crate::errors::DATABASE_CLOSED, "The database closed"))
     }
 
     /// Waits until this database's applied position reaches at least `target`.
@@ -56,9 +52,7 @@ impl AppliedWatch {
             .wait_for(|&applied| applied >= target)
             .await
             .map(|_| ())
-            .map_err(|_| Anomaly::new(
-                AnomalyCategory::Unavailable, "rtdb/database-closed", "The database closed",
-            ))
+            .map_err(|_| Anomaly::from_code(crate::errors::DATABASE_CLOSED, "The database closed"))
     }
 }
 
@@ -126,7 +120,6 @@ impl fmt::Display for SegmentLogError {
 }
 
 impl std::error::Error for SegmentLogError {}
-
 
 const PAGE_SIZE: usize = 128;
 /// The most records and bytes one `append` carries.
@@ -745,9 +738,9 @@ fn encode_entry(epoch: u64, witnessed: &[crate::FoldedWitness], record: &[u8]) -
 
 fn decode_entry(bytes: &[u8]) -> Result<(u64, Vec<crate::FoldedWitness>, &[u8])> {
     use logkeeper_contract::{KeeperId, TimeWitness};
-    let malformed = || Anomaly::fault("rtdb/log-entry", "A log entry's header is malformed");
+    let malformed = || Anomaly::from_code(crate::errors::LOG_ENTRY, "A log entry's header is malformed");
     let (epoch, rest) = bytes.split_first_chunk::<8>()
-        .ok_or_else(|| Anomaly::fault("rtdb/log-entry", "A log entry has no writer epoch"))?;
+        .ok_or_else(|| Anomaly::from_code(crate::errors::LOG_ENTRY, "A log entry has no writer epoch"))?;
     let (count, mut rest) = rest.split_first().ok_or_else(malformed)?;
     let chunk8 = |rest: &mut &[u8]| -> Result<[u8; 8]> {
         let (value, tail) = rest.split_first_chunk::<8>().ok_or_else(malformed)?;
@@ -796,7 +789,7 @@ fn pack_record(bytes: &[u8]) -> Result<Vec<u8>> {
         return Err(segment_log_error(SegmentLogError::TooLarge { max: MAX_DECODED_RECORD_BYTES }));
     }
     let compressed = zstd::bulk::compress(&bytes, 1)
-        .map_err(|error| Anomaly::fault("rtdb/log-record-compression", error.to_string()))?;
+        .map_err(|error| Anomaly::from_code(crate::errors::LOG_RECORD_COMPRESSION, error.to_string()))?;
     let frame_length = COMPRESSED_RECORD_HEADER.len() + size_of::<u32>() + compressed.len();
     if frame_length >= bytes.len() {
         return Ok(bytes.to_vec());
@@ -809,7 +802,7 @@ fn pack_record(bytes: &[u8]) -> Result<Vec<u8>> {
 }
 
 fn unpack_record(bytes: &[u8]) -> Result<Vec<u8>> {
-    let invalid = || Anomaly::fault("rtdb/log-record-compression", "Invalid compressed log record");
+    let invalid = || Anomaly::from_code(crate::errors::LOG_RECORD_COMPRESSION, "Invalid compressed log record");
     match record_frame::split(bytes) {
         Frame::Plain(bytes) => Ok(bytes.to_vec()),
         Frame::Invalid => Err(invalid()),
@@ -826,22 +819,15 @@ fn unpack_record(bytes: &[u8]) -> Result<Vec<u8>> {
 pub fn next(lsn: Lsn) -> Result<Lsn> {
     replay_order::following(lsn.0)
         .map(Lsn)
-        .ok_or_else(|| Anomaly::fault("rtdb/log-exhausted", "The log has no next position"))
+        .ok_or_else(|| Anomaly::from_code(crate::errors::LOG_EXHAUSTED, "The log has no next position"))
 }
 
-/// The log moved backwards: its head is below what this process applied,
-/// or a position it applied holds a different record. A log never
-/// rewinds, so nothing here repairs it: the caller withdraws its writer and
-/// refuses until an operator investigates.
-pub const CELL_LIMITS_UNSET: &str = "rtdb/cell-limits-unset";
-
 pub fn cell_limits_unset() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, CELL_LIMITS_UNSET,
-        "The log names no positive cell limits (record cap, quota and writer silence)")
+    Anomaly::from_code(crate::errors::CELL_LIMITS_UNSET, "The log names no positive cell limits (record cap, quota and writer silence)")
 }
 
 pub fn log_regressed(detail: impl std::fmt::Display) -> Anomaly {
-    Anomaly::fault("rtdb/log-regressed", format!("The log regressed: {detail}"))
+    Anomaly::from_code(crate::errors::LOG_REGRESSED, format!("The log regressed: {detail}"))
 }
 
 /// The log ends at `head`, below the `applied` position this process
@@ -856,34 +842,22 @@ pub fn log_record_regressed(at: Lsn) -> Anomaly {
     log_regressed(format!("position {} holds a different record than the one this process applied", at.0))
 }
 
-/// The code of a write the log refused, appending nothing, because its segment reached its lifetime: the writer rolls
-/// at once, and a retry lands on the fresh segment.
-pub const SEGMENT_EXPIRED: &str = "rtdb/segment-expired";
-
-/// The code of an append a keeper answered as equivocation: an incident, since two processes hold one writer key.
-pub const WRITER_EQUIVOCATED: &str = "rtdb/writer-equivocated";
-
 pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
-    let (category, code) = match error {
-        SegmentLogError::Fenced | SegmentLogError::Unauthorized => {
-            (AnomalyCategory::Unavailable, "rtdb/writer-fenced")
-        }
-        SegmentLogError::Expired => (AnomalyCategory::Unavailable, SEGMENT_EXPIRED),
+    let code = match error {
+        SegmentLogError::Fenced | SegmentLogError::Unauthorized => crate::errors::WRITER_FENCED,
+        SegmentLogError::Expired => crate::errors::SEGMENT_EXPIRED,
         SegmentLogError::Ended { split: true, .. } => return Anomaly::ended(),
-        SegmentLogError::Ended { split: false, .. } => (AnomalyCategory::NotFound, "rtdb/database-ended"),
-        SegmentLogError::Conflict { .. } => (AnomalyCategory::Conflict, "rtdb/log-conflict"),
-        SegmentLogError::Trimmed { .. } => (AnomalyCategory::Incorrect, rtdb_value::error::HISTORY_WINDOW),
-        SegmentLogError::TooLarge { .. } => {
-            (AnomalyCategory::Incorrect, "rtdb/log-record-too-large")
-        }
-        SegmentLogError::Full => (AnomalyCategory::Busy, "rtdb/log-full"),
-        SegmentLogError::NotFound => (AnomalyCategory::NotFound, "rtdb/unknown-database"),
-        SegmentLogError::Unavailable => (AnomalyCategory::Unavailable, "rtdb/log-unavailable"),
-        SegmentLogError::Corrupted => (AnomalyCategory::Fault, "rtdb/log-corrupted"),
-        SegmentLogError::Equivocated { .. } => (AnomalyCategory::Interrupted, WRITER_EQUIVOCATED),
+        SegmentLogError::Ended { split: false, .. } => crate::errors::DATABASE_ENDED,
+        SegmentLogError::Conflict { .. } => crate::errors::LOG_CONFLICT,
+        SegmentLogError::Trimmed { .. } => crate::errors::HISTORY_WINDOW,
+        SegmentLogError::TooLarge { .. } => crate::errors::RECORD_TOO_LARGE,
+        SegmentLogError::Full => crate::errors::LOG_FULL,
+        SegmentLogError::NotFound => crate::errors::UNKNOWN_DATABASE,
+        SegmentLogError::Unavailable => crate::errors::LOG_UNAVAILABLE,
+        SegmentLogError::Corrupted => crate::errors::LOG_CORRUPTED,
+        SegmentLogError::Equivocated { .. } => crate::errors::WRITER_EQUIVOCATED_INTERRUPTED,
     };
-    let anomaly = Anomaly::new(category, code, error.to_string());
-    if matches!(error, SegmentLogError::TooLarge { .. }) { anomaly.with_kind(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::Program))) } else { anomaly }
+    Anomaly::from_code(code, error.to_string())
 }
 
 /// The log's linearizable head and the last masking record at or below it, from one probe.

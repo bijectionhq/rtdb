@@ -234,7 +234,7 @@ pub fn evidence(
 }
 
 pub fn malformed() -> Anomaly {
-    Anomaly::fault("rtdb.adapter/cut-evidence", "The committed frame and its Exact seal failed verification")
+    Anomaly::from_code(crate::errors::CUT_EVIDENCE, "The committed frame and its Exact seal failed verification")
 }
 
 #[cfg(test)]

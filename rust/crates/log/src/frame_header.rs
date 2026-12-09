@@ -216,9 +216,6 @@ pub struct FrameCoordinates {
     pub ordinal: u32,
 }
 
-/// A one-stream reader refuses frames that require multiplexed placement.
-pub const SHARD_FRAME_UNSUPPORTED: &str = "rtdb/shard-frame-unsupported";
-
 impl FrameCoordinates {
     /// Home's frame in a stream whose versions are the log positions plus `offset`: in that aligned stream every frame
     /// has a version of its own, so its ordinal is 0.
@@ -229,9 +226,7 @@ impl FrameCoordinates {
     /// Home's alignment at an authenticated predecessor cut.
     pub fn aligned_at(at: Lsn, version: Version) -> Result<Self> {
         let offset = version.0.checked_sub(at.0).and_then(|offset| i64::try_from(offset).ok());
-        offset.map(Self::aligned).ok_or_else(|| Anomaly::fault(
-            "rtdb/version-unmapped", "The predecessor cut is outside the aligned frame offset range",
-        ))
+        offset.map(Self::aligned).ok_or_else(|| Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "The predecessor cut is outside the aligned frame offset range"))
     }
 
     /// The coordinates that a one-stream replay can use as its own alignment.
@@ -239,7 +234,7 @@ impl FrameCoordinates {
         if self.offset >= 0 && self == Self::aligned(self.offset) {
             return Ok(self);
         }
-        Err(Anomaly::unsupported(SHARD_FRAME_UNSUPPORTED, format!(
+        Err(Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, format!(
             "A frame of stream {} at ordinal {} and offset {} is not supported at N = 1",
             self.stream.ordinal(), self.ordinal, self.offset,
         )))
@@ -247,9 +242,7 @@ impl FrameCoordinates {
 
     /// The version of the frame at its log position.
     pub fn version(&self, at: Lsn) -> Result<Version> {
-        at.0.checked_add_signed(self.offset).map(Version).ok_or_else(|| Anomaly::fault(
-            "rtdb/version-unmapped", "A log position's version is outside the version range",
-        ))
+        at.0.checked_add_signed(self.offset).map(Version).ok_or_else(|| Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A log position's version is outside the version range"))
     }
 
     /// The log position of a version at this frame's offset.
@@ -264,14 +257,14 @@ impl FrameCoordinates {
     }
 
     pub fn own_lsn(&self, version: Version) -> Result<Lsn> {
-        self.lsn(version).ok_or_else(|| Anomaly::fault("rtdb/version-unmapped", "A version names no record of this stream"))
+        self.lsn(version).ok_or_else(|| Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A version names no record of this stream"))
     }
 
     pub fn check_aligned(&self, at: Lsn, version: Version) -> Result<()> {
         if self.version(at).is_ok_and(|at_version| at_version == version) {
             return Ok(());
         }
-        Err(Anomaly::fault("rtdb/stream-misaligned", format!(
+        Err(Anomaly::from_code(crate::errors::STREAM_MISALIGNED, format!(
             "The record at log position {} holds version {}, not the one at the stream's offset {}",
             at.0, version.0, self.offset,
         )))
@@ -606,7 +599,7 @@ fn signed(magnitude: u64, negative: bool) -> Result<i64> {
 }
 
 fn malformed() -> Anomaly {
-    Anomaly::fault("rtdb.adapter/frame-header", "Invalid committed frame header")
+    Anomaly::from_code(crate::errors::FRAME_HEADER, "Invalid committed frame header")
 }
 
 #[cfg(test)]
@@ -670,7 +663,7 @@ mod tests {
         for refused in [FrameCoordinates { stream: shard, ..aligned }, FrameCoordinates { ordinal: 1, ..aligned },
             FrameCoordinates::aligned(-1)]
         {
-            assert_eq!(refused.require_aligned().unwrap_err().code, SHARD_FRAME_UNSUPPORTED, "{refused:?}");
+            assert_eq!(refused.require_aligned().unwrap_err().code, crate::errors::SHARD_FRAME_UNSUPPORTED.name, "{refused:?}");
         }
     }
 

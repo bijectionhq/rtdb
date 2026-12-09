@@ -87,7 +87,7 @@ pub const WORKLOAD_GRANT: Code =
 pub const WRITER_EPOCH_STALE: Code =
     Code::new(rtdb_value::error::WRITER_EPOCH_STALE, Kind::Conflict(ConflictKind::Conflict));
 pub const WRITER_EQUIVOCATED: Code =
-    Code::new(rtdb_log::WRITER_EQUIVOCATED, Kind::Interrupted(InterruptedKind::Cancelled));
+    Code::new(rtdb_log::errors::WRITER_EQUIVOCATED.name, Kind::Interrupted(InterruptedKind::Cancelled));
 pub const WRITER_QUARANTINED: Code =
     Code::new(rtdb_value::error::WRITER_QUARANTINED, Kind::Conflict(ConflictKind::Conflict));
 pub const WRITE_PIPELINE_CLOSED: Code =

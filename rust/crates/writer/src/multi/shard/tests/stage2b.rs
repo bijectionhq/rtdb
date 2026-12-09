@@ -208,7 +208,7 @@ impl HomeLog for LosingSeat {
                 if lands {
                     self.seat.append(frames).await?;
                 }
-                Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, rtdb_log::LOG_UNKNOWN, "The append's answer was lost"))
+                Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, rtdb_log::errors::LOG_UNKNOWN.name, "The append's answer was lost"))
             }
             None => self.seat.append(frames).await,
         }
@@ -257,7 +257,7 @@ async fn a_lost_own_append_is_resolved_by_a_takeover_without_the_writer_s_reopen
 
             *next.lock().unwrap() = Some(lands);
             let (v, lost) = submit_marker(port, shard, 1).await;
-            assert_eq!(lost.unwrap_err().code, rtdb_log::LOG_UNKNOWN);
+            assert_eq!(lost.unwrap_err().code, rtdb_log::errors::LOG_UNKNOWN.name);
             assert!(!database.home.completeness(shard, v).await.unwrap(), "a lost append may still land (N = {shards})");
             assert_eq!(database.home.lost_floor(shard), Some(Version(v.0 - 1)));
 

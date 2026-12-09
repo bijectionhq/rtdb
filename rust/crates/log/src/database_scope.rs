@@ -388,7 +388,7 @@ pub fn fork_child(parent: &Checkpoint, cap: Lsn) -> Cut {
 /// identities `verifier` admits. Refuses `rtdb/fence-certificate` otherwise: a park or a move on an end no quorum signed
 /// could drop a record.
 pub fn fenced_end(verifier: &dyn IdentityVerifier, segment: &SegmentRef, certificate: FenceCertificate) -> Result<(Lsn, Digest32)> {
-    let refused = || Anomaly::fault(crate::FENCE_CERTIFICATE, "The fence's certificate does not hold a quorum of signed replies");
+    let refused = || Anomaly::from_code(crate::errors::FENCE_CERTIFICATE, "The fence's certificate does not hold a quorum of signed replies");
     match certificate.check_for(segment.id, segment.genesis.predecessor_end(), &segment.genesis.members, verifier) {
         Ok((end, chain, true)) => Ok((end, chain)),
         Ok((_, _, false)) | Err(_) => Err(refused()),

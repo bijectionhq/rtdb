@@ -53,7 +53,7 @@ mod tests {
             Seed, TraceOutcome,
         },
     };
-    use rtdb_value::error::{Anomaly, AnomalyCategory};
+    use rtdb_value::error::Anomaly;
 
     use super::*;
     use crate::{
@@ -63,6 +63,7 @@ mod tests {
         },
         memory::{KeeperMedia, in_process},
     };
+    const KEEPER_PARTITION: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/keeper-partition", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
 
     #[test]
     fn memory_registers_and_undecorated_faulty_pass_contract_suite() {
@@ -86,11 +87,7 @@ mod tests {
             operation: Some("witness".into()),
             detail: None,
             occurrence: Occurrence::At(0),
-            fault: CallFault::Refuse(Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb.test/keeper-partition",
-                "injected partition on first keeper witness",
-            )),
+            fault: CallFault::Refuse(Anomaly::from_code(KEEPER_PARTITION, "injected partition on first keeper witness")),
         });
         let det = DeterministicEffects::new(Seed(51), plan).unwrap();
         let effects = det.effects();

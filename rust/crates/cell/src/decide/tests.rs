@@ -101,7 +101,7 @@ fn a_withdrawn_writer_is_dropped_rather_than_resealed() {
 
 #[test]
 fn an_expired_park_retries_once_and_an_unsettled_one_seals_onward() {
-    assert_eq!(park_refused(rtdb_log::SEGMENT_EXPIRED), ParkRefused::Again);
+    assert_eq!(park_refused(rtdb_log::errors::SEGMENT_EXPIRED.name), ParkRefused::Again);
     assert_eq!(park_refused("rtdb/park-unsettled"), ParkRefused::SealOnward);
     assert_eq!(park_refused("rtdb.multi/log"), ParkRefused::Fail);
 }

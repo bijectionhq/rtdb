@@ -12,7 +12,7 @@ use std::{
 use logkeeper_contract::{Clock, IdentityVerifier, Scope};
 use rtdb_effects::Entropy;
 use rtdb_value::{
-    error::{Anomaly, AnomalyCategory, Result},
+    error::{Anomaly, Result},
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
@@ -72,16 +72,10 @@ impl WitnessedDeadline {
     /// Computes a deadline `duration` after the witnessed upper bound so the deadline cannot expire early.
     pub fn after(now: Witnessed, duration: Duration) -> Result<Self> {
         let delta = i64::try_from(duration.as_micros()).map_err(|_| {
-            Anomaly::fault(
-                "rtdb.clock/deadline-overflow",
-                "The witnessed deadline duration exceeds the timestamp range",
-            )
+            Anomaly::from_code(crate::errors::DEADLINE_OVERFLOW, "The witnessed deadline duration exceeds the timestamp range")
         })?;
         let micros = now.upper().0.checked_add(delta).ok_or_else(|| {
-            Anomaly::fault(
-                "rtdb.clock/deadline-overflow",
-                "The witnessed deadline exceeds the timestamp range",
-            )
+            Anomaly::from_code(crate::errors::DEADLINE_OVERFLOW, "The witnessed deadline exceeds the timestamp range")
         })?;
         Ok(Self(Timestamp(micros)))
     }
@@ -176,11 +170,7 @@ impl KeeperTime {
 }
 
 pub(crate) fn unwitnessed(error: impl std::fmt::Debug) -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Unavailable,
-        "rtdb.clock/unwitnessed",
-        format!("The keepers' time witness does not check ({error:?})"),
-    )
+    Anomaly::from_code(crate::errors::UNWITNESSED, format!("The keepers' time witness does not check ({error:?})"))
 }
 
 #[cfg(test)]

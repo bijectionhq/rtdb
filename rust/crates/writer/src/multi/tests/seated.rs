@@ -10,7 +10,7 @@ use logkeeper_contract::{
     SegmentRef, UnknownCause, Versioned, WriteError, Writer, root_digest,
 };
 use logkeeper_testkit::{FaultLog, LogCall, MemoryLog, MemoryLogWorld, TestIdentities};
-use rtdb_log::{DatabaseLog, FENCE_CERTIFICATE};
+use rtdb_log::DatabaseLog;
 use rtdb_log::log_address::db_ref;
 
 use super::*;
@@ -1898,7 +1898,7 @@ async fn a_parked_head_passes_the_check_until_its_certificate_is_short_of_a_quor
     let log = Mem::new();
     let (handle, sealed) = parked_on_a_quorum(&cell, &log).await;
     assert_eq!(rtdb_log::checked_head(&handle, &sealed.value), Ok(()));
-    assert_eq!(rtdb_log::checked_head(&handle, &forged_minority(sealed.value)).unwrap_err().code, FENCE_CERTIFICATE,
+    assert_eq!(rtdb_log::checked_head(&handle, &forged_minority(sealed.value)).unwrap_err().code, rtdb_log::errors::FENCE_CERTIFICATE.name,
         "a one-reply certificate on a Cold that declares no loss");
 }
 
@@ -1907,10 +1907,10 @@ async fn a_head_stripped_of_its_basis_or_on_a_mismatched_one_is_refused() {
     let cell = Cell::new();
     let log = Mem::new();
     let (handle, sealed) = parked_on_a_quorum(&cell, &log).await;
-    assert_eq!(rtdb_log::checked_head(&handle, &stripped(sealed.value.clone())).unwrap_err().code, FENCE_CERTIFICATE);
-    assert_eq!(rtdb_log::checked_head(&handle, &mismatched(sealed.value)).unwrap_err().code, FENCE_CERTIFICATE);
+    assert_eq!(rtdb_log::checked_head(&handle, &stripped(sealed.value.clone())).unwrap_err().code, rtdb_log::errors::FENCE_CERTIFICATE.name);
+    assert_eq!(rtdb_log::checked_head(&handle, &mismatched(sealed.value)).unwrap_err().code, rtdb_log::errors::FENCE_CERTIFICATE.name);
     let forged = rtdb_log::FreshProbe::new(Forged::over(&handle, stripped));
-    assert_eq!(forged.cut().await.unwrap_err().code, FENCE_CERTIFICATE, "a fresh read settled on a stripped head");
+    assert_eq!(forged.cut().await.unwrap_err().code, rtdb_log::errors::FENCE_CERTIFICATE.name, "a fresh read settled on a stripped head");
 }
 
 #[tokio::test]
@@ -1920,7 +1920,7 @@ async fn a_head_signed_by_identities_the_cell_ca_did_not_issue_is_refused() {
     let (handle, sealed) = parked_on_a_quorum(&cell, &log).await;
     // A verifier trusting none of the keys the cell's CA issued: a second world's would derive the same ones.
     let other = DatabaseLog::open(Arc::new(log.handle(&cell, KEY)), Arc::new(TestIdentities::new()), rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
-    assert_eq!(rtdb_log::checked_head(&other, &sealed.value).unwrap_err().code, FENCE_CERTIFICATE);
+    assert_eq!(rtdb_log::checked_head(&other, &sealed.value).unwrap_err().code, rtdb_log::errors::FENCE_CERTIFICATE.name);
     assert_eq!(rtdb_log::checked_head(&handle, &sealed.value), Ok(()));
 }
 
@@ -1932,7 +1932,7 @@ async fn a_cold_restore_of_a_head_on_a_minority_certificate_is_refused_before_it
     let forged = Forged::over(&handle, forged_minority);
     let mut restorer = cell.storage.reader_state(DATABASE).await.unwrap();
     let refused = restorer.forks().restore_cold(&forged, Timestamp(0), sealed.version).await.unwrap_err();
-    assert_eq!(refused.code, FENCE_CERTIFICATE);
+    assert_eq!(refused.code, rtdb_log::errors::FENCE_CERTIFICATE.name);
     assert_eq!(handle.head().await.unwrap(), sealed, "nothing was sealed");
 }
 
@@ -1943,7 +1943,7 @@ async fn a_fresh_read_settled_on_a_minority_certificate_is_refused() {
     let (handle, _) = parked_on_a_quorum(&cell, &log).await;
     assert!(matches!(rtdb_log::FreshProbe::new(handle.clone()).cut().await.unwrap(), rtdb_log::FreshCut::Cold { .. }));
     let forged = rtdb_log::FreshProbe::new(Forged::over(&handle, forged_minority));
-    assert_eq!(forged.cut().await.unwrap_err().code, FENCE_CERTIFICATE);
+    assert_eq!(forged.cut().await.unwrap_err().code, rtdb_log::errors::FENCE_CERTIFICATE.name);
 }
 
 #[tokio::test]
@@ -2229,7 +2229,7 @@ async fn an_expired_segment_refuses_every_write_without_withdrawing_its_writer_u
 
     for attempt in ["expired", "retried"] {
         let refused = database.apply_transaction(&put(1, 1, attempt)).await.err().map(|error| (error.category(), error.code));
-        assert_eq!(refused, Some((rtdb_value::error::AnomalyCategory::Unavailable, rtdb_log::segment_log::SEGMENT_EXPIRED.into())), "{attempt}");
+        assert_eq!(refused, Some((rtdb_value::error::AnomalyCategory::Unavailable, rtdb_log::errors::SEGMENT_EXPIRED.name.into())), "{attempt}");
     }
     assert!(database.seat_status().needs_reseal());
 
@@ -2275,7 +2275,7 @@ async fn a_definite_equivocation_pages_withdraws_the_writer_and_is_never_retried
 
     faults.inject(LogCall::Append, WriteError::Definite(Refusal::Equivocated { held: Some(Box::new(held)), sent: Box::new(sent) }));
     let refused = writer.apply_transaction(&put(2, 2, "equivocated")).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_log::WRITER_EQUIVOCATED);
+    assert_eq!(refused.code, rtdb_log::errors::WRITER_EQUIVOCATED.name);
     assert!(refused.message.as_deref().is_some_and(|message| message.contains("held: Some") && message.contains("sent")),
         "the incident names both seals: {refused:?}");
     assert!(cell.storage.incidents().writer_equivocated() > before, "the incident is counted");
@@ -2310,7 +2310,7 @@ async fn an_equivocation_through_writer_handle_refuses_cached_retries_and_report
 
     faults.inject(LogCall::Append, WriteError::Definite(Refusal::Equivocated { held: Some(Box::new(held)), sent: Box::new(sent) }));
     let refused = handle.transact(put(2, 2, "equivocated")).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_log::WRITER_EQUIVOCATED);
+    assert_eq!(refused.code, rtdb_log::errors::WRITER_EQUIVOCATED.name);
     let report = handle.take_equivocation().await.unwrap().expect("equivocation report returned on WriterHandle");
     assert_eq!(report.genesis, genesis);
     assert!(report.held.is_some());
@@ -2500,7 +2500,6 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
     assert_eq!(streamed, Version(written), "the stream's last version at the cut is its last write");
     assert_eq!(shard.catalog().database_id(), root.root.name.database_id);
 }
-
 
 /// The union of exact reads across shard roots assumes every root's image complete: a shard's flush refuses to publish a
 /// root whose catalog leaves a table's last write unflushed, as home's flush does.

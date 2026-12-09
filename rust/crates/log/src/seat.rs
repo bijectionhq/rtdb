@@ -14,21 +14,13 @@ use logkeeper_contract::{
     Record, Refusal, RootBasis, Sealed, SegmentId, SegmentReads, SegmentRef, WriteError, WriteResult, Writer,
 };
 use rtdb_history::lineage::{ForkOrigin, ForkedBirth, LossStart};
-use rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory}};
+use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use tokio::{sync::RwLock, time::Instant};
 
 use crate::{DatabaseLog, roll_lead};
 
-/// Refusal code when a loss-born database attempts to acquire a seat before its predecessor's checked
-/// `End` names it as the declared-loss successor covering its start point.
-pub const LOSS_UNDECLARED: &str = "rtdb.multi/loss-undeclared";
-
 fn loss_undeclared(db: uuid::Uuid) -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Unavailable,
-        LOSS_UNDECLARED,
-        format!("{db}'s declared loss has not been sealed on its predecessor"),
-    )
+    Anomaly::from_code(crate::errors::LOSS_UNDECLARED, format!("{db}'s declared loss has not been sealed on its predecessor"))
 }
 
 /// Bound on either monotonic clock's rate error, using Logkeeper's witness drift allowance.
@@ -104,7 +96,7 @@ impl Seat {
     /// head becomes `Hot` that `lost`'s checked `End` names this child and its durable point matches
     /// the birth's start point (`LossStart::Empty` ↔ `DurablePoint::Empty`; `LossStart::At` ↔
     /// `DurablePoint::Checkpoint` or `DurablePoint::Fork`, database included). Refuses
-    /// [`LOSS_UNDECLARED`] otherwise so no seat exists.
+    /// [`crate::errors::LOSS_UNDECLARED`] otherwise so no seat exists.
     ///
     /// Once a continuing frame exists (`loss_birth` is `None`), later terms never re-read `lost`'s `End`.
     pub async fn seal_hot(
@@ -841,7 +833,7 @@ mod tests {
         }).unwrap();
         assert_eq!(
             Seat::seal_hot(&child_log, child_born.version, Some(empty_birth)).await.unwrap_err().code,
-            LOSS_UNDECLARED,
+            crate::errors::LOSS_UNDECLARED.name,
         );
         assert!(matches!(child_log.head().await.unwrap().value, Head::Cold(..)), "refused acquisition leaves head Cold");
 
@@ -861,13 +853,13 @@ mod tests {
                 filter: None,
             }),
         }).unwrap();
-        assert_eq!(Seat::seal_hot(&child_log, child_born.version, Some(wrong_start)).await.unwrap_err().code, LOSS_UNDECLARED);
+        assert_eq!(Seat::seal_hot(&child_log, child_born.version, Some(wrong_start)).await.unwrap_err().code, crate::errors::LOSS_UNDECLARED.name);
 
         // Wrong child in birth is refused.
         let wrong_child = ForkedBirth::new(other_id.into(), ForkOrigin::SucceedsLoss {
             lost: lost_id.into(), start: LossStart::Empty,
         }).unwrap();
-        assert_eq!(Seat::seal_hot(&child_log, child_born.version, Some(wrong_child)).await.unwrap_err().code, LOSS_UNDECLARED);
+        assert_eq!(Seat::seal_hot(&child_log, child_born.version, Some(wrong_child)).await.unwrap_err().code, crate::errors::LOSS_UNDECLARED.name);
 
         // Matching Empty birth succeeds and installs a Hot seat.
         let Sealed::Hot { head: child_hot, .. } = Seat::seal_hot(&child_log, child_born.version, Some(empty_birth)).await.unwrap().unwrap() else {
@@ -909,7 +901,7 @@ mod tests {
                 filter: None,
             }),
         }).unwrap();
-        assert_eq!(Seat::seal_hot(&cp_child_log, cp_child_born.version, Some(wrong_db_birth)).await.unwrap_err().code, LOSS_UNDECLARED);
+        assert_eq!(Seat::seal_hot(&cp_child_log, cp_child_born.version, Some(wrong_db_birth)).await.unwrap_err().code, crate::errors::LOSS_UNDECLARED.name);
 
         let wrong_pos_birth = ForkedBirth::new(cp_child_id.into(), ForkOrigin::SucceedsLoss {
             lost: cp_lost_id.into(),
@@ -918,7 +910,7 @@ mod tests {
                 filter: None,
             }),
         }).unwrap();
-        assert_eq!(Seat::seal_hot(&cp_child_log, cp_child_born.version, Some(wrong_pos_birth)).await.unwrap_err().code, LOSS_UNDECLARED);
+        assert_eq!(Seat::seal_hot(&cp_child_log, cp_child_born.version, Some(wrong_pos_birth)).await.unwrap_err().code, crate::errors::LOSS_UNDECLARED.name);
 
         let matching_cp_birth = ForkedBirth::new(cp_child_id.into(), ForkOrigin::SucceedsLoss {
             lost: cp_lost_id.into(),

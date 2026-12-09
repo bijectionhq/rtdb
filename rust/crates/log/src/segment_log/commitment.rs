@@ -132,7 +132,7 @@ pub fn verify_opening(segment: &SegmentRef, at: Lsn, record: &Record, batch: &Pl
 }
 
 fn invalid() -> Anomaly {
-    Anomaly::fault("rtdb.log/record-opening", "Invalid committed log frame opening")
+    Anomaly::from_code(crate::errors::RECORD_OPENING, "Invalid committed log frame opening")
 }
 
 impl crate::DatabaseLog {
