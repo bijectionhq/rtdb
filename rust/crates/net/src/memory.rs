@@ -20,7 +20,7 @@ use tokio_rustls::{TlsAcceptor, TlsConnector};
 
 use crate::{
     BoundListener, NetAddress, NetStream, Network, extract_proof_from_client,
-    extract_proof_from_server, net_unavailable,
+    extract_proof_from_server,
 };
 
 const DUPLEX_CAPACITY_BYTES: usize = 64 * 1024;
@@ -83,7 +83,7 @@ impl BoundListener for MemoryBoundListener {
 
     async fn accept(&mut self) -> Result<NetStream> {
         let incoming = self.incoming.recv().await.ok_or_else(|| {
-            net_unavailable("rtdb.net/listener-closed", "Memory listener is closed")
+            Anomaly::from_code(crate::errors::LISTENER_CLOSED, "Memory listener is closed")
         })?;
         match &self.acceptor {
             None => Ok(NetStream::plain_memory(incoming.stream, incoming.peer)),
@@ -91,7 +91,7 @@ impl BoundListener for MemoryBoundListener {
                 let tls = acceptor
                     .accept(incoming.stream)
                     .await
-                    .map_err(|err| net_unavailable("rtdb.net/tls-accept-failed", err.to_string()))?;
+                    .map_err(|err| Anomaly::from_code(crate::errors::TLS_ACCEPT_FAILED, err.to_string()))?;
                 let (proof, sni, alpn) = extract_proof_from_server(tls.get_ref().1)?;
                 Ok(NetStream::new(tls, incoming.peer, proof, sni, alpn, true))
             }
@@ -120,10 +120,7 @@ impl Network for MemoryNetwork {
         {
             let mut listeners = self.board.listeners.lock();
             if listeners.contains_key(&name) {
-                return Err(net_unavailable(
-                    "rtdb.net/address-in-use",
-                    format!("Memory address mem://{name} is already bound"),
-                ));
+                return Err(Anomaly::from_code(crate::errors::ADDRESS_IN_USE, format!("Memory address mem://{name} is already bound")));
             }
             listeners.insert(name.clone(), tx);
         }
@@ -146,10 +143,7 @@ impl Network for MemoryNetwork {
             NetAddress::Tcp(socket) => socket.to_string(),
         };
         let tx = self.board.listeners.lock().get(&name).cloned().ok_or_else(|| {
-            net_unavailable(
-                "rtdb.net/connection-refused",
-                format!("No memory listener bound at {addr}"),
-            )
+            Anomaly::from_code(crate::errors::CONNECTION_REFUSED, format!("No memory listener bound at {addr}"))
         })?;
         let (client_stream, server_stream) = tokio::io::duplex(DUPLEX_CAPACITY_BYTES);
         let client_id = self.board.next_client.fetch_add(1, Ordering::Relaxed);
@@ -159,25 +153,19 @@ impl Network for MemoryNetwork {
             peer,
         })
         .map_err(|_| {
-            net_unavailable(
-                "rtdb.net/connection-refused",
-                format!("Memory listener at {addr} has closed"),
-            )
+            Anomaly::from_code(crate::errors::CONNECTION_REFUSED, format!("Memory listener at {addr} has closed"))
         })?;
         match tls {
             None => Ok(NetStream::plain_memory(client_stream, addr.clone())),
             Some(config) => {
                 let server = server_name.ok_or_else(|| {
-                    Anomaly::incorrect(
-                        "rtdb.net/missing-server-name",
-                        "TLS dial requires a server name",
-                    )
+                    Anomaly::from_code(crate::errors::MISSING_SERVER_NAME, "TLS dial requires a server name")
                 })?;
                 let connector = TlsConnector::from(config);
                 let tls_stream = connector
                     .connect(server, client_stream)
                     .await
-                    .map_err(|err| net_unavailable("rtdb.net/tls-dial-failed", err.to_string()))?;
+                    .map_err(|err| Anomaly::from_code(crate::errors::TLS_DIAL_FAILED, err.to_string()))?;
                 let (proof, alpn) = extract_proof_from_client(tls_stream.get_ref().1)?;
                 Ok(NetStream::new(tls_stream, addr.clone(), proof, None, alpn, true))
             }

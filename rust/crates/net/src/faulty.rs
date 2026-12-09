@@ -15,7 +15,7 @@ use rustls::{ClientConfig, ServerConfig};
 use rustls_pki_types::ServerName;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use crate::{BoundListener, NetAddress, NetStream, Network, TransportStream, net_unavailable};
+use crate::{BoundListener, NetAddress, NetStream, Network, TransportStream};
 
 /// Passive [`Network`] decorator consulting [`Consultation`] on stream bind, accept, dial, read, and write.
 pub struct Faulty<N> {
@@ -53,10 +53,7 @@ impl BoundListener for FaultyListener {
             .consult_stream_async(&self.process, &site)
             .await
         {
-            return Err(net_unavailable(
-                "rtdb.net/stream-severed",
-                "Deterministic fault severed accepted stream",
-            ));
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::STREAM_SEVERED, "Deterministic fault severed accepted stream"));
         }
         let stream = self.inner.accept().await?;
         Ok(wrap_stream(stream, self.consultation.clone(), self.process.clone()))
@@ -76,10 +73,7 @@ impl<N: Network + Send + Sync> Network for Faulty<N> {
             .consult_stream_async(&self.process, &site)
             .await
         {
-            return Err(net_unavailable(
-                "rtdb.net/stream-severed",
-                format!("Deterministic fault severed bind on {addr}"),
-            ));
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::STREAM_SEVERED, format!("Deterministic fault severed bind on {addr}")));
         }
         let listener = self.inner.bind(addr, tls).await?;
         Ok(Box::new(FaultyListener {
@@ -101,10 +95,7 @@ impl<N: Network + Send + Sync> Network for Faulty<N> {
             .consult_stream_async(&self.process, &site)
             .await
         {
-            return Err(net_unavailable(
-                "rtdb.net/stream-severed",
-                format!("Deterministic fault severed dial to {addr}"),
-            ));
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::STREAM_SEVERED, format!("Deterministic fault severed dial to {addr}")));
         }
         let stream = self.inner.dial(addr, server_name, tls).await?;
         Ok(wrap_stream(stream, self.consultation.clone(), self.process.clone()))

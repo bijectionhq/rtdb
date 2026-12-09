@@ -2,6 +2,7 @@
 //! same rustls mTLS over duplex streams, deterministic stream decorator [`faulty::Faulty`], and
 //! reusable [`contract`] suite (Pass O §2, §3.2, N5).
 
+pub mod errors;
 pub mod contract;
 pub mod faulty;
 pub mod memory;
@@ -17,7 +18,7 @@ use std::{
 
 use async_trait::async_trait;
 use rtdb_crypto::ConnectionProof;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::Result;
 use rustls::{ClientConfig, ServerConfig};
 use rustls_pki_types::ServerName;
 use tokio::{
@@ -212,10 +213,6 @@ impl<N: Network + ?Sized> Network for Arc<N> {
     ) -> Result<NetStream> {
         (**self).dial(addr, server_name, tls).await
     }
-}
-
-pub(crate) fn net_unavailable(code: &'static str, message: impl Into<String>) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, code, message)
 }
 
 pub(crate) fn extract_proof_from_server(
